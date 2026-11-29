@@ -23,7 +23,7 @@ import {
   prefixIntegrationResource,
 } from "./fixture-adapter.js"
 import { createIntegrationHttpPort } from "./github-request-admission.js"
-import { resolveHarnessesFromEnvironment } from "./provider-matrix.js"
+import { runFixtures } from "./run-fixture.js"
 
 /** The commit the server's HEAD points at, read through git itself so the
  * check does not depend on the server's branch records catching up with the
@@ -42,17 +42,14 @@ async function readRemoteHead(
   return head[1]
 }
 
-const harnesses = resolveHarnessesFromEnvironment()
-
-for (const harness of harnesses) {
+for (const { harness } of runFixtures()) {
   describe(`repo.create integration (${harness.label})`, () => {
     let draft: GitConnectionDraft
     let git: GitProviderClient
     let gitCommand: GitCommandPort
     let handlers: ReturnType<typeof createRepositoryWorkflowHandlers>
 
-    before(async () => {
-      await harness.ensureReady()
+    before(() => {
       draft = harness.getConnectionDraft()
       git = createGitProviderClient(
         draft.provider,

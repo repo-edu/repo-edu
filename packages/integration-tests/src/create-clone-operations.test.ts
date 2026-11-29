@@ -15,7 +15,7 @@ import type {
   IntegrationTeam,
 } from "./git-provider-harness.js"
 import { createIntegrationHttpPort } from "./github-request-admission.js"
-import { resolveHarnessesFromEnvironment } from "./provider-matrix.js"
+import { runFixtures } from "./run-fixture.js"
 
 type OperationContext = {
   organization: string
@@ -110,15 +110,12 @@ async function withIsolatedOrganization(
   }
 }
 
-const harnesses = resolveHarnessesFromEnvironment()
-
-for (const harness of harnesses) {
+for (const { harness } of runFixtures()) {
   describe(`Create and Clone provider operations (${harness.label})`, () => {
     let client: GitProviderClient
     let draft: GitConnectionDraft
 
-    before(async () => {
-      await harness.ensureReady()
+    before(() => {
       draft = harness.getConnectionDraft()
       client = createGitProviderClient(
         draft.provider,
