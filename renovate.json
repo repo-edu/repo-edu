@@ -16,7 +16,7 @@
   "internalChecksFilter": "strict",
   "lockFileMaintenance": {
     "enabled": true,
-    "updateNotScheduled": false,
+    "updateNotScheduled": true,
     "schedule": ["* * * * 0"],
     "minimumReleaseAge": null
   },
