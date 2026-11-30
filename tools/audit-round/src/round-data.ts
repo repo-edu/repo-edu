@@ -375,6 +375,8 @@ const auditRulingSchema = z.union([
     side: z.enum(["finding", "vet"]).optional(),
   }),
   attachedRuling.extend({ revision: capabilityTag }),
+  /** The vetters whose verdicts were right, read as a round's winner list. */
+  attachedRuling.extend({ vetters: z.array(capabilityTag).min(1) }),
   z.strictObject({
     ...commonDisprovedFinding,
     auditor: z.strictObject({
@@ -774,6 +776,18 @@ export function findingRevision(
       `Vetter ${tag} gave no revision on finding ${finding.number}.`,
     )
   return revision
+}
+
+/** Check that each vetter an attached later ruling names judged the finding. */
+export function requireVerdicts(
+  finding: RoundFinding,
+  tags: readonly string[],
+): void {
+  for (const tag of tags)
+    if (!finding.reviews.some((review) => review.vet === tag))
+      throw new Error(
+        `Vetter ${tag} gave no verdict on finding ${finding.number}.`,
+      )
 }
 
 /** The finding groups in report order for every work class. */

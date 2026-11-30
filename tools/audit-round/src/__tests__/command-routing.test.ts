@@ -1044,6 +1044,45 @@ test("disprove --revision uses the archived round's stored target and checks the
   ])
 })
 
+test("disprove --vetters records the named vetters and refuses a tag without a verdict", async (t) => {
+  const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
+  const archive = await archivedPlan(f)
+  const path = join(archive, "example-impl-rounds.json")
+  const target = "example-impl-audit-01..01"
+  writeRoundData(path, disproveRound(target, 1, ["accept", "revise"]))
+  const reason = "Both verdicts followed a doctrine text."
+  const rule = (tags: string) =>
+    runCommand(
+      ["disprove", "example", target, "1", "1", "--vetters", tags, reason],
+      f.runtime,
+      { ...f.options, now: () => Date.UTC(2026, 10, 5, 12) },
+    )
+  assert.equal(await rule("abx,otx"), 1)
+  assert.match(f.errors.at(-1) ?? "", /Vetter otx gave no verdict on finding 1/)
+  assert.equal(await rule(","), 2)
+  assert.match(f.errors.at(-1) ?? "", /Expected at least one vetter tag/)
+  assert.equal(await rule("abx, atx"), 0, f.errors.join("\n"))
+
+  assert.equal(
+    (
+      await execa("git", ["log", "-1", "--format=%B"], { cwd: f.planRoot })
+    ).stdout.trim(),
+    `example/disprove: ${target} round 1 finding 1\n\n${reason}`,
+  )
+  const data = parseRoundDataFile(path, await readFile(path, "utf8"))
+  assert.ok("disproved" in data)
+  assert.deepEqual(data.disproved, [
+    {
+      target,
+      round: 1,
+      finding: 1,
+      date: "2026-11-05",
+      reason,
+      vetters: ["abx", "atx"],
+    },
+  ])
+})
+
 test("disprove creates and commits detached archived data", async (t) => {
   const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
   const archive = await archivedPlan(f)
@@ -1258,7 +1297,14 @@ test("disprove prints an action refusal with the runner prefix and a parser refu
     2,
   )
   assert.match(f.errors.at(-1) ?? "", /cannot be used with/)
-  for (const flags of [["--vet"], ["--by", "gpt-5.6-sol xhigh"]]) {
+  const by = ["--by", "gpt-5.6-sol xhigh"]
+  for (const flags of [
+    ["--revision", "abx", "--vet"],
+    ["--revision", "abx", ...by],
+    ["--vetters", "abx", "--vet"],
+    ["--vetters", "abx", ...by],
+    ["--vetters", "abx", "--revision", "abx"],
+  ]) {
     assert.equal(
       await runCommand(
         [
@@ -1267,8 +1313,6 @@ test("disprove prints an action refusal with the runner prefix and a parser refu
           "example-plan-audit",
           "1",
           "1",
-          "--revision",
-          "abx",
           ...flags,
           "Reason.",
         ],

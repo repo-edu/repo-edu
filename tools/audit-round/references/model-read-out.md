@@ -76,6 +76,8 @@ section's range. A C finding raised to A or B stays kept in the C section. Later
 - A finding that stood as written counts as kept at the reported tier.
 - A winning revision supplies the final tier. It keeps the reported tier if the vetter gave no new
   one. A B revised to C counts once as downgraded in A/B and adds no kept finding against the coder.
+- A ruling that names vetters leaves the finding in the count its round gave it. Such a ruling
+  names who was right and no outcome or tier, as a round's winner does.
 - A detached disproval has no recorded tier. Only the A/B auditor figures include it.
 
 ## Auditors
@@ -124,6 +126,7 @@ The latest ruling decides the ending. A later ruling from `disprove` outranks th
 
 - A wrong finding credits the vetters who dropped it. A finding that stood as written credits
   the vetters who accepted it. A winning revision credits only its vetter.
+- A later ruling that names vetters is read as a round winner that lists those tags.
 - The round's `report` winner proves right the vetters that accepted the finding, and `neither`
   proves no vetter right.
 - A list of vetter tags proves those vetters right. It also proves right every other vetter that
@@ -259,8 +262,8 @@ class and by its subject, like the sections above it: `Planning auditor findings
 `Implementation findings`. A table without rows is not printed.
 
 - A ruling that changes who the ruler proved right prints under ruler winners.
-- Otherwise a finding that stood as written prints under vetter verdicts. The other rulings print
-  under auditor findings.
+- Otherwise a finding that stood as written prints under vetter verdicts. A ruling that names a
+  vetter that accepted says the finding stood. The other rulings print under auditor findings.
 - Rows group by the auditor, or by the ruler in a ruler table, and run newest first within one.
 - A detached entry prints under its work class's auditor findings and says that no retained round
   data holds the finding.
@@ -282,6 +285,10 @@ The order is auditor, vetters in panel order, ruler. The finding shares the audi
   everyone accepted and no ruler was wrong, `Wrong` is empty.
 - A winning revision puts only its vetter under `Right` among the auditor and vetters. The auditor
   and every other vetter who gave a verdict appear under `Wrong`.
+- A ruling that names vetters puts under `Right` everyone a round winner with that list proves
+  right: the named vetters, each vetter with the same accept, drop or referral and, when a named
+  vetter accepted, the auditor. Every other vetter who gave a verdict appears under `Wrong`, and
+  so does an auditor the list does not credit.
 - A vetter without a verdict on the finding is in neither column.
 - A ruler is right when its winner and the later ruling credit exactly the same parties.
   A ruler that is right stays in the auditor or vetter table.

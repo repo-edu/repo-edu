@@ -729,6 +729,19 @@ test("a later ruling replaces any earlier statement on the same finding while de
   }
   writeDisprovedFinding(path, revision)
   assert.throws(() => writeDisprovedFinding(path, { ...revision, side: "vet" }))
+  const vetters = {
+    date: "2026-11-08",
+    reason: "Both vetters were right.",
+    target: "example-impl-audit-01..01",
+    round: 1,
+    finding: 2,
+    vetters: ["abx", "obx"],
+  }
+  writeDisprovedFinding(path, vetters)
+  assert.throws(() => writeDisprovedFinding(path, { ...vetters, vetters: [] }))
+  assert.throws(() =>
+    writeDisprovedFinding(path, { ...vetters, revision: "abx" }),
+  )
 
   const file = parseRoundDataFile(path, await readFile(path, "utf8"))
   assert.ok("disproved" in file)
@@ -743,7 +756,7 @@ test("a later ruling replaces any earlier statement on the same finding while de
       reason: "A second finding the retained data never held.",
       auditor: { model: "gpt-5.6-sol", effort: "xhigh" },
     },
-    revision,
+    vetters,
   ])
 })
 

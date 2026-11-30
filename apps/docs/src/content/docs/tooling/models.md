@@ -57,11 +57,12 @@ The read-out compares rather than ranks by taste:
    share. A step record without active time falls back to the span from the ready marker or the
    previous step to that step's later share commit. A plan whose step time cannot be read is
    excluded.
-5. **Later rulings** take precedence over the round when counting a finding or deciding which
-   vetter was right. A wrong finding adds nothing to the coder's kept count. A finding that
-   stood as written counts as kept at its reported tier. A winning revision supplies the final
-   tier. For example, a B revised to C counts once as downgraded in A/B and adds no kept finding
-   against the coder. A later implementation finding adds to the named coder's count at your
+5. **Later rulings** take precedence over the round when counting a finding or deciding which vetter
+   was right. A wrong finding adds nothing to the coder's kept count. A finding that stood as
+   written counts as kept at its reported tier. A winning revision supplies the final tier. For
+   example, a B revised to C counts once as downgraded in A/B and adds no kept finding against the
+   coder. A ruling that names several vetters changes only who was right, so the finding keeps the
+   count its round gave it. A later implementation finding adds to the named coder's count at your
    stated tier when the plan qualifies for the coder comparison. It changes no auditor or vetter
    count. See [`pnpm audit-round disprove`](/repo-edu/tooling/disprove/).
 
@@ -110,6 +111,8 @@ followed by excluded plans. Each auditor section prints its main table, then a s
    also makes right every vetter that gave the same accept, drop or referral. When you later rule
    that a finding was wrong, the vetters who dropped it get credit. When it stood as written,
    the vetters who accepted it get credit. A winning revision credits only the vetter you named.
+   When you later name several vetters, they count as a round winner that names them, so a split
+   between two of them ends as both right.
    A round with one vetter adds no row.
 3. **Vetters-by-auditor tables** name the vetter on the auditor's model and effort first and the
    other vetter second. Only an exact match of the recorded release and effort counts. A row counts
@@ -143,7 +146,8 @@ followed by excluded plans. Each auditor section prints its main table, then a s
    [`pnpm audit-round disprove`](/repo-edu/tooling/disprove/).
 8. **Later rulings** print in up to seven numbered tables. A ruling that changes who the ruler
    credited prints under ruler winners for that work class. Otherwise a finding that stood as
-   written prints under vetter verdicts. The rest print under auditor findings. The `Wrong` column
+   written prints under vetter verdicts. So does a ruling that names a vetter who accepted the
+   finding. The rest print under auditor findings. The `Wrong` column
    can be empty when everyone was right. The `Wrong` and `Right` columns name
    each auditor, vetter and ruler on the side your ruling put it, with a vetter's verdict or the
    ruler's winner in brackets. Every table shows each reason's first sentence, then the full

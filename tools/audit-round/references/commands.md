@@ -375,13 +375,20 @@ data. It writes through the shared atomic writer, starts no assistant and reads 
   A rerun replaces that entry. Without an option the ruling says the finding was wrong.
 - Adding `--vet` records that the finding stood as written, even if every vetter accepted it.
 - Adding `--revision <tag>` credits the named vetter's revision. The command checks that the
-  vetter revised this finding. Only one of `--revision`, `--vet` and `--by` may be used.
+  vetter revised this finding.
+- Adding `--vetters <tags>` credits the named vetters' verdicts, with the meaning of a round
+  winner that lists those tags. Commas or spaces separate the tags. The command checks that each
+  vetter gave a verdict on this finding. The ruling names who was right, so the finding keeps the
+  outcome and final tier its round recorded. Two verdicts can both be right, for example when two
+  doctrine texts give different grades, and no other form can say so.
+- Only one of `--vetters`, `--revision`, `--vet` and `--by` may be used.
 - `disprove <stem> <target> --by "<model> <effort>" <reason>` records a finding that retained
   round data does not hold, under the manually named auditor. It creates the round-kind file when
   it does not exist. Each such ruling appends, because two unrecorded findings by one auditor may
   both be real.
 - Adding `--implementation <A|B|C|D>` to `--by` records an implementation finding against the
-  named coder. It requires an implementation target and cannot accompany `--vet` or `--revision`.
+  named coder. It requires an implementation target and cannot accompany `--vet`, `--revision` or
+  `--vetters`.
   It appends to the same later-ruling list without inventing an audit round. The model read-out
   displays it under **Implementation findings** and counts it against that coder once the plan
   qualifies for the coder comparison. Like other rulings without a known round, it is omitted
@@ -389,8 +396,8 @@ data. It writes through the shared atomic writer, starts no assistant and reads 
 
 An active plan's file in the round folder stays there until loop-close moves it. An archived
 plan's file is committed alone, as the tag-free `<stem>/disprove:` form with the reason as its
-body. A finding that stood as written uses `vet finding` in that subject. Both other attached
-rulings use `finding`. A detached ruling or implementation finding uses `by <model> <effort>`.
+body. The `--vet` ruling uses `vet finding` in that subject. Every other attached ruling uses
+`finding`. A detached ruling or implementation finding uses `by <model> <effort>`.
 
 ## mark
 

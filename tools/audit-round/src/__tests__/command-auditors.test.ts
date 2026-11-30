@@ -499,6 +499,10 @@ test("argument errors and help start no assistant processes", async (t) => {
     helpFor("disprove"),
     /--revision <tag>\s+credit this vetter's revision of the finding/,
   )
+  assert.match(
+    helpFor("disprove"),
+    /--vetters <tags>\s+credit these vetters' verdicts on the finding/,
+  )
   assert.match(visible, /HEAD-<n>/)
   assert.match(visible, /assistant set in settings\.json\s+fixes/)
   assert.match(visible, /--auditor <selections>\s+auditors in round order/)

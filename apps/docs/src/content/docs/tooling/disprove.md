@@ -1,6 +1,6 @@
 ---
 title: pnpm audit-round disprove
-description: Record your later ruling on an audit finding, a vetter's revision or an implementation
+description: Record your later ruling on an audit finding, its vetters' verdicts or an implementation
 ---
 
 `pnpm audit-round disprove` records your later judgement on an audit finding or an implementation.
@@ -20,6 +20,8 @@ pnpm audit-round disprove <stem> <target> <round> <finding> --vet <reason>
                                                     record that the finding stood as written
 pnpm audit-round disprove <stem> <target> <round> <finding> --revision <tag> <reason>
                                                     credit one vetter's revision
+pnpm audit-round disprove <stem> <target> <round> <finding> --vetters <tags> <reason>
+                                                    credit several vetters' verdicts
 pnpm audit-round disprove <stem> <target> --by "<model> <effort>" <reason>
                                                     disprove a finding the round data lacks
 pnpm audit-round disprove <stem> <target> --by "<model> <effort>" --implementation <A|B|C|D> <reason>
@@ -31,6 +33,7 @@ pnpm audit-round disprove -h | --help               show the command's help
 pnpm audit-round disprove example example-plan-audit 2 1 "The cited behaviour was absent."
 pnpm audit-round disprove example example-plan-audit 2 1 --vet "A vetter dropped a valid finding."
 pnpm audit-round disprove example example-plan-audit 2 1 --revision abx "The smaller correction was enough."
+pnpm audit-round disprove example example-plan-audit 2 1 --vetters abx,gbx "Each grade follows a doctrine text."
 pnpm audit-round disprove example example-plan-audit --by "gpt-5.6-sol high" "The report predates the data."
 ```
 
@@ -56,12 +59,18 @@ assistant and reads no settings.
 3. **The attached `--revision <tag>` form** records that one vetter's correction was right.
    Use the tag of a vetter who revised this finding. Only that vetter gets credit. The revision
    supplies the final tier. If the vetter kept the reported tier, the finding keeps it too.
-4. **One retained ruling per finding** means that any attached form replaces the earlier entry
+4. **The attached `--vetters <tags>` form** records that several vetters were right. Use it when
+   two different verdicts both hold, for example when two doctrine texts give different grades.
+   Separate the tags with commas. It means the same as naming those vetters as the winner in a
+   round. Each named vetter gets credit, and so does every vetter that gave the same accept, drop
+   or referral. The auditor gets credit when a named vetter accepted. The finding keeps the
+   outcome and final tier its round recorded.
+5. **One retained ruling per finding** means that any attached form replaces the earlier entry
    for the same target, round and finding.
-5. **The `--by` form** records the date, full reason and the named model and effort, for a finding
+6. **The `--by` form** records the date, full reason and the named model and effort, for a finding
    the round data never held. It creates the round-data file when none exists. Each such ruling
    appends, because two unrecorded findings by one auditor may both be real.
-6. **The `--by --implementation <tier>` form** records a new implementation finding at your stated
+7. **The `--by --implementation <tier>` form** records a new implementation finding at your stated
    tier against the named coder. It appears under **Implementation findings** in **Later rulings**.
    It adds to that coder's findings when the plan qualifies for the closed-plan comparison. It
    attributes no audit or vet work. It is omitted from `models --from` because it has no known
@@ -79,18 +88,20 @@ The command never rewrites the old audit report, commit or finding metadata.
    in the plan repo as `<stem>/disprove: <target> round <n> finding <n>`,
    `<stem>/disprove: <target> round <n> vet finding <n>` or
    `<stem>/disprove: <target> by <model> <effort>`, with the reason as the body. The command prints
-   `Committed <sha>: <subject>`. A winning revision uses the plain `finding <n>` subject.
+   `Committed <sha>: <subject>`. A winning revision and a ruling that names vetters use the plain
+   `finding <n>` subject.
    An implementation finding uses the `by <model> <effort>` subject with the coder's identity.
 
 ## Refuses when
 
 An argument error exits with status 2. Commander, the command-line parser, reports errors
 with the prefix `error:`. The runner reports its own errors with the prefix `audit-round:`.
-A refusal while looking up the plan, finding or revision exits with status 1.
+A refusal while looking up the plan, finding, revision or verdict exits with status 1.
 
 1. **The stem is a path, or the target does not start with `<stem>-`.**
-2. **The reason is empty, or the round or finding is not a positive number.**
-3. **Two of `--vet`, `--revision` and `--by` appear together.**
+2. **The reason is empty, the round or finding is not a positive number or `--vetters` names no
+   tag.**
+3. **Two of `--vet`, `--revision`, `--vetters` and `--by` appear together.**
 4. **The `--by` value is not `"<model> <effort>"`** with effort `low`, `medium`, `high` or `xhigh`.
 5. **No active or archived plan has the stem**, or more than one archived plan does.
 6. **The `--by` target has an unknown form.** Use one of the two forms under Usage.
@@ -98,5 +109,7 @@ A refusal while looking up the plan, finding or revision exits with status 1.
    and numbers. Use `--by` for a finding the round data never held.
 8. **The named vetter gave no revision on this finding.** Use the tag from the finding's
    recorded reviews.
-9. **`--implementation` lacks `--by`, has a tier outside A–D or names a planning target.**
-   It cannot accompany `--vet` or `--revision`.
+9. **A vetter named in `--vetters` gave no verdict on this finding.** Use the tags from the
+   finding's recorded reviews.
+10. **`--implementation` lacks `--by`, has a tier outside A–D or names a planning target.**
+    It cannot accompany `--vet`, `--revision` or `--vetters`.

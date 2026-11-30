@@ -94,6 +94,7 @@ import {
   type AuditorEntry,
   auditorSetting,
   parseAuditors,
+  splitEntries,
   takeNext,
   writeQueue,
 } from "./queue.js"
@@ -111,6 +112,7 @@ import {
   type LandedCommit,
   readSeriesRoundData,
   readStoredRound,
+  requireVerdicts,
   roundDataFilename,
   writeDisprovedFinding,
 } from "./round-data.js"
@@ -185,6 +187,7 @@ type Invocation =
             readonly statement:
               | { side: "finding" | "vet" }
               | { revision: string }
+              | { vetters: string[] }
           }
         | {
             readonly auditor: {
@@ -346,14 +349,23 @@ type DisproveOptions = {
   by?: RulingModel
   vet?: boolean
   revision?: string
+  vetters?: string[]
   implementation?: "A" | "B" | "C" | "D"
+}
+
+/** The vetter tags of one option, in the queue's entry grammar. */
+function vetterTags(value: string): string[] {
+  const tags = splitEntries(value)
+  if (tags.length === 0)
+    throw new InvalidArgumentError("Expected at least one vetter tag.")
+  return tags
 }
 
 function disproveInvocation(
   value: string,
   target: string,
   details: readonly string[],
-  { by: author, vet, revision, implementation }: DisproveOptions,
+  { by: author, vet, revision, vetters, implementation }: DisproveOptions,
 ): Extract<Invocation, { kind: "disprove" }> {
   if (/[\\/]/.test(value))
     throw new InvalidArgumentError("Name the plan by its stem, without a path.")
@@ -394,9 +406,11 @@ function disproveInvocation(
       round: positiveInteger(details[0], "round"),
       number: positiveInteger(details[1], "finding"),
       statement:
-        revision === undefined
-          ? { side: vet ? "vet" : "finding" }
-          : { revision },
+        revision !== undefined
+          ? { revision }
+          : vetters !== undefined
+            ? { vetters }
+            : { side: vet ? "vet" : "finding" },
     },
   }
 }
@@ -462,6 +476,8 @@ async function disprovePath(
       )
     if ("revision" in finding.statement)
       findingRevision(retained, finding.statement.revision)
+    if ("vetters" in finding.statement)
+      requireVerdicts(retained, finding.statement.vetters)
     return path
   }
   throw new Error(`No ${target} round ${finding.round} exists for ${stem}.`)
@@ -1021,7 +1037,7 @@ Examples (from either checkout):
         "record an implementation finding against the coder named by --by",
       )
         .choices(["A", "B", "C", "D"])
-        .conflicts(["vet", "revision"]),
+        .conflicts(["vet", "revision", "vetters"]),
     )
     .addOption(
       new Option("--vet", "record that the finding stood as written").conflicts(
@@ -1033,6 +1049,14 @@ Examples (from either checkout):
         "--revision <tag>",
         "credit this vetter's revision of the finding",
       ).conflicts(["by", "vet"]),
+    )
+    .addOption(
+      new Option(
+        "--vetters <tags>",
+        "credit these vetters' verdicts on the finding",
+      )
+        .argParser(vetterTags)
+        .conflicts(["by", "vet", "revision"]),
     )
     .action(
       (

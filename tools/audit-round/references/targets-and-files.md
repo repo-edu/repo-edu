@@ -297,6 +297,7 @@ implementation round data and names no retained audit finding.
 | `side: "finding"` or neither field | The finding was wrong. |
 | `side: "vet"` | The finding stood as written. |
 | `revision: "<tag>"` in place of `side` | The named vetter's revision was right. |
+| `vetters: ["<tag>", …]` in place of `side` | The named vetters' verdicts were right, as a round winner that lists them says. |
 
 **Writes.** `RoundOutput` writes the settled findings as `in-progress` before later phases, then
 replaces the entry with its final state. The writer checks the whole object and publishes a

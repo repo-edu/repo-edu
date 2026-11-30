@@ -179,7 +179,8 @@ type DisprovedBase = {
   readonly auditor: ModelIdentity
   /**
    * The table for this ruling: ruler winners when the winner changed, vetter
-   * verdicts when the finding stood as written, otherwise auditor findings.
+   * verdicts when the finding stood as written, otherwise auditor findings. A
+   * list that names a vetter that accepted says the finding stood.
    */
   readonly claim: RulingParty["role"]
   /** In the order auditor, vetters in panel order, ruler. */
@@ -436,8 +437,15 @@ type LaterRuling = {
   readonly outcome: RoundFinding["outcome"] | "disproved"
   readonly finalTier: RoundFinding["tier"] | null
   readonly proof: WinnerProof
+  /** Whether the ruling says the finding was wrong. */
+  readonly findingWrong: boolean
 }
 
+/**
+ * The outcome, final tier and proof of one attached later ruling. A list of
+ * vetters is read as a round's winner list: it names who was right and leaves
+ * the outcome and final tier as the round recorded them.
+ */
 function resolveLaterRuling(
   entry: Extract<DisprovedFinding, { target: string }>,
   finding: RoundFinding,
@@ -449,13 +457,22 @@ function resolveLaterRuling(
       outcome: "kept",
       finalTier: revision.revisedTier ?? tier,
       proof: winnerProof([revision.vet], reviews),
+      findingWrong: false,
     }
   }
+  if ("vetters" in entry)
+    return {
+      outcome: finding.outcome,
+      finalTier: finding.finalTier,
+      proof: winnerProof(entry.vetters, reviews),
+      findingWrong: false,
+    }
   if (entry.side === "vet")
     return {
       outcome: "kept",
       finalTier: tier,
       proof: winnerProof("report", reviews),
+      findingWrong: false,
     }
   const drops = reviews
     .filter((review) => review.verdict === "drop")
@@ -464,13 +481,14 @@ function resolveLaterRuling(
     outcome: finding.outcome === "kept" ? "disproved" : finding.outcome,
     finalTier: null,
     proof: winnerProof(drops.length === 0 ? "neither" : drops, reviews),
+    findingWrong: true,
   }
 }
 
 /**
  * Who the later ruling proved right or wrong. A vetter without a verdict
- * took no part. A vetter that sent a disproved finding to
- * the user took no side either, so it is on neither.
+ * took no part. A vetter that sent a finding ruled wrong to the user took no
+ * side either, so it is on neither.
  */
 function laterRulingParties(
   later: LaterRuling,
@@ -488,8 +506,7 @@ function laterRulingParties(
   })
   const vets = judgedVets(round, finding)
   for (const { review, identity } of vets) {
-    if (later.outcome !== "kept" && review.verdict === "needs-user-ruling")
-      continue
+    if (later.findingWrong && review.verdict === "needs-user-ruling") continue
     const proved = later.proof.proves(review)
     ;(proved ? right : wrong).push({
       role: "vetter",

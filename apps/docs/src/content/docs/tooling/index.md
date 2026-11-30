@@ -52,7 +52,7 @@ The [glossary](/repo-edu/tooling/glossary/) defines every word of the rounds and
 | I want to check work outside a plan | [`pnpm audit-round round-commits <commits>`](/repo-edu/tooling/runner-round/) | A series over the named commits and any fixes it lands |
 | I want to check a round's trajectory | [`/watch [stem\|commit]`](/repo-edu/tooling/watch/) | A grounded green, amber or red judgement; you decide the response |
 | I want to compare the recorded auditors, vetters and coders | [`pnpm audit-round models`](/repo-edu/tooling/models/) | Auditor and vetter comparisons, vetter times, later rulings and a coder recommendation when the records clearly support one. Add `--winners` to see who won each ruling. |
-| I want to record a later ruling on an audit finding | [`pnpm audit-round disprove ...`](/repo-edu/tooling/disprove/) | Record whether the finding was wrong, stood as written or needed one vetter's revision |
+| I want to record a later ruling on an audit finding | [`pnpm audit-round disprove ...`](/repo-edu/tooling/disprove/) | Record whether the finding was wrong, stood as written or needed one vetter's revision, or which vetters were right |
 
 ### Implementation
 

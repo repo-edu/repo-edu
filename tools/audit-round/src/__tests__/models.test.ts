@@ -2887,6 +2887,128 @@ test("one winning revision supplies the grade for auditor and coder counts and t
   }
 })
 
+test("a later ruling that names vetters credits them as a round's winner list and keeps the round's outcome and tier", async (t) => {
+  const f = await modelFixture(t)
+  const { alpha, beta, gamma } = panelVets
+  const path = join(f.roundRoot, "both-plan-rounds.json")
+  writeRoundData(path, {
+    ...round(
+      "both-plan-audit",
+      1,
+      "2026-11-01T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-alpha"),
+        chosenBy: "settings",
+      },
+      panelSettings([alpha, beta, gamma]),
+      [phase("audit", "claude", "audit-alpha", 60_000), alpha, beta, gamma],
+      [{ repository: "plan", sha: "a".repeat(40) }],
+      [
+        ruledFinding(
+          1,
+          "two grades",
+          "C",
+          [
+            review("atl", "accept"),
+            review("obl", "revise", { revisedTier: "A" }),
+            review("abm", "accept"),
+          ],
+          { winner: ["atl"], reason: "Grade C holds." },
+        ),
+        {
+          ...ruledFinding(
+            2,
+            "revise and drop",
+            "B",
+            [
+              review("atl", "revise", { revisedTier: "C" }),
+              review("obl", "drop"),
+              review("abm", "needs-user-ruling"),
+            ],
+            { winner: ["atl"], reason: "The revision holds." },
+          ),
+          finalTier: "C",
+        },
+      ],
+    ),
+    phase: "detailing",
+    settling: "",
+  })
+  const later = {
+    target: "both-plan-audit",
+    round: 1,
+    date: "2026-11-03",
+    vetters: ["atl", "obl"],
+  }
+  writeDisprovedFinding(path, {
+    ...later,
+    finding: 1,
+    reason: "Two doctrine texts gave two grades.",
+  })
+  writeDisprovedFinding(path, {
+    ...later,
+    finding: 2,
+    reason: "Both corrections held.",
+  })
+
+  const evidence = await readModelEvidence(f.runtime)
+  // The round kept finding 1 at C and landed finding 2 at C, below its A/B range.
+  assert.deepEqual(
+    evidence.auditors.get(JSON.stringify(["audit-alpha", "low"]))?.samples[0]
+      ?.counts,
+    {
+      "A/B": { kept: 0, downgraded: 1, dropped: 0, disproved: 0 },
+      C: { kept: 1, downgraded: 0, dropped: 0, disproved: 0 },
+    },
+  )
+
+  const report = await modelsReport(f.runtime, testSettings, { winners: true })
+  assert.equal(
+    report
+      .split("## Planning vetter pairs, A/B findings\n\n")[1]
+      .split("\n\n## Planning vetter pairs, C findings")[0],
+    [
+      "| Vetter 1 | Vetter 2 | Shared A/B findings | Ruled splits | Split: vetter 1 right | Split: vetter 2 right | Split: both right | Split: neither right |",
+      "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| vet-alpha low | vet-beta low | 2 | 2 | 0 | 0 | 2 | 0 |",
+      "| vet-alpha low | vet-gamma medium | 2 | 1 | 1 | 0 | 0 | 0 |",
+      "| vet-beta low | vet-gamma medium | 2 | 2 | 1 | 0 | 1 | 0 |",
+    ].join("\n"),
+  )
+  assert.ok(
+    report.includes(
+      "**Disproved** auditor audit-alpha low; vetter vet-alpha low; vetter vet-gamma medium **Winning** auditor audit-alpha low; vetter vet-alpha low; vetter vet-beta low; vetter vet-gamma medium",
+    ),
+  )
+  assert.ok(
+    report.includes(
+      "**Disproved** vetter vet-alpha low **Winning** vetter vet-alpha low; vetter vet-beta low",
+    ),
+  )
+  assert.equal(
+    report.split("## Later rulings\n\n")[1],
+    [
+      "### Planning auditor findings",
+      "",
+      "| # | Date | Plan and round | Finding | Tier | Wrong | Right | Reason |",
+      "| ---: | --- | --- | --- | --- | --- | --- | --- |",
+      "| 1 | 2026-11-03 | both; both-plan-audit round 1 | #2 revise and drop | B | auditor audit-alpha low; vetter vet-gamma medium (needs-user-ruling) | vetter vet-alpha low (revise); vetter vet-beta low (drop) | Both corrections held. |",
+      "",
+      "1. Both corrections held.",
+      "",
+      "### Planning vetter verdicts",
+      "",
+      "| # | Date | Plan and round | Finding | Tier | Wrong | Right | Reason |",
+      "| ---: | --- | --- | --- | --- | --- | --- | --- |",
+      "| 2 | 2026-11-03 | both; both-plan-audit round 1 | #1 two grades | C | — | auditor audit-alpha low; vetter vet-alpha low (accept); vetter vet-beta low (revise); vetter vet-gamma medium (accept) | Two doctrine texts gave two grades. |",
+      "",
+      "2. Two doctrine texts gave two grades.",
+      "",
+    ].join("\n"),
+  )
+})
+
 test("an active plan remains excluded without a step count", async (t) => {
   const f = await modelFixture(t)
   const audit = await commit(
