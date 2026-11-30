@@ -54,6 +54,7 @@ Standing sources replace the plan:
 - Repo Edu: `CLAUDE.md` of each touched package, `../plan/BOUNDARIES.md`,
   `../plan/GROWTH-PATTERNS.md` and `tools/architecture-check/src/area-model.json`.
 - Plan repo: `../plan/CLAUDE.md`, `../plan/.agents/references/planning-rules.md`,
+  `../plan/.agents/references/plan-changes.md`,
   `.agents/references/round-protocol.md`, `.agents/references/round-review.md`,
   `.agents/references/implementation-protocol.md`,
   `.agents/references/subject-grammar.md`, `../plan/BOUNDARIES.md`,

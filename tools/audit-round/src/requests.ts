@@ -253,7 +253,7 @@ export function rulerSourceRequest(
   missed: readonly string[],
 ): string {
   return `${phaseOpening(input, "resumed")}
-Your ruler report names sources this session did not open: ${missed.map((source) => `\`${source}\``).join(", ")}. Open each one now with a tool call that holds that name as written: a file read by its absolute path, or a command that holds the path or the commit's six characters, as the shared protocol's Ruler duties require. Judge again from what you read. Return the complete result again under the supplied schema. The runner uses the new result, and a second miss fails the round.
+Your ruler report names sources this session did not open: ${missed.map((source) => `\`${source}\``).join(", ")}. Open each one now with a tool call that holds that name as written: a file read by its absolute path, or a command that holds the path or the commit's six characters, as the round review protocol's Ruler duties require. Judge again from what you read. Return the complete result again under the supplied schema. The runner uses the new result, and a second miss fails the round.
 ${runnerResultRule(input.repoEduRoot)}`
 }
 
