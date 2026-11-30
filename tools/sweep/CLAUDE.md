@@ -38,11 +38,13 @@ These terms belong to the sweep tool alone.
 - `queue`: print the refactor backlog biggest first. Each entry shows
   `path (<line count> lines)` followed by its indented reason, with a blank
   line between entries.
-- `done <path>`: drop every backlog entry for a path.
+- `done <path>`: drop every backlog entry for a path. It does not check the
+  source inventory, so a deleted or renamed file can still be cleared.
 - `done --plan <stem>`: drop every row whose reason is exactly
-  `planned in <stem>` from the working backlog. It stages the same deletion
-  against the `HEAD` backlog without staging any other working backlog change,
-  then reports the dropped paths and whether a committed row was deleted.
+  `planned in <stem>` from the working backlog. It first stages the same
+  deletion against the `HEAD` backlog without staging any other working backlog
+  change, so a failed staging leaves the working backlog unchanged. It then
+  reports the dropped paths and whether a committed row was deleted.
 
 The path argument and `--plan` exclude each other. A plan stem is its filename
 without `.md` or `-widen`; the reason stays valid when a widening plan settles.
@@ -52,12 +54,13 @@ without `.md` or `-widen`; the reason stays valid when a widening plan settles.
 `src/sweep-store.ts` owns two tab-separated files with different lifetimes.
 Both stay out of the source inventory.
 
-- `tools/sweep/skip-cache.tsv` is gitignored and holds ok verdicts, one row per
-  `hash<TAB>path`.
-- `tools/sweep/refactor-backlog.tsv` is committed in Repo Edu and holds flag
-  verdicts, one row per
-  `lines<TAB>path<TAB>reason<TAB>hash`. The line count and hash capture the file
-  at flag time; `queue` reports its current line count.
+- `tools/sweep/skip-cache.tsv` holds ok verdicts, one row per `hash<TAB>path`.
+  It is gitignored because it churns on every edit and costs only machine time
+  to rebuild.
+- `tools/sweep/refactor-backlog.tsv` holds flag verdicts, one row per
+  `lines<TAB>path<TAB>reason<TAB>hash`. It is committed in Repo Edu because its
+  reasons are durable work. The line count and hash capture the file at flag
+  time; `queue` reports its current line count.
 
 Either file may be absent before its first verdict; a missing file reads as an
 empty list. The skip cache is append-only, one new row per ok verdict. The

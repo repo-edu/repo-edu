@@ -155,15 +155,6 @@ export default defineConfig({
                     { label: "pnpm audit-round close", slug: "tooling/runner-close" },
                     { label: "pnpm audit-round split", slug: "tooling/split" },
                     { label: "pnpm audit-round plan", slug: "tooling/plan" },
-                    {
-                      label: "pnpm audit-round:contract",
-                      slug: "tooling/audit-round-contract",
-                    },
-                    { label: "pnpm sweep", link: "/tooling/sweep/#next" },
-                    { label: "pnpm sweep ok", link: "/tooling/sweep/#ok" },
-                    { label: "pnpm sweep flag", link: "/tooling/sweep/#flag" },
-                    { label: "pnpm sweep queue", link: "/tooling/sweep/#queue" },
-                    { label: "pnpm sweep done", link: "/tooling/sweep/#done" },
                   ],
                 },
                 {

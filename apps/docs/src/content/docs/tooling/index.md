@@ -99,8 +99,7 @@ For a hand-run commit, **Commit Model Record** in Repo Edu's `CLAUDE.md` links t
 lookup for each app. Antigravity finds the settings in the current conversation's latest planner
 response. Run `pnpm check-links` from either checkout to check installed links, including
 `~/.gemini/AGENTS.md`, the skills configuration and the `agy` settings. The search skips
-conversation directories named `brain`. After adding, moving or removing a Repo Edu `CLAUDE.md`, run
-`node scripts/claude2assistants.mjs` from that root to refresh the local rule links.
+conversation directories named `brain`.
 
 ## What owns this page?
 

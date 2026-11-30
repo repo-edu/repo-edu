@@ -441,7 +441,8 @@ read no settings and write no file.
 `pnpm audit-round:contract [claude|codex|gemini|all]` records all three assistants by default.
 To refresh Gemini alone, run `pnpm audit-round:contract gemini` from the Repo Edu root in
 your shell. The recorder uses the same assistant invocation and output code as a round, with a probe
-prompt on the built-in default selection.
+prompt on the built-in default selection. Run it when an assistant release changes the event
+stream the runner reads.
 
 - It requires successful and deliberately failed shell calls before replacing any selected
   fixtures.
