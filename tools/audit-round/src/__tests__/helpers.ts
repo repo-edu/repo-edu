@@ -122,7 +122,7 @@ const recordedEvents = async (name: string) =>
  * The model and effort each recorded session reports, which a round's record
  * carries whatever its settings asked for. Reading them from the recordings
  * keeps every expectation true after the contract is re-recorded under
- * another CLI configuration.
+ * another assistant configuration.
  */
 export const recordedSelections = {
   claude: selectionSchema.parse(

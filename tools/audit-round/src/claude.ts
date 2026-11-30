@@ -1,5 +1,9 @@
 import { z } from "zod"
-import { type CliRuntime, readCliLines, withCliProcess } from "./cli-process.js"
+import {
+  type ProcessRuntime,
+  readProcessLines,
+  withAssistantProcess,
+} from "./assistant-process.js"
 import {
   type AssistantEvent,
   eventSchema,
@@ -138,8 +142,8 @@ export function decodeClaude(record: unknown): AssistantEvent[] {
     case "result": {
       // Print mode emits one result per turn. A background task or subagent
       // wakes the session for a further turn, so a session yields several.
-      // While a subagent is pending the CLI defers the results and flushes
-      // them at exit, closing with an empty result of no turns.
+      // While a subagent is pending the assistant process defers the results
+      // and flushes them at exit, closing with an empty result of no turns.
       const result = z
         .object({
           is_error: z.boolean(),
@@ -191,23 +195,23 @@ export function decodeClaude(record: unknown): AssistantEvent[] {
 
 /**
  * The release Claude runs for a model name. A family alias such as `opus`
- * names whichever release is current, so only the CLI can answer. The lookup
+ * names whichever release is current, so only the assistant can answer. The lookup
  * names the model alone and starts no LLM turn.
  */
 export async function resolveClaudeModel(
-  runtime: CliRuntime,
+  runtime: ProcessRuntime,
   diagnostic: (text: string) => Promise<void>,
   model: string,
 ): Promise<string> {
   const request: ModelRequest = { model: { value: model }, effort: null }
   let selection: ModelSelection | undefined
-  await withCliProcess(
+  await withAssistantProcess(
     runtime,
     "claude",
     [...claudeArguments([], null, request), "--no-session-persistence"],
     `${JSON.stringify(claudeSettingsRequest)}\n`,
     async (child) => {
-      await readCliLines(child, "stdout", async (line) => {
+      await readProcessLines(child, "stdout", async (line) => {
         for (const event of decodeClaude(JSON.parse(line))) {
           if (event.type === "model") selection = event.selection
         }

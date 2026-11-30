@@ -48,7 +48,10 @@ export function phaseText(
   }
 }
 
-/** The selection a phase's settings named, before the CLI resolved any alias. */
+/**
+ * The selection a phase's settings named, before the assistant resolved any
+ * alias.
+ */
 export function pinnedSelection({
   model,
   effort,
@@ -57,8 +60,8 @@ export function pinnedSelection({
 }
 
 /**
- * What a phase requests before its own CLI reports the applied selection. A
- * named model reads as the release its CLI resolved it to at startup.
+ * What a phase requests before its own assistant reports the applied selection. A
+ * named model reads as the release its assistant resolved it to at startup.
  */
 export function phaseSelection(
   { model, effort }: PinnedModel,
@@ -175,7 +178,7 @@ export function capabilityTag(
 }
 
 /**
- * The tag a reported selection reads as. A CLI may report an effort outside
+ * The tag a reported selection reads as. An assistant may report an effort outside
  * the four the tag can spell, which is the one case with nothing to write;
  * the commit body carries the exact model either way.
  */

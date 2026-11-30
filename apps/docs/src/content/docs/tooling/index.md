@@ -95,11 +95,11 @@ Antigravity reads the plan checkout's `home/agents/skills/` folder through
 `~/.agents/skills/`. In both apps, type the command explicitly to start `close`, `ruling`,
 `simple`, `sweep` or `watch`.
 
-For a hand-run commit, **Commit Model Record** in Repo Edu's `CLAUDE.md` links the model and
-effort lookup for each app. Antigravity finds the settings in the current conversation's latest
-planner response. Run `pnpm check-links` from either checkout to check installed links, including
-`~/.gemini/AGENTS.md`, the skills configuration and CLI settings. The search skips conversation
-directories named `brain`. After adding, moving or removing a Repo Edu `CLAUDE.md`, run
+For a hand-run commit, **Commit Model Record** in Repo Edu's `CLAUDE.md` links the model and effort
+lookup for each app. Antigravity finds the settings in the current conversation's latest planner
+response. Run `pnpm check-links` from either checkout to check installed links, including
+`~/.gemini/AGENTS.md`, the skills configuration and the `agy` settings. The search skips
+conversation directories named `brain`. After adding, moving or removing a Repo Edu `CLAUDE.md`, run
 `node scripts/claude2assistants.mjs` from that root to refresh the local rule links.
 
 ## What owns this page?

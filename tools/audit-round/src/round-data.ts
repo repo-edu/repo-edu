@@ -249,7 +249,7 @@ const phaseMeasurement = {
   model: z.string().min(1),
   effort: z.string().min(1).nullable(),
   /**
-   * The selection the settings named, before the CLI resolved any alias.
+   * The selection the settings named, before the assistant resolved any alias.
    * Entries written before it was recorded carry none.
    */
   launched: modelSelection.optional(),
@@ -300,9 +300,10 @@ const commonRoundData = z.strictObject({
     chosenBy: z.enum(["settings", "--first", "--auditor", "command-line"]),
     /**
      * The selection the audit launched on, with its alias resolved at startup.
-     * The series rules match it against each listed auditor, because the CLI may report
-     * another model or effort than it was asked for. Entries written before it
-     * was recorded carry none and match by the reported selection.
+     * The series rules match it against each listed auditor, because the
+     * assistant may report another model or effort than it was asked for.
+     * Entries written before it was recorded carry none and match by the
+     * reported selection.
      */
     seat: z.strictObject({ model: z.string().min(1), effort }).optional(),
   }),

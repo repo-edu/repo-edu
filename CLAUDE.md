@@ -91,7 +91,7 @@ repo-edu/
 │   └── integration-tests/         # E2E workflow tests against live Git providers
 └── tools/                         # Workspace tooling (each runs via tsx)
     ├── architecture-check/        # Boundary/architecture lint (pnpm check:architecture)
-    ├── audit-round/               # Implementation-audit rounds and CLI contract recorder
+    ├── audit-round/               # Implementation-audit rounds and assistant contract recorder
     ├── dev-fixture/               # Local seed runner (pnpm dev:fixture)
     ├── file-sizes/                # Tree-style line/file counter (pnpm file-sizes)
     ├── fixture-cli/               # `pnpm fixture` entry into @repo-edu/fixture-engine
@@ -215,9 +215,9 @@ standalone close its tag because that session cannot read its own effort.
 
 ## Commit Model Record
 
-Every tagged commit body opens with the CLI-reported model release and effort, so the log records
-the run without widening the subject. An alias can resolve to another release later.
-The [model record grammar](.agents/references/subject-grammar.md#commit-model-record) gives the
+Every tagged commit body opens with the assistant-reported model release and effort, so the log
+records the run without widening the subject. An alias can resolve to another release later. The
+[model record grammar](.agents/references/subject-grammar.md#commit-model-record) gives the
 single-model, step and round forms.
 
 The runner supplies the committing phase with the round record because only the runner observed

@@ -162,7 +162,7 @@ test("a Claude child of the five reviewing phases keeps its cache for five minut
     assert.deepEqual(result, {
       status: "failed",
       sessionId: "test-session",
-      reason: "CLI ended without a structured phase result",
+      reason: "Assistant process ended without a structured phase result",
     })
   }
   assert.deepEqual(runtime.env, { CLAUDE_CODE_PROMPT_CACHE_TTL: "1h" })
@@ -414,6 +414,23 @@ async function recordedCodexModel(recording: string): Promise<string> {
   return selection.model
 }
 
+/**
+ * The closing notes of the messages Codex recorded before its last one. A new
+ * recording words them anew, so the test reads them instead of copying them.
+ */
+async function recordedCodexEarlyNotes(): Promise<string[]> {
+  return (await recorded("codex.jsonl"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .filter(
+      (event) =>
+        event.type === "item.completed" && event.item.type === "agent_message",
+    )
+    .slice(0, -1)
+    .map((event) => JSON.parse(event.item.text).closingNote)
+}
+
 for (const assistant of ["claude", "codex"] as const) {
   test(`${assistant} saves only completed final report text and retains write failures`, async (t) => {
     const f = await fixture(t)
@@ -490,7 +507,7 @@ for (const assistant of ["claude", "codex"] as const) {
     await f.configure({
       stream: await phaseStream(assistant, finishedFix),
       chunkSize: 73,
-      stderr: "CLI diagnostic\n",
+      stderr: "assistant diagnostic\n",
       usage: { path: usagePath, text: await recorded("codex-rollout.jsonl") },
     })
     const result = await runAssistantPhase(
@@ -533,7 +550,7 @@ for (const assistant of ["claude", "codex"] as const) {
     assert.ok(
       f.feedback.some(
         (event) =>
-          event.type === "diagnostic" && event.text === "CLI diagnostic",
+          event.type === "diagnostic" && event.text === "assistant diagnostic",
       ),
     )
     assert.ok(f.starts[0].prompt.includes("/peer plan/"))
@@ -557,7 +574,7 @@ for (const assistant of ["claude", "codex"] as const) {
           )
           .map((event) => (event.type === "text" ? event.text : event.type)),
         [
-          "I’m running the two probe commands in the requested order. The second failure will be left as the intended result.",
+          ...(await recordedCodexEarlyNotes()),
           "tool",
           "tool",
           finishedFix.closingNote,
@@ -727,7 +744,7 @@ for (const assistant of ["claude", "codex"] as const) {
     })
   }
 
-  test(`${assistant} preserves a resumed identity when the CLI fails before reporting it`, async (t) => {
+  test(`${assistant} preserves a resumed identity when the assistant fails before reporting it`, async (t) => {
     const f = await fixture(t, { exitCode: 7 })
     await writeFile(join(f.root, "rollout-prior-session.jsonl"), "old data\n")
     const result = await runAssistantPhase(
@@ -1076,7 +1093,7 @@ test("a rejected required final write fails after the child has ended", async (t
   assert.equal(f.releases(), 1)
 })
 
-test("cancellation stops and awaits an active CLI", async (t) => {
+test("cancellation stops and awaits an active assistant process", async (t) => {
   const f = await fixture(t, {
     stream: '{"type":"thread.started","thread_id":"test-session"}\n',
     wait: true,

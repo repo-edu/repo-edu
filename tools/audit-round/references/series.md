@@ -67,7 +67,7 @@ evidence for the decision:
 - A retained real-bug round takes its event time from its latest landed record commit, so an
   overlapping audit that started before the fix is not current.
 - A read belongs to the listed auditor whose selection its audit launched on, as the round data
-  records it, because a CLI may report another model or effort than it was asked for.
+  records it, because an assistant may report another model or effort than it was asked for.
 
 The answer follows from that evidence:
 

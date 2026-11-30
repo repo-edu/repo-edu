@@ -13,8 +13,8 @@ export const selectionSchema = z.object({
 export type ModelSelection = z.infer<typeof selectionSchema>
 
 /**
- * The release each model name the settings may pin resolves to, as the CLI
- * answered at startup. A name the CLI was not asked about runs as written.
+ * The release each model name the settings may pin resolves to, as the assistant
+ * answered at startup. A name the assistant was not asked about runs as written.
  */
 export type ModelReleases = ReadonlyMap<string, string>
 
@@ -28,7 +28,7 @@ export type Feedback =
   | { readonly type: "diagnostic"; readonly text: string }
   | {
       readonly type: "tokens"
-      /** Each CLI reports the session's latest running total. */
+      /** Each assistant reports the session's latest running total. */
       readonly update:
         | {
             readonly kind: "models"

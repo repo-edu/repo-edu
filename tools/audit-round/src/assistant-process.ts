@@ -14,7 +14,7 @@ export const assistantExecutables: Record<Assistant, string> = {
  */
 export const stopSignals = ["SIGINT", "SIGHUP", "SIGTERM"] as const
 
-export type CliRuntime = {
+export type ProcessRuntime = {
   readonly cwd: string
   readonly executables?: Partial<
     Record<
@@ -46,7 +46,7 @@ export type CliRuntime = {
  * override any inherited ones, so a phase records the round that ran rather
  * than whatever started it.
  */
-function environment(runtime: CliRuntime) {
+function environment(runtime: ProcessRuntime) {
   const stamps = runtime.commit?.()
   const admission = {
     COMMIT_OPEN_CONTESTS: (runtime.openContests ?? []).join(","),
@@ -65,8 +65,8 @@ function environment(runtime: CliRuntime) {
 }
 
 /** The assistant's executable and arguments, as the runtime configures them. */
-export function cliCommand(
-  runtime: CliRuntime,
+export function assistantCommand(
+  runtime: ProcessRuntime,
   assistant: Assistant,
   args: readonly string[],
 ) {
@@ -78,12 +78,12 @@ export function cliCommand(
 }
 
 function launch(
-  runtime: CliRuntime,
+  runtime: ProcessRuntime,
   assistant: Assistant,
   args: readonly string[],
   input?: string,
 ) {
-  const invocation = cliCommand(runtime, assistant, args)
+  const invocation = assistantCommand(runtime, assistant, args)
   return execa(invocation.file, invocation.args, {
     cwd: runtime.cwd,
     env: environment(runtime),
@@ -95,10 +95,10 @@ function launch(
   })
 }
 
-export type CliProcess = ReturnType<typeof launch>
+export type AssistantProcess = ReturnType<typeof launch>
 
-export async function readCliLines(
-  child: CliProcess,
+export async function readProcessLines(
+  child: AssistantProcess,
   from: "stdout" | "stderr",
   consume: (line: string) => Promise<void>,
 ): Promise<void> {
@@ -114,12 +114,12 @@ export async function readCliLines(
 }
 
 /** Owns a child through stream consumption, cancellation and final settlement. */
-export async function withCliProcess<T>(
-  runtime: CliRuntime,
+export async function withAssistantProcess<T>(
+  runtime: ProcessRuntime,
   assistant: Assistant,
   args: readonly string[],
   input: string | undefined,
-  consume: (child: CliProcess) => Promise<T>,
+  consume: (child: AssistantProcess) => Promise<T>,
   diagnostic: (text: string) => Promise<void>,
 ): Promise<T> {
   const interruption = new AbortController()
@@ -128,19 +128,20 @@ export async function withCliProcess<T>(
       ? interruption.signal
       : AbortSignal.any([interruption.signal, runtime.signal])
   const child = launch({ ...runtime, signal }, assistant, args, input)
-  // The CLI shares the terminal's process group, so Ctrl-C and a closed
-  // terminal reach it too; cancellation prevents further work even when that
-  // CLI handles the signal and exits with a successful code.
+  // The assistant process shares the terminal's process group, so Ctrl-C and
+  // a closed terminal reach it too; cancellation prevents further work even
+  // when that process handles the signal and exits with a successful code.
   const interrupt = () => interruption.abort()
   for (const stop of stopSignals) process.on(stop, interrupt)
   const work = consume(child)
-  const stderr = readCliLines(child, "stderr", diagnostic)
+  const stderr = readProcessLines(child, "stderr", diagnostic)
   try {
     const [value, , result] = await Promise.all([work, stderr, child])
     if (result.failed) throw result
     return value
   } finally {
-    // A consumer failure must not leave the CLI running or readers unobserved.
+    // A consumer failure must not leave the assistant process running or
+    // readers unobserved.
     child.kill()
     await Promise.allSettled([work, stderr, child])
     for (const stop of stopSignals) process.off(stop, interrupt)

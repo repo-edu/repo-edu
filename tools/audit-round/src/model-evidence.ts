@@ -1133,7 +1133,7 @@ async function readArchivedPlanSteps(
 
 /**
  * The ready marker records the launched selection, which may be a family
- * alias such as `opus`, while every step record names the release the CLI
+ * alias such as `opus`, while every step record names the release the assistant
  * reported. The read-out performs no release lookup, so it matches the
  * assignment on assistant and effort and leaves the release to the records.
  */

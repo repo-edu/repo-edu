@@ -11,7 +11,7 @@ the `model` the API reported inside its `message`. The latest one records the
 current turn's settings, including changes the user made during the session.
 The desktop app also exports `CLAUDE_EFFORT`, and the `get_session` tool of
 the desktop app's session server answers `self` with the same two fields, but
-the transcript is the record both the desktop app and the terminal CLI write.
+the transcript is the record both the desktop app and the terminal program write.
 
 This lookup prints only those two fields, without loading conversation text
 into the session's context:

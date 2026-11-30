@@ -1006,7 +1006,7 @@ test("the settings header names what set each phase's model and effort", async (
       "rebut    codex   gpt-6-astra     extra high  --first",
     ],
   )
-  // A family alias reads as the release the CLI resolved it to.
+  // A family alias reads as the release the assistant resolved it to.
   assert.deepEqual(
     (
       await header(

@@ -4,7 +4,7 @@ import { join as shellJoin } from "shellwords"
 import { VFile } from "vfile"
 import { matter } from "vfile-matter"
 import { z } from "zod"
-import { assistantExecutables } from "./cli-process.js"
+import { assistantExecutables } from "./assistant-process.js"
 import { additionalDirectories } from "./context.js"
 import type {
   AssistantTurnInput,
@@ -22,7 +22,7 @@ export const claudeSettingsRequest = {
 } as const
 
 /**
- * What a CLI is told to run on. What named each field stays with the round. A
+ * What an assistant is told to run on. What named each field stays with the round. A
  * phase names both fields; only a release lookup names the model alone.
  */
 export type ModelRequest = {

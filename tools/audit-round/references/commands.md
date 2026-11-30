@@ -53,7 +53,7 @@ marker retains its coder when defaults change. The runner gets its model selecti
 `strengthModels` requires a base model for each assistant and accepts an optional top model.
 The same names classify reported models for capability tags. Gemini's vendor letter is `g`.
 Its tracked base is `gemini-4-neon`, so `gbx` selects Neon at extra high effort. A tag requesting
-`t` requires a configured top model. A family alias such as `opus` follows the CLI's current
+`t` requires a configured top model. A family alias such as `opus` follows the assistant's current
 release, while a full model name pins it. The settings header shows the resolved release.
 For `--first` and `--auditor`, an assistant name selects its defaults. A letter tag selects
 the fields it names and takes omitted fields from those defaults. Each entry resolves
@@ -94,10 +94,10 @@ assignment. The implementation audit level has no fixer field.
 
 **Other settings.**
 
-- `close` selects an assistant, model and effort outside either audit level. Model and effort
-  may take `default`. A named model must suit its CLI. A null close or the obsolete `planning`,
-  `implementation` or `phases` levels are invalid. Rewrite the file or delete it to regenerate
-  the defaults.
+- `close` selects an assistant, model and effort outside either audit level. Model and effort may
+  take `default`. A named model must suit its assistant. A null close or the obsolete `planning`,
+  `implementation` or `phases` levels are invalid. Rewrite the file or delete it to regenerate the
+  defaults.
 - `split.designers` is a non-empty list that allows repeated selections, each with a density
   of `normal` (the default) or `coarse`. Tracked settings use normal for Codex and coarse for
   Claude. `split.picker` selects one fresh session, Claude by default.
@@ -438,7 +438,7 @@ read no settings and write no file.
 
 ## Contract recorder
 
-`pnpm audit-round:contract [claude|codex|gemini|all]` records all three CLIs by default.
+`pnpm audit-round:contract [claude|codex|gemini|all]` records all three assistants by default.
 To refresh Gemini alone, run `pnpm audit-round:contract gemini` from the Repo Edu root in
 your shell. The recorder uses the same invocation and output code as a round, with a probe
 prompt on the built-in default selection.
@@ -451,6 +451,6 @@ prompt on the built-in default selection.
 - Both probes use the fix schema and require a valid structured result. The Claude recording also
   keeps a finished turn without the object before its final turn.
 - For Gemini the recorder keeps the session ID and model, tool and response events and the
-  final result with usage. It saves the fresh and resumed streams, the CLI version and the
+  final result with usage. It saves the fresh and resumed streams, the assistant version and the
   shared recording date.
 - It invokes no workflow and refreshes only this package's recordings.

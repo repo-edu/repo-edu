@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process"
-import { stopSignals } from "./cli-process.js"
+import { stopSignals } from "./assistant-process.js"
 import { runCommand } from "./command.js"
 import { createPager } from "./pager.js"
 import { macRulingDialog } from "./ruling-wait.js"

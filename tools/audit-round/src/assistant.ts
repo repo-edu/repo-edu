@@ -1,8 +1,12 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import {
+  type ProcessRuntime,
+  readProcessLines,
+  withAssistantProcess,
+} from "./assistant-process.js"
 import { decodeClaude } from "./claude.js"
-import { type CliRuntime, readCliLines, withCliProcess } from "./cli-process.js"
 import { decodeCodex, decodeCodexMessage } from "./codex.js"
 import { CodexSessionReader, codexSessionsRoot } from "./codex-session.js"
 import {
@@ -30,7 +34,9 @@ import {
 } from "./requests.js"
 import { unopenedSources } from "./ruler-report.js"
 
-export type AssistantRuntime = CliRuntime & { readonly sessionsRoot?: string }
+export type AssistantRuntime = ProcessRuntime & {
+  readonly sessionsRoot?: string
+}
 
 /**
  * The phases whose Claude sessions keep their prompt cache for five minutes
@@ -59,8 +65,8 @@ function decoder(assistant: Assistant) {
 /** The child's environment: the caller's, with the selected phases' cache lifetime. */
 function childEnvironment(
   input: AssistantTurnInput,
-  env: CliRuntime["env"],
-): CliRuntime["env"] {
+  env: ProcessRuntime["env"],
+): ProcessRuntime["env"] {
   return input.assistant === "claude" && fiveMinuteCachePhases.has(input.phase)
     ? { ...env, CLAUDE_CODE_PROMPT_CACHE_TTL: "5m" }
     : env
@@ -130,7 +136,7 @@ export async function runAssistantInvocation(
   const codex = input.assistant === "codex"
   let schemaDirectory: string | undefined
   /**
-   * One CLI process on the session. A session is one or more turns and ends
+   * One assistant process on the session. A session is one or more turns and ends
    * with its process; the response is the last finished turn's text.
    */
   const respond = async (
@@ -142,13 +148,13 @@ export async function runAssistantInvocation(
     let structuredOutput: unknown
     let turns = 0
     const request = phaseRequest(input, sessionId, text, schemaArgument)
-    await withCliProcess(
+    await withAssistantProcess(
       { ...runtime, cwd: input.cwd, env, openContests: openContests(input) },
       input.assistant,
       request.args,
       request.input,
       async (child) => {
-        await readCliLines(child, "stdout", async (line) => {
+        await readProcessLines(child, "stdout", async (line) => {
           if (sessionId !== null) await usage?.read(sessionId, observe)
           const value: unknown = JSON.parse(line)
           const events = decode(value)
@@ -175,7 +181,7 @@ export async function runAssistantInvocation(
             }
             if (event.type === "session") {
               if (sessionId !== null && event.sessionId !== sessionId)
-                throw new Error("CLI reported a different session")
+                throw new Error("Assistant reported a different session")
               sessionId = event.sessionId
             }
             if (event.type === "complete") {
@@ -193,7 +199,9 @@ export async function runAssistantInvocation(
       (diagnostic) => observe({ type: "diagnostic", text: diagnostic }),
     )
     if (turns === 0 || sessionId === null)
-      throw new Error("CLI ended without a completed turn or session identity")
+      throw new Error(
+        "Assistant process ended without a completed turn or session identity",
+      )
     await usage?.read(sessionId, observe, true)
     return {
       sessionId,
@@ -218,7 +226,9 @@ export async function runAssistantInvocation(
       const read = async (message: string) => {
         const ending = await respond(message, schemaArgument, contract)
         if (ending.structuredOutput === undefined)
-          throw new Error("CLI ended without a structured phase result")
+          throw new Error(
+            "Assistant process ended without a structured phase result",
+          )
         await observe({
           type: "structured-result",
           value: ending.structuredOutput,

@@ -424,7 +424,7 @@ test("close of an archived plan finishes its round-data and round-file moves wit
     0,
     [...f.errors, ...f.visible, ...f.status].join("\n"),
   )
-  // Release resolution is the only CLI call; no close session starts.
+  // Release resolution is the only assistant call; no close session starts.
   const sessions = (await f.calls()).filter(
     (call) =>
       call.args[0] === "exec" ||

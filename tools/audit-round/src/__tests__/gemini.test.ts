@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { assistantExecutables, cliCommand } from "../cli-process.js"
+import { assistantCommand, assistantExecutables } from "../assistant-process.js"
 import { decodeGemini } from "../gemini.js"
 import { toolInputText } from "../output-format.js"
 import { unopenedSources } from "../ruler-report.js"
@@ -18,7 +18,7 @@ function result(payload: Record<string, unknown>) {
 
 test("the executable table names agy and the runtime can override a command", () => {
   assert.equal(assistantExecutables.gemini, "agy")
-  assert.deepEqual(cliCommand({ cwd: "." }, "codex", ["--version"]), {
+  assert.deepEqual(assistantCommand({ cwd: "." }, "codex", ["--version"]), {
     file: "codex",
     args: ["--version"],
   })
@@ -26,7 +26,7 @@ test("the executable table names agy and the runtime can override a command", ()
     cwd: ".",
     executables: { codex: { file: "fixture", args: ["codex"] } },
   }
-  assert.deepEqual(cliCommand(runtime, "codex", ["--version"]), {
+  assert.deepEqual(assistantCommand(runtime, "codex", ["--version"]), {
     file: "fixture",
     args: ["codex", "--version"],
   })

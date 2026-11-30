@@ -568,7 +568,7 @@ export class RoundOutput<R extends Run = Run> {
   private readonly active = new Map<string, ActiveSlot>()
   private timer: ReturnType<typeof setInterval> | undefined
   /**
-   * Started phases in order by slot key, with each CLI's applied selection and
+   * Started phases in order by slot key, with each assistant's applied selection and
    * the assistant time the phase took. Before a phase reports, its launch
    * selection lets that child identify itself. Feedback replaces that
    * selection without changing another phase's record. A resumed phase adds

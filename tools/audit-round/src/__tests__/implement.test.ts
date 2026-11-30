@@ -450,7 +450,7 @@ test("a sessionless failure retains no session to resume", async () => {
     runWorker: async () => ({
       status: "failed",
       sessionId: null,
-      reason: "the CLI reported no session",
+      reason: "the assistant reported no session",
     }),
   })
   assert.equal(result.status, "failed")

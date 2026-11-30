@@ -1,6 +1,6 @@
-{"type":"thread.started","thread_id":"01a214c4-634a-7252-8ff3-088466468a14"}
-{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"{\"status\":\"finished\",\"reason\":null,\"closingNote\":\"Running the resumed CLI probe now.\",\"settling\":null}"}}
+{"type":"thread.started","thread_id":"01a22e2d-6b64-7d33-b004-706a8408db98"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"{\"status\":\"finished\",\"reason\":null,\"closingNote\":\"Running the resumed probe exactly as requested.\",\"settling\":null}"}}
 {"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'printf audit-round-resume-probe'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
 {"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'printf audit-round-resume-probe'","aggregated_output":"audit-round-resume-probe","exit_code":0,"status":"completed"}}
-{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"{\"status\":\"finished\",\"reason\":null,\"closingNote\":\"CLI contract probe complete.\",\"settling\":null}"}}
-{"type":"turn.completed","usage":{"input_tokens":159396,"cached_input_tokens":126336,"cache_write_input_tokens":0,"output_tokens":339,"reasoning_output_tokens":0}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"{\"status\":\"finished\",\"reason\":null,\"closingNote\":\"Assistant contract probe complete.\",\"settling\":null}"}}
+{"type":"turn.completed","usage":{"input_tokens":135833,"cached_input_tokens":107776,"cache_write_input_tokens":0,"output_tokens":335,"reasoning_output_tokens":0}}

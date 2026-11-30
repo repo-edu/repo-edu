@@ -2922,7 +2922,7 @@ test("retains a failure before the assistant establishes a session", async () =>
   round.results.audit = {
     status: "failed",
     sessionId: null,
-    reason: "Unable to start the CLI",
+    reason: "Unable to start the assistant",
   }
   const result = await runRound(
     { ...files, plan: "example.md", scope: "1" },

@@ -62,7 +62,7 @@ reported no identity.
 ### Startup
 
 `startup.ts` owns where the `audit-round` cache lives, through `resolveCacheRoot`, and holds its
-update dates. The first startup each day checks all three CLIs before resolving releases,
+update dates. The first startup each day checks all three assistants before resolving releases,
 even when a role uses only one assistant.
 
 - Codex compares its installed version with the standalone installer's release channel before
@@ -71,7 +71,7 @@ even when a role uses only one assistant.
   one. Installer output is retained for failure diagnostics, since its success banner does not
   prove a version change.
 - Claude and Gemini run `claude update` and `agy update` respectively. A failed update,
-  including a missing executable, prints a warning and leaves that CLI due on the next run.
+  including a missing executable, prints a warning and leaves that assistant due on the next run.
 
 Release resolution asks Claude for the release of each model a round's phases may pin, as
 `namedModels` derives them from `roundPhases`, because a family alias names whichever release is
@@ -116,13 +116,13 @@ holds source paths with an omission notice in place of file contents.
 
 A session is one or more turns and ends with its process. Claude's print mode emits one result per
 turn, a background task or subagent wakes the session for a further turn, and while a subagent is
-pending the CLI defers the results and flushes them at exit behind an empty result of no turns.
-The phase's response comes from the last completed turn.
+pending the assistant process defers the results and flushes them at exit behind an empty result of
+no turns. The phase's response comes from the last completed turn.
 
 **Structured results.** Every phase uses Zod to
 send a JSON Schema and validate the result. Claude and Gemini take it inline through
 `--json-schema`. Codex takes it through `--output-schema`, which points at a file that lives
-until the invocation ends. Each CLI receives the schema again on resume. Claude and Gemini
+until the invocation ends. Each assistant receives the schema again on resume. Claude and Gemini
 supply `structured_output` in the final result. Gemini can emit several attempts as text before
 that result arrives. The decoder keeps those JSON objects out of the live prose.
 Codex supplies JSON in its last message. A missing or invalid object fails the phase.
@@ -156,7 +156,7 @@ concurrent vetters and the parent environment never share it.
   minutes or more, so a shorter cache would lose hits inside the session. They keep the caller's
   setting.
 
-### CLI readings
+### Assistant readings
 
 - `claude.ts` reads `modelUsage` from each turn's result. Its input is
   `inputTokens + cacheReadInputTokens + cacheCreationInputTokens`, its cached input is
@@ -178,9 +178,9 @@ concurrent vetters and the parent environment never share it.
 
 ### Child process
 
-`cli-process.ts` owns the child's environment, built on the one the invocation passes it, which
-carries the [Cache lifetime](#cache-lifetime). It stops the child before unwinding a failed line
-consumer, because Execa's iterator return awaits the child. It then awaits all readers and the
+`assistant-process.ts` owns the child's environment, built on the one the invocation passes it,
+which carries the [Cache lifetime](#cache-lifetime). It stops the child before unwinding a failed
+line consumer, because Execa's iterator return awaits the child. It then awaits all readers and the
 process. Process output is never accumulated by Execa. The child's commit stamps are described under
 [Commit hooks](commit-hooks.md#commit-hooks), and its stop signals under
 [Invocation](../CLAUDE.md#invocation).

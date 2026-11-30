@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
-import { stopSignals } from "../cli-process.js"
+import { stopSignals } from "../assistant-process.js"
 import { prepareAssistants, updateClis } from "../startup.js"
 import { testSettings } from "./configured-runner.js"
 import { fixture } from "./helpers.js"
@@ -26,7 +26,7 @@ test("startup finishes daily updates before resolving Claude's model names", asy
     now,
   })
   // Each Claude model the settings may pin reads as the release it resolves
-  // to; neither CLI's own configuration is read.
+  // to; neither assistant's own configuration is read.
   assert.deepEqual(releases, {
     claude: new Map([
       ["opus", "claude-opus-5-5"],
@@ -169,7 +169,7 @@ for (const mode of ["error", "exit", "missing"] as const) {
 }
 
 for (const signal of stopSignals) {
-  test(`${signal} during an update stops startup without attempting the other CLI`, async (t) => {
+  test(`${signal} during an update stops startup without attempting the other assistant`, async (t) => {
     const f = await fixture(t, { updateWait: true })
     await assert.rejects(
       updateClis(

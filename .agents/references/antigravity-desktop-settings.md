@@ -3,7 +3,7 @@
 For a hand-run commit, take the **Artifact Directory Path** or **Conversation
 ID** from the current Antigravity session context. Replace the argument below
 with that value. The path leads straight to the transcript. With an ID, the
-lookup checks the desktop, CLI and IDE conversation directories for that ID.
+lookup checks the desktop, terminal and IDE conversation directories for that ID.
 
 The latest `PLANNER_RESPONSE` records the model used for the turn, including
 its effort suffix. For example, `gemini-4-neon-xhigh` gives the model

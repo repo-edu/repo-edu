@@ -163,7 +163,7 @@ if (scenario.phases !== undefined) {
     result = result[index] ?? result.at(-1)
   }
   if (result !== undefined) {
-    // Use the fixture result for the chosen phase and retain the CLI events
+    // Use the fixture result for the chosen phase and retain the assistant events
     // around it, including session, usage and tool events.
     const lines: string[] = scenario.stream.trimEnd().split("\n")
     const events = lines.map((line) => JSON.parse(line))

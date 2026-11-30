@@ -1575,7 +1575,7 @@ export async function runCommand(
     /**
      * Each round records its own file pair, so a chained run opens one output
      * per round and retires the previous one first. Updates and releases are
-     * read once; later rounds reuse them rather than re-entering the CLI.
+     * read once; later rounds reuse them rather than asking the assistant again.
      */
     const { verbose } = prepared
     const open = (run: Run): RoundOutput => {
@@ -2008,7 +2008,7 @@ export async function runCommand(
       const opened = first ?? series.first
       // The series routes among the listed auditors only.
       const pool: readonly AuditorSeat[] = classAuditors.map(listedSeat)
-      // The rules read each round's auditor as the release its CLI resolved,
+      // The rules read each round's auditor as the release its assistant resolved,
       // so the auditor list keeps every listed auditor under that same name.
       const poolAuditors = pool.map((seat) =>
         auditorSetting(seat, releases, settings),

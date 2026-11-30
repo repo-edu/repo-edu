@@ -221,7 +221,7 @@ export function parseAuditor(
 
 /**
  * Which strength a reported model belongs to, or null when it belongs to
- * neither. The table names a family and a CLI reports one release of it, so a
+ * neither. The table names a family and an assistant reports one release of it, so a
  * reported `claude-opus-5` answers to the `opus` entry.
  */
 export function modelStrength(
@@ -261,7 +261,7 @@ export type PinnedField<Value extends string = string> = {
 
 /**
  * What a phase runs on. Every field is named: by the command line, by the
- * phase's own pin or by the assistant's default selection. The CLI's own
+ * phase's own pin or by the assistant's default selection. The assistant's own
  * configuration never enters.
  */
 export type PinnedModel = {

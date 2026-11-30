@@ -24,7 +24,7 @@ export function splitEntries(text: string): string[] {
 
 /**
  * The exact auditor an entry asks the current runner invocation to use. The
- * model reads as the release its CLI resolved at startup, the name the round
+ * model reads as the release its assistant resolved at startup, the name the round
  * data stores, so a queue's ending signal and the automatic series auditor list compare
  * with recorded rounds by that one name.
  */

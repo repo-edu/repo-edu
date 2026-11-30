@@ -14,7 +14,7 @@ import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { z } from "zod"
 import { type AssistantRuntime, runAssistantInvocation } from "./assistant.js"
-import { readCliLines, withCliProcess } from "./cli-process.js"
+import { readProcessLines, withAssistantProcess } from "./assistant-process.js"
 import {
   codexSessionsRoot,
   decodeCodexUsage,
@@ -31,11 +31,11 @@ import { RunClock } from "./run-clock.js"
 import { defaultSettings } from "./settings.js"
 import type { Terminal } from "./terminal.js"
 
-const contractEnding = `Do not read or edit repository files. Return the supplied schema with status finished, reason null, settling null and closingNote "CLI contract probe complete."`
-const contractProbes = `This is a CLI contract recording, not a repository task. Use your shell tool twice, sequentially: first run printf audit-round-probe, then run sh -c "echo audit-round-probe-error >&2; exit 7". The deliberate command failure is the probe, so do not repair anything.`
+const contractEnding = `Do not read or edit repository files. Return the supplied schema with status finished, reason null, settling null and closingNote "Assistant contract probe complete."`
+const contractProbes = `This is an assistant contract recording, not a repository task. Use your shell tool twice, sequentially: first run printf audit-round-probe, then run sh -c "echo audit-round-probe-error >&2; exit 7". The deliberate command failure is the probe, so do not repair anything.`
 /**
  * The Claude probe also ends a turn on a background command, so the recording
- * holds one result per turn as the CLI's print mode emits them.
+ * holds one result per turn as Claude's print mode emits them.
  */
 export function contractPrompt(assistant: Assistant): string {
   switch (assistant) {
@@ -46,7 +46,7 @@ export function contractPrompt(assistant: Assistant): string {
       return `${contractProbes} Then run sleep 2 with your shell tool's background option and end your turn at once with the single sentence: Waiting for the probe sleep. If asked for structured output before the task notification arrives, keep waiting in text. Return the object only after the notification. ${contractEnding}`
   }
 }
-export const contractResumePrompt = `This is the resumed half of a CLI contract recording, not a repository task. Use your shell tool once to run printf audit-round-resume-probe. ${contractEnding}`
+export const contractResumePrompt = `This is the resumed half of an assistant contract recording, not a repository task. Use your shell tool once to run printf audit-round-resume-probe. ${contractEnding}`
 
 /** Keep consumed events while excluding unrelated initialisation and configuration. */
 function selectRecord(
@@ -256,10 +256,10 @@ export async function recordContracts(
       const output = new RoundOutput(
         {
           settings: defaultSettings,
-          name: "CLI contract",
-          title: `CLI contract for ${assistant}`,
+          name: "Assistant contract",
+          title: `Assistant contract for ${assistant}`,
           // The probe never waits for a ruling; the target only names it.
-          target: `cli-contract-${assistant}`,
+          target: `assistant-contract-${assistant}`,
           phases: [{ phase: "fix", assistant, model }],
           releases: { claude: new Map(), codex: new Map(), gemini: new Map() },
           paths: {
@@ -313,7 +313,7 @@ export async function recordContracts(
             assistant,
             model,
             ...context,
-            arguments: ["CLI contract probe"],
+            arguments: ["Assistant contract probe"],
             sessionId: null,
           },
           {
@@ -375,9 +375,9 @@ export async function recordContracts(
             assistant,
             model,
             ...context,
-            arguments: ["CLI contract probe"],
+            arguments: ["Assistant contract probe"],
             sessionId: result.sessionId,
-            rulingReply: "Resume the CLI contract probe.",
+            rulingReply: "Resume the assistant contract probe.",
           },
           {
             text: contractResumePrompt,
@@ -412,13 +412,13 @@ export async function recordContracts(
           )
           files.push("codex-rollout-resume.jsonl")
         }
-        await withCliProcess(
+        await withAssistantProcess(
           runtime,
           assistant,
           ["--version"],
           "",
           async (child) => {
-            await readCliLines(child, "stdout", (line) =>
+            await readProcessLines(child, "stdout", (line) =>
               appendFile(
                 join(scratch, `${assistant}-version.txt`),
                 `${line}\n`,

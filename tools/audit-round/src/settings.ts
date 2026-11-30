@@ -17,7 +17,7 @@ const effort = z.enum(efforts)
 /**
  * A phase or list field either names its own value or says `default`, which
  * reads the assistant's default selection. Null is not a value: a field left
- * unset would be the CLI's choice, which the runner never consults.
+ * unset would be the assistant's choice, which the runner never consults.
  */
 const defaulted = z.literal("default")
 const selection = z.strictObject({

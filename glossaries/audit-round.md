@@ -7,10 +7,25 @@ named in full; bare "report" means any kind.
 
 ## Phases and roles
 
+- **Run**: one execution of a runner command, from its start in a terminal until
+  the runner exits. The `run` time in a status stamp is its assistant time. The
+  `run` command's run takes a plan through every stage it still needs: series,
+  settle, ready, implementation, audit ranges and close.
 - **Phase**: two senses. A round phase is one assistant session or runner
   command (audit, vet, rebuttal, ruler, fix, watch, implementation step, design,
   pick or close). A plan's phase is widening or detailing, shown by its
   filename.
+- **Turn**: one unbroken stretch of work by a session, from a message it
+  receives until it stops and returns. A phase's session normally takes one
+  turn, started by the phase prompt. A later message starts another turn of the
+  same session: the user's reply to a ruling, the runner's return of a ruler to
+  its sources or a report from background work the session started.
+- **Assistant**: Claude, Codex or Gemini, with its installed program (`claude`,
+  `codex` or `agy`). A selection names one.
+- **Assistant process**: one running copy of an assistant's program. The runner
+  starts one for a phase's session and another each time it resumes that
+  session. The runner takes a result only from the last turn of a process that
+  has exited.
 - **Auditor**: the selection running an audit, its session or any entry on the
   auditor list. The auditor never defends its own report; the rebuttal does.
 - **Vet**: the phase in which the panel checks an audit report independently

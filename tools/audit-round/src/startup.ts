@@ -4,8 +4,12 @@ import { join } from "node:path"
 import { ExecaError } from "execa"
 import { compare, valid } from "semver"
 import { z } from "zod"
+import {
+  type ProcessRuntime,
+  readProcessLines,
+  withAssistantProcess,
+} from "./assistant-process.js"
 import { resolveClaudeModel } from "./claude.js"
-import { type CliRuntime, readCliLines, withCliProcess } from "./cli-process.js"
 import { errorMessage, type ModelReleases } from "./feedback.js"
 import { type Assistant, assistants, namedModels } from "./phase.js"
 import type { RoundSettings } from "./settings.js"
@@ -32,17 +36,17 @@ function codexVersion(text: string, prefix: string): string {
 }
 
 async function installedCodexVersion(
-  runtime: CliRuntime,
+  runtime: ProcessRuntime,
   output: StartupOutput,
 ): Promise<string> {
   const lines: string[] = []
-  await withCliProcess(
+  await withAssistantProcess(
     runtime,
     "codex",
     ["--version"],
     "",
     (child) =>
-      readCliLines(child, "stdout", async (line) => {
+      readProcessLines(child, "stdout", async (line) => {
         lines.push(line)
       }),
     output.message,
@@ -50,7 +54,7 @@ async function installedCodexVersion(
   return codexVersion(lines.join("\n").trim(), "codex-cli ")
 }
 
-async function latestCodexVersion(runtime: CliRuntime): Promise<string> {
+async function latestCodexVersion(runtime: ProcessRuntime): Promise<string> {
   try {
     // This is the standalone installer's own latest-release channel.
     const response = await fetch(
@@ -78,7 +82,7 @@ async function latestCodexVersion(runtime: CliRuntime): Promise<string> {
 }
 
 async function updateCodex(
-  runtime: CliRuntime,
+  runtime: ProcessRuntime,
   output: StartupOutput,
 ): Promise<void> {
   const current = await installedCodexVersion(runtime, output)
@@ -99,7 +103,7 @@ async function updateCodex(
 }
 
 async function installCodex(
-  runtime: CliRuntime,
+  runtime: ProcessRuntime,
   output: StartupOutput,
   latest: string,
 ): Promise<string> {
@@ -110,12 +114,12 @@ async function installCodex(
     diagnostics.push(line)
   }
   try {
-    await withCliProcess(
+    await withAssistantProcess(
       runtime,
       "codex",
       ["update"],
       "",
-      (child) => readCliLines(child, "stdout", record),
+      (child) => readProcessLines(child, "stdout", record),
       record,
     )
     const version = await installedCodexVersion(runtime, output)
@@ -135,7 +139,7 @@ async function installCodex(
 }
 
 export async function updateClis(
-  runtime: CliRuntime,
+  runtime: ProcessRuntime,
   output: StartupOutput,
   cacheRoot: string,
   now = () => new Date(),
@@ -163,13 +167,13 @@ export async function updateClis(
     try {
       if (assistant === "codex") await updateCodex(runtime, output)
       else
-        await withCliProcess(
+        await withAssistantProcess(
           runtime,
           assistant,
           ["update"],
           "",
           async (child) => {
-            await readCliLines(child, "stdout", output.message)
+            await readProcessLines(child, "stdout", output.message)
           },
           output.message,
         )
@@ -196,11 +200,11 @@ export async function updateClis(
 }
 
 /**
- * The one `audit-round` cache. It holds the CLI update dates and the watch's
+ * The one `audit-round` cache. It holds the assistant update dates and the watch's
  * own history, so update checks and watches survive a checkout being cleaned.
  */
 export function resolveCacheRoot(
-  runtime: CliRuntime,
+  runtime: ProcessRuntime,
   cacheRoot?: string,
 ): string {
   return (
@@ -215,13 +219,13 @@ export function resolveCacheRoot(
 }
 
 /**
- * Update the CLIs, then resolve each Claude model name the settings may pin
+ * Update the assistants, then resolve each Claude model name the settings may pin
  * to its current release, so the settings header can name what each phase
- * runs on before it starts. No request starts an LLM turn, and no CLI's
+ * runs on before it starts. No request starts an LLM turn, and no assistant's
  * own configuration is read: the settings file names every phase's selection.
  */
 export async function prepareAssistants(
-  runtime: CliRuntime,
+  runtime: ProcessRuntime,
   output: StartupOutput,
   settings: RoundSettings,
   options: { readonly cacheRoot?: string; readonly now?: () => Date } = {},

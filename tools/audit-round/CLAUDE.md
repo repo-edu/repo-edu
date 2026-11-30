@@ -104,7 +104,7 @@ supplies a time value.
 ## Invocation
 
 Run from either checkout. The runner invokes `claude` for Claude, `codex` for Codex and
-`agy` for Gemini. Authenticate the CLIs your selections use. The tracked roles use Claude
+`agy` for Gemini. Authenticate the assistants your selections use. The tracked roles use Claude
 and Codex.
 `context.ts` resolves the installed Repo Edu checkout and its siblings, independently of the
 invoking directory or round kind. The plan checkout's `active/` holds plans and briefs.
@@ -117,7 +117,7 @@ unattended run awake after the display sleeps on battery. The hold ends when the
 A failed start warns once and the command continues. Linux takes no hold.
 
 **Stopping.** Interrupt, hang-up and termination signals abort the run as `Interrupted`.
-`cli-process.ts` cancels the child on those signals because a child sharing the terminal's
+`assistant-process.ts` cancels the child on those signals because a child sharing the terminal's
 process group can exit successfully on them. The round stops its phase process, confirms it
 has gone and records `interrupted`. Failed writes to standard output or error also abort the
 run. Both streams need error listeners for the process lifetime so a closed terminal can still

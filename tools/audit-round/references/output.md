@@ -40,7 +40,7 @@ effort that phase will run on, each in its own aligned column.
 
 - The rows keep the order the round runs its phases in, with the vetters in panel order, so the
   header reads as the round runs. A vetter's row is labelled `vet <tag>`.
-- A pinned model reads as the release its CLI resolved it to at startup, so every row names a
+- A pinned model reads as the release its assistant resolved it to at startup, so every row names a
   release.
 - A phase whose two fields came from different places names both, model first.
 
@@ -81,7 +81,7 @@ also appears under its own transcript heading.
 The output keeps context observations and each started slot's model selection, time, tokens, peak
 context and compaction count.
 
-- A phase starts with its launch selection, then its CLI's model feedback replaces it.
+- A phase starts with its launch selection, then its assistant's model feedback replaces it.
 - Each finished invocation adds its elapsed time to the phase's time.
 - Each assistant's latest session totals replace the earlier reading, so a resumed fix counts each
   token once.
@@ -171,9 +171,9 @@ below differs. Every round phase and the close compare the same way.
 - The notice reads every active and archived plan's checked round data. It compares the reported
   model and effort with the newest earlier reading by the same assistant on the same launched
   selection, whatever phase ran it.
-- The launched selection is what the settings named before the CLI resolved any alias. An alias
-  that now resolves to another release therefore warns, and so does a tool running another release
-  or effort than it did on that selection before.
+- The launched selection is what the settings named before the assistant resolved any alias. An
+  alias that now resolves to another release therefore warns, and so does a tool running another
+  release or effort than it did on that selection before.
 - A changed launched selection is already visible in the settings header, so a coder rotation or an
   edited default is no warning.
 - A first observation, a different assistant and an unchanged reading produce no notice.
