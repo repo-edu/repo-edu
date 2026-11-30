@@ -204,7 +204,9 @@ Yellow flags:
   pricing the machinery under growth pattern 6, not by grading prior rounds.
 - Drift surviving two or more reframes or redesigns: the objective or problem
   class is wrong; question the objective rather than redesigning again. Compare
-  post-reframe runs without merging counts (warn-only; never gates the premise).
+  post-reframe runs without merging counts. This flag warns only and never gates
+  the premise, because trying to falsify a judgement produces noise rather than
+  a converging pass.
 - Decision reversing and re-reversing: insufficient evidence, not misbehaviour.
   Hold the area and gather evidence (codebase, probe or user ruling) instead of
   redesigning or stiffening wording.

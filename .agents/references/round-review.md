@@ -140,11 +140,12 @@ schema:
    user.
 
 The runner verifies every named source by plain-text match against logged tool
-calls (excluding the result-returning call) and supplied whole files. Relative
-paths fail because both repos can share a relative path. One miss returns the
-ruler to open what it missed; a second miss fails the round. Return the result
-under [Runner result](round-protocol.md#runner-result). Without this check, a
-ruler can rule from report quotes without opening sources. Case:
+calls and supplied whole files. It excludes the result-returning call because
+that call repeats every source name. Relative paths fail because both repos can
+share a relative path. One miss returns the ruler to open what it missed; a
+second miss fails the round. Return the result under
+[Runner result](round-protocol.md#runner-result). Without this check, a ruler
+can rule from report quotes without opening sources. Case:
 [`ruler-source-check`](../../../plan/CASES.md#ruler-source-check).
 
 ## Reconciliation
@@ -181,11 +182,11 @@ The ruling chat reads reports and sources and recommends under
 [Answering a ruling](../skills/fix/references/answer.md). A winner is `report`
 (audit finding stands), one or more vetter tags (their verdicts apply) or
 `neither` (no side was right, such as a third correction), with a one-line
-reason stored on the finding; non-panel tags are refused. A choice states what
-the fix does in the user's words, credits no reviewer and is not stored (a
-stopped round re-asks it). A winner may also carry a choice. Agreed revisions or
-drops ask nothing, and an overturned referral reaches the user only via its
-judge.
+reason stored on the finding. Non-panel tags are refused because a stored winner
+must name a verdict on the finding. A choice states what the fix does in the
+user's words, credits no reviewer and is not stored (a stopped round re-asks it).
+A winner may also carry a choice. Agreed revisions or drops ask nothing, and an
+overturned referral reaches the user only via its judge.
 
 The fix receives `contests` (each entry's `winner` and `reason` from ruler or
 user) and `choices` (in the user's words) from its first call. Apply every

@@ -117,8 +117,9 @@ outside the judged set. The plan is the audit's reference and cannot be
 rewritten on disputed points to make the code pass.
 
 Search direction is `excess` (can be shed or simplified) or `missing` (lacked),
-showing whether an artifact is growing or shedding. Pre-token bullets read as
-`missing`.
+showing whether an artifact is growing or shedding. Bullets written before the
+search-direction (`field`) token read as `missing`, because `excess` was not yet
+a search duty then.
 
 Numbered record bullets join round data by finding number, so short titles may
 differ. Every accepted graded concern, D included, gets one numbered bullet; an
@@ -370,7 +371,8 @@ boundary ruling once let a costly mechanism stand (failure entry
 Cross-round scans belong to the automatic-series decision, glance and watch.
 Other phases read history only for a specific finding, prior ruling, rule origin
 or implementation departure, plus required lifecycle, scope discovery and
-handoff lookups.
+handoff lookups. This keeps current-work review separate from series and
+trajectory judgement without withholding evidence a finding needs.
 
 [Handoff](#handoff) owns round handoffs. The phase landing the record writes it,
 and the next audit reads it under the ancestry gate.
@@ -387,8 +389,9 @@ with no writer tag. A round selects handoffs on its chain via
   findings deferred, blocked or deliberately not fixed. Keep briefing not
   visible in the artifact or Git log. The first line names the stem as context.
 - Read: the most recent handoff whose commit is an ancestor of `HEAD` or `HEAD`
-  itself. Absence is normal; non-ancestors belong to paused chains and stay
-  untouched.
+  itself. The check uses ancestry rather than equality so a commit landing
+  between the writing and reading rounds does not strand the handoff. Absence is
+  normal; non-ancestors belong to paused chains and stay untouched.
 - Write: after the round commit lands, or against `HEAD` when nothing lands.
   Never use a constant filename, so ancestry stays verifiable.
 - Keep: never delete a handoff. Loop-close moves it to
