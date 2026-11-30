@@ -1,170 +1,127 @@
 # Implementation round protocol
 
-This reference owns implementation-only rules shared across implementation
-rounds in Repo Edu and the sibling plan repo: judging deviations,
-implementation settlement and shared implementation forms. The
-[shared round protocol](round-protocol.md) owns core finding tiers, severity
-sequences, finding metadata, handoffs and runner results. The
-[round review protocol](round-review.md) owns head drift, vet, rebuttal, ruler
-and reconciliation. Read this file from the Repo Edu checkout; plan-repo
-workflows reach it at
+This reference owns implementation-only rules shared across Repo Edu and the
+plan repo: judging deviations, implementation settlement and shared
+implementation forms. Core rules live in [round-protocol.md](round-protocol.md);
+review and reconciliation live in [round-review.md](round-review.md). Plan-repo
+workflows reach this file at
 `../repo-edu/.agents/references/implementation-protocol.md`.
 
 ## Judging deviations
 
-An implementation audit is not a strict conformance audit. Judge the shipped
-code first. It must be correct and meet the repository's quality standards. A
-departure that responds to a real plan error is correct behaviour. Record it
-as deviated in the coverage table, not as a finding, when the code is right.
+Judge shipped code first for correctness and repository quality, not strict
+plan conformance. A departure fixing a real plan error is right: record it as
+`deviated` in the coverage table, not as a finding.
 
 A missing departure reason is a finding only when it leaves a live instruction
-misleading or an important constraint unexplained. State that concrete
-maintenance problem and repair its live owner without rewriting old commits.
-Read targeted history when intent matters. Code that faithfully followed a
-defective plan into a defect is still a finding. Do not reopen a settled
-decision on taste; require correctness or quality evidence.
+misleading or an important constraint unexplained. State that maintenance
+problem and repair its live owner without rewriting old commits; read targeted
+history when intent matters. Code faithfully following a defective plan into a
+defect is still a finding. Never reopen settled decisions on taste; require
+correctness or quality evidence.
 
 ## Implementation settlement
 
-An implementation round is whole-plan when its range starts at step 1 and ends
-at the current implementation plan's last step. A plan that gains a step makes
-an earlier whole-plan round partial. Settlement is whole-plan rounds on the
-finished code whose severity has stabilised at C or below with no new A, each
-coverage table classifying every row. A clean round is not required. Prior
-audit commits inform those rounds and name fixes to re-verify but never excuse
-a row from inspection.
+A round is whole-plan when its range runs from step 1 through the plan's last
+step (adding a step makes earlier whole-plan rounds partial). Settlement is
+whole-plan rounds on finished code stabilised at C or below with no new A, with
+every coverage row classified. A clean round is not required; prior audit
+commits guide re-verification without excusing inspection.
 
-The watch judges convergence and repeated structural growth; the user owns
-settlement. The final whole-plan round expects an `implemented` marker in every
-repo that hosts a listed step, newer than that repo's newest hosted step. When a
-marker is missing or stale, name it once and continue on the user's word. Later
-rounds do not wait for it.
+The watch judges convergence and structural growth; the user owns settlement.
+Final whole-plan rounds expect an `implemented` marker in every repo hosting a
+listed step, newer than its newest hosted step; if missing or stale, name it
+once and continue on the user's word without blocking later rounds.
 
 Loop-close asks before archiving unless either repo holds a whole-plan
-implementation-audit record newer than the plan's latest step commit. It
-continues only on the user's answer when that record is absent, because close
-is the last point where a missing audit can still be noticed.
-
-Loop-close follows on the user's word through the
-[loop-close workflow](../../../plan/.agents/skills/close/references/workflow.md).
-That workflow writes each repo's closing form under
-[Shared implementation forms](#shared-implementation-forms). Stem
-scans already show every round, so no compiled history belongs in a closing
-body. Commit-scoped rounds use their own series settlement rule.
+implementation-audit record newer than the plan's latest step commit, because
+close is the last point to notice a missing audit. It runs through the
+[loop-close workflow](../../../plan/.agents/skills/close/references/workflow.md)
+and writes each repo's closing form under
+[Shared implementation forms](#shared-implementation-forms), with no compiled
+history because stem scans already show every round. Commit-scoped rounds use
+their own settlement rule.
 
 ## Shared implementation forms
 
-This section owns what the `<stem>/` forms used for plan-related implementation
-work record in both repos. A stem is the current plan filename without `.md` and
-without any `-widen` postfix. The [subject grammar](subject-grammar.md) owns
-the shape of every implementation subject: role spellings, scope forms and slot
-order. Repo Edu's
+This section owns `<stem>/` forms for plan-related implementation work in both
+repos. A stem is the current plan filename without `.md` or `-widen`. See
+[subject-grammar.md](subject-grammar.md) for subject shapes, Repo Edu's
 [Commit Capability Tag](../../CLAUDE.md#commit-capability-tag) and
-[Commit Model Record](../../CLAUDE.md#commit-model-record) own attribution. The
-runner's [Round files](../../tools/audit-round/CLAUDE.md#round-files) rules own
-audit report filenames; a subject scope and an audit report filename need not
-have the same spelling.
+[Commit Model Record](../../CLAUDE.md#commit-model-record) for attribution and
+[Round files](../../tools/audit-round/CLAUDE.md#round-files) for report
+filenames (which need not match subject scope spelling).
 
-A step commit has no severity segment. A severity sequence measures a round:
-the graded findings an audit surfaced. A step lands planned work as designed,
-so a grade on it can only restate the plan rounds that decided the work or the
-kind in its postfix, and a run of steps at the plan's tier would read in the
-trajectory as the same maximum repeating.
+A step commit carries no severity sequence because it lands planned work as
+designed; grading it would only restate plan rounds or kind and show as a
+repeating maximum in the trajectory.
 
-Two roles change files. `impl-<n>` lands one plan step, always a single step per
-commit, and carries a conventional kind and no severity sequence. Its opening
-model record names the reported model, launched effort and active
-implementation time. A step hosted in both repos splits that time at its first
-commit, so its two records do not count work twice.
-`impl-audit-<step scope>` with a severity sequence and a conventional kind lands
-an implementation-audit fix. The subject grammar requires the conventional kind
-on fix commits. The watch workflow owns how it reads these records as trajectory
-evidence.
+File-changing roles:
 
-Empty records and markers carry no conventional kind:
+- `impl-<n>`: one plan step per commit, with conventional kind and no severity
+  sequence. Its opening model record gives reported model, launched effort and
+  active implementation time (split at the first commit when hosted in both
+  repos so work is counted once).
+- `impl-audit-<step scope>` with severity sequence and conventional kind: an
+  implementation-audit fix (read by the watch as trajectory evidence).
 
-- `impl-audit-<step scope>` with a severity sequence and no kind records an
-  implementation-audit round that accepts only findings deferred to the other
-  repo and changes no file in its own repo. Its body carries those deferrals
-  until a later destination-repo round cites and applies them.
-- `impl-audit-<step scope>` with `clean` in the sequence's place records a clean
-  implementation-audit round. It lands once per round, in the sole judged repo
-  or in Repo Edu when both repos were judged. The audit report's opening
-  identifies the judged repo set.
-  A repo whose files took no finding gets no record from a round that found
-  some elsewhere, so a both-repo round with findings in one repo lands one
-  record, and the peer repo's trajectory reads that record through the judged
-  repos' walks. A declined round lands no commit because disagreement is not a
-  state. A clean commit audit's record, its series label and `commit-audit`
-  role with `clean`, lands by the same rule, so one rule places every clean
-  record.
-- `implemented` records that every implementation step its repo hosts has
-  landed; its subject names that share, and a plan with steps in both repos
-  carries one marker per repo. The implementation request authorises the
-  marker without further approval. The runner writes it after Git proves every
-  hosted share landed and required verification passes. It uses the assigned
-  coder's resolved release and effort for the marker's capability tag and
-  model record. The current marker must be newer than that
-  repo's latest hosted step; a later hosted step makes an older marker stale.
-  Working-tree and index changes never block the marker, including changes to
-  files a hosted step touched, because the hosted step commits alone determine
-  whether implementation landed. The marker is an empty commit and includes no
-  concurrent work.
-- `closed` records that its repo's implementation-audit rounds have settled. It
-  is that repo's closing commit and is written on the user's word.
+Empty records and markers (no conventional kind):
 
-An extra empty record would read as convergence evidence for files the round
-did not re-test.
+- `impl-audit-<step scope>` with severity sequence and no kind: records a round
+  whose accepted findings are all deferrals to the other repo, changing no file
+  in its own repo.
+- `impl-audit-<step scope>` with `clean`: records a clean round once, in the
+  sole judged repo or in Repo Edu when both were judged (see the audit report's
+  opening). A repo without findings gets no record when another repo had
+  findings; peer trajectories read it through judged-repo walks. Declined rounds
+  land no commit because disagreement is not a state. Clean commit audits
+  (`commit-audit` with `clean`) use the same single-placement rule.
+- `implemented`: records that every step this repo hosts has landed (one marker
+  per hosting repo). Granted by the implementation request; written by the
+  runner after Git proves hosted shares landed and verification passes, using
+  the assigned coder's resolved release and effort. Must be newer than the
+  repo's latest hosted step. Uncommitted changes never block it because step
+  commits alone prove landing. Empty commit with no concurrent work.
+- `closed`: records settled implementation-audit rounds on the user's word.
 
-Plan identity, role, auditor, step numbers and step scope live only in the
-subject. No `Plan:`, manual `Step:` or `Audit:` body lines repeat them. A
-plan-related commit carries a stem prefix only when it is a step, an
-implementation-audit round or a marker. Off-plan rework keeps the repo's
-ordinary conventional subject and enters the watch through the files it touches.
+An extra empty record would read as false convergence evidence for files the
+round did not re-test.
 
-Implementation records are keyed to the repo that hosts their changed files,
-never to a plan kind. A step commit lands in the repo whose files it changes; a
-step changing files in both repos lands one independent commit in each. An
-implementation-audit round's records follow the same keying: its fix commits and
-deferral records land only in repos whose files took accepted findings; a
-clean round follows the single-placement rule above. The implementation audit
-workflow derives the initial judged repo set from the user's step scope. Open
-deferrals into Repo Edu add that repo to the set for their named corrections,
-without changing the selected step range. Report placement under the runner's
-[Report lifecycle](../../tools/audit-round/CLAUDE.md#report-lifecycle)
-never changes record keying. Each round may read the other repo as evidence. A
-round defers a finding whose fix falls outside its repo set in its own commit
-body until a later round cites and applies it. The rule is
-direction-free and deferral covers only work nobody directed. A later round
-record that applies a deferral cites it by the deferring commit's full commit
-ID and the deferral's position, in the round grammar's
-[commit record bullet](round-grammar.md#commit-record-bullet) form. The reader
-compares both exactly, so one citation cannot close two deferrals whose short
-forms and positions match. A graded bullet in the destination repo carries one
-citation per deferral its change applies. When a
-deferral into Repo Edu is satisfied or dropped without a Repo Edu file change,
-the untiered citation bullet sits in whichever judged repo already gets the
-round record. No extra Repo Edu record lands for the citation. Deferrals into
-the plan repo still close only from plan commits. The open-deferral reader
-accepts Repo Edu-bound citations from Repo Edu history and the plan's stem
-commits. The citation makes openness a Git fact instead of a judgement from
-comparing the deferral with the destination text.
-Case: [`deferral-citation`](../../../plan/CASES.md#deferral-citation).
+Plan identity, role, auditor, step numbers and scope live only in the subject
+(no `Plan:`, `Step:` or `Audit:` body lines). Use a stem prefix only for steps,
+implementation audits and markers; off-plan rework uses an ordinary conventional
+subject and enters the watch through touched files.
 
-The user may direct such a fix into the running round instead, a plan-file fix
-included; a directed plan-file fix lands as its own plan-repo commit in the
-round form. A stale-text correction under [Finding metadata](round-protocol.md#finding-metadata)
-lands as its own plan-repo commit in the round form with the finding's section
-location. Each plan-file commit cites the finding it applies; do not also record
-that finding as a deferral or an implementation record. A stale-text fix carries
-an `applies` citation only when it also applies an earlier deferral.
+Records are keyed to the repo whose files change, never to plan kind: a
+both-repo step lands one commit per repo, audit fixes and deferral records land
+only in repos with accepted findings and clean rounds follow the placement rule
+above. Step scope sets the initial judged repos; open Repo Edu deferrals add
+Repo Edu for those corrections without changing the step range.
+[Report lifecycle](../../tools/audit-round/CLAUDE.md#report-lifecycle) never
+changes record keying, and either round may read the other repo as evidence.
 
-No write in one repo otherwise triggers or waits on a write in the other. Two
-undirected exceptions apply. An implementation-audit fix lands the stale-text
-correction above in the plan repo. An automatic implementation series chains one
-scoped planning round before its series decision when a deferral into the plan
-repo is open. Each round still lands its own record, and a failed or unfinished
-planning round leaves the deferral open. Plan records, the plan file, its rounds
-and `ready`, stay in the plan repo for every plan. The plan repo's loop-close
-move is its one `<stem>/closed` commit, so no second closing marker is written
-there.
+Undirected findings outside the judged repo set defer in the round's commit body
+(direction-free). A later round closes a deferral by citing its full commit ID
+and position in the
+[commit record bullet](round-grammar.md#commit-record-bullet) form (exact match
+prevents colliding short IDs). Graded destination bullets carry one citation per
+applied deferral. If a Repo Edu deferral is satisfied or dropped without a Repo
+Edu file change, place the untiered citation in whichever judged repo already
+gets the record (no citation-only Repo Edu record); the open-deferral reader
+checks both Repo Edu history and plan stem commits for Repo Edu citations. Plan
+deferrals close only from plan commits. Citations make openness a Git fact
+rather than a text comparison. Case:
+[`deferral-citation`](../../../plan/CASES.md#deferral-citation).
+
+User-directed fixes (including plan-file fixes) and stale-text plan corrections
+under [Finding metadata](round-protocol.md#finding-metadata) land as their own
+plan-repo commits in round form (with section location for stale text). Cite the
+finding applied without duplicating it as a deferral or implementation record;
+add `applies` only when also closing an earlier deferral.
+
+Writes in one repo never trigger or wait on the other, with two undirected
+exceptions: stale-text plan corrections above, and automatic implementation
+series chaining one scoped planning round before the series decision when a
+plan-repo deferral is open (a failed or unfinished chained round leaves the
+deferral open). Plan files, rounds and `ready` stay in the plan repo. The plan
+repo's loop-close move is its single `<stem>/closed` commit.

@@ -12,150 +12,116 @@ reads:
 
 # Implementation-finding vet workflow
 
-The header's files are part of this workflow. Paths are relative to this file.
-The runner supplies them whole. Read each file once. Apply the `simple`
-requirement to the whole session and skip its confirm-and-wait step.
+The header's files are part of this workflow (paths relative to this file;
+runner supplies them whole; read each once). Apply `simple` to the whole session
+and skip its confirm-and-wait step.
 
-The vet's input is an implementation-audit report by any assistant.
-[Audit report discovery](#audit-report-discovery) says how the file is found. Vet its graded
-findings. Do not run an audit round of your own.
-
-Apply the round review protocol's **Vet checks** for read-only authority,
-independence from the panel's other vetters and the axes a vetter does not
-judge.
-
-Follow the shared protocol's **Runner result** for every ending.
+Vet the graded findings of an implementation-audit report by any assistant;
+never run an audit of your own. Apply **Vet checks** for read-only authority,
+panel independence and disallowed axes, and **Runner result** for every ending.
 
 ## Audit report discovery
 
-The [shared round protocol](../../../references/round-protocol.md) owns evidence
-rules, tiers, rating meanings and runner result meanings, and the
-[round review protocol](../../../references/round-review.md) owns verdict
-meanings. Use
-the runner's [Phase routing](../../../../tools/audit-round/CLAUDE.md#phase-routing)
-for argument order. Read the judged repos and heads from the audit report's opening.
+[round-protocol.md](../../../references/round-protocol.md) owns evidence, tiers,
+ratings and runner results;
+[round-review.md](../../../references/round-review.md) owns verdict meanings;
+[Phase routing](../../../../tools/audit-round/CLAUDE.md#phase-routing) owns
+argument order. Read judged repos and heads from the audit report opening.
 
-When an audited head differs from its repo's current head, follow
-[Head drift](../../../references/round-review.md#head-drift) before vetting
-and say in the verdicts what moved. When the moved tree already resolved the
-defect, drop the finding and name the resolving commit.
+If an audited head differs from current `HEAD`, follow
+[Head drift](../../../references/round-review.md#head-drift) before vetting and
+state what moved. If the moved tree already resolved a defect, drop the finding
+and name the resolving commit.
 
 ## Axes
 
-Check each finding on three axes, in this order.
+Check each finding on three axes, in order.
 
 ### 1. Authorised
 
-Apply the shared
-[completed-commit metadata exclusion](../../../references/round-protocol.md#completed-commit-metadata).
-Drop findings on that excluded metadata. Classify the remaining findings.
+Drop findings on excluded
+[completed-commit metadata](../../../references/round-protocol.md#completed-commit-metadata).
+Classify remaining findings:
 
-- A defect in the shipped code. The code is wrong, or below the bar this
-  repo's standards set. This is the ordinary kind and it needs no further
-  authority.
-- A defect in the plan text that the shipped code exposes. It stays a graded
-  finding under the implementation protocol's **Shared implementation forms**.
-- A departure from the plan where the shipped code is right. The audit
-  workflow records this as a deviated row in the coverage table. Drop a finding
-  on the departure itself. A missing reason must pass
-  [Judging deviations](../../../references/implementation-protocol.md#judging-deviations):
-  verify the concrete maintenance problem and that the correction repairs its
-  live owner.
-- Work the episode has not reached yet. That is an incomplete row in the
-  coverage table, not a finding. Drop it.
-- A reopening of a decision the plan settled. Quote the decision from the
-  plan, name the finding's evidence and judge how serious that evidence is.
-  Correctness or quality evidence can reopen a settled decision. Taste never
-  does. Whether the vetter may accept the reopening or must hand it to the
-  user is decided under the verdict rules.
-- New machinery no boundary asks for. Check the supplied boundaries and growth
-  patterns. Check its trade under axis 3 instead of
-  authoring a competing pricing. A choice about cost goes to the user's
-  ruling only when it is real under the shared
+- **Shipped code defect**: wrong code or below repo standards (ordinary; needs
+  no further authority).
+- **Exposed plan text defect**: stays graded under **Shared implementation
+  forms**.
+- **Correct plan departure**: belongs in the coverage table as `deviated`. Drop
+  a finding on the departure itself; a missing reason must pass
+  [Judging deviations](../../../references/implementation-protocol.md#judging-deviations)
+  with a concrete maintenance problem and live-owner repair.
+- **Unreached work**: belongs in the coverage table as `incomplete`. Drop it.
+- **Reopening a settled plan decision**: quote the plan decision, name the
+  evidence and judge its seriousness. Correctness or quality evidence can reopen
+  it; taste never does. Verdict rules decide accept versus user ruling.
+- **New machinery no boundary asks for**: check supplied boundaries and growth
+  patterns. Check its trade under axis 3 instead of authoring a competing price.
+  Cost choices go to the user only when real under
   [Real choices](../../../references/round-protocol.md#real-choices).
 
 ### 2. Grounded
 
-Verify every load-bearing claim against its source yourself. Do not trust the
-audit report's quotes or paraphrases.
+Verify every load-bearing claim against its source yourself; never trust audit
+report quotes or paraphrases:
 
-- Read the file path the finding names, end to end, and the test that covers it
-  when it is code.
-- Read the plan in `../plan` for the decision the finding rests on, and the
-  governing `CLAUDE.md` in every repo the finding invokes.
-- Read targeted commit bodies when a finding depends on a missing departure
-  reason. Absence alone does not establish a defect.
-- Run a check or a test only in its read-only form, and only when a claim
-  rests on it, as in `pnpm --filter <package> test`. Never run a command that
-  writes.
+- Read the named file end to end and its covering test (if code).
+- Read the plan in `../plan` for the relied-upon decision and the governing
+  `CLAUDE.md` in every invoked repo.
+- Read targeted commit bodies for a missing departure reason (absence alone is
+  not a defect).
+- Run a check or test only read-only and only when a claim rests on it (such as
+  `pnpm --filter <package> test`); never run writing commands.
 
-A claim about behaviour is grounded when you can point at the code that
-produces it. A claim you cannot reach that way is not grounded, whatever the
-audit report says about it. A claim about how recorded work behaves follows the
-shared protocol's premise kinds under
+A behaviour claim is grounded only if you can point at the code producing it. A
+claim about recorded work follows premise kinds in
 [Finding explanations](../../../references/round-protocol.md#finding-explanations):
-check it against the records or code the finding names, and when it names none,
-name the conjecture in the verdict and strip it before grading. When the
-correction removes or contradicts evidence the plan or code holds, check that
-the finding answers that evidence.
+check named records or code; if none are named, flag the conjecture and strip it
+before grading. When a correction removes or contradicts evidence in the plan or
+code, verify the finding answers that evidence.
 
 ### 3. Fix follows
 
-The correction has to fit the defect. It can miss in two directions, and both
-are common here.
+Verify the correction fits the defect:
 
-- Too wide. The correction goes past what the defect needs, so the tier is
-  read off the ask rather than off the defect. Return revise and state the
-  smaller correction that resolves it.
-- Too narrow. The correction patches one site of a defect that lives at
-  several. Return revise and state the correction that resolves the cause
-  across the affected sites. Recommend a structural change when the reported
-  defect has a structural cause.
+- **Too wide**: goes past what the defect needs, inflating tier from the ask.
+  Return `Revise` with the smaller fix.
+- **Too narrow**: patches one site of a multi-site defect. Return `Revise`
+  fixing the cause across affected sites, recommending a structural change for a
+  structural cause.
 
-Follow the shared protocol's **History reads**.
+Follow **History reads**. Verify the consequence holds at the claimed tier under
+[implementation tiers](../../../references/round-protocol.md#implementation-tiers)
+(wrong behaviour or rework/re-derivation cost; prose may carry it without a
+separate trace). Drop any finding whose trace ships the same behaviour.
 
-Then check that the finding's consequence holds at the claimed tier under the
-[implementation tiers](../../../references/round-protocol.md#implementation-tiers). Verify the wrong
-behaviour. When the cost is only rework or re-derivation, verify that cost. These facts may share
-the finding's prose; no separate trace is required. A trace that ends with the same behaviour
-shipping is not a finding, so the verdict is drop.
-
-Check the ratings with one question: does the evidence put the finding in a raised cell of the
-shared [What a round raises](../../../references/round-protocol.md#what-a-round-raises)? To answer
-it, verify whether an end user can meet the wrong behaviour, which sets the reach. When the rarity
-is not `ordinary`, verify every condition the finding names, that the conditions are independent and
-that their count gives the rarity under the shared
-[Reach and complexity](../../../references/round-protocol.md#reach-and-complexity). Then verify the
-harm level from what the finding says puts the person back. A value you read differently takes the
-verdict that the round review protocol's
-[Vet verdicts](../../../references/round-review.md#vet-verdicts) gives it.
-
-Apply the round review protocol's [Vet checks](../../../references/round-review.md#vet-checks)
-to the finding's trade and ratings.
+Check ratings for one question: do they put the finding in a raised cell of
+[What a round raises](../../../references/round-protocol.md#what-a-round-raises)?
+Verify reach (can an end user meet it?), every non-`ordinary` condition and
+independence count under
+[Reach and complexity](../../../references/round-protocol.md#reach-and-complexity)
+and harm level from what puts the person back. Apply
+[Vet checks](../../../references/round-review.md#vet-checks) to trades and
+ratings and [Vet verdicts](../../../references/round-review.md#vet-verdicts) to
+rating disagreements.
 
 ## Verdicts
 
-Use the round review protocol's [Vet verdicts](../../../references/round-review.md#vet-verdicts)
-for verdict meanings and delivery. Return one verdict for each finding in the
-supplied schema.
-
-Use
+Use [Vet verdicts](../../../references/round-review.md#vet-verdicts) for verdict
+meanings and schema delivery. Use
 [Changes to what a plan holds](../../../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds)
-for a finding that reopens a plan decision. That section owns the comparison
-each vetter checks against its sources and when the user must rule.
+for findings reopening a plan decision (its comparison and settlement rules).
 
 ## Cross-repo findings
 
-Cross-repo findings are graded findings, so vet all three axes. Also verify that each one traces to
-files this round inspected or to an answer the user gave in this round's own discussion. A deferral
-resting on any other evidence is work the round may not author, so the verdict is drop. Check its
-disposition against the implementation protocol's
+Vet cross-repo findings on all three axes. Also verify each traces to files
+inspected in this round or a user answer in this round's discussion (otherwise
+`Drop`) and matches
 [Shared implementation forms](../../../references/implementation-protocol.md#shared-implementation-forms).
 
 ## Coverage table
 
-The coverage table follows the audit report's opening metadata. It has one row per
-in-scope step or named commit, not per decision or claim. Do not re-audit it.
-Check a row only where a finding depends on it, which is when a finding should
-have been a row, or a row should have been a finding. Missing decision or claim
-rows do not establish missing inspection.
+The table follows opening metadata with one row per in-scope step or named
+commit (never per decision or claim). Do not re-audit it: check a row only when
+a finding depends on it (finding should be a row or vice versa). Missing
+decision or claim rows do not show missing inspection.

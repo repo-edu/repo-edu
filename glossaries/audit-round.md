@@ -1,316 +1,241 @@
 # Audit round
 
-This file defines the words of planning and implementation audits, file splits and the runner
-that drives them. Words the home Planning vocabulary defines, such as round, watch, glance,
-episode, handoff, settle and stem, keep their entries there. A report on its own means any kind
-of report. Each kind is named in full.
+This file defines terms for planning and implementation audits, file splits and
+the runner. Words defined in the home Planning vocabulary (such as round, watch,
+glance, episode, handoff, settle and stem) stay there. Every report kind is
+named in full; bare "report" means any kind.
 
 ## Phases and roles
 
-- **Phase**: two senses. A round phase is one part of a round, or one runner command, that runs in
-  its own assistant session, such as the audit, the vet, the rebuttal, the ruler, the fix, the
-  watch, a step's implementation, the design or pick for a file split or the close. A plan's
-  phase is widening or detailing, which the plan's filename shows.
-- **Auditor**: the selection that runs or ran an audit, whether it is on the
-  auditor list or not, and that audit's session. An entry of the auditor list
-  is an auditor even before it has run. The auditor does not defend the audit
-  report against the vetters; the rebuttal does.
-- **Vet**: the phase in which the panel checks an audit report. Each vetter
-  reads the audit report and its sources from a fresh context and returns one
-  verdict per finding. The word names the phase only, never one member of the
-  panel.
-- **Vetter**: one entry of a work class's vetter list, and its vet session. A
-  vetter checks every audit report of its work class, whoever audited, and
-  never reads another vetter's vet report.
-- **Panel**: every vetter of the target's work class. The vetters of a panel
-  check one audit report side by side.
-- **Rebuttal**: the phase that answers each vetter's revisions, drops and
-  referrals, its session and its answers. The runner always starts it as a new
-  session on the auditor's model and effort, so the session that answers never
-  wrote the audit report. No rebuttal runs when every vetter accepted every
-  finding.
-- **Ruler**: the phase that names the winner of each contest or split on a C or
-  D finding, its selection and its session. It runs after the rebuttal and
-  before the fix, in a session that wrote none of the round's reports, and it
-  lands nothing. A winner may leave a choice open, which the ruler states for
-  the user. Each audit level names its own ruler.
-- **Coder**: one entry of the coder list in the runner settings. Declaring a
-  plan ready assigns it the next coder in turn. That coder implements every
-  step of the plan and fixes its implementation audits.
-- **Fixer**: the selection that runs a round's fix. Planning rounds and commit
-  audits of plan commits only use the planning fixer. Implementation audits use
-  the plan's coder, and commit audits with a Repo Edu commit use the first
-  coder.
+- **Phase**: two senses. A round phase is one assistant session or runner
+  command (audit, vet, rebuttal, ruler, fix, watch, implementation step, design,
+  pick or close). A plan's phase is widening or detailing, shown by its
+  filename.
+- **Auditor**: the selection running an audit, its session or any entry on the
+  auditor list. The auditor never defends its own report; the rebuttal does.
+- **Vet**: the phase in which the panel checks an audit report independently
+  from fresh contexts, returning one verdict per finding. Names the phase only,
+  never one panel member.
+- **Vetter**: one entry of a work class's vetter list and its session. It checks
+  every audit report of its work class regardless of auditor and never reads
+  another vet report.
+- **Panel**: all vetters of the target's work class checking one audit report
+  side by side.
+- **Rebuttal**: the phase answering every non-accept vet verdict, its session
+  and its answers. It always runs as a fresh session on the auditor's model and
+  effort, and is skipped when every vetter accepts every finding.
+- **Ruler**: the phase naming the winner of each C or D contest or split, its
+  selection and its session. Each audit level names one; it runs read-only
+  between rebuttal and fix in a session that wrote no round reports, and may
+  leave an open choice for the user.
+- **Coder**: one entry on the settings coder list. Declaring a plan ready
+  assigns the next coder in turn to implement every step and fix its
+  implementation audits.
+- **Fixer**: the selection running a round's fix. Planning audits and plan-only
+  commit audits use the planning fixer; implementation audits use the plan's
+  coder; Repo Edu commit audits use the first coder.
 - **Implementer**: the session that implements one plan step.
 
 ## Findings, verdicts and rulings
 
-- **Contest**: a rebuttal answer that disputes one vetter's verdict on evidence
-  that vetter can read. A contest is serious when the audit report or a vetter
-  graded the finding A or B. A serious contest goes to the user and any other
-  contest to the ruler.
-- **Split**: three senses. A panel split is two vetters whose verdicts on one
-  finding differ, or who both revise it while the rebuttal does not agree with
-  both. It is serious when the audit report or a vetter graded the finding A
-  or B. A serious split goes to the user and any other split to the ruler. A
-  plan split divides one topic's work into peer
-  plans, a shape decision recorded with its reason. A file split divides one
-  source file into several by moving complete top-level statements, as the
-  file's move list says.
-- **Referral**: a vetter's verdict that sends a finding to the user's ruling
-  instead of settling it. Like any verdict it is a claim about the evidence,
-  and a later phase may overturn it.
-- **Ruling**: a decision a round or a plan step leaves to the user, and the
-  request that asks for it. Before an audit fix the runner asks for every
-  winner and choice the reviews leave open, and the
-  fix starts on the answer. During the fix or a plan step the fix or the
-  implementation worker writes a document, the user answers it with a reply in
-  the ruling chat and the same session then resumes. A reply always means the
-  user's free-text answer to such a document.
-- **Choice**: what the fix does about a finding whose correction is the user's
-  call: a referral no later phase overturned or an open choice a ruler states.
-  The user gives it in the ruling chat before the fix. A choice credits no
-  reviewer and is not stored, so a stopped round asks for it again.
-- **Ruling paragraph**: the paragraph in a plan decision that records the
-  date, the round and the finding or open item the user answered. It gives
-  the options the sources name and the answer. The decision stays a plan
-  decision, so a later round may change it with a fact the paragraph does
-  not hold.
-- **Open item**: one numbered decision in a ruling that still needs the user's
+- **Contest**: a rebuttal disputing a vetter's verdict on evidence that vetter
+  can read. Serious (audit or vetter graded A or B) goes to the user; other
+  contests go to the ruler.
+- **Split**: three senses. A panel split is two vetters with different verdict
+  words, or both revising while the rebuttal does not agree with both (serious A
+  or B goes to the user, other splits to the ruler). A plan split divides one
+  topic into peer plans. A file split divides a source file by moving top-level
+  statements per its move list.
+- **Referral**: a vetter verdict sending a finding to the user's ruling. It is a
+  claim about evidence that a later phase may overturn.
+- **Ruling**: a decision left to the user and the request asking for it. The
+  runner asks review-left questions before the fix; a fix or step worker writes
+  a ruling document for new questions, the user answers with a free-text reply
+  in a ruling chat and the same session resumes.
+- **Choice**: what the fix does for a user's call (an unoverturned referral or
+  ruler open choice), given in the pre-fix ruling chat. It credits no reviewer
+  and is not stored, so a stopped round asks again.
+- **Ruling paragraph**: a paragraph inside a plan decision recording date,
+  round, finding or open item, weighed options and answer. It stays a plan
+  decision that a later round may change with a new fact.
+- **Open item**: one numbered decision in a ruling still needing the user's
   answer.
-- **Evidence record**: a judging session's own account of what it read for one
-  disputed finding or open choice. For each point the sides differ on, it names
-  what each side claims, the source the session opened with the place in it,
-  the passage read and what that passage settles. A claim the session could not
-  check is marked as unchecked and supports no conclusion. A ruling carries one
-  for each open item, the ruling chat builds its own before it proposes an
-  answer and a ruler report carries one for each finding it answers.
-- **Deferral**: an accepted correction whose destination repo is outside the
-  judged repo set, so the round could not land it. The round records it in its
-  commit body. It stays open until a later round in the destination repo
-  applies or drops it and cites it.
-- **Judged repo set**: the repos a round judges and may change: the plan repo,
-  Repo Edu or both. The audit report's opening names it.
+- **Evidence record**: a judging session's account per disputed point or open
+  choice of each side's claim, the opened source and place, the passage read and
+  what it settles. Unchecked claims are marked and carry no conclusion; rulings,
+  ruling chats and ruler reports each keep one.
+- **Deferral**: an accepted correction outside the judged repo set, recorded in
+  the commit body until a later destination-repo round cites and applies or
+  drops it.
+- **Judged repo set**: the repos a round judges and may change (plan repo, Repo
+  Edu or both), named in the audit report's opening.
 
 ## Reports and files
 
-The runner writes the four reports from the results of their phases.
+The runner writes the four round reports from phase results.
 
-- **Audit report**: the audit's document. Its opening names the target and the
-  judged repo set, and its fields hold the findings.
-- **Vet report**: one vetter's document, with one verdict for each finding of
-  the audit report.
-- **Rebuttal report**: the rebuttal's document, with one answer for each
-  verdict other than an accept, naming the vetter it answers.
-- **Ruler report**: the ruler's document, with an evidence record and one
-  winner for each finding the ruler was given, and any open choice a winner
-  leaves.
-- **Phase result**: the object an unattended phase returns in the form the
-  runner supplies. It tells the runner whether the phase finished, failed or
-  needs a ruling and carries the fields for that phase.
-- **Settling line**: the runner's display of a widening phase's advice to
-  settle or keep the shape open, with a one-line reason. It ends the audit
-  report or follows the fix's closing note.
-- **Evidence repo**: the private checkout `plan-evidence` beside the plan and
-  Repo Edu checkouts. It holds the round folder and each closed plan's round
-  files. It keeps completed commit series under `commits/` and each source
-  file's split files under `splits/`. Only the runner commits it.
-- **Round folder**: the `active/` folder of the evidence repo. It holds every
-  round file of live work. The plan checkout's own `active/` folder holds plans
-  and their briefs only.
-- **Round file**: any file that a round, a plan step, a close or a yield review
-  writes into the round folder, such as a report, a ruling, a log or a handoff.
-- **Phase file**: a round file that one phase of a numbered round writes, named
-  by its target, round number, order and kind.
-- **Claim**: the empty round file that reserves a round's number before any
-  phase runs.
-- **Marker**: two senses. A marker commit records one point in a plan's life,
-  such as ready, implemented or closed, and lands no other work. A marker file
-  is an empty round file that records a change of plan phase: settle or reopen.
-  Text that could mean either says marker commit or marker file.
-- **Round data**: the checked machine files that keep each round's settings,
-  phases, findings, outcomes and series answer. Each plan has one for its
-  planning rounds and one for its implementation audits, and each commit
-  series has its own. A plan's round data moves beside the archived plan at
-  its close.
-- **Model read-out**: the runner's comparison of auditors, vetters and
-  coders, built from round data and both Git histories. It starts no assistant
-  and writes no round file or round data.
+- **Audit report**: the audit's document naming the target, judged repo set and
+  findings.
+- **Vet report**: one vetter's document giving one verdict per finding.
+- **Rebuttal report**: the rebuttal's document answering every non-accept
+  verdict by vetter tag.
+- **Ruler report**: the ruler's document with an evidence record, winner and any
+  open choice per finding.
+- **Phase result**: the structured object an unattended phase returns (`finished`,
+  `failed` or `needs-ruling`) with its phase fields.
+- **Settling line**: a widening phase's advice to settle or keep open with a
+  one-line reason, ending the audit report or following the fix's closing note.
+- **Evidence repo**: the private sibling checkout `plan-evidence` holding live
+  round files (`active/`), closed plan rounds (`archive/`), completed commit
+  series (`commits/`) and file splits (`splits/`). Only the runner commits it.
+- **Round folder**: `plan-evidence/active/`, holding live round files. The plan
+  checkout's `active/` holds plans and briefs only.
+- **Round file**: any file written into the round folder by a round, plan step,
+  close or yield review (report, ruling, log or handoff).
+- **Phase file**: a round file written by one phase of a numbered round, named
+  by target, round number, order and kind.
+- **Claim**: the empty round file reserving a round number before phases run.
+- **Marker**: two senses. A marker commit records a lifecycle point (`ready`,
+  `implemented` or `closed`) with no other work. A marker file is an empty round
+  file recording a `settle` or `reopen`.
+- **Round data**: the checked machine files storing round settings, phases,
+  findings, outcomes and series answers for plan rounds, implementation rounds
+  and commit series. Plan round data moves beside the archived plan at close.
+- **Model read-out**: the runner's comparison of auditors, vetters and coders
+  built from round data and Git histories. It starts no assistant and writes
+  nothing.
 
 ## Selections and settings
 
-- **Selection**: an assistant with a model and an effort, as the runner
-  settings name one for each phase and each list entry. The model may be a
-  family alias that names whichever release is current.
-- **Launched selection**: the selection the settings named for a phase before
-  any alias was resolved. Every phase records one. It differs from the
-  selection an audit ran on, which only the audit records, with its alias
-  resolved when the runner started, and which the series rules match against
-  each listed auditor.
-- **Work class**: the kind of work a round's target belongs to, either planning
-  or implementation. Plan rounds and commit audits of plan commits only are
-  planning. Implementation audits and commit audits with any Repo Edu commit
-  are implementation. The work class picks the audit level.
-- **Audit level**: the runner settings for one work class. Each level names
-  its auditor list, vetter list, ruler and watch writer. The planning level
-  also names its fixer.
-- **Auditor list**: the ordered auditors of one work class's audit level. An
-  automatic series opens from it and picks every later auditor from it.
-- **Listed auditor**: one entry of a work class's auditor list. Each listed
-  auditor needs its own current read before an automatic series ends.
-- **Auditor entry**: one entry of a manual queue that the user types for a
-  series, which then runs in that order. An entry of the auditor list is a
-  listed auditor instead.
-- **Tier**: two senses. A finding's tier is its grade, A to D. A model tier is
-  the base, top or unlisted letter in a commit's capability tag.
+- **Selection**: an assistant, model (or family alias) and effort named in
+  runner settings.
+- **Launched selection**: the settings selection before alias resolution,
+  recorded by every phase. It differs from the audit's resolved selection, which
+  the series rules match against listed auditors.
+- **Work class**: planning or implementation, which selects the audit level.
+  Plan rounds and plan-only commit audits are planning; implementation audits
+  and Repo Edu commit audits are implementation.
+- **Audit level**: runner settings for one work class: auditor list, vetter
+  list, ruler, watch writer and (for planning) fixer.
+- **Auditor list**: the ordered auditors of a work class's audit level used by
+  automatic series.
+- **Listed auditor**: one entry on a work class's auditor list; each needs a
+  current read before an automatic series ends.
+- **Auditor entry**: one entry in a user-typed manual queue, distinct from a
+  listed auditor.
+- **Tier**: two senses. A finding's tier is its grade (A to D). A model tier is
+  the base, top or unlisted letter in a commit capability tag.
 
 ## Series
 
-- **Automatic series**: consecutive audit rounds on one target in which the
-  runner applies the fixed series rules after each round. The rules decide
-  whether the series ends or which listed auditor reads next. A series runs
-  this way whenever the user types no manual queue.
-- **Commit series**: a series whose target is a set of commits rather than a
-  plan. Each later round adds the fixes the series has landed. It has no close:
-  the runner moves its round files out of the round folder when every requested
-  round has run, and brings them back when the same commits are audited again.
-  Its series label, `commit-`
-  followed by the short IDs of the commits it first audited, names its round
-  files and round data and opens every record its rounds land, where a plan's
-  records open with the plan's stem.
-- **Current read**: a listed auditor's audit of the target that started after
-  the latest event that changed the target's scope. Those events are a settle
-  or reopen, a plan step, an edit to the plan file outside a round and an audit
-  with a real bug.
-- **Real bug**: an accepted finding grave enough to make earlier reads stale.
-  It takes an A in widening and an A or B in detailing, implementation or a
-  commit series.
-- **Read floor**: the point where every listed auditor of the target's work
-  class has a current read. An automatic series ends there with its series
-  answer.
-- **Series answer**: the runner's decision after an automatic round, with its
-  reason: settle, ready, stop or the next listed auditor. Round data keeps it.
-- **Chained round**: a planning round that the runner adds to an automatic
-  implementation series for open deferrals into the plan repo. It audits only
-  those deferrals and takes no turn of the implementation series. It claims its
-  own planning-round number unless it continues a stopped chained round.
-- **Stopped round**: a round whose round data entry ends `failed`,
-  `interrupted` or `awaiting-ruling`. The command that opens a round on its
-  target can continue its newest stopped round when the audit result was
-  stored and its report file still exists. The continued round keeps its
-  number and files and runs the phases still needed.
-- **Chain**: one succession of rounds along one branch of history, together
-  with the handoffs those rounds write. A second branch carries its own chain.
+- **Automatic series**: consecutive rounds on one target where fixed series
+  rules pick the next listed auditor or end the series; runs whenever no manual
+  queue is typed.
+- **Commit series**: a series targeting commits rather than a plan, adding
+  landed fixes each round. It has no close (files move to `commits/` and return
+  on re-audit), and its `commit-` label of initial short IDs names its files and
+  commits.
+- **Current read**: a listed auditor's audit started after the latest
+  scope-changing event (settle, reopen, plan step, off-round plan edit or audit
+  with a real bug).
+- **Real bug**: an accepted finding grave enough to make earlier reads stale: A
+  in widening; A or B in detailing, implementation or commit series.
+- **Read floor**: the point where every listed auditor has a current read and an
+  automatic series ends with its series answer.
+- **Series answer**: the runner's post-round decision with reason (settle,
+  ready, stop or next listed auditor), stored in round data.
+- **Chained round**: a scoped planning round added to an automatic
+  implementation series for open plan-repo deferrals, claiming its own planning
+  round number.
+- **Stopped round**: a round ending `failed`, `interrupted` or
+  `awaiting-ruling`. It can resume with the same number and files when its audit
+  result and report still exist.
+- **Chain**: one succession of rounds and handoffs along one branch of history.
 
 ## Plans and steps
 
-- **Hosting repo**: a repo whose files a plan step changes, as the step's host
-  sentence names it. A step hosted in both repos has two.
+- **Hosting repo**: a repo whose files a plan step changes, named in its host
+  sentence (up to two).
 - **Hosted share**: one hosting repo's part of a plan step, landed as one step
-  commit in that repo.
-- **Step scope**: any set of plan steps: one step or an increasing range of
-  steps.
-- **Audit range**: one step scope listed in a plan's audit ranges sentence.
-  Once a plan is implemented, the runner audits each listed range in order and
-  then the full range.
-- **Plan brief**: a reading aid for one plan, written for a reader who did not
-  take part in its discussion. It is not committed, and no round reads it.
-- **Listed file**: a doctrine file that tells a round session how to judge,
-  named on the runner's list of such files or sitting under a folder the list
-  names. A change to it that alters what a session does lands only inside a
-  plan, as a step or as a fix from that plan's implementation audit. A wording
-  change lands in a chat's off-plan commit.
-- **Failure record**: the plan repo's root file with one entry for each failure
-  the round doctrine exists to prevent. A plan that changes a listed file and
-  its audit rounds measure the change against it.
-- **Case record**: the plan repo's root file with one entry for each priced
-  case of a doctrine rule: what triggers the rule, how often, what goes wrong
-  without it, why that outcome was rejected and what each use costs. The rule
-  names its entry by label, and a plan that changes the rule reads it.
-- **Failure-record check**: the section of a plan that changes a listed file which
-  answers two questions against the failure record: which failures the change
-  answers and why the passages already aimed at them did not prevent them, and
-  which failures it could bring back and why each still holds.
-- **Yield review**: a hand-run rating of each plan decision's benefit to the
-  user against its complexity, with optional vet, rebuttal and final reports
-  of its own. It allocates no audit round and lands no commit.
+  commit.
+- **Step scope**: one plan step or an increasing range of steps.
+- **Audit range**: a step scope from a plan's audit ranges sentence, audited in
+  order after implementation followed by the full range.
+- **Plan brief**: an uncommitted reading aid for one plan, never read by rounds.
+- **Listed file**: a doctrine file on the runner's protected list. Behavioural
+  changes land only in a plan step or its implementation-audit fix; wording
+  changes land in a chat's off-plan commit.
+- **Failure record**: the plan repo's root file holding one entry per failure
+  the doctrine prevents. Plans changing listed files and their audits check
+  against it.
+- **Case record**: the plan repo's root file holding priced five-answer cases of
+  doctrine rules, cited by label beside each rule.
+- **Failure-record check**: the section in a listed-file plan naming which
+  failures it fixes (and why prior text failed) and which it could bring back
+  (and why each holds).
+- **Yield review**: a hand-run rating of each plan decision's user benefit
+  against complexity, with optional vet, rebuttal and final reports. It
+  allocates no round and lands no commit.
 
 ## File splits
 
-- **Split label**: the name that ties one source file's split evidence and
-  commits together. It starts with `split-` and contains the percent-encoded
-  file name and the first five characters of a hash of its path.
-- **Design session**: one designer's independent reading of a whole source
-  file. Its numbered answer gives moves, judges the file fine or says its
-  division needs a plan.
-- **Designer list**: the ordered settings entries that each design the same
-  split. Each has a selection and a density, normal or coarse.
-- **Pick**: the phase that judges the answers named for the pick and chooses one. It may
-  repair a factual fault in a chosen list or give a no-split answer of its own.
-- **Picker**: the selection for the pick and its fresh session, which wrote
-  none of the designers' answers.
+- **Split label**: `split-` followed by the percent-encoded filename and the
+  first five characters of a hash of its path, tying one file's split evidence
+  and commits together.
+- **Design session**: one designer's independent whole-file read returning
+  numbered moves, fine or needs-a-plan.
+- **Designer list**: ordered settings entries designing the same split, each
+  with a selection and `normal` or `coarse` density.
+- **Pick**: the phase judging named design answers and choosing one, repairing
+  factual faults or returning no-split.
+- **Picker**: the selection and fresh session running pick without having
+  written any designer answer.
 - **Pick report**: the picker's judgement on each answer, its choice and the
-  fact behind each repair.
-- **Design data file**: the per-source record in the evidence repo that names
-  each numbered answer's writer, model and effort. A designer's entry also
-  records its position in the list and its density.
-- **Move list**: the committed file in the plan repo that says how one source file is split. Its
-  opening gives the source path, content hash, area and size in lines before the split. It lists
-  each target file in order, with the one responsibility it holds and the line ranges of complete
-  top-level statements that go there. Each proposed answer has a number. The chosen moves keep
-  that number in the plan repo, as in `splits/packages/domain/src/roster.01.mv.md`. A no-split
-  answer keeps its reason in the evidence repo.
-- **Split result**: the outcome a completed split call prints with the source hash and a
-  message. The call made the split, saved answers (`answers-saved`), committed a design, found
-  the file fine, found it needs a plan, skipped the split or reported failed checks.
+  facts behind any repair.
+- **Design data file**: the per-source evidence record naming each answer's
+  writer, model, effort and designer list position and density.
+- **Move list**: the committed plan-repo file under `splits/` giving source
+  path, hash, area, line count and each target file's responsibility and
+  top-level statement ranges (keeping the chosen answer's number; no-split
+  reasons stay in the evidence repo).
+- **Split result**: the outcome printed with source hash and message (made
+  split, `answers-saved`, committed design, fine, needs plan, skipped or failed
+  checks).
 
 ## What binds a round
 
-- **Fixed input**: something a round may not change by an ordinary finding.
-  There are four kinds: an entry of the plan repo's boundaries file, a user
-  decision, a decision of a shipped plan and a landed step. Each kind has one
-  route for a change:
-  1. A boundary entry, a user decision or a landed step changes only through
-     the user. A round that has new evidence against one reports a premise
-     error, and the user decides.
-  2. A shipped plan's decision changes only when a plan names the narrowing or
-     reversal in its Baseline with its new evidence. A change named that way
-     is no premise error: the finding that brings it settles like a change to
-     a plan decision. A change the Baseline does not name is a finding against
-     the plan.
-- **User decision**: a decision the user made, recorded in a plan's Product
-  constraints as a numbered entry with its date and the user's words. It is a
-  fixed input. An entry that lacks the date or the words is no user decision.
-- **Plan decision**: an entry in a plan's Decisions: the plan's own choice,
-  with its reason. It is no fixed input, so a round may change it under the
-  shared planning rules. Once its plan has shipped, it is a shipped plan's
-  decision.
+- **Fixed input**: something an ordinary finding cannot change. There are four
+  kinds: boundary entries, user decisions, shipped plan decisions and landed
+  steps.
+  1. Boundary entries, user decisions and landed steps change only through the
+     user: report a premise error with new evidence.
+  2. A shipped plan's decision changes only when the plan's **Baseline** names
+     the narrowing or reversal with new evidence (settling like a plan decision;
+     unnamed changes are findings against the plan).
+- **User decision**: a numbered entry in **Product constraints** carrying its
+  date and the user's words. It is a fixed input; an entry missing either is not
+  a user decision.
+- **Plan decision**: a plan's own choice with its reason in **Decisions**. It is
+  not a fixed input and rounds may change it; once shipped, it becomes a shipped
+  plan's decision.
 
 ## Finding ratings
 
-- **Reach**: who meets a finding's harm: an end user or the developer.
-- **End user**: a person who uses a shipped program, the desktop app or the
-  command-line program. A finding has end-user reach when such a person can
-  meet its harm, even when the fault sits in a tool that built a wrong program.
-- **Developer**: the person who builds Repo Edu and runs its developer-only
-  tools, such as the runner and the checks. A fault that shows only when a tool
-  runs, or a cost of rework, has developer reach. The doctrine's "the user",
-  who rules on a round, is the same person.
-- **Rarity**: how many independent rare conditions must hold at the same time
-  before a finding's harm appears: none, one, two, or three or more, written
-  ordinary, rare, very rare and extremely rare. A platform that breaks its own
-  contract counts as two.
-- **Harm**: how bad a finding's harm is for the person who meets it. It is low
-  when an ordinary action such as a retry undoes it, medium when putting it
-  right takes real work, and high when it cannot be undone or the person cannot
-  see it. Only a finding whose rarity is not ordinary carries it.
-- **Complexity**: how a correction or a commit changes the whole maintenance
-  burden, from a high reduction through none to a high increase. It measures
-  what future work must understand, preserve and coordinate, never the effort
-  of making the change.
-- **Growth pattern**: one of the evidence-backed ways that planning work grows
-  designs nobody asked for, as the plan repo's growth-patterns file lists them.
-  Every finding names the patterns its work could match, or none.
-- **Burden mark**: the growth or pruning word, with its level, before a
-  commit's severity sequence. It states the whole commit's net change in
-  maintenance burden.
+- **Reach**: who meets the harm: an end user or the developer.
+- **End user**: a person using the shipped desktop or CLI program. Includes tool
+  faults that produce a wrong shipped program.
+- **Developer**: the person building Repo Edu and running developer-only tools
+  (also "the user" who rules on rounds). Covers tool-only faults and rework.
+- **Rarity**: how many independent rare conditions must hold together:
+  `ordinary` (0), `rare` (1), `very-rare` (2) or `extremely-rare` (3+). A
+  platform breaking its own contract counts as two.
+- **Harm**: how bad the harm is for the person reached: `low` (ordinary action
+  undoes it), `medium` (needs real work) or `high` (irreversible or invisible).
+  Carried only when rarity is not `ordinary`.
+- **Complexity**: net change in whole maintenance burden (high reduction through
+  none to high increase), measuring future upkeep rather than change effort.
+- **Growth pattern**: an evidence-backed way planning grows unasked designs,
+  listed in the plan repo's growth-patterns file. Every finding names matching
+  patterns or `none`.
+- **Burden mark**: the leading `growth-<level>` or `pruning-<level>` word before
+  a commit's severity sequence giving its whole net maintenance-burden change.

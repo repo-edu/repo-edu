@@ -1,46 +1,37 @@
 # Shared round protocol
 
-This reference owns the core judging meaning and reasons shared by round phases
-in Repo Edu and the sibling plan repo. It defines finding grades, evidence
-rules, trade pricing, handoffs and direct clean completion. The
-[round review protocol](round-review.md) owns head drift, vet checks and
-verdicts, rebuttal grounding and answers, ruler duties and reconciliation. The
-[implementation protocol](implementation-protocol.md) owns judging deviations,
-implementation settlement and shared implementation forms.
-
-The [round document grammar](round-grammar.md),
-[plan grammar](plan-grammar.md) and [runner grammar](runner-grammar.md) own
-the text forms the runner reads or writes. The runner's schemas own unattended
-phase results. The
-[subject grammar](subject-grammar.md) owns commit subjects and model records.
-The [runner documentation](../../tools/audit-round/CLAUDE.md) owns file paths,
-target resolution, phase arguments, retained machine data and command effects.
-Read this file from the Repo Edu checkout; plan-repo workflows reach it at
-`../repo-edu/.agents/references/round-protocol.md`.
+This reference owns core judging rules shared by round phases in Repo Edu and
+the plan repo: tiers, severity sequences, metadata, ratings, evidence, mechanism
+cases, handoffs, real choices, audit reports, direct clean completion, tooling
+mirrors and runner results. Post-audit review and reconciliation live in
+[round-review.md](round-review.md); implementation-only rules live in
+[implementation-protocol.md](implementation-protocol.md). Text forms live in
+[round-grammar.md](round-grammar.md), [plan-grammar.md](plan-grammar.md),
+[runner-grammar.md](runner-grammar.md) and
+[subject-grammar.md](subject-grammar.md); paths, arguments and command effects
+live in [the runner documentation](../../tools/audit-round/CLAUDE.md). Plan-repo
+workflows reach this file at `../repo-edu/.agents/references/round-protocol.md`.
 
 ## Finding tiers
 
-Use the rubric for the work being judged. The same letters carry different
-meanings in planning and implementation rounds.
+Use the rubric for the work being judged.
 
 ### Planning tiers
 
-- **A**: architectural or scope-changing. Holds when the wrong shape would ship
-  silently or cost a session or more of rework. In a widening round, A also
-  covers a finding that would lock the wrong shape in: a real alternative that
-  displaces the current shape, or a structural flaw that invalidates it.
-- **B**: a real bug or missing decision in code that must exist to ship the
-  user-facing task. Holds when the implementer would ship a wrong but passing
-  answer. In a widening round, B is a substantive but fixable issue in the
-  shape.
-- **C**: detail or clarification of a decision already made. Holds when several
-  plausible interpretations exist and the implementer would pick wrong,
-  subject to the planning C admission rule.
+- **A**: architectural or scope-changing. The wrong shape would ship silently or
+  cost a session or more of rework. In widening, also covers a real alternative
+  that displaces the current shape or a structural flaw that invalidates it.
+- **B**: a real bug or missing decision in code needed to ship the user-facing
+  task, so the implementer would ship a wrong but passing answer. In widening, a
+  substantive but fixable issue in the shape.
+- **C**: detail or clarification of a settled decision where plausible readings
+  conflict and the implementer would pick wrong, subject to the planning C
+  admission rule.
 - **D**: wording. Floor.
 
 The plan repo's
 [shared planning rules](../../../plan/.agents/references/planning-rules.md) own
-admission and grading discipline, including the C admission rule.
+admission and grading discipline, including C admission.
 
 ### Implementation tiers
 
@@ -54,71 +45,54 @@ admission and grading discipline, including the C admission rule.
 
 ## Severity sequence
 
-The sequence is a sorted run-length count of graded concerns, with zero
-categories omitted. It carries severity, reach and maintenance-burden change
-into the commit graph, where a reader can see the trajectory without opening
-every body. Steps, split commits and markers carry no graded concerns and no
-sequence. A split commit carries out the chosen move list.
+The sequence is a sorted run-length count of graded concerns, with zero tiers
+omitted. It exposes severity, reach and burden change in the commit graph.
+Steps, split commits and markers carry no graded concerns and no sequence.
 
-The [subject grammar](subject-grammar.md) owns the sequence's shape, its slot and
-which commit classes carry it. The commit hook derives the counts, letter case
-and leading `!` from the graded body bullets, overwriting any authored value.
-Write the rest of the subject and the bullets; leave the sequence slot to the
-hook.
+The [subject grammar](subject-grammar.md) owns the shape and slots. The commit
+hook derives counts, letter case and leading `!` from graded body bullets,
+overwriting authored values. Leave the sequence slot to the hook.
 
-Three marks give the sequence its meaning:
-
-- A tier letter is uppercase when the concern's reach is `end-user` and
-  lowercase when it is `developer`.
-- A leading `!` means at least one concern has `end-user` reach and `ordinary`
-  rarity: an end user meets it with no special condition.
+- Uppercase tier letters mark `end-user` reach; lowercase marks `developer`.
+- A leading `!` marks at least one `end-user` concern with `ordinary` rarity.
 - A leading `growth-<level>` or `pruning-<level>` states the whole commit's net
-  change in maintenance burden. `growth-none` means no material net change.
-  Measure the commit, never add up its finding tokens. A deferral record changes
-  no code and carries no burden mark.
+  change in maintenance burden (`growth-none` means no material net change).
+  Measure the commit as a whole rather than summing finding tokens. Deferral
+  records change no code and carry no burden mark.
 
-The burden level uses [Reach and complexity](#reach-and-complexity).
-`growth-high` corresponds to `[complexity:high]`, `pruning-high` to
-`[complexity:minus-high]` and `growth-none` to `[complexity:none]`. The same
-measurement in the subject and body keeps the short trajectory honest.
+Burden levels follow [Reach and complexity](#reach-and-complexity):
+`growth-high` matches `[complexity:high]`, `pruning-high` matches
+`[complexity:minus-high]` and `growth-none` matches `[complexity:none]`.
 
-A file-changing Repo Edu commit grades every concern it closes, D included and
-off-plan work included, with the [Finding metadata](#finding-metadata) and the
-round grammar's [commit record bullet](round-grammar.md#commit-record-bullet).
-The primary area owns supporting documentation too. In a Repo Edu commit, the
-implementation tiers grade a concern whether the AI surfaced it formally in a
-review or only addressed it in the commit body. Grade each concern against that
-rubric in its bullet.
+Every file-changing Repo Edu commit (including off-plan work and primary-area
+docs) grades every closed concern, D included, under the implementation tiers
+with [Finding metadata](#finding-metadata) and the round grammar's
+[commit record bullet](round-grammar.md#commit-record-bullet), whether an audit
+surfaced it or not.
 
-In a Repo Edu commit, `redesign` is the typical conventional kind at tier A,
-alongside `refactor`, `feat` and `docs`. `fix` is essentially never tier A: an
-A-tier bug fix is a redesign that closes a bug, and commits as `A1` with
-`redesign` and the bug named in the sentence.
+In Repo Edu, tier A uses `redesign`, `refactor`, `feat` or `docs`. `fix` is
+essentially never tier A: an A-tier bug fix is a redesign and commits as `A1`
+with `redesign` and the bug named in the subject.
 
-Explain a graded commit's net change in one untiered decision bullet in its
-existing body. Name the obligations added and removed and why one side
-outweighs the other. This is the commit-level instance of the account rule in
-[Reach and complexity](#reach-and-complexity).
+Explain a graded commit's net burden change in one untiered body bullet naming
+the obligations added and removed and why one side outweighs the other (the
+commit-level instance of the account rule in
+[Reach and complexity](#reach-and-complexity)).
 
 ## Finding metadata
 
-Every graded concern carries its finding number and metadata from its audit
-report into the round's durable record. The runner writes the report's token
-line from the audit result. The grammar's
-[commit record bullet](round-grammar.md#commit-record-bullet) owns the matching
-body form. The report writer and the record reader share the rating-token
-definition, so the fix can copy those tokens into its commit.
+Every graded concern carries its audit finding number and rating tokens into the
+record bullet. The runner writes the report token line; the fix copies those
+tokens into its [commit record bullet](round-grammar.md#commit-record-bullet).
 
-Location says which owner the correction belongs to:
+Location names the owner of the correction:
 
-- A planning finding names its search direction and artifact section.
-- A local plan-repo implementation finding names its section.
-- A local Repo Edu finding names its primary area and any cross-cutting cover
-  areas from `tools/architecture-check/src/area-model.json`.
-- A cross-repo finding names the destination owner. It is a deferral only when
-  that destination is outside the judged repo set.
-
-The implementation audit schema offers these locations for the judged repo set:
+- Planning finding: search direction and artifact section.
+- Local plan-repo implementation finding: plan section.
+- Local Repo Edu finding: primary area and optional cover areas from
+  `tools/architecture-check/src/area-model.json`.
+- Cross-repo finding: destination owner. It is a deferral only when that
+  destination sits outside the judged repo set.
 
 | Judged repos | Plan section | Repo Edu area and optional cover areas | Plan target |
 | --- | --- | --- | --- |
@@ -126,150 +100,114 @@ The implementation audit schema offers these locations for the judged repo set:
 | Repo Edu | | Local | Deferral into the plan repo |
 | Both | Local | Local | |
 
-A deferral exists so a round can record a defect it proved without writing in a
-repo it was not authorised to change. It never turns a repo already in the
-judged repo set into an outside destination.
-[Shared implementation forms](implementation-protocol.md#shared-implementation-forms) owns record
-placement, directed cross-repo fixes and who follows up.
+A deferral records a proved defect outside the round's authorised repos and
+never treats a judged repo as outside.
+[Shared implementation forms](implementation-protocol.md#shared-implementation-forms)
+owns placement, directed cross-repo fixes and follow-up.
 
-An implementation audit lands a plan correction without user direction when implementation history
-has made text in any section false, one correction is plainly right and the correction changes no
-decision's meaning or reason. Stale text includes a name, path, count, cross-reference or sentence
-saying which steps have landed. The fix writes that correction as its own plan-repo commit under
-[Shared implementation forms](implementation-protocol.md#shared-implementation-forms). It is not a
-deferral. A substantive correction still defers when the plan repo is outside the judged repo set:
-changing a decision, adding a missing rule or row or choosing among sensible corrections needs a
-judgement. The plan is the reference the audit judges the implementation against, so letting the
-audit rewrite disputed content could make the implementation pass by moving that reference.
+An implementation audit lands a plan correction without user direction when
+implementation history made text in any section false, one correction is plainly
+right and it changes no decision's meaning or reason (for example a stale name,
+path, count, cross-reference or landed-steps statement). The fix lands it as its
+own plan-repo commit under
+[Shared implementation forms](implementation-protocol.md#shared-implementation-forms),
+not a deferral. Substantive corrections, such as changing a decision, adding a missing rule or
+row or choosing among sensible options, still defer when the plan repo is
+outside the judged set. The plan is the audit's reference and cannot be
+rewritten on disputed points to make the code pass.
 
-The search-direction value is `excess` for functionality the artifact can shed
-or simplify and `missing` for functionality it lacks. Across rounds their
-balance shows whether an artifact is still growing or has started to shed.
-Commit bullets written before that value existed read as missing, because
-excess was not yet a search obligation.
+Search direction is `excess` (can be shed or simplified) or `missing` (lacked),
+showing whether an artifact is growing or shedding. Pre-token bullets read as
+`missing`.
 
-A record bullet that lands an audit report's finding carries that finding's number in the round
-grammar's [commit record bullet](round-grammar.md#commit-record-bullet) form. The round data joins
-bullet and finding by that number, so the bullet's short title may differ from the audit report's.
-Each accepted graded concern, D included, gets one numbered bullet. A bullet without a number
-records work no finding asked for. A carried decision or trade ruling that is not a finding takes no
-tier or metadata.
+Numbered record bullets join round data by finding number, so short titles may
+differ. Every accepted graded concern, D included, gets one numbered bullet; an
+unnumbered bullet records work no finding asked for; carried decisions and trade
+rulings take no tier or metadata.
 
-Name the abstraction the issue touches, not only its correction, so the watch
-can cluster related findings. When a round reverses or narrows a prior
-decision, name that decision, the new evidence, its seriousness and why the new
-direction holds. Writing a reversal as an ordinary fix hides instability from
-the watch.
+Name the abstraction touched, not only the fix, so the watch can cluster related
+findings. When reversing or narrowing a prior decision, name that decision, the
+new evidence, its seriousness and why the new direction holds; hiding a reversal
+as an ordinary fix hides instability from the watch.
 
 ## Growth-pattern tags
 
-Every finding names the patterns in `../plan/GROWTH-PATTERNS.md` it could
-violate, in that file's order. Use `none` when no pattern applies. The
-[round grammar](round-grammar.md#common-terminals) owns the token shape while
-the plan file owns the open label set.
+Every finding lists the patterns in `../plan/GROWTH-PATTERNS.md` it could
+violate, in file order, or `none` (token shape in
+[round-grammar.md](round-grammar.md#common-terminals)).
 
-Tag the work the finding flags, never the correction it asks for. A finding
-about a guard added control by control therefore carries `growing-lists` even
-when its correction removes the copies. The tag survives in the audit report
-and matching record so a later watch can see a run.
+Tag the flagged work, never the correction: a guard added control by control
+carries `growing-lists` even when the correction removes the copies. Tags stay
+in the report and record so the watch can spot runs.
 
-The bar is whether the work could match a pattern, not whether the round has
-already proved that it does. A false positive costs one token, or one priced
-trade and its ruling when the other risk tokens also fire. A false negative
-can hide a run of locally defensible rounds growing machinery no boundary asks
-for. The tag is a suspicion, never a verdict, and blocks nothing by itself.
-
-Apply [History reads](#history-reads) to these tags. Each finding prices its own
-trade; the watch judges the cross-round signal.
+The bar is "could match", not proof. A false positive costs one token or a trade
+check; a false negative can hide a run of locally defensible growth. A tag is a
+suspicion, never a verdict, and blocks nothing alone. Under
+[History reads](#history-reads), each finding prices its own trade while the
+watch judges the cross-round signal.
 
 ## Coined names
 
-A Repo Edu project term has one defining entry, under the tiers of Repo Edu's
-`CLAUDE.md` **Vocabulary**. An audit treats a coined name without an entry, or a
-second name for a concept that already has one, as a finding under the ordinary
-tiers. A name coined without an entry spreads silently through code, tests,
-instructions and plans, and its only repair is a rename plan: unwinding three
-such names once took a plan of about 700 lines across more than 50 files.
+Each Repo Edu project term has one defining entry under Repo Edu's `CLAUDE.md`
+**Vocabulary**. An audit grades a coined name without an entry, or a second name
+for an existing concept, under the ordinary tiers. Unlisted names spread across
+code, tests, instructions and plans; unwinding three such names once took a plan
+of about 700 lines across more than 50 files.
 
 ## Reach and complexity
 
-Every finding carries a reach, a rarity and a complexity value. A finding whose
-rarity is not `ordinary` also carries a harm level. Floor values are explicit:
-`developer`, `ordinary` and `none` are written rather than implied. No absence
-carries meaning, so a forgotten rating cannot pass as a floor. The readers
-therefore refuse a rarity other than `ordinary` without a harm level, and a
-harm level beside `ordinary`.
+Every finding carries reach, rarity and complexity. A finding whose rarity is
+not `ordinary` also carries harm. Floor values (`developer`, `ordinary`, `none`)
+are explicit so a forgotten rating cannot pass as a floor; readers refuse
+non-`ordinary` without harm and harm beside `ordinary`.
 
-Reach says who meets the harm. An end user is a person who uses a shipped
-program: the desktop app or the command-line program. The developer is the
-person who builds Repo Edu and runs its developer-only tools. The two kinds
-follow the `developer-tool-platforms` boundary in `../plan/BOUNDARIES.md`,
-which divides the shipped programs from the developer-only tools. The test is
-one question: can an end user meet the harm?
+Reach asks one question: can an end user (a person using the shipped desktop or
+CLI program) meet the harm? This mirrors `developer-tool-platforms` in
+`../plan/BOUNDARIES.md`.
 
-- `end-user`: an end user can meet it. A fault in a tool that ends in a wrong
-  shipped program is `end-user`, because the end user meets the harm.
-- `developer`: in every other case. A fault that shows only when a tool runs,
-  such as the runner or a check, is `developer`. So is a cost of rework, of
-  working something out again or of a higher chance of breaking something
-  later.
+- `end-user`: an end user can meet it, including a tool fault that ships a wrong
+  program.
+- `developer`: every other case, including developer-only tools, rework,
+  re-derivation or a higher chance of breaking something later.
 
 [Changes to what a plan holds](../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds)
-say that the user is whoever uses what the plan builds, the developer for a
-tooling plan. That names the person a plan serves. Reach asks a different
-question and never reads through it, so a tool fault stays `developer` in a
-tooling plan's round too.
+uses "the user" for whoever a plan serves (the developer for a tooling plan).
+Reach never reads through that; a tool fault stays `developer` in tooling plans.
 
-Rarity says what must hold before the harm appears. It counts the independent
-rare conditions that must hold at the same time, because a count is the one
-measure of a rarer event that a vetter can check:
+Rarity counts independent rare conditions that must hold together, giving a
+checkable measure: `ordinary` (0, including plain upkeep costs paid on every
+change), `rare` (1), `very-rare` (2) and `extremely-rare` (3 or more).
 
-- `ordinary`: none. A plain upkeep cost is `ordinary`, because it is paid
-  whenever the code is changed.
-- `rare`: one.
-- `very-rare`: two.
-- `extremely-rare`: three or more.
+1. Each counted condition can arise while every part honours its contract (such
+   as unusual timing, an unusual user action, resource exhaustion or an outage).
+2. Independent conditions neither follow from each other nor share a cause; one
+   cause counts as one.
+3. A platform breaking its own contract (such as an OS or filesystem guarantee
+   failing) counts as two conditions: `very-rare` alone, `extremely-rare` with
+   one more independent condition.
 
-Three rules govern the count:
+A non-`ordinary` finding names every condition so vetters can check the count.
+Case: [`rarity-token`](../../../plan/CASES.md#rarity-token).
 
-1. Each counted condition is rare by itself: it can arise while every part
-   honours its contract, such as unusual timing, an unusual user action,
-   resource exhaustion or an outage.
-2. Two conditions are independent when neither follows from the other and they
-   share no cause. Conditions that follow from one cause count as one.
-3. A platform that breaks its own contract, such as an operating-system or
-   filesystem facility failing to do what it guarantees, counts as two
-   conditions. Alone it is `very-rare`. With one more independent condition it
-   is `extremely-rare`.
+Harm rates how bad the consequence under
+[Finding explanations](#finding-explanations) is for the person its reach names:
 
-A finding whose rarity is not `ordinary` names every condition that must hold,
-so each vetter can check the count. Case:
-[`rarity-token`](../../../plan/CASES.md#rarity-token).
+- `low`: visible, and an ordinary action undoes it (rerun, retry, reload or
+  restart).
+- `medium`: visible, and fixing it takes real work (such as redoing unsaved
+  work).
+- `high`: cannot be undone (such as lost or damaged saved data or a leaked
+  secret) or invisible (such as reporting success for work that did not happen).
+  Invisible harm is `high` because nobody undoes or reports what nobody sees.
 
-Harm says how bad the harm is for the person who meets it, the person its
-reach names:
-
-- `low`: the person sees the harm, and an ordinary action undoes it, such as a
-  rerun, a retry, a reload or a restart.
-- `medium`: the person sees the harm and can put it right, but only with real
-  work, such as redoing unsaved work by hand.
-- `high`: the harm cannot be undone, such as lost or damaged saved data or a
-  leaked secret, or the person cannot see it, such as a report of success for
-  work that did not happen. Harm the person cannot see is `high` whatever would
-  put them back, because nobody undoes or reports what nobody sees.
-
-The level reads the consequence the finding states under
-[Finding explanations](#finding-explanations). The finding names what puts the
-person back, so each vetter can check the level. A `rare` finding carries the
-level too, so one rule says when the token stands: exactly when the finding
-names a condition. An `ordinary` finding carries no level. A plain upkeep cost
-has no ordinary action that undoes it, and an implementation tier already names
-the harm, so a level there would rate one fact twice. Case:
+The finding names what puts the person back so vetters can check the level.
+`rare` carries harm too so one rule governs when the token stands: exactly when
+the finding names a condition. `ordinary` omits harm because plain upkeep has no
+undo action and the tier already rates it. Case:
 [`harm-token`](../../../plan/CASES.md#harm-token).
 
-Complexity says how the correction changes the maintenance burden as a whole:
-what future work must understand, preserve and coordinate, never the effort of
-making the correction.
+Complexity measures net change in whole maintenance burden: what future work
+must understand, preserve and coordinate, never the effort of making the change.
 
 | Level | Meaning | Practical anchor |
 | --- | --- | --- |
@@ -277,49 +215,33 @@ making the correction.
 | Medium | A substantial additional maintenance burden. | A sizeable body of conditions to preserve or several agreements that must change together. |
 | High | An extensive additional maintenance burden. | A large body of conditions to preserve, constraints spread through the system or extensive coordination between changes. |
 
-Choose an increase, reduction or no material change after comparing the whole
-before and after. The round grammar owns the closed spellings. A finding
-compares the correction with the existing code and instructions. A commit
-compares the whole commit before and after. A yield report compares a decision
-with the simplest coherent alternative that omits it. Moving a responsibility
-does not create or remove one. An unbuilt alternative supplies no removal
-credit.
+Choose an increase, reduction or no material change by comparing the whole
+before and after ([round-grammar.md](round-grammar.md) owns spellings). A
+finding compares with existing code and instructions; a commit compares before
+and after; a yield report compares with the simplest coherent alternative that
+omits the decision. Moving a responsibility adds or removes none; an unbuilt
+alternative gives no removal credit.
 
-Consider amount and interaction together. Many independent rules can
-accumulate substantial burden, while a small amount of tightly coupled code
-can carry it. Rules, state, tests and ownership are evidence, not automatic
-levels. Replication is evidence of agreement and coordination costs, not an
-automatic escalation. Include workflow instructions, since procedures agents
-must follow create obligations too. Do not count test machinery and the
-mechanism it covers twice.
+Weigh amount and interaction together: many independent rules or a small piece
+of tightly coupled code can both carry substantial burden. Rules, state, tests
+and ownership are evidence, not automatic levels; replication signals agreement
+and coordination costs, not automatic escalation. Include workflow instructions,
+and do not double-count test machinery and the mechanism it covers.
 
-Explain the concrete obligations added and removed in the finding's or yield
-decision's existing explanation. In a commit, use the untiered decision bullet
-required under [Severity sequence](#severity-sequence). The rating summarises
-that account. The anchors guide judgement rather than impose numerical
-thresholds.
+Account for the concrete obligations added and removed in the finding or yield
+explanation (or the commit's untiered decision bullet), so the rating stays
+inspectable rather than hiding behind a label. Anchors guide judgement, not
+numeric thresholds. Case: [`burden-account`](../../../plan/CASES.md#burden-account).
 
-Without the account rule, a size label hides which obligations support the
-rating. Case: [`burden-account`](../../../plan/CASES.md#burden-account).
-
-One burden scale serves commit marks, findings and yield reports. Scope,
-evidence and output stay prescribed while burden size is judged. The account
-makes disagreement inspectable; it does not make the scale mechanical.
-
-Reach and rarity pair with complexity. Growth pattern 6 says a user-facing cost
-can veto while a complexity cost goes unpriced. A run of findings with
-`developer` reach or a rarity other than `ordinary`, beside growing complexity
-on the same machinery, exposes that trade for the watch. A reduction is the
-opposite signal and does not join the run. The values rate facts, not worth.
-Rarity and harm decide whether a round raises a harm, under
-[What a round raises](#what-a-round-raises). Beyond that, their one direct role
-in choosing an answer is the rare-case rule under [Real choices](#real-choices).
+Pairing `developer` reach or non-`ordinary` rarity with increasing complexity on
+the same machinery exposes growth pattern 6 for the watch; a complexity
+reduction does not join the run. These tokens rate facts, not worth: rarity and
+harm gate raising under [What a round raises](#what-a-round-raises), and rarity
+alone directly selects an option under case 2 of [Real choices](#real-choices).
 
 ## What a round raises
 
-The rarer a harm is, the worse it must be before a round raises it. The rarity
-and the harm level under [Reach and complexity](#reach-and-complexity) decide
-whether a harm becomes a finding:
+The rarer a harm is, the worse it must be before a round raises it:
 
 | Rarity | `low` harm | `medium` harm | `high` harm |
 | --- | --- | --- | --- |
@@ -327,360 +249,270 @@ whether a harm becomes a finding:
 | `very-rare` | not raised | raised | raised |
 | `extremely-rare` | not raised | not raised | `end-user` reach: raised; `developer` reach: not raised |
 
-An `ordinary` harm carries no level and is raised. For a harm in a "not raised"
-cell the auditor writes no finding, and a vetter's revision adds no correction
-for it to another finding. Not raised means not reported at all, never reported
-at a lower tier: a harm that would grade A is dropped like any other.
+An `ordinary` harm has no harm token and is raised. For any "not raised" cell,
+write no finding and add no correction in a revision. Never downgrade to a lower
+tier; even an A-tier harm is dropped.
 
-The lines between the cells follow whether a dropped finding comes back:
+Lines follow whether a dropped finding comes back:
 
-1. A `rare` harm is raised at every level.
-2. A `low` or `medium` harm is one the person sees and can put right, so a
-   dropped finding comes back: when the event happens, the person reports it
-   and it is fixed then. A `low` harm, which an ordinary action undoes, is
-   dropped from two conditions on. A `medium` harm, which takes real work, is
-   dropped from three.
-3. A `high` harm does not come back. A loss that stays cannot be repaired after
-   the event, and nobody reports harm that nobody sees. It is raised up to
-   `extremely-rare` when an end user meets it.
-4. A `developer` harm at `extremely-rare` has no exception. The developer who
-   meets the event is the person who reports and fixes it.
+1. `rare` is raised at every level.
+2. `low` and `medium` harms are visible and recoverable, so a real occurrence is
+   reported and fixed then: drop `low` from two conditions on and `medium` from
+   three.
+3. `high` harm does not come back (unrecoverable or invisible), so raise it up
+   to `extremely-rare` for `end-user`.
+4. `developer` at `extremely-rare` has no exception because the developer who
+   meets it reports and fixes it.
 
-A miscount by one moves a finding one row. It cannot drop a `high` harm that an
-end user meets, and it drops a harm with one condition only when that harm is
-`low`.
+A miscount by one moves only one row: it never drops an end-user `high` harm and
+drops a one-condition harm only if `low`.
 
-A boundary duty keeps no finding alive in a "not raised" cell. An entry of
-`../plan/BOUNDARIES.md` still states what the program must do, and a round
-raises a breach of it in every raised cell. The `quick-failure` boundary itself
-says that "a clean restart is successful containment, not a defect".
+A boundary duty keeps no finding alive in a "not raised" cell.
+`../plan/BOUNDARIES.md` still governs every raised cell, and `quick-failure`
+itself states that "a clean restart is successful containment, not a defect".
 
-The rule stops new findings only. It never removes a guard that a plan or the
-code already holds. Such a guard leaves only through a finding under
+This rule stops new findings only. It never removes an existing guard, which
+leaves only under
 [Changes to what a plan holds](../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds).
 Case: [`raise-rule`](../../../plan/CASES.md#raise-rule).
 
 ## Finding explanations
 
-Briefly state the problem, its consequence and the correction, supported by
-decisive evidence from sources the auditor read. Include useful paths and
-short quotations so the reader can verify the defect. Combine the parts in a
-short paragraph when they fit and separate them when that is clearer. Quoted
-evidence and code blocks stay inside their finding.
+State the problem, consequence and correction briefly, backed by decisive
+evidence, paths and short quotes (quotes and code blocks stay inside their
+finding).
 
-At tiers A to C, an implementation finding states what wrong behaviour the code
-produces without the correction. A planning finding states what the
-implementation session would do differently and what wrong code or behaviour
-would result. For a runtime defect, name the triggering situation and concrete
-outcome. A planning finding also says how often a person meets that situation.
-When the cost is only rework or re-derivation, say so and use `developer` reach
-with `ordinary` rarity.
-A D finding derives its consequence for grading but need not report it. A tier
-claim without a consequence does not stand; drop a finding whose trace ends
-with the same behaviour shipping.
+At tiers A to C, an implementation finding states what wrong behaviour ships
+without the fix; a planning finding states what the implementer would do
+differently, the wrong outcome and how often a person meets it. Name the trigger
+and concrete outcome for runtime defects. When the cost is only rework or
+re-derivation, say so (`developer`, `ordinary`). A D finding derives its
+consequence for grading but need not report it. Drop any finding whose trace
+ships the same behaviour.
 
-When a plan rule reads records that already exist, a finding about what that
-rule prints or decides states what the rule gives on those records today, read
-from them by hand, and whether the finding's case appears in them. A case that
-appears in no record is stated as such, and the finding then says why the
-records will change. A constructed case without that statement is not evidence
-that the rule is wrong. Without this rule, a run of rounds can add and remove a
-test on argument alone while the rule gives the same result on every real
-record. Case: [`record-reading-findings`](../../../plan/CASES.md#record-reading-findings).
+For a plan rule that reads existing records, state what the rule gives on real
+records read by hand and whether the finding's case appears in them. If not, say
+so and explain why the records will change; a constructed case alone is not
+evidence. Without this rule, rounds churn on argument while real records give
+the same result. Case:
+[`record-reading-findings`](../../../plan/CASES.md#record-reading-findings).
 
-Every premise a correction rests on is one of three kinds. A claim about what a
-text says is backed by a quote and its location. A claim about how recorded
-work behaves, such as how rounds, models or people act, is backed by records or
-code read by hand and named in the finding. A design judgement is stated as a
-choice with its reason, and a real choice goes to the user under
-[Real choices](#real-choices). A behaviour claim with nothing named behind it
-is a conjecture, whatever its wording. A finding borrows no tier from a
-conjecture: strip the premise and grade what the evidence still carries. When a
-correction removes or contradicts evidence the artifact already holds, the
-finding states what that evidence says and why the correction wins against it.
-The record-reading rule above is the case where the records sit in the
-repository.
+Every premise is one of three kinds: a text claim (backed by a quote and
+location), a recorded-behaviour claim about rounds, models or people (backed by
+named records or code read by hand) or a design judgement (stated as a choice
+with its reason, going to the user if real under [Real choices](#real-choices)).
+An unnamed behaviour claim is a conjecture regardless of wording; strip it and
+grade only what evidence still carries, because conjectures bypass quote checks.
+When a correction removes or contradicts evidence the artifact already holds,
+state what that evidence says and why the correction wins. Case:
+[`premise-kinds`](../../../plan/CASES.md#premise-kinds).
 
-Without this rule a conjecture written as a fact passes the quote check,
-because there is no quote to test. Case: [`premise-kinds`](../../../plan/CASES.md#premise-kinds).
+At tiers A to C, explain the trade whenever growth-pattern is not `none`, the
+finding is not `end-user` with `ordinary` rarity and complexity increases. State
+the simplest mechanism within `../plan/BOUNDARIES.md` (deletion or doing nothing
+counts), the proposed machinery's build and ownership cost (concrete obligations
+and interactions), what it adds over the simpler option and whether a boundary
+or user decision settles the choice. Keep this inside the explanation (separate
+block optional). When the correction is already the simplest mechanism, one
+sentence naming the settling boundary or decision suffices. D findings need no
+trade explanation.
 
-At tiers A to C, explain the trade when the growth-pattern value is not `none`,
-the finding is not an `end-user` harm with `ordinary` rarity and complexity is
-an increase. State the simplest
-mechanism that works within `../plan/BOUNDARIES.md`, what the proposed machinery
-costs to build and own, what it gives the user over that mechanism and whether a
-boundary entry or user decision settles the choice. Deletion or doing nothing
-counts when either is enough. Name concrete obligations and their interactions
-rather than repeating the rating.
-
-Keep the trade in the finding's explanation. A separate block is optional.
-When the correction is the simplest mechanism, one sentence naming the
-boundary or decision that settles it is enough. D findings need no trade
-explanation.
-
-Check the simpler mechanism against the plan's recorded reasons and the code.
-When a reason still rules it out, say why no simpler mechanism works. When the
-reason looks wrong, quote it and give the evidence against it. A plan can
-settle whether a mechanism works. Only a boundary entry or user decision
-settles a real choice about whether machinery is worth its cost. A choice that
-stays real under [Real choices](#real-choices) goes to the user under
-[Reconciliation](round-review.md#reconciliation).
-
-Without the trade rule the risk tags flag a trade nobody prices.
-Case: [`trade-explanation`](../../../plan/CASES.md#trade-explanation).
+Check the simpler option against the plan's recorded reasons and code: explain
+why a valid reason rules it out, or quote and refute a wrong reason. A plan
+settles whether a mechanism works; only a boundary or user decision settles
+whether machinery is worth its cost. Real choices go to the user under
+[Reconciliation](round-review.md#reconciliation). Without this rule, risk tags
+flag trades nobody prices. Case:
+[`trade-explanation`](../../../plan/CASES.md#trade-explanation).
 
 ## Mechanism cases
 
-When a round proposes either of these mechanisms, record its case before the
-mechanism enters:
+Record a five-answer case before adding either mechanism:
 
-- A plan guard: code whose only purpose is to detect a situation and change how
-  it ends, whoever meets the refusal: a person using the product or a developer
-  running a check. The rule the code enforces may be an integrity rule that
-  other decisions depend on. That rule needs no case. The code that enforces it
-  is still a guard and records one.
-- A mechanical doctrine rule: a new required record, check or gate that the AI
-  applies on its own. Advice that leaves judgment with the round is not a
-  mechanical rule.
+- A plan guard: code whose sole purpose is detecting a situation and changing
+  how it ends, whoever meets the refusal. Even when enforcing an integrity rule
+  (which needs no case itself), the enforcing guard code records one.
+- A mechanical doctrine rule: a new required record, check or gate the AI
+  applies on its own (advice leaving judgement to the round is excluded).
 
-A mechanism the user directs needs no case: the user named it and has judged its cost. A mechanism
-the AI proposed and the user accepted is not directed, however short the acceptance. The case stays
-the proposer's burden and lands in the record that lands the mechanism, the plan decision or the
-commit body. Without this line, a chat proposal accepted in one word carried a write ceiling into a
-ready plan past the case, and the round that then read the plan sized the ceiling instead of pricing
+A user-directed mechanism needs no case because the user judged its cost. An
+AI-proposed mechanism accepted by the user is not directed, however short the
+acceptance; the proposer still records its case in the plan decision or commit
+body. Without this line, a one-word acceptance carried a write ceiling into a
+ready plan past the case, and a later round sized the ceiling instead of pricing
 it (failure entry
 [`accepted-proposal-without-case`](../../../plan/FAILURES.md#accepted-proposal-without-case)).
 
-Rule text in both repos, `CLAUDE.md` files included, states each decision and
-its reason, never who directed it or when. The commit that adds a rule records
-its origin. A phase that needs the origin, for example to tell whether a rule
-needs a case, reads it from Git under [History reads](#history-reads).
-Repeated examples do not create requirements.
+Rule text (including `CLAUDE.md`) states decisions and reasons, never who
+directed them or when. Commits record origin; read origin from Git under
+[History reads](#history-reads). Repeated examples do not create requirements.
 
-The case answers five questions: what triggers the mechanism, how often that
-trigger is expected, what goes wrong without it, why accepting that outcome was
-rejected and what the mechanism charges each time it applies, including how
-often that charge is paid. Accepting the outcome, with its bound, is the default
-answer. A plan guard records the case in its **Decisions** paragraph and counts
-implementation cost, runtime cost and the audit and reading cost of the record.
-A doctrine rule records the case as an entry of the case record, the plan
-repo's [`CASES.md`](../../../plan/CASES.md), names that entry by its label beside
-the rule and counts the audit surfaces it adds, the findings and extra rounds those surfaces
-can draw, and the user's reading and ruling time. AI writing time is not part of
-either cost.
+Answer five questions: what triggers the mechanism, how often it is expected,
+what goes wrong without it, why accepting that outcome was rejected and what it
+charges each time (including frequency). Accepting the outcome with its bound is
+the default. Plan guards record their case in **Decisions** (implementation,
+runtime, audit and reading costs). Doctrine rules record an entry in
+[`CASES.md`](../../../plan/CASES.md), cite its label beside the rule and count
+added audit surfaces, findings and extra rounds drawn, and user reading and
+ruling time. AI writing time is excluded. Without a case, reflex rules impose
+standing costs unseen until much later. Case:
+[`mechanism-cases`](../../../plan/CASES.md#mechanism-cases).
 
-Without the case, a reflex rule can impose a standing cost that stays hidden
-until a later audit finds it. Case: [`mechanism-cases`](../../../plan/CASES.md#mechanism-cases).
-
-One further rule governs how any ruling reaches the user. Whoever puts a ruling to the user prices
-the question first: the fix or worker in the ruling it writes, and the ruling chat for a question
-the runner asks before the fix. The request states how rare the defended event is, what the
-mechanism costs to build and own, what the cheapest alternative is and what the user notices in each
-case. An unpriced ruling request is not ready to be asked: an unpriced boundary ruling once let a
-costly mechanism stand (failure entry
+Whoever puts a ruling to the user (fix or worker in a ruling, ruling chat before
+the fix) prices the question first: how rare the defended event is, what the
+mechanism costs to build and own, the cheapest alternative and what the user
+notices in each case. An unpriced ruling request is not ready: an unpriced
+boundary ruling once let a costly mechanism stand (failure entry
 [`unpriced-session-exit-ruling`](../../../plan/FAILURES.md#unpriced-session-exit-ruling)).
 
 ## History reads
 
-Cross-round scans belong to the automatic-series decision, glance and watch. Other phases read
-history when needed to establish a specific finding, prior ruling, a rule's
-origin or an implementation departure. Lifecycle, scope discovery and handoff
-lookups remain required. This keeps current-work review separate from series
-and trajectory judgement without withholding the evidence a finding needs.
+Cross-round scans belong to the automatic-series decision, glance and watch.
+Other phases read history only for a specific finding, prior ruling, rule origin
+or implementation departure, plus required lifecycle, scope discovery and
+handoff lookups.
 
-[Handoff](#handoff) owns the handoff for both round kinds. The phase landing the record writes it.
-The next audit reads it under that section's read gate.
+[Handoff](#handoff) owns round handoffs. The phase landing the record writes it,
+and the next audit reads it under the ancestry gate.
 
 ## Handoff
 
-`<stem>-handoff.<sha>.md` is the ephemeral round-to-round handoff. It lives
-with the other round files in `plan-evidence/active/`, never in the plan repo.
-The name keeps the `<stem>` of the plan the chain refines, so one topic search
-surfaces every sidecar of a project. The `<sha>` is the first six characters of
-the commit the handoff describes, normally the writing round's fix commit, or
-the current `HEAD` when the round lands nothing. Six is fixed, so every name has
-the same shape; where git widens an abbreviation to disambiguate, the name
-truncates back to six. The SHA sits after the dot so the stem and file kind stay
-together. The name carries no writer tag and uses the described commit's SHA
-rather than the runner's round key. The name carries the ancestry gate: a round
-resolves which handoffs stand on the current chain from
-`git merge-base --is-ancestor <sha> HEAD` per listed file.
+`<stem>-handoff.<sha>.md` lives in `plan-evidence/active/`, never in the plan
+repo. `<sha>` is the first six characters of the described commit (the fix
+commit, or current `HEAD` when nothing lands; truncate to six if Git widens it),
+with no writer tag. A round selects handoffs on its chain via
+`git merge-base --is-ancestor <sha> HEAD`.
 
-- Content: what the round did, considered and rejected, what to look at first,
-  plus findings deferred as out of scope, blocked or a deliberate non-fix; the
-  round-to-round briefing not visible in the artifact or the git log. Its first
-  line names the stem of the artifact it briefs, as context rather than as the
-  identifier.
-- Read: the handoff whose commit is an ancestor of HEAD or is HEAD itself, the
-  most recent where several qualify; absence is the normal case, not an error.
-  Ancestry rather than equality, so a commit landing between the writing and the
-  reading round does not strand the handoff. A handoff whose commit is not an
-  ancestor of HEAD belongs to a paused chain and is left alone.
-- Write: after the round commit lands, or against the current `HEAD` when the
-  round lands nothing; never a constant filename, so the next round can tell
-  whether the handoff matches the chain it stands on.
-- Keep: a handoff is never deleted. It stays in `plan-evidence/active/` until
-  loop-close moves it with the plan's other round files into
-  `plan-evidence/archive/<stem>/`. A commit series' handoff moves with the series into
-  `plan-evidence/commits/<series>/` when the series completes, and returns when
-  the same commits are audited again. The read gate already leaves an older, paused or
-  orphaned handoff alone, so a kept handoff changes no read. The reason is its
-  content: what the round considered and rejected is not visible in the
-  artifact or the git log, and keeping it also removes a duty from every round.
+- Content: what the round did, considered and rejected, what to check first and
+  findings deferred, blocked or deliberately not fixed. Keep briefing not
+  visible in the artifact or Git log. The first line names the stem as context.
+- Read: the most recent handoff whose commit is an ancestor of `HEAD` or `HEAD`
+  itself. Absence is normal; non-ancestors belong to paused chains and stay
+  untouched.
+- Write: after the round commit lands, or against `HEAD` when nothing lands.
+  Never use a constant filename, so ancestry stays verifiable.
+- Keep: never delete a handoff. Loop-close moves it to
+  `plan-evidence/archive/<stem>/`; a finished commit series moves it to
+  `plan-evidence/commits/<series>/` and brings it back on re-audit. Keeping it
+  preserves rejected reasoning and avoids cleanup work while the ancestry gate
+  ignores older chains.
 
-An audit that reports no findings leaves every existing handoff untouched and
-writes none. A round that reaches a clean record after vetting or discussion
-follows the ordinary handoff rules above. The shared planning rules'
+An audit with no findings leaves handoffs untouched and writes none. A round made
+clean after vetting or discussion follows the rules above. See
 [Round completion](../../../plan/.agents/references/planning-rules.md#round-completion)
-own the planning clean-record mandate;
-[Direct clean completion](#direct-clean-completion) owns how the runner finishes
-such an audit.
+and [Direct clean completion](#direct-clean-completion).
 
 ## Completed commit metadata
 
-Plan and implementation audits exclude completed commits' metadata: kinds,
-scopes, capability tags, model records, severity, reach, rarity, harm and
-complexity labels.
-This includes commits named as audit targets. Naming one selects its code
-changes, not its metadata. Incorrect labels create no finding, correction,
-reporting, deferral or follow-up duty. Correcting them adds work without
-improving the code being judged.
+Plan and implementation audits exclude completed commits' metadata (kinds,
+scopes, tags, model records, severity, reach, rarity, harm and complexity),
+including commits named as audit targets. Incorrect old metadata creates no
+finding, correction, reporting, deferral or follow-up because repairing it adds
+work without improving judged code.
 
-Keep targeted history reads for a decision's reason, a code defect's cause or a
-user's ruling. A behavioural claim that exposes a live defect still informs the
-review. Instructions and checks for new records stay intact, as does the
-watch's use of old labels as evidence.
-
-Investigating recurring metadata errors requires a separate, explicitly
-authorised plan. It may improve future records but never repair completed
-commits. It creates no prerequisite or interruption for unrelated work.
+Keep targeted history reads for decision reasons, defect causes, user rulings or
+behavioural claims exposing live defects. Rules for new records and the watch's
+use of old labels stay intact. Recurring metadata errors require a separate
+authorised plan to improve future records and never rewrite completed commits.
 
 ## Real choices
 
-A choice about cost goes to the user only when it is real. Weigh every option
-on each cost the evidence shows: build and upkeep, what people using or
-developing the app meet and other material risk such as a provider charge.
-Weigh what each option gives those people beside its costs: an option that
-takes away what another gives is worse on that line. Doing nothing counts as an
-option. An option that breaks a boundary drops out.
-Check every cost against its sources first. A cost identical in all options
-does not count.
+A choice about cost goes to the user only when it is real. Weigh every option on
+evidence-backed costs (build and upkeep, user or developer impact, material risk
+such as provider charges) and on what each option gives. Doing nothing counts;
+options breaking a boundary drop out; identical costs cancel. Check every cost
+against its sources first.
 
-The choice is settled in three cases:
+Three cases settle the choice:
 
-1. One option is at least as good as every other on every cost and on what it
-   gives. Unclear evidence rules this case out.
-2. The finding's rarity is `rare` or `very-rare`, whatever its reach. The
-   option with the least upkeep wins under
-   [Reach and complexity](#reach-and-complexity). Doing nothing and changing
-   only wording count as options. On equal upkeep, the option better for the
-   person who meets the harm wins. Waiting for a ruling on a rare case costs
-   more than its answer is worth. An `extremely-rare` finding that
-   [What a round raises](#what-a-round-raises) raises stays out of this case.
-   Doing nothing nearly always has the least upkeep, so this case would settle
-   such a finding for doing nothing and its raised cell would mean nothing. Its
-   remedy is weighed on its cost against the loss, and cases 1 and 3 can still
-   settle it.
-3. The costlier option's only advantage is a guard against a mistake no round
-   has found. Such a guard buys nothing the evidence shows, so the option with
-   the least upkeep wins. A crumb of yield does not make a choice real.
+1. One option is at least as good as every other on every cost and benefit
+   (ruled out if evidence is unclear).
+2. The finding's rarity is `rare` or `very-rare` (any reach). The least-upkeep
+   option wins under [Reach and complexity](#reach-and-complexity), counting
+   doing nothing and wording-only changes; on equal upkeep, pick the better
+   option for the person meeting the harm. Waiting for a ruling on a rare case
+   costs more than its answer is worth. `extremely-rare` stays outside this
+   case because doing nothing nearly always has least upkeep, which would empty
+   its raised cell; weigh its cost against the loss (cases 1 and 3 still apply).
+3. The costlier option's only gain is a guard against a mistake no round has
+   found; least upkeep wins, because a crumb of yield is not a real choice.
 
-The winning option becomes the finding's correction. Any other choice is real.
-A boundary entry or user decision can still settle a real choice.
+The winner becomes the correction. Any other choice is real, though a boundary
+or user decision still settles it.
 
-Every phase that grounds the item applies this test. The vet applies it before referring an item,
-the rebuttal when answering a referral, the ruler before it names a winner, the ruling chat before
-it recommends an answer and the fix during reconciliation. A referral is a claim like any other
-verdict and a later phase overturns it on evidence. A ruling on a settled choice costs the user a
-reading but decides nothing.
-
-A serious contest or split is the exception. The runner still asks the user for its winner when this
-test settles the choice, and the settled option becomes the ruling chat's recommendation.
+Every grounding phase applies this test: vet before referring, rebuttal on
+referrals, ruler before naming a winner, ruling chat before recommending and fix
+during reconciliation. Any later phase overturns an unsupported referral on
+evidence, avoiding unnecessary rulings. Exception: a serious contest or split
+still goes to the user for its winner, with the settled option as the ruling
+chat's recommendation.
 
 ## Audit reports
 
-Return the opening's evidence and the findings in the supplied schema. The
-runner writes the report heading, target, judged repositories and heads,
-finding numbers and empty fields. The workflow owns the opening's evidence,
-such as coverage, and the widening workflow owns the settling recommendation.
+Return opening evidence and findings in the supplied schema. The runner writes
+the heading, target, judged repos and heads, finding numbers and empty fields.
+Workflows own opening evidence (such as coverage), and the widening workflow
+owns the settling recommendation.
 
-Planning audit reports put excess before missing. An accepted removal can make a gap
-inside the removed area irrelevant, so the user decides what can go before
-reading what to add. Each empty field is a checked verdict, never an omission.
-Implementation audit reports keep local and cross-repo findings in one field because
-the judged repo set and location table already identify their owners.
+Planning reports place excess before missing so an accepted removal can make
+gaps inside it moot. Empty fields are checked verdicts. Implementation reports
+keep local and cross-repo findings in one field because the location table names
+owners.
 
-An audit report contains only the parts its workflow requires. A planned
-edit no finding asks for joins the opening so the vet can check it. Material for
-the next round goes in the handoff. A finding dropped under the route's own
-rules stays out of both.
+Include only what the workflow requires: planned edits no finding asked for join the opening for
+vetting; next-round notes go in the handoff; dropped findings stay out of both. The coverage table
+and empty findings show passed checks. Do not list passed checks, files read or verified claims.
+Evidence lives only inside its finding. Chat carries nothing about judged work outside the report
+and handoff; keep only setup or tooling problems in chat.
 
-The coverage table says what an implementation round inspected and an empty
-finding field says those checks passed. Do not also list passed checks, files
-read or verified claims. Evidence appears only inside the finding it supports.
-Chat carries nothing about the judged work that the audit report or handoff does not.
-Setup and tooling problems are not about the judged work and stay in chat.
-
-An audit returns its complete result under [Runner result](#runner-result). The
-[runner documentation](../../tools/audit-round/CLAUDE.md#phase-routing) owns path resolution and
-argument order. With no findings, follow
-[Direct clean completion](#direct-clean-completion).
+Return the complete result under [Runner result](#runner-result) (paths and
+argument order in
+[Phase routing](../../tools/audit-round/CLAUDE.md#phase-routing)). With no
+findings, follow [Direct clean completion](#direct-clean-completion).
 
 ## Direct clean completion
 
-An audit with no findings completes without vet, rebuttal, fix, glance or
-watch. An automatic series still applies its fixed decision rules. This route avoids a fresh
-fix session whose only work would be an empty record.
-
-Return a finished audit result with an empty findings list under
-[Runner result](#runner-result). The runner keeps the audit report in the
-evidence repo and lands a clean record
-for the plan or commit target so the log shows that the audit ran.
-
-Use the [record meanings and placement](implementation-protocol.md#shared-implementation-forms) and
-the shared planning rules'
-[planning clean-record mandate](../../../plan/.agents/references/planning-rules.md#round-completion).
-Those rules grant the empty record without separate permission. The subject
-follows the [subject grammar](subject-grammar.md) with the auditing session's
-capability tag and model record. [Handoff](#handoff) owns the handoff
-exception. A round
-made clean through reconciliation follows ordinary fix completion.
+An audit with no findings skips vet, rebuttal, fix, glance and watch, avoiding an empty fix session
+while automatic series still run. Return a finished result with empty findings under
+[Runner result](#runner-result). The runner keeps the audit report in the evidence repo and lands a
+clean record.
+[Shared implementation forms](implementation-protocol.md#shared-implementation-forms)
+and
+[Round completion](../../../plan/.agents/references/planning-rules.md#round-completion)
+grant that empty record without separate permission. Its subject uses the
+auditing session's tag and model record under
+[subject-grammar.md](subject-grammar.md). See [Handoff](#handoff) for the
+handoff exception. A round made clean via reconciliation uses ordinary fix
+completion.
 
 ## Tooling mirrors
 
 The plan repo's [design document](../../../plan/notes/tooling-design.md)
-explains the planning and audit tooling's system-wide structure and reasons.
-The [user guide](../../apps/docs/src/content/docs/tooling/index.md) explains
-each tool's purpose and loop, which commands to use and which decisions are the
-user's. Both are mirrors of the AI spec in the doctrine, workflows, launchers
-and runner; that spec wins where they disagree. Keep them in sync: a step that
-changes a workflow, launcher, shared reference or runner option updates the
-affected mirror text in the same step.
+explains system structure and reasons; the
+[user guide](../../apps/docs/src/content/docs/tooling/index.md) explains
+purpose, loops, commands and user decisions. Both mirror the AI spec in
+doctrine, workflows, launchers and runner (the spec wins on conflict). Update
+affected mirror text in the same step whenever a workflow, launcher, shared
+reference or runner option changes.
 
 ## Runner result
 
-When the prompt identifies an unattended phase, follow this rule for every
-ending, including an early stop. Every unattended phase returns its result
-through the supplied schema. The runner writes and displays the Markdown
-from the report, watch, design and pick results. For the fix, implementation
-worker and close, the runner displays the Markdown in `closingNote`.
-A finished widening fix also returns `settling`, with a recommendation and
-its one-line reason. Other fix results use `null` for `settling`.
+Every unattended phase returns its result in the supplied schema on every
+ending, including early stops. The runner writes and displays Markdown from
+report, watch, design and pick results; fix, implementation worker and close put
+their Markdown in `closingNote`. A finished widening fix returns `settling`
+(recommendation and one-line reason); other fixes use `null`.
 
-- `finished` means the phase completed all required work.
-- `needs-ruling` means the fix or implementation worker wrote the final ruling
-  for an open decision. The runner checks and displays it, collects the user's
-  reply and resumes the same session. No other phase can return this status.
-- `failed` means required work remains incomplete. Give a short non-empty reason.
-  Use `null` for the reason on every other status.
+- `finished`: all required work is complete.
+- `needs-ruling`: only fix or implementation worker, after writing the final
+  ruling for an open decision. The runner displays it, collects the reply and
+  resumes the session.
+- `failed`: required work remains incomplete. Give a short non-empty `reason`;
+  use `null` for `reason` on other statuses.
 
-Each phase judges its own outcome. A clean audit finishes. A vetter that accepts
-every finding finishes and needs no rebuttal. A permission refusal, missing
-input, failed required write or unmet workflow gate means failed even when the
-assistant can end its turn normally. A successful permitted retry counts as
-success when all required work is complete. Judge what remains blocked, not
-whether an earlier tool call failed.
-
-The result grants no permission to bypass a gate or make the user's decision.
-Workflows own the outcome. The runner validates phase results and landed
-subjects without judging tool failures.
+Each phase judges its own outcome. A clean audit or a vetter accepting every
+finding finishes. A permission refusal, missing input, failed required write or unmet gate is
+`failed` even when the turn ends normally. A permitted retry that completes all
+work is `finished`. Judge what remains blocked, not whether an earlier tool call
+failed. Results grant no permission to bypass gates or decide for the user. The
+runner validates results and landed subjects without judging tool failures.

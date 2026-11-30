@@ -1,37 +1,26 @@
 # Commit subject grammar
 
-This reference owns the shape of every commit subject and commit model record
-in Repo Edu and the sibling plan repo except a merge commit's. It states the
-shape only. What each part means and why it exists stays where it is owned:
-Repo Edu's `CLAUDE.md` owns the capability tag and model-record rules under
-**Commit Capability Tag** and **Commit Model Record**.
-The [shared round protocol](round-protocol.md#severity-sequence) owns severity
-and burden meanings, and the
-[implementation protocol](implementation-protocol.md#shared-implementation-forms)
-owns what each implementation role records and its keying rules. The plan repo's
-`../plan/.agents/references/commit-convention.md` owns the planning roles. The
-[round document grammar](round-grammar.md#commit-record-bullet) owns the graded
-body bullet that supplies the sequence. Read this file from the Repo Edu
-checkout; plan-repo readers reach it at
-`../repo-edu/.agents/references/subject-grammar.md`.
+This reference owns the shape of every commit subject and model record in Repo
+Edu and the plan repo except merge commits. Ownership of meaning stays in
+Repo Edu's `CLAUDE.md` (**Commit Capability Tag**, **Commit Model Record**),
+[round-protocol.md](round-protocol.md#severity-sequence),
+[implementation-protocol.md](implementation-protocol.md#shared-implementation-forms),
+`../plan/.agents/references/commit-convention.md` and
+[round-grammar.md](round-grammar.md#commit-record-bullet). Plan-repo readers
+reach this file at `../repo-edu/.agents/references/subject-grammar.md`.
 
-Repo Edu's `.husky/commit-msg` hook and the plan repo's `hooks/commit-msg`
-hook enforce this grammar, and the audit-round runner's subject parser reads
-it. A change to the shape lands in
-this file, the parser and its tests in one commit.
-
-Git writes a merge commit's subject, and no capability tag names Git, so both
-hooks admit a commit unchecked while `MERGE_HEAD` exists. The parser refuses a
-merge subject, so history readers count nothing from it.
+Repo Edu's `.husky/commit-msg`, the plan repo's `hooks/commit-msg` and the
+runner's subject parser enforce this grammar. Change the shape, parser and
+tests in one commit. Both hooks pass merge commits unchecked while `MERGE_HEAD`
+exists because Git writes them without a tag; the parser refuses merge subjects
+so history readers ignore them.
 
 ## Notation
 
-`<x>` is a non-terminal. Double quotes enclose literal text, including characters
-that otherwise control the grammar. The quotes themselves are not part of the
-subject. Outside quotes, `|` separates alternatives, `[ ]` encloses an optional
-part and `( )` groups. The postfix operators are `?` for zero or one, `*` for
-zero or more and `+` for one or more. A comment follows `;`. All other text is
-literal, including spaces inside a production.
+`<x>` is a non-terminal. Double quotes enclose literal text (quotes omitted in
+output). Outside quotes, `|` separates alternatives, `[ ]` marks optional parts
+and `( )` groups. Postfixes are `?` (0 or 1), `*` (0 or more) and `+` (1 or
+more). `;` starts a comment. All other text, including spaces, is literal.
 
 ## Frame
 
@@ -41,16 +30,16 @@ literal, including spaces inside a production.
 <sentence>  ::= free text on one line
 ```
 
-The five slots of `<tags>` keep this order and only the last filled slot is followed by the colon.
-Which slots a subject fills is decided by its class under [Classes](#classes). The P3 `settle` and
-`ready` productions, P4 `disprove` and S4 `choose` omit the `<tag>` slot.
+Slots keep this order, with a colon after the last filled slot.
+[Classes](#classes) sets which slots each class fills; P3 `settle`/`ready`, P4
+`disprove` and S4 `choose` omit `<tag>`.
 
 ## Commit model record
 
-The body of every tagged commit opens with one of these records. Blank lines
-and Git comment lines may precede it. The P3 `settle` and `ready` subjects and
-the P4 `disprove` and S4 `choose` subjects have no model record. A `ready` body instead carries
-the coder that owns the plan. A `disprove` body carries the user's full reason.
+Every tagged commit body opens with one of these records (blank and Git comment
+lines may precede it). P3 `settle`/`ready`, P4 `disprove` and S4 `choose` omit
+it: `ready` carries `<ready-coder-record>`, `settle` carries no record and
+`disprove` carries the user's non-empty reason.
 
 ```text
 <model-record>       ::= <single-model-record> | <step-model-record> | <round-model-record>
@@ -74,13 +63,11 @@ the coder that owns the plan. A `disprove` body carries the user's full reason.
 <assistant>          ::= claude | codex | gemini
 ```
 
-A hand-run commit uses the single-model record. An implementation step uses the
-step record, whose time is the active implementation time defined by the
-implementation workflow. An automated round groups phases that used the same
-model and effort on one line. Phase names keep round order within a line, and
-lines keep the order of their first phase. The time line names the audit, vet
-and rebuttal phases that finished before the commit; the fix is not counted
-because it lands the record while it runs.
+Hand-run commits use `<single-model-record>`. Implementation steps use
+`<step-model-record>` with active implementation time. Automated rounds group
+phases sharing a model and effort on one line, keeping round order within lines
+and first-phase order across lines; the time line covers audit, vet and
+rebuttal that finished before the commit (excluding the running fix).
 
 ### Model record examples
 
@@ -145,46 +132,39 @@ Audit, vet and rebuttal took 7 min.
 <scope-char>   ::= a lowercase letter, a digit or -
 ```
 
-A slash ends the stem and hyphens stay inside the role token, so scope numbers cannot be mistaken
-for an address. In an implementation-audit subject the step scope always names one concrete step or
-an inclusive range. The role already identifies steps, so the step scope needs no `step` word. One
-planned step is one commit; `implemented` records completion, so there is no implementation-wide
-step role.
+A slash ends `<stem>` and hyphens stay inside `<role>` so scope numbers cannot
+look like addresses. Step scope names one step or an inclusive range without the
+word `step`. Each step is one commit and `implemented` marks completion, so
+there is no whole-plan step role.
 
-A commit audit's record opens with its commit series' label where a plan form has its stem. The
-runner's [Names](../../tools/audit-round/references/targets-and-files.md#names) rules own the label,
-which also names the series' round files and round data. The `commit-audit` role marks the form,
-never the label's spelling: a series label is no plan stem, and a plan whose stem looks like a label
-keeps its plan forms. The parser holds the one test that tells the two forms apart, and every reader
-that groups commits by plan uses it. The same test reads a chat's form as no plan form, though it
-opens with a plan's stem. The plan repo's commit convention owns when a chat writes it.
+Commit audits open with their series label
+([Names](../../tools/audit-round/references/targets-and-files.md#names)). The
+`commit-audit` role, not the label spelling, distinguishes them from plan forms,
+so a plan whose stem looks like a series label keeps its plan forms. The
+parser's plan-form test also treats `chat` and `<split-role>` as non-plan forms.
 
-A split's commits open with the source file's label. The label is
-`split-`, the source file's name, a hyphen and the first five characters of the SHA-256 of the
-source file's path: `packages/domain/src/roster.ts` gives `split-roster.ts-58b58`. The name is
-percent-encoded as JavaScript's `encodeURIComponent` writes it, so the label is one token with no
-path separator. Leaving out the folders keeps the role and tag visible in a one-line log.
-The hash tells same-named files apart, so two paths share a label only when the name
-and the five characters both agree. The move list's own path under `splits/` gives the full path.
-The same label names the split's design evidence and log. The `<split-role>` marks the form, as
-`commit-audit` does, so the plan-form read reads it as no plan form.
+Split commits open with `split-`, the percent-encoded file name (as JavaScript's
+`encodeURIComponent` writes it), a hyphen and the first five SHA-256 characters
+of the source path, such as `split-roster.ts-58b58` for
+`packages/domain/src/roster.ts`. Percent-encoding keeps the label one token,
+omitting folders keeps roles and tags visible in one-line logs and the hash
+separates same-named files (`splits/` holds the full path).
 
-The three alphabets of `<tag>` share no letter, so each letter names its position on its own.
-`<conventional>` is the Angular set that Conventional Commits recommends, plus `redesign`; a new
-kind enters by editing this line. `clean` fills the severity slot of a round that accepted no
-findings and is never a `<role>`.
+The three `<tag>` alphabets share no letter, so each position reads alone.
+`<conventional>` is the Angular list plus `redesign`; add new kinds by editing
+this production. `clean` fills `<severity>` for zero-finding rounds and is never
+a `<role>`.
 
 ## One sequence form
 
-Both repos use the same `<sequence>`. The productions below specify where
-`<growth>` appears. The shared protocol's
-[Severity sequence](round-protocol.md#severity-sequence) owns derivation,
-meaning and the reason for the common form.
+Both repos use the same `<sequence>`; the classes below place `<growth>`. See
+[Severity sequence](round-protocol.md#severity-sequence) for derivation and
+meaning.
 
 ## Classes
 
-Each class is a production of `<subject>` that fixes which slots are filled.
-`<S>` stands for `<sentence>`.
+Each class fixes which slots of `<subject>` are filled; `<S>` stands for
+`<sentence>`.
 
 Plan-file commits, plan repo only. No `<kind>`:
 
@@ -237,28 +217,20 @@ Off-plan commits, no `<form>`:
 <O2 plan>     ::= <tag>[ <growth> <sequence>] <kind>: <S>
 ```
 
-Rules across the classes:
+Rules across classes:
 
-- Every subject except the P3 `settle` and `ready` forms and the tag-free `disprove` and `choose`
-  forms carries exactly one `<tag>`, attributed under Repo Edu's **Commit
-  Capability Tag** rule.
-- The P3 `ready` body consists of one `<ready-coder-record>`. The P3 `settle`
-  body has no record.
-- The P4 `disprove` body contains the user's non-empty free-text reason and no
-  model record.
-- I1 carries no `<severity>`, under the implementation protocol's **Shared implementation forms**,
-  and its body opens with a `<step-model-record>`. Other independently written tagged commits use
-  the single-model record. S1 credits the picker and S3 credits the writer of the numbered answer it
-  carries out.
-- S3 carries no `<severity>`, under the shared round protocol's **Severity
-  sequence**: the commit carries out the chosen list.
-- Every file-changing Repo Edu commit except I1 and S3 carries a `<sequence>`.
-  An off-plan plan-repo commit (O2) and a chat's plan-file commit (P5) carry one
-  when they close a graded concern and none otherwise.
-- P1, P3, I3, I4, I5, C2 and S1 change no graded file and fill only the slots
-  their productions show. I3 changes no file in its own repo at all.
-- Body placement follows the implementation protocol's **Shared implementation
-  forms**.
+- Every class except P3 `settle`/`ready`, P4 `disprove` and S4 `choose` carries
+  one `<tag>` under Repo Edu's **Commit Capability Tag**.
+- P3 `ready` carries `<ready-coder-record>`; P3 `settle` carries no record; P4
+  `disprove` carries the user's non-empty reason and no model record.
+- I1 carries no `<severity>` (**Shared implementation forms**) and opens with
+  `<step-model-record>`. Other independently written tagged commits use
+  `<single-model-record>`. S1 credits the picker; S3 credits the chosen answer's
+  writer and carries no `<severity>` (**Severity sequence**).
+- Every file-changing Repo Edu commit except I1 and S3 carries `<sequence>`. O2
+  and P5 carry one only when closing a graded concern.
+- P1, P3, I3, I4, I5, C2 and S1 change no graded file (I3 changes no file in its
+  own repo). Body placement follows **Shared implementation forms**.
 
 ## Roles
 
@@ -281,9 +253,8 @@ Rules across the classes:
 
 ## Subject examples
 
-Every line below parses under exactly one class, and the parser's tests assert
-that class for each line. The sentence after the colon is free text the grammar
-never reads, so the examples stop at the colon.
+Every line below parses under one class (verified by tests). Examples stop at
+the colon because the grammar ignores the free-text sentence.
 
 Plan repo:
 
@@ -337,16 +308,10 @@ O1           ath growth-none !B1C1c2d1 fix(renderer-app):
 
 ## Settled questions
 
-Three questions the owning sections left open are fixed here:
-
-1. An off-plan plan-repo commit may carry a `<sequence>`. The sequence is
-   evidence the trajectory reads, and an off-plan fix can close a graded
-   concern.
-2. A `<growth>` mark appears beside every `<sequence>` except a deferral
-   record's, and nowhere else. A step is where burden grows by design, and the
-   audit rounds that follow grade what it did. A deferral record changes no
-   code, so it has nothing to measure. The floor is written as `growth-none`:
-   an absent mark could not be told from a forgotten one,
-   and a floor is countable in the log only when it is on the page.
-3. `<conventional>` is a closed list, the Angular set plus `redesign`. A scan
-   by kind can only count what is on the list.
+1. Off-plan plan-repo commits may carry `<sequence>` because they can close a
+   graded concern that belongs in the trajectory.
+2. `<growth>` appears beside every `<sequence>` except deferral records, and
+   nowhere else. Steps grow by design, deferral records change no code and
+   explicit `growth-none` keeps the floor countable and distinct from omission.
+3. `<conventional>` is a closed list (Angular plus `redesign`) so scans by kind
+   can count reliably.
