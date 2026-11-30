@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { readSplitResult, splitResultLine } from "../split-result.js"
 import { roundGrammarExamples } from "./round-grammar.js"
 
-test("the round grammar's split-result examples are reader fixtures that the writer reproduces", () => {
+test("the runner grammar's split-result examples are reader fixtures that the writer reproduces", () => {
   for (const example of roundGrammarExamples("split-result/")) {
     if (example.outcome === "parsed") {
       assert.equal(

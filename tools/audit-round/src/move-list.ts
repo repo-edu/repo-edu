@@ -32,7 +32,7 @@ type Opening = {
 }
 
 /**
- * A move list as the round grammar's Move list form holds it: the source it
+ * A move list as the runner grammar's Move list form holds it: the source it
  * divides and either its moves, in the order the statement move tool carries
  * them out, or the result it records instead.
  */
@@ -215,7 +215,7 @@ function readNoSplit(
   return { result, reason: match[2] }
 }
 
-/** Read a move list under the round grammar's Move list form. */
+/** Read a move list under the runner grammar's Move list form. */
 export function readMoveList(text: string): MoveList {
   const [heading, opening, section, ...rest] = blocks(text)
   if (heading?.length !== 1 || heading[0] !== "# Move list")

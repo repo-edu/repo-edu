@@ -44,7 +44,7 @@ const record = (
   },
 })
 
-test("the round grammar's watch examples require both repository heads", () => {
+test("the runner grammar's watch examples require both repository heads", () => {
   for (const example of roundGrammarExamples("watch/")) {
     if (example.outcome === "parsed") {
       assert.deepEqual(readWatchRecord(example.source, "example").heads, {

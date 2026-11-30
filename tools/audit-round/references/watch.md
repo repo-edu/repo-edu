@@ -71,7 +71,7 @@ The decision's sentence opens its own section of the log and the terminal as `[g
 ### The watch record
 
 The watch keeps its own history in `watch.json` in the shared cache, which is how its cadence
-survives between rounds. The watch workflow and the shared grammar own the file's shape.
+survives between rounds. The watch workflow and the runner grammar own the file's shape.
 `resolveCacheRoot` in `startup.ts` is the one owner of where the cache lives, so the update stamps
 and the watch record resolve the same way.
 

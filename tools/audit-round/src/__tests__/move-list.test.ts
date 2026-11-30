@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { moveListText, readMoveList } from "../move-list.js"
 import { roundGrammarExample, roundGrammarExamples } from "./round-grammar.js"
 
-test("the round grammar's move-list examples are reader fixtures", () => {
+test("the runner grammar's move-list examples are reader fixtures", () => {
   for (const example of roundGrammarExamples("move-list/")) {
     if (example.outcome === "parsed") {
       assert.doesNotThrow(() => readMoveList(example.source), example.id)

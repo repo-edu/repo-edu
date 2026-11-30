@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-/** The results a split call ends with, in the order of the round grammar. */
+/** The results a split call ends with, in the order of the runner grammar. */
 export const splitResults = [
   "made",
   "answers-saved",
@@ -52,7 +52,7 @@ export function splitResultLine(result: SplitResult): string {
   return `${prefix}${JSON.stringify({ result: word, hash, message })}`
 }
 
-/** Read a split result line under the round grammar's Split result form. */
+/** Read a split result line under the runner grammar's Split result form. */
 export function readSplitResult(line: string): SplitResult {
   const text = line.trim()
   if (!text.startsWith(prefix))
