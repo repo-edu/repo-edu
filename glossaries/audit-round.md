@@ -1,9 +1,11 @@
 # Audit round
 
 This file defines terms for planning and implementation audits, file splits and
-the runner. Words defined in the home Planning vocabulary (such as round, watch,
-glance, episode, handoff, settle and stem) stay there. Every report kind is
-named in full; bare "report" means any kind.
+the runner. Words defined in the
+[Planning vocabulary](../../plan/home/claude/CLAUDE.md#planning-vocabulary) of
+the home policy (such as round, watch, glance, episode, handoff, settle and
+stem) stay there. Every report kind is named in full; bare "report" means any
+kind.
 
 ## Phases and roles
 
@@ -15,6 +17,10 @@ named in full; bare "report" means any kind.
   command (audit, vet, rebuttal, ruler, fix, watch, implementation step, design,
   pick or close). A plan's phase is widening or detailing, shown by its
   filename.
+- **Session**: one conversation with an assistant, which the assistant keeps
+  under a session ID. A fresh session starts with no earlier turns and knows
+  nothing of other sessions. A resumed session continues after its earlier
+  turns, in a new assistant process.
 - **Turn**: one unbroken stretch of work by a session, from a message it
   receives until it stops and returns. A phase's session normally takes one
   turn, started by the phase prompt. A later message starts another turn of the

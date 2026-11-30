@@ -136,8 +136,8 @@ export async function runAssistantInvocation(
   const codex = input.assistant === "codex"
   let schemaDirectory: string | undefined
   /**
-   * One assistant process on the session. A session is one or more turns and ends
-   * with its process; the response is the last finished turn's text.
+   * One assistant process on the session. The process runs one or more turns and
+   * then exits; the response is the last finished turn's text.
    */
   const respond = async (
     text: string,

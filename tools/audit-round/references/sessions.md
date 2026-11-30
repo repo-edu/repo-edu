@@ -54,9 +54,9 @@ workflow selector.
 
 ## Assistant sessions
 
-Assistant boundaries own processes, stream validation, session observations and phase output.
-They return only after accounting for the process, the streams and the required record writes. A
-failure retains the known session identity, including a resumed session whose new invocation
+Assistant boundaries own processes, stream validation, session observations and phase output. They
+return only after accounting for the process, the streams and the required record writes. A failure
+retains the known session identity, including a resumed session whose new assistant invocation
 reported no identity.
 
 ### Startup
@@ -87,7 +87,7 @@ start no LLM turn.
   resumed phase keeps them, and Claude takes `--model` and `--effort`.
 - Claude uses `--permission-mode auto` in release resolution and every session entry.
 - Gemini puts the effort in the model name, for example `--model gemini-4-neon-high`.
-  Unattended invocations use `--dangerously-skip-permissions` and disable slash commands.
+  Its unattended invocations use `--dangerously-skip-permissions` and disable slash commands.
   A resume uses `--conversation <id>`. Interactive recovery uses normal permission prompts.
 - A fix awaiting a ruling and a failure both carry their phase, so continuation and recovery use
   the model the round ran that phase on.
@@ -112,12 +112,12 @@ holds source paths with an omission notice in place of file contents.
 
 ### One invocation
 
-`assistant.ts` owns one invocation's session identity, final text and turn evidence.
+`assistant.ts` owns one assistant invocation's session identity, final text and turn evidence.
 
-A session is one or more turns and ends with its process. Claude's print mode emits one result per
-turn, a background task or subagent wakes the session for a further turn, and while a subagent is
-pending the assistant process defers the results and flushes them at exit behind an empty result of
-no turns. The phase's response comes from the last completed turn.
+An assistant process runs one or more turns of its session and then exits. Claude's print mode emits
+one result per turn, a background task or subagent wakes the session for a further turn, and while a
+subagent is pending the assistant process defers the results and flushes them at exit behind an
+empty result of no turns. The phase's response comes from the last completed turn.
 
 **Structured results.** Every phase uses Zod to
 send a JSON Schema and validate the result. Claude and Gemini take it inline through
@@ -165,9 +165,9 @@ concurrent vetters and the parent environment never share it.
   as a diagnostic line of the phase, because Codex keeps running after it. Only `turn.failed` ends
   a Codex turn with a failure, and it repeats the last notice when the turn has no error of its
   own.
-- `codex-session.ts` reads the current session's appended records. A resumed fix starts at the
-  file's pre-invocation end. An incomplete record stays with the reader until more bytes arrive; a
-  final incomplete record fails the invocation.
+- `codex-session.ts` reads the current session's appended records. A resumed fix starts at the end
+  the file had before the assistant invocation. An incomplete record stays with the reader until
+  more bytes arrive; a final incomplete record fails the invocation.
 - The Codex token reading uses `total_token_usage`: input already includes cached input, cached
   remains separate and output already includes reasoning.
 - `gemini.ts` reads the conversation ID and the model with its effort suffix from the
@@ -178,9 +178,9 @@ concurrent vetters and the parent environment never share it.
 
 ### Child process
 
-`assistant-process.ts` owns the child's environment, built on the one the invocation passes it,
-which carries the [Cache lifetime](#cache-lifetime). It stops the child before unwinding a failed
-line consumer, because Execa's iterator return awaits the child. It then awaits all readers and the
-process. Process output is never accumulated by Execa. The child's commit stamps are described under
-[Commit hooks](commit-hooks.md#commit-hooks), and its stop signals under
+`assistant-process.ts` owns the child's environment, built on the one the assistant invocation
+passes it, which carries the [Cache lifetime](#cache-lifetime). It stops the child before unwinding
+a failed line consumer, because Execa's iterator return awaits the child. It then awaits all readers
+and the process. Process output is never accumulated by Execa. The child's commit stamps are
+described under [Commit hooks](commit-hooks.md#commit-hooks), and its stop signals under
 [Invocation](../CLAUDE.md#invocation).

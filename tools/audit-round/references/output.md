@@ -17,7 +17,7 @@ The runner documentation owns the neighbouring subjects: file names and round da
 - `run-clock.ts` owns what the time readings count.
 - `terminal.ts` renders assistant Markdown for the terminal.
 - `model-change.ts` owns the non-blocking model and effort notice.
-- `run-files.ts` completes each required write before returning to the invocation. No complete
+- `run-files.ts` completes each required write before returning to its caller. No complete
   transcript accumulates in memory.
 
 ## Run description
@@ -60,8 +60,8 @@ Each row names what set its model and effort:
 
 ## Recorder slots
 
-The output holds its round mark. `start` returns a recorder for one invocation. The phase name
-identifies its slot. In two phases the slot name also identifies the session.
+The output holds its round mark. `start` returns a recorder for one assistant invocation. The phase
+name identifies its slot. In two phases the slot name also identifies the session.
 
 - `vet <tag>` uses the vetter's tag from its vet report's filename.
 - `design <n>` uses the designer's position in this call, starting at 1. Saved answer numbers
@@ -82,7 +82,7 @@ The output keeps context observations and each started slot's model selection, t
 context and compaction count.
 
 - A phase starts with its launch selection, then its assistant's model feedback replaces it.
-- Each finished invocation adds its elapsed time to the phase's time.
+- Each finished assistant invocation adds its elapsed time to the phase's time.
 - Each assistant's latest session totals replace the earlier reading, so a resumed fix counts each
   token once.
 - Each phase prints its per-model input, cached input and output totals beside its elapsed time.
@@ -92,21 +92,21 @@ context and compaction count.
 ## Time readings
 
 Every status stamp shows three assistant times, as `[fix] 01:00  round 03:05  run 42:10`: the
-phase's, the round's and the runner invocation's.
+phase's, the round's and the run's.
 
 - Every logged tool line opens with its step's own time: the assistant time since the previous
-  tool line, or since the phase start for the first. The round's and the invocation's totals
+  tool line, or since the phase start for the first. The round's and the run's totals
   follow it.
-- The run's ending lines repeat the invocation's reading, so it survives the last stamp.
+- The run's ending lines repeat its reading, so it survives the last stamp.
 - Minutes count on past the hour, as `102:10`, so every reading keeps one shape.
 - The readings are display only. Round data keeps per-phase milliseconds and no run total.
 
-`runCommand` creates one clock per invocation and hands it to every output, so a chained run's
+`runCommand` creates one clock per run and hands it to every output, so a chained run's
 rounds, implementation and close share it. Each output takes its round mark at construction.
 
 A round measures its assistants, so time the user holds is not the run's. Printing the ruling
 notice opens a wait, and an accepted answer or an ended wait closes it. Each phase, each round and
-the invocation read the same waiting total through their own mark. A wait therefore leaves all
+the run read the same waiting total through their own mark. A wait therefore leaves all
 three alike, and one rule serves every reading.
 
 ## Context growth

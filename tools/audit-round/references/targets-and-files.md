@@ -400,7 +400,7 @@ the line, and both the round's ending and the emergency ending print it.
 - The close and an implementation step are no round phases and keep their own recovery, under
   [close](commands.md#close) and [implement](commands.md#implement).
 
-The `Rerun:` line is the command the user typed, built from the parsed invocation:
+The `Rerun:` line is the command the user typed, built from the parsed command line:
 
 - The full-plan command is `pnpm audit-round run <stem>`, and `round` keeps its typed target and
   options.

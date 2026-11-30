@@ -31,7 +31,7 @@ Help lists the commands a user runs. The hand-run watch calls `episode`, the rul
 ## Model settings
 
 Edit the gitignored `tools/audit-round/settings.json` for runs from either checkout. Changes
-take effect on the next invocation. The loader accepts JSON with line comments (`//`), block
+take effect on the next run. The loader accepts JSON with line comments (`//`), block
 comments (`/* */`) and trailing commas, so alternatives can stay beside the active selections
 in an editor. If the file is missing, the runner creates it as plain JSON from
 [default-settings.json](../default-settings.json). An invalid file stops the command with a
@@ -440,7 +440,7 @@ read no settings and write no file.
 
 `pnpm audit-round:contract [claude|codex|gemini|all]` records all three assistants by default.
 To refresh Gemini alone, run `pnpm audit-round:contract gemini` from the Repo Edu root in
-your shell. The recorder uses the same invocation and output code as a round, with a probe
+your shell. The recorder uses the same assistant invocation and output code as a round, with a probe
 prompt on the built-in default selection.
 
 - It requires successful and deliberately failed shell calls before replacing any selected
