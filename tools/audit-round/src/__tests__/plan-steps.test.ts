@@ -3,6 +3,108 @@ import { test } from "node:test"
 import { readAuditRanges, readPlanSteps } from "../plan-steps.js"
 import { roundGrammarExamples } from "./round-grammar.js"
 
+/** Plan-step shapes the reader accepts beyond the round grammar's examples. */
+const planStepVariants = [
+  {
+    id: "plan-step/preface",
+    source: `# Example
+
+## Implementation plan
+
+The steps follow this short preface.
+
+1. **Write the parser.** Hosted in Repo Edu. Add the shared reader.`,
+  },
+  {
+    id: "plan-step/title-without-full-stop",
+    source: `# Example
+
+## Implementation plan
+
+1. **Write the parser** Hosted in Repo Edu. Add the shared reader.`,
+  },
+] as const
+
+/** Audit-range shapes the reader accepts beyond the round grammar's examples. */
+const auditRangeVariants = [
+  {
+    id: "audit-ranges/followed-by-prose",
+    source: `# Example
+
+## Implementation plan
+
+1. **Write the reader.** Hosted in Repo Edu.
+2. **Use the range.** Hosted in Repo Edu.
+
+### Execution and audits
+
+Audit ranges: 1-2. Both steps change the reader.`,
+  },
+  {
+    id: "audit-ranges/list-item",
+    source: `# Example
+
+## Implementation plan
+
+1. **Write the reader.** Hosted in Repo Edu.
+2. **Use the range.** Hosted in Repo Edu.
+
+### Execution and audits
+
+- Audit ranges: 1-2.`,
+  },
+] as const
+
+/** Audit-range sentences the reader refuses, each with its exact refusal. */
+const refusedAuditRanges = [
+  {
+    id: "audit-ranges/missing",
+    refusal:
+      "Execution and audits subsection needs exactly one Audit ranges: sentence.",
+    source: `# Example
+
+## Implementation plan
+
+1. **Write the reader.** Hosted in Repo Edu.
+
+### Execution and audits
+
+Audit the reader after it lands.`,
+  },
+  {
+    id: "audit-ranges/gap",
+    refusal: "Audit ranges leave a gap before step 4; expected step 3.",
+    source: `# Example
+
+## Implementation plan
+
+1. **Write the reader.** Hosted in Repo Edu.
+2. **Add its fixtures.** Hosted in Repo Edu.
+3. **Use the range.** Hosted in Repo Edu.
+4. **Update the doctrine.** Hosted in the plan repo.
+
+### Execution and audits
+
+Audit ranges: 1-2, 4.`,
+  },
+  {
+    id: "audit-ranges/overlap",
+    refusal: "Audit ranges overlap at step 2; expected step 3.",
+    source: `# Example
+
+## Implementation plan
+
+1. **Write the reader.** Hosted in Repo Edu.
+2. **Add its fixtures.** Hosted in Repo Edu.
+3. **Use the range.** Hosted in Repo Edu.
+4. **Update the doctrine.** Hosted in the plan repo.
+
+### Execution and audits
+
+Audit ranges: 1-2, 2-4.`,
+  },
+] as const
+
 test("the round grammar's plan-step examples are parser fixtures", () => {
   const repositories: Readonly<
     Record<string, readonly ("plan" | "repo-edu")[]>
@@ -13,19 +115,15 @@ test("the round grammar's plan-step examples are parser fixtures", () => {
     "plan-step/preface": ["repo-edu"],
     "plan-step/title-without-full-stop": ["repo-edu"],
   } as const
-  for (const example of roundGrammarExamples("plan-step/")) {
-    if (example.outcome === "refused") {
-      assert.throws(
-        () => readPlanSteps(example.source),
-        (error: unknown) =>
-          error instanceof Error && error.message === example.refusal,
-        example.id,
-      )
-      continue
-    }
-    assert.deepEqual(readPlanSteps(example.source), [
-      { number: 1, repositories: repositories[example.id] },
-    ])
+  for (const example of [
+    ...roundGrammarExamples("plan-step/"),
+    ...planStepVariants,
+  ]) {
+    assert.deepEqual(
+      readPlanSteps(example.source),
+      [{ number: 1, repositories: repositories[example.id] }],
+      example.id,
+    )
   }
 })
 
@@ -59,20 +157,26 @@ test("the round grammar's audit-range examples are parser fixtures", () => {
     "audit-ranges/followed-by-prose": ["1-2"],
     "audit-ranges/list-item": ["1-2"],
   }
-  for (const example of roundGrammarExamples("audit-ranges/")) {
+  for (const example of [
+    ...roundGrammarExamples("audit-ranges/"),
+    ...auditRangeVariants,
+  ]) {
     const steps = readPlanSteps(example.source)
-    if (example.outcome === "refused") {
-      assert.throws(
-        () => readAuditRanges(example.source, steps.length),
-        (error: unknown) =>
-          error instanceof Error && error.message === example.refusal,
-        example.id,
-      )
-      continue
-    }
     assert.deepEqual(
       readAuditRanges(example.source, steps.length),
       parsed[example.id],
+      example.id,
+    )
+  }
+})
+
+test("a refused audit-range sentence gives its exact refusal", () => {
+  for (const example of refusedAuditRanges) {
+    const steps = readPlanSteps(example.source)
+    assert.throws(
+      () => readAuditRanges(example.source, steps.length),
+      (error: unknown) =>
+        error instanceof Error && error.message === example.refusal,
       example.id,
     )
   }

@@ -8,9 +8,7 @@ export type RoundGrammarExample = {
   readonly source: string
 }
 
-const grammar = fileURLToPath(
-  new URL("../../../../.agents/references/round-grammar.md", import.meta.url),
-)
+const grammars = ["round-grammar.md", "runner-grammar.md"] as const
 
 const formPrefixes = [
   "record/",
@@ -23,54 +21,61 @@ const formPrefixes = [
 
 let cached: readonly RoundGrammarExample[] | null = null
 
-/** Read every labelled fenced example from the round grammar. */
+/** Read every labelled fenced example from one grammar file. */
+function grammarExamples(file: string): readonly RoundGrammarExample[] {
+  const source = readFileSync(
+    fileURLToPath(
+      new URL(`../../../../.agents/references/${file}`, import.meta.url),
+    ),
+    "utf8",
+  )
+  const headings = [
+    ...source.matchAll(/^#### `([^`]+)` — (parsed|refused)$/gm),
+  ].filter((heading) => heading[1] !== "<case-id>")
+  const cases = [
+    ...source.matchAll(
+      /^#### `([^`]+)` — (parsed|refused)\n\n(?:Refusal: `([^`]+)`\n\n)?```[^\n]*\n([\s\S]*?)\n```$/gm,
+    ),
+  ].filter((example) => example[1] !== "<case-id>")
+  if (cases.length !== headings.length)
+    throw new Error(
+      `${file} has ${headings.length} case headings but ${cases.length} readable examples`,
+    )
+  const examples: RoundGrammarExample[] = []
+  for (const example of cases) {
+    const refusal = example[3] ?? null
+    if ((example[2] === "refused") !== (refusal !== null))
+      throw new Error(
+        `${file} case ${example[1]} has inconsistent refusal metadata`,
+      )
+    examples.push({
+      id: example[1],
+      outcome: example[2] as "parsed" | "refused",
+      refusal,
+      source: example[4],
+    })
+  }
+  if (examples.length === 0) throw new Error(`${file} has no labelled examples`)
+  for (const example of examples) {
+    if (!formPrefixes.some((prefix) => example.id.startsWith(prefix)))
+      throw new Error(
+        `${file} example ${example.id} does not belong to a tested form`,
+      )
+  }
+  return examples
+}
+
+/** Read every labelled fenced example from the round and runner grammars. */
 export function roundGrammarExamples(
   prefix?: string,
 ): readonly RoundGrammarExample[] {
-  if (cached === null) {
-    const source = readFileSync(grammar, "utf8")
-    const headings = [
-      ...source.matchAll(/^#### `([^`]+)` — (parsed|refused)$/gm),
-    ].filter((heading) => heading[1] !== "<case-id>")
-    const cases = [
-      ...source.matchAll(
-        /^#### `([^`]+)` — (parsed|refused)\n\n(?:Refusal: `([^`]+)`\n\n)?```[^\n]*\n([\s\S]*?)\n```$/gm,
-      ),
-    ].filter((example) => example[1] !== "<case-id>")
-    if (cases.length !== headings.length)
-      throw new Error(
-        `Round grammar has ${headings.length} case headings but ${cases.length} readable examples`,
-      )
-    const examples: RoundGrammarExample[] = []
-    for (const example of cases) {
-      const refusal = example[3] ?? null
-      if ((example[2] === "refused") !== (refusal !== null))
-        throw new Error(
-          `Round grammar case ${example[1]} has inconsistent refusal metadata`,
-        )
-      examples.push({
-        id: example[1],
-        outcome: example[2] as "parsed" | "refused",
-        refusal,
-        source: example[4],
-      })
-    }
-    if (examples.length === 0)
-      throw new Error("Round grammar has no labelled examples")
-    for (const example of examples) {
-      if (!formPrefixes.some((prefix) => example.id.startsWith(prefix)))
-        throw new Error(
-          `Round grammar example ${example.id} does not belong to a tested form`,
-        )
-    }
-    cached = examples
-  }
+  cached ??= grammars.flatMap(grammarExamples)
   const selected =
     prefix === undefined
       ? cached
       : cached.filter((example) => example.id.startsWith(prefix))
   if (selected.length === 0)
-    throw new Error(`Round grammar has no ${prefix ?? ""} examples`)
+    throw new Error(`The grammars have no ${prefix ?? ""} examples`)
   return selected
 }
 
@@ -79,6 +84,6 @@ export function roundGrammarExample(id: string): RoundGrammarExample {
     (candidate) => candidate.id === id,
   )
   if (example === undefined)
-    throw new Error(`Round grammar has no example ${id}`)
+    throw new Error(`The grammars have no example ${id}`)
   return example
 }

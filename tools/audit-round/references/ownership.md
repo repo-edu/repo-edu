@@ -36,7 +36,7 @@
 | `output-format.ts` | The text of the settings header, the time and token readings, the capability tag and the commit stamps | [Selections](sessions.md#selections), [Output](output.md), [The hook's rule](commit-hooks.md#the-hooks-rule) |
 | `models.ts`, `model-evidence.ts`, `model-comparison.ts`, `pager.ts`, `pinned-headings.ts` | The model read-out and its full-screen view | [Model read-out](model-read-out.md) |
 | `contract-main.ts`, `contract.ts` | The contract command's entry and the CLI contract recorder | [Contract recorder](commands.md#contract-recorder) |
-| `move-list.ts`, `split-result.ts` | Readers and writers for the move list and the split command's result line | [Move list](../../../.agents/references/round-grammar.md#move-list), [Split result](../../../.agents/references/round-grammar.md#split-result) |
+| `move-list.ts`, `split-result.ts` | Readers and writers for the move list and the split command's result line | [Move list](../../../.agents/references/runner-grammar.md#move-list), [Split result](../../../.agents/references/runner-grammar.md#split-result) |
 | `split-result-schema.ts` | The design and pick schemas and the pick report writer | [split](commands.md#split) |
 | `split-answers.ts`, `split-design.ts` | Saved answers and their writers, parallel design and the pick | [Round files](targets-and-files.md#round-files), [split](commands.md#split) |
 | `split.ts`, `split-attempt.ts`, `split-output.ts` | One split call: the read of the file's move list, the split lock, the attempt in a child process, the write, the checks and the commit or the restore, and the design selection and log | [split](commands.md#split), [Phase routing](../CLAUDE.md#phase-routing) |

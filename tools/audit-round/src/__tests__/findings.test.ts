@@ -11,30 +11,88 @@ const strict = "plan-audit"
 const rating =
   "[growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none]"
 
+/** Record bullets the reader refuses, each with the refusal it must name. */
+const refusedRecordBullets = [
+  {
+    id: "record/repo-edu-invalid-applies",
+    refusal:
+      "expected 40 lowercase commit sha characters and a position from 1",
+    source:
+      "- [C] [area:tool-audit-round] [applies:ABC123/0] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Citation shape: the token names a full lowercase commit ID and a position from one.",
+  },
+  {
+    id: "record/plan-audit-applies-out-of-order",
+    refusal: "unexpected [applies:...] at 5",
+    source:
+      "- B [finding:1] [field:missing] [section:decisions] [growth-pattern:none] [applies:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/1] [reach:end-user] [rarity:rare] [harm:low] [complexity:minus-low] Citation placement: the applies token follows the location.",
+  },
+  {
+    id: "record/plan-stands-reason",
+    refusal: 'must say exactly "The plan stands."',
+    source:
+      "- [applies:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/1] The plan probably stands.",
+  },
+  {
+    id: "record/repo-edu-finding-not-first",
+    refusal: "unexpected [finding:...] at 2; expected [growth-pattern:...]",
+    source:
+      "- [C] [area:tool-audit-round] [finding:1] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Number placement: the finding number opens the tokens.",
+  },
+  {
+    id: "record/repo-edu-misplaced-field",
+    refusal: "unexpected [field:...] at 2; expected [growth-pattern:...]",
+    source:
+      "- [C] [area:tool-audit-round] [field:excess] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Field placement: Repo Edu records have no search direction.",
+  },
+  {
+    id: "record/repo-edu-out-of-order",
+    refusal: "unexpected [reach:...] at 2; expected [growth-pattern:...]",
+    source:
+      "- [C] [area:tool-audit-round] [reach:developer] [growth-pattern:none] [rarity:ordinary] [complexity:none] Token order: Rating tokens keep grammar order.",
+  },
+  {
+    id: "record/repo-edu-missing-harm",
+    refusal: "no [harm:...] token after [rarity:very-rare]",
+    source:
+      "- [B] [area:tool-audit-round] [growth-pattern:none] [reach:developer] [rarity:very-rare] [complexity:low] Missing harm: A finding that needs a condition rates its harm.",
+  },
+  {
+    id: "record/plan-audit-ordinary-harm",
+    refusal: "a [harm:...] token after [rarity:ordinary]",
+    source:
+      "- C [finding:1] [field:missing] [section:decisions] [growth-pattern:none] [reach:developer] [rarity:ordinary] [harm:low] [complexity:none] Ordinary harm: A finding that needs no condition carries no harm level.",
+  },
+] as const
+
+/** The repository and role a record example's ID stands for. */
+function recordContext(id: string) {
+  return {
+    repository: id.startsWith("record/repo-edu") ? "repo-edu" : "plan",
+    role: id.startsWith("record/plan-audit") ? "plan-audit" : "impl-audit-1",
+  } as const
+}
+
 test("the round grammar's record-bullet examples are parser fixtures", () => {
   for (const example of roundGrammarExamples("record/")) {
-    const repository = example.id.startsWith("record/repo-edu")
-      ? "repo-edu"
-      : "plan"
-    const role = example.id.startsWith("record/plan-audit")
-      ? "plan-audit"
-      : "impl-audit-1"
-    if (example.outcome === "parsed") {
-      assert.equal(
-        readRecordBullets(example.source, repository, role).length,
-        1,
-        example.id,
-      )
-    } else {
-      assert.notEqual(example.refusal, null, example.id)
-      assert.throws(
-        () => readRecordBullets(example.source, repository, role),
-        (error: unknown) =>
-          error instanceof Error &&
-          error.message.includes(example.refusal as string),
-        example.id,
-      )
-    }
+    const { repository, role } = recordContext(example.id)
+    assert.equal(example.outcome, "parsed", example.id)
+    assert.equal(
+      readRecordBullets(example.source, repository, role).length,
+      1,
+      example.id,
+    )
+  }
+})
+
+test("a refused record bullet names its refusal", () => {
+  for (const example of refusedRecordBullets) {
+    const { repository, role } = recordContext(example.id)
+    assert.throws(
+      () => readRecordBullets(example.source, repository, role),
+      (error: unknown) =>
+        error instanceof Error && error.message.includes(example.refusal),
+      example.id,
+    )
   }
 })
 
@@ -96,9 +154,9 @@ test("a leading finding token carries the audit report finding number", () => {
     )
 })
 
-test("the round grammar's area tokens use current area IDs", () => {
+test("the record-bullet examples' area tokens use current area IDs", () => {
   const areaKinds = new Map(areaModel.areas.map((area) => [area.id, area.kind]))
-  const examples = roundGrammarExamples("record/")
+  const examples = [...roundGrammarExamples("record/"), ...refusedRecordBullets]
   for (const example of examples) {
     for (const match of example.source.matchAll(/\[(area|cover):([^\]]+)\]/g)) {
       const [, token, id] = match

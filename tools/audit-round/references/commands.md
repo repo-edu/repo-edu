@@ -337,7 +337,7 @@ under the lock. A successful split commit credits the saved answer's writer. A d
 the picker and names the original answer and its designers.
 
 The final line follows the
-[split result grammar](../../../.agents/references/round-grammar.md#split-result). A failed session
+[split result grammar](../../../.agents/references/runner-grammar.md#split-result). A failed session
 prints its reason, session ID and rerun command. A failed design reruns every designer. A failed
 picker reruns `split pick` with the same answer numbers, including when the picker ran inside a
 bare split.
