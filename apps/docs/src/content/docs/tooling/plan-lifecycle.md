@@ -9,7 +9,7 @@ stages made.
 
 | Fact | Detail |
 | --- | --- |
-| Owners | `../plan/.agents/references/lifecycle.md` owns the plan phases and ready marker. `../plan/.agents/references/planning-rules.md` owns how rounds act on a settle and a reopen. **Shared implementation forms** in `.agents/references/round-protocol.md` owns implementation records. `../plan/.agents/skills/close/references/workflow.md` owns the archive move |
+| Owners | `../plan/.agents/references/lifecycle.md` owns the plan phases and ready marker. `../plan/.agents/references/planning-rules.md` owns how rounds act on a settle and a reopen. **Shared implementation forms** in `.agents/references/implementation-protocol.md` owns implementation records. `../plan/.agents/skills/close/references/workflow.md` owns the archive move |
 
 ## Why one file
 

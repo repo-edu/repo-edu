@@ -3,6 +3,8 @@ reads:
   - ../../../../glossaries/audit-round.md
   - ../../../../../plan/home/claude/commands/simple.md
   - ../../../references/round-protocol.md
+  - ../../../references/round-review.md
+  - ../../../references/implementation-protocol.md
   - ../../../../../plan/BOUNDARIES.md
   - ../../../../../plan/GROWTH-PATTERNS.md
 ---
@@ -18,8 +20,8 @@ round writes its audit report, each vetter of the round's panel vets it into its
 this workflow answers every vetter's verdicts in one rebuttal report. The runner starts it as a new
 session on the auditor's model and effort. Session selection follows Repo Edu's
 [Commit Capability Tag](../../../../CLAUDE.md#commit-capability-tag) and the runner's
-[Round files](../../../../tools/audit-round/CLAUDE.md#round-files). Ground answers as the shared
-round protocol requires under **Rebuttal grounding**. The ruler, when the round needs one, and the
+[Round files](../../../../tools/audit-round/CLAUDE.md#round-files). Ground answers as the round
+review protocol requires under **Rebuttal grounding**. The ruler, when the round needs one, and the
 fix then read the audit report, every vet report and the rebuttal report, so each has every view.
 
 The rebuttal is read-only and lands nothing. It runs no command that changes
@@ -35,7 +37,7 @@ the audit report's opening.
 
 ## Rebuttal file
 
-Follow the shared round protocol's **Rebuttal answers** and return the answers
+Follow the round review protocol's **Rebuttal answers** and return the answers
 in the supplied schema.
 
 Your answers decide whether two vetters' revisions of one finding split under the

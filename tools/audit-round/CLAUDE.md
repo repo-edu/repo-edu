@@ -88,7 +88,7 @@ A chained planning or plan-scoped implementation fix receives the same open-defe
 audit. When there are contests or splits, the contest object carries every one with its winner and
 reason, whether the ruler or user decided it. A choice object follows when the user gave a choice.
 The runner asks before starting the fix under
-[Reconciliation](../../.agents/references/round-protocol.md#reconciliation).
+[Reconciliation](../../.agents/references/round-review.md#reconciliation).
 The fix child's `COMMIT_OPEN_CONTESTS` names finding numbers still missing a winner. An empty value
 lifts the commit block.
 

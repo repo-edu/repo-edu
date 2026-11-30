@@ -112,8 +112,8 @@ missing sources and obtain a new result. A second miss fails the phase.
 
 ## Winners and rulings
 
-One winner rule holds in every round and both work classes, under the shared protocol's
-[Reconciliation](../../../.agents/references/round-protocol.md#reconciliation): a contest or split
+One winner rule holds in every round and both work classes, under the round review protocol's
+[Reconciliation](../../../.agents/references/round-review.md#reconciliation): a contest or split
 whose highest grade from the audit report or any vetter is A or B goes to the user, and one on C
 or D goes to the ruler. `seriousFindings` finds the user's set and `rulerFindings` the ruler's.
 `round-data.ts` owns the pairwise split rule and the highest grade. The schema also reads them,

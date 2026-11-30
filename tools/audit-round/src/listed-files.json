@@ -10,6 +10,8 @@
   ],
   "repo-edu": [
     ".agents/references/round-protocol.md",
+    ".agents/references/round-review.md",
+    ".agents/references/implementation-protocol.md",
     ".agents/skills/audit/references/",
     ".agents/skills/vet/references/",
     ".agents/skills/fix/references/",

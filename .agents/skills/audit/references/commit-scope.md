@@ -78,6 +78,8 @@ The standing sources replace the plan. When Repo Edu is judged, read the
 When the plan repo is judged, read `../plan/CLAUDE.md`,
 `../plan/.agents/references/planning-rules.md`,
 `.agents/references/round-protocol.md`,
+`.agents/references/round-review.md`,
+`.agents/references/implementation-protocol.md`,
 `.agents/references/subject-grammar.md`, `../plan/BOUNDARIES.md` and
 `../plan/GROWTH-PATTERNS.md`. When the range touches files under `home/`, also
 read `../plan/home/README.md`. A plan-repo target has no area model.
@@ -158,7 +160,9 @@ finding is of that kind lands no record.
 
 A clean round lands one empty record in the commit-audit form with `clean` in
 the severity slot, so the log shows that the audit ran and found nothing. The
-shared protocol's **Shared implementation forms** places it as a plan's clean
+implementation protocol's
+[Shared implementation forms](../../../references/implementation-protocol.md#shared-implementation-forms)
+places it as a plan's clean
 record: in the sole judged repo, or in Repo Edu when both repos were judged.
 Direct clean completion lands it for an audit with no findings, and the fix
 lands it for a round whose every finding was dropped. A clean record changes no

@@ -3,6 +3,8 @@ reads:
   - ../../../../glossaries/audit-round.md
   - ../../../../../plan/home/claude/commands/simple.md
   - ../../../references/round-protocol.md
+  - ../../../references/round-review.md
+  - ../../../references/implementation-protocol.md
   - ../../../references/round-grammar.md
   - ../../../references/subject-grammar.md
   - ruling.md
@@ -22,12 +24,14 @@ accepted corrections, the winners and the user's choices, and lands the round's 
 An audit with no findings
 uses the shared protocol's **Direct clean completion**.
 
-The [shared round protocol](../../../references/round-protocol.md) owns rating meanings,
-reconciliation, record meaning and runner result meaning. The
+The [shared round protocol](../../../references/round-protocol.md) owns rating meanings and runner
+result meaning. The [round review protocol](../../../references/round-review.md) owns
+reconciliation, and the [implementation protocol](../../../references/implementation-protocol.md)
+owns record meaning. The
 [round grammar](../../../references/round-grammar.md) owns the commit record
 bullets. The runner writes the reports from the phase results and owns paths under
 [Phase routing](../../../../tools/audit-round/CLAUDE.md#phase-routing).
-Follow its **Reconciliation** rule after grounding the findings below.
+Follow **Reconciliation** after grounding the findings below.
 
 The runner asks the user every question the reviews leave before this fix starts, under
 **Reconciliation**. When the phase arguments include a `contests` object, its entries are the
@@ -56,7 +60,7 @@ reports when they exist. Read the plan in `../plan` for the steps the audit repo
 and for every **Decisions** entry a finding cites. When the plan is archived, read the
 `README.md` beside it first.
 
-Follow [Head drift](../../../references/round-protocol.md#head-drift). When the
+Follow [Head drift](../../../references/round-review.md#head-drift). When the
 moved tree already resolved the defect, drop the finding and name the
 resolving commit in the presentation. A fix that continues a stopped round reads the commits the
 round already landed and any uncommitted change in a file its corrections touch before it applies
@@ -75,8 +79,8 @@ For blocked work, follow the shared
 
 ## Applying corrections
 
-Apply every correction settled under the shared **Reconciliation** rule.
-Use the shared protocol's **Shared implementation forms** for directed fixes
+Apply every correction settled under the round review protocol's **Reconciliation** rule.
+Use the implementation protocol's **Shared implementation forms** for directed fixes
 and deferrals. Every fix is a
 root-cause fix under the repo's `CLAUDE.md` and the home policy's complexity
 escalation rule. A correction those rules turn into a
@@ -118,8 +122,8 @@ exist yet.
 
 ## Records
 
-Land records under the shared protocol's
-[Shared implementation forms](../../../references/round-protocol.md#shared-implementation-forms),
+Land records under the implementation protocol's
+[Shared implementation forms](../../../references/implementation-protocol.md#shared-implementation-forms),
 which owns placement and its reasons. Use the shared protocol's
 [Finding metadata](../../../references/round-protocol.md#finding-metadata) and
 the [record bullet grammar](../../../references/round-grammar.md#commit-record-bullet)
@@ -143,5 +147,5 @@ shared protocol's **Runner result**. The round's reports stay where they are.
 
 ## Closing the episode
 
-Follow the shared protocol's
-[Implementation settlement](../../../references/round-protocol.md#implementation-settlement).
+Follow the implementation protocol's
+[Implementation settlement](../../../references/implementation-protocol.md#implementation-settlement).

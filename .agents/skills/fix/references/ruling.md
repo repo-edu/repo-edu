@@ -20,8 +20,8 @@ code contradicts an open item's evidence, state that uncertainty within the
 item.
 
 Every winner and choice the fix receives was settled before it started, under
-the shared
-[Reconciliation](../../../references/round-protocol.md#reconciliation). Each is
+the round review protocol's
+[Reconciliation](../../../references/round-review.md#reconciliation). Each is
 settled like an agreed verdict, and the ruling does not reopen it.
 
 ## Reading order
@@ -49,8 +49,8 @@ finding. Work each open item in five steps:
 A source counts as opened when this session read it: through a tool call, or as
 a file the runner supplied whole. A source the session opened earlier, while it
 grounded the findings, is not opened twice. The ruler also names and opens each
-source in the one form that the shared protocol's
-[Ruler duties](../../../references/round-protocol.md#ruler-duties) set.
+source in the one form that the round review protocol's
+[Ruler duties](../../../references/round-review.md#ruler-duties) set.
 
 This section owns the order for every session that judges a dispute. Another
 workflow points here instead of copying it. Two copies in two listed files

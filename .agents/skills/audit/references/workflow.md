@@ -3,6 +3,7 @@ reads:
   - ../../../../glossaries/audit-round.md
   - ../../../../../plan/home/claude/commands/simple.md
   - ../../../references/round-protocol.md
+  - ../../../references/implementation-protocol.md
   - commit-scope.md
   - ../../../../../plan/GROWTH-PATTERNS.md
   - ../../../../../plan/BOUNDARIES.md
@@ -15,12 +16,12 @@ The header's files are part of this workflow. Paths are relative to this file.
 The runner supplies them whole. Read each file once. Apply the `simple`
 requirement to the whole session and skip its confirm-and-wait step.
 
-The shared [round protocol](../../../references/round-protocol.md) owns
-evidence rules, finding grades, rating meanings, reconciliation and runner
-result meanings. The runner supplies the result schema. Its
-[Phase routing](../../../../tools/audit-round/CLAUDE.md#phase-routing) owns
-target resolution and argument order. Count the supplied step scope against
-the plan's **Implementation plan** numbering.
+The shared [round protocol](../../../references/round-protocol.md) owns evidence rules, finding
+grades, rating meanings and runner result meanings, and the
+[implementation protocol](../../../references/implementation-protocol.md) owns judging deviations,
+settlement and shared implementation forms. The runner supplies the result schema. Its
+[Phase routing](../../../../tools/audit-round/CLAUDE.md#phase-routing) owns target resolution and
+argument order. Count the supplied step scope against the plan's **Implementation plan** numbering.
 
 An invocation that names no plan file and names commit references, including
 `HEAD` or `HEAD-<n>`, makes the round commit-scoped, judging work no plan
@@ -121,7 +122,7 @@ row its implementing commits or code and one disposition: implemented,
 deviated, incomplete or dropped. A range from step 1 through the plan's last
 listed step is whole-plan. It expects an `implemented` marker in every repo
 that hosts a listed step, newer than that repo's latest hosted step. Apply the
-shared protocol's settlement rule when a marker is missing or stale. Steps the
+implementation protocol's settlement rule when a marker is missing or stale. Steps the
 episode has visibly not reached yet stay incomplete rows, not graded findings.
 Every round inspects the complete in-range implementation and checks every
 binding **Decisions** entry without adding decision rows. Violations land as
@@ -159,8 +160,8 @@ protocol's **Finding metadata**.
 
 ## Cross-repo findings
 
-Use the shared protocol's
-[Shared implementation forms](../../../references/round-protocol.md#shared-implementation-forms)
+Use the implementation protocol's
+[Shared implementation forms](../../../references/implementation-protocol.md#shared-implementation-forms)
 for directed fixes and deferrals, and the shared protocol's **Finding metadata**
 for their location tokens. State the required correction, the inspected-code
 evidence and any user ruling with its reason.
@@ -206,8 +207,8 @@ route cites every supplied deferral.
 
 ## Episode settlement
 
-Follow the shared protocol's
-[Implementation settlement](../../../references/round-protocol.md#implementation-settlement).
+Follow the implementation protocol's
+[Implementation settlement](../../../references/implementation-protocol.md#implementation-settlement).
 
 ## Audit report order
 

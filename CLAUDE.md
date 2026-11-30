@@ -184,7 +184,7 @@ or a split commit carrying out a chosen move list. The
 [subject grammar](.agents/references/subject-grammar.md) owns the mark order and the closed list
 of conventional kinds. Where required, the kind and scope immediately precede the sentence.
 
-[Shared implementation forms](.agents/references/round-protocol.md#shared-implementation-forms)
+[Shared implementation forms](.agents/references/implementation-protocol.md#shared-implementation-forms)
 owns plan identity, step numbers, record placement, cross-repo deferrals and directed plan-file
 fixes. Follow the [finding metadata](.agents/references/round-protocol.md#finding-metadata) and
 the [fix workflow](.agents/skills/fix/references/workflow.md#records) for implementation-audit

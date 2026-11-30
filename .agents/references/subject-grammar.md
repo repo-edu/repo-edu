@@ -6,8 +6,9 @@ shape only. What each part means and why it exists stays where it is owned:
 Repo Edu's `CLAUDE.md` owns the capability tag and model-record rules under
 **Commit Capability Tag** and **Commit Model Record**.
 The [shared round protocol](round-protocol.md#severity-sequence) owns severity
-and burden meanings and, under **Shared implementation forms**, what each
-implementation role records and its keying rules. The plan repo's
+and burden meanings, and the
+[implementation protocol](implementation-protocol.md#shared-implementation-forms)
+owns what each implementation role records and its keying rules. The plan repo's
 `../plan/.agents/references/commit-convention.md` owns the planning roles. The
 [round document grammar](round-grammar.md#commit-record-bullet) owns the graded
 body bullet that supplies the sequence. Read this file from the Repo Edu
@@ -245,9 +246,9 @@ Rules across the classes:
   body has no record.
 - The P4 `disprove` body contains the user's non-empty free-text reason and no
   model record.
-- I1 carries no `<severity>`, under the shared round protocol's **Shared implementation forms**, and
-  its body opens with a `<step-model-record>`. Other independently written tagged commits use the
-  single-model record. S1 credits the picker and S3 credits the writer of the numbered answer it
+- I1 carries no `<severity>`, under the implementation protocol's **Shared implementation forms**,
+  and its body opens with a `<step-model-record>`. Other independently written tagged commits use
+  the single-model record. S1 credits the picker and S3 credits the writer of the numbered answer it
   carries out.
 - S3 carries no `<severity>`, under the shared round protocol's **Severity
   sequence**: the commit carries out the chosen list.
@@ -256,7 +257,7 @@ Rules across the classes:
   when they close a graded concern and none otherwise.
 - P1, P3, I3, I4, I5, C2 and S1 change no graded file and fill only the slots
   their productions show. I3 changes no file in its own repo at all.
-- Body placement follows the shared round protocol's **Shared implementation
+- Body placement follows the implementation protocol's **Shared implementation
   forms**.
 
 ## Roles

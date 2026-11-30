@@ -3,6 +3,8 @@ reads:
   - ../../../../glossaries/audit-round.md
   - ../../../../../plan/home/claude/commands/simple.md
   - ../../../references/round-protocol.md
+  - ../../../references/round-review.md
+  - ../../../references/implementation-protocol.md
   - ../../../../../plan/.agents/references/planning-rules.md
   - ../../../../../plan/BOUNDARIES.md
   - ../../../../../plan/GROWTH-PATTERNS.md
@@ -18,7 +20,7 @@ The vet's input is an implementation-audit report by any assistant.
 [Audit report discovery](#audit-report-discovery) says how the file is found. Vet its graded
 findings. Do not run an audit round of your own.
 
-Apply the shared protocol's **Vet checks** for read-only authority,
+Apply the round review protocol's **Vet checks** for read-only authority,
 independence from the panel's other vetters and the axes a vetter does not
 judge.
 
@@ -27,12 +29,14 @@ Follow the shared protocol's **Runner result** for every ending.
 ## Audit report discovery
 
 The [shared round protocol](../../../references/round-protocol.md) owns evidence
-rules, tiers, rating meanings, verdict meanings and runner result meanings. Use
+rules, tiers, rating meanings and runner result meanings, and the
+[round review protocol](../../../references/round-review.md) owns verdict
+meanings. Use
 the runner's [Phase routing](../../../../tools/audit-round/CLAUDE.md#phase-routing)
 for argument order. Read the judged repos and heads from the audit report's opening.
 
 When an audited head differs from its repo's current head, follow
-[Head drift](../../../references/round-protocol.md#head-drift) before vetting
+[Head drift](../../../references/round-review.md#head-drift) before vetting
 and say in the verdicts what moved. When the moved tree already resolved the
 defect, drop the finding and name the resolving commit.
 
@@ -50,11 +54,11 @@ Drop findings on that excluded metadata. Classify the remaining findings.
   repo's standards set. This is the ordinary kind and it needs no further
   authority.
 - A defect in the plan text that the shipped code exposes. It stays a graded
-  finding under the shared protocol's **Shared implementation forms**.
+  finding under the implementation protocol's **Shared implementation forms**.
 - A departure from the plan where the shipped code is right. The audit
   workflow records this as a deviated row in the coverage table. Drop a finding
   on the departure itself. A missing reason must pass
-  [Judging deviations](../../../references/round-protocol.md#judging-deviations):
+  [Judging deviations](../../../references/implementation-protocol.md#judging-deviations):
   verify the concrete maintenance problem and that the correction repairs its
   live owner.
 - Work the episode has not reached yet. That is an incomplete row in the
@@ -119,18 +123,19 @@ shipping is not a finding, so the verdict is drop.
 Check the ratings with one question: does the evidence put the finding in a raised cell of the
 shared [What a round raises](../../../references/round-protocol.md#what-a-round-raises)? To answer
 it, verify whether an end user can meet the wrong behaviour, which sets the reach. When the rarity
-is not `ordinary`, verify every condition the finding names, that the conditions are independent
-and that their count gives the rarity under the shared
+is not `ordinary`, verify every condition the finding names, that the conditions are independent and
+that their count gives the rarity under the shared
 [Reach and complexity](../../../references/round-protocol.md#reach-and-complexity). Then verify the
 harm level from what the finding says puts the person back. A value you read differently takes the
-verdict that the shared [Vet verdicts](../../../references/round-protocol.md#vet-verdicts) gives it.
+verdict that the round review protocol's
+[Vet verdicts](../../../references/round-review.md#vet-verdicts) gives it.
 
-Apply the shared [Vet checks](../../../references/round-protocol.md#vet-checks)
+Apply the round review protocol's [Vet checks](../../../references/round-review.md#vet-checks)
 to the finding's trade and ratings.
 
 ## Verdicts
 
-Use the shared round protocol's [Vet verdicts](../../../references/round-protocol.md#vet-verdicts)
+Use the round review protocol's [Vet verdicts](../../../references/round-review.md#vet-verdicts)
 for verdict meanings and delivery. Return one verdict for each finding in the
 supplied schema.
 
@@ -144,8 +149,8 @@ each vetter checks against its sources and when the user must rule.
 Cross-repo findings are graded findings, so vet all three axes. Also verify that each one traces to
 files this round inspected or to an answer the user gave in this round's own discussion. A deferral
 resting on any other evidence is work the round may not author, so the verdict is drop. Check its
-disposition against the shared protocol's
-[Shared implementation forms](../../../references/round-protocol.md#shared-implementation-forms).
+disposition against the implementation protocol's
+[Shared implementation forms](../../../references/implementation-protocol.md#shared-implementation-forms).
 
 ## Coverage table
 
