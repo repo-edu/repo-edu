@@ -173,8 +173,8 @@ protocol's **Finding metadata** decides which of them is a deferral.
   [Finding metadata](../../../references/round-protocol.md#finding-metadata).
 - No choice needed. The correction changes the plan's substantive reference,
   but one correction stands. When it changes a plan decision's meaning or
-  reason, the finding carries the comparison of the shared planning rules'
-  [Changes to what a plan holds](../../../../../plan/.agents/references/planning-rules.md#changes-to-what-a-plan-holds),
+  reason, the finding carries the comparison of
+  [Changes to what a plan holds](../../../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds),
   and that section decides who settles it. A missing rule or row is new work:
   show its correction in the audit report for the user to accept or revise.
 - A choice is needed. More than one sensible correction exists. Put the options

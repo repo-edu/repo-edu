@@ -35,17 +35,15 @@ report, so each verdict stays independent.
 
 Whether a finding is a good idea is not an axis: a finding can be appealing and
 still unauthorised. A finding that changes what a plan holds is the exception,
-under the shared planning rules'
-[The vet's check](../../../plan/.agents/references/planning-rules.md#the-vets-check).
+under [The vet's check](../../../plan/.agents/references/plan-changes.md#the-vets-check).
 
 Check the trade under [Finding explanations](round-protocol.md#finding-explanations). The prose
 may carry the whole explanation. Verify the simpler mechanism, cost, benefit
 and any claim that the choice is settled against their sources. Return Revise
 for missing substance, not for missing labels or separate parts. When the
 correction is the simplest mechanism, verify that claim and its cited boundary
-or decision. A finding that changes what a plan holds follows the shared
-planning rules'
-[Changes to what a plan holds](../../../plan/.agents/references/planning-rules.md#changes-to-what-a-plan-holds).
+or decision. A finding that changes what a plan holds follows
+[Changes to what a plan holds](../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds).
 
 Check the finding's ratings against its cited evidence with one question: does
 the evidence put the finding in a raised cell of
@@ -236,8 +234,8 @@ mechanism, that becomes the finding's correction. When the ruling changes a
 plan reason, carry the correction and reason as a cross-repo finding so it is
 applied or deferred without re-derivation.
 
-The fix that writes the plan change records the ruling once under the planning
-rules' [Recording a ruling](../../../plan/.agents/references/planning-rules.md#recording-a-ruling).
+The fix that writes the plan change records the ruling once under
+[Recording a ruling](../../../plan/.agents/references/plan-changes.md#recording-a-ruling).
 
 1. When the plan repo is in the judged repo set, this round's fix records the
    ruling with the change.

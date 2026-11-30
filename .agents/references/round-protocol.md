@@ -214,8 +214,7 @@ one question: can an end user meet the harm?
   working something out again or of a higher chance of breaking something
   later.
 
-The shared planning rules'
-[Changes to what a plan holds](../../../plan/.agents/references/planning-rules.md#changes-to-what-a-plan-holds)
+[Changes to what a plan holds](../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds)
 say that the user is whoever uses what the plan builds, the developer for a
 tooling plan. That names the person a plan serves. Reach asks a different
 question and never reads through it, so a tool fault stays `developer` in a
@@ -357,9 +356,8 @@ raises a breach of it in every raised cell. The `quick-failure` boundary itself
 says that "a clean restart is successful containment, not a defect".
 
 The rule stops new findings only. It never removes a guard that a plan or the
-code already holds. Such a guard leaves only through a finding under the shared
-planning rules'
-[Changes to what a plan holds](../../../plan/.agents/references/planning-rules.md#changes-to-what-a-plan-holds).
+code already holds. Such a guard leaves only through a finding under
+[Changes to what a plan holds](../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds).
 Case: [`raise-rule`](../../../plan/CASES.md#raise-rule).
 
 ## Finding explanations

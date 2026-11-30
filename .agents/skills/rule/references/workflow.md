@@ -34,8 +34,8 @@ report's opening. Judge the findings supplied in the arguments.
 Judge each verdict by the standards the vet and the fix apply: the shared protocol's **Finding
 explanations** and **Real choices**, the implementation protocol's **Judging deviations** and the
 round review protocol's **Vet checks**. A finding that reopens
-a plan decision is judged under the shared planning rules'
-[Changes to what a plan holds](../../../../../plan/.agents/references/planning-rules.md#changes-to-what-a-plan-holds).
+a plan decision is judged under
+[Changes to what a plan holds](../../../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds).
 Read the plan steps the audit report's scope names and every **Decisions** entry a side cites. Read
 the code and the test that covers it at current HEAD, by absolute path.
 

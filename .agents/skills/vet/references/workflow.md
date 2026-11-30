@@ -5,7 +5,7 @@ reads:
   - ../../../references/round-protocol.md
   - ../../../references/round-review.md
   - ../../../references/implementation-protocol.md
-  - ../../../../../plan/.agents/references/planning-rules.md
+  - ../../../../../plan/.agents/references/plan-changes.md
   - ../../../../../plan/BOUNDARIES.md
   - ../../../../../plan/GROWTH-PATTERNS.md
 ---
@@ -139,8 +139,8 @@ Use the round review protocol's [Vet verdicts](../../../references/round-review.
 for verdict meanings and delivery. Return one verdict for each finding in the
 supplied schema.
 
-Use the shared planning rules'
-[Changes to what a plan holds](../../../../../plan/.agents/references/planning-rules.md#changes-to-what-a-plan-holds)
+Use
+[Changes to what a plan holds](../../../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds)
 for a finding that reopens a plan decision. That section owns the comparison
 each vetter checks against its sources and when the user must rule.
 

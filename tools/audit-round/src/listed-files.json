@@ -1,6 +1,7 @@
 {
   "plan": [
     ".agents/references/planning-rules.md",
+    ".agents/references/plan-changes.md",
     "GROWTH-PATTERNS.md",
     ".agents/skills/audit/references/",
     ".agents/skills/vet/references/",
