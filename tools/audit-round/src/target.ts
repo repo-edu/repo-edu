@@ -131,7 +131,7 @@ export async function committedListPath(
   planRoot: string,
   source: string,
 ): Promise<string | undefined> {
-  const prefix = listStem(source) + "."
+  const prefix = `${listStem(source)}.`
   const { stdout } = await execa(
     "git",
     ["ls-tree", "-rz", "--name-only", "HEAD", "--", posix.dirname(prefix)],
