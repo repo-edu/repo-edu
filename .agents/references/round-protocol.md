@@ -503,6 +503,15 @@ report, watch, design and pick results; fix, implementation worker and close put
 their Markdown in `closingNote`. A finished widening fix returns `settling`
 (recommendation and one-line reason); other fixes use `null`.
 
+An ending is the end of the phase's work, not the end of a turn. While work
+the session started is still running, such as a subagent or a background
+command, the phase has not ended. If the assistant's program asks for the
+result during such a wait, answer in one line of text that the work is
+still running. Return the result once, after all of that work has reported
+or the session has stopped it. Without this rule an audit that paused for
+its own readers returned `failed` and stopped its run. Case:
+[`waiting-turn-result`](../../../plan/CASES.md#waiting-turn-result).
+
 - `finished`: all required work is complete.
 - `needs-ruling`: only fix or implementation worker, after writing the final
   ruling for an open decision. The runner displays it, collects the reply and
