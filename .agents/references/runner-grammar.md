@@ -5,8 +5,9 @@ reads or writes: the watch record, the move list and the split result. No
 phase workflow lists it in a `reads` header. The
 [round document grammar](round-grammar.md) owns the
 [notation](round-grammar.md#notation), the
-[common terminals](round-grammar.md#common-terminals) and the forms a round
-session writes or judges.
+[common terminals](round-grammar.md#common-terminals) and the commit record
+bullet, and the [plan grammar](plan-grammar.md) owns the implementation-plan
+step and audit-range sentence.
 
 ## Watch record
 

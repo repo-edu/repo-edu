@@ -8,7 +8,11 @@ export type RoundGrammarExample = {
   readonly source: string
 }
 
-const grammars = ["round-grammar.md", "runner-grammar.md"] as const
+const grammars = [
+  "round-grammar.md",
+  "plan-grammar.md",
+  "runner-grammar.md",
+] as const
 
 const formPrefixes = [
   "record/",
@@ -65,7 +69,7 @@ function grammarExamples(file: string): readonly RoundGrammarExample[] {
   return examples
 }
 
-/** Read every labelled fenced example from the round and runner grammars. */
+/** Read every labelled fenced example from the round, plan and runner grammars. */
 export function roundGrammarExamples(
   prefix?: string,
 ): readonly RoundGrammarExample[] {

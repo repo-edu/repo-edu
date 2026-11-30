@@ -5,8 +5,10 @@ and the sibling plan repo. It defines finding grades, evidence rules, trade
 pricing, reconciliation and settlement. Rules labelled for implementation apply
 only to implementation rounds.
 
-The [round document grammar](round-grammar.md) owns the text forms the runner
-reads or writes. The runner's schemas own unattended phase results. The
+The [round document grammar](round-grammar.md),
+[plan grammar](plan-grammar.md) and [runner grammar](runner-grammar.md) own
+the text forms the runner reads or writes. The runner's schemas own unattended
+phase results. The
 [subject grammar](subject-grammar.md) owns commit subjects and model records.
 The [runner documentation](../../tools/audit-round/CLAUDE.md) owns file paths,
 target resolution, phase arguments, retained machine data and command effects.

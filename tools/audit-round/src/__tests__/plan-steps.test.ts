@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { readAuditRanges, readPlanSteps } from "../plan-steps.js"
 import { roundGrammarExamples } from "./round-grammar.js"
 
-/** Plan-step shapes the reader accepts beyond the round grammar's examples. */
+/** Plan-step shapes the reader accepts beyond the plan grammar's examples. */
 const planStepVariants = [
   {
     id: "plan-step/preface",
@@ -25,7 +25,7 @@ The steps follow this short preface.
   },
 ] as const
 
-/** Audit-range shapes the reader accepts beyond the round grammar's examples. */
+/** Audit-range shapes the reader accepts beyond the plan grammar's examples. */
 const auditRangeVariants = [
   {
     id: "audit-ranges/followed-by-prose",
@@ -105,7 +105,7 @@ Audit ranges: 1-2, 2-4.`,
   },
 ] as const
 
-test("the round grammar's plan-step examples are parser fixtures", () => {
+test("the plan grammar's plan-step examples are parser fixtures", () => {
   const repositories: Readonly<
     Record<string, readonly ("plan" | "repo-edu")[]>
   > = {
@@ -150,7 +150,7 @@ The steps follow after this paragraph.
   )
 })
 
-test("the round grammar's audit-range examples are parser fixtures", () => {
+test("the plan grammar's audit-range examples are parser fixtures", () => {
   const parsed: Readonly<Record<string, readonly string[]>> = {
     "audit-ranges/multiple": ["1-2", "3", "4-5"],
     "audit-ranges/full": ["1-3"],

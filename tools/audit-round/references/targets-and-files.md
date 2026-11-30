@@ -3,7 +3,7 @@
 ## Plan targets
 
 `target.ts`, `default-target.ts` and `plan-steps.ts` resolve plan targets. The
-[round grammar](../../../.agents/references/round-grammar.md#implementation-plan-step) owns the
+[plan grammar](../../../.agents/references/plan-grammar.md#implementation-plan-step) owns the
 parsed step form.
 
 ### Arguments
