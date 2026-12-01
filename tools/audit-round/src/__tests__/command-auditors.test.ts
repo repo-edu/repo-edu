@@ -463,8 +463,8 @@ test("argument errors and help start no assistant processes", async (t) => {
     "audit-round split run [options] next [n]",
     "audit-round split design [options] <source>",
     "audit-round split design [options] next",
-    "audit-round split pick [options] <source> <design>...",
-    "audit-round split apply [options] <move list>",
+    "audit-round split pick [options] <source> <number>...",
+    "audit-round split apply [options] <design path>",
     "audit-round split print-next [n]",
   ]
   const rootForms = [
@@ -495,8 +495,8 @@ test("argument errors and help start no assistant processes", async (t) => {
     "split run next [n]",
     "split design <source>",
     "split design next",
-    "split pick <source> <design>...",
-    "split apply <move list>",
+    "split pick <source> <number>...",
+    "split apply <design path>",
     "split print-next [n]",
   ])
     assert.ok(helpFor("split").includes(`  ${form}`))

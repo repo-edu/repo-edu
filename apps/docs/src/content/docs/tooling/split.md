@@ -11,12 +11,13 @@ Run a split from either checkout. Give the source path relative to the Repo Edu 
 | `pnpm audit-round split run next [n]` | Take the `n` biggest due files one by one (default 1) and run the whole split on each. |
 | `pnpm audit-round split design <source>` | Save fresh numbered designs and print their paths and the pick command. Changes no code. `--models` names the designers for this call. |
 | `pnpm audit-round split design next` | Design the biggest due file without changing code. Leaves the file due. Takes `--models` too. |
-| `pnpm audit-round split pick <source> <design>...` | Compare the named designs and print the apply command for the chosen one. Changes no code and writes no record. `--model` names the picker for this call. |
-| `pnpm audit-round split apply <move list>` | Apply a saved design from the evidence repo without starting an assistant. |
+| `pnpm audit-round split pick <source> <number>...` | Compare the source's saved designs with those numbers and print the apply command for the chosen one. Each source numbers its own designs from 1. Changes no code and writes no record. `--model` names the picker for this call. |
+| `pnpm audit-round split apply <design path>` | Apply the saved design at that path in the evidence repo without starting an assistant. |
 | `pnpm audit-round split print-next [n]` | Print the `n` biggest due files with their line counts (default 1). Starts no session and writes nothing. |
 
 Add `-v` after the form name to see assistant tool calls, as in `split run -v <source>`. `split`
-alone or `split -h` lists every form and `split run -h` prints the help for one form. A source
+alone or `split -h` lists every form with the source path, saved files, results and due rules.
+`split run -h` prints the help for one form and points to `split -h` for the rest. A source
 belongs to a package under `apps/`, `packages/` or `tools/`.
 
 ## Splitting due files

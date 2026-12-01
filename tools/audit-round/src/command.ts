@@ -658,7 +658,8 @@ with that split's failure lines after a failed session.`,
   {
     name: "design",
     operands: "<source>",
-    text: `Run the designers and save numbered designs. Changes no code.
+    text: `Run the designers and save each design under the source's next number.
+Prints the design paths and the pick command. Changes no code.
 --models names this call's designers in place of split.designers.`,
   },
   {
@@ -669,16 +670,21 @@ the file stays due. Takes --models as split design <source> does.`,
   },
   {
     name: "pick",
-    operands: "<source> <design>...",
-    text: `Compare named saved designs and print the chosen design's path and apply
-command. Changes no code and writes no record. --model names this call's
-picker in place of split.picker.`,
+    operands: "<source> <number>...",
+    text: `Compare the saved designs of <source> that have these numbers. Each
+source numbers its own designs from 1. Prints the chosen design's path
+and its apply command. The picker can repair the design it chooses or
+write a no-split result of its own, saved as a new numbered design. Its
+report is saved beside the designs. Changes no code and writes no record.
+--model names this call's picker in place of split.picker.`,
   },
   {
     name: "apply",
-    operands: "<move list>",
-    text: `Carry out a saved design from the evidence repo without starting an
-assistant. Changes code and commits when moves pass checks.`,
+    operands: "<design path>",
+    text: `Carry out the saved design at this path in the evidence repo without
+starting an assistant. A design with moves changes code and commits
+when the moves pass the checks. A no-split design changes no code and
+records its fine or needs-plan result for the file.`,
   },
   {
     name: "print-next",
@@ -719,10 +725,40 @@ Selections (--models <selections>, --model <selection>):
   a capability tag such as atx or gbx. --models takes a list separated by
   commas or spaces and runs one designer per entry at normal density, in
   the order written. --model takes one entry. A field the tag leaves out
-  uses the assistant's default selection in settings.json.`
+  uses the assistant's default selection. That selection, split.designers
+  and split.picker live in tools/audit-round/settings.json.`
+
+/** The line a form's own help ends with, since only `split -h` explains these. */
+const splitOverviewPointer = `
+Run audit-round split -h for sources, saved files, results and due files.`
 
 const splitHelp = `${splitFormsHelp(splitForms)}
 ${splitSelectionHelp}
+
+Sources and saved files:
+  <source> is a path relative to the Repo Edu root, inside a package under
+  apps/, packages/ or tools/.
+
+  A source keeps its split files in plan-evidence/splits/<source>/: designs
+  as design-<number>.<tag>.md, such as design-01.gbx.md, pick reports as
+  pick-<number>.<tag>.md and the log as split.log. A saved design holds
+  for the source content it was designed from. Once the source changes,
+  picking or applying that design ends as skipped.
+
+Results:
+  A call that finishes prints SPLIT RESULT: last, with one of these words:
+
+  designs-saved  The designs are saved. The message gives the pick command.
+  designed       The pick chose a design. The message names its path.
+  made           The split passed pnpm check and pnpm test <package> and
+                 was committed.
+  fine           No split: the file should stay whole.
+  needs-plan     No split: the file needs a plan, or the move tool refused
+                 the moves.
+  skipped        No split: the source changed since it was designed, or a
+                 file the split would write has uncommitted changes.
+  checks-failed  No split: pnpm check or pnpm test <package> failed and the
+                 files are back as they were.
 
 Due files and records:
   A source file in apps/, packages/ or tools/ is due when its line count is
@@ -1240,8 +1276,8 @@ Examples (from either checkout):
       .addHelpText(
         "after",
         name === "design" || name === "pick"
-          ? `${splitFormsHelp(forms)}\n${splitSelectionHelp}`
-          : splitFormsHelp(forms),
+          ? `${splitFormsHelp(forms)}\n${splitSelectionHelp}\n${splitOverviewPointer}`
+          : `${splitFormsHelp(forms)}\n${splitOverviewPointer}`,
       )
   }
   const verbose = [
@@ -1288,7 +1324,7 @@ Examples (from either checkout):
     )
   splitForm("pick")
     .argument("<source>")
-    .argument("<design...>")
+    .argument("<number...>")
     .addOption(
       new Option(
         "--model <selection>",
@@ -1313,7 +1349,7 @@ Examples (from either checkout):
       },
     )
   splitForm("apply")
-    .argument("<move list>")
+    .argument("<design path>")
     .option(...verbose)
     .action((path: string, flags: { verbose?: boolean }) => {
       invocation = { kind: "split", mode: "apply", path, ...flags }

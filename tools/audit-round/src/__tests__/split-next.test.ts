@@ -700,8 +700,8 @@ test("split help and runner usage name all seven split forms and explain due rul
     "split run next [n]",
     "split design <source>",
     "split design next",
-    "split pick <source> <design>...",
-    "split apply <move list>",
+    "split pick <source> <number>...",
+    "split apply <design path>",
     "split print-next [n]",
   ]
 
@@ -713,6 +713,20 @@ test("split help and runner usage name all seven split forms and explain due rul
   assert.ok(splitHelp.includes("plan-evidence/splits/records.json"), splitHelp)
   assert.match(splitHelp, /two calls at once.*repeat each other's work/s)
   assert.match(splitHelp, /always make fresh designs/s)
+  assert.match(splitHelp, /Each\s+source numbers its own designs from 1/)
+  assert.match(splitHelp, /relative to the Repo Edu root/)
+  assert.ok(splitHelp.includes("plan-evidence/splits/<source>/"), splitHelp)
+  for (const result of [
+    "designs-saved",
+    "designed",
+    "made",
+    "fine",
+    "needs-plan",
+    "skipped",
+    "checks-failed",
+  ])
+    assert.match(splitHelp, new RegExp(`\\n {2}${result} +\\S`), result)
+  assert.doesNotMatch(splitHelp, /Run audit-round split -h/)
   assert.doesNotMatch(splitHelp, /Commands:/)
 
   // Each form's own help names only its forms and takes options after its name.
@@ -731,16 +745,18 @@ test("split help and runner usage name all seven split forms and explain due rul
   const applyHelp = await formHelp("apply")
   assert.ok(
     applyHelp.startsWith(
-      "Usage: audit-round split apply [options] <move list>\n\n",
+      "Usage: audit-round split apply [options] <design path>\n\n",
     ),
     applyHelp,
   )
   assert.match(applyHelp, /-v, --verbose/)
   assert.deepEqual(
     forms.filter((form) => applyHelp.includes(form)),
-    ["split apply <move list>"],
+    ["split apply <design path>"],
   )
   assert.doesNotMatch(applyHelp, /Due files and records/)
+  // A form's own help leaves the shared sections to the overview and says so.
+  assert.match(applyHelp, /Run audit-round split -h for sources/)
   const runHelp = await formHelp("run")
   assert.ok(
     runHelp.startsWith(
@@ -771,8 +787,8 @@ test("split help and runner usage name all seven split forms and explain due rul
     "split run [options] next [n]",
     "split design [options] <source>",
     "split design [options] next",
-    "split pick [options] <source> <design>...",
-    "split apply [options] <move list>",
+    "split pick [options] <source> <number>...",
+    "split apply [options] <design path>",
     "split print-next [n]",
   ])
     assert.ok(rootHelp.includes(form), form)
