@@ -33,7 +33,8 @@ kind.
   session. The runner takes a result only from the last turn of a process that
   has exited.
 - **Auditor**: the selection running an audit, its session or any entry on the
-  auditor list. The auditor never defends its own report; the rebuttal does.
+  auditor list. The auditor never defends its own audit report; the rebuttal
+  does.
 - **Vet**: the phase in which the panel checks an audit report independently
   from fresh contexts, returning one verdict per finding. Names the phase only,
   never one panel member.
@@ -54,7 +55,7 @@ kind.
   implementation audits.
 - **Fixer**: the selection running a round's fix. Planning audits and plan-only
   commit audits use the planning fixer; implementation audits use the plan's
-  coder; Repo Edu commit audits use the first coder.
+  coder; commit audits with any Repo Edu commit use the first coder.
 - **Implementer**: the session that implements one plan step.
 
 ## Findings, verdicts and rulings
@@ -118,7 +119,8 @@ The runner writes the four round reports from phase results.
 - **Claim**: the empty round file reserving a round number before phases run.
 - **Marker**: two senses. A marker commit records a lifecycle point (`ready`,
   `implemented` or `closed`) with no other work. A marker file is an empty round
-  file recording a `settle` or `reopen`.
+  file recording a `settle` or `reopen`. Text that could mean either says marker
+  commit or marker file.
 - **Round data**: the checked machine files storing round settings, phases,
   findings, outcomes and series answers for plan rounds, implementation rounds
   and commit series. Plan round data moves beside the archived plan at close.
@@ -135,7 +137,7 @@ The runner writes the four round reports from phase results.
   the series rules match against listed auditors.
 - **Work class**: planning or implementation, which selects the audit level.
   Plan rounds and plan-only commit audits are planning; implementation audits
-  and Repo Edu commit audits are implementation.
+  and commit audits with any Repo Edu commit are implementation.
 - **Audit level**: runner settings for one work class: auditor list, vetter
   list, ruler, watch writer and (for planning) fixer.
 - **Auditor list**: the ordered auditors of a work class's audit level used by

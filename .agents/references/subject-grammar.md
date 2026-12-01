@@ -152,8 +152,8 @@ separates same-named files (`splits/` holds the full path).
 
 The three `<tag>` alphabets share no letter, so each position reads alone.
 `<conventional>` is the Angular list plus `redesign`; add new kinds by editing
-this production. `clean` fills `<severity>` for zero-finding rounds and is never
-a `<role>`.
+this production. `clean` fills `<severity>` for rounds with no accepted findings
+and is never a `<role>`.
 
 ## One sequence form
 

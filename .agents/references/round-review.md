@@ -24,7 +24,8 @@ The vet is read-only, lands nothing and runs no writing commands (including
 formatters), keeping the independent check from applying its own proposals.
 
 Each panel vetter checks the audit report from a fresh context regardless of who
-audited, reading the report and its sources but never another vetter's report.
+audited, reading the audit report and its sources but never another vetter's vet
+report.
 
 Whether a finding is a good idea is not an axis: an appealing finding can still
 be unauthorised. The exception is a finding that changes what a plan holds under

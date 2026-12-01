@@ -82,8 +82,9 @@ commit-level instance of the account rule in
 ## Finding metadata
 
 Every graded concern carries its audit finding number and rating tokens into the
-record bullet. The runner writes the report token line; the fix copies those
-tokens into its [commit record bullet](round-grammar.md#commit-record-bullet).
+record bullet. The runner writes the audit report token line; the fix copies
+those tokens into its
+[commit record bullet](round-grammar.md#commit-record-bullet).
 
 Location names the owner of the correction:
 
@@ -113,7 +114,7 @@ own plan-repo commit under
 [Shared implementation forms](implementation-protocol.md#shared-implementation-forms),
 not a deferral. Substantive corrections, such as changing a decision, adding a missing rule or
 row or choosing among sensible options, still defer when the plan repo is
-outside the judged set. The plan is the audit's reference and cannot be
+outside the judged repo set. The plan is the audit's reference and cannot be
 rewritten on disputed points to make the code pass.
 
 Search direction is `excess` (can be shed or simplified) or `missing` (lacked),
@@ -139,7 +140,7 @@ violate, in file order, or `none` (token shape in
 
 Tag the flagged work, never the correction: a guard added control by control
 carries `growing-lists` even when the correction removes the copies. Tags stay
-in the report and record so the watch can spot runs.
+in the audit report and record so the watch can spot runs.
 
 The bar is "could match", not proof. A false positive costs one token or a trade
 check; a false negative can hide a run of locally defensible growth. A tag is a
@@ -457,16 +458,16 @@ the heading, target, judged repos and heads, finding numbers and empty fields.
 Workflows own opening evidence (such as coverage), and the widening workflow
 owns the settling recommendation.
 
-Planning reports place excess before missing so an accepted removal can make
-gaps inside it moot. Empty fields are checked verdicts. Implementation reports
-keep local and cross-repo findings in one field because the location table names
-owners.
+Planning audit reports place excess before missing so an accepted removal can
+make gaps inside it moot. Empty fields are checked verdicts. Implementation
+audit reports keep local and cross-repo findings in one field because the
+location table names owners.
 
 Include only what the workflow requires: planned edits no finding asked for join the opening for
 vetting; next-round notes go in the handoff; dropped findings stay out of both. The coverage table
 and empty findings show passed checks. Do not list passed checks, files read or verified claims.
-Evidence lives only inside its finding. Chat carries nothing about judged work outside the report
-and handoff; keep only setup or tooling problems in chat.
+Evidence lives only inside its finding. Chat carries nothing about judged work outside the audit
+report and handoff; keep only setup or tooling problems in chat.
 
 Return the complete result under [Runner result](#runner-result) (paths and
 argument order in
