@@ -201,8 +201,8 @@ The runner writes the four round reports from phase results.
 ## File splits
 
 - **Split label**: `split-` followed by the percent-encoded filename and the
-  first five characters of a hash of its path, tying one file's split evidence
-  and commits together.
+  first five characters of a hash of its path, identifying a source file in its
+  split commit subjects.
 - **Design session**: one designer's independent whole-file read returning
   numbered moves, fine or needs-a-plan.
 - **Designer list**: ordered settings entries designing the same split, each
