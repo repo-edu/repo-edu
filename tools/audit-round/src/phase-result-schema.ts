@@ -34,6 +34,11 @@ const schemas = {
 
 type StructuredPhase = keyof typeof schemas
 
+/** A blank reason states nothing, so every status reads it as no reason. */
+function statedReason(reason: string | null): string | null {
+  return reason?.trim() ? reason : null
+}
+
 export function structuredPhaseResult(
   phase: StructuredPhase,
   sessionId: string,
@@ -41,12 +46,13 @@ export function structuredPhaseResult(
 ): { result: PhaseControlResult<StructuredPhase>; text: string } {
   const fix = phase === "fix" ? schemas.fix.parse(value) : null
   const answer = fix ?? schemas[phase].parse(value)
-  const { status, reason, closingNote } = answer
+  const { status, closingNote } = answer
+  const reason = statedReason(answer.reason)
   const advice = fix?.settling ?? null
   if (status !== "finished" && advice !== null)
     throw new Error("Only a finished fix returns settling advice")
   if (status === "failed") {
-    if (!reason?.trim()) throw new Error("A failed phase needs a reason")
+    if (reason === null) throw new Error("A failed phase needs a reason")
     return {
       result: { status, sessionId, reason },
       text: closingNote,
@@ -107,9 +113,10 @@ function documentResult<Payload>(
   payload: Payload | null,
   name: string,
 ): { result: PhaseFailure } | { payload: Payload } {
-  const { status, reason } = ending
+  const { status } = ending
+  const reason = statedReason(ending.reason)
   if (status === "failed") {
-    if (!reason?.trim()) throw new Error("A failed phase needs a reason")
+    if (reason === null) throw new Error("A failed phase needs a reason")
     if (payload !== null)
       throw new Error(`Only a finished phase returns ${name}`)
     return { result: { status, sessionId, reason } }

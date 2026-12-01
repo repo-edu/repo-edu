@@ -6,7 +6,10 @@ import { split } from "shellwords"
 import { decodeClaude } from "../claude.js"
 import { decodeCodex } from "../codex.js"
 import type { PhaseInput } from "../phase.js"
-import { structuredPhaseResult } from "../phase-result-schema.js"
+import {
+  phaseResultContract,
+  structuredPhaseResult,
+} from "../phase-result-schema.js"
 import { phasePrompt, recoveryCommand } from "../requests.js"
 import { pinned } from "./configured-runner.js"
 import { finishedFix, finishedPhase, fixture, testContext } from "./helpers.js"
@@ -160,6 +163,11 @@ test("structured phases validate status and reason", () => {
       }).result,
       { status: "failed", sessionId: "session", reason: "Blocked" },
     )
+    assert.deepEqual(
+      structuredPhaseResult(phase, "session", { ...finishedPhase, reason: "" })
+        .result,
+      { status: "finished", sessionId: "session" },
+    )
     for (const result of [
       { ...finishedPhase, status: "failed", reason: " " },
       { ...finishedPhase, reason: "Unexpected" },
@@ -167,6 +175,28 @@ test("structured phases validate status and reason", () => {
     ])
       assert.throws(() => structuredPhaseResult(phase, "session", result))
   }
+})
+
+test("a document phase reads a blank reason as none", () => {
+  const contract = phaseResultContract({
+    ...testContext("/repo-edu", "planning"),
+    assistant: "codex",
+    model: pinned("codex"),
+    sessionId: null,
+    phase: "watch",
+    arguments: [],
+    evidence: "Joined episode facts",
+  })
+  const result = { document: "Watch document", grade: "green" }
+  assert.deepEqual(
+    contract.read("session", { status: "finished", reason: " ", result })
+      .result,
+    { status: "finished", sessionId: "session", ...result },
+  )
+  assert.throws(
+    () => contract.read("session", { status: "failed", reason: " ", result }),
+    /A failed phase needs a reason/,
+  )
 })
 
 test("watch receives Repo Edu's workflow and joined evidence", async (t) => {

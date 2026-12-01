@@ -128,6 +128,8 @@ that result arrives. The decoder keeps those JSON objects out of the live prose.
 Codex supplies JSON in its last message. A missing or invalid object fails the phase.
 Codex can also send a message that fits the schema before its last message. The runner logs that
 object. The terminal still shows ordinary commentary and any closing note carried by the message.
+The runner reads a blank `reason` as none on every status, because an empty string states no
+failure.
 
 **Saving.** After the process ends with at least one turn, the invocation saves audit, vet,
 rebuttal and ruler reports from the checked result. A failed write fails the phase before
