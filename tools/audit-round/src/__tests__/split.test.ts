@@ -91,13 +91,28 @@ async function splitFixture(t: TestContext) {
   return { context, hash }
 }
 
+type Selection = {
+  readonly model: string
+  readonly effort: string
+  readonly tag: string
+}
+
+function named({ tag, model, effort }: Selection): string {
+  return `${tag} (${model} ${effort})`
+}
+
+/** The lines for the designers' answers a picker judged and did not pick. */
+function unpickedLines(numbers: readonly number[]): string[] {
+  return numbers.map((number) => `Not picked: ${number} ${named(writer)}`)
+}
+
 function listText(
   hash: string,
   responsibility = "Holds b.",
-  repairedBy?: {
-    readonly model: string
-    readonly effort: string
-    readonly tag: string
+  repair?: {
+    readonly by: Selection
+    readonly picked: readonly [number: number, writer: Selection]
+    readonly notPicked?: readonly number[]
   },
 ): string {
   const opening = [
@@ -108,12 +123,14 @@ function listText(
     "Area: pkg-demo",
     "Size: 2 lines",
     "Remaining: 1 lines",
-    `Designer: ${writer.tag} (${writer.model} ${writer.effort})`,
+    ...(repair === undefined
+      ? [`Designer: ${named(writer)}`]
+      : [
+          `Picker: ${named(repair.by)}`,
+          `Picked: ${repair.picked[0]} ${named(repair.picked[1])}`,
+          ...unpickedLines(repair.notPicked ?? []),
+        ]),
   ]
-  if (repairedBy !== undefined)
-    opening.push(
-      `Picker: ${repairedBy.tag} (${repairedBy.model} ${repairedBy.effort})`,
-    )
   return `${opening.join("\n")}
 
 ## Moves
@@ -130,16 +147,21 @@ function noSplitText(
   hash: string,
   result: "fine" | "needs-plan",
   by: "designer" | "picker" = "designer",
+  notPicked: readonly number[] = [],
 ): string {
   const author = by === "designer" ? writer : picker
   const labelName = by === "designer" ? "Designer" : "Picker"
+  const writers = [
+    `${labelName}: ${named(author)}`,
+    ...unpickedLines(notPicked),
+  ]
   return `# Move list
 
 Source: \`${source}\`
 Hash: ${hash}
 Area: pkg-demo
 Size: 2 lines
-${labelName}: ${author.tag} (${author.model} ${author.effort})
+${writers.join("\n")}
 
 ## No split
 
@@ -371,11 +393,11 @@ test("a repair takes the next answer number even when newer designs were not nam
   )
   assert.equal(
     await readFile(f.answer("03", "otx"), "utf8"),
-    listText(f.hash, "Holds b.", picker),
+    listText(f.hash, "Holds b.", { by: picker, picked: [1, writer] }),
   )
   assert.match(
     await readFile(join(f.folder, `${label}-pick-01.otx.md`), "utf8"),
-    /Pick: 1\n\nReplacement answer: 3\n$/,
+    /### Design 1 \(picked\)\n\n.*\n\nPick: 1, repaired as design 3\n$/s,
   )
   const secondPicker = {
     model: "gemini-4-neon",
@@ -385,7 +407,7 @@ test("a repair takes the next answer number even when newer designs were not nam
   const rePicked = await f.run({
     mode: "pick",
     source,
-    numbers: [3],
+    numbers: [2, 3],
     sessions: {
       ...sessions([]),
       pick: async () => ({
@@ -400,7 +422,11 @@ test("a repair takes the next answer number even when newer designs were not nam
   assert.equal(rePicked.message, f.planFile("04"))
   assert.equal(
     await readFile(f.answer("04", "gbx"), "utf8"),
-    listText(f.hash, "Holds repaired b.", secondPicker),
+    listText(f.hash, "Holds repaired b.", {
+      by: secondPicker,
+      picked: [3, picker],
+      notPicked: [2],
+    }),
   )
 })
 
@@ -458,11 +484,11 @@ test("refused lists reach the picker with reasons and an all-refused pick needs 
   assert.equal(res.result, "needs-plan")
   assert.equal(
     await readFile(f.answer("04", "otx"), "utf8"),
-    noSplitText(f.hash, "needs-plan", "picker"),
+    noSplitText(f.hash, "needs-plan", "picker", [2, 3]),
   )
   assert.match(
     await readFile(join(f.folder, `${label}-pick-01.otx.md`), "utf8"),
-    /Pick: none\n\nReplacement answer: 4\n$/,
+    /\n\nPick: none, own no-split result saved as design 4\n$/,
   )
 })
 
@@ -751,8 +777,9 @@ test("split commands save numbered designs, retry only the picker and apply a sa
   const [firstReport] = await reports()
   assert.ok(firstReport.startsWith(`${label}-pick-01.`))
   const firstText = await readFile(join(folder, firstReport), "utf8")
-  assert.match(firstText, /### Answer 6\n\nNeeds a plan\./)
-  assert.match(firstText, /Pick: 4\n$/)
+  assert.match(firstText, /^### Design 4 \(picked\)\n\nKeep it whole\./)
+  assert.match(firstText, /### Design 6\n\nNeeds a plan\./)
+  assert.match(firstText, /\n\nPick: 4\n$/)
 
   await configurePick(
     completed({

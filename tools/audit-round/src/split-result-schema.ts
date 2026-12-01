@@ -52,7 +52,7 @@ export function pickSchema(candidates: readonly PickCandidate[]) {
   const eligible = candidates.filter(({ refusal }) => refusal === null)
   const number = z
     .literal(eligible.map(({ number }) => number))
-    .describe("The chosen answer number")
+    .describe("The picked design's number")
   const details = {
     judgements: z
       .strictObject(
@@ -60,7 +60,7 @@ export function pickSchema(candidates: readonly PickCandidate[]) {
           candidates.map(({ number }) => [number, z.string().trim().min(1)]),
         ),
       )
-      .describe("The judgement on each supplied answer, by number"),
+      .describe("The judgement on each supplied design, by number"),
     reason: z.string().trim().min(1).describe("The main reason for the choice"),
     repairs: z
       .array(z.string().trim().min(1))
@@ -79,25 +79,30 @@ export function pickSchema(candidates: readonly PickCandidate[]) {
 
 export type PickAnswer = z.infer<ReturnType<typeof pickSchema>>
 
+/** The closing line: the picked design and the number of any design the picker wrote. */
+function pickLine(picked: number | null, written: number | null): string {
+  if (written === null) return `Pick: ${picked ?? "none"}`
+  return picked === null
+    ? `Pick: none, own no-split result saved as design ${written}`
+    : `Pick: ${picked}, repaired as design ${written}`
+}
+
 export function pickReport(
   candidates: readonly PickCandidate[],
   pick: PickAnswer,
   replacementNumber: number | null,
 ): string {
-  const judgements = candidates.map(
-    ({ number }) =>
-      `### Answer ${number}\n\n${pick.judgements[String(number)]}`,
-  )
+  const judgements = candidates.map(({ number }) => {
+    const mark = number === pick.number ? " (picked)" : ""
+    return `### Design ${number}${mark}\n\n${pick.judgements[String(number)]}`
+  })
   const repairs = pick.repairs.map(
     (repair, index) => `### Repair ${index + 1}\n\n${repair}`,
   )
-  const sections = [
+  return [
     ...judgements,
     `### Reason for the choice\n\n${pick.reason}`,
     ...repairs,
-    `Pick: ${pick.number ?? "none"}`,
-  ]
-  if (replacementNumber !== null)
-    sections.push(`Replacement answer: ${replacementNumber}`)
-  return sections.join("\n\n")
+    pickLine(pick.number, replacementNumber),
+  ].join("\n\n")
 }

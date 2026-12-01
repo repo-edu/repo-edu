@@ -94,11 +94,15 @@ Refusal: `Watch record is missing the repo-edu head`
 <hash-line>      ::= "Hash: "<blob-hash>
 <area-line>      ::= "Area: "<label>
 <size-line>      ::= "Size: "(0 | <n>)" lines"
-<moves-meta>     ::= <remaining-line> NL <designer-line> [NL <picker-line>]
-<no-split-meta>  ::= <designer-line> | <picker-line>
+<moves-meta>     ::= <remaining-line> NL (<designer-line> | <repair-lines>)
+<no-split-meta>  ::= <designer-line> | <picker-line> <unpicked-lines>
 <remaining-line> ::= "Remaining: "(0 | <n>)" lines"
 <designer-line>  ::= "Designer: "<writer>
+<repair-lines>   ::= <picker-line> NL <picked-line> <unpicked-lines>
 <picker-line>    ::= "Picker: "<writer>
+<picked-line>    ::= "Picked: "<answer>
+<unpicked-lines> ::= (NL "Not picked: "<answer>)*
+<answer>         ::= <n>" "<writer>
 <writer>         ::= <tag>" ("<model>" "<effort-name>")"
 <moves>          ::= "## Moves" BLANK <move>(BLANK <move>)*
 <move>           ::= "### "<n>". `"<repo-path>"`"["."] BLANK
@@ -119,9 +123,16 @@ range uses the line numbers of that same content.
 
 `<tag>`, `<model>` and `<effort-name>` follow the
 [subject grammar](subject-grammar.md). A move list with moves gives the lines
-left in the source as `Remaining:`, the designer as `Designer:` and, when the
-picker repaired the list, the picker as `Picker:`. The remaining count is the
-source size minus the lines moved across all targets, floored at zero.
+left in the source as `Remaining:`. The remaining count is the source size minus
+the lines moved across all targets, floored at zero.
+
+A designer's own answer names its designer as `Designer:`. A list the picker
+repaired names the picker as `Picker:` instead and the answer it repaired as
+`Picked:`, with that answer's number and its writer. A list the picker wrote
+then gives one `Not picked:` line in the same form for each judged answer the
+picker did not pick, in number order. A repair of the only judged answer has no
+such line. An answer picked unchanged keeps its text, so it stays in the
+designer's form.
 
 Each move names one target file and the ranges of complete top-level statements
 that go there. The moves are numbered from 1 without gaps, in the order the
@@ -134,9 +145,11 @@ target `Size:` count moved range lines only, without generated imports or
 formatting changes.
 
 The no-split form gives `Designer:` or `Picker:` (for the picker's own no-split
-answer) and no `Remaining:` line. It gives the result `fine` when the file
-should stay whole or `needs-plan` when its division needs a plan. The reason
-follows the result on the same line.
+answer) and no `Remaining:` line. The picker's own no-split answer picks none,
+so it has no `Picked:` line and gives a `Not picked:` line for every judged
+answer. The form gives the
+result `fine` when the file should stay whole or `needs-plan` when its division
+needs a plan. The reason follows the result on the same line.
 
 The document holds nothing else. The reader ignores whitespace at either end of each line.
 One or more empty lines count as one `BLANK`.
@@ -180,8 +193,9 @@ Hash: 3b18e512dba79e4c8300dd08aeb37f8e728b8dad
 Area: pkg-domain
 Size: 120 lines
 Remaining: 21 lines
-Designer: gbx (gemini-4-neon xhigh)
 Picker: abx (claude-opus-5-5 xhigh)
+Picked: 1 gbx (gemini-4-neon xhigh)
+Not picked: 2 obx (gpt-5.6-sol xhigh)
 
 ## Moves
 
@@ -224,6 +238,8 @@ Hash: 3b18e512dba79e4c8300dd08aeb37f8e728b8dad
 Area: pkg-domain
 Size: 120 lines
 Picker: abx (claude-opus-5-5 xhigh)
+Not picked: 1 obx (gpt-5.6-sol xhigh)
+Not picked: 2 gbx (gemini-4-neon xhigh)
 
 ## No split
 

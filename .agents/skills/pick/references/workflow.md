@@ -44,7 +44,8 @@ adds no target and takes nothing from a competing design.
 
 Use the supplied schema. Give one or two sentences about each answer's strengths
 and faults in its judgement field. Give the main reason for the choice and state
-each repair with the fact that requires it. Case:
+each repair with the fact that requires it. In these sentences call each answer
+a design, such as design 3, because the report's headings name it so. Case:
 [`pick-report`](../../../../../plan/CASES.md#pick-report).
 
 1. For an unchanged answer, return its number and a null replacement.

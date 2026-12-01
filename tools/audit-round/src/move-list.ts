@@ -22,6 +22,12 @@ export type MoveListWriter = {
   readonly effort: Effort
 }
 
+/** One answer the picker judged: its number and its writer. */
+export type JudgedAnswer = {
+  readonly number: number
+  readonly writer: MoveListWriter
+}
+
 /** The two results a list without moves records. */
 export type ListResult = Extract<SplitResultWord, "fine" | "needs-plan">
 
@@ -31,27 +37,40 @@ type Opening = {
   readonly area: string
 }
 
+/** A designer's own answer names only its designer. */
+type DesignerWritten = {
+  readonly designer: MoveListWriter
+  readonly picker?: never
+  readonly picked?: never
+  readonly notPicked?: never
+}
+/** A list the picker wrote names the picker and the judged answers it passed over. */
+type PickerWritten = {
+  readonly designer?: never
+  readonly picker: MoveListWriter
+  readonly notPicked: readonly JudgedAnswer[]
+}
+
 /**
  * A move list as the runner grammar's Move list form holds it: the source it
  * divides and either its moves, in the order the statement move tool carries
- * them out, or the result it records instead.
+ * them out, or the result it records instead. A picker's moves repair the
+ * answer it picked, and its no-split answer picks none.
  */
 export type MoveList = Opening &
   (
-    | {
+    | ({
         readonly kind: "moves"
-        readonly designer: MoveListWriter
-        readonly picker?: MoveListWriter
         readonly moves: readonly ListedMove[]
-      }
+      } & (
+        | DesignerWritten
+        | (PickerWritten & { readonly picked: JudgedAnswer })
+      ))
     | ({
         readonly kind: "no-split"
         readonly result: ListResult
         readonly reason: string
-      } & (
-        | { readonly designer: MoveListWriter; readonly picker?: never }
-        | { readonly designer?: never; readonly picker: MoveListWriter }
-      ))
+      } & (DesignerWritten | (PickerWritten & { readonly picked?: never })))
   )
 
 export const listResults = [
@@ -62,19 +81,13 @@ export const areaPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 export const pathPattern = /^[^\x60\r\n]+$/
 const moveHeading = /^### (\S+)\. `([^`]+)`\.?$/
 const rangePattern = /^([1-9]\d*)(?:-([1-9]\d*))?$/
-const writerLinePattern =
+const writerPattern =
   /^([a-z]{3}) \(([A-Za-z0-9][^\s)]*) (low|medium|high|xhigh)\)$/
+const answerPattern = /^([1-9]\d*) (.+)$/
 
-function readWriter(
-  line: string,
-  label: "Designer" | "Picker",
-): MoveListWriter {
-  const prefix = `${label}: `
-  const match = line.startsWith(prefix)
-    ? writerLinePattern.exec(line.slice(prefix.length))
-    : null
-  if (match === null || !fullTagPattern.test(match[1]))
-    throw new Error(`Move list ${label}: line must name tag (model effort)`)
+function parseWriter(text: string): MoveListWriter | null {
+  const match = writerPattern.exec(text)
+  if (match === null || !fullTagPattern.test(match[1])) return null
   return {
     tag: match[1],
     model: match[2],
@@ -82,8 +95,59 @@ function readWriter(
   }
 }
 
+function readWriter(
+  line: string,
+  label: "Designer" | "Picker",
+): MoveListWriter {
+  const prefix = `${label}: `
+  const writer = line.startsWith(prefix)
+    ? parseWriter(line.slice(prefix.length))
+    : null
+  if (writer === null)
+    throw new Error(`Move list ${label}: line must name tag (model effort)`)
+  return writer
+}
+
+/** Read one line that names a judged answer by its number and its writer. */
+function readAnswer(
+  line: string | undefined,
+  label: "Picked" | "Not picked",
+): JudgedAnswer {
+  const prefix = `${label}: `
+  const match = line?.startsWith(prefix)
+    ? answerPattern.exec(line.slice(prefix.length))
+    : null
+  const writer = match === null ? null : parseWriter(match[2])
+  if (match === null || writer === null)
+    throw new Error(
+      `Move list ${label}: line must name an answer number and tag (model effort)`,
+    )
+  return { number: Number(match[1]), writer }
+}
+
+function readUnpicked(lines: readonly string[]): JudgedAnswer[] {
+  return lines.map((line) => readAnswer(line, "Not picked"))
+}
+
 function formatWriter({ tag, model, effort }: MoveListWriter): string {
   return `${tag} (${model} ${effort})`
+}
+
+function formatAnswer({ number, writer }: JudgedAnswer): string {
+  return `${number} ${formatWriter(writer)}`
+}
+
+/** The lines that name the list's writer and, for a picker, the answers it judged. */
+function writerLines(list: MoveList): string[] {
+  if (list.picker === undefined)
+    return [`Designer: ${formatWriter(list.designer)}`]
+  return [
+    `Picker: ${formatWriter(list.picker)}`,
+    ...(list.picked === undefined
+      ? []
+      : [`Picked: ${formatAnswer(list.picked)}`]),
+    ...list.notPicked.map((answer) => `Not picked: ${formatAnswer(answer)}`),
+  ]
 }
 
 function movedLines(ranges: readonly LineRange[]): number {
@@ -229,42 +293,41 @@ export function readMoveList(text: string): MoveList {
       throw new Error(
         "Move list Remaining: line must give the remaining source line count as n lines",
       )
-    if (extra.length < 2)
+    const writers = extra.slice(1)
+    if (writers.length === 0)
       throw new Error(
-        "Move list needs a Designer: line after its Remaining: line",
+        "Move list needs a Designer: or Picker: line after its Remaining: line",
       )
-    if (extra.length > 3)
+    if (writers[0].startsWith("Picker: "))
+      return {
+        ...named,
+        kind: "moves",
+        picker: readWriter(writers[0], "Picker"),
+        picked: readAnswer(writers.at(1), "Picked"),
+        notPicked: readUnpicked(writers.slice(2)),
+        moves: readMoves(rest),
+      }
+    const designer = readWriter(writers[0], "Designer")
+    if (writers.length > 1)
       throw new Error(
-        "Move list opening may hold only Designer: and an optional Picker: after Remaining:",
+        "Move list opening may hold only Designer: or Picker: with Picked: and Not picked: after Remaining:",
       )
-    const designer = readWriter(extra[1], "Designer")
-    const picker =
-      extra.length === 3 ? readWriter(extra[2], "Picker") : undefined
-    return {
-      ...named,
-      kind: "moves",
-      designer,
-      ...(picker === undefined ? {} : { picker }),
-      moves: readMoves(rest),
-    }
+    return { ...named, kind: "moves", designer, moves: readMoves(rest) }
   }
   if (section?.length === 1 && section[0] === "## No split") {
-    if (extra.length !== 1)
-      throw new Error(
-        "Move list needs one Designer: or Picker: line after its Size: line",
-      )
-    if (extra[0].startsWith("Designer: "))
+    if (extra.length === 1 && extra[0].startsWith("Designer: "))
       return {
         ...named,
         kind: "no-split",
         designer: readWriter(extra[0], "Designer"),
         ...readNoSplit(rest),
       }
-    if (extra[0].startsWith("Picker: "))
+    if (extra.at(0)?.startsWith("Picker: "))
       return {
         ...named,
         kind: "no-split",
         picker: readWriter(extra[0], "Picker"),
+        notPicked: readUnpicked(extra.slice(1)),
         ...readNoSplit(rest),
       }
     throw new Error(
@@ -289,11 +352,7 @@ export function moveListText(list: MoveList, size: number): string {
     `Size: ${size} lines`,
   ]
   if (list.kind === "no-split") {
-    opening.push(
-      list.designer !== undefined
-        ? `Designer: ${formatWriter(list.designer)}`
-        : `Picker: ${formatWriter(list.picker)}`,
-    )
+    opening.push(...writerLines(list))
     return `${opening.join("\n")}\n\n## No split\n\nResult: ${list.result}. ${list.reason}\n`
   }
   checkMoves(list.moves)
@@ -302,12 +361,7 @@ export function moveListText(list: MoveList, size: number): string {
     0,
     size - targetSizes.reduce((total, count) => total + count, 0),
   )
-  opening.push(
-    `Remaining: ${remaining} lines`,
-    `Designer: ${formatWriter(list.designer)}`,
-  )
-  if (list.picker !== undefined)
-    opening.push(`Picker: ${formatWriter(list.picker)}`)
+  opening.push(`Remaining: ${remaining} lines`, ...writerLines(list))
   const moves = list.moves.map(({ target, responsibility, ranges }, index) => {
     const lines = ranges
       .map(({ start, end }) => (start === end ? `${start}` : `${start}-${end}`))

@@ -56,9 +56,10 @@ session. If the tool refuses every list and there is no other answer, the split 
 
 A pick with moves prints a `split apply` command with a numbered plan path such as
 `../plan/splits/packages/domain/src/roster.01.mv.md`. An unchanged pick keeps the designer's number.
-A repair takes the next available answer number. To choose a designer's answer yourself, pass its
-path from the evidence repo to `split apply`. A no-split answer gives its saved reason and leaves
-any earlier list in place.
+A repair takes the next available answer number. Its opening names the picker, the answer it
+repaired as `Picked:` and each other compared answer as `Not picked:`. To choose a designer's answer
+yourself, pass its path from the evidence repo to `split apply`. A no-split answer gives its saved
+reason and leaves any earlier list in place.
 
 ## Results
 

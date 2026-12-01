@@ -189,7 +189,15 @@ async function selectAnswer(
   { pick, writer }: Extract<SessionAnswer<"pick">, { status: "finished" }>,
 ) {
   const { number, replacement } = pick
-  const picker = moveListWriter(writer)
+  const pickerWritten = {
+    picker: moveListWriter(writer),
+    notPicked: answers
+      .filter(({ record }) => record.number !== number)
+      .map(({ record }) => ({
+        number: record.number,
+        writer: moveListWriter(record),
+      })),
+  }
   let list: MoveList
   if (number !== null) {
     const original = answers.find((a) => a.record.number === number)
@@ -208,15 +216,15 @@ async function selectAnswer(
       ...replacement,
       source,
       hash,
-      designer: original.list.designer,
-      picker,
+      ...pickerWritten,
+      picked: { number, writer: moveListWriter(original.record) },
     }
   } else {
     list = {
       ...replacement,
       source,
       hash,
-      picker,
+      ...pickerWritten,
     }
   }
   const selected = answer(list, size, {

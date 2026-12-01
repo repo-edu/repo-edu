@@ -58,8 +58,9 @@ test("a move list gives its source, hash, area, writers and moves in list order"
     {
       ...opening,
       kind: "moves",
-      designer: gbx,
       picker: abx,
+      picked: { number: 1, writer: gbx },
+      notPicked: [{ number: 2, writer: obx }],
       moves: expectedMoves,
     },
   )
@@ -79,6 +80,10 @@ test("a move list gives its source, hash, area, writers and moves in list order"
       ...opening,
       kind: "no-split",
       picker: abx,
+      notPicked: [
+        { number: 1, writer: obx },
+        { number: 2, writer: gbx },
+      ],
       result: "fine",
       reason: "The file holds one responsibility.",
     },
@@ -230,7 +235,7 @@ test("a move list refuses missing or malformed opening, writer, size and section
     ],
     [
       [...baseOpening, "Remaining: 89 lines", "", ...oneMove],
-      "Move list needs a Designer: line after its Remaining: line",
+      "Move list needs a Designer: or Picker: line after its Remaining: line",
     ],
     [
       [
@@ -240,7 +245,18 @@ test("a move list refuses missing or malformed opening, writer, size and section
         "",
         ...oneMove,
       ],
-      "Move list Designer: line must name tag (model effort)",
+      "Move list Picked: line must name an answer number and tag (model effort)",
+    ],
+    [
+      [
+        ...baseOpening,
+        "Remaining: 89 lines",
+        "Picker: abx (claude-opus-5-5 xhigh)",
+        "Picked: gbx (gemini-4-neon xhigh)",
+        "",
+        ...oneMove,
+      ],
+      "Move list Picked: line must name an answer number and tag (model effort)",
     ],
     [
       [
@@ -256,12 +272,45 @@ test("a move list refuses missing or malformed opening, writer, size and section
       [
         ...baseOpening,
         "Remaining: 89 lines",
-        "Designer: abx (claude-opus-5-5 xhigh)",
         "Picker: otx (gpt-6.2-astra invalid)",
+        "Picked: 1 abx (claude-opus-5-5 xhigh)",
         "",
         ...oneMove,
       ],
       "Move list Picker: line must name tag (model effort)",
+    ],
+    [
+      [
+        ...baseOpening,
+        "Remaining: 89 lines",
+        "Designer: abx (claude-opus-5-5 xhigh)",
+        "Picker: otx (gpt-6.2-astra xhigh)",
+        "",
+        ...oneMove,
+      ],
+      "Move list opening may hold only Designer: or Picker: with Picked: and Not picked: after Remaining:",
+    ],
+    [
+      [
+        ...baseOpening,
+        "Remaining: 89 lines",
+        "Picker: otx (gpt-6.2-astra xhigh)",
+        "Picked: 1 abx (claude-opus-5-5 xhigh)",
+        "Not picked: gbx (gemini-4-neon xhigh)",
+        "",
+        ...oneMove,
+      ],
+      "Move list Not picked: line must name an answer number and tag (model effort)",
+    ],
+    [
+      [
+        ...baseOpening,
+        "Picker: otx (gpt-6.2-astra xhigh)",
+        "Not picked: 2 gbx gemini-4-neon xhigh",
+        "",
+        ...oneNoSplit,
+      ],
+      "Move list Not picked: line must name an answer number and tag (model effort)",
     ],
     [
       [...movesOpening, ...oneNoSplit],
