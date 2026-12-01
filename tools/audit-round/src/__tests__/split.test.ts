@@ -14,6 +14,7 @@ import { join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
 import { check } from "proper-lockfile"
+import { join as shellJoin } from "shellwords"
 import { runAssistantPhase } from "../assistant.js"
 import { installationRoot } from "../context.js"
 import { splitFolder } from "../round-paths.js"
@@ -277,9 +278,9 @@ async function fixture(t: TestContext) {
     run({ mode: "pick", source, numbers, sessions: sessions([], choice) })
   const designAndPick = async (designs: DesignAnswer[], choice?: PickAnswer) =>
     pick(await design(designs), choice)
-  const runFile = async (path: string) =>
+  const applyFile = async (path: string) =>
     run({
-      mode: "run",
+      mode: "apply",
       named: await namedAnswer(context, context.planRoot, path),
     })
   const folder = splitFolder(context.evidenceRoot, label)
@@ -297,13 +298,13 @@ async function fixture(t: TestContext) {
     pick,
     designAndPick,
     run,
-    runFile,
+    applyFile,
     answer,
     planFile,
   }
 }
 
-test("a fresh design keeps its number and a committed run uses Git's text and its saved writer", async (t) => {
+test("a fresh design keeps its number and applying a committed list uses Git's text and its saved writer", async (t) => {
   const f = await fixture(t)
   const first = await f.designAndPick(
     [moveAnswer(), noSplitAnswer("fine")],
@@ -324,7 +325,7 @@ test("a fresh design keeps its number and a committed run uses Git's text and it
   await assert.rejects(readFile(f.planFile("01")))
   const local = noSplitText(f.hash, "needs-plan")
   await writeFile(f.planFile("03"), local)
-  assert.equal((await f.runFile(f.planFile("03"))).result, "made")
+  assert.equal((await f.applyFile(f.planFile("03"))).result, "made")
   assert.equal(f.trials.length, 5)
   assert.equal(await readFile(f.planFile("03"), "utf8"), local)
   assert.match(
@@ -333,12 +334,12 @@ test("a fresh design keeps its number and a committed run uses Git's text and it
   )
 })
 
-test("a repair is saved under a new number and the bare call uses its final attempt for the write", async (t) => {
+test("a repair is saved under a new number and split run uses its final attempt for the write", async (t) => {
   const f = await fixture(t)
   assert.equal(
     (
       await f.run({
-        mode: "both",
+        mode: "run",
         source,
         sessions: sessions([moveAnswer("Holds a.")], picked(1, moveAnswer())),
       })
@@ -408,9 +409,9 @@ test("unanimous no-split answers need no picker and choosing an earlier designer
   await f.designAndPick([moveAnswer(), noSplitAnswer("fine")], picked(2))
   const head = await git(f.context.planRoot, "rev-parse", "HEAD")
   assert.equal((await f.designAndPick([noSplitAnswer("fine")])).result, "fine")
-  assert.equal((await f.runFile(f.answer("02"))).result, "fine")
+  assert.equal((await f.applyFile(f.answer("02"))).result, "fine")
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), head)
-  assert.equal((await f.runFile(f.answer("01"))).result, "made")
+  assert.equal((await f.applyFile(f.answer("01"))).result, "made")
   assert.deepEqual(f.trials, ["Holds b.", "Holds b."])
   assert.match(
     await git(f.context.planRoot, "log", "-1", "--format=%s"),
@@ -436,7 +437,7 @@ test("refused lists reach the picker with reasons and an all-refused pick needs 
   assert.equal((await f.designAndPick([moveAnswer()])).result, "needs-plan")
   const selection = sessions([moveAnswer(), noSplitAnswer("fine")])
   const res = await f.run({
-    mode: "both",
+    mode: "run",
     source,
     sessions: {
       ...selection,
@@ -494,7 +495,7 @@ test("publication protects the old and new plan paths and execution protects all
   assert.equal(await readFile(f.planFile("04"), "utf8"), "ignored local list")
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), head)
   await writeFile(join(f.context.repoEduRoot, target), "local target")
-  assert.equal((await f.runFile(f.planFile("01"))).result, "skipped")
+  assert.equal((await f.applyFile(f.planFile("01"))).result, "skipped")
   assert.equal(
     await readFile(join(f.context.repoEduRoot, target), "utf8"),
     "local target",
@@ -512,7 +513,7 @@ test("a stop during the final move attempt leaves the chosen answer unpublished"
     return result
   }
   await assert.rejects(
-    f.runFile(f.answer("01")),
+    f.applyFile(f.answer("01")),
     (error) => error === stop.signal.reason,
   )
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), head)
@@ -532,8 +533,8 @@ test("a reader of the previous writer record keeps its complete version during t
   } finally {
     await reader.close()
   }
-  assert.equal((await f.runFile(f.answer("01"))).result, "fine")
-  assert.equal((await f.runFile(f.answer("02"))).result, "fine")
+  assert.equal((await f.applyFile(f.answer("01"))).result, "fine")
+  assert.equal((await f.applyFile(f.answer("02"))).result, "fine")
 })
 
 test("failed checks restore the files and a stale no-split answer skips without an attempt", async (t) => {
@@ -542,7 +543,7 @@ test("failed checks restore the files and a stale no-split answer skips without 
   assert.equal(
     (
       await f.run({
-        mode: "both",
+        mode: "run",
         source,
         sessions: sessions([moveAnswer(), noSplitAnswer("fine")], picked(1)),
       })
@@ -556,7 +557,7 @@ test("failed checks restore the files and a stale no-split answer skips without 
     hash: f.hash,
     message: `${source} changed since the move list was designed.`,
   })
-  assert.equal((await f.runFile(f.answer("02"))).result, "skipped")
+  assert.equal((await f.applyFile(f.answer("02"))).result, "skipped")
   assert.equal(f.trials.length, 2)
 })
 
@@ -584,7 +585,7 @@ test("a failed designer retains the other answers and a failed pick keeps the ne
       await runSplit(
         f.context,
         {
-          mode: "both",
+          mode: "run",
           source,
           sessions: {
             ...sessions([moveAnswer()]),
@@ -606,7 +607,7 @@ test("a failed designer retains the other answers and a failed pick keeps the ne
   )
 })
 
-test("split commands save numbered designs, retry only the picker and run a saved answer without startup", async (t) => {
+test("split commands save numbered designs, retry only the picker and apply a saved answer without startup", async (t) => {
   const f = await roundFixture(
     t,
     "codex",
@@ -713,7 +714,7 @@ test("split commands save numbered designs, retry only the picker and run a save
   assert.ok(f.visible.some((line) => line.includes(path)))
   assert.deepEqual(await readdir(f.roundRoot), [])
   assert.ok(!(await readdir(folder)).some((name) => name.includes("-pick-")))
-  assert.equal(await command(source), 1)
+  assert.equal(await command("run", source), 1)
   assert.deepEqual(await readdir(f.roundRoot), [])
   const retry = f.visible.find((line) =>
     line.includes("Session: failed-picker"),
@@ -784,7 +785,7 @@ test("split commands save numbered designs, retry only the picker and run a save
   const calls = await f.calls()
   const lookups = f.releaseLookup.mock.callCount()
   assert.equal(
-    await runCommand(["split", "run", path], f.runtime, f.options),
+    await runCommand(["split", "apply", path], f.runtime, f.options),
     0,
     f.errors.join("\n"),
   )
@@ -862,4 +863,212 @@ test("a designer can send prose before its structured move list and the runner t
   assert.equal(saved, listText(f.hash))
   assert.equal((await f.pick([1])).result, "designed")
   assert.deepEqual(f.trials, ["Holds b.", "Holds b."])
+})
+
+test("split run, split pick and split apply use the renamed forms and refuse unknown forms or a move list passed to split run", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+  )
+  await mkdir(join(f.repoRoot, "packages/demo/src"), { recursive: true })
+  await writeFile(
+    join(f.repoRoot, source),
+    "export const a = 1\nexport const b = 2\n",
+  )
+  await commitAll(f.repoRoot, "add source")
+  const hash = await git(f.repoRoot, "hash-object", "--", source)
+  const cli = testSettings.split.picker
+  const config = {
+    ...testSettings,
+    split: {
+      designers: [{ ...cli, density: "normal" as const }],
+      picker: cli,
+    },
+  }
+  const configureMoves = async (
+    answerMoves: ReturnType<typeof moveAnswer>,
+    designSession: string,
+    pickSession: string,
+  ) =>
+    f.configure({
+      phases: {
+        ...f.phases,
+        design: {
+          stream: await phaseStream(
+            "claude",
+            completed(answerMoves),
+            designSession,
+          ),
+        },
+        pick: {
+          stream: await phaseStream(
+            "claude",
+            completed({
+              ...picked(1),
+              judgements: { 1: "The moves separate the declaration." },
+            }),
+            pickSession,
+          ),
+        },
+      },
+    })
+  await configureMoves(moveAnswer(), "design-moves", "pick-moves")
+  const command = (
+    args: readonly string[],
+    split?: Partial<Pick<SplitDependencies, "attempt" | "checks">>,
+  ) =>
+    runCommand(["split", ...args], f.runtime, {
+      ...f.options,
+      settings: config,
+      split,
+    })
+
+  // Bare source paths and unknown first words are refused and start no session.
+  for (const args of [[source], ["unknown"], ["unknown", source]]) {
+    assert.equal(await command(args), 2)
+    const error = f.errors.at(-1) ?? ""
+    assert.match(error, /Unknown split form/)
+    for (const form of [
+      "split run <source>",
+      "split design <source>",
+      "split pick <source> <answer>...",
+      "split apply <move list>",
+    ])
+      assert.ok(error.includes(form), error)
+  }
+  await assert.rejects(readFile(join(f.root, "calls.jsonl")), {
+    code: "ENOENT",
+  })
+  assert.equal(f.releaseLookup.mock.callCount(), 0)
+
+  // A pick with moves publishes the list and prints the split apply command.
+  assert.equal(await command(["design", source]), 0, f.errors.join("\n"))
+  assert.equal(
+    await command(["pick", source, "1"], { attempt: async () => clean }),
+    0,
+    f.errors.join("\n"),
+  )
+  const planList = join(f.planRoot, "splits/packages/demo/src/source.01.mv.md")
+  assert.equal(
+    f.visible.at(-2),
+    `Apply: ${shellJoin(["pnpm", "audit-round", "split", "apply", planList])}`,
+  )
+  assert.equal(
+    f.visible.at(-1),
+    `SPLIT RESULT: ${JSON.stringify({
+      result: "designed",
+      hash,
+      message: planList,
+    })}`,
+  )
+
+  // Passing a move list to split run is refused by the source check without starting sessions.
+  const callsBeforeRefusal = (await f.calls()).length
+  const lookupsBeforeRefusal = f.releaseLookup.mock.callCount()
+  for (const listPath of [
+    planList,
+    "../plan/splits/packages/demo/src/source.01.mv.md",
+    "splits/packages/demo/src/source.01.mv.md",
+  ]) {
+    assert.equal(await command(["run", listPath]), 2)
+    assert.match(
+      f.errors.at(-1) ?? "",
+      /relative to the Repo Edu root|outside the workspace packages/,
+    )
+  }
+  assert.equal((await f.calls()).length, callsBeforeRefusal)
+  assert.equal(f.releaseLookup.mock.callCount(), lookupsBeforeRefusal)
+
+  // split apply carries out the committed move list without starting any assistant.
+  assert.equal(
+    await command(["apply", planList], {
+      attempt: async () => clean,
+      checks: async () => null,
+    }),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.equal((await f.calls()).length, callsBeforeRefusal)
+  assert.equal(f.releaseLookup.mock.callCount(), lookupsBeforeRefusal)
+  assert.match(f.visible.at(-1) ?? "", /"result":"made"/)
+  assert.equal(
+    await readFile(join(f.repoRoot, source), "utf8"),
+    "export const a = 1\n",
+  )
+  assert.equal(
+    await readFile(join(f.repoRoot, target), "utf8"),
+    "export const b = 2\n",
+  )
+  assert.match(
+    await git(f.repoRoot, "log", "-1", "--format=%s"),
+    /\/split \w+ refactor\(pkg-demo\): split source\.ts into target\.ts/,
+  )
+
+  // split run designs, picks and carries out a source file in one call.
+  const second = "packages/demo/src/second.ts"
+  const secondTarget = "packages/demo/src/second-target.ts"
+  await writeFile(
+    join(f.repoRoot, second),
+    "export const c = 1\nexport const d = 2\n",
+  )
+  await commitAll(f.repoRoot, "add second source")
+  await configureMoves(
+    {
+      area: "pkg-demo",
+      kind: "moves",
+      moves: [
+        {
+          target: secondTarget,
+          responsibility: "Holds d.",
+          ranges: [{ start: 2, end: 2 }],
+        },
+      ],
+    },
+    "design-second",
+    "pick-second",
+  )
+  const promptsBeforeRun = (await f.prompts()).length
+  assert.equal(
+    await command(["run", second], {
+      attempt: async () => ({
+        outcome: "clean",
+        files: [
+          { path: second, text: "export const c = 1\n", isNew: false },
+          { path: secondTarget, text: "export const d = 2\n", isNew: true },
+        ],
+      }),
+      checks: async () => null,
+    }),
+    0,
+    f.errors.join("\n"),
+  )
+  const runPrompts = (await f.prompts())
+    .slice(promptsBeforeRun)
+    .map(({ prompt }) => String(prompt))
+  assert.equal(runPrompts.length, 2)
+  assert.ok(runPrompts[0].startsWith("Run the design phase"))
+  assert.ok(runPrompts[1].startsWith("Run the pick phase"))
+  assert.match(f.visible.at(-1) ?? "", /"result":"made"/)
+  assert.equal(
+    await readFile(join(f.repoRoot, second), "utf8"),
+    "export const c = 1\n",
+  )
+  assert.equal(
+    await readFile(join(f.repoRoot, secondTarget), "utf8"),
+    "export const d = 2\n",
+  )
+  assert.match(
+    await git(f.planRoot, "log", "-1", "--format=%s"),
+    /\/design \w+: pick answer 1 for packages\/demo\/src\/second\.ts/,
+  )
+  assert.match(
+    await git(f.repoRoot, "log", "-1", "--format=%s"),
+    /\/split \w+ refactor\(pkg-demo\): split second\.ts into second-target\.ts/,
+  )
 })

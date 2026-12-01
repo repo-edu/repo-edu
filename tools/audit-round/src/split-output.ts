@@ -21,7 +21,12 @@ import {
   splitLogFilename,
 } from "./round-paths.js"
 import type { RoundSettings } from "./settings.js"
-import { runChecks, runSplit, type SplitCall } from "./split.js"
+import {
+  runChecks,
+  runSplit,
+  type SplitCall,
+  type SplitDependencies,
+} from "./split.js"
 import type { Writer } from "./split-answers.js"
 import { attemptMoveList } from "./split-attempt.js"
 import type { SessionAnswer } from "./split-design.js"
@@ -37,8 +42,9 @@ export async function splitStage(
   releases: Record<Assistant, ModelReleases>,
   started: number,
   rerun: string,
+  dependencies?: Partial<Pick<SplitDependencies, "attempt" | "checks">>,
 ): Promise<number> {
-  const source = call.mode === "run" ? call.named.list.source : call.source
+  const source = call.mode === "apply" ? call.named.list.source : call.source
   const label = splitLabel(source)
   const folder = splitFolder(context.evidenceRoot, label)
   await mkdir(folder, { recursive: true })
@@ -51,7 +57,7 @@ export async function splitStage(
     "audit-round split picker",
   )
   const entries: RunEntry[] = []
-  if (call.mode === "design" || call.mode === "both")
+  if (call.mode === "design" || call.mode === "run")
     entries.push(
       ...designers.map((entry, i) => ({
         ...entry,
@@ -59,7 +65,7 @@ export async function splitStage(
         tag: String(i + 1),
       })),
     )
-  if (call.mode === "pick" || call.mode === "both")
+  if (call.mode === "pick" || call.mode === "run")
     entries.push({ ...picker, phase: "pick" })
   const pickCommand = (numbers: readonly number[]) =>
     shellJoin([
@@ -87,7 +93,7 @@ export async function splitStage(
         mode: "a",
       },
       previousModels:
-        call.mode === "run" ? [] : await readPreviousRoundModels(context),
+        call.mode === "apply" ? [] : await readPreviousRoundModels(context),
     },
     options,
   )
@@ -122,7 +128,7 @@ export async function splitStage(
   try {
     const outcome = await runSplit(
       context,
-      call.mode === "run"
+      call.mode === "apply"
         ? call
         : {
             ...call,
@@ -153,9 +159,13 @@ export async function splitStage(
             },
           },
       {
-        attempt: (list) =>
-          attemptMoveList(context.repoEduRoot, list, runtime.signal),
-        checks: (pkg) => runChecks(context.repoEduRoot, pkg, runtime.signal),
+        attempt:
+          dependencies?.attempt ??
+          ((list) =>
+            attemptMoveList(context.repoEduRoot, list, runtime.signal)),
+        checks:
+          dependencies?.checks ??
+          ((pkg) => runChecks(context.repoEduRoot, pkg, runtime.signal)),
         message: output.message,
         showReport: (text) => options.terminal.write(text, "markdown"),
       },
@@ -189,7 +199,7 @@ export async function splitStage(
     } else {
       if (outcome.result.result === "designed")
         await output.message(
-          `Run: ${shellJoin(["pnpm", "audit-round", "split", "run", outcome.result.message])}`,
+          `Apply: ${shellJoin(["pnpm", "audit-round", "split", "apply", outcome.result.message])}`,
         )
       await output.message(splitResultLine(outcome.result))
     }

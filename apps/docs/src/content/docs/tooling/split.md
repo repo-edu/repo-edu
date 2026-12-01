@@ -7,10 +7,10 @@ Run a split from either checkout. Give the source path relative to the Repo Edu 
 
 | Command | What it does |
 | --- | --- |
+| `pnpm audit-round split run <source>` | Design, pick and carry out the selected moves in one call. |
 | `pnpm audit-round split design <source>` | Save fresh numbered answers and print their paths and the pick command. |
-| `pnpm audit-round split pick <source> <answer>...` | Compare the named answers and print the run command if the pick has moves. |
-| `pnpm audit-round split run <move list>` | Run the committed list or a designer's saved answer. |
-| `pnpm audit-round split <source>` | Design, pick and carry out the selected moves in one call. |
+| `pnpm audit-round split pick <source> <answer>...` | Compare the named answers and print the apply command if the pick has moves. |
+| `pnpm audit-round split apply <move list>` | Apply the committed list or a designer's saved answer. |
 
 Use `-v` to see assistant tool calls. A source belongs to a package under `apps/`, `packages/` or
 `tools/`.
@@ -29,10 +29,10 @@ picker reads the named answers in number order and may repair a fault in one lis
 agree on keeping the file whole or needing a plan, the runner uses that result without a picker
 session. If the tool refuses every list and there is no other answer, the split needs a plan.
 
-A pick with moves prints a run command with a numbered plan path such as
+A pick with moves prints a `split apply` command with a numbered plan path such as
 `../plan/splits/packages/domain/src/roster.01.mv.md`. An unchanged pick keeps the designer's number.
-A repair takes the next available answer number. To choose a designer's answer yourself, pass
-its path from the evidence repo to `split run`. A no-split answer gives its saved reason and leaves
+A repair takes the next available answer number. To choose a designer's answer yourself, pass its
+path from the evidence repo to `split apply`. A no-split answer gives its saved reason and leaves
 any earlier list in place.
 
 ## Results
@@ -56,4 +56,4 @@ Every call keeps its log, numbered answers, pick reports and writers' records di
 `../plan-evidence/splits/<label>/`, whether it finishes or fails. Pick report numbers count
 separately from answer numbers. A failed session prints the reason, session ID and rerun command.
 A design retry starts fresh designers. A picker retry uses the same answer numbers with a fresh
-picker, including after a failed picker in a bare split.
+picker, including after a failed picker in `split run`.

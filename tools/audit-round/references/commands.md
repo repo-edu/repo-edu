@@ -116,7 +116,7 @@ pnpm audit-round round example plan --auditor "atx, obm"
 pnpm audit-round round-commits HEAD-2..HEAD plan@HEAD
 pnpm audit-round disprove example example-plan-audit 2 1 --revision abx "The smaller correction was enough."
 pnpm audit-round split pick packages/domain/src/roster.ts 1 2
-pnpm audit-round split run ../plan/splits/packages/domain/src/roster.01.mv.md
+pnpm audit-round split apply ../plan/splits/packages/domain/src/roster.01.mv.md
 ```
 
 ## round
@@ -304,30 +304,30 @@ then sit in the archive beside a plan that never closed.
 
 ## split
 
-1. `split design <source>` runs the designers side by side and saves their answers in designer
+1. `split run <source>` designs, picks and immediately carries out the selected moves.
+2. `split design <source>` runs the designers side by side and saves their answers in designer
    order. The source path, hash and line count come from one snapshot. The call prints the answer
    paths and the pick command, then ends as `answers-saved`.
-2. `split pick <source> <answer>...` compares the named saved answers in number order, including
+3. `split pick <source> <answer>...` compares the named saved answers in number order, including
    answers from different design calls. It loads their writer records and skips if any answer's
-   hash differs from the current source. A pick with moves ends as `designed` and prints the command
-   to run the committed list.
-3. `split run <move list>` reads a numbered committed plan path from Git's HEAD or a designer's
+   hash differs from the current source. A pick with moves ends as `designed` and prints the
+   `split apply` command for the committed list.
+4. `split apply <move list>` reads a numbered committed plan path from Git's HEAD or a designer's
    answer by its evidence path. It checks the source hash before acting. A designer's moves are
    published in a tag-free `choose` commit. A no-split answer returns its saved reason. The command
    starts no assistant and looks up no release.
-4. `split <source>` designs, picks and immediately carries out the selected moves.
 
-The source path is relative to Repo Edu and belongs to a workspace package. During the pick stage,
-the runner tries proposed moves in memory. The picker sees the tool's refusal on any ineligible
-list. Unanimous no-split results stand without a picker session. If every answer is a refused list,
-the call ends as `needs-plan`. The runner writes the pick report and any replacement answer from
-the pick result.
+Any other first word is refused as an unknown form. The source path is relative to Repo Edu and
+belongs to a workspace package. During the pick stage, the runner tries proposed moves in memory.
+The picker sees the tool's refusal on any ineligible list. Unanimous no-split results stand without
+a picker session. If every answer is a refused list, the call ends as `needs-plan`. The runner
+writes the pick report and any replacement answer from the pick result.
 
 The final attempt runs under the split lock. A clean result supplies every path and text to write. A
 picked or user-chosen list is copied from its saved answer and replaces the older numbered plan list
 in one commit. Local edits to either plan path skip publication. An immediate split holds the same
 lock while checking Repo Edu for local edits and writing the returned texts. Both checks include
-ignored files at the paths the runner would change. A run of the committed list reads Git's version
+ignored files at the paths the runner would change. Applying the committed list reads Git's version
 and leaves working-copy edits to that list in place.
 
 The lock lives in the Repo Edu Git folder. The statement move tool runs in a child process so the
@@ -339,8 +339,8 @@ the picker and names the original answer and its designers.
 The final line follows the
 [split result grammar](../../../.agents/references/runner-grammar.md#split-result). A failed session
 prints its reason, session ID and rerun command. A failed design reruns every designer. A failed
-picker reruns `split pick` with the same answer numbers, including when the picker ran inside a
-bare split.
+picker reruns `split pick` with the same answer numbers, including when the picker ran inside
+`split run`.
 
 ## plan
 

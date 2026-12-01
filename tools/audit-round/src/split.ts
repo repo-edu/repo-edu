@@ -27,12 +27,12 @@ import { parseSubject } from "./subject.js"
 import { committedListPath, numberedListPath } from "./target.js"
 
 export type SplitCall =
-  | { mode: "design" | "both"; source: string }
+  | { mode: "run" | "design"; source: string }
   | { mode: "pick"; source: string; numbers: readonly number[] }
-  | { mode: "run"; named: NamedAnswer }
+  | { mode: "apply"; named: NamedAnswer }
 export type SplitRequest =
-  | Extract<SplitCall, { mode: "run" }>
-  | (Exclude<SplitCall, { mode: "run" }> & { sessions: SplitSessions })
+  | Extract<SplitCall, { mode: "apply" }>
+  | (Exclude<SplitCall, { mode: "apply" }> & { sessions: SplitSessions })
 type SplitOutcome =
   | { status: "result"; result: SplitResult }
   | { status: "answers-saved"; hash: string; answers: readonly Answer[] }
@@ -227,12 +227,13 @@ export async function runSplit(
 ): Promise<SplitOutcome> {
   const { repoEduRoot, evidenceRoot } = context
   const source =
-    request.mode === "run" ? request.named.list.source : request.source
+    request.mode === "apply" ? request.named.list.source : request.source
   const label = splitLabel(source)
   const folder = splitFolder(evidenceRoot, label)
   const say = dependencies.message
   const snapshot = await sourceSnapshot(repoEduRoot, source)
-  const hash = request.mode === "run" ? request.named.list.hash : snapshot.hash
+  const hash =
+    request.mode === "apply" ? request.named.list.hash : snapshot.hash
   const ended = (
     result: SplitResultWord,
     message: string,
@@ -248,7 +249,7 @@ export async function runSplit(
       staleHash,
     )
   let choice: Choice
-  if (request.mode === "run") {
+  if (request.mode === "apply") {
     if (snapshot.hash !== hash) return stale()
     choice = { selected: await savedAnswer(folder, label, request.named) }
   } else {
@@ -295,7 +296,7 @@ export async function runSplit(
   const { selected } = choice
   const { list, record } = selected
   if (
-    request.mode !== "run" &&
+    request.mode !== "apply" &&
     list.kind === "no-split" &&
     (await blobHash(repoEduRoot, source)) !== hash
   )
@@ -312,7 +313,7 @@ export async function runSplit(
       if (reply.outcome === "changed") return { ended: stale() }
       if (reply.outcome === "refused")
         return { ended: ended("needs-plan", reply.message) }
-      if (request.mode !== "run" || request.named.tag !== undefined) {
+      if (request.mode !== "apply" || request.named.tag !== undefined) {
         const commit = await publish(context, choice, listPath)
         if (typeof commit === "string")
           return { ended: ended("skipped", commit) }

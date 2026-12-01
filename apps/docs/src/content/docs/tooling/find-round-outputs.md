@@ -105,11 +105,11 @@ the first five characters of a hash of its path.
 | File | What to open it for |
 | --- | --- |
 | `<label>-split.log` | The log of split calls on this source file. |
-| `<label>-design-<n>.<tag>.md` | The numbered answer. To choose a designer's answer yourself, pass its path to `split run`. |
+| `<label>-design-<n>.<tag>.md` | The numbered answer. To choose a designer's answer yourself, pass its path to `split apply`. |
 | `<label>-pick-<n>.<tag>.md` | The answers judged, the picker's reasons and any repairs. Report numbers count separately from answer numbers. |
 | `<label>-designs.json` | The writer of each numbered answer and each designer's position and density. |
 
-Files stay in `../plan-evidence/splits/<label>/` across `design`, `pick`, `run` and failed
+Files stay in `../plan-evidence/splits/<label>/` across `run`, `design`, `pick`, `apply` and failed
 sessions.
 
 ## Commits

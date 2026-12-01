@@ -139,7 +139,7 @@ import {
 import { RunClock } from "./run-clock.js"
 import { claimRound } from "./run-files.js"
 import { type Auditor, type RoundSettings, readSettings } from "./settings.js"
-import type { SplitCall } from "./split.js"
+import type { SplitCall, SplitDependencies } from "./split.js"
 import { namedAnswer } from "./split-answers.js"
 import { splitStage } from "./split-output.js"
 import { prepareAssistants, resolveCacheRoot } from "./startup.js"
@@ -262,7 +262,7 @@ type Invocation =
       readonly path: string
       readonly verbose?: boolean
     } & (
-      | { readonly mode: "both" | "run" | "design" }
+      | { readonly mode: "run" | "design" | "apply" }
       | { readonly mode: "pick"; readonly numbers: readonly number[] }
     ))
 
@@ -678,10 +678,10 @@ function parseInvocation(
        audit-round ready [stem]
        audit-round implement [options] <stem> [scope]
        audit-round close [options] [stem]
-       audit-round split [options] <source>
+       audit-round split [options] run <source>
        audit-round split [options] design <source>
        audit-round split [options] pick <source> <answer>...
-       audit-round split [options] run <move list>
+       audit-round split [options] apply <move list>
        audit-round plan`,
     )
     .configureOutput({
@@ -1070,16 +1070,16 @@ Examples (from either checkout):
     )
   command
     .command("split")
-    .description("Design, pick or run a split, or do all three.")
-    .argument("<path-or-mode>", "source path, design, pick or run")
+    .description("Design, pick or apply a split, or run all three.")
+    .argument("<form>", "run, design, pick or apply")
     .argument(
       "[args...]",
-      "source for design, source and answer numbers for pick, or a saved list for run",
+      "source for run or design, source and answer numbers for pick, or a saved list for apply",
     )
     .option("-v, --verbose", "show tool calls as well as assistant text")
     .addHelpText(
       "after",
-      "\n  split <source>\n  split design <source>\n  split pick <source> <answer>...\n  split run <move list>",
+      "\n  split run <source>\n  split design <source>\n  split pick <source> <answer>...\n  split apply <move list>",
     )
     .action(
       (
@@ -1096,18 +1096,16 @@ Examples (from either checkout):
             positiveInteger(value.replace(/^0+(?=\d)/, ""), "answer"),
           )
           invocation = { kind: "split", mode: first, path, numbers, ...flags }
-        } else if (first === "design" || first === "run") {
+        } else if (first === "run" || first === "design" || first === "apply") {
           if (!path)
             throw new InvalidArgumentError(`split ${first} needs a path`)
           if (answers.length > 0)
             throw new InvalidArgumentError(`split ${first} takes one path`)
           invocation = { kind: "split", mode: first, path, ...flags }
         } else {
-          if (path)
-            throw new InvalidArgumentError(
-              "Use split <source>, split design <source>, split pick <source> <answer>... or split run <move list>",
-            )
-          invocation = { kind: "split", mode: "both", path: first, ...flags }
+          throw new InvalidArgumentError(
+            `Unknown split form '${first}'. Use split run <source>, split design <source>, split pick <source> <answer>... or split apply <move list>.`,
+          )
         }
       },
     )
@@ -1343,6 +1341,8 @@ export async function runCommand(
     readonly coin?: (count: number) => number
     /** Shows the model read-out in the full-screen view before it is printed. */
     readonly pager?: Pager
+    /** Supplies move attempts and checks in place of child processes, in tests. */
+    readonly split?: Partial<Pick<SplitDependencies, "attempt" | "checks">>
   },
 ): Promise<number> {
   const now = options.now ?? Date.now
@@ -1504,7 +1504,7 @@ export async function runCommand(
     if (invocation.kind === "split") {
       const { mode, path } = invocation
       let call: SplitCall
-      if (mode === "run") {
+      if (mode === "apply") {
         call = { mode, named: await namedAnswer(context, runtime.cwd, path) }
       } else {
         const source = await splitSource(context.repoEduRoot, path)
@@ -1515,7 +1515,7 @@ export async function runCommand(
       }
       const settings = options.settings ?? (await readSettings())
       const releases =
-        call.mode === "run"
+        call.mode === "apply"
           ? {
               claude: new Map<string, string>(),
               codex: new Map<string, string>(),
@@ -1532,6 +1532,7 @@ export async function runCommand(
         releases,
         now(),
         `pnpm ${commandText}`,
+        options.split,
       )
     }
     const prepared =

@@ -388,10 +388,16 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["-v", "round", "example"],
     ["-v", "run", "example"],
     ["split"],
+    ["split", "unknown"],
+    ["split", "run"],
+    ["split", "design"],
+    ["split", "apply"],
     ["split", "pick", "packages/missing/src/missing.ts"],
     ["split", "pick", "packages/missing/src/missing.ts", "0"],
     ["split", "../outside.ts"],
     ["split", "packages/missing/src/missing.ts"],
+    ["split", "run", "../outside.ts"],
+    ["split", "run", "packages/missing/src/missing.ts"],
   ])
     assert.equal(await runCommand(argv, f.runtime, f.options), 2)
   assert.match(f.errors.join("\n"), /Auditor entry 2 \(other\): expected/)
@@ -446,10 +452,10 @@ test("argument errors and help start no assistant processes", async (t) => {
     "audit-round ready [stem]",
     "audit-round implement [options] <stem> [scope]",
     "audit-round close [options] [stem]",
-    "audit-round split [options] <source>",
+    "audit-round split [options] run <source>",
     "audit-round split [options] design <source>",
     "audit-round split [options] pick <source> <answer>...",
-    "audit-round split [options] run <move list>",
+    "audit-round split [options] apply <move list>",
     "audit-round plan",
   ]
   for (const forms of [rootForms, roundForms, commitForms]) {
@@ -461,6 +467,13 @@ test("argument errors and help start no assistant processes", async (t) => {
   assert.doesNotMatch(helpFor("round"), /<commits>|plan@/)
   assert.match(helpFor("round-commits"), /\n {2}<commits>\n/)
   assert.doesNotMatch(helpFor("round-commits"), /<step-scope>|<stem>/)
+  for (const form of [
+    "split run <source>",
+    "split design <source>",
+    "split pick <source> <answer>...",
+    "split apply <move list>",
+  ])
+    assert.ok(helpFor("split").includes(`  ${form}`))
   for (const name of ["<stem>", "<step-scope>", "<commits>"])
     assert.ok(visible.includes(`\n  ${name}\n`))
   assert.match(visible, /<stem> alone\n +Before any step has landed/)
