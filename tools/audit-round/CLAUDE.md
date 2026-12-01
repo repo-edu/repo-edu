@@ -105,7 +105,7 @@ supplies a time value.
 
 Run from either checkout. The runner invokes `claude` for Claude, `codex` for Codex and
 `agy` for Gemini. Authenticate the assistants your selections use. The tracked roles use Claude
-and Codex.
+and Gemini.
 `context.ts` resolves the installed Repo Edu checkout and its siblings, independently of the
 invoking directory or round kind. The plan checkout's `active/` holds plans and briefs.
 Every command requires the sibling `plan-evidence` Git checkout and its `active/` round folder.

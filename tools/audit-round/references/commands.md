@@ -44,7 +44,7 @@ select designers and a picker and set the due-file thresholds. `maximumAutomatic
 `strengthModels` come last. Field order does not affect loading.
 
 **Defaults and overrides.** `defaults` gives an explicit model and effort for Claude, Codex and
-Gemini. The tracked Gemini default is `gemini-4-neon` at `high`.
+Gemini. The tracked Gemini default is `gemini-4-neon` at `xhigh`.
 Model and effort fields that accept `default` resolve independently at load time, including
 list entries, rulers, the planning fixer, watch writers and split roles. The auditor list,
 `models` read-out, fixes and ready markers therefore receive resolved selections. A ready
@@ -74,8 +74,8 @@ targets and commit targets with a Repo Edu group use `implementationAudit`.
   class side by side, including reports from their own model and effort. Tags must be distinct
   within a panel because they name the vet report files.
 - `ruler` selects who judges C or D contests and splits. Each level requires a ruler and may
-  share that selection with the auditor or a vetter. The tracked default is Claude Fable at
-  xhigh effort.
+  share that selection with the auditor or a vetter. The tracked rulers use Claude's default
+  selection.
 - `watch` selects the watch writer for the level, independently of the auditor.
 - `planningAudit.fixer` fixes every planning round, including one after ready or chained for a
   plan-bound deferral, and every plan-only commit audit. Planning fixes edit the plan and
@@ -99,8 +99,8 @@ assignment. The implementation audit level has no fixer field.
   `implementation` or `phases` levels are invalid. Rewrite the file or delete it to regenerate the
   defaults.
 - `split.designers` is a non-empty list that allows repeated selections, each with a density
-  of `normal` (the default) or `coarse`. Tracked settings use normal for Codex and coarse for
-  Claude. `split.picker` selects one fresh session, Claude by default.
+  of `normal` (the default) or `coarse`. Tracked settings use normal for Gemini and
+  Claude. `split.picker` selects one fresh session, Gemini by default.
 - `split.lineFloor` is a required non-negative integer (tracked default `500`) setting the line
   floor above which a source file can be due (`lines > lineFloor`; `0` turns the floor off).
   `split.growthBound` is a required positive integer (tracked default `200`) setting how many lines

@@ -3,15 +3,15 @@
     "defaults": {
         "claude": {
             "model": "opus",
-            "effort": "high"
+            "effort": "xhigh"
         },
         "codex": {
-            "model": "gpt-5.6-sol",
-            "effort": "high"
+            "model": "gpt-6.2-astra",
+            "effort": "xhigh"
         },
         "gemini": {
             "model": "gemini-4-neon",
-            "effort": "high"
+            "effort": "xhigh"
         }
     },
     "planningAudit": {
@@ -22,7 +22,7 @@
                 "effort": "default"
             },
             {
-                "assistant": "codex",
+                "assistant": "gemini",
                 "model": "default",
                 "effort": "default"
             }
@@ -30,34 +30,34 @@
         "vetters": [
             {
                 "assistant": "claude",
-                "model": "opus",
-                "effort": "xhigh"
+                "model": "default",
+                "effort": "default"
             },
             {
-                "assistant": "claude",
-                "model": "fable",
-                "effort": "high"
+                "assistant": "gemini",
+                "model": "default",
+                "effort": "default"
             }
         ],
         "ruler": {
             "assistant": "claude",
-            "model": "fable",
-            "effort": "xhigh"
+            "model": "default",
+            "effort": "default"
         },
         "fixer": {
-            "assistant": "codex",
+            "assistant": "gemini",
             "model": "default",
             "effort": "default"
         },
         "watch": {
-            "assistant": "codex",
+            "assistant": "claude",
             "model": "default",
             "effort": "default"
         }
     },
     "coders": [
         {
-            "assistant": "codex",
+            "assistant": "gemini",
             "model": "default",
             "effort": "default"
         }
@@ -65,48 +65,48 @@
     "implementationAudit": {
         "auditors": [
             {
-                "assistant": "claude",
+                "assistant": "gemini",
                 "model": "default",
                 "effort": "default"
             },
             {
-                "assistant": "codex",
+                "assistant": "claude",
                 "model": "default",
                 "effort": "default"
             }
         ],
         "vetters": [
             {
-                "assistant": "claude",
-                "model": "opus",
-                "effort": "xhigh"
+                "assistant": "gemini",
+                "model": "default",
+                "effort": "default"
             },
             {
-                "assistant": "codex",
+                "assistant": "claude",
                 "model": "default",
                 "effort": "default"
             }
         ],
         "ruler": {
             "assistant": "claude",
-            "model": "fable",
-            "effort": "xhigh"
+            "model": "default",
+            "effort": "default"
         },
         "watch": {
-            "assistant": "codex",
+            "assistant": "claude",
             "model": "default",
             "effort": "default"
         }
     },
     "close": {
-        "assistant": "codex",
+        "assistant": "gemini",
         "model": "default",
         "effort": "default"
     },
     "split": {
         "designers": [
             {
-                "assistant": "codex",
+                "assistant": "gemini",
                 "model": "default",
                 "effort": "default",
                 "density": "normal"
@@ -115,11 +115,11 @@
                 "assistant": "claude",
                 "model": "default",
                 "effort": "default",
-                "density": "coarse"
+                "density": "normal"
             }
         ],
         "picker": {
-            "assistant": "claude",
+            "assistant": "gemini",
             "model": "default",
             "effort": "default"
         },
@@ -133,8 +133,8 @@
             "top": "fable"
         },
         "codex": {
-            "base": "gpt-5.6-sol",
-            "top": "gpt-6.1-astra"
+            "base": "gpt-6.2-sol",
+            "top": "gpt-6.2-astra"
         },
         "gemini": {
             "base": "gemini-4-neon"
