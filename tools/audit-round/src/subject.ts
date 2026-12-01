@@ -28,18 +28,15 @@ export type PlanRoleName = (typeof planRoles)[number]
  */
 const seriesRole = "commit-audit"
 
-/**
- * The roles of the commits that publish a move list or carry it out.
- */
-const splitRoles = ["design", "choose", "split"] as const
-type SplitRole = (typeof splitRoles)[number]
+/** The role of the commit that carries out a file split. */
+const splitRole = "split"
 
 /** A role that opens with a series label rather than a plan's stem. */
-type SeriesRole = typeof seriesRole | SplitRole
+type SeriesRole = typeof seriesRole | typeof splitRole
 export type RoleName = PlanRoleName | SeriesRole
 
 function isSeriesRole(role: string): role is SeriesRole {
-  return role === seriesRole || splitRoles.some((name) => name === role)
+  return role === seriesRole || role === splitRole
 }
 
 /**
@@ -59,7 +56,7 @@ export type PlanForm = {
 }
 
 /**
- * `<series>/commit-audit` or `<split>/<split-role>`: a form that a series'
+ * `<series>/commit-audit` or `<split>/split`: a form that a series'
  * label opens, a commit audit's record or a file split's commit.
  */
 export type SeriesForm = {
@@ -139,9 +136,7 @@ export type SubjectClass =
   | "I5"
   | "C1"
   | "C2"
-  | "S1"
   | "S3"
-  | "S4"
   | "O1"
   | "O2"
 
@@ -190,7 +185,7 @@ function parseForm(token: string): Form {
       )
     return { series: stem, role }
   }
-  if (isSeriesRole(role)) {
+  if (role === splitRole) {
     if (!splitPattern.test(stem))
       fail(
         `the series label ${stem} is not split-<file-name>-<hash5>, the name percent-encoded and the hash five lowercase hexadecimal characters`,
@@ -380,16 +375,6 @@ function classOf(slots: Slots, repository: Repository): SubjectClass {
       if (severity !== "clean")
         fail(`${where} needs a conventional kind after its severity sequence`)
       return "C2"
-    case "choose":
-      if (repository !== "plan") fail(`${where} belongs to the plan repository`)
-      if (tag !== null || !empty)
-        fail(`${where} carries nothing after its form`)
-      return "S4"
-    case "design":
-      if (tag === null) fail(`${where} needs a capability tag`)
-      if (repository !== "plan") fail(`${where} belongs to the plan repository`)
-      if (!empty) fail(`${where} carries nothing after its tag`)
-      return "S1"
     case "split":
       if (tag === null) fail(`${where} needs a capability tag`)
       if (repository !== "repo-edu")
@@ -445,8 +430,7 @@ export function parseSubject(line: string, repository: Repository): Subject {
   const tag = located.parsedTag
   if (
     tag === null &&
-    (form === null ||
-      !["settle", "ready", "disprove", "choose"].includes(form.role))
+    (form === null || !["settle", "ready", "disprove"].includes(form.role))
   )
     fail(
       `the subject needs a capability tag in place of ${tags[located.tag] ?? "nothing"}, as atx`,

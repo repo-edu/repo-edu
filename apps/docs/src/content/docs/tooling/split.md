@@ -7,12 +7,12 @@ Run a split from either checkout. Give the source path relative to the Repo Edu 
 
 | Command | What it does |
 | --- | --- |
-| `pnpm audit-round split run <source>` | Design, pick and carry out the selected moves in one call. Always makes fresh designs, even when a saved list waits. |
+| `pnpm audit-round split run <source>` | Design, pick and carry out the selected moves in one call. Always makes fresh designs, even when saved designs exist. |
 | `pnpm audit-round split run next [n]` | Take the `n` biggest due files one by one (default 1) and run the whole split on each. |
 | `pnpm audit-round split design <source>` | Save fresh numbered designs and print their paths and the pick command. Changes no code. |
 | `pnpm audit-round split design next` | Design the biggest due file without changing code. Leaves the file due. |
 | `pnpm audit-round split pick <source> <design>...` | Compare the named designs and print the apply command if the pick has moves. |
-| `pnpm audit-round split apply <move list>` | Apply the committed list or a saved design without starting an assistant. |
+| `pnpm audit-round split apply <move list>` | Apply a saved design from the evidence repo without starting an assistant. |
 | `pnpm audit-round split print-next [n]` | Print the `n` biggest due files with their line counts (default 1). Starts no session and writes nothing. |
 
 Add `-v` after the form name to see assistant tool calls, as in `split run -v <source>`. `split`
@@ -35,8 +35,8 @@ file.
 `n`, whatever its result. The call moves on after `made`, `fine`, `needs-plan` and `skipped`
 (never taking a skipped file a second time in the same call), and stops after `checks-failed`, a
 failed session or running out of due files. Unless a session failed, it ends with one summary line
-per file taken. Like `split run <source>`, it always makes fresh designs even when a waiting move
-list exists; use `split apply` to carry out a waiting list.
+per file taken. Like `split run <source>`, it always makes fresh designs even when saved designs
+exist; use `split apply` to carry out a saved design.
 
 Run one `split run next` call at a time. Two calls at once take the same due files and repeat each
 other's work.
@@ -55,12 +55,12 @@ picker reads the named designs in number order and may repair a fault in one lis
 agree on keeping the file whole or needing a plan, the runner uses that result without a picker
 session. If the tool refuses every list and there is no other design, the split needs a plan.
 
-A pick with moves prints a `split apply` command with a numbered plan path such as
-`../plan/splits/packages/domain/src/roster.01.mv.md`. An unchanged pick keeps the designer's number.
-A repair takes the next available design number. Its opening names the picker, the design it
-repaired as `Picked:` and each other compared design as `Not picked:`. To choose a design
-yourself, pass its path from the evidence repo to `split apply`. A no-split design gives its saved
-reason and leaves any earlier list in place.
+A pick with moves prints a `split apply` command with the chosen design's path in the evidence
+repo, such as `../plan-evidence/splits/packages/domain/src/roster.ts/design-01.gbx.md`. An
+unchanged pick keeps the designer's number and file. A repair takes the next available design
+number. Its opening names the picker, the design it repaired as `Picked:` and each other compared
+design as `Not picked:`. Pass any saved design's path from the evidence repo to `split apply`,
+whether a designer wrote it or the picker repaired it. A no-split design gives its saved reason.
 
 ## Results
 
@@ -69,15 +69,12 @@ The last line begins with `SPLIT RESULT:` and gives the result, the source hash 
 | Result | What happened |
 | --- | --- |
 | `designs-saved` | The designs are saved and the message gives the pick command. |
-| `designed` | The plan repo holds the chosen move list. |
+| `designed` | The pick chose a design with moves; the message names its path. |
 | `made` | The split passed the checks and package tests and was committed. |
 | `fine` | The source can stay whole. |
 | `needs-plan` | The division needs a plan or the tool refused the moves. |
 | `skipped` | The source changed or a path the call would write has local edits. |
 | `checks-failed` | A check or test failed. The affected files were restored. |
-
-The committed list is read from Git, so local edits to its working copy can stay in place. When
-publishing a design, the runner protects both the destination and the older list it would remove.
 
 Calls that end as `made`, `fine`, `needs-plan` or `checks-failed` record the result, line count and
 message in `../plan-evidence/splits/records.json`, sorted by source path. For `made`, the runner

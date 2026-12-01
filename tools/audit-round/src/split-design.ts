@@ -30,11 +30,6 @@ export type SplitSessions = {
 }
 export type Choice = {
   selected: NumberedDesign
-  pick?: {
-    writer: Writer
-    original: number | null
-    judged: readonly NumberedDesign[]
-  }
 }
 export type TrialFailure = Exclude<AttemptReply, { outcome: "clean" }>
 type Verdict = { result: "needs-plan" | "skipped"; message: string }
@@ -160,14 +155,7 @@ export async function pickSplit(
   )
   showReport(report)
   if (selection.newDesign) showReport(selection.selected.text)
-  return {
-    selected: selection.selected,
-    pick: {
-      writer: pick.writer,
-      original: selection.number,
-      judged: designs,
-    },
-  }
+  return { selected: selection.selected }
 }
 
 function invalidResult(sessionId: string, error: unknown): PhaseFailure {
@@ -203,8 +191,7 @@ async function selectDesign(
       candidates.some((c) => c.number === number && c.refusal !== null)
     )
       throw new Error(`The picker selected unavailable design ${number}`)
-    if (replacement === null)
-      return { number, selected: original, newDesign: false }
+    if (replacement === null) return { selected: original, newDesign: false }
     if (original.list.kind !== "moves")
       throw new Error(
         `The picker can only repair a move list (design ${number})`,
@@ -230,5 +217,5 @@ async function selectDesign(
     designer: null,
     density: null,
   })
-  return { number, selected, newDesign: true }
+  return { selected, newDesign: true }
 }

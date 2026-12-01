@@ -654,7 +654,7 @@ test("split pick and split apply write records like split run and commit records
     },
   })
 
-  // split apply on a committed move list writes checks-failed, then made on success.
+  // split apply on a saved design writes checks-failed, then made on success.
   f.deps.attempt = async () => cleanTwo
   const designed = await f.run({
     mode: "pick",

@@ -307,8 +307,6 @@ async function fixture(t: TestContext) {
   const folder = splitFolder(context.evidenceRoot, source)
   const designFile = (n: string, tag = writer.tag as string) =>
     join(folder, `design-${n}.${tag}.md`)
-  const planFile = (n: string) =>
-    join(context.planRoot, `splits/packages/demo/src/source.${n}.mv.md`)
   return {
     context,
     folder,
@@ -321,42 +319,68 @@ async function fixture(t: TestContext) {
     run,
     applyFile,
     designFile,
-    planFile,
   }
 }
 
-test("a fresh design keeps its number and applying a committed list uses Git's text and its saved writer", async (t) => {
+test("a pick with moves names the design file, leaves the plan checkout untouched and split apply names the design in the split commit", async (t) => {
   const f = await fixture(t)
+  const planHead = await git(f.context.planRoot, "rev-parse", "HEAD")
   const first = await f.designAndPick(
     [moveDesign(), noSplitDesign("fine")],
     picked(1),
   )
   assert.equal(first.result, "designed")
-  assert.equal(first.message, f.planFile("01"))
-  assert.equal(
-    await readFile(f.planFile("01"), "utf8"),
-    await readFile(f.designFile("01"), "utf8"),
-  )
-  assert.match(
-    await git(f.context.planRoot, "log", "-1", "--format=%B"),
-    /\/design otx:.*\n\ngpt-6.2-astra xhigh/s,
-  )
-  await f.designAndPick([moveDesign()], picked(3))
+  assert.equal(first.message, f.designFile("01"))
+  assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), planHead)
+  assert.equal(await git(f.context.planRoot, "status", "--porcelain"), "")
+  await assert.rejects(readdir(join(f.context.planRoot, "splits")), {
+    code: "ENOENT",
+  })
+  const second = await f.designAndPick([moveDesign()], picked(3))
+  assert.equal(second.result, "designed")
+  assert.equal(second.message, f.designFile("03"))
   assert.deepEqual(f.trials, Array(4).fill("Holds b."))
-  await assert.rejects(readFile(f.planFile("01")))
-  const local = noSplitText(f.hash, "needs-plan")
-  await writeFile(f.planFile("03"), local)
-  assert.equal((await f.applyFile(f.planFile("03"))).result, "made")
+  // Earlier saved designs stay untouched in the evidence checkout.
+  assert.equal(await readFile(f.designFile("01"), "utf8"), listText(f.hash))
+  assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), planHead)
+  assert.equal((await f.applyFile(f.designFile("03"))).result, "made")
   assert.equal(f.trials.length, 5)
-  assert.equal(await readFile(f.planFile("03"), "utf8"), local)
+  assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), planHead)
+  const commitBody = await git(
+    f.context.repoEduRoot,
+    "log",
+    "-1",
+    "--format=%B",
+  )
+  assert.match(commitBody, /\/split abx .*\n\nclaude-opus-5 xhigh/s)
   assert.match(
-    await git(f.context.repoEduRoot, "log", "-1", "--format=%B"),
-    /\/split abx .*\n\nclaude-opus-5 xhigh/s,
+    commitBody,
+    /- Carries out design 3 \(`design-03\.abx\.md`\) for `packages\/demo\/src\/source\.ts`\./,
+  )
+  // split apply refuses a path in the plan repo, both a legacy .mv.md path and a design-named copy.
+  const planMv = join(
+    f.context.planRoot,
+    "splits/packages/demo/src/source.03.mv.md",
+  )
+  await assert.rejects(
+    namedDesign(f.context, f.context.planRoot, planMv),
+    /Name a saved design in the evidence checkout/,
+  )
+  const planCopy = join(
+    f.context.planRoot,
+    "splits/packages/demo/src/source.ts/design-03.abx.md",
+  )
+  await mkdir(join(planCopy, ".."), { recursive: true })
+  await writeFile(planCopy, await readFile(f.designFile("03"), "utf8"))
+  await assert.rejects(
+    namedDesign(f.context, f.context.planRoot, planCopy),
+    /Name a saved design in the evidence checkout/,
   )
 })
 
-test("a repair is saved under a new number and split run uses its final attempt for the write", async (t) => {
+test("a repair is saved under a new number and split run uses its final attempt for the write with no plan commit", async (t) => {
   const f = await fixture(t)
+  const planHead = await git(f.context.planRoot, "rev-parse", "HEAD")
   assert.equal(
     (
       await f.run({
@@ -369,22 +393,32 @@ test("a repair is saved under a new number and split run uses its final attempt 
   )
   assert.deepEqual(f.trials, ["Holds a.", "Holds b."])
   assert.equal(
-    await readFile(f.planFile("02"), "utf8"),
     await readFile(f.designFile("02", "otx"), "utf8"),
+    listText(f.hash, "Holds b.", { by: picker, picked: [1, writer] }),
   )
+  assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), planHead)
+  assert.equal(await git(f.context.planRoot, "status", "--porcelain"), "")
+  const commitBody = await git(
+    f.context.repoEduRoot,
+    "log",
+    "-1",
+    "--format=%B",
+  )
+  assert.match(commitBody, /\/split otx .*\n\ngpt-6\.2-astra xhigh/s)
   assert.match(
-    await git(f.context.repoEduRoot, "log", "-1", "--format=%B"),
-    /\/split otx .*\n\ngpt-6.2-astra xhigh/s,
+    commitBody,
+    /- Carries out design 2 \(`design-02\.otx\.md`\) for `packages\/demo\/src\/source\.ts`\./,
   )
 })
 
-test("a repair takes the next design number even when newer designs were not named", async (t) => {
+test("a repair takes the next design number even when newer designs were not named and split apply carries out a picker's repaired design", async (t) => {
   const f = await fixture(t)
+  const planHead = await git(f.context.planRoot, "rev-parse", "HEAD")
   await f.design([moveDesign("Holds a.")])
   await f.design([moveDesign("Later design.")])
   const result = await f.pick([1], picked(1, moveDesign()))
   assert.equal(result.result, "designed")
-  assert.equal(result.message, f.planFile("03"))
+  assert.equal(result.message, f.designFile("03", "otx"))
   assert.deepEqual(f.trials, ["Holds a.", "Holds b."])
   assert.equal(
     await readFile(f.designFile("02"), "utf8"),
@@ -418,7 +452,7 @@ test("a repair takes the next design number even when newer designs were not nam
     },
   })
   assert.equal(rePicked.result, "designed")
-  assert.equal(rePicked.message, f.planFile("04"))
+  assert.equal(rePicked.message, f.designFile("04", "gbx"))
   assert.equal(
     await readFile(f.designFile("04", "gbx"), "utf8"),
     listText(f.hash, "Holds repaired b.", {
@@ -427,9 +461,31 @@ test("a repair takes the next design number even when newer designs were not nam
       notPicked: [2],
     }),
   )
+  // A mismatched filename tag is still refused against the writer record.
+  const wrongTag = f.designFile("04", "abx")
+  await writeFile(wrongTag, await readFile(f.designFile("04", "gbx"), "utf8"))
+  await assert.rejects(
+    f.applyFile(wrongTag),
+    /No matching writer record for design 4/,
+  )
+  // Applying a design repaired by the picker makes the split with its writer and no plan commit.
+  assert.equal((await f.applyFile(rePicked.message)).result, "made")
+  assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), planHead)
+  assert.equal(await git(f.context.planRoot, "status", "--porcelain"), "")
+  const commitBody = await git(
+    f.context.repoEduRoot,
+    "log",
+    "-1",
+    "--format=%B",
+  )
+  assert.match(commitBody, /\/split gbx .*\n\ngemini-4-neon xhigh/s)
+  assert.match(
+    commitBody,
+    /- Carries out design 4 \(`design-04\.gbx\.md`\) for `packages\/demo\/src\/source\.ts`\./,
+  )
 })
 
-test("unanimous no-split designs need no picker and choosing an earlier designer commits its exact number", async (t) => {
+test("unanimous no-split designs need no picker and applying a designer's design makes no plan commit", async (t) => {
   const f = await fixture(t)
   await f.designAndPick([moveDesign(), noSplitDesign("fine")], picked(2))
   const head = await git(f.context.planRoot, "rev-parse", "HEAD")
@@ -438,9 +494,11 @@ test("unanimous no-split designs need no picker and choosing an earlier designer
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), head)
   assert.equal((await f.applyFile(f.designFile("01"))).result, "made")
   assert.deepEqual(f.trials, ["Holds b.", "Holds b."])
+  assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), head)
+  assert.equal(await git(f.context.planRoot, "status", "--porcelain"), "")
   assert.match(
-    await git(f.context.planRoot, "log", "-1", "--format=%s"),
-    /\/choose: choose design 1 /,
+    await git(f.context.repoEduRoot, "log", "-1", "--format=%B"),
+    /- Carries out design 1 \(`design-01\.abx\.md`\) for `packages\/demo\/src\/source\.ts`\./,
   )
   const activeDesign = join(f.context.roundRoot, `design-01.${writer.tag}.md`)
   await writeFile(activeDesign, await readFile(f.designFile("01"), "utf8"))
@@ -488,46 +546,33 @@ test("refused lists reach the picker with reasons and an all-refused pick needs 
   )
 })
 
-test("publication protects the old and new plan paths and execution protects all affected source paths", async (t) => {
+test("execution protects all affected source paths, including ignored files", async (t) => {
   const f = await fixture(t)
-  const list = listText(f.hash)
-  await f.designAndPick([moveDesign()], picked(1))
-  await writeFile(f.planFile("01"), "local list")
+  const designed = await f.designAndPick([moveDesign()], picked(1))
+  assert.equal(designed.result, "designed")
+  assert.equal(designed.message, f.designFile("01"))
+  await writeFile(join(f.context.repoEduRoot, target), "local target")
+  assert.equal((await f.applyFile(f.designFile("01"))).result, "skipped")
   assert.equal(
-    (await f.designAndPick([moveDesign()], picked(2))).result,
-    "skipped",
-  )
-  assert.equal(await readFile(f.planFile("01"), "utf8"), "local list")
-  await writeFile(f.planFile("01"), list)
-  await writeFile(f.planFile("03"), "new local list")
-  assert.equal(
-    (await f.designAndPick([moveDesign()], picked(3))).result,
-    "skipped",
+    await readFile(join(f.context.repoEduRoot, target), "utf8"),
+    "local target",
   )
   await writeFile(
-    join(f.context.planRoot, ".git/info/exclude"),
-    "source.04.mv.md\n",
+    join(f.context.repoEduRoot, ".git/info/exclude"),
+    "target.ts\n",
   )
-  await writeFile(f.planFile("04"), "ignored local list")
-  const head = await git(f.context.planRoot, "rev-parse", "HEAD")
-  assert.equal(
-    (await f.designAndPick([moveDesign()], picked(4))).result,
-    "skipped",
-  )
-  assert.equal(await readFile(f.planFile("04"), "utf8"), "ignored local list")
-  assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), head)
-  await writeFile(join(f.context.repoEduRoot, target), "local target")
-  assert.equal((await f.applyFile(f.planFile("01"))).result, "skipped")
+  assert.equal((await f.applyFile(f.designFile("01"))).result, "skipped")
   assert.equal(
     await readFile(join(f.context.repoEduRoot, target), "utf8"),
     "local target",
   )
 })
 
-test("a stop during the final move attempt leaves the chosen design unpublished", async (t) => {
+test("a stop during the final move attempt leaves both checkouts unchanged", async (t) => {
   const f = await fixture(t)
   await f.designAndPick([moveDesign(), noSplitDesign("fine")], picked(2))
-  const head = await git(f.context.planRoot, "rev-parse", "HEAD")
+  const planHead = await git(f.context.planRoot, "rev-parse", "HEAD")
+  const repoHead = await git(f.context.repoEduRoot, "rev-parse", "HEAD")
   const stop = new AbortController()
   f.deps.attempt = (list) => {
     const result = attemptMoveList(installationRoot, list, stop.signal)
@@ -538,8 +583,10 @@ test("a stop during the final move attempt leaves the chosen design unpublished"
     f.applyFile(f.designFile("01")),
     (error) => error === stop.signal.reason,
   )
-  assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), head)
+  assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), planHead)
   assert.equal(await git(f.context.planRoot, "status", "--porcelain"), "")
+  assert.equal(await git(f.context.repoEduRoot, "rev-parse", "HEAD"), repoHead)
+  assert.equal(await git(f.context.repoEduRoot, "status", "--porcelain"), "")
 })
 
 test("a reader of the previous writer record keeps its complete version during the next save", async (t) => {
@@ -974,31 +1021,42 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   })
   assert.equal(f.releaseLookup.mock.callCount(), 0)
 
-  // A pick with moves publishes the list and prints the split apply command.
+  // A pick with moves names the design file, prints the split apply command and leaves the plan checkout untouched.
+  const planHead = await git(f.planRoot, "rev-parse", "HEAD")
+  const planStatus = await git(f.planRoot, "status", "--porcelain")
   assert.equal(await command(["design", source]), 0, f.errors.join("\n"))
   assert.equal(
     await command(["pick", source, "1"], { attempt: async () => clean }),
     0,
     f.errors.join("\n"),
   )
-  const planList = join(f.planRoot, "splits/packages/demo/src/source.01.mv.md")
+  const sourceFolder = join(f.evidenceRoot, "splits", source)
+  const designName = (await readdir(sourceFolder)).find((name) =>
+    name.startsWith("design-01."),
+  ) as string
+  const designPath = join(sourceFolder, designName)
   assert.equal(
     f.visible.at(-2),
-    `Apply: ${shellJoin(["pnpm", "audit-round", "split", "apply", planList])}`,
+    `Apply: ${shellJoin(["pnpm", "audit-round", "split", "apply", designPath])}`,
   )
   assert.equal(
     f.visible.at(-1),
     `SPLIT RESULT: ${JSON.stringify({
       result: "designed",
       hash,
-      message: planList,
+      message: designPath,
     })}`,
   )
+  assert.equal(await git(f.planRoot, "rev-parse", "HEAD"), planHead)
+  assert.equal(await git(f.planRoot, "status", "--porcelain"), planStatus)
+  await assert.rejects(readdir(join(f.planRoot, "splits")), { code: "ENOENT" })
 
   // Passing a move list to split run is refused by the source check without starting sessions.
   const callsBeforeRefusal = (await f.calls()).length
   const lookupsBeforeRefusal = f.releaseLookup.mock.callCount()
+  const planList = join(f.planRoot, "splits/packages/demo/src/source.01.mv.md")
   for (const listPath of [
+    designPath,
     planList,
     "../plan/splits/packages/demo/src/source.01.mv.md",
     "splits/packages/demo/src/source.01.mv.md",
@@ -1012,9 +1070,23 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   assert.equal((await f.calls()).length, callsBeforeRefusal)
   assert.equal(f.releaseLookup.mock.callCount(), lookupsBeforeRefusal)
 
-  // split apply carries out the committed move list without starting any assistant.
+  // split apply refuses a path in the plan repo without starting any assistant.
+  for (const badPath of [
+    planList,
+    "../plan/splits/packages/demo/src/source.01.mv.md",
+  ]) {
+    assert.equal(await command(["apply", badPath]), 1)
+    assert.match(
+      f.errors.at(-1) ?? "",
+      /Name a saved design in the evidence checkout/,
+    )
+  }
+  assert.equal((await f.calls()).length, callsBeforeRefusal)
+  assert.equal(f.releaseLookup.mock.callCount(), lookupsBeforeRefusal)
+
+  // split apply carries out the saved design without starting any assistant or committing in the plan repo.
   assert.equal(
-    await command(["apply", planList], {
+    await command(["apply", designPath], {
       attempt: async () => clean,
       checks: async () => null,
     }),
@@ -1023,6 +1095,7 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   )
   assert.equal((await f.calls()).length, callsBeforeRefusal)
   assert.equal(f.releaseLookup.mock.callCount(), lookupsBeforeRefusal)
+  assert.equal(await git(f.planRoot, "rev-parse", "HEAD"), planHead)
   assert.match(f.visible.at(-1) ?? "", /"result":"made"/)
   assert.equal(
     await readFile(join(f.repoRoot, source), "utf8"),
@@ -1036,8 +1109,14 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
     await git(f.repoRoot, "log", "-1", "--format=%s"),
     /\/split \w+ refactor\(pkg-demo\): split source\.ts into target\.ts/,
   )
+  assert.match(
+    await git(f.repoRoot, "log", "-1", "--format=%B"),
+    new RegExp(
+      `- Carries out design 1 \\(\`${designName.replaceAll(".", "\\.")}\`\\) for \`packages/demo/src/source\\.ts\`\\.`,
+    ),
+  )
 
-  // split run designs, picks and carries out a source file in one call.
+  // split run designs, picks and carries out a source file in one call with no plan commit.
   const second = "packages/demo/src/second.ts"
   const secondTarget = "packages/demo/src/second-target.ts"
   await writeFile(
@@ -1090,13 +1169,16 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
     await readFile(join(f.repoRoot, secondTarget), "utf8"),
     "export const d = 2\n",
   )
-  assert.match(
-    await git(f.planRoot, "log", "-1", "--format=%s"),
-    /\/design \w+: pick design 1 for packages\/demo\/src\/second\.ts/,
-  )
+  assert.equal(await git(f.planRoot, "rev-parse", "HEAD"), planHead)
+  assert.equal(await git(f.planRoot, "status", "--porcelain"), planStatus)
+  await assert.rejects(readdir(join(f.planRoot, "splits")), { code: "ENOENT" })
   assert.match(
     await git(f.repoRoot, "log", "-1", "--format=%s"),
     /\/split \w+ refactor\(pkg-demo\): split second\.ts into second-target\.ts/,
+  )
+  assert.match(
+    await git(f.repoRoot, "log", "-1", "--format=%B"),
+    /- Carries out design 1 \(`design-01\.\w+\.md`\) for `packages\/demo\/src\/second\.ts`\./,
   )
 })
 

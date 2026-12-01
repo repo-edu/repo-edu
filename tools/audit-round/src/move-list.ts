@@ -341,7 +341,7 @@ export function readMoveList(text: string): MoveList {
   )
 }
 
-/** Write the Move list form shared by saved designs and committed lists. */
+/** Write a saved design's Move list form. */
 export function moveListText(list: MoveList, size: number): string {
   if (!pathPattern.test(list.source))
     throw new Error("Move list Source: line must name one path in backticks")

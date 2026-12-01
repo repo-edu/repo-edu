@@ -379,16 +379,17 @@ const refusals: [Repository, string, RegExp][] = [
     "commit-804833/commit-audit atx growth-none clean: s",
     /beside a severity/,
   ],
-  // A split's forms share its label.
-  ["plan", "example/design abx: s", /series label example/],
-  ["plan", "split-a/b.ts/design abx: s", /role b.ts\/design/],
-  ["plan", "split-b%2f.ts-868d9/design abx: s", /series label/],
-  ["plan", "split-b.ts/design abx: s", /series label/],
-  ["plan", "split-b.ts-868D9/design abx: s", /series label/],
-  ["plan", "split-a+b.ts-868d9/design abx: s", /series label/],
-  ["repo-edu", "split-b.ts-868d9/design abx: s", /belongs to the plan/],
-  ["plan", "split-b.ts-868d9/design: s", /capability tag/],
-  ["plan", "split-b.ts-868d9/design abx docs(x): s", /nothing after its tag/],
+  // A file split's form and its label.
+  ["repo-edu", "example/split abx refactor(x): s", /series label example/],
+  ["repo-edu", "split-a/b.ts/split abx refactor(x): s", /role b.ts\/split/],
+  ["repo-edu", "split-b%2f.ts-868d9/split abx refactor(x): s", /series label/],
+  ["repo-edu", "split-b.ts/split abx refactor(x): s", /series label/],
+  ["repo-edu", "split-b.ts-868D9/split abx refactor(x): s", /series label/],
+  ["repo-edu", "split-a+b.ts-868d9/split abx refactor(x): s", /series label/],
+  ["plan", "split-b.ts-868d9/design abx: s", /role design/],
+  ["repo-edu", "split-b.ts-868d9/design abx: s", /role design/],
+  ["plan", "split-b.ts-868d9/choose: s", /role choose/],
+  ["repo-edu", "split-b.ts-868d9/choose: s", /role choose/],
   ["plan", "split-b.ts-868d9/split-audit abx clean: s", /role split-audit/],
   [
     "plan",
@@ -526,17 +527,8 @@ test("a commit round reads its records by their series label and writes that lab
     )
 })
 
-test("a file split's forms open with its label and name no plan", () => {
+test("a file split's form opens with its label and names no plan", () => {
   const label = "split-roster.ts-58b58"
-  assert.deepEqual(parseSubject(`${label}/design abx: s`, "plan"), {
-    class: "S1",
-    form: { series: label, role: "design" },
-    tag: { vendor: "a", tier: "b", effort: "x" },
-    burden: null,
-    severity: null,
-    kind: null,
-    sentence: "s",
-  })
   assert.deepEqual(
     parseSubject(`${label}/split abx refactor(pkg-domain): s`, "repo-edu"),
     {
@@ -551,15 +543,13 @@ test("a file split's forms open with its label and name no plan", () => {
   )
   // A percent-encoded name keeps the label one token.
   assert.equal(
-    parseSubject("split-c%25d.ts-977a1/design abx: s", "plan").class,
-    "S1",
+    parseSubject("split-c%25d.ts-977a1/split abx refactor(x): s", "repo-edu")
+      .class,
+    "S3",
   )
-  for (const role of ["design", "choose", "split"]) {
-    const subject = `${label}/${role} abx: s`
-    assert.equal(planForm(subject), null, role)
-    assert.equal(looseRole(subject), role, role)
-    assert.equal(isAuditRole(role), false, role)
-  }
-  assert.equal(seriesLabel(`${label}/design abx: x`), null)
-  assert.equal(seriesLabel(`${label}/split abx refactor(x): x`), null)
+  const subject = `${label}/split abx refactor(x): s`
+  assert.equal(planForm(subject), null)
+  assert.equal(looseRole(subject), "split")
+  assert.equal(isAuditRole("split"), false)
+  assert.equal(seriesLabel(subject), null)
 })

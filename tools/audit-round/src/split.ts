@@ -6,7 +6,7 @@ import type { CommitStamps } from "./commit-msg.js"
 import type { ExecutionContext } from "./context.js"
 import { commitOnly, type LifecycleCommit } from "./lifecycle.js"
 import type { PhaseFailure } from "./phase.js"
-import { splitFolder, splitLabel } from "./round-paths.js"
+import { designFilename, splitFolder, splitLabel } from "./round-paths.js"
 import type { AttemptFile, AttemptReply } from "./split-attempt.js"
 import {
   type Choice,
@@ -30,7 +30,6 @@ import {
   savedDesign,
 } from "./split-saved-designs.js"
 import { parseSubject } from "./subject.js"
-import { committedListPath, numberedListPath } from "./target.js"
 
 export type SplitCall =
   | { mode: "run" | "design"; source: string }
@@ -203,47 +202,6 @@ function listed(names: readonly string[]): string {
     : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
 }
 
-/** Publish the selected text and remove its predecessor in one plan commit. */
-async function publish(
-  context: ExecutionContext,
-  choice: Choice,
-  path: string,
-): Promise<string | LifecycleCommit> {
-  const { selected, pick } = choice
-  const { source } = selected.list
-  const old = await committedListPath(context.planRoot, source)
-  const paths = old && old !== path ? [path, old] : [path]
-  const dirty = await uncommitted(context.planRoot, paths)
-  if (dirty.length)
-    return `Move list paths have uncommitted changes: ${dirty.join(", ")}.`
-  await mkdir(dirname(join(context.planRoot, path)), { recursive: true })
-  await writeFile(join(context.planRoot, path), selected.text)
-  if (old && old !== path) await rm(join(context.planRoot, old))
-  const label = splitLabel(source)
-  const subject = pick
-    ? `${label}/design ${pick.writer.tag}: pick design ${selected.record.number} for ${source}`
-    : `${label}/choose: choose design ${selected.record.number} for ${source}`
-  parseSubject(subject, "plan")
-  const body = pick
-    ? [
-        `${pick.writer.model} ${pick.writer.effort}`,
-        "",
-        `- Selected from design ${pick.original}.`,
-        ...pick.judged.map(
-          ({ record }) =>
-            `- Design ${record.number} ran on ${record.model} ${record.effort}.`,
-        ),
-      ].join("\n")
-    : undefined
-  return commitOnly({
-    cwd: context.planRoot,
-    subject,
-    body,
-    paths,
-    stamps: ownRecord,
-  })
-}
-
 export async function runSplit(
   context: ExecutionContext,
   request: SplitRequest,
@@ -343,7 +301,6 @@ export async function runSplit(
   )
     return stale()
   if (list.kind === "no-split") return recordSource(list.result, list.reason)
-  const listPath = numberedListPath(source, record.number)
   const written = await withSplitLock(
     repoEduRoot,
     async (): Promise<
@@ -362,14 +319,13 @@ export async function runSplit(
         })
         return { ended: ended("needs-plan", reply.message) }
       }
-      if (request.mode !== "apply" || request.named.tag !== undefined) {
-        const commit = await publish(context, choice, listPath)
-        if (typeof commit === "string")
-          return { ended: ended("skipped", commit) }
-        await say(`Committed ${commit.sha}: ${commit.subject}`)
-      }
       if (request.mode === "pick")
-        return { ended: ended("designed", join(context.planRoot, listPath)) }
+        return {
+          ended: ended(
+            "designed",
+            join(folder, designFilename(record.number, record.tag)),
+          ),
+        }
       const dirty = await uncommitted(
         repoEduRoot,
         reply.files.map((file) => file.path),
@@ -469,7 +425,7 @@ async function commitSplit(
   const body = [
     `${record.model} ${record.effort}`,
     "",
-    `- Carries out the move list ${numberedListPath(source, record.number)} for \`${source}\`.`,
+    `- Carries out design ${record.number} (\`${designFilename(record.number, record.tag)}\`) for \`${source}\`.`,
     ...list.moves.map((move) => `- \`${move.target}\`: ${move.responsibility}`),
   ].join("\n")
   return commitOnly({

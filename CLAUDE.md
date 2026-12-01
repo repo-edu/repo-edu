@@ -196,12 +196,12 @@ owns plan identity, step numbers, record placement, cross-repo deferrals and dir
 fixes. Follow the [finding metadata](.agents/references/round-protocol.md#finding-metadata) and
 the [fix workflow](.agents/skills/fix/references/workflow.md#records) for implementation-audit
 records. A [commit audit](.agents/skills/audit/references/commit-scope.md#record) opens with its
-series label. A file split's `design`, `choose` and `split` open with the source file's split label.
+series label. A file split's `split` commit opens with the source file's split label.
 Other off-plan work uses a severity-prefixed conventional subject.
 
 ## Commit Capability Tag
 
-Every subject carries a three-letter tag except `settle`, `ready`, `choose` and `disprove`.
+Every subject carries a three-letter tag except `settle`, `ready` and `disprove`.
 Those forms record a user's call and run no assistant. The tag follows the plan, series or split
 form when present, and otherwise opens the subject. Its letters identify:
 

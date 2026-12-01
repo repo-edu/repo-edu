@@ -122,7 +122,7 @@ pnpm audit-round round example plan --auditor "atx, obm"
 pnpm audit-round round-commits HEAD-2..HEAD plan@HEAD
 pnpm audit-round disprove example example-plan-audit 2 1 --revision abx "The smaller correction was enough."
 pnpm audit-round split pick packages/domain/src/roster.ts 1 2
-pnpm audit-round split apply ../plan/splits/packages/domain/src/roster.01.mv.md
+pnpm audit-round split apply ../plan-evidence/splits/packages/domain/src/roster.ts/design-01.gbx.md
 ```
 
 ## round
@@ -311,7 +311,7 @@ then sit in the archive beside a plan that never closed.
 ## split
 
 1. `split run <source>` designs, picks and immediately carries out the selected moves. It always
-   makes fresh designs, even when a saved move list for the file waits.
+   makes fresh designs, even when saved designs for the file exist.
 2. `split run next [n]` takes the `n` biggest due source files one by one (default 1) and runs
    `split run` on each. Every taken file counts towards `n`, whatever its result. It continues after
    `made`, `fine`, `needs-plan` and `skipped` (without taking a skipped file a second time in the
@@ -327,11 +327,11 @@ then sit in the archive beside a plan that never closed.
    assistant.
 5. `split pick <source> <design>...` compares the named saved designs in number order, including
    designs from different design calls. It loads their writer records and skips if any design's
-   hash differs from the current source. A pick with moves ends as `designed` and prints the
-   `split apply` command for the committed list. `split pick` takes a source path, never `next`.
-6. `split apply <move list>` reads a numbered committed plan path from Git's HEAD or a designer's
-   design by its evidence path. It checks the source hash before acting. A designer's moves are
-   published in a tag-free `choose` commit. A no-split design returns its saved reason. The command
+   hash differs from the current source. A pick with moves ends as `designed` with the design's
+   path and prints the `split apply` command for it. `split pick` takes a source path, never `next`.
+6. `split apply <move list>` reads a saved design by its path in the evidence repo, whether written
+   by a designer or repaired by the picker. It checks the source hash and matches the filename tag
+   against the writer record before acting. A no-split design returns its saved reason. The command
    starts no assistant and looks up no release.
 7. `split print-next [n]` prints the `n` biggest due source files with their line counts (default
    1), or reports that none is due. It starts no assistant, runs no startup checks or release
@@ -354,18 +354,15 @@ The picker sees the tool's refusal on any ineligible list. Unanimous no-split re
 a picker session. If every design is a refused list, the call ends as `needs-plan`. The runner
 writes the pick report and any new design from the pick result.
 
-The final attempt runs under the split lock. A clean result supplies every path and text to write. A
-picked or user-chosen list is copied from its saved design and replaces the older numbered plan list
-in one commit. Local edits to either plan path skip publication. An immediate split holds the same
-lock while checking Repo Edu for local edits and writing the returned texts. Both checks include
-ignored files at the paths the runner would change. Applying the committed list reads Git's version
-and leaves working-copy edits to that list in place.
+The final attempt runs under the split lock. A clean result supplies every path and text to write.
+A split that carries out moves holds the same lock while checking Repo Edu for local edits
+(including ignored files at the paths the runner would change) and writing the returned texts.
 
 The lock lives in the Repo Edu Git folder. The statement move tool runs in a child process so the
 lock can refresh. Stopping the runner cancels the move attempt in that process. Checks and
 package tests run outside the lock. A failed check restores the files
-under the lock. A successful split commit credits the saved design's writer. A design commit credits
-the picker and names the original design and its designers.
+under the lock. A successful split commit credits the saved design's writer and names the design
+by number and filename.
 
 Every call of `split run`, `split pick` or `split apply` that ends as `made`, `fine`, `needs-plan`
 or `checks-failed` writes the file's split record in `plan-evidence/splits/records.json` under the

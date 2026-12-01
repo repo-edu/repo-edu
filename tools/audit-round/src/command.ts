@@ -637,14 +637,14 @@ the file stays due.`,
   {
     name: "pick",
     operands: "<source> <design>...",
-    text: `Compare named saved designs and commit the chosen move list in the plan
-repo. Changes no Repo Edu code.`,
+    text: `Compare named saved designs and print the chosen design's path and apply
+command. Changes no code.`,
   },
   {
     name: "apply",
     operands: "<move list>",
-    text: `Carry out a committed move list or a saved design without
-starting an assistant. Changes code and commits when moves pass checks.`,
+    text: `Carry out a saved design from the evidence repo without starting an
+assistant. Changes code and commits when moves pass checks.`,
   },
   {
     name: "print-next",
@@ -697,8 +697,8 @@ Notes:
   due files and repeat each other's work.
 
   split run <source> and split run next always make fresh designs, even
-  when a saved move list for the file waits. Use split apply to carry out a
-  waiting list.`
+  when saved designs for the file exist. Use split apply with a saved
+  design's path in the evidence repo to carry out one of them.`
 
 function withAuditorOptions(command: Command): Command {
   return command

@@ -216,13 +216,12 @@ The runner writes the four round reports from phase results.
 - **Design data file**: the per-source record in the evidence repo naming each
   numbered design's writer, model and effort. A designer's entry also records
   its position in the designer list and its density.
-- **Move list**: the committed plan-repo file under `splits/` giving source
-  path, hash, area, line count and each target file's responsibility and
-  top-level statement ranges (keeping the chosen design's number; no-split
-  reasons stay in the evidence repo).
+- **Move list**: a saved design in `plan-evidence/splits/<source path>/` giving
+  source path, hash, area, line count and either each target file's
+  responsibility and top-level statement ranges or a no-split reason.
 - **Split result**: the outcome printed with source hash and message (made
-  split, `designs-saved`, committed design, fine, needs plan, skipped or failed
-  checks).
+  split, `designs-saved`, chosen design with moves, fine, needs plan, skipped or
+  failed checks).
 - **Split record**: a judged source file's latest entry in the evidence repo's
   shared split record file, holding its result (`made`, `fine`, `needs-plan` or
   `checks-failed`), line count and message.

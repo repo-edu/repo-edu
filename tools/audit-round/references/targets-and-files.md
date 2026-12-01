@@ -195,8 +195,7 @@ Its number is one higher than the highest saved report number for the source, or
 report. Report numbers and design numbers count separately. Each report lists the designs it judged
 and gives the number of any new design from the picker. `designs.json` records each writer and each
 designer's position and density. The runner replaces this record by rename so an interrupted write
-preserves earlier entries. The plan list keeps the selected number as
-`splits/<source stem>.<n>.mv.md`. `plan-evidence/splits/records.json`, which `splitRecordsPath`
+preserves earlier entries. `plan-evidence/splits/records.json`, which `splitRecordsPath`
 names, sits beside the source folders and holds one split record per judged source path, sorted by
 path. Each entry keeps `result` (`made`, `fine`, `needs-plan` or `checks-failed`), `lines` and
 `message` (for `checks-failed`, only the first line naming the failed command). Every split call

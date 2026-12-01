@@ -31,15 +31,15 @@ more). `;` starts a comment. All other text, including spaces, is literal.
 ```
 
 Slots keep this order, with a colon after the last filled slot.
-[Classes](#classes) sets which slots each class fills; P3 `settle`/`ready`, P4
-`disprove` and S4 `choose` omit `<tag>`.
+[Classes](#classes) sets which slots each class fills; P3 `settle`/`ready` and
+P4 `disprove` omit `<tag>`.
 
 ## Commit model record
 
 Every tagged commit body opens with one of these records (blank and Git comment
-lines may precede it). P3 `settle`/`ready`, P4 `disprove` and S4 `choose` omit
-it: `ready` carries `<ready-coder-record>`, `settle` carries no record and
-`disprove` carries the user's non-empty reason.
+lines may precede it). P3 `settle`/`ready` and P4 `disprove` omit it: `ready`
+carries `<ready-coder-record>`, `settle` carries no record and `disprove`
+carries the user's non-empty reason.
 
 ```text
 <model-record>       ::= <single-model-record> | <step-model-record> | <round-model-record>
@@ -95,7 +95,7 @@ Audit, vet and rebuttal took 7 min.
 ## Terminals and small non-terminals
 
 ```text
-<form>      ::= <stem>/<role> | <series>/commit-audit | <split>/<split-role>
+<form>      ::= <stem>/<role> | <series>/commit-audit | <split>/split
 <stem>      ::= <stem-char>+                ; the plan file's name without .md and without a -widen postfix
 <stem-char> ::= any character except / and space
 <role>      ::= init | plan-audit | settle | ready | disprove | chat | impl-<n> | impl-audit-<scope> | implemented | closed
@@ -105,7 +105,6 @@ Audit, vet and rebuttal took 7 min.
 <split>     ::= split-<file-name>-<hash5>   ; a source file's split label
 <file-name> ::= the source file's name, percent-encoded
 <hash5>     ::= five lowercase hexadecimal characters ; the first five of the source path's SHA-256
-<split-role> ::= design | choose | split
 <scope>     ::= <n> | <n>-<n>
 <n>         ::= <digit>+                    ; a positive integer without leading zeros
 <digit>     ::= 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
@@ -141,7 +140,7 @@ Commit audits open with their series label
 ([Names](../../tools/audit-round/references/targets-and-files.md#names)). The
 `commit-audit` role, not the label spelling, distinguishes them from plan forms,
 so a plan whose stem looks like a series label keeps its plan forms. The
-parser's plan-form test also treats `chat` and `<split-role>` as non-plan forms.
+parser's plan-form test also treats `chat` and `split` as non-plan forms.
 
 Split commits open with `split-`, the percent-encoded file name (as JavaScript's
 `encodeURIComponent` writes it), a hyphen and the first five SHA-256 characters
@@ -202,12 +201,10 @@ changes:
 <C2 clean record> ::= <series>/commit-audit <tag> clean: <S>
 ```
 
-The plan repo holds the `design` and `choose` commits. Repo Edu holds the `split` commit.
+File split commits, Repo Edu only:
 
 ```text
-<S1 design>       ::= <split>/design <tag>: <S>
 <S3 split>        ::= <split>/split <tag> <kind>: <S>
-<S4 choice>       ::= <split>/choose: <S>
 ```
 
 Off-plan commits, no `<form>`:
@@ -219,17 +216,17 @@ Off-plan commits, no `<form>`:
 
 Rules across classes:
 
-- Every class except P3 `settle`/`ready`, P4 `disprove` and S4 `choose` carries
-  one `<tag>` under Repo Edu's **Commit Capability Tag**.
+- Every class except P3 `settle`/`ready` and P4 `disprove` carries one `<tag>`
+  under Repo Edu's **Commit Capability Tag**.
 - P3 `ready` carries `<ready-coder-record>`; P3 `settle` carries no record; P4
   `disprove` carries the user's non-empty reason and no model record.
 - I1 carries no `<severity>` (**Shared implementation forms**) and opens with
   `<step-model-record>`. Other independently written tagged commits use
-  `<single-model-record>`. S1 credits the picker; S3 credits the chosen design's
-  writer and carries no `<severity>` (**Severity sequence**).
+  `<single-model-record>`. S3 credits the chosen design's writer and carries no
+  `<severity>` (**Severity sequence**).
 - Every file-changing Repo Edu commit except I1 and S3 carries `<sequence>`. O2
   and P5 carry one only when closing a graded concern.
-- P1, P3, I3, I4, I5, C2 and S1 change no graded file (I3 changes no file in its
+- P1, P3, I3, I4, I5 and C2 change no graded file (I3 changes no file in its
   own repo). Body placement follows **Shared implementation forms**.
 
 ## Roles
@@ -247,8 +244,6 @@ Rules across classes:
 | `implemented` | either | every step this repo hosts has landed |
 | `closed` | either | Repo Edu: its audit rounds have settled; plan: the loop-close move to `archive/` |
 | `commit-audit` | either | a commit audit's fix commit or clean record; its name pairs it with `plan-audit` and `impl-audit-<scope>`, so a record says which audit it was |
-| `design` | plan | the numbered design the picker chose, committed by the runner |
-| `choose` | plan | the numbered design the user chose to run |
 | `split` | Repo Edu | the split commit that carries out a move list, written by the runner |
 
 ## Subject examples
@@ -280,8 +275,6 @@ I4        planning-rounds/impl-audit-1-6 otm clean:
 I5        planning-rounds/implemented oth:
 C1        commit-e8128b/commit-audit abx growth-none c1 docs(claude):
 C2        commit-e8128b/commit-audit obx clean:
-S4        split-roster.ts-58b58/choose:
-S1        split-roster.ts-58b58/design abx:
 O2        ath chore(repo):
 O2        ath growth-none c1 docs(claude):
 O2        ath growth-low B1c1 docs(claude):

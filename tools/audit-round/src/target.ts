@@ -1,7 +1,6 @@
 import { readdir, stat } from "node:fs/promises"
 import { basename, dirname, join, posix, resolve } from "node:path"
 import { InvalidArgumentError } from "commander"
-import { execa } from "execa"
 import type { ExecutionContext, PlanRoots } from "./context.js"
 import { splitEntries } from "./queue.js"
 import type { Repository } from "./subject.js"
@@ -111,39 +110,6 @@ export async function splitSource(
   }
   if (!file.isFile()) throw new InvalidArgumentError(`${source} is not a file.`)
   return source
-}
-
-function listStem(source: string): string {
-  return posix.join(
-    "splits",
-    posix.dirname(source),
-    posix.basename(source, posix.extname(source)),
-  )
-}
-
-/** The plan path that preserves a saved design's number. */
-export function numberedListPath(source: string, number: number): string {
-  return `${listStem(source)}.${String(number).padStart(2, "0")}.mv.md`
-}
-
-/** Read HEAD so an edited, renamed or deleted working copy cannot hide a committed list. */
-export async function committedListPath(
-  planRoot: string,
-  source: string,
-): Promise<string | undefined> {
-  const prefix = `${listStem(source)}.`
-  const { stdout } = await execa(
-    "git",
-    ["ls-tree", "-rz", "--name-only", "HEAD", "--", posix.dirname(prefix)],
-    { cwd: planRoot },
-  )
-  return stdout
-    .split("\0")
-    .find(
-      (path) =>
-        path.startsWith(prefix) &&
-        /^\d{2,}\.mv\.md$/.test(path.slice(prefix.length)),
-    )
 }
 
 /**

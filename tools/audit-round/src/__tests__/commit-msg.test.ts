@@ -497,23 +497,14 @@ test("a commit round's label opens every record its fix lands, in place of any f
   )
 })
 
-test("design and split commits carry no severity", () => {
+test("split commits carry no severity", () => {
   const label = "split-roster.ts-58b58"
-  for (const [subject, repository] of [
-    [`${label}/design oth: s`, "plan"],
-    [`${label}/split oth refactor(pkg-domain): s`, "repo-edu"],
-  ] as const) {
-    assert.equal(stamp(message(subject), repository), message(subject), subject)
-    assert.throws(
-      () =>
-        stamp(
-          message(subject, repository === "plan" ? planFinding : codeFinding),
-          repository,
-        ),
-      /carries no severity/,
-      subject,
-    )
-  }
+  const subject = `${label}/split oth refactor(pkg-domain): s`
+  assert.equal(stamp(message(subject), "repo-edu"), message(subject))
+  assert.throws(
+    () => stamp(message(subject, codeFinding), "repo-edu"),
+    /carries no severity/,
+  )
 })
 
 test("round stamps replace the whole opening model record and time line without changing on a second stamp", () => {

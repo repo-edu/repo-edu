@@ -380,7 +380,7 @@ has exactly the three fields shown.
 
 1. `made`: the split was made and committed.
 2. `designs-saved`: the designs were saved. The message gives the pick command.
-3. `designed`: the chosen move list was committed. The message names its path.
+3. `designed`: the pick chose a design with moves. The message names its path.
 4. `fine`: no split, because the file should stay whole.
 5. `needs-plan`: no split, because the file needs a plan.
 6. `skipped`: no split, because the call was skipped.
@@ -402,7 +402,7 @@ SPLIT RESULT: {"result":"made","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
 #### `split-result/designed` — parsed
 
 ```text
-SPLIT RESULT: {"result":"designed","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad","message":"/plan/splits/packages/domain/src/roster.01.mv.md"}
+SPLIT RESULT: {"result":"designed","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad","message":"/plan-evidence/splits/packages/domain/src/roster.ts/design-01.gbx.md"}
 ```
 
 #### `split-result/designs-saved` — parsed

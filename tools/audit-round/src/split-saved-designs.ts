@@ -7,7 +7,6 @@ import {
   relative,
   resolve,
 } from "node:path"
-import { execa } from "execa"
 import { z } from "zod"
 import type { ExecutionContext } from "./context.js"
 import { type MoveList, moveListText, readMoveList } from "./move-list.js"
@@ -22,7 +21,7 @@ import {
   splitRoot,
 } from "./round-paths.js"
 import { densitySchema } from "./settings.js"
-import { numberedListPath, splitSource } from "./target.js"
+import { splitSource } from "./target.js"
 
 const designRecord = z.strictObject({
   number: z.int().positive(),
@@ -117,10 +116,10 @@ export type NamedDesign = {
   list: MoveList
   text: string
   number: number
-  tag?: string
+  tag: string
 }
 
-/** Read the exact file the user named. */
+/** Read the saved design file the user named. */
 export async function namedDesign(
   context: ExecutionContext,
   cwd: string,
@@ -128,55 +127,34 @@ export async function namedDesign(
 ): Promise<NamedDesign> {
   const path = resolve(cwd, value)
   const saved = readDesignFilename(basename(path))
-  if (saved !== null) {
-    const folder = dirname(path)
-    const folderSource = relative(
-      resolve(splitRoot(context.evidenceRoot)),
-      folder,
-    )
-    if (
-      folderSource.length === 0 ||
-      folderSource === ".." ||
-      folderSource.startsWith("../") ||
-      isAbsolute(folderSource)
-    )
-      throw new Error("Name a saved design in the evidence checkout")
-    const text = await readFile(path, "utf8")
-    const list = readMoveList(text)
-    if (list.source !== folderSource)
-      throw new Error("The design's folder and source disagree")
-    const source = await splitSource(context.repoEduRoot, folderSource)
-    if (folder !== resolve(splitFolder(context.evidenceRoot, source)))
-      throw new Error("The design's folder and source disagree")
-    return { list, text, number: saved.number, tag: saved.tag }
-  }
-  const file = value.startsWith("splits/")
-    ? value
-    : relative(context.planRoot, path)
-  const number = /\.(\d{2,})\.mv\.md$/.exec(file)?.[1]
-  if (!file.startsWith("splits/") || number === undefined)
-    throw new Error("Name a numbered committed list or a saved design")
-  const text = (
-    await execa("git", ["show", `HEAD:${file}`], {
-      cwd: context.planRoot,
-      stripFinalNewline: false,
-    })
-  ).stdout
+  if (saved === null)
+    throw new Error("Name a saved design in the evidence checkout")
+  const folder = dirname(path)
+  const folderSource = relative(
+    resolve(splitRoot(context.evidenceRoot)),
+    folder,
+  )
+  if (
+    folderSource.length === 0 ||
+    folderSource === ".." ||
+    folderSource.startsWith("../") ||
+    isAbsolute(folderSource)
+  )
+    throw new Error("Name a saved design in the evidence checkout")
+  const text = await readFile(path, "utf8")
   const list = readMoveList(text)
-  const source = await splitSource(context.repoEduRoot, list.source)
-  if (file !== numberedListPath(source, Number(number)))
-    throw new Error("The list's file name and source disagree")
-  return { list, text, number: Number(number) }
+  if (list.source !== folderSource)
+    throw new Error("The design's folder and source disagree")
+  const source = await splitSource(context.repoEduRoot, folderSource)
+  if (folder !== resolve(splitFolder(context.evidenceRoot, source)))
+    throw new Error("The design's folder and source disagree")
+  return { list, text, number: saved.number, tag: saved.tag }
 }
 
 export async function savedDesign(folder: string, named: NamedDesign) {
   const records = await designRecords(folder)
   const record = records.find((entry) => entry.number === named.number)
-  if (
-    !record ||
-    (named.tag !== undefined &&
-      (record.designer === null || record.tag !== named.tag))
-  )
+  if (!record || record.tag !== named.tag)
     throw new Error(`No matching writer record for design ${named.number}`)
   return { text: named.text, list: named.list, record }
 }
