@@ -30,7 +30,16 @@ import {
 import type { Writer } from "./split-answers.js"
 import { attemptMoveList } from "./split-attempt.js"
 import type { SessionAnswer } from "./split-design.js"
-import { splitResultLine } from "./split-result.js"
+import { type SplitResult, splitResultLine } from "./split-result.js"
+
+export type SplitStageOutcome =
+  | { readonly code: 1; readonly status: "failed" }
+  | { readonly code: 0; readonly status: "answers-saved" }
+  | {
+      readonly code: 0
+      readonly status: "result"
+      readonly result: SplitResult
+    }
 
 /** A call on a named answer has no assistant phases or release lookups. */
 export async function splitStage(
@@ -43,7 +52,7 @@ export async function splitStage(
   started: number,
   rerun: string,
   dependencies?: Partial<Pick<SplitDependencies, "attempt" | "checks">>,
-): Promise<number> {
+): Promise<SplitStageOutcome> {
   const source = call.mode === "apply" ? call.named.list.source : call.source
   const label = splitLabel(source)
   const folder = splitFolder(context.evidenceRoot, label)
@@ -177,7 +186,7 @@ export async function splitStage(
       await output.message(
         `Split session failed: ${outcome.reason}\nSession: ${outcome.sessionId ?? "unavailable"}\nRerun: ${retry}`,
       )
-      return 1
+      return { code: 1, status: "failed" }
     }
     if (outcome.status === "answers-saved") {
       const paths = outcome.answers.map(({ record }) =>
@@ -196,14 +205,14 @@ export async function splitStage(
           message,
         }),
       )
-    } else {
-      if (outcome.result.result === "designed")
-        await output.message(
-          `Apply: ${shellJoin(["pnpm", "audit-round", "split", "apply", outcome.result.message])}`,
-        )
-      await output.message(splitResultLine(outcome.result))
+      return { code: 0, status: "answers-saved" }
     }
-    return 0
+    if (outcome.result.result === "designed")
+      await output.message(
+        `Apply: ${shellJoin(["pnpm", "audit-round", "split", "apply", outcome.result.message])}`,
+      )
+    await output.message(splitResultLine(outcome.result))
+    return { code: 0, status: "result", result: outcome.result }
   } finally {
     output.close()
   }

@@ -7,13 +7,38 @@ Run a split from either checkout. Give the source path relative to the Repo Edu 
 
 | Command | What it does |
 | --- | --- |
-| `pnpm audit-round split run <source>` | Design, pick and carry out the selected moves in one call. |
-| `pnpm audit-round split design <source>` | Save fresh numbered answers and print their paths and the pick command. |
+| `pnpm audit-round split run <source>` | Design, pick and carry out the selected moves in one call. Always designs fresh answers, even when a saved list waits. |
+| `pnpm audit-round split run next [n]` | Take the `n` biggest due files one by one (default 1) and run the whole split on each. |
+| `pnpm audit-round split design <source>` | Save fresh numbered answers and print their paths and the pick command. Changes no code. |
+| `pnpm audit-round split design next` | Design the biggest due file without changing code. Leaves the file due. |
 | `pnpm audit-round split pick <source> <answer>...` | Compare the named answers and print the apply command if the pick has moves. |
-| `pnpm audit-round split apply <move list>` | Apply the committed list or a designer's saved answer. |
+| `pnpm audit-round split apply <move list>` | Apply the committed list or a designer's saved answer without starting an assistant. |
+| `pnpm audit-round split print-next [n]` | Print the `n` biggest due files with their line counts (default 1). Starts no session and writes nothing. |
 
 Use `-v` to see assistant tool calls. A source belongs to a package under `apps/`, `packages/` or
 `tools/`.
+
+## Splitting due files
+
+A source file is **due** when it is longer than `split.lineFloor` (default 500 lines) and either
+has no entry in `../plan-evidence/splits/records.json` or has grown by at least `split.growthBound`
+lines (default 200) since its recorded line count. Shrinking or small edits do not make a judged
+file due again. Both thresholds are required settings under `split` in
+`tools/audit-round/settings.json`.
+
+`split print-next [n]` shows which files `split run next [n]` would take. `split design next`
+designs the biggest due file without writing a record, so running it again adds answers to the same
+file.
+
+`split run next [n]` takes up to `n` due files one after the other. Every taken file counts towards
+`n`, whatever its result. The call moves on after `made`, `fine`, `needs-plan` and `skipped`
+(never taking a skipped file a second time in the same call), and stops after `checks-failed`, a
+failed session or running out of due files. Unless a session failed, it ends with one summary line
+per file taken. Like `split run <source>`, it always designs fresh answers even when a waiting move
+list exists; use `split apply` to carry out a waiting list.
+
+Run one `split run next` call at a time. Two calls at once take the same due files and repeat each
+other's work.
 
 ## How the choice works
 

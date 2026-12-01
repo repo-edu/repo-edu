@@ -626,6 +626,7 @@ test("split commands save numbered designs, retry only the picker and apply a sa
   const config = {
     ...testSettings,
     split: {
+      ...testSettings.split,
       designers: [
         { ...cli, density: "normal" as const },
         { ...cli, density: "coarse" as const },
@@ -887,6 +888,7 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   const config = {
     ...testSettings,
     split: {
+      ...testSettings.split,
       designers: [{ ...cli, density: "normal" as const }],
       picker: cli,
     },

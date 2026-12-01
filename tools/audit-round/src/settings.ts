@@ -115,6 +115,8 @@ export const settingsSchema = z
         )
         .min(1),
       picker: assignedSelection,
+      lineFloor: z.number().int().nonnegative(),
+      growthBound: z.number().int().positive(),
     }),
     maximumAutomaticRounds: z.number().int().positive(),
     strengthModels: z.record(assistant, strengths),
@@ -144,6 +146,8 @@ export const settingsSchema = z
           density: entry.density,
         })),
         picker: resolve(settings.split.picker),
+        lineFloor: settings.split.lineFloor,
+        growthBound: settings.split.growthBound,
       },
     }
   })

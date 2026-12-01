@@ -35,7 +35,7 @@ import {
   planRoundFiles,
   restoreSeries,
 } from "./evidence.js"
-import { errorMessage, observedOutput } from "./feedback.js"
+import { errorMessage, type ModelReleases, observedOutput } from "./feedback.js"
 import { runGlance, writeWatchRecord } from "./glance.js"
 import {
   type ImplementationResult,
@@ -76,6 +76,7 @@ import {
 import { elapsedText } from "./output-format.js"
 import type { Pager } from "./pager.js"
 import {
+  type Assistant,
   type AuditorOption,
   type AuditorSeat,
   type AuditorSelectionSource,
@@ -141,7 +142,10 @@ import { claimRound } from "./run-files.js"
 import { type Auditor, type RoundSettings, readSettings } from "./settings.js"
 import type { SplitCall, SplitDependencies } from "./split.js"
 import { namedAnswer } from "./split-answers.js"
+import { formatDueSplitFiles, listDueSplitFiles } from "./split-due.js"
 import { splitStage } from "./split-output.js"
+import { splitRecordMessage } from "./split-records.js"
+import type { SplitResultWord } from "./split-result.js"
 import { prepareAssistants, resolveCacheRoot } from "./startup.js"
 import { parseSubject } from "./subject.js"
 import {
@@ -257,13 +261,22 @@ type Invocation =
       /** A failed worker's step and session, which this entry resumes. */
       readonly resume?: WorkerResume
     }
+  | {
+      readonly kind: "split-print-next"
+      readonly count: number
+    }
   | ({
       readonly kind: "split"
-      readonly path: string
       readonly verbose?: boolean
     } & (
-      | { readonly mode: "run" | "design" | "apply" }
-      | { readonly mode: "pick"; readonly numbers: readonly number[] }
+      | { readonly mode: "run" | "design" | "apply"; readonly path: string }
+      | {
+          readonly mode: "pick"
+          readonly path: string
+          readonly numbers: readonly number[]
+        }
+      | { readonly mode: "run-next"; readonly count: number }
+      | { readonly mode: "design-next" }
     ))
 
 /**
@@ -585,6 +598,63 @@ const roundUsage = `[options]
 const commitRoundUsage = `[options] <commits>
        audit-round round-commits [options] [<commits>] ${planRepositoryPrefix}<commits>`
 
+const splitUsage = `[options] run <source>
+       audit-round split [options] run next [n]
+       audit-round split [options] design <source>
+       audit-round split [options] design next
+       audit-round split [options] pick <source> <answer>...
+       audit-round split [options] apply <move list>
+       audit-round split print-next [n]`
+
+const splitHelp = `
+Forms:
+  split run <source>
+    Design, pick and carry out the chosen moves for one source file.
+    Changes code and commits when moves pass checks.
+
+  split run next [n]
+    Take the n biggest due files one by one (default 1) and run the whole
+    split on each. Changes code and commits as splits succeed; stops on
+    checks-failed or a failed session and ends with one line per file taken.
+
+  split design <source>
+    Run the designers and save numbered answers. Changes no code.
+
+  split design next
+    Design the biggest due file without changing code. Writes no record, so
+    the file stays due.
+
+  split pick <source> <answer>...
+    Compare named saved answers and commit the chosen move list in the plan
+    repo. Changes no Repo Edu code.
+
+  split apply <move list>
+    Carry out a committed move list or a designer's saved answer without
+    starting an assistant. Changes code and commits when moves pass checks.
+
+  split print-next [n]
+    Print the n biggest due files with their line counts (default 1), or
+    report that none is due. Starts no session and writes nothing.
+
+Due files and records:
+  A source file in apps/, packages/ or tools/ is due when its line count is
+  greater than split.lineFloor and either it has no record or it has grown
+  by at least split.growthBound lines since its recorded count. Both
+  settings live in tools/audit-round/settings.json.
+
+  Calls ending as made, fine, needs-plan or checks-failed write the result,
+  line count and message to plan-evidence/splits/records.json. Calls ending
+  as answers-saved, designed or skipped, and failed sessions, write no
+  record.
+
+Notes:
+  Run one split run next call at a time: two calls at once take the same
+  due files and repeat each other's work.
+
+  split run <source> and split run next always design fresh answers, even
+  when a saved move list for the file waits. Use split apply to carry out a
+  waiting list.`
+
 function withAuditorOptions(command: Command): Command {
   return command
     .addOption(
@@ -678,10 +748,7 @@ function parseInvocation(
        audit-round ready [stem]
        audit-round implement [options] <stem> [scope]
        audit-round close [options] [stem]
-       audit-round split [options] run <source>
-       audit-round split [options] design <source>
-       audit-round split [options] pick <source> <answer>...
-       audit-round split [options] apply <move list>
+       audit-round split ${splitUsage}
        audit-round plan`,
     )
     .configureOutput({
@@ -1070,41 +1137,90 @@ Examples (from either checkout):
     )
   command
     .command("split")
-    .description("Design, pick or apply a split, or run all three.")
-    .argument("<form>", "run, design, pick or apply")
+    .description("Design, pick, apply or list file splits.")
+    .usage(splitUsage)
+    .argument("<form>", "run, design, pick, apply or print-next")
     .argument(
       "[args...]",
-      "source for run or design, source and answer numbers for pick, or a saved list for apply",
+      "source or next for run/design, source and answer numbers for pick, saved list for apply, or count for print-next",
     )
     .option("-v, --verbose", "show tool calls as well as assistant text")
-    .addHelpText(
-      "after",
-      "\n  split run <source>\n  split design <source>\n  split pick <source> <answer>...\n  split apply <move list>",
-    )
+    .addHelpText("after", splitHelp)
     .action(
       (
         first: string,
         [path, ...answers]: string[],
         flags: { verbose?: boolean },
       ) => {
-        if (first === "pick") {
+        if (first === "print-next") {
+          if (answers.length > 0)
+            throw new InvalidArgumentError(
+              "split print-next takes at most one count.",
+            )
+          const count =
+            path === undefined ? 1 : positiveInteger(path, "file count")
+          invocation = { kind: "split-print-next", count }
+        } else if (first === "run") {
+          if (!path)
+            throw new InvalidArgumentError(
+              "Use split run <source> or split run next [n].",
+            )
+          if (path === "next") {
+            if (answers.length > 1)
+              throw new InvalidArgumentError(
+                "split run next takes at most one count.",
+              )
+            const count =
+              answers[0] === undefined
+                ? 1
+                : positiveInteger(answers[0], "file count")
+            invocation = { kind: "split", mode: "run-next", count, ...flags }
+          } else {
+            if (answers.length > 0)
+              throw new InvalidArgumentError(
+                "split run takes one source path, or next with an optional count.",
+              )
+            invocation = { kind: "split", mode: "run", path, ...flags }
+          }
+        } else if (first === "design") {
+          if (!path)
+            throw new InvalidArgumentError(
+              "Use split design <source> or split design next.",
+            )
+          if (path === "next") {
+            if (answers.length > 0)
+              throw new InvalidArgumentError(
+                "split design next takes no further arguments.",
+              )
+            invocation = { kind: "split", mode: "design-next", ...flags }
+          } else {
+            if (answers.length > 0)
+              throw new InvalidArgumentError(
+                "split design takes one source path or next.",
+              )
+            invocation = { kind: "split", mode: "design", path, ...flags }
+          }
+        } else if (first === "pick") {
           if (!path || answers.length === 0)
             throw new InvalidArgumentError(
               "Use split pick <source> <answer>...",
+            )
+          if (path === "next")
+            throw new InvalidArgumentError(
+              "split pick takes a source path, not next.",
             )
           const numbers = answers.map((value) =>
             positiveInteger(value.replace(/^0+(?=\d)/, ""), "answer"),
           )
           invocation = { kind: "split", mode: first, path, numbers, ...flags }
-        } else if (first === "run" || first === "design" || first === "apply") {
-          if (!path)
-            throw new InvalidArgumentError(`split ${first} needs a path`)
+        } else if (first === "apply") {
+          if (!path) throw new InvalidArgumentError("split apply needs a path")
           if (answers.length > 0)
-            throw new InvalidArgumentError(`split ${first} takes one path`)
+            throw new InvalidArgumentError("split apply takes one path")
           invocation = { kind: "split", mode: first, path, ...flags }
         } else {
           throw new InvalidArgumentError(
-            `Unknown split form '${first}'. Use split run <source>, split design <source>, split pick <source> <answer>... or split apply <move list>.`,
+            `Unknown split form '${first}'. Use split run <source>, split run next [n], split design <source>, split design next, split pick <source> <answer>..., split apply <move list> or split print-next [n].`,
           )
         }
       },
@@ -1321,6 +1437,30 @@ function settleReport(result: SettleCommit): string {
   ].join("\n")
 }
 
+function splitRerunCommand(
+  mode: "run" | "design",
+  source: string,
+  verbose?: boolean,
+): string {
+  return shellJoin([
+    "pnpm",
+    "audit-round",
+    "split",
+    mode,
+    source,
+    ...(verbose ? ["--verbose"] : []),
+  ])
+}
+
+/** Collapse a split result message onto one line for the ending of `split run next`. */
+function splitSummaryMessage(result: SplitResultWord, message: string): string {
+  const text =
+    result === "checks-failed"
+      ? splitRecordMessage("checks-failed", message)
+      : message
+  return text.replace(/\s*\r?\n\s*/g, "; ").trim()
+}
+
 export async function runCommand(
   argv: readonly string[],
   runtime: AssistantRuntime,
@@ -1433,6 +1573,14 @@ export async function runCommand(
       options.terminal.write(await defaultPlan(context))
       return 0
     }
+    if (invocation.kind === "split-print-next") {
+      const settings = options.settings ?? (await readSettings())
+      const due = await listDueSplitFiles(context, settings.split)
+      options.terminal.write(
+        formatDueSplitFiles(due.slice(0, invocation.count)),
+      )
+      return 0
+    }
     if (invocation.kind === "ruling") {
       const { ruling } = await waitingRun(
         resolveCacheRoot(runtime, options.cacheRoot),
@@ -1502,6 +1650,99 @@ export async function runCommand(
         { cacheRoot: options.cacheRoot },
       )
     if (invocation.kind === "split") {
+      if (invocation.mode === "design-next") {
+        const settings = options.settings ?? (await readSettings())
+        const [next] = await listDueSplitFiles(context, settings.split)
+        if (next === undefined) {
+          options.terminal.write("No source files are due for a split.")
+          return 0
+        }
+        const releases = await prepare(context.repoEduRoot, settings)
+        runtime.signal?.throwIfAborted()
+        const stage = await splitStage(
+          context,
+          { mode: "design", source: next.path },
+          runtime,
+          { ...options, clock, verbose: invocation.verbose },
+          settings,
+          releases,
+          now(),
+          splitRerunCommand("design", next.path, invocation.verbose),
+          options.split,
+        )
+        return stage.code
+      }
+      if (invocation.mode === "run-next") {
+        const settings = options.settings ?? (await readSettings())
+        const skipped = new Set<string>()
+        const taken: {
+          readonly source: string
+          readonly result: SplitResultWord
+          readonly message: string
+        }[] = []
+        let releases: Record<Assistant, ModelReleases> | undefined
+        let stoppedAfterChecksFailed: string | null = null
+        let exhausted = false
+        while (taken.length < invocation.count) {
+          runtime.signal?.throwIfAborted()
+          const [next] = await listDueSplitFiles(
+            context,
+            settings.split,
+            skipped,
+          )
+          if (next === undefined) {
+            exhausted = true
+            break
+          }
+          if (releases === undefined) {
+            releases = await prepare(context.repoEduRoot, settings)
+            runtime.signal?.throwIfAborted()
+          }
+          const stage = await splitStage(
+            context,
+            { mode: "run", source: next.path },
+            runtime,
+            { ...options, clock, verbose: invocation.verbose },
+            settings,
+            releases,
+            now(),
+            splitRerunCommand("run", next.path, invocation.verbose),
+            options.split,
+          )
+          if (stage.status === "failed") return 1
+          if (stage.status !== "result")
+            throw new Error(`Unexpected split run outcome: ${stage.status}`)
+          const { result, message } = stage.result
+          taken.push({
+            source: next.path,
+            result,
+            message: splitSummaryMessage(result, message),
+          })
+          if (result === "checks-failed") {
+            stoppedAfterChecksFailed = next.path
+            break
+          }
+          if (result === "skipped") skipped.add(next.path)
+        }
+        if (taken.length === 0) {
+          options.terminal.write("No source files are due for a split.")
+          return 0
+        }
+        if (stoppedAfterChecksFailed !== null)
+          options.terminal.write(
+            `Stopped after checks failed on ${stoppedAfterChecksFailed}.`,
+          )
+        else if (exhausted && taken.length < invocation.count)
+          options.terminal.write("No more source files are due.")
+        options.terminal.write(
+          taken
+            .map(
+              (entry) => `${entry.source} (${entry.result}): ${entry.message}`,
+            )
+            .join("\n"),
+        )
+        return 0
+      }
       const { mode, path } = invocation
       let call: SplitCall
       if (mode === "apply") {
@@ -1523,7 +1764,7 @@ export async function runCommand(
             }
           : await prepare(context.repoEduRoot, settings)
       runtime.signal?.throwIfAborted()
-      return await splitStage(
+      const stage = await splitStage(
         context,
         call,
         runtime,
@@ -1534,6 +1775,7 @@ export async function runCommand(
         `pnpm ${commandText}`,
         options.split,
       )
+      return stage.code
     }
     const prepared =
       invocation.kind === "implement"

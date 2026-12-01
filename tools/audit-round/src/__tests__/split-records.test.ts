@@ -718,6 +718,7 @@ test("split commands commit splits/records.json to the evidence checkout", async
   const config = {
     ...testSettings,
     split: {
+      ...testSettings.split,
       designers: [{ ...cli, density: "normal" as const }],
       picker: cli,
     },

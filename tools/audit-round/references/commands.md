@@ -16,7 +16,7 @@
 | [`ready`](#ready) | Record the user's ready call and assign the coder | Listed |
 | [`implement`](#implement) | Implement the pending steps of a ready plan | Listed |
 | [`close`](#close) | Close a plan's loop | Listed |
-| [`split`](#split) | Split one source file by a chosen numbered move list | Listed |
+| [`split`](#split) | Split source files, design or pick move lists, or list due files | Listed |
 | [`plan`](#plan) | Print the plan an omitted target selects | Listed |
 | [`models`](model-read-out.md) | Print the model read-out | Listed |
 | [`replay`](#replay) | Recompute the stored series answers | Listed |
@@ -40,8 +40,8 @@ validation error and remains available for correction.
 The file presents `defaultAuditor` and `defaults` first, then the plan's stages in order:
 `planningAudit`, `coders`, `implementationAudit` and `close`. Each audit level lists
 `auditors`, `vetters`, `ruler`, the planning-only `fixer` and `watch`. The `split` settings
-select designers and a picker. `maximumAutomaticRounds` and `strengthModels` come last.
-Field order does not affect loading.
+select designers and a picker and set the due-file thresholds. `maximumAutomaticRounds` and
+`strengthModels` come last. Field order does not affect loading.
 
 **Defaults and overrides.** `defaults` gives an explicit model and effort for Claude, Codex and
 Gemini. The tracked Gemini default is `gemini-4-neon` at `high`.
@@ -101,6 +101,11 @@ assignment. The implementation audit level has no fixer field.
 - `split.designers` is a non-empty list that allows repeated selections, each with a density
   of `normal` (the default) or `coarse`. Tracked settings use normal for Codex and coarse for
   Claude. `split.picker` selects one fresh session, Claude by default.
+- `split.lineFloor` is a required non-negative integer (tracked default `500`) setting the line
+  floor above which a source file can be due (`lines > lineFloor`; `0` turns the floor off).
+  `split.growthBound` is a required positive integer (tracked default `200`) setting how many lines
+  a recorded file must grow before becoming due again (`lines >= recorded + growthBound`). Neither
+  key carries an omitted-field default: a settings file missing either key fails validation.
 - `maximumAutomaticRounds` caps an active plan or commit target's automatic series, counting
   the first round.
 
@@ -304,20 +309,41 @@ then sit in the archive beside a plan that never closed.
 
 ## split
 
-1. `split run <source>` designs, picks and immediately carries out the selected moves.
-2. `split design <source>` runs the designers side by side and saves their answers in designer
+1. `split run <source>` designs, picks and immediately carries out the selected moves. It always
+   designs fresh answers, even when a saved move list for the file waits.
+2. `split run next [n]` takes the `n` biggest due source files one by one (default 1) and runs
+   `split run` on each. Every taken file counts towards `n`, whatever its result. It continues after
+   `made`, `fine`, `needs-plan` and `skipped` (without taking a skipped file a second time in the
+   same call) and stops after `checks-failed`, a failed session, running out of due files or taking
+   `n` files. It ends with one summary line per file taken, or with the failed split's own lines on
+   a session failure. Run one `split run next` call at a time: two calls at once take the same due
+   files and repeat each other's work.
+3. `split design <source>` runs the designers side by side and saves their answers in designer
    order. The source path, hash and line count come from one snapshot. The call prints the answer
    paths and the pick command, then ends as `answers-saved`.
-3. `split pick <source> <answer>...` compares the named saved answers in number order, including
+4. `split design next` designs the biggest due file as `split design <source>` does, leaving the
+   file due because design writes no record. When no file is due, it prints that and starts no
+   assistant.
+5. `split pick <source> <answer>...` compares the named saved answers in number order, including
    answers from different design calls. It loads their writer records and skips if any answer's
    hash differs from the current source. A pick with moves ends as `designed` and prints the
-   `split apply` command for the committed list.
-4. `split apply <move list>` reads a numbered committed plan path from Git's HEAD or a designer's
+   `split apply` command for the committed list. `split pick` takes a source path, never `next`.
+6. `split apply <move list>` reads a numbered committed plan path from Git's HEAD or a designer's
    answer by its evidence path. It checks the source hash before acting. A designer's moves are
    published in a tag-free `choose` commit. A no-split answer returns its saved reason. The command
    starts no assistant and looks up no release.
+7. `split print-next [n]` prints the `n` biggest due source files with their line counts (default
+   1), or reports that none is due. It starts no assistant, runs no startup checks or release
+   lookups and writes or commits nothing in `plan-evidence`.
 
-Any other first word is refused as an unknown form. The source path is relative to Repo Edu and
+Any other first word is refused as an unknown form. `split-due.ts` builds the due list from the
+architecture check's source inventory (`apps/`, `packages/` and `tools/` `.ts` and `.tsx` files
+under `src/`), counting lines with the split snapshot's shared function and sorting biggest first
+(tie-broken by path). A file is due when `lines > split.lineFloor` and either it has no record in
+`plan-evidence/splits/records.json` or `lines >= recorded + split.growthBound` (shrinking never
+makes a file due).
+
+The source path is relative to Repo Edu and
 belongs to a workspace package. During the pick stage, the runner tries proposed moves in memory.
 The picker sees the tool's refusal on any ineligible list. Unanimous no-split results stand without
 a picker session. If every answer is a refused list, the call ends as `needs-plan`. The runner

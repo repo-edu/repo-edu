@@ -112,7 +112,9 @@
       "assistant": "claude",
       "model": "default",
       "effort": "default"
-    }
+    },
+    "lineFloor": 500,
+    "growthBound": 200
   },
   "maximumAutomaticRounds": 10,
   "strengthModels": {

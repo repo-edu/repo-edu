@@ -54,6 +54,8 @@ test("split designers may repeat and each omitted density resolves to normal", (
   const split = {
     designers: [role, { ...role, density: "coarse" }],
     picker: role,
+    lineFloor: 500,
+    growthBound: 200,
   }
   const parsed = settingsSchema.parse({ ...settings, split }).split
   assert.deepEqual(parsed.picker, {
@@ -64,10 +66,51 @@ test("split designers may repeat and each omitted density resolves to normal", (
     parsed.designers,
     ["normal", "coarse"].map((density) => ({ ...parsed.picker, density })),
   )
+  assert.equal(parsed.lineFloor, 500)
+  assert.equal(parsed.growthBound, 200)
   for (const designers of [[], [{ ...role, density: "fine" }]])
     assert.equal(
       settingsSchema.safeParse({ ...settings, split: { ...split, designers } })
         .success,
+      false,
+    )
+})
+
+test("split requires lineFloor as a non-negative integer and growthBound as a positive integer", () => {
+  assert.equal(defaultSettings.split.lineFloor, 500)
+  assert.equal(defaultSettings.split.growthBound, 200)
+  assert.equal(
+    settingsSchema.parse({
+      ...settings,
+      split: { ...settings.split, lineFloor: 0, growthBound: 1 },
+    }).split.lineFloor,
+    0,
+  )
+  const { lineFloor: _, ...withoutLineFloor } = settings.split
+  assert.equal(
+    settingsSchema.safeParse({ ...settings, split: withoutLineFloor }).success,
+    false,
+  )
+  const { growthBound: __, ...withoutGrowthBound } = settings.split
+  assert.equal(
+    settingsSchema.safeParse({ ...settings, split: withoutGrowthBound })
+      .success,
+    false,
+  )
+  for (const lineFloor of [-1, 1.5])
+    assert.equal(
+      settingsSchema.safeParse({
+        ...settings,
+        split: { ...settings.split, lineFloor },
+      }).success,
+      false,
+    )
+  for (const growthBound of [0, -1, 1.5])
+    assert.equal(
+      settingsSchema.safeParse({
+        ...settings,
+        split: { ...settings.split, growthBound },
+      }).success,
       false,
     )
 })

@@ -441,6 +441,15 @@ test("argument errors and help start no assistant processes", async (t) => {
     "audit-round round-commits [options] <commits>",
     "audit-round round-commits [options] [<commits>] plan@<commits>",
   ]
+  const splitForms = [
+    "audit-round split [options] run <source>",
+    "audit-round split [options] run next [n]",
+    "audit-round split [options] design <source>",
+    "audit-round split [options] design next",
+    "audit-round split [options] pick <source> <answer>...",
+    "audit-round split [options] apply <move list>",
+    "audit-round split print-next [n]",
+  ]
   const rootForms = [
     "audit-round run [options] <stem>",
     ...roundForms,
@@ -452,13 +461,10 @@ test("argument errors and help start no assistant processes", async (t) => {
     "audit-round ready [stem]",
     "audit-round implement [options] <stem> [scope]",
     "audit-round close [options] [stem]",
-    "audit-round split [options] run <source>",
-    "audit-round split [options] design <source>",
-    "audit-round split [options] pick <source> <answer>...",
-    "audit-round split [options] apply <move list>",
+    ...splitForms,
     "audit-round plan",
   ]
-  for (const forms of [rootForms, roundForms, commitForms]) {
+  for (const forms of [rootForms, roundForms, commitForms, splitForms]) {
     assert.ok(visible.includes(`Usage: ${forms.join("\n       ")}\n\n`))
   }
   const helpFor = (command: string) =>
@@ -469,9 +475,12 @@ test("argument errors and help start no assistant processes", async (t) => {
   assert.doesNotMatch(helpFor("round-commits"), /<step-scope>|<stem>/)
   for (const form of [
     "split run <source>",
+    "split run next [n]",
     "split design <source>",
+    "split design next",
     "split pick <source> <answer>...",
     "split apply <move list>",
+    "split print-next [n]",
   ])
     assert.ok(helpFor("split").includes(`  ${form}`))
   for (const name of ["<stem>", "<step-scope>", "<commits>"])

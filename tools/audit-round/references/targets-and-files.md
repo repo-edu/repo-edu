@@ -433,8 +433,8 @@ moments, so every round file is in Git within one command of being written:
 
 - Every command that may write a round file commits once it ends, after its run files close and
   whatever its outcome: the run, `round`, `round-commits`, `implement`, `close`, `mark`, `settle`,
-  `disprove` and `split`. The other commands write nothing there, so a hand-run session's file waits
-  for the next of these.
+  `disprove` and `split` forms other than `print-next`. The other commands, including
+  `split print-next`, write nothing there, so a hand-run session's file waits for the next of these.
 - Before each ruling wait, the shared wait commits too, because a further open decision replaces
   the ruling in the same file and the commit keeps every version.
 
