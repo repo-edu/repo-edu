@@ -66,7 +66,7 @@ it: `ready` carries `<ready-coder-record>`, `settle` carries no record and
 Hand-run commits use `<single-model-record>`. Implementation steps use
 `<step-model-record>` with active implementation time. Automated rounds group
 phases sharing a model and effort on one line, keeping round order within lines
-and first-phase order across lines; the time line covers audit, vet and
+and ordering lines by their first phase; the time line covers audit, vet and
 rebuttal that finished before the commit (excluding the running fix).
 
 ### Model record examples

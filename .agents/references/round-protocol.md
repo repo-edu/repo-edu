@@ -109,7 +109,7 @@ owns placement, directed cross-repo fixes and follow-up.
 An implementation audit lands a plan correction without user direction when
 implementation history made text in any section false, one correction is plainly
 right and it changes no decision's meaning or reason (for example a stale name,
-path, count, cross-reference or landed-steps statement). The fix lands it as its
+path, count, cross-reference or sentence saying which steps have landed). The fix lands it as its
 own plan-repo commit under
 [Shared implementation forms](implementation-protocol.md#shared-implementation-forms),
 not a deferral. Substantive corrections, such as changing a decision, adding a missing rule or
@@ -267,7 +267,7 @@ Lines follow whether a dropped finding comes back:
    meets it reports and fixes it.
 
 A miscount by one moves only one row: it never drops an end-user `high` harm and
-drops a one-condition harm only if `low`.
+drops a harm with one condition only if `low`.
 
 A boundary duty keeps no finding alive in a "not raised" cell.
 `../plan/BOUNDARIES.md` still governs every raised cell, and `quick-failure`

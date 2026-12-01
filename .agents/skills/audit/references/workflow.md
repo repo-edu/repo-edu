@@ -108,10 +108,9 @@ no findings.
 Compare files changed by in-scope steps in each judged repo against the supplied
 `listed-files.json`. Apply the implementation-audit duties of
 [Doctrine changes](../../../../../plan/.agents/references/planning-rules.md#doctrine-changes)
-(failure-record check, missing-check finding and call on corrections beyond the
-check). When any step changed a listed file, read `../plan/FAILURES.md` whole
-and state so in the audit report opening, citing that section and the failure
-record.
+(the failure-record check, the finding for a plan without one and the call on a correction that goes
+beyond that check). When any step changed a listed file, read `../plan/FAILURES.md` whole and state
+so in the audit report opening, citing that section and the failure record.
 
 Commit-scoped rounds skip this comparison (no plan covers them); see
 `commit-scope.md` **Record** for where listed-file findings go.

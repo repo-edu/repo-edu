@@ -1,7 +1,7 @@
 # Writing a ruling
 
 A fix session or implementation worker writes a ruling only for an open decision
-met during its own work (the runner asks review-left questions before the fix).
+met during its own work (the runner asks the questions the reviews leave before the fix).
 Write to the supplied ruling path
 ([Phase routing](../../../../tools/audit-round/CLAUDE.md#phase-routing)) and
 return under

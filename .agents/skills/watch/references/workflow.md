@@ -60,11 +60,10 @@ it), while the runner's watch runs after the round ends and a red grade stops
 queued rounds until the user decides. Under `/watch`, cadence is advice (look
 sooner on amber, skip a couple on green).
 
-The writer owns judgement and final wording. Evidence is bounded to commits
-reachable from each repo's `HEAD` (other branches and refs are excluded).
-Inspect named commits and current artifacts to ground claims without recomputing
-membership or counts. Judge whether glance-counted corrections share an
-unresolved cause; off-plan work and other plans' audits remain evidence.
+The writer owns judgement and final wording. Evidence is bounded to commits reachable from each
+repo's `HEAD` (other branches and refs are excluded). Inspect named commits and current artifacts to
+ground claims without recomputing membership or counts. Judge whether the correction commits the
+glance counted share an unresolved cause; off-plan work and other plans' audits remain evidence.
 
 Grades summarise [Trajectory diagnostic](#trajectory-diagnostic):
 
@@ -94,7 +93,7 @@ a repeated shared cause across its scope, suggest a targeted fix plan: a small
 peer plan owning that part of the parent step with its own steps and audits
 (unplanned fixes lack a stem and scope, so audits cannot trace them). If the
 four-part cost check shows zero recorded occurrences of the defended event, put
-a keep-or-delete question first, followed by the certainty-appropriate seed, and
+a keep-or-delete question first, followed by the seed the certainty level allows, and
 suggest a fix plan only if the user keeps the mechanism (do not strongly suggest
 a fix plan after finding the event never happened).
 
@@ -138,12 +137,11 @@ read-out comparisons or Git episode ownership):
   from a summary and discount completeness. Compaction alone changes no grade or
   response.
 
-Unreadable bullets (including pre-rarity bullets) give no partial counts, though
-their subjects still supply severity evidence. Current area IDs resolve
-directly, retired IDs resolve once into each current area naming them under
-`splitFrom` and unknown IDs stay unresolved (no area count, other tokens kept).
-Broad counts alone never justify redesign; read the named bullets and artifact
-to establish a shared structural cause.
+Unreadable bullets (including every bullet written before the rarity token) give no partial counts,
+though their subjects still supply severity evidence. Current area IDs resolve directly, retired IDs
+resolve once into each current area naming them under `splitFrom` and unknown IDs stay unresolved
+(no area count, other tokens kept). Broad counts alone never justify redesign; read the named
+bullets and artifact to establish a shared structural cause.
 
 When growth repeats or rating/complexity pairs show a run, price it in four
 parts: (1) how often the defended event occurred or what conditions it needs
@@ -163,12 +161,11 @@ bullets named; each had carried session admission to another clone-all surface.
 This reading stays advisory after the round (never stops an audit, applies a fix
 or settles the user's choice); individual findings still price their own trades.
 
-Graded commits can be narrower than the full episode. In Repo Edu, a
-file-changing `redesign` commit whose body says it retires the prior shape
-starts a new graded window (from the latest such redesign through `HEAD`). In
-the plan repo, a fix commit reopening a settled shape plays the same role.
-Earlier commits stay only as cross-reframe-drift evidence so post-redesign
-settling is not misgraded as drift of the retired shape.
+Graded commits can be narrower than the full episode. In Repo Edu, a file-changing `redesign` commit
+whose body says it retires the prior shape starts a new graded window (from the latest such redesign
+through `HEAD`). In the plan repo, a fix commit reopening a settled shape plays the same role.
+Earlier commits stay only as cross-reframe-drift evidence so settling work after a redesign is not
+misgraded as drift of the retired shape.
 
 ## Trajectory diagnostic
 
@@ -214,8 +211,9 @@ Yellow flags:
   are.
 
 **Readiness stop condition**: severity stabilised at C or below across
-consecutive rounds with no new A (user-owned principle, not an AI numeric
-threshold). This governs readiness, not settling (see
+consecutive rounds with no new A. The user owns the call; stabilisation is the
+principle, not a numeric threshold the AI applies on its own. This governs
+readiness, not settling (see
 [Artifact lifecycle](../../../../../plan/CLAUDE.md#artifact-lifecycle)).
 
 This diagnostic assumes a convergent problem. A diminishing-returns problem
@@ -286,7 +284,7 @@ Use these sections in order:
    `repo-edu` and `plan`.
 2. **What is drifting**: one or two paragraphs of grounded description (one
    unstable abstraction per paragraph, cluster, structural reason, one commit
-   per claim). No round-by-round commit walk; state self-run counts or tests as
+   per claim). No round-by-round commit walk; state a count or test the watch runs itself only as
    a one-sentence conclusion without method or raw figures.
 3. **The grade**: green, amber or red, then one sentence each for severity run,
    clustered area, reach trajectory and burden trajectory (conclusion plus one
@@ -301,20 +299,19 @@ Use these sections in order:
    a targeted fix plan"), then the seed allowed:
    - **Strong**: **name** (problem area, never fix, under
      [Prior attempts](../../../../../plan/.agents/references/planning-rules.md#prior-attempts)),
-     **Baseline** (drift evidence with commits), **scope** (complete owned part
-     of parent step), **done-test** (one-round audit check) and **owner note**
-     (parent step sentence naming the new plan).
+     **Baseline** (drift evidence with commits), **scope** (complete owned part of parent step),
+     **done-test** (the completion condition one audit round can check) and **owner note** (parent
+     step sentence naming the new plan).
    - **Possible**: scope and done-test only.
    - **None yet**: no seed; name the missing evidence.
 6. **When to look again**: amber names the area to watch; red says to act now;
    green omits this section.
 
-A green watch publishes only the title, **The grade** (one paragraph: grade,
-what converges and all three trajectories in one sentence each) and **What to do
-about it** (one or two sentences), omitting **What is drifting**, four-part
-prices, dropped or unfinished findings and non-compaction limits. Still read and
-price in full to reach green; the short output avoids unused text because on
-green nothing reads past grade and response (glance reads the record and the
+A green watch publishes only the title, **The grade** (one paragraph: grade, what converges and all
+three trajectories in one sentence each) and **What to do about it** (one or two sentences),
+omitting **What is drifting**, four-part prices, dropped or unfinished findings and every evidence
+limit except a compaction note. Still read and price in full to reach green; the short output avoids
+unused text because on green nothing reads past grade and response (glance reads the record and the
 next watch rebuilds from the view). Keep findings in the round transcript.
 
 ## Final wording

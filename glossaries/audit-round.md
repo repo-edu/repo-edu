@@ -71,7 +71,7 @@ kind.
 - **Referral**: a vetter verdict sending a finding to the user's ruling. It is a
   claim about evidence that a later phase may overturn.
 - **Ruling**: a decision left to the user and the request asking for it. The
-  runner asks review-left questions before the fix; a fix or step worker writes
+  runner asks the questions the reviews leave before the fix; a fix or step worker writes
   a ruling document for new questions, the user answers with a free-text reply
   in a ruling chat and the same session resumes.
 - **Choice**: what the fix does for a user's call (an unoverturned referral or

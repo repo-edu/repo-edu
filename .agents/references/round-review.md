@@ -172,8 +172,7 @@ Splits need a judge because rebuttals agree easily; contests need one because
 the rebuttal and fix are parties. Two agreed revisions leave only the choice of
 wording or fix, which the fix picks from evidence with its reason.
 
-Before the fix starts, the runner asks the user every review-left question in
-one wait:
+Before the fix starts, the runner asks the user every question the reviews leave, in one wait:
 
 1. winners of serious contests or splits
 2. choices on uncontested referrals or `For user's ruling` answers

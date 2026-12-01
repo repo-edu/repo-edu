@@ -50,7 +50,7 @@ Classify remaining findings:
 - **Correct plan departure**: belongs in the coverage table as `deviated`. Drop
   a finding on the departure itself; a missing reason must pass
   [Judging deviations](../../../references/implementation-protocol.md#judging-deviations)
-  with a concrete maintenance problem and live-owner repair.
+  with a concrete maintenance problem and a correction that repairs its live owner.
 - **Unreached work**: belongs in the coverage table as `incomplete`. Drop it.
 - **Reopening a settled plan decision**: quote the plan decision, name the
   evidence and judge its seriousness. Correctness or quality evidence can reopen

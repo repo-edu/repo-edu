@@ -20,10 +20,10 @@ This phase starts from an implementation-audit report with findings plus its
 vet, rebuttal and ruler reports, applies accepted fixes, winners and choices and
 lands the round's records. Zero-finding audits use **Direct clean completion**.
 
-[round-protocol.md](../../../references/round-protocol.md) owns ratings and
-runner results; [round-review.md](../../../references/round-review.md) owns
-reconciliation (including supplied `contests`, `choices` and the open-contest
-commit block);
+[round-protocol.md](../../../references/round-protocol.md) owns ratings and runner results;
+[round-review.md](../../../references/round-review.md) owns reconciliation (including supplied
+`contests` and `choices`, and the rule that blocks every commit while a supplied contest lacks a
+winner);
 [implementation-protocol.md](../../../references/implementation-protocol.md)
 owns record meaning; [round-grammar.md](../../../references/round-grammar.md)
 owns commit record bullets;
@@ -75,13 +75,12 @@ record and never create a citation-only Repo Edu record. Plan deferrals close
 only from plan commits. Direct clean completion adds untiered citations when no
 fix runs.
 
-Format only fixed files, typecheck and run `pnpm test <package path>` for each
-workspace package whose source changed (docs-only runs no suite). Any failing
-test in a touched package blocks the record; a believed-unrelated failure
-becomes a finding in its own right. Run validation tools only when the fix
-concerns their rule, and plan-repo Markdown formatting only on changed files
-(replacing the root `pnpm fix`/`pnpm check`/`pnpm test` default). Run writing
-commands only when no other fix is running in either directed tree.
+Format only fixed files, typecheck and run `pnpm test <package path>` for each workspace package
+whose source changed (docs-only runs no suite). Any failing test in a touched package blocks the
+record. A failure the fix believes unrelated becomes a finding in its own right. Run validation
+tools only when the fix concerns their rule, and plan-repo Markdown formatting only on changed files
+(replacing the root `pnpm fix`/`pnpm check`/`pnpm test` default). Run writing commands only when no
+other fix is running in either directed tree.
 
 Proof requiring a CI run (such as a live-provider job on `main`) is never
 required work here: CI needs pushed commits, pushing is the user's and the next
