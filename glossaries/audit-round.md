@@ -1,11 +1,9 @@
 # Audit round
 
 This file defines terms for planning and implementation audits, file splits and
-the runner. Words defined in the
-[Planning vocabulary](../../plan/home/claude/CLAUDE.md#planning-vocabulary) of
-the home policy (such as round, watch, glance, episode, handoff, settle and
-stem) stay there. Every report kind is named in full; bare "report" means any
-kind.
+the runner. Words defined in the home policy's Planning vocabulary (such as
+round, watch, glance, episode, handoff, settle and stem) stay there. Every
+report kind is named in full; bare "report" means any kind.
 
 ## Phases and roles
 
@@ -171,8 +169,8 @@ The runner writes the four round reports from phase results.
   implementation series for open plan-repo deferrals, claiming its own planning
   round number.
 - **Stopped round**: a round ending `failed`, `interrupted` or
-  `awaiting-ruling`. It can resume with the same number and files when its audit
-  result and report still exist.
+  `awaiting-ruling`. When it is the target's newest round and its audit result
+  and audit report still exist, it can continue with the same number and files.
 - **Chain**: one succession of rounds and handoffs along one branch of history.
 
 ## Plans and steps
@@ -215,8 +213,9 @@ The runner writes the four round reports from phase results.
   written any designer answer.
 - **Pick report**: the picker's judgement on each answer, its choice and the
   facts behind any repair.
-- **Design data file**: the per-source evidence record naming each answer's
-  writer, model, effort and designer list position and density.
+- **Design data file**: the per-source record in the evidence repo naming each
+  numbered answer's writer, model and effort. A designer's entry also records
+  its position in the designer list and its density.
 - **Move list**: the committed plan-repo file under `splits/` giving source
   path, hash, area, line count and each target file's responsibility and
   top-level statement ranges (keeping the chosen answer's number; no-split

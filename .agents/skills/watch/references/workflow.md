@@ -133,9 +133,9 @@ read-out comparisons or Git episode ownership):
 - Round status: distinguish finished from failed, interrupted, awaiting-ruling
   or in-progress rounds; keep unfinished findings visible without treating them
   as completed evidence.
-- A phase whose `compactions` value is above zero: note that the audit resumed
-  from a summary and discount completeness. Compaction alone changes no grade or
-  response.
+- A phase whose `compactions` value is above zero resumed from a summary. State
+  that limit when relying on its audit and discount the completeness of the
+  read. Compaction alone changes no grade or response.
 
 Unreadable bullets (including every bullet written before the rarity token) give no partial counts,
 though their subjects still supply severity evidence. Current area IDs resolve directly, retired IDs
