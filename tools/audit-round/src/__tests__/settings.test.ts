@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import defaults from "../../default-settings.json" with { type: "json" }
 import { nextCoder } from "../lifecycle.js"
+import { splitRoles } from "../phase.js"
 import { auditorSetting } from "../queue.js"
 import { codexArguments } from "../requests.js"
 import {
@@ -165,6 +166,72 @@ test("ready coder records parse exactly and assignment advances through the list
     `${coderRecord(coders[0])}\nExtra: value`,
   ])
     assert.equal(parseCoderRecord(body), null)
+})
+
+test("a split call's --models and --model replace the settings' designers and picker", () => {
+  const listed = splitRoles(settings, {})
+  assert.deepEqual(
+    listed.designers.map(({ run, density }) => [run.assistant, density]),
+    settings.split.designers.map(({ assistant, density }) => [
+      assistant,
+      density,
+    ]),
+  )
+  assert.equal(listed.picker.model.model.source, "audit-round split picker")
+
+  const [top, partial, name] = ["otx", "gm", "claude"].map((value) => {
+    const seat = parseAuditor(
+      value,
+      value === "claude" ? "--model" : "--models",
+    )
+    assert.ok(seat)
+    return seat
+  })
+  const named = splitRoles(settings, {
+    designers: [top, partial],
+    picker: name,
+  })
+  // A tag spells no density, and each field carries the option that named it.
+  assert.deepEqual(named.designers, [
+    {
+      run: {
+        assistant: "codex",
+        model: {
+          model: {
+            value: settings.strengthModels.codex.top,
+            source: "--models",
+          },
+          effort: { value: "xhigh", source: "--models" },
+        },
+      },
+      density: "normal",
+    },
+    {
+      run: {
+        assistant: "gemini",
+        model: {
+          model: {
+            value: settings.defaults.gemini.model,
+            source: "audit-round defaults",
+          },
+          effort: { value: "medium", source: "--models" },
+        },
+      },
+      density: "normal",
+    },
+  ])
+  assert.deepEqual(named.picker, {
+    assistant: "claude",
+    model: {
+      model: { value: settings.defaults.claude.model, source: "--model" },
+      effort: { value: settings.defaults.claude.effort, source: "--model" },
+    },
+  })
+  // Naming one role leaves the other on the settings.
+  assert.deepEqual(
+    splitRoles(settings, { picker: name }).designers,
+    listed.designers,
+  )
 })
 
 test("Gemini resolves its base and default selections and refuses an unconfigured top tier", () => {

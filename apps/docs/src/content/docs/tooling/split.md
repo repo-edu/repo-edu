@@ -9,9 +9,9 @@ Run a split from either checkout. Give the source path relative to the Repo Edu 
 | --- | --- |
 | `pnpm audit-round split run <source>` | Design, pick and carry out the selected moves in one call. Always makes fresh designs, even when saved designs exist. |
 | `pnpm audit-round split run next [n]` | Take the `n` biggest due files one by one (default 1) and run the whole split on each. |
-| `pnpm audit-round split design <source>` | Save fresh numbered designs and print their paths and the pick command. Changes no code. |
-| `pnpm audit-round split design next` | Design the biggest due file without changing code. Leaves the file due. |
-| `pnpm audit-round split pick <source> <design>...` | Compare the named designs and print the apply command if the pick has moves. |
+| `pnpm audit-round split design <source>` | Save fresh numbered designs and print their paths and the pick command. Changes no code. `--models` names the designers for this call. |
+| `pnpm audit-round split design next` | Design the biggest due file without changing code. Leaves the file due. Takes `--models` too. |
+| `pnpm audit-round split pick <source> <design>...` | Compare the named designs and print the apply command for the chosen one. Changes no code and writes no record. `--model` names the picker for this call. |
 | `pnpm audit-round split apply <move list>` | Apply a saved design from the evidence repo without starting an assistant. |
 | `pnpm audit-round split print-next [n]` | Print the `n` biggest due files with their line counts (default 1). Starts no session and writes nothing. |
 
@@ -41,6 +41,25 @@ exist; use `split apply` to carry out a saved design.
 Run one `split run next` call at a time. Two calls at once take the same due files and repeat each
 other's work.
 
+## Choosing the models for one call
+
+`split design` and `split pick` take their models from `split.designers` and `split.picker` in the
+runner settings. An option replaces them for one call:
+
+```bash
+pnpm audit-round split design packages/domain/src/roster.ts --models atx,gbx
+pnpm audit-round split pick packages/domain/src/roster.ts 1 2 --model atx
+```
+
+`--models` takes a list of names or tags separated by commas or spaces, in the same form as
+`--auditor` on a round: `claude`, `codex`, `gemini` or a tag such as `atx`. Each entry runs one
+designer at normal density, in the order written. `--model` takes one entry. A field the tag leaves
+out uses the assistant's default selection.
+
+To compare pickers, run `split pick` once per picker, each with its own `--model`. The calls can
+run at the same time in separate terminals. Each writes its own pick report and no call changes
+which files are due.
+
 ## How the choice works
 
 Each entry of `split.designers` in the runner settings reads the file independently. Normal density
@@ -53,14 +72,19 @@ from different design calls on the same version of the file. The pick skips if a
 source hash differs from the current file. The runner tries the proposed moves in memory. A fresh
 picker reads the named designs in number order and may repair a fault in one list. If the designs
 agree on keeping the file whole or needing a plan, the runner uses that result without a picker
-session. If the tool refuses every list and there is no other design, the split needs a plan.
+session, and `split pick` names the first of those designs. If the tool refuses every list and there
+is no other design, the split needs a plan.
 
-A pick with moves prints a `split apply` command with the chosen design's path in the evidence
-repo, such as `../plan-evidence/splits/packages/domain/src/roster.ts/design-01.gbx.md`. An
-unchanged pick keeps the designer's number and file. A repair takes the next available design
-number. Its opening names the picker, the design it repaired as `Picked:` and each other compared
-design as `Not picked:`. Pass any saved design's path from the evidence repo to `split apply`,
-whether a designer wrote it or the picker repaired it. A no-split design gives its saved reason.
+A pick prints a `split apply` command with the chosen design's path in the evidence repo, such as
+`../plan-evidence/splits/packages/domain/src/roster.ts/design-01.gbx.md`. The chosen design can
+hold moves or a no-split result. An unchanged pick keeps the designer's number and file. A repair
+takes the next available design number. Its opening names the picker, the design it repaired as
+`Picked:` and each other compared design as `Not picked:`. Pass any saved design's path from the
+evidence repo to `split apply`, whether a designer wrote it or the picker repaired it. A no-split
+design gives its saved reason.
+
+A pick only advises. It writes its report and any repaired design, and nothing else changes until
+you apply a design. Applying a no-split design records its `fine` or `needs-plan` for the file.
 
 ## Results
 
@@ -69,22 +93,24 @@ The last line begins with `SPLIT RESULT:` and gives the result, the source hash 
 | Result | What happened |
 | --- | --- |
 | `designs-saved` | The designs are saved and the message gives the pick command. |
-| `designed` | The pick chose a design with moves; the message names its path. |
+| `designed` | The pick chose a design; the message names its path. |
 | `made` | The split passed the checks and package tests and was committed. |
 | `fine` | The source can stay whole. |
 | `needs-plan` | The division needs a plan or the tool refused the moves. |
 | `skipped` | The source changed or a path the call would write has local edits. |
 | `checks-failed` | A check or test failed. The affected files were restored. |
 
-Calls that end as `made`, `fine`, `needs-plan` or `checks-failed` record the result, line count and
-message in `../plan-evidence/splits/records.json`, sorted by source path. For `made`, the runner
-records the committed source and each move target at their post-check line counts, leaving files
-changed only to repoint imports unrecorded. For `checks-failed`, the record keeps only the first
-line naming the failed command while the split log keeps the full output. Calls ending as
-`designs-saved`, `designed` or `skipped`, and failed sessions, write no record.
+`split run` and `split apply` calls that end as `made`, `fine`, `needs-plan` or `checks-failed`
+record the result, line count and message in `../plan-evidence/splits/records.json`, sorted by
+source path. `split design` and `split pick` record nothing, whatever their result. For `made`, the
+runner records the committed source and each move target at their post-check line counts, leaving
+files changed only to repoint imports unrecorded. For `checks-failed`, the record keeps only the
+first line naming the failed command while the split log keeps the full output. Calls ending as
+`skipped` and failed sessions write no record either.
 
 Every call keeps its log, numbered designs, pick reports and writers' records directly in
 `../plan-evidence/splits/<source path>/`, whether it finishes or fails. Pick report numbers count
 separately from design numbers. A failed session prints the reason, session ID and rerun command.
-A design retry starts fresh designers. A picker retry uses the same design numbers with a fresh
-picker, including after a failed picker in `split run`.
+A design retry starts fresh designers and keeps any `--models`. A picker retry uses the same design
+numbers with a fresh picker, including after a failed picker in `split run`, and keeps any
+`--model`.

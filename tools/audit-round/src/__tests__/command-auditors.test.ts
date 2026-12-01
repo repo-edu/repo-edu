@@ -400,6 +400,14 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["split", "print-next", "-v"],
     ["split", "pick", "packages/missing/src/missing.ts"],
     ["split", "pick", "packages/missing/src/missing.ts", "0"],
+    // --models names the designers of a design and --model one picker.
+    ["split", "design", "packages/missing/src/missing.ts", "--models", "nope"],
+    ["split", "design", "packages/missing/src/missing.ts", "--models", ","],
+    ["split", "design", "next", "--model", "atx"],
+    ["split", "pick", "packages/missing/src/missing.ts", "1", "--model", "a,g"],
+    ["split", "pick", "packages/missing/src/missing.ts", "1", "--models", "a"],
+    ["split", "run", "next", "--models", "atx"],
+    ["split", "apply", "one.mv.md", "--model", "atx"],
     ["split", "../outside.ts"],
     ["split", "packages/missing/src/missing.ts"],
     ["split", "run", "../outside.ts"],
@@ -407,6 +415,9 @@ test("argument errors and help start no assistant processes", async (t) => {
   ])
     assert.equal(await runCommand(argv, f.runtime, f.options), 2)
   assert.match(f.errors.join("\n"), /Auditor entry 2 \(other\): expected/)
+  assert.match(f.errors.join("\n"), /Designer entry 1 \(nope\): expected/)
+  assert.match(f.errors.join("\n"), /Expected at least one designer\./)
+  assert.match(f.errors.join("\n"), /Expected one picker\./)
   for (const argv of [
     ["example"],
     ["commit-round", "8838c7", "--auditor", "abx"],

@@ -49,6 +49,7 @@ Each row names what set its model and effort:
 | Source text | Meaning |
 | --- | --- |
 | `--auditor` or `--first` | The option named the field |
+| `--models` or `--model` | The split call's option named the field |
 | `audit-round auditors` | A listed auditor |
 | `audit-round <class> vetters` | A vetter |
 | `audit-round <class> ruler` | The ruler |

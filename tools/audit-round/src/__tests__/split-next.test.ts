@@ -623,6 +623,76 @@ test("split design next designs the biggest due file and leaves it due", async (
   assert.equal(designFiles.length, 2)
 })
 
+test("split design --models and split pick --model run the named selections and a failed design next keeps its designers in the rerun", async (t) => {
+  const big = "packages/demo/src/big.ts"
+  const { f, command } = await splitNextFixture(t, { [big]: linesOf(10) })
+  const configure = async (design: object, pick: object) =>
+    f.configure({
+      phases: {
+        ...f.phases,
+        design: { stream: await phaseStream("claude", design, "design") },
+        pick: { stream: await phaseStream("claude", pick, "pick") },
+      },
+    })
+  const fine = completed(noSplitDesign("fine", "Keep whole."))
+  const pick = completed({
+    ...picked(1),
+    judgements: { 1: "Keep it whole.", 2: "Needs a plan." },
+  })
+  await configure(fine, pick)
+
+  // The settings list one designer; the option's two entries replace it.
+  assert.equal(
+    await command(["design", big, "--models", "claude,a"]),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.match(
+    f.visible.at(-1) ?? "",
+    /"result":"designs-saved".*"message":"pnpm audit-round split pick packages\/demo\/src\/big\.ts 1 2"/,
+  )
+  const folder = splitFolder(f.evidenceRoot, big)
+  const saved = JSON.parse(await readFile(join(folder, "designs.json"), "utf8"))
+  assert.deepEqual(
+    saved.map((record: { density: string }) => record.density),
+    ["normal", "normal"],
+  )
+
+  // The designs disagree, so the named picker runs and its pick is not recorded.
+  await writeFile(
+    join(folder, `design-02.${saved[1].tag}.md`),
+    (
+      await readFile(join(folder, `design-02.${saved[1].tag}.md`), "utf8")
+    ).replace("Result: fine.", "Result: needs-plan."),
+  )
+  assert.equal(
+    await command(["pick", big, "1", "2", "--model", "claude"]),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.match(f.visible.at(-1) ?? "", /"result":"designed"/)
+  assert.deepEqual(await readSplitRecords(f.evidenceRoot), {})
+  assert.deepEqual(
+    (await readdir(folder)).filter((name) => name.startsWith("pick-")).length,
+    1,
+  )
+
+  // A failed designer of a next call reruns the file with the same designers.
+  await configure(
+    { status: "failed", reason: "Designer stopped.", result: null },
+    pick,
+  )
+  assert.equal(await command(["design", "next", "--models", "claude,a"]), 1)
+  assert.ok(
+    f.visible.some((line) =>
+      line.endsWith(
+        `Rerun: pnpm audit-round split design ${big} --models claude,a`,
+      ),
+    ),
+    f.visible.join("\n"),
+  )
+})
+
 test("split help and runner usage name all seven split forms and explain due rules and caveats", async (t) => {
   const { f, command } = await splitNextFixture(t, {})
   const forms = [
@@ -683,6 +753,12 @@ test("split help and runner usage name all seven split forms and explain due rul
     ["split run <source>", "split run next [n]"],
   )
   assert.doesNotMatch(await formHelp("print-next"), /--verbose/)
+  // Only the forms that take a selection option explain its grammar.
+  const designHelp = await formHelp("design")
+  assert.match(designHelp, /--models <selections>/)
+  assert.match(designHelp, /Selections \(--models <selections>/)
+  assert.match(await formHelp("pick"), /--model <selection>/)
+  assert.doesNotMatch(runHelp, /Selections \(--models/)
 
   assert.equal(
     await runCommand(["--help"], f.runtime, f.options),

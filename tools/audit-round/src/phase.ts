@@ -23,6 +23,7 @@ import type { RulingInput, RulingQuestion } from "./ruling-wait.js"
 import type {
   Auditor,
   Coder,
+  Density,
   PhaseSelection,
   RoundSettings,
 } from "./settings.js"
@@ -128,22 +129,34 @@ export type AuditorOption = "--auditor" | "--first"
 export type AuditorSelectionSource = "settings" | AuditorOption
 
 /**
+ * The command-line option a split call's designers or picker came from:
+ * `--models` names the designers of `split design` and `--model` the picker
+ * of `split pick`.
+ */
+export type SplitOption = "--models" | "--model"
+
+/** Every command-line option that names selections in the entry grammar. */
+export type SelectionOption = AuditorOption | SplitOption
+
+/**
  * What the auditor's phases run on in place of the assistant's default
  * selection. `none` keeps the defaults. A listed auditor names both fields from
  * the target work class's auditor list. An assistant name
  * on the command line keeps the defaults under its option's name. A tag names
  * its option, so the settings header says which one set a field; a null tag
  * field reads the defaults. The override binds audit and rebuttal because the
- * rebuttal answers for the audit report on the audit's model.
+ * rebuttal answers for the audit report on the audit's model. A split call's
+ * command-line designer or picker reads the same way under its own option,
+ * which `Option` keeps apart from a round's.
  */
-export type AuditorOverride =
+export type AuditorOverride<Option extends SelectionOption = AuditorOption> =
   | "none"
   | {
       readonly listed: { readonly model: string; readonly effort: Effort }
     }
-  | { readonly option: AuditorOption; readonly defaults: true }
+  | { readonly option: Option; readonly defaults: true }
   | {
-      readonly option: AuditorOption
+      readonly option: Option
       readonly strength: Strength | null
       readonly effort: Effort | null
     }
@@ -169,9 +182,9 @@ export const effortLetters: Record<Effort, "l" | "m" | "h" | "x"> = {
 }
 
 /** Who audits a round, and whatever the list or command line named of the model. */
-export type AuditorSeat = {
+export type AuditorSeat<Option extends SelectionOption = AuditorOption> = {
   readonly assistant: Assistant
-  readonly override: AuditorOverride
+  readonly override: AuditorOverride<Option>
 }
 
 /** The selection that runs a listed auditor of the target work class. */
@@ -198,10 +211,10 @@ function named<K extends string>(
  * which fields it named. The `u` a subject may carry says the model is on
  * neither tier, which is a reading and not a request, so it is not accepted.
  */
-export function parseAuditor(
+export function parseAuditor<Option extends SelectionOption>(
   value: string,
-  option: AuditorOption,
-): AuditorSeat | null {
+  option: Option,
+): AuditorSeat<Option> | null {
   const fullName = assistants.find((assistant) => assistant === value)
   if (fullName !== undefined)
     return { assistant: fullName, override: { option, defaults: true } }
@@ -290,7 +303,10 @@ export function defaultModel(
  * fields; a command-line name or tag names what it spells; every field nothing
  * names reads the assistant's default selection.
  */
-function auditModel(seat: AuditorSeat, config: RoundSettings): PinnedModel {
+function auditModel(
+  seat: AuditorSeat<SelectionOption>,
+  config: RoundSettings,
+): PinnedModel {
   const { assistant, override } = seat
   if (override === "none") return defaultModel(assistant, config)
   if ("listed" in override) {
@@ -322,8 +338,51 @@ function auditModel(seat: AuditorSeat, config: RoundSettings): PinnedModel {
 }
 
 /** The audit and the rebuttal it shares, on what the selection names. */
-export function auditPhase(seat: AuditorSeat, config: RoundSettings): PhaseRun {
+export function auditPhase(
+  seat: AuditorSeat<SelectionOption>,
+  config: RoundSettings,
+): PhaseRun {
   return { assistant: seat.assistant, model: auditModel(seat, config) }
+}
+
+/** Who designs and who picks in one split call, and on what. */
+export type SplitRoles = {
+  readonly designers: readonly {
+    readonly run: PhaseRun
+    readonly density: Density
+  }[]
+  readonly picker: PhaseRun
+}
+
+/**
+ * The single owner of who runs a split call's phases. The settings name the
+ * designers and the picker. `--models` replaces the designer list and
+ * `--model` the picker for one call, each entry read as an auditor entry is.
+ * A tag spells no density, so a command-line designer designs at `normal`.
+ */
+export function splitRoles(
+  config: RoundSettings,
+  named: {
+    readonly designers?: readonly AuditorSeat<SplitOption>[]
+    readonly picker?: AuditorSeat<SplitOption>
+  },
+): SplitRoles {
+  return {
+    designers:
+      named.designers === undefined
+        ? config.split.designers.map((designer) => ({
+            run: implementationPhase(designer, "audit-round split designers"),
+            density: designer.density,
+          }))
+        : named.designers.map((seat) => ({
+            run: auditPhase(seat, config),
+            density: "normal",
+          })),
+    picker:
+      named.picker === undefined
+        ? implementationPhase(config.split.picker, "audit-round split picker")
+        : auditPhase(named.picker, config),
+  }
 }
 
 /**

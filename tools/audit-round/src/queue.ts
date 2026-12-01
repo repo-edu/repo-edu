@@ -8,11 +8,13 @@ import {
   type AuditorSeat,
   auditPhase,
   parseAuditor,
+  type SelectionOption,
 } from "./phase.js"
 import type { Auditor, RoundSettings } from "./settings.js"
 
 /** One selection as written, so rewriting the queue keeps the user's spelling. */
-export type AuditorEntry = AuditorSeat & { readonly text: string }
+export type AuditorEntry<Option extends SelectionOption = AuditorOption> =
+  AuditorSeat<Option> & { readonly text: string }
 
 /**
  * One entry grammar for positional lists, command options and queue files.
@@ -40,19 +42,24 @@ export function auditorSetting(
   }
 }
 
+/** The role an entry fills, as a refused entry's message names it. */
+export type EntryRole = "Auditor" | "Designer" | "Picker"
+
 /**
- * Names or tags in round order, separated by commas, spaces or line breaks.
- * `--auditor`, `--first` and the queue file share this grammar.
+ * Names or tags in the order written, separated by commas, spaces or line
+ * breaks. `--auditor`, `--first`, the queue file and a split call's `--models`
+ * and `--model` share this grammar.
  */
-export function parseAuditors(
+export function parseEntries<Option extends SelectionOption>(
   text: string,
-  option: AuditorOption,
-): AuditorEntry[] {
+  option: Option,
+  role: EntryRole,
+): AuditorEntry<Option>[] {
   const entries = splitEntries(text).map((entry, index) => {
     const seat = parseAuditor(entry, option)
     if (seat === null)
       throw new Error(
-        `Auditor entry ${index + 1} (${entry}): expected claude, codex, gemini or a capability tag, such as o, at or gbx.`,
+        `${role} entry ${index + 1} (${entry}): expected claude, codex, gemini or a capability tag, such as o, at or gbx.`,
       )
     return { ...seat, text: entry }
   })
@@ -81,7 +88,7 @@ async function readQueue(path: string): Promise<AuditorEntry[]> {
   }
   // The queue holds the rest of an `--auditor` list.
   try {
-    return parseAuditors(text, "--auditor")
+    return parseEntries(text, "--auditor", "Auditor")
   } catch (error) {
     throw new Error(`${path}: ${errorMessage(error)}`)
   }

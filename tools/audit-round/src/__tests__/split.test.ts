@@ -25,6 +25,7 @@ import {
 } from "../split.js"
 import { type AttemptReply, attemptMoveList } from "../split-attempt.js"
 import type { SessionResult } from "../split-design.js"
+import { readSplitRecords } from "../split-records.js"
 import {
   type DesignResult,
   type PickResult,
@@ -485,12 +486,28 @@ test("a repair takes the next design number even when newer designs were not nam
   )
 })
 
-test("unanimous no-split designs need no picker and applying a designer's design makes no plan commit", async (t) => {
+test("a pick of a no-split design names it and writes no record, unanimous no-split designs need no picker and applying a designer's design makes no plan commit", async (t) => {
   const f = await fixture(t)
-  await f.designAndPick([moveDesign(), noSplitDesign("fine")], picked(2))
+  const records = () => readSplitRecords(f.context.evidenceRoot)
+  // The picker's choice of a no-split design ends as a pick of moves does.
+  assert.deepEqual(
+    await f.designAndPick([moveDesign(), noSplitDesign("fine")], picked(2)),
+    { result: "designed", hash: f.hash, message: f.designFile("02") },
+  )
   const head = await git(f.context.planRoot, "rev-parse", "HEAD")
-  assert.equal((await f.designAndPick([noSplitDesign("fine")])).result, "fine")
+  const reports = async () =>
+    (await readdir(f.folder)).filter((name) => name.startsWith("pick-"))
+  assert.deepEqual(await reports(), ["pick-01.otx.md"])
+  assert.deepEqual(await f.designAndPick([noSplitDesign("fine")]), {
+    result: "designed",
+    hash: f.hash,
+    message: f.designFile("03"),
+  })
+  assert.deepEqual(await reports(), ["pick-01.otx.md"])
+  // Only the call that acts on a design records the file's result.
+  assert.deepEqual(await records(), {})
   assert.equal((await f.applyFile(f.designFile("02"))).result, "fine")
+  assert.equal((await records())[source]?.result, "fine")
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), head)
   assert.equal((await f.applyFile(f.designFile("01"))).result, "made")
   assert.deepEqual(f.trials, ["Holds b.", "Holds b."])
@@ -515,6 +532,8 @@ test("refused lists reach the picker with reasons and an all-refused pick needs 
     message: "target spans an import",
   })
   assert.equal((await f.designAndPick([moveDesign()])).result, "needs-plan")
+  // A pick writes no record, whatever its result.
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {})
   const selection = sessions([moveDesign(), noSplitDesign("fine")])
   const res = await f.run({
     mode: "run",
@@ -537,6 +556,10 @@ test("refused lists reach the picker with reasons and an all-refused pick needs 
   })
   assert.equal(res.result, "needs-plan")
   assert.equal(
+    (await readSplitRecords(f.context.evidenceRoot))[source]?.result,
+    "needs-plan",
+  )
+  assert.equal(
     await readFile(f.designFile("04", "otx"), "utf8"),
     noSplitText(f.hash, "needs-plan", "picker", [2, 3]),
   )
@@ -544,6 +567,54 @@ test("refused lists reach the picker with reasons and an all-refused pick needs 
     await readFile(join(f.folder, "pick-01.otx.md"), "utf8"),
     /\n\nPick: none, own no-split result saved as design 4\n$/,
   )
+})
+
+test("two picks of one source at the same time take separate numbers and keep both writers' records", async (t) => {
+  const f = await fixture(t)
+  await f.design([moveDesign("Holds a.")])
+  // Both pickers answer only once both sessions run, so both picks reach
+  // their save together.
+  let waiting = 0
+  let release = () => {}
+  const both = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const pickBy = (by: typeof picker) =>
+    f.run({
+      mode: "pick",
+      source,
+      numbers: [1],
+      sessions: {
+        ...sessions([]),
+        pick: async () => {
+          waiting += 1
+          if (waiting === 2) release()
+          await both
+          return {
+            status: "finished",
+            sessionId: "completed-session",
+            writer: by,
+            pick: picked(1, moveDesign()),
+          }
+        },
+      },
+    })
+  const results = await Promise.all([pickBy(picker), pickBy(picker)])
+  assert.deepEqual(results.map(({ message }) => message).sort(), [
+    f.designFile("02", "otx"),
+    f.designFile("03", "otx"),
+  ])
+  const names = await readdir(f.folder)
+  assert.deepEqual(names.filter((name) => name.startsWith("pick-")).sort(), [
+    "pick-01.otx.md",
+    "pick-02.otx.md",
+  ])
+  // Each repaired design keeps its writer's record, so both can be applied.
+  assert.equal((await f.applyFile(f.designFile("02", "otx"))).result, "made")
+  await execa("git", ["reset", "--quiet", "--hard", "HEAD~1"], {
+    cwd: f.context.repoEduRoot,
+  })
+  assert.equal((await f.applyFile(f.designFile("03", "otx"))).result, "made")
 })
 
 test("execution protects all affected source paths, including ignored files", async (t) => {
@@ -819,7 +890,16 @@ test("split commands save numbered designs, retry only the picker and apply a sa
   assert.ok(retryPrompts[0].startsWith("Run the pick phase"))
   for (const number of ["04", "05", "06"])
     assert.ok(retryPrompts[0].includes(join(folder, `design-${number}.`)))
-  assert.match(f.visible.at(-1) ?? "", /"result":"fine"/)
+  // The pick of a no-split design names it for split apply and records nothing.
+  assert.match(f.visible.at(-1) ?? "", /"result":"designed"/)
+  assert.ok(
+    f.visible.some((line) =>
+      line.startsWith(
+        `Apply: pnpm audit-round split apply ${join(folder, "design-04.")}`,
+      ),
+    ),
+  )
+  assert.deepEqual(await readSplitRecords(f.evidenceRoot), {})
   const reports = async () =>
     (await readdir(folder)).filter((name) => name.startsWith("pick-")).sort()
   const [firstReport] = await reports()

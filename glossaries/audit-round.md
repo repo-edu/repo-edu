@@ -220,11 +220,12 @@ The runner writes the four round reports from phase results.
   source path, hash, area, line count and either each target file's
   responsibility and top-level statement ranges or a no-split reason.
 - **Split result**: the outcome printed with source hash and message (made
-  split, `designs-saved`, chosen design with moves, fine, needs plan, skipped or
-  failed checks).
+  split, `designs-saved`, chosen design, fine, needs plan, skipped or failed
+  checks).
 - **Split record**: a judged source file's latest entry in the evidence repo's
   shared split record file, holding its result (`made`, `fine`, `needs-plan` or
-  `checks-failed`), line count and message.
+  `checks-failed`), line count and message. A run or an apply writes it; a
+  design or a pick never does.
 
 ## What binds a round
 

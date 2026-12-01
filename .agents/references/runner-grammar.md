@@ -380,7 +380,7 @@ has exactly the three fields shown.
 
 1. `made`: the split was made and committed.
 2. `designs-saved`: the designs were saved. The message gives the pick command.
-3. `designed`: the pick chose a design with moves. The message names its path.
+3. `designed`: the pick chose a design. The message names its path.
 4. `fine`: no split, because the file should stay whole.
 5. `needs-plan`: no split, because the file needs a plan.
 6. `skipped`: no split, because the call was skipped.

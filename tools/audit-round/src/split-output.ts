@@ -10,9 +10,9 @@ import type { RunEntry } from "./output-format.js"
 import {
   type Assistant,
   efforts,
-  implementationPhase,
   type PhaseInput,
   selectionTag,
+  splitRoles,
 } from "./phase.js"
 import {
   designFilename,
@@ -58,18 +58,15 @@ export async function splitStage(
   const folder = splitFolder(context.evidenceRoot, source)
   await mkdir(folder, { recursive: true })
   const session = { ...context, cwd: context.repoEduRoot }
-  const designers = settings.split.designers.map((designer) =>
-    implementationPhase(designer, "audit-round split designers"),
-  )
-  const picker = implementationPhase(
-    settings.split.picker,
-    "audit-round split picker",
-  )
+  const { designers, picker } = splitRoles(settings, {
+    designers: call.mode === "design" ? call.designers : undefined,
+    picker: call.mode === "pick" ? call.picker : undefined,
+  })
   const entries: RunEntry[] = []
   if (call.mode === "design" || call.mode === "run")
     entries.push(
-      ...designers.map((entry, i) => ({
-        ...entry,
+      ...designers.map(({ run }, i) => ({
+        ...run,
         phase: "design" as const,
         tag: String(i + 1),
       })),
@@ -142,21 +139,18 @@ export async function splitStage(
         : {
             ...call,
             sessions: {
-              designers: designers.map((entry, index) => {
-                const { density } = settings.split.designers[index]
-                return {
-                  density,
-                  run: (hash) =>
-                    invoke({
-                      ...session,
-                      ...entry,
-                      phase: "design",
-                      number: index + 1,
-                      arguments: [source, hash, density],
-                      sessionId: null,
-                    }),
-                }
-              }),
+              designers: designers.map(({ run, density }, index) => ({
+                density,
+                run: (hash) =>
+                  invoke({
+                    ...session,
+                    ...run,
+                    phase: "design",
+                    number: index + 1,
+                    arguments: [source, hash, density],
+                    sessionId: null,
+                  }),
+              })),
               pick: (hash, designs) =>
                 invoke({
                   ...session,
@@ -180,9 +174,12 @@ export async function splitStage(
       },
     )
     if (outcome.status === "failed") {
-      const retry = outcome.pickNumbers
-        ? pickCommand(outcome.pickNumbers)
-        : rerun
+      // A failed picker inside `split run` retries as a pick of the designs
+      // the run saved. Every other failed call retries as it was typed.
+      const retry =
+        call.mode === "run" && outcome.pickNumbers
+          ? pickCommand(outcome.pickNumbers)
+          : rerun
       await output.message(
         `Split session failed: ${outcome.reason}\nSession: ${outcome.sessionId ?? "unavailable"}\nRerun: ${retry}`,
       )

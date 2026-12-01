@@ -77,7 +77,6 @@ import { elapsedText } from "./output-format.js"
 import type { Pager } from "./pager.js"
 import {
   type Assistant,
-  type AuditorOption,
   type AuditorSeat,
   type AuditorSelectionSource,
   auditLevels,
@@ -88,13 +87,16 @@ import {
   noOverride,
   type RoundDependencies,
   roundFixer,
+  type SelectionOption,
+  type SplitOption,
   targetWorkClass,
 } from "./phase.js"
 import { readPlanSteps } from "./plan-steps.js"
 import {
   type AuditorEntry,
   auditorSetting,
-  parseAuditors,
+  type EntryRole,
+  parseEntries,
   splitEntries,
   takeNext,
   writeQueue,
@@ -269,14 +271,25 @@ type Invocation =
       readonly kind: "split"
       readonly verbose?: boolean
     } & (
-      | { readonly mode: "run" | "design" | "apply"; readonly path: string }
+      | { readonly mode: "run" | "apply"; readonly path: string }
+      | {
+          readonly mode: "design"
+          readonly path: string
+          /** The `--models` designers, which replace the settings list. */
+          readonly models?: readonly AuditorEntry<SplitOption>[]
+        }
       | {
           readonly mode: "pick"
           readonly path: string
           readonly numbers: readonly number[]
+          /** The `--model` picker, which replaces the settings picker. */
+          readonly model?: AuditorEntry<SplitOption>
         }
       | { readonly mode: "run-next"; readonly count: number }
-      | { readonly mode: "design-next" }
+      | {
+          readonly mode: "design-next"
+          readonly models?: readonly AuditorEntry<SplitOption>[]
+        }
     ))
 
 /**
@@ -578,16 +591,35 @@ function openDeferralText(stem: string, deferrals: readonly OpenDeferral[]) {
 }
 
 /** One option's entries in the queue's grammar; an empty list is refused. */
-function auditorEntries(value: string, option: AuditorOption): AuditorEntry[] {
-  let entries: AuditorEntry[]
+function optionEntries<Option extends SelectionOption>(
+  value: string,
+  option: Option,
+  role: EntryRole,
+): AuditorEntry<Option>[] {
+  let entries: AuditorEntry<Option>[]
   try {
-    entries = parseAuditors(value, option)
+    entries = parseEntries(value, option, role)
   } catch (error) {
     throw new InvalidArgumentError(errorMessage(error))
   }
   if (entries.length === 0)
-    throw new InvalidArgumentError("Expected at least one auditor.")
+    throw new InvalidArgumentError(
+      `Expected at least one ${role.toLowerCase()}.`,
+    )
   return entries
+}
+
+/** An option that takes one entry; `hint` names the option that takes a list. */
+function optionEntry<Option extends SelectionOption>(
+  value: string,
+  option: Option,
+  role: EntryRole,
+  hint = "",
+): AuditorEntry<Option> {
+  const [entry, ...more] = optionEntries(value, option, role)
+  if (more.length > 0)
+    throw new InvalidArgumentError(`Expected one ${role.toLowerCase()}.${hint}`)
+  return entry
 }
 
 const roundUsage = `[options]
@@ -626,19 +658,21 @@ with that split's failure lines after a failed session.`,
   {
     name: "design",
     operands: "<source>",
-    text: "Run the designers and save numbered designs. Changes no code.",
+    text: `Run the designers and save numbered designs. Changes no code.
+--models names this call's designers in place of split.designers.`,
   },
   {
     name: "design",
     operands: "next",
     text: `Design the biggest due file without changing code. Writes no record, so
-the file stays due.`,
+the file stays due. Takes --models as split design <source> does.`,
   },
   {
     name: "pick",
     operands: "<source> <design>...",
     text: `Compare named saved designs and print the chosen design's path and apply
-command. Changes no code.`,
+command. Changes no code and writes no record. --model names this call's
+picker in place of split.picker.`,
   },
   {
     name: "apply",
@@ -679,7 +713,16 @@ function splitFormsHelp(forms: typeof splitForms): string {
   return `\nForms:\n${entries.join("\n\n")}`
 }
 
+const splitSelectionHelp = `
+Selections (--models <selections>, --model <selection>):
+  Names or tags in the grammar of round --auditor: claude, codex, gemini or
+  a capability tag such as atx or gbx. --models takes a list separated by
+  commas or spaces and runs one designer per entry at normal density, in
+  the order written. --model takes one entry. A field the tag leaves out
+  uses the assistant's default selection in settings.json.`
+
 const splitHelp = `${splitFormsHelp(splitForms)}
+${splitSelectionHelp}
 
 Due files and records:
   A source file in apps/, packages/ or tools/ is due when its line count is
@@ -687,10 +730,10 @@ Due files and records:
   by at least split.growthBound lines since its recorded count. Both
   settings live in tools/audit-round/settings.json.
 
-  Calls ending as made, fine, needs-plan or checks-failed write the result,
-  line count and message to plan-evidence/splits/records.json. Calls ending
-  as designs-saved, designed or skipped, and failed sessions, write no
-  record.
+  split run and split apply calls ending as made, fine, needs-plan or
+  checks-failed write the result, line count and message to
+  plan-evidence/splits/records.json. split design and split pick write no
+  record, and neither does a call ending as skipped or a failed session.
 
 Notes:
   Run one split run next call at a time: two calls at once take the same
@@ -706,21 +749,21 @@ function withAuditorOptions(command: Command): Command {
       new Option(
         "--auditor <selections>",
         "auditors in round order (see below)",
-      ).argParser((value) => auditorEntries(value, "--auditor")),
+      ).argParser((value) => optionEntries(value, "--auditor", "Auditor")),
     )
     .addOption(
       new Option(
         "--first <selection>",
         "first auditor of an automatic series (see below)",
       )
-        .argParser((value) => {
-          const [entry, ...more] = auditorEntries(value, "--first")
-          if (more.length > 0)
-            throw new InvalidArgumentError(
-              "Expected one auditor. Use --auditor for a list.",
-            )
-          return entry
-        })
+        .argParser((value) =>
+          optionEntry(
+            value,
+            "--first",
+            "Auditor",
+            " Use --auditor for a list.",
+          ),
+        )
         .conflicts("auditor"),
     )
     .option("-v, --verbose", "show tool calls as well as assistant text")
@@ -1194,7 +1237,12 @@ Examples (from either checkout):
       .usage(
         usageLines(`audit-round split ${name}`, forms.map(splitFormOperands)),
       )
-      .addHelpText("after", splitFormsHelp(forms))
+      .addHelpText(
+        "after",
+        name === "design" || name === "pick"
+          ? `${splitFormsHelp(forms)}\n${splitSelectionHelp}`
+          : splitFormsHelp(forms),
+      )
   }
   const verbose = [
     "-v, --verbose",
@@ -1220,27 +1268,50 @@ Examples (from either checkout):
     )
   splitForm("design")
     .argument("<source>")
+    .addOption(
+      new Option(
+        "--models <selections>",
+        "designers for this call, in design order (see below)",
+      ).argParser((value) => optionEntries(value, "--models", "Designer")),
+    )
     .option(...verbose)
-    .action((source: string, flags: { verbose?: boolean }) => {
-      invocation =
-        source === "next"
-          ? { kind: "split", mode: "design-next", ...flags }
-          : { kind: "split", mode: "design", path: source, ...flags }
-    })
+    .action(
+      (
+        source: string,
+        flags: { verbose?: boolean; models?: AuditorEntry<SplitOption>[] },
+      ) => {
+        invocation =
+          source === "next"
+            ? { kind: "split", mode: "design-next", ...flags }
+            : { kind: "split", mode: "design", path: source, ...flags }
+      },
+    )
   splitForm("pick")
     .argument("<source>")
     .argument("<design...>")
+    .addOption(
+      new Option(
+        "--model <selection>",
+        "picker for this call (see below)",
+      ).argParser((value) => optionEntry(value, "--model", "Picker")),
+    )
     .option(...verbose)
-    .action((path: string, designs: string[], flags: { verbose?: boolean }) => {
-      if (path === "next")
-        throw new InvalidArgumentError(
-          "split pick takes a source path, not next.",
+    .action(
+      (
+        path: string,
+        designs: string[],
+        flags: { verbose?: boolean; model?: AuditorEntry<SplitOption> },
+      ) => {
+        if (path === "next")
+          throw new InvalidArgumentError(
+            "split pick takes a source path, not next.",
+          )
+        const numbers = designs.map((value) =>
+          positiveInteger(value.replace(/^0+(?=\d)/, ""), "design"),
         )
-      const numbers = designs.map((value) =>
-        positiveInteger(value.replace(/^0+(?=\d)/, ""), "design"),
-      )
-      invocation = { kind: "split", mode: "pick", path, numbers, ...flags }
-    })
+        invocation = { kind: "split", mode: "pick", path, numbers, ...flags }
+      },
+    )
   splitForm("apply")
     .argument("<move list>")
     .option(...verbose)
@@ -1467,10 +1538,15 @@ function settleReport(result: SettleCommit): string {
   ].join("\n")
 }
 
+/**
+ * The command that reruns one file of a `next` call, which names no file
+ * itself. It keeps the designers a `--models` option named.
+ */
 function splitRerunCommand(
   mode: "run" | "design",
   source: string,
   verbose?: boolean,
+  models?: readonly AuditorEntry<SplitOption>[],
 ): string {
   return shellJoin([
     "pnpm",
@@ -1478,6 +1554,9 @@ function splitRerunCommand(
     "split",
     mode,
     source,
+    ...(models === undefined
+      ? []
+      : ["--models", models.map((entry) => entry.text).join(",")]),
     ...(verbose ? ["--verbose"] : []),
   ])
 }
@@ -1691,13 +1770,18 @@ export async function runCommand(
         runtime.signal?.throwIfAborted()
         const stage = await splitStage(
           context,
-          { mode: "design", source: next.path },
+          { mode: "design", source: next.path, designers: invocation.models },
           runtime,
           { ...options, clock, verbose: invocation.verbose },
           settings,
           releases,
           now(),
-          splitRerunCommand("design", next.path, invocation.verbose),
+          splitRerunCommand(
+            "design",
+            next.path,
+            invocation.verbose,
+            invocation.models,
+          ),
           options.split,
         )
         return stage.code
@@ -1773,16 +1857,25 @@ export async function runCommand(
         )
         return 0
       }
-      const { mode, path } = invocation
       let call: SplitCall
-      if (mode === "apply") {
-        call = { mode, named: await namedDesign(context, runtime.cwd, path) }
+      if (invocation.mode === "apply") {
+        call = {
+          mode: "apply",
+          named: await namedDesign(context, runtime.cwd, invocation.path),
+        }
       } else {
-        const source = await splitSource(context.repoEduRoot, path)
+        const source = await splitSource(context.repoEduRoot, invocation.path)
         call =
-          mode === "pick"
-            ? { mode, source, numbers: invocation.numbers }
-            : { mode, source }
+          invocation.mode === "pick"
+            ? {
+                mode: "pick",
+                source,
+                numbers: invocation.numbers,
+                picker: invocation.model,
+              }
+            : invocation.mode === "design"
+              ? { mode: "design", source, designers: invocation.models }
+              : { mode: "run", source }
       }
       const settings = options.settings ?? (await readSettings())
       const releases =

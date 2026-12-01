@@ -95,6 +95,12 @@ export async function designSplit(
   return failure ?? { designs }
 }
 
+/**
+ * Judge the named designs and save what the pick wrote. `exclusive` runs the
+ * save under the split lock: it takes the next design and report numbers and
+ * writes their files in one step, so two picks of one source at the same time
+ * never share a number or drop a writer's record.
+ */
 export async function pickSplit(
   snapshot: SourceSnapshot,
   folder: string,
@@ -103,6 +109,7 @@ export async function pickSplit(
   trials: (
     designs: readonly NumberedDesign[],
   ) => Promise<readonly (TrialFailure | null)[]>,
+  exclusive: <T>(save: () => Promise<T>) => Promise<T>,
   showReport: (text: string) => void,
 ): Promise<Choice | Verdict | PhaseFailure> {
   const { hash } = snapshot
@@ -136,23 +143,34 @@ export async function pickSplit(
     }
   const pick = await pickDesign(hash, candidates)
   if (pick.status === "failed") return pick
-  let selection: Awaited<ReturnType<typeof selectDesign>>
-  try {
-    selection = await selectDesign(snapshot, folder, designs, candidates, pick)
-  } catch (error) {
-    return invalidResult(pick.sessionId, error)
-  }
-  const reportNumber = await nextSplitNumber(folder, "pick")
-  if (selection.newDesign) await saveDesigns(folder, [selection.selected])
-  const report = pickReport(
-    candidates,
-    pick.pick,
-    selection.newDesign ? selection.selected.record.number : null,
-  )
-  await writeFile(
-    join(folder, pickFilename(reportNumber, pick.writer.tag)),
-    `${report}\n`,
-  )
+  const saved = await exclusive(async () => {
+    let selection: Awaited<ReturnType<typeof selectDesign>>
+    try {
+      selection = await selectDesign(
+        snapshot,
+        folder,
+        designs,
+        candidates,
+        pick,
+      )
+    } catch (error) {
+      return invalidResult(pick.sessionId, error)
+    }
+    const reportNumber = await nextSplitNumber(folder, "pick")
+    if (selection.newDesign) await saveDesigns(folder, [selection.selected])
+    const report = pickReport(
+      candidates,
+      pick.pick,
+      selection.newDesign ? selection.selected.record.number : null,
+    )
+    await writeFile(
+      join(folder, pickFilename(reportNumber, pick.writer.tag)),
+      `${report}\n`,
+    )
+    return { selection, report }
+  })
+  if ("status" in saved) return saved
+  const { selection, report } = saved
   showReport(report)
   if (selection.newDesign) showReport(selection.selected.text)
   return { selected: selection.selected }

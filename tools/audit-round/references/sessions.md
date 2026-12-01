@@ -27,18 +27,24 @@ which fixer.
 - `rulerPhase` names the ruler on the work class's `ruler` selection, and `watchPhase` the watch
   writer under [Watch](watch.md#watch).
 - `closePhase` names the loop-close on its own settings, because the close belongs to no auditor.
+- `splitRoles` is the one owner of who designs and who picks in a split call. It reads
+  `split.designers` and `split.picker`, or the entries of `split design --models` and
+  `split pick --model` in their place. A command-line designer designs at `normal` density because
+  a tag spells none.
 
 **The capability tag.** `phase.ts` owns the tag's whole vocabulary in both directions: the letters
 a subject spells a phase with, and `parseAuditor`, which reads each assistant name or partial tag
-in the `--auditor` list and the `--first` selection. The three alphabets share no letter, so a
+in the `--auditor` list, the `--first` selection and a split call's `--models` and `--model`. The
+three alphabets share no letter, so a
 partial tag says which fields it named.
 
 **Overrides.** `--auditor` and `--first` override each field they name, using the configured tier
 table for its model, and a field nothing names reads the assistant's defaults. An assistant name
 selects the assistant's default selection. Listed auditors and command-line overrides bind the
 audit and the rebuttal together, because the rebuttal answers for the audit report. Each named
-field carries what named it, including which of the two options a tag came from, so the settings
-header shows the source of each field.
+field carries what named it, including which option a tag came from, so the settings header shows
+the source of each field. `--models` and `--model` override a split call's designers and picker
+field by field in the same way.
 
 **Transcript.** `transcribed` in `phase.ts` includes audit, vet, rebuttal, ruler and fix text in
 the round transcript and implement text in the step transcript. The fix writes its ruling and

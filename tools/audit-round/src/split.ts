@@ -5,7 +5,7 @@ import { lock } from "proper-lockfile"
 import type { CommitStamps } from "./commit-msg.js"
 import type { ExecutionContext } from "./context.js"
 import { commitOnly, type LifecycleCommit } from "./lifecycle.js"
-import type { PhaseFailure } from "./phase.js"
+import type { AuditorSeat, PhaseFailure, SplitOption } from "./phase.js"
 import { designFilename, splitFolder, splitLabel } from "./round-paths.js"
 import type { AttemptFile, AttemptReply } from "./split-attempt.js"
 import {
@@ -31,9 +31,23 @@ import {
 } from "./split-saved-designs.js"
 import { parseSubject } from "./subject.js"
 
+/**
+ * One split call. A design call may name its designers and a pick call its
+ * picker, each in place of the settings' own.
+ */
 export type SplitCall =
-  | { mode: "run" | "design"; source: string }
-  | { mode: "pick"; source: string; numbers: readonly number[] }
+  | { mode: "run"; source: string }
+  | {
+      mode: "design"
+      source: string
+      designers?: readonly AuditorSeat<SplitOption>[]
+    }
+  | {
+      mode: "pick"
+      source: string
+      numbers: readonly number[]
+      picker?: AuditorSeat<SplitOption>
+    }
   | { mode: "apply"; named: NamedDesign }
 export type SplitRequest =
   | Extract<SplitCall, { mode: "apply" }>
@@ -229,19 +243,23 @@ export async function runSplit(
       `${source} changed since the move list was designed.`,
       staleHash,
     )
+  // A pick only advises, so the file's record comes from the calls that act
+  // on a design: a pick's result would otherwise stand for a design the user
+  // never chose to carry out.
   const recordSource = async (
     result: Exclude<RecordedSplitResult, "made">,
     message: string,
   ) => {
-    await withSplitLock(repoEduRoot, () =>
-      writeSplitRecords(evidenceRoot, {
-        [source]: {
-          result,
-          lines: snapshot.size,
-          message: splitRecordMessage(result, message),
-        },
-      }),
-    )
+    if (request.mode !== "pick")
+      await withSplitLock(repoEduRoot, () =>
+        writeSplitRecords(evidenceRoot, {
+          [source]: {
+            result,
+            lines: snapshot.size,
+            message: splitRecordMessage(result, message),
+          },
+        }),
+      )
     return ended(result, message)
   }
   let choice: Choice
@@ -279,6 +297,7 @@ export async function runSplit(
           }
           return replies
         }),
+      (save) => withSplitLock(repoEduRoot, save),
       dependencies.showReport,
     )
     if ("status" in outcome)
@@ -294,38 +313,29 @@ export async function runSplit(
   }
   const { selected } = choice
   const { list, record } = selected
+  const designed = () =>
+    ended("designed", join(folder, designFilename(record.number, record.tag)))
   if (
     request.mode !== "apply" &&
     list.kind === "no-split" &&
     (await blobHash(repoEduRoot, source)) !== hash
   )
     return stale()
-  if (list.kind === "no-split") return recordSource(list.result, list.reason)
+  if (list.kind === "no-split")
+    return request.mode === "pick"
+      ? designed()
+      : recordSource(list.result, list.reason)
   const written = await withSplitLock(
     repoEduRoot,
     async (): Promise<
       | { ended: ReturnType<typeof ended> }
+      | { refused: string }
       | { files: readonly AttemptFile[]; originals: readonly Original[] }
     > => {
       const reply = await dependencies.attempt(list)
       if (reply.outcome === "changed") return { ended: stale() }
-      if (reply.outcome === "refused") {
-        await writeSplitRecords(evidenceRoot, {
-          [source]: {
-            result: "needs-plan",
-            lines: snapshot.size,
-            message: reply.message,
-          },
-        })
-        return { ended: ended("needs-plan", reply.message) }
-      }
-      if (request.mode === "pick")
-        return {
-          ended: ended(
-            "designed",
-            join(folder, designFilename(record.number, record.tag)),
-          ),
-        }
+      if (reply.outcome === "refused") return { refused: reply.message }
+      if (request.mode === "pick") return { ended: designed() }
       const dirty = await uncommitted(
         repoEduRoot,
         reply.files.map((file) => file.path),
@@ -359,6 +369,7 @@ export async function runSplit(
     },
   )
   if ("ended" in written) return written.ended
+  if ("refused" in written) return recordSource("needs-plan", written.refused)
   const pkg = sourcePackage(source)
   await say(`Running pnpm check and pnpm test ${pkg}.`)
   const putBack = () =>

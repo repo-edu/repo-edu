@@ -101,7 +101,8 @@ assignment. The implementation audit level has no fixer field.
   defaults.
 - `split.designers` is a non-empty list that allows repeated selections, each with a density
   of `normal` (the default) or `coarse`. Tracked settings use normal for Gemini and
-  Claude. `split.picker` selects one fresh session, Gemini by default.
+  Claude. `split.picker` selects one fresh session, Gemini by default. `split design --models` and
+  `split pick --model` replace them for one call under [split](#split).
 - `split.lineFloor` is a required non-negative integer (tracked default `500`) setting the line
   floor above which a source file can be due (`lines > lineFloor`; `0` turns the floor off).
   `split.growthBound` is a required positive integer (tracked default `200`) setting how many lines
@@ -121,7 +122,8 @@ pnpm audit-round round example 2,3-5,6-7
 pnpm audit-round round example plan --auditor "atx, obm"
 pnpm audit-round round-commits HEAD-2..HEAD plan@HEAD
 pnpm audit-round disprove example example-plan-audit 2 1 --revision abx "The smaller correction was enough."
-pnpm audit-round split pick packages/domain/src/roster.ts 1 2
+pnpm audit-round split design packages/domain/src/roster.ts --models atx,gbx
+pnpm audit-round split pick packages/domain/src/roster.ts 1 2 --model atx
 pnpm audit-round split apply ../plan-evidence/splits/packages/domain/src/roster.ts/design-01.gbx.md
 ```
 
@@ -321,14 +323,18 @@ then sit in the archive beside a plan that never closed.
    files and repeat each other's work.
 3. `split design <source>` runs the designers side by side and saves their designs in designer
    order. The source path, hash and line count come from one snapshot. The call prints the design
-   paths and the pick command, then ends as `designs-saved`.
+   paths and the pick command, then ends as `designs-saved`. `--models <selections>` names the
+   call's designers in place of `split.designers`, in the entry grammar of `--auditor`. Each entry
+   runs one designer at `normal` density, in the order written, because a tag spells no density.
 4. `split design next` designs the biggest due file as `split design <source>` does, leaving the
-   file due because design writes no record. When no file is due, it prints that and starts no
-   assistant.
+   file due because design writes no record. It takes `--models` the same way. When no file is
+   due, it prints that and starts no assistant.
 5. `split pick <source> <design>...` compares the named saved designs in number order, including
    designs from different design calls. It loads their writer records and skips if any design's
-   hash differs from the current source. A pick with moves ends as `designed` with the design's
-   path and prints the `split apply` command for it. `split pick` takes a source path, never `next`.
+   hash differs from the current source. A pick that chooses a design ends as `designed` with the
+   design's path and prints the `split apply` command for it, whether the design holds moves or a
+   no-split result. `--model <selection>` names the call's picker in place of `split.picker` and
+   takes one entry. `split pick` takes a source path, never `next`.
 6. `split apply <move list>` reads a saved design by its path in the evidence repo, whether written
    by a designer or repaired by the picker. It checks the source hash and matches the filename tag
    against the writer record before acting. A no-split design returns its saved reason. The command
@@ -338,7 +344,8 @@ then sit in the archive beside a plan that never closed.
    lookups and writes or commits nothing in `plan-evidence`.
 
 Each form's first word is a subcommand of `split`. Commander refuses any other first word as an
-unknown command. `-v` follows the form name and `print-next` takes no option. `split -h` lists
+unknown command. `-v` follows the form name and `print-next` takes no option. Only `split design`
+takes `--models` and only `split pick` takes `--model`. `split -h` lists
 every form with the due rules, and a form's own `-h` prints only its forms.
 
 `split-due.ts` builds the due list from the
@@ -352,7 +359,9 @@ The source path is relative to Repo Edu and
 belongs to a workspace package. During the pick stage, the runner tries proposed moves in memory.
 The picker sees the tool's refusal on any ineligible list. Unanimous no-split results stand without
 a picker session. If every design is a refused list, the call ends as `needs-plan`. The runner
-writes the pick report and any new design from the pick result.
+writes the pick report and any new design from the pick result. It takes their numbers and writes
+them in one step under the split lock, so two picks of one source at the same time never share a
+number or drop a writer's record.
 
 The final attempt runs under the split lock. A clean result supplies every path and text to write.
 A split that carries out moves holds the same lock while checking Repo Edu for local edits
@@ -364,10 +373,13 @@ package tests run outside the lock. A failed check restores the files
 under the lock. A successful split commit credits the saved design's writer and names the design
 by number and filename.
 
-Every call of `split run`, `split pick` or `split apply` that ends as `made`, `fine`, `needs-plan`
-or `checks-failed` writes the file's split record in `plan-evidence/splits/records.json` under the
-split lock and replaces the file by rename, keeping entries sorted by source path. `designs-saved`,
-`designed`, `skipped` and failed sessions write no record. For `fine`, `needs-plan` and
+Every call of `split run` or `split apply` that ends as `made`, `fine`, `needs-plan` or
+`checks-failed` writes the file's split record in `plan-evidence/splits/records.json` under the
+split lock and replaces the file by rename, keeping entries sorted by source path. `split design`
+and `split pick` write no record, whatever their result. A pick only advises, so the record comes
+from the call that acts on a design. Otherwise a pick's result would stand for a design the user
+never chose to carry out. `skipped` and failed sessions write no record either. For `fine`,
+`needs-plan` and
 `checks-failed`, the record keeps the source snapshot's line count; `checks-failed` keeps only the
 first line of its message naming the failed command while the split log keeps the full output. For
 `made`, after checks pass and the split commit lands, the runner reads the committed source and each
@@ -377,9 +389,10 @@ leaves other sources unchanged.
 
 The final line follows the
 [split result grammar](../../../.agents/references/runner-grammar.md#split-result). A failed session
-prints its reason, session ID and rerun command. A failed design reruns every designer. A failed
-picker reruns `split pick` with the same design numbers, including when the picker ran inside
-`split run`.
+prints its reason, session ID and rerun command. A failed design reruns every designer, and a
+failed `split design next` names the file it took and keeps its `--models`. A failed picker inside
+`split run` reruns as `split pick` with the saved design numbers. A failed `split pick` reruns as
+typed, keeping its `--model`.
 
 ## plan
 
