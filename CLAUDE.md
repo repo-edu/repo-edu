@@ -48,12 +48,19 @@ Use pnpm scripts only. Run validation from the workspace root.
 | `pnpm check` | Run fix, typecheck, build:types, check:fixtures and check:architecture |
 | `pnpm test` | Run workspace tests. The default Windows run excludes the macOS and Linux audit runner |
 | `pnpm test tools/audit-round` | Run one package's tests by workspace-relative path |
+| `pnpm test tools/audit-round/src/__tests__/split.test.ts` | Run named test files of one package |
 | `pnpm file-sizes` | Show options for tree-style line and file counts by subfolder |
 
 Run `fix` to finish a small change or `check` for a large one. Run the tests yourself when the plan
-requires them or tested behaviour changes. The user runs `dev`, `preview` and `build`. After a
-dependency manifest changes, announce and run `pnpm install` yourself. A cold install can be
-silent for a long time. Let it finish and commit only lockfiles written by the package manager.
+requires them or tested behaviour changes. Run the test files that cover the behaviour you changed.
+If you cannot name them, or the work is a plan step, run each changed package's suite once. Run the
+workspace suite only when a plan requires it. A package suite can take minutes, and the files that
+cover a behaviour show its breakage in seconds. The suite stands in where those files are unknown
+or no user sees the choice.
+
+The user runs `dev`, `preview` and `build`. After a dependency manifest changes, announce and run
+`pnpm install` yourself. A cold install can be silent for a long time. Let it finish and commit
+only lockfiles written by the package manager.
 
 From either checkout, `pnpm audit-round round example 3` audits a plan step. See
 [commands](tools/audit-round/references/commands.md) for options, settings and outcomes,

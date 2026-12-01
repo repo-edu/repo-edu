@@ -15,9 +15,9 @@ Run a split from either checkout. Give the source path relative to the Repo Edu 
 | `pnpm audit-round split apply <move list>` | Apply the committed list or a saved design without starting an assistant. |
 | `pnpm audit-round split print-next [n]` | Print the `n` biggest due files with their line counts (default 1). Starts no session and writes nothing. |
 
-Add `-v` after the form name to see assistant tool calls, as in `split run -v <source>`.
-`split -h` lists every form and `split run -h` prints the help for one form. A source belongs to a
-package under `apps/`, `packages/` or `tools/`.
+Add `-v` after the form name to see assistant tool calls, as in `split run -v <source>`. `split`
+alone or `split -h` lists every form and `split run -h` prints the help for one form. A source
+belongs to a package under `apps/`, `packages/` or `tools/`.
 
 ## Splitting due files
 

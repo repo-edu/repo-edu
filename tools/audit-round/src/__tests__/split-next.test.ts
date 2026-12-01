@@ -647,11 +647,17 @@ test("split help and runner usage name all seven split forms and explain due rul
 
   // Each form's own help names only its forms and takes options after its name.
   // Commander writes the built-in help and the forms text separately.
-  const formHelp = async (name: string) => {
+  const helpFrom = async (args: readonly string[]) => {
     const before = f.visible.length
-    assert.equal(await command([name, "--help"]), 0, f.errors.join("\n"))
+    assert.equal(await command(args), 0, f.errors.join("\n"))
     return f.visible.slice(before).join("\n")
   }
+  const formHelp = (name: string) => helpFrom([name, "--help"])
+
+  // A bare split is a correct call that prints the same help.
+  assert.equal(await helpFrom([]), await helpFrom(["--help"]))
+  assert.deepEqual(f.errors, [])
+
   const applyHelp = await formHelp("apply")
   assert.ok(
     applyHelp.startsWith(

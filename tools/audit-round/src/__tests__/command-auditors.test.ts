@@ -387,7 +387,6 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["run", "example", "--no-watch"],
     ["-v", "round", "example"],
     ["-v", "run", "example"],
-    ["split"],
     ["split", "unknown"],
     ["split", "run"],
     ["split", "design"],

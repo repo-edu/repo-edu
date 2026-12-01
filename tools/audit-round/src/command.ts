@@ -1323,8 +1323,10 @@ Examples (from either checkout):
       },
     )
   try {
-    // A bare command line prints help and exits successfully.
-    command.parse(argv.length === 0 ? ["--help"] : [...argv], { from: "user" })
+    // A bare command line and a bare split print their help and exit
+    // successfully.
+    const bare = argv.length === 0 || (argv.length === 1 && argv[0] === "split")
+    command.parse(bare ? [...argv, "--help"] : [...argv], { from: "user" })
   } catch (error) {
     // Commander reports its own refusals before its exit override throws a
     // plain CommanderError. A refusal thrown from an action reaches here

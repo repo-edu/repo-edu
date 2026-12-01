@@ -40,6 +40,12 @@ To run only one package's tests, pass its workspace-relative path:
 pnpm test tools/audit-round
 ```
 
+To run only named test files of one package, pass their workspace-relative paths:
+
+```bash
+pnpm test tools/audit-round/src/__tests__/split.test.ts
+```
+
 ## Per-app commands
 
 ### Desktop

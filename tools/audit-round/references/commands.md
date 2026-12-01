@@ -5,7 +5,8 @@
 - The first word selects a subcommand. `run` takes the plan stem so Commander can report an
   unknown command before checking its arguments or options.
 - Options belong to their subcommand and follow its name. Each command's `-h` prints its help.
-  A bare command line prints the top-level help.
+  A bare command line prints the top-level help and a bare `split` prints the split help. Both
+  exit successfully.
 
 | Command | Purpose | Help |
 | --- | --- | --- |

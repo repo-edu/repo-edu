@@ -6,6 +6,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises"
+import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { TestContext } from "node:test"
@@ -284,13 +285,33 @@ export async function phaseStream(
   return `${lines}\n`
 }
 
+async function socketSkipReason(): Promise<string | false> {
+  if (process.platform === "win32") return "Ruling sockets need macOS or Linux"
+  const folder = await mkdtemp("/tmp/audit-round-")
+  const server = createServer()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject)
+      server.listen(join(folder, "probe.sock"), resolve)
+    })
+    await new Promise((resolve) => server.close(resolve))
+    return false
+  } catch (error) {
+    const cause = (error as NodeJS.ErrnoException).code ?? String(error)
+    return `A ruling socket cannot listen here (${cause})`
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+}
+
 /**
- * The skip reason for tests that wait on a ruling socket. The ruling wait
- * listens on a socket file, which Windows does not serve, and the tool targets
- * macOS and Linux.
+ * The skip reason for tests that wait on a ruling socket, or false where one
+ * can listen. The ruling wait listens on a socket file. Windows does not serve
+ * one and a sandbox can refuse the listen. A refused listen fails these tests
+ * and leaves one waiting for a child that never listens, so one real listen
+ * decides the skip.
  */
-export const socketRequirement =
-  process.platform === "win32" ? "Ruling sockets need macOS or Linux" : false
+export const socketRequirement = await socketSkipReason()
 
 /**
  * A short cache root, as the real one under the home folder is: the macOS

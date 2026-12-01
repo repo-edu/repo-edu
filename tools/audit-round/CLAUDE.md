@@ -141,7 +141,12 @@ to run outside the chat sandbox.
 
 ## Verification
 
-Run `pnpm check` and `pnpm test` from the workspace root. The package uses Node's
-test runner through `tsx`. Round tests use controlled assistant functions;
-boundary tests use child processes and the recordings under
-`src/__tests__/fixtures`. Ordinary tests make no live model calls.
+Verify under the root
+[Build and Development Commands](../../CLAUDE.md#build-and-development-commands), which name the
+tests a change runs. The whole suite takes about two minutes. The package uses Node's test runner
+through `tsx`. Round tests use controlled assistant functions; boundary tests use child processes
+and the recordings under `src/__tests__/fixtures`. Ordinary tests make no live model calls.
+
+Tests that wait on a ruling socket skip with a stated reason where a socket cannot listen, such as
+inside a chat sandbox. A refused listen would fail them or leave one waiting for a child that never
+listens.

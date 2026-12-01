@@ -39,6 +39,13 @@ package's tests:
 pnpm test tools/audit-round
 ```
 
+To run only the test files that cover the behaviour you changed, pass their paths. They must belong
+to one package:
+
+```bash
+pnpm test tools/audit-round/src/__tests__/split.test.ts
+```
+
 For changes touching desktop, also run:
 
 ```bash
