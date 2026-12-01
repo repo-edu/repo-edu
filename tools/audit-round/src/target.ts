@@ -121,7 +121,7 @@ function listStem(source: string): string {
   )
 }
 
-/** The plan path that preserves a saved answer's number. */
+/** The plan path that preserves a saved design's number. */
 export function numberedListPath(source: string, number: number): string {
   return `${listStem(source)}.${String(number).padStart(2, "0")}.mv.md`
 }

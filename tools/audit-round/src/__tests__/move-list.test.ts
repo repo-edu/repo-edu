@@ -245,7 +245,7 @@ test("a move list refuses missing or malformed opening, writer, size and section
         "",
         ...oneMove,
       ],
-      "Move list Picked: line must name an answer number and tag (model effort)",
+      "Move list Picked: line must name a design number and tag (model effort)",
     ],
     [
       [
@@ -256,7 +256,7 @@ test("a move list refuses missing or malformed opening, writer, size and section
         "",
         ...oneMove,
       ],
-      "Move list Picked: line must name an answer number and tag (model effort)",
+      "Move list Picked: line must name a design number and tag (model effort)",
     ],
     [
       [
@@ -300,7 +300,7 @@ test("a move list refuses missing or malformed opening, writer, size and section
         "",
         ...oneMove,
       ],
-      "Move list Not picked: line must name an answer number and tag (model effort)",
+      "Move list Not picked: line must name a design number and tag (model effort)",
     ],
     [
       [
@@ -310,7 +310,7 @@ test("a move list refuses missing or malformed opening, writer, size and section
         "",
         ...oneNoSplit,
       ],
-      "Move list Not picked: line must name an answer number and tag (model effort)",
+      "Move list Not picked: line must name a design number and tag (model effort)",
     ],
     [
       [...movesOpening, ...oneNoSplit],

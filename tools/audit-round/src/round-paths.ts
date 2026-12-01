@@ -105,8 +105,8 @@ export function splitLogFilename(label: string): string {
   return `${label}-split.log`
 }
 
-/** Each source numbers its answers across all designers and calls. */
-export function answerNumber(number: number): string {
+/** Each source numbers its designs across all designers and calls. */
+export function splitFileNumber(number: number): string {
   return String(number).padStart(2, "0")
 }
 
@@ -115,7 +115,7 @@ export function designFilename(
   number: number,
   tag: string,
 ): string {
-  return `${label}-design-${answerNumber(number)}.${tag}.md`
+  return `${label}-design-${splitFileNumber(number)}.${tag}.md`
 }
 
 export function readDesignFilename(name: string) {
@@ -140,7 +140,7 @@ export function pickFilename(
   number: number,
   tag: string,
 ): string {
-  return `${label}-pick-${answerNumber(number)}.${tag}.md`
+  return `${label}-pick-${splitFileNumber(number)}.${tag}.md`
 }
 
 /** The log one loop-close keeps. */

@@ -185,15 +185,15 @@ ruling, a close log, a handoff or a yield report. Each form is read whole past t
 bare `<stem>-` prefix, so a plan whose stem extends this one never matches. The plan's round data is
 not among them, because the close archives it beside the plan.
 
-**Split answers.** Each source file's split files live directly in `plan-evidence/splits/<label>/`,
+**Split designs.** Each source file's split files live directly in `plan-evidence/splits/<label>/`,
 which `splitFolder` names, never in the round folder `active/`. That folder holds its numbered
-answers, pick reports, writer record and split log. Designers share one number sequence per source.
-The next number follows the highest saved answer filename. Each `<label>-design-<n>.<tag>.md` has at
-least two digits. A new answer from the picker takes the next number. An unchanged answer keeps its
+designs, pick reports, writer record and split log. Designers share one number sequence per source.
+The next number follows the highest saved design filename. Each `<label>-design-<n>.<tag>.md` has at
+least two digits. A new design from the picker takes the next number. An unchanged design keeps its
 name and text. `<label>-pick-<n>.<tag>.md` holds a pick report. Its number is one higher than the
-highest saved report number for the source, or 1 for the first report. Report numbers and answer
-numbers count separately. Each report lists the answers it judged and gives the number of any new
-answer from the picker. `<label>-designs.json` records each writer and each designer's position and
+highest saved report number for the source, or 1 for the first report. Report numbers and design
+numbers count separately. Each report lists the designs it judged and gives the number of any new
+design from the picker. `<label>-designs.json` records each writer and each designer's position and
 density. The runner replaces this record by rename so an interrupted write preserves earlier
 entries. The plan list keeps the selected number as `splits/<source stem>.<n>.mv.md`.
 `plan-evidence/splits/records.json`, which `splitRecordsPath` names, sits beside the label folders

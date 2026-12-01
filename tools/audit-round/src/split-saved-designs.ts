@@ -27,9 +27,13 @@ const designRecord = z.strictObject({
 })
 export type DesignRecord = z.infer<typeof designRecord>
 export type Writer = Pick<DesignRecord, "tag" | "model" | "effort">
-export type Answer = ReturnType<typeof answer>
+export type NumberedDesign = ReturnType<typeof numberedDesign>
 
-export function answer(list: MoveList, size: number, record: DesignRecord) {
+export function numberedDesign(
+  list: MoveList,
+  size: number,
+  record: DesignRecord,
+) {
   return { text: moveListText(list, size), list, record }
 }
 
@@ -64,15 +68,15 @@ async function designRecords(folder: string, label: string) {
   return z.array(designRecord).parse(JSON.parse(text))
 }
 
-export async function saveAnswers(
+export async function saveDesigns(
   folder: string,
   label: string,
-  answers: readonly Answer[],
+  designs: readonly NumberedDesign[],
 ) {
-  if (answers.length === 0) return
+  if (designs.length === 0) return
   await mkdir(folder, { recursive: true })
   const records = await designRecords(folder, label)
-  for (const { text, record } of answers) {
+  for (const { text, record } of designs) {
     await writeFile(
       join(folder, designFilename(label, record.number, record.tag)),
       text,
@@ -85,30 +89,30 @@ export async function saveAnswers(
   await rename(temporary, path)
 }
 
-/** Read only the selected answers, in number order, using each saved writer's tag. */
-export async function loadAnswers(
+/** Read only the selected designs, in number order, using each saved writer's tag. */
+export async function loadDesigns(
   folder: string,
   source: string,
   numbers: readonly number[],
-): Promise<readonly Answer[]> {
+): Promise<readonly NumberedDesign[]> {
   const label = splitLabel(source)
   const records = await designRecords(folder, label)
-  const answers: Answer[] = []
+  const designs: NumberedDesign[] = []
   for (const number of [...new Set(numbers)].sort((a, b) => a - b)) {
     const record = records.find((entry) => entry.number === number)
     if (!record)
-      throw new Error(`No matching writer record for answer ${number}`)
+      throw new Error(`No matching writer record for design ${number}`)
     const path = join(folder, designFilename(label, number, record.tag))
     const text = await readFile(path, "utf8")
     const list = readMoveList(text)
     if (list.source !== source)
-      throw new Error(`Answer ${number}'s file name and source disagree`)
-    answers.push({ text, list, record })
+      throw new Error(`Design ${number}'s file name and source disagree`)
+    designs.push({ text, list, record })
   }
-  return answers
+  return designs
 }
 
-export type NamedAnswer = {
+export type NamedDesign = {
   list: MoveList
   text: string
   number: number
@@ -116,21 +120,21 @@ export type NamedAnswer = {
 }
 
 /** Read the exact file the user named. */
-export async function namedAnswer(
+export async function namedDesign(
   context: ExecutionContext,
   cwd: string,
   value: string,
-): Promise<NamedAnswer> {
+): Promise<NamedDesign> {
   const path = resolve(cwd, value)
   const saved = readDesignFilename(basename(path))
   if (saved !== null) {
     if (dirname(path) !== splitFolder(context.evidenceRoot, saved.label))
-      throw new Error("Name a designer's answer in the evidence checkout")
+      throw new Error("Name a saved design in the evidence checkout")
     const text = await readFile(path, "utf8")
     const list = readMoveList(text)
     const source = await splitSource(context.repoEduRoot, list.source)
     if (splitLabel(source) !== saved.label)
-      throw new Error("The answer's file name and source disagree")
+      throw new Error("The design's file name and source disagree")
     return { list, text, number: saved.number, tag: saved.tag }
   }
   const file = value.startsWith("splits/")
@@ -138,7 +142,7 @@ export async function namedAnswer(
     : relative(context.planRoot, path)
   const number = /\.(\d{2,})\.mv\.md$/.exec(file)?.[1]
   if (!file.startsWith("splits/") || number === undefined)
-    throw new Error("Name a numbered committed list or a designer's answer")
+    throw new Error("Name a numbered committed list or a saved design")
   const text = (
     await execa("git", ["show", `HEAD:${file}`], {
       cwd: context.planRoot,
@@ -152,10 +156,10 @@ export async function namedAnswer(
   return { list, text, number: Number(number) }
 }
 
-export async function savedAnswer(
+export async function savedDesign(
   folder: string,
   label: string,
-  named: NamedAnswer,
+  named: NamedDesign,
 ) {
   const records = await designRecords(folder, label)
   const record = records.find((entry) => entry.number === named.number)
@@ -164,6 +168,6 @@ export async function savedAnswer(
     (named.tag !== undefined &&
       (record.designer === null || record.tag !== named.tag))
   )
-    throw new Error(`No matching writer record for answer ${named.number}`)
+    throw new Error(`No matching writer record for design ${named.number}`)
   return { text: named.text, list: named.list, record }
 }

@@ -207,21 +207,21 @@ The runner writes the four round reports from phase results.
   numbered moves, fine or needs-a-plan.
 - **Designer list**: ordered settings entries designing the same split, each
   with a selection and `normal` or `coarse` density.
-- **Pick**: the phase judging named design answers and choosing one, repairing
+- **Pick**: the phase judging named designs and choosing one, repairing
   factual faults or returning no-split.
 - **Picker**: the selection and fresh session running pick without having
-  written any designer answer.
-- **Pick report**: the picker's judgement on each answer, its choice and the
+  written any of the judged designs.
+- **Pick report**: the picker's judgement on each design, its choice and the
   facts behind any repair.
 - **Design data file**: the per-source record in the evidence repo naming each
-  numbered answer's writer, model and effort. A designer's entry also records
+  numbered design's writer, model and effort. A designer's entry also records
   its position in the designer list and its density.
 - **Move list**: the committed plan-repo file under `splits/` giving source
   path, hash, area, line count and each target file's responsibility and
-  top-level statement ranges (keeping the chosen answer's number; no-split
+  top-level statement ranges (keeping the chosen design's number; no-split
   reasons stay in the evidence repo).
 - **Split result**: the outcome printed with source hash and message (made
-  split, `answers-saved`, committed design, fine, needs plan, skipped or failed
+  split, `designs-saved`, committed design, fine, needs plan, skipped or failed
   checks).
 - **Split record**: a judged source file's latest entry in the evidence repo's
   shared split record file, holding its result (`made`, `fine`, `needs-plan` or

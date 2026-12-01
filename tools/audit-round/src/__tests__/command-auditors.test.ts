@@ -392,6 +392,13 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["split", "run"],
     ["split", "design"],
     ["split", "apply"],
+    ["split", "apply", "one.mv.md", "two.mv.md"],
+    ["split", "run", "packages/missing/src/missing.ts", "2"],
+    ["split", "run", "next", "1", "2"],
+    ["split", "design", "next", "1"],
+    ["split", "pick", "next", "1"],
+    ["split", "-v", "print-next"],
+    ["split", "print-next", "-v"],
     ["split", "pick", "packages/missing/src/missing.ts"],
     ["split", "pick", "packages/missing/src/missing.ts", "0"],
     ["split", "../outside.ts"],
@@ -442,12 +449,12 @@ test("argument errors and help start no assistant processes", async (t) => {
     "audit-round round-commits [options] [<commits>] plan@<commits>",
   ]
   const splitForms = [
-    "audit-round split [options] run <source>",
-    "audit-round split [options] run next [n]",
-    "audit-round split [options] design <source>",
-    "audit-round split [options] design next",
-    "audit-round split [options] pick <source> <answer>...",
-    "audit-round split [options] apply <move list>",
+    "audit-round split run [options] <source>",
+    "audit-round split run [options] next [n]",
+    "audit-round split design [options] <source>",
+    "audit-round split design [options] next",
+    "audit-round split pick [options] <source> <design>...",
+    "audit-round split apply [options] <move list>",
     "audit-round split print-next [n]",
   ]
   const rootForms = [
@@ -478,7 +485,7 @@ test("argument errors and help start no assistant processes", async (t) => {
     "split run next [n]",
     "split design <source>",
     "split design next",
-    "split pick <source> <answer>...",
+    "split pick <source> <design>...",
     "split apply <move list>",
     "split print-next [n]",
   ])

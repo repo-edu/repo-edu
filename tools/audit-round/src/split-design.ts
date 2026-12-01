@@ -4,36 +4,36 @@ import type { MoveList, MoveListWriter } from "./move-list.js"
 import type { PhaseFailure, PhaseInput, PhaseResult } from "./phase.js"
 import { designFilename, pickFilename, splitLabel } from "./round-paths.js"
 import type { Density } from "./settings.js"
-import {
-  type Answer,
-  answer,
-  nextSplitNumber,
-  saveAnswers,
-  type Writer,
-} from "./split-answers.js"
 import type { AttemptReply } from "./split-attempt.js"
 import { pickReport } from "./split-result-schema.js"
+import {
+  type NumberedDesign,
+  nextSplitNumber,
+  numberedDesign,
+  saveDesigns,
+  type Writer,
+} from "./split-saved-designs.js"
 
 export type Moves = Extract<MoveList, { kind: "moves" }>
-export type SessionAnswer<P extends "design" | "pick"> =
+export type SessionResult<P extends "design" | "pick"> =
   | PhaseFailure
   | (PhaseResult<P> & { readonly writer: Writer })
 export type SplitSessions = {
   designers: readonly {
     density: Density
-    run: (hash: string) => Promise<SessionAnswer<"design">>
+    run: (hash: string) => Promise<SessionResult<"design">>
   }[]
   pick: (
     hash: string,
     candidates: PhaseInput<"pick">["arguments"][2],
-  ) => Promise<SessionAnswer<"pick">>
+  ) => Promise<SessionResult<"pick">>
 }
 export type Choice = {
-  selected: Answer
+  selected: NumberedDesign
   pick?: {
     writer: Writer
     original: number | null
-    designers: readonly Answer[]
+    judged: readonly NumberedDesign[]
   }
 }
 export type TrialFailure = Exclude<AttemptReply, { outcome: "clean" }>
@@ -48,13 +48,13 @@ function moveListWriter(writer: Writer): MoveListWriter {
   return { tag: writer.tag, model: writer.model, effort: writer.effort }
 }
 
-/** Number in settings order and retain every answer that finished. */
+/** Number in settings order and retain every design that finished. */
 export async function designSplit(
   snapshot: SourceSnapshot,
   folder: string,
   designers: SplitSessions["designers"],
   showReport: (text: string) => void,
-): Promise<{ answers: readonly Answer[] } | PhaseFailure> {
+): Promise<{ designs: readonly NumberedDesign[] } | PhaseFailure> {
   const { source, hash, size } = snapshot
   const label = splitLabel(source)
   const first = await nextSplitNumber(folder, label, "design")
@@ -64,7 +64,7 @@ export async function designSplit(
       const outcome = await designer.run(hash)
       if (outcome.status === "failed") return outcome
       try {
-        return answer(
+        return numberedDesign(
           {
             ...outcome.design,
             source,
@@ -80,11 +80,11 @@ export async function designSplit(
           },
         )
       } catch (error) {
-        return invalidAnswer(outcome.sessionId, error)
+        return invalidResult(outcome.sessionId, error)
       }
     }),
   )
-  const answers: Answer[] = []
+  const designs: NumberedDesign[] = []
   let failure: PhaseFailure | undefined
   for (const result of results) {
     if (result.status === "rejected")
@@ -94,39 +94,39 @@ export async function designSplit(
         sessionId: null,
       }
     else if ("status" in result.value) failure ??= result.value
-    else answers.push(result.value)
+    else designs.push(result.value)
   }
-  await saveAnswers(folder, label, answers)
-  for (const { text } of answers) showReport(text)
-  return failure ?? { answers }
+  await saveDesigns(folder, label, designs)
+  for (const { text } of designs) showReport(text)
+  return failure ?? { designs }
 }
 
 export async function pickSplit(
   snapshot: SourceSnapshot,
   folder: string,
-  answers: readonly Answer[],
-  pickAnswer: SplitSessions["pick"],
+  designs: readonly NumberedDesign[],
+  pickDesign: SplitSessions["pick"],
   trials: (
-    answers: readonly Answer[],
+    designs: readonly NumberedDesign[],
   ) => Promise<readonly (TrialFailure | null)[]>,
   showReport: (text: string) => void,
 ): Promise<Choice | Verdict | PhaseFailure> {
   const { source, hash } = snapshot
   const label = splitLabel(source)
-  const initial = answers[0]
+  const initial = designs[0]
   const list = initial.list
   if (
     list.kind === "no-split" &&
-    answers.every(
+    designs.every(
       (a) => a.list.kind === "no-split" && a.list.result === list.result,
     )
   )
     return { selected: initial }
-  const attempts = await trials(answers)
+  const attempts = await trials(designs)
   const changed = attempts.find((r) => r?.outcome === "changed")
   if (changed?.outcome === "changed")
     return { result: "skipped", message: changed.message }
-  const candidates = answers.map(({ record }, i) => {
+  const candidates = designs.map(({ record }, i) => {
     const trial = attempts[i]
     return {
       number: record.number,
@@ -138,42 +138,42 @@ export async function pickSplit(
     return {
       result: "needs-plan",
       message: candidates
-        .map((c) => `Answer ${c.number}: ${c.refusal}`)
+        .map((c) => `Design ${c.number}: ${c.refusal}`)
         .join("\n"),
     }
-  const pick = await pickAnswer(hash, candidates)
+  const pick = await pickDesign(hash, candidates)
   if (pick.status === "failed") return pick
-  let selection: Awaited<ReturnType<typeof selectAnswer>>
+  let selection: Awaited<ReturnType<typeof selectDesign>>
   try {
-    selection = await selectAnswer(snapshot, folder, answers, candidates, pick)
+    selection = await selectDesign(snapshot, folder, designs, candidates, pick)
   } catch (error) {
-    return invalidAnswer(pick.sessionId, error)
+    return invalidResult(pick.sessionId, error)
   }
   const reportNumber = await nextSplitNumber(folder, label, "pick")
-  if (selection.newAnswer)
-    await saveAnswers(folder, label, [selection.selected])
+  if (selection.newDesign)
+    await saveDesigns(folder, label, [selection.selected])
   const report = pickReport(
     candidates,
     pick.pick,
-    selection.newAnswer ? selection.selected.record.number : null,
+    selection.newDesign ? selection.selected.record.number : null,
   )
   await writeFile(
     join(folder, pickFilename(label, reportNumber, pick.writer.tag)),
     `${report}\n`,
   )
   showReport(report)
-  if (selection.newAnswer) showReport(selection.selected.text)
+  if (selection.newDesign) showReport(selection.selected.text)
   return {
     selected: selection.selected,
     pick: {
       writer: pick.writer,
       original: selection.number,
-      designers: answers,
+      judged: designs,
     },
   }
 }
 
-function invalidAnswer(sessionId: string, error: unknown): PhaseFailure {
+function invalidResult(sessionId: string, error: unknown): PhaseFailure {
   return {
     status: "failed",
     reason: error instanceof Error ? error.message : String(error),
@@ -181,17 +181,17 @@ function invalidAnswer(sessionId: string, error: unknown): PhaseFailure {
   }
 }
 
-async function selectAnswer(
+async function selectDesign(
   { source, hash, size }: SourceSnapshot,
   folder: string,
-  answers: readonly Answer[],
+  designs: readonly NumberedDesign[],
   candidates: PhaseInput<"pick">["arguments"][2],
-  { pick, writer }: Extract<SessionAnswer<"pick">, { status: "finished" }>,
+  { pick, writer }: Extract<SessionResult<"pick">, { status: "finished" }>,
 ) {
   const { number, replacement } = pick
   const pickerWritten = {
     picker: moveListWriter(writer),
-    notPicked: answers
+    notPicked: designs
       .filter(({ record }) => record.number !== number)
       .map(({ record }) => ({
         number: record.number,
@@ -200,17 +200,17 @@ async function selectAnswer(
   }
   let list: MoveList
   if (number !== null) {
-    const original = answers.find((a) => a.record.number === number)
+    const original = designs.find((a) => a.record.number === number)
     if (
       !original ||
       candidates.some((c) => c.number === number && c.refusal !== null)
     )
-      throw new Error(`The picker selected unavailable answer ${number}`)
+      throw new Error(`The picker selected unavailable design ${number}`)
     if (replacement === null)
-      return { number, selected: original, newAnswer: false }
+      return { number, selected: original, newDesign: false }
     if (original.list.kind !== "moves")
       throw new Error(
-        `The picker can only repair a move list (answer ${number})`,
+        `The picker can only repair a move list (design ${number})`,
       )
     list = {
       ...replacement,
@@ -227,11 +227,11 @@ async function selectAnswer(
       ...pickerWritten,
     }
   }
-  const selected = answer(list, size, {
+  const selected = numberedDesign(list, size, {
     ...writer,
     number: await nextSplitNumber(folder, splitLabel(source), "design"),
     designer: null,
     density: null,
   })
-  return { number, selected, newAnswer: true }
+  return { number, selected, newDesign: true }
 }

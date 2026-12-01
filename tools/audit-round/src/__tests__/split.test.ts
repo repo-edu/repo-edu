@@ -23,14 +23,14 @@ import {
   type SplitDependencies,
   type SplitRequest,
 } from "../split.js"
-import { namedAnswer } from "../split-answers.js"
 import { type AttemptReply, attemptMoveList } from "../split-attempt.js"
-import type { SessionAnswer } from "../split-design.js"
+import type { SessionResult } from "../split-design.js"
 import {
-  type DesignAnswer,
-  type PickAnswer,
+  type DesignResult,
+  type PickResult,
   pickSchema,
 } from "../split-result-schema.js"
+import { namedDesign } from "../split-saved-designs.js"
 import { pinned, runCommand, testSettings } from "./configured-runner.js"
 import {
   fixture as assistantFixture,
@@ -101,7 +101,7 @@ function named({ tag, model, effort }: Selection): string {
   return `${tag} (${model} ${effort})`
 }
 
-/** The lines for the designers' answers a picker judged and did not pick. */
+/** The lines for the designs a picker judged and did not pick. */
 function unpickedLines(numbers: readonly number[]): string[] {
   return numbers.map((number) => `Not picked: ${number} ${named(writer)}`)
 }
@@ -177,7 +177,7 @@ const clean: AttemptReply = {
   ],
 }
 
-function moveAnswer(responsibility = "Holds b.") {
+function moveDesign(responsibility = "Holds b.") {
   return {
     area: "pkg-demo",
     kind: "moves" as const,
@@ -185,7 +185,7 @@ function moveAnswer(responsibility = "Holds b.") {
   }
 }
 
-function noSplitAnswer(result: "fine" | "needs-plan") {
+function noSplitDesign(result: "fine" | "needs-plan") {
   return {
     area: "pkg-demo",
     kind: "no-split" as const,
@@ -196,9 +196,9 @@ function noSplitAnswer(result: "fine" | "needs-plan") {
 
 function picked(
   ...[number, replacement]:
-    | [number: number, replacement?: ReturnType<typeof moveAnswer>]
-    | [number: null, replacement: ReturnType<typeof noSplitAnswer>]
-): PickAnswer {
+    | [number: number, replacement?: ReturnType<typeof moveDesign>]
+    | [number: null, replacement: ReturnType<typeof noSplitDesign>]
+): PickResult {
   const details = {
     reason: "The choice follows the source.",
     repairs: replacement?.kind === "moves" ? ["The target holds b."] : [],
@@ -209,24 +209,24 @@ function picked(
     : { ...details, number, replacement: replacement ?? null }
 }
 
-function completed(result: DesignAnswer | PickAnswer) {
+function completed(result: DesignResult | PickResult) {
   return { status: "finished", reason: null, result }
 }
 
-test("the picker must choose an answer, repair its moves or supply a no-split answer", () => {
+test("the picker must choose a design, repair its moves or supply a no-split result", () => {
   const schema = pickSchema([{ number: 1, path: source, refusal: null }])
   const details = {
     reason: "The file decides the choice.",
     repairs: [],
-    judgements: { 1: "The answer fits." },
+    judgements: { 1: "The design fits." },
   }
   for (const [number, replacement, valid] of [
     [1, null, true],
-    [1, moveAnswer(), true],
-    [null, noSplitAnswer("fine"), true],
+    [1, moveDesign(), true],
+    [null, noSplitDesign("fine"), true],
     [null, null, false],
-    [null, moveAnswer(), false],
-    [1, noSplitAnswer("fine"), false],
+    [null, moveDesign(), false],
+    [1, noSplitDesign("fine"), false],
   ] as const) {
     assert.equal(
       schema.safeParse({ ...details, number, replacement }).success,
@@ -235,18 +235,18 @@ test("the picker must choose an answer, repair its moves or supply a no-split an
   }
 })
 
-function sessions(designs: DesignAnswer[], pick: PickAnswer = picked(1)) {
+function sessions(designs: DesignResult[], pick: PickResult = picked(1)) {
   return {
     designers: designs.map((design) => ({
       density: "normal" as const,
-      run: async (): Promise<SessionAnswer<"design">> => ({
+      run: async (): Promise<SessionResult<"design">> => ({
         status: "finished",
         sessionId: "completed-session",
         writer,
         design,
       }),
     })),
-    pick: async (): Promise<SessionAnswer<"pick">> => ({
+    pick: async (): Promise<SessionResult<"pick">> => ({
       status: "finished",
       sessionId: "completed-session",
       writer: picker,
@@ -287,26 +287,26 @@ async function fixture(t: TestContext) {
     if (result.status !== "result") assert.fail(JSON.stringify(result))
     return result.result
   }
-  const design = async (designs: DesignAnswer[]) => {
+  const design = async (designs: DesignResult[]) => {
     const result = await runSplit(
       context,
       { mode: "design", source, sessions: sessions(designs) },
       deps,
     )
-    if (result.status !== "answers-saved") assert.fail(JSON.stringify(result))
-    return result.answers.map(({ record }) => record.number)
+    if (result.status !== "designs-saved") assert.fail(JSON.stringify(result))
+    return result.designs.map(({ record }) => record.number)
   }
-  const pick = (numbers: number[], choice?: PickAnswer) =>
+  const pick = (numbers: number[], choice?: PickResult) =>
     run({ mode: "pick", source, numbers, sessions: sessions([], choice) })
-  const designAndPick = async (designs: DesignAnswer[], choice?: PickAnswer) =>
+  const designAndPick = async (designs: DesignResult[], choice?: PickResult) =>
     pick(await design(designs), choice)
   const applyFile = async (path: string) =>
     run({
       mode: "apply",
-      named: await namedAnswer(context, context.planRoot, path),
+      named: await namedDesign(context, context.planRoot, path),
     })
   const folder = splitFolder(context.evidenceRoot, label)
-  const answer = (n: string, tag = writer.tag as string) =>
+  const designFile = (n: string, tag = writer.tag as string) =>
     join(folder, `${label}-design-${n}.${tag}.md`)
   const planFile = (n: string) =>
     join(context.planRoot, `splits/packages/demo/src/source.${n}.mv.md`)
@@ -321,7 +321,7 @@ async function fixture(t: TestContext) {
     designAndPick,
     run,
     applyFile,
-    answer,
+    designFile,
     planFile,
   }
 }
@@ -329,20 +329,20 @@ async function fixture(t: TestContext) {
 test("a fresh design keeps its number and applying a committed list uses Git's text and its saved writer", async (t) => {
   const f = await fixture(t)
   const first = await f.designAndPick(
-    [moveAnswer(), noSplitAnswer("fine")],
+    [moveDesign(), noSplitDesign("fine")],
     picked(1),
   )
   assert.equal(first.result, "designed")
   assert.equal(first.message, f.planFile("01"))
   assert.equal(
     await readFile(f.planFile("01"), "utf8"),
-    await readFile(f.answer("01"), "utf8"),
+    await readFile(f.designFile("01"), "utf8"),
   )
   assert.match(
     await git(f.context.planRoot, "log", "-1", "--format=%B"),
     /\/design otx:.*\n\ngpt-6.2-astra xhigh/s,
   )
-  await f.designAndPick([moveAnswer()], picked(3))
+  await f.designAndPick([moveDesign()], picked(3))
   assert.deepEqual(f.trials, Array(4).fill("Holds b."))
   await assert.rejects(readFile(f.planFile("01")))
   const local = noSplitText(f.hash, "needs-plan")
@@ -363,7 +363,7 @@ test("a repair is saved under a new number and split run uses its final attempt 
       await f.run({
         mode: "run",
         source,
-        sessions: sessions([moveAnswer("Holds a.")], picked(1, moveAnswer())),
+        sessions: sessions([moveDesign("Holds a.")], picked(1, moveDesign())),
       })
     ).result,
     "made",
@@ -371,7 +371,7 @@ test("a repair is saved under a new number and split run uses its final attempt 
   assert.deepEqual(f.trials, ["Holds a.", "Holds b."])
   assert.equal(
     await readFile(f.planFile("02"), "utf8"),
-    await readFile(f.answer("02", "otx"), "utf8"),
+    await readFile(f.designFile("02", "otx"), "utf8"),
   )
   assert.match(
     await git(f.context.repoEduRoot, "log", "-1", "--format=%B"),
@@ -379,20 +379,20 @@ test("a repair is saved under a new number and split run uses its final attempt 
   )
 })
 
-test("a repair takes the next answer number even when newer designs were not named", async (t) => {
+test("a repair takes the next design number even when newer designs were not named", async (t) => {
   const f = await fixture(t)
-  await f.design([moveAnswer("Holds a.")])
-  await f.design([moveAnswer("Later design.")])
-  const result = await f.pick([1], picked(1, moveAnswer()))
+  await f.design([moveDesign("Holds a.")])
+  await f.design([moveDesign("Later design.")])
+  const result = await f.pick([1], picked(1, moveDesign()))
   assert.equal(result.result, "designed")
   assert.equal(result.message, f.planFile("03"))
   assert.deepEqual(f.trials, ["Holds a.", "Holds b."])
   assert.equal(
-    await readFile(f.answer("02"), "utf8"),
+    await readFile(f.designFile("02"), "utf8"),
     listText(f.hash, "Later design."),
   )
   assert.equal(
-    await readFile(f.answer("03", "otx"), "utf8"),
+    await readFile(f.designFile("03", "otx"), "utf8"),
     listText(f.hash, "Holds b.", { by: picker, picked: [1, writer] }),
   )
   assert.match(
@@ -414,14 +414,14 @@ test("a repair takes the next answer number even when newer designs were not nam
         status: "finished",
         sessionId: "completed-session",
         writer: secondPicker,
-        pick: picked(3, moveAnswer("Holds repaired b.")),
+        pick: picked(3, moveDesign("Holds repaired b.")),
       }),
     },
   })
   assert.equal(rePicked.result, "designed")
   assert.equal(rePicked.message, f.planFile("04"))
   assert.equal(
-    await readFile(f.answer("04", "gbx"), "utf8"),
+    await readFile(f.designFile("04", "gbx"), "utf8"),
     listText(f.hash, "Holds repaired b.", {
       by: secondPicker,
       picked: [3, picker],
@@ -430,27 +430,27 @@ test("a repair takes the next answer number even when newer designs were not nam
   )
 })
 
-test("unanimous no-split answers need no picker and choosing an earlier designer commits its exact number", async (t) => {
+test("unanimous no-split designs need no picker and choosing an earlier designer commits its exact number", async (t) => {
   const f = await fixture(t)
-  await f.designAndPick([moveAnswer(), noSplitAnswer("fine")], picked(2))
+  await f.designAndPick([moveDesign(), noSplitDesign("fine")], picked(2))
   const head = await git(f.context.planRoot, "rev-parse", "HEAD")
-  assert.equal((await f.designAndPick([noSplitAnswer("fine")])).result, "fine")
-  assert.equal((await f.applyFile(f.answer("02"))).result, "fine")
+  assert.equal((await f.designAndPick([noSplitDesign("fine")])).result, "fine")
+  assert.equal((await f.applyFile(f.designFile("02"))).result, "fine")
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), head)
-  assert.equal((await f.applyFile(f.answer("01"))).result, "made")
+  assert.equal((await f.applyFile(f.designFile("01"))).result, "made")
   assert.deepEqual(f.trials, ["Holds b.", "Holds b."])
   assert.match(
     await git(f.context.planRoot, "log", "-1", "--format=%s"),
-    /\/choose: choose answer 1 /,
+    /\/choose: choose design 1 /,
   )
-  const activeAnswer = join(
+  const activeDesign = join(
     f.context.roundRoot,
     `${label}-design-01.${writer.tag}.md`,
   )
-  await writeFile(activeAnswer, await readFile(f.answer("01"), "utf8"))
+  await writeFile(activeDesign, await readFile(f.designFile("01"), "utf8"))
   await assert.rejects(
-    namedAnswer(f.context, f.context.planRoot, activeAnswer),
-    /Name a designer's answer in the evidence checkout/,
+    namedDesign(f.context, f.context.planRoot, activeDesign),
+    /Name a saved design in the evidence checkout/,
   )
 })
 
@@ -460,30 +460,30 @@ test("refused lists reach the picker with reasons and an all-refused pick needs 
     outcome: "refused",
     message: "target spans an import",
   })
-  assert.equal((await f.designAndPick([moveAnswer()])).result, "needs-plan")
-  const selection = sessions([moveAnswer(), noSplitAnswer("fine")])
+  assert.equal((await f.designAndPick([moveDesign()])).result, "needs-plan")
+  const selection = sessions([moveDesign(), noSplitDesign("fine")])
   const res = await f.run({
     mode: "run",
     source,
     sessions: {
       ...selection,
-      pick: async (_, answers) => {
+      pick: async (_, designs) => {
         assert.deepEqual(
-          answers.map((a) => a.refusal),
+          designs.map((a) => a.refusal),
           ["target spans an import", null],
         )
         return {
           status: "finished",
           sessionId: "completed-session",
           writer: picker,
-          pick: picked(null, noSplitAnswer("needs-plan")),
+          pick: picked(null, noSplitDesign("needs-plan")),
         }
       },
     },
   })
   assert.equal(res.result, "needs-plan")
   assert.equal(
-    await readFile(f.answer("04", "otx"), "utf8"),
+    await readFile(f.designFile("04", "otx"), "utf8"),
     noSplitText(f.hash, "needs-plan", "picker", [2, 3]),
   )
   assert.match(
@@ -495,17 +495,17 @@ test("refused lists reach the picker with reasons and an all-refused pick needs 
 test("publication protects the old and new plan paths and execution protects all affected source paths", async (t) => {
   const f = await fixture(t)
   const list = listText(f.hash)
-  await f.designAndPick([moveAnswer()], picked(1))
+  await f.designAndPick([moveDesign()], picked(1))
   await writeFile(f.planFile("01"), "local list")
   assert.equal(
-    (await f.designAndPick([moveAnswer()], picked(2))).result,
+    (await f.designAndPick([moveDesign()], picked(2))).result,
     "skipped",
   )
   assert.equal(await readFile(f.planFile("01"), "utf8"), "local list")
   await writeFile(f.planFile("01"), list)
   await writeFile(f.planFile("03"), "new local list")
   assert.equal(
-    (await f.designAndPick([moveAnswer()], picked(3))).result,
+    (await f.designAndPick([moveDesign()], picked(3))).result,
     "skipped",
   )
   await writeFile(
@@ -515,7 +515,7 @@ test("publication protects the old and new plan paths and execution protects all
   await writeFile(f.planFile("04"), "ignored local list")
   const head = await git(f.context.planRoot, "rev-parse", "HEAD")
   assert.equal(
-    (await f.designAndPick([moveAnswer()], picked(4))).result,
+    (await f.designAndPick([moveDesign()], picked(4))).result,
     "skipped",
   )
   assert.equal(await readFile(f.planFile("04"), "utf8"), "ignored local list")
@@ -528,9 +528,9 @@ test("publication protects the old and new plan paths and execution protects all
   )
 })
 
-test("a stop during the final move attempt leaves the chosen answer unpublished", async (t) => {
+test("a stop during the final move attempt leaves the chosen design unpublished", async (t) => {
   const f = await fixture(t)
-  await f.designAndPick([moveAnswer(), noSplitAnswer("fine")], picked(2))
+  await f.designAndPick([moveDesign(), noSplitDesign("fine")], picked(2))
   const head = await git(f.context.planRoot, "rev-parse", "HEAD")
   const stop = new AbortController()
   f.deps.attempt = (list) => {
@@ -539,7 +539,7 @@ test("a stop during the final move attempt leaves the chosen answer unpublished"
     return result
   }
   await assert.rejects(
-    f.applyFile(f.answer("01")),
+    f.applyFile(f.designFile("01")),
     (error) => error === stop.signal.reason,
   )
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), head)
@@ -548,7 +548,7 @@ test("a stop during the final move attempt leaves the chosen answer unpublished"
 
 test("a reader of the previous writer record keeps its complete version during the next save", async (t) => {
   const f = await fixture(t)
-  const design = noSplitAnswer("fine")
+  const design = noSplitDesign("fine")
   await f.design([design])
   const path = join(f.folder, `${label}-designs.json`)
   const before = await readFile(path, "utf8")
@@ -559,11 +559,11 @@ test("a reader of the previous writer record keeps its complete version during t
   } finally {
     await reader.close()
   }
-  assert.equal((await f.applyFile(f.answer("01"))).result, "fine")
-  assert.equal((await f.applyFile(f.answer("02"))).result, "fine")
+  assert.equal((await f.applyFile(f.designFile("01"))).result, "fine")
+  assert.equal((await f.applyFile(f.designFile("02"))).result, "fine")
 })
 
-test("failed checks restore the files and a stale no-split answer skips without an attempt", async (t) => {
+test("failed checks restore the files and a stale no-split design skips without an attempt", async (t) => {
   const f = await fixture(t)
   f.deps.checks = async () => ({ command: "pnpm check", output: "failed" })
   assert.equal(
@@ -571,7 +571,7 @@ test("failed checks restore the files and a stale no-split answer skips without 
       await f.run({
         mode: "run",
         source,
-        sessions: sessions([moveAnswer(), noSplitAnswer("fine")], picked(1)),
+        sessions: sessions([moveDesign(), noSplitDesign("fine")], picked(1)),
       })
     ).result,
     "checks-failed",
@@ -583,13 +583,13 @@ test("failed checks restore the files and a stale no-split answer skips without 
     hash: f.hash,
     message: `${source} changed since the move list was designed.`,
   })
-  assert.equal((await f.applyFile(f.answer("02"))).result, "skipped")
+  assert.equal((await f.applyFile(f.designFile("02"))).result, "skipped")
   assert.equal(f.trials.length, 2)
 })
 
-test("a failed designer retains the other answers and a failed pick keeps the next answer number", async (t) => {
+test("a failed designer retains the other designs and a failed pick keeps the next design number", async (t) => {
   const f = await fixture(t)
-  const selections = sessions([moveAnswer(), moveAnswer()])
+  const selections = sessions([moveDesign(), moveDesign()])
   selections.designers[0].run = async () => ({
     status: "failed",
     reason: "blocked",
@@ -605,7 +605,7 @@ test("a failed designer retains the other answers and a failed pick keeps the ne
     ).status,
     "failed",
   )
-  assert.equal(await readFile(f.answer("02"), "utf8"), listText(f.hash))
+  assert.equal(await readFile(f.designFile("02"), "utf8"), listText(f.hash))
   assert.equal(
     (
       await runSplit(
@@ -614,7 +614,7 @@ test("a failed designer retains the other answers and a failed pick keeps the ne
           mode: "run",
           source,
           sessions: {
-            ...sessions([moveAnswer()]),
+            ...sessions([moveDesign()]),
             pick: async () => ({
               status: "failed",
               reason: "blocked",
@@ -628,12 +628,12 @@ test("a failed designer retains the other answers and a failed pick keeps the ne
     "failed",
   )
   assert.equal(
-    (await f.designAndPick([moveAnswer()], picked(4))).result,
+    (await f.designAndPick([moveDesign()], picked(4))).result,
     "designed",
   )
 })
 
-test("split commands save numbered designs, retry only the picker and apply a saved answer without startup", async (t) => {
+test("split commands save numbered designs, retry only the picker and apply a saved design without startup", async (t) => {
   const f = await roundFixture(
     t,
     "codex",
@@ -670,14 +670,14 @@ test("split commands save numbered designs, retry only the picker and apply a sa
       claude: {
         stream: await phaseStream(
           "claude",
-          completed(noSplitAnswer("fine")),
+          completed(noSplitDesign("fine")),
           "design-claude",
         ),
       },
       codex: {
         stream: await phaseStream(
           "codex",
-          completed(noSplitAnswer("needs-plan")),
+          completed(noSplitDesign("needs-plan")),
           "design-codex",
         ),
         usage: {
@@ -710,7 +710,7 @@ test("split commands save numbered designs, retry only the picker and apply a sa
   assert.equal(
     f.visible.at(-1),
     `SPLIT RESULT: ${JSON.stringify({
-      result: "answers-saved",
+      result: "designs-saved",
       hash,
       message: `pnpm audit-round split pick ${source} 1 2 3`,
     })}`,
@@ -831,7 +831,7 @@ test("a designer can send prose before its structured move list and the runner t
   const f = await fixture(t)
   const cli = await assistantFixture(t)
   const prose = "I found one independent declaration to move."
-  const stream = (await phaseStream("claude", completed(moveAnswer())))
+  const stream = (await phaseStream("claude", completed(moveDesign())))
     .trimEnd()
     .split("\n")
     .map((line) => {
@@ -845,7 +845,7 @@ test("a designer can send prose before its structured move list and the runner t
   await cli.configure({ stream: `${stream}\n` })
   const attempt = f.deps.attempt
   f.deps.attempt = async (list) => {
-    const saved = await readFile(f.answer("01"), "utf8")
+    const saved = await readFile(f.designFile("01"), "utf8")
     assert.ok(saved.startsWith("# Move list\n"))
     return attempt(list)
   }
@@ -884,9 +884,9 @@ test("a designer can send prose before its structured move list and the runner t
   assert.ok(
     cli.feedback.some((event) => event.type === "text" && event.text === prose),
   )
-  assert.equal(result.status, "answers-saved")
+  assert.equal(result.status, "designs-saved")
   assert.deepEqual(f.trials, [])
-  const saved = await readFile(f.answer("01"), "utf8")
+  const saved = await readFile(f.designFile("01"), "utf8")
   assert.ok(saved.startsWith("# Move list\n"))
   assert.equal(saved, listText(f.hash))
   assert.equal((await f.pick([1])).result, "designed")
@@ -921,7 +921,7 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
     },
   }
   const configureMoves = async (
-    answerMoves: ReturnType<typeof moveAnswer>,
+    designMoves: ReturnType<typeof moveDesign>,
     designSession: string,
     pickSession: string,
   ) =>
@@ -931,7 +931,7 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
         design: {
           stream: await phaseStream(
             "claude",
-            completed(answerMoves),
+            completed(designMoves),
             designSession,
           ),
         },
@@ -947,7 +947,7 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
         },
       },
     })
-  await configureMoves(moveAnswer(), "design-moves", "pick-moves")
+  await configureMoves(moveDesign(), "design-moves", "pick-moves")
   const command = (
     args: readonly string[],
     split?: Partial<Pick<SplitDependencies, "attempt" | "checks">>,
@@ -961,15 +961,7 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   // Bare source paths and unknown first words are refused and start no session.
   for (const args of [[source], ["unknown"], ["unknown", source]]) {
     assert.equal(await command(args), 2)
-    const error = f.errors.at(-1) ?? ""
-    assert.match(error, /Unknown split form/)
-    for (const form of [
-      "split run <source>",
-      "split design <source>",
-      "split pick <source> <answer>...",
-      "split apply <move list>",
-    ])
-      assert.ok(error.includes(form), error)
+    assert.equal(f.errors.at(-1), `error: unknown command '${args[0]}'`)
   }
   await assert.rejects(readFile(join(f.root, "calls.jsonl")), {
     code: "ENOENT",
@@ -1094,7 +1086,7 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   )
   assert.match(
     await git(f.planRoot, "log", "-1", "--format=%s"),
-    /\/design \w+: pick answer 1 for packages\/demo\/src\/second\.ts/,
+    /\/design \w+: pick design 1 for packages\/demo\/src\/second\.ts/,
   )
   assert.match(
     await git(f.repoRoot, "log", "-1", "--format=%s"),

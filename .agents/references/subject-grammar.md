@@ -225,7 +225,7 @@ Rules across classes:
   `disprove` carries the user's non-empty reason and no model record.
 - I1 carries no `<severity>` (**Shared implementation forms**) and opens with
   `<step-model-record>`. Other independently written tagged commits use
-  `<single-model-record>`. S1 credits the picker; S3 credits the chosen answer's
+  `<single-model-record>`. S1 credits the picker; S3 credits the chosen design's
   writer and carries no `<severity>` (**Severity sequence**).
 - Every file-changing Repo Edu commit except I1 and S3 carries `<sequence>`. O2
   and P5 carry one only when closing a graded concern.
@@ -247,8 +247,8 @@ Rules across classes:
 | `implemented` | either | every step this repo hosts has landed |
 | `closed` | either | Repo Edu: its audit rounds have settled; plan: the loop-close move to `archive/` |
 | `commit-audit` | either | a commit audit's fix commit or clean record; its name pairs it with `plan-audit` and `impl-audit-<scope>`, so a record says which audit it was |
-| `design` | plan | the numbered answer the picker chose, committed by the runner |
-| `choose` | plan | the numbered answer the user chose to run |
+| `design` | plan | the numbered design the picker chose, committed by the runner |
+| `choose` | plan | the numbered design the user chose to run |
 | `split` | Repo Edu | the split commit that carries out a move list, written by the runner |
 
 ## Subject examples

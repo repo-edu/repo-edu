@@ -40,7 +40,7 @@ const noSplitSchema = z.strictObject({
 
 export const designSchema = z.union([movesSchema, noSplitSchema])
 
-export type DesignAnswer = z.infer<typeof designSchema>
+export type DesignResult = z.infer<typeof designSchema>
 
 export type PickCandidate = {
   readonly number: number
@@ -77,7 +77,7 @@ export function pickSchema(candidates: readonly PickCandidate[]) {
   ])
 }
 
-export type PickAnswer = z.infer<ReturnType<typeof pickSchema>>
+export type PickResult = z.infer<ReturnType<typeof pickSchema>>
 
 /** The closing line: the picked design and the number of any design the picker wrote. */
 function pickLine(picked: number | null, written: number | null): string {
@@ -89,7 +89,7 @@ function pickLine(picked: number | null, written: number | null): string {
 
 export function pickReport(
   candidates: readonly PickCandidate[],
-  pick: PickAnswer,
+  pick: PickResult,
   replacementNumber: number | null,
 ): string {
   const judgements = candidates.map(({ number }) => {

@@ -3,7 +3,7 @@ import { z } from "zod"
 /** The results a split call ends with, in the order of the runner grammar. */
 export const splitResults = [
   "made",
-  "answers-saved",
+  "designs-saved",
   "designed",
   "fine",
   "needs-plan",

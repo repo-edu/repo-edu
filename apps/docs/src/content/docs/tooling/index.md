@@ -77,9 +77,9 @@ The [glossary](/repo-edu/tooling/glossary/) defines every word of the rounds and
 | I want to see which large source files are due for a split | [`pnpm audit-round split print-next [n]`](/repo-edu/tooling/split/) | The `n` biggest due files and their line counts (default 1); starts no session and writes nothing. |
 | I want to split the biggest due files one after another | [`pnpm audit-round split run next [n]`](/repo-edu/tooling/split/) | Splits up to `n` due files in sequence (default 1). Ends with one line per file taken, or with that split's failure lines after a failed session. Run one call at a time: two calls at once repeat each other's work. |
 | I want one large file split into smaller files | [`pnpm audit-round split run <file>`](/repo-edu/tooling/split/) | One call compares designs and carries out the chosen moves. You get a checked split commit or the reason the file stayed whole. |
-| I want designs for splitting a file or the biggest due file | [`pnpm audit-round split design <file\|next>`](/repo-edu/tooling/split/) | Numbered answers and the command to pick from them; changes no code and leaves the file due. |
-| I want to compare saved designs | [`pnpm audit-round split pick <file> <answer>...`](/repo-edu/tooling/split/) | The choice and its reasons. A pick with moves gives you the command to apply the list. |
-| I want to use a saved design | [`pnpm audit-round split apply <move list>`](/repo-edu/tooling/split/) | Applies the committed list or a designer's saved answer. A no-split answer gives its saved reason. |
+| I want designs for splitting a file or the biggest due file | [`pnpm audit-round split design <file\|next>`](/repo-edu/tooling/split/) | Numbered designs and the command to pick from them; changes no code and leaves the file due. |
+| I want to compare saved designs | [`pnpm audit-round split pick <file> <design>...`](/repo-edu/tooling/split/) | The choice and its reasons. A pick with moves gives you the command to apply the list. |
+| I want to use a saved design | [`pnpm audit-round split apply <move list>`](/repo-edu/tooling/split/) | Applies the committed list or a saved design. A no-split design gives its saved reason. |
 
 ### Chat helpers
 

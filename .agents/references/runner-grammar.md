@@ -100,9 +100,9 @@ Refusal: `Watch record is missing the repo-edu head`
 <designer-line>  ::= "Designer: "<writer>
 <repair-lines>   ::= <picker-line> NL <picked-line> <unpicked-lines>
 <picker-line>    ::= "Picker: "<writer>
-<picked-line>    ::= "Picked: "<answer>
-<unpicked-lines> ::= (NL "Not picked: "<answer>)*
-<answer>         ::= <n>" "<writer>
+<picked-line>    ::= "Picked: "<design-ref>
+<unpicked-lines> ::= (NL "Not picked: "<design-ref>)*
+<design-ref>     ::= <n>" "<writer>
 <writer>         ::= <tag>" ("<model>" "<effort-name>")"
 <moves>          ::= "## Moves" BLANK <move>(BLANK <move>)*
 <move>           ::= "### "<n>". `"<repo-path>"`"["."] BLANK
@@ -126,12 +126,12 @@ range uses the line numbers of that same content.
 left in the source as `Remaining:`. The remaining count is the source size minus
 the lines moved across all targets, floored at zero.
 
-A designer's own answer names its designer as `Designer:`. A list the picker
-repaired names the picker as `Picker:` instead and the answer it repaired as
-`Picked:`, with that answer's number and its writer. A list the picker wrote
-then gives one `Not picked:` line in the same form for each judged answer the
-picker did not pick, in number order. A repair of the only judged answer has no
-such line. An answer picked unchanged keeps its text, so it stays in the
+A designer's own design names its designer as `Designer:`. A list the picker
+repaired names the picker as `Picker:` instead and the design it repaired as
+`Picked:`, with that design's number and its writer. A list the picker wrote
+then gives one `Not picked:` line in the same form for each judged design the
+picker did not pick, in number order. A repair of the only judged design has no
+such line. A design picked unchanged keeps its text, so it stays in the
 designer's form.
 
 Each move names one target file and the ranges of complete top-level statements
@@ -145,9 +145,9 @@ target `Size:` count moved range lines only, without generated imports or
 formatting changes.
 
 The no-split form gives `Designer:` or `Picker:` (for the picker's own no-split
-answer) and no `Remaining:` line. The picker's own no-split answer picks none,
+design) and no `Remaining:` line. The picker's own no-split design picks none,
 so it has no `Picked:` line and gives a `Not picked:` line for every judged
-answer. The form gives the
+design. The form gives the
 result `fine` when the file should stay whole or `needs-plan` when its division
 needs a plan. The reason follows the result on the same line.
 
@@ -370,7 +370,7 @@ Result: skipped. Another run changed the file.
 ```text
 <split-result-line> ::= "SPLIT RESULT: "<split-result>
 <split-result>      ::= {"result":<result-word>,"hash":<hash-string>,"message":<message-string>}
-<result-word>       ::= "made" | "answers-saved" | "designed" | "fine" | "needs-plan" | "skipped" | "checks-failed"
+<result-word>       ::= "made" | "designs-saved" | "designed" | "fine" | "needs-plan" | "skipped" | "checks-failed"
 <hash-string>       ::= a JSON string containing a <blob-hash>
 <message-string>    ::= a JSON string containing non-whitespace text
 ```
@@ -379,7 +379,7 @@ A split call that finishes prints one split result line last. The JSON object
 has exactly the three fields shown.
 
 1. `made`: the split was made and committed.
-2. `answers-saved`: the designers' answers were saved. The message gives the pick command.
+2. `designs-saved`: the designs were saved. The message gives the pick command.
 3. `designed`: the chosen move list was committed. The message names its path.
 4. `fine`: no split, because the file should stay whole.
 5. `needs-plan`: no split, because the file needs a plan.
@@ -405,10 +405,10 @@ SPLIT RESULT: {"result":"made","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
 SPLIT RESULT: {"result":"designed","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad","message":"/plan/splits/packages/domain/src/roster.01.mv.md"}
 ```
 
-#### `split-result/answers-saved` — parsed
+#### `split-result/designs-saved` — parsed
 
 ```text
-SPLIT RESULT: {"result":"answers-saved","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad","message":"pnpm audit-round split pick packages/domain/src/roster.ts 1 2"}
+SPLIT RESULT: {"result":"designs-saved","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad","message":"pnpm audit-round split pick packages/domain/src/roster.ts 1 2"}
 ```
 
 #### `split-result/checks-failed` — parsed
@@ -419,7 +419,7 @@ SPLIT RESULT: {"result":"checks-failed","hash":"3b18e512dba79e4c8300dd08aeb37f8e
 
 #### `split-result/unknown-result` — refused
 
-Refusal: `Expected made, answers-saved, designed, fine, needs-plan, skipped or checks-failed`
+Refusal: `Expected made, designs-saved, designed, fine, needs-plan, skipped or checks-failed`
 
 ```text
 SPLIT RESULT: {"result":"split","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad","message":"The split was made."}

@@ -27,9 +27,9 @@ import type {
   RoundSettings,
 } from "./settings.js"
 import type {
-  DesignAnswer,
-  PickAnswer,
+  DesignResult,
   PickCandidate,
+  PickResult,
 } from "./split-result-schema.js"
 import type { Repository, Tag } from "./subject.js"
 import type {
@@ -636,7 +636,7 @@ type PhaseArguments = {
     readonly arguments: readonly [
       source: string,
       hash: string,
-      answers: readonly PickCandidate[],
+      designs: readonly PickCandidate[],
     ]
     readonly sessionId: null
   }
@@ -827,8 +827,8 @@ export type PhaseControlResult<P extends Phase = Phase> =
   | PhaseControlResults[P]
 
 type PhaseResults = {
-  pick: ReportResult & { readonly pick: PickAnswer }
-  design: ReportResult & { readonly design: DesignAnswer }
+  pick: ReportResult & { readonly pick: PickResult }
+  design: ReportResult & { readonly design: DesignResult }
   audit: ReportResult & { readonly report: AuditReport }
   vet: ReportResult & { readonly reviews: readonly FindingReview[] }
   rebut: ReportResult & { readonly answers: readonly FindingRebuttal[] }

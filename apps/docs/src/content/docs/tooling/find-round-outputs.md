@@ -108,9 +108,9 @@ nothing and commits nothing.
 | File | What to open it for |
 | --- | --- |
 | `<label>-split.log` | The log of split calls on this source file. |
-| `<label>-design-<n>.<tag>.md` | The numbered answer. To choose a designer's answer yourself, pass its path to `split apply`. |
-| `<label>-pick-<n>.<tag>.md` | The answers judged, the picker's reasons and any repairs. Report numbers count separately from answer numbers. |
-| `<label>-designs.json` | The writer of each numbered answer and each designer's position and density. |
+| `<label>-design-<n>.<tag>.md` | The numbered design. To choose a design yourself, pass its path to `split apply`. |
+| `<label>-pick-<n>.<tag>.md` | The designs judged, the picker's reasons and any repairs. Report numbers count separately from design numbers. |
+| `<label>-designs.json` | The writer of each numbered design and each designer's position and density. |
 | `../plan-evidence/splits/records.json` | Shared record file beside the label folders. Holds each judged source file's latest split result (`made`, `fine`, `needs-plan` or `checks-failed`), line count and message. |
 
 Per-file outputs stay in `../plan-evidence/splits/<label>/` and

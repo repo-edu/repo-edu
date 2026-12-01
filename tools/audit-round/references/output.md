@@ -64,7 +64,7 @@ The output holds its round mark. `start` returns a recorder for one assistant in
 name identifies its slot. In two phases the slot name also identifies the session.
 
 - `vet <tag>` uses the vetter's tag from its vet report's filename.
-- `design <n>` uses the designer's position in this call, starting at 1. Saved answer numbers
+- `design <n>` uses the designer's position in this call, starting at 1. Saved design numbers
   continue across calls.
 
 A vetter's or designer's status stamps and tool lines carry that session's slot name. The runner

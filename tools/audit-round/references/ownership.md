@@ -38,7 +38,7 @@
 | `contract-main.ts`, `contract.ts` | The contract command's entry and the assistant contract recorder | [Contract recorder](commands.md#contract-recorder) |
 | `move-list.ts`, `split-result.ts` | Readers and writers for the move list and the split command's result line | [Move list](../../../.agents/references/runner-grammar.md#move-list), [Split result](../../../.agents/references/runner-grammar.md#split-result) |
 | `split-result-schema.ts` | The design and pick schemas and the pick report writer | [split](commands.md#split) |
-| `split-answers.ts`, `split-design.ts` | Saved answers and their writers, parallel design and the pick | [Round files](targets-and-files.md#round-files), [split](commands.md#split) |
+| `split-saved-designs.ts`, `split-design.ts` | Saved designs and their writers, parallel design and the pick | [Round files](targets-and-files.md#round-files), [split](commands.md#split) |
 | `split-records.ts` | The shared split record file's schema, reader and atomic writer | [Round files](targets-and-files.md#round-files), [split](commands.md#split) |
 | `split-due.ts` | The due-file listing from the architecture check's source inventory and its formatter | [split](commands.md#split) |
 | `split.ts`, `split-attempt.ts`, `split-output.ts` | One split call: the read of the file's move list, the shared line-count function, the split lock, the attempt in a child process, the write, the checks, the commit or restore, the split record write and the design selection and log | [split](commands.md#split), [Phase routing](../CLAUDE.md#phase-routing) |

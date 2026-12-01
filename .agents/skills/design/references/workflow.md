@@ -12,10 +12,10 @@ The header's files are part of this workflow. Paths are relative to this file.
 The runner supplies them whole. Read each file once. Apply the `simple`
 requirement to the whole session and skip its confirm-and-wait step.
 
-A design session reads one source file whole and gives one of three answers:
-the file is fine, the file needs a plan, or a move list. It changes no code and
+A design session reads one source file whole and gives one design of three
+kinds: the file is fine, the file needs a plan, or a move list. It changes no code and
 writes no file. Other listed designers read the same source independently. The
-runner saves each answer. Move trials and any picker session belong to the
+runner saves each design. Move trials and any picker session belong to the
 pick stage.
 
 The phase arguments are exactly:
@@ -25,7 +25,7 @@ The phase arguments are exactly:
    session started
 3. this designer's density, `normal` or `coarse`
 
-The runner writes each saved answer as Markdown. The statement move tool's
+The runner writes each saved design as Markdown. The statement move tool's
 [documentation](../../../../tools/statement-move/CLAUDE.md) owns which ranges a
 move admits and how the tool carries out a whole list.
 
@@ -48,13 +48,13 @@ unopened. It costs reading when one change needs several files and the reader
 must find them and follow the names between them. Judge both costs by the
 responsibilities in the source.
 
-Size made the file a candidate, but size never decides the answer. A large file
+Size made the file a candidate, but size never decides the design. A large file
 that holds one responsibility is fine. No line count, metric or other
-mechanical rule decides any of the three answers.
+mechanical rule decides the kind of design.
 
-## Choose the answer
+## Choose the design
 
-Give exactly one answer:
+Give exactly one design:
 
 1. **The file is fine.** Your judgement on the three questions is that it
    should stay whole.
@@ -93,7 +93,7 @@ Write the moves under these rules:
 
 ### Targets
 
-Every target joins the source's primary area. Return that area's ID in the answer.
+Every target joins the source's primary area. Return that area's ID in the design.
 
 The area model decides each file's area from its path alone. Each partition
 area has member patterns, and some also have `exclude` patterns. Each pattern
@@ -106,14 +106,14 @@ match files by exact name or by name prefix, so a path without that name or
 prefix lands in another area or in none. When no path fits a target, the file
 needs a plan, because a split that needs a new area needs a plan.
 
-## Return the answer
+## Return the design
 
-Return the answer in the supplied schema with the primary area ID and one of
+Return the design in the supplied schema with the primary area ID and one of
 these results.
 
 1. A move list gives each target, its responsibility and its inclusive line
    ranges in execution order.
-2. An answer of `fine` or `needs-plan` gives its reason on one line.
+2. A `fine` or `needs-plan` design gives its reason on one line.
 
 The runner writes the source path, hash and line count from the source snapshot.
 
@@ -123,4 +123,4 @@ Commit nothing.
 
 End under the shared round protocol's
 [Runner result](../../../references/round-protocol.md#runner-result): `finished`
-when the answer is complete, and `failed` with a short reason when it is not.
+when the design is complete, and `failed` with a short reason when it is not.

@@ -27,21 +27,21 @@ import {
   type SplitCall,
   type SplitDependencies,
 } from "./split.js"
-import type { Writer } from "./split-answers.js"
 import { attemptMoveList } from "./split-attempt.js"
-import type { SessionAnswer } from "./split-design.js"
+import type { SessionResult } from "./split-design.js"
 import { type SplitResult, splitResultLine } from "./split-result.js"
+import type { Writer } from "./split-saved-designs.js"
 
 export type SplitStageOutcome =
   | { readonly code: 1; readonly status: "failed" }
-  | { readonly code: 0; readonly status: "answers-saved" }
+  | { readonly code: 0; readonly status: "designs-saved" }
   | {
       readonly code: 0
       readonly status: "result"
       readonly result: SplitResult
     }
 
-/** A call on a named answer has no assistant phases or release lookups. */
+/** A call on a named design has no assistant phases or release lookups. */
 export async function splitStage(
   context: ExecutionContext,
   call: SplitCall,
@@ -108,7 +108,7 @@ export async function splitStage(
   )
   const invoke = async <P extends "design" | "pick">(
     input: PhaseInput<P>,
-  ): Promise<SessionAnswer<P>> => {
+  ): Promise<SessionResult<P>> => {
     let writer: Writer | undefined
     const recorder = observedOutput(output.phase, (feedback) => {
       if (feedback.type !== "model") return
@@ -157,12 +157,12 @@ export async function splitStage(
                     }),
                 }
               }),
-              pick: (hash, answers) =>
+              pick: (hash, designs) =>
                 invoke({
                   ...session,
                   ...picker,
                   phase: "pick",
-                  arguments: [source, hash, answers],
+                  arguments: [source, hash, designs],
                   sessionId: null,
                 }),
             },
@@ -188,24 +188,24 @@ export async function splitStage(
       )
       return { code: 1, status: "failed" }
     }
-    if (outcome.status === "answers-saved") {
-      const paths = outcome.answers.map(({ record }) =>
+    if (outcome.status === "designs-saved") {
+      const paths = outcome.designs.map(({ record }) =>
         join(folder, designFilename(label, record.number, record.tag)),
       )
       const message = pickCommand(
-        outcome.answers.map(({ record }) => record.number),
+        outcome.designs.map(({ record }) => record.number),
       )
       await output.message(
-        `Answers saved:\n${paths.join("\n")}\nPick: ${message}`,
+        `Designs saved:\n${paths.join("\n")}\nPick: ${message}`,
       )
       await output.message(
         splitResultLine({
-          result: "answers-saved",
+          result: "designs-saved",
           hash: outcome.hash,
           message,
         }),
       )
-      return { code: 0, status: "answers-saved" }
+      return { code: 0, status: "designs-saved" }
     }
     if (outcome.result.result === "designed")
       await output.message(

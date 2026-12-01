@@ -22,8 +22,8 @@ export type MoveListWriter = {
   readonly effort: Effort
 }
 
-/** One answer the picker judged: its number and its writer. */
-export type JudgedAnswer = {
+/** One design the picker judged: its number and its writer. */
+export type JudgedDesign = {
   readonly number: number
   readonly writer: MoveListWriter
 }
@@ -37,25 +37,25 @@ type Opening = {
   readonly area: string
 }
 
-/** A designer's own answer names only its designer. */
+/** A designer's own design names only its designer. */
 type DesignerWritten = {
   readonly designer: MoveListWriter
   readonly picker?: never
   readonly picked?: never
   readonly notPicked?: never
 }
-/** A list the picker wrote names the picker and the judged answers it passed over. */
+/** A list the picker wrote names the picker and the judged designs it passed over. */
 type PickerWritten = {
   readonly designer?: never
   readonly picker: MoveListWriter
-  readonly notPicked: readonly JudgedAnswer[]
+  readonly notPicked: readonly JudgedDesign[]
 }
 
 /**
  * A move list as the runner grammar's Move list form holds it: the source it
  * divides and either its moves, in the order the statement move tool carries
  * them out, or the result it records instead. A picker's moves repair the
- * answer it picked, and its no-split answer picks none.
+ * design it picked, and its no-split result picks none.
  */
 export type MoveList = Opening &
   (
@@ -64,7 +64,7 @@ export type MoveList = Opening &
         readonly moves: readonly ListedMove[]
       } & (
         | DesignerWritten
-        | (PickerWritten & { readonly picked: JudgedAnswer })
+        | (PickerWritten & { readonly picked: JudgedDesign })
       ))
     | ({
         readonly kind: "no-split"
@@ -83,7 +83,7 @@ const moveHeading = /^### (\S+)\. `([^`]+)`\.?$/
 const rangePattern = /^([1-9]\d*)(?:-([1-9]\d*))?$/
 const writerPattern =
   /^([a-z]{3}) \(([A-Za-z0-9][^\s)]*) (low|medium|high|xhigh)\)$/
-const answerPattern = /^([1-9]\d*) (.+)$/
+const judgedDesignPattern = /^([1-9]\d*) (.+)$/
 
 function parseWriter(text: string): MoveListWriter | null {
   const match = writerPattern.exec(text)
@@ -108,36 +108,36 @@ function readWriter(
   return writer
 }
 
-/** Read one line that names a judged answer by its number and its writer. */
-function readAnswer(
+/** Read one line that names a judged design by its number and its writer. */
+function readJudgedDesign(
   line: string | undefined,
   label: "Picked" | "Not picked",
-): JudgedAnswer {
+): JudgedDesign {
   const prefix = `${label}: `
   const match = line?.startsWith(prefix)
-    ? answerPattern.exec(line.slice(prefix.length))
+    ? judgedDesignPattern.exec(line.slice(prefix.length))
     : null
   const writer = match === null ? null : parseWriter(match[2])
   if (match === null || writer === null)
     throw new Error(
-      `Move list ${label}: line must name an answer number and tag (model effort)`,
+      `Move list ${label}: line must name a design number and tag (model effort)`,
     )
   return { number: Number(match[1]), writer }
 }
 
-function readUnpicked(lines: readonly string[]): JudgedAnswer[] {
-  return lines.map((line) => readAnswer(line, "Not picked"))
+function readUnpicked(lines: readonly string[]): JudgedDesign[] {
+  return lines.map((line) => readJudgedDesign(line, "Not picked"))
 }
 
 function formatWriter({ tag, model, effort }: MoveListWriter): string {
   return `${tag} (${model} ${effort})`
 }
 
-function formatAnswer({ number, writer }: JudgedAnswer): string {
+function formatJudgedDesign({ number, writer }: JudgedDesign): string {
   return `${number} ${formatWriter(writer)}`
 }
 
-/** The lines that name the list's writer and, for a picker, the answers it judged. */
+/** The lines that name the list's writer and, for a picker, the designs it judged. */
 function writerLines(list: MoveList): string[] {
   if (list.picker === undefined)
     return [`Designer: ${formatWriter(list.designer)}`]
@@ -145,8 +145,10 @@ function writerLines(list: MoveList): string[] {
     `Picker: ${formatWriter(list.picker)}`,
     ...(list.picked === undefined
       ? []
-      : [`Picked: ${formatAnswer(list.picked)}`]),
-    ...list.notPicked.map((answer) => `Not picked: ${formatAnswer(answer)}`),
+      : [`Picked: ${formatJudgedDesign(list.picked)}`]),
+    ...list.notPicked.map(
+      (design) => `Not picked: ${formatJudgedDesign(design)}`,
+    ),
   ]
 }
 
@@ -303,7 +305,7 @@ export function readMoveList(text: string): MoveList {
         ...named,
         kind: "moves",
         picker: readWriter(writers[0], "Picker"),
-        picked: readAnswer(writers.at(1), "Picked"),
+        picked: readJudgedDesign(writers.at(1), "Picked"),
         notPicked: readUnpicked(writers.slice(2)),
         moves: readMoves(rest),
       }
@@ -339,7 +341,7 @@ export function readMoveList(text: string): MoveList {
   )
 }
 
-/** Write the Move list form shared by saved answers and committed lists. */
+/** Write the Move list form shared by saved designs and committed lists. */
 export function moveListText(list: MoveList, size: number): string {
   if (!pathPattern.test(list.source))
     throw new Error("Move list Source: line must name one path in backticks")

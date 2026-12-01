@@ -11,7 +11,7 @@ import {
   listDueSplitFiles,
 } from "../split-due.js"
 import { readSplitRecords, writeSplitRecords } from "../split-records.js"
-import type { DesignAnswer, PickAnswer } from "../split-result-schema.js"
+import type { DesignResult, PickResult } from "../split-result-schema.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import { evidencePending, evidenceSubjects, phaseStream } from "./helpers.js"
 import { roundFixture } from "./round-fixture.js"
@@ -22,7 +22,7 @@ function linesOf(count: number, prefix = "export const v"): string {
   )
 }
 
-function moveAnswer(target: string, responsibility = "Holds moved lines.") {
+function moveDesign(target: string, responsibility = "Holds moved lines.") {
   return {
     area: "pkg-demo",
     kind: "moves" as const,
@@ -30,7 +30,7 @@ function moveAnswer(target: string, responsibility = "Holds moved lines.") {
   }
 }
 
-function noSplitAnswer(
+function noSplitDesign(
   result: "fine" | "needs-plan",
   reason = "The file holds one responsibility.",
 ) {
@@ -42,7 +42,7 @@ function noSplitAnswer(
   }
 }
 
-function picked(number: number): PickAnswer {
+function picked(number: number): PickResult {
   return {
     reason: "The choice follows the source.",
     repairs: [],
@@ -52,7 +52,7 @@ function picked(number: number): PickAnswer {
   }
 }
 
-function completed(result: DesignAnswer | PickAnswer) {
+function completed(result: DesignResult | PickResult) {
   return { status: "finished", reason: null, result }
 }
 
@@ -299,17 +299,17 @@ test("split run next takes the asked count, ends early when none remain and star
         streams: [
           await phaseStream(
             "claude",
-            completed(noSplitAnswer("fine", "First is fine.")),
+            completed(noSplitDesign("fine", "First is fine.")),
             "design-first",
           ),
           await phaseStream(
             "claude",
-            completed(noSplitAnswer("fine", "Second is fine.")),
+            completed(noSplitDesign("fine", "Second is fine.")),
             "design-second",
           ),
           await phaseStream(
             "claude",
-            completed(noSplitAnswer("fine", "Third is fine.")),
+            completed(noSplitDesign("fine", "Third is fine.")),
             "design-third",
           ),
         ],
@@ -377,27 +377,27 @@ test("split run next continues after skipped, made, fine and needs-plan without 
         streams: [
           await phaseStream(
             "claude",
-            completed(moveAnswer(skippedTarget, "Moves part of f1.")),
+            completed(moveDesign(skippedTarget, "Moves part of f1.")),
             "design-f1",
           ),
           await phaseStream(
             "claude",
-            completed(moveAnswer(madeTarget, "Moves part of f2.")),
+            completed(moveDesign(madeTarget, "Moves part of f2.")),
             "design-f2",
           ),
           await phaseStream(
             "claude",
-            completed(noSplitAnswer("fine", "F3 holds one responsibility.")),
+            completed(noSplitDesign("fine", "F3 holds one responsibility.")),
             "design-f3",
           ),
           await phaseStream(
             "claude",
-            completed(noSplitAnswer("needs-plan", "F4 needs a refactor plan.")),
+            completed(noSplitDesign("needs-plan", "F4 needs a refactor plan.")),
             "design-f4",
           ),
           await phaseStream(
             "claude",
-            completed(noSplitAnswer("fine", "F5 holds one responsibility.")),
+            completed(noSplitDesign("fine", "F5 holds one responsibility.")),
             "design-f5",
           ),
         ],
@@ -489,7 +489,7 @@ test("split run next stops after checks-failed and after a failed session", asyn
         streams: [
           await phaseStream(
             "claude",
-            completed(moveAnswer(firstTarget)),
+            completed(moveDesign(firstTarget)),
             "design-first",
           ),
         ],
@@ -590,7 +590,7 @@ test("split design next designs the biggest due file and leaves it due", async (
       design: {
         stream: await phaseStream(
           "claude",
-          completed(noSplitAnswer("fine", "Keep whole.")),
+          completed(noSplitDesign("fine", "Keep whole.")),
           "design-next",
         ),
       },
@@ -600,11 +600,11 @@ test("split design next designs the biggest due file and leaves it due", async (
   assert.equal(await command(["design", "next"]), 0, f.errors.join("\n"))
   assert.match(
     f.visible.at(-1) ?? "",
-    /"result":"answers-saved".*"message":"pnpm audit-round split pick packages\/demo\/src\/big\.ts 1"/,
+    /"result":"designs-saved".*"message":"pnpm audit-round split pick packages\/demo\/src\/big\.ts 1"/,
   )
   assert.deepEqual(await readSplitRecords(f.evidenceRoot), {})
 
-  // big.ts is still the biggest due file, so a second split design next adds answer 2 to it.
+  // big.ts is still the biggest due file, so a second split design next adds design 2 to it.
   assert.equal(await command(["print-next"]), 0, f.errors.join("\n"))
   assert.match(
     f.visible.at(-1) ?? "",
@@ -614,7 +614,7 @@ test("split design next designs the biggest due file and leaves it due", async (
   assert.equal(await command(["design", "next"]), 0, f.errors.join("\n"))
   assert.match(
     f.visible.at(-1) ?? "",
-    /"result":"answers-saved".*"message":"pnpm audit-round split pick packages\/demo\/src\/big\.ts 2"/,
+    /"result":"designs-saved".*"message":"pnpm audit-round split pick packages\/demo\/src\/big\.ts 2"/,
   )
   const folder = splitFolder(f.evidenceRoot, splitLabel(big))
   const designFiles = (await readdir(folder))
@@ -630,7 +630,7 @@ test("split help and runner usage name all seven split forms and explain due rul
     "split run next [n]",
     "split design <source>",
     "split design next",
-    "split pick <source> <answer>...",
+    "split pick <source> <design>...",
     "split apply <move list>",
     "split print-next [n]",
   ]
@@ -642,7 +642,41 @@ test("split help and runner usage name all seven split forms and explain due rul
   assert.ok(splitHelp.includes("split.growthBound"), splitHelp)
   assert.ok(splitHelp.includes("plan-evidence/splits/records.json"), splitHelp)
   assert.match(splitHelp, /two calls at once.*repeat each other's work/s)
-  assert.match(splitHelp, /always design/s)
+  assert.match(splitHelp, /always make fresh designs/s)
+  assert.doesNotMatch(splitHelp, /Commands:/)
+
+  // Each form's own help names only its forms and takes options after its name.
+  // Commander writes the built-in help and the forms text separately.
+  const formHelp = async (name: string) => {
+    const before = f.visible.length
+    assert.equal(await command([name, "--help"]), 0, f.errors.join("\n"))
+    return f.visible.slice(before).join("\n")
+  }
+  const applyHelp = await formHelp("apply")
+  assert.ok(
+    applyHelp.startsWith(
+      "Usage: audit-round split apply [options] <move list>\n\n",
+    ),
+    applyHelp,
+  )
+  assert.match(applyHelp, /-v, --verbose/)
+  assert.deepEqual(
+    forms.filter((form) => applyHelp.includes(form)),
+    ["split apply <move list>"],
+  )
+  assert.doesNotMatch(applyHelp, /Due files and records/)
+  const runHelp = await formHelp("run")
+  assert.ok(
+    runHelp.startsWith(
+      "Usage: audit-round split run [options] <source>\n       audit-round split run [options] next [n]\n\n",
+    ),
+    runHelp,
+  )
+  assert.deepEqual(
+    forms.filter((form) => runHelp.includes(form)),
+    ["split run <source>", "split run next [n]"],
+  )
+  assert.doesNotMatch(await formHelp("print-next"), /--verbose/)
 
   assert.equal(
     await runCommand(["--help"], f.runtime, f.options),
@@ -651,13 +685,13 @@ test("split help and runner usage name all seven split forms and explain due rul
   )
   const rootHelp = f.visible.at(-1) ?? ""
   for (const form of [
-    "run <source>",
-    "run next [n]",
-    "design <source>",
-    "design next",
-    "pick <source> <answer>...",
-    "apply <move list>",
-    "print-next [n]",
+    "split run [options] <source>",
+    "split run [options] next [n]",
+    "split design [options] <source>",
+    "split design [options] next",
+    "split pick [options] <source> <design>...",
+    "split apply [options] <move list>",
+    "split print-next [n]",
   ])
     assert.ok(rootHelp.includes(form), form)
 })

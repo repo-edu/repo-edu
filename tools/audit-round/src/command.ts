@@ -141,11 +141,11 @@ import { RunClock } from "./run-clock.js"
 import { claimRound } from "./run-files.js"
 import { type Auditor, type RoundSettings, readSettings } from "./settings.js"
 import type { SplitCall, SplitDependencies } from "./split.js"
-import { namedAnswer } from "./split-answers.js"
 import { formatDueSplitFiles, listDueSplitFiles } from "./split-due.js"
 import { splitStage } from "./split-output.js"
 import { splitRecordMessage } from "./split-records.js"
 import type { SplitResultWord } from "./split-result.js"
+import { namedDesign } from "./split-saved-designs.js"
 import { prepareAssistants, resolveCacheRoot } from "./startup.js"
 import { parseSubject } from "./subject.js"
 import {
@@ -598,44 +598,88 @@ const roundUsage = `[options]
 const commitRoundUsage = `[options] <commits>
        audit-round round-commits [options] [<commits>] ${planRepositoryPrefix}<commits>`
 
-const splitUsage = `[options] run <source>
-       audit-round split [options] run next [n]
-       audit-round split [options] design <source>
-       audit-round split [options] design next
-       audit-round split [options] pick <source> <answer>...
-       audit-round split [options] apply <move list>
-       audit-round split print-next [n]`
+type SplitFormName = "run" | "design" | "pick" | "apply" | "print-next"
 
-const splitHelp = `
-Forms:
-  split run <source>
-    Design, pick and carry out the chosen moves for one source file.
-    Changes code and commits when moves pass checks.
+/**
+ * The split forms in help order. Each form's text appears in the `split`
+ * overview and in its own subcommand's help.
+ */
+const splitForms: readonly {
+  readonly name: SplitFormName
+  readonly operands: string
+  readonly text: string
+}[] = [
+  {
+    name: "run",
+    operands: "<source>",
+    text: `Design, pick and carry out the chosen moves for one source file.
+Changes code and commits when moves pass checks.`,
+  },
+  {
+    name: "run",
+    operands: "next [n]",
+    text: `Take the n biggest due files one by one (default 1) and run the whole
+split on each. Changes code and commits as splits succeed. Stops on
+checks-failed or a failed session. Ends with one line per file taken, or
+with that split's failure lines after a failed session.`,
+  },
+  {
+    name: "design",
+    operands: "<source>",
+    text: "Run the designers and save numbered designs. Changes no code.",
+  },
+  {
+    name: "design",
+    operands: "next",
+    text: `Design the biggest due file without changing code. Writes no record, so
+the file stays due.`,
+  },
+  {
+    name: "pick",
+    operands: "<source> <design>...",
+    text: `Compare named saved designs and commit the chosen move list in the plan
+repo. Changes no Repo Edu code.`,
+  },
+  {
+    name: "apply",
+    operands: "<move list>",
+    text: `Carry out a committed move list or a saved design without
+starting an assistant. Changes code and commits when moves pass checks.`,
+  },
+  {
+    name: "print-next",
+    operands: "[n]",
+    text: `Print the n biggest due files with their line counts (default 1), or
+report that none is due. Starts no session and writes nothing.`,
+  },
+]
 
-  split run next [n]
-    Take the n biggest due files one by one (default 1) and run the whole
-    split on each. Changes code and commits as splits succeed. Stops on
-    checks-failed or a failed session. Ends with one line per file taken, or
-    with that split's failure lines after a failed session.
+/** A form's usage after its name. Only print-next takes no option. */
+function splitFormOperands(form: (typeof splitForms)[number]): string {
+  return form.name === "print-next"
+    ? form.operands
+    : `[options] ${form.operands}`
+}
 
-  split design <source>
-    Run the designers and save numbered answers. Changes no code.
+/** Usage lines for one command. Commander prints the prefix before the first. */
+function usageLines(prefix: string, lines: readonly string[]): string {
+  return lines.join(`\n       ${prefix} `)
+}
 
-  split design next
-    Design the biggest due file without changing code. Writes no record, so
-    the file stays due.
+const splitUsage = usageLines(
+  "audit-round split",
+  splitForms.map((form) => `${form.name} ${splitFormOperands(form)}`),
+)
 
-  split pick <source> <answer>...
-    Compare named saved answers and commit the chosen move list in the plan
-    repo. Changes no Repo Edu code.
+function splitFormsHelp(forms: typeof splitForms): string {
+  const entries = forms.map(
+    (form) =>
+      `  split ${form.name} ${form.operands}\n${form.text.replace(/^/gm, "    ")}`,
+  )
+  return `\nForms:\n${entries.join("\n\n")}`
+}
 
-  split apply <move list>
-    Carry out a committed move list or a designer's saved answer without
-    starting an assistant. Changes code and commits when moves pass checks.
-
-  split print-next [n]
-    Print the n biggest due files with their line counts (default 1), or
-    report that none is due. Starts no session and writes nothing.
+const splitHelp = `${splitFormsHelp(splitForms)}
 
 Due files and records:
   A source file in apps/, packages/ or tools/ is due when its line count is
@@ -645,14 +689,14 @@ Due files and records:
 
   Calls ending as made, fine, needs-plan or checks-failed write the result,
   line count and message to plan-evidence/splits/records.json. Calls ending
-  as answers-saved, designed or skipped, and failed sessions, write no
+  as designs-saved, designed or skipped, and failed sessions, write no
   record.
 
 Notes:
   Run one split run next call at a time: two calls at once take the same
   due files and repeat each other's work.
 
-  split run <source> and split run next always design fresh answers, even
+  split run <source> and split run next always make fresh designs, even
   when a saved move list for the file waits. Use split apply to carry out a
   waiting list.`
 
@@ -1136,96 +1180,79 @@ Examples (from either checkout):
         invocation = disproveInvocation(stem, target, details, flags)
       },
     )
-  command
+  const split = command
     .command("split")
     .description("Design, pick, apply or list file splits.")
     .usage(splitUsage)
-    .argument("<form>", "run, design, pick, apply or print-next")
-    .argument(
-      "[args...]",
-      "source or next for run/design, source and answer numbers for pick, saved list for apply, or count for print-next",
-    )
-    .option("-v, --verbose", "show tool calls as well as assistant text")
+    // The forms section names every subcommand with its text.
+    .configureHelp({ ...command.configureHelp(), visibleCommands: () => [] })
     .addHelpText("after", splitHelp)
+  const splitForm = (name: SplitFormName) => {
+    const forms = splitForms.filter((form) => form.name === name)
+    return split
+      .command(name)
+      .usage(
+        usageLines(`audit-round split ${name}`, forms.map(splitFormOperands)),
+      )
+      .addHelpText("after", splitFormsHelp(forms))
+  }
+  const verbose = [
+    "-v, --verbose",
+    "show tool calls as well as assistant text",
+  ] as const
+  splitForm("run")
+    .argument("<source>")
+    .argument("[n]")
+    .option(...verbose)
     .action(
-      (
-        first: string,
-        [path, ...answers]: string[],
-        flags: { verbose?: boolean },
-      ) => {
-        if (first === "print-next") {
-          if (answers.length > 0)
-            throw new InvalidArgumentError(
-              "split print-next takes at most one count.",
-            )
-          const count =
-            path === undefined ? 1 : positiveInteger(path, "file count")
-          invocation = { kind: "split-print-next", count }
-        } else if (first === "run") {
-          if (!path)
-            throw new InvalidArgumentError(
-              "Use split run <source> or split run next [n].",
-            )
-          if (path === "next") {
-            if (answers.length > 1)
-              throw new InvalidArgumentError(
-                "split run next takes at most one count.",
-              )
-            const count =
-              answers[0] === undefined
-                ? 1
-                : positiveInteger(answers[0], "file count")
-            invocation = { kind: "split", mode: "run-next", count, ...flags }
-          } else {
-            if (answers.length > 0)
-              throw new InvalidArgumentError(
-                "split run takes one source path, or next with an optional count.",
-              )
-            invocation = { kind: "split", mode: "run", path, ...flags }
-          }
-        } else if (first === "design") {
-          if (!path)
-            throw new InvalidArgumentError(
-              "Use split design <source> or split design next.",
-            )
-          if (path === "next") {
-            if (answers.length > 0)
-              throw new InvalidArgumentError(
-                "split design next takes no further arguments.",
-              )
-            invocation = { kind: "split", mode: "design-next", ...flags }
-          } else {
-            if (answers.length > 0)
-              throw new InvalidArgumentError(
-                "split design takes one source path or next.",
-              )
-            invocation = { kind: "split", mode: "design", path, ...flags }
-          }
-        } else if (first === "pick") {
-          if (!path || answers.length === 0)
-            throw new InvalidArgumentError(
-              "Use split pick <source> <answer>...",
-            )
-          if (path === "next")
-            throw new InvalidArgumentError(
-              "split pick takes a source path, not next.",
-            )
-          const numbers = answers.map((value) =>
-            positiveInteger(value.replace(/^0+(?=\d)/, ""), "answer"),
-          )
-          invocation = { kind: "split", mode: first, path, numbers, ...flags }
-        } else if (first === "apply") {
-          if (!path) throw new InvalidArgumentError("split apply needs a path")
-          if (answers.length > 0)
-            throw new InvalidArgumentError("split apply takes one path")
-          invocation = { kind: "split", mode: first, path, ...flags }
+      (source: string, n: string | undefined, flags: { verbose?: boolean }) => {
+        if (source === "next") {
+          const count = n === undefined ? 1 : positiveInteger(n, "file count")
+          invocation = { kind: "split", mode: "run-next", count, ...flags }
         } else {
-          throw new InvalidArgumentError(
-            `Unknown split form '${first}'. Use split run <source>, split run next [n], split design <source>, split design next, split pick <source> <answer>..., split apply <move list> or split print-next [n].`,
-          )
+          if (n !== undefined)
+            throw new InvalidArgumentError(
+              "split run takes one source path, or next with an optional count.",
+            )
+          invocation = { kind: "split", mode: "run", path: source, ...flags }
         }
       },
     )
+  splitForm("design")
+    .argument("<source>")
+    .option(...verbose)
+    .action((source: string, flags: { verbose?: boolean }) => {
+      invocation =
+        source === "next"
+          ? { kind: "split", mode: "design-next", ...flags }
+          : { kind: "split", mode: "design", path: source, ...flags }
+    })
+  splitForm("pick")
+    .argument("<source>")
+    .argument("<design...>")
+    .option(...verbose)
+    .action((path: string, designs: string[], flags: { verbose?: boolean }) => {
+      if (path === "next")
+        throw new InvalidArgumentError(
+          "split pick takes a source path, not next.",
+        )
+      const numbers = designs.map((value) =>
+        positiveInteger(value.replace(/^0+(?=\d)/, ""), "design"),
+      )
+      invocation = { kind: "split", mode: "pick", path, numbers, ...flags }
+    })
+  splitForm("apply")
+    .argument("<move list>")
+    .option(...verbose)
+    .action((path: string, flags: { verbose?: boolean }) => {
+      invocation = { kind: "split", mode: "apply", path, ...flags }
+    })
+  splitForm("print-next")
+    .argument("[n]")
+    .action((n: string | undefined) => {
+      const count = n === undefined ? 1 : positiveInteger(n, "file count")
+      invocation = { kind: "split-print-next", count }
+    })
   command
     .command("plan")
     .description(
@@ -1747,7 +1774,7 @@ export async function runCommand(
       const { mode, path } = invocation
       let call: SplitCall
       if (mode === "apply") {
-        call = { mode, named: await namedAnswer(context, runtime.cwd, path) }
+        call = { mode, named: await namedDesign(context, runtime.cwd, path) }
       } else {
         const source = await splitSource(context.repoEduRoot, path)
         call =

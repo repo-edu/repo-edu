@@ -7,12 +7,6 @@ import type { ExecutionContext } from "./context.js"
 import { commitOnly, type LifecycleCommit } from "./lifecycle.js"
 import type { PhaseFailure } from "./phase.js"
 import { splitFolder, splitLabel } from "./round-paths.js"
-import {
-  type Answer,
-  loadAnswers,
-  type NamedAnswer,
-  savedAnswer,
-} from "./split-answers.js"
 import type { AttemptFile, AttemptReply } from "./split-attempt.js"
 import {
   type Choice,
@@ -29,19 +23,29 @@ import {
   writeSplitRecords,
 } from "./split-records.js"
 import type { SplitResult, SplitResultWord } from "./split-result.js"
+import {
+  loadDesigns,
+  type NamedDesign,
+  type NumberedDesign,
+  savedDesign,
+} from "./split-saved-designs.js"
 import { parseSubject } from "./subject.js"
 import { committedListPath, numberedListPath } from "./target.js"
 
 export type SplitCall =
   | { mode: "run" | "design"; source: string }
   | { mode: "pick"; source: string; numbers: readonly number[] }
-  | { mode: "apply"; named: NamedAnswer }
+  | { mode: "apply"; named: NamedDesign }
 export type SplitRequest =
   | Extract<SplitCall, { mode: "apply" }>
   | (Exclude<SplitCall, { mode: "apply" }> & { sessions: SplitSessions })
 type SplitOutcome =
   | { status: "result"; result: SplitResult }
-  | { status: "answers-saved"; hash: string; answers: readonly Answer[] }
+  | {
+      status: "designs-saved"
+      hash: string
+      designs: readonly NumberedDesign[]
+    }
   | (PhaseFailure & { pickNumbers?: readonly number[] })
 export type CheckFailure = { readonly command: string; readonly output: string }
 export type SplitDependencies = {
@@ -217,17 +221,17 @@ async function publish(
   if (old && old !== path) await rm(join(context.planRoot, old))
   const label = splitLabel(source)
   const subject = pick
-    ? `${label}/design ${pick.writer.tag}: pick answer ${selected.record.number} for ${source}`
-    : `${label}/choose: choose answer ${selected.record.number} for ${source}`
+    ? `${label}/design ${pick.writer.tag}: pick design ${selected.record.number} for ${source}`
+    : `${label}/choose: choose design ${selected.record.number} for ${source}`
   parseSubject(subject, "plan")
   const body = pick
     ? [
         `${pick.writer.model} ${pick.writer.effort}`,
         "",
-        `- Selected from answer ${pick.original}.`,
-        ...pick.designers.map(
+        `- Selected from design ${pick.original}.`,
+        ...pick.judged.map(
           ({ record }) =>
-            `- Answer ${record.number} ran on ${record.model} ${record.effort}.`,
+            `- Design ${record.number} ran on ${record.model} ${record.effort}.`,
         ),
       ].join("\n")
     : undefined
@@ -286,11 +290,11 @@ export async function runSplit(
   let choice: Choice
   if (request.mode === "apply") {
     if (snapshot.hash !== hash) return stale()
-    choice = { selected: await savedAnswer(folder, label, request.named) }
+    choice = { selected: await savedDesign(folder, label, request.named) }
   } else {
     const designed =
       request.mode === "pick"
-        ? { answers: await loadAnswers(folder, source, request.numbers) }
+        ? { designs: await loadDesigns(folder, source, request.numbers) }
         : await designSplit(
             snapshot,
             folder,
@@ -298,20 +302,20 @@ export async function runSplit(
             dependencies.showReport,
           )
     if ("status" in designed) return designed
-    const { answers } = designed
+    const { designs } = designed
     if (request.mode === "design")
-      return { status: "answers-saved", hash, answers }
-    const outdated = answers.find(({ list }) => list.hash !== hash)
+      return { status: "designs-saved", hash, designs }
+    const outdated = designs.find(({ list }) => list.hash !== hash)
     if (outdated) return stale(outdated.list.hash)
     const outcome = await pickSplit(
       snapshot,
       folder,
-      answers,
+      designs,
       request.sessions.pick,
-      (answers) =>
+      (designs) =>
         withSplitLock(repoEduRoot, async () => {
           const replies: (TrialFailure | null)[] = []
-          for (const { list } of answers) {
+          for (const { list } of designs) {
             const trial =
               list.kind === "moves" ? await dependencies.attempt(list) : null
             replies.push(trial?.outcome === "clean" ? null : trial)
@@ -323,7 +327,7 @@ export async function runSplit(
     if ("status" in outcome)
       return {
         ...outcome,
-        pickNumbers: answers.map(({ record }) => record.number),
+        pickNumbers: designs.map(({ record }) => record.number),
       }
     if ("result" in outcome)
       return outcome.result === "needs-plan"
@@ -453,7 +457,7 @@ export async function runSplit(
 
 async function commitSplit(
   context: ExecutionContext,
-  selected: Answer,
+  selected: NumberedDesign,
   list: Moves,
   paths: readonly string[],
 ): Promise<LifecycleCommit> {
