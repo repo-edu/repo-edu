@@ -614,8 +614,9 @@ Forms:
 
   split run next [n]
     Take the n biggest due files one by one (default 1) and run the whole
-    split on each. Changes code and commits as splits succeed; stops on
-    checks-failed or a failed session and ends with one line per file taken.
+    split on each. Changes code and commits as splits succeed. Stops on
+    checks-failed or a failed session. Ends with one line per file taken, or
+    with that split's failure lines after a failed session.
 
   split design <source>
     Run the designers and save numbered answers. Changes no code.
