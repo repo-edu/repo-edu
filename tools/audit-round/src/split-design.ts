@@ -1,6 +1,10 @@
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import type { MoveList, MoveListWriter } from "./move-list.js"
+import {
+  type MoveList,
+  type MoveListWriter,
+  moveListText,
+} from "./move-list.js"
 import type { PhaseFailure, PhaseInput, PhaseResult } from "./phase.js"
 import { designFilename, pickFilename } from "./round-paths.js"
 import type { Density } from "./settings.js"
@@ -43,42 +47,50 @@ function moveListWriter(writer: Writer): MoveListWriter {
   return { tag: writer.tag, model: writer.model, effort: writer.effort }
 }
 
-/** Number in settings order and retain every design that finished. */
+/**
+ * Number in designer order and retain every design that finished. The call
+ * takes its numbers when it saves, after every designer has ended, and
+ * `exclusive` runs that save under the split lock. A pick that saves a design
+ * of the same source while the designers run therefore keeps its own number.
+ */
 export async function designSplit(
   snapshot: SourceSnapshot,
   folder: string,
   designers: SplitSessions["designers"],
+  exclusive: <T>(save: () => Promise<T>) => Promise<T>,
   showReport: (text: string) => void,
 ): Promise<{ designs: readonly NumberedDesign[] } | PhaseFailure> {
   const { source, hash, size } = snapshot
-  const first = await nextSplitNumber(folder, "design")
   const results = await Promise.allSettled(
     designers.map(async (designer, index) => {
-      const number = first + index
       const outcome = await designer.run(hash)
       if (outcome.status === "failed") return outcome
       try {
-        return numberedDesign(
-          {
-            ...outcome.design,
-            source,
-            hash,
-            designer: moveListWriter(outcome.writer),
-          },
-          size,
-          {
-            ...outcome.writer,
-            number,
-            designer: index + 1,
-            density: designer.density,
-          },
-        )
+        const list: MoveList = {
+          ...outcome.design,
+          source,
+          hash,
+          designer: moveListWriter(outcome.writer),
+        }
+        return {
+          index,
+          list,
+          text: moveListText(list, size),
+          writer: outcome.writer,
+          density: designer.density,
+        }
       } catch (error) {
         return invalidResult(outcome.sessionId, error)
       }
     }),
   )
-  const designs: NumberedDesign[] = []
+  const drafts: {
+    readonly index: number
+    readonly list: MoveList
+    readonly text: string
+    readonly writer: Writer
+    readonly density: Density
+  }[] = []
   let failure: PhaseFailure | undefined
   for (const result of results) {
     if (result.status === "rejected")
@@ -88,9 +100,25 @@ export async function designSplit(
         sessionId: null,
       }
     else if ("status" in result.value) failure ??= result.value
-    else designs.push(result.value)
+    else drafts.push(result.value)
   }
-  await saveDesigns(folder, designs)
+  const designs = await exclusive(async () => {
+    const first = await nextSplitNumber(folder, "design")
+    const numbered: NumberedDesign[] = drafts.map(
+      ({ index, list, text, writer, density }) => ({
+        text,
+        list,
+        record: {
+          ...writer,
+          number: first + index,
+          designer: index + 1,
+          density,
+        },
+      }),
+    )
+    await saveDesigns(folder, numbered)
+    return numbered
+  })
   for (const { text } of designs) showReport(text)
   return failure ?? { designs }
 }

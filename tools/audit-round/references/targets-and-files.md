@@ -189,19 +189,19 @@ not among them, because the close archives it beside the plan.
 `plan-evidence/splits/<source path>/`, which `splitFolder` names, never in the round folder
 `active/`. That folder holds its numbered designs, pick reports, writer record and `split.log`.
 Designers share one number sequence per source. The next number follows the highest saved design
-filename. Each `design-<n>.<tag>.md` has at least two digits. A new design from the picker takes the
-next number. An unchanged design keeps its name and text. `pick-<n>.<tag>.md` holds a pick report.
-Its number is one higher than the highest saved report number for the source, or 1 for the first
-report. Report numbers and design numbers count separately. Each report lists the designs it judged
-and gives the number of any new design from the picker. `designs.json` records each writer and each
+filename. A design call and a pick each take their numbers when they save, under the split lock.
+Each `design-<n>.<tag>.md` has at least two digits. A new design from the picker takes the next
+number. An unchanged design keeps its name and text. `pick-<n>.<tag>.md` holds a pick report. Its
+number is one higher than the highest saved report number for the source, or 1 for the first report.
+Report numbers and design numbers count separately. Each report lists the designs it judged and
+gives the number of any new design from the picker. `designs.json` records each writer and each
 designer's position and density. The runner replaces this record by rename so an interrupted write
-preserves earlier entries. `plan-evidence/splits/records.json`, which `splitRecordsPath`
-names, sits beside the source folders and holds one split record per judged source path, sorted by
-path. Each entry keeps `result` (`made`, `fine`, `needs-plan` or `checks-failed`), `lines` and
-`message` (for `checks-failed`, only the first line naming the failed command). Every split call
-that ends with one of those four results updates the file under the split lock and replaces it by
-rename; `made` records the committed source and each move target at their post-check on-disk line
-counts.
+preserves earlier entries. `plan-evidence/splits/records.json`, which `splitRecordsPath` names, sits
+beside the source folders and holds one split record per judged source path, sorted by path. Each
+entry keeps `result` (`made`, `fine`, `needs-plan` or `checks-failed`), `lines` and `message` (for
+`checks-failed`, only the first line naming the failed command). Every split call that ends with one
+of those four results updates the file under the split lock and replaces it by rename; `made`
+records the committed source and each move target at their post-check on-disk line counts.
 
 **Files under a label.** `seriesFile` matches a commit series' claim, phase files, queue, handoff
 and round data. It reads each name past the full label so a neighbouring label never matches.

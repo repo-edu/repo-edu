@@ -262,6 +262,9 @@ export async function runSplit(
       )
     return ended(result, message)
   }
+  // A design call and a pick both save their numbered files under the lock.
+  const exclusive = <T>(save: () => Promise<T>) =>
+    withSplitLock(repoEduRoot, save)
   let choice: Choice
   if (request.mode === "apply") {
     if (snapshot.hash !== hash) return stale()
@@ -274,6 +277,7 @@ export async function runSplit(
             snapshot,
             folder,
             request.sessions.designers,
+            exclusive,
             dependencies.showReport,
           )
     if ("status" in designed) return designed
@@ -297,7 +301,7 @@ export async function runSplit(
           }
           return replies
         }),
-      (save) => withSplitLock(repoEduRoot, save),
+      exclusive,
       dependencies.showReport,
     )
     if ("status" in outcome)

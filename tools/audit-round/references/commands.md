@@ -361,7 +361,9 @@ The picker sees the tool's refusal on any ineligible list. Unanimous no-split re
 a picker session. If every design is a refused list, the call ends as `needs-plan`. The runner
 writes the pick report and any new design from the pick result. It takes their numbers and writes
 them in one step under the split lock, so two picks of one source at the same time never share a
-number or drop a writer's record.
+number or drop a writer's record. A design call saves the same way: it takes its numbers after
+every designer has ended, so a pick that saves a design of the same source meanwhile keeps its own
+number.
 
 The final attempt runs under the split lock. A clean result supplies every path and text to write.
 A split that carries out moves holds the same lock while checking Repo Edu for local edits

@@ -617,6 +617,53 @@ test("two picks of one source at the same time take separate numbers and keep bo
   assert.equal((await f.applyFile(f.designFile("03", "otx"))).result, "made")
 })
 
+test("a pick that repairs a design while designers of the same source run keeps its own design number", async (t) => {
+  const f = await fixture(t)
+  await f.design([moveDesign("Holds a.")])
+  // The designer answers only after the pick has saved its repaired design.
+  let entered = () => {}
+  const running = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  let release = () => {}
+  const pickSaved = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const selections = sessions([moveDesign("Later design.")])
+  const { run: answer } = selections.designers[0]
+  selections.designers[0].run = async () => {
+    entered()
+    await pickSaved
+    return answer()
+  }
+  const designing = runSplit(
+    f.context,
+    { mode: "design", source, sessions: selections },
+    f.deps,
+  )
+  await running
+  const repaired = await f.pick([1], picked(1, moveDesign()))
+  assert.equal(repaired.message, f.designFile("02", "otx"))
+  release()
+  const designed = await designing
+  if (designed.status !== "designs-saved") assert.fail(JSON.stringify(designed))
+  assert.deepEqual(
+    designed.designs.map(({ record }) => record.number),
+    [3],
+  )
+  assert.equal(
+    await readFile(f.designFile("03"), "utf8"),
+    listText(f.hash, "Later design."),
+  )
+  const records = JSON.parse(
+    await readFile(join(f.folder, "designs.json"), "utf8"),
+  )
+  assert.deepEqual(
+    records.map((record: { number: number }) => record.number),
+    [1, 2, 3],
+  )
+})
+
 test("execution protects all affected source paths, including ignored files", async (t) => {
   const f = await fixture(t)
   const designed = await f.designAndPick([moveDesign()], picked(1))
