@@ -148,7 +148,7 @@ Split commits open with `split-`, the percent-encoded file name (as JavaScript's
 of the source path, such as `split-roster.ts-58b58` for
 `packages/domain/src/roster.ts`. Percent-encoding keeps the label one token,
 omitting folders keeps roles and tags visible in one-line logs and the hash
-separates same-named files (`splits/` holds the full path).
+separates same-named files (`plan-evidence/splits/` holds the full path).
 
 The three `<tag>` alphabets share no letter, so each position reads alone.
 `<conventional>` is the Angular list plus `redesign`; add new kinds by editing

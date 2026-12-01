@@ -55,7 +55,7 @@ export async function splitStage(
 ): Promise<SplitStageOutcome> {
   const source = call.mode === "apply" ? call.named.list.source : call.source
   const label = splitLabel(source)
-  const folder = splitFolder(context.evidenceRoot, label)
+  const folder = splitFolder(context.evidenceRoot, source)
   await mkdir(folder, { recursive: true })
   const session = { ...context, cwd: context.repoEduRoot }
   const designers = settings.split.designers.map((designer) =>
@@ -97,7 +97,7 @@ export async function splitStage(
       phases: entries,
       paths: {
         claim: null,
-        log: join(folder, splitLogFilename(label)),
+        log: join(folder, splitLogFilename()),
         markdown: null,
         mode: "a",
       },
@@ -190,7 +190,7 @@ export async function splitStage(
     }
     if (outcome.status === "designs-saved") {
       const paths = outcome.designs.map(({ record }) =>
-        join(folder, designFilename(label, record.number, record.tag)),
+        join(folder, designFilename(record.number, record.tag)),
       )
       const message = pickCommand(
         outcome.designs.map(({ record }) => record.number),

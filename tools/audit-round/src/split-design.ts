@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { MoveList, MoveListWriter } from "./move-list.js"
 import type { PhaseFailure, PhaseInput, PhaseResult } from "./phase.js"
-import { designFilename, pickFilename, splitLabel } from "./round-paths.js"
+import { designFilename, pickFilename } from "./round-paths.js"
 import type { Density } from "./settings.js"
 import type { AttemptReply } from "./split-attempt.js"
 import { pickReport } from "./split-result-schema.js"
@@ -56,8 +56,7 @@ export async function designSplit(
   showReport: (text: string) => void,
 ): Promise<{ designs: readonly NumberedDesign[] } | PhaseFailure> {
   const { source, hash, size } = snapshot
-  const label = splitLabel(source)
-  const first = await nextSplitNumber(folder, label, "design")
+  const first = await nextSplitNumber(folder, "design")
   const results = await Promise.allSettled(
     designers.map(async (designer, index) => {
       const number = first + index
@@ -96,7 +95,7 @@ export async function designSplit(
     else if ("status" in result.value) failure ??= result.value
     else designs.push(result.value)
   }
-  await saveDesigns(folder, label, designs)
+  await saveDesigns(folder, designs)
   for (const { text } of designs) showReport(text)
   return failure ?? { designs }
 }
@@ -111,8 +110,7 @@ export async function pickSplit(
   ) => Promise<readonly (TrialFailure | null)[]>,
   showReport: (text: string) => void,
 ): Promise<Choice | Verdict | PhaseFailure> {
-  const { source, hash } = snapshot
-  const label = splitLabel(source)
+  const { hash } = snapshot
   const initial = designs[0]
   const list = initial.list
   if (
@@ -130,7 +128,7 @@ export async function pickSplit(
     const trial = attempts[i]
     return {
       number: record.number,
-      path: join(folder, designFilename(label, record.number, record.tag)),
+      path: join(folder, designFilename(record.number, record.tag)),
       refusal: trial?.outcome === "refused" ? trial.message : null,
     }
   })
@@ -149,16 +147,15 @@ export async function pickSplit(
   } catch (error) {
     return invalidResult(pick.sessionId, error)
   }
-  const reportNumber = await nextSplitNumber(folder, label, "pick")
-  if (selection.newDesign)
-    await saveDesigns(folder, label, [selection.selected])
+  const reportNumber = await nextSplitNumber(folder, "pick")
+  if (selection.newDesign) await saveDesigns(folder, [selection.selected])
   const report = pickReport(
     candidates,
     pick.pick,
     selection.newDesign ? selection.selected.record.number : null,
   )
   await writeFile(
-    join(folder, pickFilename(label, reportNumber, pick.writer.tag)),
+    join(folder, pickFilename(reportNumber, pick.writer.tag)),
     `${report}\n`,
   )
   showReport(report)
@@ -229,7 +226,7 @@ async function selectDesign(
   }
   const selected = numberedDesign(list, size, {
     ...writer,
-    number: await nextSplitNumber(folder, splitLabel(source), "design"),
+    number: await nextSplitNumber(folder, "design"),
     designer: null,
     density: null,
   })

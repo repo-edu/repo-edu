@@ -252,8 +252,7 @@ export async function runSplit(
   const { repoEduRoot, evidenceRoot } = context
   const source =
     request.mode === "apply" ? request.named.list.source : request.source
-  const label = splitLabel(source)
-  const folder = splitFolder(evidenceRoot, label)
+  const folder = splitFolder(evidenceRoot, source)
   const say = dependencies.message
   const snapshot = await sourceSnapshot(repoEduRoot, source)
   const hash =
@@ -290,7 +289,7 @@ export async function runSplit(
   let choice: Choice
   if (request.mode === "apply") {
     if (snapshot.hash !== hash) return stale()
-    choice = { selected: await savedDesign(folder, label, request.named) }
+    choice = { selected: await savedDesign(folder, request.named) }
   } else {
     const designed =
       request.mode === "pick"

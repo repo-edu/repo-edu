@@ -99,21 +99,20 @@ again moves the series back first, so it keeps its earlier fixes and continues i
 ## File split outputs
 
 Split commands other than `split print-next` read and write per-file outputs directly in
-`../plan-evidence/splits/<label>/`, never in `../plan-evidence/active/`. The label begins with
-`split-` and includes the source file's name and the first five characters of a hash of its path.
-The shared record file `../plan-evidence/splits/records.json` sits beside the label folders. In the
-evidence checkout, `split print-next` reads only `../plan-evidence/splits/records.json`. It writes
-nothing and commits nothing.
+`../plan-evidence/splits/<source path>/`, never in `../plan-evidence/active/`. The shared record
+file `../plan-evidence/splits/records.json` sits beside the source folders. In the evidence
+checkout, `split print-next` reads only `../plan-evidence/splits/records.json`. It writes nothing
+and commits nothing.
 
 | File | What to open it for |
 | --- | --- |
-| `<label>-split.log` | The log of split calls on this source file. |
-| `<label>-design-<n>.<tag>.md` | The numbered design. To choose a design yourself, pass its path to `split apply`. |
-| `<label>-pick-<n>.<tag>.md` | The designs judged, the picker's reasons and any repairs. Report numbers count separately from design numbers. |
-| `<label>-designs.json` | The writer of each numbered design and each designer's position and density. |
-| `../plan-evidence/splits/records.json` | Shared record file beside the label folders. Holds each judged source file's latest split result (`made`, `fine`, `needs-plan` or `checks-failed`), line count and message. |
+| `split.log` | The log of split calls on this source file. |
+| `design-<n>.<tag>.md` | The numbered design. To choose a design yourself, pass its path to `split apply`. |
+| `pick-<n>.<tag>.md` | The designs judged, the picker's reasons and any repairs. Report numbers count separately from design numbers. |
+| `designs.json` | The writer of each numbered design and each designer's position and density. |
+| `../plan-evidence/splits/records.json` | Shared record file beside the source folders. Holds each judged source file's latest split result (`made`, `fine`, `needs-plan` or `checks-failed`), line count and message. |
 
-Per-file outputs stay in `../plan-evidence/splits/<label>/` and
+Per-file outputs stay in `../plan-evidence/splits/<source path>/` and
 `../plan-evidence/splits/records.json` stays beside them across `run`, `design`, `pick`, `apply` and
 failed sessions.
 

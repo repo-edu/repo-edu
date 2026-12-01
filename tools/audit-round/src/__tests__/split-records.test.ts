@@ -12,7 +12,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
-import { splitFolder, splitLabel, splitRecordsPath } from "../round-paths.js"
+import { splitFolder, splitRecordsPath } from "../round-paths.js"
 import {
   countLines,
   runSplit,
@@ -173,13 +173,8 @@ async function fixture(
     return outcome.designs.map(({ record }) => record.number)
   }
   const recordsFile = splitRecordsPath(context.evidenceRoot)
-  const designPath = (file: string, n: string, tag = writer.tag as string) => {
-    const label = splitLabel(file)
-    return join(
-      splitFolder(context.evidenceRoot, label),
-      `${label}-design-${n}.${tag}.md`,
-    )
-  }
+  const designPath = (file: string, n: string, tag = writer.tag as string) =>
+    join(splitFolder(context.evidenceRoot, file), `design-${n}.${tag}.md`)
   return { context, deps, run, design, recordsFile, designPath }
 }
 

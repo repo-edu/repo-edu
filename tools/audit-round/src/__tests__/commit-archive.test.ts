@@ -78,11 +78,12 @@ test("a series file is read whole past its label, so a neighbouring label never 
 })
 
 test("a split label and folder keep a source's split files separate from commit series", () => {
-  const label = splitLabel("packages/domain/src/roster.ts")
+  const source = "packages/domain/src/roster.ts"
+  const label = splitLabel(source)
   assert.equal(label, "split-roster.ts-58b58")
   assert.equal(
-    splitFolder("/evidence", label),
-    join("/evidence", "splits", label),
+    splitFolder("/evidence", source),
+    join("/evidence", "splits", source),
   )
   assert.equal(
     splitLabel("a+b/c%d.ts"),
@@ -94,12 +95,17 @@ test("a split label and folder keep a source's split files separate from commit 
     label,
     "the hash tells same-named files apart",
   )
+  assert.notEqual(
+    splitFolder("/evidence", "packages/other/src/roster.ts"),
+    splitFolder("/evidence", source),
+    "two source files with one file name get two folders",
+  )
   for (const name of [
-    `${label}-design-01.otx.md`,
-    `${label}-design-02.gbh.md`,
-    `${label}-pick-01.atx.md`,
-    `${label}-designs.json`,
-    `${label}-split.log`,
+    "design-01.otx.md",
+    "design-02.gbh.md",
+    "pick-01.atx.md",
+    "designs.json",
+    "split.log",
     "split-rosterXts-58b58-rounds.json",
     "split-roster.tsx-9fc30-01-0-claim.md",
     "split-roster.ts-58b58.bak-12345-split.log",

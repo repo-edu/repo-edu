@@ -97,12 +97,12 @@ export function stepRulingFilename(
 }
 
 /**
- * The log every split call of one source file appends to, under the series'
- * label. It carries no tag, because settings may change the designer between
+ * The log every split call of one source file appends to inside its split
+ * folder. It carries no tag, because settings may change the designer between
  * calls and each call's opening records the model.
  */
-export function splitLogFilename(label: string): string {
-  return `${label}-split.log`
+export function splitLogFilename(): string {
+  return "split.log"
 }
 
 /** Each source numbers its designs across all designers and calls. */
@@ -110,12 +110,8 @@ export function splitFileNumber(number: number): string {
   return String(number).padStart(2, "0")
 }
 
-export function designFilename(
-  label: string,
-  number: number,
-  tag: string,
-): string {
-  return `${label}-design-${splitFileNumber(number)}.${tag}.md`
+export function designFilename(number: number, tag: string): string {
+  return `design-${splitFileNumber(number)}.${tag}.md`
 }
 
 export function readDesignFilename(name: string) {
@@ -124,23 +120,17 @@ export function readDesignFilename(name: string) {
 
 export function readSplitFilename(name: string, kind: "design" | "pick") {
   const match = new RegExp(
-    `^(split-.+)-${kind}-(\\d{2,})\\.(${tagPatternSource})\\.md$`,
+    `^${kind}-(\\d{2,})\\.(${tagPatternSource})\\.md$`,
   ).exec(name)
-  return match === null
-    ? null
-    : { label: match[1], number: Number(match[2]), tag: match[3] }
+  return match === null ? null : { number: Number(match[1]), tag: match[2] }
 }
 
-export function designsFilename(label: string): string {
-  return `${label}-designs.json`
+export function designsFilename(): string {
+  return "designs.json"
 }
 
-export function pickFilename(
-  label: string,
-  number: number,
-  tag: string,
-): string {
-  return `${label}-pick-${splitFileNumber(number)}.${tag}.md`
+export function pickFilename(number: number, tag: string): string {
+  return `pick-${splitFileNumber(number)}.${tag}.md`
 }
 
 /** The log one loop-close keeps. */
@@ -218,7 +208,7 @@ export function commitTargetLabel(target: CommitTarget): string {
 }
 
 /**
- * The label that owns a source file's split evidence: `split-`,
+ * The label that identifies a source file in split commit subjects: `split-`,
  * the source file's percent-encoded name and the first five characters of the
  * SHA-256 of its path. It leaves the folders out, so a commit subject reaches
  * its role and tags early in a one-line log. The hash tells same-named files
@@ -230,14 +220,19 @@ export function splitLabel(source: string): string {
   return `split-${encodeURIComponent(basename(source))}-${hash}`
 }
 
+/** The evidence folder that holds per-source split folders and the shared record file. */
+export function splitRoot(evidenceRoot: string): string {
+  return join(evidenceRoot, "splits")
+}
+
 /** The folder in the evidence checkout that holds one source file's split files. */
-export function splitFolder(evidenceRoot: string, label: string): string {
-  return join(evidenceRoot, "splits", label)
+export function splitFolder(evidenceRoot: string, source: string): string {
+  return join(splitRoot(evidenceRoot), source)
 }
 
 /** The shared record file in the evidence checkout holding every judged source's latest split result. */
 export function splitRecordsPath(evidenceRoot: string): string {
-  return join(evidenceRoot, "splits", "records.json")
+  return join(splitRoot(evidenceRoot), "records.json")
 }
 
 /** The bounded label that owns one target's round files and round data. */

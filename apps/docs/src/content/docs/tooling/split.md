@@ -87,7 +87,7 @@ line naming the failed command while the split log keeps the full output. Calls 
 `designs-saved`, `designed` or `skipped`, and failed sessions, write no record.
 
 Every call keeps its log, numbered designs, pick reports and writers' records directly in
-`../plan-evidence/splits/<label>/`, whether it finishes or fails. Pick report numbers count
+`../plan-evidence/splits/<source path>/`, whether it finishes or fails. Pick report numbers count
 separately from design numbers. A failed session prints the reason, session ID and rerun command.
 A design retry starts fresh designers. A picker retry uses the same design numbers with a fresh
 picker, including after a failed picker in `split run`.

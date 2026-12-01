@@ -1,5 +1,12 @@
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
-import { basename, dirname, join, relative, resolve } from "node:path"
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path"
 import { execa } from "execa"
 import { z } from "zod"
 import type { ExecutionContext } from "./context.js"
@@ -12,7 +19,7 @@ import {
   readDesignFilename,
   readSplitFilename,
   splitFolder,
-  splitLabel,
+  splitRoot,
 } from "./round-paths.js"
 import { densitySchema } from "./settings.js"
 import { numberedListPath, splitSource } from "./target.js"
@@ -37,11 +44,7 @@ export function numberedDesign(
   return { text: moveListText(list, size), list, record }
 }
 
-export async function nextSplitNumber(
-  folder: string,
-  label: string,
-  kind: "design" | "pick",
-) {
+export async function nextSplitNumber(folder: string, kind: "design" | "pick") {
   let names: string[]
   try {
     names = await readdir(folder)
@@ -52,15 +55,15 @@ export async function nextSplitNumber(
   let last = 0
   for (const name of names) {
     const saved = readSplitFilename(name, kind)
-    if (saved?.label === label) last = Math.max(last, saved.number)
+    if (saved !== null) last = Math.max(last, saved.number)
   }
   return last + 1
 }
 
-async function designRecords(folder: string, label: string) {
+async function designRecords(folder: string) {
   let text: string
   try {
-    text = await readFile(join(folder, designsFilename(label)), "utf8")
+    text = await readFile(join(folder, designsFilename()), "utf8")
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
     throw error
@@ -70,20 +73,19 @@ async function designRecords(folder: string, label: string) {
 
 export async function saveDesigns(
   folder: string,
-  label: string,
   designs: readonly NumberedDesign[],
 ) {
   if (designs.length === 0) return
   await mkdir(folder, { recursive: true })
-  const records = await designRecords(folder, label)
+  const records = await designRecords(folder)
   for (const { text, record } of designs) {
     await writeFile(
-      join(folder, designFilename(label, record.number, record.tag)),
+      join(folder, designFilename(record.number, record.tag)),
       text,
     )
     records.push(record)
   }
-  const path = join(folder, designsFilename(label))
+  const path = join(folder, designsFilename())
   const temporary = `${path}.${process.pid}.tmp`
   await writeFile(temporary, `${JSON.stringify(records, null, 2)}\n`)
   await rename(temporary, path)
@@ -95,18 +97,17 @@ export async function loadDesigns(
   source: string,
   numbers: readonly number[],
 ): Promise<readonly NumberedDesign[]> {
-  const label = splitLabel(source)
-  const records = await designRecords(folder, label)
+  const records = await designRecords(folder)
   const designs: NumberedDesign[] = []
   for (const number of [...new Set(numbers)].sort((a, b) => a - b)) {
     const record = records.find((entry) => entry.number === number)
     if (!record)
       throw new Error(`No matching writer record for design ${number}`)
-    const path = join(folder, designFilename(label, number, record.tag))
+    const path = join(folder, designFilename(number, record.tag))
     const text = await readFile(path, "utf8")
     const list = readMoveList(text)
     if (list.source !== source)
-      throw new Error(`Design ${number}'s file name and source disagree`)
+      throw new Error(`Design ${number}'s folder and source disagree`)
     designs.push({ text, list, record })
   }
   return designs
@@ -128,13 +129,25 @@ export async function namedDesign(
   const path = resolve(cwd, value)
   const saved = readDesignFilename(basename(path))
   if (saved !== null) {
-    if (dirname(path) !== splitFolder(context.evidenceRoot, saved.label))
+    const folder = dirname(path)
+    const folderSource = relative(
+      resolve(splitRoot(context.evidenceRoot)),
+      folder,
+    )
+    if (
+      folderSource.length === 0 ||
+      folderSource === ".." ||
+      folderSource.startsWith("../") ||
+      isAbsolute(folderSource)
+    )
       throw new Error("Name a saved design in the evidence checkout")
     const text = await readFile(path, "utf8")
     const list = readMoveList(text)
-    const source = await splitSource(context.repoEduRoot, list.source)
-    if (splitLabel(source) !== saved.label)
-      throw new Error("The design's file name and source disagree")
+    if (list.source !== folderSource)
+      throw new Error("The design's folder and source disagree")
+    const source = await splitSource(context.repoEduRoot, folderSource)
+    if (folder !== resolve(splitFolder(context.evidenceRoot, source)))
+      throw new Error("The design's folder and source disagree")
     return { list, text, number: saved.number, tag: saved.tag }
   }
   const file = value.startsWith("splits/")
@@ -156,12 +169,8 @@ export async function namedDesign(
   return { list, text, number: Number(number) }
 }
 
-export async function savedDesign(
-  folder: string,
-  label: string,
-  named: NamedDesign,
-) {
-  const records = await designRecords(folder, label)
+export async function savedDesign(folder: string, named: NamedDesign) {
+  const records = await designRecords(folder)
   const record = records.find((entry) => entry.number === named.number)
   if (
     !record ||

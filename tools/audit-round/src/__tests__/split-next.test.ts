@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
-import { splitFolder, splitLabel } from "../round-paths.js"
+import { splitFolder } from "../round-paths.js"
 import type { SplitDependencies } from "../split.js"
 import {
   formatDueSplitFiles,
@@ -616,9 +616,9 @@ test("split design next designs the biggest due file and leaves it due", async (
     f.visible.at(-1) ?? "",
     /"result":"designs-saved".*"message":"pnpm audit-round split pick packages\/demo\/src\/big\.ts 2"/,
   )
-  const folder = splitFolder(f.evidenceRoot, splitLabel(big))
+  const folder = splitFolder(f.evidenceRoot, big)
   const designFiles = (await readdir(folder))
-    .filter((name) => name.includes("-design-"))
+    .filter((name) => name.startsWith("design-"))
     .sort()
   assert.equal(designFiles.length, 2)
 })

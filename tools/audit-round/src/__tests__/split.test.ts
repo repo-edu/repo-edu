@@ -17,7 +17,7 @@ import { check } from "proper-lockfile"
 import { join as shellJoin } from "shellwords"
 import { runAssistantPhase } from "../assistant.js"
 import { installationRoot } from "../context.js"
-import { splitFolder } from "../round-paths.js"
+import { splitFolder, splitLabel } from "../round-paths.js"
 import {
   runSplit,
   type SplitDependencies,
@@ -42,7 +42,6 @@ import { roundFixture } from "./round-fixture.js"
 
 const source = "packages/demo/src/source.ts"
 const target = "packages/demo/src/target.ts"
-const label = "split-source.ts-f4ed5"
 const writer = { model: "claude-opus-5", effort: "xhigh", tag: "abx" } as const
 const picker = { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" } as const
 
@@ -305,9 +304,9 @@ async function fixture(t: TestContext) {
       mode: "apply",
       named: await namedDesign(context, context.planRoot, path),
     })
-  const folder = splitFolder(context.evidenceRoot, label)
+  const folder = splitFolder(context.evidenceRoot, source)
   const designFile = (n: string, tag = writer.tag as string) =>
-    join(folder, `${label}-design-${n}.${tag}.md`)
+    join(folder, `design-${n}.${tag}.md`)
   const planFile = (n: string) =>
     join(context.planRoot, `splits/packages/demo/src/source.${n}.mv.md`)
   return {
@@ -396,7 +395,7 @@ test("a repair takes the next design number even when newer designs were not nam
     listText(f.hash, "Holds b.", { by: picker, picked: [1, writer] }),
   )
   assert.match(
-    await readFile(join(f.folder, `${label}-pick-01.otx.md`), "utf8"),
+    await readFile(join(f.folder, "pick-01.otx.md"), "utf8"),
     /### Design 1 \(picked\)\n\n.*\n\nPick: 1, repaired as design 3\n$/s,
   )
   const secondPicker = {
@@ -443,10 +442,7 @@ test("unanimous no-split designs need no picker and choosing an earlier designer
     await git(f.context.planRoot, "log", "-1", "--format=%s"),
     /\/choose: choose design 1 /,
   )
-  const activeDesign = join(
-    f.context.roundRoot,
-    `${label}-design-01.${writer.tag}.md`,
-  )
+  const activeDesign = join(f.context.roundRoot, `design-01.${writer.tag}.md`)
   await writeFile(activeDesign, await readFile(f.designFile("01"), "utf8"))
   await assert.rejects(
     namedDesign(f.context, f.context.planRoot, activeDesign),
@@ -487,7 +483,7 @@ test("refused lists reach the picker with reasons and an all-refused pick needs 
     noSplitText(f.hash, "needs-plan", "picker", [2, 3]),
   )
   assert.match(
-    await readFile(join(f.folder, `${label}-pick-01.otx.md`), "utf8"),
+    await readFile(join(f.folder, "pick-01.otx.md"), "utf8"),
     /\n\nPick: none, own no-split result saved as design 4\n$/,
   )
 })
@@ -550,7 +546,7 @@ test("a reader of the previous writer record keeps its complete version during t
   const f = await fixture(t)
   const design = noSplitDesign("fine")
   await f.design([design])
-  const path = join(f.folder, `${label}-designs.json`)
+  const path = join(f.folder, "designs.json")
   const before = await readFile(path, "utf8")
   const reader = await open(path)
   try {
@@ -729,18 +725,25 @@ test("split commands save numbered designs, retry only the picker and apply a sa
         ),
       ),
     )
-  const folder = join(f.evidenceRoot, "splits", label)
+  const folder = join(f.evidenceRoot, "splits", source)
+  const entries = await readdir(folder)
+  assert.ok(entries.includes("designs.json"))
+  assert.ok(entries.includes("split.log"))
+  assert.equal(
+    entries.some((name) => name.includes(splitLabel(source))),
+    false,
+  )
   const records = JSON.parse(
-    await readFile(join(folder, `${label}-designs.json`), "utf8"),
+    await readFile(join(folder, "designs.json"), "utf8"),
   )
   assert.deepEqual(
     records.map((r: { number: number }) => r.number),
     [1, 2, 3],
   )
-  const path = join(folder, `${label}-design-01.${records[0].tag}.md`)
+  const path = join(folder, `design-01.${records[0].tag}.md`)
   assert.ok(f.visible.some((line) => line.includes(path)))
   assert.deepEqual(await readdir(f.roundRoot), [])
-  assert.ok(!(await readdir(folder)).some((name) => name.includes("-pick-")))
+  assert.ok(!entries.some((name) => name.startsWith("pick-")))
   assert.equal(await command("run", source), 1)
   assert.deepEqual(await readdir(f.roundRoot), [])
   const retry = f.visible.find((line) =>
@@ -768,14 +771,12 @@ test("split commands save numbered designs, retry only the picker and apply a sa
   assert.equal(retryPrompts.length, 1)
   assert.ok(retryPrompts[0].startsWith("Run the pick phase"))
   for (const number of ["04", "05", "06"])
-    assert.ok(
-      retryPrompts[0].includes(join(folder, `${label}-design-${number}.`)),
-    )
+    assert.ok(retryPrompts[0].includes(join(folder, `design-${number}.`)))
   assert.match(f.visible.at(-1) ?? "", /"result":"fine"/)
   const reports = async () =>
-    (await readdir(folder)).filter((name) => name.includes("-pick-")).sort()
+    (await readdir(folder)).filter((name) => name.startsWith("pick-")).sort()
   const [firstReport] = await reports()
-  assert.ok(firstReport.startsWith(`${label}-pick-01.`))
+  assert.ok(firstReport.startsWith("pick-01."))
   const firstText = await readFile(join(folder, firstReport), "utf8")
   assert.match(firstText, /^### Design 4 \(picked\)\n\nKeep it whole\./)
   assert.match(firstText, /### Design 6\n\nNeeds a plan\./)
@@ -798,15 +799,20 @@ test("split commands save numbered designs, retry only the picker and apply a sa
     const [prompt, ...otherPrompts] = (await prompts()).slice(beforePick)
     assert.deepEqual(otherPrompts, [])
     const candidates = Array.from(
-      prompt.matchAll(new RegExp(`${label}-design-(\\d+)\\.`, "g")),
+      prompt.matchAll(
+        new RegExp(
+          `${source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/design-(\\d+)\\.`,
+          "g",
+        ),
+      ),
       (match) => match[1],
     )
     assert.deepEqual(candidates, ["01", "06"])
     const name = (await reports()).at(-1)
-    assert.ok(name?.startsWith(`${label}-pick-${reportNumber}.`))
+    assert.ok(name?.startsWith(`pick-${reportNumber}.`))
   }
   assert.deepEqual(
-    (await reports()).map((name) => name.split("-pick-")[1].split(".")[0]),
+    (await reports()).map((name) => name.slice("pick-".length).split(".")[0]),
     ["01", "02", "03"],
   )
   assert.equal(await readFile(join(folder, firstReport), "utf8"), firstText)
@@ -1092,4 +1098,103 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
     await git(f.repoRoot, "log", "-1", "--format=%s"),
     /\/split \w+ refactor\(pkg-demo\): split second\.ts into second-target\.ts/,
   )
+})
+
+test("split designs use the source path folder with short names, separate same-named files and refuse a mismatched folder on apply", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+  )
+  const firstSource = "packages/demo/src/shared.ts"
+  const secondSource = "packages/other/src/shared.ts"
+  for (const file of [firstSource, secondSource]) {
+    await mkdir(join(f.repoRoot, file, ".."), { recursive: true })
+    await writeFile(join(f.repoRoot, file), "export const value = 1\n")
+  }
+  await commitAll(f.repoRoot, "add two same-named sources")
+  const cli = testSettings.split.picker
+  const config = {
+    ...testSettings,
+    split: {
+      ...testSettings.split,
+      designers: [{ ...cli, density: "normal" as const }],
+      picker: cli,
+    },
+  }
+  await f.configure({
+    phases: {
+      ...f.phases,
+      design: {
+        stream: await phaseStream(
+          "claude",
+          completed(noSplitDesign("fine")),
+          "design-shared",
+        ),
+      },
+    },
+  })
+  const command = (...args: string[]) =>
+    runCommand(["split", ...args], f.runtime, {
+      ...f.options,
+      settings: config,
+    })
+
+  assert.equal(await command("design", firstSource), 0, f.errors.join("\n"))
+  assert.equal(await command("design", secondSource), 0, f.errors.join("\n"))
+
+  const firstFolder = join(f.evidenceRoot, "splits", firstSource)
+  const secondFolder = join(f.evidenceRoot, "splits", secondSource)
+  assert.notEqual(firstFolder, secondFolder)
+
+  for (const [file, folder] of [
+    [firstSource, firstFolder],
+    [secondSource, secondFolder],
+  ] as const) {
+    const names = (await readdir(folder)).sort()
+    const designFile = names.find((name) => name.startsWith("design-01."))
+    assert.ok(designFile, names.join(", "))
+    assert.deepEqual(names, [designFile, "designs.json", "split.log"])
+    assert.equal(
+      names.some((name) => name.includes(splitLabel(file))),
+      false,
+    )
+    assert.match(
+      await readFile(join(folder, designFile), "utf8"),
+      new RegExp(`Source: \`${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\``),
+    )
+  }
+
+  // split apply refuses a design file whose folder names another source than the design does.
+  const firstNames = await readdir(firstFolder)
+  const firstDesignName = firstNames.find((name) =>
+    name.startsWith("design-01."),
+  ) as string
+  const firstDesignText = await readFile(
+    join(firstFolder, firstDesignName),
+    "utf8",
+  )
+  const wrongSourceDesign = join(
+    secondFolder,
+    `design-02.${firstDesignName.slice("design-01.".length)}`,
+  )
+  await writeFile(wrongSourceDesign, firstDesignText)
+  const callsBeforeApply = (await f.calls()).length
+  assert.equal(await command("apply", wrongSourceDesign), 1)
+  assert.match(f.errors.at(-1) ?? "", /folder and source disagree/)
+  assert.equal((await f.calls()).length, callsBeforeApply)
+
+  // A design in an old label folder is also refused.
+  const oldLabelFolder = join(f.evidenceRoot, "splits", splitLabel(firstSource))
+  await mkdir(oldLabelFolder, { recursive: true })
+  const oldFolderDesign = join(oldLabelFolder, firstDesignName)
+  await writeFile(oldFolderDesign, firstDesignText)
+  assert.equal(await command("apply", oldFolderDesign), 1)
+  assert.match(f.errors.at(-1) ?? "", /folder and source disagree/)
+  assert.equal((await f.calls()).length, callsBeforeApply)
 })
