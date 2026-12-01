@@ -22,6 +22,12 @@ import {
   type SplitSessions,
   type TrialFailure,
 } from "./split-design.js"
+import {
+  type RecordedSplitResult,
+  type SplitRecord,
+  splitRecordMessage,
+  writeSplitRecords,
+} from "./split-records.js"
 import type { SplitResult, SplitResultWord } from "./split-result.js"
 import { parseSubject } from "./subject.js"
 import { committedListPath, numberedListPath } from "./target.js"
@@ -68,16 +74,30 @@ async function blobHash(
   ).stdout.trim()
 }
 
+/**
+ * Count the lines of a UTF-8 source text: every line including blank lines and
+ * a final line without a newline counts, and an empty text has zero lines.
+ */
+export function countLines(text: string): number {
+  return text.length === 0
+    ? 0
+    : text.split("\n").length - Number(text.endsWith("\n"))
+}
+
+/** Read one source file from disk and count its lines with `countLines`. */
+export async function countSourceLines(
+  repoEduRoot: string,
+  source: string,
+): Promise<number> {
+  return countLines(await readFile(join(repoEduRoot, source), "utf8"))
+}
+
 async function sourceSnapshot(repoEduRoot: string, source: string) {
   const contents = await readFile(join(repoEduRoot, source))
-  const text = contents.toString("utf8")
   return {
     source,
     hash: await blobHash(repoEduRoot, source, contents),
-    size:
-      text.length === 0
-        ? 0
-        : text.split("\n").length - Number(text.endsWith("\n")),
+    size: countLines(contents.toString("utf8")),
   }
 }
 
@@ -248,6 +268,21 @@ export async function runSplit(
       `${source} changed since the move list was designed.`,
       staleHash,
     )
+  const recordSource = async (
+    result: Exclude<RecordedSplitResult, "made">,
+    message: string,
+  ) => {
+    await withSplitLock(repoEduRoot, () =>
+      writeSplitRecords(evidenceRoot, {
+        [source]: {
+          result,
+          lines: snapshot.size,
+          message: splitRecordMessage(result, message),
+        },
+      }),
+    )
+    return ended(result, message)
+  }
   let choice: Choice
   if (request.mode === "apply") {
     if (snapshot.hash !== hash) return stale()
@@ -290,7 +325,10 @@ export async function runSplit(
         ...outcome,
         pickNumbers: answers.map(({ record }) => record.number),
       }
-    if ("result" in outcome) return ended(outcome.result, outcome.message)
+    if ("result" in outcome)
+      return outcome.result === "needs-plan"
+        ? recordSource("needs-plan", outcome.message)
+        : ended(outcome.result, outcome.message)
     choice = outcome
   }
   const { selected } = choice
@@ -301,7 +339,7 @@ export async function runSplit(
     (await blobHash(repoEduRoot, source)) !== hash
   )
     return stale()
-  if (list.kind === "no-split") return ended(list.result, list.reason)
+  if (list.kind === "no-split") return recordSource(list.result, list.reason)
   const listPath = numberedListPath(source, record.number)
   const written = await withSplitLock(
     repoEduRoot,
@@ -311,8 +349,16 @@ export async function runSplit(
     > => {
       const reply = await dependencies.attempt(list)
       if (reply.outcome === "changed") return { ended: stale() }
-      if (reply.outcome === "refused")
+      if (reply.outcome === "refused") {
+        await writeSplitRecords(evidenceRoot, {
+          [source]: {
+            result: "needs-plan",
+            lines: snapshot.size,
+            message: reply.message,
+          },
+        })
         return { ended: ended("needs-plan", reply.message) }
+      }
       if (request.mode !== "apply" || request.named.tag !== undefined) {
         const commit = await publish(context, choice, listPath)
         if (typeof commit === "string")
@@ -368,12 +414,19 @@ export async function runSplit(
     throw error
   }
   if (failure !== null) {
-    await putBack()
+    const message = `${failure.command} failed:\n${failure.output}`
+    await withSplitLock(repoEduRoot, async () => {
+      await restore(repoEduRoot, written.originals)
+      await writeSplitRecords(evidenceRoot, {
+        [source]: {
+          result: "checks-failed",
+          lines: snapshot.size,
+          message: splitRecordMessage("checks-failed", message),
+        },
+      })
+    })
     await say(`${failure.command} failed, so the split's files are restored.`)
-    return ended(
-      "checks-failed",
-      `${failure.command} failed:\n${failure.output}`,
-    )
+    return ended("checks-failed", message)
   }
   const commit = await commitSplit(
     context,
@@ -383,10 +436,19 @@ export async function runSplit(
   )
   await say(`Committed ${commit.sha}: ${commit.subject}`)
   const targets = list.moves.map((move) => move.target)
-  return ended(
-    "made",
-    `${source} was split into ${listed(targets)}, in commit ${commit.sha.slice(0, 6)}.`,
-  )
+  const message = `${source} was split into ${listed(targets)}, in commit ${commit.sha.slice(0, 6)}.`
+  await withSplitLock(repoEduRoot, async () => {
+    const updates: Record<string, SplitRecord> = {}
+    for (const path of [source, ...targets]) {
+      updates[path] = {
+        result: "made",
+        lines: await countSourceLines(repoEduRoot, path),
+        message,
+      }
+    }
+    await writeSplitRecords(evidenceRoot, updates)
+  })
+  return ended("made", message)
 }
 
 async function commitSplit(

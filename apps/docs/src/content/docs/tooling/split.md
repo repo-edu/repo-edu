@@ -52,6 +52,13 @@ The last line begins with `SPLIT RESULT:` and gives the result, the source hash 
 The committed list is read from Git, so local edits to its working copy can stay in place. When
 publishing a design, the runner protects both the destination and the older list it would remove.
 
+Calls that end as `made`, `fine`, `needs-plan` or `checks-failed` record the result, line count and
+message in `../plan-evidence/splits/records.json`, sorted by source path. For `made`, the runner
+records the committed source and each move target at their post-check line counts, leaving files
+changed only to repoint imports unrecorded. For `checks-failed`, the record keeps only the first
+line naming the failed command while the split log keeps the full output. Calls ending as
+`answers-saved`, `designed` or `skipped`, and failed sessions, write no record.
+
 Every call keeps its log, numbered answers, pick reports and writers' records directly in
 `../plan-evidence/splits/<label>/`, whether it finishes or fails. Pick report numbers count
 separately from answer numbers. A failed session prints the reason, session ID and rerun command.

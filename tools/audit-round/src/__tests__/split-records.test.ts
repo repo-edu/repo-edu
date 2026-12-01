@@ -1,0 +1,765 @@
+import assert from "node:assert/strict"
+import {
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { type TestContext, test } from "node:test"
+import { execa } from "execa"
+import { splitFolder, splitLabel, splitRecordsPath } from "../round-paths.js"
+import {
+  countLines,
+  runSplit,
+  type SplitDependencies,
+  type SplitRequest,
+  withSplitLock,
+} from "../split.js"
+import { namedAnswer } from "../split-answers.js"
+import type { AttemptReply } from "../split-attempt.js"
+import type { SessionAnswer } from "../split-design.js"
+import {
+  readSplitRecords,
+  splitRecordMessage,
+  writeSplitRecords,
+} from "../split-records.js"
+import type { DesignAnswer, PickAnswer } from "../split-result-schema.js"
+import { runCommand, testSettings } from "./configured-runner.js"
+import { evidencePending, phaseStream, testContext } from "./helpers.js"
+import { roundFixture } from "./round-fixture.js"
+
+const source = "packages/demo/src/source.ts"
+const target = "packages/demo/src/target.ts"
+const writer = { model: "claude-opus-5", effort: "xhigh", tag: "abx" } as const
+const picker = { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" } as const
+
+async function repository(root: string): Promise<void> {
+  await mkdir(root, { recursive: true })
+  await execa("git", ["init", "--quiet"], { cwd: root })
+  for (const [key, value] of Object.entries({
+    "user.name": "Test",
+    "user.email": "test@example.test",
+    "commit.gpgsign": "false",
+    "core.hooksPath": "/dev/null",
+  }))
+    await execa("git", ["config", key, value], { cwd: root })
+}
+
+async function commitAll(root: string, subject: string): Promise<void> {
+  await execa("git", ["add", "--all"], { cwd: root })
+  await execa("git", ["commit", "--quiet", "--allow-empty", "-m", subject], {
+    cwd: root,
+  })
+}
+
+const git = async (root: string, ...args: string[]) =>
+  (await execa("git", args, { cwd: root })).stdout
+
+function moveAnswer(
+  moves: {
+    target: string
+    responsibility: string
+    ranges: { start: number; end: number }[]
+  }[] = [
+    { target, responsibility: "Holds b.", ranges: [{ start: 2, end: 2 }] },
+  ],
+) {
+  return {
+    area: "pkg-demo",
+    kind: "moves" as const,
+    moves,
+  }
+}
+
+function noSplitAnswer(
+  result: "fine" | "needs-plan",
+  reason = "The file holds one responsibility.",
+) {
+  return {
+    area: "pkg-demo",
+    kind: "no-split" as const,
+    result,
+    reason,
+  }
+}
+
+function picked(
+  ...[number, replacement]:
+    | [number: number, replacement?: ReturnType<typeof moveAnswer>]
+    | [number: null, replacement: ReturnType<typeof noSplitAnswer>]
+): PickAnswer {
+  const details = {
+    reason: "The choice follows the source.",
+    repairs: replacement?.kind === "moves" ? ["The target holds b."] : [],
+    judgements: {},
+  }
+  return number === null
+    ? { ...details, number, replacement }
+    : { ...details, number, replacement: replacement ?? null }
+}
+
+function sessions(designs: DesignAnswer[], pick: PickAnswer = picked(1)) {
+  return {
+    designers: designs.map((design) => ({
+      density: "normal" as const,
+      run: async (): Promise<SessionAnswer<"design">> => ({
+        status: "finished",
+        sessionId: "completed-session",
+        writer,
+        design,
+      }),
+    })),
+    pick: async (): Promise<SessionAnswer<"pick">> => ({
+      status: "finished",
+      sessionId: "completed-session",
+      writer: picker,
+      pick,
+    }),
+  }
+}
+
+const cleanTwo: AttemptReply = {
+  outcome: "clean",
+  files: [
+    { path: source, text: "export const a = 1\n", isNew: false },
+    { path: target, text: "export const b = 2\n", isNew: true },
+  ],
+}
+
+async function fixture(
+  t: TestContext,
+  initialFiles: Record<string, string> = {
+    [source]: "export const a = 1\nexport const b = 2\nexport const c = 3\n",
+  },
+) {
+  const directory = await realpath(
+    await mkdtemp(join(tmpdir(), "audit-round-split-records-")),
+  )
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const context = testContext(join(directory, "repo-edu"))
+  await repository(context.repoEduRoot)
+  for (const [path, text] of Object.entries(initialFiles)) {
+    const full = join(context.repoEduRoot, path)
+    await mkdir(join(full, ".."), { recursive: true })
+    await writeFile(full, text)
+  }
+  await commitAll(context.repoEduRoot, "add initial sources")
+  await repository(context.planRoot)
+  await commitAll(context.planRoot, "open the plan checkout")
+  await mkdir(context.roundRoot, { recursive: true })
+  const deps: SplitDependencies = {
+    attempt: async () => cleanTwo,
+    checks: async () => null,
+    message: async () => {},
+    showReport: () => {},
+  }
+  const run = async (request: SplitRequest) => {
+    const outcome = await runSplit(context, request, deps)
+    if (outcome.status !== "result") assert.fail(JSON.stringify(outcome))
+    return outcome.result
+  }
+  const design = async (file: string, designs: DesignAnswer[]) => {
+    const outcome = await runSplit(
+      context,
+      { mode: "design", source: file, sessions: sessions(designs) },
+      deps,
+    )
+    if (outcome.status !== "answers-saved") assert.fail(JSON.stringify(outcome))
+    return outcome.answers.map(({ record }) => record.number)
+  }
+  const recordsFile = splitRecordsPath(context.evidenceRoot)
+  const answerPath = (file: string, n: string, tag = writer.tag as string) => {
+    const label = splitLabel(file)
+    return join(
+      splitFolder(context.evidenceRoot, label),
+      `${label}-design-${n}.${tag}.md`,
+    )
+  }
+  return { context, deps, run, design, recordsFile, answerPath }
+}
+
+test("countLines matches snapshot line counting and split records sort keys and replace atomically", async (t) => {
+  assert.equal(countLines(""), 0)
+  assert.equal(countLines("one"), 1)
+  assert.equal(countLines("one\n"), 1)
+  assert.equal(countLines("one\ntwo"), 2)
+  assert.equal(countLines("one\ntwo\n"), 2)
+  assert.equal(countLines("one\n\nthree\n"), 3)
+  assert.equal(countLines("one\r\ntwo\r\n"), 2)
+
+  assert.equal(
+    splitRecordMessage("checks-failed", "pnpm check failed:\nline 1\nline 2"),
+    "pnpm check failed:",
+  )
+  assert.equal(
+    splitRecordMessage("needs-plan", "Answer 1: refused\nAnswer 2: refused"),
+    "Answer 1: refused\nAnswer 2: refused",
+  )
+
+  const f = await fixture(t)
+  assert.equal(
+    f.recordsFile,
+    join(f.context.evidenceRoot, "splits", "records.json"),
+  )
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {})
+
+  await writeSplitRecords(f.context.evidenceRoot, {
+    "packages/demo/src/z.ts": {
+      result: "fine",
+      lines: 600,
+      message: "Cohesive module.",
+    },
+  })
+  const before = await readFile(f.recordsFile, "utf8")
+  const reader = await open(f.recordsFile)
+  try {
+    await writeSplitRecords(f.context.evidenceRoot, {
+      "packages/demo/src/a.ts": {
+        result: "needs-plan",
+        lines: 700,
+        message: "Needs a refactor plan.",
+      },
+    })
+    assert.equal(await reader.readFile("utf8"), before)
+  } finally {
+    await reader.close()
+  }
+
+  const raw = await readFile(f.recordsFile, "utf8")
+  assert.deepEqual(Object.keys(JSON.parse(raw)), [
+    "packages/demo/src/a.ts",
+    "packages/demo/src/z.ts",
+  ])
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
+    "packages/demo/src/a.ts": {
+      result: "needs-plan",
+      lines: 700,
+      message: "Needs a refactor plan.",
+    },
+    "packages/demo/src/z.ts": {
+      result: "fine",
+      lines: 600,
+      message: "Cohesive module.",
+    },
+  })
+
+  for (const invalid of [
+    { [source]: { result: "skipped", lines: 3, message: "Skipped." } },
+    { [source]: { result: "fine", lines: -1, message: "Negative." } },
+    { [source]: { result: "fine", lines: 1.5, message: "Fractional." } },
+    { [source]: { result: "fine", lines: 3, message: "   " } },
+    { [source]: { result: "fine", lines: 3, message: "Ok.", extra: true } },
+  ]) {
+    await assert.rejects(
+      writeSplitRecords(
+        f.context.evidenceRoot,
+        invalid as unknown as Record<string, never>,
+      ),
+    )
+  }
+})
+
+test("each of the four recorded results writes its record and checks-failed keeps only the failed command", async (t) => {
+  const f = await fixture(t)
+
+  const fine = await f.run({
+    mode: "run",
+    source,
+    sessions: sessions([noSplitAnswer("fine", "One responsibility.")]),
+  })
+  assert.equal(fine.result, "fine")
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
+    [source]: {
+      result: "fine",
+      lines: 3,
+      message: "One responsibility.",
+    },
+  })
+
+  const needsPlan = await f.run({
+    mode: "run",
+    source,
+    sessions: sessions([noSplitAnswer("needs-plan", "Seam crosses a helper.")]),
+  })
+  assert.equal(needsPlan.result, "needs-plan")
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
+    [source]: {
+      result: "needs-plan",
+      lines: 3,
+      message: "Seam crosses a helper.",
+    },
+  })
+
+  f.deps.checks = async () => ({
+    command: "pnpm test packages/demo",
+    output: "FAIL packages/demo/src/source.test.ts\nAssertionError: boom",
+  })
+  const failedChecks = await f.run({
+    mode: "run",
+    source,
+    sessions: sessions([moveAnswer()], picked(3)),
+  })
+  assert.equal(failedChecks.result, "checks-failed")
+  assert.match(failedChecks.message, /AssertionError: boom/)
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
+    [source]: {
+      result: "checks-failed",
+      lines: 3,
+      message: "pnpm test packages/demo failed:",
+    },
+  })
+
+  f.deps.checks = async () => null
+  const made = await f.run({
+    mode: "run",
+    source,
+    sessions: sessions([moveAnswer()], picked(4)),
+  })
+  assert.equal(made.result, "made")
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
+    [source]: {
+      result: "made",
+      lines: 1,
+      message: made.message,
+    },
+    [target]: {
+      result: "made",
+      lines: 1,
+      message: made.message,
+    },
+  })
+})
+
+test("answers-saved, designed, skipped and failed sessions write no record", async (t) => {
+  const f = await fixture(t)
+
+  await f.design(source, [moveAnswer()])
+  await assert.rejects(readFile(f.recordsFile), { code: "ENOENT" })
+
+  const designed = await f.run({
+    mode: "pick",
+    source,
+    numbers: [1],
+    sessions: sessions([], picked(1)),
+  })
+  assert.equal(designed.result, "designed")
+  await assert.rejects(readFile(f.recordsFile), { code: "ENOENT" })
+
+  // A failed designer session writes no record.
+  const failingDesigner = sessions([moveAnswer()])
+  failingDesigner.designers[0].run = async () => ({
+    status: "failed",
+    reason: "designer failed",
+    sessionId: "designer-session",
+  })
+  assert.equal(
+    (
+      await runSplit(
+        f.context,
+        { mode: "run", source, sessions: failingDesigner },
+        f.deps,
+      )
+    ).status,
+    "failed",
+  )
+  await assert.rejects(readFile(f.recordsFile), { code: "ENOENT" })
+
+  // A failed picker session writes no record.
+  assert.equal(
+    (
+      await runSplit(
+        f.context,
+        {
+          mode: "run",
+          source,
+          sessions: {
+            ...sessions([moveAnswer()]),
+            pick: async () => ({
+              status: "failed",
+              reason: "picker failed",
+              sessionId: "picker-session",
+            }),
+          },
+        },
+        f.deps,
+      )
+    ).status,
+    "failed",
+  )
+  await assert.rejects(readFile(f.recordsFile), { code: "ENOENT" })
+
+  // A skipped split (dirty target and stale hash) writes no record.
+  await writeFile(join(f.context.repoEduRoot, target), "local target\n")
+  const dirtySkip = await f.run({
+    mode: "apply",
+    named: await namedAnswer(f.context, f.context.planRoot, designed.message),
+  })
+  assert.equal(dirtySkip.result, "skipped")
+  await assert.rejects(readFile(f.recordsFile), { code: "ENOENT" })
+  await rm(join(f.context.repoEduRoot, target))
+
+  await writeFile(
+    join(f.context.repoEduRoot, source),
+    "export const changed = 1\n",
+  )
+  const staleSkip = await f.run({
+    mode: "apply",
+    named: await namedAnswer(f.context, f.context.planRoot, designed.message),
+  })
+  assert.equal(staleSkip.result, "skipped")
+  await assert.rejects(readFile(f.recordsFile), { code: "ENOENT" })
+
+  // Once a record exists, none of those four outcomes alters it.
+  await commitAll(f.context.repoEduRoot, "update source")
+  await f.run({
+    mode: "run",
+    source,
+    sessions: sessions([noSplitAnswer("fine", "Stable record.")]),
+  })
+  const expected = await readSplitRecords(f.context.evidenceRoot)
+  await f.design(source, [moveAnswer()])
+  const secondPick = await f.run({
+    mode: "pick",
+    source,
+    numbers: [4],
+    sessions: sessions([], picked(4)),
+  })
+  assert.equal(secondPick.result, "designed")
+  await writeFile(join(f.context.repoEduRoot, target), "local target\n")
+  const secondSkip = await f.run({
+    mode: "apply",
+    named: await namedAnswer(f.context, f.context.planRoot, secondPick.message),
+  })
+  assert.equal(secondSkip.result, "skipped")
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), expected)
+})
+
+test("made records post-check disk line counts for source and targets and omits repointed files", async (t) => {
+  const targetA = "packages/demo/src/target-a.ts"
+  const targetB = "packages/demo/src/target-b.ts"
+  const consumer = "packages/demo/src/consumer.ts"
+  const f = await fixture(t, {
+    [source]:
+      "export const a = 1\nexport const b = 2\nexport const c = 3\nexport const d = 4\n",
+    [consumer]: 'import { b } from "./source.js"\nexport const useB = b\n',
+  })
+
+  f.deps.attempt = async () => ({
+    outcome: "clean",
+    files: [
+      { path: source, text: "export const a = 1\n", isNew: false },
+      { path: targetA, text: "export const b = 2\n", isNew: true },
+      {
+        path: targetB,
+        text: "export const c = 3\nexport const d = 4\n",
+        isNew: true,
+      },
+      {
+        path: consumer,
+        text: 'import { b } from "./target-a.js"\nexport const useB = b\n',
+        isNew: false,
+      },
+    ],
+  })
+  f.deps.checks = async () => {
+    // Simulate Biome wrapping collapsed statements on disk after written.files was captured.
+    await writeFile(
+      join(f.context.repoEduRoot, source),
+      "export const a =\n  1\n",
+    )
+    await writeFile(
+      join(f.context.repoEduRoot, targetA),
+      "export const b =\n  (\n    1 +\n    1\n  )\n",
+    )
+    return null
+  }
+
+  const made = await f.run({
+    mode: "run",
+    source,
+    sessions: sessions(
+      [
+        moveAnswer([
+          {
+            target: targetA,
+            responsibility: "Holds b.",
+            ranges: [{ start: 2, end: 2 }],
+          },
+          {
+            target: targetB,
+            responsibility: "Holds c and d.",
+            ranges: [{ start: 3, end: 4 }],
+          },
+        ]),
+      ],
+      picked(1),
+    ),
+  })
+  assert.equal(made.result, "made")
+  const records = await readSplitRecords(f.context.evidenceRoot)
+  assert.deepEqual(records, {
+    [source]: { result: "made", lines: 2, message: made.message },
+    [targetA]: { result: "made", lines: 5, message: made.message },
+    [targetB]: { result: "made", lines: 2, message: made.message },
+  })
+  assert.equal(consumer in records, false)
+  assert.equal(
+    await git(f.context.repoEduRoot, "show", `HEAD:${targetA}`),
+    "export const b =\n  (\n    1 +\n    1\n  )",
+  )
+})
+
+test("a later result replaces its record, preserves peer sources sorted by path and waits for the split lock", async (t) => {
+  const alpha = "packages/demo/src/alpha.ts"
+  const zeta = "packages/demo/src/zeta.ts"
+  const f = await fixture(t, {
+    [alpha]: "export const alpha = 1\n",
+    [zeta]: "export const z1 = 1\nexport const z2 = 2\n",
+  })
+
+  await f.run({
+    mode: "run",
+    source: zeta,
+    sessions: sessions([noSplitAnswer("fine", "Zeta stays whole.")]),
+  })
+  await f.run({
+    mode: "run",
+    source: alpha,
+    sessions: sessions([noSplitAnswer("needs-plan", "Alpha needs a plan.")]),
+  })
+
+  const beforeReplace = await readFile(f.recordsFile, "utf8")
+  assert.deepEqual(Object.keys(JSON.parse(beforeReplace)), [alpha, zeta])
+
+  // Grow zeta and record a new result while verifying the write respects the split lock.
+  await writeFile(
+    join(f.context.repoEduRoot, zeta),
+    "export const z1 = 1\nexport const z2 = 2\nexport const z3 = 3\nexport const z4 = 4\n",
+  )
+  await commitAll(f.context.repoEduRoot, "grow zeta")
+
+  let releaseLock!: () => void
+  let lockHeld!: () => void
+  const held = new Promise<void>((resolve) => {
+    lockHeld = resolve
+  })
+  const waiter = withSplitLock(f.context.repoEduRoot, async () => {
+    lockHeld()
+    await new Promise<void>((resolve) => {
+      releaseLock = resolve
+    })
+  })
+  await held
+
+  const pending = f.run({
+    mode: "run",
+    source: zeta,
+    sessions: sessions([noSplitAnswer("needs-plan", "Zeta grew past a seam.")]),
+  })
+  // While the lock is held, the old record remains untouched.
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  assert.equal(
+    (await readSplitRecords(f.context.evidenceRoot))[zeta]?.result,
+    "fine",
+  )
+  releaseLock()
+  await waiter
+  const replaced = await pending
+  assert.equal(replaced.result, "needs-plan")
+
+  const raw = await readFile(f.recordsFile, "utf8")
+  assert.deepEqual(Object.keys(JSON.parse(raw)), [alpha, zeta])
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
+    [alpha]: {
+      result: "needs-plan",
+      lines: 1,
+      message: "Alpha needs a plan.",
+    },
+    [zeta]: {
+      result: "needs-plan",
+      lines: 4,
+      message: "Zeta grew past a seam.",
+    },
+  })
+})
+
+test("split pick and split apply write records like split run and commit records.json in plan-evidence", async (t) => {
+  const f = await fixture(t)
+
+  // split pick ending as fine writes a record.
+  const fineNums = await f.design(source, [
+    noSplitAnswer("fine", "Picked fine."),
+  ])
+  const pickFine = await f.run({
+    mode: "pick",
+    source,
+    numbers: fineNums,
+    sessions: sessions([], picked(fineNums[0])),
+  })
+  assert.equal(pickFine.result, "fine")
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
+    [source]: { result: "fine", lines: 3, message: "Picked fine." },
+  })
+
+  // split pick where every candidate move list is refused writes a needs-plan record.
+  const moveNums = await f.design(source, [moveAnswer()])
+  f.deps.attempt = async () => ({
+    outcome: "refused",
+    message: "range splits a statement",
+  })
+  const pickRefused = await f.run({
+    mode: "pick",
+    source,
+    numbers: moveNums,
+    sessions: sessions([]),
+  })
+  assert.equal(pickRefused.result, "needs-plan")
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
+    [source]: {
+      result: "needs-plan",
+      lines: 3,
+      message: `Answer ${moveNums[0]}: range splits a statement`,
+    },
+  })
+
+  // split apply on a designer's no-split answer writes its record.
+  const applyFine = await f.run({
+    mode: "apply",
+    named: await namedAnswer(
+      f.context,
+      f.context.planRoot,
+      f.answerPath(source, "01"),
+    ),
+  })
+  assert.equal(applyFine.result, "fine")
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
+    [source]: { result: "fine", lines: 3, message: "Picked fine." },
+  })
+
+  // split apply on a move list that is refused at final attempt writes needs-plan.
+  const applyRefused = await f.run({
+    mode: "apply",
+    named: await namedAnswer(
+      f.context,
+      f.context.planRoot,
+      f.answerPath(source, "02"),
+    ),
+  })
+  assert.equal(applyRefused.result, "needs-plan")
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
+    [source]: {
+      result: "needs-plan",
+      lines: 3,
+      message: "range splits a statement",
+    },
+  })
+
+  // split apply on a committed move list writes checks-failed, then made on success.
+  f.deps.attempt = async () => cleanTwo
+  const designed = await f.run({
+    mode: "pick",
+    source,
+    numbers: moveNums,
+    sessions: sessions([], picked(moveNums[0])),
+  })
+  assert.equal(designed.result, "designed")
+  f.deps.checks = async () => ({
+    command: "pnpm check",
+    output: "type error\nextra line",
+  })
+  const applyFailed = await f.run({
+    mode: "apply",
+    named: await namedAnswer(f.context, f.context.planRoot, designed.message),
+  })
+  assert.equal(applyFailed.result, "checks-failed")
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
+    [source]: {
+      result: "checks-failed",
+      lines: 3,
+      message: "pnpm check failed:",
+    },
+  })
+
+  f.deps.checks = async () => null
+  const applyMade = await f.run({
+    mode: "apply",
+    named: await namedAnswer(f.context, f.context.planRoot, designed.message),
+  })
+  assert.equal(applyMade.result, "made")
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
+    [source]: { result: "made", lines: 1, message: applyMade.message },
+    [target]: { result: "made", lines: 1, message: applyMade.message },
+  })
+})
+
+test("split commands commit splits/records.json to the evidence checkout", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+  )
+  await mkdir(join(f.repoRoot, "packages/demo/src"), { recursive: true })
+  await writeFile(
+    join(f.repoRoot, source),
+    "export const a = 1\nexport const b = 2\n",
+  )
+  await commitAll(f.repoRoot, "add source")
+  const cli = testSettings.split.picker
+  const config = {
+    ...testSettings,
+    split: {
+      designers: [{ ...cli, density: "normal" as const }],
+      picker: cli,
+    },
+  }
+  await f.configure({
+    phases: {
+      ...f.phases,
+      design: {
+        stream: await phaseStream(
+          "claude",
+          {
+            status: "finished",
+            reason: null,
+            result: noSplitAnswer("fine", "Whole file is one unit."),
+          },
+          "design-fine",
+        ),
+      },
+    },
+  })
+  const command = (...args: string[]) =>
+    runCommand(["split", ...args], f.runtime, {
+      ...f.options,
+      settings: config,
+    })
+
+  assert.equal(await command("design", source), 0, f.errors.join("\n"))
+  await assert.rejects(readFile(splitRecordsPath(f.evidenceRoot)), {
+    code: "ENOENT",
+  })
+
+  assert.equal(await command("pick", source, "1"), 0, f.errors.join("\n"))
+  assert.deepEqual(await readSplitRecords(f.evidenceRoot), {
+    [source]: {
+      result: "fine",
+      lines: 2,
+      message: "Whole file is one unit.",
+    },
+  })
+  assert.deepEqual(await evidencePending(f.evidenceRoot), [])
+  assert.match(
+    await git(f.evidenceRoot, "ls-files", "splits/records.json"),
+    /^splits\/records\.json$/,
+  )
+})

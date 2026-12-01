@@ -196,6 +196,12 @@ numbers count separately. Each report lists the answers it judged and gives the 
 answer from the picker. `<label>-designs.json` records each writer and each designer's position and
 density. The runner replaces this record by rename so an interrupted write preserves earlier
 entries. The plan list keeps the selected number as `splits/<source stem>.<n>.mv.md`.
+`plan-evidence/splits/records.json`, which `splitRecordsPath` names, sits beside the label folders
+and holds one split record per judged source path, sorted by path. Each entry keeps `result`
+(`made`, `fine`, `needs-plan` or `checks-failed`), `lines` and `message` (for `checks-failed`, only
+the first line naming the failed command). Every split call that ends with one of those four results
+updates the file under the split lock and replaces it by rename; `made` records the committed source
+and each move target at their post-check on-disk line counts.
 
 **Files under a label.** `seriesFile` matches a commit series' claim, phase files, queue, handoff
 and round data. It reads each name past the full label so a neighbouring label never matches.

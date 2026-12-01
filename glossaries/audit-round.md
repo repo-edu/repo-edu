@@ -224,6 +224,9 @@ The runner writes the four round reports from phase results.
 - **Split result**: the outcome printed with source hash and message (made
   split, `answers-saved`, committed design, fine, needs plan, skipped or failed
   checks).
+- **Split record**: a judged source file's latest entry in the evidence repo's
+  shared split record file, holding its result (`made`, `fine`, `needs-plan` or
+  `checks-failed`), line count and message.
 
 ## What binds a round
 

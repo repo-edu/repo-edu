@@ -336,6 +336,17 @@ package tests run outside the lock. A failed check restores the files
 under the lock. A successful split commit credits the saved answer's writer. A design commit credits
 the picker and names the original answer and its designers.
 
+Every call of `split run`, `split pick` or `split apply` that ends as `made`, `fine`, `needs-plan`
+or `checks-failed` writes the file's split record in `plan-evidence/splits/records.json` under the
+split lock and replaces the file by rename, keeping entries sorted by source path. `answers-saved`,
+`designed`, `skipped` and failed sessions write no record. For `fine`, `needs-plan` and
+`checks-failed`, the record keeps the source snapshot's line count; `checks-failed` keeps only the
+first line of its message naming the failed command while the split log keeps the full output. For
+`made`, after checks pass and the split commit lands, the runner reads the committed source and each
+move target from disk with the shared line-count function and writes one record for each, leaving
+files changed only to repoint imports unrecorded. A later result replaces that path's record and
+leaves other sources unchanged.
+
 The final line follows the
 [split result grammar](../../../.agents/references/runner-grammar.md#split-result). A failed session
 prints its reason, session ID and rerun command. A failed design reruns every designer. A failed

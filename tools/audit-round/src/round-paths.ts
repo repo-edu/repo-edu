@@ -235,6 +235,11 @@ export function splitFolder(evidenceRoot: string, label: string): string {
   return join(evidenceRoot, "splits", label)
 }
 
+/** The shared record file in the evidence checkout holding every judged source's latest split result. */
+export function splitRecordsPath(evidenceRoot: string): string {
+  return join(evidenceRoot, "splits", "records.json")
+}
+
 /** The bounded label that owns one target's round files and round data. */
 export function targetLabel(target: AuditTarget): string {
   // Keep list filenames bounded; the title and phase arguments carry every reference.
