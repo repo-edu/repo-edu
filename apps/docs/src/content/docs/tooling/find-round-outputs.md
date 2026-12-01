@@ -98,9 +98,12 @@ again moves the series back first, so it keeps its earlier fixes and continues i
 
 ## File split outputs
 
-Every split command reads and writes directly in `../plan-evidence/splits/<label>/`, never in
-`../plan-evidence/active/`. The label begins with `split-` and includes the source file's name and
-the first five characters of a hash of its path.
+Split commands other than `split print-next` read and write per-file outputs directly in
+`../plan-evidence/splits/<label>/`, never in `../plan-evidence/active/`. The label begins with
+`split-` and includes the source file's name and the first five characters of a hash of its path.
+The shared record file `../plan-evidence/splits/records.json` sits beside the label folders. In the
+evidence checkout, `split print-next` reads only `../plan-evidence/splits/records.json`. It writes
+nothing and commits nothing.
 
 | File | What to open it for |
 | --- | --- |
@@ -108,9 +111,11 @@ the first five characters of a hash of its path.
 | `<label>-design-<n>.<tag>.md` | The numbered answer. To choose a designer's answer yourself, pass its path to `split apply`. |
 | `<label>-pick-<n>.<tag>.md` | The answers judged, the picker's reasons and any repairs. Report numbers count separately from answer numbers. |
 | `<label>-designs.json` | The writer of each numbered answer and each designer's position and density. |
+| `../plan-evidence/splits/records.json` | Shared record file beside the label folders. Holds each judged source file's latest split result (`made`, `fine`, `needs-plan` or `checks-failed`), line count and message. |
 
-Files stay in `../plan-evidence/splits/<label>/` across `run`, `design`, `pick`, `apply` and failed
-sessions.
+Per-file outputs stay in `../plan-evidence/splits/<label>/` and
+`../plan-evidence/splits/records.json` stays beside them across `run`, `design`, `pick`, `apply` and
+failed sessions.
 
 ## Commits
 
