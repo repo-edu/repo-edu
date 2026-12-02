@@ -16,7 +16,7 @@ A design session reads one source file whole and gives one design of three
 kinds: the file is fine, the file needs a plan, or a move list. It changes no code and
 writes no file. Other listed designers read the same source independently. The
 runner saves each design. Any picker session belongs to the pick stage, and
-the move trial belongs to the call that carries a design out.
+the move trial belongs to the call that carries a design out or to a `split try` call.
 
 The phase arguments are exactly:
 

@@ -12,6 +12,7 @@ Run a split from either checkout. Give the source path relative to the Repo Edu 
 | `pnpm audit-round split run next [n]` | Take the `n` biggest due files one by one (default 1) and run the whole split on each. |
 | `pnpm audit-round split design (<source> \| next)` | Save fresh numbered designs and print their paths and the pick command. Changes no code. `--models` names the designers for this call. |
 | `pnpm audit-round split pick (<source> \| next) <number>...` | Compare the source's saved designs with those numbers and print the apply command for the chosen one. Each source numbers its own designs from 1. Changes no code and writes no record. `--model` names the picker for this call. |
+| `pnpm audit-round split try (<source> \| next) <number>` | Ask the move tool whether it accepts the source's saved design with that number. Changes no code and writes no record. |
 | `pnpm audit-round split apply (<source> \| next) <number>` | Apply the source's saved design with that number without starting an assistant. |
 | `pnpm audit-round split print-next [n]` | Print the `n` biggest due files with their line counts (default 1). Starts no session and writes nothing. |
 
@@ -31,10 +32,10 @@ file due again. Both thresholds are required settings under `split` in
 
 `split print-next [n]` shows which files `split run next [n]` would take. `split design next`
 designs the biggest due file without writing a record, so running it again adds designs to the same
-file. `split pick next <number>...` picks among that file's designs for the same reason, and
-`split apply next <number>` applies one of them, as in `split design next`, `split pick next 1 2`
-and `split apply next 1`. An apply that records a result takes the file off the due list, so the
-next call with `next` takes the following file.
+file. `split pick next <number>...` picks among that file's designs for the same reason,
+`split try next <number>` tries one of them and `split apply next <number>` applies one, as in
+`split design next`, `split pick next 1 2` and `split apply next 1`. An apply that records a result
+takes the file off the due list, so the next call with `next` takes the following file.
 
 `split run next [n]` takes up to `n` due files one after the other. Every taken file counts towards
 `n`, whatever its result. The call moves on after `made`, `fine`, `needs-plan` and `skipped`
@@ -79,10 +80,22 @@ and may repair a fault in one list. If the designs agree on keeping the file who
 plan, the runner uses that result without a picker session, and `split pick` names the first of
 those designs.
 
-The move tool tries a design only when `split apply` or `split run` carries it out. A pick tries
-nothing, so its picker starts at once and picks run side by side without waiting for each other.
-A picker can choose a list the tool refuses. `split apply` then ends as `needs-plan` and writes no
-file, and you can pick again from the other designs.
+The move tool tries a design when `split apply` or `split run` carries it out, or when you ask with
+`split try`. A pick tries nothing, so its picker starts at once and picks run side by side without
+waiting for each other. A picker can choose a list the tool refuses. `split apply` then ends as
+`needs-plan` and writes no file, and you can pick again from the other designs.
+
+To learn whether the tool accepts a design before you apply it, run `split try` with the design's
+number. It starts no assistant and ends with one of three words:
+
+| Ending | What it means |
+| --- | --- |
+| `Try 1: clean` | The tool accepts the moves, so `split apply` would write them and run the checks. |
+| `Try 1: refused` | The tool cannot carry out the moves. Its reason follows on the next lines. |
+| `Try 1: changed` | The source no longer holds the content the design was made from. |
+
+A try takes minutes on a large file. It changes no code and records nothing, so the file stays
+due. A no-split design holds no moves, and the call refuses it.
 
 A pick prints its choice, the paths of its report and of the chosen design, and a `split apply`
 command with the source and the chosen design's number, such as
@@ -117,7 +130,8 @@ reports are saved as files and the call prints their paths.
 
 ## Results
 
-The last line begins with `SPLIT RESULT:` and gives the result, the source hash and a message.
+The last line of a run, design, pick or apply begins with `SPLIT RESULT:` and gives the result,
+the source hash and a message. `split try` and `split print-next` print no such line.
 
 | Result | What happened |
 | --- | --- |
@@ -131,11 +145,11 @@ The last line begins with `SPLIT RESULT:` and gives the result, the source hash 
 
 `split run` and `split apply` calls that end as `made`, `fine`, `needs-plan` or `checks-failed`
 record the result, line count and message in `../plan-evidence/splits/records.json`, sorted by
-source path. `split design` and `split pick` record nothing, whatever their result. For `made`, the
-runner records the committed source and each move target at their post-check line counts, leaving
-files changed only to repoint imports unrecorded. For `checks-failed`, the record keeps only the
-first line naming the failed command while the split log keeps the full output. Calls ending as
-`skipped` and failed sessions write no record either.
+source path. `split design`, `split pick` and `split try` record nothing, whatever their result. For
+`made`, the runner records the committed source and each move target at their post-check line
+counts, leaving files changed only to repoint imports unrecorded. For `checks-failed`, the record
+keeps only the first line naming the failed command while the split log keeps the full output. Calls
+ending as `skipped` and failed sessions write no record either.
 
 Every call keeps its log, numbered designs, pick reports and writers' records directly in
 `../plan-evidence/splits/<source path>/`, whether it finishes or fails. Pick report numbers count

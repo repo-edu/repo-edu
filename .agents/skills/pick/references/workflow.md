@@ -12,8 +12,8 @@ reads:
 Apply the simple-words requirement throughout and skip its confirm-and-wait step. This fresh session
 chooses among the saved designs named for the pick. Read the source whole and every supplied design
 in design number order. The phase arguments give the source path, its Git blob hash and the designs.
-Each design has a number and an absolute path. No design has been tried with the statement move
-tool: the runner tries a design only when it is carried out.
+Each design has a number and an absolute path. The arguments carry no result of a trial with the
+statement move tool: the runner tries a design when it is carried out or when the user asks.
 
 ## Judge the designs
 

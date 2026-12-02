@@ -22,6 +22,7 @@ import {
 } from "./round-paths.js"
 import type { RoundSettings } from "./settings.js"
 import {
+  namesSavedDesign,
   runCheck,
   runSplit,
   type SplitCall,
@@ -35,13 +36,14 @@ import type { Writer } from "./split-saved-designs.js"
 export type SplitStageOutcome =
   | { readonly code: 1; readonly status: "failed" }
   | { readonly code: 0; readonly status: "designs-saved" }
+  | { readonly code: 0; readonly status: "tried" }
   | {
       readonly code: 0
       readonly status: "result"
       readonly result: SplitResult
     }
 
-/** An apply call has no assistant phases or release lookups. */
+/** An apply call and a try call have no assistant phases or release lookups. */
 export async function splitStage(
   context: ExecutionContext,
   call: SplitCall,
@@ -99,8 +101,9 @@ export async function splitStage(
         markdown: null,
         mode: "a",
       },
-      previousModels:
-        call.mode === "apply" ? [] : await readPreviousRoundModels(context),
+      previousModels: namesSavedDesign(call)
+        ? []
+        : await readPreviousRoundModels(context),
     },
     options,
   )
@@ -135,7 +138,7 @@ export async function splitStage(
   try {
     const outcome = await runSplit(
       context,
-      call.mode === "apply"
+      namesSavedDesign(call)
         ? call
         : {
             ...call,
@@ -207,6 +210,13 @@ export async function splitStage(
         }),
       )
       return { code: 0, status: "designs-saved" }
+    }
+    // A try reports the move tool's word in place of a split result.
+    if (outcome.status === "tried") {
+      const reason = outcome.message === null ? "" : `\n${outcome.message}`
+      await output.message(output.timeLine())
+      await output.message(`Try ${outcome.design}: ${outcome.outcome}${reason}`)
+      return { code: 0, status: "tried" }
     }
     if (outcome.design !== undefined) {
       await output.message(`Design: ${outcome.result.message}`)

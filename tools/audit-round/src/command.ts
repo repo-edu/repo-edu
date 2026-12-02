@@ -142,7 +142,11 @@ import {
 import { RunClock } from "./run-clock.js"
 import { claimRound } from "./run-files.js"
 import { type Auditor, type RoundSettings, readSettings } from "./settings.js"
-import type { SplitCall, SplitDependencies } from "./split.js"
+import {
+  namesSavedDesign,
+  type SplitCall,
+  type SplitDependencies,
+} from "./split.js"
 import { formatDueSplitFiles, listDueSplitFiles } from "./split-due.js"
 import { splitStage } from "./split-output.js"
 import { splitRecordMessage } from "./split-records.js"
@@ -272,7 +276,7 @@ type Invocation =
     } & (
       | { readonly mode: "run"; readonly path: string }
       | {
-          readonly mode: "apply"
+          readonly mode: "apply" | "try"
           readonly source: SplitSourceOperand
           readonly number: number
         }
@@ -293,8 +297,8 @@ type Invocation =
     ))
 
 /**
- * The `<source>` operand of a design, pick or apply: a path, or `next` for the
- * biggest due file. `split run next` takes a count and loops, so it keeps its
+ * The `<source>` operand of a design, pick, try or apply: a path, or `next` for
+ * the biggest due file. `split run next` takes a count and loops, so it keeps its
  * own mode.
  */
 type SplitSourceOperand = "next" | { readonly path: string }
@@ -646,7 +650,7 @@ const roundUsage = `[options]
 const commitRoundUsage = `[options] <commits>
        audit-round round-commits [options] [<commits>] ${planRepositoryPrefix}<commits>`
 
-type SplitFormName = "run" | "design" | "pick" | "apply" | "print-next"
+type SplitFormName = "run" | "design" | "pick" | "try" | "apply" | "print-next"
 
 /**
  * The split forms in help order. Each form's text appears in the `split`
@@ -688,8 +692,18 @@ the choice, the paths of the pick report and the chosen design, and its
 apply command. The picker can repair the design it chooses or write a
 no-split result of its own, saved as a new numbered design. Tries no
 design with the move tool: split apply does that when it carries one
-out. Changes no code and writes no record.
+out, and split try does it alone. Changes no code and writes no record.
 --model names this call's picker in place of split.picker.`,
+  },
+  {
+    name: "try",
+    operands: "(<source> | next) <number>",
+    text: `Try the saved design of <source> that has this number with the move
+tool, without starting an assistant. Ends with clean when the tool
+accepts the moves, refused with the tool's reason, or changed when the
+source no longer holds the content the design names. Refuses a no-split
+design, which holds no moves. Changes no code, writes no record and
+prints no SPLIT RESULT: line.`,
   },
   {
     name: "apply",
@@ -744,8 +758,8 @@ Selections (--models <selections>, --model <selection>):
 /** What `<source>` names. The overview and each form that takes one print it. */
 const splitSourceText = `  <source> is a path relative to the Repo Edu root, inside a package under
   apps/, packages/ or tools/. The word next in its place takes the biggest
-  due file. A design or pick writes no record, so that file stays due and
-  a later call with next takes it again.`
+  due file. A design, pick or try writes no record, so that file stays due
+  and a later call with next takes it again.`
 
 const splitSourceHelp = `
 Source:
@@ -768,7 +782,8 @@ ${splitSourceText}
   picking or applying that design ends as skipped.
 
 Results:
-  A call that finishes prints SPLIT RESULT: last, with one of these words:
+  A run, design, pick or apply call that finishes prints SPLIT RESULT:
+  last, with one of these words:
 
   designs-saved  The designs are saved. The message gives the pick command.
   designed       The pick chose a design. The message names its path.
@@ -790,8 +805,9 @@ Due files and records:
 
   split run and split apply calls ending as made, fine, needs-plan or
   checks-failed write the result, line count and message to
-  plan-evidence/splits/records.json. split design and split pick write no
-  record, and neither does a call ending as skipped or a failed session.
+  plan-evidence/splits/records.json. split design, split pick and split
+  try write no record, and neither does a call ending as skipped or a
+  failed session.
 
 Notes:
   Run one split run next call at a time: two calls at once take the same
@@ -1283,7 +1299,7 @@ Examples (from either checkout):
     )
   const split = command
     .command("split")
-    .description("Design, pick, apply or list file splits.")
+    .description("Design, pick, try, apply or list file splits.")
     .usage(splitUsage)
     // The forms section names every subcommand with its text.
     .configureHelp({ ...command.configureHelp(), visibleCommands: () => [] })
@@ -1376,19 +1392,22 @@ Examples (from either checkout):
         }
       },
     )
-  splitForm("apply")
-    .argument("<source>")
-    .argument("<number>")
-    .option(...verbose)
-    .action((source: string, design: string, flags: { verbose?: boolean }) => {
-      invocation = {
-        kind: "split",
-        mode: "apply",
-        source: splitSourceOperand(source),
-        number: designNumber(design),
-        ...flags,
-      }
-    })
+  for (const mode of ["try", "apply"] as const)
+    splitForm(mode)
+      .argument("<source>")
+      .argument("<number>")
+      .option(...verbose)
+      .action(
+        (source: string, design: string, flags: { verbose?: boolean }) => {
+          invocation = {
+            kind: "split",
+            mode,
+            source: splitSourceOperand(source),
+            number: designNumber(design),
+            ...flags,
+          }
+        },
+      )
   splitForm("print-next")
     .argument("[n]")
     .action((n: string | undefined) => {
@@ -1916,8 +1935,9 @@ export async function runCommand(
             return 0
           }
           source = next.path
-          // An apply starts no session, so it has no rerun.
-          if (invocation.mode !== "apply")
+          // A call that names a saved design starts no session, so it has
+          // no rerun.
+          if (!namesSavedDesign(invocation))
             rerun = splitRerunCommand(
               invocation.mode,
               source,
@@ -1942,26 +1962,24 @@ export async function runCommand(
             invocation.source.path,
           )
         }
-        call =
-          invocation.mode === "apply"
-            ? { mode: "apply", source, number: invocation.number }
-            : invocation.mode === "pick"
-              ? {
-                  mode: "pick",
-                  source,
-                  numbers: invocation.numbers,
-                  picker: invocation.model,
-                }
-              : { mode: "design", source, designers: invocation.models }
+        call = namesSavedDesign(invocation)
+          ? { mode: invocation.mode, source, number: invocation.number }
+          : invocation.mode === "pick"
+            ? {
+                mode: "pick",
+                source,
+                numbers: invocation.numbers,
+                picker: invocation.model,
+              }
+            : { mode: "design", source, designers: invocation.models }
       }
-      const releases =
-        call.mode === "apply"
-          ? {
-              claude: new Map<string, string>(),
-              codex: new Map<string, string>(),
-              gemini: new Map<string, string>(),
-            }
-          : await prepare(context.repoEduRoot, settings)
+      const releases = namesSavedDesign(call)
+        ? {
+            claude: new Map<string, string>(),
+            codex: new Map<string, string>(),
+            gemini: new Map<string, string>(),
+          }
+        : await prepare(context.repoEduRoot, settings)
       runtime.signal?.throwIfAborted()
       const stage = await splitStage(
         context,

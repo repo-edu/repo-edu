@@ -117,7 +117,7 @@ reading `split`, as `[pick] 02:16  split 02:20  run 02:24`.
   follow it.
 - The run's ending lines repeat its reading, so it survives the last stamp.
 - Every ending of a split call prints `Split time <split>, run time <run>.` above its last line,
-  because the split result line stays last.
+  because the split result line or a try's ending stays last.
 - Minutes count on past the hour, as `102:10`, so every reading keeps one shape.
 - The readings are display only. Round data keeps per-phase milliseconds and no run total.
 

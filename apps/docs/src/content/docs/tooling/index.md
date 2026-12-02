@@ -79,6 +79,7 @@ The [glossary](/repo-edu/tooling/glossary/) defines every word of the rounds and
 | I want one large file split into smaller files | [`pnpm audit-round split run <file>`](/repo-edu/tooling/split/) | One call compares designs and carries out the chosen moves. You get a checked split commit or the reason the file stayed whole. |
 | I want designs for splitting a file or the biggest due file | [`pnpm audit-round split design (<file> \| next)`](/repo-edu/tooling/split/) | Numbered designs and the command to pick from them; changes no code and leaves the file due. `--models` names the designers for one call. |
 | I want to compare saved designs | [`pnpm audit-round split pick (<file> \| next) <number>...`](/repo-edu/tooling/split/) | The choice and its reasons, with the command to apply the chosen design. Changes no code and records nothing. `--model` names the picker for one call. |
+| I want to know whether the move tool accepts a saved design | [`pnpm audit-round split try (<file> \| next) <number>`](/repo-edu/tooling/split/) | `clean`, or `refused` or `changed` with the tool's reason. Starts no session, changes no code and records nothing. |
 | I want to use a saved design | [`pnpm audit-round split apply (<file> \| next) <number>`](/repo-edu/tooling/split/) | Applies the file's saved design with that number. A no-split design gives its saved reason. |
 
 ### Chat helpers

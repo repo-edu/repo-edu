@@ -26,8 +26,8 @@ import { parseSubject } from "./subject.js"
 
 /**
  * One split call. A design call may name its designers and a pick call its
- * picker, each in place of the settings' own. An apply call names one saved
- * design of the source by its number.
+ * picker, each in place of the settings' own. An apply call and a try call
+ * each name one saved design of the source by its number.
  */
 export type SplitCall =
   | { mode: "run"; source: string }
@@ -43,17 +43,35 @@ export type SplitCall =
       picker?: AuditorSeat<SplitOption>
     }
   | { mode: "apply"; source: string; number: number }
+  | { mode: "try"; source: string; number: number }
+type SavedDesignMode = { mode: "apply" | "try" }
 export type SplitRequest =
-  | Extract<SplitCall, { mode: "apply" }>
-  | (Exclude<SplitCall, { mode: "apply" }> & { sessions: SplitSessions })
+  | Extract<SplitCall, SavedDesignMode>
+  | (Exclude<SplitCall, SavedDesignMode> & { sessions: SplitSessions })
+
+/** Whether a call names one saved design. Such a call starts no assistant. */
+export function namesSavedDesign<C extends { mode: string }>(
+  call: C,
+): call is Extract<C, SavedDesignMode> {
+  return call.mode === "apply" || call.mode === "try"
+}
+
 type EndedSplit = {
   status: "result"
   result: SplitResult
   /** The number of the design a pick chose, which its apply command names. */
   design?: number
 }
+/** How a try call ended: the move tool's word and, unless clean, its reason. */
+type TriedSplit = {
+  status: "tried"
+  design: number
+  outcome: AttemptReply["outcome"]
+  message: string | null
+}
 type SplitOutcome =
   | EndedSplit
+  | TriedSplit
   | {
       status: "designs-saved"
       hash: string
@@ -254,6 +272,29 @@ export async function runSplit(
     withSplitLock(repoEduRoot, work, (acquire) =>
       step("lock wait", acquire, () => "acquired"),
     )
+  const trial = (design: number, moves: Moves) =>
+    step(
+      `try ${design}`,
+      () => dependencies.attempt(moves),
+      ({ outcome }) => outcome,
+    )
+  // A try only asks the move tool, which compares the source's hash itself.
+  if (request.mode === "try") {
+    const [{ list, record }] = await loadDesigns(folder, source, [
+      request.number,
+    ])
+    if (list.kind === "no-split")
+      throw new Error(
+        `Design ${record.number} of ${source} is a no-split design and holds no moves to try.`,
+      )
+    const reply = await exclusive(() => trial(record.number, list))
+    return {
+      status: "tried",
+      design: record.number,
+      outcome: reply.outcome,
+      message: reply.outcome === "clean" ? null : reply.message,
+    }
+  }
   const snapshot = await sourceSnapshot(repoEduRoot, source)
   const { hash } = snapshot
   const ended = (
@@ -347,11 +388,7 @@ export async function runSplit(
       | { refused: string }
       | { files: readonly AttemptFile[]; originals: readonly Original[] }
     > => {
-      const reply = await step(
-        `try ${record.number}`,
-        () => dependencies.attempt(list),
-        ({ outcome }) => outcome,
-      )
+      const reply = await trial(record.number, list)
       if (reply.outcome === "changed") return { ended: stale() }
       if (reply.outcome === "refused") return { refused: reply.message }
       const dirty = await uncommitted(

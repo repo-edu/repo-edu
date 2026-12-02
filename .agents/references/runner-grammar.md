@@ -376,7 +376,8 @@ Result: skipped. Another run changed the file.
 ```
 
 A split call that finishes prints one split result line last. The JSON object
-has exactly the three fields shown.
+has exactly the three fields shown. `split try` and `split print-next` judge no
+file and print no split result line.
 
 1. `made`: the split was made and committed.
 2. `designs-saved`: the designs were saved. The message gives the pick command.

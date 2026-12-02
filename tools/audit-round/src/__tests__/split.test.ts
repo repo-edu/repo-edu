@@ -692,6 +692,44 @@ test("execution protects all affected source paths, including ignored files", as
   )
 })
 
+test("split try reports the move tool's word under the lock and changes no file, record or commit", async (t) => {
+  const f = await fixture(t)
+  await f.design([moveDesign(), noSplitDesign("fine")])
+  const head = await git(f.context.repoEduRoot, "rev-parse", "HEAD")
+  const attempt = (number: number) =>
+    runSplit(f.context, { mode: "try", source, number }, f.deps)
+  // The fixture's own attempt checks that the split lock is held.
+  assert.deepEqual(await attempt(1), {
+    status: "tried",
+    design: 1,
+    outcome: "clean",
+    message: null,
+  })
+  for (const outcome of ["refused", "changed"] as const) {
+    f.deps.attempt = async () => ({ outcome, message: "The tool's reason." })
+    assert.deepEqual(await attempt(1), {
+      status: "tried",
+      design: 1,
+      outcome,
+      message: "The tool's reason.",
+    })
+  }
+  assert.deepEqual(f.steps, [
+    "try 1: clean",
+    "try 1: refused",
+    "try 1: changed",
+  ])
+  // A no-split design holds no moves, so the tool is never asked.
+  f.deps.attempt = async () => assert.fail("A no-split design has no trial.")
+  await assert.rejects(
+    attempt(2),
+    /Design 2 of packages\/demo\/src\/source\.ts is a no-split design and holds no moves to try\./,
+  )
+  assert.equal(await git(f.context.repoEduRoot, "rev-parse", "HEAD"), head)
+  assert.equal(await git(f.context.repoEduRoot, "status", "--porcelain"), "")
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {})
+})
+
 test("a stop during the move trial leaves both checkouts unchanged", async (t) => {
   const f = await fixture(t)
   await f.designAndPick([moveDesign(), noSplitDesign("fine")], picked(2))
@@ -1229,6 +1267,36 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   assert.match(f.errors.at(-1) ?? "", /No matching writer record for design 9/)
   assert.equal((await f.calls()).length, callsBeforeRefusal)
   assert.equal(f.releaseLookup.mock.callCount(), lookupsBeforeRefusal)
+
+  // split try prints the move tool's word and reason, starts no assistant and
+  // writes no file, record or result line.
+  assert.equal(
+    await command(["try", source, "1"], {
+      attempt: async () => ({ outcome: "refused", message: "Entry 1 fails." }),
+      check: async () => assert.fail("A try runs no check."),
+    }),
+    0,
+    f.errors.join("\n"),
+  )
+  const tried = f.visible.slice(-4)
+  assert.equal(tried[0], "[try 1] starting")
+  assert.match(tried[1] ?? "", /^\[try 1\] \d\d:\d\d {2}refused$/)
+  assert.match(tried[2] ?? "", /^Split time \d\d:\d\d, run time \d\d:\d\d\.$/)
+  assert.equal(tried[3], "Try 1: refused\nEntry 1 fails.")
+  assert.equal(
+    await command(["try", source, "1"], { attempt: async () => clean }),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.equal(f.visible.at(-1), "Try 1: clean")
+  assert.equal((await f.calls()).length, callsBeforeRefusal)
+  assert.equal(f.releaseLookup.mock.callCount(), lookupsBeforeRefusal)
+  assert.equal(
+    await readFile(join(f.repoRoot, source), "utf8"),
+    "export const a = 1\nexport const b = 2\n",
+  )
+  await assert.rejects(readFile(join(f.repoRoot, target)), { code: "ENOENT" })
+  assert.deepEqual(await readSplitRecords(f.evidenceRoot), {})
 
   // split apply carries out the saved design without starting any assistant or committing in the plan repo.
   assert.equal(

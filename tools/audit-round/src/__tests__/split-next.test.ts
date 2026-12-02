@@ -809,6 +809,13 @@ test("split apply next carries out a saved design of the biggest due file, which
   assert.equal(await command(["design", "next"]), 0, f.errors.join("\n"))
   const calls = (await f.calls()).length
 
+  // A try of next names the same file and refuses its no-split design.
+  assert.equal(await command(["try", "next", "1"]), 1)
+  assert.match(
+    f.errors.at(-1) ?? "",
+    /Design 1 of packages\/demo\/src\/big\.ts is a no-split design/,
+  )
+
   // The design wrote no record, so next names the same file and the apply
   // starts no assistant.
   assert.equal(await command(["apply", "next", "1"]), 0, f.errors.join("\n"))
@@ -824,13 +831,14 @@ test("split apply next carries out a saved design of the biggest due file, which
   assert.match(f.errors.at(-1) ?? "", /No matching writer record for design 1/)
 })
 
-test("split help and runner usage name all six split forms and explain due rules and caveats", async (t) => {
+test("split help and runner usage name all seven split forms and explain due rules and caveats", async (t) => {
   const { f, command } = await splitNextFixture(t, {})
   const forms = [
     "split run <source>",
     "split run next [n]",
     "split design (<source> | next)",
     "split pick (<source> | next) <number>...",
+    "split try (<source> | next) <number>",
     "split apply (<source> | next) <number>",
     "split print-next [n]",
   ]
@@ -908,7 +916,12 @@ test("split help and runner usage name all six split forms and explain due rules
   assert.match(pickHelp, /--model <selection>/)
   assert.doesNotMatch(runHelp, /Selections \(--models/)
   // Only the forms that take a source say what one is and that next stands in for it.
-  for (const help of [runHelp, designHelp, pickHelp, applyHelp]) {
+  const tryHelp = await formHelp("try")
+  assert.deepEqual(
+    forms.filter((form) => tryHelp.includes(form)),
+    ["split try (<source> | next) <number>"],
+  )
+  for (const help of [runHelp, designHelp, pickHelp, tryHelp, applyHelp]) {
     assert.match(help, /<source> is a path relative to the Repo Edu root/)
     assert.match(help, /word next in its place takes the biggest\s+due file/)
   }
@@ -930,6 +943,7 @@ test("split help and runner usage name all six split forms and explain due rules
     "split run [options] next [n]",
     "split design [options] (<source> | next)",
     "split pick [options] (<source> | next) <number>...",
+    "split try [options] (<source> | next) <number>",
     "split apply [options] (<source> | next) <number>",
     "split print-next [n]",
   ])
