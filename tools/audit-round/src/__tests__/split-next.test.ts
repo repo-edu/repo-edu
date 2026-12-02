@@ -580,9 +580,8 @@ test("split design next designs the biggest due file and leaves it due", async (
     code: "ENOENT",
   })
 
-  // Extra argument on design next or next on pick is refused.
+  // An extra argument on design next is refused.
   assert.equal(await command(["design", "next", "2"]), 2)
-  assert.equal(await command(["pick", "next", "1"]), 2)
 
   await f.configure({
     phases: {
@@ -693,13 +692,98 @@ test("split design --models and split pick --model run the named selections and 
   )
 })
 
-test("split help and runner usage name all seven split forms and explain due rules and caveats", async (t) => {
+test("split pick next picks the biggest due file's saved designs and names the file in a failed rerun", async (t) => {
+  const big = "packages/demo/src/big.ts"
+  const small = "packages/demo/src/small.ts"
+  const { f, config, command } = await splitNextFixture(t, {
+    [big]: linesOf(10),
+    [small]: linesOf(6),
+  })
+  const configure = async (design: object, pick: object) =>
+    f.configure({
+      phases: {
+        ...f.phases,
+        design: { stream: await phaseStream("claude", design, "design") },
+        pick: { stream: await phaseStream("claude", pick, "pick") },
+      },
+    })
+
+  // No due files starts no session.
+  assert.equal(
+    await command(["pick", "next", "1"], undefined, {
+      ...config,
+      split: { ...config.split, lineFloor: 50 },
+    }),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.equal(f.visible.at(-1), "No source files are due for a split.")
+  await assert.rejects(readFile(join(f.root, "calls.jsonl")), {
+    code: "ENOENT",
+  })
+
+  // Two designs of the biggest due file that disagree, so a pick runs the picker.
+  await configure(completed(noSplitDesign("fine", "Keep whole.")), {
+    status: "failed",
+    reason: "Picker stopped.",
+    result: null,
+  })
+  assert.equal(
+    await command(["design", "next", "--models", "claude,a"]),
+    0,
+    f.errors.join("\n"),
+  )
+  const folder = splitFolder(f.evidenceRoot, big)
+  const saved = JSON.parse(await readFile(join(folder, "designs.json"), "utf8"))
+  const second = join(folder, `design-02.${saved[1].tag}.md`)
+  await writeFile(
+    second,
+    (await readFile(second, "utf8")).replace(
+      "Result: fine.",
+      "Result: needs-plan.",
+    ),
+  )
+
+  // A failed picker of a next call reruns the file with the same numbers and picker.
+  assert.equal(
+    await command(["pick", "next", "1", "2", "--model", "claude"]),
+    1,
+  )
+  assert.ok(
+    f.visible.some((line) =>
+      line.endsWith(
+        `Rerun: pnpm audit-round split pick ${big} 1 2 --model claude`,
+      ),
+    ),
+    f.visible.join("\n"),
+  )
+
+  // The design wrote no record, so the file is still due and next names it again.
+  await configure(
+    completed(noSplitDesign("fine", "Keep whole.")),
+    completed({
+      ...picked(1),
+      judgements: { 1: "Keep it whole.", 2: "Needs a plan." },
+    }),
+  )
+  assert.equal(
+    await command(["pick", "next", "1", "2"]),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.match(
+    f.visible.at(-1) ?? "",
+    /"result":"designed".*packages\/demo\/src\/big\.ts\/design-01\./,
+  )
+  assert.deepEqual(await readSplitRecords(f.evidenceRoot), {})
+})
+
+test("split help and runner usage name all six split forms and explain due rules and caveats", async (t) => {
   const { f, command } = await splitNextFixture(t, {})
   const forms = [
     "split run <source>",
     "split run next [n]",
     "split design <source>",
-    "split design next",
     "split pick <source> <number>...",
     "split apply <design path>",
     "split print-next [n]",
@@ -756,7 +840,7 @@ test("split help and runner usage name all seven split forms and explain due rul
   )
   assert.doesNotMatch(applyHelp, /Due files and records/)
   // A form's own help leaves the shared sections to the overview and says so.
-  assert.match(applyHelp, /Run audit-round split -h for sources/)
+  assert.match(applyHelp, /Run audit-round split -h for saved files/)
   const runHelp = await formHelp("run")
   assert.ok(
     runHelp.startsWith(
@@ -773,8 +857,20 @@ test("split help and runner usage name all seven split forms and explain due rul
   const designHelp = await formHelp("design")
   assert.match(designHelp, /--models <selections>/)
   assert.match(designHelp, /Selections \(--models <selections>/)
-  assert.match(await formHelp("pick"), /--model <selection>/)
+  const pickHelp = await formHelp("pick")
+  assert.match(pickHelp, /--model <selection>/)
   assert.doesNotMatch(runHelp, /Selections \(--models/)
+  // Only the forms that take a source say what one is and that next stands in for it.
+  for (const help of [runHelp, designHelp, pickHelp]) {
+    assert.match(help, /<source> is a path relative to the Repo Edu root/)
+    assert.match(help, /word next in its place takes the biggest\s+due file/)
+  }
+  assert.doesNotMatch(applyHelp, /<source> is a path/)
+  // The pick help says where a design's number comes from.
+  assert.ok(
+    pickHelp.includes("plan-evidence/splits/<source>/design-<number>.<tag>.md"),
+    pickHelp,
+  )
 
   assert.equal(
     await runCommand(["--help"], f.runtime, f.options),
@@ -786,7 +882,6 @@ test("split help and runner usage name all seven split forms and explain due rul
     "split run [options] <source>",
     "split run [options] next [n]",
     "split design [options] <source>",
-    "split design [options] next",
     "split pick [options] <source> <number>...",
     "split apply [options] <design path>",
     "split print-next [n]",

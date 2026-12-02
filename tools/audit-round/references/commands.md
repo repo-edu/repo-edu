@@ -326,30 +326,33 @@ then sit in the archive beside a plan that never closed.
    paths and the pick command, then ends as `designs-saved`. `--models <selections>` names the
    call's designers in place of `split.designers`, in the entry grammar of `--auditor`. Each entry
    runs one designer at `normal` density, in the order written, because a tag spells no density.
-4. `split design next` designs the biggest due file as `split design <source>` does, leaving the
-   file due because design writes no record. It takes `--models` the same way. When no file is
-   due, it prints that and starts no assistant.
-5. `split pick <source> <number>...` compares the source's saved designs with those numbers in
+4. `split pick <source> <number>...` compares the source's saved designs with those numbers in
    number order, including designs from different design calls. Each source numbers its own
    designs from 1, so a number names a design only together with its source. It loads their
    writer records and skips if any design's
    hash differs from the current source. A pick that chooses a design ends as `designed` with the
    design's path and prints the `split apply` command for it, whether the design holds moves or a
    no-split result. `--model <selection>` names the call's picker in place of `split.picker` and
-   takes one entry. `split pick` takes a source path, never `next`.
-6. `split apply <design path>` reads a saved design by its path in the evidence repo, whether
+   takes one entry.
+5. `split apply <design path>` reads a saved design by its path in the evidence repo, whether
    written by a designer or repaired by the picker. It checks the source hash and matches the
    filename tag against the writer record before acting. A no-split design returns its saved reason.
    The command starts no assistant and looks up no release.
-7. `split print-next [n]` prints the `n` biggest due source files with their line counts (default
+6. `split print-next [n]` prints the `n` biggest due source files with their line counts (default
    1), or reports that none is due. It starts no assistant, runs no startup checks or release
    lookups and writes or commits nothing in `plan-evidence`.
+
+In `split design` and `split pick`, the word `next` in place of the source takes the biggest due
+file. Neither form writes a record, so that file stays due and a later call with `next` takes it
+again. When no file is due, the call prints that and starts no assistant. `split run next [n]`
+stays its own form because it takes a count.
 
 Each form's first word is a subcommand of `split`. Commander refuses any other first word as an
 unknown command. `-v` follows the form name and `print-next` takes no option. Only `split design`
 takes `--models` and only `split pick` takes `--model`. `split -h` lists
 every form with the source path, saved files, result words and due rules. A form's own `-h` prints
-only its forms and points to `split -h` for the rest.
+only its forms, says what a source is when the form takes one and points to `split -h` for the
+rest. The `split pick` help also names the design filename its numbers come from.
 
 `split-due.ts` builds the due list from the
 architecture check's source inventory (`apps/`, `packages/` and `tools/` `.ts` and `.tsx` files
@@ -397,7 +400,8 @@ The final line follows the
 prints its reason, session ID and rerun command. A failed design reruns every designer, and a
 failed `split design next` names the file it took and keeps its `--models`. A failed picker inside
 `split run` reruns as `split pick` with the saved design numbers. A failed `split pick` reruns as
-typed, keeping its `--model`.
+typed, keeping its `--model`, and a failed `split pick next` names the file it took and keeps its
+numbers and `--model`.
 
 ## plan
 

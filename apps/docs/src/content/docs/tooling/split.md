@@ -3,22 +3,23 @@ title: pnpm audit-round split
 description: Compare designs for a source file and carry out a chosen move list
 ---
 
-Run a split from either checkout. Give the source path relative to the Repo Edu root.
+Run a split from either checkout. Give the source path relative to the Repo Edu root, or the word
+`next` for the biggest due file.
 
 | Command | What it does |
 | --- | --- |
 | `pnpm audit-round split run <source>` | Design, pick and carry out the selected moves in one call. Always makes fresh designs, even when saved designs exist. |
 | `pnpm audit-round split run next [n]` | Take the `n` biggest due files one by one (default 1) and run the whole split on each. |
 | `pnpm audit-round split design <source>` | Save fresh numbered designs and print their paths and the pick command. Changes no code. `--models` names the designers for this call. |
-| `pnpm audit-round split design next` | Design the biggest due file without changing code. Leaves the file due. Takes `--models` too. |
 | `pnpm audit-round split pick <source> <number>...` | Compare the source's saved designs with those numbers and print the apply command for the chosen one. Each source numbers its own designs from 1. Changes no code and writes no record. `--model` names the picker for this call. |
 | `pnpm audit-round split apply <design path>` | Apply the saved design at that path in the evidence repo without starting an assistant. |
 | `pnpm audit-round split print-next [n]` | Print the `n` biggest due files with their line counts (default 1). Starts no session and writes nothing. |
 
 Add `-v` after the form name to see assistant tool calls, as in `split run -v <source>`. `split`
 alone or `split -h` lists every form with the source path, saved files, results and due rules.
-`split run -h` prints the help for one form and points to `split -h` for the rest. A source
-belongs to a package under `apps/`, `packages/` or `tools/`.
+`split run -h` prints the help for one form, says what a source is when the form takes one and
+points to `split -h` for the rest. A source belongs to a package under `apps/`, `packages/` or
+`tools/`.
 
 ## Splitting due files
 
@@ -30,7 +31,8 @@ file due again. Both thresholds are required settings under `split` in
 
 `split print-next [n]` shows which files `split run next [n]` would take. `split design next`
 designs the biggest due file without writing a record, so running it again adds designs to the same
-file.
+file. `split pick next <number>...` picks among that file's designs for the same reason, as in
+`split design next` followed by `split pick next 1 2`.
 
 `split run next [n]` takes up to `n` due files one after the other. Every taken file counts towards
 `n`, whatever its result. The call moves on after `made`, `fine`, `needs-plan` and `skipped`
