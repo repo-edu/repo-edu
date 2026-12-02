@@ -502,8 +502,9 @@ reference or runner option changes.
 ## Runner result
 
 Every unattended phase returns its result in the supplied schema on every
-ending, including early stops. The runner writes and displays Markdown from
-report, watch, design and pick results; fix, implementation worker and close put
+ending, including early stops. The runner writes Markdown from report, watch,
+design and pick results. It displays the report and watch Markdown and prints
+the paths of the design and pick files. Fix, implementation worker and close put
 their Markdown in `closingNote`. A finished widening fix returns `settling`
 (recommendation and one-line reason); other fixes use `null`.
 
