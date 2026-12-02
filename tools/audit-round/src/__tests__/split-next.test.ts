@@ -778,14 +778,63 @@ test("split pick next picks the biggest due file's saved designs and names the f
   assert.deepEqual(await readSplitRecords(f.evidenceRoot), {})
 })
 
+test("split apply next carries out a saved design of the biggest due file, which then leaves the due list", async (t) => {
+  const big = "packages/demo/src/big.ts"
+  const small = "packages/demo/src/small.ts"
+  const { f, config, command } = await splitNextFixture(t, {
+    [big]: linesOf(10),
+    [small]: linesOf(6),
+  })
+
+  // No due files reads no design.
+  assert.equal(
+    await command(["apply", "next", "1"], undefined, {
+      ...config,
+      split: { ...config.split, lineFloor: 50 },
+    }),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.equal(f.visible.at(-1), "No source files are due for a split.")
+
+  await f.configure({
+    phases: {
+      ...f.phases,
+      design: {
+        stream: await phaseStream(
+          "claude",
+          completed(noSplitDesign("fine", "Keep whole.")),
+          "design-next",
+        ),
+      },
+    },
+  })
+  assert.equal(await command(["design", "next"]), 0, f.errors.join("\n"))
+  const calls = (await f.calls()).length
+
+  // The design wrote no record, so next names the same file and the apply
+  // starts no assistant.
+  assert.equal(await command(["apply", "next", "1"]), 0, f.errors.join("\n"))
+  assert.match(f.visible.at(-1) ?? "", /"result":"fine"/)
+  assert.equal((await f.calls()).length, calls)
+  assert.deepEqual(await readSplitRecords(f.evidenceRoot), {
+    [big]: { result: "fine", lines: 10, message: "Keep whole." },
+  })
+
+  // The record takes big.ts off the due list, so next names small.ts, which
+  // has no saved design.
+  assert.equal(await command(["apply", "next", "1"]), 1)
+  assert.match(f.errors.at(-1) ?? "", /No matching writer record for design 1/)
+})
+
 test("split help and runner usage name all six split forms and explain due rules and caveats", async (t) => {
   const { f, command } = await splitNextFixture(t, {})
   const forms = [
     "split run <source>",
     "split run next [n]",
-    "split design <source>",
-    "split pick <source> <number>...",
-    "split apply <design path>",
+    "split design (<source> | next)",
+    "split pick (<source> | next) <number>...",
+    "split apply (<source> | next) <number>",
     "split print-next [n]",
   ]
 
@@ -829,14 +878,14 @@ test("split help and runner usage name all six split forms and explain due rules
   const applyHelp = await formHelp("apply")
   assert.ok(
     applyHelp.startsWith(
-      "Usage: audit-round split apply [options] <design path>\n\n",
+      "Usage: audit-round split apply [options] (<source> | next) <number>\n\n",
     ),
     applyHelp,
   )
   assert.match(applyHelp, /-v, --verbose/)
   assert.deepEqual(
     forms.filter((form) => applyHelp.includes(form)),
-    ["split apply <design path>"],
+    ["split apply (<source> | next) <number>"],
   )
   assert.doesNotMatch(applyHelp, /Due files and records/)
   // A form's own help leaves the shared sections to the overview and says so.
@@ -852,7 +901,8 @@ test("split help and runner usage name all six split forms and explain due rules
     forms.filter((form) => runHelp.includes(form)),
     ["split run <source>", "split run next [n]"],
   )
-  assert.doesNotMatch(await formHelp("print-next"), /--verbose/)
+  const printNextHelp = await formHelp("print-next")
+  assert.doesNotMatch(printNextHelp, /--verbose/)
   // Only the forms that take a selection option explain its grammar.
   const designHelp = await formHelp("design")
   assert.match(designHelp, /--models <selections>/)
@@ -861,11 +911,11 @@ test("split help and runner usage name all six split forms and explain due rules
   assert.match(pickHelp, /--model <selection>/)
   assert.doesNotMatch(runHelp, /Selections \(--models/)
   // Only the forms that take a source say what one is and that next stands in for it.
-  for (const help of [runHelp, designHelp, pickHelp]) {
+  for (const help of [runHelp, designHelp, pickHelp, applyHelp]) {
     assert.match(help, /<source> is a path relative to the Repo Edu root/)
     assert.match(help, /word next in its place takes the biggest\s+due file/)
   }
-  assert.doesNotMatch(applyHelp, /<source> is a path/)
+  assert.doesNotMatch(printNextHelp, /<source> is a path/)
   // The pick help says where a design's number comes from.
   assert.ok(
     pickHelp.includes("plan-evidence/splits/<source>/design-<number>.<tag>.md"),
@@ -881,9 +931,9 @@ test("split help and runner usage name all six split forms and explain due rules
   for (const form of [
     "split run [options] <source>",
     "split run [options] next [n]",
-    "split design [options] <source>",
-    "split pick [options] <source> <number>...",
-    "split apply [options] <design path>",
+    "split design [options] (<source> | next)",
+    "split pick [options] (<source> | next) <number>...",
+    "split apply [options] (<source> | next) <number>",
     "split print-next [n]",
   ])
     assert.ok(rootHelp.includes(form), form)

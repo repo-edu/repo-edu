@@ -1,27 +1,15 @@
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
-import {
-  basename,
-  dirname,
-  isAbsolute,
-  join,
-  relative,
-  resolve,
-} from "node:path"
+import { join } from "node:path"
 import { z } from "zod"
-import type { ExecutionContext } from "./context.js"
 import { type MoveList, moveListText, readMoveList } from "./move-list.js"
 import { efforts } from "./phase.js"
 import { capabilityTag } from "./round-data.js"
 import {
   designFilename,
   designsFilename,
-  readDesignFilename,
   readSplitFilename,
-  splitFolder,
-  splitRoot,
 } from "./round-paths.js"
 import { densitySchema } from "./settings.js"
-import { splitSource } from "./target.js"
 
 const designRecord = z.strictObject({
   number: z.int().positive(),
@@ -110,51 +98,4 @@ export async function loadDesigns(
     designs.push({ text, list, record })
   }
   return designs
-}
-
-export type NamedDesign = {
-  list: MoveList
-  text: string
-  number: number
-  tag: string
-}
-
-/** Read the saved design file the user named. */
-export async function namedDesign(
-  context: ExecutionContext,
-  cwd: string,
-  value: string,
-): Promise<NamedDesign> {
-  const path = resolve(cwd, value)
-  const saved = readDesignFilename(basename(path))
-  if (saved === null)
-    throw new Error("Name a saved design in the evidence checkout")
-  const folder = dirname(path)
-  const folderSource = relative(
-    resolve(splitRoot(context.evidenceRoot)),
-    folder,
-  )
-  if (
-    folderSource.length === 0 ||
-    folderSource === ".." ||
-    folderSource.startsWith("../") ||
-    isAbsolute(folderSource)
-  )
-    throw new Error("Name a saved design in the evidence checkout")
-  const text = await readFile(path, "utf8")
-  const list = readMoveList(text)
-  if (list.source !== folderSource)
-    throw new Error("The design's folder and source disagree")
-  const source = await splitSource(context.repoEduRoot, folderSource)
-  if (folder !== resolve(splitFolder(context.evidenceRoot, source)))
-    throw new Error("The design's folder and source disagree")
-  return { list, text, number: saved.number, tag: saved.tag }
-}
-
-export async function savedDesign(folder: string, named: NamedDesign) {
-  const records = await designRecords(folder)
-  const record = records.find((entry) => entry.number === named.number)
-  if (!record || record.tag !== named.tag)
-    throw new Error(`No matching writer record for design ${named.number}`)
-  return { text: named.text, list: named.list, record }
 }

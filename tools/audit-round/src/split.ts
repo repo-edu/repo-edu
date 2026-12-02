@@ -23,17 +23,13 @@ import {
   writeSplitRecords,
 } from "./split-records.js"
 import type { SplitResult, SplitResultWord } from "./split-result.js"
-import {
-  loadDesigns,
-  type NamedDesign,
-  type NumberedDesign,
-  savedDesign,
-} from "./split-saved-designs.js"
+import { loadDesigns, type NumberedDesign } from "./split-saved-designs.js"
 import { parseSubject } from "./subject.js"
 
 /**
  * One split call. A design call may name its designers and a pick call its
- * picker, each in place of the settings' own.
+ * picker, each in place of the settings' own. An apply call names one saved
+ * design of the source by its number.
  */
 export type SplitCall =
   | { mode: "run"; source: string }
@@ -48,12 +44,18 @@ export type SplitCall =
       numbers: readonly number[]
       picker?: AuditorSeat<SplitOption>
     }
-  | { mode: "apply"; named: NamedDesign }
+  | { mode: "apply"; source: string; number: number }
 export type SplitRequest =
   | Extract<SplitCall, { mode: "apply" }>
   | (Exclude<SplitCall, { mode: "apply" }> & { sessions: SplitSessions })
+type EndedSplit = {
+  status: "result"
+  result: SplitResult
+  /** The number of the design a pick chose, which its apply command names. */
+  design?: number
+}
 type SplitOutcome =
-  | { status: "result"; result: SplitResult }
+  | EndedSplit
   | {
       status: "designs-saved"
       hash: string
@@ -222,19 +224,17 @@ export async function runSplit(
   dependencies: SplitDependencies,
 ): Promise<SplitOutcome> {
   const { repoEduRoot, evidenceRoot } = context
-  const source =
-    request.mode === "apply" ? request.named.list.source : request.source
+  const { source } = request
   const folder = splitFolder(evidenceRoot, source)
   const say = dependencies.message
   const snapshot = await sourceSnapshot(repoEduRoot, source)
-  const hash =
-    request.mode === "apply" ? request.named.list.hash : snapshot.hash
+  const { hash } = snapshot
   const ended = (
     result: SplitResultWord,
     message: string,
     resultHash = hash,
-  ) => ({
-    status: "result" as const,
+  ): EndedSplit => ({
+    status: "result",
     result: { result, hash: resultHash, message },
   })
   const stale = (staleHash = hash) =>
@@ -267,8 +267,9 @@ export async function runSplit(
     withSplitLock(repoEduRoot, save)
   let choice: Choice
   if (request.mode === "apply") {
-    if (snapshot.hash !== hash) return stale()
-    choice = { selected: await savedDesign(folder, request.named) }
+    const [selected] = await loadDesigns(folder, source, [request.number])
+    if (selected.list.hash !== hash) return stale(selected.list.hash)
+    choice = { selected }
   } else {
     const designed =
       request.mode === "pick"
@@ -317,8 +318,13 @@ export async function runSplit(
   }
   const { selected } = choice
   const { list, record } = selected
-  const designed = () =>
-    ended("designed", join(folder, designFilename(record.number, record.tag)))
+  const designed = (): EndedSplit => ({
+    ...ended(
+      "designed",
+      join(folder, designFilename(record.number, record.tag)),
+    ),
+    design: record.number,
+  })
   if (
     request.mode !== "apply" &&
     list.kind === "no-split" &&
@@ -332,7 +338,7 @@ export async function runSplit(
   const written = await withSplitLock(
     repoEduRoot,
     async (): Promise<
-      | { ended: ReturnType<typeof ended> }
+      | { ended: EndedSplit }
       | { refused: string }
       | { files: readonly AttemptFile[]; originals: readonly Original[] }
     > => {

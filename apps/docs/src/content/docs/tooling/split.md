@@ -10,9 +10,9 @@ Run a split from either checkout. Give the source path relative to the Repo Edu 
 | --- | --- |
 | `pnpm audit-round split run <source>` | Design, pick and carry out the selected moves in one call. Always makes fresh designs, even when saved designs exist. |
 | `pnpm audit-round split run next [n]` | Take the `n` biggest due files one by one (default 1) and run the whole split on each. |
-| `pnpm audit-round split design <source>` | Save fresh numbered designs and print their paths and the pick command. Changes no code. `--models` names the designers for this call. |
-| `pnpm audit-round split pick <source> <number>...` | Compare the source's saved designs with those numbers and print the apply command for the chosen one. Each source numbers its own designs from 1. Changes no code and writes no record. `--model` names the picker for this call. |
-| `pnpm audit-round split apply <design path>` | Apply the saved design at that path in the evidence repo without starting an assistant. |
+| `pnpm audit-round split design (<source> \| next)` | Save fresh numbered designs and print their paths and the pick command. Changes no code. `--models` names the designers for this call. |
+| `pnpm audit-round split pick (<source> \| next) <number>...` | Compare the source's saved designs with those numbers and print the apply command for the chosen one. Each source numbers its own designs from 1. Changes no code and writes no record. `--model` names the picker for this call. |
+| `pnpm audit-round split apply (<source> \| next) <number>` | Apply the source's saved design with that number without starting an assistant. |
 | `pnpm audit-round split print-next [n]` | Print the `n` biggest due files with their line counts (default 1). Starts no session and writes nothing. |
 
 Add `-v` after the form name to see assistant tool calls, as in `split run -v <source>`. `split`
@@ -31,8 +31,10 @@ file due again. Both thresholds are required settings under `split` in
 
 `split print-next [n]` shows which files `split run next [n]` would take. `split design next`
 designs the biggest due file without writing a record, so running it again adds designs to the same
-file. `split pick next <number>...` picks among that file's designs for the same reason, as in
-`split design next` followed by `split pick next 1 2`.
+file. `split pick next <number>...` picks among that file's designs for the same reason, and
+`split apply next <number>` applies one of them, as in `split design next`, `split pick next 1 2`
+and `split apply next 1`. An apply that records a result takes the file off the due list, so the
+next call with `next` takes the following file.
 
 `split run next [n]` takes up to `n` due files one after the other. Every taken file counts towards
 `n`, whatever its result. The call moves on after `made`, `fine`, `needs-plan` and `skipped`
@@ -78,13 +80,13 @@ agree on keeping the file whole or needing a plan, the runner uses that result w
 session, and `split pick` names the first of those designs. If the tool refuses every list and there
 is no other design, the split needs a plan.
 
-A pick prints a `split apply` command with the chosen design's path in the evidence repo, such as
-`../plan-evidence/splits/packages/domain/src/roster.ts/design-01.gbx.md`. The chosen design can
-hold moves or a no-split result. An unchanged pick keeps the designer's number and file. A repair
-takes the next available design number. Its opening names the picker, the design it repaired as
-`Picked:` and each other compared design as `Not picked:`. Pass any saved design's path from the
-evidence repo to `split apply`, whether a designer wrote it or the picker repaired it. A no-split
-design gives its saved reason.
+A pick prints a `split apply` command with the source and the chosen design's number, such as
+`pnpm audit-round split apply packages/domain/src/roster.ts 1`. The chosen design can hold moves
+or a no-split result. An unchanged pick keeps the designer's number and file. A repair takes the
+next available design number. Its opening names the picker, the design it repaired as `Picked:`
+and each other compared design as `Not picked:`. Give `split apply` the number of any saved design
+of the source, whether a designer wrote it or the picker repaired it. A no-split design gives its
+saved reason.
 
 A pick only advises. It writes its report and any repaired design, and nothing else changes until
 you apply a design. Applying a no-split design records its `fine` or `needs-plan` for the file.

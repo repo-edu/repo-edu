@@ -391,7 +391,10 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["split", "run"],
     ["split", "design"],
     ["split", "apply"],
-    ["split", "apply", "one.mv.md", "two.mv.md"],
+    ["split", "apply", "packages/missing/src/missing.ts"],
+    ["split", "apply", "packages/missing/src/missing.ts", "0"],
+    ["split", "apply", "packages/missing/src/missing.ts", "1", "2"],
+    ["split", "apply", "next"],
     ["split", "run", "packages/missing/src/missing.ts", "2"],
     ["split", "run", "next", "1", "2"],
     ["split", "design", "next", "1"],
@@ -407,7 +410,7 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["split", "pick", "packages/missing/src/missing.ts", "1", "--model", "a,g"],
     ["split", "pick", "packages/missing/src/missing.ts", "1", "--models", "a"],
     ["split", "run", "next", "--models", "atx"],
-    ["split", "apply", "one.mv.md", "--model", "atx"],
+    ["split", "apply", "packages/missing/src/missing.ts", "1", "--model", "a"],
     ["split", "../outside.ts"],
     ["split", "packages/missing/src/missing.ts"],
     ["split", "run", "../outside.ts"],
@@ -461,9 +464,9 @@ test("argument errors and help start no assistant processes", async (t) => {
   const splitForms = [
     "audit-round split run [options] <source>",
     "audit-round split run [options] next [n]",
-    "audit-round split design [options] <source>",
-    "audit-round split pick [options] <source> <number>...",
-    "audit-round split apply [options] <design path>",
+    "audit-round split design [options] (<source> | next)",
+    "audit-round split pick [options] (<source> | next) <number>...",
+    "audit-round split apply [options] (<source> | next) <number>",
     "audit-round split print-next [n]",
   ]
   const rootForms = [
@@ -492,9 +495,9 @@ test("argument errors and help start no assistant processes", async (t) => {
   for (const form of [
     "split run <source>",
     "split run next [n]",
-    "split design <source>",
-    "split pick <source> <number>...",
-    "split apply <design path>",
+    "split design (<source> | next)",
+    "split pick (<source> | next) <number>...",
+    "split apply (<source> | next) <number>",
     "split print-next [n]",
   ])
     assert.ok(helpFor("split").includes(`  ${form}`))

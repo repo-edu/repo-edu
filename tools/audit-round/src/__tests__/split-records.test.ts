@@ -12,7 +12,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
-import { splitFolder, splitRecordsPath } from "../round-paths.js"
+import { splitRecordsPath } from "../round-paths.js"
 import {
   countLines,
   runSplit,
@@ -28,7 +28,6 @@ import {
   writeSplitRecords,
 } from "../split-records.js"
 import type { DesignResult, PickResult } from "../split-result-schema.js"
-import { namedDesign } from "../split-saved-designs.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import { evidencePending, phaseStream, testContext } from "./helpers.js"
 import { roundFixture } from "./round-fixture.js"
@@ -173,9 +172,7 @@ async function fixture(
     return outcome.designs.map(({ record }) => record.number)
   }
   const recordsFile = splitRecordsPath(context.evidenceRoot)
-  const designPath = (file: string, n: string, tag = writer.tag as string) =>
-    join(splitFolder(context.evidenceRoot, file), `design-${n}.${tag}.md`)
-  return { context, deps, run, design, recordsFile, designPath }
+  return { context, deps, run, design, recordsFile }
 }
 
 test("countLines matches snapshot line counting and split records sort keys and replace atomically", async (t) => {
@@ -392,7 +389,8 @@ test("designs-saved, designed, skipped and failed sessions write no record", asy
   await writeFile(join(f.context.repoEduRoot, target), "local target\n")
   const dirtySkip = await f.run({
     mode: "apply",
-    named: await namedDesign(f.context, f.context.planRoot, designed.message),
+    source,
+    number: 1,
   })
   assert.equal(dirtySkip.result, "skipped")
   await assert.rejects(readFile(f.recordsFile), { code: "ENOENT" })
@@ -404,7 +402,8 @@ test("designs-saved, designed, skipped and failed sessions write no record", asy
   )
   const staleSkip = await f.run({
     mode: "apply",
-    named: await namedDesign(f.context, f.context.planRoot, designed.message),
+    source,
+    number: 1,
   })
   assert.equal(staleSkip.result, "skipped")
   await assert.rejects(readFile(f.recordsFile), { code: "ENOENT" })
@@ -428,7 +427,8 @@ test("designs-saved, designed, skipped and failed sessions write no record", asy
   await writeFile(join(f.context.repoEduRoot, target), "local target\n")
   const secondSkip = await f.run({
     mode: "apply",
-    named: await namedDesign(f.context, f.context.planRoot, secondPick.message),
+    source,
+    number: 4,
   })
   assert.equal(secondSkip.result, "skipped")
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), expected)
@@ -583,10 +583,10 @@ test("a later result replaces its record, preserves peer sources sorted by path 
   })
 })
 
-test("split pick and split apply write records like split run and commit records.json in plan-evidence", async (t) => {
+test("split pick writes no record and split apply writes records like split run", async (t) => {
   const f = await fixture(t)
 
-  // split pick ending as fine writes a record.
+  // split pick of a no-split design names it and writes no record.
   const fineNums = await f.design(source, [
     noSplitDesign("fine", "Picked fine."),
   ])
@@ -596,12 +596,10 @@ test("split pick and split apply write records like split run and commit records
     numbers: fineNums,
     sessions: sessions([], picked(fineNums[0])),
   })
-  assert.equal(pickFine.result, "fine")
-  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
-    [source]: { result: "fine", lines: 3, message: "Picked fine." },
-  })
+  assert.equal(pickFine.result, "designed")
+  await assert.rejects(readFile(f.recordsFile), { code: "ENOENT" })
 
-  // split pick where every candidate move list is refused writes a needs-plan record.
+  // split pick where every candidate move list is refused needs a plan and writes no record.
   const moveNums = await f.design(source, [moveDesign()])
   f.deps.attempt = async () => ({
     outcome: "refused",
@@ -614,22 +612,17 @@ test("split pick and split apply write records like split run and commit records
     sessions: sessions([]),
   })
   assert.equal(pickRefused.result, "needs-plan")
-  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
-    [source]: {
-      result: "needs-plan",
-      lines: 3,
-      message: `Design ${moveNums[0]}: range splits a statement`,
-    },
-  })
+  assert.equal(
+    pickRefused.message,
+    `Design ${moveNums[0]}: range splits a statement`,
+  )
+  await assert.rejects(readFile(f.recordsFile), { code: "ENOENT" })
 
   // split apply on a designer's no-split design writes its record.
   const applyFine = await f.run({
     mode: "apply",
-    named: await namedDesign(
-      f.context,
-      f.context.planRoot,
-      f.designPath(source, "01"),
-    ),
+    source,
+    number: 1,
   })
   assert.equal(applyFine.result, "fine")
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
@@ -639,11 +632,8 @@ test("split pick and split apply write records like split run and commit records
   // split apply on a move list that is refused at final attempt writes needs-plan.
   const applyRefused = await f.run({
     mode: "apply",
-    named: await namedDesign(
-      f.context,
-      f.context.planRoot,
-      f.designPath(source, "02"),
-    ),
+    source,
+    number: 2,
   })
   assert.equal(applyRefused.result, "needs-plan")
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
@@ -669,7 +659,8 @@ test("split pick and split apply write records like split run and commit records
   })
   const applyFailed = await f.run({
     mode: "apply",
-    named: await namedDesign(f.context, f.context.planRoot, designed.message),
+    source,
+    number: moveNums[0],
   })
   assert.equal(applyFailed.result, "checks-failed")
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
@@ -683,7 +674,8 @@ test("split pick and split apply write records like split run and commit records
   f.deps.checks = async () => null
   const applyMade = await f.run({
     mode: "apply",
-    named: await namedDesign(f.context, f.context.planRoot, designed.message),
+    source,
+    number: moveNums[0],
   })
   assert.equal(applyMade.result, "made")
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
@@ -745,7 +737,13 @@ test("split commands commit splits/records.json to the evidence checkout", async
     code: "ENOENT",
   })
 
+  // A pick only advises, so the apply is the call that writes the record.
   assert.equal(await command("pick", source, "1"), 0, f.errors.join("\n"))
+  await assert.rejects(readFile(splitRecordsPath(f.evidenceRoot)), {
+    code: "ENOENT",
+  })
+
+  assert.equal(await command("apply", source, "1"), 0, f.errors.join("\n"))
   assert.deepEqual(await readSplitRecords(f.evidenceRoot), {
     [source]: {
       result: "fine",

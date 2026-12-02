@@ -124,7 +124,7 @@ pnpm audit-round round-commits HEAD-2..HEAD plan@HEAD
 pnpm audit-round disprove example example-plan-audit 2 1 --revision abx "The smaller correction was enough."
 pnpm audit-round split design packages/domain/src/roster.ts --models atx,gbx
 pnpm audit-round split pick packages/domain/src/roster.ts 1 2 --model atx
-pnpm audit-round split apply ../plan-evidence/splits/packages/domain/src/roster.ts/design-01.gbx.md
+pnpm audit-round split apply packages/domain/src/roster.ts 1
 ```
 
 ## round
@@ -321,38 +321,41 @@ then sit in the archive beside a plan that never closed.
    `n` files. It ends with one summary line per file taken, or with the failed split's own lines on
    a session failure. Run one `split run next` call at a time: two calls at once take the same due
    files and repeat each other's work.
-3. `split design <source>` runs the designers side by side and saves their designs in designer
-   order. The source path, hash and line count come from one snapshot. The call prints the design
-   paths and the pick command, then ends as `designs-saved`. `--models <selections>` names the
-   call's designers in place of `split.designers`, in the entry grammar of `--auditor`. Each entry
-   runs one designer at `normal` density, in the order written, because a tag spells no density.
-4. `split pick <source> <number>...` compares the source's saved designs with those numbers in
-   number order, including designs from different design calls. Each source numbers its own
-   designs from 1, so a number names a design only together with its source. It loads their
-   writer records and skips if any design's
-   hash differs from the current source. A pick that chooses a design ends as `designed` with the
-   design's path and prints the `split apply` command for it, whether the design holds moves or a
-   no-split result. `--model <selection>` names the call's picker in place of `split.picker` and
-   takes one entry.
-5. `split apply <design path>` reads a saved design by its path in the evidence repo, whether
-   written by a designer or repaired by the picker. It checks the source hash and matches the
-   filename tag against the writer record before acting. A no-split design returns its saved reason.
-   The command starts no assistant and looks up no release.
+3. `split design (<source> | next)` runs the designers side by side and saves their designs in
+   designer order. The source path, hash and line count come from one snapshot. The call prints the
+   design paths and the pick command, then ends as `designs-saved`. `--models <selections>` names
+   the call's designers in place of `split.designers`, in the entry grammar of `--auditor`. Each
+   entry runs one designer at `normal` density, in the order written, because a tag spells no
+   density.
+4. `split pick (<source> | next) <number>...` compares the source's saved designs with those numbers
+   in number order, including designs from different design calls. Each source numbers its own
+   designs from 1, so a number names a design only together with its source. It loads their writer
+   records and skips if any design's hash differs from the current source. A pick that chooses a
+   design ends as `designed` with the design's path and prints the `split apply` command for it,
+   whether the design holds moves or a no-split result. `--model <selection>` names the call's
+   picker in place of `split.picker` and takes one entry.
+5. `split apply (<source> | next) <number>` carries out the source's saved design with that number,
+   whether written by a designer or repaired by the picker. The design's writer record gives its
+   filename tag. The call skips if the design's hash differs from the current source. A no-split
+   design returns its saved reason. The command starts no assistant and looks up no release.
 6. `split print-next [n]` prints the `n` biggest due source files with their line counts (default
    1), or reports that none is due. It starts no assistant, runs no startup checks or release
    lookups and writes or commits nothing in `plan-evidence`.
 
-In `split design` and `split pick`, the word `next` in place of the source takes the biggest due
-file. Neither form writes a record, so that file stays due and a later call with `next` takes it
-again. When no file is due, the call prints that and starts no assistant. `split run next [n]`
-stays its own form because it takes a count.
+In `split design`, `split pick` and `split apply`, the word `next` in place of the source takes
+the biggest due file. A design or pick writes no record, so that file stays due and a later call
+with `next` takes it again. An apply that writes a record ends that, so the next call with `next`
+takes the following file. When no file is due, the call prints that and starts no assistant.
+`split run next [n]` stays its own form because it takes a count.
 
 Each form's first word is a subcommand of `split`. Commander refuses any other first word as an
 unknown command. `-v` follows the form name and `print-next` takes no option. Only `split design`
 takes `--models` and only `split pick` takes `--model`. `split -h` lists
 every form with the source path, saved files, result words and due rules. A form's own `-h` prints
 only its forms, says what a source is when the form takes one and points to `split -h` for the
-rest. The `split pick` help also names the design filename its numbers come from.
+rest. The `split pick` help also names the design filename its numbers come from. The design, pick
+and apply form lines write the source as `(<source> | next)`, so the line that gives the syntax
+shows that `next` is allowed. Text below the forms alone hid the word from a reader of the syntax.
 
 `split-due.ts` builds the due list from the
 architecture check's source inventory (`apps/`, `packages/` and `tools/` `.ts` and `.tsx` files

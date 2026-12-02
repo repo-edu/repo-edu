@@ -14,7 +14,6 @@ import { join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
 import { check } from "proper-lockfile"
-import { join as shellJoin } from "shellwords"
 import { runAssistantPhase } from "../assistant.js"
 import { installationRoot } from "../context.js"
 import { splitFolder, splitLabel } from "../round-paths.js"
@@ -31,7 +30,6 @@ import {
   type PickResult,
   pickSchema,
 } from "../split-result-schema.js"
-import { namedDesign } from "../split-saved-designs.js"
 import { pinned, runCommand, testSettings } from "./configured-runner.js"
 import {
   fixture as assistantFixture,
@@ -300,11 +298,7 @@ async function fixture(t: TestContext) {
     run({ mode: "pick", source, numbers, sessions: sessions([], choice) })
   const designAndPick = async (designs: DesignResult[], choice?: PickResult) =>
     pick(await design(designs), choice)
-  const applyFile = async (path: string) =>
-    run({
-      mode: "apply",
-      named: await namedDesign(context, context.planRoot, path),
-    })
+  const apply = (number: number) => run({ mode: "apply", source, number })
   const folder = splitFolder(context.evidenceRoot, source)
   const designFile = (n: string, tag = writer.tag as string) =>
     join(folder, `design-${n}.${tag}.md`)
@@ -318,7 +312,7 @@ async function fixture(t: TestContext) {
     pick,
     designAndPick,
     run,
-    applyFile,
+    apply,
     designFile,
   }
 }
@@ -344,7 +338,7 @@ test("a pick with moves names the design file, leaves the plan checkout untouche
   // Earlier saved designs stay untouched in the evidence checkout.
   assert.equal(await readFile(f.designFile("01"), "utf8"), listText(f.hash))
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), planHead)
-  assert.equal((await f.applyFile(f.designFile("03"))).result, "made")
+  assert.equal((await f.apply(3)).result, "made")
   assert.equal(f.trials.length, 5)
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), planHead)
   const commitBody = await git(
@@ -358,25 +352,8 @@ test("a pick with moves names the design file, leaves the plan checkout untouche
     commitBody,
     /- Carries out design 3 \(`design-03\.abx\.md`\) for `packages\/demo\/src\/source\.ts`\./,
   )
-  // split apply refuses a path in the plan repo, both a legacy .mv.md path and a design-named copy.
-  const planMv = join(
-    f.context.planRoot,
-    "splits/packages/demo/src/source.03.mv.md",
-  )
-  await assert.rejects(
-    namedDesign(f.context, f.context.planRoot, planMv),
-    /Name a saved design in the evidence checkout/,
-  )
-  const planCopy = join(
-    f.context.planRoot,
-    "splits/packages/demo/src/source.ts/design-03.abx.md",
-  )
-  await mkdir(join(planCopy, ".."), { recursive: true })
-  await writeFile(planCopy, await readFile(f.designFile("03"), "utf8"))
-  await assert.rejects(
-    namedDesign(f.context, f.context.planRoot, planCopy),
-    /Name a saved design in the evidence checkout/,
-  )
+  // A number with no saved design is refused.
+  await assert.rejects(f.apply(9), /No matching writer record for design 9/)
 })
 
 test("a repair is saved under a new number and split run uses its final attempt for the write with no plan commit", async (t) => {
@@ -462,15 +439,8 @@ test("a repair takes the next design number even when newer designs were not nam
       notPicked: [2],
     }),
   )
-  // A mismatched filename tag is still refused against the writer record.
-  const wrongTag = f.designFile("04", "abx")
-  await writeFile(wrongTag, await readFile(f.designFile("04", "gbx"), "utf8"))
-  await assert.rejects(
-    f.applyFile(wrongTag),
-    /No matching writer record for design 4/,
-  )
   // Applying a design repaired by the picker makes the split with its writer and no plan commit.
-  assert.equal((await f.applyFile(rePicked.message)).result, "made")
+  assert.equal((await f.apply(4)).result, "made")
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), planHead)
   assert.equal(await git(f.context.planRoot, "status", "--porcelain"), "")
   const commitBody = await git(
@@ -506,22 +476,16 @@ test("a pick of a no-split design names it and writes no record, unanimous no-sp
   assert.deepEqual(await reports(), ["pick-01.otx.md"])
   // Only the call that acts on a design records the file's result.
   assert.deepEqual(await records(), {})
-  assert.equal((await f.applyFile(f.designFile("02"))).result, "fine")
+  assert.equal((await f.apply(2)).result, "fine")
   assert.equal((await records())[source]?.result, "fine")
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), head)
-  assert.equal((await f.applyFile(f.designFile("01"))).result, "made")
+  assert.equal((await f.apply(1)).result, "made")
   assert.deepEqual(f.trials, ["Holds b.", "Holds b."])
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), head)
   assert.equal(await git(f.context.planRoot, "status", "--porcelain"), "")
   assert.match(
     await git(f.context.repoEduRoot, "log", "-1", "--format=%B"),
     /- Carries out design 1 \(`design-01\.abx\.md`\) for `packages\/demo\/src\/source\.ts`\./,
-  )
-  const activeDesign = join(f.context.roundRoot, `design-01.${writer.tag}.md`)
-  await writeFile(activeDesign, await readFile(f.designFile("01"), "utf8"))
-  await assert.rejects(
-    namedDesign(f.context, f.context.planRoot, activeDesign),
-    /Name a saved design in the evidence checkout/,
   )
 })
 
@@ -610,11 +574,11 @@ test("two picks of one source at the same time take separate numbers and keep bo
     "pick-02.otx.md",
   ])
   // Each repaired design keeps its writer's record, so both can be applied.
-  assert.equal((await f.applyFile(f.designFile("02", "otx"))).result, "made")
+  assert.equal((await f.apply(2)).result, "made")
   await execa("git", ["reset", "--quiet", "--hard", "HEAD~1"], {
     cwd: f.context.repoEduRoot,
   })
-  assert.equal((await f.applyFile(f.designFile("03", "otx"))).result, "made")
+  assert.equal((await f.apply(3)).result, "made")
 })
 
 test("a pick that repairs a design while designers of the same source run keeps its own design number", async (t) => {
@@ -670,7 +634,7 @@ test("execution protects all affected source paths, including ignored files", as
   assert.equal(designed.result, "designed")
   assert.equal(designed.message, f.designFile("01"))
   await writeFile(join(f.context.repoEduRoot, target), "local target")
-  assert.equal((await f.applyFile(f.designFile("01"))).result, "skipped")
+  assert.equal((await f.apply(1)).result, "skipped")
   assert.equal(
     await readFile(join(f.context.repoEduRoot, target), "utf8"),
     "local target",
@@ -679,7 +643,7 @@ test("execution protects all affected source paths, including ignored files", as
     join(f.context.repoEduRoot, ".git/info/exclude"),
     "target.ts\n",
   )
-  assert.equal((await f.applyFile(f.designFile("01"))).result, "skipped")
+  assert.equal((await f.apply(1)).result, "skipped")
   assert.equal(
     await readFile(join(f.context.repoEduRoot, target), "utf8"),
     "local target",
@@ -697,10 +661,7 @@ test("a stop during the final move attempt leaves both checkouts unchanged", asy
     stop.abort(new Error("Interrupted"))
     return result
   }
-  await assert.rejects(
-    f.applyFile(f.designFile("01")),
-    (error) => error === stop.signal.reason,
-  )
+  await assert.rejects(f.apply(1), (error) => error === stop.signal.reason)
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), planHead)
   assert.equal(await git(f.context.planRoot, "status", "--porcelain"), "")
   assert.equal(await git(f.context.repoEduRoot, "rev-parse", "HEAD"), repoHead)
@@ -720,8 +681,8 @@ test("a reader of the previous writer record keeps its complete version during t
   } finally {
     await reader.close()
   }
-  assert.equal((await f.applyFile(f.designFile("01"))).result, "fine")
-  assert.equal((await f.applyFile(f.designFile("02"))).result, "fine")
+  assert.equal((await f.apply(1)).result, "fine")
+  assert.equal((await f.apply(2)).result, "fine")
 })
 
 test("failed checks restore the files and a stale no-split design skips without an attempt", async (t) => {
@@ -744,7 +705,7 @@ test("failed checks restore the files and a stale no-split design skips without 
     hash: f.hash,
     message: `${source} changed since the move list was designed.`,
   })
-  assert.equal((await f.applyFile(f.designFile("02"))).result, "skipped")
+  assert.equal((await f.apply(2)).result, "skipped")
   assert.equal(f.trials.length, 2)
 })
 
@@ -939,12 +900,9 @@ test("split commands save numbered designs, retry only the picker and apply a sa
     assert.ok(retryPrompts[0].includes(join(folder, `design-${number}.`)))
   // The pick of a no-split design names it for split apply and records nothing.
   assert.match(f.visible.at(-1) ?? "", /"result":"designed"/)
-  assert.ok(
-    f.visible.some((line) =>
-      line.startsWith(
-        `Apply: pnpm audit-round split apply ${join(folder, "design-04.")}`,
-      ),
-    ),
+  assert.equal(
+    f.visible.at(-2),
+    `Apply: pnpm audit-round split apply ${source} 4`,
   )
   assert.deepEqual(await readSplitRecords(f.evidenceRoot), {})
   const reports = async () =>
@@ -993,7 +951,7 @@ test("split commands save numbered designs, retry only the picker and apply a sa
   const calls = await f.calls()
   const lookups = f.releaseLookup.mock.callCount()
   assert.equal(
-    await runCommand(["split", "apply", path], f.runtime, f.options),
+    await runCommand(["split", "apply", source, "01"], f.runtime, f.options),
     0,
     f.errors.join("\n"),
   )
@@ -1164,7 +1122,7 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   const designPath = join(sourceFolder, designName)
   assert.equal(
     f.visible.at(-2),
-    `Apply: ${shellJoin(["pnpm", "audit-round", "split", "apply", designPath])}`,
+    `Apply: pnpm audit-round split apply ${source} 1`,
   )
   assert.equal(
     f.visible.at(-1),
@@ -1197,23 +1155,18 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   assert.equal((await f.calls()).length, callsBeforeRefusal)
   assert.equal(f.releaseLookup.mock.callCount(), lookupsBeforeRefusal)
 
-  // split apply refuses a path in the plan repo without starting any assistant.
-  for (const badPath of [
-    planList,
-    "../plan/splits/packages/demo/src/source.01.mv.md",
-  ]) {
-    assert.equal(await command(["apply", badPath]), 1)
-    assert.match(
-      f.errors.at(-1) ?? "",
-      /Name a saved design in the evidence checkout/,
-    )
-  }
+  // split apply refuses a design path in place of the source and a number with no
+  // saved design, without starting any assistant.
+  assert.equal(await command(["apply", designPath, "1"]), 2)
+  assert.match(f.errors.at(-1) ?? "", /relative to the Repo Edu root/)
+  assert.equal(await command(["apply", source, "9"]), 1)
+  assert.match(f.errors.at(-1) ?? "", /No matching writer record for design 9/)
   assert.equal((await f.calls()).length, callsBeforeRefusal)
   assert.equal(f.releaseLookup.mock.callCount(), lookupsBeforeRefusal)
 
   // split apply carries out the saved design without starting any assistant or committing in the plan repo.
   assert.equal(
-    await command(["apply", designPath], {
+    await command(["apply", source, "1"], {
       attempt: async () => clean,
       checks: async () => null,
     }),
@@ -1380,30 +1333,15 @@ test("split designs use the source path folder with short names, separate same-n
   }
 
   // split apply refuses a design file whose folder names another source than the design does.
-  const firstNames = await readdir(firstFolder)
-  const firstDesignName = firstNames.find((name) =>
+  const designName = (await readdir(firstFolder)).find((name) =>
     name.startsWith("design-01."),
   ) as string
-  const firstDesignText = await readFile(
-    join(firstFolder, firstDesignName),
-    "utf8",
+  await writeFile(
+    join(secondFolder, designName),
+    await readFile(join(firstFolder, designName), "utf8"),
   )
-  const wrongSourceDesign = join(
-    secondFolder,
-    `design-02.${firstDesignName.slice("design-01.".length)}`,
-  )
-  await writeFile(wrongSourceDesign, firstDesignText)
   const callsBeforeApply = (await f.calls()).length
-  assert.equal(await command("apply", wrongSourceDesign), 1)
-  assert.match(f.errors.at(-1) ?? "", /folder and source disagree/)
-  assert.equal((await f.calls()).length, callsBeforeApply)
-
-  // A design in an old label folder is also refused.
-  const oldLabelFolder = join(f.evidenceRoot, "splits", splitLabel(firstSource))
-  await mkdir(oldLabelFolder, { recursive: true })
-  const oldFolderDesign = join(oldLabelFolder, firstDesignName)
-  await writeFile(oldFolderDesign, firstDesignText)
-  assert.equal(await command("apply", oldFolderDesign), 1)
+  assert.equal(await command("apply", secondSource, "1"), 1)
   assert.match(f.errors.at(-1) ?? "", /folder and source disagree/)
   assert.equal((await f.calls()).length, callsBeforeApply)
 })

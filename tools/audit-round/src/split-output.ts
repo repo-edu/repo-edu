@@ -41,7 +41,7 @@ export type SplitStageOutcome =
       readonly result: SplitResult
     }
 
-/** A call on a named design has no assistant phases or release lookups. */
+/** An apply call has no assistant phases or release lookups. */
 export async function splitStage(
   context: ExecutionContext,
   call: SplitCall,
@@ -53,7 +53,7 @@ export async function splitStage(
   rerun: string,
   dependencies?: Partial<Pick<SplitDependencies, "attempt" | "checks">>,
 ): Promise<SplitStageOutcome> {
-  const source = call.mode === "apply" ? call.named.list.source : call.source
+  const { source } = call
   const label = splitLabel(source)
   const folder = splitFolder(context.evidenceRoot, source)
   await mkdir(folder, { recursive: true })
@@ -204,9 +204,9 @@ export async function splitStage(
       )
       return { code: 0, status: "designs-saved" }
     }
-    if (outcome.result.result === "designed")
+    if (outcome.design !== undefined)
       await output.message(
-        `Apply: ${shellJoin(["pnpm", "audit-round", "split", "apply", outcome.result.message])}`,
+        `Apply: ${shellJoin(["pnpm", "audit-round", "split", "apply", source, String(outcome.design)])}`,
       )
     await output.message(splitResultLine(outcome.result))
     return { code: 0, status: "result", result: outcome.result }

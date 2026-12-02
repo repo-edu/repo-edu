@@ -147,7 +147,6 @@ import { formatDueSplitFiles, listDueSplitFiles } from "./split-due.js"
 import { splitStage } from "./split-output.js"
 import { splitRecordMessage } from "./split-records.js"
 import type { SplitResultWord } from "./split-result.js"
-import { namedDesign } from "./split-saved-designs.js"
 import { prepareAssistants, resolveCacheRoot } from "./startup.js"
 import { parseSubject } from "./subject.js"
 import {
@@ -272,7 +271,11 @@ type Invocation =
       readonly verbose?: boolean
     } & (
       | { readonly mode: "run"; readonly path: string }
-      | { readonly mode: "apply"; readonly path: string }
+      | {
+          readonly mode: "apply"
+          readonly source: SplitSourceOperand
+          readonly number: number
+        }
       | {
           readonly mode: "design"
           readonly source: SplitSourceOperand
@@ -290,13 +293,19 @@ type Invocation =
     ))
 
 /**
- * The `<source>` operand of a design or pick: a path, or `next` for the biggest
- * due file. `split run next` takes a count and loops, so it keeps its own mode.
+ * The `<source>` operand of a design, pick or apply: a path, or `next` for the
+ * biggest due file. `split run next` takes a count and loops, so it keeps its
+ * own mode.
  */
 type SplitSourceOperand = "next" | { readonly path: string }
 
 function splitSourceOperand(value: string): SplitSourceOperand {
   return value === "next" ? "next" : { path: value }
+}
+
+/** A design number as typed, which may carry the filename's leading zeros. */
+function designNumber(value: string): number {
+  return positiveInteger(value.replace(/^0+(?=\d)/, ""), "design")
 }
 
 /**
@@ -664,14 +673,14 @@ with that split's failure lines after a failed session.`,
   },
   {
     name: "design",
-    operands: "<source>",
+    operands: "(<source> | next)",
     text: `Run the designers and save each design under the source's next number.
 Prints the design paths and the pick command. Changes no code.
 --models names this call's designers in place of split.designers.`,
   },
   {
     name: "pick",
-    operands: "<source> <number>...",
+    operands: "(<source> | next) <number>...",
     text: `Compare the saved designs of <source> that have these numbers. Each
 source numbers its own designs from 1. A number comes from the design's
 filename, plan-evidence/splits/<source>/design-<number>.<tag>.md. Prints
@@ -683,8 +692,8 @@ code and writes no record.
   },
   {
     name: "apply",
-    operands: "<design path>",
-    text: `Carry out the saved design at this path in the evidence repo without
+    operands: "(<source> | next) <number>",
+    text: `Carry out the saved design of <source> that has this number without
 starting an assistant. A design with moves changes code and commits
 when the moves pass the checks. A no-split design changes no code and
 records its fine or needs-plan result for the file.`,
@@ -789,7 +798,7 @@ Notes:
 
   split run <source> and split run next always make fresh designs, even
   when saved designs for the file exist. Use split apply with a saved
-  design's path in the evidence repo to carry out one of them.`
+  design's number to carry out one of them.`
 
 function withAuditorOptions(command: Command): Command {
   return command
@@ -1357,23 +1366,27 @@ Examples (from either checkout):
         designs: string[],
         flags: { verbose?: boolean; model?: AuditorEntry<SplitOption> },
       ) => {
-        const numbers = designs.map((value) =>
-          positiveInteger(value.replace(/^0+(?=\d)/, ""), "design"),
-        )
         invocation = {
           kind: "split",
           mode: "pick",
           source: splitSourceOperand(source),
-          numbers,
+          numbers: designs.map(designNumber),
           ...flags,
         }
       },
     )
   splitForm("apply")
-    .argument("<design path>")
+    .argument("<source>")
+    .argument("<number>")
     .option(...verbose)
-    .action((path: string, flags: { verbose?: boolean }) => {
-      invocation = { kind: "split", mode: "apply", path, ...flags }
+    .action((source: string, design: string, flags: { verbose?: boolean }) => {
+      invocation = {
+        kind: "split",
+        mode: "apply",
+        source: splitSourceOperand(source),
+        number: designNumber(design),
+        ...flags,
+      }
     })
   splitForm("print-next")
     .argument("[n]")
@@ -1888,12 +1901,7 @@ export async function runCommand(
       let call: SplitCall
       // A `next` call names no file, so its rerun names the file it took.
       let rerun = `pnpm ${commandText}`
-      if (invocation.mode === "apply") {
-        call = {
-          mode: "apply",
-          named: await namedDesign(context, runtime.cwd, invocation.path),
-        }
-      } else if (invocation.mode === "run") {
+      if (invocation.mode === "run") {
         call = {
           mode: "run",
           source: await splitSource(context.repoEduRoot, invocation.path),
@@ -1907,24 +1915,26 @@ export async function runCommand(
             return 0
           }
           source = next.path
-          rerun = splitRerunCommand(
-            invocation.mode,
-            source,
-            invocation.verbose,
-            invocation.mode === "pick"
-              ? [
-                  ...invocation.numbers.map(String),
-                  ...(invocation.model === undefined
-                    ? []
-                    : ["--model", invocation.model.text]),
-                ]
-              : invocation.models === undefined
-                ? []
-                : [
-                    "--models",
-                    invocation.models.map((entry) => entry.text).join(","),
-                  ],
-          )
+          // An apply starts no session, so it has no rerun.
+          if (invocation.mode !== "apply")
+            rerun = splitRerunCommand(
+              invocation.mode,
+              source,
+              invocation.verbose,
+              invocation.mode === "pick"
+                ? [
+                    ...invocation.numbers.map(String),
+                    ...(invocation.model === undefined
+                      ? []
+                      : ["--model", invocation.model.text]),
+                  ]
+                : invocation.models === undefined
+                  ? []
+                  : [
+                      "--models",
+                      invocation.models.map((entry) => entry.text).join(","),
+                    ],
+            )
         } else {
           source = await splitSource(
             context.repoEduRoot,
@@ -1932,14 +1942,16 @@ export async function runCommand(
           )
         }
         call =
-          invocation.mode === "pick"
-            ? {
-                mode: "pick",
-                source,
-                numbers: invocation.numbers,
-                picker: invocation.model,
-              }
-            : { mode: "design", source, designers: invocation.models }
+          invocation.mode === "apply"
+            ? { mode: "apply", source, number: invocation.number }
+            : invocation.mode === "pick"
+              ? {
+                  mode: "pick",
+                  source,
+                  numbers: invocation.numbers,
+                  picker: invocation.model,
+                }
+              : { mode: "design", source, designers: invocation.models }
       }
       const releases =
         call.mode === "apply"

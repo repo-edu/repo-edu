@@ -114,10 +114,6 @@ export function designFilename(number: number, tag: string): string {
   return `design-${splitFileNumber(number)}.${tag}.md`
 }
 
-export function readDesignFilename(name: string) {
-  return readSplitFilename(name, "design")
-}
-
 export function readSplitFilename(name: string, kind: "design" | "pick") {
   const match = new RegExp(
     `^${kind}-(\\d{2,})\\.(${tagPatternSource})\\.md$`,
@@ -221,7 +217,7 @@ export function splitLabel(source: string): string {
 }
 
 /** The evidence folder that holds per-source split folders and the shared record file. */
-export function splitRoot(evidenceRoot: string): string {
+function splitRoot(evidenceRoot: string): string {
   return join(evidenceRoot, "splits")
 }
 
