@@ -106,7 +106,7 @@ and commits nothing.
 
 | File | What to open it for |
 | --- | --- |
-| `split.log` | The log of split calls on this source file. |
+| `call-<n>-<form>.log` | The log of one split call on this source file. `<n>` counts the file's calls in order and `<form>` is `run`, `design`, `pick`, `try` or `apply`. |
 | `design-<n>.<tag>.md` | The numbered design (by a designer or repaired by the picker). Pass its number to `split apply` to carry it out. |
 | `pick-<n>.<tag>.md` | The designs judged, the picker's reasons and any repairs. Report numbers count separately from design numbers. |
 | `designs.json` | The writer of each numbered design and each designer's position and density. |

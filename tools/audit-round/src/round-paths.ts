@@ -96,29 +96,37 @@ export function stepRulingFilename(
   return `${stepOutputName(stem, step)}-ruling.${tag}.md`
 }
 
-/**
- * The log every split call of one source file appends to inside its split
- * folder. It carries no tag, because settings may change the designer between
- * calls and each call's opening records the model.
- */
-export function splitLogFilename(): string {
-  return "split.log"
-}
-
 /** Each source numbers its designs across all designers and calls. */
 export function splitFileNumber(number: number): string {
   return String(number).padStart(2, "0")
+}
+
+/**
+ * The log one split call keeps inside its source's split folder. The number
+ * orders the source's calls across all forms and the form is the call's
+ * subcommand word. It carries no tag, because a run has several writers, an
+ * apply or a try has none and each call's opening records its models.
+ */
+export function callLogFilename(number: number, form: string): string {
+  return `call-${splitFileNumber(number)}-${form}.log`
 }
 
 export function designFilename(number: number, tag: string): string {
   return `design-${splitFileNumber(number)}.${tag}.md`
 }
 
-export function readSplitFilename(name: string, kind: "design" | "pick") {
-  const match = new RegExp(
-    `^${kind}-(\\d{2,})\\.(${tagPatternSource})\\.md$`,
-  ).exec(name)
-  return match === null ? null : { number: Number(match[1]), tag: match[2] }
+/** The numbered files of one source's split folder. */
+export type SplitFileKind = "design" | "pick" | "call"
+
+/** The number a design, pick report or call log carries, or null for any other name. */
+export function readSplitNumber(
+  name: string,
+  kind: SplitFileKind,
+): number | null {
+  const rest =
+    kind === "call" ? "-[a-z]+\\.log" : `\\.(?:${tagPatternSource})\\.md`
+  const match = new RegExp(`^${kind}-(\\d{2,})${rest}$`).exec(name)
+  return match === null ? null : Number(match[1])
 }
 
 export function designsFilename(): string {

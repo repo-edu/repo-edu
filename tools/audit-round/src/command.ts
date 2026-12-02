@@ -777,9 +777,10 @@ ${splitSourceText}
 
   A source keeps its split files in plan-evidence/splits/<source>/: designs
   as design-<number>.<tag>.md, such as design-01.gbx.md, pick reports as
-  pick-<number>.<tag>.md and the log as split.log. A saved design holds
-  for the source content it was designed from. Once the source changes,
-  picking or applying that design ends as skipped.
+  pick-<number>.<tag>.md and each call's log as call-<number>-<form>.log,
+  such as call-03-pick.log. A saved design holds for the source content it
+  was designed from. Once the source changes, picking or applying that
+  design ends as skipped.
 
 Results:
   A run, design, pick or apply call that finishes prints SPLIT RESULT:

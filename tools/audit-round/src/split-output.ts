@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises"
+import { mkdir, open } from "node:fs/promises"
 import { join } from "node:path"
 import { join as shellJoin } from "shellwords"
 import { type AssistantRuntime, runAssistantPhase } from "./assistant.js"
@@ -15,10 +15,10 @@ import {
   splitRoles,
 } from "./phase.js"
 import {
+  callLogFilename,
   designFilename,
   splitFolder,
   splitLabel,
-  splitLogFilename,
 } from "./round-paths.js"
 import type { RoundSettings } from "./settings.js"
 import {
@@ -31,7 +31,7 @@ import {
 import { attemptMoveList } from "./split-attempt.js"
 import type { SessionResult } from "./split-design.js"
 import { type SplitResult, splitResultLine } from "./split-result.js"
-import type { Writer } from "./split-saved-designs.js"
+import { nextSplitNumber, type Writer } from "./split-saved-designs.js"
 
 export type SplitStageOutcome =
   | { readonly code: 1; readonly status: "failed" }
@@ -42,6 +42,27 @@ export type SplitStageOutcome =
       readonly status: "result"
       readonly result: SplitResult
     }
+
+/**
+ * Create a call's own empty log under the next number of its source. The
+ * exclusive create keeps two calls out of one file, so a name that another
+ * call took meanwhile sends this call to the next number.
+ */
+export async function claimCallLog(
+  folder: string,
+  form: SplitCall["mode"],
+): Promise<string> {
+  while (true) {
+    const number = await nextSplitNumber(folder, "call")
+    const path = join(folder, callLogFilename(number, form))
+    try {
+      await (await open(path, "wx")).close()
+      return path
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+    }
+  }
+}
 
 /** An apply call and a try call have no assistant phases or release lookups. */
 export async function splitStage(
@@ -85,6 +106,9 @@ export async function splitStage(
       ...numbers.map(String),
       ...(options.verbose ? ["--verbose"] : []),
     ])
+  const previousModels = namesSavedDesign(call)
+    ? []
+    : await readPreviousRoundModels(context)
   const output = new RoundOutput(
     {
       name: "Split",
@@ -97,13 +121,12 @@ export async function splitStage(
       phases: entries,
       paths: {
         claim: null,
-        log: join(folder, splitLogFilename()),
+        log: await claimCallLog(folder, call.mode),
         markdown: null,
+        // The claim created the log, so the run opens the same file.
         mode: "a",
       },
-      previousModels: namesSavedDesign(call)
-        ? []
-        : await readPreviousRoundModels(context),
+      previousModels,
     },
     options,
   )

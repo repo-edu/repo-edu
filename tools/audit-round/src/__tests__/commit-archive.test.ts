@@ -105,7 +105,7 @@ test("a split label and folder keep a source's split files separate from commit 
     "design-02.gbh.md",
     "pick-01.atx.md",
     "designs.json",
-    "split.log",
+    "call-01-design.log",
     "split-rosterXts-58b58-rounds.json",
     "split-roster.tsx-9fc30-01-0-claim.md",
     "split-roster.ts-58b58.bak-12345-split.log",

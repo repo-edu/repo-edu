@@ -148,10 +148,10 @@ record the result, line count and message in `../plan-evidence/splits/records.js
 source path. `split design`, `split pick` and `split try` record nothing, whatever their result. For
 `made`, the runner records the committed source and each move target at their post-check line
 counts, leaving files changed only to repoint imports unrecorded. For `checks-failed`, the record
-keeps only the first line naming the failed command while the split log keeps the full output. Calls
-ending as `skipped` and failed sessions write no record either.
+keeps only the first line naming the failed command while the call's log keeps the full output.
+Calls ending as `skipped` and failed sessions write no record either.
 
-Every call keeps its log, numbered designs, pick reports and writers' records directly in
+Every call keeps its own log, numbered designs, pick reports and writers' records directly in
 `../plan-evidence/splits/<source path>/`, whether it finishes or fails. Pick report numbers count
 separately from design numbers. A failed session prints the reason, session ID and rerun command.
 A design retry starts fresh designers and keeps any `--models`. A picker retry uses the same design

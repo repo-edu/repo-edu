@@ -24,6 +24,7 @@ import {
 } from "../split.js"
 import { type AttemptReply, attemptMoveList } from "../split-attempt.js"
 import type { SessionResult } from "../split-design.js"
+import { claimCallLog } from "../split-output.js"
 import { readSplitRecords } from "../split-records.js"
 import {
   type DesignResult,
@@ -936,7 +937,7 @@ test("split commands save numbered designs, retry only the picker and apply a sa
   const folder = join(f.evidenceRoot, "splits", source)
   const entries = await readdir(folder)
   assert.ok(entries.includes("designs.json"))
-  assert.ok(entries.includes("split.log"))
+  assert.ok(entries.includes("call-01-design.log"))
   assert.equal(
     entries.some((name) => name.includes(splitLabel(source))),
     false,
@@ -1061,6 +1062,38 @@ test("split commands save numbered designs, retry only the picker and apply a sa
   assert.equal(
     f.visible.some((line) => line.startsWith("Moved ")),
     false,
+  )
+  // Every call kept its own log, the failed run included, numbered in call
+  // order across the forms.
+  assert.deepEqual(
+    (await readdir(folder)).filter((name) => name.endsWith(".log")).sort(),
+    [
+      "call-01-design.log",
+      "call-02-run.log",
+      "call-03-pick.log",
+      "call-04-pick.log",
+      "call-05-pick.log",
+      "call-06-apply.log",
+    ],
+  )
+})
+
+test("two calls of one form that start together each claim their own log and a later call takes the next number", async (t) => {
+  const folder = await realpath(
+    await mkdtemp(join(tmpdir(), "audit-round-call-log-")),
+  )
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const together = await Promise.all([
+    claimCallLog(folder, "pick"),
+    claimCallLog(folder, "pick"),
+  ])
+  assert.deepEqual(together.sort(), [
+    join(folder, "call-01-pick.log"),
+    join(folder, "call-02-pick.log"),
+  ])
+  assert.equal(
+    await claimCallLog(folder, "apply"),
+    join(folder, "call-03-apply.log"),
   )
 })
 
@@ -1466,7 +1499,7 @@ test("split designs use the source path folder with short names, separate same-n
     const names = (await readdir(folder)).sort()
     const designFile = names.find((name) => name.startsWith("design-01."))
     assert.ok(designFile, names.join(", "))
-    assert.deepEqual(names, [designFile, "designs.json", "split.log"])
+    assert.deepEqual(names, ["call-01-design.log", designFile, "designs.json"])
     assert.equal(
       names.some((name) => name.includes(splitLabel(file))),
       false,

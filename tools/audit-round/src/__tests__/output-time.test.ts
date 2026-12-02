@@ -1167,7 +1167,12 @@ test("a split call names its middle reading split, prints a designer's text as i
       settings: testSettings,
       releases,
       phases: [],
-      paths: { claim: null, log: "split.log", markdown: null, mode: "a" },
+      paths: {
+        claim: null,
+        log: "call-01-run.log",
+        markdown: null,
+        mode: "a",
+      },
       previousModels: [],
     },
     {

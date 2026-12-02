@@ -7,7 +7,8 @@ import { capabilityTag } from "./round-data.js"
 import {
   designFilename,
   designsFilename,
-  readSplitFilename,
+  readSplitNumber,
+  type SplitFileKind,
 } from "./round-paths.js"
 import { densitySchema } from "./settings.js"
 
@@ -31,7 +32,7 @@ export function numberedDesign(
   return { text: moveListText(list, size), list, record }
 }
 
-export async function nextSplitNumber(folder: string, kind: "design" | "pick") {
+export async function nextSplitNumber(folder: string, kind: SplitFileKind) {
   let names: string[]
   try {
     names = await readdir(folder)
@@ -40,10 +41,8 @@ export async function nextSplitNumber(folder: string, kind: "design" | "pick") {
     throw error
   }
   let last = 0
-  for (const name of names) {
-    const saved = readSplitFilename(name, kind)
-    if (saved !== null) last = Math.max(last, saved.number)
-  }
+  for (const name of names)
+    last = Math.max(last, readSplitNumber(name, kind) ?? 0)
   return last + 1
 }
 

@@ -171,9 +171,9 @@ Skipped phases leave gaps.
 
 **Tags.**
 
-- The claim, settle and reopen marker files, handoff, target-wide
-  [queue](series.md#manual-queue), step transcript and log and [split log](commands.md#split) omit
-  the tag. The plan doctrine owns the handoff's six-character commit name.
+- The claim, settle and reopen marker files, handoff, target-wide [queue](series.md#manual-queue),
+  step transcript and log and a [split call's log](commands.md#split) omit the tag. The plan
+  doctrine owns the handoff's six-character commit name.
 - Later phases preserve the audit report's target and round. Their tag names their own writer
   under Repo Edu's **Commit Capability Tag**, not the audit report's auditor.
 - The transcript and its log use the auditor tag.
@@ -187,7 +187,7 @@ not among them, because the close archives it beside the plan.
 
 **Split designs.** Each source file's split files live directly in
 `plan-evidence/splits/<source path>/`, which `splitFolder` names, never in the round folder
-`active/`. That folder holds its numbered designs, pick reports, writer record and `split.log`.
+`active/`. That folder holds its numbered designs, pick reports, writer record and call logs.
 Designers share one number sequence per source. The next number follows the highest saved design
 filename. A design call and a pick each take their numbers when they save, under the split lock.
 Each `design-<n>.<tag>.md` has at least two digits. A new design from the picker takes the next
@@ -202,6 +202,19 @@ entry keeps `result` (`made`, `fine`, `needs-plan` or `checks-failed`), `lines` 
 `checks-failed`, only the first line naming the failed command). Every split call that ends with one
 of those four results updates the file under the split lock and replaces it by rename; `made`
 records the committed source and each move target at their post-check on-disk line counts.
+
+**Split call logs.** Each split call keeps its own log, `call-<n>-<form>.log`, in the source's
+folder. A round's log and a step's log also hold one run, and two calls on one source at the same
+time would mix their lines in a shared file. `<form>` is the call's subcommand word: `run`,
+`design`, `pick`, `try` or `apply`. `<n>` has at least two digits. It is one higher than the highest
+call log number in the folder when the call starts, so a sorted listing shows the source's calls in
+order. The name carries no tag, because a run has several writers and an apply or a try has none.
+
+`claimCallLog` creates the empty log exclusively before the run opens it. A name that another call
+took meanwhile sends the call to the next number. Two calls of different forms that start at the
+same moment can share a number, and the form keeps their names apart. The call takes its number
+outside the split lock, because a trial holds that lock for minutes and a waiting call logs its
+wait. A rerun after a failure is a new call with a new log, because a split session never resumes.
 
 **Files under a label.** `seriesFile` matches a commit series' claim, phase files, queue, handoff
 and round data. It reads each name past the full label so a neighbouring label never matches.

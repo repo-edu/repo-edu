@@ -27,7 +27,7 @@ export type SplitRecords = Record<string, SplitRecord>
 /**
  * Every recorded result keeps its full message except `checks-failed`,
  * which keeps only the first line naming the failed command while the
- * split log keeps the whole check output.
+ * call's log keeps the whole check output.
  */
 export function splitRecordMessage(
   result: RecordedSplitResult,
