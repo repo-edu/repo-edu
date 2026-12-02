@@ -331,9 +331,10 @@ then sit in the archive beside a plan that never closed.
    in number order, including designs from different design calls. Each source numbers its own
    designs from 1, so a number names a design only together with its source. It loads their writer
    records and skips if any design's hash differs from the current source. A pick that chooses a
-   design ends as `designed` with the design's path and prints the `split apply` command for it,
-   whether the design holds moves or a no-split result. `--model <selection>` names the call's
-   picker in place of `split.picker` and takes one entry.
+   design ends as `designed` with the design's path, whether the design holds moves or a no-split
+   result. It prints the pick's closing line, the pick report's path, the design's path and the
+   `split apply` command. `--model <selection>` names the call's picker in place of `split.picker`
+   and takes one entry.
 5. `split apply (<source> | next) <number>` carries out the source's saved design with that number,
    whether written by a designer or repaired by the picker. The design's writer record gives its
    filename tag. The call skips if the design's hash differs from the current source. A no-split
@@ -365,22 +366,27 @@ under `src/`), counting lines with the split snapshot's shared function and sort
 makes a file due).
 
 The source path is relative to Repo Edu and
-belongs to a workspace package. During the pick stage, the runner tries proposed moves in memory.
-The picker sees the tool's refusal on any ineligible list. Unanimous no-split results stand without
-a picker session. If every design is a refused list, the call ends as `needs-plan`. The runner
-writes the pick report and any new design from the pick result. It takes their numbers and writes
-them in one step under the split lock, so two picks of one source at the same time never share a
-number or drop a writer's record. A design call saves the same way: it takes its numbers after
-every designer has ended, so a pick that saves a design of the same source meanwhile keeps its own
-number.
+belongs to a workspace package. Unanimous no-split results stand without a picker session. The
+runner writes the pick report and any new design from the pick result. It takes their numbers and
+writes them in one step under the split lock, so two picks of one source at the same time never
+share a number or drop a writer's record. A design call saves the same way: it takes its numbers
+after every designer has ended, so a pick that saves a design of the same source meanwhile keeps
+its own number.
 
-The final attempt runs under the split lock. A clean result supplies every path and text to write.
+The statement move tool tries a design only in the call that carries it out: once in `split apply`
+and once in `split run`, for the chosen design. `split design` and `split pick` try nothing. A
+trial of a design that is not carried out yields only whether the tool accepts it, and it costs
+minutes under the split lock. A picker can therefore choose a list the tool refuses. The call that
+carries that design out then ends as `needs-plan` and writes no file. A pick still skips when the
+source's hash changed while its picker ran.
+
+The trial runs under the split lock. A clean result supplies every path and text to write.
 A split that carries out moves holds the same lock while checking Repo Edu for local edits
 (including ignored files at the paths the runner would change) and writing the returned texts.
 
 The lock lives in the Repo Edu Git folder. The statement move tool runs in a child process so the
-lock can refresh. Stopping the runner cancels the move attempt in that process. Checks and
-package tests run outside the lock. A failed check restores the files
+lock can refresh. Stopping the runner cancels the trial in that process. `pnpm check` and the
+package tests run outside the lock, one command after the other. A failed check restores the files
 under the lock. A successful split commit credits the saved design's writer and names the design
 by number and filename.
 
@@ -399,7 +405,9 @@ files changed only to repoint imports unrecorded. A later result replaces that p
 leaves other sources unchanged.
 
 The final line follows the
-[split result grammar](../../../.agents/references/runner-grammar.md#split-result). A failed session
+[split result grammar](../../../.agents/references/runner-grammar.md#split-result). The line above
+it gives the call's time, and [Runner steps](output.md#runner-steps) lists the lines a call prints
+for its own work. A failed session
 prints its reason, session ID and rerun command. A failed design reruns every designer, and a
 failed `split design next` names the file it took and keeps its `--models`. A failed picker inside
 `split run` reruns as `split pick` with the saved design numbers. A failed `split pick` reruns as

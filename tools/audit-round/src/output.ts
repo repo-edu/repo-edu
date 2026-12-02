@@ -123,6 +123,8 @@ export type Run = {
   readonly openingNote?: string
   /** The plan stem or commit label the run serves; a ruling wait answers to it. */
   readonly target: string
+  /** What the stamps call this run's own reading: `round` unless named. */
+  readonly span?: string
   /** A commit series' label opens every record its rounds land. */
   readonly series?: string
   readonly phases: readonly RunEntry[]
@@ -528,6 +530,14 @@ export async function closeRun(
   }
 }
 
+/** Vetters and designers run side by side, so their tool lines name their slot. */
+function sideBySide(phase: AssistantTurnInput["phase"]): boolean {
+  return phase === "vet" || phase === "design"
+}
+
+/** One piece of the runner's own work that is still running. */
+type RunningStep = { readonly name: string; readonly started: RunMark }
+
 /**
  * One running invocation. The vetters of a panel run at the same time, so each
  * has its own slot under its tag and their stamps never share a baseline.
@@ -543,9 +553,9 @@ type ActiveSlot = {
   previousToolTokens: number | null
   statusTokens: number | null
   /**
-   * A vetter's texts, held until that vetter ends and then written whole, because
-   * vetters that run at the same time would otherwise mix paragraph by
-   * paragraph. Null for a phase that runs alone, whose text streams.
+   * A vetter's texts, held until that vetter ends and then written whole, so
+   * each vetter's text stands together under its transcript heading. Null for
+   * every other phase, whose text streams under its own stamp.
    */
   readonly held: string[] | null
   /**
@@ -566,6 +576,8 @@ export class RoundOutput<R extends Run = Run> {
   private readonly round: RunMark
   /** Running invocations by slot key. */
   private readonly active = new Map<string, ActiveSlot>()
+  /** The runner's own running steps, which the live status line follows too. */
+  private readonly steps = new Set<RunningStep>()
   private timer: ReturnType<typeof setInterval> | undefined
   /**
    * Started phases in order by slot key, with each assistant's applied selection and
@@ -640,6 +652,42 @@ export class RoundOutput<R extends Run = Run> {
     this.transcribe(`## Watch\n\n${document}\n`)
     this.options.terminal.write(document, "markdown")
   }
+  /**
+   * One piece of the runner's own work, shown the way a phase is: a start
+   * line, a place in the live status line and an ending line with its time
+   * and the outcome's word. Work that throws ends as `did not finish`.
+   */
+  step = async <T>(
+    name: string,
+    work: () => Promise<T>,
+    outcome: (value: T) => string,
+  ): Promise<T> => {
+    const step: RunningStep = { name, started: this.clock.mark() }
+    this.steps.add(step)
+    this.say(`[${name}] starting`)
+    this.watch()
+    let ending = "did not finish"
+    try {
+      const value = await work()
+      ending = outcome(value)
+      return value
+    } finally {
+      this.steps.delete(step)
+      this.say(
+        `[${name}] ${elapsedText(this.clock.elapsed(step.started))}  ${ending}`,
+      )
+      this.follow()
+    }
+  }
+
+  /**
+   * This run's own time and the invocation's, on a line that outlasts the
+   * last stamp.
+   */
+  timeLine(): string {
+    return `${this.run.name} time ${elapsedText(this.clock.elapsed(this.round))}, run time ${elapsedText(this.clock.elapsed(this.clock.invocation))}.`
+  }
+
   /** A message that opens a new section of the run, set off the way a phase start is. */
   section = async (text: string): Promise<void> => {
     this.say(`\n${separator}\n${text}`)
@@ -696,10 +744,15 @@ export class RoundOutput<R extends Run = Run> {
     this.files.markdown?.(text)
   }
 
+  /** The three readings a stamp opens with: its own, this run's and the invocation's. */
+  private readings(key: string, started: RunMark): string {
+    return `\n[${key}] ${elapsedText(this.clock.elapsed(started))}  ${this.run.span ?? "round"} ${elapsedText(this.clock.elapsed(this.round))}  run ${elapsedText(this.clock.elapsed(this.clock.invocation))}`
+  }
+
   private stamp(slot: ActiveSlot): string {
     const { key, started, context, statusTokens } = slot
     const measurement = contextText(context, changeSince(context, statusTokens))
-    return `\n[${key}] ${elapsedText(this.clock.elapsed(started))}  round ${elapsedText(this.clock.elapsed(this.round))}  run ${elapsedText(this.clock.elapsed(this.clock.invocation))}${measurement ? `  ${measurement}` : ""}`
+    return `${this.readings(key, started)}${measurement ? `  ${measurement}` : ""}`
   }
 
   /** The invocations still running, which the live status line follows. */
@@ -707,13 +760,25 @@ export class RoundOutput<R extends Run = Run> {
     return [...this.active.values()].filter((slot) => slot.ended === null)
   }
 
-  /** The live status line: one stamp per running invocation. */
+  /** The live status line: one stamp per running invocation and runner step. */
   private status(): void {
     this.options.terminal.status(
-      this.running()
-        .map((slot) => this.stamp(slot))
-        .join(""),
+      [
+        ...this.running().map((slot) => this.stamp(slot)),
+        ...[...this.steps].map(({ name, started }) =>
+          this.readings(name, started),
+        ),
+      ].join(""),
     )
+  }
+
+  /** Show the live status line and keep it ticking while anything runs. */
+  private watch(): void {
+    this.status()
+    if (this.timer === undefined) {
+      this.timer = setInterval(() => this.status(), 1000)
+      this.timer.unref()
+    }
   }
 
   /** Written stamps chain: each reports the context added since the previous one. */
@@ -743,7 +808,7 @@ export class RoundOutput<R extends Run = Run> {
       previousToolTokens: null,
       // A fresh session starts empty, so its first stamp reports the startup context.
       statusTokens: input.sessionId === null ? 0 : null,
-      held: input.phase === "vet" || input.phase === "design" ? [] : null,
+      held: input.phase === "vet" ? [] : null,
       ended: null,
     }
     this.active.set(key, slot)
@@ -768,11 +833,7 @@ export class RoundOutput<R extends Run = Run> {
     )
     this.files.log(`[${key}] prompt:\n${prompt}\n`)
     if (slot.held === null) this.heading(slot)
-    this.status()
-    if (this.timer === undefined) {
-      this.timer = setInterval(() => this.status(), 1000)
-      this.timer.unref()
-    }
+    this.watch()
     return {
       observe: async (feedback) => this.observe(slot, feedback),
       finish: async (result) => this.finishPhase(slot, result),
@@ -891,7 +952,7 @@ export class RoundOutput<R extends Run = Run> {
         break
       case "tool": {
         if (feedback.invocation !== null) {
-          const line = `${slot.held === null ? "" : `${prefix} `}${toolText(
+          const line = `${sideBySide(slot.input.phase) ? `${prefix} ` : ""}${toolText(
             feedback.invocation,
             elapsedText(this.clock.elapsed(active.previousToolMark)),
             elapsedText(this.clock.elapsed(this.round)),
@@ -942,9 +1003,9 @@ export class RoundOutput<R extends Run = Run> {
     this.follow()
   }
 
-  /** The live status keeps any invocation still running. */
+  /** The live status keeps any invocation or runner step still running. */
   private follow(): void {
-    if (this.running().length === 0) this.release()
+    if (this.running().length === 0 && this.steps.size === 0) this.release()
     else this.status()
   }
 

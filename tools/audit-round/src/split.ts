@@ -9,12 +9,10 @@ import type { AuditorSeat, PhaseFailure, SplitOption } from "./phase.js"
 import { designFilename, splitFolder, splitLabel } from "./round-paths.js"
 import type { AttemptFile, AttemptReply } from "./split-attempt.js"
 import {
-  type Choice,
   designSplit,
   type Moves,
   pickSplit,
   type SplitSessions,
-  type TrialFailure,
 } from "./split-design.js"
 import {
   type RecordedSplitResult,
@@ -62,12 +60,23 @@ type SplitOutcome =
       designs: readonly NumberedDesign[]
     }
   | (PhaseFailure & { pickNumbers?: readonly number[] })
-export type CheckFailure = { readonly command: string; readonly output: string }
+type CheckFailure = { readonly command: string; readonly output: string }
+/**
+ * Runs one piece of the runner's own work and reports it: a start line, a
+ * place in the live status line and an ending line with the time it took and
+ * the outcome's word.
+ */
+export type SplitStep = <T>(
+  name: string,
+  work: () => Promise<T>,
+  outcome: (value: T) => string,
+) => Promise<T>
 export type SplitDependencies = {
   attempt: (list: Moves) => Promise<AttemptReply>
-  checks: (pkg: string) => Promise<CheckFailure | null>
+  /** Run one pnpm command and return its output when it fails. */
+  check: (args: readonly string[]) => Promise<string | null>
   message: (text: string) => Promise<void>
-  showReport: (text: string) => void
+  step: SplitStep
 }
 
 /** A commit whose environment carries no round's stamps, so its own record stands. */
@@ -130,22 +139,37 @@ export function sourcePackage(source: string): string {
  * Hold the split lock while `work` runs. Two calls never change files at the
  * same time, so a second call waits for the lock. The lock lives in the Repo
  * Edu checkout's Git folder, beside the working tree it guards, and frees
- * itself 10 seconds after a killed holder stops refreshing it.
+ * itself 10 seconds after a killed holder stops refreshing it. A call that
+ * finds the lock held hands its wait to `waiting`, so the caller can show it.
  */
 export async function withSplitLock<T>(
   repoEduRoot: string,
   work: () => Promise<T>,
+  waiting: (
+    acquire: () => Promise<() => Promise<void>>,
+  ) => Promise<() => Promise<void>> = (acquire) => acquire(),
 ): Promise<T> {
   const gitDir = (
     await execa("git", ["rev-parse", "--absolute-git-dir"], {
       cwd: repoEduRoot,
     })
   ).stdout.trim()
-  const release = await lock(gitDir, {
+  const options = {
     lockfilePath: join(gitDir, "audit-round-split.lock"),
     realpath: false,
-    retries: { forever: true, minTimeout: 200, maxTimeout: 1000 },
-  })
+  }
+  let release: () => Promise<void>
+  try {
+    release = await lock(gitDir, options)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ELOCKED") throw error
+    release = await waiting(() =>
+      lock(gitDir, {
+        ...options,
+        retries: { forever: true, minTimeout: 200, maxTimeout: 1000 },
+      }),
+    )
+  }
   try {
     return await work()
   } finally {
@@ -153,24 +177,20 @@ export async function withSplitLock<T>(
   }
 }
 
-/** Run `pnpm check` and then the tests of the source's package. */
-export async function runChecks(
+/** Run one pnpm command in Repo Edu and return its output when it fails. */
+export async function runCheck(
   repoEduRoot: string,
-  pkg: string,
+  args: readonly string[],
   signal?: AbortSignal,
-): Promise<CheckFailure | null> {
-  for (const args of [["check"], ["test", pkg]]) {
-    const run = await execa("pnpm", args, {
-      cwd: repoEduRoot,
-      all: true,
-      reject: false,
-      cancelSignal: signal,
-    })
-    if (signal?.aborted === true) throw signal.reason
-    if (run.exitCode !== 0)
-      return { command: `pnpm ${args.join(" ")}`, output: run.all.trim() }
-  }
-  return null
+): Promise<string | null> {
+  const run = await execa("pnpm", args, {
+    cwd: repoEduRoot,
+    all: true,
+    reject: false,
+    cancelSignal: signal,
+  })
+  if (signal?.aborted === true) throw signal.reason
+  return run.exitCode === 0 ? null : run.all.trim()
 }
 
 /** The paths of the file set that Git shows with any change beside HEAD. */
@@ -227,6 +247,13 @@ export async function runSplit(
   const { source } = request
   const folder = splitFolder(evidenceRoot, source)
   const say = dependencies.message
+  const { step } = dependencies
+  // Every write and the one trial run under the split lock. A call that has
+  // to wait for it shows the wait as a step.
+  const exclusive = <T>(work: () => Promise<T>) =>
+    withSplitLock(repoEduRoot, work, (acquire) =>
+      step("lock wait", acquire, () => "acquired"),
+    )
   const snapshot = await sourceSnapshot(repoEduRoot, source)
   const { hash } = snapshot
   const ended = (
@@ -243,33 +270,25 @@ export async function runSplit(
       `${source} changed since the move list was designed.`,
       staleHash,
     )
-  // A pick only advises, so the file's record comes from the calls that act
-  // on a design: a pick's result would otherwise stand for a design the user
-  // never chose to carry out.
   const recordSource = async (
     result: Exclude<RecordedSplitResult, "made">,
     message: string,
   ) => {
-    if (request.mode !== "pick")
-      await withSplitLock(repoEduRoot, () =>
-        writeSplitRecords(evidenceRoot, {
-          [source]: {
-            result,
-            lines: snapshot.size,
-            message: splitRecordMessage(result, message),
-          },
-        }),
-      )
+    await exclusive(() =>
+      writeSplitRecords(evidenceRoot, {
+        [source]: {
+          result,
+          lines: snapshot.size,
+          message: splitRecordMessage(result, message),
+        },
+      }),
+    )
     return ended(result, message)
   }
-  // A design call and a pick both save their numbered files under the lock.
-  const exclusive = <T>(save: () => Promise<T>) =>
-    withSplitLock(repoEduRoot, save)
-  let choice: Choice
+  let selected: NumberedDesign
   if (request.mode === "apply") {
-    const [selected] = await loadDesigns(folder, source, [request.number])
+    selected = (await loadDesigns(folder, source, [request.number]))[0]
     if (selected.list.hash !== hash) return stale(selected.list.hash)
-    choice = { selected }
   } else {
     const designed =
       request.mode === "pick"
@@ -279,7 +298,6 @@ export async function runSplit(
             folder,
             request.sessions.designers,
             exclusive,
-            dependencies.showReport,
           )
     if ("status" in designed) return designed
     const { designs } = designed
@@ -292,60 +310,50 @@ export async function runSplit(
       folder,
       designs,
       request.sessions.pick,
-      (designs) =>
-        withSplitLock(repoEduRoot, async () => {
-          const replies: (TrialFailure | null)[] = []
-          for (const { list } of designs) {
-            const trial =
-              list.kind === "moves" ? await dependencies.attempt(list) : null
-            replies.push(trial?.outcome === "clean" ? null : trial)
-          }
-          return replies
-        }),
       exclusive,
-      dependencies.showReport,
+      say,
     )
     if ("status" in outcome)
       return {
         ...outcome,
         pickNumbers: designs.map(({ record }) => record.number),
       }
-    if ("result" in outcome)
-      return outcome.result === "needs-plan"
-        ? recordSource("needs-plan", outcome.message)
-        : ended(outcome.result, outcome.message)
-    choice = outcome
+    selected = outcome.selected
   }
-  const { selected } = choice
   const { list, record } = selected
-  const designed = (): EndedSplit => ({
-    ...ended(
-      "designed",
-      join(folder, designFilename(record.number, record.tag)),
-    ),
-    design: record.number,
-  })
+  // A pick tries nothing and a no-split design holds no moves to try, so only
+  // the hash can show that the source changed while the sessions ran.
   if (
     request.mode !== "apply" &&
-    list.kind === "no-split" &&
+    (request.mode === "pick" || list.kind === "no-split") &&
     (await blobHash(repoEduRoot, source)) !== hash
   )
     return stale()
-  if (list.kind === "no-split")
-    return request.mode === "pick"
-      ? designed()
-      : recordSource(list.result, list.reason)
-  const written = await withSplitLock(
-    repoEduRoot,
+  // A pick only advises. The move tool tries a design in the call that carries
+  // it out, and that call writes the file's record: a pick's result would
+  // otherwise stand for a design the user never chose to carry out.
+  if (request.mode === "pick")
+    return {
+      ...ended(
+        "designed",
+        join(folder, designFilename(record.number, record.tag)),
+      ),
+      design: record.number,
+    }
+  if (list.kind === "no-split") return recordSource(list.result, list.reason)
+  const written = await exclusive(
     async (): Promise<
       | { ended: EndedSplit }
       | { refused: string }
       | { files: readonly AttemptFile[]; originals: readonly Original[] }
     > => {
-      const reply = await dependencies.attempt(list)
+      const reply = await step(
+        `try ${record.number}`,
+        () => dependencies.attempt(list),
+        ({ outcome }) => outcome,
+      )
       if (reply.outcome === "changed") return { ended: stale() }
       if (reply.outcome === "refused") return { refused: reply.message }
-      if (request.mode === "pick") return { ended: designed() }
       const dirty = await uncommitted(
         repoEduRoot,
         reply.files.map((file) => file.path),
@@ -380,13 +388,20 @@ export async function runSplit(
   )
   if ("ended" in written) return written.ended
   if ("refused" in written) return recordSource("needs-plan", written.refused)
-  const pkg = sourcePackage(source)
-  await say(`Running pnpm check and pnpm test ${pkg}.`)
-  const putBack = () =>
-    withSplitLock(repoEduRoot, () => restore(repoEduRoot, written.originals))
-  let failure: CheckFailure | null
+  const putBack = () => exclusive(() => restore(repoEduRoot, written.originals))
+  let failure: CheckFailure | null = null
   try {
-    failure = await dependencies.checks(pkg)
+    for (const args of [["check"], ["test", sourcePackage(source)]]) {
+      const command = `pnpm ${args.join(" ")}`
+      const output = await step(
+        command,
+        () => dependencies.check(args),
+        (failed) => (failed === null ? "passed" : "failed"),
+      )
+      if (output === null) continue
+      failure = { command, output }
+      break
+    }
   } catch (error) {
     // An interrupted check proves nothing, so the split is not left half
     // judged on disk.
@@ -395,7 +410,7 @@ export async function runSplit(
   }
   if (failure !== null) {
     const message = `${failure.command} failed:\n${failure.output}`
-    await withSplitLock(repoEduRoot, async () => {
+    await exclusive(async () => {
       await restore(repoEduRoot, written.originals)
       await writeSplitRecords(evidenceRoot, {
         [source]: {
@@ -408,16 +423,20 @@ export async function runSplit(
     await say(`${failure.command} failed, so the split's files are restored.`)
     return ended("checks-failed", message)
   }
-  const commit = await commitSplit(
-    context,
-    selected,
-    list,
-    written.files.map((file) => file.path),
+  const commit = await step(
+    "commit",
+    () =>
+      commitSplit(
+        context,
+        selected,
+        list,
+        written.files.map((file) => file.path),
+      ),
+    ({ sha, subject }) => `${sha}: ${subject}`,
   )
-  await say(`Committed ${commit.sha}: ${commit.subject}`)
   const targets = list.moves.map((move) => move.target)
   const message = `${source} was split into ${listed(targets)}, in commit ${commit.sha.slice(0, 6)}.`
-  await withSplitLock(repoEduRoot, async () => {
+  await exclusive(async () => {
     const updates: Record<string, SplitRecord> = {}
     for (const path of [source, ...targets]) {
       updates[path] = {

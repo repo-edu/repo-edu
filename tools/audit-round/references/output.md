@@ -69,13 +69,29 @@ name identifies its slot. In two phases the slot name also identifies the sessio
   continue across calls.
 
 A vetter's or designer's status stamps and tool lines carry that session's slot name. The runner
-holds each session's text until it ends so it can print the text together. Each vetter's text
-also appears under its own transcript heading.
+holds each vetter's text until that vetter ends, so the text stands together under the vetter's
+transcript heading. A designer's text prints as it arrives under its own stamp. A split keeps no
+transcript, and held text would leave a design call silent until its first designer ends.
 
-- The live status line joins every running slot's stamp.
+- The live status line joins every running slot's stamp and every running
+  [runner step](#runner-steps).
 - Releasing an invocation that never finished fixes its time and closing stamp in memory only, so a
   failed record write cannot hide the phase's outcome. The round's finish writes its held text and
   stamp.
+
+## Runner steps
+
+`step` reports one piece of the runner's own work the way a phase is reported. It prints
+`[<name>] starting`, joins the live status line with the step's three time readings and ends with
+`[<name>] <time>  <outcome>`. A step that throws ends as `did not finish`. A split call's steps
+are:
+
+- `lock wait`, only when another call holds the split lock, ending as `acquired`;
+- `try <n>`, the move tool's trial of design `n`, ending as `clean`, `changed` or `refused`;
+- `pnpm check` and `pnpm test <package>`, each ending as `passed` or `failed`;
+- `commit`, ending with the split commit's hash and subject.
+
+Without these lines, the time a call spends outside its sessions has no line that explains it.
 
 ## Measurements
 
@@ -93,12 +109,15 @@ context and compaction count.
 ## Time readings
 
 Every status stamp shows three assistant times, as `[fix] 01:00  round 03:05  run 42:10`: the
-phase's, the round's and the run's.
+phase's, the round's and the run's. A split call is no round, so its stamps name the middle
+reading `split`, as `[pick] 02:16  split 02:20  run 02:24`.
 
 - Every logged tool line opens with its step's own time: the assistant time since the previous
   tool line, or since the phase start for the first. The round's and the run's totals
   follow it.
 - The run's ending lines repeat its reading, so it survives the last stamp.
+- Every ending of a split call prints `Split time <split>, run time <run>.` above its last line,
+  because the split result line stays last.
 - Minutes count on past the hour, as `102:10`, so every reading keeps one shape.
 - The readings are display only. Round data keeps per-phase milliseconds and no run total.
 
@@ -143,6 +162,8 @@ Preserve these qualities when changing terminal rendering.
 - Assistant texts stay complete in Markdown.
 - The runner shows the Markdown it writes from a phase result in the terminal and in the
   transcript when the run has one. It keeps the result object in the log.
+- A split call prints the paths of the designs and the pick report it saves in place of their
+  text. The files read better in an editor, and their text would bury the lines that follow.
 - Assistant output goes through the normal phase output, so launch prompts stay in the log and
   never reach the terminal. Supplied instruction files appear in the log by path only; their full
   contents go to the assistant.

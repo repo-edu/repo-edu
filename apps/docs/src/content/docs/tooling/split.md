@@ -74,13 +74,18 @@ split needs a plan.
 
 Use the printed pick command or give the design numbers you want to compare. You can mix designs
 from different design calls on the same version of the file. The pick skips if a named design's
-source hash differs from the current file. The runner tries the proposed moves in memory. A fresh
-picker reads the named designs in number order and may repair a fault in one list. If the designs
-agree on keeping the file whole or needing a plan, the runner uses that result without a picker
-session, and `split pick` names the first of those designs. If the tool refuses every list and there
-is no other design, the split needs a plan.
+source hash differs from the current file. A fresh picker reads the named designs in number order
+and may repair a fault in one list. If the designs agree on keeping the file whole or needing a
+plan, the runner uses that result without a picker session, and `split pick` names the first of
+those designs.
 
-A pick prints a `split apply` command with the source and the chosen design's number, such as
+The move tool tries a design only when `split apply` or `split run` carries it out. A pick tries
+nothing, so its picker starts at once and picks run side by side without waiting for each other.
+A picker can choose a list the tool refuses. `split apply` then ends as `needs-plan` and writes no
+file, and you can pick again from the other designs.
+
+A pick prints its choice, the paths of its report and of the chosen design, and a `split apply`
+command with the source and the chosen design's number, such as
 `pnpm audit-round split apply packages/domain/src/roster.ts 1`. The chosen design can hold moves
 or a no-split result. An unchanged pick keeps the designer's number and file. A repair takes the
 next available design number. Its opening names the picker, the design it repaired as `Picked:`
@@ -90,6 +95,25 @@ saved reason.
 
 A pick only advises. It writes its report and any repaired design, and nothing else changes until
 you apply a design. Applying a no-split design records its `fine` or `needs-plan` for the file.
+
+## What a call prints
+
+A designer's and a picker's progress text prints as it arrives, under a stamp such as
+`[design 2] 01:39  split 01:39  run 01:43`. The three times are the session's, the split call's
+and the whole command's. Each piece of the runner's own work prints a start line and an end line
+with its time:
+
+```text
+[try 4] starting
+[try 4] 00:41  clean
+[pnpm check] starting
+[pnpm check] 01:02  passed
+```
+
+The steps are the move tool's trial (`try <design number>`), `pnpm check`,
+`pnpm test <package>`, the commit and, when another split call holds the lock, `lock wait`. The
+line above the result gives the totals, as `Split time 03:44, run time 03:48.` Designs and pick
+reports are saved as files and the call prints their paths.
 
 ## Results
 

@@ -45,13 +45,11 @@ export type DesignResult = z.infer<typeof designSchema>
 export type PickCandidate = {
   readonly number: number
   readonly path: string
-  readonly refusal: string | null
 }
 
 export function pickSchema(candidates: readonly PickCandidate[]) {
-  const eligible = candidates.filter(({ refusal }) => refusal === null)
   const number = z
-    .literal(eligible.map(({ number }) => number))
+    .literal(candidates.map(({ number }) => number))
     .describe("The picked design's number")
   const details = {
     judgements: z
@@ -80,7 +78,10 @@ export function pickSchema(candidates: readonly PickCandidate[]) {
 export type PickResult = z.infer<ReturnType<typeof pickSchema>>
 
 /** The closing line: the picked design and the number of any design the picker wrote. */
-function pickLine(picked: number | null, written: number | null): string {
+export function pickLine(
+  picked: number | null,
+  written: number | null,
+): string {
   if (written === null) return `Pick: ${picked ?? "none"}`
   return picked === null
     ? `Pick: none, own no-split result saved as design ${written}`

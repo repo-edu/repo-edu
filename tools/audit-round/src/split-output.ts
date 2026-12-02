@@ -22,7 +22,7 @@ import {
 } from "./round-paths.js"
 import type { RoundSettings } from "./settings.js"
 import {
-  runChecks,
+  runCheck,
   runSplit,
   type SplitCall,
   type SplitDependencies,
@@ -51,7 +51,7 @@ export async function splitStage(
   releases: Record<Assistant, ModelReleases>,
   started: number,
   rerun: string,
-  dependencies?: Partial<Pick<SplitDependencies, "attempt" | "checks">>,
+  dependencies?: Partial<Pick<SplitDependencies, "attempt" | "check">>,
 ): Promise<SplitStageOutcome> {
   const { source } = call
   const label = splitLabel(source)
@@ -88,6 +88,7 @@ export async function splitStage(
       name: "Split",
       title: `Split of ${source}`,
       target: label,
+      span: "split",
       started,
       settings,
       releases,
@@ -166,13 +167,14 @@ export async function splitStage(
           dependencies?.attempt ??
           ((list) =>
             attemptMoveList(context.repoEduRoot, list, runtime.signal)),
-        checks:
-          dependencies?.checks ??
-          ((pkg) => runChecks(context.repoEduRoot, pkg, runtime.signal)),
+        check:
+          dependencies?.check ??
+          ((args) => runCheck(context.repoEduRoot, args, runtime.signal)),
         message: output.message,
-        showReport: (text) => options.terminal.write(text, "markdown"),
+        step: output.step,
       },
     )
+    // Every ending prints the call's time just above its last line.
     if (outcome.status === "failed") {
       // A failed picker inside `split run` retries as a pick of the designs
       // the run saved. Every other failed call retries as it was typed.
@@ -180,6 +182,7 @@ export async function splitStage(
         call.mode === "run" && outcome.pickNumbers
           ? pickCommand(outcome.pickNumbers)
           : rerun
+      await output.message(output.timeLine())
       await output.message(
         `Split session failed: ${outcome.reason}\nSession: ${outcome.sessionId ?? "unavailable"}\nRerun: ${retry}`,
       )
@@ -195,6 +198,7 @@ export async function splitStage(
       await output.message(
         `Designs saved:\n${paths.join("\n")}\nPick: ${message}`,
       )
+      await output.message(output.timeLine())
       await output.message(
         splitResultLine({
           result: "designs-saved",
@@ -204,10 +208,13 @@ export async function splitStage(
       )
       return { code: 0, status: "designs-saved" }
     }
-    if (outcome.design !== undefined)
+    if (outcome.design !== undefined) {
+      await output.message(`Design: ${outcome.result.message}`)
       await output.message(
         `Apply: ${shellJoin(["pnpm", "audit-round", "split", "apply", source, String(outcome.design)])}`,
       )
+    }
+    await output.message(output.timeLine())
     await output.message(splitResultLine(outcome.result))
     return { code: 0, status: "result", result: outcome.result }
   } finally {

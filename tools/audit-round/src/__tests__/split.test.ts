@@ -212,7 +212,7 @@ function completed(result: DesignResult | PickResult) {
 }
 
 test("the picker must choose a design, repair its moves or supply a no-split result", () => {
-  const schema = pickSchema([{ number: 1, path: source, refusal: null }])
+  const schema = pickSchema([{ number: 1, path: source }])
   const details = {
     reason: "The file decides the choice.",
     repairs: [],
@@ -256,6 +256,9 @@ function sessions(designs: DesignResult[], pick: PickResult = picked(1)) {
 async function fixture(t: TestContext) {
   const { context, hash } = await splitFixture(t)
   const trials: string[] = []
+  /** Each reported step as its name and its outcome's word. */
+  const steps: string[] = []
+  const messages: string[] = []
   const gitDir = await git(
     context.repoEduRoot,
     "rev-parse",
@@ -272,13 +275,18 @@ async function fixture(t: TestContext) {
       trials.push(list.moves[0].responsibility)
       return clean
     },
-    checks: async (pkg) => {
-      assert.equal(pkg, "packages/demo")
+    check: async () => {
       assert.equal(await locked(), false)
       return null
     },
-    message: async () => {},
-    showReport: () => {},
+    message: async (text) => {
+      messages.push(text)
+    },
+    step: async (name, work, outcome) => {
+      const value = await work()
+      steps.push(`${name}: ${outcome(value)}`)
+      return value
+    },
   }
   const run = async (request: SplitRequest) => {
     const result = await runSplit(context, request, deps)
@@ -308,6 +316,8 @@ async function fixture(t: TestContext) {
     hash,
     deps,
     trials,
+    steps,
+    messages,
     design,
     pick,
     designAndPick,
@@ -334,12 +344,25 @@ test("a pick with moves names the design file, leaves the plan checkout untouche
   const second = await f.designAndPick([moveDesign()], picked(3))
   assert.equal(second.result, "designed")
   assert.equal(second.message, f.designFile("03"))
-  assert.deepEqual(f.trials, Array(4).fill("Holds b."))
+  // A pick tries no design and reports no step of the runner's own.
+  assert.deepEqual(f.trials, [])
+  assert.deepEqual(f.steps, [])
+  assert.deepEqual(f.messages, [
+    `Pick: 1\nPick report: ${join(f.folder, "pick-01.otx.md")}`,
+    `Pick: 3\nPick report: ${join(f.folder, "pick-02.otx.md")}`,
+  ])
   // Earlier saved designs stay untouched in the evidence checkout.
   assert.equal(await readFile(f.designFile("01"), "utf8"), listText(f.hash))
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), planHead)
   assert.equal((await f.apply(3)).result, "made")
-  assert.equal(f.trials.length, 5)
+  // The call that carries the design out tries it once and reports each step.
+  assert.deepEqual(f.trials, ["Holds b."])
+  assert.deepEqual(f.steps, [
+    "try 3: clean",
+    "pnpm check: passed",
+    "pnpm test packages/demo: passed",
+    `commit: ${await git(f.context.repoEduRoot, "log", "-1", "--format=%H: %s")}`,
+  ])
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), planHead)
   const commitBody = await git(
     f.context.repoEduRoot,
@@ -356,7 +379,7 @@ test("a pick with moves names the design file, leaves the plan checkout untouche
   await assert.rejects(f.apply(9), /No matching writer record for design 9/)
 })
 
-test("a repair is saved under a new number and split run uses its final attempt for the write with no plan commit", async (t) => {
+test("a repair is saved under a new number and split run tries only that design and writes its trial's files with no plan commit", async (t) => {
   const f = await fixture(t)
   const planHead = await git(f.context.planRoot, "rev-parse", "HEAD")
   assert.equal(
@@ -369,7 +392,7 @@ test("a repair is saved under a new number and split run uses its final attempt 
     ).result,
     "made",
   )
-  assert.deepEqual(f.trials, ["Holds a.", "Holds b."])
+  assert.deepEqual(f.trials, ["Holds b."])
   assert.equal(
     await readFile(f.designFile("02", "otx"), "utf8"),
     listText(f.hash, "Holds b.", { by: picker, picked: [1, writer] }),
@@ -397,7 +420,10 @@ test("a repair takes the next design number even when newer designs were not nam
   const result = await f.pick([1], picked(1, moveDesign()))
   assert.equal(result.result, "designed")
   assert.equal(result.message, f.designFile("03", "otx"))
-  assert.deepEqual(f.trials, ["Holds a.", "Holds b."])
+  assert.deepEqual(f.trials, [])
+  assert.deepEqual(f.messages, [
+    `Pick: 1, repaired as design 3\nPick report: ${join(f.folder, "pick-01.otx.md")}`,
+  ])
   assert.equal(
     await readFile(f.designFile("02"), "utf8"),
     listText(f.hash, "Later design."),
@@ -480,7 +506,7 @@ test("a pick of a no-split design names it and writes no record, unanimous no-sp
   assert.equal((await records())[source]?.result, "fine")
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), head)
   assert.equal((await f.apply(1)).result, "made")
-  assert.deepEqual(f.trials, ["Holds b.", "Holds b."])
+  assert.deepEqual(f.trials, ["Holds b."])
   assert.equal(await git(f.context.planRoot, "rev-parse", "HEAD"), head)
   assert.equal(await git(f.context.planRoot, "status", "--porcelain"), "")
   assert.match(
@@ -489,15 +515,34 @@ test("a pick of a no-split design names it and writes no record, unanimous no-sp
   )
 })
 
-test("refused lists reach the picker with reasons and an all-refused pick needs a plan", async (t) => {
+test("a pick tries no design, so a refused list shows only when it is carried out and then needs a plan", async (t) => {
   const f = await fixture(t)
-  f.deps.attempt = async () => ({
-    outcome: "refused",
+  f.deps.attempt = async (list) => {
+    f.trials.push(list.moves[0].responsibility)
+    return { outcome: "refused", message: "target spans an import" }
+  }
+  // Nothing tried the list, so the pick names it and writes no record.
+  assert.equal(
+    (await f.designAndPick([moveDesign(), noSplitDesign("fine")], picked(1)))
+      .result,
+    "designed",
+  )
+  assert.deepEqual(f.trials, [])
+  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {})
+  // Carrying it out tries it once, writes no file and records that it needs a plan.
+  assert.deepEqual(await f.apply(1), {
+    result: "needs-plan",
+    hash: f.hash,
     message: "target spans an import",
   })
-  assert.equal((await f.designAndPick([moveDesign()])).result, "needs-plan")
-  // A pick writes no record, whatever its result.
-  assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {})
+  assert.deepEqual(f.trials, ["Holds b."])
+  assert.deepEqual(f.steps, ["try 1: refused"])
+  assert.equal(await git(f.context.repoEduRoot, "status", "--porcelain"), "")
+  assert.equal(
+    (await readSplitRecords(f.context.evidenceRoot))[source]?.result,
+    "needs-plan",
+  )
+  // The picker's own no-split result ends split run without a trial.
   const selection = sessions([moveDesign(), noSplitDesign("fine")])
   const res = await f.run({
     mode: "run",
@@ -505,10 +550,10 @@ test("refused lists reach the picker with reasons and an all-refused pick needs 
     sessions: {
       ...selection,
       pick: async (_, designs) => {
-        assert.deepEqual(
-          designs.map((a) => a.refusal),
-          ["target spans an import", null],
-        )
+        assert.deepEqual(designs, [
+          { number: 3, path: f.designFile("03") },
+          { number: 4, path: f.designFile("04") },
+        ])
         return {
           status: "finished",
           sessionId: "completed-session",
@@ -519,17 +564,14 @@ test("refused lists reach the picker with reasons and an all-refused pick needs 
     },
   })
   assert.equal(res.result, "needs-plan")
+  assert.deepEqual(f.trials, ["Holds b."])
   assert.equal(
-    (await readSplitRecords(f.context.evidenceRoot))[source]?.result,
-    "needs-plan",
-  )
-  assert.equal(
-    await readFile(f.designFile("04", "otx"), "utf8"),
-    noSplitText(f.hash, "needs-plan", "picker", [2, 3]),
+    await readFile(f.designFile("05", "otx"), "utf8"),
+    noSplitText(f.hash, "needs-plan", "picker", [3, 4]),
   )
   assert.match(
-    await readFile(join(f.folder, "pick-01.otx.md"), "utf8"),
-    /\n\nPick: none, own no-split result saved as design 4\n$/,
+    await readFile(join(f.folder, "pick-02.otx.md"), "utf8"),
+    /\n\nPick: none, own no-split result saved as design 5\n$/,
   )
 })
 
@@ -650,7 +692,7 @@ test("execution protects all affected source paths, including ignored files", as
   )
 })
 
-test("a stop during the final move attempt leaves both checkouts unchanged", async (t) => {
+test("a stop during the move trial leaves both checkouts unchanged", async (t) => {
   const f = await fixture(t)
   await f.designAndPick([moveDesign(), noSplitDesign("fine")], picked(2))
   const planHead = await git(f.context.planRoot, "rev-parse", "HEAD")
@@ -685,9 +727,9 @@ test("a reader of the previous writer record keeps its complete version during t
   assert.equal((await f.apply(2)).result, "fine")
 })
 
-test("failed checks restore the files and a stale no-split design skips without an attempt", async (t) => {
+test("failed checks restore the files and a stale no-split design skips without a trial", async (t) => {
   const f = await fixture(t)
-  f.deps.checks = async () => ({ command: "pnpm check", output: "failed" })
+  f.deps.check = async () => "failed"
   assert.equal(
     (
       await f.run({
@@ -698,6 +740,8 @@ test("failed checks restore the files and a stale no-split design skips without 
     ).result,
     "checks-failed",
   )
+  // The first failed command ends the checks, so the tests never start.
+  assert.deepEqual(f.steps, ["try 1: clean", "pnpm check: failed"])
   assert.equal(await git(f.context.repoEduRoot, "status", "--porcelain"), "")
   await writeFile(join(f.context.repoEduRoot, source), "changed")
   assert.deepEqual(await f.pick([1, 2]), {
@@ -706,7 +750,7 @@ test("failed checks restore the files and a stale no-split design skips without 
     message: `${source} changed since the move list was designed.`,
   })
   assert.equal((await f.apply(2)).result, "skipped")
-  assert.equal(f.trials.length, 2)
+  assert.equal(f.trials.length, 1)
 })
 
 test("a failed designer retains the other designs and a failed pick keeps the next design number", async (t) => {
@@ -899,16 +943,33 @@ test("split commands save numbered designs, retry only the picker and apply a sa
   for (const number of ["04", "05", "06"])
     assert.ok(retryPrompts[0].includes(join(folder, `design-${number}.`)))
   // The pick of a no-split design names it for split apply and records nothing.
-  assert.match(f.visible.at(-1) ?? "", /"result":"designed"/)
-  assert.equal(
-    f.visible.at(-2),
-    `Apply: pnpm audit-round split apply ${source} 4`,
-  )
-  assert.deepEqual(await readSplitRecords(f.evidenceRoot), {})
   const reports = async () =>
     (await readdir(folder)).filter((name) => name.startsWith("pick-")).sort()
   const [firstReport] = await reports()
   assert.ok(firstReport.startsWith("pick-01."))
+  // It prints its choice and paths in place of the report and the design.
+  assert.match(f.visible.at(-1) ?? "", /"result":"designed"/)
+  assert.match(
+    f.visible.at(-2) ?? "",
+    /^Split time \d\d:\d\d, run time \d\d:\d\d\.$/,
+  )
+  assert.equal(
+    f.visible.at(-3),
+    `Apply: pnpm audit-round split apply ${source} 4`,
+  )
+  assert.equal(
+    f.visible.at(-4),
+    `Design: ${join(folder, `design-04.${records[0].tag}.md`)}`,
+  )
+  assert.equal(
+    f.visible.at(-5),
+    `Pick: 4\nPick report: ${join(folder, firstReport)}`,
+  )
+  assert.equal(
+    f.visible.some((line) => line.includes("Keep it whole.")),
+    false,
+  )
+  assert.deepEqual(await readSplitRecords(f.evidenceRoot), {})
   const firstText = await readFile(join(folder, firstReport), "utf8")
   assert.match(firstText, /^### Design 4 \(picked\)\n\nKeep it whole\./)
   assert.match(firstText, /### Design 6\n\nNeeds a plan\./)
@@ -965,7 +1026,7 @@ test("split commands save numbered designs, retry only the picker and apply a sa
   )
 })
 
-test("a designer can send prose before its structured move list and the runner tries the saved moves", async (t) => {
+test("a designer can send prose before its structured move list and split apply tries the saved moves", async (t) => {
   const f = await fixture(t)
   const cli = await assistantFixture(t)
   const prose = "I found one independent declaration to move."
@@ -1028,7 +1089,9 @@ test("a designer can send prose before its structured move list and the runner t
   assert.ok(saved.startsWith("# Move list\n"))
   assert.equal(saved, listText(f.hash))
   assert.equal((await f.pick([1])).result, "designed")
-  assert.deepEqual(f.trials, ["Holds b.", "Holds b."])
+  assert.deepEqual(f.trials, [])
+  assert.equal((await f.apply(1)).result, "made")
+  assert.deepEqual(f.trials, ["Holds b."])
 })
 
 test("split run, split pick and split apply use the renamed forms and refuse unknown forms or a move list passed to split run", async (t) => {
@@ -1088,7 +1151,7 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   await configureMoves(moveDesign(), "design-moves", "pick-moves")
   const command = (
     args: readonly string[],
-    split?: Partial<Pick<SplitDependencies, "attempt" | "checks">>,
+    split?: Partial<Pick<SplitDependencies, "attempt" | "check">>,
   ) =>
     runCommand(["split", ...args], f.runtime, {
       ...f.options,
@@ -1111,7 +1174,9 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   const planStatus = await git(f.planRoot, "status", "--porcelain")
   assert.equal(await command(["design", source]), 0, f.errors.join("\n"))
   assert.equal(
-    await command(["pick", source, "1"], { attempt: async () => clean }),
+    await command(["pick", source, "1"], {
+      attempt: async () => assert.fail("A pick tries no design."),
+    }),
     0,
     f.errors.join("\n"),
   )
@@ -1121,9 +1186,10 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   ) as string
   const designPath = join(sourceFolder, designName)
   assert.equal(
-    f.visible.at(-2),
+    f.visible.at(-3),
     `Apply: pnpm audit-round split apply ${source} 1`,
   )
+  assert.equal(f.visible.at(-4), `Design: ${designPath}`)
   assert.equal(
     f.visible.at(-1),
     `SPLIT RESULT: ${JSON.stringify({
@@ -1168,11 +1234,22 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   assert.equal(
     await command(["apply", source, "1"], {
       attempt: async () => clean,
-      checks: async () => null,
+      check: async () => null,
     }),
     0,
     f.errors.join("\n"),
   )
+  // The call prints each step of its own work with its time and its total time.
+  const applied = f.visible.slice(-10)
+  for (const [index, line] of [
+    /^\[try 1\] starting$/,
+    /^\[try 1\] \d\d:\d\d {2}clean$/,
+    /^\[pnpm check\] starting$/,
+    /^\[pnpm check\] \d\d:\d\d {2}passed$/,
+    /^\[pnpm test packages\/demo\] starting$/,
+    /^\[pnpm test packages\/demo\] \d\d:\d\d {2}passed$/,
+  ].entries())
+    assert.match(applied[index] ?? "", line)
   assert.equal((await f.calls()).length, callsBeforeRefusal)
   assert.equal(f.releaseLookup.mock.callCount(), lookupsBeforeRefusal)
   assert.equal(await git(f.planRoot, "rev-parse", "HEAD"), planHead)
@@ -1229,7 +1306,7 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
           { path: secondTarget, text: "export const d = 2\n", isNew: true },
         ],
       }),
-      checks: async () => null,
+      check: async () => null,
     }),
     0,
     f.errors.join("\n"),

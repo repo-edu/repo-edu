@@ -68,7 +68,7 @@ the source paths specified relative to Repo Edu.
 | Phase | Arguments in order |
 | --- | --- |
 | Design | Source path relative to Repo Edu, blob hash, designer entry's density |
-| Pick | Source path relative to Repo Edu, current hash, designs in number order (each number, absolute design path and any refusal) |
+| Pick | Source path relative to Repo Edu, current hash, designs in number order (each number and absolute design path) |
 | Audit | Audit report output, then the target described below |
 | Vet | Audit report input, this vetter's report output. A vetter sees no other vet report |
 | Rebuttal | Audit report, all vet reports in panel order, rebuttal report output. Each answer names the finding number and vetter tag |

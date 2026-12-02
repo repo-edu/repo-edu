@@ -12,7 +12,8 @@ reads:
 Apply the simple-words requirement throughout and skip its confirm-and-wait step. This fresh session
 chooses among the saved designs named for the pick. Read the source whole and every supplied design
 in design number order. The phase arguments give the source path, its Git blob hash and the designs.
-Each design has a number, an absolute path and the tool's refusal message or null.
+Each design has a number and an absolute path. No design has been tried with the statement move
+tool: the runner tries a design only when it is carried out.
 
 ## Judge the designs
 
@@ -26,9 +27,8 @@ code. A change crossing several files costs time finding them and following name
 4. Are statements in the right places, and do the target names and areas fit?
 
 Choose one whole design, including a designer's no-split design when it fits. When lists are equal,
-choose the one with fewer targets. A refusal is evidence about whether a plan is needed. A refused
-list is ineligible. You may give your own no-split design only when every move list fails the first
-question.
+choose the one with fewer targets. You may give your own no-split design only when every move list
+fails the first question.
 
 ## Repair a fault
 

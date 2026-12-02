@@ -151,11 +151,16 @@ async function fixture(
   await repository(context.planRoot)
   await commitAll(context.planRoot, "open the plan checkout")
   await mkdir(context.roundRoot, { recursive: true })
+  /** The name of each step a call reported. */
+  const steps: string[] = []
   const deps: SplitDependencies = {
     attempt: async () => cleanTwo,
-    checks: async () => null,
+    check: async () => null,
     message: async () => {},
-    showReport: () => {},
+    step: async (name, work) => {
+      steps.push(name)
+      return work()
+    },
   }
   const run = async (request: SplitRequest) => {
     const outcome = await runSplit(context, request, deps)
@@ -172,7 +177,7 @@ async function fixture(
     return outcome.designs.map(({ record }) => record.number)
   }
   const recordsFile = splitRecordsPath(context.evidenceRoot)
-  return { context, deps, run, design, recordsFile }
+  return { context, deps, steps, run, design, recordsFile }
 }
 
 test("countLines matches snapshot line counting and split records sort keys and replace atomically", async (t) => {
@@ -287,10 +292,10 @@ test("each of the four recorded results writes its record and checks-failed keep
     },
   })
 
-  f.deps.checks = async () => ({
-    command: "pnpm test packages/demo",
-    output: "FAIL packages/demo/src/source.test.ts\nAssertionError: boom",
-  })
+  f.deps.check = async (args) =>
+    args[0] === "test"
+      ? "FAIL packages/demo/src/source.test.ts\nAssertionError: boom"
+      : null
   const failedChecks = await f.run({
     mode: "run",
     source,
@@ -306,7 +311,7 @@ test("each of the four recorded results writes its record and checks-failed keep
     },
   })
 
-  f.deps.checks = async () => null
+  f.deps.check = async () => null
   const made = await f.run({
     mode: "run",
     source,
@@ -461,7 +466,7 @@ test("made records post-check disk line counts for source and targets and omits 
       },
     ],
   })
-  f.deps.checks = async () => {
+  f.deps.check = async () => {
     // Simulate Biome wrapping collapsed statements on disk after written.files was captured.
     await writeFile(
       join(f.context.repoEduRoot, source),
@@ -550,6 +555,8 @@ test("a later result replaces its record, preserves peer sources sorted by path 
     })
   })
   await held
+  // No call has waited for the lock so far, so none reported a wait.
+  assert.equal(f.steps.includes("lock wait"), false)
 
   const pending = f.run({
     mode: "run",
@@ -566,6 +573,8 @@ test("a later result replaces its record, preserves peer sources sorted by path 
   await waiter
   const replaced = await pending
   assert.equal(replaced.result, "needs-plan")
+  // The call that found the lock held reported its wait as a step.
+  assert.deepEqual(f.steps.slice(-1), ["lock wait"])
 
   const raw = await readFile(f.recordsFile, "utf8")
   assert.deepEqual(Object.keys(JSON.parse(raw)), [alpha, zeta])
@@ -599,7 +608,7 @@ test("split pick writes no record and split apply writes records like split run"
   assert.equal(pickFine.result, "designed")
   await assert.rejects(readFile(f.recordsFile), { code: "ENOENT" })
 
-  // split pick where every candidate move list is refused needs a plan and writes no record.
+  // split pick tries no design, so a list the tool refuses is still named and writes no record.
   const moveNums = await f.design(source, [moveDesign()])
   f.deps.attempt = async () => ({
     outcome: "refused",
@@ -609,13 +618,9 @@ test("split pick writes no record and split apply writes records like split run"
     mode: "pick",
     source,
     numbers: moveNums,
-    sessions: sessions([]),
+    sessions: sessions([], picked(moveNums[0])),
   })
-  assert.equal(pickRefused.result, "needs-plan")
-  assert.equal(
-    pickRefused.message,
-    `Design ${moveNums[0]}: range splits a statement`,
-  )
+  assert.equal(pickRefused.result, "designed")
   await assert.rejects(readFile(f.recordsFile), { code: "ENOENT" })
 
   // split apply on a designer's no-split design writes its record.
@@ -629,7 +634,7 @@ test("split pick writes no record and split apply writes records like split run"
     [source]: { result: "fine", lines: 3, message: "Picked fine." },
   })
 
-  // split apply on a move list that is refused at final attempt writes needs-plan.
+  // split apply on a move list that the tool refuses at its trial writes needs-plan.
   const applyRefused = await f.run({
     mode: "apply",
     source,
@@ -653,10 +658,7 @@ test("split pick writes no record and split apply writes records like split run"
     sessions: sessions([], picked(moveNums[0])),
   })
   assert.equal(designed.result, "designed")
-  f.deps.checks = async () => ({
-    command: "pnpm check",
-    output: "type error\nextra line",
-  })
+  f.deps.check = async () => "type error\nextra line"
   const applyFailed = await f.run({
     mode: "apply",
     source,
@@ -671,7 +673,7 @@ test("split pick writes no record and split apply writes records like split run"
     },
   })
 
-  f.deps.checks = async () => null
+  f.deps.check = async () => null
   const applyMade = await f.run({
     mode: "apply",
     source,

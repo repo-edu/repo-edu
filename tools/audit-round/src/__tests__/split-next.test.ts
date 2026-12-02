@@ -98,7 +98,7 @@ async function splitNextFixture(
   }
   const command = (
     args: readonly string[],
-    split?: Partial<Pick<SplitDependencies, "attempt" | "checks">>,
+    split?: Partial<Pick<SplitDependencies, "attempt" | "check">>,
     settings = config,
   ) =>
     runCommand(["split", ...args], f.runtime, {
@@ -429,7 +429,7 @@ test("split run next continues after skipped, made, fine and needs-plan without 
         ],
       }
     },
-    checks: async () => null,
+    check: async () => null,
   })
   assert.equal(exit, 0, f.errors.join("\n"))
 
@@ -508,10 +508,7 @@ test("split run next stops after checks-failed and after a failed session", asyn
         { path: firstTarget, text: linesOf(4), isNew: true },
       ],
     }),
-    checks: async () => ({
-      command: "pnpm check",
-      output: "type error\nmore details",
-    }),
+    check: async () => "type error\nmore details",
   })
   assert.equal(checksExit, 0, f.errors.join("\n"))
   assert.equal(f.visible.at(-2), `Stopped after checks failed on ${first}.`)

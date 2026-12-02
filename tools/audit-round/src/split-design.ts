@@ -8,8 +8,7 @@ import {
 import type { PhaseFailure, PhaseInput, PhaseResult } from "./phase.js"
 import { designFilename, pickFilename } from "./round-paths.js"
 import type { Density } from "./settings.js"
-import type { AttemptReply } from "./split-attempt.js"
-import { pickReport } from "./split-result-schema.js"
+import { pickLine, pickReport } from "./split-result-schema.js"
 import {
   type NumberedDesign,
   nextSplitNumber,
@@ -35,8 +34,6 @@ export type SplitSessions = {
 export type Choice = {
   selected: NumberedDesign
 }
-export type TrialFailure = Exclude<AttemptReply, { outcome: "clean" }>
-type Verdict = { result: "needs-plan" | "skipped"; message: string }
 type SourceSnapshot = {
   readonly source: string
   readonly hash: string
@@ -58,7 +55,6 @@ export async function designSplit(
   folder: string,
   designers: SplitSessions["designers"],
   exclusive: <T>(save: () => Promise<T>) => Promise<T>,
-  showReport: (text: string) => void,
 ): Promise<{ designs: readonly NumberedDesign[] } | PhaseFailure> {
   const { source, hash, size } = snapshot
   const results = await Promise.allSettled(
@@ -119,27 +115,25 @@ export async function designSplit(
     await saveDesigns(folder, numbered)
     return numbered
   })
-  for (const { text } of designs) showReport(text)
   return failure ?? { designs }
 }
 
 /**
- * Judge the named designs and save what the pick wrote. `exclusive` runs the
- * save under the split lock: it takes the next design and report numbers and
- * writes their files in one step, so two picks of one source at the same time
- * never share a number or drop a writer's record.
+ * Judge the named designs and save what the pick wrote. The pick tries no
+ * design with the move tool: only the call that carries a design out does.
+ * `exclusive` runs the save under the split lock: it takes the next design and
+ * report numbers and writes their files in one step, so two picks of one
+ * source at the same time never share a number or drop a writer's record.
+ * `say` prints the pick's closing line and the report's path.
  */
 export async function pickSplit(
   snapshot: SourceSnapshot,
   folder: string,
   designs: readonly NumberedDesign[],
   pickDesign: SplitSessions["pick"],
-  trials: (
-    designs: readonly NumberedDesign[],
-  ) => Promise<readonly (TrialFailure | null)[]>,
   exclusive: <T>(save: () => Promise<T>) => Promise<T>,
-  showReport: (text: string) => void,
-): Promise<Choice | Verdict | PhaseFailure> {
+  say: (text: string) => Promise<void>,
+): Promise<Choice | PhaseFailure> {
   const { hash } = snapshot
   const initial = designs[0]
   const list = initial.list
@@ -150,58 +144,35 @@ export async function pickSplit(
     )
   )
     return { selected: initial }
-  const attempts = await trials(designs)
-  const changed = attempts.find((r) => r?.outcome === "changed")
-  if (changed?.outcome === "changed")
-    return { result: "skipped", message: changed.message }
-  const candidates = designs.map(({ record }, i) => {
-    const trial = attempts[i]
-    return {
-      number: record.number,
-      path: join(folder, designFilename(record.number, record.tag)),
-      refusal: trial?.outcome === "refused" ? trial.message : null,
-    }
-  })
-  if (candidates.every((c) => c.refusal !== null))
-    return {
-      result: "needs-plan",
-      message: candidates
-        .map((c) => `Design ${c.number}: ${c.refusal}`)
-        .join("\n"),
-    }
+  const candidates = designs.map(({ record }) => ({
+    number: record.number,
+    path: join(folder, designFilename(record.number, record.tag)),
+  }))
   const pick = await pickDesign(hash, candidates)
   if (pick.status === "failed") return pick
   const saved = await exclusive(async () => {
     let selection: Awaited<ReturnType<typeof selectDesign>>
     try {
-      selection = await selectDesign(
-        snapshot,
-        folder,
-        designs,
-        candidates,
-        pick,
-      )
+      selection = await selectDesign(snapshot, folder, designs, pick)
     } catch (error) {
       return invalidResult(pick.sessionId, error)
     }
     const reportNumber = await nextSplitNumber(folder, "pick")
     if (selection.newDesign) await saveDesigns(folder, [selection.selected])
-    const report = pickReport(
-      candidates,
-      pick.pick,
-      selection.newDesign ? selection.selected.record.number : null,
-    )
-    await writeFile(
-      join(folder, pickFilename(reportNumber, pick.writer.tag)),
-      `${report}\n`,
-    )
-    return { selection, report }
+    const written = selection.newDesign
+      ? selection.selected.record.number
+      : null
+    const report = join(folder, pickFilename(reportNumber, pick.writer.tag))
+    await writeFile(report, `${pickReport(candidates, pick.pick, written)}\n`)
+    return {
+      selected: selection.selected,
+      closing: pickLine(pick.pick.number, written),
+      report,
+    }
   })
   if ("status" in saved) return saved
-  const { selection, report } = saved
-  showReport(report)
-  if (selection.newDesign) showReport(selection.selected.text)
-  return { selected: selection.selected }
+  await say(`${saved.closing}\nPick report: ${saved.report}`)
+  return { selected: saved.selected }
 }
 
 function invalidResult(sessionId: string, error: unknown): PhaseFailure {
@@ -216,7 +187,6 @@ async function selectDesign(
   { source, hash, size }: SourceSnapshot,
   folder: string,
   designs: readonly NumberedDesign[],
-  candidates: PhaseInput<"pick">["arguments"][2],
   { pick, writer }: Extract<SessionResult<"pick">, { status: "finished" }>,
 ) {
   const { number, replacement } = pick
@@ -232,10 +202,7 @@ async function selectDesign(
   let list: MoveList
   if (number !== null) {
     const original = designs.find((a) => a.record.number === number)
-    if (
-      !original ||
-      candidates.some((c) => c.number === number && c.refusal !== null)
-    )
+    if (!original)
       throw new Error(`The picker selected unavailable design ${number}`)
     if (replacement === null) return { selected: original, newDesign: false }
     if (original.list.kind !== "moves")

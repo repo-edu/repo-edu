@@ -684,10 +684,11 @@ Prints the design paths and the pick command. Changes no code.
     text: `Compare the saved designs of <source> that have these numbers. Each
 source numbers its own designs from 1. A number comes from the design's
 filename, plan-evidence/splits/<source>/design-<number>.<tag>.md. Prints
-the chosen design's path and its apply command. The picker can repair
-the design it chooses or write a no-split result of its own, saved as a
-new numbered design. Its report is saved beside the designs. Changes no
-code and writes no record.
+the choice, the paths of the pick report and the chosen design, and its
+apply command. The picker can repair the design it chooses or write a
+no-split result of its own, saved as a new numbered design. Tries no
+design with the move tool: split apply does that when it carries one
+out. Changes no code and writes no record.
 --model names this call's picker in place of split.picker.`,
   },
   {
@@ -1659,7 +1660,7 @@ export async function runCommand(
     /** Shows the model read-out in the full-screen view before it is printed. */
     readonly pager?: Pager
     /** Supplies move attempts and checks in place of child processes, in tests. */
-    readonly split?: Partial<Pick<SplitDependencies, "attempt" | "checks">>
+    readonly split?: Partial<Pick<SplitDependencies, "attempt" | "check">>
   },
 ): Promise<number> {
   const now = options.now ?? Date.now
