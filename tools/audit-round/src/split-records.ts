@@ -24,18 +24,6 @@ export const splitRecordsSchema = z.record(z.string().min(1), splitRecordSchema)
 export type SplitRecord = z.infer<typeof splitRecordSchema>
 export type SplitRecords = Record<string, SplitRecord>
 
-/**
- * Every recorded result keeps its full message except `checks-failed`,
- * which keeps only the first line naming the failed command while the
- * call's log keeps the whole check output.
- */
-export function splitRecordMessage(
-  result: RecordedSplitResult,
-  message: string,
-): string {
-  return result === "checks-failed" ? message.split(/\r?\n/, 1)[0] : message
-}
-
 /** Read the shared split record file, or an empty object before the first record is written. */
 export async function readSplitRecords(
   evidenceRoot: string,

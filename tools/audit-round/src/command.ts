@@ -149,7 +149,6 @@ import {
 } from "./split.js"
 import { formatDueSplitFiles, listDueSplitFiles } from "./split-due.js"
 import { splitStage } from "./split-output.js"
-import { splitRecordMessage } from "./split-records.js"
 import type { SplitResultWord } from "./split-result.js"
 import { prepareAssistants, resolveCacheRoot } from "./startup.js"
 import { parseSubject } from "./subject.js"
@@ -796,7 +795,8 @@ Results:
   skipped        No split: the source changed since it was designed, or a
                  file the split would write has uncommitted changes.
   checks-failed  No split: pnpm check or pnpm test <package> failed and the
-                 files are back as they were.
+                 files are back as they were. The message names the log
+                 that holds the failed command's output.
 
 Due files and records:
   A source file in apps/, packages/ or tools/ is due when its line count is
@@ -1651,12 +1651,8 @@ function splitRerunCommand(
 }
 
 /** Collapse a split result message onto one line for the ending of `split run next`. */
-function splitSummaryMessage(result: SplitResultWord, message: string): string {
-  const text =
-    result === "checks-failed"
-      ? splitRecordMessage("checks-failed", message)
-      : message
-  return text.replace(/\s*\r?\n\s*/g, "; ").trim()
+function splitSummaryMessage(message: string): string {
+  return message.replace(/\s*\r?\n\s*/g, "; ").trim()
 }
 
 export async function runCommand(
@@ -1892,7 +1888,7 @@ export async function runCommand(
           taken.push({
             source: next.path,
             result,
-            message: splitSummaryMessage(result, message),
+            message: splitSummaryMessage(message),
           })
           if (result === "checks-failed") {
             stoppedAfterChecksFailed = next.path

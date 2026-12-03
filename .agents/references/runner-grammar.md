@@ -386,7 +386,8 @@ file and print no split result line.
 5. `needs-plan`: no split, because the file needs a plan.
 6. `skipped`: no split, because the call was skipped.
 7. `checks-failed`: no split, because the checks or the tests failed and the
-   files are back as they were.
+   files are back as they were. The message names the failed command and the
+   log that holds its output.
 
 The hash names the content of the source file that the design session read.
 The message says why, and may span lines inside its JSON string. A move list's
@@ -415,7 +416,7 @@ SPLIT RESULT: {"result":"designs-saved","hash":"3b18e512dba79e4c8300dd08aeb37f8e
 #### `split-result/checks-failed` — parsed
 
 ```text
-SPLIT RESULT: {"result":"checks-failed","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad","message":"pnpm check failed:\nsrc/roster.ts(4,10): error TS2305."}
+SPLIT RESULT: {"result":"checks-failed","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad","message":"pnpm check failed. Output: /plan-evidence/splits/packages/domain/src/roster.ts/call-02-run.log"}
 ```
 
 #### `split-result/unknown-result` — refused

@@ -403,12 +403,13 @@ split lock and replaces the file by rename, keeping entries sorted by source pat
 `split pick` and `split try` write no record, whatever their result. A pick and a try only advise,
 so the record comes from the call that acts on a design. Otherwise their result would stand for a
 design the user never chose to carry out. `skipped` and failed sessions write no record either. For
-`fine`, `needs-plan` and `checks-failed`, the record keeps the source snapshot's line count;
-`checks-failed` keeps only the first line of its message naming the failed command while the call's
-log keeps the full output. For `made`, after checks pass and the split commit lands, the runner
-reads the committed source and each move target from disk with the shared line-count function and
-writes one record for each, leaving files changed only to repoint imports unrecorded. A later result
-replaces that path's record and leaves other sources unchanged.
+`fine`, `needs-plan` and `checks-failed`, the record keeps the source snapshot's line count. A
+failed check's output goes to the call's log alone, because a package's test output can run to
+thousands of lines. The `checks-failed` message names the failed command and that log, as
+`pnpm check failed. Output: <log path>`. For `made`, after checks pass and the split commit lands,
+the runner reads the committed source and each move target from disk with the shared line-count
+function and writes one record for each, leaving files changed only to repoint imports unrecorded.
+A later result replaces that path's record and leaves other sources unchanged.
 
 The final line of a run, design, pick or apply follows the
 [split result grammar](../../../.agents/references/runner-grammar.md#split-result). A try ends with

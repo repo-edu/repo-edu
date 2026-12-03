@@ -17,7 +17,6 @@ import {
 import {
   type RecordedSplitResult,
   type SplitRecord,
-  splitRecordMessage,
   writeSplitRecords,
 } from "./split-records.js"
 import type { SplitResult, SplitResultWord } from "./split-result.js"
@@ -78,7 +77,6 @@ type SplitOutcome =
       designs: readonly NumberedDesign[]
     }
   | (PhaseFailure & { pickNumbers?: readonly number[] })
-type CheckFailure = { readonly command: string; readonly output: string }
 /**
  * Runs one piece of the runner's own work and reports it: a start line, a
  * place in the live status line and an ending line with the time it took and
@@ -93,6 +91,8 @@ export type SplitDependencies = {
   attempt: (list: Moves) => Promise<AttemptReply>
   /** Run one pnpm command and return its output when it fails. */
   check: (args: readonly string[]) => Promise<string | null>
+  /** Keep a failed command's output off the terminal and return the path that holds it. */
+  keep: (text: string) => Promise<string>
   message: (text: string) => Promise<void>
   step: SplitStep
 }
@@ -317,11 +317,7 @@ export async function runSplit(
   ) => {
     await exclusive(() =>
       writeSplitRecords(evidenceRoot, {
-        [source]: {
-          result,
-          lines: snapshot.size,
-          message: splitRecordMessage(result, message),
-        },
+        [source]: { result, lines: snapshot.size, message },
       }),
     )
     return ended(result, message)
@@ -426,7 +422,9 @@ export async function runSplit(
   if ("ended" in written) return written.ended
   if ("refused" in written) return recordSource("needs-plan", written.refused)
   const putBack = () => exclusive(() => restore(repoEduRoot, written.originals))
-  let failure: CheckFailure | null = null
+  // A failed command's output can run to thousands of lines, so the result
+  // names the path that holds it.
+  let failure: { readonly command: string; readonly kept: string } | null = null
   try {
     for (const args of [["check"], ["test", sourcePackage(source)]]) {
       const command = `pnpm ${args.join(" ")}`
@@ -436,7 +434,7 @@ export async function runSplit(
         (failed) => (failed === null ? "passed" : "failed"),
       )
       if (output === null) continue
-      failure = { command, output }
+      failure = { command, kept: await dependencies.keep(output) }
       break
     }
   } catch (error) {
@@ -446,15 +444,11 @@ export async function runSplit(
     throw error
   }
   if (failure !== null) {
-    const message = `${failure.command} failed:\n${failure.output}`
+    const message = `${failure.command} failed. Output: ${failure.kept}`
     await exclusive(async () => {
       await restore(repoEduRoot, written.originals)
       await writeSplitRecords(evidenceRoot, {
-        [source]: {
-          result: "checks-failed",
-          lines: snapshot.size,
-          message: splitRecordMessage("checks-failed", message),
-        },
+        [source]: { result: "checks-failed", lines: snapshot.size, message },
       })
     })
     await say(`${failure.command} failed, so the split's files are restored.`)

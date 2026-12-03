@@ -22,11 +22,7 @@ import {
 } from "../split.js"
 import type { AttemptReply } from "../split-attempt.js"
 import type { SessionResult } from "../split-design.js"
-import {
-  readSplitRecords,
-  splitRecordMessage,
-  writeSplitRecords,
-} from "../split-records.js"
+import { readSplitRecords, writeSplitRecords } from "../split-records.js"
 import type { DesignResult, PickResult } from "../split-result-schema.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import { evidencePending, phaseStream, testContext } from "./helpers.js"
@@ -36,6 +32,7 @@ const source = "packages/demo/src/source.ts"
 const target = "packages/demo/src/target.ts"
 const writer = { model: "claude-opus-5", effort: "xhigh", tag: "abx" } as const
 const picker = { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" } as const
+const keptPath = "/evidence/call-01-run.log"
 
 async function repository(root: string): Promise<void> {
   await mkdir(root, { recursive: true })
@@ -153,9 +150,15 @@ async function fixture(
   await mkdir(context.roundRoot, { recursive: true })
   /** The name of each step a call reported. */
   const steps: string[] = []
+  /** Each failed command's output, kept in place of a call's log. */
+  const kept: string[] = []
   const deps: SplitDependencies = {
     attempt: async () => cleanTwo,
     check: async () => null,
+    keep: async (text) => {
+      kept.push(text)
+      return keptPath
+    },
     message: async () => {},
     step: async (name, work) => {
       steps.push(name)
@@ -177,7 +180,7 @@ async function fixture(
     return outcome.designs.map(({ record }) => record.number)
   }
   const recordsFile = splitRecordsPath(context.evidenceRoot)
-  return { context, deps, steps, run, design, recordsFile }
+  return { context, deps, steps, kept, run, design, recordsFile }
 }
 
 test("countLines matches snapshot line counting and split records sort keys and replace atomically", async (t) => {
@@ -188,15 +191,6 @@ test("countLines matches snapshot line counting and split records sort keys and 
   assert.equal(countLines("one\ntwo\n"), 2)
   assert.equal(countLines("one\n\nthree\n"), 3)
   assert.equal(countLines("one\r\ntwo\r\n"), 2)
-
-  assert.equal(
-    splitRecordMessage("checks-failed", "pnpm check failed:\nline 1\nline 2"),
-    "pnpm check failed:",
-  )
-  assert.equal(
-    splitRecordMessage("needs-plan", "Design 1: refused\nDesign 2: refused"),
-    "Design 1: refused\nDesign 2: refused",
-  )
 
   const f = await fixture(t)
   assert.equal(
@@ -261,7 +255,7 @@ test("countLines matches snapshot line counting and split records sort keys and 
   }
 })
 
-test("each of the four recorded results writes its record and checks-failed keeps only the failed command", async (t) => {
+test("each of the four recorded results writes its record and checks-failed names the failed command and where its output is kept", async (t) => {
   const f = await fixture(t)
 
   const fine = await f.run({
@@ -302,12 +296,18 @@ test("each of the four recorded results writes its record and checks-failed keep
     sessions: sessions([moveDesign()], picked(3)),
   })
   assert.equal(failedChecks.result, "checks-failed")
-  assert.match(failedChecks.message, /AssertionError: boom/)
+  assert.equal(
+    failedChecks.message,
+    `pnpm test packages/demo failed. Output: ${keptPath}`,
+  )
+  assert.deepEqual(f.kept, [
+    "FAIL packages/demo/src/source.test.ts\nAssertionError: boom",
+  ])
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
     [source]: {
       result: "checks-failed",
       lines: 3,
-      message: "pnpm test packages/demo failed:",
+      message: failedChecks.message,
     },
   })
 
@@ -669,7 +669,7 @@ test("split pick writes no record and split apply writes records like split run"
     [source]: {
       result: "checks-failed",
       lines: 3,
-      message: "pnpm check failed:",
+      message: `pnpm check failed. Output: ${keptPath}`,
     },
   })
 

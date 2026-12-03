@@ -93,6 +93,9 @@ are:
 
 Without these lines, the time a call spends outside its sessions has no line that explains it.
 
+`keep` writes a text to the log alone and returns the log's path. A split call keeps a failed
+check's output this way, and its result message names the path in place of the output.
+
 ## Measurements
 
 The output keeps context observations and each started slot's model selection, time, tokens, peak

@@ -196,6 +196,7 @@ export async function splitStage(
         check:
           dependencies?.check ??
           ((args) => runCheck(context.repoEduRoot, args, runtime.signal)),
+        keep: output.keep,
         message: output.message,
         step: output.step,
       },

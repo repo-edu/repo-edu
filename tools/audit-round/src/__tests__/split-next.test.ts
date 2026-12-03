@@ -512,9 +512,17 @@ test("split run next stops after checks-failed and after a failed session", asyn
   })
   assert.equal(checksExit, 0, f.errors.join("\n"))
   assert.equal(f.visible.at(-2), `Stopped after checks failed on ${first}.`)
+  // The failed command's output goes to the call's log alone, and the lines
+  // the user sees name that log.
+  const log = join(splitFolder(f.evidenceRoot, first), "call-01-run.log")
   assert.deepEqual((f.visible.at(-1) ?? "").split("\n"), [
-    `${first} (checks-failed): pnpm check failed:`,
+    `${first} (checks-failed): pnpm check failed. Output: ${log}`,
   ])
+  assert.match(await readFile(log, "utf8"), /^type error\nmore details$/m)
+  assert.equal(
+    f.visible.some((line) => line.includes("more details")),
+    false,
+  )
   const records = await readSplitRecords(f.evidenceRoot)
   assert.equal(records[first]?.result, "checks-failed")
   assert.equal(second in records, false)

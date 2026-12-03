@@ -126,7 +126,8 @@ with its time:
 The steps are the move tool's trial (`try <design number>`), `pnpm check`,
 `pnpm test <package>`, the commit and, when another split call holds the lock, `lock wait`. The
 line above the result gives the totals, as `Split time 03:44, run time 03:48.` Designs and pick
-reports are saved as files and the call prints their paths.
+reports are saved as files and the call prints their paths. A failed check's output goes to the
+call's log and the result names that log.
 
 ## Results
 
@@ -141,15 +142,14 @@ the source hash and a message. `split try` and `split print-next` print no such 
 | `fine` | The source can stay whole. |
 | `needs-plan` | The division needs a plan or the tool refused the moves. |
 | `skipped` | The source changed or a path the call would write has local edits. |
-| `checks-failed` | A check or test failed. The affected files were restored. |
+| `checks-failed` | A check or test failed. The affected files were restored. The message names the failed command and the log that holds its output. |
 
 `split run` and `split apply` calls that end as `made`, `fine`, `needs-plan` or `checks-failed`
 record the result, line count and message in `../plan-evidence/splits/records.json`, sorted by
 source path. `split design`, `split pick` and `split try` record nothing, whatever their result. For
 `made`, the runner records the committed source and each move target at their post-check line
-counts, leaving files changed only to repoint imports unrecorded. For `checks-failed`, the record
-keeps only the first line naming the failed command while the call's log keeps the full output.
-Calls ending as `skipped` and failed sessions write no record either.
+counts, leaving files changed only to repoint imports unrecorded. Calls ending as `skipped` and
+failed sessions write no record either.
 
 Every call keeps its own log, numbered designs, pick reports and writers' records directly in
 `../plan-evidence/splits/<source path>/`, whether it finishes or fails. Pick report numbers count

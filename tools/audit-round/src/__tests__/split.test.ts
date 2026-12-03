@@ -280,6 +280,7 @@ async function fixture(t: TestContext) {
       assert.equal(await locked(), false)
       return null
     },
+    keep: async () => "/evidence/call-01-run.log",
     message: async (text) => {
       messages.push(text)
     },

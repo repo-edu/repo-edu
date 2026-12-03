@@ -642,6 +642,15 @@ export class RoundOutput<R extends Run = Run> {
     this.say(text)
   }
 
+  /**
+   * Keep a text in the log alone and return the log's path, so the terminal
+   * names where a long text is in place of printing it.
+   */
+  keep = async (text: string): Promise<string> => {
+    this.files.log(text)
+    return this.paths.log
+  }
+
   /** Runner bookkeeping belongs in both records, without inventing an AI phase. */
   cleanCompletion(text: string): void {
     this.say(`[complete] ${text}`)
