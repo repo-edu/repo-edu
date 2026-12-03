@@ -160,11 +160,11 @@ command's own check and the list command's `clean` reply let it through.
 
 pnpm applies `patches/typescript-6.0.3.patch` to the installed
 `typescript@6.0.3` at every install, because `pnpm-workspace.yaml` lists it
-under `patchedDependencies`. The patch changes four functions of
+under `patchedDependencies`. The patch changes five functions of
 **Move to file** in `lib/typescript.js`: `forEachReference`,
-`getExistingLocals`, `getUsageInfo` and `isTopLevelDeclaration`. It also adds
-the helper `getWholeImport`. The published engine refuses or crashes on each
-shape they repair:
+`getExistingLocals`, `getUsageInfo`, `isTopLevelDeclaration` and
+`addTargetFileImports`. It also adds the helper `getWholeImport`. The
+published engine refuses or crashes on each shape they repair:
 
 1. A name that the source still uses only as a short-form property, as in
    `{ cacheRoot }`, counts as a use. The source then gets an import of the
@@ -190,12 +190,24 @@ shape they repair:
    shape when one range moves a type and a later range moves code that uses
    it. Without the repair the engine writes an import of the name into the
    file that declares it, and the move adds diagnostic 2440.
+5. A moved statement's import is built from the export that the source's
+   import names. The published engine builds it from the declaration behind
+   that export, and two kinds of export then fail. A declaration that its
+   module exports through a list, as in `export { Tooltip }`, has no `export`
+   of its own. Without the repair the engine stops with
+   `Debug Failure. False expression: Expected symbol to be a module`. A
+   default export that a package exports again by name, such as the `Window`
+   of `happy-dom`, gets `import { default as Window }`. Without the repair the
+   move adds diagnostic 2305. An import that names no export of a module is
+   copied as the source writes it, such as the default import of a constant
+   that its module exports through `export =`. Without the repair the engine
+   stops with the same `Debug Failure`.
 
 The tool's promise is the one of **What the command does**: it makes only the
 corrections of steps 4 to 6 and writes nothing when a move adds a TypeScript 6
 diagnostic. A move can pass that check and still read a different value, on
 the published engine and on the patched one. The patch leaves every fault
-outside the four shapes to TypeScript. Two moves end differently on the
+outside the five shapes to TypeScript. Two moves end differently on the
 patched engine, and it accepts both without a diagnostic:
 
 1. A loop declares a `let` or `const` in its head and a `var` in its body,
@@ -213,7 +225,7 @@ The fixtures in `src/__tests__/engine-repairs.test.ts` prove each repaired
 shape and fail when the patch is missing. Two more prove the limits of the
 repairs: the other form of import under one name, and the `var` in a loop's
 head. Every user of TypeScript 6 in the workspace loads the patched file. The
-four functions serve only **Move to file**, **Move to a new file** and paste
+five functions serve only **Move to file**, **Move to a new file** and paste
 with imports.
 
 The entry names the exact version, so the patch never reaches the TypeScript 7
@@ -228,7 +240,7 @@ session then moves the patch to the new version:
    command again, such as `pnpm deps:latest`, or run `pnpm install` on a
    branch whose lockfile already holds the new version.
 2. Run `pnpm patch typescript@<new version>`. In the folder it prints, make
-   the old patch's changes in `lib/typescript.js`, in the four functions and
+   the old patch's changes in `lib/typescript.js`, in the five functions and
    the helper named above. Their line numbers differ between versions.
 3. Run `pnpm patch-commit <folder>`. pnpm writes the patch file, the entry and
    the lockfile, and installs.

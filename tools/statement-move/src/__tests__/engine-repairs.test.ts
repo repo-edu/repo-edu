@@ -3,7 +3,7 @@ import * as path from "node:path"
 import { test } from "node:test"
 import { withProject } from "./fixture-project.js"
 
-// Moves through the patched TypeScript 6 engine. Eight tests prove a shape
+// Moves through the patched TypeScript 6 engine. Eleven tests prove a shape
 // that the patch repairs, and they fail when the patch is missing. Two prove a
 // limit of the repairs: a result of the published engine that the patch keeps.
 
@@ -35,6 +35,11 @@ declare module "separators" {
 
 declare module "runner" {
   export function test(name: string, body: () => void): void
+}
+
+declare module "plain" {
+  const plain: (value: unknown) => void
+  export = plain
 }
 `
 
@@ -359,6 +364,104 @@ export function run(): number {
       assert.match(
         target?.text ?? "",
         /^export function parse\(\): Invocation \{$/m,
+      )
+    },
+  )
+})
+
+// The target sits in another folder, so the import is worked out for it and
+// not copied from the source.
+test("imports a name that its module exports through an export list", () => {
+  withProject(
+    {
+      "src/ui.ts": `function Provider(): void {}
+
+export { Provider }
+`,
+      "src/cases.ts": `import { Provider } from "./ui.js"
+
+export function first(): void {
+  Provider()
+}
+
+export function second(): void {
+  Provider()
+}
+`,
+    },
+    (project) => {
+      const result = project.move("src/cases.ts", 3, 5, "src/sub/first.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.deepEqual(
+        linesMatching(project.read("src/sub/first.ts"), /^import /),
+        [`import { Provider } from "../ui.js"`],
+      )
+    },
+  )
+})
+
+// The package's `exports` keep the file of the default export out of reach,
+// as `happy-dom` does for its `Window`.
+test("imports by its own name a default export that a package exports by name", () => {
+  withProject(
+    {
+      "node_modules/dom/package.json": JSON.stringify({
+        name: "dom",
+        type: "module",
+        exports: { ".": { types: "./index.d.ts" } },
+      }),
+      "node_modules/dom/window.d.ts": `export default class Window {}
+`,
+      "node_modules/dom/index.d.ts": `import Window from "./window.js"
+
+export { Window }
+`,
+      "src/cases.ts": `import { Window } from "dom"
+
+export function first(): Window {
+  return new Window()
+}
+
+export function second(): Window {
+  return new Window()
+}
+`,
+    },
+    (project) => {
+      const result = project.move("src/cases.ts", 3, 5, "src/first.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.deepEqual(
+        linesMatching(project.read("src/first.ts"), /^import /),
+        [`import { Window } from "dom"`],
+      )
+    },
+  )
+})
+
+test("copies a default import of a constant that its module exports through export =", () => {
+  withProject(
+    {
+      "src/modules.d.ts": MODULES,
+      "src/cases.ts": `import plain from "plain"
+
+export function first(): void {
+  plain(1)
+}
+
+export function second(): void {
+  plain(2)
+}
+`,
+    },
+    (project) => {
+      const result = project.move("src/cases.ts", 3, 5, "src/first.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.deepEqual(
+        linesMatching(project.read("src/first.ts"), /^import /),
+        [`import plain from "plain"`],
       )
     },
   )

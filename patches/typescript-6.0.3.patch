@@ -1,5 +1,5 @@
 diff --git a/lib/typescript.js b/lib/typescript.js
-index 3ba0ce46aad370919b20e29429b3bc72011151a2..73a147838045d4905c8be9bc3a312ae36a38d89e 100644
+index 3ba0ce46aad370919b20e29429b3bc72011151a2..fc6e7bb313a519c1bff3f598d1a417b086a49819 100644
 --- a/lib/typescript.js
 +++ b/lib/typescript.js
 @@ -148489,7 +148489,7 @@ function getUsageInfo(oldFile, toMove, checker, existingTargetLocals = /* @__PUR
@@ -82,3 +82,23 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..73a147838045d4905c8be9bc3a312ae3
  
  // src/services/refactors/helpers.ts
  function isRefactorErrorInfo(info) {
+@@ -148753,11 +148771,17 @@ function addTargetFileImports(oldFile, importsToCopy, targetFileImportsFromOldFi
+     const targetSymbol = skipAlias(symbol, checker);
+     if (checker.isUnknownSymbol(targetSymbol)) {
+       importAdder.addVerbatimImport(Debug.checkDefined(declaration ?? findAncestor((_a = symbol.declarations) == null ? void 0 : _a[0], isAnyImportOrRequireStatement)));
+-    } else if (targetSymbol.parent === void 0) {
++    } else if (targetSymbol.parent === void 0 && targetSymbol.flags & 1536 /* Module */) {
+       Debug.assert(declaration !== void 0, "expected module symbol to have a declaration");
+       importAdder.addImportForModuleSymbol(symbol, isValidTypeOnlyUseSite, declaration);
+     } else {
+-      importAdder.addImportFromExportedSymbol(targetSymbol, isValidTypeOnlyUseSite, declaration);
++      const named = symbol.flags & 2097152 /* Alias */ ? checker.getImmediateAliasedSymbol(symbol) : void 0;
++      const exported = named && named.parent ? named : targetSymbol;
++      if (exported.parent) {
++        importAdder.addImportFromExportedSymbol(exported, isValidTypeOnlyUseSite, declaration);
++      } else {
++        importAdder.addVerbatimImport(Debug.checkDefined(declaration ?? findAncestor((_a = symbol.declarations) == null ? void 0 : _a[0], isAnyImportOrRequireStatement)));
++      }
+     }
+   });
+   addImportsForMovedSymbols(targetFileImportsFromOldFile, oldFile.fileName, importAdder, program);
