@@ -3,7 +3,7 @@ import * as path from "node:path"
 import { test } from "node:test"
 import { withProject } from "./fixture-project.js"
 
-// Moves through the patched TypeScript 6 engine. Seven tests prove a shape
+// Moves through the patched TypeScript 6 engine. Eight tests prove a shape
 // that the patch repairs, and they fail when the patch is missing. Two prove a
 // limit of the repairs: a result of the published engine that the patch keeps.
 
@@ -318,6 +318,48 @@ try {
       ])
       assert.match(target, /^\} catch \(error\) \{$/m)
       assert.doesNotMatch(project.read("src/results.ts"), /try|catch/)
+    },
+  )
+})
+
+test("a list writes no import of a type that an earlier range moved into the target", () => {
+  withProject(
+    {
+      "src/command.ts": `type Invocation = { readonly kind: "run" } | { readonly kind: "close" }
+
+const writers: ReadonlySet<Invocation["kind"]> = new Set(["run"])
+
+function parse(): Invocation {
+  return { kind: "run" }
+}
+
+export function run(): number {
+  return writers.size + parse().kind.length
+}
+`,
+    },
+    (project) => {
+      const reply = project.attemptList("src/command.ts", [
+        {
+          target: "src/grammar.ts",
+          ranges: [
+            { start: 1, end: 1 },
+            { start: 5, end: 7 },
+          ],
+        },
+      ])
+
+      assert.equal(reply.outcome, "clean", JSON.stringify(reply))
+      assert.ok(reply.outcome === "clean")
+      const target = reply.files.find(
+        (file) => file.path === path.join("pkg", "src", "grammar.ts"),
+      )
+      assert.deepEqual(linesMatching(target?.text ?? "", /^import /), [])
+      assert.match(target?.text ?? "", /^export type Invocation = /m)
+      assert.match(
+        target?.text ?? "",
+        /^export function parse\(\): Invocation \{$/m,
+      )
     },
   )
 })

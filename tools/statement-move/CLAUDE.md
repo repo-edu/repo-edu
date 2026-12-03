@@ -168,12 +168,17 @@ shape they repair:
    and 1030, or the engine stops with
    `Debug Failure. False expression: Changes overlap`. A `var` in a loop's
    head stays a name of the file, as in the published engine.
+4. A type or an interface that the target declares at its top level counts as
+   present there, as a function or a constant does. A move list meets this
+   shape when one range moves a type and a later range moves code that uses
+   it. Without the repair the engine writes an import of the name into the
+   file that declares it, and the move adds diagnostic 2440.
 
 The tool's promise is the one of **What the command does**: it applies only
 the import-kind fixes and writes nothing when a move adds a TypeScript 6
 diagnostic. A move can pass that check and still read a different value, on
 the published engine and on the patched one. The patch leaves every fault
-outside the three shapes to TypeScript. Two moves end differently on the
+outside the four shapes to TypeScript. Two moves end differently on the
 patched engine, and it accepts both without a diagnostic:
 
 1. A loop declares a `let` or `const` in its head and a `var` in its body,
