@@ -1,6 +1,16 @@
 import * as path from "node:path"
 import ts from "typescript"
 import {
+  topLevelNames,
+  unexportedNames,
+  unusedExportRemovals,
+} from "./added-exports.js"
+import {
+  type BlankLines,
+  blankLinesAt,
+  restoreBlankLines,
+} from "./blank-lines.js"
+import {
   countKeys,
   fileDiagnostics,
   introduced,
@@ -21,10 +31,11 @@ import {
  * The one owner of the TypeScript 6 language service. It loads the package's
  * typecheck configuration, serves saved files through `ts.sys` with candidate
  * text in an in-memory overlay, asks the engine for its Move to file edits,
- * applies the service's own import-kind fixes and compares project
- * diagnostics before and after each move. Every move of one request shares
- * the overlay, so a later move reads the text the earlier moves left. It
- * writes no file.
+ * gives the moved statements back their blank lines, removes each `export`
+ * the request's moves added that no other file uses, applies the service's
+ * own import-kind fixes and compares project diagnostics before and after
+ * each move. Every move of one request shares the overlay, so a later move
+ * reads the text the earlier moves left. It writes no file.
  */
 
 const MOVE_TO_FILE = "Move to file"
@@ -133,6 +144,14 @@ interface PlannedMove {
   readonly range: MoveRange
   readonly statements: readonly SelectedStatement[]
   readonly anchors: (number | undefined)[]
+  /** For each statement, where the saved source holds a blank line at it. */
+  readonly blankLines: readonly BlankLines[]
+  /**
+   * The names the statements declare without an `export` in the saved source.
+   * A name the saved target declares too is left out, so a declaration the
+   * target already held keeps its `export`.
+   */
+  readonly unexportedNames: readonly string[]
 }
 
 interface MoveContext {
@@ -212,7 +231,7 @@ export function prepareMoves(request: MovesRequest): MovesCandidate {
   for (const [index, move] of planned.entries()) {
     let outcome: MoveOutcome
     try {
-      outcome = carryOut(context, move, baseline)
+      outcome = carryOut(context, index, baseline)
     } catch (error) {
       if (!(error instanceof MoveInputError)) {
         throw error
@@ -301,21 +320,45 @@ function planMove(
   for (const statement of selected) {
     claimed.add(statement)
   }
+  const savedTarget = ts.sys.readFile(range.targetPath)
+  const targetNames =
+    savedTarget === undefined
+      ? new Set<string>()
+      : topLevelNames(
+          ts.createSourceFile(
+            range.targetPath,
+            savedTarget,
+            ts.ScriptTarget.Latest,
+          ),
+        )
   return {
     range,
     statements: selected.map((statement) =>
       selectedStatement(sourceFile, statement),
     ),
     anchors: selected.map((statement) => statement.getStart(sourceFile)),
+    blankLines: selected.map((statement) =>
+      blankLinesAt(sourceFile, statement),
+    ),
+    unexportedNames: selected
+      .flatMap(unexportedNames)
+      .filter((name) => !targetNames.has(name)),
   }
 }
 
+/**
+ * Carries out the move at `index` of the plan. Its candidate holds the
+ * engine's edits with the blank lines restored, the removal of each `export`
+ * the request no longer needs and the import-kind fixes, so the diagnostic
+ * comparison covers them all.
+ */
 function carryOut(
   context: MoveContext,
-  move: PlannedMove,
+  index: number,
   baseline: ReadonlyMap<string, number>,
 ): MoveOutcome {
   const { service, sourcePath, preferences, display } = context
+  const move = context.planned[index]
   const sourceFile = requireProgram(service).getSourceFile(sourcePath)
   if (sourceFile === undefined) {
     throw new Error("the source left the program during the moves")
@@ -340,6 +383,9 @@ function carryOut(
       }`,
     )
   }
+  // The refactor keeps this spelling for a new file. Its later reads use
+  // forward slashes, so the overlay must receive the same path on Windows.
+  const targetName = move.range.targetPath.replaceAll(path.sep, "/")
   const edits = service.getEditsForRefactor(
     sourcePath,
     FORMAT_SETTINGS,
@@ -347,9 +393,7 @@ function carryOut(
     MOVE_TO_FILE,
     MOVE_TO_FILE,
     preferences,
-    // The refactor keeps this spelling for a new file. Its later reads use
-    // forward slashes, so the overlay must receive the same path on Windows.
-    { targetFile: move.range.targetPath.replaceAll(path.sep, "/") },
+    { targetFile: targetName },
   )
   if (edits?.notApplicableReason !== undefined) {
     throw new MoveInputError(
@@ -359,7 +403,23 @@ function carryOut(
   if (edits === undefined || edits.edits.length === 0) {
     throw new MoveInputError("the language service returned no edits")
   }
-  applyChanges(context, edits.edits)
+  applyChanges(
+    context,
+    edits.edits.map((change) =>
+      change.fileName === targetName
+        ? {
+            ...change,
+            textChanges: restoreBlankLines(
+              change.fileName,
+              currentText(context, change),
+              change.textChanges,
+              move.blankLines,
+            ),
+          }
+        : change,
+    ),
+  )
+  removeUnusedExports(context, context.planned.slice(0, index + 1))
 
   const fixes: string[] = []
   const attempted = new Set<string>()
@@ -436,17 +496,61 @@ function locate(sourceFile: ts.SourceFile, move: PlannedMove): ts.TextRange {
   }
 }
 
+/**
+ * Removes `export` from each statement the carried-out moves brought into a
+ * target without one in the saved source, once no other file refers to a
+ * name it declares. The engine added that `export` for a user in the other
+ * file of an earlier move, and a later move took the last such user along.
+ */
+function removeUnusedExports(
+  context: MoveContext,
+  carried: readonly PlannedMove[],
+): void {
+  const { service } = context
+  const namesByTarget = new Map<string, Set<string>>()
+  for (const { range, unexportedNames: names } of carried) {
+    const known = namesByTarget.get(range.targetPath) ?? new Set<string>()
+    for (const name of names) {
+      known.add(name)
+    }
+    namesByTarget.set(range.targetPath, known)
+  }
+  const program = requireProgram(service)
+  const removals: ts.FileTextChanges[] = []
+  for (const [targetPath, names] of namesByTarget) {
+    const file = program.getSourceFile(targetPath)
+    if (file === undefined) {
+      throw new Error("a target left the program during the moves")
+    }
+    const textChanges = unusedExportRemovals(file, names, (name) =>
+      (service.findReferences(file.fileName, name.getStart(file)) ?? []).some(
+        ({ references }) =>
+          references.some((reference) => reference.fileName !== file.fileName),
+      ),
+    )
+    if (textChanges.length > 0) {
+      removals.push({ fileName: file.fileName, textChanges })
+    }
+  }
+  applyChanges(context, removals)
+}
+
+/** A file's text as the overlay holds it, or as it is saved. */
+function currentText(context: MoveContext, change: ts.FileTextChanges): string {
+  return (
+    context.overlay.get(change.fileName)?.text ??
+    (change.isNewFile ? "" : (ts.sys.readFile(change.fileName) ?? ""))
+  )
+}
+
 function applyChanges(
   context: MoveContext,
   changes: readonly ts.FileTextChanges[],
 ): void {
   for (const change of changes) {
     const current = context.overlay.get(change.fileName)
-    const base =
-      current?.text ??
-      (change.isNewFile ? "" : (ts.sys.readFile(change.fileName) ?? ""))
     context.overlay.set(change.fileName, {
-      text: applyTextChanges(base, change.textChanges),
+      text: applyTextChanges(currentText(context, change), change.textChanges),
       version: (current?.version ?? 0) + 1,
       isNew: current?.isNew ?? change.isNewFile === true,
     })

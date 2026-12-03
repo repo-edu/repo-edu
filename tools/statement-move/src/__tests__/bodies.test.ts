@@ -54,6 +54,123 @@ const LABELS = `export const LABELS = [
   buildLabel(2, "strong", ":"),
 ]`
 
+// FIRST and SECOND stand together. Every other statement has a blank line
+// before it, and double has it before its comment.
+const GROUPED = `export const FIRST = 1
+export const SECOND = 2
+
+/** Doubles a value. */
+export function double(value: number): number {
+  return value * 2
+}
+
+export function triple(value: number): number {
+  return value * 3
+}
+`
+
+test("moved statements keep the blank lines the source held before them", () => {
+  withProject(
+    { "src/numbers.ts": `${GROUPED}\nexport const KEEP = 0\n` },
+    (project) => {
+      // Each range is one move, so the lines between ranges count too.
+      const reply = project.attemptList("src/numbers.ts", [
+        {
+          target: "src/moved.ts",
+          ranges: [
+            { start: 1, end: 2 },
+            { start: 4, end: 11 },
+          ],
+        },
+      ])
+
+      assert.equal(reply.outcome, "clean", JSON.stringify(reply))
+      assert.ok(reply.outcome === "clean")
+      const moved = reply.files.find((file) => file.path.endsWith("moved.ts"))
+      assert.equal(formatLikeFix(moved?.text ?? ""), GROUPED)
+    },
+  )
+})
+
+test("a statement moved into an existing target keeps its blank line", () => {
+  withProject(
+    {
+      "src/numbers.ts": `${GROUPED}\nexport const KEEP = 0\n`,
+      "src/base.ts": "export const BASE = 0\n",
+    },
+    (project) => {
+      const result = project.move("src/numbers.ts", 4, 7, "src/base.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.equal(
+        formatLikeFix(project.read("src/base.ts")),
+        `export const BASE = 0
+
+/** Doubles a value. */
+export function double(value: number): number {
+  return value * 2
+}
+`,
+      )
+    },
+  )
+})
+
+// The lines a statement can have before it: a comment after the code before
+// it, one comment, two comments with a blank line between them and a comment
+// that stands apart from its statement. five follows four without a line.
+const COMMENTED = `/** One. */
+function one(): number {
+  return 1
+}
+
+function two(): number {
+  return one()
+} // after two
+
+// A line comment.
+export function three(): number {
+  return two()
+}
+
+// ---- section ----
+
+/** Four. */
+export function four(): number {
+  return 4
+}
+export function five(): number {
+  return 5
+}
+
+// ---- apart ----
+
+function six(): number {
+  return 6
+}
+`
+
+test("comments before a moved statement keep their blank lines", () => {
+  withProject(
+    {
+      "src/numbers.ts": `export const KEEP = 0\n\n${COMMENTED}\nexport const user = () => three() + one() + six()\n`,
+    },
+    (project) => {
+      const result = project.move("src/numbers.ts", 3, 31, "src/moved.ts")
+
+      assert.equal(result.kind, "accepted")
+      // The source goes on using one and six, so the engine exports them.
+      assert.equal(
+        formatLikeFix(project.read("src/moved.ts")),
+        COMMENTED.replace("function one(", "export function one(").replace(
+          "function six(",
+          "export function six(",
+        ),
+      )
+    },
+  )
+})
+
 test("keeps statement bodies byte-equivalent apart from import and export edits", () => {
   withProject(
     {

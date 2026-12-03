@@ -78,6 +78,97 @@ test("a clean list follows its ranges through the moves and writes nothing", () 
   })
 })
 
+// SCALE and double carry no `export`. Each gets one from the engine while the
+// other file of a move still uses it.
+const MATH = `const SCALE = 2
+
+function double(value: number): number {
+  return value * SCALE
+}
+
+export function quadruple(value: number): number {
+  return double(double(value))
+}
+
+export const UNIT = 1
+`
+
+test("a list removes an export it added once the last user has moved too", () => {
+  withProject({ "src/math.ts": MATH }, (project) => {
+    const reply = project.attemptList("src/math.ts", [
+      {
+        target: "src/parts.ts",
+        ranges: [
+          { start: 1, end: 1 },
+          { start: 3, end: 5 },
+          { start: 7, end: 9 },
+        ],
+      },
+    ])
+
+    const files = cleanFiles(reply)
+    const parts = files.get(path.join("pkg", "src", "parts.ts"))?.text ?? ""
+    assert.match(parts, /^const SCALE = 2$/m)
+    assert.match(parts, /^function double\(value: number\): number \{$/m)
+    assert.match(parts, /^export function quadruple\(/m)
+    const source = files.get(path.join("pkg", "src", "math.ts"))?.text ?? ""
+    assert.doesNotMatch(source, /import/)
+  })
+})
+
+test("a list keeps an added export that another file still uses", () => {
+  withProject({ "src/math.ts": MATH }, (project) => {
+    // double moves before SCALE, so SCALE gets its `export` in the source
+    // and takes it along. quadruple stays and goes on using double.
+    const reply = project.attemptList("src/math.ts", [
+      {
+        target: "src/parts.ts",
+        ranges: [
+          { start: 3, end: 5 },
+          { start: 1, end: 1 },
+        ],
+      },
+    ])
+
+    const files = cleanFiles(reply)
+    const parts = files.get(path.join("pkg", "src", "parts.ts"))?.text ?? ""
+    assert.match(parts, /^const SCALE = 2$/m)
+    assert.match(parts, /^export function double\(/m)
+    assert.match(
+      files.get(path.join("pkg", "src", "math.ts"))?.text ?? "",
+      /^import \{ double \} from "\.\/parts\.js"$/m,
+    )
+  })
+})
+
+test("a declaration the saved target holds keeps its export", () => {
+  withProject(
+    {
+      "src/extra.ts": `interface Options {
+  b: string
+}
+
+export const KEEP = 1
+`,
+      "src/options.ts": `export interface Options {
+  a: string
+}
+`,
+    },
+    (project) => {
+      // The moved half joins the target's exported half of the interface.
+      // Removing the target's own `export` would hide the refusal.
+      const reply = project.attemptList("src/extra.ts", [
+        { target: "src/options.ts", ranges: [{ start: 1, end: 3 }] },
+      ])
+
+      assert.equal(reply.outcome, "refused", JSON.stringify(reply))
+      assert.ok(reply.outcome === "refused")
+      assert.ok(reply.diagnostics.some(({ code }) => code === 2395))
+    },
+  )
+})
+
 test("a refused entry is named with its diagnostics and nothing is written", () => {
   withProject(
     {

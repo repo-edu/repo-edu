@@ -22,8 +22,8 @@ These terms belong to the statement move tool alone.
 
 - **candidate**: the complete set of file texts a request would write: for
   each of its moves, the engine's edits for the source, the target and every
-  importer in the loaded project, plus the import-kind fixes. It exists only in
-  memory until the diagnostic comparison accepts it.
+  importer in the loaded project, plus the command's own corrections. It
+  exists only in memory until the diagnostic comparison accepts it.
 - **overlay**: the in-memory file texts the language service reads in place of
   the saved files while it builds and checks the candidate.
 
@@ -45,11 +45,23 @@ These terms belong to the statement move tool alone.
    gives `js` and no extension gives `minimal`. Imports with any other ending,
    such as `.json`, `.css` or a dotted name, are skipped. A file without such
    an import gives `js`.
-4. It applies the language service's own fix for each wrong import kind the
+4. It gives each moved statement the blank lines the saved source held at it:
+   before its first line and after each of its leading comments. The engine
+   prints a statement that carries `export` or another modifier with the line
+   that stood before it, but after its leading comments. It prints every other
+   statement without that line. A statement that starts the target gets no
+   line before it.
+5. It removes each `export` that the request's own moves added, once no other
+   file refers to the name. The engine adds `export` to a declaration that the
+   other file of a move uses and never takes one away. In a list, a later
+   range can move the last such user, and the `export` then serves no file. A
+   name that the saved target already declares is left as the engine wrote it,
+   so a declaration the target held keeps its `export`.
+6. It applies the language service's own fix for each wrong import kind the
    move introduced, until the service offers none. A value imported with
    `import type` (code 1361) loses `type`; a type imported as a value (code
-   1484) gains `type`. No other correction is made.
-5. It compares the project diagnostics again. When the candidate adds any, the
+   1484) gains `type`. Beyond steps 4 to 6 the command makes no correction.
+7. It compares the project diagnostics again. When the candidate adds any, the
    command writes nothing, prints them and exits with status 1. Otherwise it
    writes every file of the candidate.
 
@@ -57,7 +69,8 @@ The command preserves the statement text the engine returns. Formatting is left
 to the ordinary `pnpm fix` run. The engine reprints moved statements and drops
 layout such as trailing commas and wrapped conditions. The fix run restores it,
 so Biome-formatted bodies end byte-equivalent to the source apart from import
-and export edits.
+and export edits. The fix run adds no blank line between statements, so step 4
+restores those.
 
 ## The list command
 
@@ -174,8 +187,8 @@ shape they repair:
    it. Without the repair the engine writes an import of the name into the
    file that declares it, and the move adds diagnostic 2440.
 
-The tool's promise is the one of **What the command does**: it applies only
-the import-kind fixes and writes nothing when a move adds a TypeScript 6
+The tool's promise is the one of **What the command does**: it makes only the
+corrections of steps 4 to 6 and writes nothing when a move adds a TypeScript 6
 diagnostic. A move can pass that check and still read a different value, on
 the published engine and on the patched one. The patch leaves every fault
 outside the four shapes to TypeScript. Two moves end differently on the
