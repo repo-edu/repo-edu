@@ -1,0 +1,1192 @@
+import {
+  Command,
+  CommanderError,
+  InvalidArgumentError,
+  Option,
+} from "commander"
+import { format, isValid, parse } from "date-fns"
+import { errorMessage } from "./feedback.js"
+import type { WorkerResume } from "./implement.js"
+import type { ModelsReportOptions } from "./models.js"
+import type { OutputOptions } from "./output.js"
+import type { SelectionOption, SplitOption } from "./phase.js"
+import {
+  type AuditorEntry,
+  type EntryRole,
+  parseEntries,
+  splitEntries,
+} from "./queue.js"
+import type { DisprovedFinding } from "./round-data.js"
+import type { MarkerKind } from "./round-paths.js"
+import { planRepositoryPrefix, planStem } from "./target.js"
+
+/** Both round commands use these options. The full plan run supplies the defaults. */
+export type SeriesOptions = {
+  readonly auditor?: readonly AuditorEntry[]
+  readonly first?: AuditorEntry
+  readonly watch: boolean
+  readonly verbose?: boolean
+}
+
+export type LineRange = {
+  readonly first: number
+  readonly last: number
+}
+
+type RulingModel = Extract<DisprovedFinding, { auditor: unknown }>["auditor"]
+
+function rulingModel(value: string): RulingModel {
+  const match = /^(\S+) (low|medium|high|xhigh)$/.exec(value)
+  if (match === null)
+    throw new InvalidArgumentError(
+      'Expected "<model> <effort>", with effort low, medium, high or xhigh.',
+    )
+  return {
+    model: match[1],
+    effort: match[2] as RulingModel["effort"],
+  }
+}
+
+function positiveInteger(value: string, name: string): number {
+  if (!/^[1-9]\d*$/.test(value))
+    throw new InvalidArgumentError(`Expected a positive ${name} number.`)
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed))
+    throw new InvalidArgumentError(`Expected a safe positive ${name} number.`)
+  return parsed
+}
+
+type DisproveOptions = {
+  by?: RulingModel
+  vet?: boolean
+  revision?: string
+  vetters?: string[]
+  implementation?: "A" | "B" | "C" | "D"
+}
+
+/** The vetter tags of one option, in the queue's entry grammar. */
+function vetterTags(value: string): string[] {
+  const tags = splitEntries(value)
+  if (tags.length === 0)
+    throw new InvalidArgumentError("Expected at least one vetter tag.")
+  return tags
+}
+
+/** What the command line selected, captured by the subcommand actions. */
+export type Invocation =
+  | {
+      readonly kind: "episode"
+      readonly target?: string
+      readonly lines: LineRange
+    }
+  | (ModelsReportOptions & { readonly kind: "models" })
+  | { readonly kind: "replay" }
+  | {
+      readonly kind: "disprove"
+      readonly stem: string
+      readonly target: string
+      readonly reason: string
+      readonly finding:
+        | {
+            readonly round: number
+            readonly number: number
+            readonly statement:
+              | { side: "finding" | "vet" }
+              | { revision: string }
+              | { vetters: string[] }
+          }
+        | {
+            readonly auditor: {
+              readonly model: string
+              readonly effort: "low" | "medium" | "high" | "xhigh"
+            }
+          }
+        | Pick<Extract<DisprovedFinding, { coder: unknown }>, "coder" | "tier">
+    }
+  | { readonly kind: "plan" }
+  | {
+      readonly kind: "ruling"
+      /** Absent when the command takes the one run that waits. */
+      readonly target?: string
+    }
+  | {
+      readonly kind: "answer"
+      /** Absent when the command takes the one run that waits. */
+      readonly target?: string
+      readonly file: string
+    }
+  | {
+      readonly kind: "settle"
+      /** Absent when the lifecycle command takes the plan `plan` prints. */
+      readonly stem?: string
+    }
+  | {
+      readonly kind: "ready"
+      /** Absent when the lifecycle command takes the plan `plan` prints. */
+      readonly stem?: string
+    }
+  | {
+      readonly kind: "implement"
+      readonly stem: string
+      readonly scope?: string
+      readonly verbose?: boolean
+      /** A failed worker's step and session, which this entry resumes. */
+      readonly resume?: WorkerResume
+    }
+  | {
+      readonly kind: "mark"
+      readonly marker: MarkerKind
+      /** Absent when the marker takes the plan `plan` prints. */
+      readonly stem?: string
+    }
+  | (SeriesOptions & {
+      readonly kind: "round"
+      readonly stem?: string
+      readonly scopes: readonly string[]
+    })
+  | (SeriesOptions & {
+      readonly kind: "round-commits"
+      readonly commits: readonly string[]
+    })
+  | {
+      readonly kind: "close"
+      /** Absent when the close takes the plan `plan` prints. */
+      readonly stem?: string
+      /** Present when the episode never shipped, carrying why. */
+      readonly aborted?: string
+      readonly verbose?: boolean
+    }
+  | {
+      readonly kind: "run"
+      readonly stem: string
+      readonly verbose?: boolean
+      /** A failed worker's step and session, which this entry resumes. */
+      readonly resume?: WorkerResume
+    }
+  | {
+      readonly kind: "split-print-next"
+      readonly count: number
+    }
+  | ({
+      readonly kind: "split"
+      readonly verbose?: boolean
+    } & (
+      | { readonly mode: "run"; readonly path: string }
+      | {
+          readonly mode: "apply" | "try"
+          readonly source: SplitSourceOperand
+          readonly number: number
+        }
+      | {
+          readonly mode: "design"
+          readonly source: SplitSourceOperand
+          /** The `--models` designers, which replace the settings list. */
+          readonly models?: readonly AuditorEntry<SplitOption>[]
+        }
+      | {
+          readonly mode: "pick"
+          readonly source: SplitSourceOperand
+          readonly numbers: readonly number[]
+          /** The `--model` picker, which replaces the settings picker. */
+          readonly model?: AuditorEntry<SplitOption>
+        }
+      | { readonly mode: "run-next"; readonly count: number }
+    ))
+
+/**
+ * The `<source>` operand of a design, pick, try or apply: a path, or `next` for
+ * the biggest due file. `split run next` takes a count and loops, so it keeps its
+ * own mode.
+ */
+type SplitSourceOperand = "next" | { readonly path: string }
+
+function splitSourceOperand(value: string): SplitSourceOperand {
+  return value === "next" ? "next" : { path: value }
+}
+
+/** A design number as typed, which may carry the filename's leading zeros. */
+function designNumber(value: string): number {
+  return positiveInteger(value.replace(/^0+(?=\d)/, ""), "design")
+}
+
+function disproveInvocation(
+  value: string,
+  target: string,
+  details: readonly string[],
+  { by: author, vet, revision, vetters, implementation }: DisproveOptions,
+): Extract<Invocation, { kind: "disprove" }> {
+  if (/[\\/]/.test(value))
+    throw new InvalidArgumentError("Name the plan by its stem, without a path.")
+  const stem = planStem(value)
+  if (!target.startsWith(`${stem}-`) || /[\\/\s]/.test(target))
+    throw new InvalidArgumentError(
+      `Expected the stored round target to start with ${stem}-.`,
+    )
+  if (implementation !== undefined && author === undefined)
+    throw new InvalidArgumentError(
+      '--implementation requires --by "<model> <effort>" to name the coder.',
+    )
+  const reasonAt = author === undefined ? 2 : 0
+  const reason = details.slice(reasonAt).join(" ").trim()
+  if (reason.length === 0)
+    throw new InvalidArgumentError("Expected the full reason for the ruling.")
+  if (author !== undefined)
+    return {
+      kind: "disprove",
+      stem,
+      target,
+      reason,
+      finding:
+        implementation === undefined
+          ? { auditor: author }
+          : { coder: author, tier: implementation },
+    }
+  if (details.length < 3)
+    throw new InvalidArgumentError(
+      'Expected <round> <finding> <reason>, or --by "<model> <effort>" <reason>.',
+    )
+  return {
+    kind: "disprove",
+    stem,
+    target,
+    reason,
+    finding: {
+      round: positiveInteger(details[0], "round"),
+      number: positiveInteger(details[1], "finding"),
+      statement:
+        revision !== undefined
+          ? { revision }
+          : vetters !== undefined
+            ? { vetters }
+            : { side: vet ? "vet" : "finding" },
+    },
+  }
+}
+
+function lineRange(value: string): LineRange {
+  const match = /^([1-9]\d*)-([1-9]\d*)$/.exec(value)
+  const first = Number(match?.[1])
+  const last = Number(match?.[2])
+  if (
+    match === null ||
+    !Number.isSafeInteger(first) ||
+    !Number.isSafeInteger(last) ||
+    first > last
+  )
+    throw new InvalidArgumentError(
+      "Expected an increasing one-based line range, such as 1-200.",
+    )
+  return { first, last }
+}
+
+/** One value keeps a session with the step it served; a session ID holds no colon. */
+function workerResume(value: string): WorkerResume {
+  const match = /^([1-9]\d*):([^:\s]+)$/.exec(value)
+  const step = Number(match?.[1])
+  if (match === null || !Number.isSafeInteger(step))
+    throw new InvalidArgumentError(
+      "Expected <step>:<session-id>, as a failed implementation worker prints it.",
+    )
+  return { step, sessionId: match[2] }
+}
+
+const resumeOption = () =>
+  new Option(
+    "--resume <step:session-id>",
+    "resume a failed implementation worker's session on its step",
+  ).argParser(workerResume)
+
+/** One option's entries in the queue's grammar; an empty list is refused. */
+function optionEntries<Option extends SelectionOption>(
+  value: string,
+  option: Option,
+  role: EntryRole,
+): AuditorEntry<Option>[] {
+  let entries: AuditorEntry<Option>[]
+  try {
+    entries = parseEntries(value, option, role)
+  } catch (error) {
+    throw new InvalidArgumentError(errorMessage(error))
+  }
+  if (entries.length === 0)
+    throw new InvalidArgumentError(
+      `Expected at least one ${role.toLowerCase()}.`,
+    )
+  return entries
+}
+
+/** An option that takes one entry; `hint` names the option that takes a list. */
+function optionEntry<Option extends SelectionOption>(
+  value: string,
+  option: Option,
+  role: EntryRole,
+  hint = "",
+): AuditorEntry<Option> {
+  const [entry, ...more] = optionEntries(value, option, role)
+  if (more.length > 0)
+    throw new InvalidArgumentError(`Expected one ${role.toLowerCase()}.${hint}`)
+  return entry
+}
+
+const roundUsage = `[options]
+       audit-round round [options] <stem>
+       audit-round round [options] <stem> plan
+       audit-round round [options] <stem> <step-scope>...`
+
+const commitRoundUsage = `[options] <commits>
+       audit-round round-commits [options] [<commits>] ${planRepositoryPrefix}<commits>`
+
+type SplitFormName = "run" | "design" | "pick" | "try" | "apply" | "print-next"
+
+/**
+ * The split forms in help order. Each form's text appears in the `split`
+ * overview and in its own subcommand's help.
+ */
+const splitForms: readonly {
+  readonly name: SplitFormName
+  readonly operands: string
+  readonly text: string
+}[] = [
+  {
+    name: "run",
+    operands: "<source>",
+    text: `Design, pick and carry out the chosen moves for one source file.
+Changes code and commits when moves pass checks.`,
+  },
+  {
+    name: "run",
+    operands: "next [n]",
+    text: `Take the n biggest due files one by one (default 1) and run the whole
+split on each. Changes code and commits as splits succeed. Stops on
+checks-failed or a failed session. Ends with one line per file taken, or
+with that split's failure lines after a failed session.`,
+  },
+  {
+    name: "design",
+    operands: "(<source> | next)",
+    text: `Run the designers and save each design under the source's next number.
+Prints the design paths and the pick command. Changes no code.
+--models names this call's designers in place of split.designers.`,
+  },
+  {
+    name: "pick",
+    operands: "(<source> | next) <number>...",
+    text: `Compare the saved designs of <source> that have these numbers. Each
+source numbers its own designs from 1. A number comes from the design's
+filename, plan-evidence/splits/<source>/design-<number>.<tag>.md. Prints
+the choice, the paths of the pick report and the chosen design, and its
+apply command. The picker can repair the design it chooses or write a
+no-split result of its own, saved as a new numbered design. Tries no
+design with the move tool: split apply does that when it carries one
+out, and split try does it alone. Changes no code and writes no record.
+--model names this call's picker in place of split.picker.`,
+  },
+  {
+    name: "try",
+    operands: "(<source> | next) <number>",
+    text: `Try the saved design of <source> that has this number with the move
+tool, without starting an assistant. Ends with clean when the tool
+accepts the moves, refused with the tool's reason, or changed when the
+source no longer holds the content the design names. Refuses a no-split
+design, which holds no moves. Changes no code, writes no record and
+prints no SPLIT RESULT: line.`,
+  },
+  {
+    name: "apply",
+    operands: "(<source> | next) <number>",
+    text: `Carry out the saved design of <source> that has this number without
+starting an assistant. A design with moves changes code and commits
+when the moves pass the checks. A no-split design changes no code and
+records its fine or needs-plan result for the file.`,
+  },
+  {
+    name: "print-next",
+    operands: "[n]",
+    text: `Print the n biggest due files with their line counts (default 1), or
+report that none is due. Starts no session and writes nothing.`,
+  },
+]
+
+/** A form's usage after its name. Only print-next takes no option. */
+function splitFormOperands(form: (typeof splitForms)[number]): string {
+  return form.name === "print-next"
+    ? form.operands
+    : `[options] ${form.operands}`
+}
+
+/** Usage lines for one command. Commander prints the prefix before the first. */
+function usageLines(prefix: string, lines: readonly string[]): string {
+  return lines.join(`\n       ${prefix} `)
+}
+
+const splitUsage = usageLines(
+  "audit-round split",
+  splitForms.map((form) => `${form.name} ${splitFormOperands(form)}`),
+)
+
+function splitFormsHelp(forms: typeof splitForms): string {
+  const entries = forms.map(
+    (form) =>
+      `  split ${form.name} ${form.operands}\n${form.text.replace(/^/gm, "    ")}`,
+  )
+  return `\nForms:\n${entries.join("\n\n")}`
+}
+
+const splitSelectionHelp = `
+Selections (--models <selections>, --model <selection>):
+  Names or tags in the grammar of round --auditor: claude, codex, gemini or
+  a capability tag such as atx or gbx. --models takes a list separated by
+  commas or spaces and runs one designer per entry at normal density, in
+  the order written. --model takes one entry. A field the tag leaves out
+  uses the assistant's default selection. That selection, split.designers
+  and split.picker live in tools/audit-round/settings.json.`
+
+/** What `<source>` names. The overview and each form that takes one print it. */
+const splitSourceText = `  <source> is a path relative to the Repo Edu root, inside a package under
+  apps/, packages/ or tools/. The word next in its place takes the biggest
+  due file. A design, pick or try writes no record, so that file stays due
+  and a later call with next takes it again.`
+
+const splitSourceHelp = `
+Source:
+${splitSourceText}`
+
+/** The line a form's own help ends with, since only `split -h` explains these. */
+const splitOverviewPointer = `
+Run audit-round split -h for saved files, results and due files.`
+
+const splitHelp = `${splitFormsHelp(splitForms)}
+${splitSelectionHelp}
+
+Sources and saved files:
+${splitSourceText}
+
+  A source keeps its split files in plan-evidence/splits/<source>/: designs
+  as design-<number>.<tag>.md, such as design-01.gbx.md, pick reports as
+  pick-<number>.<tag>.md and each call's log as call-<number>-<form>.log,
+  such as call-03-pick.log. A saved design holds for the source content it
+  was designed from. Once the source changes, picking or applying that
+  design ends as skipped.
+
+Results:
+  A run, design, pick or apply call that finishes prints SPLIT RESULT:
+  last, with one of these words:
+
+  designs-saved  The designs are saved. The message gives the pick command.
+  designed       The pick chose a design. The message names its path.
+  made           The split passed pnpm check and pnpm test <package> and
+                 was committed.
+  fine           No split: the file should stay whole.
+  needs-plan     No split: the file needs a plan, or the move tool refused
+                 the moves.
+  skipped        No split: the source changed since it was designed, or a
+                 file the split would write has uncommitted changes.
+  checks-failed  No split: pnpm check or pnpm test <package> failed and the
+                 files are back as they were. The message names the log
+                 that holds the failed command's output.
+
+Due files and records:
+  A source file in apps/, packages/ or tools/ is due when its line count is
+  greater than split.lineFloor and either it has no record or it has grown
+  by at least split.growthBound lines since its recorded count. Both
+  settings live in tools/audit-round/settings.json.
+
+  split run and split apply calls ending as made, fine, needs-plan or
+  checks-failed write the result, line count and message to
+  plan-evidence/splits/records.json. split design, split pick and split
+  try write no record, and neither does a call ending as skipped or a
+  failed session.
+
+Notes:
+  Run one split run next call at a time: two calls at once take the same
+  due files and repeat each other's work.
+
+  split run <source> and split run next always make fresh designs, even
+  when saved designs for the file exist. Use split apply with a saved
+  design's number to carry out one of them.`
+
+function withAuditorOptions(command: Command): Command {
+  return command
+    .addOption(
+      new Option(
+        "--auditor <selections>",
+        "auditors in round order (see below)",
+      ).argParser((value) => optionEntries(value, "--auditor", "Auditor")),
+    )
+    .addOption(
+      new Option(
+        "--first <selection>",
+        "first auditor of an automatic series (see below)",
+      )
+        .argParser((value) =>
+          optionEntry(
+            value,
+            "--first",
+            "Auditor",
+            " Use --auditor for a list.",
+          ),
+        )
+        .conflicts("auditor"),
+    )
+    .option("-v, --verbose", "show tool calls as well as assistant text")
+}
+
+const auditorSelectionHelp = `Auditor selection (--auditor <selections>):
+  <selections> is a list of names or tags, separated by commas or spaces.
+  Each entry runs one round, from left to right: --auditor a,o runs a round
+  audited by Claude, then a round audited by Codex. Each entry is one of:
+
+    claude | codex | gemini
+      Use that assistant's default selection in settings.json.
+
+    <assistant>[<tier>][<effort>]
+      A capability tag, written without spaces. Brackets mark optional fields.
+      <assistant>  a = Claude, o = Codex, g = Gemini
+      <tier>       b = base model, t = top model
+      <effort>     l = low, m = medium, h = high, x = xhigh
+      Omitted fields use the assistant's default selection in settings.json.
+
+  Quote the whole --auditor value if it contains spaces.
+  Each selection applies to both audit and rebuttal. Other phases keep their settings.
+  The default auditor is a listed auditor of the target work class's auditor
+  list in settings.json.
+  Without --auditor, the runner starts an automatic series.
+  A --first <selection> opens it when supplied and must resolve to a listed
+  auditor. Otherwise, a listed auditor without a current read opens when another
+  has one. Otherwise, the configured default opens. --first cannot be combined
+  with --auditor.
+  Settings file: tools/audit-round/settings.json in the Repo Edu checkout.`
+
+/** Resolve a yearless local date backwards, including 29 February across non-leap years. */
+function modelsFromDate(value: string, now: number): Date {
+  const inYear = (year: number) => parse(value, "dd-MM", new Date(year, 0, 1))
+  const leapYearDate = inYear(2000)
+  if (!isValid(leapYearDate) || format(leapYearDate, "dd-MM") !== value)
+    throw new InvalidArgumentError("Expected a calendar date in DD-MM format.")
+  for (let year = new Date(now).getFullYear(); ; year--) {
+    const date = inYear(year)
+    if (date.getTime() <= now) return date
+  }
+}
+
+export function parseInvocation(
+  argv: readonly string[],
+  started: number,
+  options: Pick<OutputOptions, "terminal"> & {
+    readonly emergency: (text: string) => void
+  },
+): Invocation | number {
+  let invocation: Invocation | undefined
+  const command = new Command("audit-round")
+    .enablePositionalOptions()
+    .helpCommand(false)
+    .description(
+      "Run a plan through its close, run one of its stages or audit Git commits.\nArguments have the same meaning from either checkout.",
+    )
+    .configureHelp({
+      helpWidth: 88,
+      subcommandTerm: (subcommand) => subcommand.name(),
+    })
+    .usage(
+      `run [options] <stem>
+       audit-round round ${roundUsage}
+       audit-round round-commits ${commitRoundUsage}
+       audit-round models [options]
+       audit-round replay
+       audit-round disprove [options] <stem> <target> <round> <finding> <reason>
+       audit-round settle [stem]
+       audit-round ready [stem]
+       audit-round implement [options] <stem> [scope]
+       audit-round close [options] [stem]
+       audit-round split ${splitUsage}
+       audit-round plan`,
+    )
+    .configureOutput({
+      writeOut: (text) => options.terminal.write(text.trimEnd()),
+      writeErr: (text) => options.emergency(text.trimEnd()),
+    })
+    .exitOverride()
+  command
+    .command("run")
+    .description("Run an active plan from its current stage through its close.")
+    .argument("<stem>", "the active plan to run")
+    .option("-v, --verbose", "show tool calls as well as assistant text")
+    .addOption(resumeOption())
+    .addHelpText(
+      "after",
+      `
+The run takes the named active plan from the stage its state calls for through
+its close: the widening series, settle, the detailing series, ready, the
+implementation, the audit range series and the close. Invoking it is your settle,
+ready and close call. Any other ending stops the run with the stage's own lines,
+and the same command continues from where the plan stands. Once the full step
+range's newest series has ended on stop and no plan commit has changed a
+file since, the run goes straight to the close. Each series opens with a listed
+auditor without a current read when another has one, or the configured default.
+It runs the glance and the watch.
+A failed implementation worker prints this command with --resume, which resumes
+that worker's session on its step before the run continues.`,
+    )
+    .action(
+      (stem: string, flags: { verbose?: boolean; resume?: WorkerResume }) => {
+        invocation = { kind: "run", stem, ...flags }
+      },
+    )
+  withAuditorOptions(command.command("round"))
+    .description("Audit a plan document or the implementation of its steps.")
+    .usage(roundUsage)
+    .argument("[stem]")
+    .argument("[scope...]")
+    .option(
+      "--no-watch",
+      "skip the trajectory glance and watch after every round",
+    )
+    .addHelpText(
+      "after",
+      `
+Notation:
+  <name>      Supply a value.
+  [item]      The item is optional.
+  <item>...   Supply one or more items.
+  Type round and plan exactly as shown.
+
+Arguments:
+  <stem>
+    The name of an active plan in the sibling plan repo. Supply the name
+    without a directory path. You may omit the -widen and .md suffixes.
+
+  <step-scope>
+    One positive step number or an inclusive range in ascending order,
+    such as 2 or 3-5. Separate multiple scopes with spaces or commas.
+    The runner audits each scope separately, in the order given. At least
+    one step of the plan must have landed. With --auditor, supply one scope.
+
+Choosing the audit:
+  With no positional arguments
+    Select the active plan whose latest plan commit is the newest across
+    both repos. The command audit-round plan prints the selected path.
+    Continue as if that plan's <stem> had been supplied alone.
+
+  <stem> alone
+    Before any step has landed, audit the plan document.
+
+    Once every listed step has landed in every repo that hosts it, and each
+    such repo has an implemented marker newer than its last step for this
+    plan, audit the ranges listed under "Audit ranges:" in order. Then
+    audit all steps together. If the plan lists only the full range,
+    audit it once.
+
+    Otherwise, stop and report the pending steps and missing or stale
+    markers by repo.
+
+  <stem> plan
+    Audit the plan document regardless of which steps have landed.
+
+  <stem> <step-scope>...
+    Audit the implementation of the specified steps.
+
+${auditorSelectionHelp}
+
+Round sequence:
+
+  Automatic series (without --auditor):
+    - A --first selection opens the series when supplied. Otherwise, a listed
+      auditor without a current read opens when another has one. Otherwise,
+      the configured default opens. A random default picks that opener from the
+      target work class's auditor list in each scope's series.
+    - After each non-red round, the runner applies fixed rules. A read is current
+      when it started after the latest real-bug audit, lifecycle change, plan
+      step or outside plan edit. When every listed auditor has a current read,
+      widening settles or stops from its settling line, detailing answers
+      ready before its marker and every other case stops. Otherwise the runner
+      chooses the listed auditor without a current read that read least
+      recently.
+    - No queue file is written.
+    - settings.json sets the maximum round count, including the first round.
+    - A plan phase change ends the series.
+
+  Scope list (2,3-5,6-7):
+    - Each scope runs its own series on its own target and files, in list order.
+      The opener is chosen again for each scope, and --first opens every scope.
+    - A stop answer or the maximum ends only that scope.
+    - A failure, an unanswered ruling, a red watch or a plan phase change
+      ends the whole list and names the scopes that did not run.
+    - A scope list is refused beside --auditor, whose queue belongs to one scope.
+
+  Manual order (--auditor):
+    - Every round runs on the same plan scope.
+    - Repeat a name or tag to run another round with that auditor.
+
+  Queue file (manual series):
+    - The entries after the current round wait in <target>-queue.md at the
+      active folder. Each round prints its path and what it holds.
+    - Edit it at any time to add, remove or reorder rounds. It takes the same
+      names and tags, separated by commas, spaces or line breaks. The runner
+      reads it between rounds, so an edit applies from the next round on.
+    - An empty or deleted file ends the sequence after the current round.
+    - The file stays in the active folder until the close moves it.
+
+  Phases within a round:
+    1. Audit     The selected auditor reports findings.
+    2. Vet       Every vetter listed for the work class reviews those findings,
+                 side by side, whoever audited.
+    3. Rebuttal  A new session on the auditor's model answers each vetter's
+                 revisions, drops or ruling items. Skipped if every vetter
+                 accepts every finding.
+    4. Fix       The assistant set in settings.json fixes the accepted findings.
+    5. Watch     The trajectory watch runs when its glance says it is due.
+
+  Skipping rounds and stopping:
+    - If the audit finds nothing, it skips vet, rebuttal, fix and watch. The
+      automatic series still applies the runner rules.
+    - The runner's answer and reason print after the round, stay in its retained
+      data and repeat in the line that stops the series or opens the next round.
+      A settle or ready answer ends the series with that command to run.
+    - In a manual queue, a clean audit skips entries that resolve to the same
+      assistant, model and effort. Other settings still run.
+    - A fix that records a clean result does not skip later rounds.
+    - A failure stops the sequence. A decision asks for your reply in the runner.
+      A submitted reply resumes the fix and sequence. Leaving without a reply
+      stops both.
+
+  Trajectory watch:
+    - After a completed plan round with findings, the glance decides if a watch is due.
+    - A red watch stops the sequence, so you act on it before more rounds run.
+    - --no-watch skips both the glance and the watch.
+
+Examples (from either checkout):
+
+  1. Audit steps 1-3, first with Codex and then with Claude.
+
+     $ pnpm audit-round round example 1-3 --auditor codex,claude
+
+  2. Audit step 3 with Claude's top model at xhigh effort (atx),
+     then Codex's base model at medium effort (obm).
+
+     $ pnpm audit-round round example 3 --auditor atx,obm
+
+  3. Run the audit the newest plan calls for with Codex.
+
+     $ pnpm audit-round round --auditor codex
+
+  4. Start an automatic series on steps 1-4 with Codex instead of the default.
+
+     $ pnpm audit-round round example 1-4 --first codex
+
+  5. Run an automatic series on step 2, then on steps 3-5, then on steps 6-7.
+
+     $ pnpm audit-round round example 2,3-5,6-7
+
+Use pnpm audit-round run <stem> to take a plan from its current stage through its close.`,
+    )
+    .action(
+      (stem: string | undefined, scopes: string[], flags: SeriesOptions) => {
+        invocation = { kind: "round", stem, scopes, ...flags }
+      },
+    )
+  withAuditorOptions(command.command("round-commits"))
+    .description(
+      "Audit a set of Git commits from Repo Edu, the plan repo or both.",
+    )
+    .usage(commitRoundUsage)
+    .argument("<commits...>")
+    .option(
+      "--no-watch",
+      "commit audits always skip the trajectory glance and watch",
+    )
+    .addHelpText(
+      "after",
+      `
+Notation:
+  <name>      Supply a value.
+  [item]      The item is optional.
+  Type round-commits and the prefix ${planRepositoryPrefix} exactly as shown.
+
+Arguments:
+  <commits>
+    Supply a single commit reference, a list of references separated by
+    spaces or commas, or one inclusive range written <from>..<to>.
+    Both endpoints are commit references in the same repo. The first must
+    be an ancestor of the last or the same commit.
+
+    A commit reference is a 4- to 40-digit hexadecimal commit ID, HEAD or
+    HEAD-<n>, where <n> is a non-negative first-parent distance from HEAD.
+
+    References before ${planRepositoryPrefix} belong to Repo Edu. Put ${planRepositoryPrefix} directly before
+    the first reference in the plan repo. All following references belong
+    to that repo. The runner audits the selected commits together.
+
+${auditorSelectionHelp}
+
+Round sequence:
+  Each round audits the selected commits together. Later rounds in the same series
+  also audit fixes landed by earlier rounds. With --auditor, the entries run in
+  the given order. Without it, the automatic series ends when every listed auditor
+  has a current read or the configured round limit is reached.
+
+Examples (from either checkout):
+
+  1. Audit both repo shares of one change as one round.
+
+     $ pnpm audit-round round-commits HEAD ${planRepositoryPrefix}HEAD
+
+  2. Audit one Repo Edu commit and one plan repo commit by ID as one round.
+
+     $ pnpm audit-round round-commits 3f2a1c9 ${planRepositoryPrefix}5c71e0a
+
+  3. Audit an inclusive commit range in the plan repo.
+
+     $ pnpm audit-round round-commits ${planRepositoryPrefix}HEAD-2..HEAD`,
+    )
+    .action((commits: string[], flags: SeriesOptions) => {
+      invocation = { kind: "round-commits", commits, ...flags }
+    })
+  command
+    .command("episode", { hidden: true })
+    .description(
+      "Print a line range of joined Git and round data evidence for a hand-run watch without writing files.",
+    )
+    .argument(
+      "[stem-or-commit]",
+      "topic or anchor commit; defaults to the newest topic across both repos; HEAD means Repo Edu",
+    )
+    .requiredOption(
+      "--lines <start-end>",
+      "one-based inclusive evidence lines, such as 1-200",
+      lineRange,
+    )
+    .action((target: string | undefined, flags: { lines: LineRange }) => {
+      invocation = { kind: "episode", target, lines: flags.lines }
+    })
+  command
+    .command("ruling", { hidden: true })
+    .description(
+      "Print what the run that waits for a ruling asks, for the ruling chat.",
+    )
+    .argument(
+      "[target]",
+      "the plan stem or commit label of the waiting run; defaults to the one run that waits",
+    )
+    .action((target: string | undefined) => {
+      invocation = { kind: "ruling", target }
+    })
+  command
+    .command("answer", { hidden: true })
+    .description(
+      "Send one answer document to the run that waits for a ruling and print the waiting run's response.",
+    )
+    .argument(
+      "<target-and-file...>",
+      "an optional plan stem or commit label, then the answer file",
+    )
+    .action((parts: string[]) => {
+      if (parts.length > 2)
+        throw new InvalidArgumentError(
+          "Expected an optional target and one answer file.",
+        )
+      const file = parts.at(-1) as string
+      invocation =
+        parts.length === 2
+          ? { kind: "answer", target: parts[0], file }
+          : { kind: "answer", file }
+    })
+  command
+    .command("implement")
+    .description(
+      "Implement a ready plan's remaining shares, one fresh assigned-coder worker per step.",
+    )
+    .argument("<stem>", "the active ready plan to implement")
+    .argument("[scope]", "one step or an inclusive increasing step range")
+    .option("-v, --verbose", "show tool calls as well as assistant text")
+    .addOption(resumeOption())
+    .action(
+      (
+        stem: string,
+        scope: string | undefined,
+        flags: { verbose?: boolean; resume?: WorkerResume },
+      ) => {
+        invocation = { kind: "implement", stem, scope, ...flags }
+      },
+    )
+  command
+    .command("models")
+    .description(
+      "Read auditor, vetter and coder results and later rulings from retained records without starting assistants.",
+    )
+    .option(
+      "--from <DD-MM>",
+      "include runs starting at local midnight on the most recent matching date or later",
+      (value) => modelsFromDate(value, started),
+    )
+    .option("--winners", "include the ruling and ruler winner tables")
+    .option(
+      "--all",
+      "include the winner tables, C vetters by auditor and judge, per-plan round data and excluded plans",
+    )
+    .action((flags: ModelsReportOptions) => {
+      invocation = { kind: "models", ...flags }
+    })
+  command
+    .command("replay")
+    .description(
+      "Replay retained automatic-series answers through the fixed runner rules.",
+    )
+    .action(() => {
+      invocation = { kind: "replay" }
+    })
+  command
+    .command("disprove")
+    .description("Record a later ruling on an audit finding or implementation.")
+    .argument("<stem>", "the active or archived plan")
+    .argument("<target>", "the round-data target exactly as stored")
+    .argument(
+      "<details...>",
+      "<round> <finding> <reason>, or the reason when --by names the model",
+    )
+    .option(
+      "--by <model-effort>",
+      "record a finding absent from retained round data",
+      rulingModel,
+    )
+    .addOption(
+      new Option(
+        "--implementation <tier>",
+        "record an implementation finding against the coder named by --by",
+      )
+        .choices(["A", "B", "C", "D"])
+        .conflicts(["vet", "revision", "vetters"]),
+    )
+    .addOption(
+      new Option("--vet", "record that the finding stood as written").conflicts(
+        "by",
+      ),
+    )
+    .addOption(
+      new Option(
+        "--revision <tag>",
+        "credit this vetter's revision of the finding",
+      ).conflicts(["by", "vet"]),
+    )
+    .addOption(
+      new Option(
+        "--vetters <tags>",
+        "credit these vetters' verdicts on the finding",
+      )
+        .argParser(vetterTags)
+        .conflicts(["by", "vet", "revision"]),
+    )
+    .action(
+      (
+        stem: string,
+        target: string,
+        details: string[],
+        flags: DisproveOptions,
+      ) => {
+        invocation = disproveInvocation(stem, target, details, flags)
+      },
+    )
+  const split = command
+    .command("split")
+    .description("Design, pick, try, apply or list file splits.")
+    .usage(splitUsage)
+    // The forms section names every subcommand with its text.
+    .configureHelp({ ...command.configureHelp(), visibleCommands: () => [] })
+    .addHelpText("after", splitHelp)
+  const splitForm = (name: SplitFormName) => {
+    const forms = splitForms.filter((form) => form.name === name)
+    const takesSource = forms.some((form) => form.operands.includes("<source>"))
+    const takesSelection = name === "design" || name === "pick"
+    return split
+      .command(name)
+      .usage(
+        usageLines(`audit-round split ${name}`, forms.map(splitFormOperands)),
+      )
+      .addHelpText(
+        "after",
+        [
+          splitFormsHelp(forms),
+          ...(takesSource ? [splitSourceHelp] : []),
+          ...(takesSelection ? [splitSelectionHelp] : []),
+          splitOverviewPointer,
+        ].join("\n"),
+      )
+  }
+  const verbose = [
+    "-v, --verbose",
+    "show tool calls as well as assistant text",
+  ] as const
+  splitForm("run")
+    .argument("<source>")
+    .argument("[n]")
+    .option(...verbose)
+    .action(
+      (source: string, n: string | undefined, flags: { verbose?: boolean }) => {
+        if (source === "next") {
+          const count = n === undefined ? 1 : positiveInteger(n, "file count")
+          invocation = { kind: "split", mode: "run-next", count, ...flags }
+        } else {
+          if (n !== undefined)
+            throw new InvalidArgumentError(
+              "split run takes one source path, or next with an optional count.",
+            )
+          invocation = { kind: "split", mode: "run", path: source, ...flags }
+        }
+      },
+    )
+  splitForm("design")
+    .argument("<source>")
+    .addOption(
+      new Option(
+        "--models <selections>",
+        "designers for this call, in design order (see below)",
+      ).argParser((value) => optionEntries(value, "--models", "Designer")),
+    )
+    .option(...verbose)
+    .action(
+      (
+        source: string,
+        flags: { verbose?: boolean; models?: AuditorEntry<SplitOption>[] },
+      ) => {
+        invocation = {
+          kind: "split",
+          mode: "design",
+          source: splitSourceOperand(source),
+          ...flags,
+        }
+      },
+    )
+  splitForm("pick")
+    .argument("<source>")
+    .argument("<number...>")
+    .addOption(
+      new Option(
+        "--model <selection>",
+        "picker for this call (see below)",
+      ).argParser((value) => optionEntry(value, "--model", "Picker")),
+    )
+    .option(...verbose)
+    .action(
+      (
+        source: string,
+        designs: string[],
+        flags: { verbose?: boolean; model?: AuditorEntry<SplitOption> },
+      ) => {
+        invocation = {
+          kind: "split",
+          mode: "pick",
+          source: splitSourceOperand(source),
+          numbers: designs.map(designNumber),
+          ...flags,
+        }
+      },
+    )
+  for (const mode of ["try", "apply"] as const)
+    splitForm(mode)
+      .argument("<source>")
+      .argument("<number>")
+      .option(...verbose)
+      .action(
+        (source: string, design: string, flags: { verbose?: boolean }) => {
+          invocation = {
+            kind: "split",
+            mode,
+            source: splitSourceOperand(source),
+            number: designNumber(design),
+            ...flags,
+          }
+        },
+      )
+  splitForm("print-next")
+    .argument("[n]")
+    .action((n: string | undefined) => {
+      const count = n === undefined ? 1 : positiveInteger(n, "file count")
+      invocation = { kind: "split-print-next", count }
+    })
+  command
+    .command("plan")
+    .description(
+      "Print the plan a round or close given no stem takes: the active plan with the newest stem commit.",
+    )
+    .action(() => {
+      invocation = { kind: "plan" }
+    })
+  command
+    .command("mark", { hidden: true })
+    .description(
+      "Claim the plan's next round number for an empty reopen marker and print its path.",
+    )
+    .argument(
+      "<marker>",
+      "reopen, the phase change the marker records",
+      (value: string) => {
+        if (value !== "reopen")
+          throw new InvalidArgumentError("Expected reopen.")
+        return value as MarkerKind
+      },
+    )
+    .argument("[stem]", "an active plan, or none for the newest plan")
+    .action((marker: MarkerKind, stem: string | undefined) => {
+      invocation = { kind: "mark", marker, stem }
+    })
+  for (const kind of ["settle", "ready"] as const) {
+    command
+      .command(kind)
+      .description(
+        kind === "settle"
+          ? "Rename a widening plan onto its settled name, commit the rename and leave its marker."
+          : "Record that a settled plan is ready for implementation with an empty commit.",
+      )
+      .argument(
+        "[stem]",
+        `the active plan to ${kind}; defaults to the plan audit-round plan prints`,
+      )
+      .action((stem: string | undefined) => {
+        invocation = { kind, stem }
+      })
+  }
+  command
+    .command("close")
+    .description(
+      "Close a plan's loop: archive the plan, write each repo's closed commit and delete its sidecars.",
+    )
+    .argument(
+      "[stem]",
+      "the active plan to close; defaults to the plan audit-round plan prints",
+    )
+    .option(
+      "--aborted <reason>",
+      "archive an episode that never shipped under archive/aborted/, recording why",
+      (value: string) => {
+        if (value.trim().length === 0)
+          throw new InvalidArgumentError("Expected the reason for the abort.")
+        return value
+      },
+    )
+    .option("-v, --verbose", "show tool calls as well as assistant text")
+    .action(
+      (
+        stem: string | undefined,
+        flags: { aborted?: string; verbose?: boolean },
+      ) => {
+        invocation = { kind: "close", stem, ...flags }
+      },
+    )
+  try {
+    // A bare command line and a bare split print their help and exit
+    // successfully.
+    const bare = argv.length === 0 || (argv.length === 1 && argv[0] === "split")
+    command.parse(bare ? [...argv, "--help"] : [...argv], { from: "user" })
+  } catch (error) {
+    // Commander reports its own refusals before its exit override throws a
+    // plain CommanderError. A refusal thrown from an action reaches here
+    // unreported, so it takes the runner's prefix like a later refusal.
+    if (error instanceof InvalidArgumentError) {
+      options.emergency(`audit-round: ${error.message}`)
+      return 2
+    }
+    if (error instanceof CommanderError) return error.exitCode === 0 ? 0 : 2
+    throw error
+  }
+  if (invocation === undefined) return 0
+  return invocation
+}
