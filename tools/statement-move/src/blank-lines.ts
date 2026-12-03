@@ -1,4 +1,5 @@
 import ts from "typescript"
+import { MoveInputError } from "./input-error.js"
 
 /**
  * The engine does not keep the blank lines around the statements it moves,
@@ -6,7 +7,7 @@ import ts from "typescript"
  * `export` or another modifier with the blank line that stood before it, but
  * after the statement's leading comments. It prints every other statement
  * without that line. These functions read the blank lines from the saved
- * source and put them back into the text the engine inserts into the target.
+ * source and put them back into the target as the engine's changes left it.
  */
 
 /** Where the saved source holds a blank line at one statement. */
@@ -35,104 +36,88 @@ export function blankLinesAt(
 }
 
 /**
- * Gives each moved statement the blank lines the saved source held at it.
- * `changes` are the engine's changes to the target, whose text before them is
- * `targetText`. `blankLines` has one entry per moved statement, in the order
- * moved.
+ * The changes that give each moved statement the blank lines the saved source
+ * held at it. `targetText` is the target after `changes`, the engine's changes
+ * to it. `blankLines` has one entry per moved statement, in the order moved.
  *
- * The engine inserts the moved statements as one run in that order, each as
- * one statement, and as the last statements of the text it inserts. Every
- * other change to the target holds imports only or replaces existing text. A
- * statement that starts the target gets no line before it.
+ * The moved statements are the whole statements of the target, imports aside,
+ * that lie inside the text one of the engine's changes wrote. A name the
+ * engine adds to an import the target already held is no whole statement, so
+ * it never counts. A statement that starts the target gets no line before it.
  */
-export function restoreBlankLines(
+export function blankLineChanges(
   fileName: string,
   targetText: string,
   changes: readonly ts.TextChange[],
   blankLines: readonly BlankLines[],
 ): ts.TextChange[] {
-  let restored = false
-  const result = changes.map((change) => {
-    if (change.span.length > 0) {
-      return change
+  const target = ts.createSourceFile(
+    fileName,
+    targetText,
+    ts.ScriptTarget.Latest,
+  )
+  const written = writtenSpans(changes)
+  const moved = target.statements.filter((statement) => {
+    if (
+      ts.isImportDeclaration(statement) ||
+      ts.isImportEqualsDeclaration(statement)
+    ) {
+      return false
     }
-    const inserted = ts.createSourceFile(
-      fileName,
-      change.newText,
-      ts.ScriptTarget.Latest,
+    const start = statement.getStart(target)
+    return written.some(
+      (span) => span.start <= start && statement.end <= ts.textSpanEnd(span),
     )
-    const statements = inserted.statements.filter(
-      (statement) =>
-        !ts.isImportDeclaration(statement) &&
-        !ts.isImportEqualsDeclaration(statement),
-    )
-    if (statements.length === 0) {
-      return change
-    }
-    const first = statements.length - blankLines.length
-    if (restored || first < 0) {
-      throw new Error(
-        "the language service did not insert the moved statements as one run",
-      )
-    }
-    restored = true
-
-    const targetBefore = targetText.slice(0, change.span.start)
-    const codeBefore = targetBefore.trimEnd()
-    // In ascending order, so the last applies first and no position shifts.
-    const edits: ts.TextChange[] = []
-    for (const [index, wanted] of blankLines.entries()) {
-      const { before, afterComments } = gapsAt(
-        inserted,
-        statements[first + index],
-      )
-      // The gap of a statement that starts the inserted text goes on into
-      // the target's text before the insertion.
-      const startsInsertion = before.start === 0
-      const outside = startsInsertion
-        ? lineBreaks(targetBefore.slice(codeBefore.length))
-        : 0
-      const startsTarget = startsInsertion && codeBefore.length === 0
-      if (
-        wanted.before &&
-        !startsTarget &&
-        lineBreaks(before.text) + outside === 1
-      ) {
-        // Beside the gap's own line break, or first when that break is the
-        // target's.
-        const lineBreak = Math.max(before.text.lastIndexOf("\n"), 0)
-        edits.push({
-          span: { start: before.start + lineBreak, length: 0 },
-          newText: "\n",
-        })
-      }
-      // The gaps after comments match the source's one for one only when the
-      // engine printed as many comments as the source holds.
-      if (afterComments.length !== wanted.afterComments.length) {
-        continue
-      }
-      for (const [comment, gap] of afterComments.entries()) {
-        const blank = wanted.afterComments[comment]
-        if (blank !== lineBreaks(gap.text) > 1) {
-          edits.push({
-            span: { start: gap.start, length: gap.text.length },
-            newText: blank ? "\n\n" : "\n",
-          })
-        }
-      }
-    }
-    let newText = change.newText
-    for (const { span, newText: text } of edits.reverse()) {
-      newText = `${newText.slice(0, span.start)}${text}${newText.slice(span.start + span.length)}`
-    }
-    return { ...change, newText }
   })
-  if (!restored) {
-    throw new Error(
-      "the language service inserted no moved statement into the target",
+  if (moved.length !== blankLines.length) {
+    throw new MoveInputError(
+      `the language service wrote ${moved.length} whole statements into the target for the ${blankLines.length} moved, so their blank lines cannot be restored`,
     )
   }
+
+  // In ascending order, as the statements and each one's gaps are.
+  const result: ts.TextChange[] = []
+  for (const [index, wanted] of blankLines.entries()) {
+    const { before, afterComments } = gapsAt(target, moved[index])
+    if (wanted.before && before.start > 0 && lineBreaks(before.text) === 1) {
+      result.push({
+        span: {
+          start: before.start + before.text.lastIndexOf("\n"),
+          length: 0,
+        },
+        newText: "\n",
+      })
+    }
+    // The gaps after comments match the source's one for one only when the
+    // engine printed as many comments as the source holds.
+    if (afterComments.length !== wanted.afterComments.length) {
+      continue
+    }
+    for (const [comment, gap] of afterComments.entries()) {
+      const blank = wanted.afterComments[comment]
+      if (blank !== lineBreaks(gap.text) > 1) {
+        result.push({
+          span: { start: gap.start, length: gap.text.length },
+          newText: blank ? "\n\n" : "\n",
+        })
+      }
+    }
+  }
   return result
+}
+
+/**
+ * Where each change's new text lies in the text after all of them. The
+ * changes are ascending and refer to the text before any of them, and changes
+ * at one position keep their given order.
+ */
+function writtenSpans(changes: readonly ts.TextChange[]): ts.TextSpan[] {
+  let shift = 0
+  return changes.map(({ span, newText }) => {
+    const start = span.start + shift
+    shift += newText.length - span.length
+    return { start, length: newText.length }
+  })
 }
 
 /** The text between two pieces of code or comment, and where it starts. */

@@ -7,8 +7,8 @@ import {
 } from "./added-exports.js"
 import {
   type BlankLines,
+  blankLineChanges,
   blankLinesAt,
-  restoreBlankLines,
 } from "./blank-lines.js"
 import {
   countKeys,
@@ -403,21 +403,13 @@ function carryOut(
   if (edits === undefined || edits.edits.length === 0) {
     throw new MoveInputError("the language service returned no edits")
   }
-  applyChanges(
+  applyChanges(context, edits.edits)
+  restoreBlankLines(
     context,
-    edits.edits.map((change) =>
-      change.fileName === targetName
-        ? {
-            ...change,
-            textChanges: restoreBlankLines(
-              change.fileName,
-              currentText(context, change),
-              change.textChanges,
-              move.blankLines,
-            ),
-          }
-        : change,
-    ),
+    move,
+    targetName,
+    edits.edits.find((change) => change.fileName === targetName)?.textChanges ??
+      [],
   )
   removeUnusedExports(context, context.planned.slice(0, index + 1))
 
@@ -493,6 +485,27 @@ function locate(sourceFile: ts.SourceFile, move: PlannedMove): ts.TextRange {
   return {
     pos: statements[first].getStart(sourceFile),
     end: statements[positions[positions.length - 1]].end,
+  }
+}
+
+/**
+ * Gives the move's statements back their blank lines in the target as the
+ * engine's changes to it, `engineChanges`, left it.
+ */
+function restoreBlankLines(
+  context: MoveContext,
+  move: PlannedMove,
+  targetName: string,
+  engineChanges: readonly ts.TextChange[],
+): void {
+  const textChanges = blankLineChanges(
+    targetName,
+    context.overlay.get(targetName)?.text ?? "",
+    engineChanges,
+    move.blankLines,
+  )
+  if (textChanges.length > 0) {
+    applyChanges(context, [{ fileName: targetName, textChanges }])
   }
 }
 

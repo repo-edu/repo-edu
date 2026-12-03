@@ -116,6 +116,50 @@ export function double(value: number): number {
   )
 })
 
+const PARTS = `export interface Part {
+  size: number
+}
+
+export const SCALE = 2
+`
+
+const SIZED = `export type Sized = Part & { label: string }
+
+export function scaled(part: Part): number {
+  return part.size * SCALE
+}
+`
+
+test("a later range that adds a name to the target's import keeps its blank line", () => {
+  withProject(
+    {
+      "src/parts.ts": PARTS,
+      "src/numbers.ts": `import { type Part, SCALE } from "./parts.js"\n\n${SIZED}\nexport const KEEP = 0\n`,
+    },
+    (project) => {
+      // The first range brings the target its import of Part. The second
+      // needs SCALE too, which the engine writes into that import.
+      const reply = project.attemptList("src/numbers.ts", [
+        {
+          target: "src/moved.ts",
+          ranges: [
+            { start: 3, end: 3 },
+            { start: 5, end: 7 },
+          ],
+        },
+      ])
+
+      assert.equal(reply.outcome, "clean", JSON.stringify(reply))
+      assert.ok(reply.outcome === "clean")
+      const moved = reply.files.find((file) => file.path.endsWith("moved.ts"))
+      assert.equal(
+        formatLikeFix(moved?.text ?? ""),
+        `import { SCALE, type Part } from "./parts.js"\n\n${SIZED}`,
+      )
+    },
+  )
+})
+
 // The lines a statement can have before it: a comment after the code before
 // it, one comment, two comments with a blank line between them and a comment
 // that stands apart from its statement. five follows four without a line.

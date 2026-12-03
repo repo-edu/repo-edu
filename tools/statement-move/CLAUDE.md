@@ -50,7 +50,11 @@ These terms belong to the statement move tool alone.
    prints a statement that carries `export` or another modifier with the line
    that stood before it, but after its leading comments. It prints every other
    statement without that line. A statement that starts the target gets no
-   line before it.
+   line before it. The command finds the moved statements in the target after
+   the engine's edits: the whole statements, imports aside, inside the text
+   those edits wrote. A name the engine adds to an import the target already
+   held is no whole statement. When it finds another number of statements
+   than the range holds, it refuses the move.
 5. It removes each `export` that the request's own moves added, once no other
    file refers to the name. The engine adds `export` to a declaration that the
    other file of a move uses and never takes one away. In a list, a later
