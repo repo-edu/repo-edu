@@ -10,22 +10,14 @@ import {
   writeRoundData,
 } from "../round-data.js"
 import { planRepositoryPrefix } from "../target.js"
-import { runCommand, testSettings } from "./configured-runner.js"
+import {
+  runCommand,
+  singleAuditorSettings,
+  testSettings,
+} from "./configured-runner.js"
 import { commitFixture, roundFixture, shortCommit } from "./round-fixture.js"
 
 type Fixture = Awaited<ReturnType<typeof roundFixture>>
-
-const singleAuditorSettings = {
-  ...testSettings,
-  planningAudit: {
-    ...testSettings.planningAudit,
-    auditors: [testSettings.planningAudit.auditors[0]],
-  },
-  implementationAudit: {
-    ...testSettings.implementationAudit,
-    auditors: [testSettings.implementationAudit.auditors[0]],
-  },
-}
 
 function disproveRound(
   target = "example-impl-audit-01..01",

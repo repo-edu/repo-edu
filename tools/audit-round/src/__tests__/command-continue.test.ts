@@ -3,8 +3,7 @@ import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 import { documentTag, seriesArchiveFolder } from "../round-paths.js"
-import { singleAuditorSettings } from "./command-series-fixture.js"
-import { runCommand } from "./configured-runner.js"
+import { runCommand, singleAuditorSettings } from "./configured-runner.js"
 import { phaseStream } from "./helpers.js"
 import {
   commitFixture,

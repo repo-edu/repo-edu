@@ -3,11 +3,11 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 import {
-  planningDeferralReport,
+  runCommand,
   singleAuditorSettings,
   splitAuditorSettings,
-} from "./command-series-fixture.js"
-import { runCommand, testSettings } from "./configured-runner.js"
+  testSettings,
+} from "./configured-runner.js"
 import { phaseStream } from "./helpers.js"
 import { auditFixture, roundFixture } from "./round-fixture.js"
 
@@ -295,11 +295,7 @@ test("one plan uses its planning and implementation auditor lists independently"
         ...(f.phases.audit as Record<string, unknown>),
         result: undefined,
         streams: [
-          await phaseStream(
-            "claude",
-            planningDeferralReport(true),
-            "audit-session",
-          ),
+          await phaseStream("claude", auditFixture(), "audit-session"),
           await phaseStream("codex", auditFixture(), "audit-session"),
         ],
       },

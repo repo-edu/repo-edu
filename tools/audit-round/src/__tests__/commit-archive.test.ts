@@ -11,19 +11,15 @@ import {
   splitFolder,
   splitLabel,
 } from "../round-paths.js"
-import { runCommand, testSettings } from "./configured-runner.js"
+import {
+  runCommand,
+  singleAuditorSettings,
+  testSettings,
+} from "./configured-runner.js"
 import { evidencePending, fixture } from "./helpers.js"
 import { commitFixture, roundFixture } from "./round-fixture.js"
 
 type Fixture = Awaited<ReturnType<typeof roundFixture>>
-
-const singleAuditorSettings = {
-  ...testSettings,
-  implementationAudit: {
-    ...testSettings.implementationAudit,
-    auditors: [testSettings.implementationAudit.auditors[0]],
-  },
-}
 
 /** One folder's files of one series, sorted. */
 async function seriesFiles(folder: string, label: string): Promise<string[]> {

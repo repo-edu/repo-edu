@@ -7,21 +7,9 @@ import { completeClean } from "../clean.js"
 import { stampCommitMessage } from "../commit-msg.js"
 import { seriesArchiveFolder } from "../round-paths.js"
 import { planStem } from "../target.js"
-import { runCommand, testSettings } from "./configured-runner.js"
+import { runCommand, singleAuditorSettings } from "./configured-runner.js"
 import { recordedTag } from "./helpers.js"
 import { roundFixture, shortCommit } from "./round-fixture.js"
-
-const singleAuditorSettings = {
-  ...testSettings,
-  planningAudit: {
-    ...testSettings.planningAudit,
-    auditors: [testSettings.planningAudit.auditors[0]],
-  },
-  implementationAudit: {
-    ...testSettings.implementationAudit,
-    auditors: [testSettings.implementationAudit.auditors[0]],
-  },
-}
 
 for (const working of ["plan", "repo-edu"] as const) {
   for (const owner of working === "plan"

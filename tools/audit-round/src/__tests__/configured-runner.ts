@@ -17,6 +17,38 @@ export * from "../round-paths.js"
 /** Test inputs stay fixed when an operator edits either settings file. */
 export const testSettings = settingsSchema.parse(fixture)
 
+/**
+ * Each work class lists its first auditor alone, so an automatic series is
+ * done after one read.
+ */
+export const singleAuditorSettings = {
+  ...testSettings,
+  planningAudit: {
+    ...testSettings.planningAudit,
+    auditors: [testSettings.planningAudit.auditors[0]],
+  },
+  implementationAudit: {
+    ...testSettings.implementationAudit,
+    auditors: [testSettings.implementationAudit.auditors[0]],
+  },
+}
+
+/**
+ * The work classes list one auditor each on different assistants, so a round
+ * shows which list it used.
+ */
+export const splitAuditorSettings = {
+  ...testSettings,
+  planningAudit: {
+    ...testSettings.planningAudit,
+    auditors: [testSettings.planningAudit.auditors[1]],
+  },
+  implementationAudit: {
+    ...testSettings.implementationAudit,
+    auditors: [testSettings.implementationAudit.auditors[0]],
+  },
+}
+
 export const runCommand = (...args: Parameters<typeof command.runCommand>) =>
   command.runCommand(args[0], args[1], { settings: testSettings, ...args[2] })
 

@@ -3,21 +3,14 @@ import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 import { documentTag } from "../round-paths.js"
-import { namedModels, runCommand, testSettings } from "./configured-runner.js"
+import {
+  namedModels,
+  runCommand,
+  singleAuditorSettings,
+  testSettings,
+} from "./configured-runner.js"
 import { phaseStream, recordedTag } from "./helpers.js"
 import { roundFixture } from "./round-fixture.js"
-
-const singleAuditorSettings = {
-  ...testSettings,
-  planningAudit: {
-    ...testSettings.planningAudit,
-    auditors: [testSettings.planningAudit.auditors[0]],
-  },
-  implementationAudit: {
-    ...testSettings.implementationAudit,
-    auditors: [testSettings.implementationAudit.auditors[0]],
-  },
-}
 
 for (const auditor of ["codex", "claude"] as const) {
   for (const tier of ["a", "b", "c", "d", null] as const) {

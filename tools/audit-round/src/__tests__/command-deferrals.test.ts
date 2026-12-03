@@ -4,11 +4,10 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
 import {
-  planningDeferralReport,
+  runCommand,
   singleAuditorSettings,
   splitAuditorSettings,
-} from "./command-series-fixture.js"
-import { runCommand } from "./configured-runner.js"
+} from "./configured-runner.js"
 import { phaseStream } from "./helpers.js"
 import {
   auditFixture,
@@ -34,6 +33,26 @@ function implementationDeferralReport() {
       evidence: "The plan needs the deferred decision.",
     },
   ])
+}
+
+function planningDeferralReport(clean: boolean) {
+  return auditFixture(
+    clean
+      ? []
+      : [
+          {
+            ...fixtureFinding,
+            title: "Apply the deferred decision",
+            location: {
+              kind: "planning",
+              field: "missing",
+              section: "decisions",
+            },
+            evidence:
+              "Apply the correction admitted by the implementation audit.",
+          },
+        ],
+  )
 }
 
 async function commitWithBody(
