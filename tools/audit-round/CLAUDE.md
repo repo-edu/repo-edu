@@ -24,7 +24,8 @@ A change to a listed file that alters what a session does must land inside a pla
 
 Before changing a file directly under `src/`, read the sections its row in the
 [ownership table](references/ownership.md) names. Keep this as the only source-file map. Update
-the section for the behaviour that changes and add a row only for a new file.
+the section for the behaviour that changes and add a row only for a new file. A
+[split](references/commands.md#split) adds each file it creates to its source's row.
 
 | Reference | Subject |
 | --- | --- |

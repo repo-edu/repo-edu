@@ -144,6 +144,11 @@ the source hash and a message. `split try` and `split print-next` print no such 
 | `skipped` | The source changed or a path the call would write has local edits. |
 | `checks-failed` | A check or test failed. The affected files were restored. The message names the failed command and the log that holds its output. |
 
+A package can keep an ownership table at `references/ownership.md` that names each file directly
+under its `src/`, as the audit-round tool does. A split of such a file adds each file it creates
+beside the source to the source's row, in the same commit. Local edits to the table make the call
+end as `skipped`.
+
 `split run` and `split apply` calls that end as `made`, `fine`, `needs-plan` or `checks-failed`
 record the result, line count and message in `../plan-evidence/splits/records.json`, sorted by
 source path. `split design`, `split pick` and `split try` record nothing, whatever their result. For

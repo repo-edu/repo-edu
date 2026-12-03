@@ -694,6 +694,43 @@ test("execution protects all affected source paths, including ignored files", as
   )
 })
 
+test("a split adds the file it creates to its source's row in the package's ownership table, as one more file it protects, restores and commits", async (t) => {
+  const f = await fixture(t)
+  const root = f.context.repoEduRoot
+  const table = "packages/demo/references/ownership.md"
+  const rows = (files: string) =>
+    `# Ownership\n\n| Files | Own |\n| --- | --- |\n| ${files} | The demo values |\n`
+  await mkdir(join(root, "packages/demo/references"), { recursive: true })
+  await writeFile(join(root, table), rows("`source.ts`"))
+  await commitAll(root, "add the ownership table")
+  const [number] = await f.design([moveDesign()])
+
+  await writeFile(join(root, table), `${rows("`source.ts`")}\nA local note.\n`)
+  const skipped = await f.apply(number)
+  assert.equal(skipped.result, "skipped")
+  assert.equal(
+    skipped.message,
+    `Files the split would write have uncommitted changes: ${table}.`,
+  )
+  await git(root, "checkout", "--", table)
+
+  f.deps.check = async () => "failed"
+  assert.equal((await f.apply(number)).result, "checks-failed")
+  assert.equal(await git(root, "status", "--porcelain"), "")
+
+  f.deps.check = async () => null
+  assert.equal((await f.apply(number)).result, "made")
+  assert.equal(
+    await readFile(join(root, table), "utf8"),
+    rows("`source.ts`, `target.ts`"),
+  )
+  assert.equal(await git(root, "status", "--porcelain"), "")
+  assert.deepEqual(
+    (await git(root, "show", "--name-only", "--format=")).split("\n").sort(),
+    [table, source, target].sort(),
+  )
+})
+
 test("split try reports the move tool's word under the lock and changes no file, record or commit", async (t) => {
   const f = await fixture(t)
   await f.design([moveDesign(), noSplitDesign("fine")])

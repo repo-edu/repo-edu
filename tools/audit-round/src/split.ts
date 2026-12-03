@@ -5,6 +5,7 @@ import { lock } from "proper-lockfile"
 import type { CommitStamps } from "./commit-msg.js"
 import type { ExecutionContext } from "./context.js"
 import { commitOnly, type LifecycleCommit } from "./lifecycle.js"
+import { ownershipTableFile } from "./ownership-table.js"
 import type { AuditorSeat, PhaseFailure, SplitOption } from "./phase.js"
 import { designFilename, splitFolder, splitLabel } from "./round-paths.js"
 import type { AttemptFile, AttemptReply } from "./split-attempt.js"
@@ -387,9 +388,18 @@ export async function runSplit(
       const reply = await trial(record.number, list)
       if (reply.outcome === "changed") return { ended: stale() }
       if (reply.outcome === "refused") return { refused: reply.message }
+      // The package's ownership table is one more file of the split, so the
+      // check for local edits, the restore and the commit cover it too.
+      const table = await ownershipTableFile(
+        repoEduRoot,
+        sourcePackage(source),
+        source,
+        reply.files,
+      )
+      const files = table === null ? reply.files : [...reply.files, table]
       const dirty = await uncommitted(
         repoEduRoot,
-        reply.files.map((file) => file.path),
+        files.map((file) => file.path),
       )
       if (dirty.length)
         return {
@@ -399,7 +409,7 @@ export async function runSplit(
           ),
         }
       const originals = await Promise.all(
-        reply.files.map(async (file) => ({
+        files.map(async (file) => ({
           path: file.path,
           text: file.isNew
             ? null
@@ -407,7 +417,7 @@ export async function runSplit(
         })),
       )
       try {
-        for (const file of reply.files) {
+        for (const file of files) {
           const path = join(repoEduRoot, file.path)
           await mkdir(dirname(path), { recursive: true })
           await writeFile(path, file.text)
@@ -416,7 +426,7 @@ export async function runSplit(
         await restore(repoEduRoot, originals)
         throw error
       }
-      return { files: reply.files, originals }
+      return { files, originals }
     },
   )
   if ("ended" in written) return written.ended

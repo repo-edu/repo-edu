@@ -391,6 +391,15 @@ The trial runs under the split lock. A clean result supplies every path and text
 A split that carries out moves holds the same lock while checking Repo Edu for local edits
 (including ignored files at the paths the runner would change) and writing the returned texts.
 
+A package may keep an ownership table at `references/ownership.md` with a row for each file
+directly under its `src/`, as [this tool does](ownership.md). A split of such a file also writes
+that table. `ownership-table.ts` adds each file the split creates beside the source to the source's
+row, directly after the source's name. The row's files then still own together what the row says,
+and the sections it names still describe them. The row therefore stays true with no session to
+reword it, and a later session may give a new file its own row. The table is one more file of the
+split: local edits to it skip the call, a failed check restores it and the split commit holds it.
+A table with no row for the source stays as it is.
+
 The lock lives in the Repo Edu Git folder. The statement move tool runs in a child process so the
 lock can refresh. Stopping the runner cancels the trial in that process. `pnpm check` and the
 package tests run outside the lock, one command after the other. A failed check restores the files
