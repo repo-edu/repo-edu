@@ -70,7 +70,7 @@ test("a move list gives its source, hash, area, writers and moves in list order"
       ...opening,
       kind: "no-split",
       designer: obx,
-      result: "needs-plan",
+      result: "blocked",
       reason: "The seam between names and imports cuts through one function.",
     },
   )

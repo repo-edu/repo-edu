@@ -35,7 +35,9 @@ const noSplitSchema = z.strictObject({
   area,
   kind: z.literal("no-split"),
   result: z.enum(listResults),
-  reason: sentence.describe("Why the file should stay whole or needs a plan"),
+  reason: sentence.describe(
+    "Why the file should stay whole or what blocks its split",
+  ),
 })
 
 export const designSchema = z.union([movesSchema, noSplitSchema])

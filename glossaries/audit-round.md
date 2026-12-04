@@ -204,7 +204,7 @@ The runner writes the four round reports from phase results.
   first five characters of a hash of its path, identifying a source file in its
   split commit subjects.
 - **Design session**: one designer's independent whole-file read returning
-  numbered moves, fine or needs-a-plan.
+  numbered moves, fine or blocked.
 - **Designer list**: ordered settings entries designing the same split, each
   with a selection and `normal` or `coarse` density.
 - **Pick**: the phase judging named designs and choosing one, repairing
@@ -220,12 +220,19 @@ The runner writes the four round reports from phase results.
   source path, hash, area, line count and either each target file's
   responsibility and top-level statement ranges or a no-split reason.
 - **Split result**: the outcome a split call ends with, printed as its result
-  word and a message (made split, `designs-saved`, chosen design, fine, needs
-  plan, skipped or failed checks).
+  word and a message (made split, `designs-saved`, chosen design, fine,
+  blocked, skipped or failed checks).
 - **Split record**: a judged source file's latest entry in the evidence repo's
-  shared split record file, holding its result (`made`, `fine`, `needs-plan` or
+  shared split record file, holding its result (`made`, `fine`, `blocked` or
   `checks-failed`), line count and message. A run or an apply writes it; a
   design or a pick never does.
+- **Blocked file**: a source file whose split record says `blocked`. Moves of
+  complete top-level statements cannot divide it as it stands, or the move tool
+  refused its chosen move list. The record's message says what stands in the
+  way: a hand edit of the file, a fix to the move tool or a plan removes it.
+- **Selector**: a word that stands in for a source path in a split command and
+  takes the biggest file of a list. `next` takes from the files due for a
+  split and `next-blocked` from the blocked files.
 
 ## What binds a round
 

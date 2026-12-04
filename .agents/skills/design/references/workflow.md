@@ -13,7 +13,7 @@ The runner supplies them whole. Read each file once. Apply the `simple`
 requirement to the whole session and skip its confirm-and-wait step.
 
 A design session reads one source file whole and gives one design of three
-kinds: the file is fine, the file needs a plan, or a move list. It changes no code and
+kinds: the file is fine, the file is blocked, or a move list. It changes no code and
 writes no file. Other listed designers read the same source independently. The
 runner saves each design. Any picker session belongs to the pick stage, and
 the move trial belongs to the call that carries a design out or to a `split try` call.
@@ -58,8 +58,10 @@ Give exactly one design:
 
 1. **The file is fine.** Your judgement on the three questions is that it
    should stay whole.
-2. **The file needs a plan.** Its division needs more than moves of complete
-   top-level statements. This holds in three cases:
+2. **The file is blocked.** Its division needs more than moves of complete
+   top-level statements, so something must change before it can be split. A
+   hand edit of the file, a fix to the move tool or a plan can do that. This
+   holds in three cases:
    1. A seam cuts through one function, class or hook.
    2. The split changes something other files rely on. For example, another
       package imports a statement that would move. The statement move tool
@@ -106,7 +108,7 @@ partition area that owns the source's path. Choose each target path so that the
 source's area owns it and no other partition area does. Several areas
 match files by exact name or by name prefix, so a path without that name or
 prefix lands in another area or in none. When no path fits a target, the file
-needs a plan, because a split that needs a new area needs a plan.
+is blocked, because a split that needs a new area needs a plan.
 
 ## Return the design
 
@@ -115,7 +117,8 @@ these results.
 
 1. A move list gives each target, its responsibility and its inclusive line
    ranges in execution order.
-2. A `fine` or `needs-plan` design gives its reason on one line.
+2. A `fine` or `blocked` design gives its reason on one line. A `blocked`
+   reason names what stands in the way.
 
 The runner writes the source path, hash and line count from the source snapshot.
 

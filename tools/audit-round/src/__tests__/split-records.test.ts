@@ -73,7 +73,7 @@ function moveDesign(
 }
 
 function noSplitDesign(
-  result: "fine" | "needs-plan",
+  result: "fine" | "blocked",
   reason = "The file holds one responsibility.",
 ) {
   return {
@@ -211,7 +211,7 @@ test("countLines matches snapshot line counting and split records sort keys and 
   try {
     await writeSplitRecords(f.context.evidenceRoot, {
       "packages/demo/src/a.ts": {
-        result: "needs-plan",
+        result: "blocked",
         lines: 700,
         message: "Needs a refactor plan.",
       },
@@ -228,7 +228,7 @@ test("countLines matches snapshot line counting and split records sort keys and 
   ])
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
     "packages/demo/src/a.ts": {
-      result: "needs-plan",
+      result: "blocked",
       lines: 700,
       message: "Needs a refactor plan.",
     },
@@ -272,15 +272,15 @@ test("each of the four recorded results writes its record and checks-failed name
     },
   })
 
-  const needsPlan = await f.run({
+  const blocked = await f.run({
     mode: "run",
     source,
-    sessions: sessions([noSplitDesign("needs-plan", "Seam crosses a helper.")]),
+    sessions: sessions([noSplitDesign("blocked", "Seam crosses a helper.")]),
   })
-  assert.equal(needsPlan.result, "needs-plan")
+  assert.equal(blocked.result, "blocked")
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
     [source]: {
-      result: "needs-plan",
+      result: "blocked",
       lines: 3,
       message: "Seam crosses a helper.",
     },
@@ -530,7 +530,7 @@ test("a later result replaces its record, preserves peer sources sorted by path 
   await f.run({
     mode: "run",
     source: alpha,
-    sessions: sessions([noSplitDesign("needs-plan", "Alpha needs a plan.")]),
+    sessions: sessions([noSplitDesign("blocked", "Alpha needs a plan.")]),
   })
 
   const beforeReplace = await readFile(f.recordsFile, "utf8")
@@ -561,7 +561,7 @@ test("a later result replaces its record, preserves peer sources sorted by path 
   const pending = f.run({
     mode: "run",
     source: zeta,
-    sessions: sessions([noSplitDesign("needs-plan", "Zeta grew past a seam.")]),
+    sessions: sessions([noSplitDesign("blocked", "Zeta grew past a seam.")]),
   })
   // While the lock is held, the old record remains untouched.
   await new Promise((resolve) => setTimeout(resolve, 100))
@@ -572,7 +572,7 @@ test("a later result replaces its record, preserves peer sources sorted by path 
   releaseLock()
   await waiter
   const replaced = await pending
-  assert.equal(replaced.result, "needs-plan")
+  assert.equal(replaced.result, "blocked")
   // The call that found the lock held reported its wait as a step.
   assert.deepEqual(f.steps.slice(-1), ["lock wait"])
 
@@ -580,12 +580,12 @@ test("a later result replaces its record, preserves peer sources sorted by path 
   assert.deepEqual(Object.keys(JSON.parse(raw)), [alpha, zeta])
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
     [alpha]: {
-      result: "needs-plan",
+      result: "blocked",
       lines: 1,
       message: "Alpha needs a plan.",
     },
     [zeta]: {
-      result: "needs-plan",
+      result: "blocked",
       lines: 4,
       message: "Zeta grew past a seam.",
     },
@@ -634,16 +634,16 @@ test("split pick writes no record and split apply writes records like split run"
     [source]: { result: "fine", lines: 3, message: "Picked fine." },
   })
 
-  // split apply on a move list that the tool refuses at its trial writes needs-plan.
+  // split apply on a move list that the tool refuses at its trial writes blocked.
   const applyRefused = await f.run({
     mode: "apply",
     source,
     number: 2,
   })
-  assert.equal(applyRefused.result, "needs-plan")
+  assert.equal(applyRefused.result, "blocked")
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
     [source]: {
-      result: "needs-plan",
+      result: "blocked",
       lines: 3,
       message: "range splits a statement",
     },

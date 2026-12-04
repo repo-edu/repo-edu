@@ -29,7 +29,7 @@ export type JudgedDesign = {
 }
 
 /** The two results a list without moves records. */
-export type ListResult = Extract<SplitResultWord, "fine" | "needs-plan">
+export type ListResult = Extract<SplitResultWord, "fine" | "blocked">
 
 type Opening = {
   readonly source: string
@@ -75,7 +75,7 @@ export type MoveList = Opening &
 
 export const listResults = [
   "fine",
-  "needs-plan",
+  "blocked",
 ] as const satisfies readonly ListResult[]
 /** Git's blob hash of one file, as `git hash-object` prints it. */
 const blobHashPattern = /^[0-9a-f]{40}$/
@@ -279,7 +279,7 @@ function readNoSplit(
     )
   const result = listResults.find((word) => word === match[1])
   if (result === undefined)
-    throw new Error("Move list result must be fine or needs-plan")
+    throw new Error("Move list result must be fine or blocked")
   return { result, reason: match[2] }
 }
 

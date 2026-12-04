@@ -6,8 +6,9 @@ import { execa } from "execa"
 import { splitFolder } from "../round-paths.js"
 import type { SplitDependencies } from "../split.js"
 import {
-  formatDueSplitFiles,
+  formatSplitFiles,
   isDueForSplit,
+  listBlockedSplitFiles,
   listDueSplitFiles,
 } from "../split-due.js"
 import { readSplitRecords, writeSplitRecords } from "../split-records.js"
@@ -31,7 +32,7 @@ function moveDesign(target: string, responsibility = "Holds moved lines.") {
 }
 
 function noSplitDesign(
-  result: "fine" | "needs-plan",
+  result: "fine" | "blocked",
   reason = "The file holds one responsibility.",
 ) {
   return {
@@ -178,7 +179,7 @@ test("due-file listing applies floor, growth bound, shrinkage and biggest-first 
     [smallGrowth]: { result: "fine", lines: 6, message: "Grew by 3 < 4." },
     [shrank]: { result: "fine", lines: 11, message: "Shrank from 11 to 7." },
     [exactGrowth]: {
-      result: "needs-plan",
+      result: "blocked",
       lines: 6,
       message: "Grew by 4 == 4.",
     },
@@ -194,10 +195,13 @@ test("due-file listing applies floor, growth bound, shrinkage and biggest-first 
     { path: tieA, lines: 8 },
     { path: tieB, lines: 8 },
   ])
-  assert.equal(formatDueSplitFiles([]), "No source files are due for a split.")
+  assert.equal(
+    formatSplitFiles([], "next"),
+    "No source files are due for a split.",
+  )
 })
 
-test("split print-next prints due files without startup, assistant calls or evidence commits", async (t) => {
+test("split print next prints due files without startup, assistant calls or evidence commits", async (t) => {
   const big = "packages/demo/src/big.ts"
   const mid = "packages/demo/src/mid.ts"
   const small = "packages/demo/src/small.ts"
@@ -216,13 +220,13 @@ test("split print-next prints due files without startup, assistant calls or evid
   )
 
   // Default count prints the single biggest due file.
-  assert.equal(await command(["print-next"]), 0, f.errors.join("\n"))
+  assert.equal(await command(["print", "next"]), 0, f.errors.join("\n"))
   const single = (f.visible.at(-1) ?? "").split("\n")
   assert.equal(single.length, 1)
   assert.match(single[0], /^packages\/demo\/src\/big\.ts\s+12 lines$/)
 
   // Explicit count prints that many files in biggest-first order.
-  assert.equal(await command(["print-next", "2"]), 0, f.errors.join("\n"))
+  assert.equal(await command(["print", "next", "2"]), 0, f.errors.join("\n"))
   const pair = (f.visible.at(-1) ?? "").split("\n")
   assert.equal(pair.length, 2)
   assert.match(pair[0], /^packages\/demo\/src\/big\.ts\s+12 lines$/)
@@ -230,7 +234,7 @@ test("split print-next prints due files without startup, assistant calls or evid
 
   // Reports when no file is due.
   assert.equal(
-    await command(["print-next"], undefined, {
+    await command(["print", "next"], undefined, {
       ...config,
       split: { ...config.split, lineFloor: 50 },
     }),
@@ -239,13 +243,16 @@ test("split print-next prints due files without startup, assistant calls or evid
   )
   assert.equal(f.visible.at(-1), "No source files are due for a split.")
 
-  // Invalid counts are refused with exit code 2.
+  // A missing or unknown selector and invalid counts are refused with exit code 2.
   for (const args of [
-    ["print-next", "0"],
-    ["print-next", "-1"],
-    ["print-next", "1.5"],
-    ["print-next", "two"],
-    ["print-next", "1", "2"],
+    ["print"],
+    ["print", "blocked"],
+    ["print", big],
+    ["print", "next", "0"],
+    ["print", "next", "-1"],
+    ["print", "next", "1.5"],
+    ["print", "next", "two"],
+    ["print", "next", "1", "2"],
   ]) {
     assert.equal(await command(args), 2)
   }
@@ -345,7 +352,7 @@ test("split run next takes the asked count, ends early when none remain and star
   }
 })
 
-test("split run next continues after skipped, made, fine and needs-plan without repeating a skipped file", async (t) => {
+test("split run next continues after skipped, made, fine and blocked without repeating a skipped file", async (t) => {
   const skippedFile = "packages/demo/src/f1-skipped.ts"
   const skippedTarget = "packages/demo/src/f1-part.ts"
   const madeFile = "packages/demo/src/f2-made.ts"
@@ -390,7 +397,7 @@ test("split run next continues after skipped, made, fine and needs-plan without 
           ),
           await phaseStream(
             "claude",
-            completed(noSplitDesign("needs-plan", "F4 needs a refactor plan.")),
+            completed(noSplitDesign("blocked", "F4 needs a refactor plan.")),
             "design-f4",
           ),
           await phaseStream(
@@ -449,7 +456,7 @@ test("split run next continues after skipped, made, fine and needs-plan without 
   )
   assert.equal(
     summary[3],
-    `4. needs-plan — ${planFile}\nF4 needs a refactor plan.`,
+    `4. blocked — ${planFile}\nF4 needs a refactor plan.`,
   )
   assert.equal(
     summary[4],
@@ -464,12 +471,12 @@ test("split run next continues after skipped, made, fine and needs-plan without 
   assert.equal(records[madeTarget]?.result, "made")
   assert.equal(records[madeTarget]?.lines, 5)
   assert.equal(records[fineFile]?.result, "fine")
-  assert.equal(records[planFile]?.result, "needs-plan")
+  assert.equal(records[planFile]?.result, "blocked")
   assert.equal(records[lastFile]?.result, "fine")
 
   // Because f1-skipped.ts was not recorded, a later call sees it as due again;
   // made's source and target (7 and 5 lines, both above floor 3) are not due.
-  assert.equal(await command(["print-next", "5"]), 0, f.errors.join("\n"))
+  assert.equal(await command(["print", "next", "5"]), 0, f.errors.join("\n"))
   assert.deepEqual((f.visible.at(-1) ?? "").split("\n"), [
     `${skippedFile}  14 lines`,
   ])
@@ -616,7 +623,7 @@ test("split design next designs the biggest due file and leaves it due", async (
   assert.deepEqual(await readSplitRecords(f.evidenceRoot), {})
 
   // big.ts is still the biggest due file, so a second split design next adds design 2 to it.
-  assert.equal(await command(["print-next"]), 0, f.errors.join("\n"))
+  assert.equal(await command(["print", "next"]), 0, f.errors.join("\n"))
   assert.match(
     f.visible.at(-1) ?? "",
     /^packages\/demo\/src\/big\.ts\s+10 lines$/,
@@ -674,7 +681,7 @@ test("split design --models and split pick --model run the named selections and 
     join(folder, `design-02.${saved[1].tag}.md`),
     (
       await readFile(join(folder, `design-02.${saved[1].tag}.md`), "utf8")
-    ).replace("Result: fine.", "Result: needs-plan."),
+    ).replace("Result: fine.", "Result: blocked."),
   )
   assert.equal(
     await command(["pick", big, "1", "2", "--model", "claude"]),
@@ -752,7 +759,7 @@ test("split pick next picks the biggest due file's saved designs and names the f
     second,
     (await readFile(second, "utf8")).replace(
       "Result: fine.",
-      "Result: needs-plan.",
+      "Result: blocked.",
     ),
   )
 
@@ -846,16 +853,161 @@ test("split apply next carries out a saved design of the biggest due file, which
   assert.match(f.errors.at(-1) ?? "", /No matching writer record for design 1/)
 })
 
+test("next-blocked takes the files whose record says blocked, biggest first, wherever next is accepted", async (t) => {
+  const big = "packages/demo/src/big-blocked.ts"
+  const small = "packages/demo/src/small-blocked.ts"
+  const fine = "packages/demo/src/fine.ts"
+  const unrecorded = "packages/demo/src/unrecorded.ts"
+  const gone = "packages/demo/src/gone.ts"
+  const { f, command } = await splitNextFixture(
+    t,
+    {
+      [big]: linesOf(9),
+      // The record alone decides, so a file under the line floor stays blocked.
+      [small]: linesOf(2),
+      [fine]: linesOf(12),
+      [unrecorded]: linesOf(20),
+    },
+    { lineFloor: 3, growthBound: 3 },
+  )
+  await writeSplitRecords(f.evidenceRoot, {
+    [big]: { result: "blocked", lines: 5, message: "A seam cuts a function." },
+    [small]: { result: "blocked", lines: 2, message: "The tool refused." },
+    [fine]: { result: "fine", lines: 12, message: "One responsibility." },
+    [gone]: { result: "blocked", lines: 30, message: "Since removed." },
+  })
+
+  // The list holds the blocked files that still exist, at their current sizes.
+  assert.deepEqual(
+    await listBlockedSplitFiles({
+      repoEduRoot: f.repoRoot,
+      evidenceRoot: f.evidenceRoot,
+    }),
+    [
+      { path: big, lines: 9 },
+      { path: small, lines: 2 },
+    ],
+  )
+
+  // Print takes one file by default and a count of them when asked.
+  assert.equal(await command(["print", "next-blocked"]), 0, f.errors.join("\n"))
+  assert.equal(f.visible.at(-1), `${big}  9 lines`)
+  assert.equal(
+    await command(["print", "next-blocked", "5"]),
+    0,
+    f.errors.join("\n"),
+  )
+  const printed = (f.visible.at(-1) ?? "").split("\n")
+  assert.equal(printed.length, 2)
+  assert.match(printed[0], /^packages\/demo\/src\/big-blocked\.ts\s+9 lines$/)
+  assert.match(printed[1], /^packages\/demo\/src\/small-blocked\.ts\s+2 lines$/)
+  await assert.rejects(readFile(join(f.root, "calls.jsonl")), {
+    code: "ENOENT",
+  })
+  assert.deepEqual(await evidenceSubjects(f.evidenceRoot), [])
+
+  // A run takes each blocked file once, although the first stays blocked.
+  await f.configure({
+    phases: {
+      ...f.phases,
+      design: {
+        streams: [
+          await phaseStream(
+            "claude",
+            completed(noSplitDesign("blocked", "Still blocked.")),
+            "design-big",
+          ),
+          await phaseStream(
+            "claude",
+            completed(noSplitDesign("fine", "Small is fine.")),
+            "design-small",
+          ),
+        ],
+      },
+    },
+  })
+  assert.equal(
+    await command(["run", "next-blocked", "5"]),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.equal(f.visible.at(-2), "No more source files are blocked.")
+  assert.equal(
+    f.visible.at(-1),
+    `1. blocked — ${big}\nStill blocked.\n\n2. fine — ${small}\nSmall is fine.`,
+  )
+  const records = await readSplitRecords(f.evidenceRoot)
+  assert.deepEqual(records[big], {
+    result: "blocked",
+    lines: 9,
+    message: "Still blocked.",
+  })
+  assert.equal(records[small]?.result, "fine")
+
+  // A design names the biggest blocked file and leaves it blocked. The run
+  // saved its design 1, so this one is design 2.
+  await f.configure({
+    phases: {
+      ...f.phases,
+      design: {
+        stream: await phaseStream(
+          "claude",
+          completed(noSplitDesign("fine", "Keep whole.")),
+          "design-blocked",
+        ),
+      },
+    },
+  })
+  assert.equal(
+    await command(["design", "next-blocked"]),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.match(
+    f.visible.at(-1) ?? "",
+    /^Split result: designs-saved\npnpm audit-round split pick packages\/demo\/src\/big-blocked\.ts 2$/,
+  )
+  assert.equal((await readSplitRecords(f.evidenceRoot))[big]?.result, "blocked")
+
+  // A try and an apply name the same file. The apply's record ends the block.
+  assert.equal(await command(["try", "next-blocked", "2"]), 1)
+  assert.match(
+    f.errors.at(-1) ?? "",
+    /Design 2 of packages\/demo\/src\/big-blocked\.ts is a no-split design/,
+  )
+  assert.equal(
+    await command(["apply", "next-blocked", "2"]),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.match(f.visible.at(-1) ?? "", /^Split result: fine\n/)
+
+  // With no blocked file left, every form says so and starts no session.
+  const calls = (await f.calls()).length
+  for (const args of [
+    ["print", "next-blocked"],
+    ["run", "next-blocked"],
+    ["design", "next-blocked"],
+    ["pick", "next-blocked", "1"],
+    ["try", "next-blocked", "1"],
+    ["apply", "next-blocked", "1"],
+  ]) {
+    assert.equal(await command(args), 0, f.errors.join("\n"))
+    assert.equal(f.visible.at(-1), "No source files are blocked.")
+  }
+  assert.equal((await f.calls()).length, calls)
+})
+
 test("split help and runner usage name all seven split forms and explain due rules and caveats", async (t) => {
   const { f, command } = await splitNextFixture(t, {})
   const forms = [
     "split run <source>",
-    "split run next [n]",
-    "split design (<source> | next)",
-    "split pick (<source> | next) <number>...",
-    "split try (<source> | next) <number>",
-    "split apply (<source> | next) <number>",
-    "split print-next [n]",
+    "split run (next | next-blocked) [n]",
+    "split design (<source> | next | next-blocked)",
+    "split pick (<source> | next | next-blocked) <number>...",
+    "split try (<source> | next | next-blocked) <number>",
+    "split apply (<source> | next | next-blocked) <number>",
+    "split print (next | next-blocked) [n]",
   ]
 
   assert.equal(await command(["--help"]), 0, f.errors.join("\n"))
@@ -874,7 +1026,7 @@ test("split help and runner usage name all seven split forms and explain due rul
     "designed",
     "made",
     "fine",
-    "needs-plan",
+    "blocked",
     "skipped",
     "checks-failed",
   ])
@@ -898,14 +1050,14 @@ test("split help and runner usage name all seven split forms and explain due rul
   const applyHelp = await formHelp("apply")
   assert.ok(
     applyHelp.startsWith(
-      "Usage: audit-round split apply [options] (<source> | next) <number>\n\n",
+      "Usage: audit-round split apply [options] (<source> | next | next-blocked) <number>\n\n",
     ),
     applyHelp,
   )
   assert.match(applyHelp, /-v, --verbose/)
   assert.deepEqual(
     forms.filter((form) => applyHelp.includes(form)),
-    ["split apply (<source> | next) <number>"],
+    ["split apply (<source> | next | next-blocked) <number>"],
   )
   assert.doesNotMatch(applyHelp, /Due files and records/)
   // A form's own help leaves the shared sections to the overview and says so.
@@ -913,16 +1065,22 @@ test("split help and runner usage name all seven split forms and explain due rul
   const runHelp = await formHelp("run")
   assert.ok(
     runHelp.startsWith(
-      "Usage: audit-round split run [options] <source>\n       audit-round split run [options] next [n]\n\n",
+      "Usage: audit-round split run [options] <source>\n       audit-round split run [options] (next | next-blocked) [n]\n\n",
     ),
     runHelp,
   )
   assert.deepEqual(
     forms.filter((form) => runHelp.includes(form)),
-    ["split run <source>", "split run next [n]"],
+    ["split run <source>", "split run (next | next-blocked) [n]"],
   )
-  const printNextHelp = await formHelp("print-next")
-  assert.doesNotMatch(printNextHelp, /--verbose/)
+  const printHelp = await formHelp("print")
+  assert.ok(
+    printHelp.startsWith(
+      "Usage: audit-round split print (next | next-blocked) [n]\n\n",
+    ),
+    printHelp,
+  )
+  assert.doesNotMatch(printHelp, /--verbose/)
   // Only the forms that take a selection option explain its grammar.
   const designHelp = await formHelp("design")
   assert.match(designHelp, /--models <selections>/)
@@ -934,13 +1092,14 @@ test("split help and runner usage name all seven split forms and explain due rul
   const tryHelp = await formHelp("try")
   assert.deepEqual(
     forms.filter((form) => tryHelp.includes(form)),
-    ["split try (<source> | next) <number>"],
+    ["split try (<source> | next | next-blocked) <number>"],
   )
   for (const help of [runHelp, designHelp, pickHelp, tryHelp, applyHelp]) {
     assert.match(help, /<source> is a path relative to the Repo Edu root/)
     assert.match(help, /word next in its place takes the biggest\s+due file/)
+    assert.match(help, /word next-blocked takes the biggest blocked file/)
   }
-  assert.doesNotMatch(printNextHelp, /<source> is a path/)
+  assert.doesNotMatch(printHelp, /<source> is a path/)
   // The pick help says where a design's number comes from.
   assert.ok(
     pickHelp.includes("plan-evidence/splits/<source>/design-<number>.<tag>.md"),
@@ -955,12 +1114,12 @@ test("split help and runner usage name all seven split forms and explain due rul
   const rootHelp = f.visible.at(-1) ?? ""
   for (const form of [
     "split run [options] <source>",
-    "split run [options] next [n]",
-    "split design [options] (<source> | next)",
-    "split pick [options] (<source> | next) <number>...",
-    "split try [options] (<source> | next) <number>",
-    "split apply [options] (<source> | next) <number>",
-    "split print-next [n]",
+    "split run [options] (next | next-blocked) [n]",
+    "split design [options] (<source> | next | next-blocked)",
+    "split pick [options] (<source> | next | next-blocked) <number>...",
+    "split try [options] (<source> | next | next-blocked) <number>",
+    "split apply [options] (<source> | next | next-blocked) <number>",
+    "split print (next | next-blocked) [n]",
   ])
     assert.ok(rootHelp.includes(form), form)
 })

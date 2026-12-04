@@ -7,7 +7,7 @@ import { splitRecordsPath } from "./round-paths.js"
 export const recordedSplitResults = [
   "made",
   "fine",
-  "needs-plan",
+  "blocked",
   "checks-failed",
 ] as const
 

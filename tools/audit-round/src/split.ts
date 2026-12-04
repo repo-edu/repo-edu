@@ -416,7 +416,7 @@ export async function runSplit(
     },
   )
   if ("ended" in written) return written.ended
-  if ("refused" in written) return recordSource("needs-plan", written.refused)
+  if ("refused" in written) return recordSource("blocked", written.refused)
   const putBack = () => exclusive(() => restore(repoEduRoot, written.originals))
   // A failed command's output can run to thousands of lines, so the result
   // names the path that holds it.

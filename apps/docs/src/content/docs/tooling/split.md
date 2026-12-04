@@ -3,18 +3,19 @@ title: pnpm audit-round split
 description: Compare designs for a source file and carry out a chosen move list
 ---
 
-Run a split from either checkout. Give the source path relative to the Repo Edu root, or the word
-`next` for the biggest due file.
+Run a split from either checkout. Give the source path relative to the Repo Edu root, or a word
+that takes a file for you: `next` for the biggest due file or `next-blocked` for the biggest
+blocked file.
 
 | Command | What it does |
 | --- | --- |
 | `pnpm audit-round split run <source>` | Design, pick and carry out the selected moves in one call. Always makes fresh designs, even when saved designs exist. |
-| `pnpm audit-round split run next [n]` | Take the `n` biggest due files one by one (default 1) and run the whole split on each. |
-| `pnpm audit-round split design (<source> \| next)` | Save fresh numbered designs and print their paths and the pick command. Changes no code. `--models` names the designers for this call. |
-| `pnpm audit-round split pick (<source> \| next) <number>...` | Compare the source's saved designs with those numbers and print the apply command for the chosen one. Each source numbers its own designs from 1. Changes no code and writes no record. `--model` names the picker for this call. |
-| `pnpm audit-round split try (<source> \| next) <number>` | Ask the move tool whether it accepts the source's saved design with that number. Changes no code and writes no record. |
-| `pnpm audit-round split apply (<source> \| next) <number>` | Apply the source's saved design with that number without starting an assistant. |
-| `pnpm audit-round split print-next [n]` | Print the `n` biggest due files with their line counts (default 1). Starts no session and writes nothing. |
+| `pnpm audit-round split run (next \| next-blocked) [n]` | Take the `n` biggest due or blocked files one by one (default 1) and run the whole split on each. |
+| `pnpm audit-round split design (<source> \| next \| next-blocked)` | Save fresh numbered designs and print their paths and the pick command. Changes no code. `--models` names the designers for this call. |
+| `pnpm audit-round split pick (<source> \| next \| next-blocked) <number>...` | Compare the source's saved designs with those numbers and print the apply command for the chosen one. Each source numbers its own designs from 1. Changes no code and writes no record. `--model` names the picker for this call. |
+| `pnpm audit-round split try (<source> \| next \| next-blocked) <number>` | Ask the move tool whether it accepts the source's saved design with that number. Changes no code and writes no record. |
+| `pnpm audit-round split apply (<source> \| next \| next-blocked) <number>` | Apply the source's saved design with that number without starting an assistant. |
+| `pnpm audit-round split print (next \| next-blocked) [n]` | Print the `n` biggest due or blocked files with their line counts (default 1). Starts no session and writes nothing. |
 
 Add `-v` after the form name to see assistant tool calls, as in `split run -v <source>`. `split`
 alone or `split -h` lists every form with the source path, saved files, results and due rules.
@@ -30,7 +31,7 @@ lines (default 200) since its recorded line count. Shrinking or small edits do n
 file due again. Both thresholds are required settings under `split` in
 `tools/audit-round/settings.json`.
 
-`split print-next [n]` shows which files `split run next [n]` would take. `split design next`
+`split print next [n]` shows which files `split run next [n]` would take. `split design next`
 designs the biggest due file without writing a record, so running it again adds designs to the same
 file. `split pick next <number>...` picks among that file's designs for the same reason,
 `split try next <number>` tries one of them and `split apply next <number>` applies one, as in
@@ -38,14 +39,36 @@ file. `split pick next <number>...` picks among that file's designs for the same
 takes the file off the due list, so the next call with `next` takes the following file.
 
 `split run next [n]` takes up to `n` due files one after the other. Every taken file counts towards
-`n`, whatever its result. The call moves on after `made`, `fine`, `needs-plan` and `skipped` (never
-taking a skipped file a second time in the same call), and stops after `checks-failed`, a failed
+`n`, whatever its result. The call moves on after `made`, `fine`, `blocked` and `skipped` (never
+taking a file a second time in the same call), and stops after `checks-failed`, a failed
 session or running out of due files. Unless a session failed, it ends with one numbered entry per
 file taken: its result and path, then its message. Like `split run <source>`, it always makes fresh
 designs even when saved designs exist; use `split apply` to carry out a saved design.
 
 Run one `split run next` call at a time. Two calls at once take the same due files and repeat each
 other's work.
+
+## Retrying blocked files
+
+A file is **blocked** when its latest split ended as `blocked`: moves of whole statements cannot
+divide it as it stands, or the move tool refused the chosen moves. The result's message says what
+stands in the way. So far the cure has been a hand edit of the file or a fix to the move tool. A
+plan is for a division too large for either.
+
+A blocked file is not due again until it grows, so `next` passes it by. Once you have removed
+what blocked it, use `next-blocked` wherever you would use `next`:
+
+```bash
+pnpm audit-round split print next-blocked 5
+pnpm audit-round split run next-blocked
+pnpm audit-round split design next-blocked
+```
+
+`next-blocked` takes the biggest blocked file by its current line count, whatever its size. A file
+stays blocked until a run or an apply records another result for it. A run that ends as `blocked`
+again leaves the file on the list, and one `split run next-blocked [n]` call takes each file once.
+A blocked file that has also grown by `split.growthBound` lines is due as well, so both words can
+take it.
 
 ## Choosing the models for one call
 
@@ -71,19 +94,19 @@ which files are due.
 Each entry of `split.designers` in the runner settings reads the file independently. Normal density
 favours fewer files when the costs balance. Coarse density separates a group only where changes to
 it almost never need the rest. The designers can propose moves, leave the file whole or say the
-split needs a plan.
+split is blocked.
 
 Use the printed pick command or give the design numbers you want to compare. You can mix designs
 from different design calls on the same version of the file. The pick skips if a named design's
 source hash differs from the current file. A fresh picker reads the named designs in number order
-and may repair a fault in one list. If the designs agree on keeping the file whole or needing a
-plan, the runner uses that result without a picker session, and `split pick` names the first of
+and may repair a fault in one list. If the designs agree on keeping the file whole or on its being
+blocked, the runner uses that result without a picker session, and `split pick` names the first of
 those designs.
 
 The move tool tries a design when `split apply` or `split run` carries it out, or when you ask with
 `split try`. A pick tries nothing, so its picker starts at once and picks run side by side without
 waiting for each other. A picker can choose a list the tool refuses. `split apply` then ends as
-`needs-plan` and writes no file, and you can pick again from the other designs.
+`blocked` and writes no file, and you can pick again from the other designs.
 
 To learn whether the tool accepts a design before you apply it, run `split try` with the design's
 number. It starts no assistant and ends with one of three words:
@@ -107,7 +130,7 @@ of the source, whether a designer wrote it or the picker repaired it. A no-split
 saved reason.
 
 A pick only advises. It writes its report and any repaired design, and nothing else changes until
-you apply a design. Applying a no-split design records its `fine` or `needs-plan` for the file.
+you apply a design. Applying a no-split design records its `fine` or `blocked` for the file.
 
 ## What a call prints
 
@@ -132,7 +155,7 @@ call's log and the result names that log.
 ## Results
 
 A run, design, pick or apply ends with the line `Split result: <result>` and a message below it.
-`split try` and `split print-next` print no result.
+`split try` and `split print` print no result.
 
 | Result | What happened |
 | --- | --- |
@@ -140,7 +163,7 @@ A run, design, pick or apply ends with the line `Split result: <result>` and a m
 | `designed` | The pick chose a design; the message names its path. |
 | `made` | The split passed the checks and package tests and was committed. |
 | `fine` | The source can stay whole. |
-| `needs-plan` | The division needs a plan or the tool refused the moves. |
+| `blocked` | Moves of whole statements cannot divide the file as it stands, or the tool refused the moves. The message says what stands in the way. |
 | `skipped` | The source changed or a path the call would write has local edits. |
 | `checks-failed` | A check or test failed. The affected files were restored. The message names the failed command and the log that holds its output. |
 
@@ -149,7 +172,7 @@ under its `src/`, as the audit-round tool does. A split of such a file adds each
 beside the source to the source's row, in the same commit. Local edits to the table make the call
 end as `skipped`.
 
-`split run` and `split apply` calls that end as `made`, `fine`, `needs-plan` or `checks-failed`
+`split run` and `split apply` calls that end as `made`, `fine`, `blocked` or `checks-failed`
 record the result, line count and message in `../plan-evidence/splits/records.json`, sorted by
 source path. `split design`, `split pick` and `split try` record nothing, whatever their result. For
 `made`, the runner records the committed source and each move target at their post-check line

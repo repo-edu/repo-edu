@@ -74,7 +74,7 @@ test("split commands save numbered designs, retry only the picker and apply a sa
       codex: {
         stream: await phaseStream(
           "codex",
-          completed(noSplitDesign("needs-plan")),
+          completed(noSplitDesign("blocked")),
           "design-codex",
         ),
         usage: {

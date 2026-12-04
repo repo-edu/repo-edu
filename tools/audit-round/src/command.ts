@@ -142,7 +142,11 @@ import {
   type SplitCall,
   type SplitDependencies,
 } from "./split.js"
-import { formatDueSplitFiles, listDueSplitFiles } from "./split-due.js"
+import {
+  formatSplitFiles,
+  listSplitFiles,
+  splitListTexts,
+} from "./split-due.js"
 import { splitStage } from "./split-output.js"
 import type { SplitResultWord } from "./split-result.js"
 import { prepareAssistants, resolveCacheRoot } from "./startup.js"
@@ -586,11 +590,15 @@ export async function runCommand(
       options.terminal.write(await defaultPlan(context))
       return 0
     }
-    if (invocation.kind === "split-print-next") {
+    if (invocation.kind === "split-print") {
       const settings = options.settings ?? (await readSettings())
-      const due = await listDueSplitFiles(context, settings.split)
+      const files = await listSplitFiles(
+        context,
+        invocation.selector,
+        settings.split,
+      )
       options.terminal.write(
-        formatDueSplitFiles(due.slice(0, invocation.count)),
+        formatSplitFiles(files.slice(0, invocation.count), invocation.selector),
       )
       return 0
     }
@@ -665,7 +673,10 @@ export async function runCommand(
     if (invocation.kind === "split") {
       const settings = options.settings ?? (await readSettings())
       if (invocation.mode === "run-next") {
-        const skipped = new Set<string>()
+        const texts = splitListTexts[invocation.selector]
+        // A file that ends as skipped or blocked keeps its place in its list,
+        // so the call leaves out every file it has taken.
+        const takenPaths = new Set<string>()
         const taken: {
           readonly source: string
           readonly result: SplitResultWord
@@ -676,10 +687,11 @@ export async function runCommand(
         let exhausted = false
         while (taken.length < invocation.count) {
           runtime.signal?.throwIfAborted()
-          const [next] = await listDueSplitFiles(
+          const [next] = await listSplitFiles(
             context,
+            invocation.selector,
             settings.split,
-            skipped,
+            takenPaths,
           )
           if (next === undefined) {
             exhausted = true
@@ -705,14 +717,14 @@ export async function runCommand(
             throw new Error(`Unexpected split run outcome: ${stage.status}`)
           const { result, message } = stage.result
           taken.push({ source: next.path, result, message })
+          takenPaths.add(next.path)
           if (result === "checks-failed") {
             stoppedAfterChecksFailed = next.path
             break
           }
-          if (result === "skipped") skipped.add(next.path)
         }
         if (taken.length === 0) {
-          options.terminal.write("No source files are due for a split.")
+          options.terminal.write(texts.empty)
           return 0
         }
         if (stoppedAfterChecksFailed !== null)
@@ -720,7 +732,7 @@ export async function runCommand(
             `Stopped after checks failed on ${stoppedAfterChecksFailed}.`,
           )
         else if (exhausted && taken.length < invocation.count)
-          options.terminal.write("No more source files are due.")
+          options.terminal.write(texts.exhausted)
         // One numbered entry per file: its result and path, then its message.
         options.terminal.write(
           taken
@@ -733,7 +745,7 @@ export async function runCommand(
         return 0
       }
       let call: SplitCall
-      // A `next` call names no file, so its rerun names the file it took.
+      // A call with a selector names no file, so its rerun names the file it took.
       let rerun = `pnpm ${commandText}`
       if (invocation.mode === "run") {
         call = {
@@ -742,10 +754,14 @@ export async function runCommand(
         }
       } else {
         let source: string
-        if (invocation.source === "next") {
-          const [next] = await listDueSplitFiles(context, settings.split)
+        if (typeof invocation.source === "string") {
+          const [next] = await listSplitFiles(
+            context,
+            invocation.source,
+            settings.split,
+          )
           if (next === undefined) {
-            options.terminal.write("No source files are due for a split.")
+            options.terminal.write(splitListTexts[invocation.source].empty)
             return 0
           }
           source = next.path

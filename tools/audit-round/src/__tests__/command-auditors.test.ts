@@ -404,8 +404,12 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["split", "run", "next", "1", "2"],
     ["split", "design", "next", "1"],
     ["split", "pick", "next"],
-    ["split", "-v", "print-next"],
-    ["split", "print-next", "-v"],
+    ["split", "-v", "print", "next"],
+    ["split", "print", "next", "-v"],
+    ["split", "print"],
+    ["split", "print", "blocked"],
+    ["split", "run", "next-blocked", "1", "2"],
+    ["split", "design", "next-blocked", "1"],
     ["split", "pick", "packages/missing/src/missing.ts"],
     ["split", "pick", "packages/missing/src/missing.ts", "0"],
     // --models names the designers of a design and --model one picker.
@@ -469,12 +473,12 @@ test("argument errors and help start no assistant processes", async (t) => {
   ]
   const splitForms = [
     "audit-round split run [options] <source>",
-    "audit-round split run [options] next [n]",
-    "audit-round split design [options] (<source> | next)",
-    "audit-round split pick [options] (<source> | next) <number>...",
-    "audit-round split try [options] (<source> | next) <number>",
-    "audit-round split apply [options] (<source> | next) <number>",
-    "audit-round split print-next [n]",
+    "audit-round split run [options] (next | next-blocked) [n]",
+    "audit-round split design [options] (<source> | next | next-blocked)",
+    "audit-round split pick [options] (<source> | next | next-blocked) <number>...",
+    "audit-round split try [options] (<source> | next | next-blocked) <number>",
+    "audit-round split apply [options] (<source> | next | next-blocked) <number>",
+    "audit-round split print (next | next-blocked) [n]",
   ]
   const rootForms = [
     "audit-round run [options] <stem>",
@@ -501,12 +505,12 @@ test("argument errors and help start no assistant processes", async (t) => {
   assert.doesNotMatch(helpFor("round-commits"), /<step-scope>|<stem>/)
   for (const form of [
     "split run <source>",
-    "split run next [n]",
-    "split design (<source> | next)",
-    "split pick (<source> | next) <number>...",
-    "split try (<source> | next) <number>",
-    "split apply (<source> | next) <number>",
-    "split print-next [n]",
+    "split run (next | next-blocked) [n]",
+    "split design (<source> | next | next-blocked)",
+    "split pick (<source> | next | next-blocked) <number>...",
+    "split try (<source> | next | next-blocked) <number>",
+    "split apply (<source> | next | next-blocked) <number>",
+    "split print (next | next-blocked) [n]",
   ])
     assert.ok(helpFor("split").includes(`  ${form}`))
   for (const name of ["<stem>", "<step-scope>", "<commits>"])

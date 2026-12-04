@@ -164,7 +164,8 @@ export type Invocation =
       readonly resume?: WorkerResume
     }
   | {
-      readonly kind: "split-print-next"
+      readonly kind: "split-print"
+      readonly selector: SplitSelector
       readonly count: number
     }
   | ({
@@ -190,18 +191,36 @@ export type Invocation =
           /** The `--model` picker, which replaces the settings picker. */
           readonly model?: AuditorEntry<SplitOption>
         }
-      | { readonly mode: "run-next"; readonly count: number }
+      | {
+          readonly mode: "run-next"
+          readonly selector: SplitSelector
+          readonly count: number
+        }
     ))
 
 /**
- * The `<source>` operand of a design, pick, try or apply: a path, or `next` for
- * the biggest due file. `split run next` takes a count and loops, so it keeps its
- * own mode.
+ * The words that stand in for a source path and take a file from a list:
+ * `next` from the due files and `next-blocked` from the files whose split
+ * record says blocked.
  */
-type SplitSourceOperand = "next" | { readonly path: string }
+const splitSelectors = ["next", "next-blocked"] as const
+
+export type SplitSelector = (typeof splitSelectors)[number]
+
+/** The selector a word names, or nothing when the word is a source path. */
+function splitSelector(value: string): SplitSelector | undefined {
+  return splitSelectors.find((word) => word === value)
+}
+
+/**
+ * The `<source>` operand of a design, pick, try or apply: a path, or a
+ * selector for the biggest file of its list. A `split run` with a selector
+ * takes a count and loops, so it keeps its own mode.
+ */
+type SplitSourceOperand = SplitSelector | { readonly path: string }
 
 function splitSourceOperand(value: string): SplitSourceOperand {
-  return value === "next" ? "next" : { path: value }
+  return splitSelector(value) ?? { path: value }
 }
 
 /** A design number as typed, which may carry the filename's leading zeros. */
@@ -336,7 +355,11 @@ const roundUsage = `[options]
 const commitRoundUsage = `[options] <commits>
        audit-round round-commits [options] [<commits>] ${planRepositoryPrefix}<commits>`
 
-type SplitFormName = "run" | "design" | "pick" | "try" | "apply" | "print-next"
+type SplitFormName = "run" | "design" | "pick" | "try" | "apply" | "print"
+
+/** How a form line writes the selector words, so the syntax shows them. */
+const selectorWords = splitSelectors.join(" | ")
+const sourceOperand = `(<source> | ${selectorWords})`
 
 /**
  * The split forms in help order. Each form's text appears in the `split`
@@ -355,22 +378,23 @@ Changes code and commits when moves pass checks.`,
   },
   {
     name: "run",
-    operands: "next [n]",
-    text: `Take the n biggest due files one by one (default 1) and run the whole
-split on each. Changes code and commits as splits succeed. Stops on
-checks-failed or a failed session. Ends with one line per file taken, or
-with that split's failure lines after a failed session.`,
+    operands: `(${selectorWords}) [n]`,
+    text: `Take the n biggest due files one by one (default 1), or with
+next-blocked the n biggest blocked files, and run the whole split on
+each. Changes code and commits as splits succeed. Takes no file twice.
+Stops on checks-failed or a failed session. Ends with one line per file
+taken, or with that split's failure lines after a failed session.`,
   },
   {
     name: "design",
-    operands: "(<source> | next)",
+    operands: sourceOperand,
     text: `Run the designers and save each design under the source's next number.
 Prints the design paths and the pick command. Changes no code.
 --models names this call's designers in place of split.designers.`,
   },
   {
     name: "pick",
-    operands: "(<source> | next) <number>...",
+    operands: `${sourceOperand} <number>...`,
     text: `Compare the saved designs of <source> that have these numbers. Each
 source numbers its own designs from 1. A number comes from the design's
 filename, plan-evidence/splits/<source>/design-<number>.<tag>.md. Prints
@@ -383,7 +407,7 @@ out, and split try does it alone. Changes no code and writes no record.
   },
   {
     name: "try",
-    operands: "(<source> | next) <number>",
+    operands: `${sourceOperand} <number>`,
     text: `Try the saved design of <source> that has this number with the move
 tool, without starting an assistant. Ends with clean when the tool
 accepts the moves, refused with the tool's reason, or changed when the
@@ -393,25 +417,24 @@ prints no split result.`,
   },
   {
     name: "apply",
-    operands: "(<source> | next) <number>",
+    operands: `${sourceOperand} <number>`,
     text: `Carry out the saved design of <source> that has this number without
 starting an assistant. A design with moves changes code and commits
 when the moves pass the checks. A no-split design changes no code and
-records its fine or needs-plan result for the file.`,
+records its fine or blocked result for the file.`,
   },
   {
-    name: "print-next",
-    operands: "[n]",
+    name: "print",
+    operands: `(${selectorWords}) [n]`,
     text: `Print the n biggest due files with their line counts (default 1), or
-report that none is due. Starts no session and writes nothing.`,
+with next-blocked the n biggest blocked files, or report that the list
+holds none. Starts no session and writes nothing.`,
   },
 ]
 
-/** A form's usage after its name. Only print-next takes no option. */
+/** A form's usage after its name. Only print takes no option. */
 function splitFormOperands(form: (typeof splitForms)[number]): string {
-  return form.name === "print-next"
-    ? form.operands
-    : `[options] ${form.operands}`
+  return form.name === "print" ? form.operands : `[options] ${form.operands}`
 }
 
 /** Usage lines for one command. Commander prints the prefix before the first. */
@@ -444,8 +467,9 @@ Selections (--models <selections>, --model <selection>):
 /** What `<source>` names. The overview and each form that takes one print it. */
 const splitSourceText = `  <source> is a path relative to the Repo Edu root, inside a package under
   apps/, packages/ or tools/. The word next in its place takes the biggest
-  due file. A design, pick or try writes no record, so that file stays due
-  and a later call with next takes it again.`
+  due file. The word next-blocked takes the biggest blocked file. A design,
+  pick or try writes no record, so that file keeps its place and a later
+  call with the same word takes it again.`
 
 const splitSourceHelp = `
 Source:
@@ -477,8 +501,9 @@ Results:
   made           The split passed pnpm check and pnpm test <package> and
                  was committed.
   fine           No split: the file should stay whole.
-  needs-plan     No split: the file needs a plan, or the move tool refused
-                 the moves.
+  blocked        No split: moves of whole statements cannot divide the file
+                 as it stands, or the move tool refused the moves. The
+                 message says what stands in the way.
   skipped        No split: the source changed since it was designed, or a
                  file the split would write has uncommitted changes.
   checks-failed  No split: pnpm check or pnpm test <package> failed and the
@@ -491,19 +516,23 @@ Due files and records:
   by at least split.growthBound lines since its recorded count. Both
   settings live in tools/audit-round/settings.json.
 
-  split run and split apply calls ending as made, fine, needs-plan or
+  A source file is blocked while its record says blocked, whatever its
+  size. next-blocked takes the biggest blocked file by its current line
+  count. A blocked file that has grown enough is due as well.
+
+  split run and split apply calls ending as made, fine, blocked or
   checks-failed write the result, line count and message to
   plan-evidence/splits/records.json. split design, split pick and split
   try write no record, and neither does a call ending as skipped or a
   failed session.
 
 Notes:
-  Run one split run next call at a time: two calls at once take the same
-  due files and repeat each other's work.
+  Run one split run next or next-blocked call at a time: two calls at once
+  take the same files and repeat each other's work.
 
-  split run <source> and split run next always make fresh designs, even
-  when saved designs for the file exist. Use split apply with a saved
-  design's number to carry out one of them.`
+  split run <source> and split run with next or next-blocked
+  always make fresh designs, even when saved designs for the file exist.
+  Use split apply with a saved design's number to carry out one of them.`
 
 function withAuditorOptions(command: Command): Command {
   return command
@@ -1021,13 +1050,20 @@ Examples (from either checkout):
     .option(...verbose)
     .action(
       (source: string, n: string | undefined, flags: { verbose?: boolean }) => {
-        if (source === "next") {
+        const selector = splitSelector(source)
+        if (selector !== undefined) {
           const count = n === undefined ? 1 : positiveInteger(n, "file count")
-          invocation = { kind: "split", mode: "run-next", count, ...flags }
+          invocation = {
+            kind: "split",
+            mode: "run-next",
+            selector,
+            count,
+            ...flags,
+          }
         } else {
           if (n !== undefined)
             throw new InvalidArgumentError(
-              "split run takes one source path, or next with an optional count.",
+              "split run takes one source path, or next or next-blocked with an optional count.",
             )
           invocation = { kind: "split", mode: "run", path: source, ...flags }
         }
@@ -1096,11 +1132,17 @@ Examples (from either checkout):
           }
         },
       )
-  splitForm("print-next")
+  splitForm("print")
+    .argument("<selector>")
     .argument("[n]")
-    .action((n: string | undefined) => {
+    .action((word: string, n: string | undefined) => {
+      const selector = splitSelector(word)
+      if (selector === undefined)
+        throw new InvalidArgumentError(
+          "split print takes next or next-blocked, with an optional count.",
+        )
       const count = n === undefined ? 1 : positiveInteger(n, "file count")
-      invocation = { kind: "split-print-next", count }
+      invocation = { kind: "split-print", selector, count }
     })
   command
     .command("plan")

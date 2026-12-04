@@ -31,7 +31,7 @@ export function moveDesign(responsibility = "Holds b.") {
   }
 }
 
-export function noSplitDesign(result: "fine" | "needs-plan") {
+export function noSplitDesign(result: "fine" | "blocked") {
   return {
     area: "pkg-demo",
     kind: "no-split" as const,

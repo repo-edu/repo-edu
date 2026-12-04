@@ -140,7 +140,7 @@ Size: 1 lines
 
 function noSplitText(
   hash: string,
-  result: "fine" | "needs-plan",
+  result: "fine" | "blocked",
   by: "designer" | "picker" = "designer",
   notPicked: readonly number[] = [],
 ): string {
@@ -468,7 +468,7 @@ test("a pick of a no-split design names it and writes no record, unanimous no-sp
   )
 })
 
-test("a pick tries no design, so a refused list shows only when it is carried out and then needs a plan", async (t) => {
+test("a pick tries no design, so a refused list shows only when it is carried out and then ends as blocked", async (t) => {
   const f = await fixture(t)
   f.deps.attempt = async (list) => {
     f.trials.push(list.moves[0].responsibility)
@@ -482,9 +482,9 @@ test("a pick tries no design, so a refused list shows only when it is carried ou
   )
   assert.deepEqual(f.trials, [])
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {})
-  // Carrying it out tries it once, writes no file and records that it needs a plan.
+  // Carrying it out tries it once, writes no file and records the file as blocked.
   assert.deepEqual(await f.apply(1), {
-    result: "needs-plan",
+    result: "blocked",
     message: "target spans an import",
   })
   assert.deepEqual(f.trials, ["Holds b."])
@@ -492,7 +492,7 @@ test("a pick tries no design, so a refused list shows only when it is carried ou
   assert.equal(await git(f.context.repoEduRoot, "status", "--porcelain"), "")
   assert.equal(
     (await readSplitRecords(f.context.evidenceRoot))[source]?.result,
-    "needs-plan",
+    "blocked",
   )
   // The picker's own no-split result ends split run without a trial.
   const selection = sessions([moveDesign(), noSplitDesign("fine")])
@@ -510,16 +510,16 @@ test("a pick tries no design, so a refused list shows only when it is carried ou
           status: "finished",
           sessionId: "completed-session",
           writer: picker,
-          pick: picked(null, noSplitDesign("needs-plan")),
+          pick: picked(null, noSplitDesign("blocked")),
         }
       },
     },
   })
-  assert.equal(res.result, "needs-plan")
+  assert.equal(res.result, "blocked")
   assert.deepEqual(f.trials, ["Holds b."])
   assert.equal(
     await readFile(f.designFile("05", "otx"), "utf8"),
-    noSplitText(f.hash, "needs-plan", "picker", [3, 4]),
+    noSplitText(f.hash, "blocked", "picker", [3, 4]),
   )
   assert.match(
     await readFile(join(f.folder, "pick-02.otx.md"), "utf8"),

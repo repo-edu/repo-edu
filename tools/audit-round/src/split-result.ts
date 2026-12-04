@@ -4,7 +4,7 @@ export type SplitResultWord =
   | "designs-saved"
   | "designed"
   | "fine"
-  | "needs-plan"
+  | "blocked"
   | "skipped"
   | "checks-failed"
 

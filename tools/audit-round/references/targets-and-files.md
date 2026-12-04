@@ -198,7 +198,7 @@ gives the number of any new design from the picker. `designs.json` records each 
 designer's position and density. The runner replaces this record by rename so an interrupted write
 preserves earlier entries. `plan-evidence/splits/records.json`, which `splitRecordsPath` names, sits
 beside the source folders and holds one split record per judged source path, sorted by path. Each
-entry keeps `result` (`made`, `fine`, `needs-plan` or `checks-failed`), `lines` and `message`, the
+entry keeps `result` (`made`, `fine`, `blocked` or `checks-failed`), `lines` and `message`, the
 same message the call's split result gives. Every split call that ends with one
 of those four results updates the file under the split lock and replaces it by rename; `made`
 records the committed source and each move target at their post-check on-disk line counts.
@@ -446,8 +446,8 @@ moments, so every round file is in Git within one command of being written:
 
 - Every command that may write a round file commits once it ends, after its run files close and
   whatever its outcome: the run, `round`, `round-commits`, `implement`, `close`, `mark`, `settle`,
-  `disprove` and `split` forms other than `print-next`. The other commands, including
-  `split print-next`, write nothing there, so a hand-run session's file waits for the next of these.
+  `disprove` and `split` forms other than `print`. The other commands, including
+  `split print`, write nothing there, so a hand-run session's file waits for the next of these.
 - Before each ruling wait, the shared wait commits too, because a further open decision replaces
   the ruling in the same file and the commit keeps every version.
 

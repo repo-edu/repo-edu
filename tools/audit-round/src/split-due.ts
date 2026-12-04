@@ -1,9 +1,11 @@
 import { readSourceInventory } from "../../architecture-check/src/inventory.js"
+import type { SplitSelector } from "./command-grammar.js"
 import type { ExecutionContext } from "./context.js"
 import { countSourceLines } from "./split.js"
 import { readSplitRecords, type SplitRecord } from "./split-records.js"
 
-export type DueSplitFile = {
+/** One file a selector can take, with its current line count. */
+export type ListedSplitFile = {
   readonly path: string
   readonly lines: number
 }
@@ -12,6 +14,8 @@ export type SplitDueBounds = {
   readonly lineFloor: number
   readonly growthBound: number
 }
+
+type ListContext = Pick<ExecutionContext, "repoEduRoot" | "evidenceRoot">
 
 /**
  * A source file is due when it is longer than `lineFloor` and either has no
@@ -28,34 +32,93 @@ export function isDueForSplit(
   return lines >= record.lines + bounds.growthBound
 }
 
+/** Order a list as its selector takes it: biggest first, tie-broken by path. */
+function biggestFirst(files: ListedSplitFile[]): ListedSplitFile[] {
+  return files.sort(
+    (left, right) =>
+      right.lines - left.lines ||
+      (left.path < right.path ? -1 : left.path > right.path ? 1 : 0),
+  )
+}
+
 /**
  * List the due files from the architecture check's source inventory, biggest
  * first and tie-broken by path. Paths in `exclude` are skipped without reading.
  */
 export async function listDueSplitFiles(
-  context: Pick<ExecutionContext, "repoEduRoot" | "evidenceRoot">,
+  context: ListContext,
   bounds: SplitDueBounds,
   exclude?: ReadonlySet<string>,
-): Promise<DueSplitFile[]> {
+): Promise<ListedSplitFile[]> {
   const inventory = readSourceInventory(context.repoEduRoot)
   const records = await readSplitRecords(context.evidenceRoot)
-  const due: DueSplitFile[] = []
+  const due: ListedSplitFile[] = []
   for (const path of inventory.files) {
     if (exclude?.has(path)) continue
     const lines = await countSourceLines(context.repoEduRoot, path)
     if (isDueForSplit(lines, records[path], bounds)) due.push({ path, lines })
   }
-  due.sort(
-    (left, right) =>
-      right.lines - left.lines ||
-      (left.path < right.path ? -1 : left.path > right.path ? 1 : 0),
-  )
-  return due
+  return biggestFirst(due)
 }
 
-/** Format due files for `split print-next`, or report that none is due. */
-export function formatDueSplitFiles(files: readonly DueSplitFile[]): string {
-  if (files.length === 0) return "No source files are due for a split."
+/**
+ * List the files whose split record says blocked, biggest first by their
+ * current line count and tie-broken by path. The record alone decides, so the
+ * due bounds play no part. A recorded file that no longer exists is left out.
+ * Paths in `exclude` are skipped without reading.
+ */
+export async function listBlockedSplitFiles(
+  context: ListContext,
+  exclude?: ReadonlySet<string>,
+): Promise<ListedSplitFile[]> {
+  const records = await readSplitRecords(context.evidenceRoot)
+  const blocked: ListedSplitFile[] = []
+  for (const [path, record] of Object.entries(records)) {
+    if (record.result !== "blocked" || exclude?.has(path)) continue
+    try {
+      blocked.push({
+        path,
+        lines: await countSourceLines(context.repoEduRoot, path),
+      })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    }
+  }
+  return biggestFirst(blocked)
+}
+
+/** The files a selector word takes, in the order it takes them. */
+export function listSplitFiles(
+  context: ListContext,
+  selector: SplitSelector,
+  bounds: SplitDueBounds,
+  exclude?: ReadonlySet<string>,
+): Promise<ListedSplitFile[]> {
+  return selector === "next"
+    ? listDueSplitFiles(context, bounds, exclude)
+    : listBlockedSplitFiles(context, exclude)
+}
+
+/** What a call says when its selector's list holds no file or no further file. */
+export const splitListTexts: Readonly<
+  Record<SplitSelector, { readonly empty: string; readonly exhausted: string }>
+> = {
+  next: {
+    empty: "No source files are due for a split.",
+    exhausted: "No more source files are due.",
+  },
+  "next-blocked": {
+    empty: "No source files are blocked.",
+    exhausted: "No more source files are blocked.",
+  },
+}
+
+/** Format a selector's files for `split print`, or report that it has none. */
+export function formatSplitFiles(
+  files: readonly ListedSplitFile[],
+  selector: SplitSelector,
+): string {
+  if (files.length === 0) return splitListTexts[selector].empty
   const pathWidth = Math.max(...files.map((file) => file.path.length))
   const lineWidth = Math.max(...files.map((file) => String(file.lines).length))
   return files
