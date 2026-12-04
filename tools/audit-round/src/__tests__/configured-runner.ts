@@ -1,13 +1,13 @@
 import { type CloseInput, runClose as runCloseCore } from "../close.js"
 import { runCommand as runCommandCore } from "../command.js"
 import {
-  closeRun as closeRunCore,
-  roundRun as roundRunCore,
-} from "../output.js"
-import {
   capabilityTag as capabilityTagCore,
   type RunEntry,
 } from "../output-format.js"
+import {
+  closeRun as closeRunCore,
+  roundRun as roundRunCore,
+} from "../output-runs.js"
 import {
   type Assistant,
   type AuditorOverride,
@@ -30,6 +30,7 @@ import fixture from "./fixtures/settings.json" with { type: "json" }
 export * from "../command.js"
 export * from "../output.js"
 export * from "../output-format.js"
+export { closeStamps, type RoundDocuments } from "../output-runs.js"
 export * from "../phase.js"
 export * from "../round-paths.js"
 

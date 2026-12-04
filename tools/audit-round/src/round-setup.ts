@@ -1,6 +1,6 @@
 import type { WatchGrade } from "./glance.js"
 import type { OpenDeferral } from "./open-deferrals.js"
-import type { RoundDocuments } from "./output.js"
+import type { RoundDocuments } from "./output-runs.js"
 import {
   type Assistant,
   type AuditorOverride,

@@ -4,7 +4,7 @@ import { basename, join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
 import { resolveTargets } from "../default-target.js"
-import { roundRun as buildRoundRun } from "../output.js"
+import { roundRun as buildRoundRun } from "../output-runs.js"
 import { RunClock } from "../run-clock.js"
 import {
   commitTargetRequest,

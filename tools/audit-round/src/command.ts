@@ -67,15 +67,9 @@ import {
 } from "./lifecycle.js"
 import { modelsReport } from "./models.js"
 import { type OpenDeferral, openDeferrals } from "./open-deferrals.js"
-import {
-  closeRun,
-  closeStamps,
-  type OutputOptions,
-  RoundOutput,
-  type Run,
-  roundRun,
-} from "./output.js"
+import { type OutputOptions, RoundOutput, type Run } from "./output.js"
 import { elapsedText } from "./output-format.js"
+import { closeRun, closeStamps, roundRun } from "./output-runs.js"
 import type { Pager } from "./pager.js"
 import {
   type Assistant,
