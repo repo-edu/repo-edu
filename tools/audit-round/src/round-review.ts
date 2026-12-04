@@ -1,0 +1,365 @@
+import { errorMessage } from "./feedback.js"
+import type {
+  DeferralScope,
+  FinishedReport,
+  Phase,
+  PhaseFailure,
+  PhaseRun,
+  ReportPhase,
+  RoundDependencies,
+  RoundPhases,
+} from "./phase.js"
+import type { AuditScope, FindingIdentity } from "./report.js"
+import {
+  type FindingRebuttal,
+  type PanelVet,
+  type RoundAccount,
+  type RoundData,
+  type RoundFinding,
+  reviewedRoundFindings,
+} from "./round-data.js"
+import { recordWinners, rulerFindings } from "./round-rulings.js"
+import {
+  type FailedRound,
+  type PanelRun,
+  phaseContext,
+  type RoundInput,
+  storedAccount,
+} from "./round-setup.js"
+import {
+  commitAuditGroups,
+  parseStepScope,
+  planPhase,
+  reportTarget,
+} from "./target.js"
+
+/** The tier the audit report gave one of its findings. */
+function auditTier(
+  findings: readonly FindingIdentity[],
+  number: number,
+): RoundFinding["tier"] {
+  const finding = findings.find((candidate) => candidate.number === number)
+  if (finding === undefined)
+    throw new Error(`The ruler was given no audit report finding ${number}`)
+  return finding.tier
+}
+
+/** Restore winners once the reports and reviews they judged have been retained. */
+function restoreWinners(
+  account: RoundAccount,
+  saved: readonly RoundFinding[],
+  namedBy: "ruler" | "user",
+): RoundAccount {
+  const rulings = new Map(saved.map(({ number, ruling }) => [number, ruling]))
+  return {
+    ...account,
+    findings: account.findings.map((finding) => {
+      const ruling = rulings.get(finding.number)
+      return ruling?.namedBy === namedBy ? { ...finding, ruling } : finding
+    }),
+  }
+}
+
+/** One report phase may fail before its session can start. */
+async function reportPhase<P extends ReportPhase>(
+  invoke: () => Promise<PhaseFailure | FinishedReport<P>>,
+): Promise<PhaseFailure | FinishedReport<P>> {
+  try {
+    return await invoke()
+  } catch (error) {
+    return {
+      status: "failed",
+      sessionId: null,
+      reason: errorMessage(error),
+    }
+  }
+}
+
+/** Resolve the repository set and heads before the audit session starts. */
+async function auditScope(
+  input: RoundInput,
+  dependencies: Pick<RoundDependencies, "readHead" | "readSteps">,
+): Promise<AuditScope> {
+  const target = reportTarget(input)
+  if ("groups" in input) {
+    return {
+      target,
+      planPhase: null,
+      heads: (["plan", "repo-edu"] as const).flatMap((repository) => {
+        const group = input.groups.find(
+          (group) => group.repository === repository,
+        )
+        return group === undefined
+          ? []
+          : [{ repository, head: group.startingHead }]
+      }),
+    }
+  }
+  if (input.roundKind === "planning") {
+    return {
+      target,
+      planPhase: planPhase(input.plan),
+      heads: [
+        {
+          repository: "plan",
+          head: await dependencies.readHead(input.planRoot),
+        },
+      ],
+    }
+  }
+  const scope = parseStepScope(input.scope)
+  const steps = await dependencies.readSteps(input.plan)
+  if (!scope.ok || scope.last > steps.length)
+    throw new Error(
+      `Step scope ${input.scope} is outside the plan's ${steps.length} listed steps`,
+    )
+  const selected = new Set(
+    steps
+      .slice(scope.first - 1, scope.last)
+      .flatMap((step) => step.repositories),
+  )
+  if (input.deferrals?.length) selected.add("repo-edu")
+  const heads = await Promise.all(
+    (["plan", "repo-edu"] as const)
+      .filter((repository) => selected.has(repository))
+      .map(async (repository) => ({
+        repository,
+        head: await dependencies.readHead(
+          repository === "plan" ? input.planRoot : input.repoEduRoot,
+        ),
+      })),
+  )
+  return { target, planPhase: null, heads }
+}
+
+function findingIdentities(account: RoundAccount): readonly FindingIdentity[] {
+  return account.findings.flatMap(({ number, tier }) =>
+    number === null ? [] : [{ number, tier }],
+  )
+}
+
+function storedVet(stored: RoundData, tag: string): PanelVet {
+  return {
+    vet: tag,
+    reviews: stored.findings.flatMap(({ number, tier, reviews }) => {
+      const saved = reviews.find(({ vet }) => vet === tag)
+      if (number === null || saved === undefined) return []
+      const { verdict, revisedTier } = saved
+      return [
+        {
+          number,
+          tier,
+          verdict,
+          ...(revisedTier === undefined ? {} : { revisedTier }),
+        },
+      ]
+    }),
+  }
+}
+
+function storedRebuttals(stored: RoundData): readonly FindingRebuttal[] {
+  return stored.findings.flatMap(({ number, tier, reviews }) =>
+    number === null
+      ? []
+      : reviews.flatMap(({ vet, answer }) =>
+          answer === null ? [] : [{ number, tier, vet, answer }],
+        ),
+  )
+}
+
+export type Review = {
+  readonly account: RoundAccount
+  /** The vet, rebuttal and ruler reports the fix reads after the audit report. */
+  readonly twins: readonly string[]
+}
+
+/** Run the report phases, reusing only admitted results whose files and inputs still stand. */
+export async function reviewRound(
+  input: RoundInput,
+  phases: RoundPhases,
+  panel: readonly PanelRun[],
+  dependencies: RoundDependencies,
+): Promise<Review | FailedRound> {
+  const context = phaseContext(input)
+  const { report, rebut, ruler } = input.documents
+  const stored = input.stored
+  let account: RoundAccount = { settling: "", judgedRepos: [], findings: [] }
+  const stopped = (
+    phase: Phase,
+    run: PhaseRun,
+    failure: PhaseFailure,
+  ): FailedRound => ({
+    ...failure,
+    phase,
+    ...run,
+    ...context,
+    commits: [],
+    account,
+  })
+  const deferralScope: readonly DeferralScope[] =
+    input.deferrals === undefined ? [] : [{ deferrals: input.deferrals }]
+  if (stored?.reports !== undefined) {
+    account = {
+      ...storedAccount(stored),
+      findings: reviewedRoundFindings(stored.findings),
+    }
+  } else {
+    const audited = await reportPhase<"audit">(async () =>
+      dependencies.runPhase.audit({
+        phase: "audit",
+        ...phases.audit,
+        ...context,
+        reportScope: await auditScope(input, dependencies),
+        arguments:
+          "groups" in input
+            ? [report, ...commitAuditGroups(input)]
+            : input.roundKind === "planning"
+              ? [report, input.plan, ...deferralScope]
+              : [report, input.plan, input.scope, ...deferralScope],
+        sessionId: null,
+      }),
+    )
+    if (audited.status === "failed")
+      return stopped("audit", phases.audit, audited)
+    account = {
+      settling: audited.report.settling,
+      judgedRepos: audited.report.judgedRepos,
+      findings: reviewedRoundFindings(audited.report.findings),
+    }
+  }
+  account = {
+    ...account,
+    reports: { audit: true, vets: [], rebut: false, rule: false },
+  }
+  const findings = findingIdentities(account)
+  if (findings.length === 0) return { account, twins: [] }
+
+  const keptVets = stored?.reports?.vets ?? []
+  const vetted = await Promise.all(
+    panel.map(async (vet) => {
+      const kept =
+        stored !== undefined &&
+        keptVets.includes(vet.tag) &&
+        (await dependencies.fileExists(vet.report))
+      const result = kept
+        ? storedVet(stored, vet.tag)
+        : await reportPhase<"vet">(() =>
+            dependencies.runPhase.vet({
+              phase: "vet",
+              ...vet.run,
+              ...context,
+              findings,
+              arguments: [report, vet.report],
+              sessionId: null,
+            }),
+          )
+      return { vet, kept, result }
+    }),
+  )
+  const vets = vetted.flatMap(({ vet, result }) =>
+    "reviews" in result ? [{ vet: vet.tag, reviews: result.reviews }] : [],
+  )
+  const savedVets = {
+    audit: true as const,
+    vets: vets.map(({ vet }) => vet),
+    rebut: false,
+    rule: false,
+  }
+  account = {
+    ...account,
+    reports: savedVets,
+    findings: reviewedRoundFindings(account.findings, vets),
+  }
+  for (const { vet, result } of vetted)
+    if ("status" in result && result.status === "failed")
+      return stopped("vet", vet.run, result)
+
+  const twins = panel.map((vet) => vet.report)
+  if (
+    vets.every(({ reviews }) =>
+      reviews.every(({ verdict }) => verdict === "accept"),
+    )
+  )
+    return { account, twins }
+
+  const keptPanel =
+    keptVets.length === panel.length && vetted.every(({ kept }) => kept)
+  const keptRebut =
+    stored?.reports?.rebut === true &&
+    keptPanel &&
+    (await dependencies.fileExists(rebut))
+  const rebutted = keptRebut
+    ? { answers: storedRebuttals(stored) }
+    : await reportPhase<"rebut">(() =>
+        dependencies.runPhase.rebut({
+          phase: "rebut",
+          ...phases.rebut,
+          ...context,
+          findings,
+          reviews: vets,
+          arguments: [report, ...twins, rebut],
+          sessionId: null,
+        }),
+      )
+  if ("status" in rebutted && rebutted.status === "failed")
+    return stopped("rebut", phases.rebut, rebutted)
+  const savedRebut = { ...savedVets, rebut: true }
+  account = {
+    ...account,
+    reports: savedRebut,
+    findings: reviewedRoundFindings(account.findings, vets, rebutted.answers),
+  }
+  twins.push(rebut)
+
+  const given = rulerFindings(account).map((number) => ({
+    finding: number,
+    tier: auditTier(findings, number),
+  }))
+  if (given.length > 0) {
+    const keptRuler =
+      keptRebut &&
+      stored?.reports?.rule === true &&
+      (await dependencies.fileExists(ruler))
+    if (keptRuler) {
+      account = restoreWinners(account, stored.findings, "ruler")
+    } else {
+      const ruled = await reportPhase<"rule">(() =>
+        dependencies.runPhase.rule({
+          phase: "rule",
+          ...phases.rule,
+          ...context,
+          arguments: [report, ...twins, ruler, { findings: given }],
+          panel: panel.map(({ tag }) => tag),
+          sessionId: null,
+        }),
+      )
+      if (ruled.status === "failed") return stopped("rule", phases.rule, ruled)
+      const choices = new Set(
+        ruled.reading.winners.flatMap(({ number, choice }) =>
+          choice === null ? [] : [number],
+        ),
+      )
+      account = recordWinners(
+        account,
+        ruled.reading.winners.map(({ number, winner, reason }) => ({
+          finding: number,
+          winner,
+          reason,
+        })),
+        "ruler",
+        choices,
+      )
+    }
+    account = {
+      ...account,
+      reports: { ...savedRebut, rule: true },
+    }
+    twins.push(ruler)
+  }
+  return {
+    account: keptRebut
+      ? restoreWinners(account, stored.findings, "user")
+      : account,
+    twins,
+  }
+}

@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises"
 import { basename, join } from "node:path"
 import { format } from "date-fns"
+import type { CloseResult } from "./close.js"
 import type { RoundDataRoots } from "./context.js"
 import type {
   Feedback,
@@ -46,12 +47,6 @@ import {
 } from "./phase.js"
 import { recoveryCommand } from "./requests.js"
 import {
-  type CloseResult,
-  continuedSetup,
-  type RoundResult,
-  type RoundSetup,
-} from "./round.js"
-import {
   type ModelTokenUsage,
   type RoundAccount,
   type RoundData,
@@ -72,6 +67,11 @@ import {
   stepScopeText,
   targetLabel,
 } from "./round-paths.js"
+import {
+  continuedSetup,
+  type RoundResult,
+  type RoundSetup,
+} from "./round-setup.js"
 import {
   type RulingInput,
   rulingAnswerText,

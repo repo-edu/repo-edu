@@ -10,6 +10,7 @@ import {
   runAssistantPhase,
 } from "./assistant.js"
 import { completeClean } from "./clean.js"
+import { type CloseResult, runClose } from "./close.js"
 import {
   type Invocation,
   type LineRange,
@@ -99,12 +100,7 @@ import {
 } from "./queue.js"
 import { replayReport } from "./replay.js"
 import { recoveryCommand } from "./requests.js"
-import {
-  type CloseResult,
-  type RoundResult,
-  runClose,
-  runRound,
-} from "./round.js"
+import { runRound } from "./round.js"
 import {
   type DisprovedFinding,
   findingRevision,
@@ -123,6 +119,7 @@ import {
   roundSubject,
   targetLabel,
 } from "./round-paths.js"
+import type { RoundResult } from "./round-setup.js"
 import {
   answerFormText,
   listenForRuling,

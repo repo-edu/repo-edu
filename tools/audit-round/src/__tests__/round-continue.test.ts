@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { PhaseInput, RulingRequest } from "../phase.js"
-import { continuedSetup } from "../round.js"
 import type {
   ImplementationRoundData,
   LandedCommit,
@@ -9,6 +8,7 @@ import type {
   RoundAccount,
   RoundFinding,
 } from "../round-data.js"
+import { continuedSetup } from "../round-setup.js"
 import type { RulingInput, RulingQuestion } from "../ruling-wait.js"
 import { releases } from "./configured-runner.js"
 import {

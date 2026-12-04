@@ -1,3 +1,4 @@
+import { type CloseInput, runClose as runCloseCore } from "../close.js"
 import { runCommand as runCommandCore } from "../command.js"
 import {
   closeRun as closeRunCore,
@@ -20,12 +21,8 @@ import {
   roundPhases as roundPhasesCore,
   watchPhase,
 } from "../phase.js"
-import {
-  type CloseInput,
-  type RoundInput,
-  runClose as runCloseCore,
-  runRound as runRoundCore,
-} from "../round.js"
+import { runRound as runRoundCore } from "../round.js"
+import type { RoundInput } from "../round-setup.js"
 import { settingsSchema } from "../settings.js"
 import type { RoundKind } from "../target.js"
 import fixture from "./fixtures/settings.json" with { type: "json" }

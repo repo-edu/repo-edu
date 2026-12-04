@@ -1,16 +1,16 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { panelPhases, type RulingRequest } from "../phase.js"
-import {
-  openSeriousFindings,
-  rulerFindings,
-  seriousFindings,
-} from "../round.js"
 import type {
   ReportFinding,
   RoundAccount,
   RoundFindingReview,
 } from "../round-data.js"
+import {
+  openSeriousFindings,
+  rulerFindings,
+  seriousFindings,
+} from "../round-rulings.js"
 import type { RulingInput, RulingQuestion } from "../ruling-wait.js"
 import { pinnedCoder, releases } from "./configured-runner.js"
 import {
