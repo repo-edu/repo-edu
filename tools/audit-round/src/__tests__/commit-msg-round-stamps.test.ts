@@ -1,0 +1,173 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { stampCommitMessage } from "../commit-msg.js"
+import {
+  areaKinds,
+  codeFinding,
+  message,
+  planFinding,
+  stamp,
+} from "./commit-msg-fixture.js"
+
+test("round stamps compose with the derived sequence and retain every finding", () => {
+  const stamps = {
+    auditor: "otx",
+    phases:
+      "audit, rebut: gpt-6-astra xhigh\nvet: claude-fable-5-1 high\nfix: gpt-6-astra high",
+    series: null,
+  }
+  assert.equal(
+    stampCommitMessage(
+      message(
+        "example/impl-audit-1 o growth-none clean fix(x): s",
+        codeFinding,
+      ),
+      "repo-edu",
+      stamps,
+      areaKinds,
+    ),
+    message(
+      "example/impl-audit-1 otx growth-none c1 fix(x): s",
+      codeFinding,
+      stamps.phases,
+    ),
+  )
+  assert.equal(
+    stampCommitMessage("example/plan-audit o: s\n", "plan", stamps, areaKinds),
+    message("example/plan-audit otx clean: s", "", stamps.phases),
+  )
+  assert.equal(
+    stampCommitMessage(
+      `example/impl-audit-2 a growth-none docs(x): s\n\n${planFinding}\n`,
+      "plan",
+      { ...stamps, auditor: "ath" },
+      areaKinds,
+    ),
+    message(
+      "example/impl-audit-2 ath growth-none c1 docs(x): s",
+      planFinding,
+      stamps.phases,
+    ),
+  )
+  assert.equal(
+    stampCommitMessage(
+      message("commit-804833/commit-audit a growth-low fix(x): s", codeFinding),
+      "repo-edu",
+      stamps,
+      areaKinds,
+    ),
+    message(
+      "commit-804833/commit-audit otx growth-low c1 fix(x): s",
+      codeFinding,
+      stamps.phases,
+    ),
+  )
+  const step = message(
+    "example/impl-3 obm feat(x): s",
+    "",
+    "gpt medium\nImplementation took 5 min.",
+  )
+  assert.equal(
+    stampCommitMessage(
+      step,
+      "repo-edu",
+      { auditor: "otx", phases: null, series: null },
+      areaKinds,
+    ),
+    step,
+  )
+  assert.throws(
+    () =>
+      stampCommitMessage(
+        step.replace("gpt medium", "gpt high"),
+        "repo-edu",
+        { auditor: "otx", phases: null, series: null },
+        areaKinds,
+      ),
+    /disagree/,
+  )
+  for (const repository of ["repo-edu", "plan"] as const)
+    assert.throws(
+      () =>
+        stamp(
+          message("example/impl-3 obm feat(x): s", "", "gpt medium"),
+          repository,
+        ),
+      /implementation time/,
+    )
+})
+
+test("a commit round's label opens every record its fix lands, in place of any form the fix wrote", () => {
+  const stamps = {
+    auditor: "otx",
+    phases: "audit, rebut: gpt-6-astra xhigh\nfix: gpt-6-astra high",
+    series: "commit-83bde0+3095d1",
+  }
+  for (const repository of ["repo-edu", "plan"] as const) {
+    const finding = repository === "repo-edu" ? codeFinding : planFinding
+    const expected = message(
+      "commit-83bde0+3095d1/commit-audit otx growth-none c1 docs(x): s",
+      finding,
+      stamps.phases,
+    )
+    for (const subject of [
+      "a growth-none docs(x): s",
+      "commit-804833/commit-audit a growth-none docs(x): s",
+      "example/impl-audit-1 a growth-none docs(x): s",
+    ]) {
+      const stamped = stampCommitMessage(
+        message(subject, finding),
+        repository,
+        stamps,
+        areaKinds,
+      )
+      assert.equal(stamped, expected)
+      assert.equal(
+        stampCommitMessage(stamped, repository, stamps, areaKinds),
+        expected,
+      )
+    }
+  }
+  assert.throws(
+    () =>
+      stampCommitMessage(
+        message("a growth-none docs(x): s"),
+        "repo-edu",
+        stamps,
+        areaKinds,
+      ),
+    /graded/,
+  )
+})
+
+test("round stamps replace the whole opening model record and time line without changing on a second stamp", () => {
+  const stamps = {
+    auditor: "ath",
+    phases:
+      "audit: claude-fable-5-1 high\nvet, fix: gpt-6-astra high\nAudit and vet took 7 min.",
+    series: null,
+  }
+  const previous =
+    "audit: claude-fable-5-1 medium\nvet, fix: gpt-6-astra medium\nAudit and vet took 9 min."
+  for (const repository of ["repo-edu", "plan"] as const) {
+    const finding = repository === "repo-edu" ? codeFinding : planFinding
+    for (const body of [
+      "",
+      `${finding}\n\nRecord details\n\ngpt-6-astra low`,
+    ]) {
+      const input = message("example/impl-audit-1 ath: s", body, previous)
+      const expected = message(
+        `example/impl-audit-1 ath ${body === "" ? "clean" : "c1"}: s`,
+        body,
+        stamps.phases,
+      )
+      const first = stampCommitMessage(input, repository, stamps, areaKinds)
+      assert.equal(first, expected)
+      assert.equal(
+        stampCommitMessage(first, repository, stamps, areaKinds),
+        expected,
+      )
+      assert.equal(stamp(first, repository), expected)
+    }
+  }
+})
