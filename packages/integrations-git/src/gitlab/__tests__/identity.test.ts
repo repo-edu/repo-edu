@@ -5,6 +5,11 @@ import type {
   HttpRequest,
   HttpResponse,
 } from "@repo-edu/host-runtime-contract"
+import {
+  createNetworkErrorHttpPort,
+  createStatusHttpPort,
+  gitlabDraft,
+} from "../../__tests__/provider-fakes.js"
 import { createGitLabClient } from "../gitlab-client.js"
 import { baseDraft, createMockHttpPort } from "./harness.js"
 
@@ -301,6 +306,85 @@ describe("gitlab identity", () => {
           disposition: "completed",
         },
       )
+    })
+  })
+})
+
+describe("GitLab error paths", () => {
+  describe("verifyConnection", () => {
+    it("returns verified: false on 401", async () => {
+      const client = createGitLabClient(
+        createStatusHttpPort(
+          401,
+          JSON.stringify({ message: "401 Unauthorized" }),
+        ),
+      )
+      const result = await client.verifyConnection(gitlabDraft)
+      assert.deepEqual(result, { verified: false })
+    })
+
+    it("returns verified: false on 403", async () => {
+      const client = createGitLabClient(
+        createStatusHttpPort(403, JSON.stringify({ message: "403 Forbidden" })),
+      )
+      const result = await client.verifyConnection(gitlabDraft)
+      assert.deepEqual(result, { verified: false })
+    })
+
+    it("returns verified: false on 429", async () => {
+      const client = createGitLabClient(
+        createStatusHttpPort(429, JSON.stringify({ message: "rate limit" })),
+      )
+      const result = await client.verifyConnection(gitlabDraft)
+      assert.deepEqual(result, { verified: false })
+    })
+
+    it("returns verified: false on network error", async () => {
+      const client = createGitLabClient(createNetworkErrorHttpPort())
+      const result = await client.verifyConnection(gitlabDraft)
+      assert.deepEqual(result, { verified: false })
+    })
+  })
+
+  describe("verifyGitUsernames", () => {
+    it("reports a failed user search as a known failure", async () => {
+      const client = createGitLabClient(
+        createStatusHttpPort(404, JSON.stringify({ message: "404 Not Found" })),
+      )
+      await assert.rejects(client.verifyGitUsernames(gitlabDraft, ["nobody"]), {
+        type: "git-effect",
+        disposition: "completed",
+      })
+    })
+
+    it("reports a proven stop before username lookup", async () => {
+      let fetchCount = 0
+      const http: HttpPort = {
+        async fetch(): Promise<HttpResponse> {
+          fetchCount++
+          return {
+            status: 200,
+            statusText: "OK",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify([]),
+          }
+        },
+      }
+
+      const controller = new AbortController()
+      controller.abort()
+
+      const client = createGitLabClient(http)
+      await assert.rejects(
+        client.verifyGitUsernames(
+          gitlabDraft,
+          ["alice", "bob"],
+          controller.signal,
+        ),
+        { type: "git-effect", disposition: "stopped" },
+      )
+
+      assert.equal(fetchCount, 0)
     })
   })
 })

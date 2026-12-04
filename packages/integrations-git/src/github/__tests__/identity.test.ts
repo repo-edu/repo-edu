@@ -5,6 +5,11 @@ import type {
   HttpRequest,
   HttpResponse,
 } from "@repo-edu/host-runtime-contract"
+import {
+  createNetworkErrorHttpPort,
+  createStatusHttpPort,
+  githubDraft,
+} from "../../__tests__/provider-fakes.js"
 import { createGitHubClient } from "../github-client.js"
 import { baseDraft, createMockHttpPort, findUserAgent } from "./harness.js"
 
@@ -134,6 +139,84 @@ describe("github identity", () => {
         ),
         { type: "git-effect", disposition: "stopped" },
       )
+    })
+  })
+})
+
+describe("GitHub error paths", () => {
+  describe("verifyConnection", () => {
+    it("returns verified: false on 401", async () => {
+      const client = createGitHubClient(
+        createStatusHttpPort(
+          401,
+          JSON.stringify({ message: "Bad credentials" }),
+        ),
+      )
+      const result = await client.verifyConnection(githubDraft)
+      assert.deepEqual(result, { verified: false })
+    })
+
+    it("returns verified: false on 403", async () => {
+      const client = createGitHubClient(
+        createStatusHttpPort(403, JSON.stringify({ message: "Forbidden" })),
+      )
+      const result = await client.verifyConnection(githubDraft)
+      assert.deepEqual(result, { verified: false })
+    })
+
+    it("returns verified: false on 429", async () => {
+      const client = createGitHubClient(
+        createStatusHttpPort(429, JSON.stringify({ message: "rate limit" })),
+      )
+      const result = await client.verifyConnection(githubDraft)
+      assert.deepEqual(result, { verified: false })
+    })
+
+    it("returns verified: false on network error", async () => {
+      const client = createGitHubClient(createNetworkErrorHttpPort())
+      const result = await client.verifyConnection(githubDraft)
+      assert.deepEqual(result, { verified: false })
+    })
+  })
+
+  describe("verifyGitUsernames", () => {
+    it("returns exists: false for 404 users", async () => {
+      const client = createGitHubClient(
+        createStatusHttpPort(404, JSON.stringify({ message: "Not Found" })),
+      )
+      const results = await client.verifyGitUsernames(githubDraft, ["nobody"])
+      assert.equal(results.length, 1)
+      assert.equal(results[0].exists, false)
+    })
+
+    it("reports a proven stop before username lookup", async () => {
+      let fetchCount = 0
+      const http: HttpPort = {
+        async fetch(): Promise<HttpResponse> {
+          fetchCount++
+          return {
+            status: 200,
+            statusText: "OK",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ login: "alice", id: 1 }),
+          }
+        },
+      }
+
+      const controller = new AbortController()
+      controller.abort()
+
+      const client = createGitHubClient(http)
+      await assert.rejects(
+        client.verifyGitUsernames(
+          githubDraft,
+          ["alice", "bob"],
+          controller.signal,
+        ),
+        { type: "git-effect", disposition: "stopped" },
+      )
+
+      assert.equal(fetchCount, 0)
     })
   })
 })

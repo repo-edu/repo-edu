@@ -5,6 +5,11 @@ import type {
   HttpRequest,
   HttpResponse,
 } from "@repo-edu/host-runtime-contract"
+import {
+  createNetworkErrorHttpPort,
+  createStatusHttpPort,
+  giteaDraft,
+} from "../../__tests__/provider-fakes.js"
 import { createGiteaClient } from "../gitea-client.js"
 import { baseDraft, createMockHttpPort } from "./harness.js"
 
@@ -151,6 +156,103 @@ describe("gitea identity", () => {
       await assert.rejects(
         client.verifyGitUsernames({ ...baseDraft, baseUrl: "" }, ["alice"]),
         { message: "Gitea baseUrl is required.", type: "git-effect" },
+      )
+    })
+  })
+})
+
+describe("Gitea error paths", () => {
+  describe("verifyConnection", () => {
+    it("returns verified: false on 401", async () => {
+      const client = createGiteaClient(createStatusHttpPort(401))
+      const result = await client.verifyConnection(giteaDraft)
+      assert.deepEqual(result, { verified: false })
+    })
+
+    it("returns verified: false on 403", async () => {
+      const client = createGiteaClient(createStatusHttpPort(403))
+      const result = await client.verifyConnection(giteaDraft)
+      assert.deepEqual(result, { verified: false })
+    })
+
+    it("returns verified: false on 429", async () => {
+      const client = createGiteaClient(createStatusHttpPort(429))
+      const result = await client.verifyConnection(giteaDraft)
+      assert.deepEqual(result, { verified: false })
+    })
+
+    it("returns verified: false on network error", async () => {
+      const client = createGiteaClient(createNetworkErrorHttpPort())
+      const result = await client.verifyConnection(giteaDraft)
+      assert.deepEqual(result, { verified: false })
+    })
+
+    it("returns verified: false for empty baseUrl", async () => {
+      const client = createGiteaClient(createStatusHttpPort(200))
+      const result = await client.verifyConnection({
+        ...giteaDraft,
+        baseUrl: "",
+      })
+      assert.deepEqual(result, { verified: false })
+    })
+  })
+
+  describe("verifyGitUsernames", () => {
+    it("reports a failed username lookup as a known failure", async () => {
+      const client = createGiteaClient(createNetworkErrorHttpPort())
+      await assert.rejects(
+        client.verifyGitUsernames(giteaDraft, ["alice", "bob"]),
+        {
+          message: "Connection refused",
+          type: "git-effect",
+          disposition: "completed",
+        },
+      )
+    })
+
+    it("reports a proven stop before username lookup", async () => {
+      let fetchCount = 0
+      const http: HttpPort = {
+        async fetch(): Promise<HttpResponse> {
+          fetchCount++
+          return {
+            status: 200,
+            statusText: "OK",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              login: "alice",
+              id: 1,
+              is_admin: false,
+            }),
+          }
+        },
+      }
+
+      const controller = new AbortController()
+      controller.abort()
+
+      const client = createGiteaClient(http)
+      await assert.rejects(
+        client.verifyGitUsernames(
+          giteaDraft,
+          ["alice", "bob", "carol"],
+          controller.signal,
+        ),
+        { type: "git-effect", disposition: "stopped" },
+      )
+
+      assert.equal(fetchCount, 0)
+    })
+
+    it("reports username lookup without a base URL as a known failure", async () => {
+      const client = createGiteaClient(createStatusHttpPort(200))
+      await assert.rejects(
+        client.verifyGitUsernames({ ...giteaDraft, baseUrl: "" }, ["alice"]),
+        {
+          message: "Gitea baseUrl is required.",
+          type: "git-effect",
+          disposition: "completed",
+        },
       )
     })
   })
