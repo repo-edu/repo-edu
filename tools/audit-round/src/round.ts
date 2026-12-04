@@ -1198,93 +1198,25 @@ async function concludeFixed(
 }
 
 /**
- * Run one round, new or continued. Reuse report results when the stored
- * entries, report files and inputs still match. Then start a fresh fix,
- * followed by the watch and the series rules. A continued round with a
- * recorded fix or clean completion resumes after that work.
+ * Fix a round whose reviews left findings. Ask the user every question the
+ * reviews leave open and run the fix, resuming its session after each ruling
+ * it asks for. Check the finished fix's records, then finish the round.
  */
-export async function runRound(
+async function fixRound(
   input: RoundInput,
+  phases: RoundPhases,
+  panel: readonly PanelRun[],
+  review: Review,
   dependencies: RoundDependencies,
   releases: Record<Assistant, ModelReleases>,
   settings: RoundSettings,
 ): Promise<RoundResult> {
-  const phases = roundPhases(
-    input.auditor,
-    input.override ?? noOverride,
-    settings,
-    input,
-    targetWorkClass(input),
-  )
   const context = phaseContext(input)
   const { repoEduRoot, planRoot, roundKind } = context
   const stored = input.stored
-  if (stored !== undefined && settledAccount(stored)) {
-    const account = storedAccount(stored)
-    return stored.findings.length === 0
-      ? concludeClean(
-          input,
-          phases,
-          stored.commits,
-          account,
-          dependencies,
-          settings,
-        )
-      : concludeFixed(
-          input,
-          phases,
-          stored.commits,
-          account,
-          dependencies,
-          settings,
-        )
-  }
   const report = input.documents.report
-  // The run names one vet report per vetter of the panel, in panel order, each
-  // with the tag of the vetter that writes it.
-  const panel: readonly PanelRun[] = input.documents.vets.map(
-    (vetReport, index) => ({
-      run: phases.vet[index],
-      report: vetReport,
-      tag: documentTag(vetReport),
-    }),
-  )
-  const review = await reviewRound(input, phases, panel, dependencies)
-  if ("status" in review) return review
   const { twins } = review
   let account = review.account
-  if (account.findings.length === 0) {
-    let landedClean: readonly LandedCommit[]
-    try {
-      landedClean = (
-        await dependencies.completeClean({
-          ...input,
-          report,
-          judgedRepos: account.judgedRepos,
-        })
-      ).commits
-    } catch (error) {
-      return {
-        status: "failed",
-        sessionId: null,
-        phase: "complete",
-        ...phases.audit,
-        ...context,
-        reason: errorMessage(error),
-        commits: [],
-        account,
-      }
-    }
-    return concludeClean(
-      input,
-      phases,
-      landedClean,
-      account,
-      dependencies,
-      settings,
-    )
-  }
-
   // One wait before the fix asks every question the reviews leave, so no fix
   // writes a recommendation for them. A stored winner is not asked again; a
   // choice is, because only winners are stored.
@@ -1560,4 +1492,99 @@ export async function runRound(
     fixInput = { ...fixInput, sessionId: fix.sessionId }
     pendingRuling = true
   }
+}
+
+/**
+ * Run one round, new or continued. Reuse report results when the stored
+ * entries, report files and inputs still match. Then start a fresh fix,
+ * followed by the watch and the series rules. A continued round with a
+ * recorded fix or clean completion resumes after that work.
+ */
+export async function runRound(
+  input: RoundInput,
+  dependencies: RoundDependencies,
+  releases: Record<Assistant, ModelReleases>,
+  settings: RoundSettings,
+): Promise<RoundResult> {
+  const phases = roundPhases(
+    input.auditor,
+    input.override ?? noOverride,
+    settings,
+    input,
+    targetWorkClass(input),
+  )
+  const stored = input.stored
+  if (stored !== undefined && settledAccount(stored)) {
+    const account = storedAccount(stored)
+    return stored.findings.length === 0
+      ? concludeClean(
+          input,
+          phases,
+          stored.commits,
+          account,
+          dependencies,
+          settings,
+        )
+      : concludeFixed(
+          input,
+          phases,
+          stored.commits,
+          account,
+          dependencies,
+          settings,
+        )
+  }
+  const report = input.documents.report
+  // The run names one vet report per vetter of the panel, in panel order, each
+  // with the tag of the vetter that writes it.
+  const panel: readonly PanelRun[] = input.documents.vets.map(
+    (vetReport, index) => ({
+      run: phases.vet[index],
+      report: vetReport,
+      tag: documentTag(vetReport),
+    }),
+  )
+  const review = await reviewRound(input, phases, panel, dependencies)
+  if ("status" in review) return review
+  const { account } = review
+  if (account.findings.length === 0) {
+    let landedClean: readonly LandedCommit[]
+    try {
+      landedClean = (
+        await dependencies.completeClean({
+          ...input,
+          report,
+          judgedRepos: account.judgedRepos,
+        })
+      ).commits
+    } catch (error) {
+      return {
+        status: "failed",
+        sessionId: null,
+        phase: "complete",
+        ...phases.audit,
+        ...phaseContext(input),
+        reason: errorMessage(error),
+        commits: [],
+        account,
+      }
+    }
+    return concludeClean(
+      input,
+      phases,
+      landedClean,
+      account,
+      dependencies,
+      settings,
+    )
+  }
+  return fixRound(
+    input,
+    phases,
+    panel,
+    review,
+    dependencies,
+    releases,
+    settings,
+  )
 }
