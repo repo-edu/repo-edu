@@ -143,6 +143,7 @@ import {
   formatSplitFiles,
   listSplitFiles,
   splitListTexts,
+  withRetryNotice,
 } from "./split-due.js"
 import { splitStage } from "./split-output.js"
 import type { SplitResultWord } from "./split-result.js"
@@ -595,7 +596,14 @@ export async function runCommand(
         settings.split,
       )
       options.terminal.write(
-        formatSplitFiles(files.slice(0, invocation.count), invocation.selector),
+        await withRetryNotice(
+          context,
+          invocation.selector,
+          formatSplitFiles(
+            files.slice(0, invocation.count),
+            invocation.selector,
+          ),
+        ),
       )
       return 0
     }
@@ -671,8 +679,12 @@ export async function runCommand(
       const settings = options.settings ?? (await readSettings())
       if (invocation.mode === "run-next") {
         const texts = splitListTexts[invocation.selector]
-        // A file that ends as skipped or blocked keeps its place in its list,
-        // so the call leaves out every file it has taken.
+        const report = async (text: string) =>
+          options.terminal.write(
+            await withRetryNotice(context, invocation.selector, text),
+          )
+        // A skipped file stays due and a file that fails again still waits
+        // for a retry, so the call leaves out every file it has taken.
         const takenPaths = new Set<string>()
         const taken: {
           readonly source: string
@@ -721,7 +733,7 @@ export async function runCommand(
           }
         }
         if (taken.length === 0) {
-          options.terminal.write(texts.empty)
+          await report(texts.empty)
           return 0
         }
         if (stoppedAfterChecksFailed !== null)
@@ -729,7 +741,7 @@ export async function runCommand(
             `Stopped after checks failed on ${stoppedAfterChecksFailed}.`,
           )
         else if (exhausted && taken.length < invocation.count)
-          options.terminal.write(texts.exhausted)
+          await report(texts.exhausted)
         // One numbered entry per file: its result and path, then its message.
         options.terminal.write(
           taken
@@ -758,7 +770,13 @@ export async function runCommand(
             settings.split,
           )
           if (next === undefined) {
-            options.terminal.write(splitListTexts[invocation.source].empty)
+            options.terminal.write(
+              await withRetryNotice(
+                context,
+                invocation.source,
+                splitListTexts[invocation.source].empty,
+              ),
+            )
             return 0
           }
           source = next.path

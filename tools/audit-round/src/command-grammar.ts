@@ -200,10 +200,10 @@ export type Invocation =
 
 /**
  * The words that stand in for a source path and take a file from a list:
- * `next` from the due files and `next-blocked` from the files whose split
- * record says blocked.
+ * `next` from the due files and `next-retry` from the files whose split
+ * record says blocked or checks-failed.
  */
-const splitSelectors = ["next", "next-blocked"] as const
+const splitSelectors = ["next", "next-retry"] as const
 
 export type SplitSelector = (typeof splitSelectors)[number]
 
@@ -380,10 +380,11 @@ Changes code and commits when moves pass checks.`,
     name: "run",
     operands: `(${selectorWords}) [n]`,
     text: `Take the n biggest due files one by one (default 1), or with
-next-blocked the n biggest blocked files, and run the whole split on
-each. Changes code and commits as splits succeed. Takes no file twice.
-Stops on checks-failed or a failed session. Ends with one line per file
-taken, or with that split's failure lines after a failed session.`,
+next-retry the n biggest files that wait for a retry, and run the whole
+split on each. Changes code and commits as splits succeed. Takes no file
+twice. Stops on checks-failed or a failed session. Ends with one line
+per file taken, or with that split's failure lines after a failed
+session.`,
   },
   {
     name: "design",
@@ -427,8 +428,10 @@ records its fine or blocked result for the file.`,
     name: "print",
     operands: `(${selectorWords}) [n]`,
     text: `Print the n biggest due files with their line counts (default 1), or
-with next-blocked the n biggest blocked files, or report that the list
-holds none. Starts no session and writes nothing.`,
+with next-retry the n biggest files that wait for a retry, each with
+its recorded result, or report that the list holds none. A print of the
+due files ends with a count of the files that wait for a retry, when
+there are any. Starts no session and writes nothing.`,
   },
 ]
 
@@ -467,9 +470,9 @@ Selections (--models <selections>, --model <selection>):
 /** What `<source>` names. The overview and each form that takes one print it. */
 const splitSourceText = `  <source> is a path relative to the Repo Edu root, inside a package under
   apps/, packages/ or tools/. The word next in its place takes the biggest
-  due file. The word next-blocked takes the biggest blocked file. A design,
-  pick or try writes no record, so that file keeps its place and a later
-  call with the same word takes it again.`
+  due file. The word next-retry takes the biggest file that waits for a
+  retry. A design, pick or try writes no record, so that file keeps its
+  place and a later call with the same word takes it again.`
 
 const splitSourceHelp = `
 Source:
@@ -516,9 +519,11 @@ Due files and records:
   by at least split.growthBound lines since its recorded count. Both
   settings live in tools/audit-round/settings.json.
 
-  A source file is blocked while its record says blocked, whatever its
-  size. next-blocked takes the biggest blocked file by its current line
-  count. A blocked file that has grown enough is due as well.
+  A source file waits for a retry while its record says blocked or
+  checks-failed, whatever its size. It is not due again until it grows, so
+  next passes it by. next-retry takes the biggest such file by its current
+  line count, once what stood in the way is gone. A call that finds no
+  file due says how many files wait for a retry.
 
   split run and split apply calls ending as made, fine, blocked or
   checks-failed write the result, line count and message to
@@ -527,10 +532,10 @@ Due files and records:
   failed session.
 
 Notes:
-  Run one split run next or next-blocked call at a time: two calls at once
+  Run one split run next or next-retry call at a time: two calls at once
   take the same files and repeat each other's work.
 
-  split run <source> and split run with next or next-blocked
+  split run <source> and split run with next or next-retry
   always make fresh designs, even when saved designs for the file exist.
   Use split apply with a saved design's number to carry out one of them.`
 
@@ -1063,7 +1068,7 @@ Examples (from either checkout):
         } else {
           if (n !== undefined)
             throw new InvalidArgumentError(
-              "split run takes one source path, or next or next-blocked with an optional count.",
+              "split run takes one source path, or next or next-retry with an optional count.",
             )
           invocation = { kind: "split", mode: "run", path: source, ...flags }
         }
@@ -1139,7 +1144,7 @@ Examples (from either checkout):
       const selector = splitSelector(word)
       if (selector === undefined)
         throw new InvalidArgumentError(
-          "split print takes next or next-blocked, with an optional count.",
+          "split print takes next or next-retry, with an optional count.",
         )
       const count = n === undefined ? 1 : positiveInteger(n, "file count")
       invocation = { kind: "split-print", selector, count }

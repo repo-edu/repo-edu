@@ -8,8 +8,8 @@ import type { SplitDependencies } from "../split.js"
 import {
   formatSplitFiles,
   isDueForSplit,
-  listBlockedSplitFiles,
   listDueSplitFiles,
+  listRetrySplitFiles,
 } from "../split-due.js"
 import { readSplitRecords, writeSplitRecords } from "../split-records.js"
 import type { DesignResult, PickResult } from "../split-result-schema.js"
@@ -477,8 +477,10 @@ test("split run next continues after skipped, made, fine and blocked without rep
   // Because f1-skipped.ts was not recorded, a later call sees it as due again;
   // made's source and target (7 and 5 lines, both above floor 3) are not due.
   assert.equal(await command(["print", "next", "5"]), 0, f.errors.join("\n"))
+  // The blocked file is not due either, so the print counts it as waiting.
   assert.deepEqual((f.visible.at(-1) ?? "").split("\n"), [
     `${skippedFile}  14 lines`,
+    "1 source file waits for a retry: split print next-retry",
   ])
 })
 
@@ -853,17 +855,17 @@ test("split apply next carries out a saved design of the biggest due file, which
   assert.match(f.errors.at(-1) ?? "", /No matching writer record for design 1/)
 })
 
-test("next-blocked takes the files whose record says blocked, biggest first, wherever next is accepted", async (t) => {
-  const big = "packages/demo/src/big-blocked.ts"
+test("next-retry takes the files whose record says blocked or checks-failed, biggest first, wherever next is accepted", async (t) => {
+  const big = "packages/demo/src/big-failed.ts"
   const small = "packages/demo/src/small-blocked.ts"
   const fine = "packages/demo/src/fine.ts"
   const unrecorded = "packages/demo/src/unrecorded.ts"
   const gone = "packages/demo/src/gone.ts"
-  const { f, command } = await splitNextFixture(
+  const { f, config, command } = await splitNextFixture(
     t,
     {
       [big]: linesOf(9),
-      // The record alone decides, so a file under the line floor stays blocked.
+      // The record alone decides, so a file under the line floor still waits.
       [small]: linesOf(2),
       [fine]: linesOf(12),
       [unrecorded]: linesOf(20),
@@ -871,42 +873,70 @@ test("next-blocked takes the files whose record says blocked, biggest first, whe
     { lineFloor: 3, growthBound: 3 },
   )
   await writeSplitRecords(f.evidenceRoot, {
-    [big]: { result: "blocked", lines: 5, message: "A seam cuts a function." },
+    [big]: { result: "checks-failed", lines: 9, message: "pnpm check failed." },
     [small]: { result: "blocked", lines: 2, message: "The tool refused." },
     [fine]: { result: "fine", lines: 12, message: "One responsibility." },
     [gone]: { result: "blocked", lines: 30, message: "Since removed." },
   })
 
-  // The list holds the blocked files that still exist, at their current sizes.
+  // The list holds the waiting files that still exist, at their current sizes
+  // and with the result that put them there.
   assert.deepEqual(
-    await listBlockedSplitFiles({
+    await listRetrySplitFiles({
       repoEduRoot: f.repoRoot,
       evidenceRoot: f.evidenceRoot,
     }),
     [
-      { path: big, lines: 9 },
-      { path: small, lines: 2 },
+      { path: big, lines: 9, result: "checks-failed" },
+      { path: small, lines: 2, result: "blocked" },
     ],
   )
 
   // Print takes one file by default and a count of them when asked.
-  assert.equal(await command(["print", "next-blocked"]), 0, f.errors.join("\n"))
-  assert.equal(f.visible.at(-1), `${big}  9 lines`)
+  assert.equal(await command(["print", "next-retry"]), 0, f.errors.join("\n"))
+  assert.equal(f.visible.at(-1), `${big}  9 lines  checks-failed`)
   assert.equal(
-    await command(["print", "next-blocked", "5"]),
+    await command(["print", "next-retry", "5"]),
     0,
     f.errors.join("\n"),
   )
   const printed = (f.visible.at(-1) ?? "").split("\n")
   assert.equal(printed.length, 2)
-  assert.match(printed[0], /^packages\/demo\/src\/big-blocked\.ts\s+9 lines$/)
-  assert.match(printed[1], /^packages\/demo\/src\/small-blocked\.ts\s+2 lines$/)
+  assert.match(
+    printed[0],
+    /^packages\/demo\/src\/big-failed\.ts\s+9 lines {2}checks-failed$/,
+  )
+  assert.match(
+    printed[1],
+    /^packages\/demo\/src\/small-blocked\.ts\s+2 lines {2}blocked$/,
+  )
+
+  // A report on the due list ends with the count of waiting files, whether it
+  // lists due files or finds none.
+  const notice = "2 source files wait for a retry: split print next-retry"
+  assert.equal(await command(["print", "next"]), 0, f.errors.join("\n"))
+  assert.equal(f.visible.at(-1), `${unrecorded}  20 lines\n${notice}`)
+  const nothingDue = { ...config, split: { ...config.split, lineFloor: 50 } }
+  for (const args of [
+    ["print", "next"],
+    ["run", "next"],
+    ["design", "next"],
+  ]) {
+    assert.equal(
+      await command(args, undefined, nothingDue),
+      0,
+      f.errors.join("\n"),
+    )
+    assert.equal(
+      f.visible.at(-1),
+      `No source files are due for a split.\n${notice}`,
+    )
+  }
   await assert.rejects(readFile(join(f.root, "calls.jsonl")), {
     code: "ENOENT",
   })
-  assert.deepEqual(await evidenceSubjects(f.evidenceRoot), [])
 
-  // A run takes each blocked file once, although the first stays blocked.
+  // A run takes each waiting file once, although the first ends as blocked.
   await f.configure({
     phases: {
       ...f.phases,
@@ -927,11 +957,11 @@ test("next-blocked takes the files whose record says blocked, biggest first, whe
     },
   })
   assert.equal(
-    await command(["run", "next-blocked", "5"]),
+    await command(["run", "next-retry", "5"]),
     0,
     f.errors.join("\n"),
   )
-  assert.equal(f.visible.at(-2), "No more source files are blocked.")
+  assert.equal(f.visible.at(-2), "No more source files wait for a retry.")
   assert.equal(
     f.visible.at(-1),
     `1. blocked — ${big}\nStill blocked.\n\n2. fine — ${small}\nSmall is fine.`,
@@ -944,7 +974,27 @@ test("next-blocked takes the files whose record says blocked, biggest first, whe
   })
   assert.equal(records[small]?.result, "fine")
 
-  // A design names the biggest blocked file and leaves it blocked. The run
+  // A run that uses up the due list says how many files still wait.
+  await f.configure({
+    phases: {
+      ...f.phases,
+      design: {
+        stream: await phaseStream(
+          "claude",
+          completed(noSplitDesign("fine", "Unrecorded is fine.")),
+          "design-unrecorded",
+        ),
+      },
+    },
+  })
+  assert.equal(await command(["run", "next", "5"]), 0, f.errors.join("\n"))
+  assert.equal(
+    f.visible.at(-2),
+    "No more source files are due.\n1 source file waits for a retry: split print next-retry",
+  )
+  assert.equal(f.visible.at(-1), `1. fine — ${unrecorded}\nUnrecorded is fine.`)
+
+  // A design names the biggest waiting file and leaves it waiting. The run
   // saved its design 1, so this one is design 2.
   await f.configure({
     phases: {
@@ -958,42 +1008,38 @@ test("next-blocked takes the files whose record says blocked, biggest first, whe
       },
     },
   })
-  assert.equal(
-    await command(["design", "next-blocked"]),
-    0,
-    f.errors.join("\n"),
-  )
+  assert.equal(await command(["design", "next-retry"]), 0, f.errors.join("\n"))
   assert.match(
     f.visible.at(-1) ?? "",
-    /^Split result: designs-saved\npnpm audit-round split pick packages\/demo\/src\/big-blocked\.ts 2$/,
+    /^Split result: designs-saved\npnpm audit-round split pick packages\/demo\/src\/big-failed\.ts 2$/,
   )
   assert.equal((await readSplitRecords(f.evidenceRoot))[big]?.result, "blocked")
 
-  // A try and an apply name the same file. The apply's record ends the block.
-  assert.equal(await command(["try", "next-blocked", "2"]), 1)
+  // A try and an apply name the same file. The apply's record ends the wait.
+  assert.equal(await command(["try", "next-retry", "2"]), 1)
   assert.match(
     f.errors.at(-1) ?? "",
-    /Design 2 of packages\/demo\/src\/big-blocked\.ts is a no-split design/,
+    /Design 2 of packages\/demo\/src\/big-failed\.ts is a no-split design/,
   )
   assert.equal(
-    await command(["apply", "next-blocked", "2"]),
+    await command(["apply", "next-retry", "2"]),
     0,
     f.errors.join("\n"),
   )
   assert.match(f.visible.at(-1) ?? "", /^Split result: fine\n/)
 
-  // With no blocked file left, every form says so and starts no session.
+  // With no waiting file left, every form says so and starts no session.
   const calls = (await f.calls()).length
   for (const args of [
-    ["print", "next-blocked"],
-    ["run", "next-blocked"],
-    ["design", "next-blocked"],
-    ["pick", "next-blocked", "1"],
-    ["try", "next-blocked", "1"],
-    ["apply", "next-blocked", "1"],
+    ["print", "next-retry"],
+    ["run", "next-retry"],
+    ["design", "next-retry"],
+    ["pick", "next-retry", "1"],
+    ["try", "next-retry", "1"],
+    ["apply", "next-retry", "1"],
   ]) {
     assert.equal(await command(args), 0, f.errors.join("\n"))
-    assert.equal(f.visible.at(-1), "No source files are blocked.")
+    assert.equal(f.visible.at(-1), "No source files wait for a retry.")
   }
   assert.equal((await f.calls()).length, calls)
 })
@@ -1002,12 +1048,12 @@ test("split help and runner usage name all seven split forms and explain due rul
   const { f, command } = await splitNextFixture(t, {})
   const forms = [
     "split run <source>",
-    "split run (next | next-blocked) [n]",
-    "split design (<source> | next | next-blocked)",
-    "split pick (<source> | next | next-blocked) <number>...",
-    "split try (<source> | next | next-blocked) <number>",
-    "split apply (<source> | next | next-blocked) <number>",
-    "split print (next | next-blocked) [n]",
+    "split run (next | next-retry) [n]",
+    "split design (<source> | next | next-retry)",
+    "split pick (<source> | next | next-retry) <number>...",
+    "split try (<source> | next | next-retry) <number>",
+    "split apply (<source> | next | next-retry) <number>",
+    "split print (next | next-retry) [n]",
   ]
 
   assert.equal(await command(["--help"]), 0, f.errors.join("\n"))
@@ -1050,14 +1096,14 @@ test("split help and runner usage name all seven split forms and explain due rul
   const applyHelp = await formHelp("apply")
   assert.ok(
     applyHelp.startsWith(
-      "Usage: audit-round split apply [options] (<source> | next | next-blocked) <number>\n\n",
+      "Usage: audit-round split apply [options] (<source> | next | next-retry) <number>\n\n",
     ),
     applyHelp,
   )
   assert.match(applyHelp, /-v, --verbose/)
   assert.deepEqual(
     forms.filter((form) => applyHelp.includes(form)),
-    ["split apply (<source> | next | next-blocked) <number>"],
+    ["split apply (<source> | next | next-retry) <number>"],
   )
   assert.doesNotMatch(applyHelp, /Due files and records/)
   // A form's own help leaves the shared sections to the overview and says so.
@@ -1065,18 +1111,18 @@ test("split help and runner usage name all seven split forms and explain due rul
   const runHelp = await formHelp("run")
   assert.ok(
     runHelp.startsWith(
-      "Usage: audit-round split run [options] <source>\n       audit-round split run [options] (next | next-blocked) [n]\n\n",
+      "Usage: audit-round split run [options] <source>\n       audit-round split run [options] (next | next-retry) [n]\n\n",
     ),
     runHelp,
   )
   assert.deepEqual(
     forms.filter((form) => runHelp.includes(form)),
-    ["split run <source>", "split run (next | next-blocked) [n]"],
+    ["split run <source>", "split run (next | next-retry) [n]"],
   )
   const printHelp = await formHelp("print")
   assert.ok(
     printHelp.startsWith(
-      "Usage: audit-round split print (next | next-blocked) [n]\n\n",
+      "Usage: audit-round split print (next | next-retry) [n]\n\n",
     ),
     printHelp,
   )
@@ -1092,12 +1138,15 @@ test("split help and runner usage name all seven split forms and explain due rul
   const tryHelp = await formHelp("try")
   assert.deepEqual(
     forms.filter((form) => tryHelp.includes(form)),
-    ["split try (<source> | next | next-blocked) <number>"],
+    ["split try (<source> | next | next-retry) <number>"],
   )
   for (const help of [runHelp, designHelp, pickHelp, tryHelp, applyHelp]) {
     assert.match(help, /<source> is a path relative to the Repo Edu root/)
     assert.match(help, /word next in its place takes the biggest\s+due file/)
-    assert.match(help, /word next-blocked takes the biggest blocked file/)
+    assert.match(
+      help,
+      /word next-retry takes the biggest file that waits for a\s+retry/,
+    )
   }
   assert.doesNotMatch(printHelp, /<source> is a path/)
   // The pick help says where a design's number comes from.
@@ -1114,12 +1163,12 @@ test("split help and runner usage name all seven split forms and explain due rul
   const rootHelp = f.visible.at(-1) ?? ""
   for (const form of [
     "split run [options] <source>",
-    "split run [options] (next | next-blocked) [n]",
-    "split design [options] (<source> | next | next-blocked)",
-    "split pick [options] (<source> | next | next-blocked) <number>...",
-    "split try [options] (<source> | next | next-blocked) <number>",
-    "split apply [options] (<source> | next | next-blocked) <number>",
-    "split print (next | next-blocked) [n]",
+    "split run [options] (next | next-retry) [n]",
+    "split design [options] (<source> | next | next-retry)",
+    "split pick [options] (<source> | next | next-retry) <number>...",
+    "split try [options] (<source> | next | next-retry) <number>",
+    "split apply [options] (<source> | next | next-retry) <number>",
+    "split print (next | next-retry) [n]",
   ])
     assert.ok(rootHelp.includes(form), form)
 })

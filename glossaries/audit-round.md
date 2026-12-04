@@ -232,7 +232,8 @@ The runner writes the four round reports from phase results.
   way: a hand edit of the file, a fix to the move tool or a plan removes it.
 - **Selector**: a word that stands in for a source path in a split command and
   takes the biggest file of a list. `next` takes from the files due for a
-  split and `next-blocked` from the blocked files.
+  split. `next-retry` takes from the files that wait for a retry: those whose
+  split record says `blocked` or `checks-failed`.
 
 ## What binds a round
 

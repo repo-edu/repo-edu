@@ -2,12 +2,31 @@ import { readSourceInventory } from "../../architecture-check/src/inventory.js"
 import type { SplitSelector } from "./command-grammar.js"
 import type { ExecutionContext } from "./context.js"
 import { countSourceLines } from "./split.js"
-import { readSplitRecords, type SplitRecord } from "./split-records.js"
+import {
+  type RecordedSplitResult,
+  readSplitRecords,
+  type SplitRecord,
+} from "./split-records.js"
 
-/** One file a selector can take, with its current line count. */
+/**
+ * The recorded results that leave a file unsplit until something changes: a
+ * hand edit of the file, a fix to the move tool or a clean working tree.
+ */
+const retryResults = [
+  "blocked",
+  "checks-failed",
+] as const satisfies readonly RecordedSplitResult[]
+
+type RetryResult = (typeof retryResults)[number]
+
+/**
+ * One file a selector can take, with its current line count. A file on the
+ * retry list also carries the result that put it there.
+ */
 export type ListedSplitFile = {
   readonly path: string
   readonly lines: number
+  readonly result?: RetryResult
 }
 
 export type SplitDueBounds = {
@@ -62,29 +81,32 @@ export async function listDueSplitFiles(
 }
 
 /**
- * List the files whose split record says blocked, biggest first by their
- * current line count and tie-broken by path. The record alone decides, so the
- * due bounds play no part. A recorded file that no longer exists is left out.
- * Paths in `exclude` are skipped without reading.
+ * List the files that wait for a retry: those whose split record says blocked
+ * or checks-failed, biggest first by their current line count and tie-broken
+ * by path. The record alone decides, so the due bounds play no part. A
+ * recorded file that no longer exists is left out. Paths in `exclude` are
+ * skipped without reading.
  */
-export async function listBlockedSplitFiles(
+export async function listRetrySplitFiles(
   context: ListContext,
   exclude?: ReadonlySet<string>,
 ): Promise<ListedSplitFile[]> {
   const records = await readSplitRecords(context.evidenceRoot)
-  const blocked: ListedSplitFile[] = []
+  const waiting: ListedSplitFile[] = []
   for (const [path, record] of Object.entries(records)) {
-    if (record.result !== "blocked" || exclude?.has(path)) continue
+    const result = retryResults.find((word) => word === record.result)
+    if (result === undefined || exclude?.has(path)) continue
     try {
-      blocked.push({
+      waiting.push({
         path,
         lines: await countSourceLines(context.repoEduRoot, path),
+        result,
       })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
     }
   }
-  return biggestFirst(blocked)
+  return biggestFirst(waiting)
 }
 
 /** The files a selector word takes, in the order it takes them. */
@@ -96,7 +118,7 @@ export function listSplitFiles(
 ): Promise<ListedSplitFile[]> {
   return selector === "next"
     ? listDueSplitFiles(context, bounds, exclude)
-    : listBlockedSplitFiles(context, exclude)
+    : listRetrySplitFiles(context, exclude)
 }
 
 /** What a call says when its selector's list holds no file or no further file. */
@@ -107,13 +129,16 @@ export const splitListTexts: Readonly<
     empty: "No source files are due for a split.",
     exhausted: "No more source files are due.",
   },
-  "next-blocked": {
-    empty: "No source files are blocked.",
-    exhausted: "No more source files are blocked.",
+  "next-retry": {
+    empty: "No source files wait for a retry.",
+    exhausted: "No more source files wait for a retry.",
   },
 }
 
-/** Format a selector's files for `split print`, or report that it has none. */
+/**
+ * Format a selector's files for `split print`, or report that it has none.
+ * A file on the retry list ends with the result that put it there.
+ */
 export function formatSplitFiles(
   files: readonly ListedSplitFile[],
   selector: SplitSelector,
@@ -124,7 +149,26 @@ export function formatSplitFiles(
   return files
     .map(
       (file) =>
-        `${file.path.padEnd(pathWidth)}  ${String(file.lines).padStart(lineWidth)} ${file.lines === 1 ? "line" : "lines"}`,
+        `${file.path.padEnd(pathWidth)}  ${String(file.lines).padStart(lineWidth)} ${file.lines === 1 ? "line" : "lines"}${file.result === undefined ? "" : `  ${file.result}`}`,
     )
     .join("\n")
+}
+
+/**
+ * A report on the due list, followed by a line that counts the files waiting
+ * for a retry while there are any. Those files are not due until they grow,
+ * so without the line a report that nothing is due would leave them behind.
+ * A report on the retry list stays as it is.
+ */
+export async function withRetryNotice(
+  context: ListContext,
+  selector: SplitSelector,
+  report: string,
+): Promise<string> {
+  if (selector !== "next") return report
+  const waiting = (await listRetrySplitFiles(context)).length
+  if (waiting === 0) return report
+  const count =
+    waiting === 1 ? "1 source file waits" : `${waiting} source files wait`
+  return `${report}\n${count} for a retry: split print next-retry`
 }

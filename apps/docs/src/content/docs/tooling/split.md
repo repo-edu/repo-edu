@@ -4,18 +4,18 @@ description: Compare designs for a source file and carry out a chosen move list
 ---
 
 Run a split from either checkout. Give the source path relative to the Repo Edu root, or a word
-that takes a file for you: `next` for the biggest due file or `next-blocked` for the biggest
-blocked file.
+that takes a file for you: `next` for the biggest due file or `next-retry` for the biggest file
+that waits for a retry.
 
 | Command | What it does |
 | --- | --- |
 | `pnpm audit-round split run <source>` | Design, pick and carry out the selected moves in one call. Always makes fresh designs, even when saved designs exist. |
-| `pnpm audit-round split run (next \| next-blocked) [n]` | Take the `n` biggest due or blocked files one by one (default 1) and run the whole split on each. |
-| `pnpm audit-round split design (<source> \| next \| next-blocked)` | Save fresh numbered designs and print their paths and the pick command. Changes no code. `--models` names the designers for this call. |
-| `pnpm audit-round split pick (<source> \| next \| next-blocked) <number>...` | Compare the source's saved designs with those numbers and print the apply command for the chosen one. Each source numbers its own designs from 1. Changes no code and writes no record. `--model` names the picker for this call. |
-| `pnpm audit-round split try (<source> \| next \| next-blocked) <number>` | Ask the move tool whether it accepts the source's saved design with that number. Changes no code and writes no record. |
-| `pnpm audit-round split apply (<source> \| next \| next-blocked) <number>` | Apply the source's saved design with that number without starting an assistant. |
-| `pnpm audit-round split print (next \| next-blocked) [n]` | Print the `n` biggest due or blocked files with their line counts (default 1). Starts no session and writes nothing. |
+| `pnpm audit-round split run (next \| next-retry) [n]` | Take the `n` biggest due or waiting files one by one (default 1) and run the whole split on each. |
+| `pnpm audit-round split design (<source> \| next \| next-retry)` | Save fresh numbered designs and print their paths and the pick command. Changes no code. `--models` names the designers for this call. |
+| `pnpm audit-round split pick (<source> \| next \| next-retry) <number>...` | Compare the source's saved designs with those numbers and print the apply command for the chosen one. Each source numbers its own designs from 1. Changes no code and writes no record. `--model` names the picker for this call. |
+| `pnpm audit-round split try (<source> \| next \| next-retry) <number>` | Ask the move tool whether it accepts the source's saved design with that number. Changes no code and writes no record. |
+| `pnpm audit-round split apply (<source> \| next \| next-retry) <number>` | Apply the source's saved design with that number without starting an assistant. |
+| `pnpm audit-round split print (next \| next-retry) [n]` | Print the `n` biggest due or waiting files with their line counts (default 1). A waiting file also shows its recorded result. Starts no session and writes nothing. |
 
 Add `-v` after the form name to see assistant tool calls, as in `split run -v <source>`. `split`
 alone or `split -h` lists every form with the source path, saved files, results and due rules.
@@ -48,27 +48,39 @@ designs even when saved designs exist; use `split apply` to carry out a saved de
 Run one `split run next` call at a time. Two calls at once take the same due files and repeat each
 other's work.
 
-## Retrying blocked files
+## Retrying files that wait
 
-A file is **blocked** when its latest split ended as `blocked`: moves of whole statements cannot
-divide it as it stands, or the move tool refused the chosen moves. The result's message says what
-stands in the way. So far the cure has been a hand edit of the file or a fix to the move tool. A
-plan is for a division too large for either.
+A file **waits for a retry** when its latest split ended as `blocked` or `checks-failed`. Neither
+result split the file, and neither makes it due again:
 
-A blocked file is not due again until it grows, so `next` passes it by. Once you have removed
-what blocked it, use `next-blocked` wherever you would use `next`:
+1. `blocked` means moves of whole statements cannot divide the file as it stands, or the move tool
+   refused the chosen moves. The result's message says what stands in the way. So far the cure has
+   been a hand edit of the file or a fix to the move tool. A plan is for a division too large for
+   either.
+2. `checks-failed` means the moves were made, a check or test failed and the files were restored.
+   The message names the failed command and its log. The cure is whatever made the check fail,
+   which can be a fault in the moves or one that was already in the working tree.
 
-```bash
-pnpm audit-round split print next-blocked 5
-pnpm audit-round split run next-blocked
-pnpm audit-round split design next-blocked
+A waiting file is not due again until it grows, so `next` passes it by. Every report on the due
+list therefore ends with a count of the waiting files, when there are any:
+
+```text
+2 source files wait for a retry: split print next-retry
 ```
 
-`next-blocked` takes the biggest blocked file by its current line count, whatever its size. A file
-stays blocked until a run or an apply records another result for it. A run that ends as `blocked`
-again leaves the file on the list, and one `split run next-blocked [n]` call takes each file once.
-A blocked file that has also grown by `split.growthBound` lines is due as well, so both words can
-take it.
+Once you have removed the cause, use `next-retry` wherever you would use `next`:
+
+```bash
+pnpm audit-round split print next-retry 5
+pnpm audit-round split run next-retry
+pnpm audit-round split design next-retry
+```
+
+`split print next-retry` shows each file's recorded result after its line count. `next-retry`
+takes the biggest waiting file by its current line count, whatever its size. A file waits until a
+run or an apply records `made` or `fine` for it. A run that ends as `blocked` again leaves the
+file on the list, and one `split run next-retry [n]` call takes each file once. A waiting file
+that has also grown by `split.growthBound` lines is due as well, so both words can take it.
 
 ## Choosing the models for one call
 
