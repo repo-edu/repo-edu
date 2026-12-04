@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { errorMessage } from "./feedback.js"
 import {
   type MoveList,
   type MoveListWriter,
@@ -178,7 +179,7 @@ export async function pickSplit(
 function invalidResult(sessionId: string, error: unknown): PhaseFailure {
   return {
     status: "failed",
-    reason: error instanceof Error ? error.message : String(error),
+    reason: errorMessage(error),
     sessionId,
   }
 }

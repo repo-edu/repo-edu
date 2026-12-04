@@ -219,9 +219,9 @@ The runner writes the four round reports from phase results.
 - **Move list**: a saved design in `plan-evidence/splits/<source path>/` giving
   source path, hash, area, line count and either each target file's
   responsibility and top-level statement ranges or a no-split reason.
-- **Split result**: the outcome printed with source hash and message (made
-  split, `designs-saved`, chosen design, fine, needs plan, skipped or failed
-  checks).
+- **Split result**: the outcome a split call ends with, printed as its result
+  word and a message (made split, `designs-saved`, chosen design, fine, needs
+  plan, skipped or failed checks).
 - **Split record**: a judged source file's latest entry in the evidence repo's
   shared split record file, holding its result (`made`, `fine`, `needs-plan` or
   `checks-failed`), line count and message. A run or an apply writes it; a

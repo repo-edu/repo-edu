@@ -106,11 +106,7 @@ test("split commands save numbered designs, retry only the picker and apply a sa
   assert.equal(await command("design", source), 0, f.errors.join("\n"))
   assert.equal(
     f.visible.at(-1),
-    `SPLIT RESULT: ${JSON.stringify({
-      result: "designs-saved",
-      hash,
-      message: `pnpm audit-round split pick ${source} 1 2 3`,
-    })}`,
+    `Split result: designs-saved\npnpm audit-round split pick ${source} 1 2 3`,
   )
   const designPrompts = await prompts()
   assert.equal(designPrompts.length, 3)
@@ -179,7 +175,7 @@ test("split commands save numbered designs, retry only the picker and apply a sa
   const [firstReport] = await reports()
   assert.ok(firstReport.startsWith("pick-01."))
   // It prints its choice and paths in place of the report and the design.
-  assert.match(f.visible.at(-1) ?? "", /"result":"designed"/)
+  assert.match(f.visible.at(-1) ?? "", /^Split result: designed\n/)
   assert.match(
     f.visible.at(-2) ?? "",
     /^Split time \d\d:\d\d, run time \d\d:\d\d\.$/,
@@ -249,7 +245,7 @@ test("split commands save numbered designs, retry only the picker and apply a sa
   )
   assert.deepEqual(await f.calls(), calls)
   assert.equal(f.releaseLookup.mock.callCount(), lookups)
-  assert.match(f.visible.at(-1) ?? "", /"result":"fine"/)
+  assert.match(f.visible.at(-1) ?? "", /^Split result: fine\n/)
   assert.deepEqual(await readdir(f.roundRoot), [])
   assert.equal(
     f.visible.some((line) => line.startsWith("Moved ")),
@@ -306,7 +302,6 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
     "export const a = 1\nexport const b = 2\n",
   )
   await commitAll(f.repoRoot, "add source")
-  const hash = await git(f.repoRoot, "hash-object", "--", source)
   const cli = testSettings.split.picker
   const config = {
     ...testSettings,
@@ -385,14 +380,7 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
     `Apply: pnpm audit-round split apply ${source} 1`,
   )
   assert.equal(f.visible.at(-4), `Design: ${designPath}`)
-  assert.equal(
-    f.visible.at(-1),
-    `SPLIT RESULT: ${JSON.stringify({
-      result: "designed",
-      hash,
-      message: designPath,
-    })}`,
-  )
+  assert.equal(f.visible.at(-1), `Split result: designed\n${designPath}`)
   assert.equal(await git(f.planRoot, "rev-parse", "HEAD"), planHead)
   assert.equal(await git(f.planRoot, "status", "--porcelain"), planStatus)
   await assert.rejects(readdir(join(f.planRoot, "splits")), { code: "ENOENT" })
@@ -478,7 +466,7 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   assert.equal((await f.calls()).length, callsBeforeRefusal)
   assert.equal(f.releaseLookup.mock.callCount(), lookupsBeforeRefusal)
   assert.equal(await git(f.planRoot, "rev-parse", "HEAD"), planHead)
-  assert.match(f.visible.at(-1) ?? "", /"result":"made"/)
+  assert.match(f.visible.at(-1) ?? "", /^Split result: made\n/)
   assert.equal(
     await readFile(join(f.repoRoot, source), "utf8"),
     "export const a = 1\n",
@@ -542,7 +530,7 @@ test("split run, split pick and split apply use the renamed forms and refuse unk
   assert.equal(runPrompts.length, 2)
   assert.ok(runPrompts[0].startsWith("Run the design phase"))
   assert.ok(runPrompts[1].startsWith("Run the pick phase"))
-  assert.match(f.visible.at(-1) ?? "", /"result":"made"/)
+  assert.match(f.visible.at(-1) ?? "", /^Split result: made\n/)
   assert.equal(
     await readFile(join(f.repoRoot, second), "utf8"),
     "export const c = 1\n",

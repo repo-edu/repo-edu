@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises"
 import { type ParseError, parse, printParseErrorCode } from "jsonc-parser"
 import { z } from "zod"
 import defaults from "../default-settings.json" with { type: "json" }
+import { errorMessage } from "./feedback.js"
 import { assistants, auditLevels, efforts, selectionTag } from "./phase.js"
 
 export const densitySchema = z.enum(["normal", "coarse"])
@@ -231,7 +232,7 @@ export async function readSettings(
     return settingsSchema.parse(parseSettingsText(content))
   } catch (error) {
     throw new Error(
-      `Invalid audit-round settings in ${path}: ${error instanceof Error ? error.message : String(error)}`,
+      `Invalid audit-round settings in ${path}: ${errorMessage(error)}`,
       { cause: error },
     )
   }

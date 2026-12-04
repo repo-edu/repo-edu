@@ -442,7 +442,7 @@ test("a pick of a no-split design names it and writes no record, unanimous no-sp
   // The picker's choice of a no-split design ends as a pick of moves does.
   assert.deepEqual(
     await f.designAndPick([moveDesign(), noSplitDesign("fine")], picked(2)),
-    { result: "designed", hash: f.hash, message: f.designFile("02") },
+    { result: "designed", message: f.designFile("02") },
   )
   const head = await git(f.context.planRoot, "rev-parse", "HEAD")
   const reports = async () =>
@@ -450,7 +450,6 @@ test("a pick of a no-split design names it and writes no record, unanimous no-sp
   assert.deepEqual(await reports(), ["pick-01.otx.md"])
   assert.deepEqual(await f.designAndPick([noSplitDesign("fine")]), {
     result: "designed",
-    hash: f.hash,
     message: f.designFile("03"),
   })
   assert.deepEqual(await reports(), ["pick-01.otx.md"])
@@ -486,7 +485,6 @@ test("a pick tries no design, so a refused list shows only when it is carried ou
   // Carrying it out tries it once, writes no file and records that it needs a plan.
   assert.deepEqual(await f.apply(1), {
     result: "needs-plan",
-    hash: f.hash,
     message: "target spans an import",
   })
   assert.deepEqual(f.trials, ["Holds b."])
@@ -775,7 +773,6 @@ test("failed checks restore the files and a stale no-split design skips without 
   await writeFile(join(f.context.repoEduRoot, source), "changed")
   assert.deepEqual(await f.pick([1, 2]), {
     result: "skipped",
-    hash: f.hash,
     message: `${source} changed since the move list was designed.`,
   })
   assert.equal((await f.apply(2)).result, "skipped")

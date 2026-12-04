@@ -199,7 +199,7 @@ designer's position and density. The runner replaces this record by rename so an
 preserves earlier entries. `plan-evidence/splits/records.json`, which `splitRecordsPath` names, sits
 beside the source folders and holds one split record per judged source path, sorted by path. Each
 entry keeps `result` (`made`, `fine`, `needs-plan` or `checks-failed`), `lines` and `message`, the
-same message the call's result line gives. Every split call that ends with one
+same message the call's split result gives. Every split call that ends with one
 of those four results updates the file under the split lock and replaces it by rename; `made`
 records the committed source and each move target at their post-check on-disk line counts.
 

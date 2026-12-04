@@ -1,8 +1,8 @@
 # Runner document grammar
 
 This reference owns the text forms that only the audit-round runner's code
-reads or writes: the watch record, the move list and the split result. No
-phase workflow lists it in a `reads` header. The
+reads or writes: the watch record and the move list. No phase workflow lists
+it in a `reads` header. The
 [round document grammar](round-grammar.md) owns the
 [notation](round-grammar.md#notation), the
 [common terminals](round-grammar.md#common-terminals) and the commit record
@@ -361,84 +361,4 @@ Designer: abx (claude-opus-5-5 xhigh)
 ## No split
 
 Result: skipped. Another run changed the file.
-```
-
-## Split result
-
-### Production
-
-```text
-<split-result-line> ::= "SPLIT RESULT: "<split-result>
-<split-result>      ::= {"result":<result-word>,"hash":<hash-string>,"message":<message-string>}
-<result-word>       ::= "made" | "designs-saved" | "designed" | "fine" | "needs-plan" | "skipped" | "checks-failed"
-<hash-string>       ::= a JSON string containing a <blob-hash>
-<message-string>    ::= a JSON string containing non-whitespace text
-```
-
-A split call that finishes prints one split result line last. The JSON object
-has exactly the three fields shown. `split try` and `split print-next` judge no
-file and print no split result line.
-
-1. `made`: the split was made and committed.
-2. `designs-saved`: the designs were saved. The message gives the pick command.
-3. `designed`: the pick chose a design. The message names its path.
-4. `fine`: no split, because the file should stay whole.
-5. `needs-plan`: no split, because the file needs a plan.
-6. `skipped`: no split, because the call was skipped.
-7. `checks-failed`: no split, because the checks or the tests failed and the
-   files are back as they were. The message names the failed command and the
-   log that holds its output.
-
-The hash names the content of the source file that the design session read.
-The message says why, and may span lines inside its JSON string. A move list's
-no-split form uses the words `fine` and `needs-plan` with these meanings.
-
-### Examples
-
-#### `split-result/made` — parsed
-
-```text
-SPLIT RESULT: {"result":"made","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad","message":"packages/domain/src/roster.ts was split into 2 new files."}
-```
-
-#### `split-result/designed` — parsed
-
-```text
-SPLIT RESULT: {"result":"designed","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad","message":"/plan-evidence/splits/packages/domain/src/roster.ts/design-01.gbx.md"}
-```
-
-#### `split-result/designs-saved` — parsed
-
-```text
-SPLIT RESULT: {"result":"designs-saved","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad","message":"pnpm audit-round split pick packages/domain/src/roster.ts 1 2"}
-```
-
-#### `split-result/checks-failed` — parsed
-
-```text
-SPLIT RESULT: {"result":"checks-failed","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad","message":"pnpm check failed. Output: /plan-evidence/splits/packages/domain/src/roster.ts/call-02-run.log"}
-```
-
-#### `split-result/unknown-result` — refused
-
-Refusal: `Expected made, designs-saved, designed, fine, needs-plan, skipped or checks-failed`
-
-```text
-SPLIT RESULT: {"result":"split","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad","message":"The split was made."}
-```
-
-#### `split-result/short-hash` — refused
-
-Refusal: `Split result hash must be forty lowercase hexadecimal characters`
-
-```text
-SPLIT RESULT: {"result":"fine","hash":"3b18e5","message":"The file holds one responsibility."}
-```
-
-#### `split-result/empty-message` — refused
-
-Refusal: `Split result needs a message`
-
-```text
-SPLIT RESULT: {"result":"skipped","hash":"3b18e512dba79e4c8300dd08aeb37f8e728b8dad","message":" "}
 ```

@@ -6,6 +6,7 @@ import { matter } from "vfile-matter"
 import { z } from "zod"
 import { assistantExecutables } from "./assistant-process.js"
 import { additionalDirectories } from "./context.js"
+import { errorMessage } from "./feedback.js"
 import type {
   AssistantTurnInput,
   InteractiveSession,
@@ -175,7 +176,7 @@ function phaseInstructions(workflow: string): ReadonlyMap<string, string> {
     const header = workflowHeader.safeParse(file.data.matter)
     if (!header.success)
       throw new Error(
-        `Invalid workflow header in ${source}: ${header.error.message}`,
+        `Invalid workflow header in ${source}: ${errorMessage(header.error)}`,
       )
     for (const reference of header.data.reads)
       supply(resolve(dirname(source), reference))

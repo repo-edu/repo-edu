@@ -319,9 +319,9 @@ then sit in the archive beside a plan that never closed.
    `split run` on each. Every taken file counts towards `n`, whatever its result. It continues after
    `made`, `fine`, `needs-plan` and `skipped` (without taking a skipped file a second time in the
    same call) and stops after `checks-failed`, a failed session, running out of due files or taking
-   `n` files. It ends with one summary line per file taken, or with the failed split's own lines on
-   a session failure. Run one `split run next` call at a time: two calls at once take the same due
-   files and repeat each other's work.
+   `n` files. It ends with one numbered entry per file taken, giving its result and path and then
+   its message, or with the failed split's own lines on a session failure. Run one `split run next`
+   call at a time: two calls at once take the same due files and repeat each other's work.
 3. `split design (<source> | next)` runs the designers side by side and saves their designs in
    designer order. The source path, hash and line count come from one snapshot. The call prints the
    design paths and the pick command, then ends as `designs-saved`. `--models <selections>` names
@@ -340,7 +340,7 @@ then sit in the archive beside a plan that never closed.
    source's saved design with that number. It ends with `Try <number>: <word>`, where the word is
    the tool's `clean`, `refused` or `changed`, and the tool's reason follows on the next lines
    unless the word is `clean`. The call refuses a no-split design, which holds no moves. It starts
-   no assistant, looks up no release, changes no code and writes no record or split result line.
+   no assistant, looks up no release, changes no code and writes no record or split result.
 6. `split apply (<source> | next) <number>` carries out the source's saved design with that number,
    whether written by a designer or repaired by the picker. The design's writer record gives its
    filename tag. The call skips if the design's hash differs from the current source. A no-split
@@ -420,15 +420,18 @@ the runner reads the committed source and each move target from disk with the sh
 function and writes one record for each, leaving files changed only to repoint imports unrecorded.
 A later result replaces that path's record and leaves other sources unchanged.
 
-The final line of a run, design, pick or apply follows the
-[split result grammar](../../../.agents/references/runner-grammar.md#split-result). A try ends with
-its own lines instead, because the tool's word is no result for the file. The line above either
-ending gives the call's time, and [Runner steps](output.md#runner-steps) lists the lines a call
-prints for its own work. A failed session prints its reason, session ID and rerun command. A failed
-design reruns every designer, and a failed `split design next` names the file it took and keeps its
-`--models`. A failed picker inside `split run` reruns as `split pick` with the saved design numbers.
-A failed `split pick` reruns as typed, keeping its `--model`, and a failed `split pick next` names
-the file it took and keeps its numbers and `--model`.
+A run, design, pick or apply that finishes ends with its split result: the line
+`Split result: <word>` and the message below it. The words are those of `split -h`. The result is
+prose under
+[What reaches the terminal](output.md#what-reaches-the-terminal-the-log-and-the-transcript), and no
+code reads it back. A try ends with its own lines instead, because the tool's word is no result for
+the file. The line above either ending gives the call's time, and
+[Runner steps](output.md#runner-steps) lists the lines a call prints for its own work. A failed
+session prints its reason, session ID and rerun command. A failed design reruns every designer, and
+a failed `split design next` names the file it took and keeps its `--models`. A failed picker inside
+`split run` reruns as `split pick` with the saved design numbers. A failed `split pick` reruns as
+typed, keeping its `--model`, and a failed `split pick next` names the file it took and keeps its
+numbers and `--model`.
 
 ## plan
 

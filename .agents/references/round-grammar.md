@@ -7,7 +7,7 @@ commit subjects and commit model records.
 
 The [plan grammar](plan-grammar.md) owns the implementation-plan step and
 audit-range sentence. The [runner grammar](runner-grammar.md) owns the watch
-record, move list and split result, which only runner code reads or writes. The
+record and move list, which only runner code reads or writes. The
 runner's
 [phase result schemas](../../tools/audit-round/references/sessions.md#one-invocation)
 own the shape of unattended results.

@@ -72,11 +72,7 @@ type TriedSplit = {
 type SplitOutcome =
   | EndedSplit
   | TriedSplit
-  | {
-      status: "designs-saved"
-      hash: string
-      designs: readonly NumberedDesign[]
-    }
+  | { status: "designs-saved"; designs: readonly NumberedDesign[] }
   | (PhaseFailure & { pickNumbers?: readonly number[] })
 /**
  * Runs one piece of the runner's own work and reports it: a start line, a
@@ -298,20 +294,12 @@ export async function runSplit(
   }
   const snapshot = await sourceSnapshot(repoEduRoot, source)
   const { hash } = snapshot
-  const ended = (
-    result: SplitResultWord,
-    message: string,
-    resultHash = hash,
-  ): EndedSplit => ({
+  const ended = (result: SplitResultWord, message: string): EndedSplit => ({
     status: "result",
-    result: { result, hash: resultHash, message },
+    result: { result, message },
   })
-  const stale = (staleHash = hash) =>
-    ended(
-      "skipped",
-      `${source} changed since the move list was designed.`,
-      staleHash,
-    )
+  const stale = () =>
+    ended("skipped", `${source} changed since the move list was designed.`)
   const recordSource = async (
     result: Exclude<RecordedSplitResult, "made">,
     message: string,
@@ -326,7 +314,7 @@ export async function runSplit(
   let selected: NumberedDesign
   if (request.mode === "apply") {
     selected = (await loadDesigns(folder, source, [request.number]))[0]
-    if (selected.list.hash !== hash) return stale(selected.list.hash)
+    if (selected.list.hash !== hash) return stale()
   } else {
     const designed =
       request.mode === "pick"
@@ -339,10 +327,8 @@ export async function runSplit(
           )
     if ("status" in designed) return designed
     const { designs } = designed
-    if (request.mode === "design")
-      return { status: "designs-saved", hash, designs }
-    const outdated = designs.find(({ list }) => list.hash !== hash)
-    if (outdated) return stale(outdated.list.hash)
+    if (request.mode === "design") return { status: "designs-saved", designs }
+    if (designs.some(({ list }) => list.hash !== hash)) return stale()
     const outcome = await pickSplit(
       snapshot,
       folder,
@@ -476,7 +462,13 @@ export async function runSplit(
     ({ sha, subject }) => `${sha}: ${subject}`,
   )
   const targets = list.moves.map((move) => move.target)
-  const message = `${source} was split into ${listed(targets)}, in commit ${commit.sha.slice(0, 6)}.`
+  // The source's path already names the folder, so a target beside it reads
+  // by its file name.
+  const beside = (target: string) =>
+    posix.dirname(target) === posix.dirname(source)
+      ? posix.basename(target)
+      : target
+  const message = `${source} was split into ${listed(targets.map(beside))}, in commit ${commit.sha.slice(0, 6)}.`
   await exclusive(async () => {
     const updates: Record<string, SplitRecord> = {}
     for (const path of [source, ...targets]) {

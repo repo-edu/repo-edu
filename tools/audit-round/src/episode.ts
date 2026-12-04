@@ -8,6 +8,7 @@ import {
   tokenCounts,
 } from "./episode-facts.js"
 import { type LogCommit, readLog, shortSha } from "./episode-log.js"
+import { errorMessage } from "./feedback.js"
 import { type Finding, readFindings } from "./findings.js"
 import {
   type PlanRoundData,
@@ -143,7 +144,7 @@ function readCommit(
     checkFindingTotals(parsed, findings)
   } catch (error) {
     findings = []
-    unreadable = error instanceof Error ? error.message : String(error)
+    unreadable = errorMessage(error)
   }
   const windowStart =
     repository === "repo-edu" &&

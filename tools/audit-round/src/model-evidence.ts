@@ -4,6 +4,7 @@ import { readModelRecord, readStepModelRecord } from "./commit-msg.js"
 import type { ExecutionContext } from "./context.js"
 import { readImplementationLogs } from "./default-target.js"
 import type { LogCommit } from "./episode-log.js"
+import { errorMessage } from "./feedback.js"
 import { type Assistant, assistantForLetter } from "./phase.js"
 import { type PlanStep, readPlanSteps } from "./plan-steps.js"
 import {
@@ -359,7 +360,7 @@ async function readRoundFiles(
         }
       } catch (error) {
         throw new Error(
-          `Invalid round data in ${display}: ${error instanceof Error ? error.message : String(error)}`,
+          `Invalid round data in ${display}: ${errorMessage(error)}`,
           { cause: error },
         )
       }
@@ -1118,7 +1119,7 @@ async function readArchivedPlanSteps(
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") continue
       throw new Error(
-        `Invalid archived plan ${relative(context.planRoot, path)}: ${error instanceof Error ? error.message : String(error)}`,
+        `Invalid archived plan ${relative(context.planRoot, path)}: ${errorMessage(error)}`,
         { cause: error },
       )
     }

@@ -5,8 +5,8 @@ implementation-plan step and the audit-range sentence. The
 [round document grammar](round-grammar.md) owns the
 [notation](round-grammar.md#notation), the
 [common terminals](round-grammar.md#common-terminals) and the commit record
-bullet. The [runner grammar](runner-grammar.md) owns the watch record, move
-list and split result.
+bullet. The [runner grammar](runner-grammar.md) owns the watch record and move
+list.
 
 ## Implementation-plan step
 

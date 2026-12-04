@@ -120,7 +120,7 @@ reading `split`, as `[pick] 02:16  split 02:20  run 02:24`.
   follow it.
 - The run's ending lines repeat its reading, so it survives the last stamp.
 - Every ending of a split call prints `Split time <split>, run time <run>.` above its last line,
-  because the split result line or a try's ending stays last.
+  because the split result or a try's ending stays last.
 - Minutes count on past the hour, as `102:10`, so every reading keeps one shape.
 - The readings are display only. Round data keeps per-phase milliseconds and no run total.
 
@@ -163,6 +163,11 @@ Preserve these qualities when changing terminal rendering.
 - The log records each tool invocation once, with shell wrappers removed. Invocation lines stay
   complete in the log. Only terminal tool lines shorten.
 - Assistant texts stay complete in Markdown.
+- Text the runner prints for the user to read is prose, never a JSON object. A reader has to
+  take an object apart before reading it. A split result is its word and its message, and a failed
+  schema check lists its issues one per line. `errorMessage` in `feedback.ts` owns the text of an
+  error, so a schema failure reads the same wherever it surfaces. The log's result objects, the
+  tool lines and the answer form that `ruling` prints for a chat assistant are not such text.
 - The runner shows the Markdown it writes from a phase result in the terminal and in the
   transcript when the run has one. It keeps the result object in the log.
 - A split call prints the paths of the designs and the pick report it saves in place of their

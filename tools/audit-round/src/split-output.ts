@@ -30,7 +30,7 @@ import {
 } from "./split.js"
 import { attemptMoveList } from "./split-attempt.js"
 import type { SessionResult } from "./split-design.js"
-import { type SplitResult, splitResultLine } from "./split-result.js"
+import { type SplitResult, splitResultText } from "./split-result.js"
 import { nextSplitNumber, type Writer } from "./split-saved-designs.js"
 
 export type SplitStageOutcome =
@@ -227,11 +227,7 @@ export async function splitStage(
       )
       await output.message(output.timeLine())
       await output.message(
-        splitResultLine({
-          result: "designs-saved",
-          hash: outcome.hash,
-          message,
-        }),
+        splitResultText({ result: "designs-saved", message }),
       )
       return { code: 0, status: "designs-saved" }
     }
@@ -249,7 +245,7 @@ export async function splitStage(
       )
     }
     await output.message(output.timeLine())
-    await output.message(splitResultLine(outcome.result))
+    await output.message(splitResultText(outcome.result))
     return { code: 0, status: "result", result: outcome.result }
   } finally {
     output.close()

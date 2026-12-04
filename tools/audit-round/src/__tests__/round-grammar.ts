@@ -20,7 +20,6 @@ const formPrefixes = [
   "audit-ranges/",
   "watch/",
   "move-list/",
-  "split-result/",
 ] as const
 
 let cached: readonly RoundGrammarExample[] | null = null

@@ -319,18 +319,16 @@ test("split run next takes the asked count, ends early when none remain and star
 
   // Omitted count takes one file and leaves the rest due.
   assert.equal(await command(["run", "next"]), 0, f.errors.join("\n"))
-  assert.deepEqual((f.visible.at(-1) ?? "").split("\n"), [
-    `${first} (fine): First is fine.`,
-  ])
+  assert.equal(f.visible.at(-1), `1. fine — ${first}\nFirst is fine.`)
   assert.deepEqual(Object.keys(await readSplitRecords(f.evidenceRoot)), [first])
 
   // Asking for 5 with only 2 due takes those 2 and ends early.
   assert.equal(await command(["run", "next", "5"]), 0, f.errors.join("\n"))
   assert.equal(f.visible.at(-2), "No more source files are due.")
-  assert.deepEqual((f.visible.at(-1) ?? "").split("\n"), [
-    `${second} (fine): Second is fine.`,
-    `${third} (fine): Third is fine.`,
-  ])
+  assert.equal(
+    f.visible.at(-1),
+    `1. fine — ${second}\nSecond is fine.\n\n2. fine — ${third}\nThird is fine.`,
+  )
   assert.deepEqual(Object.keys(await readSplitRecords(f.evidenceRoot)), [
     first,
     second,
@@ -433,22 +431,30 @@ test("split run next continues after skipped, made, fine and needs-plan without 
   })
   assert.equal(exit, 0, f.errors.join("\n"))
 
-  const summary = (f.visible.at(-1) ?? "").split("\n")
+  // One numbered entry per file, with a blank line between entries.
+  const summary = (f.visible.at(-1) ?? "").split("\n\n")
   assert.equal(summary.length, 5)
   assert.match(
     summary[0],
-    /^packages\/demo\/src\/f1-skipped\.ts \(skipped\): Files the split would write have uncommitted changes:/,
+    /^1\. skipped — packages\/demo\/src\/f1-skipped\.ts\nFiles the split would write have uncommitted changes:/,
   )
+  // A target beside the source reads by its file name.
   assert.match(
     summary[1],
-    /^packages\/demo\/src\/f2-made\.ts \(made\): packages\/demo\/src\/f2-made\.ts was split into packages\/demo\/src\/f2-part\.ts, in commit [0-9a-f]{6}\.$/,
+    /^2\. made — packages\/demo\/src\/f2-made\.ts\npackages\/demo\/src\/f2-made\.ts was split into f2-part\.ts, in commit [0-9a-f]{6}\.$/,
   )
-  assert.equal(summary[2], `${fineFile} (fine): F3 holds one responsibility.`)
+  assert.equal(
+    summary[2],
+    `3. fine — ${fineFile}\nF3 holds one responsibility.`,
+  )
   assert.equal(
     summary[3],
-    `${planFile} (needs-plan): F4 needs a refactor plan.`,
+    `4. needs-plan — ${planFile}\nF4 needs a refactor plan.`,
   )
-  assert.equal(summary[4], `${lastFile} (fine): F5 holds one responsibility.`)
+  assert.equal(
+    summary[4],
+    `5. fine — ${lastFile}\nF5 holds one responsibility.`,
+  )
 
   // Every judged file (and made's target) is recorded; the skipped file is not.
   const records = await readSplitRecords(f.evidenceRoot)
@@ -515,9 +521,10 @@ test("split run next stops after checks-failed and after a failed session", asyn
   // The failed command's output goes to the call's log alone, and the lines
   // the user sees name that log.
   const log = join(splitFolder(f.evidenceRoot, first), "call-01-run.log")
-  assert.deepEqual((f.visible.at(-1) ?? "").split("\n"), [
-    `${first} (checks-failed): pnpm check failed. Output: ${log}`,
-  ])
+  assert.equal(
+    f.visible.at(-1),
+    `1. checks-failed — ${first}\npnpm check failed. Output: ${log}`,
+  )
   assert.match(await readFile(log, "utf8"), /^type error\nmore details$/m)
   assert.equal(
     f.visible.some((line) => line.includes("more details")),
@@ -604,7 +611,7 @@ test("split design next designs the biggest due file and leaves it due", async (
   assert.equal(await command(["design", "next"]), 0, f.errors.join("\n"))
   assert.match(
     f.visible.at(-1) ?? "",
-    /"result":"designs-saved".*"message":"pnpm audit-round split pick packages\/demo\/src\/big\.ts 1"/,
+    /^Split result: designs-saved\npnpm audit-round split pick packages\/demo\/src\/big\.ts 1$/,
   )
   assert.deepEqual(await readSplitRecords(f.evidenceRoot), {})
 
@@ -618,7 +625,7 @@ test("split design next designs the biggest due file and leaves it due", async (
   assert.equal(await command(["design", "next"]), 0, f.errors.join("\n"))
   assert.match(
     f.visible.at(-1) ?? "",
-    /"result":"designs-saved".*"message":"pnpm audit-round split pick packages\/demo\/src\/big\.ts 2"/,
+    /^Split result: designs-saved\npnpm audit-round split pick packages\/demo\/src\/big\.ts 2$/,
   )
   const folder = splitFolder(f.evidenceRoot, big)
   const designFiles = (await readdir(folder))
@@ -653,7 +660,7 @@ test("split design --models and split pick --model run the named selections and 
   )
   assert.match(
     f.visible.at(-1) ?? "",
-    /"result":"designs-saved".*"message":"pnpm audit-round split pick packages\/demo\/src\/big\.ts 1 2"/,
+    /^Split result: designs-saved\npnpm audit-round split pick packages\/demo\/src\/big\.ts 1 2$/,
   )
   const folder = splitFolder(f.evidenceRoot, big)
   const saved = JSON.parse(await readFile(join(folder, "designs.json"), "utf8"))
@@ -674,7 +681,7 @@ test("split design --models and split pick --model run the named selections and 
     0,
     f.errors.join("\n"),
   )
-  assert.match(f.visible.at(-1) ?? "", /"result":"designed"/)
+  assert.match(f.visible.at(-1) ?? "", /^Split result: designed\n/)
   assert.deepEqual(await readSplitRecords(f.evidenceRoot), {})
   assert.deepEqual(
     (await readdir(folder)).filter((name) => name.startsWith("pick-")).length,
@@ -778,7 +785,7 @@ test("split pick next picks the biggest due file's saved designs and names the f
   )
   assert.match(
     f.visible.at(-1) ?? "",
-    /"result":"designed".*packages\/demo\/src\/big\.ts\/design-01\./,
+    /^Split result: designed\n.*packages\/demo\/src\/big\.ts\/design-01\./,
   )
   assert.deepEqual(await readSplitRecords(f.evidenceRoot), {})
 })
@@ -827,7 +834,7 @@ test("split apply next carries out a saved design of the biggest due file, which
   // The design wrote no record, so next names the same file and the apply
   // starts no assistant.
   assert.equal(await command(["apply", "next", "1"]), 0, f.errors.join("\n"))
-  assert.match(f.visible.at(-1) ?? "", /"result":"fine"/)
+  assert.match(f.visible.at(-1) ?? "", /^Split result: fine\n/)
   assert.equal((await f.calls()).length, calls)
   assert.deepEqual(await readSplitRecords(f.evidenceRoot), {
     [big]: { result: "fine", lines: 10, message: "Keep whole." },

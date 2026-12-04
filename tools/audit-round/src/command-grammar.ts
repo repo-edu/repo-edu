@@ -389,7 +389,7 @@ tool, without starting an assistant. Ends with clean when the tool
 accepts the moves, refused with the tool's reason, or changed when the
 source no longer holds the content the design names. Refuses a no-split
 design, which holds no moves. Changes no code, writes no record and
-prints no SPLIT RESULT: line.`,
+prints no split result.`,
   },
   {
     name: "apply",
@@ -469,8 +469,8 @@ ${splitSourceText}
   design ends as skipped.
 
 Results:
-  A run, design, pick or apply call that finishes prints SPLIT RESULT:
-  last, with one of these words:
+  A run, design, pick or apply call that finishes ends with the line
+  Split result: <word> and its message below it. The words are:
 
   designs-saved  The designs are saved. The message gives the pick command.
   designed       The pick chose a design. The message names its path.

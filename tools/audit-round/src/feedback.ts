@@ -109,6 +109,12 @@ export type PhaseRecorder = {
 export const eventSchema = z.looseObject({ type: z.string().min(1) })
 export const tokenSchema = z.number().int().nonnegative()
 
+/**
+ * An error as text for the user. A failed schema check lists its issues on
+ * their own lines below the caller's label, because the schema library's own
+ * message is a JSON list.
+ */
 export function errorMessage(error: unknown): string {
+  if (error instanceof z.ZodError) return `\n${z.prettifyError(error)}`
   return error instanceof Error ? error.message : String(error)
 }

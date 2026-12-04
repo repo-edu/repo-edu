@@ -9,6 +9,7 @@ import {
 import { join } from "node:path"
 import { execa } from "execa"
 import { z } from "zod"
+import { errorMessage } from "./feedback.js"
 import {
   capabilityTag,
   type RulingWinner,
@@ -202,13 +203,13 @@ function admitAnswer(
     json = JSON.parse(text)
   } catch (error) {
     return {
-      refusal: `The answer is not JSON: ${error instanceof Error ? error.message : String(error)}`,
+      refusal: `The answer is not JSON: ${errorMessage(error)}`,
     }
   }
   const parsed = rulingAnswerSchema.safeParse(json)
   if (!parsed.success)
     return {
-      refusal: `The answer does not have the answer form:\n${z.prettifyError(parsed.error)}`,
+      refusal: `The answer does not have the answer form:${errorMessage(parsed.error)}`,
     }
   const refusals = answerRefusals(waiting, parsed.data)
   if (refusals.length > 0) return { refusal: refusals.join("\n") }
@@ -390,7 +391,7 @@ export async function listenForRuling(input: {
       reply(
         response,
         500,
-        `The waiting run could not read the request: ${error instanceof Error ? error.message : String(error)}`,
+        `The waiting run could not read the request: ${errorMessage(error)}`,
       )
     })
   })

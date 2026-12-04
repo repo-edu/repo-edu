@@ -149,6 +149,21 @@ test("malformed and invalid settings report their path without replacing the fil
   }
 })
 
+test("an invalid setting reads as one line per issue below the path, never as a JSON list", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "audit-settings-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const path = join(root, "settings.json")
+  await writeFile(path, '{"defaultAuditor":"unknown"}')
+  await assert.rejects(readSettings(path), (error: Error) => {
+    assert.match(
+      error.message,
+      /settings\.json: \n✖ .+\n {2}→ at defaultAuditor/,
+    )
+    assert.doesNotMatch(error.message, /"code":/)
+    return true
+  })
+})
+
 test("ready coder records parse exactly and assignment advances through the list", () => {
   const coders = [
     { assistant: "claude", model: "claude-opus-5-5", effort: "xhigh" },

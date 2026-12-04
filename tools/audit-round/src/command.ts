@@ -474,11 +474,6 @@ function splitRerunCommand(
   ])
 }
 
-/** Collapse a split result message onto one line for the ending of `split run next`. */
-function splitSummaryMessage(message: string): string {
-  return message.replace(/\s*\r?\n\s*/g, "; ").trim()
-}
-
 export async function runCommand(
   argv: readonly string[],
   runtime: AssistantRuntime,
@@ -709,11 +704,7 @@ export async function runCommand(
           if (stage.status !== "result")
             throw new Error(`Unexpected split run outcome: ${stage.status}`)
           const { result, message } = stage.result
-          taken.push({
-            source: next.path,
-            result,
-            message: splitSummaryMessage(message),
-          })
+          taken.push({ source: next.path, result, message })
           if (result === "checks-failed") {
             stoppedAfterChecksFailed = next.path
             break
@@ -730,12 +721,14 @@ export async function runCommand(
           )
         else if (exhausted && taken.length < invocation.count)
           options.terminal.write("No more source files are due.")
+        // One numbered entry per file: its result and path, then its message.
         options.terminal.write(
           taken
             .map(
-              (entry) => `${entry.source} (${entry.result}): ${entry.message}`,
+              ({ source, result, message }, index) =>
+                `${index + 1}. ${result} — ${source}\n${message}`,
             )
-            .join("\n"),
+            .join("\n\n"),
         )
         return 0
       }

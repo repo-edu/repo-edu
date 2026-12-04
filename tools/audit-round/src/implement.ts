@@ -6,6 +6,7 @@ import {
   implementationProgress,
   readImplementationLogs,
 } from "./default-target.js"
+import { errorMessage } from "./feedback.js"
 import { readReadyCoder, requireReadyMarker } from "./lifecycle.js"
 import type {
   InteractiveSession,
@@ -261,7 +262,7 @@ export async function runImplementation(
           return {
             status: "failed",
             step: step.number,
-            reason: error instanceof Error ? error.message : String(error),
+            reason: errorMessage(error),
             session: interactive(result.sessionId),
           }
         }

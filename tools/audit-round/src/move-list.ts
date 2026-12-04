@@ -1,5 +1,5 @@
 import type { Effort } from "./phase.js"
-import { blobHashPattern, type SplitResultWord } from "./split-result.js"
+import type { SplitResultWord } from "./split-result.js"
 import { fullTagPattern } from "./subject.js"
 
 /** One range of lines, both ends included, in the source content the list names. */
@@ -77,6 +77,8 @@ export const listResults = [
   "fine",
   "needs-plan",
 ] as const satisfies readonly ListResult[]
+/** Git's blob hash of one file, as `git hash-object` prints it. */
+const blobHashPattern = /^[0-9a-f]{40}$/
 export const areaPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 export const pathPattern = /^[^\x60\r\n]+$/
 const moveHeading = /^### (\S+)\. `([^`]+)`\.?$/
