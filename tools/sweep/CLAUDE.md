@@ -4,7 +4,7 @@ This is the sweep tool (`@repo-edu/sweep`). It drives file-growth triage over
 repo-edu source: it surfaces the biggest source file not yet judged at its
 current content, then records a verdict so that file stays quiet until it
 changes. It runs via `pnpm sweep` from the workspace root, which is
-`tsx tools/sweep/src/main.ts`. The `/sweep` and `/refactor` skills are the
+`node --import tsx tools/sweep/src/main.ts`. The `/sweep` and `/refactor` skills are the
 intended callers; the CLI is their backend.
 
 ## Vocabulary

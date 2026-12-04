@@ -52,7 +52,7 @@
         "// ---- utilities ----": "",
         "audit-round": "node --import tsx tools/audit-round/src/main.ts",
         "area-view": "pnpm --filter @repo-edu/architecture-check run overview",
-        "file-sizes": "tsx tools/file-sizes/src/main.ts",
+        "file-sizes": "node --import tsx tools/file-sizes/src/main.ts",
         "check-links": "node scripts/check-links.mjs",
         "leak-scan": "bash ./scripts/leak-scan.sh",
         "leak-scan:git": "sh ./scripts/leak-scan-git.sh",
@@ -60,10 +60,10 @@
         "deps:latest": "pnpm up -r --latest && pnpm dedupe",
         "prepare": "husky",
         "// ---- run by assistants ----": "",
-        "audit-round:contract": "tsx tools/audit-round/src/contract-main.ts",
-        "sweep": "tsx tools/sweep/src/main.ts",
-        "move-statements": "tsx tools/statement-move/src/main.ts",
-        "generate:session-starts": "tsx tools/architecture-check/src/generate-session-starts.ts",
+        "audit-round:contract": "node --import tsx tools/audit-round/src/contract-main.ts",
+        "sweep": "node --import tsx tools/sweep/src/main.ts",
+        "move-statements": "node --import tsx tools/statement-move/src/main.ts",
+        "generate:session-starts": "node --import tsx tools/architecture-check/src/generate-session-starts.ts",
         "claude2assistants": "node scripts/claude2assistants.mjs"
     },
     "devDependencies": {
