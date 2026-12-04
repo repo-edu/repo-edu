@@ -19,7 +19,6 @@ import {
   type PlatformChildProcessTerminal,
   type PlatformOwnedChildProcessTree,
 } from "./child-process-lifetime-contract.js"
-import { childProcessForcedStopConfirmationPeriodMs } from "./child-process-lifetime-controller.js"
 import { releaseChildProcessLocalResources } from "./child-process-local-resources.js"
 import {
   createWindowsKillOnCloseJob,
@@ -34,9 +33,9 @@ import {
   type WindowsLauncherMessage,
 } from "./windows-launcher-protocol.js"
 
-const launcherTimeoutMs = 30_000
+export const launcherTimeoutMs = 30_000
 const jobExitPollMs = 20
-const forcedJobExitCode = 1
+export const forcedJobExitCode = 1
 
 export type WindowsChildLifetimeRuntime = {
   readonly executablePath: string
@@ -56,11 +55,6 @@ export type WindowsChildLifetimeEvidence = {
   readonly launcherArguments: readonly [string]
   readonly runAsNode: boolean
   readonly targetAdmittedAfterAssignment: boolean
-}
-
-export type WindowsLauncherReadinessEvidence = WindowsChildLifetimeEvidence & {
-  readonly targetAdmittedAfterAssignment: false
-  readonly exitCode: 0
 }
 
 type LauncherExit = {
@@ -94,11 +88,11 @@ type LaunchedWindowsTarget =
       readonly tree: PlatformOwnedChildProcessTree
     }
 
-const defaultAdapterOperations: WindowsChildLifetimeAdapterOperations = {
+export const defaultAdapterOperations: WindowsChildLifetimeAdapterOperations = {
   createJob: createWindowsKillOnCloseJob,
 }
 
-function withTimeout<T>(
+export function withTimeout<T>(
   promise: Promise<T>,
   label: string,
   timeoutMs = launcherTimeoutMs,
@@ -126,7 +120,7 @@ function delay(durationMs: number): Promise<void> {
   })
 }
 
-async function waitForJobExit(
+export async function waitForJobExit(
   job: WindowsKillOnCloseJob,
   timeoutMs?: number,
 ): Promise<boolean> {
@@ -155,7 +149,7 @@ function requiredProcessId(child: ChildProcess): number {
   return child.pid
 }
 
-function requiredInput(child: ChildProcess): Writable {
+export function requiredInput(child: ChildProcess): Writable {
   if (!child.stdin) {
     throw new Error("The Windows launcher input is unavailable.")
   }
@@ -221,7 +215,7 @@ function waitForExit(child: ChildProcess): Promise<LauncherExit> {
   })
 }
 
-function formatLauncherExit(exit: LauncherExit): string {
+export function formatLauncherExit(exit: LauncherExit): string {
   if (exit.error) {
     return exit.error.message
   }
@@ -336,7 +330,7 @@ export async function cleanBeforeTargetAdmission(options: {
   }
 }
 
-async function startAssignedLauncher(
+export async function startAssignedLauncher(
   runtime: WindowsChildLifetimeRuntime,
   stopSignals: LaunchStopSignals,
   forcedStopConfirmationPeriodMs: number,
@@ -825,83 +819,4 @@ export function createWindowsChildProcessLifetimeAdapter(
       ).tree
     },
   }
-}
-
-export async function proveWindowsLauncherReadiness(
-  runtime: WindowsChildLifetimeRuntime,
-): Promise<WindowsLauncherReadinessEvidence> {
-  const launcher = await startAssignedLauncher(
-    runtime,
-    [],
-    childProcessForcedStopConfirmationPeriodMs,
-    defaultAdapterOperations,
-  )
-  let evidence: WindowsLauncherReadinessEvidence | undefined
-  let readinessFailure: unknown
-  try {
-    launcher.closeControl()
-    requiredInput(launcher.child).end()
-    const exit = await withTimeout(launcher.exit, "Windows ready launcher exit")
-    if (exit.code !== 0 || exit.signal !== null) {
-      throw new Error(
-        `The ready Windows launcher did not exit cleanly: ${formatLauncherExit(exit)}`,
-      )
-    }
-    if (!(await waitForJobExit(launcher.job, launcherTimeoutMs))) {
-      throw new Error("The ready Windows launcher remained in its job.")
-    }
-    evidence = {
-      ...launcher.evidence,
-      targetAdmittedAfterAssignment: false,
-      exitCode: 0,
-    }
-  } catch (error) {
-    readinessFailure = error
-  }
-
-  let cleanupFailure: unknown
-  try {
-    if (launcher.job.hasActiveProcesses()) {
-      launcher.job.terminate(forcedJobExitCode)
-      if (
-        !(await waitForJobExit(
-          launcher.job,
-          childProcessForcedStopConfirmationPeriodMs,
-        ))
-      ) {
-        cleanupFailure = new ChildProcessTreeUnconfirmedError(
-          "The ready Windows launcher remained after its forced stop.",
-        )
-      }
-    }
-  } catch (error) {
-    cleanupFailure = error
-  } finally {
-    // An unconfirmed Windows job keeps its kill-on-close handle until the
-    // host process exits.
-    if (cleanupFailure instanceof ChildProcessTreeUnconfirmedError) {
-      launcher.releaseLocalResources()
-    } else {
-      launcher.closeResources()
-    }
-  }
-
-  if (cleanupFailure !== undefined) {
-    if (readinessFailure !== undefined) {
-      throw new ChildProcessTreeUnconfirmedError(
-        "The Windows launcher readiness proof failed and its job could not be confirmed stopped.",
-        { cause: new AggregateError([readinessFailure, cleanupFailure]) },
-      )
-    }
-    throw cleanupFailure
-  }
-  if (readinessFailure !== undefined) {
-    throw readinessFailure
-  }
-  if (evidence === undefined) {
-    throw new Error(
-      "The Windows launcher readiness proof returned no evidence.",
-    )
-  }
-  return evidence
 }
