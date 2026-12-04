@@ -14,7 +14,7 @@ import {
   titleCase,
   yieldText,
 } from "./models-format.js"
-import type { TierRange } from "./round-data.js"
+import type { TierRange } from "./round-data-findings.js"
 import type { RoundSettings } from "./settings.js"
 
 function plural(count: number, singular: string): string {

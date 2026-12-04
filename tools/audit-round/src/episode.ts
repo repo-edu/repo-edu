@@ -10,11 +10,8 @@ import {
 import { type LogCommit, readLog, shortSha } from "./episode-log.js"
 import { errorMessage } from "./feedback.js"
 import { type Finding, readFindings } from "./findings.js"
-import {
-  type PlanRoundData,
-  type RoundData,
-  readPlanRoundData,
-} from "./round-data.js"
+import type { RoundData } from "./round-data.js"
+import { type PlanRoundData, readPlanRoundData } from "./round-data-files.js"
 import {
   looseRole,
   parseSubject,

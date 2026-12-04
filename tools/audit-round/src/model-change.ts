@@ -3,11 +3,8 @@ import { relative } from "node:path"
 import type { RoundDataRoots } from "./context.js"
 import { errorMessage, type ModelSelection } from "./feedback.js"
 import type { Phase } from "./phase.js"
-import {
-  parseRoundDataFile,
-  type RoundData,
-  roundDataFiles,
-} from "./round-data.js"
+import type { RoundData } from "./round-data.js"
+import { parseRoundDataFile, roundDataFiles } from "./round-data-files.js"
 import type { Assistant } from "./selection.js"
 
 /** What one assistant was launched on and what it then reported running. */

@@ -6,11 +6,8 @@ import { stemCommits } from "./episode.js"
 import { type LogCommit, readLog, shortSha } from "./episode-log.js"
 import { requirePlanAtHead } from "./lifecycle.js"
 import { type PlanStep, readAuditRanges, readPlanSteps } from "./plan-steps.js"
-import {
-  type ImplementationRoundData,
-  readPlanRoundData,
-  stoppedEarly,
-} from "./round-data.js"
+import { type ImplementationRoundData, stoppedEarly } from "./round-data.js"
+import { readPlanRoundData } from "./round-data-files.js"
 import { newestRound, targetLabel } from "./round-paths.js"
 import { planForm, type Repository } from "./subject.js"
 import {

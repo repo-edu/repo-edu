@@ -14,7 +14,7 @@ import {
   capabilityTag,
   type RulingWinner,
   rulingWinnerSchema,
-} from "./round-data.js"
+} from "./round-data-findings.js"
 
 /**
  * The waiting run owns a ruling's wait. While it waits it listens on one Unix

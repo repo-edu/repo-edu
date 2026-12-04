@@ -7,14 +7,13 @@ import {
   shortSha,
 } from "./episode-log.js"
 import { readFindings } from "./findings.js"
+import type { RoundData, SeriesAnswer } from "./round-data.js"
 import {
   type PlanRoundData,
-  type RoundData,
   readPlanRoundData,
   readSeriesRoundData,
   roundDataFilename,
-  type SeriesAnswer,
-} from "./round-data.js"
+} from "./round-data-files.js"
 import { targetLabel } from "./round-paths.js"
 import type { Auditor } from "./settings.js"
 import { planForm, type Repository } from "./subject.js"

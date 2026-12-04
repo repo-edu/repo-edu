@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { panelPhases } from "../phase-runs.js"
+import type { RoundAccount } from "../round-data.js"
 import type {
   ReportFinding,
-  RoundAccount,
   RoundFindingReview,
-} from "../round-data.js"
+} from "../round-data-findings.js"
 import type { RulingRequest } from "../round-dependencies.js"
 import {
   openSeriousFindings,

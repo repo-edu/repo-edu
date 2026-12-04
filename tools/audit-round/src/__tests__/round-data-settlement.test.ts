@@ -3,8 +3,8 @@ import { test } from "node:test"
 import {
   type RoundFinding,
   reviewedRoundFindings,
-  settleRoundFindings,
-} from "../round-data.js"
+} from "../round-data-findings.js"
+import { settleRoundFindings } from "../round-data-settlement.js"
 import { reportFinding } from "./round-data-fixture.js"
 
 test("one finding recorded in both repositories settles once from the first record", () => {

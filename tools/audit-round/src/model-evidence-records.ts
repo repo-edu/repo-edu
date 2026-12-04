@@ -1,9 +1,5 @@
-import type {
-  PlanRoundDataFile,
-  RoundData,
-  RoundFinding,
-  TierRange,
-} from "./round-data.js"
+import type { PlanRoundDataFile, RoundData } from "./round-data.js"
+import type { RoundFinding, TierRange } from "./round-data-findings.js"
 import type { Assistant } from "./selection.js"
 
 export type WorkClass = "planning" | "implementation"

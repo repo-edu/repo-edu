@@ -9,12 +9,8 @@ import {
   readPreviousRoundModels,
 } from "../model-change.js"
 import type { RoundPhase } from "../phase.js"
-import {
-  type ImplementationRoundData,
-  type RoundData,
-  roundDataFilename,
-  writeRoundData,
-} from "../round-data.js"
+import type { ImplementationRoundData, RoundData } from "../round-data.js"
+import { roundDataFilename, writeRoundData } from "../round-data-files.js"
 import type { Assistant } from "../selection.js"
 import { fixture } from "./helpers.js"
 

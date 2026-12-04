@@ -23,14 +23,13 @@ import {
   type VetPairSample,
   vetPairSamples,
 } from "./model-evidence-rulings.js"
+import type { RoundData } from "./round-data.js"
+import { parseRoundDataFile, roundDataFiles } from "./round-data-files.js"
 import {
-  parseRoundDataFile,
-  type RoundData,
   type RoundFinding,
-  roundDataFiles,
   type TierRange,
   tierWithin,
-} from "./round-data.js"
+} from "./round-data-findings.js"
 
 /** One complete round of an auditor, with its finding outcomes per tier range. */
 export type AuditorSample = {

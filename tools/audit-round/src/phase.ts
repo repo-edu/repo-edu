@@ -9,7 +9,7 @@ import type {
   PanelVet,
   ReportFinding,
   RulingWinner,
-} from "./round-data.js"
+} from "./round-data-findings.js"
 import type { RulerReading } from "./ruler-report.js"
 import type { Effort } from "./selection.js"
 import type {

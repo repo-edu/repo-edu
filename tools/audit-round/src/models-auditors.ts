@@ -20,7 +20,7 @@ import {
   numberText,
   yieldText,
 } from "./models-format.js"
-import type { TierRange } from "./round-data.js"
+import type { TierRange } from "./round-data-findings.js"
 import type { RoundSettings } from "./settings.js"
 
 function yieldCell(value: number | null): string {

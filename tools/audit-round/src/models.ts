@@ -25,7 +25,7 @@ import {
   vetPairSection,
   vetterTimeSection,
 } from "./models-vetters.js"
-import { type TierRange, tierRanges } from "./round-data.js"
+import { type TierRange, tierRanges } from "./round-data-findings.js"
 import type { RoundSettings } from "./settings.js"
 
 /** One section per tier range, each titled with its range and closed by a blank line. */

@@ -2,13 +2,9 @@ import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
 import { modelsReport } from "../models.js"
-import {
-  type RoundData,
-  type RoundFinding,
-  type TierRange,
-  writeDisprovedFinding,
-  writeRoundData,
-} from "../round-data.js"
+import type { RoundData } from "../round-data.js"
+import { writeDisprovedFinding, writeRoundData } from "../round-data-files.js"
+import type { RoundFinding, TierRange } from "../round-data-findings.js"
 import { testSettings } from "./configured-runner.js"
 import {
   modelFixture,

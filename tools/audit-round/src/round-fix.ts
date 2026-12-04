@@ -8,7 +8,8 @@ import type {
 } from "./phase.js"
 import type { PhaseRun, RoundPhases } from "./phase-runs.js"
 import { concludeFixed } from "./round-completion.js"
-import { type LandedCommit, settleRoundFindings } from "./round-data.js"
+import type { LandedCommit } from "./round-data.js"
+import { settleRoundFindings } from "./round-data-settlement.js"
 import type {
   FixerSide,
   LandedRecord,

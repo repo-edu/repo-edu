@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { type FindingIdentity, oneLine } from "./report.js"
-import type { RulingWinner } from "./round-data.js"
+import type { RulingWinner } from "./round-data-findings.js"
 
 export type RulerWinner = FindingIdentity & {
   readonly winner: RulingWinner

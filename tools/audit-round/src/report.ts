@@ -7,7 +7,10 @@ import {
   raritySchema,
   reachSchema,
 } from "./finding-tokens.js"
-import type { ReportFinding, RoundFindingLocation } from "./round-data.js"
+import type {
+  ReportFinding,
+  RoundFindingLocation,
+} from "./round-data-findings.js"
 import type { Repository } from "./subject.js"
 import type { PlanPhase } from "./target.js"
 

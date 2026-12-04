@@ -9,11 +9,8 @@ import {
   hasUnevenOpeners,
 } from "../model-comparison.js"
 import { modelsReport } from "../models.js"
-import {
-  type RoundFinding,
-  writeDisprovedFinding,
-  writeRoundData,
-} from "../round-data.js"
+import { writeDisprovedFinding, writeRoundData } from "../round-data-files.js"
+import type { RoundFinding } from "../round-data-findings.js"
 import type { Assistant } from "../selection.js"
 import { testSettings } from "./configured-runner.js"
 import {

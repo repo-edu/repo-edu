@@ -6,8 +6,8 @@ import type {
   LandedCommit,
   PlanningRoundData,
   RoundAccount,
-  RoundFinding,
 } from "../round-data.js"
+import type { RoundFinding } from "../round-data-findings.js"
 import type { RulingRequest } from "../round-dependencies.js"
 import { continuedSetup } from "../round-setup.js"
 import type { RulingInput, RulingQuestion } from "../ruling-wait.js"

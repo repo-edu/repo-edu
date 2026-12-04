@@ -8,13 +8,12 @@ import {
   retainedRoundCommitTimes,
   type SeriesEvidence,
 } from "./judge.js"
+import type { RoundData, SeriesDecision } from "./round-data.js"
 import {
   type RetainedPlanRoundData,
-  type RoundData,
   readAllCommitRoundData,
   readAllPlanRoundData,
-  type SeriesDecision,
-} from "./round-data.js"
+} from "./round-data-files.js"
 import { seriesArchiveRoot } from "./round-paths.js"
 import type { Auditor } from "./settings.js"
 

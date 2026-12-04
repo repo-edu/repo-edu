@@ -6,7 +6,7 @@ import type {
   PanelVet,
   RebuttalAnswer,
   VetVerdict,
-} from "./round-data.js"
+} from "./round-data-findings.js"
 
 const vetWords = {
   accept: "Accept",

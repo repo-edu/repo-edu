@@ -4,11 +4,8 @@ import { test } from "node:test"
 import { readModelEvidence } from "../model-evidence.js"
 import { modelKey } from "../model-evidence-records.js"
 import { modelsReport } from "../models.js"
-import {
-  type RoundFinding,
-  writeDisprovedFinding,
-  writeRoundData,
-} from "../round-data.js"
+import { writeDisprovedFinding, writeRoundData } from "../round-data-files.js"
+import type { RoundFinding } from "../round-data-findings.js"
 import { testSettings } from "./configured-runner.js"
 import {
   archivePlan,

@@ -7,17 +7,16 @@ import {
   selectionIdentity,
   type WorkClass,
 } from "./model-evidence-records.js"
+import type { DisprovedFinding, RoundData } from "./round-data.js"
 import {
-  type DisprovedFinding,
   findingRevision,
   highestGrade,
-  type RoundData,
   type RoundFinding,
   type RoundFindingReview,
   type RulingWinner,
   reviewsSplit,
   type VetVerdict,
-} from "./round-data.js"
+} from "./round-data-findings.js"
 
 /** One vetter of a round, named by its tag, and its verdict on one finding. */
 export type RoundVet = {

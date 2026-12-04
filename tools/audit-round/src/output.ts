@@ -30,13 +30,13 @@ import {
   transcribed,
 } from "./phase.js"
 import { recoveryCommand } from "./requests.js"
-import {
-  type ModelTokenUsage,
-  type RoundAccount,
-  type RoundData,
-  type SeriesAnswer,
-  writeRoundData,
+import type {
+  ModelTokenUsage,
+  RoundAccount,
+  RoundData,
+  SeriesAnswer,
 } from "./round-data.js"
+import { writeRoundData } from "./round-data-files.js"
 import { documentTag } from "./round-paths.js"
 import type { RoundResult } from "./round-setup.js"
 import {

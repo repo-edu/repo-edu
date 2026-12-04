@@ -6,7 +6,7 @@ import {
   parseRoundDataFile,
   writeDisprovedFinding,
   writeRoundData,
-} from "../round-data.js"
+} from "../round-data-files.js"
 import { fixture } from "./helpers.js"
 import { entry } from "./round-data-fixture.js"
 

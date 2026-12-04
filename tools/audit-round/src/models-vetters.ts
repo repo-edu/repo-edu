@@ -17,7 +17,7 @@ import {
   sortedRows,
   titleCase,
 } from "./models-format.js"
-import { type TierRange, tierWithin } from "./round-data.js"
+import { type TierRange, tierWithin } from "./round-data-findings.js"
 
 /** An ordered pair of vetters and how its ruled splits ended. */
 type RuledPairCounts = {

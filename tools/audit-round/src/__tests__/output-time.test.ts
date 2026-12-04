@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises"
 import { basename } from "node:path"
 import { test } from "node:test"
 import { roundRun as buildRoundRun } from "../output-runs.js"
-import { parseRoundDataFile } from "../round-data.js"
+import { parseRoundDataFile } from "../round-data-files.js"
 import { RunClock } from "../run-clock.js"
 import { settingsSchema } from "../settings.js"
 import {

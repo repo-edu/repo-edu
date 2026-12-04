@@ -1,8 +1,5 @@
-import type {
-  CommitRoundData,
-  ImplementationRoundData,
-  ReportFinding,
-} from "../round-data.js"
+import type { CommitRoundData, ImplementationRoundData } from "../round-data.js"
+import type { ReportFinding } from "../round-data-findings.js"
 
 export const settings: ImplementationRoundData["settings"] = {
   vetters: [{ assistant: "claude", model: "claude-opus-5", effort: "high" }],

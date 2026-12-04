@@ -1,12 +1,12 @@
 import type { ContestScope } from "./phase.js"
+import type { RoundAccount } from "./round-data.js"
 import {
   findingSplit,
   highestGrade,
-  type RoundAccount,
   type RoundFinding,
   type RulingWinner,
   tierWithin,
-} from "./round-data.js"
+} from "./round-data-findings.js"
 import type { RulingQuestion } from "./ruling-wait.js"
 
 export function contestScope(

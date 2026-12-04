@@ -87,16 +87,14 @@ import {
 import { replayReport } from "./replay.js"
 import { recoveryCommand } from "./requests.js"
 import { runRound } from "./round.js"
+import type { DisprovedFinding, LandedCommit } from "./round-data.js"
 import {
-  type DisprovedFinding,
-  findingRevision,
-  type LandedCommit,
   readSeriesRoundData,
   readStoredRound,
-  requireVerdicts,
   roundDataFilename,
   writeDisprovedFinding,
-} from "./round-data.js"
+} from "./round-data-files.js"
+import { findingRevision, requireVerdicts } from "./round-data-findings.js"
 import type {
   DeferralChainOutcome,
   LandedRecord,

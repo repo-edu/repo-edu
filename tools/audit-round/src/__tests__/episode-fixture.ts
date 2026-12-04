@@ -3,10 +3,10 @@ import type { LogCommit } from "../episode-log.js"
 import type {
   ImplementationRoundData,
   PlanningRoundData,
-  PlanRoundData,
   RoundData,
-  RoundFinding,
 } from "../round-data.js"
+import type { PlanRoundData } from "../round-data-files.js"
+import type { RoundFinding } from "../round-data-findings.js"
 import type { Repository } from "../subject.js"
 
 export const areas: readonly Area[] = [
