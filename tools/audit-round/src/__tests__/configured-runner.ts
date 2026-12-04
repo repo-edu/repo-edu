@@ -2,7 +2,12 @@ import * as command from "../command.js"
 import * as output from "../output.js"
 import * as format from "../output-format.js"
 import * as phase from "../phase.js"
-import * as round from "../round.js"
+import {
+  type CloseInput,
+  type RoundInput,
+  runClose as runCloseCore,
+  runRound as runRoundCore,
+} from "../round.js"
 import { settingsSchema } from "../settings.js"
 import type { RoundKind } from "../target.js"
 import fixture from "./fixtures/settings.json" with { type: "json" }
@@ -11,7 +16,6 @@ export * from "../command.js"
 export * from "../output.js"
 export * from "../output-format.js"
 export * from "../phase.js"
-export * from "../round.js"
 export * from "../round-paths.js"
 
 /** Test inputs stay fixed when an operator edits either settings file. */
@@ -76,14 +80,14 @@ export const releases = {
 }
 
 export const runRound = (
-  input: round.RoundInput,
-  dependencies: Parameters<typeof round.runRound>[1],
-) => round.runRound(input, dependencies, releases, testSettings)
+  input: RoundInput,
+  dependencies: Parameters<typeof runRoundCore>[1],
+) => runRoundCore(input, dependencies, releases, testSettings)
 
 export const runClose = (
-  input: round.CloseInput,
-  dependencies: Parameters<typeof round.runClose>[1],
-) => round.runClose(input, dependencies, testSettings)
+  input: CloseInput,
+  dependencies: Parameters<typeof runCloseCore>[1],
+) => runCloseCore(input, dependencies, testSettings)
 
 /** The assistant's default selection under the test settings, as a phase pins it. */
 export const pinned = (assistant: phase.Assistant) =>
