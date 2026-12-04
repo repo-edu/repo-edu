@@ -434,3 +434,21 @@ export async function fixture(
         .map((line) => JSON.parse(line)),
   }
 }
+
+/** A ruling the run waits for; the clock reads only its begin and end. */
+export const waiting = {
+  target: "example",
+  title: "Implementation audit of example.md, step 1 (round 1)",
+  ruling: "RULING.md",
+  reports: [],
+  fixerSide: null,
+  questions: [],
+  panel: [],
+} as const
+
+/** The user's reply to a ruling that asks about no finding. */
+export const reply = (text: string) => ({
+  rulings: [],
+  choices: [],
+  reply: text,
+})
