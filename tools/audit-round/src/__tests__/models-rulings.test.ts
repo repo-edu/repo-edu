@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
-import { modelKey, readModelEvidence } from "../model-evidence.js"
+import { readModelEvidence } from "../model-evidence.js"
+import { modelKey } from "../model-evidence-records.js"
 import { modelsReport } from "../models.js"
 import {
   type RoundFinding,
