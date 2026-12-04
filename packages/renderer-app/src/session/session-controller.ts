@@ -1,77 +1,47 @@
-import {
-  type AnalysisDiscoverReposResult,
-  type AppSettingsLoadResult,
-  type CommitPersistencePreparation,
-  type ExclusiveCommandClient,
-  isAppError,
-  type OrdinaryWorkflowId,
-  type WorkflowClient,
+import type {
+  AppSettingsLoadResult,
+  CommitPersistencePreparation,
+  ExclusiveCommandClient,
+  OrdinaryWorkflowId,
+  WorkflowClient,
 } from "@repo-edu/application-contract"
 import {
   type ActiveTab,
   activeCourseIdFromSurface,
-  activeSurfaceEquals,
-  activeSurfaceRecentSubmission,
   normalizeActiveSurface,
   type PersistedActiveSurface,
-  type SubmissionFolderRecent,
 } from "@repo-edu/domain/active-surface"
 import { admitAnalysisInputs } from "@repo-edu/domain/analysis-inputs"
 import type {
-  LlmProviderKind,
-  PersistedGitConnection,
-  PersistedLlmConnection,
-  PersistedLmsConnection,
-} from "@repo-edu/domain/connection"
-import { ensureSystemGroupSets } from "@repo-edu/domain/group-set"
-import type {
-  DateFormatPreference,
-  PersistedAnalysisConcurrency,
-  PersistedAnalysisSidebarSettings,
-  SubmissionSurfaceState,
-  SyntaxThemeId,
-  ThemePreference,
-  TimeFormatPreference,
-} from "@repo-edu/domain/settings"
-import {
-  type AnalysisInputs,
-  type CourseBacking,
-  type CourseSummary,
-  courseHasRoster,
-  createBlankCourse,
-  type PersistedCourse,
-  type ValidationIssue,
+  AnalysisInputs,
+  PersistedCourse,
+  ValidationIssue,
 } from "@repo-edu/domain/types"
 import { useConnectionsStore } from "../stores/connections-store.js"
 import { useCourseStore } from "../stores/course-store.js"
 import { useToastStore } from "../stores/toast-store.js"
-import {
-  resolveSupportedActiveTab,
-  surfaceTabBacking,
-} from "../utils/course-navigation.js"
+import { resolveSupportedActiveTab } from "../utils/course-navigation.js"
 import { getErrorMessage } from "../utils/error-message.js"
 import { generateCourseId } from "../utils/nanoid.js"
-import {
-  courseSummary,
-  patchCourseSummary,
-  resolveActiveSurfaceRedirectForCourses,
-  surfaceAfterDelete,
-} from "./course-list.js"
-import {
-  type CourseMutationActions,
-  CourseMutationController,
-} from "./course-mutation-controller.js"
+import { courseSummary } from "./course-list.js"
+import type { CourseMutationActions } from "./course-mutation-controller.js"
 import { selectActiveTabBacking } from "./selectors.js"
+import {
+  type CreateCourseInput,
+  createCourseBody,
+  deleteCourseBody,
+  duplicateCourseBody,
+  refreshCoursesBody,
+  renameCourseBody,
+} from "./session-course-bodies.js"
 import { SessionOperations } from "./session-operations.js"
 import { SessionPersistence } from "./session-persistence.js"
 import { prepareSessionPersistence } from "./session-preparation.js"
 import {
-  type CourseLoadStatus,
   canAdmitCourseMutation,
   canContinueTransaction,
   canStartPersistenceWorker,
   createInitialSessionSnapshot,
-  emptyCourseLoadStatus,
   type SessionControllerSnapshot,
   type SessionReducerEvent,
   sessionReducer,
@@ -83,13 +53,19 @@ import {
   SessionSettings,
 } from "./session-settings.js"
 import type { SessionStart } from "./session-start.js"
+import {
+  commitSurface,
+  enterSurface,
+  prepareBootstrapSurfaceCommit,
+  reconcileDiscovery,
+  type SessionBodyContext,
+} from "./session-surface-bodies.js"
 import type {
   SessionSurfaceTransactions,
   SessionTransactionReservation,
   SessionTransactionScope,
 } from "./session-surface-transactions.js"
-import { publishCourseRemoval } from "./source-lifecycle-events.js"
-import type { ControllerWorkflowId } from "./workflow-types.js"
+import { SettingsMutationController } from "./settings-mutation-controller.js"
 
 type Listener = () => void
 
@@ -97,161 +73,6 @@ type SessionControllerOptions = {
   workflowClient: WorkflowClient<OrdinaryWorkflowId>
   commandClient: ExclusiveCommandClient
   onBootstrapReady: () => Promise<void>
-}
-
-type CreateCourseInput = {
-  backing: CourseBacking
-  displayName: string
-  lmsConnectionId?: string | null
-  lmsCourseId?: string | null
-}
-
-type PreparedSurfaceCommit = {
-  surface: PersistedActiveSurface
-  tab: ActiveTab
-  courseLoadStatus: CourseLoadStatus
-  courseId: string | null
-  loadedCourse: PersistedCourse | null
-}
-
-type EnterSurfaceOptions = {
-  preferredTab?: ActiveTab
-  preloadedCourse?: PersistedCourse
-}
-
-type SurfaceCommitOptions = {
-  preferenceEvents?: readonly PreferenceEvent[]
-  courses?: readonly CourseSummary[]
-  effect?: () => void
-}
-
-/** What a surface or course body reads and changes in the session whose turn
- * it runs in. SessionController supplies it and keeps the snapshot. */
-type SessionBodyContext = {
-  getSnapshot: () => SessionControllerSnapshot
-  dispatch: (event: SessionReducerEvent, effect?: () => void) => boolean
-  persistence: SessionPersistence
-  workflowClient: WorkflowClient<ControllerWorkflowId>
-}
-
-function initialTabForBacking(backing: CourseBacking): ActiveTab {
-  return backing === "lms" ? "roster" : "groups-assignments"
-}
-
-// Thin, behaviour-free delegation surface over preference and credential
-// events. Every call funnels through `preference` or `credential`, whose
-// concrete implementation (owned by SessionController) sends the event through
-// the session reducer.
-abstract class SettingsMutationController extends CourseMutationController {
-  protected abstract preference(event: PreferenceEvent): boolean
-  protected abstract credential(event: CredentialEvent): boolean
-
-  setLastUsedCourseBacking(backing: CourseBacking): void {
-    this.preference({ type: "set-last-used-course-backing", backing })
-  }
-  pushRecentFolder(path: string): void {
-    this.preference({ type: "push-recent-folder", path })
-  }
-  removeRecentFolder(path: string): void {
-    this.preference({ type: "remove-recent-folder", path })
-  }
-  clearRecentFolders(): void {
-    this.preference({ type: "clear-recent-folders" })
-  }
-  pushRecentSubmissionFolder(recent: SubmissionFolderRecent): void {
-    this.preference({ type: "push-recent-submission", recent })
-  }
-  removeRecentSubmissionFolder(recent: SubmissionFolderRecent): void {
-    this.preference({ type: "remove-recent-submission", recent })
-  }
-  setSubmissionSurfaceState(
-    recent: SubmissionFolderRecent,
-    state: SubmissionSurfaceState,
-  ): void {
-    this.preference({ type: "set-submission-state", recent, state })
-  }
-  clearSubmissionSurfaceState(recent: SubmissionFolderRecent): void {
-    this.preference({ type: "clear-submission-state", recent })
-  }
-  setTheme(theme: ThemePreference): void {
-    this.preference({ type: "set-theme", theme })
-  }
-  setDateFormat(dateFormat: DateFormatPreference): void {
-    this.preference({ type: "set-date-format", dateFormat })
-  }
-  setTimeFormat(timeFormat: TimeFormatPreference): void {
-    this.preference({ type: "set-time-format", timeFormat })
-  }
-  setSyntaxTheme(syntaxTheme: SyntaxThemeId): void {
-    this.preference({ type: "set-syntax-theme", syntaxTheme })
-  }
-  setDefaultExtensions(extensions: string[]): void {
-    this.preference({ type: "set-default-extensions", extensions })
-  }
-  setExaminationModelForProvider(
-    provider: LlmProviderKind,
-    code: string,
-  ): void {
-    this.preference({ type: "set-examination-model", provider, code })
-  }
-  setRosterColumnVisibility(visibility: Record<string, boolean>): void {
-    this.preference({ type: "set-roster-column-visibility", visibility })
-  }
-  setRosterColumnSizing(sizing: Record<string, number>): void {
-    this.preference({ type: "set-roster-column-sizing", sizing })
-  }
-  setGroupsSidebarSize(size: number): void {
-    this.preference({ type: "set-groups-sidebar-size", size })
-  }
-  setAnalysisSidebarSize(size: number): void {
-    this.preference({ type: "set-analysis-sidebar-size", size })
-  }
-  setAnalysisDetailListSize(size: number): void {
-    this.preference({ type: "set-analysis-detail-list-size", size })
-  }
-  setExaminationSubmissionSidebarSize(size: number): void {
-    this.preference({ type: "set-examination-submission-sidebar-size", size })
-  }
-  setAnalysisSidebar(sidebar: PersistedAnalysisSidebarSettings | null): void {
-    this.preference({ type: "set-analysis-sidebar", sidebar })
-  }
-  setAnalysisConcurrency(concurrency: PersistedAnalysisConcurrency): void {
-    this.preference({ type: "set-analysis-concurrency", concurrency })
-  }
-
-  setActiveGitConnectionId(id: string | null): void {
-    this.credential({ type: "set-active-git-connection", id })
-  }
-  addLmsConnection(connection: PersistedLmsConnection): void {
-    this.credential({ type: "add-lms-connection", connection })
-  }
-  updateLmsConnection(id: string, connection: PersistedLmsConnection): void {
-    this.credential({ type: "update-lms-connection", id, connection })
-  }
-  removeLmsConnection(id: string): void {
-    this.credential({ type: "remove-lms-connection", id })
-  }
-  addGitConnection(connection: PersistedGitConnection): void {
-    this.credential({ type: "add-git-connection", connection })
-  }
-  updateGitConnection(id: string, connection: PersistedGitConnection): void {
-    this.credential({ type: "update-git-connection", id, connection })
-  }
-  removeGitConnection(id: string): void {
-    this.credential({ type: "remove-git-connection", id })
-  }
-  setActiveLlmConnectionId(id: string | null): void {
-    this.credential({ type: "set-active-llm-connection", id })
-  }
-  addLlmConnection(connection: PersistedLlmConnection): void {
-    this.credential({ type: "add-llm-connection", connection })
-  }
-  updateLlmConnection(id: string, connection: PersistedLlmConnection): void {
-    this.credential({ type: "update-llm-connection", id, connection })
-  }
-  removeLlmConnection(id: string): void {
-    this.credential({ type: "remove-llm-connection", id })
-  }
 }
 
 export class SessionController extends SettingsMutationController {
@@ -702,452 +523,6 @@ export class SessionController extends SettingsMutationController {
   }
 }
 
-function runningTurnId(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-): number {
-  const turnId = context.getSnapshot().transactions.runningTurnId
-  if (!scope.canContinue() || turnId === null) {
-    throw new Error("The session transaction is no longer running.")
-  }
-  return turnId
-}
-
-function failCommand(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-  error: unknown,
-  fallback: string,
-  courseLoadStatus?: CourseLoadStatus,
-): void {
-  context.dispatch({
-    type: "command-failed",
-    turnId: runningTurnId(context, scope),
-    message: getErrorMessage(error, fallback),
-    courseLoadStatus,
-  })
-}
-
-function listCourses(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-): Promise<readonly CourseSummary[]> {
-  return scope.required(() =>
-    context.workflowClient.run("course.list", undefined),
-  )
-}
-
-async function refreshCoursesBody(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-): Promise<void> {
-  await context.persistence.flushActive(scope)
-  const courses = await listCourses(context, scope)
-  if (!scope.canContinue()) return
-  const current = context.getSnapshot().settings.preferences.activeSurface
-  const courseId = activeCourseIdFromSurface(current)
-  const missing =
-    courseId !== null && !courses.some((course) => course.id === courseId)
-  const target =
-    resolveActiveSurfaceRedirectForCourses(current, courses)?.surface ?? current
-  const commit = missing
-    ? await prepareDeletedCourseFallback(context, scope, target)
-    : await prepareSurfaceCommit(context, scope, target)
-  commitSurface(context, scope, commit, {
-    courses,
-    effect: missing ? () => publishCourseRemoval(courseId) : undefined,
-  })
-}
-
-async function reconcileDiscovery(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-  surface: PersistedActiveSurface,
-  folder: string,
-  result: AnalysisDiscoverReposResult,
-): Promise<PersistedActiveSurface | null> {
-  if (!scope.canContinue()) return null
-  if (
-    !activeSurfaceEquals(
-      surface,
-      context.getSnapshot().settings.preferences.activeSurface,
-    )
-  )
-    return null
-  const path = result.repos[0]?.path
-  if (result.repos.length !== 1 || path === undefined) return null
-  if (
-    !folder.replaceAll("\\", "/").startsWith(`${path.replaceAll("\\", "/")}/`)
-  )
-    return null
-  if (surface.kind === "folder") {
-    if (surface.path !== folder) return null
-    const target = { kind: "folder", path } as const
-    return (await enterSurface(context, scope, target)) ? target : null
-  }
-  const courseId = activeCourseIdFromSurface(surface)
-  const state = useCourseStore.getState()
-  if (
-    courseId !== null &&
-    state.course?.id === courseId &&
-    state.course.searchFolder === folder
-  )
-    state.setSearchFolder(path)
-  return null
-}
-
-async function enterSurface(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-  surface: PersistedActiveSurface,
-  options: EnterSurfaceOptions = {},
-): Promise<boolean> {
-  const currentSurface =
-    context.getSnapshot().settings.preferences.activeSurface
-  if (activeSurfaceEquals(currentSurface, surface)) return true
-  const previous = context.getSnapshot().courseLoadStatus
-  try {
-    if (
-      !context.dispatch({
-        type: "surface-start",
-        turnId: runningTurnId(context, scope),
-        surface,
-      })
-    )
-      throw new Error(
-        "The current operation cannot start a surface transition.",
-      )
-    const currentCourseId = activeCourseIdFromSurface(
-      context.getSnapshot().settings.preferences.activeSurface,
-    )
-    const nextCourseId = activeCourseIdFromSurface(surface)
-    if (currentCourseId !== null && currentCourseId !== nextCourseId)
-      await context.persistence.flushActive(scope)
-    const commit = await prepareSurfaceCommit(context, scope, surface, options)
-    return commitSurface(context, scope, commit, {
-      preferenceEvents: recentContributions(commit.surface),
-    })
-  } catch (error) {
-    failCommand(context, scope, error, "Could not activate surface.", previous)
-    return false
-  }
-}
-
-async function prepareSurfaceCommit(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-  surface: PersistedActiveSurface,
-  options: EnterSurfaceOptions = {},
-): Promise<PreparedSurfaceCommit> {
-  const courseId = activeCourseIdFromSurface(surface)
-  if (courseId === null) {
-    return {
-      surface,
-      tab: resolveSupportedActiveTab(
-        options.preferredTab ??
-          context.getSnapshot().settings.preferences.activeTab,
-        surfaceTabBacking(surface, undefined),
-      ),
-      courseLoadStatus: emptyCourseLoadStatus,
-      courseId: null,
-      loadedCourse: null,
-    }
-  }
-  const existingCourse = useCourseStore.getState().course
-  let backing = existingCourse?.id === courseId ? existingCourse.backing : null
-  let loadedCourse: PersistedCourse | null = null
-  if (existingCourse?.id !== courseId) {
-    if (options.preloadedCourse?.id === courseId) {
-      loadedCourse = normalizeLoadedCourse(options.preloadedCourse)
-    } else {
-      context.dispatch({
-        type: "set-course-load-status",
-        turnId: runningTurnId(context, scope),
-        status: { state: "loading", message: null },
-      })
-      loadedCourse = normalizeLoadedCourse(
-        await context.persistence.loadCourse(courseId),
-      )
-    }
-    backing = loadedCourse.backing
-  }
-  if (!scope.canContinue())
-    throw new Error("The surface transaction can no longer continue.")
-  return {
-    surface,
-    tab: resolveSupportedActiveTab(
-      options.preferredTab ??
-        context.getSnapshot().settings.preferences.activeTab,
-      surfaceTabBacking(surface, backing ?? undefined),
-    ),
-    courseLoadStatus: { state: "loaded", message: null },
-    courseId,
-    loadedCourse,
-  }
-}
-
-async function prepareBootstrapSurfaceCommit(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-  surface: PersistedActiveSurface,
-  preferredTab: ActiveTab,
-): Promise<PreparedSurfaceCommit> {
-  try {
-    return await prepareSurfaceCommit(context, scope, surface, {
-      preferredTab,
-    })
-  } catch (error) {
-    if (
-      activeCourseIdFromSurface(surface) !== null &&
-      isMissingCourseError(error)
-    ) {
-      return await prepareSurfaceCommit(
-        context,
-        scope,
-        { kind: "home" },
-        { preferredTab },
-      )
-    }
-    throw error
-  }
-}
-
-async function prepareDeletedCourseFallback(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-  fallbackSurface: PersistedActiveSurface,
-): Promise<PreparedSurfaceCommit> {
-  try {
-    return await prepareSurfaceCommit(context, scope, fallbackSurface)
-  } catch {
-    return await prepareSurfaceCommit(context, scope, { kind: "home" })
-  }
-}
-
-/** Lands the next course and the new listing in one commit. The next course
- * comes from the list the delete dialog read, because `course.list` may
- * order the courses differently. A failed listing still closes the deleted
- * course, so its worker cannot save it again. */
-async function leaveDeletedActiveCourse(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-  courseId: string,
-): Promise<void> {
-  const fallback = surfaceAfterDelete(context.getSnapshot().courses, courseId)
-  let courses: readonly CourseSummary[] | undefined
-  try {
-    courses = await listCourses(context, scope)
-  } finally {
-    if (scope.canContinue())
-      commitSurface(
-        context,
-        scope,
-        await prepareDeletedCourseFallback(context, scope, fallback),
-        { courses, effect: () => publishCourseRemoval(courseId) },
-      )
-  }
-}
-
-function commitSurface(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-  commit: PreparedSurfaceCommit,
-  { preferenceEvents = [], courses, effect }: SurfaceCommitOptions = {},
-): boolean {
-  const turnId = runningTurnId(context, scope)
-  return context.dispatch(
-    {
-      type: "surface-commit",
-      turnId,
-      surface: commit.surface,
-      tab: commit.tab,
-      courseLoadStatus: commit.courseLoadStatus,
-      preferenceEvents,
-      courses,
-    },
-    () => {
-      if (commit.courseId === null) context.persistence.clearCourse()
-      else
-        context.persistence.installCourse(commit.courseId, commit.loadedCourse)
-      effect?.()
-    },
-  )
-}
-
-async function createCourseBody(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-  input: CreateCourseInput,
-  targetSurface: PersistedActiveSurface & { kind: "course" },
-): Promise<PersistedCourse> {
-  const draft = createBlankCourse(
-    targetSurface.courseId,
-    new Date().toISOString(),
-    {
-      backing: input.backing,
-      displayName: input.displayName,
-      lmsConnectionId:
-        input.backing === "lms" ? (input.lmsConnectionId ?? null) : null,
-      lmsCourseId: input.backing === "lms" ? (input.lmsCourseId ?? null) : null,
-    },
-  )
-  const previous = context.getSnapshot().courseLoadStatus
-  try {
-    if (
-      activeCourseIdFromSurface(
-        context.getSnapshot().settings.preferences.activeSurface,
-      ) !== null
-    ) {
-      await context.persistence.flushActive(scope)
-    }
-    const stamp = await context.persistence.saveDetached(scope, draft)
-    const stampedDraft = {
-      ...draft,
-      revision: stamp.revision,
-      updatedAt: stamp.updatedAt,
-    }
-    const commit = await prepareSurfaceCommit(context, scope, targetSurface, {
-      preferredTab: initialTabForBacking(stampedDraft.backing),
-      preloadedCourse: stampedDraft,
-    })
-    if (
-      !commitSurface(context, scope, commit, {
-        preferenceEvents: [
-          {
-            type: "set-last-used-course-backing",
-            backing: stampedDraft.backing,
-          },
-        ],
-        courses: patchCourseSummary(
-          context.getSnapshot().courses,
-          courseSummary(stampedDraft),
-        ),
-      })
-    )
-      throw new Error(
-        `Course "${stampedDraft.displayName}" was created but could not be opened.`,
-      )
-    return stampedDraft
-  } catch (error) {
-    failCommand(context, scope, error, "Could not create course.", previous)
-    throw error
-  }
-}
-
-async function duplicateCourseBody(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-  sourceId: string,
-  displayName: string,
-): Promise<PersistedCourse> {
-  const source = await resolveDetachedCourseSource(context, scope, sourceId)
-  const duplicate = createBlankCourse(
-    generateCourseId(),
-    new Date().toISOString(),
-    {
-      backing: source.backing,
-      displayName,
-      lmsConnectionId: source.lmsConnectionId,
-      organization: source.organization,
-      lmsCourseId: source.lmsCourseId,
-      repositoryTemplate: source.repositoryTemplate,
-      searchFolder: source.searchFolder,
-      analysisInputs: { ...source.analysisInputs },
-    },
-  )
-  await context.persistence.saveDetached(scope, duplicate)
-  await refreshCoursesBody(context, scope)
-  return duplicate
-}
-
-async function renameCourseBody(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-  courseId: string,
-  displayName: string,
-): Promise<void> {
-  const trimmedDisplayName = displayName.trim()
-  if (!trimmedDisplayName) return
-  const activeCourse = useCourseStore.getState().course
-  if (
-    activeCourse?.id === courseId &&
-    activeCourseIdFromSurface(
-      context.getSnapshot().settings.preferences.activeSurface,
-    ) === courseId
-  ) {
-    if (activeCourse.displayName === trimmedDisplayName) return
-    useCourseStore.getState().setDisplayName(trimmedDisplayName)
-  } else {
-    const course = await context.persistence.loadCourse(courseId)
-    await context.persistence.saveDetached(scope, {
-      ...course,
-      displayName: trimmedDisplayName,
-    })
-  }
-  await refreshCoursesBody(context, scope)
-}
-
-async function deleteCourseBody(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-  courseId: string,
-): Promise<void> {
-  const deletesActiveCourse =
-    activeCourseIdFromSurface(
-      context.getSnapshot().settings.preferences.activeSurface,
-    ) === courseId
-  if (!deletesActiveCourse) {
-    await context.persistence.deleteDetached(scope, courseId)
-    publishCourseRemoval(courseId)
-    await refreshCoursesBody(context, scope)
-    return
-  }
-  try {
-    await context.persistence.flushActive(scope)
-    await context.persistence.deleteDetached(scope, courseId)
-    await leaveDeletedActiveCourse(context, scope, courseId)
-  } catch (error) {
-    failCommand(context, scope, error, "Could not delete course.")
-    throw error
-  }
-}
-
-function resolveDetachedCourseSource(
-  context: SessionBodyContext,
-  scope: SessionTransactionScope,
-  sourceId: string,
-): Promise<PersistedCourse> {
-  const activeCourse = useCourseStore.getState().course
-  if (activeCourse?.id !== sourceId)
-    return context.persistence.loadCourse(sourceId)
-  return context.persistence.flushActive(scope).then(() => {
-    const flushed = useCourseStore.getState().course
-    return flushed?.id === sourceId
-      ? flushed
-      : context.persistence.loadCourse(sourceId)
-  })
-}
-
-function recentContributions(
-  surface: PersistedActiveSurface,
-): PreferenceEvent[] {
-  if (surface.kind === "folder")
-    return [{ type: "push-recent-folder", path: surface.path }]
-  if (surface.kind !== "submission") return []
-  const recent = activeSurfaceRecentSubmission(surface)
-  return recent === null ? [] : [{ type: "push-recent-submission", recent }]
-}
-
-function normalizeLoadedCourse(course: PersistedCourse): PersistedCourse {
-  if (!courseHasRoster(course)) return course
-  const normalized = structuredClone(course) as PersistedCourse
-  const result = ensureSystemGroupSets(
-    normalized.roster,
-    normalized.idSequences,
-  )
-  return { ...normalized, idSequences: result.idSequences }
-}
-
 function emitSettingsRecoveryToasts(settings: AppSettingsLoadResult): void {
   for (const entry of settings.recovery) {
     useToastStore
@@ -1157,12 +532,4 @@ function emitSettingsRecoveryToasts(settings: AppSettingsLoadResult): void {
         { tone: "warning", durationMs: 10_000 },
       )
   }
-}
-
-function isMissingCourseError(error: unknown): boolean {
-  return (
-    isAppError(error) &&
-    error.type === "not-found" &&
-    error.resource === "course"
-  )
 }
