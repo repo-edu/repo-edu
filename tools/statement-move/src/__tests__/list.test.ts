@@ -210,6 +210,46 @@ export const LABEL = "round"
   )
 })
 
+// The engine stops with a `Debug Failure` on a moved statement that uses the
+// default import of a JSON file. The first entry moves no such statement.
+test("an entry the engine stops on is refused with the engine's message", () => {
+  withProject(
+    {
+      "src/limits.json": `{ "limit": 1 }
+`,
+      "src/limits.ts": `import limits from "./limits.json"
+
+export const LABEL = "limits"
+
+export function limit(): number {
+  return limits.limit
+}
+
+export function double(): number {
+  return limits.limit * 2
+}
+`,
+    },
+    (project) => {
+      const before = project.snapshot()
+      const reply = project.attemptList("src/limits.ts", [
+        { target: "src/label.ts", ranges: [{ start: 3, end: 3 }] },
+        { target: "src/limit.ts", ranges: [{ start: 5, end: 7 }] },
+      ])
+
+      assert.equal(reply.outcome, "refused", JSON.stringify(reply))
+      assert.ok(reply.outcome === "refused")
+      assert.equal(reply.entry, 2)
+      assert.match(
+        reply.message,
+        /lines 5-7: the language service stopped on the move: Debug Failure/,
+      )
+      assert.deepEqual(reply.diagnostics, [])
+      assert.deepEqual(project.snapshot(), before)
+    },
+  )
+})
+
 test("an entry whose range cuts a statement is refused before any move", () => {
   withProject({ "src/shapes.ts": SHAPES }, (project) => {
     const reply = project.attemptList("src/shapes.ts", [

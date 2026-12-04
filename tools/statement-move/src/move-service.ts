@@ -383,15 +383,16 @@ function carryOut(
   const range = locate(sourceFile, move)
   const reExports = sourceReExports(program, sourceFile)
 
-  const offered = service
-    .getApplicableRefactors(
+  const offered = askEngine(() =>
+    service.getApplicableRefactors(
       sourcePath,
       range,
       preferences,
       "invoked",
       MOVE_TO_FILE_KIND,
       true,
-    )
+    ),
+  )
     .flatMap((refactor) => refactor.actions)
     .find((action) => action.name === MOVE_TO_FILE)
   if (offered === undefined || offered.notApplicableReason !== undefined) {
@@ -404,14 +405,16 @@ function carryOut(
   // The refactor keeps this spelling for a new file. Its later reads use
   // forward slashes, so the overlay must receive the same path on Windows.
   const targetName = move.range.targetPath.replaceAll(path.sep, "/")
-  const edits = service.getEditsForRefactor(
-    sourcePath,
-    FORMAT_SETTINGS,
-    range,
-    MOVE_TO_FILE,
-    MOVE_TO_FILE,
-    preferences,
-    { targetFile: targetName },
+  const edits = askEngine(() =>
+    service.getEditsForRefactor(
+      sourcePath,
+      FORMAT_SETTINGS,
+      range,
+      MOVE_TO_FILE,
+      MOVE_TO_FILE,
+      preferences,
+      { targetFile: targetName },
+    ),
   )
   if (edits?.notApplicableReason !== undefined) {
     throw new MoveInputError(
@@ -474,6 +477,29 @@ function carryOut(
 
   const after = projectDiagnostics(requireProgram(service))
   return { fixes, after, added: introduced(baseline, after) }
+}
+
+/**
+ * Asks the engine for a move's refactor. An engine that stops with an error
+ * cannot carry the move out, so the stop is refused with the engine's own
+ * message, as a move the engine declines is. The comparison of diagnostics
+ * and the command's own corrections run outside this, so a fault in them
+ * still ends the command with its error.
+ */
+function askEngine<Answer>(request: () => Answer): Answer {
+  try {
+    return request()
+  } catch (error) {
+    const message = (error instanceof Error ? error.message : String(error))
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .join(" ")
+      .replace(/\.$/, "")
+    throw new MoveInputError(
+      `the language service stopped on the move: ${message}`,
+    )
+  }
 }
 
 /**

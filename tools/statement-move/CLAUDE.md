@@ -44,7 +44,10 @@ These terms belong to the statement move tool alone.
    file's first relative import that ends in `.js` or has no extension: `.js`
    gives `js` and no extension gives `minimal`. Imports with any other ending,
    such as `.json`, `.css` or a dotted name, are skipped. A file without such
-   an import gives `js`.
+   an import gives `js`. The engine can decline the move, or stop with an
+   error while it works the move out. Either way it cannot carry the move
+   out, so the command refuses it: it prints the engine's message, writes
+   nothing and exits with status 1.
 4. It gives each moved statement the blank lines the saved source held at it:
    before its first line and after each of its leading comments. The engine
    prints a statement that carries `export` or another modifier with the line
@@ -131,7 +134,9 @@ The reply has one of three outcomes:
 2. `changed`: `message` says how the source differs from the list.
 3. `refused`: `entry` is the one-based number of the first entry the command
    cannot carry out, `message` says why and `diagnostics` holds the
-   diagnostics its move adds, if any. A source the command cannot move
+   diagnostics its move adds, if any. A move the engine declines or stops on
+   is refused this way too, with the engine's message, so a caller reads
+   every move the tool cannot make as `refused`. A source the command cannot move
    statements from at all, such as one whose package names no typecheck
    configuration, is refused with `entry` set to `null`.
 
@@ -227,8 +232,11 @@ The tool's promise is the one of **What the command does**: it makes only the
 corrections of steps 4 to 7 and writes nothing when a move adds a TypeScript 6
 diagnostic. A move can pass that check and still read a different value, on
 the published engine and on the patched one. The patch leaves every fault
-outside the six shapes to TypeScript. Two moves end differently on the
-patched engine, and it accepts both without a diagnostic:
+outside the six shapes to TypeScript. When the engine stops on one, step 3
+refuses the move with the engine's message. One such fault is known: a moved
+statement that uses the default import of a JSON file stops the engine with
+`Debug Failure. False expression.` Two moves end differently on the patched
+engine, and it accepts both without a diagnostic:
 
 1. A loop declares a `let` or `const` in its head and a `var` in its body,
    and it moves away from a reader of that `var`. The published engine
