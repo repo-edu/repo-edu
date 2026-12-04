@@ -61,11 +61,20 @@ These terms belong to the statement move tool alone.
    range can move the last such user, and the `export` then serves no file. A
    name that the saved target already declares is left as the engine wrote it,
    so a declaration the target held keeps its `export`.
-6. It applies the language service's own fix for each wrong import kind the
+6. It repoints each re-export of a name the move took out of the source's
+   exports. The engine repoints imports and leaves the re-exports of other
+   files as they are. A file that passes the name on with
+   `export { name } from` loses it from that list and gets the same re-export
+   from the target, with its alias and `type`. A file that passes it on with
+   `export * from` gets a named re-export from the target, marked `type` for a
+   type, unless the file exports that name itself. The new specifier is a
+   relative path with the import ending of step 3. `export * as name from` is
+   left as it is.
+7. It applies the language service's own fix for each wrong import kind the
    move introduced, until the service offers none. A value imported with
    `import type` (code 1361) loses `type`; a type imported as a value (code
-   1484) gains `type`. Beyond steps 4 to 6 the command makes no correction.
-7. It compares the project diagnostics again. When the candidate adds any, the
+   1484) gains `type`. Beyond steps 4 to 7 the command makes no correction.
+8. It compares the project diagnostics again. When the candidate adds any, the
    command writes nothing, prints them and exits with status 1. Otherwise it
    writes every file of the candidate.
 
@@ -204,7 +213,7 @@ published engine refuses or crashes on each shape they repair:
    stops with the same `Debug Failure`.
 
 The tool's promise is the one of **What the command does**: it makes only the
-corrections of steps 4 to 6 and writes nothing when a move adds a TypeScript 6
+corrections of steps 4 to 7 and writes nothing when a move adds a TypeScript 6
 diagnostic. A move can pass that check and still read a different value, on
 the published engine and on the patched one. The patch leaves every fault
 outside the five shapes to TypeScript. Two moves end differently on the

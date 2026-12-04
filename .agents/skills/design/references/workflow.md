@@ -64,7 +64,9 @@ Give exactly one design:
    2. The split changes something other files rely on. For example, another
       package imports a statement that would move. The statement move tool
       repoints importers only inside the source's package, so that split would
-      fail the checks after the write.
+      fail the checks after the write. Inside the package the tool repoints
+      imports and re-exports alike, so a file there that passes the source's
+      names on is no such case.
    3. No target path keeps the source's area, under [Targets](#targets).
 3. **A move list.** The file divides between complete top-level statements.
 

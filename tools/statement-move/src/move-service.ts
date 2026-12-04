@@ -21,6 +21,11 @@ import {
 } from "./diagnostics.js"
 import { MoveInputError } from "./input-error.js"
 import {
+  reExportChanges,
+  type SourceReExports,
+  sourceReExports,
+} from "./re-exports.js"
+import {
   describeLines,
   type SelectedStatement,
   selectedStatement,
@@ -32,10 +37,11 @@ import {
  * typecheck configuration, serves saved files through `ts.sys` with candidate
  * text in an in-memory overlay, asks the engine for its Move to file edits,
  * gives the moved statements back their blank lines, removes each `export`
- * the request's moves added that no other file uses, applies the service's
- * own import-kind fixes and compares project diagnostics before and after
- * each move. Every move of one request shares the overlay, so a later move
- * reads the text the earlier moves left. It writes no file.
+ * the request's moves added that no other file uses, repoints the re-exports
+ * of each name a move took from the source, applies the service's own
+ * import-kind fixes and compares project diagnostics before and after each
+ * move. Every move of one request shares the overlay, so a later move reads
+ * the text the earlier moves left. It writes no file.
  */
 
 const MOVE_TO_FILE = "Move to file"
@@ -59,6 +65,14 @@ const FORMAT_SETTINGS: ts.FormatCodeSettings = {
   convertTabsToSpaces: true,
   semicolons: ts.SemicolonPreference.Remove,
 }
+
+// The ending a `.js`-style import names each TypeScript source ending by.
+const SCRIPT_ENDINGS = new Map([
+  [".ts", ".js"],
+  [".tsx", ".js"],
+  [".mts", ".mjs"],
+  [".cts", ".cjs"],
+])
 
 export type ImportEnding = "js" | "minimal"
 
@@ -161,6 +175,7 @@ interface MoveContext {
   /** The source's name as the engine spells it in its edits. */
   readonly sourceFileName: string
   readonly planned: readonly PlannedMove[]
+  readonly importEnding: ImportEnding
   readonly preferences: ts.UserPreferences
   readonly display: (fileName: string) => string
 }
@@ -219,6 +234,7 @@ export function prepareMoves(request: MovesRequest): MovesCandidate {
     sourcePath: request.sourcePath,
     sourceFileName: sourceFile.fileName,
     planned,
+    importEnding,
     preferences: {
       allowTextChangesInNewFiles: true,
       provideRefactorNotApplicableReason: true,
@@ -349,8 +365,8 @@ function planMove(
 /**
  * Carries out the move at `index` of the plan. Its candidate holds the
  * engine's edits with the blank lines restored, the removal of each `export`
- * the request no longer needs and the import-kind fixes, so the diagnostic
- * comparison covers them all.
+ * the request no longer needs, the repointed re-exports and the import-kind
+ * fixes, so the diagnostic comparison covers them all.
  */
 function carryOut(
   context: MoveContext,
@@ -359,11 +375,13 @@ function carryOut(
 ): MoveOutcome {
   const { service, sourcePath, preferences, display } = context
   const move = context.planned[index]
-  const sourceFile = requireProgram(service).getSourceFile(sourcePath)
+  const program = requireProgram(service)
+  const sourceFile = program.getSourceFile(sourcePath)
   if (sourceFile === undefined) {
     throw new Error("the source left the program during the moves")
   }
   const range = locate(sourceFile, move)
+  const reExports = sourceReExports(program, sourceFile)
 
   const offered = service
     .getApplicableRefactors(
@@ -412,6 +430,7 @@ function carryOut(
       [],
   )
   removeUnusedExports(context, context.planned.slice(0, index + 1))
+  repointReExports(context, reExports, targetName)
 
   const fixes: string[] = []
   const attempted = new Set<string>()
@@ -546,6 +565,52 @@ function removeUnusedExports(
     }
   }
   applyChanges(context, removals)
+}
+
+/**
+ * Repoints each re-export of a name the move took from the source into the
+ * target. `before` is the source's re-exports as the move found them; the
+ * program holds the files as the engine's edits left them.
+ */
+function repointReExports(
+  context: MoveContext,
+  before: SourceReExports,
+  targetName: string,
+): void {
+  const program = requireProgram(context.service)
+  const source = program.getSourceFile(context.sourcePath)
+  const target = program.getSourceFile(targetName)
+  if (source === undefined || target === undefined) {
+    throw new Error("a file of the move left the program during the moves")
+  }
+  applyChanges(
+    context,
+    reExportChanges(program, before, source, target, (fileName) =>
+      relativeSpecifier(fileName, target.fileName, context.importEnding),
+    ),
+  )
+}
+
+/**
+ * The relative module specifier that names one file from another, with the
+ * ending the request's imports take. Both names use forward slashes, as the
+ * language service spells them.
+ */
+function relativeSpecifier(
+  fromFileName: string,
+  toFileName: string,
+  ending: ImportEnding,
+): string {
+  const relative = path.posix.relative(
+    path.posix.dirname(fromFileName),
+    toFileName,
+  )
+  const extension = path.posix.extname(relative)
+  const bare = relative.slice(0, relative.length - extension.length)
+  const prefixed = bare.startsWith("../") ? bare : `./${bare}`
+  return ending === "js"
+    ? `${prefixed}${SCRIPT_ENDINGS.get(extension) ?? ".js"}`
+    : prefixed
 }
 
 /** A file's text as the overlay holds it, or as it is saved. */

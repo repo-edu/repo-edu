@@ -1,7 +1,25 @@
-import * as command from "../command.js"
-import * as output from "../output.js"
-import * as format from "../output-format.js"
-import * as phase from "../phase.js"
+import { runCommand as runCommandCore } from "../command.js"
+import {
+  closeRun as closeRunCore,
+  roundRun as roundRunCore,
+} from "../output.js"
+import {
+  capabilityTag as capabilityTagCore,
+  type RunEntry,
+} from "../output-format.js"
+import {
+  type Assistant,
+  type AuditorOverride,
+  defaultModel,
+  implementationPhase,
+  modelStrength as modelStrengthCore,
+  type PhaseRun,
+  panelPhases,
+  type RoundFixer,
+  roundFixer,
+  roundPhases as roundPhasesCore,
+  watchPhase,
+} from "../phase.js"
 import {
   type CloseInput,
   type RoundInput,
@@ -53,24 +71,24 @@ export const splitAuditorSettings = {
   },
 }
 
-export const runCommand = (...args: Parameters<typeof command.runCommand>) =>
-  command.runCommand(args[0], args[1], { settings: testSettings, ...args[2] })
+export const runCommand = (...args: Parameters<typeof runCommandCore>) =>
+  runCommandCore(args[0], args[1], { settings: testSettings, ...args[2] })
 
 /** The command a stopped test round names to continue it. */
 export const testRerun = "pnpm audit-round run example"
 
 export const roundRun = (
-  setup: Parameters<typeof output.roundRun>[0],
+  setup: Parameters<typeof roundRunCore>[0],
   started: number,
-  selections: Parameters<typeof output.roundRun>[2],
-) => output.roundRun(setup, started, selections, testSettings, testRerun)
+  selections: Parameters<typeof roundRunCore>[2],
+) => roundRunCore(setup, started, selections, testSettings, testRerun)
 
 export const closeRun = (
   plan: string,
-  roots: Parameters<typeof output.closeRun>[1],
+  roots: Parameters<typeof closeRunCore>[1],
   started: number,
-  selections: Parameters<typeof output.closeRun>[3],
-) => output.closeRun(plan, roots, started, selections, testSettings)
+  selections: Parameters<typeof closeRunCore>[3],
+) => closeRunCore(plan, roots, started, selections, testSettings)
 
 /** The releases startup resolved: Claude's alias only, as the runner asks. */
 export const releases = {
@@ -90,49 +108,49 @@ export const runClose = (
 ) => runCloseCore(input, dependencies, testSettings)
 
 /** The assistant's default selection under the test settings, as a phase pins it. */
-export const pinned = (assistant: phase.Assistant) =>
-  phase.defaultModel(assistant, testSettings)
+export const pinned = (assistant: Assistant) =>
+  defaultModel(assistant, testSettings)
 
 /** The first coder, which fixes code work that has no ready assignment. */
-export const testFixer: phase.RoundFixer = {
+export const testFixer: RoundFixer = {
   fixer: testSettings.coders[0],
   fixerSource: "audit-round coders",
 }
 
 /** The first configured coder selection, as the test fixer pins it. */
 export const pinnedCoder = () =>
-  phase.implementationPhase(testFixer.fixer, testFixer.fixerSource).model
+  implementationPhase(testFixer.fixer, testFixer.fixerSource).model
 
 /** The fixture's one implementation vetter, as the round's panel runs it. */
-export function testVetter(): phase.PhaseRun {
-  const [vetter] = phase.panelPhases("implementation", testSettings)
+export function testVetter(): PhaseRun {
+  const [vetter] = panelPhases("implementation", testSettings)
   if (vetter === undefined) throw new Error("The test settings list no vetter")
   return vetter
 }
 
 /** The fixture's implementation watch writer, as a round's watch runs it. */
-export const testWatch = (): phase.PhaseRun =>
-  phase.watchPhase("implementation", testSettings)
+export const testWatch = (): PhaseRun =>
+  watchPhase("implementation", testSettings)
 
 export const roundPhases = (
-  auditor: phase.Assistant,
-  override: phase.AuditorOverride,
+  auditor: Assistant,
+  override: AuditorOverride,
   settings = testSettings,
-  fixer = phase.roundFixer(
+  fixer = roundFixer(
     { roundKind: "implementation", plan: "example.md", scope: "1" },
     null,
     settings,
   ),
   workClass: RoundKind = "implementation",
-) => phase.roundPhases(auditor, override, settings, fixer, workClass)
+) => roundPhasesCore(auditor, override, settings, fixer, workClass)
 
 export const modelStrength = (
-  assistant: phase.Assistant,
+  assistant: Assistant,
   model: string,
   settings = testSettings,
-) => phase.modelStrength(assistant, model, settings)
+) => modelStrengthCore(assistant, model, settings)
 
 export const capabilityTag = (
-  entry: format.RunEntry,
-  configured: Parameters<typeof format.capabilityTag>[1],
-) => format.capabilityTag(entry, configured, testSettings)
+  entry: RunEntry,
+  configured: Parameters<typeof capabilityTagCore>[1],
+) => capabilityTagCore(entry, configured, testSettings)
