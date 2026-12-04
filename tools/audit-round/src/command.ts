@@ -690,12 +690,13 @@ export async function runCommand(
         let exhausted = false
         while (taken.length < invocation.count) {
           runtime.signal?.throwIfAborted()
-          const [next] = await listSplitFiles(
+          const files = await listSplitFiles(
             context,
             invocation.selector,
             settings.split,
             takenPaths,
           )
+          const [next] = files
           if (next === undefined) {
             exhausted = true
             break
@@ -713,6 +714,12 @@ export async function runCommand(
             releases,
             now(),
             splitRerunCommand("run", next.path, invocation.verbose),
+            // The list can hold fewer files than the count asks for, so the
+            // total is the number of files the call can still reach.
+            {
+              file: taken.length + 1,
+              of: Math.min(invocation.count, taken.length + files.length),
+            },
             options.split,
           )
           if (stage.status === "failed") return 1
@@ -829,6 +836,7 @@ export async function runCommand(
         releases,
         now(),
         rerun,
+        null,
         options.split,
       )
       return stage.code

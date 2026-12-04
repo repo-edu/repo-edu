@@ -328,6 +328,13 @@ test("split run next takes the asked count, ends early when none remain and star
   assert.equal(await command(["run", "next"]), 0, f.errors.join("\n"))
   assert.equal(f.visible.at(-1), `1. fine — ${first}\nFirst is fine.`)
   assert.deepEqual(Object.keys(await readSplitRecords(f.evidenceRoot)), [first])
+  // Each split's title gives the file's number and how many the call can take.
+  const titled = (title: string) =>
+    assert.ok(
+      f.visible.some((text) => text.includes(`\n${title}\nStarted `)),
+      title,
+    )
+  titled(`Split of ${first} (file 1 of 1)`)
 
   // Asking for 5 with only 2 due takes those 2 and ends early.
   assert.equal(await command(["run", "next", "5"]), 0, f.errors.join("\n"))
@@ -336,6 +343,9 @@ test("split run next takes the asked count, ends early when none remain and star
     f.visible.at(-1),
     `1. fine — ${second}\nSecond is fine.\n\n2. fine — ${third}\nThird is fine.`,
   )
+  // The total is the 2 files the list holds, not the 5 the call asked for.
+  titled(`Split of ${second} (file 1 of 2)`)
+  titled(`Split of ${third} (file 2 of 2)`)
   assert.deepEqual(Object.keys(await readSplitRecords(f.evidenceRoot)), [
     first,
     second,
@@ -623,6 +633,11 @@ test("split design next designs the biggest due file and leaves it due", async (
     /^Split result: designs-saved\npnpm audit-round split pick packages\/demo\/src\/big\.ts 1$/,
   )
   assert.deepEqual(await readSplitRecords(f.evidenceRoot), {})
+  // A form that takes one file gives its title no file number.
+  assert.ok(
+    f.visible.some((text) => text.includes(`\nSplit of ${big}\nStarted `)),
+    f.visible.join("\n"),
+  )
 
   // big.ts is still the biggest due file, so a second split design next adds design 2 to it.
   assert.equal(await command(["print", "next"]), 0, f.errors.join("\n"))

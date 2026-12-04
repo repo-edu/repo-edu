@@ -64,6 +64,13 @@ export async function claimCallLog(
   }
 }
 
+/**
+ * A file's number among the files one `split run` with a selector takes, and
+ * how many files that call can take. The title carries both, so the opening
+ * and every later phase line say how far the call is.
+ */
+export type SplitPlace = { readonly file: number; readonly of: number }
+
 /** An apply call and a try call have no assistant phases or release lookups. */
 export async function splitStage(
   context: ExecutionContext,
@@ -74,6 +81,8 @@ export async function splitStage(
   releases: Record<Assistant, ModelReleases>,
   started: number,
   rerun: string,
+  /** Null for a call that takes one file. */
+  place: SplitPlace | null,
   dependencies?: Partial<Pick<SplitDependencies, "attempt" | "check">>,
 ): Promise<SplitStageOutcome> {
   const { source } = call
@@ -112,7 +121,7 @@ export async function splitStage(
   const output = new RoundOutput(
     {
       name: "Split",
-      title: `Split of ${source}`,
+      title: `Split of ${source}${place === null ? "" : ` (file ${place.file} of ${place.of})`}`,
       target: label,
       span: "split",
       started,

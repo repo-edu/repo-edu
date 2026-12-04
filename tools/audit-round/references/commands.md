@@ -320,9 +320,13 @@ then sit in the archive beside a plan that never closed.
    result. It continues after `made`, `fine`, `blocked` and `skipped` and stops after
    `checks-failed`, a failed session, running out of listed files or taking `n` files. A call takes
    no file twice, because a skipped file stays due and a file that ends as `blocked` again still
-   waits for a retry. It ends with one numbered entry per file taken, giving its result and path
-   and then its message, or with the failed split's own lines on a session failure. Run one such
-   call at a time: two calls at once take the same files and repeat each other's work.
+   waits for a retry. Each file's title carries its number in the call and the call's total, as
+   `Split of <source> (file 2 of 5)`. The title opens the split and repeats above each later phase,
+   so a long call shows how far it is. The total is `n`, or the number of files the list holds when
+   that is smaller, because the call ends when the list runs out. The call ends with one numbered
+   entry per file taken, giving its result and path and then its message, or with the failed
+   split's own lines on a session failure. The entries use the same numbers as the titles. Run one
+   such call at a time: two calls at once take the same files and repeat each other's work.
 3. `split design (<source> | next | next-retry)` runs the designers side by side and saves their
    designs in designer order. The source path, hash and line count come from one snapshot. The call
    prints the design paths and the pick command, then ends as `designs-saved`.

@@ -45,6 +45,15 @@ session or running out of due files. Unless a session failed, it ends with one n
 file taken: its result and path, then its message. Like `split run <source>`, it always makes fresh
 designs even when saved designs exist; use `split apply` to carry out a saved design.
 
+Each file's opening line gives its number in the call:
+
+```text
+Split of packages/domain/src/roster.ts (file 2 of 5)
+```
+
+The line repeats above each later phase of that file. The second number is `n`, or the number of
+due files when fewer are due. The entries at the end use the same numbers.
+
 Run one `split run next` call at a time. Two calls at once take the same due files and repeat each
 other's work.
 
