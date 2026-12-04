@@ -289,11 +289,9 @@ session then moves the patch to the new version:
    stops the command with `ERR_PNPM_EDIT_DIR_NOT_EMPTY`. Pass
    `--edit-dir <empty folder>` then.
 3. Run `pnpm patch-commit <folder>`. pnpm writes the patch file, the entry and
-   the lockfile, and installs. Inside a chat sandbox the install cannot reach
-   pnpm's package store. pnpm then tries to rebuild `node_modules` from
-   another store and stops with `ERR_PNPM_PACKAGE_MANAGER_REMOVE_MODULES_DIR`,
-   after it wrote the patch file and the entry. Do step 4 and then run
-   `pnpm install` outside the sandbox, which writes the lockfile.
+   the lockfile, and installs. This command and `pnpm patch` need pnpm's
+   package store, which a chat sandbox cannot reach, so each runs outside the
+   sandbox.
 4. Rename the patch file from `typescript@<version>.patch` to
    `typescript-<version>.patch` and change its entry to match. The commit's
    leak scan reads the `@` form as an email address.
