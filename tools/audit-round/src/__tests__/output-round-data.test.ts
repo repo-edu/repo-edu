@@ -12,6 +12,7 @@ import {
   pinned,
   releases,
   roundPhases,
+  roundRun,
   testSettings,
 } from "./configured-runner.js"
 import {
@@ -640,4 +641,62 @@ test("two vetters' mixed events keep their own slots and records, each vetter's 
     { assistant: "claude", model: "claude-opus-5", effort: "high" },
     { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
   ])
+})
+
+test("a clean commit audit records its complete commit scope", async (t) => {
+  const f = await fixture(t)
+  const commit = "a".repeat(40)
+  const startingHead = "b".repeat(40)
+  const group = {
+    references: [commit] as const,
+    repository: "repo-edu" as const,
+    startingHead,
+    commits: [commit] as const,
+    shortReferences: [commit.slice(0, 6)] as const,
+  }
+  const run = await roundRun(
+    {
+      ...testSetup(f.root),
+      originalGroups: [group],
+      groups: [group],
+    },
+    Date.now(),
+    releases,
+  )
+  const output = new RoundOutput(run, {
+    clock: new RunClock(Date.now),
+    terminal: { write() {}, status() {}, clear() {} },
+  })
+  t.after(() => output.close())
+  output.finish({
+    status: "finished",
+    report: "REPORT.md",
+    cleanAudit: true,
+    decision: null,
+    watch: null,
+    deferralChain: "none",
+    commits: [],
+    account: { settling: "", judgedRepos: ["repo-edu"], findings: [] },
+  })
+
+  assert.ok(run.data)
+  const [entry] = parseRoundDataFile(
+    run.data.path,
+    await readFile(run.data.path, "utf8"),
+  ).rounds
+  assert.ok(entry && "originalGroups" in entry)
+  assert.deepEqual(entry.originalGroups, [
+    { repository: "repo-edu", commits: [commit], startingHead },
+  ])
+  // The audited groups keep the references the audit report's target repeats.
+  assert.deepEqual(entry.groups, [
+    {
+      repository: "repo-edu",
+      commits: [commit],
+      startingHead,
+      references: [commit],
+    },
+  ])
+  assert.deepEqual(entry.judgedRepos, ["repo-edu"])
+  assert.equal(entry.status, "finished")
 })

@@ -196,3 +196,26 @@ test("a rendering failure leaves the error with the round instead of dumping raw
   assert.deepEqual(chunks, [])
   terminal.clear()
 })
+
+test("terminal adapter uses replaceable output only on terminals and retains full permanent text", () => {
+  for (const tty of [false, true]) {
+    let text = ""
+    const stream = new Writable({
+      write(chunk, _encoding, callback) {
+        text += chunk.toString()
+        callback()
+      },
+    })
+    Object.assign(stream, { isTTY: tty, columns: 180, rows: 30 })
+    const terminal = createTerminal(stream as NodeJS.WriteStream)
+    terminal.status("[audit] 00:01")
+    terminal.write("A permanent message")
+    terminal.status("[audit] 00:02")
+    terminal.clear()
+    assert.ok(text.includes("A permanent message"))
+    if (tty) {
+      assert.ok(text.includes("[audit] 00:02"))
+      assert.ok(text.includes("\u001b"))
+    } else assert.equal(text, "A permanent message\n")
+  }
+})

@@ -663,3 +663,37 @@ test("a continued commit round keeps the commits and references its kept audit r
   assert.deepEqual(next.setup.groups[0]?.references, ["abcdef"])
   assert.deepEqual(next.setup.groups[0]?.commits, original.commits)
 })
+
+test("long commit lists record every reference without exceeding filename limits", async (t) => {
+  const f = await fixture(t)
+  const commits = [
+    "a".repeat(40),
+    ...Array.from({ length: 9 }, (_, n) => String(n).repeat(40)),
+  ] as const
+  const group = {
+    references: commits,
+    repository: "repo-edu" as const,
+    startingHead: "unused",
+    commits,
+    shortReferences: commits.map((commit) => commit.slice(0, 6)) as [
+      string,
+      ...string[],
+    ],
+  }
+  const run = await roundRun(
+    {
+      ...testSetup(f.root),
+      originalGroups: [group],
+      groups: [group],
+    },
+    Date.now(),
+    releases,
+  )
+  const output = new RoundOutput(run, {
+    clock: new RunClock(Date.now),
+    terminal: { write() {}, status() {}, clear() {} },
+  })
+  output.close()
+  const transcript = await readFile(run.paths.markdown, "utf8")
+  assert.ok(transcript.includes(`Commit audit of ${commits.join(" ")}`))
+})
