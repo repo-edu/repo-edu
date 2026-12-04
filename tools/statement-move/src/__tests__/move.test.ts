@@ -80,51 +80,6 @@ test("moves statements into an existing target", () => {
   )
 })
 
-test("removes type from a value the engine imports with import type", () => {
-  withProject(
-    {
-      "src/modules.d.ts": `declare module "assertion" {
-  function assertion(value: unknown): void
-  namespace assertion {
-    function equal(actual: unknown, expected: unknown): void
-  }
-  export = assertion
-}
-
-declare module "runner" {
-  export function test(name: string, body: () => void): void
-}
-`,
-      "src/cases.test.ts": `import assertion from "assertion"
-import { test } from "runner"
-
-test("first", () => {
-  assertion.equal(1, 1)
-})
-
-test("second", () => {
-  assertion.equal(2, 2)
-})
-`,
-    },
-    (project) => {
-      const result = project.move(
-        "src/cases.test.ts",
-        8,
-        10,
-        "src/second.test.ts",
-      )
-
-      assert.equal(result.kind, "accepted")
-      assert.equal(result.fixes.length, 1)
-      assert.match(result.fixes[0], /Remove 'type' from import declaration/)
-      const target = project.read("src/second.test.ts")
-      assert.match(target, /^import assertion from "assertion"$/m)
-      assert.doesNotMatch(target, /import type/)
-    },
-  )
-})
-
 test("marks a type with type when the engine imports it as a value", () => {
   withProject({ "src/shapes.ts": SHAPES }, (project) => {
     const result = project.move("src/shapes.ts", 7, 9, "src/area.ts")

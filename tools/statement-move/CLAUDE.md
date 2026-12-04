@@ -73,10 +73,9 @@ These terms belong to the statement move tool alone.
    type, unless the file exports that name itself. The new specifier is a
    relative path with the import ending of step 3. `export * as name from` is
    left as it is.
-7. It applies the language service's own fix for each wrong import kind the
-   move introduced, until the service offers none. A value imported with
-   `import type` (code 1361) loses `type`; a type imported as a value (code
-   1484) gains `type`. Beyond steps 4 to 7 the command makes no correction.
+7. It applies the language service's own fix for each type the move imports
+   as a value (code 1484), until the service offers none. The name gains
+   `type`. Beyond steps 4 to 7 the command makes no correction.
 8. It compares the project diagnostics again. When the candidate adds any, the
    command writes nothing, prints them and exits with status 1. Otherwise it
    writes every file of the candidate.
@@ -174,13 +173,14 @@ command's own check and the list command's `clean` reply let it through.
 
 pnpm applies `patches/typescript-6.0.3.patch` to the installed
 `typescript@6.0.3` at every install, because `pnpm-workspace.yaml` lists it
-under `patchedDependencies`. The patch changes six functions in
+under `patchedDependencies`. The patch changes seven functions in
 `lib/typescript.js`. Five belong to **Move to file**: `forEachReference`,
 `getExistingLocals`, `getUsageInfo`, `isTopLevelDeclaration` and
-`addTargetFileImports`. The sixth, `doAddExistingFix`, adds names to an
-import a file already holds. The patch also adds the helper
-`getWholeImport`. The published engine refuses or crashes on each shape they
-repair:
+`addTargetFileImports`. Two belong to the engine's import writer:
+`addImportFromExportedSymbol` builds an import from an export, and
+`doAddExistingFix` adds names to an import a file already holds. The patch
+also adds the helper `getWholeImport`. The published engine refuses or
+crashes on each shape they repair:
 
 1. A name that the source still uses only as a short-form property, as in
    `{ cacheRoot }`, counts as a use. The source then gets an import of the
@@ -207,17 +207,27 @@ repair:
    it. Without the repair the engine writes an import of the name into the
    file that declares it, and the move adds diagnostic 2440.
 5. A moved statement's import is built from the export that the source's
-   import names. The published engine builds it from the declaration behind
-   that export, and two kinds of export then fail. A declaration that its
-   module exports through a list, as in `export { Tooltip }`, has no `export`
-   of its own. Without the repair the engine stops with
+   import names. The published engine builds it from what that export finally
+   names, and five kinds of export then fail. A declaration that its module
+   exports through a list, as in `export { Tooltip }`, has no `export` of its
+   own. Without the repair the engine stops with
    `Debug Failure. False expression: Expected symbol to be a module`. A
    default export that a package exports again by name, such as the `Window`
    of `happy-dom`, gets `import { default as Window }`. Without the repair the
-   move adds diagnostic 2305. An import that names no export of a module is
-   copied as the source writes it, such as the default import of a constant
-   that its module exports through `export =`. Without the repair the engine
-   stops with the same `Debug Failure`.
+   move adds diagnostic 2305. A whole module that a package exports by name
+   or as its default, such as the `z` of `zod`, gets an import of the inner
+   file behind that name. Without the repair the move adds diagnostic 2305. A
+   function that is also a namespace, such as the `assert` of
+   `node:assert/strict` and the `test` of `node:test`, gets `import type`.
+   Without the repair the move adds diagnostic 1361. A value that its module
+   exports twice, as `zod` exports `z` by name and as its default, gets the
+   export the engine prefers. Without the repair a named import becomes a
+   default import, and a later move into that target adds diagnostic 2300.
+   Only an import of a whole module, as in `import * as name`, is still built
+   from that module. An import that names no export of a module is copied as
+   the source writes it, such as the default import of a constant that its
+   module exports through `export =`. Without the repair the engine stops
+   with the same `Debug Failure`.
 6. A move changes one type-only import of the target in two ways. It takes
    the last user of a name, so the name goes. It also leaves a caller of a
    moved value, so the import gains that value and loses its `type`. The
@@ -254,10 +264,12 @@ shape and fail when the patch is missing. Two more prove the limits of the
 repairs: the other form of import under one name, and the `var` in a loop's
 head. Every user of TypeScript 6 in the workspace loads the patched file. The
 five functions of **Move to file** serve only **Move to file**, **Move to a
-new file** and paste with imports. `doAddExistingFix` serves every fix that
-adds a name to an import. The patch changes only what it does for an import
-that also loses a name, and only **Move to file** and **Move to a new file**
-take a name from an import.
+new file** and paste with imports. `addImportFromExportedSymbol` also serves
+the code fixes that import a name. The patch changes only what it does when
+its caller asks for the export it passes, and only `addTargetFileImports`
+asks. `doAddExistingFix` serves every fix that adds a name to an import. The
+patch changes only what it does for an import that also loses a name, and
+only **Move to file** and **Move to a new file** take a name from an import.
 
 The entry names the exact version, so the patch never reaches the TypeScript 7
 package that the alias `@typescript/native` resolves under the same package
@@ -271,10 +283,17 @@ session then moves the patch to the new version:
    command again, such as `pnpm deps:latest`, or run `pnpm install` on a
    branch whose lockfile already holds the new version.
 2. Run `pnpm patch typescript@<new version>`. In the folder it prints, make
-   the old patch's changes in `lib/typescript.js`, in the six functions and
-   the helper named above. Their line numbers differ between versions.
+   the old patch's changes in `lib/typescript.js`, in the seven functions and
+   the helper named above. Their line numbers differ between versions. An
+   edit folder that an earlier patch left under `node_modules/.pnpm_patches`
+   stops the command with `ERR_PNPM_EDIT_DIR_NOT_EMPTY`. Pass
+   `--edit-dir <empty folder>` then.
 3. Run `pnpm patch-commit <folder>`. pnpm writes the patch file, the entry and
-   the lockfile, and installs.
+   the lockfile, and installs. Inside a chat sandbox the install cannot reach
+   pnpm's package store. pnpm then tries to rebuild `node_modules` from
+   another store and stops with `ERR_PNPM_PACKAGE_MANAGER_REMOVE_MODULES_DIR`,
+   after it wrote the patch file and the entry. Do step 4 and then run
+   `pnpm install` outside the sandbox, which writes the lockfile.
 4. Rename the patch file from `typescript@<version>.patch` to
    `typescript-<version>.patch` and change its entry to match. The commit's
    leak scan reads the `@` form as an email address.

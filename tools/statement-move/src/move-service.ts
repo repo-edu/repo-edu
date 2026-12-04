@@ -38,25 +38,20 @@ import {
  * text in an in-memory overlay, asks the engine for its Move to file edits,
  * gives the moved statements back their blank lines, removes each `export`
  * the request's moves added that no other file uses, repoints the re-exports
- * of each name a move took from the source, applies the service's own
- * import-kind fixes and compares project diagnostics before and after each
- * move. Every move of one request shares the overlay, so a later move reads
+ * of each name a move took from the source, marks each type the engine
+ * imports as a value with the service's own fix and compares project
+ * diagnostics before and after each move. Every move of one request shares the overlay, so a later move reads
  * the text the earlier moves left. It writes no file.
  */
 
 const MOVE_TO_FILE = "Move to file"
 const MOVE_TO_FILE_KIND = "refactor.move.file"
 
-// The engine can write the wrong import kind in either direction under
-// verbatimModuleSyntax. Each code maps to the name of the service's own fix
-// for it: 1361 (a value imported with `import type`) to the import fix that
-// removes `type`, and 1484 (a type imported as a value) to
-// `convertToTypeOnlyImport`, which marks the name with `type`. The first
-// offered action of that name is applied.
-const IMPORT_KIND_FIXES = new Map<number, string>([
-  [1361, "import"],
-  [1484, "convertToTypeOnlyImport"],
-])
+// Under verbatimModuleSyntax the engine can import a type as a value, which
+// gives diagnostic 1484. The service's own fix `convertToTypeOnlyImport` marks
+// the name with `type`. The first offered action of that name is applied.
+const TYPE_IMPORTED_AS_VALUE = 1484
+const TYPE_ONLY_IMPORT_FIX = "convertToTypeOnlyImport"
 
 const FORMAT_SETTINGS: ts.FormatCodeSettings = {
   ...ts.getDefaultFormatCodeSettings("\n"),
@@ -365,8 +360,8 @@ function planMove(
 /**
  * Carries out the move at `index` of the plan. Its candidate holds the
  * engine's edits with the blank lines restored, the removal of each `export`
- * the request no longer needs, the repointed re-exports and the import-kind
- * fixes, so the diagnostic comparison covers them all.
+ * the request no longer needs, the repointed re-exports and the type-only
+ * import fixes, so the diagnostic comparison covers them all.
  */
 function carryOut(
   context: MoveContext,
@@ -447,7 +442,7 @@ function carryOut(
     )
     const next = introduced(baseline, changedDiagnostics).find(
       ({ key, diagnostic }) =>
-        IMPORT_KIND_FIXES.has(diagnostic.code) && !attempted.has(key),
+        diagnostic.code === TYPE_IMPORTED_AS_VALUE && !attempted.has(key),
     )
     if (next === undefined) {
       break
@@ -455,7 +450,6 @@ function carryOut(
     attempted.add(next.key)
     const { diagnostic } = next
     const start = diagnostic.start ?? 0
-    const fixName = IMPORT_KIND_FIXES.get(diagnostic.code)
     const fix = service
       .getCodeFixesAtPosition(
         diagnostic.file?.fileName ?? sourcePath,
@@ -465,7 +459,7 @@ function carryOut(
         FORMAT_SETTINGS,
         preferences,
       )
-      .find((action) => action.fixName === fixName)
+      .find((action) => action.fixName === TYPE_ONLY_IMPORT_FIX)
     if (fix === undefined) {
       continue
     }

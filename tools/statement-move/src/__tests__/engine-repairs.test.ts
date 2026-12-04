@@ -3,7 +3,7 @@ import * as path from "node:path"
 import { test } from "node:test"
 import { withProject } from "./fixture-project.js"
 
-// Moves through the patched TypeScript 6 engine. Twelve tests prove a shape
+// Moves through the patched TypeScript 6 engine. Fifteen tests prove a shape
 // that the patch repairs, and they fail when the patch is missing. Two prove a
 // limit of the repairs: a result of the published engine that the patch keeps.
 
@@ -41,7 +41,32 @@ declare module "plain" {
   const plain: (value: unknown) => void
   export = plain
 }
+
+declare module "suite" {
+  function test(name: string, body: () => void): void
+  namespace test {
+    function skip(name: string): void
+  }
+  export { test }
+}
 `
+
+// Like `zod`, `schema` exports a whole inner module by name and as its
+// default. Its `exports` keep that inner file out of reach.
+const SCHEMA_PACKAGE = {
+  "node_modules/schema/package.json": JSON.stringify({
+    name: "schema",
+    type: "module",
+    exports: { ".": { types: "./index.d.ts" } },
+  }),
+  "node_modules/schema/api.d.ts": `export declare function text(): string
+`,
+  "node_modules/schema/index.d.ts": `import * as s from "./api.js"
+
+export * from "./api.js"
+export { s, s as default }
+`,
+}
 
 function linesMatching(text: string, pattern: RegExp): string[] {
   return text.split("\n").filter((line) => pattern.test(line))
@@ -462,6 +487,83 @@ export function second(): void {
       assert.deepEqual(
         linesMatching(project.read("src/first.ts"), /^import /),
         [`import plain from "plain"`],
+      )
+    },
+  )
+})
+
+test("imports by its own name a whole module that a package exports by name", () => {
+  withProject(
+    {
+      ...SCHEMA_PACKAGE,
+      "src/cases.ts": `import { s } from "schema"
+
+export const first = s.text()
+
+export const second = s.text()
+`,
+    },
+    (project) => {
+      const result = project.move("src/cases.ts", 3, 3, "src/first.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.deepEqual(
+        linesMatching(project.read("src/first.ts"), /^import /),
+        [`import { s } from "schema"`],
+      )
+    },
+  )
+})
+
+test("imports as the default a whole module that a package exports as its default", () => {
+  withProject(
+    {
+      ...SCHEMA_PACKAGE,
+      "src/cases.ts": `import s from "schema"
+
+export const first = s.text()
+
+export const second = s.text()
+`,
+    },
+    (project) => {
+      const result = project.move("src/cases.ts", 3, 3, "src/first.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.deepEqual(
+        linesMatching(project.read("src/first.ts"), /^import /),
+        [`import s from "schema"`],
+      )
+    },
+  )
+})
+
+// A function that is also a namespace counts as a module to the engine, as
+// the `assert` of `node:assert/strict` and the `test` of `node:test` do.
+test("imports a function that is also a namespace as a value", () => {
+  withProject(
+    {
+      "src/modules.d.ts": MODULES,
+      "src/cases.ts": `import assertion from "assertion"
+import { test } from "suite"
+
+test("first", () => {
+  assertion.equal(1, 1)
+})
+
+test("second", () => {
+  assertion.equal(2, 2)
+})
+`,
+    },
+    (project) => {
+      const result = project.move("src/cases.ts", 8, 10, "src/second.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.deepEqual(result.fixes, [])
+      assert.deepEqual(
+        linesMatching(project.read("src/second.ts"), /^import /).sort(),
+        [`import assertion from "assertion"`, `import { test } from "suite"`],
       )
     },
   )
