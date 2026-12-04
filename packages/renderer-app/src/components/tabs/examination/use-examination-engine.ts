@@ -1,19 +1,5 @@
-import type {
-  ExaminationGenerateOutput,
-  ExaminationGenerateQuestionsInput,
-  ExaminationLookupQuestionSummariesInput,
-  ExaminationLookupQuestionSummariesResult,
-  ExaminationLookupQuestionsInput,
-  ExaminationLookupQuestionsResult,
-  ExaminationPrepareSubmissionSourceInput,
-  MilestoneProgress,
-} from "@repo-edu/application-contract"
-import {
-  EXAMINATION_QUESTION_COUNT_MAX,
-  serializeExaminationArchiveStorageKey,
-} from "@repo-edu/application-contract"
+import type { ExaminationPrepareSubmissionSourceInput } from "@repo-edu/application-contract"
 import { getSpecByCode } from "@repo-edu/integrations-llm-catalog"
-import type { RendererHost } from "@repo-edu/renderer-host-contract"
 import { useCallback, useEffect, useMemo } from "react"
 import { useRendererHost } from "../../../contexts/renderer-host.js"
 import { useWorkflowClient } from "../../../contexts/workflow-client.js"
@@ -46,39 +32,37 @@ import type { ExaminationPreferencePersistenceEffect } from "../../../stores/exa
 import { useSettingsViewStore } from "../../../stores/settings-view-store.js"
 import { useToastStore } from "../../../stores/toast-store.js"
 import { getErrorMessage } from "../../../utils/error-message.js"
-import { toExaminationEntry } from "./archive-entries.js"
 import {
   type ExaminationDisplaySelection,
   selectExaminationDisplay,
 } from "./display-selectors.js"
 import {
-  applyLookupPublication,
-  applySummaryPublication,
+  exportExaminationArchive,
+  importExaminationArchive,
+} from "./examination-archive-body.js"
+import { generateExaminationQuestions } from "./examination-generation-body.js"
+import {
   buildLookupInput,
   buildSummaryInput,
-  type ExaminationLookupContext,
+  prepareExaminationLookupContext,
   refreshExaminationLookup,
   refreshExaminationSummary,
 } from "./examination-lookup-body.js"
-import { resolveExaminationGenerationPlan } from "./generation-plan.js"
 import { resolveExaminationModelCode } from "./llm-models.js"
 import { buildMarkdownTranscript } from "./markdown-transcript.js"
 import type {
   ExaminationSource,
-  PreparedExaminationSubject,
   SourceIdentity,
   SourceSubject,
 } from "./source.js"
 import {
   buildArchiveKeyIdentityKey,
-  buildRepositoryAnalysisSourceIdentity,
+  buildSourceIdentity,
   buildSourceSessionKey,
   buildSourceSummaryKey,
-  buildSubmissionSourceIdentity,
   getSourceSubject,
   sourceSubjects,
 } from "./source.js"
-import { prepareSubmissionSource } from "./submission-source-preparation.js"
 import type { AvailableArchiveEntry } from "./types.js"
 import { resolveExaminationBlockingReason } from "./view-state.js"
 
@@ -114,45 +98,6 @@ export type ExaminationEngineViewModel = {
     regenerate: () => void
     copyMarkdown: () => void
   }
-}
-
-type AddToast = ReturnType<typeof useToastStore.getState>["addToast"]
-
-type ExaminationLlmSettings = ExaminationLookupQuestionsInput["llmSettings"]
-
-/** The hook's current choices, from which a lookup or generation body builds
- * its context once the submission source is prepared. */
-type ExaminationLookupSelection = {
-  source: ExaminationSource | null
-  submissionInput: ExaminationPrepareSubmissionSourceInput | null
-  selectedSubjectId: string | null
-  questionCount: number
-  activeConnectionId: string | null
-  modelCode: string | null
-  effort: NonNullable<SourceIdentity["effort"]> | null
-  analysisSourceKey: ExaminationLookupContext["analysisSourceKey"]
-  readLlmSettings: () => ExaminationLlmSettings
-}
-
-type ExaminationGenerationRequest = {
-  modelCode: string
-  effort: NonNullable<SourceIdentity["effort"]>
-  questionCount: number
-  regenerate: boolean
-  prepareLookupContext: (
-    scope: SessionOperationScope,
-  ) => Promise<ExaminationLookupContext | null>
-  readLlmSettings: () => ExaminationLlmSettings
-}
-
-/** The displayed source an archive import refreshes once the import lands. */
-type ExaminationArchiveImportTarget = {
-  readLookupInput: () => ExaminationLookupQuestionsInput | null
-  summaryInput: ExaminationLookupQuestionSummariesInput | null
-  sourceSessionKey: string | null
-  sourceIdentity: SourceIdentity | null
-  sourceSummaryKey: string | null
-  analysisSourceKey: ExaminationLookupContext["analysisSourceKey"]
 }
 
 const EMPTY_COUNTS: ReadonlyMap<string, number> = new Map()
@@ -788,375 +733,4 @@ function runPreferenceEffects(
       )
     }
   }
-}
-
-/** Prepares the submission source when the view has one, then activates the
- * store session the lookup and generation bodies publish into. */
-async function prepareExaminationLookupContext(
-  scope: SessionOperationScope,
-  selection: ExaminationLookupSelection,
-): Promise<ExaminationLookupContext | null> {
-  const { questionCount, modelCode, effort, analysisSourceKey } = selection
-  const preparedSource =
-    selection.submissionInput === null
-      ? selection.source
-      : await prepareSubmissionSource(scope, selection.submissionInput)
-  if (preparedSource === null || modelCode === null || effort === null)
-    return null
-  const subject = getSourceSubject(preparedSource, selection.selectedSubjectId)
-  if (subject === null) return null
-  const identity = buildSourceIdentity({
-    source: preparedSource,
-    subject,
-    questionCount,
-    model: modelCode,
-    effort,
-  })
-  const sessionKey = buildSourceSessionKey(identity, analysisSourceKey)
-  const summaryKey = buildSourceSummaryKey(preparedSource, analysisSourceKey)
-  scope.publish(() =>
-    useExaminationStore.getState().activateSourceForRequest({
-      sourceSummaryKey: summaryKey,
-      sourceSessionKey: sessionKey,
-      sourceIdentity: identity,
-      subjectIds: sourceSubjects(preparedSource).map((item) => item.id),
-      selectedSubjectId: subject.id,
-      defaultPreferences: {
-        questionCount,
-        activeConnectionId: selection.activeConnectionId,
-        modelCode,
-        effort,
-      },
-    }),
-  )
-  return {
-    source: preparedSource,
-    selectedSubject: subject,
-    sourceIdentity: identity,
-    sourceSessionKey: sessionKey,
-    sourceSummaryKey: summaryKey,
-    analysisSourceKey,
-    lookupInput: buildLookupInput(
-      preparedSource,
-      subject,
-      questionCount,
-      selection.readLlmSettings(),
-    ),
-    summaryInput: buildSummaryInput(preparedSource),
-  }
-}
-
-async function exportExaminationArchive(
-  scope: SessionOperationScope,
-  rendererHost: RendererHost,
-  addToast: AddToast,
-): Promise<void> {
-  try {
-    const saveTarget = await scope.direct("pickSaveTarget", () =>
-      rendererHost.pickSaveTarget({
-        suggestedName: `examinations-${formatDateStamp()}.json`,
-        defaultFormat: "json",
-      }),
-    )
-    if (!saveTarget) return
-    const summary = await scope.run("examination.archive.export", saveTarget)
-    addToast(
-      `Exported ${summary.recordCount} examination record${
-        summary.recordCount === 1 ? "" : "s"
-      }.`,
-      { tone: "success" },
-    )
-  } catch (error) {
-    addToast(`Export failed: ${getErrorMessage(error)}`, {
-      tone: "error",
-    })
-  }
-}
-
-async function importExaminationArchive(
-  scope: SessionOperationScope,
-  rendererHost: RendererHost,
-  target: ExaminationArchiveImportTarget,
-  addToast: AddToast,
-): Promise<void> {
-  const {
-    summaryInput,
-    sourceSessionKey,
-    sourceIdentity,
-    sourceSummaryKey,
-    analysisSourceKey,
-  } = target
-  try {
-    const file = await scope.direct("pickUserFile", () =>
-      rendererHost.pickUserFile({ acceptFormats: ["json"] }),
-    )
-    if (!file) return
-    const lookupInput = target.readLookupInput()
-    const summary = await scope.run("examination.archive.import", file, {
-      settlementInput: {
-        summaries: summaryInput ?? { subjects: [] },
-        questions: lookupInput === null ? [] : [lookupInput],
-      },
-      applyAuthoritative(values) {
-        useExaminationStore.getState().archiveCatalogChanged()
-        if (
-          lookupInput !== null &&
-          sourceSessionKey !== null &&
-          sourceIdentity !== null
-        ) {
-          const result = values.questions[0]
-          const started = useExaminationStore
-            .getState()
-            .startLookup(sourceSessionKey)
-          if (!result || !started)
-            throw new Error(
-              "The archive lookup publication has no active owner.",
-            )
-          applyLookupPublication(
-            structuredClone(result) as ExaminationLookupQuestionsResult,
-            sourceSessionKey,
-            sourceIdentity,
-            analysisSourceKey,
-            started,
-          )
-        }
-        if (summaryInput !== null && sourceSummaryKey !== null) {
-          const started = useExaminationStore
-            .getState()
-            .startSourceSummaryLookup(sourceSummaryKey)
-          if (!started)
-            throw new Error(
-              "The archive summary publication has no active owner.",
-            )
-          applySummaryPublication(
-            structuredClone(
-              values.questionSummaries,
-            ) as ExaminationLookupQuestionSummariesResult,
-            sourceSummaryKey,
-            started,
-          )
-        }
-      },
-    })
-    addToast(
-      `Imported: ${summary.inserted} new, ${summary.updated} updated, ${summary.skipped} skipped${
-        summary.rejected > 0 ? `, ${summary.rejected} rejected` : ""
-      }.`,
-      { tone: "success" },
-    )
-  } catch (error) {
-    addToast(`Import failed: ${getErrorMessage(error)}`, {
-      tone: "error",
-    })
-  }
-}
-
-/** The caller starts this body only when nothing blocks generation. */
-async function generateExaminationQuestions(
-  scope: SessionOperationScope,
-  request: ExaminationGenerationRequest,
-  addToast: AddToast,
-): Promise<void> {
-  const { modelCode, effort, questionCount, regenerate } = request
-  let context: ExaminationLookupContext | null
-  try {
-    context = await request.prepareLookupContext(scope)
-    if (context === null) return
-    await refreshExaminationLookup(scope, context, addToast, true)
-  } catch (error) {
-    if (!scope.signal.aborted)
-      addToast(getErrorMessage(error), { tone: "error" })
-    return
-  }
-  const {
-    source,
-    selectedSubject,
-    sourceIdentity,
-    sourceSessionKey,
-    sourceSummaryKey,
-    analysisSourceKey,
-  } = context
-  if (selectedSubject.excerpts.length === 0) {
-    addToast("No code is attributed to this subject; nothing to generate.", {
-      tone: "warning",
-    })
-    return
-  }
-  const state = useExaminationStore.getState()
-  const currentSession = state.sourceSessions.get(sourceSessionKey)
-  const display = selectExaminationDisplay({
-    displayedState: currentSession?.display ?? { kind: "idle" },
-    entriesByKey: state.entriesByKey,
-    archiveEntries: currentSession?.archiveEntries ?? [],
-    blocker: null,
-  })
-  const generationPlan = resolveExaminationGenerationPlan({
-    display: {
-      archiveEntry: display.archiveEntry,
-      displayEntry: display.displayEntry,
-    },
-    modelCode,
-    effort,
-    questionCount,
-    regenerate,
-  })
-  if (generationPlan.additionalQuestionCount < 1) {
-    addToast(
-      `This set already has the maximum ${EXAMINATION_QUESTION_COUNT_MAX} examination questions.`,
-      { tone: "warning" },
-    )
-    return
-  }
-  if (generationPlan.capped) {
-    addToast(
-      `Generation is capped at ${EXAMINATION_QUESTION_COUNT_MAX} total questions, so only ${generationPlan.additionalQuestionCount} additional question${
-        generationPlan.additionalQuestionCount === 1 ? "" : "s"
-      } will be generated.`,
-      { tone: "warning" },
-    )
-  }
-  const metadata = currentSession?.lookupMetadata ?? null
-  const loadingKey =
-    metadata?.archiveKeyIdentityKey ===
-      buildArchiveKeyIdentityKey(sourceIdentity, analysisSourceKey) &&
-    generationPlan.targetQuestionCount === questionCount
-      ? metadata.entryKey
-      : `session-${createUuid()}`
-  const workflowInput: ExaminationGenerateQuestionsInput = {
-    personId: selectedSubject.id,
-    contentScopeId:
-      source.kind === "repository-analysis"
-        ? source.commitOid
-        : source.contentScopeId,
-    localIdentityContext: source.localIdentityContext,
-    excerpts: selectedSubject.excerpts,
-    excerptFileSources: selectedSubject.excerptFileSources,
-    questionCount: generationPlan.targetQuestionCount,
-    llmSettings: request.readLlmSettings(),
-    ...(generationPlan.seedQuestions.length > 0
-      ? { seedQuestions: generationPlan.seedQuestions }
-      : {}),
-    ...(regenerate ? { regenerate: true } : {}),
-  }
-  const started = useExaminationStore.getState().startGenerationSession({
-    sourceSessionKey,
-    entryKey: loadingKey,
-    seedQuestions: generationPlan.seedQuestions,
-    sourceReferences: generationPlan.sourceReferences,
-    requestedQuestionCount: generationPlan.targetQuestionCount,
-  })
-  if (started === null) return
-
-  try {
-    const result = await scope.run(
-      "examination.generateQuestions",
-      workflowInput,
-      {
-        onProgress: (progress: MilestoneProgress) => {
-          useExaminationStore
-            .getState()
-            .applyGenerationProgress(
-              loadingKey,
-              progress.label,
-              sourceSessionKey,
-              started.requestId,
-            )
-        },
-        onOutput: (output: ExaminationGenerateOutput) => {
-          if (output.kind === "warn") {
-            addToast(output.message, {
-              tone: "warning",
-              durationMs: 6000,
-            })
-            return
-          }
-          if (output.kind === "stream-progress") {
-            useExaminationStore
-              .getState()
-              .applyStreamProgress(
-                loadingKey,
-                output,
-                sourceSessionKey,
-                started.requestId,
-              )
-            return
-          }
-          useExaminationStore.getState().applyPartialQuestions(
-            loadingKey,
-            {
-              questions: output.questions,
-              sourceReferences: output.sourceReferences,
-            },
-            sourceSessionKey,
-            started.requestId,
-          )
-        },
-      },
-    )
-    const archiveKey = serializeExaminationArchiveStorageKey(result.key)
-    const loadedEntry = toExaminationEntry(result)
-    useExaminationStore.getState().applyLoadedArchiveResult({
-      sourceSummaryKey,
-      sourceSessionKey,
-      requestId: started.requestId,
-      loadingKey,
-      resultKey: archiveKey,
-      entry: loadedEntry,
-      archiveEntry: {
-        key: archiveKey,
-        questionCount: result.archivedProvenance.questionCount,
-        model: result.archivedProvenance.model,
-        effort: result.archivedProvenance.effort,
-        entry: loadedEntry,
-      },
-    })
-  } catch (error) {
-    const message = getErrorMessage(error)
-    useExaminationStore
-      .getState()
-      .applyGenerationError(
-        loadingKey,
-        message,
-        sourceSessionKey,
-        started.requestId,
-      )
-  }
-}
-
-function buildSourceIdentity(params: {
-  source: ExaminationSource
-  subject: PreparedExaminationSubject
-  questionCount: number
-  model: string
-  effort: NonNullable<SourceIdentity["effort"]>
-}): SourceIdentity {
-  if (params.source.kind === "repository-analysis") {
-    return buildRepositoryAnalysisSourceIdentity({
-      source: params.source,
-      subject: params.subject,
-      questionCount: params.questionCount,
-      model: params.model,
-      effort: params.effort,
-    })
-  }
-  return buildSubmissionSourceIdentity({
-    source: params.source,
-    questionCount: params.questionCount,
-    model: params.model,
-    effort: params.effort,
-  })
-}
-
-function formatDateStamp(): string {
-  const date = new Date()
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, "0")
-  const day = String(date.getDate()).padStart(2, "0")
-  return `${year}${month}${day}`
-}
-
-function createUuid(): string {
-  return (
-    globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)
-  )
 }

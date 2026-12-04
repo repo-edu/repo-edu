@@ -301,3 +301,27 @@ export function buildSourceSummaryKey(
     ),
   )
 }
+
+export function buildSourceIdentity(params: {
+  source: ExaminationSource
+  subject: PreparedExaminationSubject
+  questionCount: number
+  model: string
+  effort: NonNullable<SourceIdentity["effort"]>
+}): SourceIdentity {
+  if (params.source.kind === "repository-analysis") {
+    return buildRepositoryAnalysisSourceIdentity({
+      source: params.source,
+      subject: params.subject,
+      questionCount: params.questionCount,
+      model: params.model,
+      effort: params.effort,
+    })
+  }
+  return buildSubmissionSourceIdentity({
+    source: params.source,
+    questionCount: params.questionCount,
+    model: params.model,
+    effort: params.effort,
+  })
+}

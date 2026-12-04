@@ -3,6 +3,7 @@ import type {
   ExaminationLookupQuestionSummariesResult,
   ExaminationLookupQuestionsInput,
   ExaminationLookupQuestionsResult,
+  ExaminationPrepareSubmissionSourceInput,
 } from "@repo-edu/application-contract"
 import { serializeExaminationArchiveStorageKey } from "@repo-edu/application-contract"
 import type { SessionOperationScope } from "../../../session/session-operations.js"
@@ -15,10 +16,16 @@ import {
 } from "./archive-entries.js"
 import {
   buildArchiveKeyIdentityKey,
+  buildSourceIdentity,
+  buildSourceSessionKey,
+  buildSourceSummaryKey,
   type ExaminationSource,
+  getSourceSubject,
   type PreparedExaminationSubject,
   type SourceIdentity,
+  sourceSubjects,
 } from "./source.js"
+import { prepareSubmissionSource } from "./submission-source-preparation.js"
 
 export type ExaminationLookupContext = {
   source: ExaminationSource
@@ -209,4 +216,79 @@ export function applySummaryPublication(
     archiveRevision: started.archiveRevision,
     counts,
   })
+}
+
+export type AddToast = ReturnType<typeof useToastStore.getState>["addToast"]
+
+export type ExaminationLlmSettings =
+  ExaminationLookupQuestionsInput["llmSettings"]
+
+/** The hook's current choices, from which a lookup or generation body builds
+ * its context once the submission source is prepared. */
+type ExaminationLookupSelection = {
+  source: ExaminationSource | null
+  submissionInput: ExaminationPrepareSubmissionSourceInput | null
+  selectedSubjectId: string | null
+  questionCount: number
+  activeConnectionId: string | null
+  modelCode: string | null
+  effort: NonNullable<SourceIdentity["effort"]> | null
+  analysisSourceKey: ExaminationLookupContext["analysisSourceKey"]
+  readLlmSettings: () => ExaminationLlmSettings
+}
+
+/** Prepares the submission source when the view has one, then activates the
+ * store session the lookup and generation bodies publish into. */
+export async function prepareExaminationLookupContext(
+  scope: SessionOperationScope,
+  selection: ExaminationLookupSelection,
+): Promise<ExaminationLookupContext | null> {
+  const { questionCount, modelCode, effort, analysisSourceKey } = selection
+  const preparedSource =
+    selection.submissionInput === null
+      ? selection.source
+      : await prepareSubmissionSource(scope, selection.submissionInput)
+  if (preparedSource === null || modelCode === null || effort === null)
+    return null
+  const subject = getSourceSubject(preparedSource, selection.selectedSubjectId)
+  if (subject === null) return null
+  const identity = buildSourceIdentity({
+    source: preparedSource,
+    subject,
+    questionCount,
+    model: modelCode,
+    effort,
+  })
+  const sessionKey = buildSourceSessionKey(identity, analysisSourceKey)
+  const summaryKey = buildSourceSummaryKey(preparedSource, analysisSourceKey)
+  scope.publish(() =>
+    useExaminationStore.getState().activateSourceForRequest({
+      sourceSummaryKey: summaryKey,
+      sourceSessionKey: sessionKey,
+      sourceIdentity: identity,
+      subjectIds: sourceSubjects(preparedSource).map((item) => item.id),
+      selectedSubjectId: subject.id,
+      defaultPreferences: {
+        questionCount,
+        activeConnectionId: selection.activeConnectionId,
+        modelCode,
+        effort,
+      },
+    }),
+  )
+  return {
+    source: preparedSource,
+    selectedSubject: subject,
+    sourceIdentity: identity,
+    sourceSessionKey: sessionKey,
+    sourceSummaryKey: summaryKey,
+    analysisSourceKey,
+    lookupInput: buildLookupInput(
+      preparedSource,
+      subject,
+      questionCount,
+      selection.readLlmSettings(),
+    ),
+    summaryInput: buildSummaryInput(preparedSource),
+  }
 }
