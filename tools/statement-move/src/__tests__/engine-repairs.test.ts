@@ -3,7 +3,7 @@ import * as path from "node:path"
 import { test } from "node:test"
 import { withProject } from "./fixture-project.js"
 
-// Moves through the patched TypeScript 6 engine. Eleven tests prove a shape
+// Moves through the patched TypeScript 6 engine. Twelve tests prove a shape
 // that the patch repairs, and they fail when the patch is missing. Two prove a
 // limit of the repairs: a result of the published engine that the patch keeps.
 
@@ -462,6 +462,42 @@ export function second(): void {
       assert.deepEqual(
         linesMatching(project.read("src/first.ts"), /^import /),
         [`import plain from "plain"`],
+      )
+    },
+  )
+})
+
+// The moved function was the last user of `Dropped` in the source, and the
+// source still calls it. One import of the target then loses a name and gains
+// a value.
+test("drops a name from a type-only import of the target that gains a moved value", () => {
+  withProject(
+    {
+      "src/shapes.ts": `export type Kept = { readonly a: number }
+export type Dropped = { readonly b: number }
+`,
+      "src/cases.ts": `import type { Dropped, Kept } from "./shapes.js"
+
+export function build(input: Dropped): number {
+  return input.b
+}
+
+export function run(kept: Kept): number {
+  return build({ b: kept.a })
+}
+`,
+    },
+    (project) => {
+      const result = project.move("src/cases.ts", 3, 5, "src/shapes.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.deepEqual(
+        linesMatching(project.read("src/cases.ts"), /^import /),
+        [`import { build, type Kept } from "./shapes.js"`],
+      )
+      assert.match(
+        project.read("src/shapes.ts"),
+        /^export function build\(input: Dropped\): number \{$/m,
       )
     },
   )

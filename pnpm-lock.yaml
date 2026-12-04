@@ -197,7 +197,7 @@ packageExtensionsChecksum: sha256-QRbB427jafr2uug/EWFsqEu7c3tQtQOSJcLU8vaXoEA=
 
 patchedDependencies:
   outmatch@1.0.0: 00736bb8dea770a48a56b89f9bebc9b2bb5e3d5cf7106f7615c258d9f99619e0
-  typescript@6.0.3: e064f8d9f1357dea4e1ccd71ff13f382255588d97502d5acf7ef1d122306a6f4
+  typescript@6.0.3: 3772e733353b6302704341142e6618748dfecd874f4788ec940b4fa4a932e7be
 
 importers:
 
@@ -9318,7 +9318,7 @@ snapshots:
 
   '@typescript/typescript6@6.0.2':
     dependencies:
-      '@typescript/old': typescript@6.0.3(patch_hash=e064f8d9f1357dea4e1ccd71ff13f382255588d97502d5acf7ef1d122306a6f4)
+      '@typescript/old': typescript@6.0.3(patch_hash=3772e733353b6302704341142e6618748dfecd874f4788ec940b4fa4a932e7be)
 
   '@ungap/structured-clone@1.4.0': {}
 
@@ -12622,7 +12622,7 @@ snapshots:
     dependencies:
       semver: 7.8.6
 
-  typescript@6.0.3(patch_hash=e064f8d9f1357dea4e1ccd71ff13f382255588d97502d5acf7ef1d122306a6f4): {}
+  typescript@6.0.3(patch_hash=3772e733353b6302704341142e6618748dfecd874f4788ec940b4fa4a932e7be): {}
 
   typescript@7.0.2:
     optionalDependencies:

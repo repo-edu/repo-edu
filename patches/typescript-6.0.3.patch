@@ -1,5 +1,5 @@
 diff --git a/lib/typescript.js b/lib/typescript.js
-index 3ba0ce46aad370919b20e29429b3bc72011151a2..fc6e7bb313a519c1bff3f598d1a417b086a49819 100644
+index 3ba0ce46aad370919b20e29429b3bc72011151a2..451eafe219f28a4d6795024cccf28574938c44ee 100644
 --- a/lib/typescript.js
 +++ b/lib/typescript.js
 @@ -148489,7 +148489,7 @@ function getUsageInfo(oldFile, toMove, checker, existingTargetLocals = /* @__PUR
@@ -102,3 +102,21 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..fc6e7bb313a519c1bff3f598d1a417b0
      }
    });
    addImportsForMovedSymbols(targetFileImportsFromOldFile, oldFile.fileName, importAdder, program);
+@@ -160328,7 +160352,7 @@ function doAddExistingFix(changes, sourceFile, clause, defaultImport, namedImpor
+         clause.namedBindings,
+         factory.updateNamedImports(
+           clause.namedBindings,
+-          toSorted([...existingSpecifiers.filter((s) => !removeExistingImportSpecifiers.has(s)), ...newSpecifiers], specifierComparer)
++          toSorted([...existingSpecifiers.filter((s) => !removeExistingImportSpecifiers.has(s)).map((e) => promoteFromTypeOnly2 ? factory.updateImportSpecifier(e, /*isTypeOnly*/ true, e.propertyName, e.name) : e), ...newSpecifiers], specifierComparer)
+         )
+       );
+     } else if ((existingSpecifiers == null ? void 0 : existingSpecifiers.length) && isSorted !== false) {
+@@ -160363,7 +160387,7 @@ function doAddExistingFix(changes, sourceFile, clause, defaultImport, namedImpor
+   }
+   if (promoteFromTypeOnly2) {
+     changes.delete(sourceFile, getTypeKeywordOfTypeOnlyImport(clause, sourceFile));
+-    if (existingSpecifiers) {
++    if (existingSpecifiers && !(namedImports.length && removeExistingImportSpecifiers)) {
+       for (const specifier of existingSpecifiers) {
+         changes.insertModifierBefore(sourceFile, 156 /* TypeKeyword */, specifier);
+       }
