@@ -12,9 +12,9 @@ import {
   type RoundRecord,
 } from "./model-evidence-records.js"
 import type { DisprovedEvidence } from "./model-evidence-rulings.js"
-import { type Assistant, assistantForLetter } from "./phase.js"
 import { type PlanStep, readPlanSteps } from "./plan-steps.js"
 import { type RoundData, type TierRange, tierWithin } from "./round-data.js"
+import { type Assistant, assistantForLetter } from "./selection.js"
 import { type Coder, parseCoderRecord } from "./settings.js"
 import { planForm, readTag } from "./subject.js"
 

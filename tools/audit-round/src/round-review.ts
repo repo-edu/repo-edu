@@ -4,11 +4,9 @@ import type {
   FinishedReport,
   Phase,
   PhaseFailure,
-  PhaseRun,
   ReportPhase,
-  RoundDependencies,
-  RoundPhases,
 } from "./phase.js"
+import type { PhaseRun, RoundPhases } from "./phase-runs.js"
 import type { AuditScope, FindingIdentity } from "./report.js"
 import {
   type FindingRebuttal,
@@ -18,6 +16,7 @@ import {
   type RoundFinding,
   reviewedRoundFindings,
 } from "./round-data.js"
+import type { RoundDependencies } from "./round-dependencies.js"
 import { recordWinners, rulerFindings } from "./round-rulings.js"
 import {
   type FailedRound,

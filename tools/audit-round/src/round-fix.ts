@@ -1,19 +1,19 @@
 import { errorMessage, type ModelReleases } from "./feedback.js"
 import { phaseSelection } from "./output-format.js"
 import type {
-  Assistant,
   ChoiceScope,
   DeferralScope,
-  FixerSide,
-  LandedRecord,
   PhaseInput,
   PhaseResult,
-  PhaseRun,
-  RoundDependencies,
-  RoundPhases,
 } from "./phase.js"
+import type { PhaseRun, RoundPhases } from "./phase-runs.js"
 import { concludeFixed } from "./round-completion.js"
 import { type LandedCommit, settleRoundFindings } from "./round-data.js"
+import type {
+  FixerSide,
+  LandedRecord,
+  RoundDependencies,
+} from "./round-dependencies.js"
 import { targetLabel } from "./round-paths.js"
 import type { Review } from "./round-review.js"
 import {
@@ -32,6 +32,7 @@ import {
   type RoundResult,
 } from "./round-setup.js"
 import type { RulingInput } from "./ruling-wait.js"
+import type { Assistant } from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 import {
   parseSubject,

@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises"
 import { basename, join } from "node:path"
 import type { TestContext } from "node:test"
 import { execa } from "execa"
-import type { Assistant } from "../phase.js"
+import type { Assistant } from "../selection.js"
 import { tagPatternSource } from "../subject.js"
 import {
   evidenceRepository,

@@ -72,19 +72,11 @@ import { elapsedText } from "./output-format.js"
 import { closeRun, closeStamps, roundRun } from "./output-runs.js"
 import type { Pager } from "./pager.js"
 import {
-  type Assistant,
-  type AuditorSeat,
-  type AuditorSelectionSource,
   auditLevels,
   auditRoles,
-  type DeferralChainOutcome,
-  type LandedRecord,
-  listedSeat,
-  noOverride,
-  type RoundDependencies,
   roundFixer,
   targetWorkClass,
-} from "./phase.js"
+} from "./phase-runs.js"
 import { readPlanSteps } from "./plan-steps.js"
 import {
   type AuditorEntry,
@@ -105,6 +97,11 @@ import {
   roundDataFilename,
   writeDisprovedFinding,
 } from "./round-data.js"
+import type {
+  DeferralChainOutcome,
+  LandedRecord,
+  RoundDependencies,
+} from "./round-dependencies.js"
 import {
   commitTargetLabel,
   markerPath,
@@ -127,6 +124,13 @@ import {
 } from "./ruling-wait.js"
 import { RunClock } from "./run-clock.js"
 import { claimRound } from "./run-files.js"
+import {
+  type Assistant,
+  type AuditorSeat,
+  type AuditorSelectionSource,
+  listedSeat,
+  noOverride,
+} from "./selection.js"
 import { type Auditor, type RoundSettings, readSettings } from "./settings.js"
 import {
   namesSavedDesign,

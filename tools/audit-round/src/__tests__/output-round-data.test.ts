@@ -4,9 +4,9 @@ import { test } from "node:test"
 import { RoundOutput } from "../output.js"
 import { pinnedSelection } from "../output-format.js"
 import { roundRun as buildRoundRun } from "../output-runs.js"
-import { noOverride } from "../phase.js"
 import { parseRoundDataFile } from "../round-data.js"
 import { RunClock } from "../run-clock.js"
+import { noOverride } from "../selection.js"
 import { settingsSchema } from "../settings.js"
 import {
   pinned,

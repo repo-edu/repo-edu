@@ -11,7 +11,7 @@ import {
   reachValues,
 } from "./finding-tokens.js"
 import { type Finding, readFindings } from "./findings.js"
-import { assistants } from "./phase.js"
+import { assistants } from "./selection.js"
 import { fullTagPattern, parseSubject, type Repository } from "./subject.js"
 import type { RoundKind } from "./target.js"
 

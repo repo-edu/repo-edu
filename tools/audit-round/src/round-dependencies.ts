@@ -1,0 +1,115 @@
+import type { CleanCompletion, CleanInput } from "./clean.js"
+import type { PlanRoots } from "./context.js"
+import type { WatchEvidence, WatchEvidenceInput } from "./episode.js"
+import type { ClosedRoundFiles } from "./evidence.js"
+import type { GlanceDecision, GlanceInput, WatchGrade } from "./glance.js"
+import type { SeriesEvidence, SeriesEvidenceInput } from "./judge.js"
+import type { LifecycleCommit } from "./lifecycle.js"
+import type { PhaseInput, PhaseResult, RoundPhase } from "./phase.js"
+import type { PlanStep } from "./plan-steps.js"
+import type { LandedCommit, RoundAccount } from "./round-data.js"
+import type { RulingInput, RulingQuestion } from "./ruling-wait.js"
+import type { AuditTarget } from "./target.js"
+
+/**
+ * Which reviewed side uses the same selected model and effort as the fix: the
+ * auditor, one vetter of the panel named by its tag, or neither.
+ */
+export type FixerSide = "auditor" | "neither" | { readonly vet: string }
+
+/** What the ruling notice and the waiting run need from the round coordinator. */
+export type RulingRequest = {
+  /** The ruling a fix wrote; null for the questions asked before the fix. */
+  readonly document: string | null
+  /** The audit report, then the vet, rebuttal and ruler reports the round has. */
+  readonly reports: readonly string[]
+  readonly fixerSide: FixerSide
+  /** The findings the user answers before the fix; a fix's own ruling asks none. */
+  readonly questions: readonly RulingQuestion[]
+  /** The round's panel tags, which the user may name as winners. */
+  readonly panel: readonly string[]
+}
+
+/** One commit record a finished fix landed, with its hosting repository. */
+export type LandedRecord = LandedCommit & {
+  readonly subject: string
+  readonly message: string
+}
+
+export type RoundDependencies = {
+  readonly checkFile: (file: string) => Promise<void>
+  readonly completeClean: (input: CleanInput) => Promise<CleanCompletion>
+  readonly readHead: (root: string) => Promise<string>
+  readonly readSteps: (plan: string) => Promise<readonly PlanStep[]>
+  /** Resolve the plan's current file after a fix may have changed its phase. */
+  readonly resolvePlan: (roots: PlanRoots, stem: string) => Promise<string>
+  /**
+   * Whether a file exists: a round's kept report, or the plan a finished close
+   * left in place.
+   */
+  readonly fileExists: (file: string) => Promise<boolean>
+  /** Move a closed plan's round data beside its archived plan and commit it; null without data. */
+  readonly archiveRoundData: (
+    stem: string,
+    tag: string,
+    record: string,
+  ) => Promise<LifecycleCommit | null>
+  /** Move a closed plan's round files into its own folder of the evidence checkout. */
+  readonly moveRoundFiles: (stem: string) => Promise<ClosedRoundFiles>
+  readonly readRecords: (
+    root: string,
+    before: string,
+    repository: LandedRecord["repository"],
+  ) => Promise<readonly LandedRecord[]>
+  /** Read one commit a stopped round already landed, with its subject and message. */
+  readonly readRecord: (
+    root: string,
+    sha: string,
+    repository: LandedRecord["repository"],
+  ) => Promise<LandedRecord>
+  readonly runPhase: {
+    readonly [P in RoundPhase]: (
+      input: PhaseInput<P>,
+    ) => Promise<PhaseResult<P>>
+  }
+  /**
+   * The glance that decides whether the watch runs. It reads the commit record
+   * and the watch's own history, never the round, and rejects when the record
+   * cannot be read at all.
+   */
+  readonly glance: (input: GlanceInput) => Promise<GlanceDecision>
+  readonly watchEvidence: (input: WatchEvidenceInput) => Promise<WatchEvidence>
+  readonly seriesEvidence: (
+    input: SeriesEvidenceInput,
+  ) => Promise<SeriesEvidence>
+  /** Apply open plan-bound deferrals before the implementation series decision. */
+  readonly chainDeferrals: (
+    target: Extract<AuditTarget, { scope: string }>,
+  ) => Promise<DeferralChainOutcome>
+  /** Publish settled findings before the watch and series rules read the current entry. */
+  readonly writeSettledRound: (
+    commits: readonly LandedCommit[],
+    account: RoundAccount,
+  ) => void
+  /** Save an admitted watch document before its cadence record. */
+  readonly writeWatchDocument: (file: string, document: string) => Promise<void>
+  /** Replace only this episode's cadence entry after its document is durable. */
+  readonly writeWatchRecord: (input: {
+    readonly cacheRoot: string
+    readonly stem: string
+    readonly heads: Readonly<Record<"repo-edu" | "plan", string>>
+    readonly grade: WatchGrade
+  }) => Promise<void>
+  /** Waits for the user's answer to the ruling; null when the wait ends unanswered. */
+  readonly requestRuling: (
+    request: RulingRequest,
+  ) => Promise<RulingInput | null>
+}
+
+export type DeferralChainOutcome =
+  | "none"
+  | "finished"
+  | "failed"
+  | "awaiting-ruling"
+  | "phase-change"
+  | "red-watch"

@@ -11,7 +11,8 @@ import {
 } from "./assistant-process.js"
 import { resolveClaudeModel } from "./claude.js"
 import { errorMessage, type ModelReleases } from "./feedback.js"
-import { type Assistant, assistants, namedModels } from "./phase.js"
+import { namedModels } from "./phase-runs.js"
+import { type Assistant, assistants } from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 
 export type StartupOutput = {

@@ -2,12 +2,13 @@ import { readFile } from "node:fs/promises"
 import { relative } from "node:path"
 import type { RoundDataRoots } from "./context.js"
 import { errorMessage, type ModelSelection } from "./feedback.js"
-import type { Assistant, Phase } from "./phase.js"
+import type { Phase } from "./phase.js"
 import {
   parseRoundDataFile,
   type RoundData,
   roundDataFiles,
 } from "./round-data.js"
+import type { Assistant } from "./selection.js"
 
 /** What one assistant was launched on and what it then reported running. */
 export type ModelReference = {

@@ -2,20 +2,21 @@ import { errorMessage } from "./feedback.js"
 import type { WatchGrade } from "./glance.js"
 import { decideSeries } from "./judge.js"
 import {
-  type DeferralChainOutcome,
-  noOverride,
-  type RoundDependencies,
   type RoundPhases,
   roundPhases,
   targetWorkClass,
   watchPhase,
-} from "./phase.js"
+} from "./phase-runs.js"
 import {
   type LandedCommit,
   type RoundAccount,
   roundDataIdentity,
   type SeriesAnswer,
 } from "./round-data.js"
+import type {
+  DeferralChainOutcome,
+  RoundDependencies,
+} from "./round-dependencies.js"
 import { transcriptNameStart } from "./round-paths.js"
 import {
   type FailedRound,
@@ -24,6 +25,7 @@ import {
   type RoundInput,
   type RoundResult,
 } from "./round-setup.js"
+import { noOverride } from "./selection.js"
 import type { Auditor, RoundSettings } from "./settings.js"
 import { planPhase, planStem, type RoundContext } from "./target.js"
 

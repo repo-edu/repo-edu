@@ -3,7 +3,8 @@ import { type ParseError, parse, printParseErrorCode } from "jsonc-parser"
 import { z } from "zod"
 import defaults from "../default-settings.json" with { type: "json" }
 import { errorMessage } from "./feedback.js"
-import { assistants, auditLevels, efforts, selectionTag } from "./phase.js"
+import { auditLevels } from "./phase-runs"
+import { assistants, efforts, selectionTag } from "./selection"
 
 export const densitySchema = z.enum(["normal", "coarse"])
 export type Density = z.infer<typeof densitySchema>

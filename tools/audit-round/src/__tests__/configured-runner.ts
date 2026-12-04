@@ -9,20 +9,22 @@ import {
   roundRun as roundRunCore,
 } from "../output-runs.js"
 import {
-  type Assistant,
-  type AuditorOverride,
   defaultModel,
   implementationPhase,
-  modelStrength as modelStrengthCore,
   type PhaseRun,
   panelPhases,
   type RoundFixer,
   roundFixer,
   roundPhases as roundPhasesCore,
   watchPhase,
-} from "../phase.js"
+} from "../phase-runs.js"
 import { runRound as runRoundCore } from "../round.js"
 import type { RoundInput } from "../round-setup.js"
+import {
+  type Assistant,
+  type AuditorOverride,
+  modelStrength as modelStrengthCore,
+} from "../selection.js"
 import { settingsSchema } from "../settings.js"
 import type { RoundKind } from "../target.js"
 import fixture from "./fixtures/settings.json" with { type: "json" }
@@ -32,7 +34,57 @@ export * from "../output.js"
 export * from "../output-format.js"
 export { closeStamps, type RoundDocuments } from "../output-runs.js"
 export * from "../phase.js"
+export {
+  auditLevels,
+  auditPhase,
+  auditRoles,
+  closePhase,
+  defaultModel,
+  implementationPhase,
+  namedModels,
+  type PhaseRun,
+  type PinnedField,
+  type PinnedModel,
+  panelPhases,
+  type RoundFixer,
+  type RoundPhases,
+  roundFixer,
+  rulerPhase,
+  type SplitRoles,
+  splitRoles,
+  targetWorkClass,
+  watchPhase,
+} from "../phase-runs.js"
+export type {
+  DeferralChainOutcome,
+  FixerSide,
+  LandedRecord,
+  RoundDependencies,
+  RulingRequest,
+} from "../round-dependencies.js"
 export * from "../round-paths.js"
+export {
+  type Assistant,
+  type AuditorOption,
+  type AuditorOverride,
+  type AuditorSeat,
+  type AuditorSelectionSource,
+  assistantForLetter,
+  assistantLetters,
+  assistants,
+  type Effort,
+  effortLetters,
+  efforts,
+  listedSeat,
+  noOverride,
+  parseAuditor,
+  type SelectionOption,
+  type SplitOption,
+  type Strength,
+  selectionTag,
+  strengthLetters,
+  strengths,
+} from "../selection.js"
 
 /** Test inputs stay fixed when an operator edits either settings file. */
 export const testSettings = settingsSchema.parse(fixture)

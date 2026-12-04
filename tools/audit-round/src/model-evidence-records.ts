@@ -1,10 +1,10 @@
-import type { Assistant } from "./phase.js"
 import type {
   PlanRoundDataFile,
   RoundData,
   RoundFinding,
   TierRange,
 } from "./round-data.js"
+import type { Assistant } from "./selection.js"
 
 export type WorkClass = "planning" | "implementation"
 

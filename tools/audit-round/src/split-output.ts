@@ -7,19 +7,15 @@ import { type ModelReleases, observedOutput } from "./feedback.js"
 import { readPreviousRoundModels } from "./model-change.js"
 import { type OutputOptions, RoundOutput } from "./output.js"
 import type { RunEntry } from "./output-format.js"
-import {
-  type Assistant,
-  efforts,
-  type PhaseInput,
-  selectionTag,
-  splitRoles,
-} from "./phase.js"
+import type { PhaseInput } from "./phase.js"
+import { splitRoles } from "./phase-runs.js"
 import {
   callLogFilename,
   designFilename,
   splitFolder,
   splitLabel,
 } from "./round-paths.js"
+import { type Assistant, efforts, selectionTag } from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 import {
   namesSavedDesign,

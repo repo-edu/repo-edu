@@ -3,7 +3,7 @@ import { Argument, Command, CommanderError } from "commander"
 import { executionContext } from "./context.js"
 import { recordContracts } from "./contract.js"
 import { errorMessage } from "./feedback.js"
-import { type Assistant, assistants } from "./phase.js"
+import { type Assistant, assistants } from "./selection.js"
 import { createTerminal } from "./terminal.js"
 
 const command = new Command("audit-round:contract")

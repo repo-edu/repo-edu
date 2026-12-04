@@ -21,13 +21,12 @@ import {
 } from "../feedback.js"
 import { decodeGemini } from "../gemini.js"
 import {
-  type Assistant,
   type AssistantTurnInput,
-  type Effort,
   type PhaseControlResult,
   phaseSkills,
-  type RoundFixer,
 } from "../phase.js"
+import type { RoundFixer } from "../phase-runs.js"
+import type { Assistant, Effort } from "../selection.js"
 import type { RoundContext, RoundKind } from "../target.js"
 import {
   capabilityTag,

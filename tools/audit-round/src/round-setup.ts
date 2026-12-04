@@ -1,24 +1,22 @@
 import type { WatchGrade } from "./glance.js"
 import type { OpenDeferral } from "./open-deferrals.js"
 import type { RoundDocuments } from "./output-runs.js"
-import {
-  type Assistant,
-  type AuditorOverride,
-  type AuditorSelectionSource,
-  type DeferralChainOutcome,
-  type Effort,
-  efforts,
-  type Phase,
-  type PhaseFailure,
-  type PhaseRun,
-  type RoundFixer,
-} from "./phase.js"
+import type { Phase, PhaseFailure } from "./phase.js"
+import type { PhaseRun, RoundFixer } from "./phase-runs.js"
 import type {
   LandedCommit,
   RoundAccount,
   RoundData,
   SeriesAnswer,
 } from "./round-data.js"
+import type { DeferralChainOutcome } from "./round-dependencies.js"
+import {
+  type Assistant,
+  type AuditorOverride,
+  type AuditorSelectionSource,
+  type Effort,
+  efforts,
+} from "./selection.js"
 import type { Auditor } from "./settings.js"
 import type { Repository } from "./subject.js"
 import {

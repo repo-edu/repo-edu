@@ -8,13 +8,14 @@ import {
   previousRoundModels,
   readPreviousRoundModels,
 } from "../model-change.js"
-import type { Assistant, RoundPhase } from "../phase.js"
+import type { RoundPhase } from "../phase.js"
 import {
   type ImplementationRoundData,
   type RoundData,
   roundDataFilename,
   writeRoundData,
 } from "../round-data.js"
+import type { Assistant } from "../selection.js"
 import { fixture } from "./helpers.js"
 
 const alias = { model: "opus", effort: "high" } as const

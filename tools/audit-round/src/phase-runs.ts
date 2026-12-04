@@ -1,0 +1,354 @@
+import type { RoundPhase } from "./phase.js"
+import type {
+  Assistant,
+  AuditorOverride,
+  AuditorSeat,
+  Effort,
+  SelectionOption,
+  SplitOption,
+} from "./selection.js"
+import type {
+  Coder,
+  Density,
+  PhaseSelection,
+  RoundSettings,
+} from "./settings.js"
+import type { AuditTarget, RoundKind } from "./target.js"
+
+/** One field of a phase's selection, with what named it. */
+export type PinnedField<Value extends string = string> = {
+  readonly value: Value
+  /** What named the field, as the run's settings header prints it. */
+  readonly source: string
+}
+
+/**
+ * What a phase runs on. Every field is named: by the command line, by the
+ * phase's own pin or by the assistant's default selection. The assistant's own
+ * configuration never enters.
+ */
+export type PinnedModel = {
+  readonly model: PinnedField
+  readonly effort: PinnedField<Effort>
+}
+
+/** Who fills one phase of a round, and what that phase runs on. */
+export type PhaseRun = {
+  readonly assistant: Assistant
+  readonly model: PinnedModel
+}
+
+/** An assistant's default selection, as the settings header names it. */
+export function defaultModel(
+  assistant: Assistant,
+  config: RoundSettings,
+  source = "audit-round defaults",
+): PinnedModel {
+  const { model, effort } = config.defaults[assistant]
+  return { model: { value: model, source }, effort: { value: effort, source } }
+}
+
+/**
+ * What the audit and the rebuttal it shares run on. A listed entry names both
+ * fields; a command-line name or tag names what it spells; every field nothing
+ * names reads the assistant's default selection.
+ */
+function auditModel(
+  seat: AuditorSeat<SelectionOption>,
+  config: RoundSettings,
+): PinnedModel {
+  const { assistant, override } = seat
+  if (override === "none") return defaultModel(assistant, config)
+  if ("listed" in override) {
+    const source = "audit-round auditors"
+    return {
+      model: { value: override.listed.model, source },
+      effort: { value: override.listed.effort, source },
+    }
+  }
+  if ("defaults" in override)
+    return defaultModel(assistant, config, override.option)
+  const defaults = defaultModel(assistant, config)
+  let model = defaults.model
+  if (override.strength !== null) {
+    const value = config.strengthModels[assistant][override.strength]
+    if (value === undefined)
+      throw new Error(
+        `No model configured for strengthModels.${assistant}.${override.strength}`,
+      )
+    model = { value, source: override.option }
+  }
+  return {
+    model,
+    effort:
+      override.effort !== null
+        ? { value: override.effort, source: override.option }
+        : defaults.effort,
+  }
+}
+
+/** The audit and the rebuttal it shares, on what the selection names. */
+export function auditPhase(
+  seat: AuditorSeat<SelectionOption>,
+  config: RoundSettings,
+): PhaseRun {
+  return { assistant: seat.assistant, model: auditModel(seat, config) }
+}
+
+/** Who designs and who picks in one split call, and on what. */
+export type SplitRoles = {
+  readonly designers: readonly {
+    readonly run: PhaseRun
+    readonly density: Density
+  }[]
+  readonly picker: PhaseRun
+}
+
+/**
+ * The single owner of who runs a split call's phases. The settings name the
+ * designers and the picker. `--models` replaces the designer list and
+ * `--model` the picker for one call, each entry read as an auditor entry is.
+ * A tag spells no density, so a command-line designer designs at `normal`.
+ */
+export function splitRoles(
+  config: RoundSettings,
+  named: {
+    readonly designers?: readonly AuditorSeat<SplitOption>[]
+    readonly picker?: AuditorSeat<SplitOption>
+  },
+): SplitRoles {
+  return {
+    designers:
+      named.designers === undefined
+        ? config.split.designers.map((designer) => ({
+            run: implementationPhase(designer, "audit-round split designers"),
+            density: designer.density,
+          }))
+        : named.designers.map((seat) => ({
+            run: auditPhase(seat, config),
+            density: "normal",
+          })),
+    picker:
+      named.picker === undefined
+        ? implementationPhase(config.split.picker, "audit-round split picker")
+        : auditPhase(named.picker, config),
+  }
+}
+
+/**
+ * The panel that vets a round's audit report: every vetter of the target work
+ * class's list, in list order, whatever the auditor's assistant.
+ */
+export function panelPhases(
+  workClass: RoundKind,
+  config: RoundSettings,
+): readonly PhaseRun[] {
+  return auditRoles(workClass, config).vetters.map((vetter) =>
+    implementationPhase(vetter, `audit-round ${workClass} vetters`),
+  )
+}
+
+/**
+ * The watch reads joined trajectory evidence, so the auditor does not select
+ * it: the target work class's audit level names its one writer.
+ */
+export function watchPhase(
+  workClass: RoundKind,
+  config: RoundSettings,
+): PhaseRun {
+  return implementationPhase(
+    config[auditLevels[workClass]].watch,
+    `audit-round ${workClass} watch`,
+  )
+}
+
+/**
+ * The ruler judges every contest and split on a C or D finding, so the auditor
+ * does not select it: the target work class's audit level names its one judge.
+ */
+export function rulerPhase(
+  workClass: RoundKind,
+  config: RoundSettings,
+): PhaseRun {
+  return implementationPhase(
+    auditRoles(workClass, config).ruler,
+    `audit-round ${workClass} ruler`,
+  )
+}
+
+/** Who fixes a round, and what named that selection for the settings header. */
+export type RoundFixer = {
+  readonly fixer: Coder
+  readonly fixerSource: string
+}
+
+/**
+ * The one owner of a target's work class. A commit target is implementation
+ * work when any group is in Repo Edu and planning work otherwise.
+ */
+export function targetWorkClass(target: AuditTarget): RoundKind {
+  if (!("groups" in target)) return target.roundKind
+  return target.groups.some((group) => group.repository === "repo-edu")
+    ? "implementation"
+    : "planning"
+}
+
+/**
+ * The settings level that holds each work class's auditor list, vetter panel
+ * and ruler.
+ */
+export const auditLevels = {
+  planning: "planningAudit",
+  implementation: "implementationAudit",
+} as const satisfies Record<RoundKind, string>
+
+/** The roles every audit level names. */
+type AuditRoles = Pick<
+  RoundSettings["implementationAudit"],
+  "auditors" | "vetters" | "ruler"
+>
+
+/** The auditor list, vetter panel and ruler of one work class. */
+export function auditRoles(
+  workClass: RoundKind,
+  config: RoundSettings,
+): AuditRoles {
+  return config[auditLevels[workClass]]
+}
+
+/**
+ * The single owner of who fixes a round. Planning work fixes on the planning
+ * fixer: every planning round, before and after `ready`, and a commit target
+ * whose groups are all in the plan repo. Code work fixes on a coder: an
+ * implementation target on its plan's ready assignment, and a commit target
+ * with a Repo Edu group on the first coder. The caller reads the assignment
+ * only for an implementation plan target; an implementation target without one
+ * also takes the first coder.
+ */
+export function roundFixer(
+  target: AuditTarget,
+  assigned: Coder | null,
+  config: RoundSettings,
+): RoundFixer {
+  const planning: RoundFixer = {
+    fixer: config.planningAudit.fixer,
+    fixerSource: "audit-round planning fixer",
+  }
+  const firstCoder: RoundFixer = {
+    fixer: config.coders[0],
+    fixerSource: "audit-round coders",
+  }
+  if (targetWorkClass(target) === "planning") return planning
+  if ("groups" in target) return firstCoder
+  return assigned === null
+    ? firstCoder
+    : { fixer: assigned, fixerSource: "ready assignment" }
+}
+
+/**
+ * Who runs each phase of a round. Every phase has one run except the vet,
+ * whose panel runs one vet session per listed vetter in list order.
+ */
+export type RoundPhases = Readonly<
+  Record<Exclude<RoundPhase, "vet">, PhaseRun>
+> & {
+  readonly vet: readonly PhaseRun[]
+}
+
+/**
+ * The single owner of who runs each round phase and on what. The runner invokes
+ * from this value and the run's settings header prints it, so what a run says
+ * it ran on is what it ran with.
+ */
+export function roundPhases(
+  auditor: Assistant,
+  override: AuditorOverride,
+  config: RoundSettings,
+  { fixer, fixerSource }: RoundFixer,
+  workClass: RoundKind,
+): RoundPhases {
+  const audit = auditPhase({ assistant: auditor, override }, config)
+  return {
+    audit,
+    vet: panelPhases(workClass, config),
+    // The rebuttal answers for the audit report on the same model and effort.
+    rebut: audit,
+    rule: rulerPhase(workClass, config),
+    fix: implementationPhase(fixer, fixerSource),
+    watch: watchPhase(workClass, config),
+    close: closePhase(config),
+  }
+}
+
+/** A coder selection as a phase runs it, under what named it. */
+export function implementationPhase(
+  coder: Coder,
+  source = "ready assignment",
+): PhaseRun {
+  return {
+    assistant: coder.assistant,
+    model: {
+      model: { value: coder.model, source },
+      effort: { value: coder.effort, source },
+    },
+  }
+}
+
+/**
+ * Loop-close is no part of a round; it runs alone on its own settings, whoever
+ * audits. A field that says `default` reads the assistant's default selection.
+ */
+export function closePhase(config: RoundSettings): PhaseRun {
+  const pin: PhaseSelection = config.close
+  const { assistant } = config.close
+  const defaults = defaultModel(assistant, config)
+  const own = <Value extends string>(value: Value): PinnedField<Value> => ({
+    value,
+    source: "audit-round settings",
+  })
+  return {
+    assistant,
+    model: {
+      model: pin.model === "default" ? defaults.model : own(pin.model),
+      effort: pin.effort === "default" ? defaults.effort : own(pin.effort),
+    },
+  }
+}
+
+/**
+ * Every model a round's phases may name for one assistant, whoever audits:
+ * the default selection, every class's listed auditors, vetters, ruler and
+ * watch writer, the planning fixer, the coders, the close's own pin, the split
+ * designers and picker and each tier a tag can ask for.
+ */
+export function namedModels(
+  assistant: Assistant,
+  config: RoundSettings,
+): ReadonlySet<string> {
+  const runs: PhaseRun[] = [
+    ...[
+      ...config.planningAudit.auditors,
+      ...config.planningAudit.vetters,
+      config.planningAudit.ruler,
+      config.planningAudit.fixer,
+      config.planningAudit.watch,
+      ...config.coders,
+      ...config.implementationAudit.auditors,
+      ...config.implementationAudit.vetters,
+      config.implementationAudit.ruler,
+      config.implementationAudit.watch,
+      ...config.split.designers,
+      config.split.picker,
+    ].map((entry) => implementationPhase(entry)),
+    closePhase(config),
+  ]
+  return new Set([
+    config.defaults[assistant].model,
+    ...Object.values(config.strengthModels[assistant]).filter(
+      (name) => name !== undefined,
+    ),
+    ...runs
+      .filter((run) => run.assistant === assistant)
+      .map((run) => run.model.model.value),
+  ])
+}

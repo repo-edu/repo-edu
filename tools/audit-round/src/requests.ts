@@ -11,9 +11,9 @@ import type {
   AssistantTurnInput,
   InteractiveSession,
   PhaseInput,
-  PinnedField,
 } from "./phase.js"
 import { phaseWorkflow } from "./phase.js"
+import type { PinnedField } from "./phase-runs.js"
 import type { RoundKind } from "./target.js"
 
 export const claudeSettingsRequest = {

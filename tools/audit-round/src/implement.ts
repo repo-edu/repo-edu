@@ -8,12 +8,8 @@ import {
 } from "./default-target.js"
 import { errorMessage } from "./feedback.js"
 import { readReadyCoder, requireReadyMarker } from "./lifecycle.js"
-import type {
-  InteractiveSession,
-  PhaseInput,
-  PhaseResult,
-  PhaseRun,
-} from "./phase.js"
+import type { InteractiveSession, PhaseInput, PhaseResult } from "./phase.js"
+import type { PhaseRun } from "./phase-runs.js"
 import { type PlanStep, readPlanSteps } from "./plan-steps.js"
 import type { Coder } from "./settings.js"
 import type { Repository } from "./subject.js"

@@ -9,7 +9,6 @@ import { errorMessage } from "./feedback.js"
 import type { WorkerResume } from "./implement.js"
 import type { ModelsReportOptions } from "./models.js"
 import type { OutputOptions } from "./output.js"
-import type { SelectionOption, SplitOption } from "./phase.js"
 import {
   type AuditorEntry,
   type EntryRole,
@@ -18,6 +17,7 @@ import {
 } from "./queue.js"
 import type { DisprovedFinding } from "./round-data.js"
 import type { MarkerKind } from "./round-paths.js"
+import type { SelectionOption, SplitOption } from "./selection.js"
 import { planRepositoryPrefix, planStem } from "./target.js"
 
 /** Both round commands use these options. The full plan run supplies the defaults. */

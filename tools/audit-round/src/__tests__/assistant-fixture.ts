@@ -1,4 +1,5 @@
-import type { Assistant, PhaseInput } from "../phase.js"
+import type { PhaseInput } from "../phase.js"
+import type { Assistant } from "../selection.js"
 import { pinned } from "./configured-runner.js"
 import { testContext } from "./helpers.js"
 

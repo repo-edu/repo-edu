@@ -17,13 +17,11 @@ import {
 } from "./feedback.js"
 import { decodeGemini } from "./gemini.js"
 import type {
-  Assistant,
   AssistantTurnInput,
   ContestScope,
   Phase,
   PhaseInput,
   PhaseResult,
-  RoundDependencies,
 } from "./phase.js"
 import { phaseResultContract } from "./phase-result-schema.js"
 import {
@@ -32,7 +30,9 @@ import {
   phaseRequest,
   rulerSourceRequest,
 } from "./requests.js"
+import type { RoundDependencies } from "./round-dependencies.js"
 import { unopenedSources } from "./ruler-report.js"
+import type { Assistant } from "./selection.js"
 
 export type AssistantRuntime = ProcessRuntime & {
   readonly sessionsRoot?: string

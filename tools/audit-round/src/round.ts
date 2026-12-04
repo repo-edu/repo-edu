@@ -1,13 +1,8 @@
 import { errorMessage, type ModelReleases } from "./feedback.js"
-import {
-  type Assistant,
-  noOverride,
-  type RoundDependencies,
-  roundPhases,
-  targetWorkClass,
-} from "./phase.js"
+import { roundPhases, targetWorkClass } from "./phase-runs.js"
 import { concludeClean, concludeFixed } from "./round-completion.js"
 import type { LandedCommit } from "./round-data.js"
+import type { RoundDependencies } from "./round-dependencies.js"
 import { fixRound } from "./round-fix.js"
 import { documentTag } from "./round-paths.js"
 import { reviewRound } from "./round-review.js"
@@ -19,6 +14,7 @@ import {
   settledAccount,
   storedAccount,
 } from "./round-setup.js"
+import { type Assistant, noOverride } from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 
 /**

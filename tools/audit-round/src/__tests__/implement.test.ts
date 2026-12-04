@@ -14,7 +14,8 @@ import {
   runImplementation,
   type WorkerResume,
 } from "../implement.js"
-import { implementationPhase, type PhaseInput } from "../phase.js"
+import type { PhaseInput } from "../phase.js"
+import { implementationPhase } from "../phase-runs.js"
 import type { PlanStep } from "../plan-steps.js"
 import { phasePrompt, recoveryCommand } from "../requests.js"
 import type { Coder } from "../settings.js"

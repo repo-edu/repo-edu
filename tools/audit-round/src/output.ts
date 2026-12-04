@@ -25,7 +25,6 @@ import {
   toolText,
 } from "./output-format.js"
 import {
-  type Assistant,
   type AssistantTurnInput,
   type PhaseControlResult,
   transcribed,
@@ -49,6 +48,7 @@ import {
 } from "./ruling-wait.js"
 import type { RunClock, RunMark } from "./run-clock.js"
 import { openRunFiles, type RunFiles, type RunPaths } from "./run-files.js"
+import type { Assistant } from "./selection.js"
 import type { Auditor, RoundSettings } from "./settings.js"
 import type { Terminal } from "./terminal.js"
 

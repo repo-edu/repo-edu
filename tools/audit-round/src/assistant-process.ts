@@ -1,5 +1,5 @@
 import { execa } from "execa"
-import type { Assistant } from "./phase.js"
+import type { Assistant } from "./selection.js"
 
 export const assistantExecutables: Record<Assistant, string> = {
   claude: "claude",

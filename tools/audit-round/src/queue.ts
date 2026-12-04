@@ -2,14 +2,14 @@ import { readFile, writeFile } from "node:fs/promises"
 import type { ModelReleases } from "./feedback.js"
 import { errorMessage } from "./feedback.js"
 import { phaseSelection } from "./output-format.js"
+import { auditPhase } from "./phase-runs.js"
 import {
   type Assistant,
   type AuditorOption,
   type AuditorSeat,
-  auditPhase,
   parseAuditor,
   type SelectionOption,
-} from "./phase.js"
+} from "./selection.js"
 import type { Auditor, RoundSettings } from "./settings.js"
 
 /** One selection as written, so rewriting the queue keeps the user's spelling. */

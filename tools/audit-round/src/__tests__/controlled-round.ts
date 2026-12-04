@@ -6,14 +6,10 @@ import type { GlanceDecision, GlanceInput, WatchGrade } from "../glance.js"
 import type { SeriesEvidence } from "../judge.js"
 import type { LifecycleCommit } from "../lifecycle.js"
 import type {
-  Assistant,
-  LandedRecord,
   PhaseInput,
   PhaseResult,
-  RoundDependencies,
   RoundPhase,
   RulerScope,
-  RulingRequest,
 } from "../phase.js"
 import type { AuditReport } from "../report.js"
 import { runRound as runRoundCore } from "../round.js"
@@ -25,7 +21,13 @@ import type {
   ReportFinding,
   RoundAccount,
 } from "../round-data.js"
+import type {
+  LandedRecord,
+  RoundDependencies,
+  RulingRequest,
+} from "../round-dependencies.js"
 import type { RulingInput } from "../ruling-wait.js"
+import type { Assistant } from "../selection.js"
 import type { CommitGroup } from "../target.js"
 import { releases, testSettings } from "./configured-runner.js"
 import { testSetup } from "./helpers.js"

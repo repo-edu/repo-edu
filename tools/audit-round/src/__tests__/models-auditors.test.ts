@@ -9,12 +9,12 @@ import {
   hasUnevenOpeners,
 } from "../model-comparison.js"
 import { modelsReport } from "../models.js"
-import type { Assistant } from "../phase.js"
 import {
   type RoundFinding,
   writeDisprovedFinding,
   writeRoundData,
 } from "../round-data.js"
+import type { Assistant } from "../selection.js"
 import { testSettings } from "./configured-runner.js"
 import {
   commit,

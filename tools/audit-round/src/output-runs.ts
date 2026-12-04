@@ -10,16 +10,14 @@ import {
   type RunEntry,
   slotKey,
 } from "./output-format.js"
+import type { RoundPhase } from "./phase.js"
 import {
-  type Assistant,
   closePhase,
-  noOverride,
   type PhaseRun,
-  type RoundPhase,
   type RoundPhases,
   roundPhases,
   targetWorkClass,
-} from "./phase.js"
+} from "./phase-runs.js"
 import {
   type RoundData,
   readStoredRound,
@@ -37,6 +35,7 @@ import {
   targetLabel,
 } from "./round-paths.js"
 import { continuedSetup, type RoundSetup } from "./round-setup.js"
+import { type Assistant, noOverride } from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 import { isActivePlanPath, planPhase, planStem } from "./target.js"
 

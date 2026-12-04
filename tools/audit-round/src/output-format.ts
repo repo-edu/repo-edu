@@ -1,16 +1,14 @@
 import { split } from "shellwords"
 import type { ModelReleases, ModelSelection } from "./feedback.js"
+import { type Phase, recorded, type SessionContext } from "./phase.js"
+import type { PinnedModel } from "./phase-runs.js"
+import type { ModelTokenUsage } from "./round-data.js"
 import {
   type Assistant,
   type Effort,
   efforts,
-  type Phase,
-  type PinnedModel,
-  recorded,
-  type SessionContext,
   selectionTag,
-} from "./phase.js"
-import type { ModelTokenUsage } from "./round-data.js"
+} from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 
 export type Context = SessionContext

@@ -2,7 +2,6 @@ import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { z } from "zod"
 import { type MoveList, moveListText, readMoveList } from "./move-list.js"
-import { efforts } from "./phase.js"
 import { capabilityTag } from "./round-data.js"
 import {
   designFilename,
@@ -10,6 +9,7 @@ import {
   readSplitNumber,
   type SplitFileKind,
 } from "./round-paths.js"
+import { efforts } from "./selection.js"
 import { densitySchema } from "./settings.js"
 
 const designRecord = z.strictObject({

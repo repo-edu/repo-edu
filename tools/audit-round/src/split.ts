@@ -6,8 +6,9 @@ import type { CommitStamps } from "./commit-msg.js"
 import type { ExecutionContext } from "./context.js"
 import { commitOnly, type LifecycleCommit } from "./lifecycle.js"
 import { ownershipTableFile } from "./ownership-table.js"
-import type { AuditorSeat, PhaseFailure, SplitOption } from "./phase.js"
+import type { PhaseFailure } from "./phase.js"
 import { designFilename, splitFolder, splitLabel } from "./round-paths.js"
+import type { AuditorSeat, SplitOption } from "./selection.js"
 import type { AttemptFile, AttemptReply } from "./split-attempt.js"
 import {
   designSplit,

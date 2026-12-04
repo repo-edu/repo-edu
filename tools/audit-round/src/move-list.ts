@@ -1,4 +1,4 @@
-import type { Effort } from "./phase.js"
+import type { Effort } from "./selection.js"
 import type { SplitResultWord } from "./split-result.js"
 import { fullTagPattern } from "./subject.js"
 
