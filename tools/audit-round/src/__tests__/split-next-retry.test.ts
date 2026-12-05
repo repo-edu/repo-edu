@@ -10,6 +10,7 @@ import {
   linesOf,
   noSplitDesign,
   splitNextFixture,
+  withoutRunTime,
 } from "./split-next-fixture.js"
 
 test("next-retry takes the files whose record says blocked or checks-failed, biggest first, wherever next is accepted", async (t) => {
@@ -120,7 +121,7 @@ test("next-retry takes the files whose record says blocked or checks-failed, big
   )
   assert.equal(f.visible.at(-2), "No more source files wait for a retry.")
   assert.equal(
-    f.visible.at(-1),
+    withoutRunTime(f.visible.at(-1)),
     `1. blocked — ${big}\nStill blocked.\n\n2. fine — ${small}\nSmall is fine.\n\n2 files taken: 1 fine, 1 blocked.`,
   )
   const records = await readSplitRecords(f.evidenceRoot)
@@ -150,7 +151,7 @@ test("next-retry takes the files whose record says blocked or checks-failed, big
     "No more source files are due.\n1 source file waits for a retry: split print next-retry",
   )
   assert.equal(
-    f.visible.at(-1),
+    withoutRunTime(f.visible.at(-1)),
     `1. fine — ${unrecorded}\nUnrecorded is fine.\n\n1 file taken: 1 fine.`,
   )
 

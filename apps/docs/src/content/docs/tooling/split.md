@@ -54,16 +54,19 @@ Split of packages/domain/src/roster.ts (file 2 of 5)
 The line repeats above each later phase of that file. The second number is `n`, or the number of
 due files when fewer are due. The entries at the end use the same numbers.
 
-After the entries, the last line counts the files the call took by result:
+After the entries, one line counts the files the call took by result. The last line gives the
+run time of the whole call and the average per counted file:
 
 ```text
 5 files taken: 1 made, 2 fine, 1 blocked, 1 skipped.
+Run time 1:12 h, average 14:31 min per file.
 ```
 
-The line leaves out a result that no file had. When a session fails, that split's failure lines
-and rerun command come first. The entries of the files before it follow, and the last line counts
-the failed file as `1 session failed`. When the first file's session fails, the failure lines
-stand alone.
+The count leaves out a result that no file had. Each time shows hours and minutes from one hour on,
+minutes and seconds from one minute on and seconds below that, as `42 s`. When a session fails, that
+split's failure lines and rerun command come first. The entries of the files before it follow. The
+count names the failed file as `1 session failed` and the average includes it. When the first file's
+session fails, the failure lines stand alone.
 
 Run one `split run next` call at a time. Two calls at once take the same due files and repeat each
 other's work.

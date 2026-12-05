@@ -1,3 +1,5 @@
+import { durationText } from "./output-format.js"
+
 /** The words a split call can end with, in the order `split -h` lists them. */
 const splitResultWords = [
   "designs-saved",
@@ -31,11 +33,14 @@ export type TakenSplit = SplitResult & { readonly source: string }
  * file that reached a result, then a tally of the files the call took. The
  * tally counts each result in the order of the words above and leaves out a
  * result no file had. A file whose session failed has no entry, because its
- * failure lines stand above, but the tally counts it.
+ * failure lines stand above, but the tally counts it. A last line gives the
+ * run's time and its average over every file the tally counts, so a long call
+ * shows what a file costs.
  */
 export function splitRunSummary(
   taken: readonly TakenSplit[],
   sessionFailed: boolean,
+  runTime: number,
 ): string {
   const entries = taken.map(
     ({ source, result, message }, index) =>
@@ -48,5 +53,6 @@ export function splitRunSummary(
   if (sessionFailed) counts.push("1 session failed")
   const total = taken.length + (sessionFailed ? 1 : 0)
   const tally = `${total} ${total === 1 ? "file" : "files"} taken: ${counts.join(", ")}.`
-  return [...entries, tally].join("\n\n")
+  const time = `Run time ${durationText(runTime)}, average ${durationText(runTime / total)} per file.`
+  return [...entries, `${tally}\n${time}`].join("\n\n")
 }

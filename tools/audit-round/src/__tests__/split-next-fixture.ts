@@ -1,3 +1,4 @@
+import assert from "node:assert/strict"
 import { mkdir, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import type { TestContext } from "node:test"
@@ -48,6 +49,19 @@ export function picked(number: number): PickResult {
 
 export function completed(result: DesignResult | PickResult) {
   return { status: "finished", reason: null, result }
+}
+
+/**
+ * A call's summary without the time line that ends it, which differs from run
+ * to run. Fails when the summary does not end with that line.
+ */
+export function withoutRunTime(summary: string | undefined): string {
+  const time = String.raw`(?:\d+:\d\d (?:h|min)|\d+ s)`
+  const match = new RegExp(
+    `^([\\s\\S]*)\\nRun time ${time}, average ${time} per file\\.$`,
+  ).exec(summary ?? "")
+  assert.ok(match, summary)
+  return match[1]
 }
 
 export async function writeSources(

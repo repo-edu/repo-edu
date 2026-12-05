@@ -383,9 +383,9 @@ Changes code and commits when moves pass checks.`,
 next-retry the n biggest files that wait for a retry, and run the whole
 split on each. Changes code and commits as splits succeed. Takes no file
 twice. Stops on checks-failed or a failed session. Ends with one entry
-per file that reached a result and a line that counts the files taken
-by result. After a failed session, both follow that split's failure
-lines.`,
+per file that reached a result, a line that counts the files taken by
+result and a line with the run time and its average per file. After a
+failed session, all three follow that split's failure lines.`,
   },
   {
     name: "design",

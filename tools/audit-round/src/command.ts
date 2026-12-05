@@ -739,7 +739,13 @@ export async function runCommand(
         }
         // A call whose first file failed has nothing to add to those lines.
         if (taken.length > 0)
-          options.terminal.write(splitRunSummary(taken, sessionFailed))
+          options.terminal.write(
+            splitRunSummary(
+              taken,
+              sessionFailed,
+              clock.elapsed(clock.invocation),
+            ),
+          )
         return sessionFailed ? 1 : 0
       }
       let call: SplitCall

@@ -121,7 +121,13 @@ reading `split`, as `[pick] 02:16  split 02:20  run 02:24`.
 - The run's ending lines repeat its reading, so it survives the last stamp.
 - Every ending of a split call prints `Split time <split>, run time <run>.` above its last line,
   because the split result or a try's ending stays last.
-- Minutes count on past the hour, as `102:10`, so every reading keeps one shape.
+- Minutes count on past the hour, as `102:10`, so every such reading keeps one shape.
+- A `split run` with a selector ends with a line of its own for the run's reading and that reading
+  divided by the files the count line names, as
+  `Run time 1:12 h, average 14:31 min per file.` Each reads in hours and minutes from the hour on,
+  in minutes and seconds from the minute on and in seconds below it, as `42 s`. A call on many
+  files runs for hours, and the unit names the leading field so that total cannot be read as
+  minutes.
 - The readings are display only. Round data keeps per-phase milliseconds and no run total.
 
 `runCommand` creates one clock per run and hands it to every output, so a chained run's

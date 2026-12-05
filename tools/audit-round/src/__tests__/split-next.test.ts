@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { splitFolder } from "../round-paths.js"
 import { readSplitRecords } from "../split-records.js"
+import { splitRunSummary } from "../split-result.js"
 import { phaseStream } from "./helpers.js"
 import {
   completed,
@@ -12,6 +13,7 @@ import {
   noSplitDesign,
   picked,
   splitNextFixture,
+  withoutRunTime,
   writeSources,
 } from "./split-next-fixture.js"
 
@@ -72,7 +74,7 @@ test("split run next takes the asked count, ends early when none remain and star
   // Omitted count takes one file and leaves the rest due.
   assert.equal(await command(["run", "next"]), 0, f.errors.join("\n"))
   assert.equal(
-    f.visible.at(-1),
+    withoutRunTime(f.visible.at(-1)),
     `1. fine — ${first}\nFirst is fine.\n\n1 file taken: 1 fine.`,
   )
   assert.deepEqual(Object.keys(await readSplitRecords(f.evidenceRoot)), [first])
@@ -88,7 +90,7 @@ test("split run next takes the asked count, ends early when none remain and star
   assert.equal(await command(["run", "next", "5"]), 0, f.errors.join("\n"))
   assert.equal(f.visible.at(-2), "No more source files are due.")
   assert.equal(
-    f.visible.at(-1),
+    withoutRunTime(f.visible.at(-1)),
     `1. fine — ${second}\nSecond is fine.\n\n2. fine — ${third}\nThird is fine.\n\n2 files taken: 2 fine.`,
   )
   // The total is the 2 files the list holds, not the 5 the call asked for.
@@ -222,7 +224,7 @@ test("split run next continues after skipped, made, fine and blocked without rep
   )
   // The tally counts the results in the order of `split -h`, not as taken.
   assert.equal(
-    summary[5],
+    withoutRunTime(summary[5]),
     "5 files taken: 1 made, 2 fine, 1 blocked, 1 skipped.",
   )
 
@@ -294,7 +296,7 @@ test("split run next stops after checks-failed and after a failed session", asyn
   // the user sees name that log.
   const log = join(splitFolder(f.evidenceRoot, first), "call-01-run.log")
   assert.equal(
-    f.visible.at(-1),
+    withoutRunTime(f.visible.at(-1)),
     `1. checks-failed — ${first}\npnpm check failed. Output: ${log}\n\n1 file taken: 1 checks-failed.`,
   )
   assert.match(await readFile(log, "utf8"), /^type error\nmore details$/m)
@@ -379,9 +381,29 @@ test("split run next ends with the entries and tally of the files before a faile
   )
   // The failed file has no entry, and the tally counts it among the files taken.
   assert.equal(
-    f.visible.at(-1),
+    withoutRunTime(f.visible.at(-1)),
     `1. fine — ${first}\nFirst is fine.\n\n2 files taken: 1 fine, 1 session failed.`,
   )
   // The call stopped before third, and only the file that ended is recorded.
   assert.deepEqual(Object.keys(await readSplitRecords(f.evidenceRoot)), [first])
+})
+
+test("split run summary ends with a line giving the run time and its average over every file the tally counts", () => {
+  const taken = [
+    { source: "a.ts", result: "fine", message: "A is fine." },
+  ] as const
+  // The failed session's file has no entry and still shares the run time.
+  assert.equal(
+    splitRunSummary(taken, true, 125_000),
+    "1. fine — a.ts\nA is fine.\n\n2 files taken: 1 fine, 1 session failed.\nRun time 2:05 min, average 1:02 min per file.",
+  )
+  // Each time takes the unit of its own leading field.
+  assert.equal(
+    splitRunSummary(taken, true, 3_725_000).split("\n").at(-1),
+    "Run time 1:02 h, average 31:02 min per file.",
+  )
+  assert.equal(
+    splitRunSummary(taken, true, 90_000).split("\n").at(-1),
+    "Run time 1:30 min, average 45 s per file.",
+  )
 })

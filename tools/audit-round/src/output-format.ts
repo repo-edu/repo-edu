@@ -261,6 +261,21 @@ export function elapsedText(milliseconds: number): string {
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`
 }
 
+/**
+ * A time under the unit of its leading field: `3:32 h` from the hour on,
+ * `8:30 min` from the minute on and `42 s` below it. A total over many files
+ * runs for hours, where minutes alone read badly.
+ */
+export function durationText(milliseconds: number): string {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000))
+  const minutes = Math.floor(seconds / 60)
+  const second = (field: number) => String(field).padStart(2, "0")
+  if (minutes >= 60)
+    return `${Math.floor(minutes / 60)}:${second(minutes % 60)} h`
+  if (minutes >= 1) return `${minutes}:${second(seconds % 60)} min`
+  return `${seconds} s`
+}
+
 /** Decode only the recognised outer invocation. Shellwords never executes text. */
 export function commandText(command: string): string {
   if (command.startsWith("/bin/zsh ") || command.startsWith("zsh ")) {
