@@ -27,7 +27,7 @@ allowBuilds:
 
 patchedDependencies:
   outmatch@1.0.0: patches/outmatch-1.0.0.patch
-  # Repairs six faults of TypeScript 6's Move to file for the statement move
+  # Repairs seven faults of TypeScript 6's Move to file for the statement move
   # tool. A newer TypeScript 6 stops the install until a session moves this
   # patch, as tools/statement-move/CLAUDE.md says.
   typescript@6.0.3: patches/typescript-6.0.3.patch

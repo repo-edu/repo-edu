@@ -173,11 +173,12 @@ command's own check and the list command's `clean` reply let it through.
 
 pnpm applies `patches/typescript-6.0.3.patch` to the installed
 `typescript@6.0.3` at every install, because `pnpm-workspace.yaml` lists it
-under `patchedDependencies`. The patch changes seven functions in
+under `patchedDependencies`. The patch changes eight functions in
 `lib/typescript.js`. Five belong to **Move to file**: `forEachReference`,
 `getExistingLocals`, `getUsageInfo`, `isTopLevelDeclaration` and
-`addTargetFileImports`. Two belong to the engine's import writer:
-`addImportFromExportedSymbol` builds an import from an export, and
+`addTargetFileImports`. Three belong to the engine's import writer:
+`addImportFromExportedSymbol` builds an import from an export,
+`addImportForModuleSymbol` builds an import of a whole module and
 `doAddExistingFix` adds names to an import a file already holds. The patch
 also adds the helper `getWholeImport`. The published engine refuses or
 crashes on each shape they repair:
@@ -237,12 +238,20 @@ crashes on each shape they repair:
    that the source still calls. Without the repair the engine replaces the
    list of names and also writes `type` before each old name inside it. It
    then stops with `Debug Failure. False expression: Changes overlap`.
+7. A default import that names a whole module stays a value import when the
+   moved code uses it as a value. `node:os` has no default export, so
+   `import os from "node:os"` names the module itself. Without the repair the
+   engine drops the fact that a use needs the value. Under
+   `verbatimModuleSyntax` it then writes `import type os`, and the move adds
+   diagnostic 1361. The repair sits in the engine because one expression
+   there loses that fact. A correction in the command would have to take
+   `type` back out of text the engine wrote.
 
 The tool's promise is the one of **What the command does**: it makes only the
 corrections of steps 4 to 7 and writes nothing when a move adds a TypeScript 6
 diagnostic. A move can pass that check and still read a different value, on
 the published engine and on the patched one. The patch leaves every fault
-outside the six shapes to TypeScript. When the engine stops on one, step 3
+outside the seven shapes to TypeScript. When the engine stops on one, step 3
 refuses the move with the engine's message. One such fault is known: a moved
 statement that uses the default import of a JSON file stops the engine with
 `Debug Failure. False expression.` Two moves end differently on the patched
@@ -267,7 +276,8 @@ five functions of **Move to file** serve only **Move to file**, **Move to a
 new file** and paste with imports. `addImportFromExportedSymbol` also serves
 the code fixes that import a name. The patch changes only what it does when
 its caller asks for the export it passes, and only `addTargetFileImports`
-asks. `doAddExistingFix` serves every fix that adds a name to an import. The
+asks. Only `addTargetFileImports` calls `addImportForModuleSymbol`.
+`doAddExistingFix` serves every fix that adds a name to an import. The
 patch changes only what it does for an import that also loses a name, and
 only **Move to file** and **Move to a new file** take a name from an import.
 
@@ -283,7 +293,7 @@ session then moves the patch to the new version:
    command again, such as `pnpm deps:latest`, or run `pnpm install` on a
    branch whose lockfile already holds the new version.
 2. Run `pnpm patch typescript@<new version>`. In the folder it prints, make
-   the old patch's changes in `lib/typescript.js`, in the seven functions and
+   the old patch's changes in `lib/typescript.js`, in the eight functions and
    the helper named above. Their line numbers differ between versions. An
    edit folder that an earlier patch left under `node_modules/.pnpm_patches`
    stops the command with `ERR_PNPM_EDIT_DIR_NOT_EMPTY`. Pass

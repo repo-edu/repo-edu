@@ -1,5 +1,5 @@
 diff --git a/lib/typescript.js b/lib/typescript.js
-index 3ba0ce46aad370919b20e29429b3bc72011151a2..ede6d492ab8a64f4dfe738f1f90dd8b3a7bf7d06 100644
+index 3ba0ce46aad370919b20e29429b3bc72011151a2..b19ae6e6e0bae3d0d5638c85837044dd2da6f534 100644
 --- a/lib/typescript.js
 +++ b/lib/typescript.js
 @@ -148489,7 +148489,7 @@ function getUsageInfo(oldFile, toMove, checker, existingTargetLocals = /* @__PUR
@@ -130,6 +130,15 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..ede6d492ab8a64f4dfe738f1f90dd8b3
        program,
        /*position*/
        void 0,
+@@ -159072,7 +159102,7 @@ function createImportAdderWorker(sourceFile, program, useAutoImportProvider, pre
+       program.getTypeChecker(),
+       compilerOptions
+     );
+-    addAsTypeOnly = addAsTypeOnly === 1 /* Allowed */ && isTypeOnlyImportDeclaration(referenceImport) ? 2 /* Required */ : 1 /* Allowed */;
++    addAsTypeOnly = addAsTypeOnly === 1 /* Allowed */ && isTypeOnlyImportDeclaration(referenceImport) ? 2 /* Required */ : addAsTypeOnly;
+     const importKind = isImportDeclaration(referenceImport) ? isDefaultImport(referenceImport) ? 1 /* Default */ : 2 /* Namespace */ : isImportSpecifier(referenceImport) ? 0 /* Named */ : isImportClause(referenceImport) && !!referenceImport.name ? 1 /* Default */ : 2 /* Namespace */;
+     const exportInfo = [{
+       symbol: symbolAlias,
 @@ -160328,7 +160358,7 @@ function doAddExistingFix(changes, sourceFile, clause, defaultImport, namedImpor
          clause.namedBindings,
          factory.updateNamedImports(

@@ -3,7 +3,7 @@ import * as path from "node:path"
 import { test } from "node:test"
 import { withProject } from "./fixture-project.js"
 
-// Moves through the patched TypeScript 6 engine. Fifteen tests prove a shape
+// Moves through the patched TypeScript 6 engine. Sixteen tests prove a shape
 // that the patch repairs, and they fail when the patch is missing. Two prove a
 // limit of the repairs: a result of the published engine that the patch keeps.
 
@@ -48,6 +48,11 @@ declare module "suite" {
     function skip(name: string): void
   }
   export { test }
+}
+
+declare module "platform" {
+  export function arch(): string
+  export function release(): string
 }
 `
 
@@ -564,6 +569,35 @@ test("second", () => {
       assert.deepEqual(
         linesMatching(project.read("src/second.ts"), /^import /).sort(),
         [`import assertion from "assertion"`, `import { test } from "suite"`],
+      )
+    },
+  )
+})
+
+// Like `node:os`, `platform` has no default export, so a default import of it
+// names the whole module.
+test("imports as a value the default import of a module that has no default export", () => {
+  withProject(
+    {
+      "src/modules.d.ts": MODULES,
+      "src/cases.ts": `import platform from "platform"
+
+export function first(): string {
+  return platform.arch()
+}
+
+export function second(): string {
+  return platform.release()
+}
+`,
+    },
+    (project) => {
+      const result = project.move("src/cases.ts", 3, 5, "src/first.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.deepEqual(
+        linesMatching(project.read("src/first.ts"), /^import /),
+        [`import platform from "platform"`],
       )
     },
   )
