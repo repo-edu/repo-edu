@@ -5,10 +5,13 @@ uses `renovate.json` for routine updates.
 
 ## Renovate
 
-Ordinary updates run throughout Saturday and Sunday. At most three branches can
-be open, enough for the non-major batch and two other updates. Each branch reruns
-CI whenever `main` advances. Pull requests have no separate concurrency or hourly
-limit, so every failed branch becomes visible.
+Renovate opens ordinary update branches on Saturday between 12:00 and 22:00
+Amsterdam time. A longer window let releases that matured during it open a second
+batch after the first had landed. An open branch still rebases and lands outside
+the window. At most three branches can be open, enough for the non-major batch
+and two other updates. Each branch reruns CI whenever `main` advances. Pull
+requests have no separate concurrency or hourly limit, so every failed branch
+becomes visible.
 
 One branch batches all minor, patch, pin and digest updates, including those for
 new dependencies. Renovate lands one branch per run. On a still `main` the batch
