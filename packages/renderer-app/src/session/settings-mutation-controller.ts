@@ -16,7 +16,8 @@ import type {
 } from "@repo-edu/domain/settings"
 import type { CourseBacking } from "@repo-edu/domain/types"
 import { CourseMutationController } from "./course-mutation-controller.js"
-import type { CredentialEvent, PreferenceEvent } from "./session-settings.js"
+import type { CredentialEvent } from "./credentials-reducer.js"
+import type { PreferenceEvent } from "./preferences-reducer.js"
 
 // Thin, behaviour-free delegation surface over preference and credential
 // events. Every call funnels through `preference` or `credential`, whose

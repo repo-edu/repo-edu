@@ -25,6 +25,11 @@ import { getErrorMessage } from "../utils/error-message.js"
 import { generateCourseId } from "../utils/nanoid.js"
 import { courseSummary } from "./course-list.js"
 import type { CourseMutationActions } from "./course-mutation-controller.js"
+import {
+  type CredentialEvent,
+  credentialRemovalFromEvent,
+} from "./credentials-reducer.js"
+import type { PreferenceEvent } from "./preferences-reducer.js"
 import { selectActiveTabBacking } from "./selectors.js"
 import {
   type CreateCourseInput,
@@ -46,12 +51,7 @@ import {
   type SessionReducerEvent,
   sessionReducer,
 } from "./session-reducer.js"
-import {
-  type CredentialEvent,
-  credentialRemovalFromEvent,
-  type PreferenceEvent,
-  SessionSettings,
-} from "./session-settings.js"
+import { SessionSettings } from "./session-settings.js"
 import type { SessionStart } from "./session-start.js"
 import {
   commitSurface,

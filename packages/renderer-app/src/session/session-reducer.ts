@@ -12,13 +12,17 @@ import {
   type PersistenceSyncStatus,
 } from "../persistence/create-persister.js"
 import { patchCourseSummary } from "./course-list.js"
-import type { SessionOperationId } from "./session-operation-inventory.js"
 import {
   type CredentialEvent,
-  createInitialSessionSettingsState,
-  type PreferenceEvent,
   reduceCredentials,
+} from "./credentials-reducer.js"
+import {
+  type PreferenceEvent,
   reducePreferences,
+} from "./preferences-reducer.js"
+import type { SessionOperationId } from "./session-operation-inventory.js"
+import {
+  createInitialSessionSettingsState,
   type SessionSettingsState,
   type SettingsWorkerScope,
 } from "./session-settings.js"

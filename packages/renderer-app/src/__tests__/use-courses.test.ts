@@ -4,7 +4,7 @@ import { defaultAppPreferences } from "@repo-edu/domain/settings"
 import type { CourseBacking, CourseSummary } from "@repo-edu/domain/types"
 import { clearWorkflowClient } from "../contexts/workflow-client.js"
 import { resolveActiveSurfaceRedirectForCourses } from "../session/course-list.js"
-import { reducePreferences } from "../session/session-settings.js"
+import { reducePreferences } from "../session/preferences-reducer.js"
 import { useCourseStore } from "../stores/course-store.js"
 
 function courseSummary(id: string, backing: CourseBacking): CourseSummary {

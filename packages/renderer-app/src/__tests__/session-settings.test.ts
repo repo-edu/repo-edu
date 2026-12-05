@@ -7,8 +7,8 @@ import {
 import {
   credentialRemovalFromEvent,
   reduceCredentials,
-  reducePreferences,
-} from "../session/session-settings.js"
+} from "../session/credentials-reducer.js"
+import { reducePreferences } from "../session/preferences-reducer.js"
 
 describe("session settings reducers", () => {
   it("normalizes analysis inputs, extensions, and recent folders", () => {

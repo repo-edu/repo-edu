@@ -22,6 +22,7 @@ import {
   surfaceTabBacking,
 } from "../utils/course-navigation.js"
 import { getErrorMessage } from "../utils/error-message.js"
+import type { PreferenceEvent } from "./preferences-reducer.js"
 import type { SessionPersistence } from "./session-persistence.js"
 import {
   type CourseLoadStatus,
@@ -29,7 +30,6 @@ import {
   type SessionControllerSnapshot,
   type SessionReducerEvent,
 } from "./session-reducer.js"
-import type { PreferenceEvent } from "./session-settings.js"
 import type { SessionTransactionScope } from "./session-surface-transactions.js"
 import type { ControllerWorkflowId } from "./workflow-types.js"
 
