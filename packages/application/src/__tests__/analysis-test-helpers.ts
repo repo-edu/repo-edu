@@ -94,3 +94,12 @@ export async function assertValidationError(
     assert.equal((error as AppError).type, "validation")
   }
 }
+
+export type AnalysisCommit = {
+  sha: string
+  authorName: string
+  authorEmail: string
+  timestamp: number
+  message: string
+  files: { path: string; insertions: number; deletions: number }[]
+}
