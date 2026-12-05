@@ -16,10 +16,21 @@ import {
   introduced,
   type KeyedDiagnostic,
   projectDiagnostics,
-  type ReportedDiagnostic,
   report,
 } from "./diagnostics.js"
+import {
+  type ImportEnding,
+  relativeSpecifier,
+  sourceImportEnding,
+} from "./import-ending.js"
 import { MoveInputError } from "./input-error.js"
+import type {
+  MoveRange,
+  MoveRecord,
+  MoveRefusal,
+  MovesCandidate,
+  MovesRequest,
+} from "./move-service-types.js"
 import {
   reExportChanges,
   type SourceReExports,
@@ -60,83 +71,6 @@ const FORMAT_SETTINGS: ts.FormatCodeSettings = {
   convertTabsToSpaces: true,
   semicolons: ts.SemicolonPreference.Remove,
 }
-
-// The ending a `.js`-style import names each TypeScript source ending by.
-const SCRIPT_ENDINGS = new Map([
-  [".ts", ".js"],
-  [".tsx", ".js"],
-  [".mts", ".mjs"],
-  [".cts", ".cjs"],
-])
-
-export type ImportEnding = "js" | "minimal"
-
-/** One engine move: a line range of the source and the file it goes to. */
-export interface MoveRange {
-  readonly targetPath: string
-  /**
-   * One-based and inclusive, in the lines of the source as it is saved before
-   * the request's first move.
-   */
-  readonly startLine: number
-  readonly endLine: number
-}
-
-export interface MovesRequest {
-  readonly root: string
-  readonly configPath: string
-  readonly sourcePath: string
-  /** Carried out in this order. */
-  readonly moves: readonly MoveRange[]
-}
-
-export interface CandidateFile {
-  readonly path: string
-  readonly text: string
-  readonly isNew: boolean
-}
-
-/** One move the engine carried out into the overlay. */
-export interface MoveRecord {
-  readonly statements: readonly SelectedStatement[]
-  readonly fixes: readonly string[]
-}
-
-/**
- * Why the move at `index` of the request was refused: its range or the
- * engine could not carry it out, or its candidate added project diagnostics.
- */
-export type MoveRefusal =
-  | {
-      readonly kind: "input"
-      readonly index: number
-      readonly message: string
-    }
-  | {
-      readonly kind: "diagnostics"
-      readonly index: number
-      readonly diagnostics: readonly ReportedDiagnostic[]
-    }
-
-/**
- * The outcome of a whole request. `moves` holds a record for each move the
- * engine carried out, a move its diagnostics refused included. The first
- * refused move ends the request, because each later range is followed through
- * the moves before it.
- */
-export type MovesCandidate =
-  | {
-      readonly kind: "accepted"
-      readonly importEnding: ImportEnding
-      readonly moves: readonly MoveRecord[]
-      readonly files: readonly CandidateFile[]
-    }
-  | {
-      readonly kind: "refused"
-      readonly importEnding: ImportEnding
-      readonly moves: readonly MoveRecord[]
-      readonly refusal: MoveRefusal
-    }
 
 interface OverlayEntry {
   text: string
@@ -611,28 +545,6 @@ function repointReExports(
   )
 }
 
-/**
- * The relative module specifier that names one file from another, with the
- * ending the request's imports take. Both names use forward slashes, as the
- * language service spells them.
- */
-function relativeSpecifier(
-  fromFileName: string,
-  toFileName: string,
-  ending: ImportEnding,
-): string {
-  const relative = path.posix.relative(
-    path.posix.dirname(fromFileName),
-    toFileName,
-  )
-  const extension = path.posix.extname(relative)
-  const bare = relative.slice(0, relative.length - extension.length)
-  const prefixed = bare.startsWith("../") ? bare : `./${bare}`
-  return ending === "js"
-    ? `${prefixed}${SCRIPT_ENDINGS.get(extension) ?? ".js"}`
-    : prefixed
-}
-
 /** A file's text as the overlay holds it, or as it is saved. */
 function currentText(context: MoveContext, change: ts.FileTextChanges): string {
   return (
@@ -727,38 +639,6 @@ function requireProgram(service: ts.LanguageService): ts.Program {
     throw new Error("the language service produced no program")
   }
   return program
-}
-
-/**
- * The first relative import that ends in `.js` or has no extension decides
- * the ending. Every other ending, such as `.json`, `.css` or a dotted name,
- * says nothing about how the file writes code imports and is skipped. A file
- * without a deciding import takes `.js`, the style of most of the workspace.
- * Without this preference a new target file gets no extension whatever its
- * package writes.
- */
-function sourceImportEnding(sourceFile: ts.SourceFile): ImportEnding {
-  for (const statement of sourceFile.statements) {
-    if (
-      (ts.isImportDeclaration(statement) ||
-        ts.isExportDeclaration(statement)) &&
-      statement.moduleSpecifier !== undefined &&
-      ts.isStringLiteral(statement.moduleSpecifier)
-    ) {
-      const specifier = statement.moduleSpecifier.text
-      if (!(specifier.startsWith("./") || specifier.startsWith("../"))) {
-        continue
-      }
-      const lastPart = specifier.slice(specifier.lastIndexOf("/") + 1)
-      if (lastPart.endsWith(".js")) {
-        return "js"
-      }
-      if (!lastPart.includes(".")) {
-        return "minimal"
-      }
-    }
-  }
-  return "js"
 }
 
 function applyTextChanges(

@@ -5,7 +5,8 @@ import { z } from "zod"
 import type { ReportedDiagnostic } from "./diagnostics.js"
 import { MoveInputError } from "./input-error.js"
 import { targetPath, workspacePath } from "./move.js"
-import { type MoveRange, prepareMoves } from "./move-service.js"
+import { prepareMoves } from "./move-service.js"
+import type { MoveRange } from "./move-service-types.js"
 import { findTypecheckConfig } from "./typecheck-config.js"
 
 const lineNumber = z.int().min(1)

@@ -1,13 +1,10 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import type { ReportedDiagnostic } from "./diagnostics.js"
+import type { ImportEnding } from "./import-ending.js"
 import { MoveInputError } from "./input-error.js"
-import {
-  type CandidateFile,
-  type ImportEnding,
-  type MoveRecord,
-  prepareMoves,
-} from "./move-service.js"
+import { prepareMoves } from "./move-service.js"
+import type { CandidateFile, MoveRecord } from "./move-service-types.js"
 import type { SelectedStatement } from "./statement-selection.js"
 import { findTypecheckConfig } from "./typecheck-config.js"
 
