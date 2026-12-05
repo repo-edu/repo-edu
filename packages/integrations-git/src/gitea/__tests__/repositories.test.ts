@@ -218,7 +218,8 @@ describe("gitea repositories", () => {
               statusText: "Conflict",
               headers: { "content-type": "application/json" },
               body: JSON.stringify({
-                message: "The repository with the same name already exists.",
+                message:
+                  "repository already exists [owner: course-org, repo: repo-1]",
                 url: "https://gitea.example.com/api/swagger",
               }),
             }
@@ -337,7 +338,8 @@ describe("gitea repositories", () => {
           urlPattern: "/api/v1/orgs/course-org/repos",
           status: 409,
           body: {
-            message: "The repository with the same name already exists.",
+            message:
+              "repository already exists [owner: course-org, repo: repo-1]",
             url: "https://gitea.example.com/api/swagger",
           },
         },
@@ -373,7 +375,8 @@ describe("gitea repositories", () => {
           urlPattern: "/api/v1/orgs/course-org/repos",
           status: 409,
           body: {
-            message: "The repository with the same name already exists.",
+            message:
+              "repository already exists [owner: course-org, repo: repo-1]",
             url: "https://gitea.example.com/api/swagger",
           },
         },

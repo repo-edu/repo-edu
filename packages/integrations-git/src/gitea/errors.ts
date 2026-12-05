@@ -1,6 +1,6 @@
 import { isGitReply } from "../invocation-guard.js"
 
-/** Gitea 1.27 answers each "already exists" with its own status and wording. */
+/** Gitea answers each "already exists" with its own status and wording. */
 function isGiteaReply(
   error: unknown,
   status: number,
@@ -9,12 +9,10 @@ function isGiteaReply(
   return isGitReply(error, status) && wording.test(error.detail)
 }
 
+/** Gitea 28.4 words this reply as
+ * `repository already exists [owner: course-org, repo: repo-1]`. */
 export function isRepositoryAlreadyExists(error: unknown): boolean {
-  return isGiteaReply(
-    error,
-    409,
-    /repository with the same name already exists/i,
-  )
+  return isGiteaReply(error, 409, /repository already exists/i)
 }
 
 export function isTeamAlreadyExists(error: unknown): boolean {

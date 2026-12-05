@@ -665,7 +665,8 @@ describe("error handling consistency across git providers", () => {
         statusText: "Conflict",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          message: "The repository with the same name already exists.",
+          message:
+            "repository already exists [owner: course-org, repo: repo-1]",
           url: "https://gitea.example.com/api/swagger",
         }),
       },
