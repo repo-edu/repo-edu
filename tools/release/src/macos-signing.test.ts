@@ -4,14 +4,18 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it } from "node:test"
 import {
-  decodeCertificateInput,
-  decodeRawBase64Secret,
-  type MacosSigningSessionManifest,
-  type ProcessRunner,
   parseSecurityListKeychains,
   prepareMacosSigning,
-  readMacosSigningSessionManifest,
 } from "./macos-signing.js"
+import {
+  decodeCertificateInput,
+  decodeRawBase64Secret,
+} from "./macos-signing-inputs.js"
+import {
+  type MacosSigningSessionManifest,
+  readMacosSigningSessionManifest,
+} from "./macos-signing-manifest.js"
+import type { ProcessRunner } from "./macos-signing-process.js"
 import type { RecordedCommand } from "./macos-signing-test-support.js"
 
 const developerIdHash = "0123456789ABCDEF0123456789ABCDEF01234567"

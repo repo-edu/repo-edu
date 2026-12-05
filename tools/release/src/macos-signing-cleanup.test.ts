@@ -3,11 +3,9 @@ import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it } from "node:test"
-import {
-  cleanupMacosSigning,
-  type MacosSigningSessionManifest,
-  type ProcessRunner,
-} from "./macos-signing.js"
+import { cleanupMacosSigning } from "./macos-signing.js"
+import type { MacosSigningSessionManifest } from "./macos-signing-manifest.js"
+import type { ProcessRunner } from "./macos-signing-process.js"
 import type { RecordedCommand } from "./macos-signing-test-support.js"
 
 async function pathExists(path: string): Promise<boolean> {

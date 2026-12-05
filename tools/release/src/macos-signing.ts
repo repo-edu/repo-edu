@@ -1,29 +1,28 @@
-import { execFile } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import {
-  access,
-  appendFile,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises"
+import { access, appendFile, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
-
-type ProcessEnvironment = Record<string, string | undefined>
-
-export type ProcessRunnerResult = {
-  readonly stdout: string
-  readonly stderr: string
-}
-
-export type ProcessRunner = (
-  command: string,
-  args: readonly string[],
-) => Promise<ProcessRunnerResult>
+import { join } from "node:path"
+import {
+  decodeCertificateInput,
+  decodeRawBase64Secret,
+  type ProcessEnvironment,
+  readMacosSigningInputs,
+} from "./macos-signing-inputs.js"
+import {
+  appendSessionResource,
+  emptySessionManifest,
+  githubActionOutputKeys,
+  isNodeErrorCode,
+  type MacosSigningOutputs,
+  readMacosSigningSessionManifest,
+  updateSessionManifest,
+  writeSessionManifest,
+} from "./macos-signing-manifest.js"
+import {
+  defaultProcessRunner,
+  type ProcessRunner,
+  runCommand,
+} from "./macos-signing-process.js"
 
 export type MacosSigningPrepareOptions = {
   readonly manifestPath: string
@@ -38,78 +37,10 @@ export type MacosSigningCleanupOptions = {
   readonly runner?: ProcessRunner
 }
 
-export type MacosSigningOutputs = {
-  readonly CSC_KEYCHAIN: string
-  readonly CSC_NAME: string
-  readonly MACOS_SIGNING_IDENTITY: string
-  readonly APPLE_API_KEY: string
-  readonly APPLE_API_KEY_ID: string
-  readonly APPLE_API_ISSUER: string
-}
-
-export type MacosSigningSessionResource =
-  | {
-      readonly type: "temporary-directory"
-      readonly path: string
-    }
-  | {
-      readonly type: "certificate"
-      readonly path: string
-    }
-  | {
-      readonly type: "apple-api-key"
-      readonly path: string
-    }
-  | {
-      readonly type: "keychain"
-      readonly path: string
-    }
-  | {
-      readonly type: "notarytool-profile"
-      readonly keychainPath: string
-      readonly name: string
-    }
-
-export type MacosSigningSessionManifest = {
-  readonly version: 1
-  readonly resources: readonly MacosSigningSessionResource[]
-  readonly initialUserKeychains?: readonly string[]
-  readonly outputs?: MacosSigningOutputs
-}
-
-type MacosSigningInputs = {
-  readonly cscLink: string
-  readonly cscKeyPassword: string
-  readonly appleApiKeyBase64: string
-  readonly appleApiKeyId: string
-  readonly appleApiIssuer: string
-}
-
 type DeveloperIdIdentity = {
   readonly hash: string
   readonly name: string
 }
-
-const manifestVersion = 1
-const githubActionOutputKeys = [
-  "CSC_KEYCHAIN",
-  "CSC_NAME",
-  "MACOS_SIGNING_IDENTITY",
-  "APPLE_API_KEY",
-  "APPLE_API_KEY_ID",
-  "APPLE_API_ISSUER",
-] as const
-const sensitiveArgumentFlags = new Set([
-  "-p",
-  "-P",
-  "-k",
-  "--key",
-  "--key-id",
-  "--issuer",
-  "--password",
-  "--apple-id",
-  "--team-id",
-])
 
 export function parseManifestArg(argv: readonly string[]): string {
   if (argv.length !== 2 || argv[0] !== "--manifest" || !argv[1]) {
@@ -329,40 +260,6 @@ export async function cleanupMacosSigning(
   }
 }
 
-export function decodeCertificateInput(value: string): Buffer {
-  const trimmed = value.trim()
-  if (/^(file:\/\/|https?:\/\/|~\/|\.{1,2}\/)/i.test(trimmed)) {
-    throw new Error(
-      "CSC_LINK must be raw base64 .p12 bytes or a data:*;base64, payload; paths and URLs are not supported",
-    )
-  }
-  if (/^\/.*\.(p12|pfx|cer|crt)$/i.test(trimmed)) {
-    throw new Error(
-      "CSC_LINK must be raw base64 .p12 bytes or a data:*;base64, payload; paths and URLs are not supported",
-    )
-  }
-
-  if (trimmed.startsWith("data:")) {
-    const match = /^data:[^,]*;base64,([\s\S]*)$/i.exec(trimmed)
-    if (!match) {
-      throw new Error("CSC_LINK data URL must use a data:*;base64, payload")
-    }
-    return decodeBase64Payload("CSC_LINK", match[1])
-  }
-
-  return decodeBase64Payload("CSC_LINK", trimmed)
-}
-
-export function decodeRawBase64Secret(name: string, value: string): Buffer {
-  const trimmed = value.trim()
-  if (/^(data:|file:\/\/|https?:\/\/|~\/|\/|\.{1,2}\/)/i.test(trimmed)) {
-    throw new Error(
-      `${name} must be raw base64 file contents; paths, URLs and data URLs are not supported`,
-    )
-  }
-  return decodeBase64Payload(name, trimmed)
-}
-
 export function parseSecurityListKeychains(stdout: string): readonly string[] {
   return stdout
     .split(/\r?\n/)
@@ -373,33 +270,6 @@ export function parseSecurityListKeychains(stdout: string): readonly string[] {
         ? line.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\")
         : line,
     )
-}
-
-export async function readMacosSigningSessionManifest(
-  manifestPath: string,
-): Promise<MacosSigningSessionManifest | null> {
-  let contents: string
-  try {
-    contents = await readFile(manifestPath, "utf8")
-  } catch (error) {
-    if (isNodeErrorCode(error, "ENOENT")) {
-      return null
-    }
-    throw error
-  }
-
-  if (contents.trim().length === 0) {
-    return null
-  }
-
-  try {
-    return normalizeSessionManifest(JSON.parse(contents))
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      return null
-    }
-    throw error
-  }
 }
 
 async function discoverDeveloperIdIdentity(
@@ -442,200 +312,6 @@ function parseDeveloperIdIdentities(
     .filter((identity) => identity.name.startsWith("Developer ID Application:"))
 }
 
-function readMacosSigningInputs(env: ProcessEnvironment): MacosSigningInputs {
-  return {
-    cscLink: readRequiredEnv(env, "CSC_LINK"),
-    cscKeyPassword: readRequiredEnv(env, "CSC_KEY_PASSWORD"),
-    appleApiKeyBase64: readRequiredEnv(env, "APPLE_API_KEY_BASE64"),
-    appleApiKeyId: readRequiredEnv(env, "APPLE_API_KEY_ID"),
-    appleApiIssuer: readRequiredEnv(env, "APPLE_API_ISSUER"),
-  }
-}
-
-function readRequiredEnv(env: ProcessEnvironment, name: string): string {
-  const value = env[name]
-  if (!value || value.trim().length === 0) {
-    throw new Error(`Missing required environment input: ${name}`)
-  }
-  return value
-}
-
-function decodeBase64Payload(name: string, value: string): Buffer {
-  const normalized = value.replace(/\s+/g, "")
-  if (normalized.length === 0) {
-    throw new Error(`${name} is empty`)
-  }
-  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(normalized)) {
-    throw new Error(`${name} is not valid base64`)
-  }
-  if (normalized.length % 4 === 1) {
-    throw new Error(`${name} is not valid base64`)
-  }
-
-  const padded = normalized.padEnd(
-    normalized.length + ((4 - (normalized.length % 4)) % 4),
-    "=",
-  )
-  const decoded = Buffer.from(padded, "base64")
-  if (decoded.length === 0) {
-    throw new Error(`${name} did not decode to any bytes`)
-  }
-
-  const canonical = decoded.toString("base64").replace(/=+$/u, "")
-  const provided = normalized.replace(/=+$/u, "")
-  if (canonical !== provided) {
-    throw new Error(`${name} is not valid base64`)
-  }
-
-  return decoded
-}
-
-async function defaultProcessRunner(
-  command: string,
-  args: readonly string[],
-): Promise<ProcessRunnerResult> {
-  return await new Promise((resolve, reject) => {
-    execFile(
-      command,
-      [...args],
-      { encoding: "utf8", maxBuffer: 1024 * 1024 * 10 },
-      (error, stdout, stderr) => {
-        if (error) {
-          reject(Object.assign(error, { stdout, stderr }))
-          return
-        }
-        resolve({ stdout: String(stdout), stderr: String(stderr) })
-      },
-    )
-  })
-}
-
-async function runCommand(
-  runner: ProcessRunner,
-  label: string,
-  command: string,
-  args: readonly string[],
-): Promise<ProcessRunnerResult> {
-  try {
-    return await runner(command, args)
-  } catch (error) {
-    throw new Error(`${label} failed: ${formatProcessFailure(error, args)}`)
-  }
-}
-
-function formatProcessFailure(error: unknown, args: readonly string[]): string {
-  if (error instanceof Error) {
-    const processError = error as Error & {
-      readonly code?: unknown
-      readonly signal?: unknown
-      readonly stderr?: unknown
-      readonly stdout?: unknown
-    }
-    const summary = formatProcessFailureSummary(processError, args)
-    const stderr =
-      typeof processError.stderr === "string"
-        ? redactSensitiveArguments(processError.stderr.trim(), args)
-        : ""
-    const stdout =
-      typeof processError.stdout === "string"
-        ? redactSensitiveArguments(processError.stdout.trim(), args)
-        : ""
-    return [summary, stderr, stdout].filter(Boolean).join("\n")
-  }
-  return redactSensitiveArguments(String(error), args)
-}
-
-function formatProcessFailureSummary(
-  error: Error & { readonly code?: unknown; readonly signal?: unknown },
-  args: readonly string[],
-): string {
-  const details = [
-    error.code === undefined ? "" : `exit code ${String(error.code)}`,
-    error.signal === undefined ? "" : `signal ${String(error.signal)}`,
-  ].filter(Boolean)
-
-  if ("cmd" in error || details.length > 0) {
-    return details.length > 0
-      ? `process failed (${details.join(", ")})`
-      : "process failed"
-  }
-
-  return redactSensitiveArguments(error.message, args)
-}
-
-function redactSensitiveArguments(
-  value: string,
-  args: readonly string[],
-): string {
-  let redacted = value
-  for (const secret of collectSensitiveArgumentValues(args)) {
-    redacted = redacted.replaceAll(secret, "[redacted]")
-  }
-  return redacted
-}
-
-function collectSensitiveArgumentValues(
-  args: readonly string[],
-): readonly string[] {
-  const secrets = new Set<string>()
-  for (let index = 0; index < args.length - 1; index += 1) {
-    const flag = args[index]
-    const secret = args[index + 1]
-    if (flag && secret && sensitiveArgumentFlags.has(flag)) {
-      secrets.add(secret)
-    }
-  }
-  return [...secrets].sort((left, right) => right.length - left.length)
-}
-
-function emptySessionManifest(): MacosSigningSessionManifest {
-  return {
-    version: manifestVersion,
-    resources: [],
-  }
-}
-
-async function appendSessionResource(
-  manifestPath: string,
-  resource: MacosSigningSessionResource,
-): Promise<void> {
-  await updateSessionManifest(manifestPath, (manifest) => ({
-    ...manifest,
-    resources: [...manifest.resources, resource],
-  }))
-}
-
-async function updateSessionManifest(
-  manifestPath: string,
-  update: (
-    manifest: MacosSigningSessionManifest,
-  ) => MacosSigningSessionManifest,
-): Promise<void> {
-  const current =
-    (await readMacosSigningSessionManifest(manifestPath)) ??
-    emptySessionManifest()
-  await writeSessionManifest(manifestPath, update(current))
-}
-
-async function writeSessionManifest(
-  manifestPath: string,
-  manifest: MacosSigningSessionManifest,
-): Promise<void> {
-  await mkdir(dirname(manifestPath), { recursive: true })
-  const temporaryPath = `${manifestPath}.${randomUUID()}.tmp`
-  try {
-    await writeFile(
-      temporaryPath,
-      `${JSON.stringify(manifest, null, 2)}\n`,
-      "utf8",
-    )
-    await rename(temporaryPath, manifestPath)
-  } catch (error) {
-    await rm(temporaryPath, { force: true })
-    throw error
-  }
-}
-
 async function attemptCleanup(
   cleanupErrors: unknown[],
   cleanup: () => Promise<unknown>,
@@ -645,86 +321,6 @@ async function attemptCleanup(
   } catch (error) {
     cleanupErrors.push(error)
   }
-}
-
-function normalizeSessionManifest(value: unknown): MacosSigningSessionManifest {
-  if (!isRecord(value)) {
-    return emptySessionManifest()
-  }
-
-  const resources = Array.isArray(value.resources)
-    ? value.resources.flatMap((resource) => {
-        const normalized = normalizeSessionResource(resource)
-        return normalized ? [normalized] : []
-      })
-    : []
-  const initialUserKeychains = Array.isArray(value.initialUserKeychains)
-    ? value.initialUserKeychains.filter(
-        (keychain): keychain is string => typeof keychain === "string",
-      )
-    : undefined
-  const outputs = normalizeOutputs(value.outputs)
-
-  return {
-    version: manifestVersion,
-    resources,
-    ...(initialUserKeychains ? { initialUserKeychains } : {}),
-    ...(outputs ? { outputs } : {}),
-  }
-}
-
-function normalizeSessionResource(
-  value: unknown,
-): MacosSigningSessionResource | null {
-  if (!isRecord(value) || typeof value.type !== "string") {
-    return null
-  }
-
-  if (
-    (value.type === "temporary-directory" ||
-      value.type === "certificate" ||
-      value.type === "apple-api-key" ||
-      value.type === "keychain") &&
-    typeof value.path === "string"
-  ) {
-    return {
-      type: value.type,
-      path: value.path,
-    }
-  }
-
-  if (
-    value.type === "notarytool-profile" &&
-    typeof value.keychainPath === "string" &&
-    typeof value.name === "string"
-  ) {
-    return {
-      type: "notarytool-profile",
-      keychainPath: value.keychainPath,
-      name: value.name,
-    }
-  }
-
-  return null
-}
-
-function normalizeOutputs(value: unknown): MacosSigningOutputs | undefined {
-  if (!isRecord(value) || !isMacosSigningOutputs(value)) {
-    return undefined
-  }
-
-  return value
-}
-
-function isMacosSigningOutputs(
-  value: Record<string, unknown>,
-): value is MacosSigningOutputs {
-  for (const key of githubActionOutputKeys) {
-    if (typeof value[key] !== "string") {
-      return false
-    }
-  }
-  return true
 }
 
 async function writeGithubActionsValues(
@@ -760,16 +356,4 @@ async function pathExists(path: string): Promise<boolean> {
     }
     throw error
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null
-}
-
-function isNodeErrorCode(error: unknown, code: string): boolean {
-  return (
-    error instanceof Error &&
-    "code" in error &&
-    (error as NodeJS.ErrnoException).code === code
-  )
 }
