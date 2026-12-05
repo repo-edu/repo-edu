@@ -125,6 +125,10 @@ one result per turn, a background task or subagent wakes the session for a furth
 subagent is pending the assistant process defers the results and flushes them at exit behind an
 empty result of no turns. The phase's response comes from the last completed turn.
 
+A result that Claude marks as an error fails the phase. The failure names the result's subtype,
+stop reason, terminal reason and API error ahead of its text. Claude copies a structured answer
+into that text when the turn ends without prose, so the text alone can read as the answer.
+
 **Structured results.** Every phase uses Zod to
 send a JSON Schema and validate the result. Claude and Gemini take it inline through
 `--json-schema`. Codex takes it through `--output-schema`, which points at a file that lives

@@ -46,6 +46,33 @@ const modelUsage = z.record(
   }),
 )
 
+/**
+ * The fields of a result that say why Claude marked it as an error, each with
+ * the words the failure prints. The result's text can be the session's own
+ * answer, so the failure names these first.
+ */
+const causeFields = [
+  ["subtype", "subtype"],
+  ["stop_reason", "stop reason"],
+  ["terminal_reason", "terminal reason"],
+  ["api_error_status", "API error status"],
+  ["api_error", "API error"],
+] as const
+
+function errorResult(
+  record: Record<string, unknown>,
+  text: string | undefined,
+): string {
+  const cause = causeFields.flatMap(([field, label]) => {
+    const value = record[field]
+    return typeof value === "string" || typeof value === "number"
+      ? [`${label} ${value}`]
+      : []
+  })
+  const opening = `Claude marked the turn's result as an error (${cause.join(", ")})`
+  return text ? `${opening}: ${text}` : opening
+}
+
 export function decodeClaude(record: unknown): AssistantEvent[] {
   const event = eventSchema.parse(record)
   // Subagent messages cannot supply the parent turn's completion or measurements.
@@ -157,7 +184,7 @@ export function decodeClaude(record: unknown): AssistantEvent[] {
         .parse(event)
       if (result.is_error)
         throw new Error(
-          result.result || result.errors?.join("; ") || result.subtype,
+          errorResult(event, result.result || result.errors?.join("; ")),
         )
       if (result.num_turns === 0) return []
       if (result.result === undefined && result.structured_output === undefined)
