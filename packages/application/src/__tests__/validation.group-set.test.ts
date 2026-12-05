@@ -64,7 +64,7 @@ function createLmsScenario(provider: "canvas" | "moodle" = "canvas") {
   )
 }
 
-describe("application group-set workflow helpers", () => {
+describe("application group-set LMS workflow helpers", () => {
   for (const provider of ["canvas", "moodle"] as const) {
     it(`stamps ${provider} connect and re-sync previews at fetch completion without changing the input`, async (context) => {
       const { course, settings } = createLmsScenario(provider)
@@ -371,7 +371,9 @@ describe("application group-set workflow helpers", () => {
       true,
     )
   })
+})
 
+describe("application group-set file workflow helpers", () => {
   it("previews group-set import and reimport from csv", async () => {
     const course = getCourseScenario({ tier: "small", preset: "shared-teams" })
     course.roster.students = [

@@ -370,10 +370,12 @@ describe("child-process containment", { skip: !supportsController }, () => {
       await assertMarkerStable(marker)
     })
   }
+})
 
-  it("exits the Windows launcher when control closes before target admission", {
-    skip: process.platform !== "win32",
-  }, async () => {
+describe("Windows launcher startup containment", {
+  skip: process.platform !== "win32",
+}, () => {
+  it("exits the Windows launcher when control closes before target admission", async () => {
     const evidence = await proveWindowsLauncherReadiness({
       executablePath: process.execPath,
       launcherEntryPath: windowsLauncherEntryPath,
@@ -387,9 +389,7 @@ describe("child-process containment", { skip: !supportsController }, () => {
     assert.equal(evidence.exitCode, 0)
   })
 
-  it("assigns the Windows launcher before changing descendant work starts", {
-    skip: process.platform !== "win32",
-  }, async () => {
+  it("assigns the Windows launcher before changing descendant work starts", async () => {
     const marker = await markerPath("windows-assignment.txt")
     const run = await runWindowsChildLifetimeTarget(
       {
@@ -415,9 +415,7 @@ describe("child-process containment", { skip: !supportsController }, () => {
     await assertMarkerStable(marker)
   })
 
-  it("keeps caller cancellation distinct while Windows readiness is pending", {
-    skip: process.platform !== "win32",
-  }, async (context) => {
+  it("keeps caller cancellation distinct while Windows readiness is pending", async (context) => {
     const marker = await markerPath("caller-cancelled-readiness.txt")
     const restoreLauncherEnvironment = configureWindowsLauncherStall(
       "readiness",
@@ -464,9 +462,7 @@ describe("child-process containment", { skip: !supportsController }, () => {
     }
   })
 
-  it("directs caller cancellation at the Windows group while target start is pending", {
-    skip: process.platform !== "win32",
-  }, async (context) => {
+  it("directs caller cancellation at the Windows group while target start is pending", async (context) => {
     const marker = await markerPath("caller-cancelled-target-start.txt")
     const restoreLauncherEnvironment = configureWindowsLauncherStall(
       "target-start",
@@ -523,9 +519,7 @@ describe("child-process containment", { skip: !supportsController }, () => {
       expected: "unknown",
     },
   ] as const) {
-    it(`stops Windows startup while ${pendingPhase.mode} is pending`, {
-      skip: process.platform !== "win32",
-    }, async (context) => {
+    it(`stops Windows startup while ${pendingPhase.mode} is pending`, async (context) => {
       const marker = await markerPath(`${pendingPhase.mode}.txt`)
       const restoreLauncherEnvironment = configureWindowsLauncherStall(
         pendingPhase.mode,
