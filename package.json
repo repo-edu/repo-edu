@@ -1,7 +1,7 @@
 {
     "name": "repo-edu",
     "private": true,
-    "packageManager": "pnpm@12.23.0",
+    "packageManager": "pnpm@12.26.0",
     "scripts": {
         "// ---- dev & build ----": "",
         "dev": "pnpm --filter @repo-edu/desktop run dev",
@@ -74,7 +74,7 @@
         "bun": "^1.4.2",
         "globby": "^16.1.1",
         "husky": "9.1.7",
-        "rumdl": "0.3.7",
+        "rumdl": "0.3.10",
         "tsx": "^4.21.0",
         "typescript": "npm:@typescript/typescript6@6.0.2"
     }

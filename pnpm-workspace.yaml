@@ -4,8 +4,8 @@ packages:
   - tools/*
 
 catalog:
-  "@openai/codex-sdk": 0.172.0
-  koffi: 3.3.8
+  "@openai/codex-sdk": 0.173.0
+  koffi: 3.4.0
   write-file-atomic: 8.0.0
 
 # Sandboxed sessions run pnpm scripts without registry access. A stale
