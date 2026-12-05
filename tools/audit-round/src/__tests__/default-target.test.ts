@@ -1,123 +1,17 @@
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { type TestContext, test } from "node:test"
+import { test } from "node:test"
 import { InvalidArgumentError } from "commander"
-import type { PlanRoots } from "../context.js"
 import { selectTargets } from "../default-target.js"
 import type { LogCommit } from "../episode-log.js"
-import type { ImplementationRoundData } from "../round-data.js"
-import { roundDataFilename, writeRoundData } from "../round-data-files.js"
 import type { Repository } from "../subject.js"
 import { type AuditTarget, planningScope, planStem } from "../target.js"
-
-async function planRoots(
-  t: TestContext,
-): Promise<PlanRoots & { readonly roundRoot: string }> {
-  const planRoot = await mkdtemp(join(tmpdir(), "default-target-"))
-  t.after(() => rm(planRoot, { recursive: true, force: true }))
-  const root = join(planRoot, "active")
-  await mkdir(root)
-  const roundRoot = join(planRoot, "rounds")
-  await mkdir(roundRoot)
-  await writeFile(
-    join(root, "example.md"),
-    `# Plan
-
-## Implementation plan
-
-1. **First Repo Edu step.** Hosted in Repo Edu.
-2. **Second Repo Edu step.** Hosted in Repo Edu.
-3. **Plan step.** Hosted in the plan repo.
-
-### Execution and audits
-
-Audit ranges: 1-2, 3.
-`,
-  )
-  for (const name of ["one.md", "widened-widen.md"])
-    await writeFile(
-      join(root, name),
-      `# Plan
-
-## Implementation plan
-
-1. **Only step.** Hosted in Repo Edu.
-
-### Execution and audits
-
-Audit ranges: 1.
-`,
-    )
-  await writeFile(
-    join(root, "unstructured-widen.md"),
-    `# Plan
-
-The shape is still open, so no implementation steps exist yet.
-`,
-  )
-  await writeFile(
-    join(root, "malformed.md"),
-    `# Plan
-
-## Implementation plan
-
-1. **Title without a full stop** Hosted in Repo Edu.
-`,
-  )
-  await writeFile(
-    join(root, "bad-ranges.md"),
-    `# Plan
-
-## Implementation plan
-
-1. **First step.** Hosted in Repo Edu.
-2. **Second step.** Hosted in Repo Edu.
-
-### Execution and audits
-
-Audit ranges: 1, 3.
-`,
-  )
-  return { planRoot, activeRoot: root, roundRoot }
-}
-
-/** Each repository's commits are supplied oldest first and returned in Git order. */
-function logs(
-  ...commits: readonly [Repository, number, string][]
-): Record<Repository, LogCommit[]> {
-  const read = (repository: Repository) =>
-    commits
-      .filter(([owner]) => owner === repository)
-      .map(([, committedAt, subject], at) => ({
-        sha: `${repository}${at}`.padEnd(40, "0"),
-        committedAt: new Date(committedAt * 1000).toISOString(),
-        subject,
-        body: "",
-        files: [],
-        renames: [],
-      }))
-      .reverse()
-  return { plan: read("plan"), "repo-edu": read("repo-edu") }
-}
-
-const named = { plan: "example", scope: null }
-
-/** Every listed share has landed and both markers follow their hosted steps. */
-const implemented = logs(
-  ["plan", 1, "example/ready: ready"],
-  ["repo-edu", 2, "example/impl-1 obx feat(x): step"],
-  ["repo-edu", 3, "example/impl-2 obx feat(x): step"],
-  ["plan", 4, "example/impl-3 obx docs(audit): step"],
-  ["repo-edu", 5, "example/implemented obx: Repo Edu share"],
-  ["plan", 6, "example/implemented obx: plan share"],
-  [
-    "repo-edu",
-    7,
-    "example/impl-audit-2 ath growth-none c1 fix(x): newest unfinished record",
-  ],
-)
+import {
+  implemented,
+  logs,
+  named,
+  planRoots,
+} from "./default-target-fixture.js"
 
 test("the plan's history selects what its name or no target audits", async (t) => {
   const root = await planRoots(t)
@@ -214,102 +108,6 @@ test("a completed bare plan refuses malformed audit ranges", async (t) => {
     ),
     /Audit ranges leave a gap before step 3; expected step 2\./,
   )
-})
-
-/** One retained round on a range of the example plan, as the runner keeps it. */
-function rangeRound(
-  scope: "1-2" | "3" | "1-3",
-  round: number,
-  started: number,
-  status: ImplementationRoundData["status"],
-): ImplementationRoundData {
-  const target = {
-    "1-2": "example-impl-audit-01..02",
-    "3": "example-impl-audit-03..03",
-    "1-3": "example-impl-audit-01..03",
-  }[scope]
-  return {
-    target,
-    round,
-    tag: "obx",
-    started: new Date(started * 1000).toISOString(),
-    status,
-    settings: {
-      vetters: [
-        { assistant: "claude", model: "claude-opus-5", effort: "high" },
-      ],
-      fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
-    },
-    auditor: {
-      assistant: "codex",
-      model: "gpt-5.6-sol",
-      effort: "xhigh",
-      chosenBy: "settings",
-    },
-    phases: [],
-    commits: [],
-    findings: [],
-    judge: null,
-    scope,
-    judgedRepos: ["repo-edu"],
-  }
-}
-
-test("an implemented plan's name goes on at the range where its run stopped", async (t) => {
-  const root = await planRoots(t)
-  const data = join(
-    root.roundRoot,
-    roundDataFilename("example", "implementation"),
-  )
-  const claim = (target: string, round: number) =>
-    writeFile(
-      join(
-        root.roundRoot,
-        `${target}-${String(round).padStart(2, "0")}-0-claim.md`,
-      ),
-      "",
-    )
-  const keep = async (round: ImplementationRoundData) => {
-    await claim(round.target, round.round)
-    writeRoundData(data, round)
-  }
-  const scopes = (targets: readonly AuditTarget[]) =>
-    targets.map((target) =>
-      "scope" in target ? target.scope : target.roundKind,
-    )
-  const resolved = async () =>
-    scopes(await selectTargets(implemented, root, named))
-
-  await keep(rangeRound("1-2", 1, 10, "finished"))
-  assert.deepEqual(await resolved(), ["1-2", "3", "1-3"])
-  // A stopped round on a later range skips the ranges before it.
-  await keep(rangeRound("3", 1, 20, "failed"))
-  assert.deepEqual(await resolved(), ["3", "1-3"])
-  assert.deepEqual(scopes(await selectTargets(implemented, root, null)), [
-    "3",
-    "1-3",
-  ])
-  // A typed scope list runs as typed.
-  assert.deepEqual(
-    scopes(
-      await selectTargets(implemented, root, {
-        plan: "example",
-        scope: ["1-2", "3"],
-      }),
-    ),
-    ["1-2", "3"],
-  )
-  // Of several stopped ranges, the round that started last names the range.
-  await keep(rangeRound("1-2", 2, 30, "interrupted"))
-  assert.deepEqual(await resolved(), ["1-2", "3", "1-3"])
-  await keep(rangeRound("1-3", 1, 40, "awaiting-ruling"))
-  assert.deepEqual(await resolved(), ["1-3"])
-  // A killed round keeps its claim but no entry, so its range holds no stopped round.
-  await claim("example-impl-audit-01..03", 2)
-  assert.deepEqual(await resolved(), ["1-2", "3", "1-3"])
-  // Only a range's newest round counts.
-  await keep(rangeRound("1-2", 3, 50, "finished"))
-  assert.deepEqual(await resolved(), ["3", "1-3"])
 })
 
 test("named step scopes audit implementation in list order once a step has landed", async (t) => {
