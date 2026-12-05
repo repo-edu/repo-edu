@@ -7,7 +7,7 @@ import {
   analysisSourceKeyParts,
   analysisSourceScopeKey,
 } from "../analysis/analysis-query-keys.js"
-import { analysisSourceKeyFromSurface } from "../session/session-reducer.js"
+import { analysisSourceKeyFromSurface } from "../session/analysis-source-key.js"
 import { useAnalysisStore } from "../stores/analysis-store.js"
 import {
   makeBaseResult,

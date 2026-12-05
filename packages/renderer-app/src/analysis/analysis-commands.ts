@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useCallback, useMemo } from "react"
 import { useWorkflowClient } from "../contexts/workflow-client.js"
-import { analysisSourceKeyFromSurface } from "../session/session-reducer.js"
+import { analysisSourceKeyFromSurface } from "../session/analysis-source-key.js"
 import {
   bindSessionStart,
   type SessionStart,

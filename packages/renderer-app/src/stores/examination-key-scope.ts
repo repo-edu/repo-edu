@@ -1,5 +1,5 @@
 import { analysisSourceKeyScopeId } from "../components/tabs/examination/source.js"
-import type { AnalysisSourceKey } from "../session/session-reducer.js"
+import type { AnalysisSourceKey } from "../session/analysis-source-key.js"
 
 function scopedExaminationKeyParts(
   key: string,

@@ -3,6 +3,7 @@ import { getSpecByCode } from "@repo-edu/integrations-llm-catalog"
 import { useCallback, useEffect, useMemo } from "react"
 import { useRendererHost } from "../../../contexts/renderer-host.js"
 import { useWorkflowClient } from "../../../contexts/workflow-client.js"
+import { analysisSourceKeyFromSurface } from "../../../session/analysis-source-key.js"
 import {
   selectActiveSurface,
   selectOperationIsAdmitted,
@@ -12,7 +13,6 @@ import {
   useSessionControllerSelector,
 } from "../../../session/session-controller-context.js"
 import type { SessionOperationScope } from "../../../session/session-operations.js"
-import { analysisSourceKeyFromSurface } from "../../../session/session-reducer.js"
 import {
   bindSessionStart,
   type SessionStart,

@@ -11,7 +11,7 @@ import {
   buildSourceSessionKey,
   type SourceIdentity,
 } from "../components/tabs/examination/source.js"
-import type { AnalysisSourceKey } from "../session/session-reducer.js"
+import type { AnalysisSourceKey } from "../session/analysis-source-key.js"
 import { useExaminationStore } from "../stores/examination-store.js"
 import { clampQuestionCount } from "../stores/examination-store-helpers.js"
 import type {

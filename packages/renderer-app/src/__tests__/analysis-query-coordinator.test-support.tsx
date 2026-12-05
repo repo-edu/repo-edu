@@ -34,8 +34,8 @@ import { AnalysisSidebar } from "../components/tabs/analysis/AnalysisSidebar.js"
 import { BlameTab } from "../components/tabs/analysis/BlameTab.js"
 import { RendererHostProvider } from "../contexts/renderer-host.js"
 import { WorkflowClientProvider } from "../contexts/workflow-client.js"
+import { analysisSourceKeyFromSurface } from "../session/analysis-source-key.js"
 import { SessionControllerProvider } from "../session/session-controller-context.js"
-import { analysisSourceKeyFromSurface } from "../session/session-reducer.js"
 import { useAnalysisStore } from "../stores/analysis-store.js"
 import {
   makeCourse,

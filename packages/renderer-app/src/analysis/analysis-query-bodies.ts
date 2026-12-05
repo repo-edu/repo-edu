@@ -2,9 +2,9 @@ import type { AnalysisDiscoverReposResult } from "@repo-edu/application-contract
 import type { PersistedActiveSurface } from "@repo-edu/domain/active-surface"
 import type { QueryClient } from "@tanstack/react-query"
 import { nanoid } from "nanoid"
+import { analysisSourceKeyFromSurface } from "../session/analysis-source-key.js"
 import type { SessionOperationScope } from "../session/session-operations.js"
 import { scopedSessionQueryOptions } from "../session/session-query.js"
-import { analysisSourceKeyFromSurface } from "../session/session-reducer.js"
 import { useAnalysisStore } from "../stores/analysis-store.js"
 import {
   analysisQueryKeys,

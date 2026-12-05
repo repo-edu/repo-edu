@@ -8,7 +8,7 @@ import {
   canonicalizeExaminationExcerpts,
 } from "@repo-edu/application-contract"
 import type { LlmEffort } from "@repo-edu/integrations-llm-contract"
-import type { AnalysisSourceKey } from "../../../session/session-reducer.js"
+import type { AnalysisSourceKey } from "../../../session/analysis-source-key.js"
 
 export type SourceSubject = {
   id: string

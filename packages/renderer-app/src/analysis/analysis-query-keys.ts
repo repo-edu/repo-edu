@@ -3,7 +3,7 @@ import type {
   AnalysisConfig,
   AnalysisRosterContext,
 } from "@repo-edu/domain/analysis"
-import type { AnalysisSourceKey } from "../session/session-reducer.js"
+import type { AnalysisSourceKey } from "../session/analysis-source-key.js"
 
 export type AnalysisSourceKeyParts =
   | readonly ["none"]

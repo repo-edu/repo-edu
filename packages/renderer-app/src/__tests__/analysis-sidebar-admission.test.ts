@@ -9,9 +9,9 @@ import {
   analysisSourceKeyParts,
   analysisSourceScopeKey,
 } from "../analysis/analysis-query-keys.js"
+import { analysisSourceKeyFromSurface } from "../session/analysis-source-key.js"
 import { sessionCancellationControl } from "../session/session-controller-context.js"
 import type { SessionOperationReservation } from "../session/session-operations.js"
-import { analysisSourceKeyFromSurface } from "../session/session-reducer.js"
 import { useAnalysisStore } from "../stores/analysis-store.js"
 import { useCourseStore } from "../stores/course-store.js"
 import { useToastStore } from "../stores/toast-store.js"

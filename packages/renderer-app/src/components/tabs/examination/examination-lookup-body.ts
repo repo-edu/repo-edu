@@ -6,8 +6,8 @@ import type {
   ExaminationPrepareSubmissionSourceInput,
 } from "@repo-edu/application-contract"
 import { serializeExaminationArchiveStorageKey } from "@repo-edu/application-contract"
+import type { analysisSourceKeyFromSurface } from "../../../session/analysis-source-key.js"
 import type { SessionOperationScope } from "../../../session/session-operations.js"
-import type { analysisSourceKeyFromSurface } from "../../../session/session-reducer.js"
 import { useExaminationStore } from "../../../stores/examination-store.js"
 import type { useToastStore } from "../../../stores/toast-store.js"
 import {
