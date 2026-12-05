@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
 import { describe, it } from "node:test"
 import { LlmError } from "@repo-edu/integrations-llm-contract"
-import { findClaudeCliExecutable } from "../cli-runner"
+import { findClaudeCliExecutable } from "../cli-executable"
 import { ioError } from "./cli-runner-test-helpers"
 
 const executableFileStat = {
