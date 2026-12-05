@@ -1,16 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import {
-  decideSeries,
-  openingAuditor,
-  type SeriesCommit,
-  type SeriesEvidence,
-} from "../judge.js"
+import { decideSeries, openingAuditor } from "../judge.js"
 import type {
   ImplementationRoundData,
   PlanningRoundData,
   RoundData,
 } from "../round-data.js"
+import type { SeriesCommit, SeriesEvidence } from "../series-evidence.js"
 import type { Auditor } from "../settings.js"
 
 const selection = { model: "fixture-model", effort: "low" }

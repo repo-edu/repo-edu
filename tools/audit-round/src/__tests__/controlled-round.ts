@@ -3,7 +3,6 @@ import { join } from "node:path"
 import type { CleanInput } from "../clean.js"
 import type { WatchEvidenceInput } from "../episode.js"
 import type { GlanceDecision, GlanceInput, WatchGrade } from "../glance.js"
-import type { SeriesEvidence } from "../judge.js"
 import type { LifecycleCommit } from "../lifecycle.js"
 import type {
   PhaseInput,
@@ -30,6 +29,7 @@ import type {
 } from "../round-dependencies.js"
 import type { RulingInput } from "../ruling-wait.js"
 import type { Assistant } from "../selection.js"
+import type { SeriesEvidence } from "../series-evidence.js"
 import type { CommitGroup } from "../target.js"
 import { releases, testSettings } from "./configured-runner.js"
 import { testSetup } from "./helpers.js"

@@ -51,7 +51,7 @@ import {
   implementationIdentity,
   implementationRun,
 } from "./implement-output.js"
-import { auditorText, openingAuditor, readSeriesEvidence } from "./judge.js"
+import { auditorText, openingAuditor } from "./judge.js"
 import {
   activeRoundData,
   archiveRoundData,
@@ -130,6 +130,7 @@ import {
   listedSeat,
   noOverride,
 } from "./selection.js"
+import { readSeriesEvidence } from "./series-evidence.js"
 import { type Auditor, type RoundSettings, readSettings } from "./settings.js"
 import {
   namesSavedDesign,

@@ -1,13 +1,7 @@
 import { dirname } from "node:path"
 import type { ExecutionContext } from "./context.js"
 import { readLog } from "./episode-log.js"
-import {
-  auditorText,
-  decideSeries,
-  planSeriesEvidence,
-  retainedRoundCommitTimes,
-  type SeriesEvidence,
-} from "./judge.js"
+import { auditorText, decideSeries } from "./judge.js"
 import type { RoundData, SeriesDecision } from "./round-data.js"
 import {
   type RetainedPlanRoundData,
@@ -15,6 +9,11 @@ import {
   readAllPlanRoundData,
 } from "./round-data-files.js"
 import { seriesArchiveRoot } from "./round-paths.js"
+import {
+  planSeriesEvidence,
+  retainedRoundCommitTimes,
+  type SeriesEvidence,
+} from "./series-evidence.js"
 import type { Auditor } from "./settings.js"
 
 const baselineBefore = "2026-11-08T18:53:13Z"

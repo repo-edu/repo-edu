@@ -3,12 +3,12 @@ import type { PlanRoots } from "./context.js"
 import type { WatchEvidence, WatchEvidenceInput } from "./episode.js"
 import type { ClosedRoundFiles } from "./evidence.js"
 import type { GlanceDecision, GlanceInput, WatchGrade } from "./glance.js"
-import type { SeriesEvidence, SeriesEvidenceInput } from "./judge.js"
 import type { LifecycleCommit } from "./lifecycle.js"
 import type { PhaseInput, PhaseResult, RoundPhase } from "./phase.js"
 import type { PlanStep } from "./plan-steps.js"
 import type { LandedCommit, RoundAccount } from "./round-data.js"
 import type { RulingInput, RulingQuestion } from "./ruling-wait.js"
+import type { SeriesEvidence, SeriesEvidenceInput } from "./series-evidence.js"
 import type { AuditTarget } from "./target.js"
 
 /**
