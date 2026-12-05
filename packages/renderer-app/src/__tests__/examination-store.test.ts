@@ -47,10 +47,6 @@ const submissionIdentity = {
 
 const sourceSessionKey = buildSourceSessionKey(identity)
 
-beforeEach(() => {
-  useExaminationStore.getState().reset()
-})
-
 function entry(status: ExaminationEntry["status"]): ExaminationEntry {
   return {
     status,
@@ -116,6 +112,10 @@ function archiveStorageKey(
 }
 
 describe("examination store", () => {
+  beforeEach(() => {
+    useExaminationStore.getState().reset()
+  })
+
   it("clamps preferences to the shared question-count bounds", () => {
     assert.equal(
       clampQuestionCount(EXAMINATION_QUESTION_COUNT_MIN - 1),
@@ -409,6 +409,12 @@ describe("examination store", () => {
       entryKey: "session-2",
     })
     assert.equal(session?.pendingGenerationRequestId, current.requestId)
+  })
+})
+
+describe("examination store source invalidation", () => {
+  beforeEach(() => {
+    useExaminationStore.getState().reset()
   })
 
   it("aborts lookup and summary sidecars during repository invalidation", () => {

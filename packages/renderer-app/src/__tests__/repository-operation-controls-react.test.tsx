@@ -1,204 +1,52 @@
 import assert from "node:assert/strict"
 import { it } from "node:test"
-import type { WorkflowClient, WorkflowId } from "@repo-edu/application-contract"
-import type { PersistedAppCredentials } from "@repo-edu/domain/settings"
-import type { RendererHost } from "@repo-edu/renderer-host-contract"
-import { QueryClientProvider } from "@tanstack/react-query"
-import { Window } from "happy-dom"
 import React from "react"
-import { createRendererQueryClient } from "../analysis/analysis-query-client.js"
-import { CloneAllRepositoriesPanel } from "../components/tabs/groups-assignments/GroupSetGroupsTable/CloneAllRepositoriesPanel.js"
-import type { RepoOperations } from "../components/tabs/groups-assignments/GroupSetGroupsTable/repository-operation-fields.js"
-import { useCloneAllRepositories } from "../components/tabs/groups-assignments/GroupSetGroupsTable/use-clone-all-repositories.js"
-import { RendererHostProvider } from "../contexts/renderer-host.js"
-import { WorkflowClientProvider } from "../contexts/workflow-client.js"
-import { selectCredentials } from "../session/selectors.js"
 import {
-  SessionControllerProvider,
-  useSessionController,
-} from "../session/session-controller-context.js"
+  flush,
+  mountCloneAll,
+  typingPause,
+} from "./repository-operation-controls.test-support.js"
 import {
   deferred,
-  makeSettings,
-  resetStores,
-  startController,
   testSessionStart,
 } from "./session-controller.test-support.js"
-
-type CloneAllView = ReturnType<typeof useCloneAllRepositories>
-
-function Panel({ onValue }: { onValue: (value: CloneAllView) => void }) {
-  onValue(
-    useCloneAllRepositories({
-      activeConnectionId: "git",
-      organization: "org",
-      initialTargetDirectory: "/repos",
-    }),
-  )
-  return null
-}
-
-function Controls({ initialNamespace }: { initialNamespace: string }) {
-  const controller = useSessionController()
-  const [organization, setOrganization] = React.useState<string | null>(
-    initialNamespace,
-  )
-  const gitConnections = selectCredentials(
-    controller.getSnapshot(),
-  ).gitConnections
-  return (
-    <CloneAllRepositoriesPanel
-      groupSetId="test"
-      operations={
-        {
-          activeGitConnection: gitConnections[0],
-          activeGitConnectionId: "git",
-          gitConnections: [gitConnections[0]],
-          organization,
-          setOrganization: (next) => {
-            controller.operations.change(() => setOrganization(next))
-          },
-          cloneTargetDirectory: "/repos",
-        } as RepoOperations
-      }
-    />
-  )
-}
-
-const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
-const typingPause = () =>
-  new Promise<void>((resolve) => setTimeout(resolve, 400))
 
 it("lists only on Search and clones only matching results", {
   timeout: 5000,
 }, async (t) => {
-  resetStores()
-  const window = new Window()
-  const globals = {
-    window,
-    document: window.document,
-    Element: window.Element,
-    getComputedStyle: window.getComputedStyle.bind(window),
-    IS_REACT_ACT_ENVIRONMENT: true,
-  }
-  const descriptors = Object.getOwnPropertyDescriptors(globalThis)
-  for (const [key, value] of Object.entries(globals))
-    Object.defineProperty(globalThis, key, {
-      configurable: true,
-      writable: true,
-      value,
-    })
-  const { createRoot } = await import("react-dom/client")
   const release = deferred<void>()
   const exportRelease = deferred<void>()
-  const cloneRelease = deferred<void>()
   const pending = deferred<void>()
-  const filters: unknown[] = []
-  const namespaces: string[] = []
-  const archived: boolean[] = []
-  const cloneInputs: unknown[] = []
-  const listingCredentials: PersistedAppCredentials[] = []
   const first = {
     repositories: [{ name: "old", identifier: "old", archived: false }],
   }
   const second = {
     repositories: [{ name: "new", identifier: "new", archived: false }],
   }
-  const controller = startController({
-    workflowClient: {
-      async run(id: WorkflowId, input: unknown) {
-        if (id === "settings.loadApp")
-          return makeSettings({
-            activeGitConnectionId: "git",
-            gitConnections: [
-              {
-                id: "git",
-                provider: "github",
-                baseUrl: "https://github.com",
-                token: "example-token",
-              },
-            ],
-          })
-        if (id === "settings.saveCredentials") return undefined
-        if (id === "repo.listNamespace") {
-          listingCredentials.push(
-            (input as { credentials: PersistedAppCredentials }).credentials,
-          )
-          namespaces.push((input as { namespace: string }).namespace)
-          filters.push((input as { filter?: string }).filter)
-          archived.push((input as { includeArchived: boolean }).includeArchived)
-          if (filters.length === 2) {
-            pending.resolve()
-            await release.promise
-          }
-          return filters.length === 1 ? first : second
-        }
-        if (id === "repo.bulkClone") {
-          cloneInputs.push(input)
-          await cloneRelease.promise
-          return {
-            repositoriesPlanned: 1,
-            repositoriesCloned: 1,
-            repositoriesFailed: 0,
-            recordedRepositories: {},
-            completedAt: "2026-09-12T00:00:00Z",
-          }
-        }
-        assert.fail(id)
-      },
-    } as WorkflowClient,
-  })
-  await controller.waitForIdle()
-  const client = createRendererQueryClient()
-  let value: CloneAllView | undefined
-  const onValue = (next: CloneAllView) => {
-    value = next
-  }
-  // Happy DOM implements the DOM the renderer expects, so the container is
-  // typed as the DOM element it stands in for.
-  const container = window.document.createElement(
-    "div",
-  ) as unknown as HTMLElement
-  window.document.body.appendChild(container as never)
-  const root = createRoot(container)
-  const render = (
-    open: boolean,
-    showControls = false,
-    initialNamespace = "org",
-  ) =>
-    root.render(
-      <SessionControllerProvider controller={controller}>
-        <WorkflowClientProvider value={controller.operations}>
-          <RendererHostProvider value={{} as RendererHost}>
-            <QueryClientProvider client={client}>
-              {open ? (
-                showControls ? (
-                  <Controls initialNamespace={initialNamespace} />
-                ) : (
-                  <Panel onValue={onValue} />
-                )
-              ) : null}
-            </QueryClientProvider>
-          </RendererHostProvider>
-        </WorkflowClientProvider>
-      </SessionControllerProvider>,
-    )
-  t.after(async () => {
+  // Registered before the mount, so the held calls end before its teardown.
+  t.after(() => {
     release.resolve()
     exportRelease.resolve()
-    cloneRelease.resolve()
-    await React.act(async () => root.unmount())
-    controller.dispose()
-    client.clear()
-    await window.happyDOM.close()
-    for (const key of Object.keys(globals)) {
-      const descriptor = descriptors[key]
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
-      else Reflect.deleteProperty(globalThis, key)
+  })
+  const {
+    window,
+    controller,
+    client,
+    filters,
+    cloneInputs,
+    listingCredentials,
+    showHook,
+    hide,
+    read,
+  } = await mountCloneAll(t, async (call) => {
+    if (call === 2) {
+      pending.resolve()
+      await release.promise
     }
+    return call === 1 ? first : second
   })
   await React.act(async () => {
-    render(true)
+    showHook()
     await flush()
   })
   await React.act(async () => {
@@ -206,25 +54,24 @@ it("lists only on Search and clones only matching results", {
     await flush()
   })
   assert.deepEqual(filters, [])
-  assert.ok(value)
-  assert.equal(value.listResult, null)
-  assert.equal(value.canClone, false)
+  assert.equal(read().listResult, null)
+  assert.equal(read().canClone, false)
   await React.act(async () => {
-    value?.setFilter("draft")
+    read().setFilter("draft")
     await flush()
   })
   await React.act(async () => {
-    value?.setFilter("")
-    value?.setIncludeArchived(true)
+    read().setFilter("")
+    read().setIncludeArchived(true)
     await flush()
   })
   await React.act(async () => {
-    value?.setIncludeArchived(false)
+    read().setIncludeArchived(false)
     await flush()
   })
   assert.deepEqual(filters, [])
   await React.act(async () => {
-    value?.search()
+    read().search()
     await flush()
   })
   await React.act(async () => {
@@ -232,8 +79,8 @@ it("lists only on Search and clones only matching results", {
     await flush()
   })
   assert.deepEqual(filters, [undefined])
-  assert.deepEqual(value.listResult, first)
-  assert.equal(value.canClone, true)
+  assert.deepEqual(read().listResult, first)
+  assert.equal(read().canClone, true)
 
   const listingCalls = filters.length
   await React.act(async () => {
@@ -259,7 +106,7 @@ it("lists only on Search and clones only matching results", {
     })
     await flush()
   })
-  assert.equal(value.canClone, true)
+  assert.equal(read().canClone, true)
   await React.act(flush)
   await React.act(async () => {
     await controller.waitForIdle()
@@ -267,21 +114,21 @@ it("lists only on Search and clones only matching results", {
   })
   assert.equal(filters.length, listingCalls)
   await React.act(async () => {
-    value?.setFilter("new")
+    read().setFilter("new")
     await flush()
   })
-  assert.equal(value.canClone, false)
-  assert.equal(value.listResult, null)
-  value.handleBulkClone()
+  assert.equal(read().canClone, false)
+  assert.equal(read().listResult, null)
+  read().handleBulkClone()
   assert.deepEqual(cloneInputs, [])
   await React.act(async () => {
-    value?.setFilter("")
+    read().setFilter("")
     await flush()
   })
-  assert.equal(value.canClone, true)
+  assert.equal(read().canClone, true)
   assert.equal(filters.length, listingCalls)
   await React.act(async () => {
-    value?.setFilter("new")
+    read().setFilter("new")
     await flush()
   })
   await React.act(async () => {
@@ -289,14 +136,14 @@ it("lists only on Search and clones only matching results", {
   })
   assert.equal(filters.length, listingCalls)
   await React.act(async () => {
-    value?.search()
+    read().search()
     await flush()
   })
   await pending.promise
-  assert.equal(value.canStartQueries, false)
-  assert.equal(value.canClone, false)
-  assert.equal(value.listResult, null)
-  value.handleBulkClone()
+  assert.equal(read().canStartQueries, false)
+  assert.equal(read().canClone, false)
+  assert.equal(read().listResult, null)
+  read().handleBulkClone()
   assert.deepEqual(cloneInputs, [])
   assert.equal(client.isFetching(), 1)
   await React.act(async () => {
@@ -305,15 +152,15 @@ it("lists only on Search and clones only matching results", {
     await flush()
   })
   assert.deepEqual(filters, [undefined, "new"])
-  assert.equal(value.canStartQueries, true)
+  assert.equal(read().canStartQueries, true)
   await React.act(flush)
   assert.deepEqual(filters, [undefined, "new"])
   await React.act(async () => {
-    render(false)
+    hide()
     await flush()
   })
   await React.act(async () => {
-    render(true)
+    showHook()
     await flush()
   })
   await React.act(async () => {
@@ -324,10 +171,10 @@ it("lists only on Search and clones only matching results", {
     await flush()
   })
   assert.deepEqual(filters, [undefined, "new"])
-  assert.equal(value.listResult, null)
-  assert.equal(value.canClone, false)
+  assert.equal(read().listResult, null)
+  assert.equal(read().canClone, false)
   await React.act(async () => {
-    value?.search()
+    read().search()
     await flush()
   })
   await React.act(async () => {
@@ -335,8 +182,8 @@ it("lists only on Search and clones only matching results", {
     await flush()
   })
   assert.deepEqual(filters, [undefined, "new", undefined])
-  assert.deepEqual(value.listResult, second)
-  assert.equal(value.canClone, true)
+  assert.deepEqual(read().listResult, second)
+  assert.equal(read().canClone, true)
   let exporting: Promise<void> | undefined
   await React.act(async () => {
     exporting = controller.operations.execute(
@@ -346,16 +193,16 @@ it("lists only on Search and clones only matching results", {
     )
     await flush()
   })
-  assert.equal(value.canStartQueries, false)
-  assert.deepEqual(value.listResult, second)
+  assert.equal(read().canStartQueries, false)
+  assert.deepEqual(read().listResult, second)
   await React.act(async () => {
     exportRelease.resolve()
     await exporting
     await controller.waitForIdle()
     await flush()
   })
-  assert.equal(value.canClone, true)
-  assert.equal(value.canStartQueries, true)
+  assert.equal(read().canClone, true)
+  assert.equal(read().canStartQueries, true)
   assert.equal(filters.length, 3, "export completion must not list again")
 
   await t.test(
@@ -375,19 +222,18 @@ it("lists only on Search and clones only matching results", {
         await controller.waitForIdle()
         await flush()
       })
-      assert.ok(value)
       assert.equal(filters.length, callsBeforeCredentialChange)
-      assert.equal(value.canStartQueries, true)
-      assert.equal(value.canClone, false)
-      assert.equal(value.listResult, null)
-      value.handleBulkClone()
+      assert.equal(read().canStartQueries, true)
+      assert.equal(read().canClone, false)
+      assert.equal(read().listResult, null)
+      read().handleBulkClone()
       assert.deepEqual(cloneInputs, [])
       assert.equal(
         window.document.querySelector("[data-session-input-frozen]"),
         null,
       )
       await React.act(async () => {
-        value?.search()
+        read().search()
         await flush()
       })
       await React.act(async () => {
@@ -399,12 +245,30 @@ it("lists only on Search and clones only matching results", {
         listingCredentials.at(-1)?.gitConnections[0].token,
         "updated-example-token",
       )
-      assert.equal(value.canClone, true)
+      assert.equal(read().canClone, true)
     },
   )
+})
 
+it("the controls list only on Search or Enter and are disabled during a clone", {
+  timeout: 5000,
+}, async (t) => {
+  const listing = {
+    repositories: [{ name: "new", identifier: "new", archived: false }],
+  }
+  const {
+    window,
+    container,
+    controller,
+    filters,
+    namespaces,
+    archived,
+    cloneRelease,
+    showControls,
+    hide,
+  } = await mountCloneAll(t, async () => listing)
   await React.act(async () => {
-    render(true, true)
+    showControls()
     await flush()
   })
   await React.act(flush)
@@ -593,11 +457,11 @@ it("lists only on Search and clones only matching results", {
   )
 
   await React.act(async () => {
-    render(false)
+    hide()
     await flush()
   })
   await React.act(async () => {
-    render(true, true, "")
+    showControls("")
     await flush()
   })
   const emptyNamespace = container.querySelector<HTMLInputElement>(
