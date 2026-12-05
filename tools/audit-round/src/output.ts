@@ -39,10 +39,10 @@ import type {
 import { writeRoundData } from "./round-data-files.js"
 import { documentTag } from "./round-paths.js"
 import type { RoundResult } from "./round-setup.js"
+import { rulingCommandsText } from "./ruling-dialog.js"
 import {
   type RulingInput,
   rulingAnswerText,
-  rulingCommandsText,
   type WaitingRuling,
   waitingRulingText,
 } from "./ruling-wait.js"

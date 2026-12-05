@@ -5,14 +5,16 @@ import { mkdir, stat } from "node:fs/promises"
 import { dirname } from "node:path"
 import { test } from "node:test"
 import {
-  answerFormText,
   listenForRuling,
-  type RulingQuestion,
   rulingSocketPath,
   sendRulingAnswer,
+  waitingRun,
+} from "../ruling-socket.js"
+import {
+  answerFormText,
+  type RulingQuestion,
   type WaitingRuling,
   waitingRulingText,
-  waitingRun,
 } from "../ruling-wait.js"
 import { shortCacheRoot as cacheRoot, socketRequirement } from "./helpers.js"
 

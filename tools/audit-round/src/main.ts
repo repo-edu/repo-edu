@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import { stopSignals } from "./assistant-process.js"
 import { runCommand } from "./command.js"
 import { createPager } from "./pager.js"
-import { macRulingDialog } from "./ruling-wait.js"
+import { macRulingDialog } from "./ruling-dialog.js"
 import { createTerminal } from "./terminal.js"
 
 // An unattended run must outlive the display's sleep on battery too, and

@@ -109,16 +109,17 @@ import {
   targetLabel,
 } from "./round-paths.js"
 import type { RoundResult } from "./round-setup.js"
+import { type RulingDialog, rulingDialogText } from "./ruling-dialog.js"
+import {
+  listenForRuling,
+  sendRulingAnswer,
+  waitingRun,
+} from "./ruling-socket.js"
 import {
   answerFormText,
-  listenForRuling,
-  type RulingDialog,
   type RulingInput,
-  rulingDialogText,
-  sendRulingAnswer,
   type WaitingRuling,
   waitingRulingText,
-  waitingRun,
 } from "./ruling-wait.js"
 import { RunClock } from "./run-clock.js"
 import { claimRound } from "./run-files.js"

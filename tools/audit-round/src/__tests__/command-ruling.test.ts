@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
-import type { RulingDialog } from "../ruling-wait.js"
+import type { RulingDialog } from "../ruling-dialog.js"
 import { runCommand } from "./configured-runner.js"
 import {
   shortCacheRoot as cacheRoot,
