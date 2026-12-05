@@ -71,7 +71,10 @@ test("split run next takes the asked count, ends early when none remain and star
 
   // Omitted count takes one file and leaves the rest due.
   assert.equal(await command(["run", "next"]), 0, f.errors.join("\n"))
-  assert.equal(f.visible.at(-1), `1. fine — ${first}\nFirst is fine.`)
+  assert.equal(
+    f.visible.at(-1),
+    `1. fine — ${first}\nFirst is fine.\n\n1 file taken: 1 fine.`,
+  )
   assert.deepEqual(Object.keys(await readSplitRecords(f.evidenceRoot)), [first])
   // Each split's title gives the file's number and how many the call can take.
   const titled = (title: string) =>
@@ -86,7 +89,7 @@ test("split run next takes the asked count, ends early when none remain and star
   assert.equal(f.visible.at(-2), "No more source files are due.")
   assert.equal(
     f.visible.at(-1),
-    `1. fine — ${second}\nSecond is fine.\n\n2. fine — ${third}\nThird is fine.`,
+    `1. fine — ${second}\nSecond is fine.\n\n2. fine — ${third}\nThird is fine.\n\n2 files taken: 2 fine.`,
   )
   // The total is the 2 files the list holds, not the 5 the call asked for.
   titled(`Split of ${second} (file 1 of 2)`)
@@ -193,9 +196,9 @@ test("split run next continues after skipped, made, fine and blocked without rep
   })
   assert.equal(exit, 0, f.errors.join("\n"))
 
-  // One numbered entry per file, with a blank line between entries.
+  // One numbered entry per file and then the tally, with a blank line between.
   const summary = (f.visible.at(-1) ?? "").split("\n\n")
-  assert.equal(summary.length, 5)
+  assert.equal(summary.length, 6)
   assert.match(
     summary[0],
     /^1\. skipped — packages\/demo\/src\/f1-skipped\.ts\nFiles the split would write have uncommitted changes:/,
@@ -216,6 +219,11 @@ test("split run next continues after skipped, made, fine and blocked without rep
   assert.equal(
     summary[4],
     `5. fine — ${lastFile}\nF5 holds one responsibility.`,
+  )
+  // The tally counts the results in the order of `split -h`, not as taken.
+  assert.equal(
+    summary[5],
+    "5 files taken: 1 made, 2 fine, 1 blocked, 1 skipped.",
   )
 
   // Every judged file (and made's target) is recorded; the skipped file is not.
@@ -287,7 +295,7 @@ test("split run next stops after checks-failed and after a failed session", asyn
   const log = join(splitFolder(f.evidenceRoot, first), "call-01-run.log")
   assert.equal(
     f.visible.at(-1),
-    `1. checks-failed — ${first}\npnpm check failed. Output: ${log}`,
+    `1. checks-failed — ${first}\npnpm check failed. Output: ${log}\n\n1 file taken: 1 checks-failed.`,
   )
   assert.match(await readFile(log, "utf8"), /^type error\nmore details$/m)
   assert.equal(
@@ -319,6 +327,7 @@ test("split run next stops after checks-failed and after a failed session", asyn
 
   const failedExit = await command(["run", "next", "2"])
   assert.equal(failedExit, 1)
+  // No file ended before the failure, so no entry or tally follows its lines.
   assert.equal(
     f.visible.at(-1),
     `Split session failed: Designer stopped.\nSession: failed-designer\nRerun: pnpm audit-round split run ${second}`,
@@ -328,4 +337,51 @@ test("split run next stops after checks-failed and after a failed session", asyn
   const afterFailure = await readSplitRecords(f.evidenceRoot)
   assert.equal(second in afterFailure, false)
   assert.equal(third in afterFailure, false)
+})
+
+test("split run next ends with the entries and tally of the files before a failed session", async (t) => {
+  const first = "packages/demo/src/first.ts"
+  const second = "packages/demo/src/second.ts"
+  const third = "packages/demo/src/third.ts"
+  const { f, command } = await splitNextFixture(
+    t,
+    {
+      [first]: linesOf(10),
+      [second]: linesOf(8),
+      [third]: linesOf(6),
+    },
+    { lineFloor: 3, growthBound: 3 },
+  )
+  await f.configure({
+    phases: {
+      ...f.phases,
+      design: {
+        streams: [
+          await phaseStream(
+            "claude",
+            completed(noSplitDesign("fine", "First is fine.")),
+            "design-first",
+          ),
+          await phaseStream(
+            "claude",
+            { status: "failed", reason: "Designer stopped.", result: null },
+            "failed-designer",
+          ),
+        ],
+      },
+    },
+  })
+
+  assert.equal(await command(["run", "next", "3"]), 1)
+  assert.equal(
+    f.visible.at(-2),
+    `Split session failed: Designer stopped.\nSession: failed-designer\nRerun: pnpm audit-round split run ${second}`,
+  )
+  // The failed file has no entry, and the tally counts it among the files taken.
+  assert.equal(
+    f.visible.at(-1),
+    `1. fine — ${first}\nFirst is fine.\n\n2 files taken: 1 fine, 1 session failed.`,
+  )
+  // The call stopped before third, and only the file that ended is recorded.
+  assert.deepEqual(Object.keys(await readSplitRecords(f.evidenceRoot)), [first])
 })

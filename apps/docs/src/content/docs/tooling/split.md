@@ -41,8 +41,8 @@ takes the file off the due list, so the next call with `next` takes the followin
 `split run next [n]` takes up to `n` due files one after the other. Every taken file counts towards
 `n`, whatever its result. The call moves on after `made`, `fine`, `blocked` and `skipped` (never
 taking a file a second time in the same call), and stops after `checks-failed`, a failed
-session or running out of due files. Unless a session failed, it ends with one numbered entry per
-file taken: its result and path, then its message. Like `split run <source>`, it always makes fresh
+session or running out of due files. It ends with one numbered entry per file that reached a
+result: its result and path, then its message. Like `split run <source>`, it always makes fresh
 designs even when saved designs exist; use `split apply` to carry out a saved design.
 
 Each file's opening line gives its number in the call:
@@ -53,6 +53,17 @@ Split of packages/domain/src/roster.ts (file 2 of 5)
 
 The line repeats above each later phase of that file. The second number is `n`, or the number of
 due files when fewer are due. The entries at the end use the same numbers.
+
+After the entries, the last line counts the files the call took by result:
+
+```text
+5 files taken: 1 made, 2 fine, 1 blocked, 1 skipped.
+```
+
+The line leaves out a result that no file had. When a session fails, that split's failure lines
+and rerun command come first. The entries of the files before it follow, and the last line counts
+the failed file as `1 session failed`. When the first file's session fails, the failure lines
+stand alone.
 
 Run one `split run next` call at a time. Two calls at once take the same due files and repeat each
 other's work.

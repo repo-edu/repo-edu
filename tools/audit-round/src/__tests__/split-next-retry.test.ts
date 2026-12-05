@@ -121,7 +121,7 @@ test("next-retry takes the files whose record says blocked or checks-failed, big
   assert.equal(f.visible.at(-2), "No more source files wait for a retry.")
   assert.equal(
     f.visible.at(-1),
-    `1. blocked — ${big}\nStill blocked.\n\n2. fine — ${small}\nSmall is fine.`,
+    `1. blocked — ${big}\nStill blocked.\n\n2. fine — ${small}\nSmall is fine.\n\n2 files taken: 1 fine, 1 blocked.`,
   )
   const records = await readSplitRecords(f.evidenceRoot)
   assert.deepEqual(records[big], {
@@ -149,7 +149,10 @@ test("next-retry takes the files whose record says blocked or checks-failed, big
     f.visible.at(-2),
     "No more source files are due.\n1 source file waits for a retry: split print next-retry",
   )
-  assert.equal(f.visible.at(-1), `1. fine — ${unrecorded}\nUnrecorded is fine.`)
+  assert.equal(
+    f.visible.at(-1),
+    `1. fine — ${unrecorded}\nUnrecorded is fine.\n\n1 file taken: 1 fine.`,
+  )
 
   // A design names the biggest waiting file and leaves it waiting. The run
   // saved its design 1, so this one is design 2.

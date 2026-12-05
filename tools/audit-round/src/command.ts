@@ -142,7 +142,7 @@ import {
   withRetryNotice,
 } from "./split-due.js"
 import { splitStage } from "./split-output.js"
-import type { SplitResultWord } from "./split-result.js"
+import { splitRunSummary, type TakenSplit } from "./split-result.js"
 import { prepareAssistants, resolveCacheRoot } from "./startup.js"
 import { parseSubject } from "./subject.js"
 import {
@@ -682,14 +682,9 @@ export async function runCommand(
         // A skipped file stays due and a file that fails again still waits
         // for a retry, so the call leaves out every file it has taken.
         const takenPaths = new Set<string>()
-        const taken: {
-          readonly source: string
-          readonly result: SplitResultWord
-          readonly message: string
-        }[] = []
+        const taken: TakenSplit[] = []
         let releases: Record<Assistant, ModelReleases> | undefined
-        let stoppedAfterChecksFailed: string | null = null
-        let exhausted = false
+        let sessionFailed = false
         while (taken.length < invocation.count) {
           runtime.signal?.throwIfAborted()
           const files = await listSplitFiles(
@@ -700,7 +695,7 @@ export async function runCommand(
           )
           const [next] = files
           if (next === undefined) {
-            exhausted = true
+            await report(taken.length === 0 ? texts.empty : texts.exhausted)
             break
           }
           if (releases === undefined) {
@@ -724,37 +719,26 @@ export async function runCommand(
             },
             options.split,
           )
-          if (stage.status === "failed") return 1
+          // The split has printed its failure lines, so the call ends here.
+          if (stage.status === "failed") {
+            sessionFailed = true
+            break
+          }
           if (stage.status !== "result")
             throw new Error(`Unexpected split run outcome: ${stage.status}`)
-          const { result, message } = stage.result
-          taken.push({ source: next.path, result, message })
+          taken.push({ source: next.path, ...stage.result })
           takenPaths.add(next.path)
-          if (result === "checks-failed") {
-            stoppedAfterChecksFailed = next.path
+          if (stage.result.result === "checks-failed") {
+            options.terminal.write(
+              `Stopped after checks failed on ${next.path}.`,
+            )
             break
           }
         }
-        if (taken.length === 0) {
-          await report(texts.empty)
-          return 0
-        }
-        if (stoppedAfterChecksFailed !== null)
-          options.terminal.write(
-            `Stopped after checks failed on ${stoppedAfterChecksFailed}.`,
-          )
-        else if (exhausted && taken.length < invocation.count)
-          await report(texts.exhausted)
-        // One numbered entry per file: its result and path, then its message.
-        options.terminal.write(
-          taken
-            .map(
-              ({ source, result, message }, index) =>
-                `${index + 1}. ${result} — ${source}\n${message}`,
-            )
-            .join("\n\n"),
-        )
-        return 0
+        // A call whose first file failed has nothing to add to those lines.
+        if (taken.length > 0)
+          options.terminal.write(splitRunSummary(taken, sessionFailed))
+        return sessionFailed ? 1 : 0
       }
       let call: SplitCall
       // A call with a selector names no file, so its rerun names the file it took.

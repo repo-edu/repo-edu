@@ -382,9 +382,10 @@ Changes code and commits when moves pass checks.`,
     text: `Take the n biggest due files one by one (default 1), or with
 next-retry the n biggest files that wait for a retry, and run the whole
 split on each. Changes code and commits as splits succeed. Takes no file
-twice. Stops on checks-failed or a failed session. Ends with one line
-per file taken, or with that split's failure lines after a failed
-session.`,
+twice. Stops on checks-failed or a failed session. Ends with one entry
+per file that reached a result and a line that counts the files taken
+by result. After a failed session, both follow that split's failure
+lines.`,
   },
   {
     name: "design",

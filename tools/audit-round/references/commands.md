@@ -324,9 +324,15 @@ then sit in the archive beside a plan that never closed.
    `Split of <source> (file 2 of 5)`. The title opens the split and repeats above each later phase,
    so a long call shows how far it is. The total is `n`, or the number of files the list holds when
    that is smaller, because the call ends when the list runs out. The call ends with one numbered
-   entry per file taken, giving its result and path and then its message, or with the failed
-   split's own lines on a session failure. The entries use the same numbers as the titles. Run one
-   such call at a time: two calls at once take the same files and repeat each other's work.
+   entry per file that reached a result, giving its result and path and then its message. The
+   entries use the same numbers as the titles. A last line then counts the files taken by result,
+   as `5 files taken: 1 made, 2 fine, 1 blocked, 1 skipped.` It names the results in the order of
+   `split -h` and leaves out a result no file had, so a long call shows its outcome without a
+   count by hand. A failed session prints the failed split's own lines first, so the rerun command
+   stands above the entries. Its file has no entry, because those lines already say how it ended,
+   and the last line counts it as `1 session failed`. When the first file's session fails, the call
+   ends with the failure lines alone, since a count of one would only repeat them. Run one such
+   call at a time: two calls at once take the same files and repeat each other's work.
 3. `split design (<source> | next | next-retry)` runs the designers side by side and saves their
    designs in designer order. The source path, hash and line count come from one snapshot. The call
    prints the design paths and the pick command, then ends as `designs-saved`.
