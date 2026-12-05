@@ -4,15 +4,7 @@ import { parseShortCode } from "@repo-edu/integrations-llm-catalog"
 import type { LlmUsage } from "@repo-edu/integrations-llm-contract"
 import type { SweepOpts } from "./cli"
 import { FIXTURES_DIR, PLAN_BASENAME } from "./constants"
-import {
-  FIXTURE_SWEEP_FILE,
-  loadSweepFile,
-  materializeSettings,
-  readSettings,
-  type Settings,
-  type SweepPhase,
-  writeSettings,
-} from "./defaults"
+import { readSettings, type Settings } from "./defaults"
 import {
   activeCapError,
   archivePlanIntoDir,
@@ -36,12 +28,19 @@ import { fail, formatSeconds, progress } from "./log"
 import type { PlanNameOpts, RepoNameOpts } from "./naming"
 import type { Plan, PlanMeta } from "./plan-md"
 import type { Project } from "./project-md"
+import { writeSettings } from "./settings-render"
 import { readState } from "./state"
 import {
   bucketLabel,
   type CappedBucket,
   recordCapFromError,
 } from "./sweep-buckets"
+import {
+  FIXTURE_SWEEP_FILE,
+  loadSweepFile,
+  materializeSettings,
+  type SweepPhase,
+} from "./sweep-file"
 
 interface EntryPlan {
   plan: Plan

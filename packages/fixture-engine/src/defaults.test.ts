@@ -4,17 +4,16 @@ import { tmpdir } from "node:os"
 import { resolve } from "node:path"
 import { afterEach, beforeEach, describe, test } from "node:test"
 import { setFixtureRuntimeRoots } from "./constants.js"
+import { HARDCODED_SETTINGS, type Settings } from "./defaults.js"
+import { FixtureError } from "./log.js"
 import {
   EVALUATE_PHASE_KEYS,
-  HARDCODED_SETTINGS,
   loadSweepFile,
   materializeSettings,
   PLAN_PHASE_KEYS,
   REPO_PHASE_KEYS,
-  type Settings,
   writeSweep,
-} from "./defaults.js"
-import { FixtureError } from "./log.js"
+} from "./sweep-file.js"
 
 let workDir: string
 function stageSweep(name: string, body: object | string): string {

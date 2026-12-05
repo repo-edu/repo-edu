@@ -30,7 +30,6 @@ import {
   HARDCODED_SETTINGS,
   SETTINGS,
   type Settings,
-  writeSettings,
 } from "./defaults"
 import { resolveProjectFromPlan } from "./evaluate"
 import {
@@ -70,6 +69,7 @@ import {
 } from "./project-md"
 import { type ReviewSummaryOpts, writeReview } from "./review"
 import { sampleKindSequence } from "./sampler"
+import { writeSettings } from "./settings-render"
 import { writeState } from "./state"
 import { type CappedBucket, findCappedBucket } from "./sweep-buckets"
 

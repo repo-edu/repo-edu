@@ -12,11 +12,8 @@ import type {
 import { FIXTURES_DIR } from "./constants"
 import {
   FIXTURE_SETTINGS_FILE,
-  FIXTURE_SWEEP_FILE,
   HARDCODED_SETTINGS,
   readSettings,
-  writeSettings,
-  writeSweep,
 } from "./defaults"
 import { findRepoDirs, runEvaluate } from "./evaluate"
 import {
@@ -47,7 +44,9 @@ import { emit, fail, formatSeconds, progress } from "./log"
 import type { PlanNameOpts, RepoNameOpts } from "./naming"
 import type { Project } from "./project-md"
 import { projectToMarkdown } from "./project-md"
+import { writeSettings } from "./settings-render"
 import { FIXTURE_STATE_FILE, readState, writeState } from "./state"
+import { FIXTURE_SWEEP_FILE, writeSweep } from "./sweep-file"
 
 async function archiveGeneratedPlan(
   project: Project,

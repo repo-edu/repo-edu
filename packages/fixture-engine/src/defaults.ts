@@ -1,7 +1,6 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import {
-  COMMENTS_FREE_TIER,
   DEFAULT_CODER_INTERACTION,
   DEFAULT_COMMENTS,
   DEFAULT_COMPLEXITY,
@@ -28,17 +27,12 @@ import {
   SETTINGS_BASENAME,
   STYLES,
   type Style,
-  SWEEP_BASENAME,
 } from "./constants"
 import { fail } from "./log"
 
 export function FIXTURE_SETTINGS_FILE(): string {
   return resolve(FIXTURES_DIR(), SETTINGS_BASENAME)
 }
-export function FIXTURE_SWEEP_FILE(): string {
-  return resolve(FIXTURES_DIR(), SWEEP_BASENAME)
-}
-
 export interface Settings {
   mp: string
   mc: string
@@ -87,7 +81,7 @@ const NUMERIC_SPECS: Record<
   refactors: { min: MIN_REFACTORS, max: Number.MAX_SAFE_INTEGER },
 }
 
-const KNOWN_KEYS = new Set<keyof Settings>([
+export const KNOWN_KEYS = new Set<keyof Settings>([
   "mp",
   "mc",
   "mr",
@@ -138,7 +132,7 @@ function parseJsonc(text: string): unknown {
   return JSON.parse(stripped)
 }
 
-function validateValue<K extends keyof Settings>(
+export function validateValue<K extends keyof Settings>(
   ref: string,
   key: K,
   v: unknown,
@@ -173,7 +167,7 @@ function validateValue<K extends keyof Settings>(
   return v as Settings[K]
 }
 
-function readJsoncObject(path: string): Record<string, unknown> {
+export function readJsoncObject(path: string): Record<string, unknown> {
   let raw: unknown
   try {
     raw = parseJsonc(readFileSync(path, "utf8"))
@@ -208,112 +202,6 @@ function parseSettingsFile(path: string): Partial<Settings> {
   return out
 }
 
-export const PLAN_PHASE_KEYS = new Set<keyof Settings>([
-  "mp",
-  "complexity",
-  "coderInteraction",
-  "style",
-  "students",
-  "rounds",
-  "reviews",
-  "refactors",
-])
-
-export const REPO_PHASE_KEYS = new Set<keyof Settings>(["mc", "mr", "comments"])
-
-export const EVALUATE_PHASE_KEYS = new Set<keyof Settings>(["me"])
-
-export type SweepPhase = "plan" | "repo"
-
-export interface SweepFile {
-  sweptKeys: (keyof Settings)[]
-  variants: Partial<Settings>[]
-  phase: SweepPhase
-  baseSettings: Settings
-}
-
-export function loadSweepFile(path: string): SweepFile {
-  if (!existsSync(path)) fail(`sweep file not found: ${path}`)
-  const obj = readJsoncObject(path)
-  const arrayKeys = (Object.keys(obj) as (keyof Settings)[]).filter((k) =>
-    Array.isArray(obj[k]),
-  )
-  if (arrayKeys.length === 0) {
-    fail(
-      `${path}: sweep file must have at least one list-valued key; found none`,
-    )
-  }
-  for (const key of arrayKeys) {
-    if (EVALUATE_PHASE_KEYS.has(key)) {
-      fail(
-        `${path}: cannot sweep on "${key}" — evaluate-phase keys are not part of plan/repo runs`,
-      )
-    }
-    const list = obj[key] as unknown[]
-    if (list.length === 0) {
-      fail(`${path}: list for "${key}" must be non-empty`)
-    }
-  }
-  const lengths = arrayKeys.map((k) => (obj[k] as unknown[]).length)
-  const first = lengths[0]
-  if (lengths.some((l) => l !== first)) {
-    const detail = arrayKeys.map((k, i) => `${k}=${lengths[i]}`).join(", ")
-    fail(
-      `${path}: all list-valued keys must have the same length; got ${detail}`,
-    )
-  }
-  const validatedLists = new Map<keyof Settings, Settings[keyof Settings][]>()
-  for (const key of arrayKeys) {
-    const validated = (obj[key] as unknown[]).map((v, i) =>
-      validateValue(`${path}[${key}][${i}]`, key, v),
-    )
-    validatedLists.set(key, validated)
-  }
-  const variants: Partial<Settings>[] = []
-  for (let i = 0; i < first; i++) {
-    const variant: Partial<Settings> = {}
-    for (const key of arrayKeys) {
-      ;(variant as Record<string, unknown>)[key] = validatedLists.get(key)?.[i]
-    }
-    variants.push(variant)
-  }
-  const overrides: Partial<Settings> = {}
-  for (const key of KNOWN_KEYS) {
-    if (arrayKeys.includes(key)) continue
-    const v = obj[key]
-    if (v === undefined) continue
-    if (Array.isArray(v)) continue // unreachable, guarded above
-    ;(overrides as Record<string, unknown>)[key] = validateValue(path, key, v)
-  }
-  const baseSettings: Settings = { ...SETTINGS(), ...overrides }
-  const phase: SweepPhase = arrayKeys.some((k) => PLAN_PHASE_KEYS.has(k))
-    ? "plan"
-    : "repo"
-  if (
-    phase === "repo" &&
-    baseSettings.reviews + baseSettings.refactors > baseSettings.rounds
-  ) {
-    fail(
-      `${path}: reviews + refactors (${baseSettings.reviews} + ${baseSettings.refactors}) must be ≤ rounds (${baseSettings.rounds})`,
-    )
-  }
-  return { sweptKeys: arrayKeys, variants, phase, baseSettings }
-}
-
-export function materializeSettings(
-  base: Settings,
-  overrides: Partial<Settings>,
-  ref: string,
-): Settings {
-  const next: Settings = { ...base, ...overrides }
-  if (next.reviews + next.refactors > next.rounds) {
-    fail(
-      `${ref}: reviews + refactors (${next.reviews} + ${next.refactors}) must be ≤ rounds (${next.rounds})`,
-    )
-  }
-  return next
-}
-
 // Lazy so importing this module does not trigger a runtime-roots read.
 // Tests that exercise pure helpers (parsers, materializers) can import the
 // module without configuring fixture roots; CLI entry points call
@@ -336,179 +224,6 @@ function mergeSettings(file: Partial<Settings>): Settings {
     merged.mp = defaultPlannerCodeForComplexity(merged.complexity)
   }
   return merged
-}
-
-export const SETTINGS_COMMENT_COL = 28
-
-type SettingItem =
-  | {
-      kind: "row"
-      key: keyof Settings
-      value: (s: Settings) => string
-      comment: string
-      cont?: string[]
-    }
-  | { kind: "header"; text: string }
-
-const SETTING_ITEMS: SettingItem[] = [
-  {
-    kind: "row",
-    key: "mp",
-    value: (s) => `"${s.mp}"`,
-    comment: "project and planner model CODE; omit to track",
-    cont: [`complexity (c1-c2 → "31", c3-c4 → "33")`],
-  },
-  {
-    kind: "row",
-    key: "mc",
-    value: (s) => `"${s.mc}"`,
-    comment: "coder (build round) model CODE",
-  },
-  {
-    kind: "row",
-    key: "mr",
-    value: (s) => `"${s.mr}"`,
-    comment: "reviewer (review round) model CODE",
-  },
-  {
-    kind: "row",
-    key: "me",
-    value: (s) => `"${s.me}"`,
-    comment: "evaluator model CODE",
-  },
-  { kind: "header", text: "fixture project" },
-  {
-    kind: "row",
-    key: "complexity",
-    value: (s) => String(s.complexity),
-    comment: `integer ${MIN_COMPLEXITY}-${MAX_COMPLEXITY}, project tier`,
-  },
-  { kind: "header", text: "fixture plan" },
-  {
-    kind: "row",
-    key: "coderInteraction",
-    value: (s) => String(s.coderInteraction),
-    comment: `integer ${MIN_CODER_INTERACTION}-${MAX_CODER_INTERACTION}, cross-module author mixing`,
-  },
-  {
-    kind: "row",
-    key: "style",
-    value: (s) => `"${s.style}"`,
-    comment: `one of: ${STYLES.slice(0, 3).join(" | ")} |`,
-    cont: [
-      `        ${STYLES.slice(3, 6).join(" | ")} |`,
-      `        ${STYLES.slice(6).join(" | ")}`,
-    ],
-  },
-  {
-    kind: "row",
-    key: "students",
-    value: (s) => String(s.students),
-    comment: `integer ${MIN_STUDENTS}-${MAX_STUDENTS}, team size`,
-  },
-  {
-    kind: "row",
-    key: "rounds",
-    value: (s) => String(s.rounds),
-    comment: "integer ≥1, build-commit count",
-  },
-  {
-    kind: "row",
-    key: "reviews",
-    value: (s) => String(s.reviews),
-    comment: `integer ${MIN_REVIEWS}..rounds, review-commit count`,
-  },
-  {
-    kind: "row",
-    key: "refactors",
-    value: (s) => String(s.refactors),
-    comment: `integer ${MIN_REFACTORS}..rounds, refactor-commit count`,
-    cont: ["(reviews + refactors must be ≤ rounds)"],
-  },
-  { kind: "header", text: "fixture repo" },
-  {
-    kind: "row",
-    key: "comments",
-    value: (s) => String(s.comments),
-    comment: `integer ${MIN_COMMENTS}-${MAX_COMMENTS}, ${COMMENTS_FREE_TIER}=leave to coder`,
-  },
-]
-
-function row(prefix: string, comment: string): string {
-  const pad = Math.max(1, SETTINGS_COMMENT_COL - prefix.length)
-  return `${prefix}${" ".repeat(pad)}// ${comment}`
-}
-
-function continuation(comment: string): string {
-  return `${" ".repeat(SETTINGS_COMMENT_COL)}// ${comment}`
-}
-
-export function settingsRowsForHelp(s: Settings): string[] {
-  const lastRowIdx = SETTING_ITEMS.reduce(
-    (acc, item, i) => (item.kind === "row" ? i : acc),
-    -1,
-  )
-  const lines: string[] = []
-  for (let i = 0; i < SETTING_ITEMS.length; i++) {
-    const item = SETTING_ITEMS[i]
-    if (item.kind === "header") {
-      lines.push("")
-      lines.push(`    // ${item.text}`)
-      continue
-    }
-    const isLast = i === lastRowIdx
-    const prefix = `    "${item.key}": ${item.value(s)}${isLast ? "" : ","}`
-    lines.push(row(prefix, item.comment))
-    if (item.cont) for (const c of item.cont) lines.push(continuation(c))
-  }
-  return lines
-}
-
-export const SETTINGS_PREAMBLE = [
-  "Holds the resolved values from the most recent run; supplies CLI",
-  "defaults for the next run (CLI flags override file values). A frozen",
-  "copy is also written into each plan folder. All keys optional;",
-  "unknown keys or out-of-range values fail fast.",
-]
-
-export function settingsToJsonc(s: Settings): string {
-  const lines = SETTINGS_PREAMBLE.map((l) => `// ${l}`)
-  lines.push("", "{", ...settingsRowsForHelp(s), "}", "")
-  return lines.join("\n")
-}
-
-export function writeSettings(dir: string, settings: Settings): void {
-  writeFileSync(resolve(dir, SETTINGS_BASENAME), settingsToJsonc(settings))
-}
-
-export const SWEEP_PREAMBLE = [
-  "Sweep file — overrides .fixture-settings.jsonc for `fixture sweep`.",
-  "One or more keys may hold an array; lists are zipped index-wise into",
-  "variants and must therefore share the same length. Any non-array key",
-  "is a scalar override applied to every variant (or absent, in which",
-  "case it falls back to .fixture-settings.jsonc).",
-  "",
-  "Plan-phase keys (mp, complexity, coderInteraction, style, students,",
-  "rounds, reviews, refactors): --from=<project>; iterates plan+repo per",
-  "variant (N plan dirs, one repo each).",
-  "Repo-phase keys (mc, mr, comments): --from=<project> plans once and",
-  "iterates repos, or --from=<plan> reuses an existing plan and skips",
-  "planning. A sweep mixing plan-phase and repo-phase keys is treated",
-  "as plan-phase (re-plans for every variant).",
-  "Evaluate-phase keys (me) cannot be swept.",
-]
-
-const DEFAULT_SWEEP_BODY = [
-  "{",
-  `    "style": ["incremental", "vertical-slice"]`,
-  "}",
-  "",
-]
-
-export function writeSweep(dir: string): void {
-  const lines = SWEEP_PREAMBLE.map((l) => (l.length === 0 ? "//" : `// ${l}`))
-  lines.push("", ...DEFAULT_SWEEP_BODY)
-  writeFileSync(resolve(dir, SWEEP_BASENAME), lines.join("\n"))
 }
 
 export function readSettings(dir: string): Settings {

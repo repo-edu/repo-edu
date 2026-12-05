@@ -11,7 +11,8 @@ import {
   MIN_REVIEWS,
   MIN_STUDENTS,
 } from "./constants"
-import { SETTINGS, SETTINGS_PREAMBLE, settingsRowsForHelp } from "./defaults"
+import { SETTINGS } from "./defaults"
+import { SETTINGS_PREAMBLE, settingsRowsForHelp } from "./settings-render"
 
 export type Subcommand =
   | "init"
