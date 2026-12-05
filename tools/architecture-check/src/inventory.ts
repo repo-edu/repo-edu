@@ -10,6 +10,8 @@ const DEPENDENCY_SEGMENT_PATTERN = /(^|\/)node_modules\//
 const VENDORED_RUNTIME_PATTERN =
   /^tools\/release\/src\/license-gate\/runtime-notices\//
 
+const TEST_SOURCE_PATTERN = /(^|\/)__tests__\/|\.test\.tsx?$/
+
 export type SourceInventory = {
   readonly files: readonly string[]
   readonly fileSet: ReadonlySet<string>
@@ -25,6 +27,10 @@ export function isSourceInventoryPath(filePath: string): boolean {
     !DEPENDENCY_SEGMENT_PATTERN.test(filePath) &&
     !VENDORED_RUNTIME_PATTERN.test(filePath)
   )
+}
+
+export function isTestSourcePath(filePath: string): boolean {
+  return TEST_SOURCE_PATTERN.test(filePath)
 }
 
 export function readSourceInventory(

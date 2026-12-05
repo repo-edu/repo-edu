@@ -134,6 +134,12 @@ memory and never written to disk. It shows four things.
    its files as package-relative paths. This is the only per-file detail in the
    view; everything else stays at area level.
 
+`pnpm area-view --no-tests` leaves test code out of every number and list on
+the page, and the header says so. Test code means files under `__tests__/`,
+`*.test.ts` and `*.test.tsx` files, and the whole `integration-tests` and
+`test-fixtures` packages. A partition that holds only test code then shows zero
+files.
+
 The matrix omits partitions that no cover marks, since those rows would be empty
 (see the completeness asymmetry above). It reports declared membership: it shows
 what the model says, it does not prove a cover includes every file in its

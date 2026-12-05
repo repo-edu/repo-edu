@@ -2,9 +2,7 @@ import {
   type DependencyGraph,
   isRuntimeDependencyEdge,
 } from "./dependency-cruiser-runner.js"
-import type { SourceInventory } from "./inventory.js"
-
-const TEST_SOURCE_PATTERN = /(^|\/)__tests__\/|\.test\.tsx?$/
+import { isTestSourcePath, type SourceInventory } from "./inventory.js"
 
 export type RuntimeTestSourceImport = {
   readonly from: string
@@ -57,5 +55,5 @@ export function collectRuntimeSourceClosure(
 }
 
 export function isProductionSource(file: string): boolean {
-  return !TEST_SOURCE_PATTERN.test(file)
+  return !isTestSourcePath(file)
 }

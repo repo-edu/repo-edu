@@ -39,7 +39,9 @@ ${areaOverviewStyles}
       <div>
         <h1>repo-edu area overview</h1>
       </div>
-      <div class="meta">Generated ${escapeHtml(formatDate(report.generatedAt))}</div>
+      <div class="meta">Generated ${escapeHtml(formatDate(report.generatedAt))}${
+        report.structure.includesTests ? "" : " · test code left out"
+      }</div>
     </header>
     <div class="banner">
       ${renderClaim("Worktree inventory", report.freshness.status, report.freshness.text)}

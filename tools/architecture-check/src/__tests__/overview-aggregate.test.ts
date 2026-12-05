@@ -31,6 +31,72 @@ describe("overview structure aggregate", () => {
     )
   })
 
+  it("leaves test code out of every count when asked", () => {
+    const model = compileAreaModel(
+      parseAreaModel({
+        schemaVersion: 1,
+        areas: [
+          {
+            id: "area-a",
+            name: "Area A",
+            kind: "partition",
+            members: [{ type: "pattern", path: "^packages/a/src/" }],
+          },
+          {
+            id: "area-fixtures",
+            name: "Fixtures",
+            kind: "partition",
+            members: [
+              { type: "pattern", path: "^packages/test-fixtures/src/" },
+            ],
+          },
+          {
+            id: "cover-shared",
+            name: "Shared",
+            kind: "cover",
+            members: [{ type: "pattern", path: "^packages/a/src/" }],
+          },
+        ],
+      }),
+    )
+    const files = [
+      "packages/a/src/__tests__/one.test.ts",
+      "packages/a/src/one.ts",
+      "packages/a/src/two.test.tsx",
+      "packages/test-fixtures/src/index.ts",
+    ]
+    const inventory = {
+      files,
+      fileSet: new Set(files),
+      worktreePaths: files,
+    }
+    const aggregate = createAreaStructureAggregate({
+      root: "/repo",
+      model,
+      inventory,
+      reconciliation: reconcileAreaModel(model, inventory),
+      countLines: () => 10,
+      includeTests: false,
+    })
+
+    assert.equal(aggregate.includesTests, false)
+    assert.equal(aggregate.inventoryFileCount, 1)
+    assert.equal(aggregate.assignedFileCount, 1)
+    assert.equal(aggregate.totalLines, 10)
+    assert.deepEqual(
+      aggregate.partitions.map((partition) => [partition.id, partition.files]),
+      [
+        ["area-a", 1],
+        ["area-fixtures", 0],
+      ],
+    )
+    assert.deepEqual(
+      [...aggregate.filesByPartition],
+      [["area-a", ["packages/a/src/one.ts"]]],
+    )
+    assert.equal(aggregate.covers[0]?.totalFiles, 1)
+  })
+
   it("counts cover membership by owning partition", () => {
     const model = compileAreaModel(
       parseAreaModel({
@@ -86,6 +152,7 @@ describe("overview structure aggregate", () => {
       inventory,
       reconciliation: reconcileAreaModel(model, inventory),
       countLines: () => 10,
+      includeTests: true,
     })
 
     assert.equal(aggregate.totalLines, 40)

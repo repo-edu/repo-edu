@@ -16,6 +16,17 @@ describe("overview HTML rendering", () => {
     assert.doesNotMatch(html, /Cover & Runtime/)
   })
 
+  it("says when test code is left out", () => {
+    const base = report()
+    const withoutTests = renderAreaOverviewHtml({
+      ...base,
+      structure: { ...base.structure, includesTests: false },
+    })
+
+    assert.match(withoutTests, /test code left out/)
+    assert.doesNotMatch(renderAreaOverviewHtml(base), /test code left out/)
+  })
+
   it("renders the treemap at its intended intrinsic size", () => {
     const html = renderAreaOverviewHtml(report())
 
@@ -69,6 +80,10 @@ function report(): AreaOverviewReport {
       text: "Local worktree is clean.",
     },
     structure: {
+      includesTests: true,
+      filesByPartition: new Map([
+        ["pkg-renderer-session", ["packages/renderer-app/src/session/a.ts"]],
+      ]),
       inventoryFileCount: 1,
       assignedFileCount: 1,
       totalLines: 12,

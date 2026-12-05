@@ -7,7 +7,11 @@ import {
   type ReconciliationResult,
   reconcileAreaModel,
 } from "./area-model.js"
-import { readSourceInventory, type SourceInventory } from "./inventory.js"
+import {
+  isTestSourcePath,
+  readSourceInventory,
+  type SourceInventory,
+} from "./inventory.js"
 import { ROOT } from "./repo-paths.js"
 import { countRepoFileLines } from "./source-lines.js"
 
@@ -52,12 +56,15 @@ export type CoverOverview = {
 }
 
 export type AreaStructureAggregate = {
+  // False when the counts, lines and file lists below leave out test code.
+  readonly includesTests: boolean
   readonly inventoryFileCount: number
   readonly assignedFileCount: number
   readonly totalLines: number
   readonly partitions: readonly PartitionOverview[]
   readonly roots: readonly SourceRootOverview[]
   readonly covers: readonly CoverOverview[]
+  readonly filesByPartition: ReadonlyMap<string, readonly string[]>
   readonly reconciliation: ReconciliationResult
 }
 
@@ -65,6 +72,7 @@ export type LineCountProvider = (root: string, repoPath: string) => number
 
 type BuildAreaStructureAggregateOptions = {
   readonly countLines?: LineCountProvider
+  readonly includeTests?: boolean
 }
 
 type MutablePartitionOverview = {
@@ -76,6 +84,13 @@ type MutablePartitionOverview = {
 
 const SOURCE_ROOTS = ["apps", "packages", "tools"] as const
 
+// Packages that hold only test code, wherever their files sit.
+const TEST_PACKAGE_PATTERN = /^packages\/(?:integration-tests|test-fixtures)\//
+
+export function isTestCodePath(filePath: string): boolean {
+  return isTestSourcePath(filePath) || TEST_PACKAGE_PATTERN.test(filePath)
+}
+
 export function buildAreaStructureAggregate(
   root = ROOT,
   options: BuildAreaStructureAggregateOptions = {},
@@ -86,6 +101,7 @@ export function buildAreaStructureAggregate(
 
   return createAreaStructureAggregate({
     countLines: options.countLines ?? countRepoFileLines,
+    includeTests: options.includeTests ?? true,
     inventory,
     model,
     reconciliation,
@@ -99,7 +115,12 @@ export function createAreaStructureAggregate(input: {
   readonly inventory: SourceInventory
   readonly reconciliation: ReconciliationResult
   readonly countLines: LineCountProvider
+  readonly includeTests: boolean
 }): AreaStructureAggregate {
+  const files = input.includeTests
+    ? input.inventory.files
+    : input.inventory.files.filter((file) => !isTestCodePath(file))
+  const filesByPartition = new Map<string, string[]>()
   const partitionTotals = new Map(
     input.model.partitions.map((partition) => [
       partition.id,
@@ -118,7 +139,7 @@ export function createAreaStructureAggregate(input: {
     ]),
   )
 
-  for (const file of input.inventory.files) {
+  for (const file of files) {
     const partitionId = input.reconciliation.primaryByFile.get(file)
     if (!partitionId) continue
 
@@ -126,6 +147,9 @@ export function createAreaStructureAggregate(input: {
     if (!partition) continue
 
     partition.files += 1
+    const partitionFiles = filesByPartition.get(partitionId) ?? []
+    partitionFiles.push(file)
+    filesByPartition.set(partitionId, partitionFiles)
     partition.lines += input.countLines(input.root, file)
     partition.sourceRoots.add(readSourceRootFromPath(file))
     partition.packages.add(readPackageFromPath(file))
@@ -163,7 +187,8 @@ export function createAreaStructureAggregate(input: {
   })
 
   return {
-    inventoryFileCount: input.inventory.files.length,
+    includesTests: input.includeTests,
+    inventoryFileCount: files.length,
     assignedFileCount: partitions.reduce(
       (total, partition) => total + partition.files,
       0,
@@ -175,6 +200,7 @@ export function createAreaStructureAggregate(input: {
     partitions,
     roots,
     covers,
+    filesByPartition,
     reconciliation: input.reconciliation,
   }
 }

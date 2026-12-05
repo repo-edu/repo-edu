@@ -13,16 +13,9 @@ type TreeNode = {
 }
 
 export function renderFilesSection(structure: AreaStructureAggregate): string {
-  const filesByPartition = new Map<string, string[]>()
-  for (const [file, partitionId] of structure.reconciliation.primaryByFile) {
-    const list = filesByPartition.get(partitionId) ?? []
-    list.push(file)
-    filesByPartition.set(partitionId, list)
-  }
-
   const folders = [...structure.roots]
     .sort((left, right) => right.lines - left.lines)
-    .map((root) => renderFolder(root, filesByPartition))
+    .map((root) => renderFolder(root, structure.filesByPartition))
     .join("\n")
 
   return `<div class="files">${folders}</div>`
