@@ -1,0 +1,243 @@
+import assert from "node:assert/strict"
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
+import { test } from "node:test"
+import { runCommand } from "./configured-runner.js"
+import { roundFixture } from "./round-fixture.js"
+
+test("argument errors and help start no assistant processes", async (t) => {
+  const f = await roundFixture(t)
+  for (const argv of [
+    ["round-commits", "HEAD-2..HEAD", "--auditor", "codex,claude"],
+    ["round-commits", "23674f", "--auditor", "codex,claude"],
+    ["round-commits"],
+    ["round-commits", "--auditor", "codex"],
+    ["round-commits", "example.md"],
+    ["round-commits", "HEAD--1"],
+    ["round-commits", "HEAD", "3"],
+    ["round", "example.md", "HEAD"],
+    ["round", "example.md", "3-1"],
+    ["round", "example.md", "0"],
+    ["round", "example.md", "1", "--auditor", "other"],
+    ["round", "example.md", "1", "--auditor", ""],
+    ["round", "example.md", "1", "--auditor", ","],
+    ["round", "example.md", "1", "--auditor", " , "],
+    ["round", "example.md", "1", "--auditor", "codex,other"],
+    // --first names one round, and --auditor already names the first.
+    ["round", "example.md", "1", "--first", "codex,claude"],
+    ["round", "example.md", "1", "--first", "other"],
+    ["round", "example.md", "1", "--first", "codex", "--auditor", "claude"],
+    ["round", "example.md", "--chain"],
+    // A tag names its fields by letter, in order, and never asks for `u`.
+    ["round", "example.md", "1", "--auditor", "claudex"],
+    ["round", "example.md", "1", "--auditor", "xa"],
+    ["round", "example.md", "1", "--auditor", "aux"],
+    ["round", "example.md", "1", "--auditor", "atxx"],
+    ["round", "example.md", "--chain", "extra", "3"],
+    ["round", "example.md", "--unknown"],
+    ["settle", "example", "extra"],
+    ["ready", "example", "extra"],
+    ["implement", "example", "1", "extra"],
+    ["close", "example", "extra"],
+    ["close", "example", "--aborted"],
+    ["close", "example", "--aborted", " "],
+    ["run"],
+    ["run", "example", "extra"],
+    ["run", "example", "--auditor", "codex"],
+    ["run", "example", "--first", "codex"],
+    ["run", "example", "--no-watch"],
+    ["-v", "round", "example"],
+    ["-v", "run", "example"],
+    ["split", "unknown"],
+    ["split", "run"],
+    ["split", "design"],
+    ["split", "try"],
+    ["split", "try", "packages/missing/src/missing.ts"],
+    ["split", "try", "packages/missing/src/missing.ts", "0"],
+    ["split", "try", "packages/missing/src/missing.ts", "1", "2"],
+    ["split", "try", "next"],
+    ["split", "apply"],
+    ["split", "apply", "packages/missing/src/missing.ts"],
+    ["split", "apply", "packages/missing/src/missing.ts", "0"],
+    ["split", "apply", "packages/missing/src/missing.ts", "1", "2"],
+    ["split", "apply", "next"],
+    ["split", "run", "packages/missing/src/missing.ts", "2"],
+    ["split", "run", "next", "1", "2"],
+    ["split", "design", "next", "1"],
+    ["split", "pick", "next"],
+    ["split", "-v", "print", "next"],
+    ["split", "print", "next", "-v"],
+    ["split", "print"],
+    ["split", "print", "blocked"],
+    ["split", "run", "next-retry", "1", "2"],
+    ["split", "design", "next-retry", "1"],
+    ["split", "pick", "packages/missing/src/missing.ts"],
+    ["split", "pick", "packages/missing/src/missing.ts", "0"],
+    // --models names the designers of a design and --model one picker.
+    ["split", "design", "packages/missing/src/missing.ts", "--models", "nope"],
+    ["split", "design", "packages/missing/src/missing.ts", "--models", ","],
+    ["split", "design", "next", "--model", "atx"],
+    ["split", "pick", "packages/missing/src/missing.ts", "1", "--model", "a,g"],
+    ["split", "pick", "packages/missing/src/missing.ts", "1", "--models", "a"],
+    ["split", "run", "next", "--models", "atx"],
+    ["split", "try", "packages/missing/src/missing.ts", "1", "--model", "a"],
+    ["split", "apply", "packages/missing/src/missing.ts", "1", "--model", "a"],
+    ["split", "../outside.ts"],
+    ["split", "packages/missing/src/missing.ts"],
+    ["split", "run", "../outside.ts"],
+    ["split", "run", "packages/missing/src/missing.ts"],
+  ])
+    assert.equal(await runCommand(argv, f.runtime, f.options), 2)
+  assert.match(f.errors.join("\n"), /Auditor entry 2 \(other\): expected/)
+  assert.match(f.errors.join("\n"), /Designer entry 1 \(nope\): expected/)
+  assert.match(f.errors.join("\n"), /Expected at least one designer\./)
+  assert.match(f.errors.join("\n"), /Expected one picker\./)
+  for (const argv of [
+    ["example"],
+    ["commit-round", "8838c7", "--auditor", "abx"],
+  ]) {
+    assert.equal(await runCommand(argv, f.runtime, f.options), 2)
+    assert.ok(f.errors.at(-1)?.includes(`unknown command '${argv[0]}'`))
+  }
+  // A bare command line, -h and --help all reach the same help.
+  for (const argv of [
+    [],
+    ["-h"],
+    ["--help"],
+    ["run", "--help"],
+    ["settle", "--help"],
+    ["ready", "--help"],
+    ["implement", "--help"],
+    ["close", "--help"],
+    ["round", "--help"],
+    ["round-commits", "--help"],
+    ["models", "--help"],
+    ["replay", "--help"],
+    ["disprove", "--help"],
+    ["split", "--help"],
+    ["plan", "--help"],
+  ])
+    assert.equal(await runCommand(argv, f.runtime, f.options), 0)
+  await assert.rejects(readFile(join(f.root, "calls.jsonl")), {
+    code: "ENOENT",
+  })
+  const visible = f.visible.join("\n")
+  const roundForms = [
+    "audit-round round [options]",
+    "audit-round round [options] <stem>",
+    "audit-round round [options] <stem> plan",
+    "audit-round round [options] <stem> <step-scope>...",
+  ]
+  const commitForms = [
+    "audit-round round-commits [options] <commits>",
+    "audit-round round-commits [options] [<commits>] plan@<commits>",
+  ]
+  const splitForms = [
+    "audit-round split run [options] <source>",
+    "audit-round split run [options] (next | next-retry) [n]",
+    "audit-round split design [options] (<source> | next | next-retry)",
+    "audit-round split pick [options] (<source> | next | next-retry) <number>...",
+    "audit-round split try [options] (<source> | next | next-retry) <number>",
+    "audit-round split apply [options] (<source> | next | next-retry) <number>",
+    "audit-round split print (next | next-retry) [n]",
+  ]
+  const rootForms = [
+    "audit-round run [options] <stem>",
+    ...roundForms,
+    ...commitForms,
+    "audit-round models [options]",
+    "audit-round replay",
+    "audit-round disprove [options] <stem> <target> <round> <finding> <reason>",
+    "audit-round settle [stem]",
+    "audit-round ready [stem]",
+    "audit-round implement [options] <stem> [scope]",
+    "audit-round close [options] [stem]",
+    ...splitForms,
+    "audit-round plan",
+  ]
+  for (const forms of [rootForms, roundForms, commitForms, splitForms]) {
+    assert.ok(visible.includes(`Usage: ${forms.join("\n       ")}\n\n`))
+  }
+  const helpFor = (command: string) =>
+    visible.split(`Usage: audit-round ${command} `)[1].split("Usage:")[0]
+  assert.match(helpFor("round"), /\n {2}<step-scope>\n/)
+  assert.doesNotMatch(helpFor("round"), /<commits>|plan@/)
+  assert.match(helpFor("round-commits"), /\n {2}<commits>\n/)
+  assert.doesNotMatch(helpFor("round-commits"), /<step-scope>|<stem>/)
+  for (const form of [
+    "split run <source>",
+    "split run (next | next-retry) [n]",
+    "split design (<source> | next | next-retry)",
+    "split pick (<source> | next | next-retry) <number>...",
+    "split try (<source> | next | next-retry) <number>",
+    "split apply (<source> | next | next-retry) <number>",
+    "split print (next | next-retry) [n]",
+  ])
+    assert.ok(helpFor("split").includes(`  ${form}`))
+  for (const name of ["<stem>", "<step-scope>", "<commits>"])
+    assert.ok(visible.includes(`\n  ${name}\n`))
+  assert.match(visible, /<stem> alone\n +Before any step has landed/)
+  assert.match(
+    visible,
+    /With no positional arguments\n +Select the active plan/,
+  )
+  assert.match(visible, /<stem> plan\n +Audit the plan document/)
+  // Chats and the reopen step call the hidden commands; help shows what a user runs.
+  assert.doesNotMatch(visible, /^\s+(episode|mark|ruling|answer)\s/m)
+  for (const name of [
+    "run",
+    "models",
+    "replay",
+    "disprove",
+    "settle",
+    "ready",
+    "implement",
+    "close",
+    "round",
+    "round-commits",
+    "plan",
+  ])
+    assert.match(visible, new RegExp(`^\\s+${name}\\s`, "m"))
+  assert.match(visible, /--aborted <reason>/)
+  assert.match(
+    helpFor("models"),
+    /--winners\s+include the ruling and ruler winner tables/,
+  )
+  assert.match(helpFor("models"), /--all\s+include the winner tables/)
+  assert.match(
+    helpFor("disprove"),
+    /--vet\s+record that the finding stood as written/,
+  )
+  assert.match(
+    helpFor("disprove"),
+    /--revision <tag>\s+credit this vetter's revision of the finding/,
+  )
+  assert.match(
+    helpFor("disprove"),
+    /--vetters <tags>\s+credit these vetters' verdicts on the finding/,
+  )
+  assert.match(visible, /HEAD-<n>/)
+  assert.match(visible, /assistant set in settings\.json\s+fixes/)
+  assert.match(visible, /--auditor <selections>\s+auditors in round order/)
+  assert.doesNotMatch(visible, /--chain/)
+  assert.match(visible, /<effort>\s+l = low, m = medium, h = high, x = xhigh/)
+  assert.match(
+    visible,
+    /default auditor is a listed auditor of the target work class's auditor\s+list in settings\.json/,
+  )
+  assert.doesNotMatch(
+    visible,
+    /audit pair|alternate default|member of the pair/,
+  )
+  assert.match(visible, /Auditor selection \(--auditor <selections>\):/)
+  assert.match(visible, /Each entry runs\s+one round, from left to right/)
+  assert.match(visible, /<assistant>\[<tier>\]\[<effort>\]/)
+  assert.match(visible, /--auditor atx,obm/)
+  assert.match(visible, /Round sequence:/)
+  assert.match(visible, /Scope list \(2,3-5,6-7\):/)
+  assert.match(visible, /<target>-queue\.md at the\s+active folder/)
+  assert.match(visible, /Examples \(from either checkout\):/)
+  assert.ok(visible.split("\n").every((line) => line.length <= 88))
+  // Each command carries its own help.
+  assert.doesNotMatch(visible, /^\s+help\b/m)
+})
