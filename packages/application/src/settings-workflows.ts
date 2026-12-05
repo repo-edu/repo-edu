@@ -2,6 +2,7 @@ import type {
   AppError,
   DiagnosticOutput,
   MilestoneProgress,
+  SettingsRecoveryEntry,
   WorkflowCallOptions,
   WorkflowHandlerMap,
 } from "@repo-edu/application-contract"
@@ -9,15 +10,20 @@ import {
   validatePersistedAppCredentials,
   validatePersistedAppPreferences,
 } from "@repo-edu/domain/schemas"
-import type {
-  PersistedAppCredentials,
-  PersistedAppPreferences,
+import {
+  type AppSettingsSections,
+  defaultAppCredentials,
+  defaultAppPreferences,
+  type PersistedAppCredentials,
+  type PersistedAppPreferences,
 } from "@repo-edu/domain/settings"
-import { createValidationAppError } from "./core.js"
+import {
+  createSettingsRecoveryLoadError,
+  createValidationAppError,
+} from "./core.js"
 import type { AppSettingsLoader, AppSettingsStore } from "./settings-store.js"
 import {
   isSharedAppError,
-  loadSettingsOrDefault,
   throwIfAborted,
   toCancelledAppError,
 } from "./workflow-helpers.js"
@@ -153,4 +159,50 @@ export function createSettingsWorkflowHandlers(
       })
     },
   }
+}
+
+export async function loadSettingsOrDefault(
+  appSettingsStore: AppSettingsLoader,
+  signal?: AbortSignal,
+): Promise<AppSettingsSections & { recovery: SettingsRecoveryEntry[] }> {
+  throwIfAborted(signal)
+  const recovery: SettingsRecoveryEntry[] = []
+
+  let storedCredentials: Awaited<
+    ReturnType<AppSettingsLoader["credentials"]["load"]>
+  >
+  try {
+    storedCredentials = await appSettingsStore.credentials.load(signal)
+  } catch (error) {
+    throw withSettingsRecoveryContext(error, recovery)
+  }
+  recovery.push(...storedCredentials.recovery)
+  throwIfAborted(signal)
+
+  let storedPreferences: Awaited<
+    ReturnType<AppSettingsLoader["preferences"]["load"]>
+  >
+  try {
+    storedPreferences = await appSettingsStore.preferences.load(signal)
+  } catch (error) {
+    throw withSettingsRecoveryContext(error, recovery)
+  }
+  recovery.push(...storedPreferences.recovery)
+  throwIfAborted(signal)
+
+  return {
+    credentials: storedCredentials.value ?? defaultAppCredentials,
+    preferences: storedPreferences.value ?? defaultAppPreferences,
+    recovery,
+  }
+}
+
+function withSettingsRecoveryContext(
+  error: unknown,
+  recovery: readonly SettingsRecoveryEntry[],
+): unknown {
+  if (recovery.length === 0) {
+    return error
+  }
+  return createSettingsRecoveryLoadError(recovery, error)
 }

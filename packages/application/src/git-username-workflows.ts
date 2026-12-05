@@ -13,10 +13,9 @@ import type {
 import { parseCsv } from "./adapters/tabular/index.js"
 import { commandRefusal, readOnlyCommand } from "./command-outcomes.js"
 import { createValidationAppError } from "./core.js"
+import { inferFileFormat, parseGitUsernameRows } from "./import-parsing.js"
 import {
-  inferFileFormat,
   normalizeProviderError,
-  parseGitUsernameRows,
   resolveAppCredentialsSnapshot,
   resolveCourseSnapshot,
   resolveGitDraft,

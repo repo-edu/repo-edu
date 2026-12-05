@@ -23,16 +23,15 @@ import {
   readOnlyCommand,
 } from "./command-outcomes.js"
 import { createValidationAppError } from "./core.js"
+import { inferFileFormat, parseStudentRows } from "./import-parsing.js"
+import { upsertRosterFromStudentRows } from "./roster-import-upsert.js"
 import {
-  inferFileFormat,
   isSharedAppError,
   normalizeProviderError,
-  parseStudentRows,
   resolveAppCredentialsSnapshot,
   resolveCourseSnapshot,
   resolveLmsDraft,
   throwIfAborted,
-  upsertRosterFromStudentRows,
 } from "./workflow-helpers.js"
 
 export type RosterWorkflowPorts = {

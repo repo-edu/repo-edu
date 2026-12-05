@@ -30,11 +30,8 @@ import {
   readOnlyCommand,
 } from "../command-outcomes.js"
 import { createValidationAppError } from "../core.js"
-import {
-  parseGroupSetImportRows,
-  resolveCourseSnapshot,
-  throwIfAborted,
-} from "../workflow-helpers.js"
+import { parseGroupSetImportRows } from "../import-parsing.js"
+import { resolveCourseSnapshot, throwIfAborted } from "../workflow-helpers.js"
 import { groupSetExportHeaders } from "./helpers.js"
 import type { GroupSetWorkflowPorts } from "./ports.js"
 
