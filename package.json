@@ -51,7 +51,7 @@
         "fixture": "pnpm --filter @repo-edu/fixture-cli start",
         "// ---- utilities ----": "",
         "audit-round": "node --import tsx tools/audit-round/src/main.ts",
-        "area-view": "pnpm --filter @repo-edu/architecture-check run overview",
+        "area-view": "node --import tsx tools/architecture-check/src/overview.ts",
         "file-sizes": "node --import tsx tools/file-sizes/src/main.ts",
         "check-links": "node scripts/check-links.mjs",
         "leak-scan": "bash ./scripts/leak-scan.sh",

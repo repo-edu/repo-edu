@@ -11,18 +11,27 @@ describe("overview entry script", () => {
     assert.deepEqual(readAreaOverviewOptions(["--no-tests"]), {
       includeTests: false,
     })
-    assert.throws(() => readAreaOverviewOptions(["--unknown"]))
+    assert.equal(readAreaOverviewOptions(["--help"]), "help")
+    assert.equal(readAreaOverviewOptions(["-h"]), "help")
+    assert.throws(() => readAreaOverviewOptions(["--unknown"]), /--unknown/)
   })
 
   it("keeps overview independent from the CI check path", () => {
-    const packageJson = JSON.parse(
-      fs.readFileSync(
-        repoPathToAbsolute(ROOT, "tools/architecture-check/package.json"),
-        "utf8",
-      ),
-    ) as { scripts: Record<string, string> }
+    const rootScripts = readScripts("package.json")
+    const toolScripts = readScripts("tools/architecture-check/package.json")
 
-    assert.equal(packageJson.scripts.overview, "tsx src/overview.ts")
-    assert.equal(packageJson.scripts.start, "pnpm run check && tsx src/main.ts")
+    // A direct run spares a failing option pnpm's recursive-run error block.
+    assert.equal(
+      rootScripts["area-view"],
+      "node --import tsx tools/architecture-check/src/overview.ts",
+    )
+    assert.equal(toolScripts.start, "pnpm run check && tsx src/main.ts")
   })
 })
+
+function readScripts(packageJsonPath: string): Record<string, string> {
+  const packageJson = JSON.parse(
+    fs.readFileSync(repoPathToAbsolute(ROOT, packageJsonPath), "utf8"),
+  ) as { scripts: Record<string, string> }
+  return packageJson.scripts
+}

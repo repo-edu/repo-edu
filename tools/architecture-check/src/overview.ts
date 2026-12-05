@@ -17,14 +17,41 @@ export type AreaOverviewOptions = {
   readonly includeTests: boolean
 }
 
+export const AREA_OVERVIEW_USAGE = `Usage: pnpm area-view [--no-tests]
+
+Opens the area overview in the browser.
+
+  --no-tests  Leave test code out of every number and list on the page
+  -h, --help  Show this text`
+
+// Returns "help" when the caller asked for the usage text.
 export function readAreaOverviewOptions(
   args: readonly string[],
-): AreaOverviewOptions {
+): AreaOverviewOptions | "help" {
   const { values } = parseArgs({
     args: [...args],
-    options: { "no-tests": { type: "boolean", default: false } },
+    options: {
+      "no-tests": { type: "boolean", default: false },
+      help: { type: "boolean", short: "h", default: false },
+    },
   })
+  if (values.help) return "help"
   return { includeTests: !values["no-tests"] }
+}
+
+function readAreaOverviewOptionsOrExplain(
+  args: readonly string[],
+): AreaOverviewOptions | undefined {
+  try {
+    const options = readAreaOverviewOptions(args)
+    if (options !== "help") return options
+    console.log(AREA_OVERVIEW_USAGE)
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error))
+    console.error(AREA_OVERVIEW_USAGE)
+    process.exitCode = 1
+  }
+  return undefined
 }
 
 export function buildAreaOverviewReport(
@@ -41,10 +68,10 @@ export function buildAreaOverviewReport(
 }
 
 async function main(): Promise<void> {
-  const report = buildAreaOverviewReport(
-    ROOT,
-    readAreaOverviewOptions(process.argv.slice(2)),
-  )
+  const options = readAreaOverviewOptionsOrExplain(process.argv.slice(2))
+  if (!options) return
+
+  const report = buildAreaOverviewReport(ROOT, options)
   const html = renderAreaOverviewHtml(report)
   const served = await serveAreaOverviewOnce(html)
   console.log(`Area overview opened at ${served.url}`)
