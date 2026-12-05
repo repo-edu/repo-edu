@@ -1,6 +1,10 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { normalizeRoster, normalizeRosterMember } from "../roster.js"
+import {
+  computeMembersSurnamesSlug,
+  normalizeRoster,
+  normalizeRosterMember,
+} from "../roster.js"
 
 describe("normalizeRosterMember", () => {
   it("uses the first non-empty name candidate and normalizes optional fields", () => {
@@ -155,5 +159,39 @@ describe("normalizeRoster", () => {
       groupSets: [],
       assignments: [],
     })
+  })
+})
+
+describe("computeMembersSurnamesSlug", () => {
+  it("returns empty string for empty array", () => {
+    assert.equal(computeMembersSurnamesSlug([]), "")
+  })
+
+  it("extracts surname with particle for a single member", () => {
+    assert.equal(computeMembersSurnamesSlug(["Jan de Vries"]), "de.vries")
+  })
+
+  it("sorts by surname ignoring particles", () => {
+    const result = computeMembersSurnamesSlug([
+      "Alice Smith",
+      "Bob van der Berg",
+      "Charlie Jones",
+    ])
+    // Berg < Jones < Smith (particles stripped for sort, kept in slug)
+    assert.equal(result, "van.der.berg-jones-smith")
+  })
+
+  it("filters out single-word names with no parseable surname", () => {
+    const result = computeMembersSurnamesSlug(["Alice", "Bob Smith"])
+    assert.equal(result, "smith")
+  })
+
+  it("respects the limit parameter after sorting", () => {
+    const result = computeMembersSurnamesSlug(
+      ["Alice Smith", "Bob van der Berg", "Charlie Jones"],
+      2,
+    )
+    // Berg < Jones (limit 2 takes first two after sort)
+    assert.equal(result, "van.der.berg-jones")
   })
 })

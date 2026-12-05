@@ -7,7 +7,6 @@ import {
   preflightRepositoryOperation,
   skippedGroupsFromRepoCollisions,
 } from "../repository-planning.js"
-import { computeMembersSurnamesSlug } from "../roster.js"
 import {
   type Assignment,
   type Group,
@@ -435,40 +434,6 @@ describe("repository planning", () => {
         context: "hw.1-team.b",
       },
     ])
-  })
-})
-
-describe("computeMembersSurnamesSlug", () => {
-  it("returns empty string for empty array", () => {
-    assert.equal(computeMembersSurnamesSlug([]), "")
-  })
-
-  it("extracts surname with particle for a single member", () => {
-    assert.equal(computeMembersSurnamesSlug(["Jan de Vries"]), "de.vries")
-  })
-
-  it("sorts by surname ignoring particles", () => {
-    const result = computeMembersSurnamesSlug([
-      "Alice Smith",
-      "Bob van der Berg",
-      "Charlie Jones",
-    ])
-    // Berg < Jones < Smith (particles stripped for sort, kept in slug)
-    assert.equal(result, "van.der.berg-jones-smith")
-  })
-
-  it("filters out single-word names with no parseable surname", () => {
-    const result = computeMembersSurnamesSlug(["Alice", "Bob Smith"])
-    assert.equal(result, "smith")
-  })
-
-  it("respects the limit parameter after sorting", () => {
-    const result = computeMembersSurnamesSlug(
-      ["Alice Smith", "Bob van der Berg", "Charlie Jones"],
-      2,
-    )
-    // Berg < Jones (limit 2 takes first two after sort)
-    assert.equal(result, "van.der.berg-jones")
   })
 })
 
