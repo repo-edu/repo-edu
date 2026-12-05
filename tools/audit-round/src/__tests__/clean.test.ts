@@ -8,8 +8,9 @@ import { stampCommitMessage } from "../commit-msg.js"
 import { seriesArchiveFolder } from "../round-paths.js"
 import { planStem } from "../target.js"
 import { runCommand, singleAuditorSettings } from "./configured-runner.js"
+import { shortCommit } from "./git-fixture.js"
 import { recordedTag } from "./helpers.js"
-import { roundFixture, shortCommit } from "./round-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 for (const working of ["plan", "repo-edu"] as const) {
   for (const owner of working === "plan"

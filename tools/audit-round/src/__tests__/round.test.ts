@@ -36,8 +36,9 @@ import {
   watchPhases,
   withoutAccount,
 } from "./controlled-round.js"
+import { commitFixture } from "./git-fixture.js"
 import { releases, testContext, testSetup } from "./helpers.js"
-import { commitFixture, roundFixture } from "./round-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 /**
  * The fix either leaves an open item for the user or finishes through a due

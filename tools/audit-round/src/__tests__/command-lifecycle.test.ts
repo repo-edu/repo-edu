@@ -4,8 +4,9 @@ import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
 import { runCommand, testSettings } from "./configured-runner.js"
+import { commitFixture } from "./git-fixture.js"
 import { type Fixture, lifecyclePlan } from "./lifecycle-fixture.js"
-import { commitFixture, roundFixture } from "./round-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 async function enableLifecycleHook(fixture: Fixture) {
   const hooks = join(fixture.root, "lifecycle-hooks")

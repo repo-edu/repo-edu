@@ -4,8 +4,9 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
 import { runCommand, testSettings } from "./configured-runner.js"
+import { commitFixture } from "./git-fixture.js"
 import { codexWorkerUsage, finishedPhase, phaseStream } from "./helpers.js"
-import { commitFixture, roundFixture } from "./round-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 test("the command launches the assigned worker, verifies its share and writes the marker", async (t) => {
   const f = await roundFixture(

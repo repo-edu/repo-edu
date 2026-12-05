@@ -4,13 +4,9 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { documentTag, seriesArchiveFolder } from "../round-paths.js"
 import { runCommand, singleAuditorSettings } from "./configured-runner.js"
+import { commitFixture } from "./git-fixture.js"
 import { phaseStream } from "./helpers.js"
-import {
-  commitFixture,
-  rebutFixture,
-  roundFixture,
-  vetFixture,
-} from "./round-fixture.js"
+import { rebutFixture, roundFixture, vetFixture } from "./round-fixture.js"
 
 /**
  * A continued round's landed B makes its auditor's read stale, so the series

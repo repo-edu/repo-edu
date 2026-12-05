@@ -5,6 +5,7 @@ import { test } from "node:test"
 import { readModelEvidence } from "../model-evidence.js"
 import { writeDisprovedFinding, writeRoundData } from "../round-data-files.js"
 import { runCommand, testSettings } from "./configured-runner.js"
+import { commitFixture } from "./git-fixture.js"
 import { fixture } from "./helpers.js"
 import {
   archivePlan,
@@ -18,7 +19,6 @@ import {
   selection,
   settings,
 } from "./models-fixture.js"
-import { commitFixture } from "./round-fixture.js"
 
 test("the model read-out ignores commit round data", async (t) => {
   const f = await modelFixture(t)

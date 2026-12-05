@@ -7,13 +7,14 @@ import { lifecycleStage } from "../default-target.js"
 import type { ImplementationRoundData } from "../round-data.js"
 import { roundDataFilename, writeRoundData } from "../round-data-files.js"
 import { runCommand, testSettings } from "./configured-runner.js"
+import { commitFixture } from "./git-fixture.js"
 import {
   codexWorkerUsage,
   finishedPhase,
   phaseStream,
   recordedTag,
 } from "./helpers.js"
-import { auditFixture, commitFixture, roundFixture } from "./round-fixture.js"
+import { auditFixture, roundFixture } from "./round-fixture.js"
 
 type Fixture = Awaited<ReturnType<typeof roundFixture>>
 

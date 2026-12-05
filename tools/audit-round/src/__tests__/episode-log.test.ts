@@ -7,7 +7,7 @@ import { execa } from "execa"
 import { computeEpisode, readEpisode } from "../episode.js"
 import { readLog } from "../episode-log.js"
 import { areas, bullet, ratings } from "./episode-fixture.js"
-import { commitFixture } from "./round-fixture.js"
+import { commitFixture } from "./git-fixture.js"
 
 test("Git supplies complete bodies, unusual touched paths and both sides of renames", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "episode-log-"))

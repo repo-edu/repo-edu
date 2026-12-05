@@ -5,8 +5,8 @@ import { execa } from "execa"
 import type { RoundData } from "../round-data.js"
 import type { RoundFinding, TierRange } from "../round-data-findings.js"
 import type { Assistant } from "../selection.js"
+import { commitFixture } from "./git-fixture.js"
 import { fixture } from "./helpers.js"
-import { commitFixture } from "./round-fixture.js"
 
 export const selection = (model: string, effort: string | null = "low") => ({
   model,

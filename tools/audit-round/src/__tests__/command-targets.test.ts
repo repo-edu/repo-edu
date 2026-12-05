@@ -3,7 +3,8 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { basename, join } from "node:path"
 import { test } from "node:test"
 import { runCommand } from "./configured-runner.js"
-import { commitFixture, roundFixture } from "./round-fixture.js"
+import { commitFixture } from "./git-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 /** A completed plan whose bare name resolves to its two groups and full range. */
 async function completeRangePlan(fixture: {

@@ -8,6 +8,7 @@ import { modelsReport } from "../models.js"
 import { writeDisprovedFinding, writeRoundData } from "../round-data-files.js"
 import type { RoundFinding } from "../round-data-findings.js"
 import { testSettings } from "./configured-runner.js"
+import { commitFixture } from "./git-fixture.js"
 import { fixture } from "./helpers.js"
 import {
   archivePlan,
@@ -22,7 +23,6 @@ import {
   selection,
   settings,
 } from "./models-fixture.js"
-import { commitFixture } from "./round-fixture.js"
 
 test("implementation findings count only against the named coder in admitted plans", async (t) => {
   const f = await modelFixture(t)

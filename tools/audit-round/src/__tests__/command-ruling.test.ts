@@ -5,13 +5,14 @@ import { test } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
 import type { RulingDialog } from "../ruling-dialog.js"
 import { runCommand } from "./configured-runner.js"
+import { commitFixture } from "./git-fixture.js"
 import {
   shortCacheRoot as cacheRoot,
   codexWorkerUsage,
   phaseStream,
   socketRequirement,
 } from "./helpers.js"
-import { commitFixture, roundFixture } from "./round-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 type Fixture = Awaited<ReturnType<typeof roundFixture>>
 

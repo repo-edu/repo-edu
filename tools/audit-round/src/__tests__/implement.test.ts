@@ -18,8 +18,9 @@ import type { PlanStep } from "../plan-steps.js"
 import { phasePrompt, recoveryCommand } from "../requests.js"
 import type { Coder } from "../settings.js"
 import type { Repository } from "../subject.js"
+import { commitFixture } from "./git-fixture.js"
 import { fixture, testContext } from "./helpers.js"
-import { commitFixture, roundFixture } from "./round-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 const coder: Coder = {
   assistant: "codex",

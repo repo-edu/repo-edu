@@ -19,8 +19,8 @@ import {
   testSettings,
   transcriptNameStart,
 } from "./configured-runner.js"
+import { commitFixture, shortCommit } from "./git-fixture.js"
 import { fixture, releases, testContext, testSetup } from "./helpers.js"
-import { commitFixture, shortCommit } from "./round-fixture.js"
 
 const options = {
   terminal: { write() {}, status() {}, clear() {} },

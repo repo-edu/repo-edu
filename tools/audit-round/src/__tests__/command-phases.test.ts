@@ -6,8 +6,9 @@ import { execa } from "execa"
 import { parseRoundDataFile } from "../round-data-files.js"
 import { openRunFiles } from "../run-files.js"
 import { runCommand, testSettings } from "./configured-runner.js"
+import { commitFixture } from "./git-fixture.js"
 import { recordedFixStamp, recordedTag, recordedText } from "./helpers.js"
-import { commitFixture, roundFixture } from "./round-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 test("one supplied configuration controls auditor phase arguments and output tags", async (t) => {
   const f = await roundFixture(t, "claude", "repo-edu", false, null, true)

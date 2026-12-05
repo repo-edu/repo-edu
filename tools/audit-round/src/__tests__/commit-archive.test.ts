@@ -16,8 +16,9 @@ import {
   singleAuditorSettings,
   testSettings,
 } from "./configured-runner.js"
+import { commitFixture } from "./git-fixture.js"
 import { evidencePending, fixture } from "./helpers.js"
-import { commitFixture, roundFixture } from "./round-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 type Fixture = Awaited<ReturnType<typeof roundFixture>>
 

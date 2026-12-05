@@ -5,7 +5,8 @@ import { test } from "node:test"
 import { execa } from "execa"
 import { seriesArchiveFolder } from "../round-paths.js"
 import { runCommand, singleAuditorSettings } from "./configured-runner.js"
-import { commitFixture, roundFixture } from "./round-fixture.js"
+import { commitFixture } from "./git-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 test("a commit series keeps its label while the next auditor reads the original commits and landed fix", async (t) => {
   const f = await roundFixture(

@@ -11,8 +11,8 @@ import type {
 } from "../round-data.js"
 import { writeRoundData } from "../round-data-files.js"
 import type { Auditor } from "../settings.js"
+import { commitFixture } from "./git-fixture.js"
 import { fixture } from "./helpers.js"
-import { commitFixture } from "./round-fixture.js"
 
 const claude: Auditor = {
   assistant: "claude",

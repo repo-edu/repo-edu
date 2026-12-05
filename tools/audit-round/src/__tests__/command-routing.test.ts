@@ -5,7 +5,8 @@ import { test } from "node:test"
 import { execa } from "execa"
 import { planRepositoryPrefix } from "../target.js"
 import { runCommand, singleAuditorSettings } from "./configured-runner.js"
-import { commitFixture, roundFixture, shortCommit } from "./round-fixture.js"
+import { commitFixture, shortCommit } from "./git-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 for (const working of ["repo-edu", "plan"] as const) {
   test(`episode at ${working} prints shared evidence and resolves stems and explicit anchors without writes`, async (t) => {

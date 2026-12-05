@@ -7,8 +7,9 @@ import type { ImplementationRoundData } from "../round-data.js"
 import { parseRoundDataFile, writeRoundData } from "../round-data-files.js"
 import type { RoundFindingReview } from "../round-data-findings.js"
 import { runCommand } from "./configured-runner.js"
+import { commitFixture } from "./git-fixture.js"
 import { type Fixture, lifecyclePlan } from "./lifecycle-fixture.js"
-import { commitFixture, roundFixture } from "./round-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 function disproveRound(
   target = "example-impl-audit-01..01",

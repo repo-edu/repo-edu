@@ -3,8 +3,9 @@ import { basename } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
 import { runCommand, testSettings } from "./configured-runner.js"
+import { shortCommit } from "./git-fixture.js"
 import { recordedFixStamp, recordedTag } from "./helpers.js"
-import { roundFixture, shortCommit } from "./round-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 for (const { auditor, tag, model, pin } of [
   {

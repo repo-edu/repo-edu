@@ -21,7 +21,7 @@ import {
   history,
   ratings,
 } from "./episode-fixture.js"
-import { commitFixture } from "./round-fixture.js"
+import { commitFixture } from "./git-fixture.js"
 import { roundGrammarExamples } from "./round-grammar.js"
 
 const glanceDecision = (

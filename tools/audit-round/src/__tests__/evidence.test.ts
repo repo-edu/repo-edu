@@ -4,6 +4,7 @@ import { basename, join, relative, sep } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
 import { runCommand } from "./configured-runner.js"
+import { commitFixture } from "./git-fixture.js"
 import {
   codexWorkerUsage,
   evidencePending,
@@ -11,7 +12,7 @@ import {
   finishedPhase,
   phaseStream,
 } from "./helpers.js"
-import { commitFixture, roundFixture } from "./round-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 type Fixture = Awaited<ReturnType<typeof roundFixture>>
 

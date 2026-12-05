@@ -11,7 +11,8 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
 import { runCommand } from "./configured-runner.js"
-import { commitFixture, roundFixture } from "./round-fixture.js"
+import { commitFixture } from "./git-fixture.js"
+import { roundFixture } from "./round-fixture.js"
 
 /** A close without an abort reason needs the user's ready declaration behind it. */
 async function declareReady(planRoot: string) {

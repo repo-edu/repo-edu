@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { execa } from "execa"
-import { commitFixture, type roundFixture } from "./round-fixture.js"
+import { commitFixture } from "./git-fixture.js"
+import type { roundFixture } from "./round-fixture.js"
 
 export type Fixture = Awaited<ReturnType<typeof roundFixture>>
 
