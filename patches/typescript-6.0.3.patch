@@ -1,8 +1,43 @@
 diff --git a/lib/typescript.js b/lib/typescript.js
-index 3ba0ce46aad370919b20e29429b3bc72011151a2..b19ae6e6e0bae3d0d5638c85837044dd2da6f534 100644
+index 3ba0ce46aad370919b20e29429b3bc72011151a2..8a591512c5b5dea475056190feea890be25a88fd 100644
 --- a/lib/typescript.js
 +++ b/lib/typescript.js
-@@ -148489,7 +148489,7 @@ function getUsageInfo(oldFile, toMove, checker, existingTargetLocals = /* @__PUR
+@@ -147977,7 +147977,7 @@ function getNewStatementsAndRemoveFromOldFile(oldFile, targetFile, usage, change
+   deleteUnusedOldImports(oldFile, toMove.all, usage.unusedImportsFromOldFile, importAdderForOldFile);
+   importAdderForOldFile.writeFixes(changes, quotePreference);
+   deleteMovedStatements(oldFile, toMove.ranges, changes);
+-  updateImportsInOtherFiles(changes, program, host, oldFile, usage.movedSymbols, targetFile.fileName, quotePreference);
++  updateImportsInOtherFiles(changes, program, host, oldFile, usage.movedSymbols, targetFile.fileName, quotePreference, importAdderForNewFile);
+   addExportsInOldFile(oldFile, usage.targetFileImportsFromOldFile, changes, useEsModuleSyntax);
+   addTargetFileImports(oldFile, usage.oldImportsNeededByTargetFile, usage.targetFileImportsFromOldFile, checker, program, importAdderForNewFile);
+   if (!isFullSourceFile(targetFile) && prologueDirectives.length) {
+@@ -148043,7 +148043,7 @@ function addExportsInOldFile(oldFile, targetFileImportsFromOldFile, changes, use
+     }
+   });
+ }
+-function updateImportsInOtherFiles(changes, program, host, oldFile, movedSymbols, targetFileName, quotePreference) {
++function updateImportsInOtherFiles(changes, program, host, oldFile, movedSymbols, targetFileName, quotePreference, targetImportAdder) {
+   const checker = program.getTypeChecker();
+   for (const sourceFile of program.getSourceFiles()) {
+     if (sourceFile === oldFile) continue;
+@@ -148054,9 +148054,14 @@ function updateImportsInOtherFiles(changes, program, host, oldFile, movedSymbols
+           const symbol = isBindingElement(name.parent) ? getPropertySymbolFromBindingElement(checker, name.parent) : skipAlias(checker.getSymbolAtLocation(name), checker);
+           return !!symbol && movedSymbols.has(symbol);
+         };
+-        deleteUnusedImports(sourceFile, importNode, changes, shouldMove);
+         const pathToTargetFileWithExtension = resolvePath(getDirectoryPath(getNormalizedAbsolutePath(oldFile.fileName, program.getCurrentDirectory())), targetFileName);
+-        if (getStringComparer(!program.useCaseSensitiveFileNames())(pathToTargetFileWithExtension, sourceFile.fileName) === 0 /* EqualTo */) return;
++        if (getStringComparer(!program.useCaseSensitiveFileNames())(pathToTargetFileWithExtension, sourceFile.fileName) === 0 /* EqualTo */) {
++          forEachAliasDeclarationInImportOrRequire(importNode, (i) => {
++            if (i.name && isIdentifier(i.name) && shouldMove(i.name)) targetImportAdder.removeExistingImport(i);
++          });
++          return;
++        }
++        deleteUnusedImports(sourceFile, importNode, changes, shouldMove);
+         const newModuleSpecifier = ts_moduleSpecifiers_exports.getModuleSpecifier(program.getCompilerOptions(), sourceFile, sourceFile.fileName, pathToTargetFileWithExtension, createModuleSpecifierResolutionHost(program, host));
+         const newImportDeclaration = filterImport(importNode, makeStringLiteral(newModuleSpecifier, quotePreference), shouldMove);
+         if (newImportDeclaration) changes.insertNodeAfter(sourceFile, statement, newImportDeclaration);
+@@ -148489,7 +148494,7 @@ function getUsageInfo(oldFile, toMove, checker, existingTargetLocals = /* @__PUR
        if (!some(symbol.declarations)) {
          return;
        }
@@ -11,7 +46,7 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..b19ae6e6e0bae3d0d5638c85837044dd
          unusedImportsFromOldFile.add(symbol);
          return;
        }
-@@ -148548,11 +148548,11 @@ function inferNewFileName(importsFromNewFile, movedSymbols) {
+@@ -148548,11 +148553,11 @@ function inferNewFileName(importsFromNewFile, movedSymbols) {
  }
  function forEachReference(node, checker, enclosingRange, onReference) {
    node.forEachChild(function cb(node2) {
@@ -25,7 +60,7 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..b19ae6e6e0bae3d0d5638c85837044dd
        if (sym) onReference(sym, isValidTypeOnlyAliasUseSite(node2));
      } else {
        node2.forEachChild(cb);
-@@ -148600,7 +148600,7 @@ function isVariableDeclarationInImport(decl) {
+@@ -148600,7 +148605,7 @@ function isVariableDeclarationInImport(decl) {
    );
  }
  function isTopLevelDeclaration(node) {
@@ -34,7 +69,7 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..b19ae6e6e0bae3d0d5638c85837044dd
  }
  function sourceFileOfTopLevelDeclaration(node) {
    return isVariableDeclaration(node) ? node.parent.parent.parent : node.parent;
-@@ -148694,6 +148694,7 @@ function getOverloadRangeToMove(sourceFile, statement) {
+@@ -148694,6 +148699,7 @@ function getOverloadRangeToMove(sourceFile, statement) {
  }
  function getExistingLocals(sourceFile, statements, checker) {
    const existingLocals = /* @__PURE__ */ new Set();
@@ -42,7 +77,7 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..b19ae6e6e0bae3d0d5638c85837044dd
    for (const moduleSpecifier of sourceFile.imports) {
      const declaration = importFromModuleSpecifier(moduleSpecifier);
      if (isImportDeclaration(declaration) && declaration.importClause && declaration.importClause.namedBindings && isNamedImports(declaration.importClause.namedBindings)) {
-@@ -148712,6 +148713,14 @@ function getExistingLocals(sourceFile, statements, checker) {
+@@ -148712,6 +148718,14 @@ function getExistingLocals(sourceFile, statements, checker) {
          }
        }
      }
@@ -57,7 +92,7 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..b19ae6e6e0bae3d0d5638c85837044dd
    }
    for (const statement of statements) {
      forEachReference(
-@@ -148721,14 +148730,23 @@ function getExistingLocals(sourceFile, statements, checker) {
+@@ -148721,14 +148735,23 @@ function getExistingLocals(sourceFile, statements, checker) {
        void 0,
        (s) => {
          const symbol = skipAlias(s, checker);
@@ -82,7 +117,7 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..b19ae6e6e0bae3d0d5638c85837044dd
  
  // src/services/refactors/helpers.ts
  function isRefactorErrorInfo(info) {
-@@ -148751,13 +148769,24 @@ function addTargetFileImports(oldFile, importsToCopy, targetFileImportsFromOldFi
+@@ -148751,13 +148774,24 @@ function addTargetFileImports(oldFile, importsToCopy, targetFileImportsFromOldFi
    importsToCopy.forEach(([isValidTypeOnlyUseSite, declaration], symbol) => {
      var _a;
      const targetSymbol = skipAlias(symbol, checker);
@@ -109,7 +144,7 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..b19ae6e6e0bae3d0d5638c85837044dd
      }
    });
    addImportsForMovedSymbols(targetFileImportsFromOldFile, oldFile.fileName, importAdder, program);
-@@ -158991,7 +159020,7 @@ function createImportAdderWorker(sourceFile, program, useAutoImportProvider, pre
+@@ -158991,7 +159025,7 @@ function createImportAdderWorker(sourceFile, program, useAutoImportProvider, pre
      if (!info || !info.length) return;
      addImport(first(info));
    }
@@ -118,7 +153,7 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..b19ae6e6e0bae3d0d5638c85837044dd
      var _a, _b;
      const moduleSymbol = Debug.checkDefined(exportedSymbol.parent, "Expected exported symbol to have module symbol as parent");
      const symbolName2 = getNameForExportedSymbol(exportedSymbol, getEmitScriptTarget(compilerOptions));
-@@ -159014,9 +159043,10 @@ function createImportAdderWorker(sourceFile, program, useAutoImportProvider, pre
+@@ -159014,9 +159048,10 @@ function createImportAdderWorker(sourceFile, program, useAutoImportProvider, pre
        return;
      }
      const useRequire = shouldUseRequire(sourceFile, program);
@@ -130,7 +165,7 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..b19ae6e6e0bae3d0d5638c85837044dd
        program,
        /*position*/
        void 0,
-@@ -159072,7 +159102,7 @@ function createImportAdderWorker(sourceFile, program, useAutoImportProvider, pre
+@@ -159072,7 +159107,7 @@ function createImportAdderWorker(sourceFile, program, useAutoImportProvider, pre
        program.getTypeChecker(),
        compilerOptions
      );
@@ -139,7 +174,7 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..b19ae6e6e0bae3d0d5638c85837044dd
      const importKind = isImportDeclaration(referenceImport) ? isDefaultImport(referenceImport) ? 1 /* Default */ : 2 /* Namespace */ : isImportSpecifier(referenceImport) ? 0 /* Named */ : isImportClause(referenceImport) && !!referenceImport.name ? 1 /* Default */ : 2 /* Namespace */;
      const exportInfo = [{
        symbol: symbolAlias,
-@@ -160328,7 +160358,7 @@ function doAddExistingFix(changes, sourceFile, clause, defaultImport, namedImpor
+@@ -160328,7 +160363,7 @@ function doAddExistingFix(changes, sourceFile, clause, defaultImport, namedImpor
          clause.namedBindings,
          factory.updateNamedImports(
            clause.namedBindings,
@@ -148,7 +183,7 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..b19ae6e6e0bae3d0d5638c85837044dd
          )
        );
      } else if ((existingSpecifiers == null ? void 0 : existingSpecifiers.length) && isSorted !== false) {
-@@ -160363,7 +160393,7 @@ function doAddExistingFix(changes, sourceFile, clause, defaultImport, namedImpor
+@@ -160363,7 +160398,7 @@ function doAddExistingFix(changes, sourceFile, clause, defaultImport, namedImpor
    }
    if (promoteFromTypeOnly2) {
      changes.delete(sourceFile, getTypeKeywordOfTypeOnlyImport(clause, sourceFile));

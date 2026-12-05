@@ -173,10 +173,12 @@ command's own check and the list command's `clean` reply let it through.
 
 pnpm applies `patches/typescript-6.0.3.patch` to the installed
 `typescript@6.0.3` at every install, because `pnpm-workspace.yaml` lists it
-under `patchedDependencies`. The patch changes eight functions in
-`lib/typescript.js`. Five belong to **Move to file**: `forEachReference`,
-`getExistingLocals`, `getUsageInfo`, `isTopLevelDeclaration` and
-`addTargetFileImports`. Three belong to the engine's import writer:
+under `patchedDependencies`. The patch changes ten functions in
+`lib/typescript.js`. Seven belong to **Move to file**: `forEachReference`,
+`getExistingLocals`, `getUsageInfo`, `isTopLevelDeclaration`,
+`addTargetFileImports`, `updateImportsInOtherFiles` and its caller
+`getNewStatementsAndRemoveFromOldFile`. Three belong to the engine's import
+writer:
 `addImportFromExportedSymbol` builds an import from an export,
 `addImportForModuleSymbol` builds an import of a whole module and
 `doAddExistingFix` adds names to an import a file already holds. The patch
@@ -246,12 +248,27 @@ crashes on each shape they repair:
    diagnostic 1361. The repair sits in the engine because one expression
    there loses that fact. A correction in the command would have to take
    `type` back out of text the engine wrote.
+8. A move changes one import of the target in two ways. The target already
+   imports a name from the source, and the move brings that name's
+   declaration to the target, so the name goes. The moved code also needs
+   another name of the source, so the import gains that name. The target's
+   `import { isCode, normalize }` then becomes `import { isCode, isRecord }`.
+   A move list meets this shape when an earlier range moved a caller into the
+   target and a later range moves the function it calls. Without the repair
+   one part of the engine deletes the name and the import writer adds the new
+   one, and neither knows of the other's edit. When the deleted name stood
+   last in the import, the engine joins two names, as in `isCodeisRecord`,
+   and the move adds diagnostics 2305 and 2304. When it was the import's only
+   name, the engine stops with
+   `Debug Failure. False expression: Changes overlap`. The repair hands the
+   deletion to the target's import writer, which then writes the import once,
+   as it does for the source's imports.
 
 The tool's promise is the one of **What the command does**: it makes only the
 corrections of steps 4 to 7 and writes nothing when a move adds a TypeScript 6
 diagnostic. A move can pass that check and still read a different value, on
 the published engine and on the patched one. The patch leaves every fault
-outside the seven shapes to TypeScript. When the engine stops on one, step 3
+outside the eight shapes to TypeScript. When the engine stops on one, step 3
 refuses the move with the engine's message. One such fault is known: a moved
 statement that uses the default import of a JSON file stops the engine with
 `Debug Failure. False expression.` Two moves end differently on the patched
@@ -272,7 +289,7 @@ The fixtures in `src/__tests__/engine-repairs.test.ts` prove each repaired
 shape and fail when the patch is missing. Two more prove the limits of the
 repairs: the other form of import under one name, and the `var` in a loop's
 head. Every user of TypeScript 6 in the workspace loads the patched file. The
-five functions of **Move to file** serve only **Move to file**, **Move to a
+seven functions of **Move to file** serve only **Move to file**, **Move to a
 new file** and paste with imports. `addImportFromExportedSymbol` also serves
 the code fixes that import a name. The patch changes only what it does when
 its caller asks for the export it passes, and only `addTargetFileImports`
@@ -293,7 +310,7 @@ session then moves the patch to the new version:
    command again, such as `pnpm deps:latest`, or run `pnpm install` on a
    branch whose lockfile already holds the new version.
 2. Run `pnpm patch typescript@<new version>`. In the folder it prints, make
-   the old patch's changes in `lib/typescript.js`, in the eight functions and
+   the old patch's changes in `lib/typescript.js`, in the ten functions and
    the helper named above. Their line numbers differ between versions. An
    edit folder that an earlier patch left under `node_modules/.pnpm_patches`
    stops the command with `ERR_PNPM_EDIT_DIR_NOT_EMPTY`. Pass

@@ -3,7 +3,7 @@ import * as path from "node:path"
 import { test } from "node:test"
 import { withProject } from "./fixture-project.js"
 
-// Moves through the patched TypeScript 6 engine. Sixteen tests prove a shape
+// Moves through the patched TypeScript 6 engine. Eighteen tests prove a shape
 // that the patch repairs, and they fail when the patch is missing. Two prove a
 // limit of the repairs: a result of the published engine that the patch keeps.
 
@@ -634,6 +634,77 @@ export function run(kept: Kept): number {
       assert.match(
         project.read("src/shapes.ts"),
         /^export function build\(input: Dropped\): number \{$/m,
+      )
+    },
+  )
+})
+
+// The target already imports `normalize` from the source, and the move brings
+// it there with a new need of the source, `isRecord`. One import of the target
+// then loses a name and gains one.
+test("adds a name to an import of the target that loses its last name to the move", () => {
+  withProject(
+    {
+      "src/cases.ts": `export function isCode(value: unknown): boolean {
+  return value === 1
+}
+
+function isRecord(value: unknown): boolean {
+  return typeof value === "object"
+}
+
+export function normalize(value: unknown): boolean {
+  return isRecord(value)
+}
+`,
+      "src/fixture.ts": `import { isCode, normalize } from "./cases.js"
+
+export function read(value: unknown): boolean {
+  return isCode(value) && normalize(value)
+}
+`,
+    },
+    (project) => {
+      const result = project.move("src/cases.ts", 9, 11, "src/fixture.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.deepEqual(
+        linesMatching(project.read("src/fixture.ts"), /^import /),
+        [`import { isCode, isRecord } from "./cases.js"`],
+      )
+    },
+  )
+})
+
+test("adds a name to an import of the target that loses its only name to the move", () => {
+  withProject(
+    {
+      "src/cases.ts": `function isRecord(value: unknown): boolean {
+  return typeof value === "object"
+}
+
+export function normalize(value: unknown): boolean {
+  return isRecord(value)
+}
+
+export function other(): boolean {
+  return isRecord(1)
+}
+`,
+      "src/fixture.ts": `import { normalize } from "./cases.js"
+
+export function read(value: unknown): boolean {
+  return normalize(value)
+}
+`,
+    },
+    (project) => {
+      const result = project.move("src/cases.ts", 5, 7, "src/fixture.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.deepEqual(
+        linesMatching(project.read("src/fixture.ts"), /^import /),
+        [`import { isRecord } from "./cases.js"`],
       )
     },
   )
