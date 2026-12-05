@@ -14,17 +14,17 @@ import { type TestContext, test } from "node:test"
 import { execa } from "execa"
 import { splitRecordsPath } from "../round-paths.js"
 import {
-  countLines,
   runSplit,
   type SplitDependencies,
   type SplitRequest,
-  withSplitLock,
 } from "../split.js"
 import type { AttemptReply } from "../split-attempt.js"
 import type { SessionResult } from "../split-design.js"
+import { withSplitLock } from "../split-lock.js"
 import { readSplitRecords, writeSplitRecords } from "../split-records.js"
 import type { Cure } from "../split-result.js"
 import type { DesignResult, PickResult } from "../split-result-schema.js"
+import { countLines } from "../split-source.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import { evidencePending, phaseStream, testContext } from "./helpers.js"
 import { roundFixture } from "./round-fixture.js"

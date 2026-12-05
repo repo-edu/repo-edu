@@ -1,7 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join, posix } from "node:path"
 import { execa } from "execa"
-import { lock } from "proper-lockfile"
 import type { CommitStamps } from "./commit-msg.js"
 import type { ExecutionContext } from "./context.js"
 import { commitOnly, type LifecycleCommit } from "./lifecycle.js"
@@ -16,9 +15,16 @@ import {
   pickSplit,
   type SplitSessions,
 } from "./split-design.js"
+import { withSplitLock } from "./split-lock.js"
 import { type SplitRecord, writeSplitRecords } from "./split-records.js"
 import type { SplitResult, SplitResultWord } from "./split-result.js"
 import { loadDesigns, type NumberedDesign } from "./split-saved-designs.js"
+import {
+  blobHash,
+  countSourceLines,
+  sourcePackage,
+  sourceSnapshot,
+} from "./split-source.js"
 import { parseSubject } from "./subject.js"
 
 /**
@@ -93,101 +99,6 @@ export type SplitDependencies = {
 
 /** A commit whose environment carries no round's stamps, so its own record stands. */
 const ownRecord: CommitStamps = { auditor: null, phases: null, series: null }
-
-/**
- * Git's blob hash of the source as `git hash-object` prints it, after the
- * line-ending normalisation of the repository's attributes.
- */
-async function blobHash(
-  repoEduRoot: string,
-  source: string,
-  contents?: Buffer,
-): Promise<string> {
-  return (
-    await execa(
-      "git",
-      contents === undefined
-        ? ["hash-object", "--", source]
-        : ["hash-object", "--path", source, "--stdin"],
-      { cwd: repoEduRoot, input: contents },
-    )
-  ).stdout.trim()
-}
-
-/**
- * Count the lines of a UTF-8 source text: every line including blank lines and
- * a final line without a newline counts, and an empty text has zero lines.
- */
-export function countLines(text: string): number {
-  return text.length === 0
-    ? 0
-    : text.split("\n").length - Number(text.endsWith("\n"))
-}
-
-/** Read one source file from disk and count its lines with `countLines`. */
-export async function countSourceLines(
-  repoEduRoot: string,
-  source: string,
-): Promise<number> {
-  return countLines(await readFile(join(repoEduRoot, source), "utf8"))
-}
-
-async function sourceSnapshot(repoEduRoot: string, source: string) {
-  const contents = await readFile(join(repoEduRoot, source))
-  return {
-    source,
-    hash: await blobHash(repoEduRoot, source, contents),
-    size: countLines(contents.toString("utf8")),
-  }
-}
-
-/** The workspace package a source belongs to, as `pnpm test` names it. */
-export function sourcePackage(source: string): string {
-  const [group, name] = source.split("/")
-  return `${group}/${name}`
-}
-
-/**
- * Hold the split lock while `work` runs. Two calls never change files at the
- * same time, so a second call waits for the lock. The lock lives in the Repo
- * Edu checkout's Git folder, beside the working tree it guards, and frees
- * itself 10 seconds after a killed holder stops refreshing it. A call that
- * finds the lock held hands its wait to `waiting`, so the caller can show it.
- */
-export async function withSplitLock<T>(
-  repoEduRoot: string,
-  work: () => Promise<T>,
-  waiting: (
-    acquire: () => Promise<() => Promise<void>>,
-  ) => Promise<() => Promise<void>> = (acquire) => acquire(),
-): Promise<T> {
-  const gitDir = (
-    await execa("git", ["rev-parse", "--absolute-git-dir"], {
-      cwd: repoEduRoot,
-    })
-  ).stdout.trim()
-  const options = {
-    lockfilePath: join(gitDir, "audit-round-split.lock"),
-    realpath: false,
-  }
-  let release: () => Promise<void>
-  try {
-    release = await lock(gitDir, options)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ELOCKED") throw error
-    release = await waiting(() =>
-      lock(gitDir, {
-        ...options,
-        retries: { forever: true, minTimeout: 200, maxTimeout: 1000 },
-      }),
-    )
-  }
-  try {
-    return await work()
-  } finally {
-    await release()
-  }
-}
 
 /** Run one pnpm command in Repo Edu and return its output when it fails. */
 export async function runCheck(

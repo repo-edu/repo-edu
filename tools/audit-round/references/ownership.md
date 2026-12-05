@@ -42,7 +42,7 @@
 | `split-records.ts` | The shared split record file's schema, reader and atomic writer | [Round files](targets-and-files.md#round-files), [split](commands.md#split) |
 | `split-due.ts` | The lists a selector takes files from: the due files from the architecture check's source inventory and the files that wait for a retry from the split records, with their formatter and the line that counts the waiting files | [split](commands.md#split) |
 | `ownership-table.ts` | The addition of the files a split creates to their source's row in a package's ownership table | [split](commands.md#split) |
-| `split.ts`, `split-attempt.ts`, `split-output.ts` | One split call: the read of the file's move list, the shared line-count function, the split lock, the attempt in a child process, the write, the checks, the commit or restore, the split record write and the design selection and log | [split](commands.md#split), [Round files](targets-and-files.md#round-files), [Phase routing](../CLAUDE.md#phase-routing) |
+| `split.ts`, `split-source.ts`, `split-lock.ts`, `split-attempt.ts`, `split-output.ts` | One split call: the read of the file's move list, the shared line-count function, the split lock, the attempt in a child process, the write, the checks, the commit or restore, the split record write and the design selection and log | [split](commands.md#split), [Round files](targets-and-files.md#round-files), [Phase routing](../CLAUDE.md#phase-routing) |
 
 Workflows own findings, authority, gates and phase outcomes. The shared protocol's
 [Runner result](../../../.agents/references/round-protocol.md#runner-result) rule defines the

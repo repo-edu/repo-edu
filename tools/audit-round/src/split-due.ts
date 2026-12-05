@@ -1,13 +1,13 @@
 import { readSourceInventory } from "../../architecture-check/src/inventory.js"
 import type { SplitSelector } from "./command-grammar.js"
 import type { ExecutionContext } from "./context.js"
-import { countSourceLines } from "./split.js"
 import {
   type RecordedSplitResult,
   readSplitRecords,
   type SplitRecord,
 } from "./split-records.js"
 import { type Cure, resultWord } from "./split-result.js"
+import { countSourceLines } from "./split-source.js"
 
 /**
  * The recorded results that leave a file unsplit until something changes: the
