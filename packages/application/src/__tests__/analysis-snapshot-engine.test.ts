@@ -7,14 +7,16 @@ import type { GitCommandPort } from "@repo-edu/host-runtime-contract"
 import { createCompiledAnalysisMatchers } from "../analysis-workflows/analysis-matchers.js"
 import {
   applyCommitExclusions as applyCommitExclusionsWithMatchers,
-  buildCommitGroups,
   buildRepoWideLogArgs,
-  type CommitGroup,
   filterCommitsByPathScope as filterCommitsByPathScopeWithMatchers,
   filterFileCandidates as filterFileCandidatesWithMatchers,
+} from "../analysis-workflows/analysis-scope.js"
+import {
+  buildCommitGroups,
+  type CommitGroup,
   reduceCommitGroupOverlap,
-  verifySnapshotCommitOid,
-} from "../analysis-workflows/snapshot-engine.js"
+} from "../analysis-workflows/commit-groups.js"
+import { verifySnapshotCommitOid } from "../analysis-workflows/snapshot-engine.js"
 
 type AnalysisCommit = {
   sha: string

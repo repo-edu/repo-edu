@@ -7,7 +7,7 @@ import type {
   PersonDbSnapshot,
 } from "@repo-edu/domain/analysis"
 import type { CompiledAnalysisMatchers } from "./analysis-matchers.js"
-import type { CommitGroup } from "./snapshot-engine.js"
+import type { CommitGroup } from "./commit-groups.js"
 
 // ---------------------------------------------------------------------------
 // Author stats aggregation (repo-wide)

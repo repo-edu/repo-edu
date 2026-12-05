@@ -21,6 +21,14 @@ import { createValidationAppError } from "../core.js"
 import { normalizeProviderError, throwIfAborted } from "../workflow-helpers.js"
 import { createCompiledAnalysisMatchers } from "./analysis-matchers.js"
 import {
+  applyCommitExclusions,
+  buildPerFileLogArgs,
+  buildRepoWideLogArgs,
+  filterCommitsByPathScope,
+  filterFileCandidates,
+  listSnapshotFiles,
+} from "./analysis-scope.js"
+import {
   aggregateAuthorStatsFromCommits,
   aggregateFileStatsFromGroups,
   applyAuthorExclusions,
@@ -28,21 +36,15 @@ import {
   collapseStatsByPerson,
   toPersonDbIdentityKey,
 } from "./analysis-stats.js"
+import {
+  buildCommitGroups,
+  type CommitGroup,
+  reduceCommitGroupOverlap,
+} from "./commit-groups.js"
 import { parseLogOutput } from "./log-parser.js"
 import type { AnalysisWorkflowPorts } from "./ports.js"
 import { resolveAnalysisRepoRoot, validationError } from "./repo-root.js"
-import {
-  applyCommitExclusions,
-  buildCommitGroups,
-  buildPerFileLogArgs,
-  buildRepoWideLogArgs,
-  type CommitGroup,
-  filterCommitsByPathScope,
-  filterFileCandidates,
-  listSnapshotFiles,
-  reduceCommitGroupOverlap,
-  verifySnapshotCommitOid,
-} from "./snapshot-engine.js"
+import { verifySnapshotCommitOid } from "./snapshot-engine.js"
 
 // ---------------------------------------------------------------------------
 // Bounded concurrent execution
