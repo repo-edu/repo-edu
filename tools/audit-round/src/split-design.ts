@@ -9,6 +9,7 @@ import {
 import type { PhaseFailure, PhaseInput, PhaseResult } from "./phase.js"
 import { designFilename, pickFilename } from "./round-paths.js"
 import type { Density } from "./settings.js"
+import { resultWord } from "./split-result.js"
 import { pickLine, pickReport } from "./split-result-schema.js"
 import {
   type NumberedDesign,
@@ -138,10 +139,13 @@ export async function pickSplit(
   const { hash } = snapshot
   const initial = designs[0]
   const list = initial.list
+  // Designs agree when they give the same no-split result. Blocked designs
+  // that name different cures do not agree, so the picker judges the cure.
   if (
     list.kind === "no-split" &&
     designs.every(
-      (a) => a.list.kind === "no-split" && a.list.result === list.result,
+      (a) =>
+        a.list.kind === "no-split" && resultWord(a.list) === resultWord(list),
     )
   )
     return { selected: initial }

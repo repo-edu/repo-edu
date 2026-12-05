@@ -160,7 +160,7 @@ ${writers.join("\n")}
 
 ## No split
 
-Result: ${result}. The file holds one responsibility.
+Result: ${result === "blocked" ? "blocked (lift)" : result}. The file holds one responsibility.
 `
 }
 
@@ -175,6 +175,8 @@ test("the picker must choose a design, repair its moves or supply a no-split res
     [1, null, true],
     [1, moveDesign(), true],
     [null, noSplitDesign("fine"), true],
+    [null, noSplitDesign("blocked", "plan"), true],
+    [null, { ...noSplitDesign("fine"), result: "blocked" }, false],
     [null, null, false],
     [null, moveDesign(), false],
     [1, noSplitDesign("fine"), false],
@@ -453,6 +455,20 @@ test("a pick of a no-split design names it and writes no record, unanimous no-sp
     message: f.designFile("03"),
   })
   assert.deepEqual(await reports(), ["pick-01.otx.md"])
+  // Blocked designs agree only when they name the same cure.
+  assert.deepEqual(
+    await f.designAndPick([noSplitDesign("blocked"), noSplitDesign("blocked")]),
+    { result: "designed", message: f.designFile("04") },
+  )
+  assert.deepEqual(await reports(), ["pick-01.otx.md"])
+  assert.deepEqual(
+    await f.designAndPick(
+      [noSplitDesign("blocked", "lift"), noSplitDesign("blocked", "plan")],
+      picked(7),
+    ),
+    { result: "designed", message: f.designFile("07") },
+  )
+  assert.deepEqual(await reports(), ["pick-01.otx.md", "pick-02.otx.md"])
   // Only the call that acts on a design records the file's result.
   assert.deepEqual(await records(), {})
   assert.equal((await f.apply(2)).result, "fine")
@@ -485,6 +501,7 @@ test("a pick tries no design, so a refused list shows only when it is carried ou
   // Carrying it out tries it once, writes no file and records the file as blocked.
   assert.deepEqual(await f.apply(1), {
     result: "blocked",
+    cure: "tool",
     message: "target spans an import",
   })
   assert.deepEqual(f.trials, ["Holds b."])

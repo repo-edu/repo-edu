@@ -81,6 +81,7 @@ test("due-file listing applies floor, growth bound, shrinkage and biggest-first 
     [shrank]: { result: "fine", lines: 11, message: "Shrank from 11 to 7." },
     [exactGrowth]: {
       result: "blocked",
+      cure: "lift",
       lines: 6,
       message: "Grew by 4 == 4.",
     },

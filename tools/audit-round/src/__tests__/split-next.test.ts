@@ -157,7 +157,9 @@ test("split run next continues after skipped, made, fine and blocked without rep
           ),
           await phaseStream(
             "claude",
-            completed(noSplitDesign("blocked", "F4 needs a refactor plan.")),
+            completed(
+              noSplitDesign("blocked", "F4 needs a refactor plan.", "plan"),
+            ),
             "design-f4",
           ),
           await phaseStream(
@@ -216,7 +218,7 @@ test("split run next continues after skipped, made, fine and blocked without rep
   )
   assert.equal(
     summary[3],
-    `4. blocked — ${planFile}\nF4 needs a refactor plan.`,
+    `4. blocked (plan) — ${planFile}\nF4 needs a refactor plan.`,
   )
   assert.equal(
     summary[4],

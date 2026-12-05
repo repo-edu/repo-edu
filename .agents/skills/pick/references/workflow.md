@@ -30,6 +30,12 @@ Choose one whole design, including a designer's no-split design when it fits. Wh
 choose the one with fewer targets. You may give your own no-split design only when every move list
 fails the first question.
 
+A blocked design names its cure under the design workflow's
+[Name the cure](../../design/references/workflow.md#name-the-cure). Judge that word by the same
+tests, because the user acts on it. When the designs agree that the file is blocked and name
+different cures, choose the design whose cure fits the source. Your own blocked design names its
+cure the same way.
+
 ## Repair a fault
 
 A repair needs a fact visible in the source, the target's responsibility sentence or the area model.

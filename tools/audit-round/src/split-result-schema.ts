@@ -1,5 +1,6 @@
 import { z } from "zod"
-import { areaPattern, listResults, pathPattern } from "./move-list.js"
+import { areaPattern, pathPattern } from "./move-list.js"
+import { cures } from "./split-result.js"
 
 const sentence = z
   .string()
@@ -31,16 +32,25 @@ const movesSchema = z.strictObject({
     .min(1)
     .describe("The moves in execution order"),
 })
-const noSplitSchema = z.strictObject({
+const fineSchema = z.strictObject({
   area,
   kind: z.literal("no-split"),
-  result: z.enum(listResults),
-  reason: sentence.describe(
-    "Why the file should stay whole or what blocks its split",
-  ),
+  result: z.literal("fine"),
+  reason: sentence.describe("Why the file should stay whole"),
+})
+const blockedSchema = z.strictObject({
+  area,
+  kind: z.literal("no-split"),
+  result: z.literal("blocked"),
+  cure: z
+    .enum(cures)
+    .describe(
+      "What would let the file be split: a lift, a plan or a fix to the move tool",
+    ),
+  reason: sentence.describe("What blocks the split and what the cure must do"),
 })
 
-export const designSchema = z.union([movesSchema, noSplitSchema])
+export const designSchema = z.union([movesSchema, fineSchema, blockedSchema])
 
 export type DesignResult = z.infer<typeof designSchema>
 
@@ -69,10 +79,11 @@ export function pickSchema(candidates: readonly PickCandidate[]) {
   return z.union([
     z.strictObject({ ...details, number, replacement: z.null() }),
     z.strictObject({ ...details, number, replacement: movesSchema }),
+    z.strictObject({ ...details, number: z.null(), replacement: fineSchema }),
     z.strictObject({
       ...details,
       number: z.null(),
-      replacement: noSplitSchema,
+      replacement: blockedSchema,
     }),
   ])
 }

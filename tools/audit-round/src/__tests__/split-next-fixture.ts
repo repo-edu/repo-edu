@@ -4,6 +4,7 @@ import { dirname, join } from "node:path"
 import type { TestContext } from "node:test"
 import { execa } from "execa"
 import type { SplitDependencies } from "../split.js"
+import type { Cure } from "../split-result.js"
 import type { DesignResult, PickResult } from "../split-result-schema.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import { roundFixture } from "./round-fixture.js"
@@ -28,13 +29,12 @@ export function moveDesign(
 export function noSplitDesign(
   result: "fine" | "blocked",
   reason = "The file holds one responsibility.",
+  cure: Cure = "lift",
 ) {
-  return {
-    area: "pkg-demo",
-    kind: "no-split" as const,
-    result,
-    reason,
-  }
+  const stays = { area: "pkg-demo", kind: "no-split" as const, reason }
+  return result === "fine"
+    ? { ...stays, result: "fine" as const }
+    : { ...stays, result: "blocked" as const, cure }
 }
 
 export function picked(number: number): PickResult {

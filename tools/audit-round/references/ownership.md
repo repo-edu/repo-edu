@@ -36,7 +36,7 @@
 | `output-format.ts` | The text of the settings header, the time and token readings, the capability tag and the commit stamps | [Selections](sessions.md#selections), [Output](output.md), [The hook's rule](commit-hooks.md#the-hooks-rule) |
 | `models.ts`, `models-format.ts`, `models-auditors.ts`, `models-vetters.ts`, `models-coders.ts`, `models-rulings.ts`, `model-evidence.ts`, `model-evidence-records.ts`, `model-evidence-rulings.ts`, `model-evidence-coders.ts`, `model-comparison.ts`, `pager.ts`, `pinned-headings.ts` | The model read-out and its full-screen view | [Model read-out](model-read-out.md) |
 | `contract-main.ts`, `contract.ts` | The contract command's entry and the assistant contract recorder | [Contract recorder](commands.md#contract-recorder) |
-| `move-list.ts`, `split-result.ts` | The move list's reader and writer and the text of a split call's result | [Move list](../../../.agents/references/runner-grammar.md#move-list), [split](commands.md#split) |
+| `move-list.ts`, `split-result.ts` | The move list's reader and writer, the cure words and the text of a split call's result | [Move list](../../../.agents/references/runner-grammar.md#move-list), [split](commands.md#split) |
 | `split-result-schema.ts` | The design and pick schemas and the pick report writer | [split](commands.md#split) |
 | `split-saved-designs.ts`, `split-design.ts` | Saved designs and their writers, parallel design and the pick | [Round files](targets-and-files.md#round-files), [split](commands.md#split) |
 | `split-records.ts` | The shared split record file's schema, reader and atomic writer | [Round files](targets-and-files.md#round-files), [split](commands.md#split) |

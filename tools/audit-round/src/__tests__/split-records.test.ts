@@ -23,6 +23,7 @@ import {
 import type { AttemptReply } from "../split-attempt.js"
 import type { SessionResult } from "../split-design.js"
 import { readSplitRecords, writeSplitRecords } from "../split-records.js"
+import type { Cure } from "../split-result.js"
 import type { DesignResult, PickResult } from "../split-result-schema.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import { evidencePending, phaseStream, testContext } from "./helpers.js"
@@ -75,13 +76,12 @@ function moveDesign(
 function noSplitDesign(
   result: "fine" | "blocked",
   reason = "The file holds one responsibility.",
+  cure: Cure = "lift",
 ) {
-  return {
-    area: "pkg-demo",
-    kind: "no-split" as const,
-    result,
-    reason,
-  }
+  const stays = { area: "pkg-demo", kind: "no-split" as const, reason }
+  return result === "fine"
+    ? { ...stays, result: "fine" as const }
+    : { ...stays, result: "blocked" as const, cure }
 }
 
 function picked(
@@ -212,6 +212,7 @@ test("countLines matches snapshot line counting and split records sort keys and 
     await writeSplitRecords(f.context.evidenceRoot, {
       "packages/demo/src/a.ts": {
         result: "blocked",
+        cure: "plan",
         lines: 700,
         message: "Needs a refactor plan.",
       },
@@ -229,6 +230,7 @@ test("countLines matches snapshot line counting and split records sort keys and 
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
     "packages/demo/src/a.ts": {
       result: "blocked",
+      cure: "plan",
       lines: 700,
       message: "Needs a refactor plan.",
     },
@@ -281,6 +283,7 @@ test("each of the four recorded results writes its record and checks-failed name
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
     [source]: {
       result: "blocked",
+      cure: "lift",
       lines: 3,
       message: "Seam crosses a helper.",
     },
@@ -530,7 +533,9 @@ test("a later result replaces its record, preserves peer sources sorted by path 
   await f.run({
     mode: "run",
     source: alpha,
-    sessions: sessions([noSplitDesign("blocked", "Alpha needs a plan.")]),
+    sessions: sessions([
+      noSplitDesign("blocked", "Alpha needs a plan.", "plan"),
+    ]),
   })
 
   const beforeReplace = await readFile(f.recordsFile, "utf8")
@@ -581,11 +586,13 @@ test("a later result replaces its record, preserves peer sources sorted by path 
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
     [alpha]: {
       result: "blocked",
+      cure: "plan",
       lines: 1,
       message: "Alpha needs a plan.",
     },
     [zeta]: {
       result: "blocked",
+      cure: "lift",
       lines: 4,
       message: "Zeta grew past a seam.",
     },
@@ -644,6 +651,7 @@ test("split pick writes no record and split apply writes records like split run"
   assert.deepEqual(await readSplitRecords(f.context.evidenceRoot), {
     [source]: {
       result: "blocked",
+      cure: "tool",
       lines: 3,
       message: "range splits a statement",
     },

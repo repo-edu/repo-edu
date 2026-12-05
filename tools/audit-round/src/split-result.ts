@@ -14,15 +14,42 @@ const splitResultWords = [
 /** The word a split call ends with. */
 export type SplitResultWord = (typeof splitResultWords)[number]
 
-/** How one split call ended: its result and a message that says why. */
-export type SplitResult = {
+/**
+ * What would let a blocked file be split: a hand edit that keeps behaviour, a
+ * redesign under a plan or a fix to the statement move tool.
+ */
+export const cures = ["lift", "plan", "tool"] as const
+
+export type Cure = (typeof cures)[number]
+
+/**
+ * How one split call ended: its result and a message that says why. A blocked
+ * result also names its cure.
+ */
+export type SplitResult =
+  | {
+      readonly result: Exclude<SplitResultWord, "blocked">
+      readonly message: string
+    }
+  | {
+      readonly result: "blocked"
+      readonly cure: Cure
+      readonly message: string
+    }
+
+/** A result in words: a blocked result carries its cure, as `blocked (plan)`. */
+export function resultWord(judged: {
   readonly result: SplitResultWord
-  readonly message: string
+  readonly cure?: Cure
+}): string {
+  return judged.cure === undefined
+    ? judged.result
+    : `${judged.result} (${judged.cure})`
 }
 
 /** The lines a split call ends with: its result word, then its message. */
-export function splitResultText({ result, message }: SplitResult): string {
-  return `Split result: ${result}\n${message}`
+export function splitResultText(result: SplitResult): string {
+  return `Split result: ${resultWord(result)}\n${result.message}`
 }
 
 /** One file a `split run` with a selector took, with how its split ended. */
@@ -43,8 +70,8 @@ export function splitRunSummary(
   runTime: number,
 ): string {
   const entries = taken.map(
-    ({ source, result, message }, index) =>
-      `${index + 1}. ${result} — ${source}\n${message}`,
+    (split, index) =>
+      `${index + 1}. ${resultWord(split)} — ${split.source}\n${split.message}`,
   )
   const counts = splitResultWords.flatMap((word) => {
     const count = taken.filter(({ result }) => result === word).length

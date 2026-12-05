@@ -16,11 +16,7 @@ import {
   pickSplit,
   type SplitSessions,
 } from "./split-design.js"
-import {
-  type RecordedSplitResult,
-  type SplitRecord,
-  writeSplitRecords,
-} from "./split-records.js"
+import { type SplitRecord, writeSplitRecords } from "./split-records.js"
 import type { SplitResult, SplitResultWord } from "./split-result.js"
 import { loadDesigns, type NumberedDesign } from "./split-saved-designs.js"
 import { parseSubject } from "./subject.js"
@@ -295,22 +291,27 @@ export async function runSplit(
   }
   const snapshot = await sourceSnapshot(repoEduRoot, source)
   const { hash } = snapshot
-  const ended = (result: SplitResultWord, message: string): EndedSplit => ({
+  const ended = (
+    result: Exclude<SplitResultWord, "blocked">,
+    message: string,
+  ): EndedSplit => ({
     status: "result",
     result: { result, message },
   })
   const stale = () =>
     ended("skipped", `${source} changed since the move list was designed.`)
+  // A no-split result judges the file, so it ends the call and is recorded.
   const recordSource = async (
-    result: Exclude<RecordedSplitResult, "made">,
-    message: string,
-  ) => {
+    judged:
+      | { readonly result: "fine"; readonly message: string }
+      | Extract<SplitResult, { result: "blocked" }>,
+  ): Promise<EndedSplit> => {
     await exclusive(() =>
       writeSplitRecords(evidenceRoot, {
-        [source]: { result, lines: snapshot.size, message },
+        [source]: { ...judged, lines: snapshot.size },
       }),
     )
-    return ended(result, message)
+    return { status: "result", result: judged }
   }
   let selected: NumberedDesign
   if (request.mode === "apply") {
@@ -365,7 +366,12 @@ export async function runSplit(
       ),
       design: record.number,
     }
-  if (list.kind === "no-split") return recordSource(list.result, list.reason)
+  if (list.kind === "no-split")
+    return recordSource(
+      list.result === "fine"
+        ? { result: "fine", message: list.reason }
+        : { result: "blocked", cure: list.cure, message: list.reason },
+    )
   const written = await exclusive(
     async (): Promise<
       | { ended: EndedSplit }
@@ -417,7 +423,13 @@ export async function runSplit(
     },
   )
   if ("ended" in written) return written.ended
-  if ("refused" in written) return recordSource("blocked", written.refused)
+  // The tool's refusal is the tool's own statement, so its cure is the tool.
+  if ("refused" in written)
+    return recordSource({
+      result: "blocked",
+      cure: "tool",
+      message: written.refused,
+    })
   const putBack = () => exclusive(() => restore(repoEduRoot, written.originals))
   // A failed command's output can run to thousands of lines, so the result
   // names the path that holds it.

@@ -110,7 +110,7 @@ and commits nothing.
 | `design-<n>.<tag>.md` | The numbered design (by a designer or repaired by the picker). Pass its number to `split apply` to carry it out. |
 | `pick-<n>.<tag>.md` | The designs judged, the picker's reasons and any repairs. Report numbers count separately from design numbers. |
 | `designs.json` | The writer of each numbered design and each designer's position and density. |
-| `../plan-evidence/splits/records.json` | Shared record file beside the source folders. Holds each judged source file's latest split result (`made`, `fine`, `blocked` or `checks-failed`), line count and message. |
+| `../plan-evidence/splits/records.json` | Shared record file beside the source folders. Holds each judged source file's latest split result (`made`, `fine`, `blocked` or `checks-failed`), a blocked result's cure, line count and message. |
 
 Per-file outputs stay in `../plan-evidence/splits/<source path>/` and
 `../plan-evidence/splits/records.json` stays beside them across `run`, `design`, `pick`, `apply` and

@@ -111,7 +111,8 @@ Refusal: `Watch record is missing the repo-edu head`
                      "Size: "<n>" lines"
 <line-range>     ::= <n> | <n>"-"<n>
 <no-split>       ::= "## No split" BLANK "Result: "<list-result>". "<one-line-reason>
-<list-result>    ::= fine | blocked
+<list-result>    ::= fine | "blocked ("<cure>")"
+<cure>           ::= lift | plan | tool
 <repo-path>      ::= a path relative to the Repo Edu root, without "`" or a line break
 <sentence>       ::= non-empty text on one line
 ```
@@ -149,8 +150,10 @@ design) and no `Remaining:` line. The picker's own no-split design picks none,
 so it has no `Picked:` line and gives a `Not picked:` line for every judged
 design. The form gives the
 result `fine` when the file should stay whole or `blocked` when moves of
-complete top-level statements cannot divide it as it stands. The reason follows
-the result on the same line.
+complete top-level statements cannot divide it as it stands. A blocked result
+names its cure in brackets: `lift` for a hand edit that keeps behaviour, `plan`
+for a redesign and `tool` for a fix to the statement move tool. The reason
+follows the result on the same line.
 
 The document holds nothing else. The reader ignores whitespace at either end of each line.
 One or more empty lines count as one `BLANK`.
@@ -226,7 +229,7 @@ Designer: obx (gpt-5.6-sol xhigh)
 
 ## No split
 
-Result: blocked. The seam between names and imports cuts through one function.
+Result: blocked (lift). The seam between names and imports cuts through one function.
 ```
 
 #### `move-list/picker-no-split` — parsed
@@ -348,7 +351,7 @@ Size: 9 lines
 
 #### `move-list/unknown-result` — refused
 
-Refusal: `Move list result must be fine or blocked`
+Refusal: `Move list result must be fine or blocked (lift), blocked (plan) or blocked (tool)`
 
 ```markdown
 # Move list
@@ -362,4 +365,22 @@ Designer: abx (claude-opus-5-5 xhigh)
 ## No split
 
 Result: skipped. Another run changed the file.
+```
+
+#### `move-list/missing-cure` — refused
+
+Refusal: `Move list result must be fine or blocked (lift), blocked (plan) or blocked (tool)`
+
+```markdown
+# Move list
+
+Source: `packages/domain/src/roster.ts`
+Hash: 3b18e512dba79e4c8300dd08aeb37f8e728b8dad
+Area: pkg-domain
+Size: 120 lines
+Designer: abx (claude-opus-5-5 xhigh)
+
+## No split
+
+Result: blocked. The seam between names and imports cuts through one function.
 ```

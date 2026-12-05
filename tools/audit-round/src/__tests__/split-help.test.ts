@@ -36,6 +36,8 @@ test("split help and runner usage name all seven split forms and explain due rul
     "checks-failed",
   ])
     assert.match(splitHelp, new RegExp(`\\n {2}${result} +\\S`), result)
+  for (const cure of ["lift", "plan", "tool"])
+    assert.match(splitHelp, new RegExp(`\\n {2}${cure} +\\S`), cure)
   assert.doesNotMatch(splitHelp, /Run audit-round split -h/)
   assert.doesNotMatch(splitHelp, /Commands:/)
 

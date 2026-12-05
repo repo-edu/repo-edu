@@ -71,6 +71,7 @@ test("a move list gives its source, hash, area, writers and moves in list order"
       kind: "no-split",
       designer: obx,
       result: "blocked",
+      cure: "lift",
       reason: "The seam between names and imports cuts through one function.",
     },
   )

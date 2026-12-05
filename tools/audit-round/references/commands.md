@@ -324,7 +324,8 @@ then sit in the archive beside a plan that never closed.
    `Split of <source> (file 2 of 5)`. The title opens the split and repeats above each later phase,
    so a long call shows how far it is. The total is `n`, or the number of files the list holds when
    that is smaller, because the call ends when the list runs out. The call ends with one numbered
-   entry per file that reached a result, giving its result and path and then its message. The
+   entry per file that reached a result, giving its result and path and then its message. A
+   blocked entry gives its cure after the word, as `4. blocked (plan)`. The
    entries use the same numbers as the titles. A line then counts the files taken by result, as
    `5 files taken: 1 made, 2 fine, 1 blocked, 1 skipped.` It names the results in the order of
    `split -h` and leaves out a result no file had, so a long call shows its outcome without a count
@@ -362,9 +363,10 @@ then sit in the archive beside a plan that never closed.
    source. A no-split design returns its saved reason. The command starts no assistant and looks up
    no release.
 7. `split print (next | next-retry) [n]` prints the `n` biggest files of the selector's list with
-   their line counts (default 1), or reports that the list holds none. A file on the retry list
-   also shows its recorded result. The call starts no assistant, runs no startup checks or release
-   lookups and writes or commits nothing in `plan-evidence`.
+   their line counts (default 1), or reports that the list holds none. A file on the retry list also
+   shows its recorded result, and a blocked file its cure, as `blocked (lift)`. The call starts no
+   assistant, runs no startup checks or release lookups and writes or commits nothing in
+   `plan-evidence`.
 
 A selector is a word in place of the source that takes the biggest file of a list. `next` takes
 from the due files and `next-retry` from the files that wait for a retry: those whose record says
@@ -403,20 +405,21 @@ record says `blocked` or `checks-failed`, whatever its size, and a recorded file
 exists is left out. The record's result plays no part in the due rule, so a waiting file that grew
 by the bound is on both lists. Whichever call takes it writes the record that settles both.
 
-The source path is relative to Repo Edu and
-belongs to a workspace package. Unanimous no-split results stand without a picker session. The
-runner writes the pick report and any new design from the pick result. It takes their numbers and
-writes them in one step under the split lock, so two picks of one source at the same time never
-share a number or drop a writer's record. A design call saves the same way: it takes its numbers
-after every designer has ended, so a pick that saves a design of the same source meanwhile keeps
-its own number.
+The source path is relative to Repo Edu and belongs to a workspace package. Unanimous no-split
+results stand without a picker session. Blocked designs are unanimous only when they name the same
+cure, because the user acts on that word. The runner writes the pick report and any new design from
+the pick result. It takes their numbers and writes them in one step under the split lock, so two
+picks of one source at the same time never share a number or drop a writer's record. A design call
+saves the same way: it takes its numbers after every designer has ended, so a pick that saves a
+design of the same source meanwhile keeps its own number.
 
 The statement move tool tries a design in the call that carries it out: once in `split apply` and
 once in `split run`, for the chosen design. `split design` and `split pick` try nothing. A trial
 of a design that is not carried out yields only whether the tool accepts it, and it costs minutes
 under the split lock. The runner therefore spends that trial only when the user asks for it with
 `split try`. A picker can choose a list the tool refuses. The call that carries that design out
-then ends as `blocked` and writes no file. A pick still skips when the source's hash changed
+then ends as `blocked` with the cure `tool` and writes no file. The refusal is the tool's own
+statement, so the runner names that cure itself. A pick still skips when the source's hash changed
 while its picker ran.
 
 The trial runs under the split lock. A clean result supplies every path and text to write.
@@ -445,6 +448,7 @@ split lock and replaces the file by rename, keeping entries sorted by source pat
 so the record comes from the call that acts on a design. Otherwise their result would stand for a
 design the user never chose to carry out. `skipped` and failed sessions write no record either. For
 `fine`, `blocked` and `checks-failed`, the record keeps the source snapshot's line count. A
+`blocked` record also keeps the cure. A
 failed check's output goes to the call's log alone, because a package's test output can run to
 thousands of lines. The `checks-failed` message names the failed command and that log, as
 `pnpm check failed. Output: <log path>`. For `made`, after checks pass and the split commit lands,
@@ -453,7 +457,12 @@ function and writes one record for each, leaving files changed only to repoint i
 A later result replaces that path's record and leaves other sources unchanged.
 
 A run, design, pick or apply that finishes ends with its split result: the line
-`Split result: <word>` and the message below it. The words are those of `split -h`. The result is
+`Split result: <word>` and the message below it. The words are those of `split -h`. A blocked
+result carries its cure after the word, as `Split result: blocked (plan)`. The cure is `lift`,
+`plan` or `tool`, and the design workflow's
+[Name the cure](../../../.agents/skills/design/references/workflow.md#name-the-cure) owns what each
+means. One word could not tell a file a chat can lift from one that waits for a plan or a tool
+fix, and the user's next step differs for each. The result is
 prose under
 [What reaches the terminal](output.md#what-reaches-the-terminal-the-log-and-the-transcript), and no
 code reads it back. A try ends with its own lines instead, because the tool's word is no result for

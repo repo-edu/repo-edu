@@ -224,12 +224,19 @@ The runner writes the four round reports from phase results.
   blocked, skipped or failed checks).
 - **Split record**: a judged source file's latest entry in the evidence repo's
   shared split record file, holding its result (`made`, `fine`, `blocked` or
-  `checks-failed`), line count and message. A run or an apply writes it; a
-  design or a pick never does.
+  `checks-failed`), a blocked result's cure, its line count and its message. A
+  run or an apply writes it; a design or a pick never does.
 - **Blocked file**: a source file whose split record says `blocked`. Moves of
   complete top-level statements cannot divide it as it stands, or the move tool
-  refused its chosen move list. The record's message says what stands in the
-  way: a hand edit of the file, a fix to the move tool or a plan removes it.
+  refused its chosen move list. The record names the cure and its message says
+  what stands in the way.
+- **Cure**: the one change that would let a blocked file be split, named by one
+  word in the design, the split record and the split result. `lift` names a
+  lift, `plan` a redesign that needs a plan and `tool` a fault in the statement
+  move tool.
+- **Lift**: a hand edit that keeps behaviour and makes a seam a complete
+  top-level statement. No state changes its owner and no other file changes
+  what it calls, passes or reads, so a chat can make it.
 - **Selector**: a word that stands in for a source path in a split command and
   takes the biggest file of a list. `next` takes from the files due for a
   split. `next-retry` takes from the files that wait for a retry: those whose

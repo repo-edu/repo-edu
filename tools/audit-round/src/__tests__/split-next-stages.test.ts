@@ -126,7 +126,7 @@ test("split design --models and split pick --model run the named selections and 
     join(folder, `design-02.${saved[1].tag}.md`),
     (
       await readFile(join(folder, `design-02.${saved[1].tag}.md`), "utf8")
-    ).replace("Result: fine.", "Result: blocked."),
+    ).replace("Result: fine.", "Result: blocked (lift)."),
   )
   assert.equal(
     await command(["pick", big, "1", "2", "--model", "claude"]),
@@ -204,7 +204,7 @@ test("split pick next picks the biggest due file's saved designs and names the f
     second,
     (await readFile(second, "utf8")).replace(
       "Result: fine.",
-      "Result: blocked.",
+      "Result: blocked (lift).",
     ),
   )
 

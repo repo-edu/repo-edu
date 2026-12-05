@@ -7,10 +7,11 @@ import {
   readSplitRecords,
   type SplitRecord,
 } from "./split-records.js"
+import { type Cure, resultWord } from "./split-result.js"
 
 /**
- * The recorded results that leave a file unsplit until something changes: a
- * hand edit of the file, a fix to the move tool or a clean working tree.
+ * The recorded results that leave a file unsplit until something changes: the
+ * cure a blocked record names or a clean working tree.
  */
 const retryResults = [
   "blocked",
@@ -21,12 +22,14 @@ type RetryResult = (typeof retryResults)[number]
 
 /**
  * One file a selector can take, with its current line count. A file on the
- * retry list also carries the result that put it there.
+ * retry list also carries the result that put it there, and a blocked file
+ * the cure its record names.
  */
 export type ListedSplitFile = {
   readonly path: string
   readonly lines: number
   readonly result?: RetryResult
+  readonly cure?: Cure
 }
 
 export type SplitDueBounds = {
@@ -101,6 +104,7 @@ export async function listRetrySplitFiles(
         path,
         lines: await countSourceLines(context.repoEduRoot, path),
         result,
+        ...(record.result === "blocked" ? { cure: record.cure } : {}),
       })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
@@ -137,7 +141,8 @@ export const splitListTexts: Readonly<
 
 /**
  * Format a selector's files for `split print`, or report that it has none.
- * A file on the retry list ends with the result that put it there.
+ * A file on the retry list ends with the result that put it there, and a
+ * blocked file with its cure too, as `blocked (lift)`.
  */
 export function formatSplitFiles(
   files: readonly ListedSplitFile[],
@@ -149,7 +154,7 @@ export function formatSplitFiles(
   return files
     .map(
       (file) =>
-        `${file.path.padEnd(pathWidth)}  ${String(file.lines).padStart(lineWidth)} ${file.lines === 1 ? "line" : "lines"}${file.result === undefined ? "" : `  ${file.result}`}`,
+        `${file.path.padEnd(pathWidth)}  ${String(file.lines).padStart(lineWidth)} ${file.lines === 1 ? "line" : "lines"}${file.result === undefined ? "" : `  ${resultWord({ result: file.result, cure: file.cure })}`}`,
     )
     .join("\n")
 }

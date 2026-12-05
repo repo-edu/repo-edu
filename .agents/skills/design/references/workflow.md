@@ -60,7 +60,7 @@ Give exactly one design:
    should stay whole.
 2. **The file is blocked.** Its division needs more than moves of complete
    top-level statements, so something must change before it can be split. A
-   hand edit of the file, a fix to the move tool or a plan can do that. This
+   blocked design names that change under [Name the cure](#name-the-cure). This
    holds in three cases:
    1. A seam cuts through one function, class or hook.
    2. The split changes something other files rely on. For example, another
@@ -71,6 +71,36 @@ Give exactly one design:
       names on is no such case.
    3. No target path keeps the source's area, under [Targets](#targets).
 3. **A move list.** The file divides between complete top-level statements.
+
+## Name the cure
+
+A blocked design names the one change that would let the file be split. The
+user acts on that word: a chat can make a lift, a redesign waits for a plan and
+a tool fault waits for a fix. Give one of these cures:
+
+1. **`lift`.** A hand edit that keeps behaviour makes each seam a complete
+   top-level statement. The code moves as it stands into a named function, hook,
+   component or test group. No state changes its owner, and no other file
+   changes what it calls, passes or reads.
+2. **`plan`.** Freeing a seam changes which part owns state or what other files
+   call, pass or read. A split that needs a new area under [Targets](#targets)
+   belongs here too. Each is a redesign, and a redesign needs a plan.
+3. **`tool`.** The division lies between complete top-level statements and
+   changes no behaviour, but the statement move tool cannot carry it out. A
+   statement that another package imports is one example: only its path would
+   change, and the tool repoints imports inside the source's package alone.
+
+Judge a lift by the file as it would stand after the edit. Ask the three
+questions of [Judge whether to split](#judge-whether-to-split) again of the
+parts the lift would free. A part that still passes many values to and from the
+rest cannot be worked on alone, so lifting it only regroups the code. When no
+lift frees a part worth moving, the file is `fine` if it holds one
+responsibility and needs `plan` if its state has the wrong owner.
+
+When the seams need different cures, name the cheapest cure that alone frees a
+split worth making. A lift is the cheapest and a plan the dearest. The reason
+then says which seam needs which cure. Case:
+[`split-cure`](../../../../../plan/CASES.md#split-cure).
 
 ## Write the move list
 
@@ -118,7 +148,8 @@ these results.
 1. A move list gives each target, its responsibility and its inclusive line
    ranges in execution order.
 2. A `fine` or `blocked` design gives its reason on one line. A `blocked`
-   reason names what stands in the way.
+   design also gives its cure, and its reason names what stands in the way and
+   what the cure must change.
 
 The runner writes the source path, hash and line count from the source snapshot.
 

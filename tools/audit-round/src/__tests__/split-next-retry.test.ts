@@ -32,9 +32,19 @@ test("next-retry takes the files whose record says blocked or checks-failed, big
   )
   await writeSplitRecords(f.evidenceRoot, {
     [big]: { result: "checks-failed", lines: 9, message: "pnpm check failed." },
-    [small]: { result: "blocked", lines: 2, message: "The tool refused." },
+    [small]: {
+      result: "blocked",
+      cure: "tool",
+      lines: 2,
+      message: "The tool refused.",
+    },
     [fine]: { result: "fine", lines: 12, message: "One responsibility." },
-    [gone]: { result: "blocked", lines: 30, message: "Since removed." },
+    [gone]: {
+      result: "blocked",
+      cure: "lift",
+      lines: 30,
+      message: "Since removed.",
+    },
   })
 
   // The list holds the waiting files that still exist, at their current sizes
@@ -46,7 +56,7 @@ test("next-retry takes the files whose record says blocked or checks-failed, big
     }),
     [
       { path: big, lines: 9, result: "checks-failed" },
-      { path: small, lines: 2, result: "blocked" },
+      { path: small, lines: 2, result: "blocked", cure: "tool" },
     ],
   )
 
@@ -66,7 +76,7 @@ test("next-retry takes the files whose record says blocked or checks-failed, big
   )
   assert.match(
     printed[1],
-    /^packages\/demo\/src\/small-blocked\.ts\s+2 lines {2}blocked$/,
+    /^packages\/demo\/src\/small-blocked\.ts\s+2 lines {2}blocked \(tool\)$/,
   )
 
   // A report on the due list ends with the count of waiting files, whether it
@@ -122,11 +132,12 @@ test("next-retry takes the files whose record says blocked or checks-failed, big
   assert.equal(f.visible.at(-2), "No more source files wait for a retry.")
   assert.equal(
     withoutRunTime(f.visible.at(-1)),
-    `1. blocked — ${big}\nStill blocked.\n\n2. fine — ${small}\nSmall is fine.\n\n2 files taken: 1 fine, 1 blocked.`,
+    `1. blocked (lift) — ${big}\nStill blocked.\n\n2. fine — ${small}\nSmall is fine.\n\n2 files taken: 1 fine, 1 blocked.`,
   )
   const records = await readSplitRecords(f.evidenceRoot)
   assert.deepEqual(records[big], {
     result: "blocked",
+    cure: "lift",
     lines: 9,
     message: "Still blocked.",
   })

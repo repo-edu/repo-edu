@@ -1,5 +1,5 @@
 import type { Effort } from "./selection.js"
-import type { SplitResultWord } from "./split-result.js"
+import { type Cure, cures, resultWord } from "./split-result.js"
 import { fullTagPattern } from "./subject.js"
 
 /** One range of lines, both ends included, in the source content the list names. */
@@ -28,8 +28,13 @@ export type JudgedDesign = {
   readonly writer: MoveListWriter
 }
 
-/** The two results a list without moves records. */
-export type ListResult = Extract<SplitResultWord, "fine" | "blocked">
+/**
+ * What a list without moves records: the file should stay whole, or it is
+ * blocked and names the cure that would let it be split.
+ */
+export type NoSplit =
+  | { readonly result: "fine"; readonly reason: string }
+  | { readonly result: "blocked"; readonly cure: Cure; readonly reason: string }
 
 type Opening = {
   readonly source: string
@@ -66,17 +71,10 @@ export type MoveList = Opening &
         | DesignerWritten
         | (PickerWritten & { readonly picked: JudgedDesign })
       ))
-    | ({
-        readonly kind: "no-split"
-        readonly result: ListResult
-        readonly reason: string
-      } & (DesignerWritten | (PickerWritten & { readonly picked?: never })))
+    | ({ readonly kind: "no-split" } & NoSplit &
+        (DesignerWritten | (PickerWritten & { readonly picked?: never })))
   )
 
-export const listResults = [
-  "fine",
-  "blocked",
-] as const satisfies readonly ListResult[]
 /** Git's blob hash of one file, as `git hash-object` prints it. */
 const blobHashPattern = /^[0-9a-f]{40}$/
 export const areaPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -268,19 +266,22 @@ function readMoves(groups: readonly string[][]): ListedMove[] {
   return moves
 }
 
-function readNoSplit(
-  groups: readonly string[][],
-): Pick<Extract<MoveList, { kind: "no-split" }>, "result" | "reason"> {
+function readNoSplit(groups: readonly string[][]): NoSplit {
   const line = groups.length === 1 && groups[0].length === 1 ? groups[0][0] : ""
   const match = /^Result: (.+?)\. (\S.*)$/.exec(line)
   if (match === null)
     throw new Error(
       "Move list ## No split section needs one line Result: with its word and reason",
     )
-  const result = listResults.find((word) => word === match[1])
-  if (result === undefined)
-    throw new Error("Move list result must be fine or blocked")
-  return { result, reason: match[2] }
+  const reason = match[2]
+  if (match[1] === "fine") return { result: "fine", reason }
+  const named = /^blocked \((.+)\)$/.exec(match[1])?.[1]
+  const cure = cures.find((word) => word === named)
+  if (cure === undefined)
+    throw new Error(
+      "Move list result must be fine or blocked (lift), blocked (plan) or blocked (tool)",
+    )
+  return { result: "blocked", cure, reason }
 }
 
 /** Read a move list under the runner grammar's Move list form. */
@@ -357,7 +358,7 @@ export function moveListText(list: MoveList, size: number): string {
   ]
   if (list.kind === "no-split") {
     opening.push(...writerLines(list))
-    return `${opening.join("\n")}\n\n## No split\n\nResult: ${list.result}. ${list.reason}\n`
+    return `${opening.join("\n")}\n\n## No split\n\nResult: ${resultWord(list)}. ${list.reason}\n`
   }
   checkMoves(list.moves)
   const targetSizes = list.moves.map(({ ranges }) => movedLines(ranges))

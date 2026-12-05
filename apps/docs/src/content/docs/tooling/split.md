@@ -77,12 +77,21 @@ A file **waits for a retry** when its latest split ended as `blocked` or `checks
 result split the file, and neither makes it due again:
 
 1. `blocked` means moves of whole statements cannot divide the file as it stands, or the move tool
-   refused the chosen moves. The result's message says what stands in the way. So far the cure has
-   been a hand edit of the file or a fix to the move tool. A plan is for a division too large for
-   either.
+   refused the chosen moves. The result names its cure after the word, as `blocked (lift)`, and its
+   message says what stands in the way. The table below says what each cure asks of you.
 2. `checks-failed` means the moves were made, a check or test failed and the files were restored.
    The message names the failed command and its log. The cure is whatever made the check fail,
    which can be a fault in the moves or one that was already in the working tree.
+
+| Cure | What stands in the way | What you do |
+| --- | --- | --- |
+| `lift` | A seam lies inside one function, class, hook or test group. A hand edit that keeps behaviour can make it a top-level statement, and no state changes its owner. | Ask a chat to make the edit, then retry the file. |
+| `plan` | Freeing the seam changes who owns state or what other files rely on, or the split needs a new area. | Decide whether the redesign is worth a plan. The file stays whole until that plan lands. |
+| `tool` | The move tool refused the moves or cannot carry them out. | Read the message. Fix the tool, or retry the file for another design. |
+
+A designer names the cure and judges a lift by the file as it would stand afterwards. A lift that
+only regroups the code is no cure, so such a file is `fine` or needs a plan. The runner gives
+`tool` itself when the move tool refuses the chosen moves.
 
 A waiting file is not due again until it grows, so `next` passes it by. Every report on the due
 list therefore ends with a count of the waiting files, when there are any:
@@ -99,7 +108,8 @@ pnpm audit-round split run next-retry
 pnpm audit-round split design next-retry
 ```
 
-`split print next-retry` shows each file's recorded result after its line count. `next-retry`
+`split print next-retry` shows each file's recorded result after its line count, and a blocked
+file's cure with it. `next-retry`
 takes the biggest waiting file by its current line count, whatever its size. A file waits until a
 run or an apply records `made` or `fine` for it. A run that ends as `blocked` again leaves the
 file on the list, and one `split run next-retry [n]` call takes each file once. A waiting file
@@ -134,14 +144,14 @@ split is blocked.
 Use the printed pick command or give the design numbers you want to compare. You can mix designs
 from different design calls on the same version of the file. The pick skips if a named design's
 source hash differs from the current file. A fresh picker reads the named designs in number order
-and may repair a fault in one list. If the designs agree on keeping the file whole or on its being
-blocked, the runner uses that result without a picker session, and `split pick` names the first of
-those designs.
+and may repair a fault in one list. If the designs agree on keeping the file whole, or on its being
+blocked with the same cure, the runner uses that result without a picker session, and `split pick`
+names the first of those designs. Blocked designs that name different cures go to the picker.
 
 The move tool tries a design when `split apply` or `split run` carries it out, or when you ask with
 `split try`. A pick tries nothing, so its picker starts at once and picks run side by side without
 waiting for each other. A picker can choose a list the tool refuses. `split apply` then ends as
-`blocked` and writes no file, and you can pick again from the other designs.
+`blocked (tool)` and writes no file, and you can pick again from the other designs.
 
 To learn whether the tool accepts a design before you apply it, run `split try` with the design's
 number. It starts no assistant and ends with one of three words:
@@ -198,7 +208,7 @@ A run, design, pick or apply ends with the line `Split result: <result>` and a m
 | `designed` | The pick chose a design; the message names its path. |
 | `made` | The split passed the checks and package tests and was committed. |
 | `fine` | The source can stay whole. |
-| `blocked` | Moves of whole statements cannot divide the file as it stands, or the tool refused the moves. The message says what stands in the way. |
+| `blocked` | Moves of whole statements cannot divide the file as it stands, or the tool refused the moves. The result names its cure, as `blocked (lift)`, and the message says what stands in the way. |
 | `skipped` | The source changed or a path the call would write has local edits. |
 | `checks-failed` | A check or test failed. The affected files were restored. The message names the failed command and the log that holds its output. |
 
@@ -208,7 +218,8 @@ beside the source to the source's row, in the same commit. Local edits to the ta
 end as `skipped`.
 
 `split run` and `split apply` calls that end as `made`, `fine`, `blocked` or `checks-failed`
-record the result, line count and message in `../plan-evidence/splits/records.json`, sorted by
+record the result, a blocked result's cure, the line count and the message in
+`../plan-evidence/splits/records.json`, sorted by
 source path. `split design`, `split pick` and `split try` record nothing, whatever their result. For
 `made`, the runner records the committed source and each move target at their post-check line
 counts, leaving files changed only to repoint imports unrecorded. Calls ending as `skipped` and

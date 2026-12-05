@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
 import { z } from "zod"
 import { splitRecordsPath } from "./round-paths.js"
+import { cures } from "./split-result.js"
 
 /** Split results that judge a file and are kept in `plan-evidence/splits/records.json`. */
 export const recordedSplitResults = [
@@ -13,11 +14,23 @@ export const recordedSplitResults = [
 
 export type RecordedSplitResult = (typeof recordedSplitResults)[number]
 
-export const splitRecordSchema = z.strictObject({
-  result: z.enum(recordedSplitResults),
-  lines: z.int().nonnegative(),
-  message: z.string().regex(/\S/),
-})
+const lines = z.int().nonnegative()
+const message = z.string().regex(/\S/)
+
+/** A blocked record also names the cure that would let the file be split. */
+export const splitRecordSchema = z.discriminatedUnion("result", [
+  z.strictObject({
+    result: z.enum(recordedSplitResults).exclude(["blocked"]),
+    lines,
+    message,
+  }),
+  z.strictObject({
+    result: z.literal("blocked"),
+    cure: z.enum(cures),
+    lines,
+    message,
+  }),
+])
 
 export const splitRecordsSchema = z.record(z.string().min(1), splitRecordSchema)
 

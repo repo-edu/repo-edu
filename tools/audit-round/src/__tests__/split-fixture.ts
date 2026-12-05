@@ -1,5 +1,6 @@
 import { execa } from "execa"
 import type { AttemptReply } from "../split-attempt.js"
+import type { Cure } from "../split-result.js"
 import type { DesignResult, PickResult } from "../split-result-schema.js"
 
 export const source = "packages/demo/src/source.ts"
@@ -31,13 +32,15 @@ export function moveDesign(responsibility = "Holds b.") {
   }
 }
 
-export function noSplitDesign(result: "fine" | "blocked") {
-  return {
+export function noSplitDesign(result: "fine" | "blocked", cure: Cure = "lift") {
+  const stays = {
     area: "pkg-demo",
     kind: "no-split" as const,
-    result,
     reason: "The file holds one responsibility.",
   }
+  return result === "fine"
+    ? { ...stays, result: "fine" as const }
+    : { ...stays, result: "blocked" as const, cure }
 }
 
 export function picked(

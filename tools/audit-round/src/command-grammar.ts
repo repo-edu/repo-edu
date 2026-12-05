@@ -423,14 +423,16 @@ prints no split result.`,
     text: `Carry out the saved design of <source> that has this number without
 starting an assistant. A design with moves changes code and commits
 when the moves pass the checks. A no-split design changes no code and
-records its fine or blocked result for the file.`,
+records its fine or blocked result for the file, a blocked one with its
+cure.`,
   },
   {
     name: "print",
     operands: `(${selectorWords}) [n]`,
     text: `Print the n biggest due files with their line counts (default 1), or
 with next-retry the n biggest files that wait for a retry, each with
-its recorded result, or report that the list holds none. A print of the
+its recorded result and a blocked file's cure, or report that the list
+holds none. A print of the
 due files ends with a count of the files that wait for a retry, when
 there are any. Starts no session and writes nothing.`,
   },
@@ -507,12 +509,23 @@ Results:
   fine           No split: the file should stay whole.
   blocked        No split: moves of whole statements cannot divide the file
                  as it stands, or the move tool refused the moves. The
-                 message says what stands in the way.
+                 word carries its cure, as blocked (lift), and the message
+                 says what stands in the way.
   skipped        No split: the source changed since it was designed, or a
                  file the split would write has uncommitted changes.
   checks-failed  No split: pnpm check or pnpm test <package> failed and the
                  files are back as they were. The message names the log
                  that holds the failed command's output.
+
+Cures:
+  A blocked result names the one change that would let the file be split:
+
+  lift  A hand edit that keeps behaviour makes the seams whole top-level
+        statements. No state changes its owner. A chat can make the edit.
+  plan  Freeing the seams changes who owns state or what other files rely
+        on, or the split needs a new area. That redesign needs a plan.
+  tool  The move tool refused the moves or cannot carry them out. The tool
+        needs a fix, or the next run needs another design.
 
 Due files and records:
   A source file in apps/, packages/ or tools/ is due when its line count is
@@ -523,14 +536,15 @@ Due files and records:
   A source file waits for a retry while its record says blocked or
   checks-failed, whatever its size. It is not due again until it grows, so
   next passes it by. next-retry takes the biggest such file by its current
-  line count, once what stood in the way is gone. A call that finds no
-  file due says how many files wait for a retry.
+  line count, once what stood in the way is gone. split print next-retry
+  shows each blocked file's cure. A call that finds no file due says how
+  many files wait for a retry.
 
   split run and split apply calls ending as made, fine, blocked or
-  checks-failed write the result, line count and message to
-  plan-evidence/splits/records.json. split design, split pick and split
-  try write no record, and neither does a call ending as skipped or a
-  failed session.
+  checks-failed write the result, a blocked result's cure, the line count
+  and the message to plan-evidence/splits/records.json. split design,
+  split pick and split try write no record, and neither does a call
+  ending as skipped or a failed session.
 
 Notes:
   Run one split run next or next-retry call at a time: two calls at once
