@@ -12,7 +12,6 @@ import { TooltipProvider } from "@repo-edu/ui"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { Window } from "happy-dom"
 import React from "react"
-import { createRoot } from "react-dom/client"
 import {
   useAnalysisAuthorView,
   useAnalysisBlameProgress,
@@ -127,6 +126,7 @@ export async function mountCoordinator(
       value,
     })
   }
+  const { createRoot } = await import("react-dom/client")
   const course = makeCourse("course")
   course.searchFolder =
     options.searchFolder === undefined ? "/repos" : options.searchFolder

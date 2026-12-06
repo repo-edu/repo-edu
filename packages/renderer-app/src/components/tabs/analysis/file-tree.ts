@@ -68,6 +68,25 @@ export function collectFolderPaths(node: FileTreeNode): string[] {
   return result
 }
 
+export function collectAncestorFolderPaths(
+  root: FileTreeNode,
+  targetFilePath: string,
+): string[] {
+  const walk = (node: FileTreeNode, isRoot: boolean): string[] | null => {
+    if (node.files.includes(targetFilePath)) {
+      return [node.path]
+    }
+    for (const child of node.children) {
+      const found = walk(child, false)
+      if (found !== null) {
+        return isRoot && node.files.length === 0 ? found : [node.path, ...found]
+      }
+    }
+    return null
+  }
+  return walk(root, true) ?? []
+}
+
 export function countSelected(
   node: FileTreeNode,
   selection: ReadonlySet<string>,

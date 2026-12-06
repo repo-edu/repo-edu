@@ -15,44 +15,53 @@ import {
   Loader2,
   RefreshCw,
 } from "@repo-edu/ui/components/icons"
-import { useCallback, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import {
   useAnalysisDiscovery,
   useAnalysisSelection,
 } from "../../../analysis/analysis-contexts.js"
 import { useAnalysisContext } from "../../../hooks/use-analysis-context.js"
-import { selectAnalysisSidebarSearchDepth } from "../../../session/selectors.js"
+import { useDirectoryPicker } from "../../../hooks/use-picker.js"
+import {
+  selectAnalysisSidebar,
+  selectAnalysisSidebarSearchDepth,
+} from "../../../session/selectors.js"
 import {
   useSessionController,
   useSessionControllerSelector,
 } from "../../../session/session-controller-context.js"
+import { canAdmitSessionInput } from "../../../session/session-reducer.js"
+import {
+  bindSessionStart,
+  type SessionStart,
+} from "../../../session/session-start.js"
+import { CollapsibleSection } from "./AnalysisSidebarSection.js"
 import {
   RepoFolderNode,
   RepoLeafButton,
   RepoTreeProvider,
 } from "./analysis-tree.js"
-import type { RepoTree } from "./use-repo-tree.js"
+import { useRepoTree } from "./use-repo-tree.js"
 
 type RepositoriesToolbarProps = {
   expandAllRepoFolders: () => void
   collapseAllRepoFolders: () => void
   onSearchRepos: () => void
   searchReposDisabled: boolean
-  repoViewMode: "list" | "tree"
-  setRepoViewMode: (mode: "list" | "tree") => void
 }
 
-export function RepositoriesToolbar({
+function RepositoriesToolbar({
   expandAllRepoFolders,
   collapseAllRepoFolders,
   onSearchRepos,
   searchReposDisabled,
-  repoViewMode,
-  setRepoViewMode,
 }: RepositoriesToolbarProps) {
   const controller = useSessionController()
   const searchDepth = useSessionControllerSelector(
     selectAnalysisSidebarSearchDepth,
+  )
+  const repoViewMode = useSessionControllerSelector(
+    (snapshot) => selectAnalysisSidebar(snapshot).repoViewMode,
   )
   const { discoveredRepos } = useAnalysisDiscovery()
 
@@ -91,7 +100,9 @@ export function RepositoriesToolbar({
                 variant={repoViewMode === "list" ? "secondary" : "ghost"}
                 size="icon"
                 className="size-6 shrink-0"
-                onClick={() => setRepoViewMode("list")}
+                onClick={() =>
+                  controller.setAnalysisSidebarRepoViewMode("list")
+                }
               >
                 <List className="size-3.5" />
               </Button>
@@ -104,7 +115,9 @@ export function RepositoriesToolbar({
                 variant={repoViewMode === "tree" ? "secondary" : "ghost"}
                 size="icon"
                 className="size-6 shrink-0"
-                onClick={() => setRepoViewMode("tree")}
+                onClick={() =>
+                  controller.setAnalysisSidebarRepoViewMode("tree")
+                }
               >
                 <FolderTree className="size-3.5" />
               </Button>
@@ -165,21 +178,17 @@ export function RepositoriesToolbar({
   )
 }
 
-type RepositoriesSectionProps = {
-  tree: RepoTree
-  onBrowse: () => void
-  browseTooltipKey: number
-  repoViewMode: "list" | "tree"
-}
-
-export function RepositoriesSection({
-  tree,
-  onBrowse,
-  browseTooltipKey,
-  repoViewMode,
-}: RepositoriesSectionProps) {
+export function RepositoriesSection() {
+  const controller = useSessionController()
+  const canStartQueries = useSessionControllerSelector(canAdmitSessionInput)
+  const repoViewMode = useSessionControllerSelector(
+    (snapshot) => selectAnalysisSidebar(snapshot).repoViewMode,
+  )
   const analysisContext = useAnalysisContext()
+  const pickDirectory = useDirectoryPicker()
   const {
+    runRepoDiscovery,
+    clearRepositoryDiscovery,
     discoveredRepos,
     discoveryStatus,
     discoveryError,
@@ -196,10 +205,88 @@ export function RepositoriesSection({
     searchFolderName,
     searchFolderIsRepo,
     toggleRepoFolderOpen,
-  } = tree
+    expandAllRepoFolders,
+    collapseAllRepoFolders,
+  } = useRepoTree()
+
+  const [browseTooltipKey, setBrowseTooltipKey] = useState(0)
+
+  const handleSearchRepos = useCallback(() => {
+    if (!searchFolder) return
+    void runRepoDiscovery(searchFolder)
+  }, [searchFolder, runRepoDiscovery])
+
+  const handleBrowseSearchFolder = useMemo(
+    () =>
+      bindSessionStart("analysisBrowse", async (start: SessionStart) => {
+        setBrowseTooltipKey((k) => k + 1)
+        await pickDirectory(
+          start,
+          { title: "Open repository search folder" },
+          async (directory, scope) => {
+            scope.publish(() => {
+              controller.setAnalysisSidebarSectionOpen("repositories", true)
+            })
+            if (analysisContext.kind === "folder") {
+              await scope.activateSurface({ kind: "folder", path: directory })
+            } else if (analysisContext.course) {
+              if (directory !== analysisContext.searchFolder) {
+                scope.publish(clearRepositoryDiscovery)
+              }
+              scope.mutateCourse(analysisContext.course.id, (actions) =>
+                actions.setSearchFolder(directory),
+              )
+            }
+          },
+        )
+      }),
+    [analysisContext, pickDirectory, clearRepositoryDiscovery, controller],
+  )
 
   return (
-    <>
+    <CollapsibleSection
+      title="Repos"
+      sectionKey="repositories"
+      toolbar={
+        <RepositoriesToolbar
+          expandAllRepoFolders={expandAllRepoFolders}
+          collapseAllRepoFolders={collapseAllRepoFolders}
+          onSearchRepos={handleSearchRepos}
+          searchReposDisabled={!canStartQueries || !searchFolder}
+        />
+      }
+      leading={
+        searchFolder !== null && (
+          <Tooltip key={`browse-badge-${browseTooltipKey}`}>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="mr-1 size-6 shrink-0"
+                onClick={handleBrowseSearchFolder}
+              >
+                <FolderOpen className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Change search folder</TooltipContent>
+          </Tooltip>
+        )
+      }
+      badge={
+        discoveredRepos.length > 0 ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="ml-1.5 text-xs text-muted-foreground">
+                {discoveredRepos.length}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              {discoveredRepos.length} repositories found
+            </TooltipContent>
+          </Tooltip>
+        ) : undefined
+      }
+    >
       {searchFolder !== null ? (
         <div className="flex flex-col gap-0.5">
           {!searchFolderIsRepo && (
@@ -208,7 +295,7 @@ export function RepositoriesSection({
                 <button
                   type="button"
                   className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-xs text-left text-foreground transition-colors hover:bg-accent"
-                  onClick={onBrowse}
+                  onClick={handleBrowseSearchFolder}
                   title={searchFolder}
                 >
                   <FolderOpen className="size-3 shrink-0 text-muted-foreground" />
@@ -266,7 +353,7 @@ export function RepositoriesSection({
         <button
           type="button"
           className="w-full rounded px-2 py-1 text-left text-xs italic font-medium text-primary transition-colors hover:bg-accent"
-          onClick={onBrowse}
+          onClick={handleBrowseSearchFolder}
         >
           Select search folder…
         </button>
@@ -298,6 +385,6 @@ export function RepositoriesSection({
             No repositories found.
           </Text>
         )}
-    </>
+    </CollapsibleSection>
   )
 }

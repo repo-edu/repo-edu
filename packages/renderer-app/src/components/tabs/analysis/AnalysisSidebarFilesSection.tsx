@@ -1,4 +1,3 @@
-import type { AnalysisSidebarSectionKey } from "@repo-edu/domain/settings"
 import type { AnalysisInputs } from "@repo-edu/domain/types"
 import {
   Button,
@@ -18,65 +17,180 @@ import {
   FolderTree,
   List,
 } from "@repo-edu/ui/components/icons"
-import type { AnalysisView } from "../../../stores/analysis-store.js"
+import { useCallback, useMemo, useState } from "react"
+import {
+  useAnalysisBlameResult,
+  useAnalysisFileView,
+  useAnalysisResult,
+  useAnalysisSelection,
+} from "../../../analysis/analysis-contexts.js"
+import { selectEffectiveFileSelection } from "../../../analysis/analysis-view-models.js"
+import { useAnalysisContext } from "../../../hooks/use-analysis-context.js"
+import { selectAnalysisSidebar } from "../../../session/selectors.js"
+import {
+  useSessionController,
+  useSessionControllerSelector,
+} from "../../../session/session-controller-context.js"
+import {
+  selectFileSelectionModeForScope,
+  selectSelectedFilesForScope,
+  useAnalysisStore,
+} from "../../../stores/analysis-store.js"
 import { CollapsibleSection } from "./AnalysisSidebarSection.js"
 import { FileTreeProvider, FolderNode } from "./analysis-tree.js"
-import type { buildFileTree } from "./file-tree.js"
+import {
+  buildFileTree,
+  collectAncestorFolderPaths,
+  collectFolderPaths,
+} from "./file-tree.js"
+import { useEffectiveBlameFile } from "./use-effective-blame-file.js"
 
-export type AnalysisSidebarFileViewMode = "list" | "tree"
-export type AnalysisSidebarFileSortMode = "lines-desc" | "lines-asc" | "alpha"
+const EMPTY_FOLDER_OVERRIDES: ReadonlyMap<string, boolean> = new Map()
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
 
 export function AnalysisSidebarFilesSection({
-  open,
-  onOpenChange,
-  sortedFilePaths,
-  effectiveFileSelection,
-  nFiles,
   updateAnalysisInputs,
-  blurOnEnter,
-  fileViewMode,
-  setFileViewMode,
-  fileSortMode,
-  setFileSortMode,
-  expandAllFolders,
-  collapseAllFolders,
-  hasResult,
-  listFilePaths,
-  activeView,
-  focusedFilePath,
-  handleFileClick,
-  fileTree,
-  openFolders,
-  toggleFolderOpen,
 }: {
-  open: boolean
-  onOpenChange: (key: AnalysisSidebarSectionKey, open: boolean) => void
-  sortedFilePaths: string[]
-  effectiveFileSelection: ReadonlySet<string>
-  nFiles: number | undefined
   updateAnalysisInputs: (patch: Partial<AnalysisInputs>) => void
-  blurOnEnter: (event: React.KeyboardEvent<HTMLInputElement>) => void
-  fileViewMode: AnalysisSidebarFileViewMode
-  setFileViewMode: (mode: AnalysisSidebarFileViewMode) => void
-  fileSortMode: AnalysisSidebarFileSortMode
-  setFileSortMode: (mode: AnalysisSidebarFileSortMode) => void
-  expandAllFolders: () => void
-  collapseAllFolders: () => void
-  hasResult: boolean
-  listFilePaths: string[]
-  activeView: AnalysisView
-  focusedFilePath: string | null
-  handleFileClick: (path: string) => void
-  fileTree: ReturnType<typeof buildFileTree>
-  openFolders: Set<string>
-  toggleFolderOpen: (folder: string) => void
 }) {
+  const controller = useSessionController()
+  const fileViewMode = useSessionControllerSelector(
+    (snapshot) => selectAnalysisSidebar(snapshot).fileViewMode,
+  )
+  const fileSortMode = useSessionControllerSelector(
+    (snapshot) => selectAnalysisSidebar(snapshot).fileSortMode,
+  )
+  const { analysisScopeKey } = useAnalysisSelection()
+  const { result } = useAnalysisResult()
+  const { blameResult } = useAnalysisBlameResult()
+  const { mergedFileStats } = useAnalysisFileView()
+  const nFiles = useAnalysisContext().analysisInputs.nFiles
+
+  const activeView = useAnalysisStore((s) => s.activeView)
+  const effectiveBlameFile = useEffectiveBlameFile()
+  const fileSelectionMode = useAnalysisStore((s) =>
+    selectFileSelectionModeForScope(s, analysisScopeKey),
+  )
+  const selectedFiles = useAnalysisStore((s) =>
+    selectSelectedFilesForScope(s, analysisScopeKey),
+  )
+  const openFileForBlame = useAnalysisStore((s) => s.openFileForBlame)
+
+  const [folderOverridesByScope, setFolderOverridesByScope] = useState<
+    Map<string, Map<string, boolean>>
+  >(() => new Map())
+
+  const sortedFilePaths = useMemo(
+    () => mergedFileStats.map((f) => f.path).sort(),
+    [mergedFileStats],
+  )
+
+  const listFilePaths = useMemo(() => {
+    if (fileSortMode === "alpha") return sortedFilePaths
+    const hasBlame = blameResult !== null
+    const sized = mergedFileStats.map((f) => ({
+      path: f.path,
+      metric: hasBlame ? f.lines : f.bytes,
+    }))
+    sized.sort((a, b) => {
+      const diff = b.metric - a.metric
+      if (diff !== 0) return fileSortMode === "lines-desc" ? diff : -diff
+      return a.path.localeCompare(b.path)
+    })
+    return sized.map((f) => f.path)
+  }, [mergedFileStats, blameResult, fileSortMode, sortedFilePaths])
+
+  const fileTree = useMemo(
+    () => buildFileTree(sortedFilePaths),
+    [sortedFilePaths],
+  )
+
+  const allFolderNames = useMemo(() => collectFolderPaths(fileTree), [fileTree])
+
+  const effectiveFileSelection = useMemo(
+    () =>
+      selectEffectiveFileSelection({
+        fileSelectionMode,
+        selectedFiles,
+        filePaths: sortedFilePaths,
+      }),
+    [fileSelectionMode, selectedFiles, sortedFilePaths],
+  )
+
+  const folderOverrides =
+    analysisScopeKey === null
+      ? EMPTY_FOLDER_OVERRIDES
+      : (folderOverridesByScope.get(analysisScopeKey) ?? EMPTY_FOLDER_OVERRIDES)
+
+  const defaultOpenFolders =
+    activeView === "blame" && effectiveBlameFile !== null
+      ? new Set(collectAncestorFolderPaths(fileTree, effectiveBlameFile))
+      : EMPTY_STRING_SET
+
+  const effectiveOpenFolders = new Set<string>()
+  for (const folder of allFolderNames) {
+    if (folderOverrides.get(folder) ?? defaultOpenFolders.has(folder)) {
+      effectiveOpenFolders.add(folder)
+    }
+  }
+
+  const toggleFolderOpen = (folder: string) => {
+    if (analysisScopeKey === null) return
+    const isDefaultOpen = defaultOpenFolders.has(folder)
+    setFolderOverridesByScope((prev) => {
+      const next = new Map(prev)
+      const current = new Map(prev.get(analysisScopeKey))
+      const wasOpen = current.get(folder) ?? isDefaultOpen
+      current.set(folder, !wasOpen)
+      next.set(analysisScopeKey, current)
+      return next
+    })
+  }
+
+  const expandAllFolders = useCallback(() => {
+    if (analysisScopeKey === null) return
+    setFolderOverridesByScope((prev) => {
+      const next = new Map(prev)
+      const expanded = new Map<string, boolean>()
+      for (const folder of allFolderNames) {
+        expanded.set(folder, true)
+      }
+      next.set(analysisScopeKey, expanded)
+      return next
+    })
+  }, [analysisScopeKey, allFolderNames])
+
+  const collapseAllFolders = useCallback(() => {
+    if (analysisScopeKey === null) return
+    setFolderOverridesByScope((prev) => {
+      if (activeView !== "blame") {
+        if (!prev.has(analysisScopeKey)) return prev
+        const next = new Map(prev)
+        next.delete(analysisScopeKey)
+        return next
+      }
+      const next = new Map(prev)
+      const collapsed = new Map<string, boolean>()
+      for (const folder of allFolderNames) {
+        collapsed.set(folder, false)
+      }
+      next.set(analysisScopeKey, collapsed)
+      return next
+    })
+  }, [analysisScopeKey, activeView, allFolderNames])
+
+  const handleFileClick = useCallback(
+    (path: string) => {
+      if (analysisScopeKey === null) return
+      openFileForBlame(analysisScopeKey, path)
+    },
+    [analysisScopeKey, openFileForBlame],
+  )
+
   return (
     <CollapsibleSection
       title="Files"
       sectionKey="files"
-      open={open}
-      onOpenChange={onOpenChange}
       showSeparator
       badge={
         <div className="ml-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -106,7 +220,9 @@ export function AnalysisSidebarFilesSection({
                   const value = Math.max(1, Math.trunc(parsed))
                   updateAnalysisInputs({ nFiles: value })
                 }}
-                onKeyDown={blurOnEnter}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.currentTarget.blur()
+                }}
               />
             </TooltipTrigger>
             <TooltipContent side="bottom">N files</TooltipContent>
@@ -122,7 +238,9 @@ export function AnalysisSidebarFilesSection({
                   variant={fileViewMode === "list" ? "secondary" : "ghost"}
                   size="icon"
                   className="size-6 shrink-0"
-                  onClick={() => setFileViewMode("list")}
+                  onClick={() =>
+                    controller.setAnalysisSidebarFileViewMode("list")
+                  }
                 >
                   <List className="size-3.5" />
                 </Button>
@@ -135,7 +253,9 @@ export function AnalysisSidebarFilesSection({
                   variant={fileViewMode === "tree" ? "secondary" : "ghost"}
                   size="icon"
                   className="size-6 shrink-0"
-                  onClick={() => setFileViewMode("tree")}
+                  onClick={() =>
+                    controller.setAnalysisSidebarFileViewMode("tree")
+                  }
                 >
                   <FolderTree className="size-3.5" />
                 </Button>
@@ -178,7 +298,7 @@ export function AnalysisSidebarFilesSection({
                   className="size-6 shrink-0"
                   disabled={fileViewMode !== "list"}
                   onClick={() =>
-                    setFileSortMode(
+                    controller.setAnalysisSidebarFileSortMode(
                       fileSortMode === "lines-desc"
                         ? "lines-asc"
                         : fileSortMode === "lines-asc"
@@ -210,7 +330,7 @@ export function AnalysisSidebarFilesSection({
     >
       {sortedFilePaths.length === 0 ? (
         <Text className="text-xs text-muted-foreground">
-          {hasResult
+          {result !== null
             ? "No files in analysis result."
             : "Run analysis to see files."}
         </Text>
@@ -225,7 +345,7 @@ export function AnalysisSidebarFilesSection({
                 key={path}
                 type="button"
                 className={`flex min-w-0 items-center gap-1.5 rounded px-2 py-1 text-xs text-left text-foreground transition-colors ${
-                  activeView === "blame" && focusedFilePath === path
+                  activeView === "blame" && effectiveBlameFile === path
                     ? "bg-selection font-medium"
                     : "hover:bg-accent"
                 }`}
@@ -246,10 +366,10 @@ export function AnalysisSidebarFilesSection({
       ) : (
         <FileTreeProvider
           value={{
-            openFolders,
+            openFolders: effectiveOpenFolders,
             toggleFolderOpen,
             effectiveFileSelection,
-            focusedFilePath,
+            focusedFilePath: effectiveBlameFile,
             highlightFocused: activeView === "blame",
             onFileClick: handleFileClick,
           }}

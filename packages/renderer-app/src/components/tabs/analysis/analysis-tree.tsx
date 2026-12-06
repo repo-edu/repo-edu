@@ -1,3 +1,4 @@
+import type { AnalysisSidebarRepoViewMode } from "@repo-edu/domain/settings"
 import {
   ChevronDown,
   ChevronRight,
@@ -134,7 +135,7 @@ type RepoTreeContextValue = {
   selectedRepoPath: string | null
   repoPathByRelative: Map<string, string>
   onRepoClick: (absolutePath: string) => void
-  viewMode: "list" | "tree"
+  viewMode: AnalysisSidebarRepoViewMode
 }
 
 const RepoTreeContext = createContext<RepoTreeContextValue | null>(null)

@@ -1,7 +1,12 @@
-import type { AnalysisBlameConfig } from "@repo-edu/domain/analysis"
-import type { AnalysisSidebarSectionKey } from "@repo-edu/domain/settings"
 import type { AnalysisInputs } from "@repo-edu/domain/types"
 import { Checkbox, Input, Label, Text } from "@repo-edu/ui"
+import { useCallback, useMemo, useState } from "react"
+import { useAnalysisContext } from "../../../hooks/use-analysis-context.js"
+import { selectAnalysisSidebarBlameConfig } from "../../../session/selectors.js"
+import {
+  useSessionController,
+  useSessionControllerSelector,
+} from "../../../session/session-controller-context.js"
 import { ExtensionTagInput } from "../../settings/ExtensionTagInput.js"
 import { CollapsibleSection } from "./AnalysisSidebarSection.js"
 
@@ -21,12 +26,10 @@ type SidebarInputControls = {
   configInputResetKey: string
   updateAnalysisInputs: (patch: Partial<AnalysisInputs>) => void
   inputIssues: AnalysisInputIssues
-  blurOnEnter: (event: React.KeyboardEvent<HTMLInputElement>) => void
 }
 
-type SidebarInputSectionProps = SidebarInputControls & {
-  sections: Record<AnalysisSidebarSectionKey, boolean>
-  onOpenChange: (key: AnalysisSidebarSectionKey, open: boolean) => void
+function blurOnEnter(event: React.KeyboardEvent<HTMLInputElement>) {
+  if (event.key === "Enter") event.currentTarget.blur()
 }
 
 function FieldIssue({ message }: { message: string | undefined }) {
@@ -35,97 +38,50 @@ function FieldIssue({ message }: { message: string | undefined }) {
 }
 
 export function AnalysisSidebarInputSections({
-  sections,
-  onOpenChange,
-  config,
-  configInputResetKey,
   updateAnalysisInputs,
   inputIssues,
-  blurOnEnter,
-  blameConfig,
-  copyMoveDraft,
-  setCopyMoveDraft,
-  commitCopyMoveDraft,
-}: SidebarInputSectionProps & {
-  blameConfig: AnalysisBlameConfig
-  copyMoveDraft: string | null
-  setCopyMoveDraft: (value: string | null) => void
-  commitCopyMoveDraft: () => void
+}: {
+  updateAnalysisInputs: (patch: Partial<AnalysisInputs>) => void
+  inputIssues: AnalysisInputIssues
 }) {
+  const config = useAnalysisContext().analysisInputs
   const blameSkip = config.blameSkip ?? false
+
+  const configInputResetKey = useMemo(
+    () =>
+      JSON.stringify({
+        subfolder: config.subfolder ?? "",
+        includeFiles: config.includeFiles ?? [],
+        since: config.since ?? "",
+        until: config.until ?? "",
+        excludeFiles: config.excludeFiles ?? [],
+        excludeAuthors: config.excludeAuthors ?? [],
+        excludeEmails: config.excludeEmails ?? [],
+        excludeRevisions: config.excludeRevisions ?? [],
+        excludeMessages: config.excludeMessages ?? [],
+      }),
+    [config],
+  )
 
   return (
     <>
       <FileSelectionSection
-        open={sections.fileSelection}
-        onOpenChange={onOpenChange}
         config={config}
         configInputResetKey={configInputResetKey}
         updateAnalysisInputs={updateAnalysisInputs}
         inputIssues={inputIssues}
-        blurOnEnter={blurOnEnter}
       />
       <DateRangeSection
-        open={sections.dateRange}
-        onOpenChange={onOpenChange}
         config={config}
         configInputResetKey={configInputResetKey}
         updateAnalysisInputs={updateAnalysisInputs}
         inputIssues={inputIssues}
-        blurOnEnter={blurOnEnter}
       />
-      <CollapsibleSection
-        title="Blame"
-        sectionKey="blame"
-        open={sections.blame}
-        onOpenChange={onOpenChange}
-        showSeparator
-      >
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id="blameSkip"
-            checked={blameSkip}
-            onCheckedChange={(checked) =>
-              updateAnalysisInputs({ blameSkip: checked === true })
-            }
-          />
-          <Label htmlFor="blameSkip" className="text-xs">
-            Skip blame analysis
-          </Label>
-        </div>
-
-        {!blameSkip && (
-          <div className="space-y-2 pt-1">
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <Label className="text-xs">Copy/Move</Label>
-                <Input
-                  type="number"
-                  size="xs"
-                  min={0}
-                  max={4}
-                  step={1}
-                  className="w-12"
-                  value={copyMoveDraft ?? String(blameConfig.copyMove ?? 1)}
-                  onChange={(event) => setCopyMoveDraft(event.target.value)}
-                  onBlur={commitCopyMoveDraft}
-                  onKeyDown={blurOnEnter}
-                />
-              </div>
-              <Text className="text-xs text-muted-foreground">
-                {COPY_MOVE_LABELS[blameConfig.copyMove ?? 1]}
-              </Text>
-            </div>
-          </div>
-        )}
-      </CollapsibleSection>
-      <CollapsibleSection
-        title="Options"
-        sectionKey="options"
-        open={sections.options}
-        onOpenChange={onOpenChange}
-        showSeparator
-      >
+      <BlameSection
+        blameSkip={blameSkip}
+        updateAnalysisInputs={updateAnalysisInputs}
+      />
+      <CollapsibleSection title="Options" sectionKey="options" showSeparator>
         <div className="flex items-center gap-2">
           <Checkbox
             id="whitespace"
@@ -140,36 +96,90 @@ export function AnalysisSidebarInputSections({
         </div>
       </CollapsibleSection>
       <ExclusionsSection
-        open={sections.exclusions}
-        onOpenChange={onOpenChange}
         config={config}
         configInputResetKey={configInputResetKey}
         updateAnalysisInputs={updateAnalysisInputs}
         inputIssues={inputIssues}
-        blurOnEnter={blurOnEnter}
       />
     </>
   )
 }
 
+function BlameSection({
+  blameSkip,
+  updateAnalysisInputs,
+}: {
+  blameSkip: boolean
+  updateAnalysisInputs: (patch: Partial<AnalysisInputs>) => void
+}) {
+  const controller = useSessionController()
+  const blameConfig = useSessionControllerSelector(
+    selectAnalysisSidebarBlameConfig,
+  )
+  const [copyMoveDraft, setCopyMoveDraft] = useState<string | null>(null)
+  const commitCopyMoveDraft = useCallback(() => {
+    if (copyMoveDraft === null) return
+    const parsed = Number(copyMoveDraft)
+    const v = Number.isFinite(parsed)
+      ? Math.min(4, Math.max(0, Math.trunc(parsed)))
+      : 0
+    controller.setAnalysisSidebarBlameCopyMove(v)
+    setCopyMoveDraft(null)
+  }, [copyMoveDraft, controller])
+
+  return (
+    <CollapsibleSection title="Blame" sectionKey="blame" showSeparator>
+      <div className="flex items-center gap-2">
+        <Checkbox
+          id="blameSkip"
+          checked={blameSkip}
+          onCheckedChange={(checked) =>
+            updateAnalysisInputs({ blameSkip: checked === true })
+          }
+        />
+        <Label htmlFor="blameSkip" className="text-xs">
+          Skip blame analysis
+        </Label>
+      </div>
+
+      {!blameSkip && (
+        <div className="space-y-2 pt-1">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <Label className="text-xs">Copy/Move</Label>
+              <Input
+                type="number"
+                size="xs"
+                min={0}
+                max={4}
+                step={1}
+                className="w-12"
+                value={copyMoveDraft ?? String(blameConfig.copyMove)}
+                onChange={(event) => setCopyMoveDraft(event.target.value)}
+                onBlur={commitCopyMoveDraft}
+                onKeyDown={blurOnEnter}
+              />
+            </div>
+            <Text className="text-xs text-muted-foreground">
+              {COPY_MOVE_LABELS[blameConfig.copyMove]}
+            </Text>
+          </div>
+        </div>
+      )}
+    </CollapsibleSection>
+  )
+}
+
 function FileSelectionSection({
-  open,
-  onOpenChange,
   config,
   configInputResetKey,
   updateAnalysisInputs,
   inputIssues,
-  blurOnEnter,
-}: SidebarInputControls & {
-  open: boolean
-  onOpenChange: (key: AnalysisSidebarSectionKey, open: boolean) => void
-}) {
+}: SidebarInputControls) {
   return (
     <CollapsibleSection
       title="File Selection"
       sectionKey="fileSelection"
-      open={open}
-      onOpenChange={onOpenChange}
       showSeparator
     >
       <div className="space-y-1">
@@ -232,25 +242,13 @@ function FileSelectionSection({
 }
 
 function DateRangeSection({
-  open,
-  onOpenChange,
   config,
   configInputResetKey,
   updateAnalysisInputs,
   inputIssues,
-  blurOnEnter,
-}: SidebarInputControls & {
-  open: boolean
-  onOpenChange: (key: AnalysisSidebarSectionKey, open: boolean) => void
-}) {
+}: SidebarInputControls) {
   return (
-    <CollapsibleSection
-      title="Date Range"
-      sectionKey="dateRange"
-      open={open}
-      onOpenChange={onOpenChange}
-      showSeparator
-    >
+    <CollapsibleSection title="Date Range" sectionKey="dateRange" showSeparator>
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1">
           <Label className="text-xs">Since</Label>
@@ -290,23 +288,15 @@ function DateRangeSection({
 }
 
 function ExclusionsSection({
-  open,
-  onOpenChange,
   config,
   configInputResetKey,
   updateAnalysisInputs,
   inputIssues,
-  blurOnEnter,
-}: SidebarInputControls & {
-  open: boolean
-  onOpenChange: (key: AnalysisSidebarSectionKey, open: boolean) => void
-}) {
+}: SidebarInputControls) {
   return (
     <CollapsibleSection
       title="Exclusions"
       sectionKey="exclusions"
-      open={open}
-      onOpenChange={onOpenChange}
       showSeparator
     >
       <CommaListInput
@@ -316,7 +306,6 @@ function ExclusionsSection({
         value={config.excludeFiles}
         issue={inputIssues.excludeFiles}
         onChange={(excludeFiles) => updateAnalysisInputs({ excludeFiles })}
-        onKeyDown={blurOnEnter}
       />
       <CommaListInput
         label="Authors"
@@ -325,7 +314,6 @@ function ExclusionsSection({
         value={config.excludeAuthors}
         issue={inputIssues.excludeAuthors}
         onChange={(excludeAuthors) => updateAnalysisInputs({ excludeAuthors })}
-        onKeyDown={blurOnEnter}
       />
       <CommaListInput
         label="Emails"
@@ -334,7 +322,6 @@ function ExclusionsSection({
         value={config.excludeEmails}
         issue={inputIssues.excludeEmails}
         onChange={(excludeEmails) => updateAnalysisInputs({ excludeEmails })}
-        onKeyDown={blurOnEnter}
       />
       <CommaListInput
         label="Revisions"
@@ -345,7 +332,6 @@ function ExclusionsSection({
         onChange={(excludeRevisions) =>
           updateAnalysisInputs({ excludeRevisions })
         }
-        onKeyDown={blurOnEnter}
       />
       <CommaListInput
         label="Messages"
@@ -356,7 +342,6 @@ function ExclusionsSection({
         onChange={(excludeMessages) =>
           updateAnalysisInputs({ excludeMessages })
         }
-        onKeyDown={blurOnEnter}
       />
     </CollapsibleSection>
   )
@@ -369,7 +354,6 @@ function CommaListInput({
   value,
   issue,
   onChange,
-  onKeyDown,
 }: {
   label: string
   inputKey: string
@@ -377,7 +361,6 @@ function CommaListInput({
   value: string[] | undefined
   issue: string | undefined
   onChange: (value: string[] | undefined) => void
-  onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => void
 }) {
   return (
     <div className="space-y-1">
@@ -400,7 +383,7 @@ function CommaListInput({
               : undefined,
           )
         }}
-        onKeyDown={onKeyDown}
+        onKeyDown={blurOnEnter}
       />
       <FieldIssue message={issue} />
     </div>

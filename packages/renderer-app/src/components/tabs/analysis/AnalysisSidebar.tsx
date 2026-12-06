@@ -1,65 +1,33 @@
-import type {
-  AnalysisSidebarFileSortMode,
-  AnalysisSidebarFileViewMode,
-  AnalysisSidebarRepoViewMode,
-  AnalysisSidebarSectionKey,
-} from "@repo-edu/domain/settings"
 import type { AnalysisInputs } from "@repo-edu/domain/types"
 import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@repo-edu/ui"
 import {
   ChevronsDownUp,
   ChevronsUpDown,
-  FolderOpen,
   Play,
   RefreshCw,
   Square,
 } from "@repo-edu/ui/components/icons"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useState } from "react"
 import {
-  useAnalysisBlameResult,
   useAnalysisDiscovery,
-  useAnalysisFileView,
   useAnalysisResult,
   useAnalysisSelection,
 } from "../../../analysis/analysis-contexts.js"
-import { selectEffectiveFileSelection } from "../../../analysis/analysis-view-models.js"
 import { useAnalysisContext } from "../../../hooks/use-analysis-context.js"
-import { useDirectoryPicker } from "../../../hooks/use-picker.js"
-import {
-  selectAnalysisSidebar,
-  selectOperationIsAdmitted,
-} from "../../../session/selectors.js"
+import { selectOperationIsAdmitted } from "../../../session/selectors.js"
 import {
   sessionCancellationControl,
   useSessionController,
   useSessionControllerSelector,
 } from "../../../session/session-controller-context.js"
 import { canAdmitSessionInput } from "../../../session/session-reducer.js"
-import {
-  bindSessionStart,
-  type SessionStart,
-} from "../../../session/session-start.js"
-import {
-  selectFileSelectionModeForScope,
-  selectSelectedFilesForScope,
-  useAnalysisStore,
-} from "../../../stores/analysis-store.js"
 import { AnalysisSidebarFilesSection } from "./AnalysisSidebarFilesSection.js"
 import {
   type AnalysisInputIssues,
   AnalysisSidebarInputSections,
 } from "./AnalysisSidebarInputSections.js"
-import {
-  CollapsibleSection,
-  ProgressDisplay,
-} from "./AnalysisSidebarSection.js"
-import { buildFileTree, collectFolderPaths } from "./file-tree.js"
-import {
-  RepositoriesSection,
-  RepositoriesToolbar,
-} from "./RepositoriesSection.js"
-import { useEffectiveBlameFile } from "./use-effective-blame-file.js"
-import { useRepoTree } from "./use-repo-tree.js"
+import { ProgressDisplay } from "./AnalysisSidebarSection.js"
+import { RepositoriesSection } from "./RepositoriesSection.js"
 
 // ---------------------------------------------------------------------------
 // Main sidebar
@@ -68,54 +36,16 @@ import { useRepoTree } from "./use-repo-tree.js"
 export function AnalysisSidebar() {
   const controller = useSessionController()
   const canStartQueries = useSessionControllerSelector(canAdmitSessionInput)
-  const {
-    runRepoDiscovery,
-    startAnalysis,
-    clearRepositoryDiscovery,
-    cancelDiscovery,
-    discoveredRepos,
-  } = useAnalysisDiscovery()
+  const { startAnalysis, cancelDiscovery, discoveredRepos } =
+    useAnalysisDiscovery()
   const {
     runAnalysis,
     analyseSelectedRepository,
     cancelAnalysis,
     selectedRepoPath,
-    analysisScopeKey,
   } = useAnalysisSelection()
   const { result, analysisProgress, analysisErrorMessage } = useAnalysisResult()
-  const { blameResult } = useAnalysisBlameResult()
-  const { mergedFileStats } = useAnalysisFileView()
-  const pickDirectory = useDirectoryPicker()
-
-  const analysisContext = useAnalysisContext()
-  const setAnalysisInputs = analysisContext.setAnalysisInputs
-  const config = analysisContext.analysisInputs
-  const searchFolder = analysisContext.searchFolder
-
-  const activeView = useAnalysisStore((s) => s.activeView)
-  const effectiveBlameFile = useEffectiveBlameFile()
-  const fileSelectionMode = useAnalysisStore((s) =>
-    selectFileSelectionModeForScope(s, analysisScopeKey),
-  )
-  const selectedFiles = useAnalysisStore((s) =>
-    selectSelectedFilesForScope(s, analysisScopeKey),
-  )
-
-  const openFileForBlame = useAnalysisStore((s) => s.openFileForBlame)
-
-  const analysisSidebar = useSessionControllerSelector(selectAnalysisSidebar)
-  const sections = analysisSidebar.sectionState
-  const repoViewMode = analysisSidebar.repoViewMode
-  const fileViewMode = analysisSidebar.fileViewMode
-  const fileSortMode = analysisSidebar.fileSortMode
-  const blameConfig = analysisSidebar.blameConfig
-
-  const handleSectionChange = useCallback(
-    (key: AnalysisSidebarSectionKey, open: boolean) => {
-      controller.setAnalysisSidebarSectionOpen(key, open)
-    },
-    [controller],
-  )
+  const { searchFolder, setAnalysisInputs } = useAnalysisContext()
 
   const expandAll = useCallback(
     () => controller.setAllAnalysisSidebarSectionsOpen(true),
@@ -124,151 +54,6 @@ export function AnalysisSidebar() {
   const collapseAll = useCallback(
     () => controller.setAllAnalysisSidebarSectionsOpen(false),
     [controller],
-  )
-
-  const setRepoViewMode = useCallback(
-    (mode: AnalysisSidebarRepoViewMode) => {
-      controller.setAnalysisSidebarRepoViewMode(mode)
-    },
-    [controller],
-  )
-
-  const setFileViewMode = useCallback(
-    (mode: AnalysisSidebarFileViewMode) => {
-      controller.setAnalysisSidebarFileViewMode(mode)
-    },
-    [controller],
-  )
-
-  const setFileSortMode = useCallback(
-    (mode: AnalysisSidebarFileSortMode) => {
-      controller.setAnalysisSidebarFileSortMode(mode)
-    },
-    [controller],
-  )
-
-  const [openFolders, setOpenFolders] = useState<Set<string>>(new Set())
-
-  const configInputResetKey = useMemo(
-    () =>
-      JSON.stringify({
-        subfolder: config.subfolder ?? "",
-        includeFiles: config.includeFiles ?? [],
-        since: config.since ?? "",
-        until: config.until ?? "",
-        excludeFiles: config.excludeFiles ?? [],
-        excludeAuthors: config.excludeAuthors ?? [],
-        excludeEmails: config.excludeEmails ?? [],
-        excludeRevisions: config.excludeRevisions ?? [],
-        excludeMessages: config.excludeMessages ?? [],
-      }),
-    [config],
-  )
-
-  const sortedFilePaths = useMemo(
-    () => mergedFileStats.map((f) => f.path).sort(),
-    [mergedFileStats],
-  )
-
-  const listFilePaths = useMemo(() => {
-    if (fileSortMode === "alpha") return sortedFilePaths
-    const hasBlame = blameResult !== null
-    const sized = mergedFileStats.map((f) => ({
-      path: f.path,
-      metric: hasBlame ? f.lines : f.bytes,
-    }))
-    sized.sort((a, b) => {
-      const diff = b.metric - a.metric
-      if (diff !== 0) return fileSortMode === "lines-desc" ? diff : -diff
-      return a.path.localeCompare(b.path)
-    })
-    return sized.map((f) => f.path)
-  }, [mergedFileStats, blameResult, fileSortMode, sortedFilePaths])
-
-  const fileTree = useMemo(
-    () => buildFileTree(sortedFilePaths),
-    [sortedFilePaths],
-  )
-
-  const allFolderNames = useMemo(() => collectFolderPaths(fileTree), [fileTree])
-
-  // Default to all folders collapsed when results change
-  useEffect(() => {
-    if (result) setOpenFolders(new Set())
-  }, [result])
-
-  const effectiveFileSelection = useMemo(() => {
-    return selectEffectiveFileSelection({
-      fileSelectionMode,
-      selectedFiles,
-      filePaths: sortedFilePaths,
-    })
-  }, [fileSelectionMode, selectedFiles, sortedFilePaths])
-
-  const toggleFolderOpen = useCallback((folder: string) => {
-    setOpenFolders((prev) => {
-      const next = new Set(prev)
-      if (next.has(folder)) next.delete(folder)
-      else next.add(folder)
-      return next
-    })
-  }, [])
-
-  const handleFileClick = useCallback(
-    (path: string) => {
-      if (analysisScopeKey === null) return
-      openFileForBlame(analysisScopeKey, path)
-    },
-    [analysisScopeKey, openFileForBlame],
-  )
-
-  useEffect(() => {
-    if (activeView !== "blame") return
-    if (fileViewMode === "tree") {
-      setOpenFolders(new Set(allFolderNames))
-    }
-  }, [activeView, fileViewMode, allFolderNames])
-
-  const expandAllFolders = useCallback(
-    () => setOpenFolders(new Set(allFolderNames)),
-    [allFolderNames],
-  )
-  const collapseAllFolders = useCallback(() => setOpenFolders(new Set()), [])
-
-  const handleSearchRepos = useCallback(() => {
-    if (!searchFolder) return
-    void runRepoDiscovery(searchFolder)
-  }, [searchFolder, runRepoDiscovery])
-
-  const repoTree = useRepoTree()
-  const { expandAllRepoFolders, collapseAllRepoFolders } = repoTree
-  const [browseTooltipKey, setBrowseTooltipKey] = useState(0)
-
-  const handleBrowseSearchFolder = useMemo(
-    () =>
-      bindSessionStart("analysisBrowse", async (start: SessionStart) => {
-        setBrowseTooltipKey((k) => k + 1)
-        await pickDirectory(
-          start,
-          { title: "Open repository search folder" },
-          async (directory, scope) => {
-            scope.publish(() => {
-              controller.setAnalysisSidebarSectionOpen("repositories", true)
-            })
-            if (analysisContext.kind === "folder") {
-              await scope.activateSurface({ kind: "folder", path: directory })
-            } else if (analysisContext.course) {
-              if (directory !== analysisContext.searchFolder) {
-                scope.publish(clearRepositoryDiscovery)
-              }
-              scope.mutateCourse(analysisContext.course.id, (actions) =>
-                actions.setSearchFolder(directory),
-              )
-            }
-          },
-        )
-      }),
-    [analysisContext, pickDirectory, clearRepositoryDiscovery, controller],
   )
 
   const handleStart = useCallback(() => {
@@ -300,24 +85,6 @@ export function AnalysisSidebar() {
     selectOperationIsAdmitted(snapshot, "analysis.discoverRepos"),
   )
   const hasDiscoveredRepos = discoveredRepos.length > 0
-
-  const blurOnEnter = useCallback(
-    (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.key === "Enter") e.currentTarget.blur()
-    },
-    [],
-  )
-
-  const [copyMoveDraft, setCopyMoveDraft] = useState<string | null>(null)
-  const commitCopyMoveDraft = useCallback(() => {
-    if (copyMoveDraft === null) return
-    const parsed = Number(copyMoveDraft)
-    const v = Number.isFinite(parsed)
-      ? Math.min(4, Math.max(0, Math.trunc(parsed)))
-      : 0
-    controller.setAnalysisSidebarBlameCopyMove(v)
-    setCopyMoveDraft(null)
-  }, [copyMoveDraft, controller])
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-y-auto p-2 gap-3">
@@ -420,100 +187,13 @@ export function AnalysisSidebar() {
       </div>
 
       <div className="flex min-w-0 flex-col gap-3">
-        {/* A. Repositories */}
-        <CollapsibleSection
-          title="Repos"
-          sectionKey="repositories"
-          open={sections.repositories}
-          onOpenChange={handleSectionChange}
-          toolbar={
-            <RepositoriesToolbar
-              expandAllRepoFolders={expandAllRepoFolders}
-              collapseAllRepoFolders={collapseAllRepoFolders}
-              onSearchRepos={handleSearchRepos}
-              searchReposDisabled={!canStartQueries || !searchFolder}
-              repoViewMode={repoViewMode}
-              setRepoViewMode={setRepoViewMode}
-            />
-          }
-          leading={
-            searchFolder !== null && (
-              <Tooltip key={`browse-badge-${browseTooltipKey}`}>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="mr-1 size-6 shrink-0"
-                    onClick={handleBrowseSearchFolder}
-                  >
-                    <FolderOpen className="size-3.5" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  Change search folder
-                </TooltipContent>
-              </Tooltip>
-            )
-          }
-          badge={
-            discoveredRepos.length > 0 ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="ml-1.5 text-xs text-muted-foreground">
-                    {discoveredRepos.length}
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  {discoveredRepos.length} repositories found
-                </TooltipContent>
-              </Tooltip>
-            ) : undefined
-          }
-        >
-          <RepositoriesSection
-            tree={repoTree}
-            onBrowse={handleBrowseSearchFolder}
-            browseTooltipKey={browseTooltipKey}
-            repoViewMode={repoViewMode}
-          />
-        </CollapsibleSection>
-
+        <RepositoriesSection />
         <AnalysisSidebarFilesSection
-          open={sections.files}
-          onOpenChange={handleSectionChange}
-          sortedFilePaths={sortedFilePaths}
-          effectiveFileSelection={effectiveFileSelection}
-          nFiles={config.nFiles}
           updateAnalysisInputs={updateAnalysisInputs}
-          blurOnEnter={blurOnEnter}
-          fileViewMode={fileViewMode}
-          setFileViewMode={setFileViewMode}
-          fileSortMode={fileSortMode}
-          setFileSortMode={setFileSortMode}
-          expandAllFolders={expandAllFolders}
-          collapseAllFolders={collapseAllFolders}
-          hasResult={result !== null}
-          listFilePaths={listFilePaths}
-          activeView={activeView}
-          focusedFilePath={effectiveBlameFile}
-          handleFileClick={handleFileClick}
-          fileTree={fileTree}
-          openFolders={openFolders}
-          toggleFolderOpen={toggleFolderOpen}
         />
-
         <AnalysisSidebarInputSections
-          sections={sections}
-          onOpenChange={handleSectionChange}
-          config={config}
-          configInputResetKey={configInputResetKey}
           updateAnalysisInputs={updateAnalysisInputs}
           inputIssues={inputIssues}
-          blurOnEnter={blurOnEnter}
-          blameConfig={blameConfig}
-          copyMoveDraft={copyMoveDraft}
-          setCopyMoveDraft={setCopyMoveDraft}
-          commitCopyMoveDraft={commitCopyMoveDraft}
         />
       </div>
     </div>

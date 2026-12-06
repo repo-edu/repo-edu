@@ -8,13 +8,16 @@ import {
   Text,
 } from "@repo-edu/ui"
 import { ChevronDown, ChevronRight } from "@repo-edu/ui/components/icons"
+import { selectAnalysisSidebar } from "../../../session/selectors.js"
+import {
+  useSessionController,
+  useSessionControllerSelector,
+} from "../../../session/session-controller-context.js"
 import { useElapsedSeconds } from "./use-elapsed-seconds.js"
 
 export function CollapsibleSection({
   title,
   sectionKey,
-  open,
-  onOpenChange,
   toolbar,
   leading,
   badge,
@@ -23,20 +26,25 @@ export function CollapsibleSection({
 }: {
   title: string
   sectionKey: AnalysisSidebarSectionKey
-  open: boolean
-  onOpenChange: (key: AnalysisSidebarSectionKey, open: boolean) => void
   toolbar?: React.ReactNode
   leading?: React.ReactNode
   badge?: React.ReactNode
   showSeparator?: boolean
   children: React.ReactNode
 }) {
+  const controller = useSessionController()
+  const open = useSessionControllerSelector(
+    (snapshot) => selectAnalysisSidebar(snapshot).sectionState[sectionKey],
+  )
+
   return (
     <>
       {showSeparator && <Separator className="my-1" />}
       <Collapsible
         open={open}
-        onOpenChange={(value) => onOpenChange(sectionKey, value)}
+        onOpenChange={(value) =>
+          controller.setAnalysisSidebarSectionOpen(sectionKey, value)
+        }
       >
         <div className="flex items-center py-1">
           <CollapsibleTrigger>
