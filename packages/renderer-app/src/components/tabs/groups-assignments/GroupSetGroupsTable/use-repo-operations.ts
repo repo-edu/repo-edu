@@ -384,3 +384,5 @@ export function useRepoOperations(params: UseRepoOperationsParams) {
       setRepositoryCloneDirectoryLayoutForCourse,
   } as const
 }
+
+export type RepoOperations = ReturnType<typeof useRepoOperations>

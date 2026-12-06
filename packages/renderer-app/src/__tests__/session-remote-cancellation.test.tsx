@@ -5,7 +5,7 @@ import type { RendererHost } from "@repo-edu/renderer-host-contract"
 import { QueryClientProvider } from "@tanstack/react-query"
 import React from "react"
 import { createRendererQueryClient } from "../analysis/analysis-query-client.js"
-import type { RepoOperations } from "../components/tabs/groups-assignments/GroupSetGroupsTable/repository-operation-fields.js"
+import type { RepoOperations } from "../components/tabs/groups-assignments/GroupSetGroupsTable/use-repo-operations.js"
 import { RendererHostProvider } from "../contexts/renderer-host.js"
 import { WorkflowClientProvider } from "../contexts/workflow-client.js"
 import {

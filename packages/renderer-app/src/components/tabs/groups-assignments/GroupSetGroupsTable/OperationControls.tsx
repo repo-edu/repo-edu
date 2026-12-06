@@ -13,12 +13,12 @@ import {
   selectedOutlineButtonClass,
 } from "./operation-mode-copy.js"
 import { formatOperationResult } from "./operation-result-format.js"
+import { RepositoryOperationFields } from "./repository-operation-fields.js"
+import { SharedRepositoryFields } from "./SharedRepositoryFields.js"
 import {
   type RepoOperations,
-  RepositoryOperationFields,
-  SharedRepositoryFields,
-} from "./repository-operation-fields.js"
-import { useRepoOperations } from "./use-repo-operations.js"
+  useRepoOperations,
+} from "./use-repo-operations.js"
 
 type OperationControlsProps = {
   readonly groupSetId: string

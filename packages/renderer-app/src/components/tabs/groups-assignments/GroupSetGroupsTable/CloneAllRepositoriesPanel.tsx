@@ -3,11 +3,9 @@ import { Button, Checkbox, Input, Label } from "@repo-edu/ui"
 import { Loader2 } from "@repo-edu/ui/components/icons"
 import { sessionCancellationControl } from "../../../../session/session-controller-context.js"
 import { extractSubgroupPath } from "./clone-all-repositories.js"
-import {
-  type RepoOperations,
-  SharedRepositoryFields,
-} from "./repository-operation-fields.js"
+import { SharedRepositoryFields } from "./SharedRepositoryFields.js"
 import { useCloneAllRepositories } from "./use-clone-all-repositories.js"
+import type { RepoOperations } from "./use-repo-operations.js"
 
 export function CloneAllRepositoriesPanel({
   operations,
