@@ -3,16 +3,19 @@ import { describe, it } from "node:test"
 import type {
   FileSystemBatchOperation,
   FileSystemEntryKind,
+} from "../file-system-port.js"
+import type { HttpPort, HttpRequest } from "../http-port.js"
+import { packageId } from "../index.js"
+import type {
   GitCommandPort,
-  HttpPort,
-  HttpRequest,
   ProcessCancellation,
   ProcessPort,
+} from "../process-port.js"
+import type {
   UserFilePort,
   UserFileRef,
   UserSaveTargetRef,
-} from "../index.js"
-import { packageId } from "../index.js"
+} from "../user-file-port.js"
 
 describe("host-runtime-contract", () => {
   it("exports the correct packageId", () => {
