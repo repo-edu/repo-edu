@@ -1,33 +1,29 @@
-import { spawnSync } from "node:child_process"
-import {
-  existsSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from "node:fs"
-import { isAbsolute, join, normalize, resolve } from "node:path"
+import { writeFileSync } from "node:fs"
+import { resolve } from "node:path"
 import type { FixtureModelSpec } from "@repo-edu/integrations-llm-catalog"
 import { LlmError, type LlmUsage } from "@repo-edu/integrations-llm-contract"
 import {
+  applyTrailerAndCommit,
+  gitResetHard,
+  headSha,
+  parseCoderTrailer,
+  shortLog,
+} from "./coder-git"
+import {
   CODER_AGREEMENT,
   COMMENTS_FREE_TIER,
-  GITIGNORE_LINES,
-  LOG_BASENAME,
-  QUOTA_EXHAUSTED_BASENAME,
-  RATE_LIMITED_BASENAME,
-  REVIEW_BASENAME,
-  SETTINGS_BASENAME,
   STATE_BASENAME,
-  TRACE_BASENAME,
-  XTRACE_BASENAME,
 } from "./constants"
 import { runFixtureCoder } from "./llm-client"
-import { emit, fail, formatSeconds, progress, withTicker } from "./log"
+import { emit, formatSeconds, progress, withTicker } from "./log"
 import type { Plan, PlannedCommit } from "./plan-md"
 import type { Project } from "./project-md"
 import { loadPrompt, loadSection } from "./prompt-loader"
-import { pythonRepoContext } from "./repo-context"
+import {
+  pythonRepoContext,
+  repoSnapshot,
+  targetFileContent,
+} from "./repo-context"
 
 export interface CoderRunOpts {
   coderSpec: FixtureModelSpec
@@ -60,74 +56,6 @@ export class CoderRoundLlmError extends Error {
     this.error = error
     this.activeSpec = activeSpec
   }
-}
-
-function shortLog(dir: string): string {
-  const r = spawnSync(
-    "git",
-    ["-C", dir, "log", "--reverse", "--pretty=%h %s"],
-    { stdio: ["ignore", "pipe", "ignore"] },
-  )
-  if (r.status !== 0) return "(no commits yet)"
-  const out = r.stdout.toString().trim()
-  return out.length > 0 ? out : "(no commits yet)"
-}
-
-const SNAPSHOT_OMIT = new Set([
-  ".git",
-  LOG_BASENAME,
-  QUOTA_EXHAUSTED_BASENAME,
-  RATE_LIMITED_BASENAME,
-  REVIEW_BASENAME,
-  SETTINGS_BASENAME,
-  STATE_BASENAME,
-  TRACE_BASENAME,
-  XTRACE_BASENAME,
-])
-
-const MAX_TARGET_FILE_BYTES = 20_000
-
-function repoSnapshot(dir: string): string {
-  const files: string[] = []
-  const walk = (relativeDir: string): void => {
-    const entries = readdirSync(join(dir, relativeDir), {
-      withFileTypes: true,
-    }).sort((a, b) => a.name.localeCompare(b.name))
-    for (const entry of entries) {
-      if (SNAPSHOT_OMIT.has(entry.name)) continue
-      const relativePath =
-        relativeDir.length === 0 ? entry.name : `${relativeDir}/${entry.name}`
-      if (entry.isDirectory()) {
-        walk(relativePath)
-        continue
-      }
-      if (entry.isFile()) files.push(relativePath)
-    }
-  }
-  walk("")
-  return files.length === 0 ? "(no project files yet)" : files.join("\n")
-}
-
-function targetFileContent(dir: string, relativePath: string): string {
-  if (relativePath.length === 0) return "(no target file for this round)"
-  const normalized = normalize(relativePath)
-  if (
-    isAbsolute(relativePath) ||
-    normalized === ".." ||
-    normalized.startsWith("../")
-  ) {
-    return "(target file path is outside the repository)"
-  }
-  const absPath = resolve(dir, normalized)
-  if (!existsSync(absPath)) return "(target file does not exist yet)"
-  const stat = statSync(absPath)
-  if (!stat.isFile()) return "(target path is not a file)"
-  const content = readFileSync(absPath, "utf8")
-  if (Buffer.byteLength(content, "utf8") <= MAX_TARGET_FILE_BYTES) {
-    return content.length === 0 ? "(target file is empty)" : content
-  }
-  const truncated = content.slice(0, MAX_TARGET_FILE_BYTES)
-  return `${truncated}\n\n[truncated after ${MAX_TARGET_FILE_BYTES} bytes]`
 }
 
 function composeCoderPrompt(
@@ -174,170 +102,6 @@ function firstParagraph(reply: string): string {
   const trimmed = reply.trim()
   const endIdx = trimmed.search(/\n\s*\n/)
   return (endIdx > 0 ? trimmed.slice(0, endIdx) : trimmed).trim().slice(0, 500)
-}
-
-export interface CoderTrailer {
-  /**
-   * `null` means no `COMMIT:` line found. `""` means `COMMIT: -` (explicit
-   * skip). Anything else is the proposed subject.
-   */
-  commitSubject: string | null | ""
-  deletes: string[]
-}
-
-const COMMIT_RE = /^COMMIT:\s*(.*)$/
-const DELETE_RE = /^DELETE:\s*(.+)$/
-
-export function parseCoderTrailer(reply: string): CoderTrailer {
-  // Walk lines from the end so the *last* COMMIT: line wins (the model may
-  // describe trailers earlier in its prose). DELETE: lines are collected in
-  // forward order from the trailer block leading up to that COMMIT line.
-  const lines = reply.split("\n")
-  let commitIdx = -1
-  let commitSubject: string | null | "" = null
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const m = lines[i].match(COMMIT_RE)
-    if (m) {
-      commitIdx = i
-      const raw = m[1].trim()
-      commitSubject = raw === "-" || raw === "" ? "" : raw
-      break
-    }
-  }
-  const deletes: string[] = []
-  if (commitIdx >= 0) {
-    for (let i = 0; i < commitIdx; i++) {
-      const m = lines[i].match(DELETE_RE)
-      if (m) deletes.push(m[1].trim())
-    }
-  }
-  return { commitSubject, deletes }
-}
-
-export function initRepo(dir: string): void {
-  const gitInit = spawnSync("git", ["-C", dir, "init", "--template="], {
-    stdio: "inherit",
-  })
-  if (gitInit.status !== 0) fail("git init failed")
-  writeFileSync(resolve(dir, ".gitignore"), `${GITIGNORE_LINES.join("\n")}\n`)
-}
-
-function headSha(dir: string): string | null {
-  const result = spawnSync("git", ["-C", dir, "rev-parse", "HEAD"], {
-    stdio: ["ignore", "pipe", "ignore"],
-  })
-  if (result.status !== 0) return null
-  return result.stdout.toString().trim()
-}
-
-function gitRm(dir: string, path: string): void {
-  // Use --ignore-unmatch so a path the model lists but that doesn't exist
-  // (typo, already removed) doesn't blow up the round.
-  spawnSync("git", ["-C", dir, "rm", "-rf", "--ignore-unmatch", "--", path], {
-    stdio: ["ignore", "ignore", "pipe"],
-  })
-}
-
-function gitAddAll(dir: string): void {
-  spawnSync("git", ["-C", dir, "add", "-A"], {
-    stdio: ["ignore", "ignore", "pipe"],
-  })
-}
-
-function untrackedProjectFiles(dir: string): string[] {
-  const result = spawnSync(
-    "git",
-    ["-C", dir, "ls-files", "--others", "--exclude-standard"],
-    { stdio: ["ignore", "pipe", "ignore"] },
-  )
-  if (result.status !== 0) return []
-  return result.stdout
-    .toString()
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-}
-
-function gitResetHard(dir: string): void {
-  // Discard working-tree edits and untracked files for a "no commit" round
-  // so the next round starts from the last committed state.
-  spawnSync("git", ["-C", dir, "reset", "--hard", "HEAD"], {
-    stdio: ["ignore", "ignore", "ignore"],
-  })
-  spawnSync("git", ["-C", dir, "clean", "-fdx", "--", ":!.gitignore"], {
-    stdio: ["ignore", "ignore", "ignore"],
-  })
-}
-
-function gitCommit(
-  dir: string,
-  subject: string,
-  persona: { name: string; email: string },
-  date: string,
-): boolean {
-  const env = {
-    ...process.env,
-    GIT_AUTHOR_NAME: persona.name,
-    GIT_AUTHOR_EMAIL: persona.email,
-    GIT_AUTHOR_DATE: date,
-    GIT_COMMITTER_NAME: persona.name,
-    GIT_COMMITTER_EMAIL: persona.email,
-    GIT_COMMITTER_DATE: date,
-  }
-  const r = spawnSync("git", ["-C", dir, "commit", "-m", subject], {
-    stdio: ["ignore", "ignore", "pipe"],
-    env,
-  })
-  return r.status === 0
-}
-
-function applyTrailerAndCommit(
-  dir: string,
-  trailer: CoderTrailer,
-  commit: PlannedCommit,
-  persona: { name: string; email: string },
-): { committed: boolean; reason: string } {
-  if (commit.kind === "review") {
-    const newFiles = untrackedProjectFiles(dir)
-    if (newFiles.length > 0) {
-      gitResetHard(dir)
-      return {
-        committed: false,
-        reason: `review created new project file(s): ${newFiles.join(", ")}`,
-      }
-    }
-  }
-
-  // Resolve the subject: explicit COMMIT trailer wins; otherwise build and
-  // refactor rounds fall back to the planner's `message`, review rounds skip.
-  let subject: string | null
-  if (trailer.commitSubject === null) {
-    subject = commit.kind === "review" ? null : commit.message
-  } else if (trailer.commitSubject === "") {
-    subject = null
-  } else {
-    subject = trailer.commitSubject
-  }
-
-  for (const path of trailer.deletes) gitRm(dir, path)
-  gitAddAll(dir)
-
-  if (subject === null) {
-    gitResetHard(dir)
-    return {
-      committed: false,
-      reason: "no commit (trailer COMMIT: - or absent on review)",
-    }
-  }
-  const ok = gitCommit(dir, subject, persona, commit.date)
-  if (!ok) {
-    gitResetHard(dir)
-    return {
-      committed: false,
-      reason: "git commit failed (likely empty changeset)",
-    }
-  }
-  return { committed: true, reason: "" }
 }
 
 function writeRunState(dir: string, state: State): void {

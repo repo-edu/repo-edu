@@ -12,12 +12,8 @@ import {
   modelCode,
 } from "@repo-edu/integrations-llm-catalog"
 import { LlmError, type LlmUsage } from "@repo-edu/integrations-llm-contract"
-import {
-  CoderRoundLlmError,
-  type CoderRunOpts,
-  initRepo,
-  runCoderLoop,
-} from "./coder"
+import { CoderRoundLlmError, type CoderRunOpts, runCoderLoop } from "./coder"
+import { initRepo } from "./coder-git"
 import {
   FIXTURES_DIR,
   LOG_BASENAME,

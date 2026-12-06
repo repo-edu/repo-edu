@@ -1,5 +1,11 @@
-import { readdirSync, readFileSync, type Stats, statSync } from "node:fs"
-import { join } from "node:path"
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  type Stats,
+  statSync,
+} from "node:fs"
+import { isAbsolute, join, normalize, resolve } from "node:path"
 import {
   LOG_BASENAME,
   QUOTA_EXHAUSTED_BASENAME,
@@ -112,4 +118,61 @@ export function pythonRepoContext(
   const files = listPythonFiles(absPath).filter((rel) => rel !== excludePath)
   if (files.length === 0) return "(no other Python files yet)"
   return files.map((rel) => moduleBlock(rel, join(absPath, rel))).join("\n\n")
+}
+
+const SNAPSHOT_OMIT = new Set([
+  ".git",
+  LOG_BASENAME,
+  QUOTA_EXHAUSTED_BASENAME,
+  RATE_LIMITED_BASENAME,
+  REVIEW_BASENAME,
+  SETTINGS_BASENAME,
+  STATE_BASENAME,
+  TRACE_BASENAME,
+  XTRACE_BASENAME,
+])
+
+const MAX_TARGET_FILE_BYTES = 20000
+
+export function repoSnapshot(dir: string): string {
+  const files: string[] = []
+  const walk = (relativeDir: string): void => {
+    const entries = readdirSync(join(dir, relativeDir), {
+      withFileTypes: true,
+    }).sort((a, b) => a.name.localeCompare(b.name))
+    for (const entry of entries) {
+      if (SNAPSHOT_OMIT.has(entry.name)) continue
+      const relativePath =
+        relativeDir.length === 0 ? entry.name : `${relativeDir}/${entry.name}`
+      if (entry.isDirectory()) {
+        walk(relativePath)
+        continue
+      }
+      if (entry.isFile()) files.push(relativePath)
+    }
+  }
+  walk("")
+  return files.length === 0 ? "(no project files yet)" : files.join("\n")
+}
+
+export function targetFileContent(dir: string, relativePath: string): string {
+  if (relativePath.length === 0) return "(no target file for this round)"
+  const normalized = normalize(relativePath)
+  if (
+    isAbsolute(relativePath) ||
+    normalized === ".." ||
+    normalized.startsWith("../")
+  ) {
+    return "(target file path is outside the repository)"
+  }
+  const absPath = resolve(dir, normalized)
+  if (!existsSync(absPath)) return "(target file does not exist yet)"
+  const stat = statSync(absPath)
+  if (!stat.isFile()) return "(target path is not a file)"
+  const content = readFileSync(absPath, "utf8")
+  if (Buffer.byteLength(content, "utf8") <= MAX_TARGET_FILE_BYTES) {
+    return content.length === 0 ? "(target file is empty)" : content
+  }
+  const truncated = content.slice(0, MAX_TARGET_FILE_BYTES)
+  return `${truncated}\n\n[truncated after ${MAX_TARGET_FILE_BYTES} bytes]`
 }
