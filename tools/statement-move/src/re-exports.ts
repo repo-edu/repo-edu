@@ -106,14 +106,7 @@ export function reExportChanges(
   }
   const isType = (name: string): boolean => {
     const symbol = targetExports.get(name)
-    if (symbol === undefined) {
-      return false
-    }
-    const declared =
-      symbol.flags & ts.SymbolFlags.Alias
-        ? checker.getAliasedSymbol(symbol)
-        : symbol
-    return (declared.flags & ts.SymbolFlags.Value) === 0
+    return symbol !== undefined && isTypeOnlyExport(checker, symbol)
   }
 
   const changes: ts.FileTextChanges[] = []
@@ -232,8 +225,42 @@ function isReExport(statement: ts.Statement): statement is ReExport {
   )
 }
 
+/** Whether a module export resolves only as a type or was exported type-only. */
+export function isTypeOnlyExport(
+  checker: ts.TypeChecker,
+  symbol: ts.Symbol,
+): boolean {
+  const seen = new Set<ts.Symbol>()
+  let current: ts.Symbol | undefined = symbol
+  while (
+    current !== undefined &&
+    (current.flags & ts.SymbolFlags.Alias) !== 0 &&
+    !seen.has(current)
+  ) {
+    seen.add(current)
+    const declarations = current.declarations
+    if (
+      declarations !== undefined &&
+      declarations.length > 0 &&
+      declarations.every(
+        (declaration) =>
+          ts.isTypeOnlyImportOrExportDeclaration(declaration) ||
+          ts.isPartOfTypeOnlyImportOrExportDeclaration(declaration),
+      )
+    ) {
+      return true
+    }
+    current = checker.getImmediateAliasedSymbol(current)
+  }
+  const declared =
+    symbol.flags & ts.SymbolFlags.Alias
+      ? checker.getAliasedSymbol(symbol)
+      : symbol
+  return (declared.flags & ts.SymbolFlags.Value) === 0
+}
+
 /** The exports of a file's module by name; none when the file is no module. */
-function moduleExports(
+export function moduleExports(
   checker: ts.TypeChecker,
   file: ts.SourceFile,
 ): Map<string, ts.Symbol> {

@@ -210,3 +210,29 @@ test("a list repoints one re-export to each target its names move to", () => {
     },
   )
 })
+
+test("export * repointing preserves type on a moved type-only re-export of a value", () => {
+  withProject(
+    {
+      "src/cls.ts": `export class MyClass {
+  x = 1
+}
+`,
+      "src/entry.ts": `export type { MyClass } from "./cls.js"
+
+export const KEEP = 1
+`,
+      "src/index.ts": `export * from "./entry.js"
+`,
+    },
+    (project) => {
+      const result = project.move("src/entry.ts", 1, 1, "src/my-class.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.deepEqual(lines(project.read("src/index.ts")), [
+        'export * from "./entry.js"',
+        'export { type MyClass } from "./my-class.js"',
+      ])
+    },
+  )
+})

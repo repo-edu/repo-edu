@@ -32,6 +32,12 @@ import type {
   MovesRequest,
 } from "./move-service-types.js"
 import {
+  type PublicExports,
+  publicEntryBoundaryError,
+  publicExportChanges,
+  snapshotPublicExports,
+} from "./public-exports.js"
+import {
   reExportChanges,
   type SourceReExports,
   sourceReExports,
@@ -48,7 +54,8 @@ import {
  * typecheck configuration, serves saved files through `ts.sys` with candidate
  * text in an in-memory overlay, asks the engine for its Move to file edits,
  * gives the moved statements back their blank lines, removes each `export`
- * the request's moves added that no other file uses, repoints the re-exports
+ * the request's moves added that no other file uses, preserves the exports
+ * of a public package entry, repoints the re-exports
  * of each name a move took from the source, marks each type the engine
  * imports as a value with the service's own fix and compares project
  * diagnostics before and after each move. Every move of one request shares the overlay, so a later move reads
@@ -107,6 +114,8 @@ interface MoveContext {
   readonly importEnding: ImportEnding
   readonly preferences: ts.UserPreferences
   readonly display: (fileName: string) => string
+  readonly publicExports?: PublicExports
+  readonly reExportedTargets: Set<string>
 }
 
 interface MoveOutcome {
@@ -170,6 +179,10 @@ export function prepareMoves(request: MovesRequest): MovesCandidate {
       importModuleSpecifierEnding: importEnding,
     },
     display,
+    publicExports: request.isPublicEntry
+      ? snapshotPublicExports(program, sourceFile)
+      : undefined,
+    reExportedTargets: new Set<string>(),
   }
   let baseline = countKeys(projectDiagnostics(program))
   const records: MoveRecord[] = []
@@ -194,6 +207,40 @@ export function prepareMoves(request: MovesRequest): MovesCandidate {
       })
     }
     baseline = countKeys(outcome.after)
+  }
+  if (
+    request.enforcePublicEntryBoundary === true &&
+    context.publicExports !== undefined &&
+    planned.length > 0
+  ) {
+    const finalProgram = requireProgram(service)
+    const finalSource = finalProgram.getSourceFile(request.sourcePath)
+    if (finalSource === undefined) {
+      throw new Error("the source left the program during the moves")
+    }
+    const boundaryError = publicEntryBoundaryError(
+      finalProgram,
+      finalSource,
+      context.publicExports,
+      context.reExportedTargets,
+      display,
+    )
+    if (boundaryError !== undefined) {
+      const targetIndex =
+        boundaryError.targetFileName === undefined
+          ? -1
+          : planned.findLastIndex(
+              (move) =>
+                move.range.targetPath.replaceAll(path.sep, "/") ===
+                boundaryError.targetFileName,
+            )
+      const index = targetIndex === -1 ? planned.length - 1 : targetIndex
+      return refused(records, {
+        kind: "input",
+        index,
+        message: boundaryError.message,
+      })
+    }
   }
   return {
     kind: "accepted",
@@ -362,6 +409,7 @@ function carryOut(
       [],
   )
   removeUnusedExports(context, context.planned.slice(0, index + 1))
+  preservePublicExports(context, targetName)
   repointReExports(context, reExports, targetName)
 
   const fixes: string[] = []
@@ -519,6 +567,33 @@ function removeUnusedExports(
     }
   }
   applyChanges(context, removals)
+}
+
+/**
+ * Preserves a public package entry's pre-move exports by appending named
+ * re-exports from `targetName` for moved public names.
+ */
+function preservePublicExports(context: MoveContext, targetName: string): void {
+  if (context.publicExports === undefined) {
+    return
+  }
+  const program = requireProgram(context.service)
+  const source = program.getSourceFile(context.sourcePath)
+  const target = program.getSourceFile(targetName)
+  if (source === undefined || target === undefined) {
+    throw new Error("a file of the move left the program during the moves")
+  }
+  const change = publicExportChanges(
+    program,
+    context.publicExports,
+    source,
+    target,
+    relativeSpecifier(source.fileName, target.fileName, context.importEnding),
+  )
+  if (change !== undefined) {
+    applyChanges(context, [change])
+    context.reExportedTargets.add(target.fileName)
+  }
 }
 
 /**

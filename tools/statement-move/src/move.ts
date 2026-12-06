@@ -6,7 +6,7 @@ import { MoveInputError } from "./input-error.js"
 import { prepareMoves } from "./move-service.js"
 import type { CandidateFile, MoveRecord } from "./move-service-types.js"
 import type { SelectedStatement } from "./statement-selection.js"
-import { findTypecheckConfig } from "./typecheck-config.js"
+import { findPackageConfig } from "./typecheck-config.js"
 
 const TYPESCRIPT_SOURCE = /\.(ts|tsx|mts|cts)$/
 const DECLARATION_FILE = /\.d\.(ts|mts|cts)$/
@@ -49,10 +49,13 @@ export function moveStatements(command: MoveCommand): MoveCandidate {
   if (!fs.existsSync(sourcePath)) {
     throw new MoveInputError(`source ${command.source} does not exist`)
   }
+  const { configPath, isPublicEntry } = findPackageConfig(root, sourcePath)
   const candidate = prepareMoves({
     root,
-    configPath: findTypecheckConfig(root, sourcePath),
+    configPath,
     sourcePath,
+    isPublicEntry,
+    enforcePublicEntryBoundary: false,
     moves: [
       {
         targetPath: targetPath(root, sourcePath, command.target),

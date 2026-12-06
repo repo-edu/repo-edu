@@ -7,7 +7,7 @@ import { MoveInputError } from "./input-error.js"
 import { targetPath, workspacePath } from "./move.js"
 import { prepareMoves } from "./move-service.js"
 import type { MoveRange } from "./move-service-types.js"
-import { findTypecheckConfig } from "./typecheck-config.js"
+import { findPackageConfig } from "./typecheck-config.js"
 
 const lineNumber = z.int().min(1)
 
@@ -145,10 +145,13 @@ function attempt(root: string, list: MoveList): MoveListReply {
     }
   }
 
+  const { configPath, isPublicEntry } = findPackageConfig(root, sourcePath)
   const candidate = prepareMoves({
     root,
-    configPath: findTypecheckConfig(root, sourcePath),
+    configPath,
     sourcePath,
+    isPublicEntry,
+    enforcePublicEntryBoundary: true,
     moves,
   })
   if (candidate.kind === "accepted") {

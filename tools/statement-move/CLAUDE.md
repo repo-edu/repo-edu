@@ -64,7 +64,18 @@ These terms belong to the statement move tool alone.
    range can move the last such user, and the `export` then serves no file. A
    name that the saved target already declares is left as the engine wrote it,
    so a declaration the target held keeps its `export`.
-6. It repoints each re-export of a name the move took out of the source's
+6. When `exports` in the package manifest lists the source under `source`
+   (matching exact paths and `*` wildcards), it snapshots the entry's exported
+   names and type-only status before the first move and preserves them after
+   each move. Every moved public name, including `default`, gets a named
+   re-export from its target at the end of the entry, keeping type-only
+   exports and using each exported public name. Because the entry keeps its
+   public names, step 7 leaves files that re-export from the entry untouched.
+   In `list` mode, the command refuses the request after the moves if any
+   private helper remains exported from the entry or if any re-exported target
+   can reach the entry through imports or re-exports. In single-move mode,
+   move private helpers before or with their callers or use `list`.
+7. It repoints each re-export of a name the move took out of the source's
    exports. The engine repoints imports and leaves the re-exports of other
    files as they are. A file that passes the name on with
    `export { name } from` loses it from that list and gets the same re-export
@@ -73,10 +84,10 @@ These terms belong to the statement move tool alone.
    type, unless the file exports that name itself. The new specifier is a
    relative path with the import ending of step 3. `export * as name from` is
    left as it is.
-7. It applies the language service's own fix for each type the move imports
+8. It applies the language service's own fix for each type the move imports
    as a value (code 1484), until the service offers none. The name gains
-   `type`. Beyond steps 4 to 7 the command makes no correction.
-8. It compares the project diagnostics again. When the candidate adds any, the
+   `type`. Beyond steps 4 to 8 the command makes no correction.
+9. It compares the project diagnostics again. When the candidate adds any, the
    command writes nothing, prints them and exits with status 1. Otherwise it
    writes every file of the candidate.
 
@@ -263,12 +274,20 @@ crashes on each shape they repair:
    `Debug Failure. False expression: Changes overlap`. The repair hands the
    deletion to the target's import writer, which then writes the import once,
    as it does for the source's imports.
+9. `getUsageInfo` keeps an earlier runtime use when a later reference in the
+   same scope is valid in a type-only position, such as `z.object()` followed
+   by `z.infer` or a value call followed by `typeof`. In the published
+   engine, `oldImportsNeededByTargetFile` reads the tuple `prevIsTypeOnly`
+   instead of `prevIsTypeOnly[0]`, and `targetFileImportsFromOldFile` and
+   `oldFileImportsFromTargetFile` overwrite earlier entries without checking
+   their previous boolean. Under `verbatimModuleSyntax` the engine then writes
+   a type-only import and the move adds diagnostic 1361.
 
 The tool's promise is the one of **What the command does**: it makes only the
-corrections of steps 4 to 7 and writes nothing when a move adds a TypeScript 6
+corrections of steps 4 to 8 and writes nothing when a move adds a TypeScript 6
 diagnostic. A move can pass that check and still read a different value, on
 the published engine and on the patched one. The patch leaves every fault
-outside the eight shapes to TypeScript. When the engine stops on one, step 3
+outside the nine shapes to TypeScript. When the engine stops on one, step 3
 refuses the move with the engine's message. One such fault is known: a moved
 statement that uses the default import of a JSON file stops the engine with
 `Debug Failure. False expression.` Two moves end differently on the patched

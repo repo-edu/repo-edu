@@ -1,5 +1,5 @@
 diff --git a/lib/typescript.js b/lib/typescript.js
-index 3ba0ce46aad370919b20e29429b3bc72011151a2..8a591512c5b5dea475056190feea890be25a88fd 100644
+index 3ba0ce46aad370919b20e29429b3bc72011151a2..8a1b2f4dd955f62164043eb127fc3c7890b72d42 100644
 --- a/lib/typescript.js
 +++ b/lib/typescript.js
 @@ -147977,7 +147977,7 @@ function getNewStatementsAndRemoveFromOldFile(oldFile, targetFile, usage, change
@@ -46,6 +46,29 @@ index 3ba0ce46aad370919b20e29429b3bc72011151a2..8a591512c5b5dea475056190feea890b
          unusedImportsFromOldFile.add(symbol);
          return;
        }
+@@ -148497,11 +148502,11 @@ function getUsageInfo(oldFile, toMove, checker, existingTargetLocals = /* @__PUR
+       if (importedDeclaration) {
+         const prevIsTypeOnly = oldImportsNeededByTargetFile.get(symbol);
+         oldImportsNeededByTargetFile.set(symbol, [
+-          prevIsTypeOnly === void 0 ? isValidTypeOnlyUseSite : prevIsTypeOnly && isValidTypeOnlyUseSite,
++          prevIsTypeOnly === void 0 ? isValidTypeOnlyUseSite : prevIsTypeOnly[0] && isValidTypeOnlyUseSite,
+           tryCast(importedDeclaration, (d) => isImportSpecifier(d) || isImportClause(d) || isNamespaceImport(d) || isImportEqualsDeclaration(d) || isBindingElement(d) || isVariableDeclaration(d))
+         ]);
+       } else if (!movedSymbols.has(symbol) && every(symbol.declarations, (decl) => isTopLevelDeclaration(decl) && sourceFileOfTopLevelDeclaration(decl) === oldFile)) {
+-        targetFileImportsFromOldFile.set(symbol, isValidTypeOnlyUseSite);
++        targetFileImportsFromOldFile.set(symbol, (targetFileImportsFromOldFile.get(symbol) ?? true) && isValidTypeOnlyUseSite);
+       }
+     });
+   }
+@@ -148515,7 +148520,7 @@ function getUsageInfo(oldFile, toMove, checker, existingTargetLocals = /* @__PUR
+       unusedImportsFromOldFile.delete(jsxNamespaceSymbol);
+     }
+     forEachReference(statement, checker, enclosingRange, (symbol, isValidTypeOnlyUseSite) => {
+-      if (movedSymbols.has(symbol)) oldFileImportsFromTargetFile.set(symbol, isValidTypeOnlyUseSite);
++      if (movedSymbols.has(symbol)) oldFileImportsFromTargetFile.set(symbol, (oldFileImportsFromTargetFile.get(symbol) ?? true) && isValidTypeOnlyUseSite);
+       unusedImportsFromOldFile.delete(symbol);
+     });
+   }
 @@ -148548,11 +148553,11 @@ function inferNewFileName(importsFromNewFile, movedSymbols) {
  }
  function forEachReference(node, checker, enclosingRange, onReference) {

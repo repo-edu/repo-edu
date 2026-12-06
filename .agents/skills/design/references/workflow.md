@@ -64,11 +64,15 @@ Give exactly one design:
    holds in three cases:
    1. A seam cuts through one function, class or hook.
    2. The split changes something other files rely on. For example, another
-      package imports a statement that would move. The statement move tool
-      repoints importers only inside the source's package, so that split would
-      fail the checks after the write. Inside the package the tool repoints
-      imports and re-exports alike, so a file there that passes the source's
-      names on is no such case.
+      package imports a statement that would move from a non-entry file. The
+      statement move tool repoints imports only inside the source's package and
+      preserves exports only when `exports` in the package manifest matches the
+      source under `source` (exact or wildcard), so moving a cross-package
+      import out of a non-entry file would fail the checks after the write.
+      Files matched by manifest `exports` (`source`) are not blocked on
+      cross-package imports because the tool re-exports moved public names at
+      the entry. Inside the package the tool repoints imports and re-exports
+      alike, so a file there that passes the source's names on is no such case.
    3. No target path keeps the source's area, under [Targets](#targets).
 3. **A move list.** The file divides between complete top-level statements.
 
@@ -87,8 +91,10 @@ a tool fault waits for a fix. Give one of these cures:
    belongs here too. Each is a redesign, and a redesign needs a plan.
 3. **`tool`.** The division lies between complete top-level statements and
    changes no behaviour, but the statement move tool cannot carry it out. A
-   statement that another package imports is one example: only its path would
-   change, and the tool repoints imports inside the source's package alone.
+   statement that another package imports from a non-entry file is one example:
+   only its path would change, and the tool repoints imports inside the
+   source's package alone while preserving exports only for manifest `exports`
+   (`source`) entries.
 
 Judge a lift by the file as it would stand after the edit. Ask the three
 questions of [Judge whether to split](#judge-whether-to-split) again of the
@@ -124,6 +130,14 @@ Write the moves under these rules:
    responsibility it holds. The picker checks these sentences against the file.
 5. **Names.** Name each target after what it holds, in the naming style of its
    folder.
+6. **Public package entries.** When the source matches `exports` (`source`) in
+   its package manifest, the entry re-exports moved public names from each
+   target. Targets moved out of a public entry must therefore not depend on
+   declarations left in that entry: move base declarations out or turn the
+   entry into a re-export barrel, and keep no private helper exported on the
+   entry. In `packages/domain`, also avoid moving into an existing later module
+   in `DOMAIN_MODULE_ORDER` (`tools/architecture-check/src/graph-policy.ts`),
+   because the entry's re-export reverses the allowed dependency order.
 
 ### Targets
 

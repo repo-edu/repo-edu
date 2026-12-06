@@ -4,19 +4,28 @@ import { MoveInputError } from "./input-error.js"
 
 const SCRIPT_SEPARATORS = new Set(["&&", "||", ";", "|"])
 
+export interface PackageConfig {
+  readonly configPath: string
+  readonly isPublicEntry: boolean
+}
+
 /**
  * Finds the TypeScript configuration that the source file's package checks
- * with: the `tsc -p` argument of the nearest package's `typecheck` script.
- * That configuration holds the package's own tests, so a move repoints them
- * and the diagnostic comparison covers them. The nearest `tsconfig.json`
- * excludes them, so there is no fallback to it.
+ * with and whether `exports → source` in its manifest marks the source as a
+ * public package entry. The configuration is the `tsc -p` argument of the
+ * nearest package's `typecheck` script. That configuration holds the package's
+ * own tests, so a move repoints them and the diagnostic comparison covers them.
+ * The nearest `tsconfig.json` excludes them, so there is no fallback to it.
  */
-export function findTypecheckConfig(root: string, sourcePath: string): string {
+export function findPackageConfig(
+  root: string,
+  sourcePath: string,
+): PackageConfig {
   const packageDir = findPackageDir(root, sourcePath)
   const packageLabel = path.relative(root, packageDir)
   const manifest = JSON.parse(
     fs.readFileSync(path.join(packageDir, "package.json"), "utf8"),
-  ) as { scripts?: Record<string, string> }
+  ) as { scripts?: Record<string, string>; exports?: unknown }
   const script = manifest.scripts?.typecheck
   if (script === undefined) {
     throw new MoveInputError(`${packageLabel} has no typecheck script`)
@@ -37,7 +46,58 @@ export function findTypecheckConfig(root: string, sourcePath: string): string {
       `${packageLabel}: typecheck configuration ${path.relative(root, resolved)} does not exist`,
     )
   }
-  return resolved
+  return {
+    configPath: resolved,
+    isPublicEntry: matchesManifestExportSource(
+      packageDir,
+      sourcePath,
+      manifest.exports,
+    ),
+  }
+}
+
+function matchesManifestExportSource(
+  packageDir: string,
+  sourcePath: string,
+  exportsField: unknown,
+): boolean {
+  const relativeSource = path
+    .relative(packageDir, sourcePath)
+    .split(path.sep)
+    .join("/")
+  const sourceTargets: string[] = []
+  collectExportSourceTargets(exportsField, sourceTargets)
+  return sourceTargets.some((target) => {
+    const normalized = path.posix.normalize(target.replaceAll("\\", "/"))
+    if (normalized.includes("*")) {
+      return wildcardPathMatcher(normalized).test(relativeSource)
+    }
+    return normalized === relativeSource
+  })
+}
+
+function collectExportSourceTargets(value: unknown, targets: string[]): void {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      collectExportSourceTargets(item, targets)
+    }
+    return
+  }
+  if (typeof value !== "object" || value === null) {
+    return
+  }
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === "source" && typeof entry === "string") {
+      targets.push(entry)
+    } else {
+      collectExportSourceTargets(entry, targets)
+    }
+  }
+}
+
+function wildcardPathMatcher(value: string): RegExp {
+  const escaped = value.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")
+  return new RegExp(`^${escaped.replaceAll("\\*", ".+")}$`)
 }
 
 function findPackageDir(root: string, sourcePath: string): string {

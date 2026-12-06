@@ -3,7 +3,7 @@ import * as path from "node:path"
 import { test } from "node:test"
 import { withProject } from "./fixture-project.js"
 
-// Moves through the patched TypeScript 6 engine. Eighteen tests prove a shape
+// Moves through the patched TypeScript 6 engine. Twenty-one tests prove a shape
 // that the patch repairs, and they fail when the patch is missing. Two prove a
 // limit of the repairs: a result of the published engine that the patch keeps.
 
@@ -734,6 +734,93 @@ export function read(): string {
       assert.deepEqual(
         linesMatching(project.read("src/reader.ts"), /^import /),
         [`import { origin } from "./source.js"`],
+      )
+    },
+  )
+})
+
+// Each map in `getUsageInfo` preserves an earlier runtime use when a later
+// reference is valid in a type-only position.
+test("keeps a value import when a moved statement uses an imported name as a value before a type", () => {
+  withProject(
+    {
+      "node_modules/schema/package.json": JSON.stringify({
+        name: "schema",
+        type: "module",
+        exports: { ".": { types: "./index.d.ts" } },
+      }),
+      "node_modules/schema/api.d.ts": `export declare function text(): string
+export type Kind = string
+`,
+      "node_modules/schema/index.d.ts": `import * as s from "./api.js"
+
+export * from "./api.js"
+export { s }
+`,
+      "src/cases.ts": `import { s } from "schema"
+
+export const label = s.text()
+
+export type LabelKind = s.Kind
+
+export const other = s.text()
+`,
+    },
+    (project) => {
+      const result = project.move("src/cases.ts", 3, 5, "src/moved.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.deepEqual(
+        linesMatching(project.read("src/moved.ts"), /^import /),
+        [`import { s } from "schema"`],
+      )
+    },
+  )
+})
+
+test("keeps a value import from the source when a moved statement uses a source symbol as a value before a type", () => {
+  withProject(
+    {
+      "src/cases.ts": `const schema = { parse: (value: unknown) => value }
+
+export function parseRow(value: unknown): unknown {
+  return schema.parse(value)
+}
+
+export type SchemaShape = typeof schema
+`,
+    },
+    (project) => {
+      const result = project.move("src/cases.ts", 3, 7, "src/moved.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.deepEqual(
+        linesMatching(project.read("src/moved.ts"), /^import /),
+        [`import { schema } from "./cases.js"`],
+      )
+    },
+  )
+})
+
+test("keeps a value import from the target when the source uses a moved symbol as a value before a type", () => {
+  withProject(
+    {
+      "src/cases.ts": `export const schema = { parse: (value: unknown) => value }
+
+export function parseRow(value: unknown): unknown {
+  return schema.parse(value)
+}
+
+export type SchemaShape = typeof schema
+`,
+    },
+    (project) => {
+      const result = project.move("src/cases.ts", 1, 1, "src/schema.ts")
+
+      assert.equal(result.kind, "accepted")
+      assert.deepEqual(
+        linesMatching(project.read("src/cases.ts"), /^import /),
+        [`import { schema } from "./schema.js"`],
       )
     },
   )

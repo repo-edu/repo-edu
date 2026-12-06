@@ -17,6 +17,8 @@ export interface MovesRequest {
   readonly root: string
   readonly configPath: string
   readonly sourcePath: string
+  readonly isPublicEntry?: boolean
+  readonly enforcePublicEntryBoundary?: boolean
   /** Carried out in this order. */
   readonly moves: readonly MoveRange[]
 }
