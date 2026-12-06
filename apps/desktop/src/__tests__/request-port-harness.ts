@@ -52,3 +52,30 @@ export async function until<T>(probe: () => T): Promise<NonNullable<T>> {
   }
   throw new Error("Request-port event did not arrive.")
 }
+
+export const input = {
+  workflowId: "userFile.exportPreview" as const,
+  input: {
+    kind: "user-save-target-ref" as const,
+    referenceId: "target",
+    displayName: "preview.txt",
+    suggestedFormat: "txt" as const,
+  },
+  settlementInput: undefined,
+}
+export const settlement = {
+  workflowId: "userFile.exportPreview" as const,
+  outcome: {
+    disposition: "completed" as const,
+    completion: {
+      status: "succeeded" as const,
+      result: {
+        workflowId: "userFile.exportPreview" as const,
+        displayName: "preview.txt",
+        preview: "hello",
+        savedAt: "now",
+      },
+    },
+  },
+  authoritative: undefined,
+}

@@ -1,10 +1,5 @@
 import assert from "node:assert/strict"
 import { it } from "node:test"
-import {
-  type ExclusiveCommandId,
-  exclusiveCommandDeclarations,
-} from "@repo-edu/application-contract"
-import { workflowInputs } from "../../../../packages/application-contract/src/__tests__/workflow-input-fixtures"
 import { HostAdmission } from "../host-admission"
 import type { HostRequest } from "../host-admission-model"
 import { createHostRequestTransport } from "../host-request-transport"
@@ -13,36 +8,12 @@ import {
   type RendererRequest,
   type RendererRequestOwner,
 } from "../preload-request-transport"
-import { commandPayloadSchemas } from "../request-command-schemas"
-import { createRequestMessageParser } from "../request-port-protocol"
-import { requestChannel, until } from "./request-port-harness"
-
-const input = {
-  workflowId: "userFile.exportPreview" as const,
-  input: {
-    kind: "user-save-target-ref" as const,
-    referenceId: "target",
-    displayName: "preview.txt",
-    suggestedFormat: "txt" as const,
-  },
-  settlementInput: undefined,
-}
-const settlement = {
-  workflowId: "userFile.exportPreview" as const,
-  outcome: {
-    disposition: "completed" as const,
-    completion: {
-      status: "succeeded" as const,
-      result: {
-        workflowId: "userFile.exportPreview" as const,
-        displayName: "preview.txt",
-        preview: "hello",
-        savedAt: "now",
-      },
-    },
-  },
-  authoritative: undefined,
-}
+import {
+  input,
+  requestChannel,
+  settlement,
+  until,
+} from "./request-port-harness"
 
 function observer(events: string[]): RendererRequestOwner {
   return () => ({
@@ -294,61 +265,6 @@ it("terminates unexpected remote closure and removes both listener sets", async 
     assert.deepEqual(h.channels[0].listenerCounts, [0, 0])
   } finally {
     h.dispose()
-  }
-})
-
-it("validates command-specific result and input payloads", () => {
-  const parse = createRequestMessageParser<unknown, unknown, unknown, unknown>(
-    commandPayloadSchemas("userFile.exportPreview"),
-  )
-  assert.deepEqual(parse({ type: "input", input }), { type: "input", input })
-  assert.deepEqual(parse({ type: "settlement", settlement }), {
-    type: "settlement",
-    settlement,
-  })
-  assert.throws(() =>
-    parse({ type: "input", input: { ...input, workflowId: "repo.clone" } }),
-  )
-  assert.throws(() =>
-    parse({
-      type: "settlement",
-      settlement: {
-        ...settlement,
-        outcome: { disposition: "uncertain", message: "unknown" },
-      },
-    }),
-  )
-  assert.throws(() =>
-    parse({ type: "output", output: { channel: "info", message: 42 } }),
-  )
-})
-
-it("validates the prepared input of every declared exclusive command", () => {
-  for (const command of Object.keys(
-    exclusiveCommandDeclarations,
-  ) as ExclusiveCommandId[]) {
-    const prepared = structuredClone(workflowInputs[command])
-    const operation = {
-      workflowId: command,
-      input: prepared,
-      settlementInput:
-        command === "examination.archive.import"
-          ? {
-              summaries: workflowInputs["examination.lookupQuestionSummaries"],
-              questions: [workflowInputs["examination.lookupQuestions"]],
-            }
-          : undefined,
-    }
-    const parse = createRequestMessageParser<
-      unknown,
-      unknown,
-      unknown,
-      unknown
-    >(commandPayloadSchemas(command))
-    assert.equal(parse({ type: "input", input: operation }).type, "input")
-    assert.throws(() =>
-      parse({ type: "input", input: { ...operation, input: null } }),
-    )
   }
 })
 
