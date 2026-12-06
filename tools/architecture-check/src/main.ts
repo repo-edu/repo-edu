@@ -1,10 +1,7 @@
 import { pathToFileURL } from "node:url"
 
-import {
-  compileAreaModel,
-  loadAreaModel,
-  reconcileAreaModel,
-} from "./area-model.js"
+import { compileAreaModel, loadAreaModel } from "./area-model.js"
+import { reconcileAreaModel } from "./area-model-reconciliation.js"
 import { runBespokeChecks } from "./bespoke-checks.js"
 import { runDependencyCruiserAnalysis } from "./dependency-cruiser-runner.js"
 import { buildDependencyCruiserRuleSet } from "./graph-policy.js"

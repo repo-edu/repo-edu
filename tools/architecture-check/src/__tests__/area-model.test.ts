@@ -5,8 +5,8 @@ import {
   type AreaModel,
   compileAreaModel,
   parseAreaModel,
-  reconcileAreaModel,
 } from "../area-model.js"
+import { reconcileAreaModel } from "../area-model-reconciliation.js"
 
 const validModel = {
   schemaVersion: 1,

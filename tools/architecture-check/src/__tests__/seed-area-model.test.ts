@@ -1,11 +1,8 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import {
-  compileAreaModel,
-  loadAreaModel,
-  reconcileAreaModel,
-} from "../area-model.js"
+import { compileAreaModel, loadAreaModel } from "../area-model.js"
+import { reconcileAreaModel } from "../area-model-reconciliation.js"
 import { readSourceInventory } from "../inventory.js"
 import { ROOT } from "../repo-paths.js"
 

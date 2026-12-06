@@ -1,4 +1,4 @@
-import type { ReconciliationResult } from "./area-model.js"
+import type { ReconciliationResult } from "./area-model-reconciliation.js"
 import { type GitWorktreeStatus, readGitWorktreeStatus } from "./git.js"
 import { ROOT } from "./repo-paths.js"
 

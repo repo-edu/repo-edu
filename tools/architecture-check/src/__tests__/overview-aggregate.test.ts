@@ -5,8 +5,8 @@ import {
   compileAreaModel,
   loadAreaModel,
   parseAreaModel,
-  reconcileAreaModel,
 } from "../area-model.js"
+import { reconcileAreaModel } from "../area-model-reconciliation.js"
 import {
   buildAreaStructureAggregate,
   createAreaStructureAggregate,

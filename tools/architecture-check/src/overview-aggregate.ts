@@ -4,9 +4,11 @@ import {
   compileAreaModel,
   loadAreaModel,
   type PartitionArea,
+} from "./area-model.js"
+import {
   type ReconciliationResult,
   reconcileAreaModel,
-} from "./area-model.js"
+} from "./area-model-reconciliation.js"
 import {
   isTestSourcePath,
   readSourceInventory,
