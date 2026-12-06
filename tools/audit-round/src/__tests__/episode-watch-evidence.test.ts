@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { formatWatchEvidence, joinedEpisode } from "../episode.js"
+import { joinedEpisode } from "../episode.js"
+import { formatWatchEvidence } from "../episode-watch-evidence.js"
 import {
   areas,
   bullet,

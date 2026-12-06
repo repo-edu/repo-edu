@@ -1,6 +1,9 @@
 import type { CleanCompletion, CleanInput } from "./clean.js"
 import type { PlanRoots } from "./context.js"
-import type { WatchEvidence, WatchEvidenceInput } from "./episode.js"
+import type {
+  WatchEvidence,
+  WatchEvidenceInput,
+} from "./episode-watch-evidence.js"
 import type { ClosedRoundFiles } from "./evidence.js"
 import type { LifecycleCommit } from "./git-commit.js"
 import type { GlanceDecision, GlanceInput, WatchGrade } from "./glance.js"

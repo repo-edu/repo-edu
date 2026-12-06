@@ -23,8 +23,8 @@ import {
   defaultPlan,
   resolveTargets,
 } from "./default-target.js"
-import { readWatchEvidence } from "./episode.js"
 import { readLog } from "./episode-log.js"
+import { readWatchEvidence } from "./episode-watch-evidence.js"
 import {
   archiveSeries,
   closedRoundFilesText,

@@ -1,0 +1,196 @@
+import { execa } from "execa"
+import { loadAreaModel } from "../../architecture-check/src/area-model.js"
+import type { ExecutionContext } from "./context.js"
+import {
+  commitTopic,
+  type Episode,
+  type EpisodeFinding,
+  historyTopic,
+  joinedEpisode,
+  stemCommits,
+} from "./episode.js"
+import { readLog, shortSha } from "./episode-log.js"
+import type { RoundData } from "./round-data.js"
+import { type PlanRoundData, readPlanRoundData } from "./round-data-files.js"
+import type { Repository } from "./subject.js"
+import { commitShaped, planStem } from "./target.js"
+
+/** A named topic bypasses reference resolution for the runner's audited plan. */
+export type WatchEvidenceInput = ExecutionContext &
+  ({ readonly stem: string } | { readonly target?: string })
+
+export type WatchEvidence = {
+  readonly evidence: string
+  readonly heads: Readonly<Record<Repository, string>>
+}
+
+/** Resolve hand-run targets and join both histories only when evidence is requested. */
+export async function readWatchEvidence(
+  input: WatchEvidenceInput,
+): Promise<WatchEvidence> {
+  const [plan, repoEdu] = await Promise.all([
+    readLog(input.planRoot),
+    readLog(input.repoEduRoot),
+  ])
+  const logs = { plan, "repo-edu": repoEdu }
+  let topic: string | null =
+    "stem" in input ? input.stem : (stemCommits(logs)[0]?.topic ?? null)
+  let anchor: { repository: Repository; sha: string } | undefined
+  if ("target" in input && input.target !== undefined) {
+    const reference = input.target.replace(/^HEAD-(\d+)$/, "HEAD~$1")
+    const repositories: Repository[] = reference.endsWith(".md")
+      ? []
+      : reference.startsWith("HEAD")
+        ? ["repo-edu"]
+        : ["repo-edu", "plan"]
+    for (const repository of repositories) {
+      const result = await execa(
+        "git",
+        [
+          "rev-parse",
+          "--verify",
+          "--quiet",
+          "--end-of-options",
+          `${reference}^{commit}`,
+        ],
+        {
+          cwd: repository === "plan" ? input.planRoot : input.repoEduRoot,
+          reject: false,
+        },
+      )
+      if (result.exitCode === 0) {
+        const log = logs[repository]
+        const commit = log.find((commit) => commit.sha === result.stdout)
+        if (commit === undefined)
+          throw new Error(
+            `Episode anchor ${input.target} is not on ${repository}'s history.`,
+          )
+        topic = commitTopic(commit) ?? historyTopic(log)
+        anchor = { repository, sha: commit.sha }
+        break
+      }
+    }
+    if (anchor === undefined) {
+      if (commitShaped(input.target))
+        throw new Error(
+          `Cannot resolve episode commit reference: ${input.target}`,
+        )
+      topic = planStem(input.target)
+    }
+  }
+  const roundData =
+    topic === null ? {} : await readPlanRoundData(input.roundRoot, topic)
+  return formatWatchEvidence(
+    joinedEpisode(logs, topic, loadAreaModel(input.repoEduRoot).areas, anchor),
+    roundData,
+  )
+}
+
+function shortJoinedSha(sha: string): string {
+  const separator = sha.indexOf("@")
+  return separator === -1
+    ? shortSha(sha)
+    : `${sha.slice(0, separator + 1)}${shortSha(sha.slice(separator + 1))}`
+}
+
+function findingPrefix(finding: EpisodeFinding): string {
+  return finding.text.slice(2, finding.text.indexOf(": "))
+}
+
+function watchRepository(episode: Episode) {
+  return {
+    repository: episode.repository,
+    topic: episode.topic,
+    head: episode.head === null ? null : shortSha(episode.head),
+    anchor: episode.anchor === null ? null : shortSha(episode.anchor),
+    tokens: episode.tokens,
+    runs: {
+      growthPatterns: episode.runs.growthPatterns.map(({ label, commits }) => ({
+        label,
+        commits: commits.map(shortSha),
+      })),
+      complexity: episode.runs.complexity.map((commits) =>
+        commits.map(shortSha),
+      ),
+    },
+    commits: episode.commits.map((commit) => ({
+      sha: shortSha(commit.sha),
+      date: commit.committedAt.slice(0, 10),
+      subject: commit.subject,
+      ...(commit.windowStart === null
+        ? {}
+        : { windowStart: commit.windowStart }),
+      ...(commit.unreadable === null ? {} : { unreadable: commit.unreadable }),
+      findings: commit.findings.map(findingPrefix),
+    })),
+  }
+}
+
+function watchRound(round: RoundData) {
+  return {
+    target: round.target,
+    round: round.round,
+    commits: round.commits.map(({ repository, sha }) => ({
+      repository,
+      sha: shortSha(sha),
+    })),
+    status: round.status,
+    findings:
+      round.status === "finished"
+        ? round.findings.filter((finding) => finding.outcome === "dropped")
+        : round.findings,
+    phases: round.phases.map(({ phase, compactions }) => ({
+      phase,
+      compactions,
+    })),
+  }
+}
+
+function watchRoundData(roundData: PlanRoundData) {
+  return {
+    ...(roundData.planning === undefined
+      ? {}
+      : { planning: roundData.planning.map(watchRound) }),
+    ...(roundData.implementation === undefined
+      ? {}
+      : { implementation: roundData.implementation.map(watchRound) }),
+  }
+}
+
+function watchHeads(
+  repositories: readonly ReturnType<typeof watchRepository>[],
+): WatchEvidence["heads"] {
+  const head = (repository: Repository) => {
+    const entry = repositories.find(
+      (candidate) => candidate.repository === repository,
+    )
+    if (entry?.head === null || entry?.head === undefined)
+      throw new Error(`Watch evidence has no ${repository} head`)
+    return entry.head
+  }
+  return { "repo-edu": head("repo-edu"), plan: head("plan") }
+}
+
+/** Project the one watch snapshot and serialise its evidence; no episode file. */
+export function formatWatchEvidence(
+  evidence: ReturnType<typeof joinedEpisode>,
+  roundData: PlanRoundData = {},
+): WatchEvidence {
+  const repositories = evidence.repositories.map(watchRepository)
+  return {
+    evidence: JSON.stringify(
+      {
+        repositories,
+        tokens: evidence.tokens,
+        growthPatterns: evidence.growthPatterns.map(({ label, commits }) => ({
+          label,
+          commits: commits.map(shortJoinedSha),
+        })),
+        roundData: watchRoundData(roundData),
+      },
+      null,
+      2,
+    ),
+    heads: watchHeads(repositories),
+  }
+}
