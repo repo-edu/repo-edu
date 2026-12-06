@@ -1,12 +1,11 @@
 import { readdir } from "node:fs/promises"
 import { basename, join } from "node:path"
+import type { CommitGroup, CommitTarget } from "./commit-target.js"
 import type { ExecutionContext } from "./context.js"
 import { roundDataFilename } from "./round-data-files.js"
 import { tagPatternSource } from "./subject.js"
 import {
   type AuditTarget,
-  type CommitGroup,
-  type CommitTarget,
   planPhase,
   planStem,
   type RoundKind,

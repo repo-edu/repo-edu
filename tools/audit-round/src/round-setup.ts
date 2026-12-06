@@ -1,3 +1,8 @@
+import {
+  type CommitGroup,
+  type CommitTarget,
+  planRepositoryPrefix,
+} from "./commit-target.js"
 import type { WatchGrade } from "./glance.js"
 import type { OpenDeferral } from "./open-deferrals.js"
 import type { RoundDocuments } from "./output-runs.js"
@@ -19,13 +24,7 @@ import {
 } from "./selection.js"
 import type { Auditor } from "./settings.js"
 import type { Repository } from "./subject.js"
-import {
-  type AuditTarget,
-  type CommitGroup,
-  type CommitTarget,
-  planRepositoryPrefix,
-  type RoundContext,
-} from "./target.js"
+import type { AuditTarget, RoundContext } from "./target.js"
 
 /** One vetter of the round's panel: what it runs on, its vet report and its tag. */
 export type PanelRun = {

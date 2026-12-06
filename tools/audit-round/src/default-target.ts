@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { InvalidArgumentError } from "commander"
-import { resolveCommitGroup } from "./commit-target.js"
+import { type CommitGroup, resolveCommitGroup } from "./commit-target.js"
 import type { ExecutionContext, PlanRoots } from "./context.js"
 import { stemCommits } from "./episode.js"
 import {
@@ -18,7 +18,6 @@ import { newestRound, targetLabel } from "./round-paths.js"
 import {
   type AuditTarget,
   activePlan,
-  type CommitGroup,
   planningScope,
   planStem,
   resolvePlan,

@@ -17,6 +17,12 @@ import {
   parseInvocation,
   type SeriesOptions,
 } from "./command-grammar.js"
+import {
+  type CommitGroup,
+  type CommitTarget,
+  commitTargetRequest,
+  planRepositoryPrefix,
+} from "./commit-target.js"
 import { type ExecutionContext, executionContext } from "./context.js"
 import {
   type AuditTargets,
@@ -145,18 +151,15 @@ import {
 } from "./split-due.js"
 import { splitStage } from "./split-output.js"
 import { splitRunSummary, type TakenSplit } from "./split-result.js"
+import { splitSource } from "./split-source.js"
 import { prepareAssistants, resolveCacheRoot } from "./startup.js"
 import { parseSubject } from "./subject.js"
 import {
   type AuditTarget,
   activePlan,
   archivedPlans,
-  type CommitGroup,
-  type CommitTarget,
-  commitTargetRequest,
   isActivePlanPath,
   planPhase,
-  planRepositoryPrefix,
   planStem,
   planTargetRequest,
   type RoundContext,
@@ -165,7 +168,6 @@ import {
   requiredActivePlan,
   resolvePlan,
   roundContext,
-  splitSource,
   type TargetRequest,
 } from "./target.js"
 

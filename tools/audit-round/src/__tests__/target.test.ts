@@ -2,14 +2,9 @@ import assert from "node:assert/strict"
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
-import {
-  commitTargetRequest,
-  planningScope,
-  planRepositoryPrefix,
-  planTargetRequest,
-  resolvePlan,
-  splitSource,
-} from "../target.js"
+import { commitTargetRequest, planRepositoryPrefix } from "../commit-target.js"
+import { splitSource } from "../split-source.js"
+import { planningScope, planTargetRequest, resolvePlan } from "../target.js"
 import { fixture } from "./helpers.js"
 
 test("a plan request carries its scopes, or none for the plan's history to decide", () => {

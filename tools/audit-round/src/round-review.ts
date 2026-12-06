@@ -1,3 +1,4 @@
+import { commitAuditGroups } from "./commit-target.js"
 import { errorMessage } from "./feedback.js"
 import type {
   DeferralScope,
@@ -24,12 +25,7 @@ import {
   type RoundInput,
   storedAccount,
 } from "./round-setup.js"
-import {
-  commitAuditGroups,
-  parseStepScope,
-  planPhase,
-  reportTarget,
-} from "./target.js"
+import { parseStepScope, planPhase, reportTarget } from "./target.js"
 
 /** The tier the audit report gave one of its findings. */
 function auditTier(

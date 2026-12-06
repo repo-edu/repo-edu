@@ -3,14 +3,14 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { basename, join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
-import { resolveTargets } from "../default-target.js"
-import { roundRun as buildRoundRun } from "../output-runs.js"
-import { RunClock } from "../run-clock.js"
 import {
   commitTargetRequest,
   planRepositoryPrefix,
   unprefixedCommitReference,
-} from "../target.js"
+} from "../commit-target.js"
+import { resolveTargets } from "../default-target.js"
+import { roundRun as buildRoundRun } from "../output-runs.js"
+import { RunClock } from "../run-clock.js"
 import {
   pinned,
   RoundOutput,

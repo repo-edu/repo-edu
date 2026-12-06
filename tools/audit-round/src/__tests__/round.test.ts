@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
 import { basename, join } from "node:path"
 import { test } from "node:test"
+import { commitTargetRequest } from "../commit-target.js"
 import { resolveTargets } from "../default-target.js"
 import { phaseWorkflow, type RoundPhase } from "../phase.js"
 import { panelPhases } from "../phase-runs.js"
 import { RunClock } from "../run-clock.js"
-import { commitTargetRequest } from "../target.js"
 import {
   type Assistant,
   roundRun as allocateRound,

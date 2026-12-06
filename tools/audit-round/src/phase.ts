@@ -1,4 +1,5 @@
 import { join } from "node:path"
+import type { CommitAuditGroup } from "./commit-target.js"
 import type { WatchGrade } from "./glance.js"
 import type { OpenDeferral } from "./open-deferrals.js"
 import type { PhaseRun } from "./phase-runs.js"
@@ -18,7 +19,7 @@ import type {
   PickResult,
 } from "./split-result-schema.js"
 import type { Repository } from "./subject.js"
-import type { CommitAuditGroup, RoundContext } from "./target.js"
+import type { RoundContext } from "./target.js"
 
 /**
  * The phases an assistant session can run. `implement`, `close` and a file

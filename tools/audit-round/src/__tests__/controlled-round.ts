@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import type { CleanInput } from "../clean.js"
+import type { CommitGroup } from "../commit-target.js"
 import type { WatchEvidenceInput } from "../episode-watch-evidence.js"
 import type { LifecycleCommit } from "../git-commit.js"
 import type { GlanceDecision, GlanceInput, WatchGrade } from "../glance.js"
@@ -30,7 +31,6 @@ import type {
 import type { RulingInput } from "../ruling-wait.js"
 import type { Assistant } from "../selection.js"
 import type { SeriesEvidence } from "../series-evidence.js"
-import type { CommitGroup } from "../target.js"
 import { releases, testSettings } from "./configured-runner.js"
 import { testSetup } from "./helpers.js"
 

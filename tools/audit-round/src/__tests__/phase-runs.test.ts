@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import type { CommitGroup, CommitTarget } from "../commit-target.js"
 import { splitRoles } from "../phase-runs.js"
 import { auditorSetting } from "../queue.js"
 import { codexArguments } from "../requests.js"
 import { settingsSchema } from "../settings.js"
-import type { CommitGroup, CommitTarget } from "../target.js"
 import {
   listedSeat,
   modelStrength,

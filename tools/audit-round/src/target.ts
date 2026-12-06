@@ -1,9 +1,9 @@
 import { readdir, stat } from "node:fs/promises"
-import { basename, dirname, join, posix, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { InvalidArgumentError } from "commander"
+import type { CommitTarget, CommitTargetRequest } from "./commit-target.js"
 import type { ExecutionContext, PlanRoots } from "./context.js"
 import { splitEntries } from "./queue.js"
-import type { Repository } from "./subject.js"
 
 /** The round kind selects the working checkout and workflow. */
 export type RoundKind = "planning" | "implementation"
@@ -24,53 +24,6 @@ export function roundContext(
   }
 }
 
-export type CommitGroupRequest = {
-  readonly repository: Repository
-  readonly references: readonly [string, ...string[]]
-}
-
-export type CommitGroup = CommitGroupRequest & {
-  readonly startingHead: string
-  /** The exact commits this group audits, resolved once against the starting head. */
-  readonly commits: readonly [string, ...string[]]
-  /**
-   * Each typed reference with every commit at the six-character length the
-   * plan doctrine fixes for commit names, so one scope keeps one filename and
-   * one round sequence however its commits were spelled.
-   */
-  readonly shortReferences: readonly [string, ...string[]]
-}
-
-type CommitTargetWith<Group> = {
-  readonly roundKind: "implementation"
-  readonly groups: readonly [Group, ...Group[]]
-}
-
-export type CommitTarget = CommitTargetWith<CommitGroup> & {
-  /** The immutable scope that owns this commit series' label and evidence. */
-  readonly originalGroups: readonly [CommitGroup, ...CommitGroup[]]
-}
-export type CommitAuditGroup = CommitGroup & {
-  /** The immutable commits whose plan-stem gate the first round passed. */
-  readonly originalCommits: CommitGroup["commits"]
-}
-export type CommitTargetRequest = CommitTargetWith<CommitGroupRequest>
-
-/** Pair every advancing group with the original commits its workflow gates. */
-export function commitAuditGroups(
-  target: CommitTarget,
-): readonly [CommitAuditGroup, ...CommitAuditGroup[]] {
-  const groups = target.groups.map((group) => {
-    const original = target.originalGroups.find(
-      (candidate) => candidate.repository === group.repository,
-    )
-    if (original === undefined)
-      throw new Error(`Commit group ${group.repository} has no original scope`)
-    return { ...group, originalCommits: original.commits }
-  })
-  return groups as [CommitAuditGroup, ...CommitAuditGroup[]]
-}
-
 /** One scope owner for argument validation, phase routing and run presentation. */
 export type AuditTarget =
   | { readonly roundKind: "planning"; readonly plan: string }
@@ -80,37 +33,6 @@ export type AuditTarget =
       readonly scope: string
     }
   | CommitTarget
-
-/**
- * The source a split call names, as a path relative to the Repo Edu root with
- * `/` separators. It must name a file inside one workspace package, because
- * that package's tests prove the split.
- */
-export async function splitSource(
-  repoEduRoot: string,
-  value: string,
-): Promise<string> {
-  const source = posix.normalize(value)
-  if (posix.isAbsolute(source) || source === ".." || source.startsWith("../"))
-    throw new InvalidArgumentError(
-      "Name the source file by its path relative to the Repo Edu root.",
-    )
-  if (!/^(?:apps|packages|tools)\/[^/]+\/./.test(source))
-    throw new InvalidArgumentError(
-      `${source} is outside the workspace packages under apps/, packages/ and tools/.`,
-    )
-  let file: Awaited<ReturnType<typeof stat>>
-  try {
-    file = await stat(join(repoEduRoot, source))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-    throw new InvalidArgumentError(
-      `No file ${source} in the Repo Edu checkout ${repoEduRoot}.`,
-    )
-  }
-  if (!file.isFile()) throw new InvalidArgumentError(`${source} is not a file.`)
-  return source
-}
 
 /**
  * The scope word that names a plan's planning round whatever has landed. The
@@ -209,64 +131,6 @@ function planScope(values: readonly [string, ...string[]]): ScopeRequest {
   return [stepScope(first), ...more.map(stepScope)]
 }
 
-/** The first-parent distance a `HEAD` or `HEAD-<n>` reference names, or null for any other form. */
-export function headOffset(value: string): number | null {
-  const head = /^HEAD(?:-(0|[1-9]\d*))?$/.exec(value)
-  if (head === null) return null
-  const offset = Number(head[1] ?? 0)
-  return Number.isSafeInteger(offset) ? offset : null
-}
-
-function commitReference(value: string): boolean {
-  return /^[a-fA-F0-9]{4,40}$/.test(value) || headOffset(value) !== null
-}
-
-export const planRepositoryPrefix = "plan@"
-
-export function unprefixedCommitReference(value: string): string {
-  return value.startsWith(planRepositoryPrefix)
-    ? value.slice(planRepositoryPrefix.length)
-    : value
-}
-
-/**
- * The episode command accepts either a stem or a commit anchor. An unresolved
- * anchor-shaped argument reports a missing commit.
- */
-export function commitShaped(value: string): boolean {
-  const reference = unprefixedCommitReference(value)
-  return (
-    !reference.endsWith(".md") &&
-    (reference.includes("..") ||
-      reference.startsWith("HEAD") ||
-      /^[a-fA-F0-9]+$/.test(reference))
-  )
-}
-
-function commitGroup(
-  repository: Repository,
-  references: readonly [string, ...string[]],
-): CommitGroupRequest {
-  const values = references.map((reference, index) =>
-    repository === "plan" && index === 0
-      ? unprefixedCommitReference(reference)
-      : reference,
-  )
-  const endpoints = values[0].split("..")
-  if (
-    !(
-      values.every(commitReference) ||
-      (values.length === 1 &&
-        endpoints.length === 2 &&
-        endpoints.every(commitReference))
-    )
-  )
-    throw new InvalidArgumentError(
-      "Name a commit ID, HEAD, HEAD-<n>, a list of commit references or one inclusive <from>..<to> range per repository.",
-    )
-  return { repository, references }
-}
-
 /** A plan argument names a stem, never a path. */
 export function refusePath(value: string): void {
   if (/[\\/]/.test(value))
@@ -283,34 +147,6 @@ export function planTargetRequest(stem: string, scopes: readonly string[]) {
   return {
     plan: planStem(stem),
     scope: first === undefined ? null : planScope([first, ...more]),
-  }
-}
-
-/** Keep typed references for the runner's Git resolution and range admission. */
-export function commitTargetRequest(
-  values: readonly string[],
-): CommitTargetRequest {
-  const references = splitEntries(values.join(" "))
-  if (references.length === 0)
-    throw new InvalidArgumentError("Name at least one commit reference.")
-  const planIndex = references.findIndex((reference) =>
-    reference.startsWith(planRepositoryPrefix),
-  )
-  const groups: CommitGroupRequest[] = []
-  if (planIndex !== 0) {
-    const repoEduReferences = references.slice(
-      0,
-      planIndex === -1 ? references.length : planIndex,
-    ) as [string, ...string[]]
-    groups.push(commitGroup("repo-edu", repoEduReferences))
-  }
-  if (planIndex !== -1) {
-    const planReferences = references.slice(planIndex) as [string, ...string[]]
-    groups.push(commitGroup("plan", planReferences))
-  }
-  return {
-    groups: groups as [CommitGroupRequest, ...CommitGroupRequest[]],
-    roundKind: "implementation",
   }
 }
 

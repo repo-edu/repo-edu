@@ -1,5 +1,6 @@
 import { execa } from "execa"
 import { loadAreaModel } from "../../architecture-check/src/area-model.js"
+import { commitShaped } from "./commit-target.js"
 import type { ExecutionContext } from "./context.js"
 import {
   commitTopic,
@@ -13,7 +14,7 @@ import { readLog, shortSha } from "./episode-log.js"
 import type { RoundData } from "./round-data.js"
 import { type PlanRoundData, readPlanRoundData } from "./round-data-files.js"
 import type { Repository } from "./subject.js"
-import { commitShaped, planStem } from "./target.js"
+import { planStem } from "./target.js"
 
 /** A named topic bypasses reference resolution for the runner's audited plan. */
 export type WatchEvidenceInput = ExecutionContext &
