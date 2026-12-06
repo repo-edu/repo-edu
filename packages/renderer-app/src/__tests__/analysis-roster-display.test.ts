@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import {
   ConfidenceBadge,
   getRosterMatchCell,
-} from "../components/tabs/analysis/AuthorPanel.js"
+} from "../components/tabs/analysis/roster-match-display.js"
 
 function makeMatch(confidence: IdentityMatch["confidence"]): IdentityMatch {
   return {
