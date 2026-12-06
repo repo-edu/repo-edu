@@ -1,5 +1,6 @@
 import { format } from "date-fns"
 import type { CloseResult } from "./close.js"
+import { commitStamps } from "./commit-stamps.js"
 import type {
   Feedback,
   ModelReleases,
@@ -9,21 +10,22 @@ import type {
 import { type ModelReference, modelChangeNotice } from "./model-change.js"
 import type { OpenDeferral } from "./open-deferrals.js"
 import {
-  type Context,
-  commitStamps,
-  contextChange,
-  contextText,
-  elapsedText,
   modelText,
   phaseSelection,
   phaseText,
-  phaseTokenText,
   pinnedSelection,
   type RanPhase,
   type RunEntry,
   slotKey,
-  toolText,
 } from "./output-format.js"
+import {
+  type Context,
+  contextChange,
+  contextText,
+  elapsedText,
+  phaseTokenText,
+  toolText,
+} from "./output-readings.js"
 import {
   type AssistantTurnInput,
   type PhaseControlResult,

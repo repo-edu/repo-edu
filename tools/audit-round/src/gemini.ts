@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { type AssistantEvent, tokenSchema } from "./feedback.js"
-import { toolInputText } from "./output-format.js"
+import { toolInputText } from "./output-readings.js"
 
 export const geminiEvent = z.looseObject({ event: z.string().min(1) })
 export const geminiStep = z.looseObject({ step_type: z.string().min(1) })

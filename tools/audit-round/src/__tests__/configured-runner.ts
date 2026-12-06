@@ -30,8 +30,25 @@ import type { RoundKind } from "../target.js"
 import fixture from "./fixtures/settings.json" with { type: "json" }
 
 export * from "../command.js"
+export {
+  commitPhaseLines,
+  commitStamps,
+  reviewTimeLine,
+} from "../commit-stamps.js"
 export * from "../output.js"
 export * from "../output-format.js"
+export {
+  type Context,
+  commandText,
+  contextChange,
+  contextText,
+  durationText,
+  elapsedText,
+  phaseTokenText,
+  tokenText,
+  toolInputText,
+  toolText,
+} from "../output-readings.js"
 export { closeStamps, type RoundDocuments } from "../output-runs.js"
 export * from "../phase.js"
 export {

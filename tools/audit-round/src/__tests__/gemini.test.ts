@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { assistantCommand, assistantExecutables } from "../assistant-process.js"
 import { decodeGemini } from "../gemini.js"
-import { toolInputText } from "../output-format.js"
+import { toolInputText } from "../output-readings.js"
 import { unopenedSources } from "../ruler-report.js"
 
 function step(step_type: string, update: Record<string, unknown>) {

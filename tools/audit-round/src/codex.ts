@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { type AssistantEvent, eventSchema } from "./feedback.js"
-import { commandText } from "./output-format.js"
+import { commandText } from "./output-readings.js"
 
 export function decodeCodex(record: unknown): AssistantEvent[] {
   const event = eventSchema.parse(record)

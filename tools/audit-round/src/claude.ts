@@ -11,7 +11,7 @@ import {
   selectionSchema,
   tokenSchema,
 } from "./feedback.js"
-import { toolInputText } from "./output-format.js"
+import { toolInputText } from "./output-readings.js"
 import {
   claudeArguments,
   claudeSettingsRequest,

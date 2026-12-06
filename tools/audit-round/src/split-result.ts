@@ -1,4 +1,4 @@
-import { durationText } from "./output-format.js"
+import { durationText } from "./output-readings.js"
 
 /** The words a split call can end with, in the order `split -h` lists them. */
 const splitResultWords = [

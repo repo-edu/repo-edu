@@ -74,7 +74,7 @@ import { type LifecycleStage, lifecycleStage } from "./lifecycle-stage.js"
 import { modelsReport } from "./models.js"
 import { type OpenDeferral, openDeferrals } from "./open-deferrals.js"
 import { type OutputOptions, RoundOutput, type Run } from "./output.js"
-import { elapsedText } from "./output-format.js"
+import { elapsedText } from "./output-readings.js"
 import { closeRun, closeStamps, roundRun } from "./output-runs.js"
 import type { Pager } from "./pager.js"
 import {
