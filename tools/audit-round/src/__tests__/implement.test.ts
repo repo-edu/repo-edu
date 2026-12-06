@@ -13,9 +13,10 @@ import {
   implementationProgress,
 } from "../implementation-progress.js"
 import type { PhaseInput } from "../phase.js"
+import { phasePrompt } from "../phase-prompt.js"
 import { implementationPhase } from "../phase-runs.js"
 import type { PlanStep } from "../plan-steps.js"
-import { phasePrompt, recoveryCommand } from "../requests.js"
+import { recoveryCommand } from "../requests.js"
 import type { Coder } from "../settings.js"
 import type { Repository } from "../subject.js"
 import { commitFixture } from "./git-fixture.js"

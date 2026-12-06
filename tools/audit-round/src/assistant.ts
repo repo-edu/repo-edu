@@ -23,13 +23,13 @@ import type {
   PhaseInput,
   PhaseResult,
 } from "./phase.js"
-import { phaseResultContract } from "./phase-result-schema.js"
 import {
   type AssistantPrompt,
   phasePrompt,
-  phaseRequest,
   rulerSourceRequest,
-} from "./requests.js"
+} from "./phase-prompt.js"
+import { phaseResultContract } from "./phase-result-schema.js"
+import { phaseRequest } from "./requests.js"
 import type { RoundDependencies } from "./round-dependencies.js"
 import { unopenedSources } from "./ruler-report.js"
 import type { Assistant } from "./selection.js"
