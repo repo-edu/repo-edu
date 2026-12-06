@@ -3,14 +3,14 @@ import { join } from "node:path"
 import { z } from "zod"
 import { type MoveList, moveListText, readMoveList } from "./move-list.js"
 import { capabilityTag } from "./round-data-findings.js"
+import { efforts } from "./selection.js"
+import { densitySchema } from "./settings.js"
 import {
   designFilename,
   designsFilename,
   readSplitNumber,
   type SplitFileKind,
-} from "./round-paths.js"
-import { efforts } from "./selection.js"
-import { densitySchema } from "./settings.js"
+} from "./split-paths.js"
 
 const designRecord = z.strictObject({
   number: z.int().positive(),

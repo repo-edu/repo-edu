@@ -5,12 +5,8 @@ import { test } from "node:test"
 import { execa } from "execa"
 import { archiveSeries, restoreSeries } from "../evidence.js"
 import { replayRows } from "../replay.js"
-import {
-  seriesArchiveFolder,
-  seriesFile,
-  splitFolder,
-  splitLabel,
-} from "../round-paths.js"
+import { seriesArchiveFolder, seriesFile } from "../round-paths.js"
+import { splitFolder, splitLabel } from "../split-paths.js"
 import {
   runCommand,
   singleAuditorSettings,

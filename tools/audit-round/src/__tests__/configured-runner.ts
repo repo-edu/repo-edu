@@ -85,6 +85,18 @@ export {
   strengthLetters,
   strengths,
 } from "../selection.js"
+export {
+  callLogFilename,
+  designFilename,
+  designsFilename,
+  pickFilename,
+  readSplitNumber,
+  type SplitFileKind,
+  splitFileNumber,
+  splitFolder,
+  splitLabel,
+  splitRecordsPath,
+} from "../split-paths.js"
 
 /** Test inputs stay fixed when an operator edits either settings file. */
 export const testSettings = settingsSchema.parse(fixture)

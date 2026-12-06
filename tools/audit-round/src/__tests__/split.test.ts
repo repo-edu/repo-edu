@@ -16,7 +16,6 @@ import { execa } from "execa"
 import { check } from "proper-lockfile"
 import { runAssistantPhase } from "../assistant.js"
 import { installationRoot } from "../context.js"
-import { splitFolder } from "../round-paths.js"
 import {
   runSplit,
   type SplitDependencies,
@@ -24,6 +23,7 @@ import {
 } from "../split.js"
 import { attemptMoveList } from "../split-attempt.js"
 import type { SessionResult } from "../split-design.js"
+import { splitFolder } from "../split-paths.js"
 import { readSplitRecords } from "../split-records.js"
 import {
   type DesignResult,

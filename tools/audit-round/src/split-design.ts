@@ -7,8 +7,8 @@ import {
   moveListText,
 } from "./move-list.js"
 import type { PhaseFailure, PhaseInput, PhaseResult } from "./phase.js"
-import { designFilename, pickFilename } from "./round-paths.js"
 import type { Density } from "./settings.js"
+import { designFilename, pickFilename } from "./split-paths.js"
 import { resultWord } from "./split-result.js"
 import { pickLine, pickReport } from "./split-result-schema.js"
 import {

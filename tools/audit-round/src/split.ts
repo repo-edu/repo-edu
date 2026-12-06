@@ -6,7 +6,6 @@ import type { ExecutionContext } from "./context.js"
 import { commitOnly, type LifecycleCommit } from "./git-commit.js"
 import { ownershipTableFile } from "./ownership-table.js"
 import type { PhaseFailure } from "./phase.js"
-import { designFilename, splitFolder, splitLabel } from "./round-paths.js"
 import type { AuditorSeat, SplitOption } from "./selection.js"
 import type { AttemptFile, AttemptReply } from "./split-attempt.js"
 import {
@@ -16,6 +15,7 @@ import {
   type SplitSessions,
 } from "./split-design.js"
 import { withSplitLock } from "./split-lock.js"
+import { designFilename, splitFolder, splitLabel } from "./split-paths.js"
 import { type SplitRecord, writeSplitRecords } from "./split-records.js"
 import type { SplitResult, SplitResultWord } from "./split-result.js"
 import { loadDesigns, type NumberedDesign } from "./split-saved-designs.js"

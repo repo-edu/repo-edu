@@ -9,12 +9,6 @@ import { type OutputOptions, RoundOutput } from "./output.js"
 import type { RunEntry } from "./output-format.js"
 import type { PhaseInput } from "./phase.js"
 import { splitRoles } from "./phase-runs.js"
-import {
-  callLogFilename,
-  designFilename,
-  splitFolder,
-  splitLabel,
-} from "./round-paths.js"
 import { type Assistant, efforts, selectionTag } from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 import {
@@ -26,6 +20,12 @@ import {
 } from "./split.js"
 import { attemptMoveList } from "./split-attempt.js"
 import type { SessionResult } from "./split-design.js"
+import {
+  callLogFilename,
+  designFilename,
+  splitFolder,
+  splitLabel,
+} from "./split-paths.js"
 import { type SplitResult, splitResultText } from "./split-result.js"
 import { nextSplitNumber, type Writer } from "./split-saved-designs.js"
 

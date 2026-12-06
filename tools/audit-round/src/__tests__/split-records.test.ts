@@ -12,7 +12,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
-import { splitRecordsPath } from "../round-paths.js"
 import {
   runSplit,
   type SplitDependencies,
@@ -21,6 +20,7 @@ import {
 import type { AttemptReply } from "../split-attempt.js"
 import type { SessionResult } from "../split-design.js"
 import { withSplitLock } from "../split-lock.js"
+import { splitRecordsPath } from "../split-paths.js"
 import { readSplitRecords, writeSplitRecords } from "../split-records.js"
 import type { Cure } from "../split-result.js"
 import type { DesignResult, PickResult } from "../split-result-schema.js"

@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
 import { z } from "zod"
-import { splitRecordsPath } from "./round-paths.js"
+import { splitRecordsPath } from "./split-paths.js"
 import { cures } from "./split-result.js"
 
 /** Split results that judge a file and are kept in `plan-evidence/splits/records.json`. */
