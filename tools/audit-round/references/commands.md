@@ -280,6 +280,14 @@ runs the loop-close phase alone, on the `close` settings and with its own log.
 - The runner resolves the plan's open deferrals before assistant startup. It passes them in the
   phase arguments with the active plan, the capability tag and model record the session's commits
   carry and any abort reason. The close's run yields that tag and model record.
+- A non-aborted close also receives the current `blocked (plan)` entries in
+  `planBlockedSplits` when any exist. Before the archive move the session compares the recorded
+  problem with the plan and landed code. If the redesign settled the split, the session runs
+  `pnpm audit-round:close-split fine <source> <key> "<reason>"` in Repo Edu. The reason cites
+  the plan and implementation commit. The helper checks the reviewed source and record under
+  the split lock, then records `fine` at the committed source's current line count. A stale
+  judgement skips the write. A plan that only enables a later split leaves the file waiting.
+  For a previously closed plan, `pnpm audit-round:close-split list` supplies the same entries.
 - One session moves the plan, rewrites the links to it and writes each repo's `closed` commit. It
   deletes nothing. It works in the plan checkout and writes only `<stem>-close.<tag>.log` beside
   the round folder's other runner files.
@@ -376,7 +384,8 @@ wherever it accepts one, so a waiting file is retried the same way a due file is
 `split design`, `split pick`, `split try` and `split apply`, a design, pick or try writes no
 record, so the file keeps its place and a later call with the same word takes it again. An apply
 that writes a record can end that. A due file leaves its list on any record. A waiting file leaves
-its list on `made` or `fine`. When the list holds no file, the call prints that and starts no
+its list on `made` or `fine`, including a `fine` recorded by the plan's [close](#close).
+When the list holds no file, the call prints that and starts no
 assistant. `split run` with a selector stays its own form because it takes a count.
 
 A waiting file is not due again until it grows, so `next` passes it by and nothing else would

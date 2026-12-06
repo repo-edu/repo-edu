@@ -539,7 +539,8 @@ Due files and records:
   next passes it by. next-retry takes the biggest such file by its current
   line count, once what stood in the way is gone. split print next-retry
   shows each blocked file's cure. A call that finds no file due says how
-  many files wait for a retry.
+  many files wait for a retry. When a shipped redesign settles the split,
+  its plan's close records fine at the file's current line count.
 
   split run and split apply calls ending as made, fine, blocked or
   checks-failed write the result, a blocked result's cure, the line count

@@ -1,4 +1,5 @@
 import { join } from "node:path"
+import type { PlanBlockedSplit } from "./close-split.js"
 import type { CommitAuditGroup } from "./commit-target.js"
 import type { WatchGrade } from "./glance.js"
 import type { OpenDeferral } from "./open-deferrals.js"
@@ -100,6 +101,10 @@ export function transcribed(phase: Phase): boolean {
 /** The open-deferral object a phase receives. */
 export type DeferralScope = {
   readonly deferrals: readonly OpenDeferral[]
+}
+
+export type CloseReview = DeferralScope & {
+  readonly planBlockedSplits?: readonly PlanBlockedSplit[]
 }
 
 /**
@@ -243,7 +248,7 @@ type PhaseArguments = {
           plan: string,
           tag: string,
           record: string,
-          deferrals: DeferralScope,
+          review: CloseReview,
         ]
       | readonly [
           plan: string,

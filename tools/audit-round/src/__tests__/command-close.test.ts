@@ -10,9 +10,20 @@ import {
 import { join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
+import { recordResolvedSplit } from "../close-split.js"
+import { readSplitRecords, writeSplitRecords } from "../split-records.js"
 import { runCommand } from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
 import { roundFixture } from "./round-fixture.js"
+import { writeSources } from "./split-next-fixture.js"
+
+const sidebar = "packages/demo/src/sidebar.ts"
+const planBlock = {
+  result: "blocked",
+  cure: "plan",
+  lines: 610,
+  message: "Move folder state into its section.",
+} as const
 
 /** A close without an abort reason needs the user's ready declaration behind it. */
 async function declareReady(planRoot: string) {
@@ -76,6 +87,10 @@ const otherRoundFiles = [
 test("close supplies open deferrals to one close session from the plan checkout", async (t) => {
   const f = await roundFixture(t)
   const deferral = await deferPlanChoice(f.repoRoot)
+  await writeSources(f.repoRoot, {
+    [sidebar]: "export const sidebar = 'run controls'\n",
+  })
+  await writeSplitRecords(f.evidenceRoot, { [sidebar]: planBlock })
   await declareReady(f.planRoot)
   const archive = join(f.planRoot, "archive/example")
   const dataFiles = ["example-plan-rounds.json", "example-impl-rounds.json"]
@@ -165,12 +180,30 @@ test("close supplies open deferrals to one close session from the plan checkout"
     log,
   )?.[1]
   assert.ok(phaseArguments)
-  assert.deepEqual(JSON.parse(phaseArguments), [
+  const parsed = JSON.parse(phaseArguments)
+  const key = parsed[3].planBlockedSplits[0].key
+  assert.deepEqual(parsed, [
     join(f.activeRoot, "example.md"),
     "obh",
     "gpt-5.6-sol high",
-    { deferrals: [deferral] },
+    {
+      deferrals: [deferral],
+      planBlockedSplits: [{ source: sidebar, message: planBlock.message, key }],
+    },
   ])
+  const reason =
+    "The example plan moved folder state and kept run controls together."
+  await recordResolvedSplit(
+    { repoEduRoot: f.repoRoot, evidenceRoot: f.evidenceRoot },
+    sidebar,
+    key,
+    reason,
+  )
+  assert.deepEqual((await readSplitRecords(f.evidenceRoot))[sidebar], {
+    result: "fine",
+    lines: 1,
+    message: reason,
+  })
   assert.ok(
     log.includes(
       `Workflow: ${join(f.planRoot, ".agents/skills/close/references/workflow.md")}`,
@@ -253,6 +286,10 @@ for (const withRoundData of [false, true]) {
 
 test("close without a stem takes the plan that plan prints and passes an abort reason", async (t) => {
   const f = await roundFixture(t)
+  await writeSources(f.repoRoot, {
+    [sidebar]: "export const sidebar = 'still blocked'\n",
+  })
+  await writeSplitRecords(f.evidenceRoot, { [sidebar]: planBlock })
   assert.equal(
     await runCommand(
       ["close", "--aborted", "The check cost more than it gave."],

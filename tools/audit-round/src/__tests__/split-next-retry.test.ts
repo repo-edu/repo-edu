@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
-import { readFile } from "node:fs/promises"
+import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
+import { planBlockedSplits, recordResolvedSplit } from "../close-split.js"
 import { listRetrySplitFiles } from "../split-due.js"
 import { readSplitRecords, writeSplitRecords } from "../split-records.js"
 import { phaseStream } from "./helpers.js"
@@ -12,6 +13,74 @@ import {
   splitNextFixture,
   withoutRunTime,
 } from "./split-next-fixture.js"
+
+test("a shipped redesign settles only the reviewed plan blocker and starts a fresh growth baseline", async (t) => {
+  const source = "packages/demo/src/sidebar.ts"
+  const other = "packages/demo/src/other.ts"
+  const tool = "packages/demo/src/tool.ts"
+  const text = linesOf(4)
+  const { f, command } = await splitNextFixture(t, {
+    [source]: text,
+    [other]: text,
+    [tool]: text,
+  })
+  const context = { repoEduRoot: f.repoRoot, evidenceRoot: f.evidenceRoot }
+  const block = {
+    result: "blocked",
+    cure: "plan",
+    lines: 610,
+    message: "Move the section state.",
+  } as const
+  await writeSplitRecords(f.evidenceRoot, {
+    [source]: block,
+    [other]: block,
+    [tool]: { ...block, cure: "tool" },
+  })
+  const pending = await planBlockedSplits(context)
+  assert.deepEqual(
+    pending.map(({ source }) => source),
+    [other, source],
+  )
+  const key = pending[1].key
+  const reason = "Sidebar redesign moved the sections to their owners."
+  const settle = (key: string) =>
+    recordResolvedSplit(context, source, key, reason)
+
+  // Even an edit with the same line count changes what the close reviewed.
+  await writeFile(join(f.repoRoot, source), linesOf(4, "const changed"))
+  assert.match(await settle(key), /Skipped/)
+  const dirty = (await planBlockedSplits(context)).find(
+    (entry) => entry.source === source,
+  )
+  assert.ok(dirty)
+  assert.match(await settle(dirty.key), /have not landed/)
+  await writeFile(join(f.repoRoot, source), text)
+
+  await writeSplitRecords(f.evidenceRoot, {
+    [source]: { ...block, message: "A new reason." },
+  })
+  assert.match(await settle(key), /Skipped/)
+  assert.equal(
+    (await readSplitRecords(f.evidenceRoot))[source].message,
+    "A new reason.",
+  )
+  const current = (await planBlockedSplits(context)).find(
+    (entry) => entry.source === source,
+  )
+  assert.ok(current)
+  await settle(current.key)
+  assert.match(await settle(current.key), /Skipped/)
+  assert.equal(await command(["print", "next-retry", "10"]), 0)
+  assert.doesNotMatch(f.visible.at(-1) ?? "", /sidebar/)
+  assert.match(f.visible.at(-1) ?? "", /other\.ts.*blocked \(plan\)/)
+  assert.match(f.visible.at(-1) ?? "", /tool\.ts.*blocked \(tool\)/)
+  assert.equal(await command(["print", "next"]), 0)
+  assert.match(f.visible.at(-1) ?? "", /2 source files wait for a retry/)
+
+  await writeFile(join(f.repoRoot, source), linesOf(7))
+  assert.equal(await command(["print", "next"]), 0)
+  assert.match(f.visible.at(-1) ?? "", /sidebar\.ts +7 lines/)
+})
 
 test("next-retry takes the files whose record says blocked or checks-failed, biggest first, wherever next is accepted", async (t) => {
   const big = "packages/demo/src/big-failed.ts"

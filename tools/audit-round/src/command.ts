@@ -11,6 +11,7 @@ import {
 } from "./assistant.js"
 import { completeClean } from "./clean.js"
 import { type CloseResult, runClose } from "./close.js"
+import { planBlockedSplits } from "./close-split.js"
 import {
   type Invocation,
   type LineRange,
@@ -378,7 +379,9 @@ async function preparedClose(
   }
   const plan = await closePlan(context, invocation)
   const { deferrals } = await deferralState(context, planStem(plan))
-  return { ...invocation, plan, deferrals }
+  const blocked =
+    invocation.aborted === undefined ? await planBlockedSplits(context) : []
+  return { ...invocation, plan, deferrals, planBlockedSplits: blocked }
 }
 
 type PreparedClose = Awaited<ReturnType<typeof preparedClose>>
@@ -1220,6 +1223,7 @@ export async function runCommand(
           record: run.record,
           reason: close.aborted ?? null,
           deferrals: close.deferrals,
+          planBlockedSplits: close.planBlockedSplits,
         },
         dependenciesFor(active, closeSession),
         settings,

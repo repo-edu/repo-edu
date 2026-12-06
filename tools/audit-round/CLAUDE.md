@@ -77,7 +77,7 @@ the source paths specified relative to Repo Edu.
 | Fix | Audit report, all vet reports, rebuttal report if present, ruler report if present, then the applicable deferral, contest and choice objects described below |
 | Implement | Plan, one-based step number, remaining hosting repo shares, resolved model release, launched effort |
 | Watch | No path arguments. The prompt supplies the evidence and the runner owns [both writes](references/watch.md#watch) |
-| Close | Plan, capability tag, model record, open-deferral object, optional abort reason |
+| Close | Plan, capability tag, model record, object with open deferrals and any plan-blocked splits for review, optional abort reason |
 
 The audit takes a plan with its implementation scope and open-deferral object for an implementation
 audit, a plan with the open-deferral object for a chained planning audit, or the plan alone for an

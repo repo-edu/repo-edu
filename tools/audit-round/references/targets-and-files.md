@@ -203,6 +203,8 @@ same message the call's split result gives. A `blocked` entry also keeps `cure` 
 `tool`). Every split call that ends with one
 of those four results updates the file under the split lock and replaces it by rename; `made`
 records the committed source and each move target at their post-check on-disk line counts.
+A [plan close](commands.md#close) can record `fine` for a blocker the shipped redesign resolved.
+Its message gives the plan's decision and the implementation commit.
 
 **Split call logs.** Each split call keeps its own log, `call-<n>-<form>.log`, in the source's
 folder. A round's log and a step's log also hold one run, and two calls on one source at the same

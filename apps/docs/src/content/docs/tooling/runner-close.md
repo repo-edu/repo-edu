@@ -54,7 +54,11 @@ folder after the plan the split came from, and asks for a name only when the pla
 no such plan. Nobody can answer during an unattended run, so the session fails with the question
 and the runner prints a `Resume:` command.
 
-Then the session clears the plan's refactor backlog rows through `pnpm sweep done --plan <stem>`,
+For a shipped plan, the session also reviews any split records that call for a plan. When the
+landed redesign resolved the recorded problem and the file should stay whole, the session records
+`fine` at its new line count. If a separate split is still needed, it stays on the retry list.
+
+The session clears the plan's refactor backlog rows through `pnpm sweep done --plan <stem>`,
 moves the plan, rewrites links to it and writes each repo's `<stem>/closed` commit. It deletes
 nothing. An aborted plan skips the audit checks and keeps its backlog rows.
 

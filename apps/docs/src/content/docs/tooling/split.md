@@ -109,9 +109,11 @@ pnpm audit-round split design next-retry
 ```
 
 `split print next-retry` shows each file's recorded result after its line count, and a blocked
-file's cure with it. `next-retry`
-takes the biggest waiting file by its current line count, whatever its size. A file waits until a
-run or an apply records `made` or `fine` for it. A run that ends as `blocked` again leaves the
+file's cure with it. `next-retry` takes the biggest waiting file by its current line count,
+whatever its size. A file leaves the list when its record becomes `made` or `fine`. If a shipped
+plan resolves the blocker and the file should stay whole, the plan's close records `fine`.
+If the redesign makes a later split possible, the file still waits for that retry.
+A run that ends as `blocked` again leaves the
 file on the list, and one `split run next-retry [n]` call takes each file once. A waiting file
 that has also grown by `split.growthBound` lines is due as well, so both words can take it.
 

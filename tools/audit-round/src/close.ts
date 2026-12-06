@@ -1,24 +1,23 @@
 import type { ClosedRoundFiles } from "./evidence.js"
 import { errorMessage } from "./feedback.js"
 import type { LifecycleCommit } from "./git-commit.js"
-import type { OpenDeferral } from "./open-deferrals.js"
+import type { CloseReview } from "./phase.js"
 import { closePhase } from "./phase-runs.js"
 import type { RoundDependencies } from "./round-dependencies.js"
 import type { RoundFailure } from "./round-setup.js"
 import type { RoundSettings } from "./settings.js"
 import { planStem, type RoundContext } from "./target.js"
 
-export type CloseInput = RoundContext & {
-  /** The active plan the close archives. */
-  readonly plan: string
-  /** The close session's own capability tag and model record for its commits. */
-  readonly tag: string
-  readonly record: string
-  /** Why an episode that never shipped is abandoned; null for a completed plan. */
-  readonly reason: string | null
-  /** Open deferrals resolved before the close session starts. */
-  readonly deferrals: readonly OpenDeferral[]
-}
+export type CloseInput = RoundContext &
+  CloseReview & {
+    /** The active plan the close archives. */
+    readonly plan: string
+    /** The close session's own capability tag and model record for its commits. */
+    readonly tag: string
+    readonly record: string
+    /** Why an episode that never shipped is abandoned; null for a completed plan. */
+    readonly reason: string | null
+  }
 
 export type CloseResult =
   | {
@@ -65,20 +64,20 @@ export async function runClose(
     roundRoot,
     roundKind,
   }
+  const review = {
+    deferrals: input.deferrals,
+    ...(input.planBlockedSplits?.length
+      ? { planBlockedSplits: input.planBlockedSplits }
+      : {}),
+  }
   const close = await dependencies.runPhase.close({
     phase: "close",
     ...run,
     ...context,
     arguments:
       input.reason === null
-        ? [input.plan, input.tag, input.record, { deferrals: input.deferrals }]
-        : [
-            input.plan,
-            input.tag,
-            input.record,
-            { deferrals: input.deferrals },
-            input.reason,
-          ],
+        ? [input.plan, input.tag, input.record, review]
+        : [input.plan, input.tag, input.record, review, input.reason],
     sessionId: null,
   })
   if (close.status === "failed")

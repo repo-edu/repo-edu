@@ -61,6 +61,7 @@
         "prepare": "husky",
         "// ---- run by assistants ----": "",
         "audit-round:contract": "node --import tsx tools/audit-round/src/contract-main.ts",
+        "audit-round:close-split": "node --import tsx tools/audit-round/src/close-split-main.ts",
         "sweep": "node --import tsx tools/sweep/src/main.ts",
         "move-statements": "node --import tsx tools/statement-move/src/main.ts",
         "generate:session-starts": "node --import tsx tools/architecture-check/src/generate-session-starts.ts",

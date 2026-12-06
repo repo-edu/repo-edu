@@ -225,7 +225,8 @@ The runner writes the four round reports from phase results.
 - **Split record**: a judged source file's latest entry in the evidence repo's
   shared split record file, holding its result (`made`, `fine`, `blocked` or
   `checks-failed`), a blocked result's cure, its line count and its message. A
-  run or an apply writes it; a design or a pick never does.
+  split run or apply writes it. A shipped plan's close can record `fine` when
+  its redesign settles the split.
 - **Blocked file**: a source file whose split record says `blocked`. Moves of
   complete top-level statements cannot divide it as it stands, or the move tool
   refused its chosen move list. The record names the cure and its message says
