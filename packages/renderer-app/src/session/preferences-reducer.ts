@@ -308,19 +308,16 @@ export function reducePreferences(
       return { ...preferences, analysisDetailListSize: event.size }
     case "set-examination-submission-sidebar-size":
       return { ...preferences, examinationSubmissionSidebarSize: event.size }
-    case "set-analysis-sidebar-search-depth": {
-      if (!Number.isFinite(event.depth)) return preferences
-      const searchDepth = Math.min(9, Math.max(1, Math.trunc(event.depth)))
-      if (preferences.analysisSidebar.searchDepth === searchDepth)
+    case "set-analysis-sidebar-search-depth":
+      if (preferences.analysisSidebar.searchDepth === event.depth)
         return preferences
       return {
         ...preferences,
         analysisSidebar: {
           ...preferences.analysisSidebar,
-          searchDepth,
+          searchDepth: event.depth,
         },
       }
-    }
     case "set-analysis-sidebar-section-open": {
       if (
         preferences.analysisSidebar.sectionState[event.section] === event.open
@@ -385,19 +382,16 @@ export function reducePreferences(
           fileSortMode: event.mode,
         },
       }
-    case "set-analysis-sidebar-blame-copy-move": {
-      if (!Number.isFinite(event.copyMove)) return preferences
-      const copyMove = Math.min(4, Math.max(0, Math.trunc(event.copyMove)))
-      if (preferences.analysisSidebar.blameConfig.copyMove === copyMove)
+    case "set-analysis-sidebar-blame-copy-move":
+      if (preferences.analysisSidebar.blameConfig.copyMove === event.copyMove)
         return preferences
       return {
         ...preferences,
         analysisSidebar: {
           ...preferences.analysisSidebar,
-          blameConfig: { copyMove },
+          blameConfig: { copyMove: event.copyMove },
         },
       }
-    }
     case "set-analysis-concurrency":
       return { ...preferences, analysisConcurrency: event.concurrency }
   }

@@ -99,13 +99,6 @@ describe("session settings reducers", () => {
     )
     assert.equal(
       reducePreferences(defaultAppPreferences, {
-        type: "set-analysis-sidebar-search-depth",
-        depth: Number.NaN,
-      }),
-      defaultAppPreferences,
-    )
-    assert.equal(
-      reducePreferences(defaultAppPreferences, {
         type: "set-analysis-sidebar-section-open",
         section: "files",
         open: true,
@@ -147,19 +140,12 @@ describe("session settings reducers", () => {
       }),
       defaultAppPreferences,
     )
-    assert.equal(
-      reducePreferences(defaultAppPreferences, {
-        type: "set-analysis-sidebar-blame-copy-move",
-        copyMove: Number.POSITIVE_INFINITY,
-      }),
-      defaultAppPreferences,
-    )
 
     let preferences = reducePreferences(defaultAppPreferences, {
       type: "set-analysis-sidebar-search-depth",
-      depth: 12.7,
+      depth: 7,
     })
-    assert.equal(preferences.analysisSidebar.searchDepth, 9)
+    assert.equal(preferences.analysisSidebar.searchDepth, 7)
     assert.equal(preferences.analysisSidebar.blameConfig, initialBlameConfig)
 
     preferences = reducePreferences(preferences, {
@@ -215,12 +201,12 @@ describe("session settings reducers", () => {
 
     preferences = reducePreferences(preferences, {
       type: "set-analysis-sidebar-blame-copy-move",
-      copyMove: 4.9,
+      copyMove: 4,
     })
     assert.deepEqual(preferences.analysisSidebar.blameConfig, { copyMove: 4 })
     preferences = reducePreferences(preferences, {
       type: "set-analysis-sidebar-blame-copy-move",
-      copyMove: -3,
+      copyMove: 0,
     })
     assert.deepEqual(preferences.analysisSidebar.blameConfig, { copyMove: 0 })
   })

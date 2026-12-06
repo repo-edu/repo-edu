@@ -1,13 +1,16 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import type { BlameResult, FileStats } from "@repo-edu/domain/analysis"
 import React from "react"
 import { selectAnalysisSidebar } from "../session/selectors.js"
 import {
   selectActiveBlameFileForScope,
   useAnalysisStore,
 } from "../stores/analysis-store.js"
-import { makeBaseResult } from "./analysis.test-support.js"
+import {
+  makeBaseResult,
+  makeBlameForFiles,
+  makeFileStat,
+} from "./analysis.test-support.js"
 import {
   flushQueries,
   mountCoordinator,
@@ -15,85 +18,6 @@ import {
 import { deferred } from "./session-controller.test-support.js"
 
 const FILE_PATHS = ["src/alpha.txt", "src/beta.txt", "src/gamma.txt"] as const
-
-function makeMultiFileStats(): FileStats[] {
-  const makeFile = (path: string, bytes: number): FileStats => ({
-    path,
-    bytes,
-    commits: 1,
-    insertions: 10,
-    deletions: 0,
-    lines: 0,
-    lastModified: 1_700_000_000,
-    commitShas: new Set([`sha-${path}`]),
-    authorBreakdown: new Map([
-      [
-        "p_0000",
-        {
-          insertions: 10,
-          deletions: 0,
-          commits: 1,
-          lines: 0,
-          commitShas: new Set([`sha-${path}`]),
-        },
-      ],
-    ]),
-  })
-  return [
-    makeFile("src/alpha.txt", 100),
-    makeFile("src/beta.txt", 500),
-    makeFile("src/gamma.txt", 300),
-  ]
-}
-
-function makeMultiFileBlameResult(): BlameResult {
-  const makeLine = (content: string) => [
-    {
-      sha: "sha1",
-      authorName: "Alice",
-      authorEmail: "alice@uni.example.com",
-      timestamp: 1_700_000_000,
-      lineNumber: 1,
-      content,
-      message: "commit",
-    },
-  ]
-  return {
-    fileBlames: [
-      { path: "src/alpha.txt", lines: makeLine("alpha-blame-content") },
-      { path: "src/beta.txt", lines: makeLine("beta-blame-content") },
-      { path: "src/gamma.txt", lines: makeLine("gamma-blame-content") },
-    ],
-    authorSummaries: [
-      {
-        personId: "p_0000",
-        canonicalName: "Alice",
-        canonicalEmail: "alice@uni.example.com",
-        lines: 120,
-        linesPercent: 100,
-      },
-    ],
-    fileSummaries: [
-      {
-        path: "src/alpha.txt",
-        lines: 10,
-        authorLines: new Map([["p_0000", 10]]),
-      },
-      {
-        path: "src/beta.txt",
-        lines: 20,
-        authorLines: new Map([["p_0000", 20]]),
-      },
-      {
-        path: "src/gamma.txt",
-        lines: 90,
-        authorLines: new Map([["p_0000", 90]]),
-      },
-    ],
-    personDbOverlay: { persons: [], identityIndex: new Map() },
-    delta: { newPersons: [], newAliases: [], relinkedIdentities: [] },
-  }
-}
 
 function findHighlightedFileTitles(container: HTMLElement): string[] {
   return FILE_PATHS.filter((path) => {
@@ -114,12 +38,20 @@ describe("effective blame file derivation", () => {
       t,
       async () => ({
         ...makeBaseResult(),
-        fileStats: makeMultiFileStats(),
+        fileStats: [
+          makeFileStat("src/alpha.txt", 100),
+          makeFileStat("src/beta.txt", 500),
+          makeFileStat("src/gamma.txt", 300),
+        ],
       }),
       async () => {
         blameEntered.resolve()
         await releaseBlame.promise
-        return makeMultiFileBlameResult()
+        return makeBlameForFiles([
+          { path: "src/alpha.txt", lines: 10 },
+          { path: "src/beta.txt", lines: 20 },
+          { path: "src/gamma.txt", lines: 90 },
+        ])
       },
       { sidebar: true, blamePanel: true },
     )
@@ -150,8 +82,8 @@ describe("effective blame file derivation", () => {
 
     assert.equal(useAnalysisStore.getState().activeBlameFiles.size, 0)
     assert.deepEqual(findHighlightedFileTitles(container), ["src/gamma.txt"])
-    assert.match(container.textContent ?? "", /gamma-blame-content/)
-    assert.doesNotMatch(container.textContent ?? "", /beta-blame-content/)
+    assert.match(container.textContent ?? "", /content-src\/gamma\.txt/)
+    assert.doesNotMatch(container.textContent ?? "", /content-src\/beta\.txt/)
 
     // Changing fileSortMode must not switch the derived blame file.
     await React.act(async () => {
@@ -163,7 +95,7 @@ describe("effective blame file derivation", () => {
       "lines-asc",
     )
     assert.deepEqual(findHighlightedFileTitles(container), ["src/gamma.txt"])
-    assert.match(container.textContent ?? "", /gamma-blame-content/)
+    assert.match(container.textContent ?? "", /content-src\/gamma\.txt/)
 
     await React.act(async () => {
       controller.setAnalysisSidebarFileSortMode("alpha")
@@ -174,7 +106,7 @@ describe("effective blame file derivation", () => {
       "alpha",
     )
     assert.deepEqual(findHighlightedFileTitles(container), ["src/gamma.txt"])
-    assert.match(container.textContent ?? "", /gamma-blame-content/)
+    assert.match(container.textContent ?? "", /content-src\/gamma\.txt/)
 
     // Clicking a file records an explicit active blame choice shared by both.
     const alphaButton = container.querySelector<HTMLButtonElement>(
@@ -193,7 +125,7 @@ describe("effective blame file derivation", () => {
       "src/alpha.txt",
     )
     assert.deepEqual(findHighlightedFileTitles(container), ["src/alpha.txt"])
-    assert.match(container.textContent ?? "", /alpha-blame-content/)
+    assert.match(container.textContent ?? "", /content-src\/alpha\.txt/)
   })
 
   it("keeps a surviving explicit choice across blame load and falls back when stale", {
@@ -203,9 +135,18 @@ describe("effective blame file derivation", () => {
       t,
       async () => ({
         ...makeBaseResult(),
-        fileStats: makeMultiFileStats(),
+        fileStats: [
+          makeFileStat("src/alpha.txt", 100),
+          makeFileStat("src/beta.txt", 500),
+          makeFileStat("src/gamma.txt", 300),
+        ],
       }),
-      async () => makeMultiFileBlameResult(),
+      async () =>
+        makeBlameForFiles([
+          { path: "src/alpha.txt", lines: 10 },
+          { path: "src/beta.txt", lines: 20 },
+          { path: "src/gamma.txt", lines: 90 },
+        ]),
       { sidebar: true, blamePanel: true },
     )
 
@@ -242,7 +183,7 @@ describe("effective blame file derivation", () => {
 
     // Surviving explicit choice wins over larger src/gamma.txt after blame loads.
     assert.deepEqual(findHighlightedFileTitles(container), ["src/alpha.txt"])
-    assert.match(container.textContent ?? "", /alpha-blame-content/)
+    assert.match(container.textContent ?? "", /content-src\/alpha\.txt/)
 
     // A stale explicit choice falls back to the largest file by lines.
     const scopeKey = read().analysisScopeKey
@@ -253,6 +194,6 @@ describe("effective blame file derivation", () => {
     })
 
     assert.deepEqual(findHighlightedFileTitles(container), ["src/gamma.txt"])
-    assert.match(container.textContent ?? "", /gamma-blame-content/)
+    assert.match(container.textContent ?? "", /content-src\/gamma\.txt/)
   })
 })

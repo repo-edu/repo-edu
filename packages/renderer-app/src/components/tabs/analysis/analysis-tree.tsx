@@ -31,8 +31,8 @@ type FileTreeContextValue = {
   openFolders: Set<string>
   toggleFolderOpen: (folder: string) => void
   effectiveFileSelection: ReadonlySet<string>
-  focusedFilePath: string | null
-  highlightFocused: boolean
+  effectiveBlameFile: string | null
+  highlightEffectiveBlameFile: boolean
   onFileClick: (path: string) => void
 }
 
@@ -65,8 +65,8 @@ export function FolderNode({ node }: { node: FileTreeNode }) {
     openFolders,
     toggleFolderOpen,
     effectiveFileSelection,
-    focusedFilePath,
-    highlightFocused,
+    effectiveBlameFile,
+    highlightEffectiveBlameFile,
     onFileClick,
   } = useFileTreeContext()
   const isOpen = openFolders.has(node.path)
@@ -106,7 +106,7 @@ export function FolderNode({ node }: { node: FileTreeNode }) {
                 key={filePath}
                 type="button"
                 className={`flex items-center gap-1.5 rounded px-2 py-1 text-xs text-left text-foreground transition-colors ${
-                  focusedFilePath === filePath && highlightFocused
+                  effectiveBlameFile === filePath && highlightEffectiveBlameFile
                     ? "bg-selection font-medium"
                     : "hover:bg-accent"
                 }`}

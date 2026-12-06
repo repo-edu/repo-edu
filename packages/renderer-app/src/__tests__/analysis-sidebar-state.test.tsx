@@ -1,78 +1,18 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import type { BlameResult, FileStats } from "@repo-edu/domain/analysis"
 import React from "react"
 import { selectAnalysisSidebar } from "../session/selectors.js"
 import { useAnalysisStore } from "../stores/analysis-store.js"
-import { makeBaseResult } from "./analysis.test-support.js"
+import {
+  makeBaseResult,
+  makeBlameForFiles,
+  makeFileStat,
+} from "./analysis.test-support.js"
 import {
   flushQueries,
   mountCoordinator,
   repos,
 } from "./analysis-query-coordinator.test-support.js"
-
-function makeFileStat(path: string, bytes: number): FileStats {
-  return {
-    path,
-    bytes,
-    commits: 1,
-    insertions: 10,
-    deletions: 0,
-    lines: 0,
-    lastModified: 1_700_000_000,
-    commitShas: new Set([`sha-${path}`]),
-    authorBreakdown: new Map([
-      [
-        "p_0000",
-        {
-          insertions: 10,
-          deletions: 0,
-          commits: 1,
-          lines: 0,
-          commitShas: new Set([`sha-${path}`]),
-        },
-      ],
-    ]),
-  }
-}
-
-function makeBlameForFiles(
-  entries: readonly { path: string; lines: number }[],
-): BlameResult {
-  const totalLines = entries.reduce((sum, entry) => sum + entry.lines, 0)
-  return {
-    fileBlames: entries.map(({ path }) => ({
-      path,
-      lines: [
-        {
-          sha: "sha1",
-          authorName: "Alice",
-          authorEmail: "alice@uni.example.com",
-          timestamp: 1_700_000_000,
-          lineNumber: 1,
-          content: `content-${path}`,
-          message: "commit",
-        },
-      ],
-    })),
-    authorSummaries: [
-      {
-        personId: "p_0000",
-        canonicalName: "Alice",
-        canonicalEmail: "alice@uni.example.com",
-        lines: totalLines,
-        linesPercent: 100,
-      },
-    ],
-    fileSummaries: entries.map(({ path, lines }) => ({
-      path,
-      lines,
-      authorLines: new Map([["p_0000", lines]]),
-    })),
-    personDbOverlay: { persons: [], identityIndex: new Map() },
-    delta: { newPersons: [], newAliases: [], relinkedIdentities: [] },
-  }
-}
 
 function findSection(container: HTMLElement, title: string): HTMLElement {
   const trigger = Array.from(

@@ -369,8 +369,8 @@ export function AnalysisSidebarFilesSection({
             openFolders: effectiveOpenFolders,
             toggleFolderOpen,
             effectiveFileSelection,
-            focusedFilePath: effectiveBlameFile,
-            highlightFocused: activeView === "blame",
+            effectiveBlameFile,
+            highlightEffectiveBlameFile: activeView === "blame",
             onFileClick: handleFileClick,
           }}
         >
