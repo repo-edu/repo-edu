@@ -106,3 +106,48 @@ export function rethrowGitEffectFailure(error: unknown): void {
   }
   throw commandCompletedFailure({ type: "effect", message: error.message })
 }
+
+export async function mapConcurrent<T, R>(
+  items: T[],
+  fn: (item: T) => Promise<R>,
+  limit: number,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length)
+  let next = 0
+
+  async function worker() {
+    while (next < items.length) {
+      const index = next++
+      try {
+        results[index] = await fn(items[index])
+      } catch (error) {
+        next = items.length
+        throw error
+      }
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(limit, items.length) }, () =>
+    worker(),
+  )
+  const endings = await Promise.allSettled(workers)
+  const failures = endings.flatMap((ending) =>
+    ending.status === "rejected" ? [ending.reason as unknown] : [],
+  )
+  // Every started effect must have proof. One stop cannot hide a sibling's loss.
+  const terminal = failures.findIndex(
+    (error) =>
+      !(error instanceof CommandOutcomeError) ||
+      (error.outcome.disposition === "uncertain" &&
+        error.outcome.reason === "proof-lost"),
+  )
+  if (terminal !== -1) throw failures[terminal]
+  const unknown = failures.find(
+    (error) =>
+      error instanceof CommandOutcomeError &&
+      error.outcome.disposition === "uncertain",
+  )
+  if (unknown !== undefined) throw unknown
+  if (failures.length > 0) throw failures[0]
+  return results
+}

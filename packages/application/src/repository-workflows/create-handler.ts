@@ -19,6 +19,7 @@ import {
   commandRefusal,
   commandValidationError as createValidationAppError,
   isCompletedGitEffectFailure,
+  mapConcurrent,
   rethrowGitEffectFailure,
   commandThrowIfAborted as throwIfAborted,
 } from "../command-outcomes.js"
@@ -33,7 +34,6 @@ import { withTemplateCheckout } from "./clone-execution.js"
 import { requireGitOrganization } from "./common.js"
 import {
   type LocalTemplateHead,
-  mapConcurrent,
   pushTemplateToRepo,
   resolveLocalTemplateHead,
 } from "./git-helpers.js"

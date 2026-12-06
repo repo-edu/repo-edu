@@ -33,10 +33,7 @@ import {
 } from "../workflow-helpers.js"
 import { withTemplateCheckout } from "./clone-execution.js"
 import { requireGitOrganization } from "./common.js"
-import {
-  computeLocalTemplateDiff,
-  resolveLocalTemplateSha,
-} from "./git-helpers.js"
+import { resolveLocalTemplateSha } from "./git-helpers.js"
 import {
   collectRepositoryGroups,
   describeTemplate,
@@ -45,6 +42,7 @@ import {
   uniqueRepositoryNames,
 } from "./planning.js"
 import type { RepositoryWorkflowPorts } from "./ports.js"
+import { computeLocalTemplateDiff } from "./template-diff.js"
 
 function resolveRequiredAssignment(
   course: PersistedCourse,

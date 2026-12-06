@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { it } from "node:test"
 import { CommandOutcomeError } from "@repo-edu/application-contract"
-import { mapConcurrent } from "../repository-workflows/git-helpers.js"
+import { mapConcurrent } from "../command-outcomes.js"
 
 it("waits for every started batch effect and preserves uncertainty over a sibling stop", async () => {
   const first = Promise.withResolvers<void>()
