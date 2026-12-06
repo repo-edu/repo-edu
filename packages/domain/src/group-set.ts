@@ -7,8 +7,8 @@ import type {
   NamedGroupSet,
   Roster,
 } from "./course.js"
+import { generateUniqueGroupName } from "./group-naming.js"
 import { allocateGroupId, allocateGroupSetId } from "./id-allocator.js"
-import { generateUniqueGroupName } from "./roster.js"
 import type {
   ResolvedGitUsername,
   ResolveGitUsernamesResult,

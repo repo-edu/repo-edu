@@ -1,10 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import {
-  computeMembersSurnamesSlug,
-  normalizeRoster,
-  normalizeRosterMember,
-} from "../roster.js"
+import { computeMembersSurnamesSlug } from "../group-naming.js"
+import { normalizeRoster, normalizeRosterMember } from "../roster.js"
 
 describe("normalizeRosterMember", () => {
   it("uses the first non-empty name candidate and normalizes optional fields", () => {

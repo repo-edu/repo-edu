@@ -13,6 +13,7 @@ import {
   SYSTEM_TYPE_INDIVIDUAL_STUDENTS,
   SYSTEM_TYPE_STAFF,
 } from "../course.js"
+import { generateGroupName, generateUniqueGroupName } from "../group-naming.js"
 import {
   resolveAssignmentGroups,
   resolveGroupSetGroups,
@@ -23,7 +24,6 @@ import {
   findSystemSet,
   systemSetsMissing,
 } from "../group-set.js"
-import { generateGroupName, generateUniqueGroupName } from "../roster.js"
 
 function makeMember(
   id: string,

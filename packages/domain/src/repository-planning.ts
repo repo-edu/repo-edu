@@ -7,10 +7,10 @@ import type {
   Roster,
   UsernameGroupSet,
 } from "./course.js"
+import { slugifyToken } from "./group-naming.js"
 import { activeMemberIds, resolveGitUsernames } from "./group-set.js"
 import { importValidationError } from "./group-set-import-export.js"
 import { computeRepoName, defaultRepoTemplate } from "./repository-naming.js"
-import { slugifyToken } from "./roster.js"
 import type {
   PlannedRepositoryGroup,
   RepoOperationMode,

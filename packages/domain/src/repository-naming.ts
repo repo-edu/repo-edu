@@ -1,5 +1,5 @@
 import type { Assignment, Group } from "./course.js"
-import { slugifyToken } from "./roster.js"
+import { slugifyToken } from "./group-naming.js"
 
 const maxSlugLength = 100
 export const defaultRepoTemplate = "{group}-{surnames}"
