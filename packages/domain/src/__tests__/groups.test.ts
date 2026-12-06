@@ -19,11 +19,11 @@ import {
   resolveGroupSetGroups,
 } from "../group-selection.js"
 import {
-  activeMemberIds,
   ensureSystemGroupSets,
   findSystemSet,
   systemSetsMissing,
 } from "../group-set.js"
+import { activeMemberIds } from "../roster-member-resolution.js"
 
 function makeMember(
   id: string,
