@@ -5,8 +5,8 @@ import type {
   UserSaveTargetRef,
 } from "@repo-edu/host-runtime-contract"
 import type { LlmEffort, LlmUsage } from "@repo-edu/integrations-llm-contract"
-import type { SUBMISSION_FOLDER_PERSON_ID } from "../workflow-types.js"
 import type { ExaminationArchiveKey } from "./archive-key.js"
+import type { SUBMISSION_FOLDER_PERSON_ID } from "./constants.js"
 import type { ExaminationLocalIdentityContext } from "./local-identity.js"
 
 export type ExaminationCodeExcerpt = {

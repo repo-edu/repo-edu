@@ -16,6 +16,17 @@ import type {
   UserSaveTargetRef,
 } from "@repo-edu/host-runtime-contract"
 import type {
+  AnalysisBlameInput,
+  AnalysisDiscoverReposInput,
+  AnalysisDiscoverReposResult,
+  AnalysisListFolderFilesInput,
+  AnalysisListFolderFilesResult,
+  AnalysisProgress,
+  AnalysisResolveSnapshotHeadInput,
+  AnalysisRunInput,
+  DiscoverReposProgress,
+} from "./analysis-workflow-types.js"
+import type {
   ExaminationArchiveExportResult,
   ExaminationArchiveImportSummary,
   ExaminationGenerateOutput,
@@ -30,17 +41,8 @@ import type {
 } from "./examination/dto.js"
 import type { DiagnosticOutput, MilestoneProgress } from "./workflow-core.js"
 import type {
-  AnalysisBlameInput,
-  AnalysisDiscoverReposInput,
-  AnalysisDiscoverReposResult,
-  AnalysisListFolderFilesInput,
-  AnalysisListFolderFilesResult,
-  AnalysisProgress,
-  AnalysisResolveSnapshotHeadInput,
-  AnalysisRunInput,
   AssignmentValidationInput,
   ConnectionVerificationResult,
-  DiscoverReposProgress,
   GitUsernameImportInput,
   GroupSetConnectFromLmsInput,
   GroupSetExportInput,

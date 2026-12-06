@@ -3,7 +3,22 @@ export type {
   UserFileRef,
   UserSaveTargetRef,
 } from "@repo-edu/host-runtime-contract"
-
+export type {
+  AnalysisBlameInput,
+  AnalysisCourseRepositorySource,
+  AnalysisDiscoverReposInput,
+  AnalysisDiscoverReposResult,
+  AnalysisFolderFile,
+  AnalysisListFolderFilesInput,
+  AnalysisListFolderFilesResult,
+  AnalysisProgress,
+  AnalysisRepositoryInput,
+  AnalysisResolveSnapshotHeadInput,
+  AnalysisRunInput,
+  AnalysisRunSource,
+  DiscoveredRepo,
+  DiscoverReposProgress,
+} from "./analysis-workflow-types.js"
 export * from "./app-error.js"
 export * from "./course-storage.js"
 export * from "./examination-contract.js"
