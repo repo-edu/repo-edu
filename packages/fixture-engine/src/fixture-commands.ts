@@ -19,24 +19,21 @@ import { findRepoDirs, runEvaluate } from "./evaluate"
 import {
   archivePlanIntoDir,
   archiveProject,
-  currentSettings,
   emitPlan,
-  initLogs,
   isDir,
   latestVersion,
   loadPlanFrom,
   loadProjectFrom,
-  producePlan,
-  produceProject,
   reservePlanDir,
   reserveRepoDir,
   resolveFrom,
   resolveSinglePlan,
+} from "./fixture-archive"
+import {
+  initLogs,
+  producePlan,
+  produceProject,
   runCoderStage,
-  settingsForEvaluate,
-  settingsForPlan,
-  settingsForProject,
-  settingsForRepo,
   writeActiveCapMarker,
 } from "./fixture-shared"
 import { emptyUsage } from "./llm-client"
@@ -45,6 +42,13 @@ import type { PlanNameOpts, RepoNameOpts } from "./naming"
 import type { Project } from "./project-md"
 import { projectToMarkdown } from "./project-md"
 import { writeSettings } from "./settings-render"
+import {
+  currentSettings,
+  settingsForEvaluate,
+  settingsForPlan,
+  settingsForProject,
+  settingsForRepo,
+} from "./settings-update"
 import { FIXTURE_STATE_FILE, readState, writeState } from "./state"
 import { FIXTURE_SWEEP_FILE, writeSweep } from "./sweep-file"
 

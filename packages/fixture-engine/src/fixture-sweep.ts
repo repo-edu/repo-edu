@@ -1,7 +1,8 @@
 import { parseShortCode } from "@repo-edu/integrations-llm-catalog"
 import type { SweepOpts } from "./cli"
 import type { Settings } from "./defaults"
-import { activeCapError, findBlockingCap, resolveFrom } from "./fixture-shared"
+import { resolveFrom } from "./fixture-archive"
+import { activeCapError, findBlockingCap } from "./fixture-shared"
 import { emptyUsage } from "./llm-client"
 import { fail, formatSeconds, progress } from "./log"
 import {

@@ -6,10 +6,12 @@ import { readSettings, type Settings } from "./defaults"
 import {
   archivePlanIntoDir,
   emitPlan,
-  initLogs,
-  producePlan,
   reservePlanDir,
   reserveRepoDir,
+} from "./fixture-archive"
+import {
+  initLogs,
+  producePlan,
   runCoderStage,
   writeActiveCapMarker,
 } from "./fixture-shared"

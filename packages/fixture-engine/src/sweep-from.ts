@@ -9,7 +9,7 @@ import {
   loadProjectFrom,
   resolveFrom,
   resolveSinglePlan,
-} from "./fixture-shared"
+} from "./fixture-archive"
 import { fail } from "./log"
 import type { Plan, PlanMeta } from "./plan-md"
 import type { Project } from "./project-md"
