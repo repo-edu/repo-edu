@@ -314,10 +314,10 @@ importers:
         version: link:../../packages/ui
       '@trpc/client':
         specifier: ^11.18.0
-        version: 11.36.3(@trpc/server@11.36.3(@types/ws@8.18.2)(@typescript/typescript6@6.0.2))(@typescript/typescript6@6.0.2)
+        version: 11.36.4(@trpc/server@11.36.4(@types/ws@8.18.2)(@typescript/typescript6@6.0.2))(@typescript/typescript6@6.0.2)
       '@trpc/server':
         specifier: ^11.18.0
-        version: 11.36.3(@types/ws@8.18.2)(@typescript/typescript6@6.0.2)
+        version: 11.36.4(@types/ws@8.18.2)(@typescript/typescript6@6.0.2)
       electron-updater:
         specifier: ^6.6.2
         version: 6.8.11(supports-color@7.2.0)
@@ -3331,14 +3331,14 @@ packages:
     resolution: {integrity: sha512-zQvlxSNi2qGM3L4jh85Z6hqMfdIR5qOfD9KHOU32nuKFJGN0RlJ7UvV1lsPb1fPVhpFYI0VP3jJGxLdLDpTKjQ==}
     engines: {node: '>=20'}
 
-  '@trpc/client@11.36.3':
-    resolution: {integrity: sha512-kddSGp67goYu/4LYA2QK7a+laekX8t9a30OOoLyc17Ds9AOKvUt4+c86OvQ02JheSxSLmqv/YLXNM3V4LaBLtA==}
+  '@trpc/client@11.36.4':
+    resolution: {integrity: sha512-VA9zcvHLKJHGg0VacDltINjiUyAhhK5f0nxbT1PTZdKubnN++zzGiW6w9JcnZ9ku6nith2gcODYAzCfGHavd3g==}
     peerDependencies:
-      '@trpc/server': 11.36.3
+      '@trpc/server': 11.36.4
       typescript: '>=5.7.2'
 
-  '@trpc/server@11.36.3':
-    resolution: {integrity: sha512-o9BzA+SIImH1q8XGrRyqYBPq+LP46JChsEPqttx21v+fdFsCHhqZuEuQ/yf/GWG9GCCA88CY53ZUyQhVKcsQNQ==}
+  '@trpc/server@11.36.4':
+    resolution: {integrity: sha512-1jT1v923ouyz9lECZXdDJc9hveSDPvkfP9xx+lp/ciEtBVFtwOXHnomfK1/hToOLzxrxrVpresWnDHzcd3nvJA==}
     peerDependencies:
       '@types/aws-lambda': '*'
       '@types/express': '*'
@@ -9117,12 +9117,12 @@ snapshots:
     dependencies:
       '@tanstack/store': 0.11.3
 
-  '@trpc/client@11.36.3(@trpc/server@11.36.3(@types/ws@8.18.2)(@typescript/typescript6@6.0.2))(@typescript/typescript6@6.0.2)':
+  '@trpc/client@11.36.4(@trpc/server@11.36.4(@types/ws@8.18.2)(@typescript/typescript6@6.0.2))(@typescript/typescript6@6.0.2)':
     dependencies:
-      '@trpc/server': 11.36.3(@types/ws@8.18.2)(@typescript/typescript6@6.0.2)
+      '@trpc/server': 11.36.4(@types/ws@8.18.2)(@typescript/typescript6@6.0.2)
       typescript: '@typescript/typescript6@6.0.2'
 
-  '@trpc/server@11.36.3(@types/ws@8.18.2)(@typescript/typescript6@6.0.2)':
+  '@trpc/server@11.36.4(@types/ws@8.18.2)(@typescript/typescript6@6.0.2)':
     dependencies:
       typescript: '@typescript/typescript6@6.0.2'
     optionalDependencies:
