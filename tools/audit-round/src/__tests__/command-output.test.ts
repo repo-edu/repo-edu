@@ -1,5 +1,8 @@
 import assert from "node:assert/strict"
+import { readdir, readFile } from "node:fs/promises"
+import { join } from "node:path"
 import { test } from "node:test"
+import { parseRoundDataFile } from "../round-data-files.js"
 import { openRunFiles } from "../run-files.js"
 import { runCommand } from "./configured-runner.js"
 import { roundFixture } from "./round-fixture.js"
@@ -86,3 +89,51 @@ test("startup writes only to the terminal before the models table opens the run 
     /Checking .* updates|claude update output|Codex is up to date/,
   )
 })
+
+for (const target of ["log", "markdown"] as const) {
+  test(`required ${target} write failure stops the command and awaits the active child`, async (t) => {
+    const f = await roundFixture(t)
+    const phases = {
+      ...f.phases,
+      audit: { ...(f.phases.audit as object), wait: true },
+    }
+    await f.configure({ phases })
+    const code = await runCommand(["round", "example.md", "1"], f.runtime, {
+      ...f.options,
+      openFiles(paths) {
+        const files = openRunFiles(paths)
+        const write = files[target] as (text: string) => void
+        return {
+          ...files,
+          [target]: (text: string) => {
+            if (
+              text.includes(
+                target === "log"
+                  ? "printf audit-round-probe"
+                  : "The session is working.",
+              )
+            )
+              throw new Error(`Required ${target} write failed`)
+            write(text)
+          },
+        }
+      },
+    })
+    assert.equal(code, 1)
+    assert.ok(f.visible.join("\n").includes(`Required ${target} write failed`))
+    const calls = await f.calls()
+    assert.equal(calls.filter((call) => call.args[0] === "exec").length, 1)
+    assert.throws(() => process.kill(calls.at(-1).pid, 0), { code: "ESRCH" })
+    const dataName = (await readdir(f.roundRoot)).find((name) =>
+      name.endsWith("-impl-rounds.json"),
+    )
+    assert.ok(dataName)
+    const path = join(f.roundRoot, dataName)
+    const data = parseRoundDataFile(path, await readFile(path, "utf8"))
+      .rounds[0]
+    assert.ok(data)
+    assert.deepEqual(data.commits, [])
+    assert.equal(data.phases.at(-1)?.phase, "audit")
+    assert.ok(f.clears() > 0)
+  })
+}

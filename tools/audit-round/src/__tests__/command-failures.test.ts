@@ -285,3 +285,35 @@ test("a failed planning audit retains its root and recovery session without star
   for (const output of [log, f.visible.join("\n")])
     assert.doesNotMatch(output, /Files at repository roots:/)
 })
+
+for (const phase of ["audit", "vet", "rebut", "fix"] as const) {
+  test(`command stops at ${phase} failure and retains recovery evidence`, async (t) => {
+    const f = await roundFixture(t)
+    f.phases[phase] = { stream: "", exitCode: 7 }
+    await f.configure({ phases: f.phases })
+    assert.equal(
+      await runCommand(
+        ["round", "example.md", "1", "--auditor", "o"],
+        f.runtime,
+        f.options,
+      ),
+      1,
+    )
+    const log = (await f.records()).log
+    assert.match(log, new RegExp(`\\[${phase}\\] failed:`))
+    for (const output of [log, f.visible.join("\n")])
+      assert.doesNotMatch(output, /Files at repository roots:/)
+    assert.match(log, /Session: unavailable/)
+    assert.doesNotMatch(log, /^Resume:/m)
+    const calls = (await f.calls()).filter(
+      (call) =>
+        call.args[0] === "exec" ||
+        (call.args[0] === "-p" &&
+          !call.args.includes("--no-session-persistence")),
+    )
+    assert.equal(
+      calls.length,
+      ["audit", "vet", "rebut", "fix"].indexOf(phase) + 1,
+    )
+  })
+}

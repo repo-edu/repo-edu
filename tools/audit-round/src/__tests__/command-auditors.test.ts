@@ -3,7 +3,7 @@ import { basename } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
 import { runCommand, testSettings } from "./configured-runner.js"
-import { shortCommit } from "./git-fixture.js"
+import { commitFixture, shortCommit } from "./git-fixture.js"
 import { recordedFixStamp, recordedTag } from "./helpers.js"
 import { roundFixture } from "./round-fixture.js"
 
@@ -338,5 +338,110 @@ for (const auditor of ["codex", "claude"] as const) {
           !call.args.includes("--no-session-persistence")),
     )
     assert.equal(invocations.length, 4)
+  })
+}
+
+test("one supplied configuration controls auditor phase arguments and output tags", async (t) => {
+  const f = await roundFixture(t, "claude", "repo-edu", false, null, true)
+  await f.steps(3)
+  const settings = structuredClone(testSettings)
+  settings.defaults.claude = { model: "chosen-auditor", effort: "low" }
+  settings.implementationAudit.watch = {
+    assistant: "codex",
+    model: "chosen-watch",
+    effort: "medium",
+  }
+  settings.strengthModels.codex.top = "chosen-watch"
+  assert.equal(
+    await runCommand(
+      ["round", "example.md", "3", "--auditor", "a"],
+      f.runtime,
+      {
+        ...f.options,
+        settings,
+      },
+    ),
+    0,
+  )
+  const { log, transcript } = await f.records()
+  assert.ok(transcript.endsWith("-1-round.aul.md"))
+  assert.match(log, /audit +claude +chosen-auditor +low +audit-round defaults/)
+  assert.match(
+    log,
+    /watch +codex +chosen-watch +medium +audit-round implementation watch/,
+  )
+  assert.doesNotMatch(log, /watch-edit/)
+  const watchCall = (await f.prompts()).find(
+    (call) =>
+      call.assistant === "codex" && /^Run the watch phase /.test(call.prompt),
+  )
+  assert.ok(watchCall.args.includes("chosen-watch"))
+  assert.ok(watchCall.args.includes("model_reasoning_effort=medium"))
+  assert.ok(watchCall.prompt.includes("Phase arguments (JSON array): []"))
+  assert.doesNotMatch(watchCall.prompt, /-9-watch\.otm\.md/)
+})
+
+for (const route of [
+  "pre-ready plan",
+  "post-ready plan",
+  "implementation",
+  "named commit",
+] as const) {
+  test(`${route} selects its fixer from the planning fixer, the ready assignment or the first coder`, async (t) => {
+    const planning = route.endsWith("plan")
+    const f = await roundFixture(
+      t,
+      "codex",
+      planning ? "plan" : "repo-edu",
+      false,
+      null,
+      false,
+      planning ? "plan" : "repo-edu",
+    )
+    const settings = structuredClone(testSettings)
+    settings.planningAudit.fixer = {
+      assistant: "claude",
+      model: "claude-planner",
+      effort: "medium",
+    }
+    settings.coders = [
+      { assistant: "claude", model: "claude-first", effort: "low" },
+      { assistant: "codex", model: "codex-assigned", effort: "xhigh" },
+    ]
+    if (route === "post-ready plan" || route === "implementation")
+      await commitFixture(
+        f.planRoot,
+        "example/ready: declare the plan ready for implementation\n\nCoder: codex codex-assigned xhigh",
+      )
+    const target = {
+      "pre-ready plan": ["round", "example.md", "plan"],
+      "post-ready plan": ["round", "example.md", "plan"],
+      implementation: ["round", "example.md", "1"],
+      "named commit": ["round-commits", "HEAD"],
+    }[route]
+    assert.equal(
+      await runCommand([...target, "--auditor", "o", "--no-watch"], f.runtime, {
+        ...f.options,
+        settings,
+      }),
+      0,
+      f.errors.join("\n"),
+    )
+    const fix = (await f.prompts()).find((call) =>
+      call.prompt.startsWith("Run the fix phase"),
+    )
+    assert.ok(fix)
+    // A planning round fixes on the planning fixer before and after ready.
+    const expected = planning
+      ? { assistant: "claude", model: "claude-planner", effort: "medium" }
+      : route === "implementation"
+        ? { assistant: "codex", model: "codex-assigned", effort: "xhigh" }
+        : { assistant: "claude", model: "claude-first", effort: "low" }
+    assert.equal(fix.assistant, expected.assistant)
+    assert.ok(fix.args.includes(expected.model), fix.args.join(" "))
+    assert.ok(
+      fix.args.some((argument: string) => argument.includes(expected.effort)),
+      fix.args.join(" "),
+    )
   })
 }
