@@ -22,8 +22,8 @@ import {
   writePackage,
 } from "./test-support.js"
 
-describe("runtime notice records", () => {
-  it("resolves explicit desktop and CLI runtime records", async () => {
+describe("desktop runtime notice records", () => {
+  it("resolves explicit desktop runtime records", async () => {
     const platform = currentReleasePlatform()
     if (!platform) {
       return
@@ -58,39 +58,6 @@ describe("runtime notice records", () => {
         ?.additionalText ?? "",
       /Chromium|copyright/i,
     )
-
-    const cliPlatform = currentCliReleasePlatform()
-    if (!cliPlatform) {
-      return
-    }
-
-    const cliEntries = await resolveCliRuntimeNoticeEntries(
-      repoRoot,
-      cliPlatform,
-    )
-    assert.ok(cliEntries.some((entry) => entry.name === "bun"))
-    assert.ok(cliEntries.some((entry) => /^@oven\/bun-/.test(entry.name)))
-
-    const linkedSubjects = cliEntries.filter(
-      (entry) =>
-        entry.name.includes("JavaScriptCore") || entry.name.includes("tinycc"),
-    )
-    assert.equal(linkedSubjects.length, 2)
-    for (const subject of linkedSubjects) {
-      assert.equal(subject.licenseExpression, "LGPL-2.1-only")
-      assert.match(subject.licenseText ?? "", /Lesser General Public License/i)
-    }
-
-    const cliRuntimeManifest = formatNoticeManifest({
-      app: "cli",
-      platform: cliPlatform,
-      artifactTargets: ["binary"],
-      runtimeDecisions: [],
-      entries: cliEntries,
-    })
-    assert.match(cliRuntimeManifest, /License Text:/)
-    assert.match(cliRuntimeManifest, /License Evidence:/)
-    assert.doesNotMatch(cliRuntimeManifest, /<year>|<copyright holders>/)
   })
 
   it("materializes Electron lazy runtime notices through package install", async () => {
@@ -198,6 +165,88 @@ fs.writeFileSync(path.join(__dirname, "path.txt"), "electron\\n")
       restoreEnv(forbidElectronRuntimeInstallEnv, originalGuard)
       await rm(root, { force: true, recursive: true })
     }
+  })
+
+  it("merges scanner and runtime records through canonical package identity", async () => {
+    const platform = currentReleasePlatform()
+    if (!platform) {
+      return
+    }
+
+    const dependencies =
+      await enumerateRealProductionDependencies("@repo-edu/desktop")
+    const scannerEntries = await scanPackageNotices("desktop", repoRoot)
+    const runtimeEntries = await resolveDesktopRuntimePackageEntries({
+      root: repoRoot,
+      platform,
+      artifactTargets: desktopTargetsForPlatform(platform),
+      productionReached: dependencies.productionReached,
+    })
+    const mergedEntries = mergeNoticeEntries([
+      ...scannerEntries,
+      ...runtimeEntries,
+    ])
+
+    const electronEntries = mergedEntries.filter(
+      (entry) => entry.name === "electron",
+    )
+    assert.equal(electronEntries.length, 1)
+    assert.match(
+      electronEntries[0]?.additionalText ?? "",
+      /Chromium|copyright/i,
+    )
+    assert.equal(
+      mergedEntries.some((entry) => entry.source.includes(repoRoot)),
+      false,
+    )
+    assert.equal(
+      mergedEntries.filter((entry) => entry.name === "builder-util-runtime")
+        .length,
+      1,
+    )
+    assert.equal(
+      mergedEntries.filter(
+        (entry) => entry.name === koffiRuntimePackageName(platform),
+      ).length,
+      1,
+    )
+  })
+})
+
+describe("CLI runtime notice records", () => {
+  it("resolves explicit CLI runtime records", async () => {
+    const cliPlatform = currentCliReleasePlatform()
+    if (!cliPlatform) {
+      return
+    }
+
+    const cliEntries = await resolveCliRuntimeNoticeEntries(
+      repoRoot,
+      cliPlatform,
+    )
+    assert.ok(cliEntries.some((entry) => entry.name === "bun"))
+    assert.ok(cliEntries.some((entry) => /^@oven\/bun-/.test(entry.name)))
+
+    const linkedSubjects = cliEntries.filter(
+      (entry) =>
+        entry.name.includes("JavaScriptCore") || entry.name.includes("tinycc"),
+    )
+    assert.equal(linkedSubjects.length, 2)
+    for (const subject of linkedSubjects) {
+      assert.equal(subject.licenseExpression, "LGPL-2.1-only")
+      assert.match(subject.licenseText ?? "", /Lesser General Public License/i)
+    }
+
+    const cliRuntimeManifest = formatNoticeManifest({
+      app: "cli",
+      platform: cliPlatform,
+      artifactTargets: ["binary"],
+      runtimeDecisions: [],
+      entries: cliEntries,
+    })
+    assert.match(cliRuntimeManifest, /License Text:/)
+    assert.match(cliRuntimeManifest, /License Evidence:/)
+    assert.doesNotMatch(cliRuntimeManifest, /<year>|<copyright holders>/)
   })
 
   it("records the Bun optional package that supplied the installed binary", async () => {
@@ -328,50 +377,5 @@ fs.writeFileSync(path.join(__dirname, "path.txt"), "electron\\n")
     } finally {
       await rm(root, { force: true, recursive: true })
     }
-  })
-
-  it("merges scanner and runtime records through canonical package identity", async () => {
-    const platform = currentReleasePlatform()
-    if (!platform) {
-      return
-    }
-
-    const dependencies =
-      await enumerateRealProductionDependencies("@repo-edu/desktop")
-    const scannerEntries = await scanPackageNotices("desktop", repoRoot)
-    const runtimeEntries = await resolveDesktopRuntimePackageEntries({
-      root: repoRoot,
-      platform,
-      artifactTargets: desktopTargetsForPlatform(platform),
-      productionReached: dependencies.productionReached,
-    })
-    const mergedEntries = mergeNoticeEntries([
-      ...scannerEntries,
-      ...runtimeEntries,
-    ])
-
-    const electronEntries = mergedEntries.filter(
-      (entry) => entry.name === "electron",
-    )
-    assert.equal(electronEntries.length, 1)
-    assert.match(
-      electronEntries[0]?.additionalText ?? "",
-      /Chromium|copyright/i,
-    )
-    assert.equal(
-      mergedEntries.some((entry) => entry.source.includes(repoRoot)),
-      false,
-    )
-    assert.equal(
-      mergedEntries.filter((entry) => entry.name === "builder-util-runtime")
-        .length,
-      1,
-    )
-    assert.equal(
-      mergedEntries.filter(
-        (entry) => entry.name === koffiRuntimePackageName(platform),
-      ).length,
-      1,
-    )
   })
 })
