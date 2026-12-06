@@ -1,4 +1,9 @@
-import type { PersistedAnalysisSidebarSettings } from "@repo-edu/domain/settings"
+import type {
+  AnalysisSidebarFileSortMode,
+  AnalysisSidebarFileViewMode,
+  AnalysisSidebarRepoViewMode,
+  AnalysisSidebarSectionKey,
+} from "@repo-edu/domain/settings"
 import type { AnalysisInputs } from "@repo-edu/domain/types"
 import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@repo-edu/ui"
 import {
@@ -9,7 +14,7 @@ import {
   RefreshCw,
   Square,
 } from "@repo-edu/ui/components/icons"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   useAnalysisBlameResult,
   useAnalysisDiscovery,
@@ -40,19 +45,12 @@ import {
   selectSelectedFilesForScope,
   useAnalysisStore,
 } from "../../../stores/analysis-store.js"
-import {
-  type AnalysisSidebarFileSortMode,
-  AnalysisSidebarFilesSection,
-  type AnalysisSidebarFileViewMode,
-} from "./AnalysisSidebarFilesSection.js"
+import { AnalysisSidebarFilesSection } from "./AnalysisSidebarFilesSection.js"
 import {
   type AnalysisInputIssues,
   AnalysisSidebarInputSections,
 } from "./AnalysisSidebarInputSections.js"
 import {
-  ANALYSIS_SIDEBAR_SECTION_KEYS,
-  type AnalysisSidebarSectionKey,
-  allAnalysisSidebarSectionsOpen,
   CollapsibleSection,
   ProgressDisplay,
 } from "./AnalysisSidebarSection.js"
@@ -62,12 +60,6 @@ import {
   RepositoriesToolbar,
 } from "./RepositoriesSection.js"
 import { useRepoTree } from "./use-repo-tree.js"
-
-function serializeSidebarSettings(
-  settings: PersistedAnalysisSidebarSettings | null,
-): string {
-  return JSON.stringify(settings)
-}
 
 // ---------------------------------------------------------------------------
 // Main sidebar
@@ -100,9 +92,6 @@ export function AnalysisSidebar() {
   const config = analysisContext.analysisInputs
   const searchFolder = analysisContext.searchFolder
 
-  const blameConfig = useAnalysisStore((s) => s.blameConfig)
-  const setBlameConfig = useAnalysisStore((s) => s.setBlameConfig)
-
   const activeView = useAnalysisStore((s) => s.activeView)
   const focusedFilePath = useAnalysisStore((s) =>
     selectFocusedFilePathForScope(s, analysisScopeKey),
@@ -117,96 +106,51 @@ export function AnalysisSidebar() {
 
   const openFileForBlame = useAnalysisStore((s) => s.openFileForBlame)
 
-  const searchDepth = useAnalysisStore((s) => s.searchDepth)
-
-  // Persistence
   const analysisSidebar = useSessionControllerSelector(selectAnalysisSidebar)
-  const hydrateFromPersistedSettings = useAnalysisStore(
-    (s) => s.hydrateFromPersistedSettings,
-  )
+  const sections = analysisSidebar.sectionState
+  const repoViewMode = analysisSidebar.repoViewMode
+  const fileViewMode = analysisSidebar.fileViewMode
+  const fileSortMode = analysisSidebar.fileSortMode
+  const blameConfig = analysisSidebar.blameConfig
 
-  // Section open/close state
-  const [sections, setSections] = useState<
-    Record<AnalysisSidebarSectionKey, boolean>
-  >(allAnalysisSidebarSectionsOpen)
   const handleSectionChange = useCallback(
     (key: AnalysisSidebarSectionKey, open: boolean) => {
-      setSections((prev) => ({ ...prev, [key]: open }))
+      controller.setAnalysisSidebarSectionOpen(key, open)
     },
-    [],
+    [controller],
   )
 
   const expandAll = useCallback(
-    () => setSections(allAnalysisSidebarSectionsOpen()),
-    [],
+    () => controller.setAllAnalysisSidebarSectionsOpen(true),
+    [controller],
   )
   const collapseAll = useCallback(
-    () =>
-      setSections(
-        Object.fromEntries(
-          ANALYSIS_SIDEBAR_SECTION_KEYS.map((key) => [key, false]),
-        ) as Record<AnalysisSidebarSectionKey, boolean>,
-      ),
-    [],
+    () => controller.setAllAnalysisSidebarSectionsOpen(false),
+    [controller],
   )
 
-  // Repo list view state
-  const [repoViewMode, setRepoViewMode] = useState<"list" | "tree">("tree")
+  const setRepoViewMode = useCallback(
+    (mode: AnalysisSidebarRepoViewMode) => {
+      controller.setAnalysisSidebarRepoViewMode(mode)
+    },
+    [controller],
+  )
 
-  // File list view state
-  const [fileViewMode, setFileViewMode] =
-    useState<AnalysisSidebarFileViewMode>("list")
-  const [fileSortMode, setFileSortMode] =
-    useState<AnalysisSidebarFileSortMode>("lines-desc")
+  const setFileViewMode = useCallback(
+    (mode: AnalysisSidebarFileViewMode) => {
+      controller.setAnalysisSidebarFileViewMode(mode)
+    },
+    [controller],
+  )
+
+  const setFileSortMode = useCallback(
+    (mode: AnalysisSidebarFileSortMode) => {
+      controller.setAnalysisSidebarFileSortMode(mode)
+    },
+    [controller],
+  )
+
   const [openFolders, setOpenFolders] = useState<Set<string>>(new Set())
-
-  // Hydrate from persisted sidebar settings (once, after app settings load)
-  const hydratedRef = useRef(false)
-  const lastPersistedSnapshotRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (hydratedRef.current) return
-    hydratedRef.current = true
-    if (!analysisSidebar) return
-    lastPersistedSnapshotRef.current = serializeSidebarSettings(analysisSidebar)
-    hydrateFromPersistedSettings(analysisSidebar)
-    setSections({
-      ...allAnalysisSidebarSectionsOpen(),
-      ...analysisSidebar.sectionState,
-      repositories: true,
-    })
-    setRepoViewMode(analysisSidebar.repoViewMode)
-    setFileViewMode(analysisSidebar.fileViewMode)
-    setFileSortMode(analysisSidebar.fileSortMode)
-  }, [analysisSidebar, hydrateFromPersistedSettings])
-
-  // Persist sidebar settings on change; the settings persister owns debounce.
-  useEffect(() => {
-    if (!hydratedRef.current) return
-    const snapshot: PersistedAnalysisSidebarSettings = {
-      searchDepth,
-      sectionState: sections,
-      repoViewMode,
-      fileViewMode,
-      fileSortMode,
-      blameConfig: {
-        copyMove: blameConfig.copyMove,
-      },
-    }
-    const snapshotSerialized = serializeSidebarSettings(snapshot)
-    if (snapshotSerialized === lastPersistedSnapshotRef.current) {
-      return
-    }
-    controller.setAnalysisSidebar(snapshot)
-    lastPersistedSnapshotRef.current = snapshotSerialized
-  }, [
-    searchDepth,
-    sections,
-    repoViewMode,
-    fileViewMode,
-    fileSortMode,
-    blameConfig,
-    controller,
-  ])
 
   const configInputResetKey = useMemo(
     () =>
@@ -284,7 +228,6 @@ export function AnalysisSidebar() {
 
   useEffect(() => {
     if (activeView !== "blame") return
-    setSections((prev) => (prev.files ? prev : { ...prev, files: true }))
     if (fileViewMode === "tree") {
       setOpenFolders(new Set(allFolderNames))
     }
@@ -342,7 +285,7 @@ export function AnalysisSidebar() {
           { title: "Open repository search folder" },
           async (directory, scope) => {
             scope.publish(() => {
-              setSections((prev) => ({ ...prev, repositories: true }))
+              controller.setAnalysisSidebarSectionOpen("repositories", true)
             })
             if (analysisContext.kind === "folder") {
               await scope.activateSurface({ kind: "folder", path: directory })
@@ -357,7 +300,7 @@ export function AnalysisSidebar() {
           },
         )
       }),
-    [analysisContext, pickDirectory, clearRepositoryDiscovery],
+    [analysisContext, pickDirectory, clearRepositoryDiscovery, controller],
   )
 
   const handleStart = useCallback(() => {
@@ -404,9 +347,9 @@ export function AnalysisSidebar() {
     const v = Number.isFinite(parsed)
       ? Math.min(4, Math.max(0, Math.trunc(parsed)))
       : 0
-    setBlameConfig({ copyMove: v })
+    controller.setAnalysisSidebarBlameCopyMove(v)
     setCopyMoveDraft(null)
-  }, [copyMoveDraft, setBlameConfig])
+  }, [copyMoveDraft, controller])
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-y-auto p-2 gap-3">

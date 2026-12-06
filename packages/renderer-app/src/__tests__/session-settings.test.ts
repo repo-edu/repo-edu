@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
+  analysisSidebarSectionKeys,
   defaultAppCredentials,
   defaultAppPreferences,
 } from "@repo-edu/domain/settings"
@@ -85,6 +86,143 @@ describe("session settings reducers", () => {
       repoParallelism: 2,
       filesPerRepo: 5,
     })
+  })
+
+  it("merges per-change analysis sidebar events and preserves unchanged references", () => {
+    const initialBlameConfig = defaultAppPreferences.analysisSidebar.blameConfig
+    assert.equal(
+      reducePreferences(defaultAppPreferences, {
+        type: "set-analysis-sidebar-search-depth",
+        depth: 5,
+      }),
+      defaultAppPreferences,
+    )
+    assert.equal(
+      reducePreferences(defaultAppPreferences, {
+        type: "set-analysis-sidebar-search-depth",
+        depth: Number.NaN,
+      }),
+      defaultAppPreferences,
+    )
+    assert.equal(
+      reducePreferences(defaultAppPreferences, {
+        type: "set-analysis-sidebar-section-open",
+        section: "files",
+        open: true,
+      }),
+      defaultAppPreferences,
+    )
+    assert.equal(
+      reducePreferences(defaultAppPreferences, {
+        type: "set-analysis-sidebar-all-sections-open",
+        open: true,
+      }),
+      defaultAppPreferences,
+    )
+    assert.equal(
+      reducePreferences(defaultAppPreferences, {
+        type: "set-analysis-sidebar-repo-view-mode",
+        mode: "tree",
+      }),
+      defaultAppPreferences,
+    )
+    assert.equal(
+      reducePreferences(defaultAppPreferences, {
+        type: "set-analysis-sidebar-file-view-mode",
+        mode: "list",
+      }),
+      defaultAppPreferences,
+    )
+    assert.equal(
+      reducePreferences(defaultAppPreferences, {
+        type: "set-analysis-sidebar-file-sort-mode",
+        mode: "lines-desc",
+      }),
+      defaultAppPreferences,
+    )
+    assert.equal(
+      reducePreferences(defaultAppPreferences, {
+        type: "set-analysis-sidebar-blame-copy-move",
+        copyMove: 1,
+      }),
+      defaultAppPreferences,
+    )
+    assert.equal(
+      reducePreferences(defaultAppPreferences, {
+        type: "set-analysis-sidebar-blame-copy-move",
+        copyMove: Number.POSITIVE_INFINITY,
+      }),
+      defaultAppPreferences,
+    )
+
+    let preferences = reducePreferences(defaultAppPreferences, {
+      type: "set-analysis-sidebar-search-depth",
+      depth: 12.7,
+    })
+    assert.equal(preferences.analysisSidebar.searchDepth, 9)
+    assert.equal(preferences.analysisSidebar.blameConfig, initialBlameConfig)
+
+    preferences = reducePreferences(preferences, {
+      type: "set-analysis-sidebar-section-open",
+      section: "files",
+      open: false,
+    })
+    assert.equal(preferences.analysisSidebar.sectionState.files, false)
+    assert.equal(preferences.analysisSidebar.sectionState.repositories, true)
+    assert.equal(preferences.analysisSidebar.blameConfig, initialBlameConfig)
+
+    preferences = reducePreferences(preferences, {
+      type: "set-analysis-sidebar-all-sections-open",
+      open: false,
+    })
+    assert.deepEqual(
+      preferences.analysisSidebar.sectionState,
+      Object.fromEntries(analysisSidebarSectionKeys.map((key) => [key, false])),
+    )
+    assert.equal(
+      reducePreferences(preferences, {
+        type: "set-analysis-sidebar-all-sections-open",
+        open: false,
+      }),
+      preferences,
+    )
+
+    preferences = reducePreferences(preferences, {
+      type: "set-analysis-sidebar-all-sections-open",
+      open: true,
+    })
+    assert.deepEqual(
+      preferences.analysisSidebar.sectionState,
+      Object.fromEntries(analysisSidebarSectionKeys.map((key) => [key, true])),
+    )
+
+    preferences = reducePreferences(preferences, {
+      type: "set-analysis-sidebar-repo-view-mode",
+      mode: "list",
+    })
+    preferences = reducePreferences(preferences, {
+      type: "set-analysis-sidebar-file-view-mode",
+      mode: "tree",
+    })
+    preferences = reducePreferences(preferences, {
+      type: "set-analysis-sidebar-file-sort-mode",
+      mode: "alpha",
+    })
+    assert.equal(preferences.analysisSidebar.repoViewMode, "list")
+    assert.equal(preferences.analysisSidebar.fileViewMode, "tree")
+    assert.equal(preferences.analysisSidebar.fileSortMode, "alpha")
+    assert.equal(preferences.analysisSidebar.blameConfig, initialBlameConfig)
+
+    preferences = reducePreferences(preferences, {
+      type: "set-analysis-sidebar-blame-copy-move",
+      copyMove: 4.9,
+    })
+    assert.deepEqual(preferences.analysisSidebar.blameConfig, { copyMove: 4 })
+    preferences = reducePreferences(preferences, {
+      type: "set-analysis-sidebar-blame-copy-move",
+      copyMove: -3,
+    })
+    assert.deepEqual(preferences.analysisSidebar.blameConfig, { copyMove: 0 })
   })
 
   it("derives credential cleanup identity and clears matching active ids", () => {

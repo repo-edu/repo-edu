@@ -1,5 +1,9 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
+import {
+  defaultAppCredentials,
+  defaultAppPreferences,
+} from "@repo-edu/domain/settings"
 import { savingSyncStatus } from "../persistence/create-persister.js"
 import { selectSettingsSyncState } from "../session/selectors.js"
 import {
@@ -248,5 +252,68 @@ describe("session reducer", () => {
     })
     assert.equal(state.settings.credentialsSyncStatus.state, "idle")
     assert.equal(state.settings.preferencesSyncStatus.state, "idle")
+  })
+
+  it("opens repositories on bootstrap-seed without cloning when already open", () => {
+    const loading = sessionReducer(createInitialSessionSnapshot(), {
+      type: "bootstrap-start",
+      attempt: 1,
+    })
+    const openPreferences = {
+      ...defaultAppPreferences,
+      analysisSidebar: {
+        ...defaultAppPreferences.analysisSidebar,
+        sectionState: {
+          ...defaultAppPreferences.analysisSidebar.sectionState,
+          repositories: true,
+          files: false,
+        },
+      },
+    }
+    const cleanSeeded = sessionReducer(loading, {
+      type: "bootstrap-seed",
+      attempt: 1,
+      credentials: defaultAppCredentials,
+      preferences: openPreferences,
+    })
+    assert.equal(
+      cleanSeeded.settings.preferences.analysisSidebar,
+      openPreferences.analysisSidebar,
+    )
+
+    const closedPreferences = {
+      ...defaultAppPreferences,
+      analysisSidebar: {
+        ...defaultAppPreferences.analysisSidebar,
+        sectionState: {
+          ...defaultAppPreferences.analysisSidebar.sectionState,
+          repositories: false,
+          files: false,
+        },
+      },
+    }
+    const reopenedSeeded = sessionReducer(loading, {
+      type: "bootstrap-seed",
+      attempt: 1,
+      credentials: defaultAppCredentials,
+      preferences: closedPreferences,
+    })
+    assert.equal(
+      reopenedSeeded.settings.preferences.analysisSidebar.sectionState
+        .repositories,
+      true,
+    )
+    assert.equal(
+      reopenedSeeded.settings.preferences.analysisSidebar.sectionState.files,
+      false,
+    )
+    assert.equal(
+      reopenedSeeded.settings.preferences.analysisSidebar.blameConfig,
+      closedPreferences.analysisSidebar.blameConfig,
+    )
+    assert.equal(
+      closedPreferences.analysisSidebar.sectionState.repositories,
+      false,
+    )
   })
 })

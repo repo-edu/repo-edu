@@ -212,6 +212,16 @@ export function sessionReducer(
             ...event.preferences,
             activeSurface: state.settings.preferences.activeSurface,
             activeTab: state.settings.preferences.activeTab,
+            analysisSidebar: event.preferences.analysisSidebar.sectionState
+              .repositories
+              ? event.preferences.analysisSidebar
+              : {
+                  ...event.preferences.analysisSidebar,
+                  sectionState: {
+                    ...event.preferences.analysisSidebar.sectionState,
+                    repositories: true,
+                  },
+                },
           },
         },
       }

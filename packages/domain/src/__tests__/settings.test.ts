@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { submissionSurfaceStateKey } from "../active-surface.js"
 import {
+  analysisSidebarSectionKeys,
   composeAppSettings,
   defaultAppCredentials,
   defaultAppPreferences,
@@ -10,6 +11,7 @@ import {
   normalizeRecentSubmissionFolders,
   type PersistedAppCredentials,
   type PersistedAppPreferences,
+  persistedAnalysisSidebarSettingsSchema,
   persistedAppCredentialsKind,
   persistedAppPreferencesKind,
   persistedAppPreferencesSchema,
@@ -48,6 +50,70 @@ describe("settings defaults", () => {
         lastOpenedAt: null,
       }),
       defaultAppPreferences,
+    )
+  })
+
+  it("fills domain defaults for analysisSidebar and rejects null or unknown section keys", () => {
+    const expectedSectionState = Object.fromEntries(
+      analysisSidebarSectionKeys.map((key) => [key, true]),
+    )
+    assert.deepEqual(defaultAppPreferences.analysisSidebar, {
+      searchDepth: 5,
+      sectionState: expectedSectionState,
+      repoViewMode: "tree",
+      fileViewMode: "list",
+      fileSortMode: "lines-desc",
+      blameConfig: { copyMove: 1 },
+    })
+
+    assert.deepEqual(
+      persistedAnalysisSidebarSettingsSchema.parse({}),
+      defaultAppPreferences.analysisSidebar,
+    )
+    assert.deepEqual(
+      persistedAnalysisSidebarSettingsSchema.parse({
+        sectionState: { files: false },
+        blameConfig: {},
+      }),
+      {
+        ...defaultAppPreferences.analysisSidebar,
+        sectionState: {
+          ...expectedSectionState,
+          files: false,
+        },
+        blameConfig: { copyMove: 1 },
+      },
+    )
+
+    const first = persistedAnalysisSidebarSettingsSchema.parse(undefined)
+    const second = persistedAnalysisSidebarSettingsSchema.parse(undefined)
+    assert.notEqual(first, second)
+    assert.notEqual(first.sectionState, second.sectionState)
+    assert.notEqual(first.blameConfig, second.blameConfig)
+
+    assert.equal(
+      persistedAppPreferencesSchema.safeParse({
+        ...defaultAppPreferences,
+        analysisSidebar: null,
+      }).success,
+      false,
+    )
+    assert.equal(
+      persistedAnalysisSidebarSettingsSchema.safeParse({
+        sectionState: { unknownSection: true },
+      }).success,
+      false,
+    )
+    assert.equal(
+      persistedAnalysisSidebarSettingsSchema.safeParse({ searchDepth: 0 })
+        .success,
+      false,
+    )
+    assert.equal(
+      persistedAnalysisSidebarSettingsSchema.safeParse({
+        blameConfig: { copyMove: 5 },
+      }).success,
+      false,
     )
   })
 })

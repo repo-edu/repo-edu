@@ -21,7 +21,11 @@ import {
   useAnalysisSelection,
 } from "../../../analysis/analysis-contexts.js"
 import { useAnalysisContext } from "../../../hooks/use-analysis-context.js"
-import { useAnalysisStore } from "../../../stores/analysis-store.js"
+import { selectAnalysisSidebarSearchDepth } from "../../../session/selectors.js"
+import {
+  useSessionController,
+  useSessionControllerSelector,
+} from "../../../session/session-controller-context.js"
 import {
   RepoFolderNode,
   RepoLeafButton,
@@ -46,8 +50,10 @@ export function RepositoriesToolbar({
   repoViewMode,
   setRepoViewMode,
 }: RepositoriesToolbarProps) {
-  const searchDepth = useAnalysisStore((s) => s.searchDepth)
-  const setSearchDepth = useAnalysisStore((s) => s.setSearchDepth)
+  const controller = useSessionController()
+  const searchDepth = useSessionControllerSelector(
+    selectAnalysisSidebarSearchDepth,
+  )
   const { discoveredRepos } = useAnalysisDiscovery()
 
   const [depthDraft, setDepthDraft] = useState<string | null>(null)
@@ -57,9 +63,9 @@ export function RepositoriesToolbar({
     const v = Number.isFinite(parsed)
       ? Math.min(9, Math.max(1, Math.trunc(parsed)))
       : 1
-    setSearchDepth(v)
+    controller.setAnalysisSidebarSearchDepth(v)
     setDepthDraft(null)
-  }, [depthDraft, setSearchDepth])
+  }, [depthDraft, controller])
 
   return (
     <>

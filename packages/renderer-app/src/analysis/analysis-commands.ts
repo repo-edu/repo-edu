@@ -2,6 +2,8 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useCallback, useMemo } from "react"
 import { useWorkflowClient } from "../contexts/workflow-client.js"
 import { analysisSourceKeyFromSurface } from "../session/analysis-source-key.js"
+import { selectAnalysisSidebarSearchDepth } from "../session/selectors.js"
+import { useSessionControllerSelector } from "../session/session-controller-context.js"
 import {
   bindSessionStart,
   type SessionStart,
@@ -34,7 +36,9 @@ export function useAnalysisCommands({
 }) {
   const client = useWorkflowClient()
   const queryClient = useQueryClient()
-  const searchDepth = useAnalysisStore((state) => state.searchDepth)
+  const searchDepth = useSessionControllerSelector(
+    selectAnalysisSidebarSearchDepth,
+  )
   const setSelectedRepoPath = useAnalysisStore(
     (state) => state.setSelectedRepoPath,
   )

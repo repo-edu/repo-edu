@@ -69,7 +69,7 @@ describe("analysis runner lifetime in React", () => {
     })
     assert.equal(read().result, null)
     await React.act(async () => {
-      useAnalysisStore.getState().setBlameConfig({ copyMove: 4 })
+      controller.setAnalysisSidebarBlameCopyMove(4)
       await flushQueries()
     })
     await React.act(async () => {
@@ -672,7 +672,7 @@ describe("analysis runner lifetime in React", () => {
     })
     assert.equal(container.textContent, "No blame data for this file.")
     await React.act(async () => {
-      useAnalysisStore.getState().setBlameConfig({ copyMove: 3 })
+      controller.setAnalysisSidebarBlameCopyMove(3)
       await flushQueries()
     })
     await React.act(async () => {
@@ -714,5 +714,34 @@ describe("analysis runner lifetime in React", () => {
     assert.equal(analysisCalls, repos.length)
     assert.equal(blameConfigs.length, 2)
     assert.deepEqual(read().blameResult, makeBlameResult())
+  })
+
+  it("reads searchDepth from session preferences without mounting the sidebar", {
+    timeout: 3000,
+  }, async (t) => {
+    const depths: (number | undefined)[] = []
+    const { controller, read } = await mountCoordinator(
+      t,
+      async () => makeBaseResult(),
+      undefined,
+      {
+        sidebar: false,
+        startDiscovery: false,
+        discover: async (_signal, input) => {
+          depths.push(input.maxDepth)
+          return { repos: [] }
+        },
+      },
+    )
+    await React.act(async () => {
+      controller.setAnalysisSidebarSearchDepth(7)
+      await flushQueries()
+    })
+    await React.act(async () => {
+      read().runRepoDiscovery("/repos")
+      await controller.waitForIdle()
+      await flushQueries()
+    })
+    assert.deepEqual(depths, [7])
   })
 })

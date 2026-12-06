@@ -1,12 +1,12 @@
 import assert from "node:assert/strict"
-import { beforeEach, describe, it } from "node:test"
+import { describe, it } from "node:test"
 import { MAX_ANALYSIS_WORKFLOW_CONCURRENCY } from "@repo-edu/domain/analysis"
+import { defaultAppPreferences } from "@repo-edu/domain/settings"
 import {
   type PersistedCourse,
   resolveAnalysisConfig,
 } from "@repo-edu/domain/types"
 import { buildEffectiveBlameWorkflowConfig } from "../analysis/analysis-workflow-inputs.js"
-import { useAnalysisStore } from "../stores/analysis-store.js"
 
 function makeCourse(
   inputs: PersistedCourse["analysisInputs"],
@@ -43,14 +43,7 @@ function makeCourse(
 }
 
 describe("analysis workflow inputs", () => {
-  beforeEach(() => {
-    useAnalysisStore.getState().reset()
-  })
-
   it("builds blame workflow config from course inputs and blame fields", () => {
-    const store = useAnalysisStore.getState()
-    store.setBlameConfig({ copyMove: 3 })
-
     const course = makeCourse({
       subfolder: "src",
       extensions: ["ts", "tsx"],
@@ -63,7 +56,7 @@ describe("analysis workflow inputs", () => {
 
     const merged = buildEffectiveBlameWorkflowConfig(
       resolveAnalysisConfig(course, ["py"], 4),
-      useAnalysisStore.getState().blameConfig,
+      { copyMove: 3 },
       4,
     )
     assert.equal(merged.subfolder, "src")
@@ -80,7 +73,7 @@ describe("analysis workflow inputs", () => {
   it("caps blame workflow concurrency at the workflow schema limit", () => {
     const merged = buildEffectiveBlameWorkflowConfig(
       resolveAnalysisConfig(makeCourse({}), ["ts"], 1),
-      useAnalysisStore.getState().blameConfig,
+      defaultAppPreferences.analysisSidebar.blameConfig,
       MAX_ANALYSIS_WORKFLOW_CONCURRENCY * 8,
     )
 

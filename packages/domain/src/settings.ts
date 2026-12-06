@@ -52,16 +52,52 @@ export const appAppearanceSchema = z
   })
   .strict()
 
-export const persistedBlameConfigSchema = z
+export const analysisSidebarSectionKeys = [
+  "repositories",
+  "files",
+  "fileSelection",
+  "dateRange",
+  "blame",
+  "options",
+  "exclusions",
+] as const
+export type AnalysisSidebarSectionKey =
+  (typeof analysisSidebarSectionKeys)[number]
+
+const defaultAnalysisSidebarSectionState = {
+  repositories: true,
+  files: true,
+  fileSelection: true,
+  dateRange: true,
+  blame: true,
+  options: true,
+  exclusions: true,
+} as const satisfies Record<AnalysisSidebarSectionKey, boolean>
+
+export const analysisSidebarSectionStateSchema = z
   .object({
-    copyMove: z.number().int().min(0).max(4).optional(),
+    repositories: z.boolean().default(true),
+    files: z.boolean().default(true),
+    fileSelection: z.boolean().default(true),
+    dateRange: z.boolean().default(true),
+    blame: z.boolean().default(true),
+    options: z.boolean().default(true),
+    exclusions: z.boolean().default(true),
   })
   .strict()
+  .default(() => ({ ...defaultAnalysisSidebarSectionState }))
+
+export const persistedBlameConfigSchema = z
+  .object({
+    copyMove: z.number().int().min(0).max(4).default(1),
+  })
+  .strict()
+  .default(() => ({ copyMove: 1 }))
 
 export const persistedAnalysisSidebarSettingsSchema = z
   .object({
-    searchDepth: z.number().int().min(1).max(9),
-    sectionState: z.record(z.string(), z.boolean()),
+    searchDepth: z.number().int().min(1).max(9).default(5),
+    sectionState: analysisSidebarSectionStateSchema,
     repoViewMode: z.enum(["list", "tree"]).default("tree"),
     fileViewMode: z.enum(["list", "tree"]).default("list"),
     fileSortMode: z
@@ -70,6 +106,14 @@ export const persistedAnalysisSidebarSettingsSchema = z
     blameConfig: persistedBlameConfigSchema,
   })
   .strict()
+  .default(() => ({
+    searchDepth: 5,
+    sectionState: { ...defaultAnalysisSidebarSectionState },
+    repoViewMode: "tree" as const,
+    fileViewMode: "list" as const,
+    fileSortMode: "lines-desc" as const,
+    blameConfig: { copyMove: 1 },
+  }))
 
 export const persistedAnalysisConcurrencySchema = z
   .object({
@@ -177,9 +221,7 @@ const persistedAppPreferencesFields = {
   analysisSidebarSize: z.number().nullable().default(null),
   analysisDetailListSize: z.number().nullable().default(null),
   examinationSubmissionSidebarSize: z.number().nullable().default(null),
-  analysisSidebar: persistedAnalysisSidebarSettingsSchema
-    .nullable()
-    .default(null),
+  analysisSidebar: persistedAnalysisSidebarSettingsSchema,
   defaultExtensions: extensionsSchema().default([...DEFAULT_EXTENSIONS]),
   analysisConcurrency: persistedAnalysisConcurrencySchema,
 } as const
@@ -231,9 +273,19 @@ export type ThemePreference = AppAppearance["theme"]
 export type WindowChromeMode = AppAppearance["windowChrome"]
 export type DateFormatPreference = AppAppearance["dateFormat"]
 export type TimeFormatPreference = AppAppearance["timeFormat"]
+export type AnalysisSidebarSectionState = z.infer<
+  typeof analysisSidebarSectionStateSchema
+>
+export type PersistedBlameConfig = z.infer<typeof persistedBlameConfigSchema>
 export type PersistedAnalysisSidebarSettings = z.infer<
   typeof persistedAnalysisSidebarSettingsSchema
 >
+export type AnalysisSidebarRepoViewMode =
+  PersistedAnalysisSidebarSettings["repoViewMode"]
+export type AnalysisSidebarFileViewMode =
+  PersistedAnalysisSidebarSettings["fileViewMode"]
+export type AnalysisSidebarFileSortMode =
+  PersistedAnalysisSidebarSettings["fileSortMode"]
 export type PersistedAnalysisConcurrency = z.infer<
   typeof persistedAnalysisConcurrencySchema
 >
@@ -298,6 +350,10 @@ const _examinationProviderGuard: AssertEqual<
   keyof ExaminationModelsByProvider,
   LlmProviderKind
 > = true
+const _analysisSidebarSectionGuard: AssertEqual<
+  keyof AnalysisSidebarSectionState,
+  AnalysisSidebarSectionKey
+> = true
 const _settingsFieldGuard: AssertEqual<
   keyof PersistedAppSettings,
   | "kind"
@@ -307,6 +363,7 @@ const _settingsFieldGuard: AssertEqual<
 void _scopeDisjointGuard
 void _sectionDisjointGuard
 void _examinationProviderGuard
+void _analysisSidebarSectionGuard
 void _settingsFieldGuard
 
 export const defaultAppCredentials: PersistedAppCredentials = {
@@ -341,7 +398,14 @@ export const defaultAppPreferences: PersistedAppPreferences = {
   analysisSidebarSize: null,
   analysisDetailListSize: null,
   examinationSubmissionSidebarSize: null,
-  analysisSidebar: null,
+  analysisSidebar: {
+    searchDepth: 5,
+    sectionState: { ...defaultAnalysisSidebarSectionState },
+    repoViewMode: "tree",
+    fileViewMode: "list",
+    fileSortMode: "lines-desc",
+    blameConfig: { copyMove: 1 },
+  },
   defaultExtensions: [...DEFAULT_EXTENSIONS],
   analysisConcurrency: {
     repoParallelism: 3,

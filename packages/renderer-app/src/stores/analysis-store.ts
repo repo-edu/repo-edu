@@ -1,8 +1,4 @@
-import type { AnalysisBlameConfig } from "@repo-edu/domain/analysis"
-import type { PersistedAnalysisSidebarSettings } from "@repo-edu/domain/settings"
 import { create } from "zustand"
-
-const DEFAULT_BLAME_COPY_MOVE = 1
 
 export type AnalysisActiveMetric =
   | "commits"
@@ -28,8 +24,6 @@ type DiscoveredRepoPath = {
 export type AnalysisState = {
   selectedRepoPaths: Map<string, string>
   pendingRepoDiscoveryRequestsByScope: Map<string, AnalysisDiscoveryRequest>
-  searchDepth: number
-  blameConfig: AnalysisBlameConfig
 
   activeBlameFiles: Map<string, string>
   focusedFilePaths: Map<string, string>
@@ -64,8 +58,6 @@ export type AnalysisActions = {
     scopeKey: string,
     request: AnalysisDiscoveryRequest | null,
   ) => void
-  setSearchDepth: (depth: number) => void
-  setBlameConfig: (patch: Partial<AnalysisBlameConfig>) => void
 
   openFileForBlame: (scopeKey: string, path: string) => void
   setFocusedFilePath: (scopeKey: string, path: string | null) => void
@@ -100,9 +92,6 @@ export type AnalysisActions = {
   setShowRosterMatch: (show: boolean) => void
   setShowAge: (show: boolean) => void
 
-  hydrateFromPersistedSettings: (
-    settings: PersistedAnalysisSidebarSettings,
-  ) => void
   reset: () => void
 }
 
@@ -110,10 +99,6 @@ function createInitialAnalysisState(): AnalysisState {
   return {
     selectedRepoPaths: new Map(),
     pendingRepoDiscoveryRequestsByScope: new Map(),
-    searchDepth: 5,
-    blameConfig: {
-      copyMove: DEFAULT_BLAME_COPY_MOVE,
-    },
     activeBlameFiles: new Map(),
     focusedFilePaths: new Map(),
     blameShowMetadata: true,
@@ -258,11 +243,6 @@ export const useAnalysisStore = create<AnalysisState & AnalysisActions>(
           request,
         ),
       })),
-    setSearchDepth: (searchDepth) => set({ searchDepth }),
-    setBlameConfig: (patch) =>
-      set((state) => ({
-        blameConfig: { ...state.blameConfig, ...patch },
-      })),
 
     openFileForBlame: (scopeKey, path) =>
       set((state) => ({
@@ -378,14 +358,6 @@ export const useAnalysisStore = create<AnalysisState & AnalysisActions>(
     setShowEmail: (showEmail) => set({ showEmail }),
     setShowRosterMatch: (showRosterMatch) => set({ showRosterMatch }),
     setShowAge: (showAge) => set({ showAge }),
-
-    hydrateFromPersistedSettings: (settings) =>
-      set({
-        searchDepth: settings.searchDepth,
-        blameConfig: {
-          copyMove: settings.blameConfig.copyMove ?? DEFAULT_BLAME_COPY_MOVE,
-        },
-      }),
 
     reset: () => set(createInitialAnalysisState()),
   }),

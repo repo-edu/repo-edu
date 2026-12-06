@@ -85,6 +85,17 @@ function RepositoryAnalysisTabContent() {
     }
   }, [blameSkip, canShowExamination, activeView, setActiveView])
 
+  const handleActiveViewChange = useCallback(
+    (value: string) => {
+      const view = value as AnalysisView
+      setActiveView(view)
+      if (view === "blame") {
+        controller.setAnalysisSidebarSectionOpen("files", true)
+      }
+    },
+    [controller, setActiveView],
+  )
+
   const handleLayoutChanged = useCallback(() => {
     const panel = sidebarPanelRef.current
     if (!panel) return
@@ -118,7 +129,7 @@ function RepositoryAnalysisTabContent() {
       <ResizablePanel className="min-w-0">
         <Tabs
           value={activeView}
-          onValueChange={(v) => setActiveView(v as AnalysisView)}
+          onValueChange={handleActiveViewChange}
           className="flex h-full min-h-0 flex-col"
         >
           <div className="flex items-center border-b px-3">

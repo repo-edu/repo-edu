@@ -7,12 +7,17 @@ import {
 } from "@repo-edu/domain/active-surface"
 import type { LlmProviderKind } from "@repo-edu/domain/connection"
 import {
+  type AnalysisSidebarFileSortMode,
+  type AnalysisSidebarFileViewMode,
+  type AnalysisSidebarRepoViewMode,
+  type AnalysisSidebarSectionKey,
+  type AnalysisSidebarSectionState,
+  analysisSidebarSectionKeys,
   type DateFormatPreference,
   type ExaminationModelsByProvider,
   normalizeRecentAnalysisFolders,
   normalizeRecentSubmissionFolders,
   type PersistedAnalysisConcurrency,
-  type PersistedAnalysisSidebarSettings,
   type PersistedAppPreferences,
   pruneSubmissionStateForRecents,
   type SubmissionSurfaceState,
@@ -65,10 +70,26 @@ export type PreferenceEvent =
   | { type: "set-analysis-sidebar-size"; size: number }
   | { type: "set-analysis-detail-list-size"; size: number }
   | { type: "set-examination-submission-sidebar-size"; size: number }
+  | { type: "set-analysis-sidebar-search-depth"; depth: number }
   | {
-      type: "set-analysis-sidebar"
-      sidebar: PersistedAnalysisSidebarSettings | null
+      type: "set-analysis-sidebar-section-open"
+      section: AnalysisSidebarSectionKey
+      open: boolean
     }
+  | { type: "set-analysis-sidebar-all-sections-open"; open: boolean }
+  | {
+      type: "set-analysis-sidebar-repo-view-mode"
+      mode: AnalysisSidebarRepoViewMode
+    }
+  | {
+      type: "set-analysis-sidebar-file-view-mode"
+      mode: AnalysisSidebarFileViewMode
+    }
+  | {
+      type: "set-analysis-sidebar-file-sort-mode"
+      mode: AnalysisSidebarFileSortMode
+    }
+  | { type: "set-analysis-sidebar-blame-copy-move"; copyMove: number }
   | {
       type: "set-analysis-concurrency"
       concurrency: PersistedAnalysisConcurrency
@@ -287,8 +308,96 @@ export function reducePreferences(
       return { ...preferences, analysisDetailListSize: event.size }
     case "set-examination-submission-sidebar-size":
       return { ...preferences, examinationSubmissionSidebarSize: event.size }
-    case "set-analysis-sidebar":
-      return { ...preferences, analysisSidebar: event.sidebar }
+    case "set-analysis-sidebar-search-depth": {
+      if (!Number.isFinite(event.depth)) return preferences
+      const searchDepth = Math.min(9, Math.max(1, Math.trunc(event.depth)))
+      if (preferences.analysisSidebar.searchDepth === searchDepth)
+        return preferences
+      return {
+        ...preferences,
+        analysisSidebar: {
+          ...preferences.analysisSidebar,
+          searchDepth,
+        },
+      }
+    }
+    case "set-analysis-sidebar-section-open": {
+      if (
+        preferences.analysisSidebar.sectionState[event.section] === event.open
+      )
+        return preferences
+      return {
+        ...preferences,
+        analysisSidebar: {
+          ...preferences.analysisSidebar,
+          sectionState: {
+            ...preferences.analysisSidebar.sectionState,
+            [event.section]: event.open,
+          },
+        },
+      }
+    }
+    case "set-analysis-sidebar-all-sections-open": {
+      if (
+        analysisSidebarSectionKeys.every(
+          (key) => preferences.analysisSidebar.sectionState[key] === event.open,
+        )
+      )
+        return preferences
+      const sectionState = Object.fromEntries(
+        analysisSidebarSectionKeys.map((key) => [key, event.open]),
+      ) as AnalysisSidebarSectionState
+      return {
+        ...preferences,
+        analysisSidebar: {
+          ...preferences.analysisSidebar,
+          sectionState,
+        },
+      }
+    }
+    case "set-analysis-sidebar-repo-view-mode":
+      if (preferences.analysisSidebar.repoViewMode === event.mode)
+        return preferences
+      return {
+        ...preferences,
+        analysisSidebar: {
+          ...preferences.analysisSidebar,
+          repoViewMode: event.mode,
+        },
+      }
+    case "set-analysis-sidebar-file-view-mode":
+      if (preferences.analysisSidebar.fileViewMode === event.mode)
+        return preferences
+      return {
+        ...preferences,
+        analysisSidebar: {
+          ...preferences.analysisSidebar,
+          fileViewMode: event.mode,
+        },
+      }
+    case "set-analysis-sidebar-file-sort-mode":
+      if (preferences.analysisSidebar.fileSortMode === event.mode)
+        return preferences
+      return {
+        ...preferences,
+        analysisSidebar: {
+          ...preferences.analysisSidebar,
+          fileSortMode: event.mode,
+        },
+      }
+    case "set-analysis-sidebar-blame-copy-move": {
+      if (!Number.isFinite(event.copyMove)) return preferences
+      const copyMove = Math.min(4, Math.max(0, Math.trunc(event.copyMove)))
+      if (preferences.analysisSidebar.blameConfig.copyMove === copyMove)
+        return preferences
+      return {
+        ...preferences,
+        analysisSidebar: {
+          ...preferences.analysisSidebar,
+          blameConfig: { copyMove },
+        },
+      }
+    }
     case "set-analysis-concurrency":
       return { ...preferences, analysisConcurrency: event.concurrency }
   }

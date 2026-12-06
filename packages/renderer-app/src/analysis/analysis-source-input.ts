@@ -13,10 +13,10 @@ import { useAnalysisContext } from "../hooks/use-analysis-context.js"
 import { analysisSourceKeyFromSurface } from "../session/analysis-source-key.js"
 import {
   selectAnalysisConcurrency,
+  selectAnalysisSidebarBlameConfig,
   selectDefaultExtensions,
 } from "../session/selectors.js"
 import { useSessionControllerSelector } from "../session/session-controller-context.js"
-import { useAnalysisStore } from "../stores/analysis-store.js"
 import {
   type AnalysisSourceKeyParts,
   analysisSourceKeyParts,
@@ -53,7 +53,9 @@ export function useAnalysisSourceInput(): AnalysisSourceState {
     selectDefaultExtensions,
   )
   const concurrency = useSessionControllerSelector(selectAnalysisConcurrency)
-  const blameConfig = useAnalysisStore((state) => state.blameConfig)
+  const blameConfig = useSessionControllerSelector(
+    selectAnalysisSidebarBlameConfig,
+  )
 
   const config =
     analysisContext.kind === "none"

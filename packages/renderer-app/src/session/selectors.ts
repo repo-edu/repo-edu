@@ -106,6 +106,12 @@ export const selectAnalysisConcurrency = (
 ) => snapshot.settings.preferences.analysisConcurrency
 export const selectAnalysisSidebar = (snapshot: SessionControllerSnapshot) =>
   snapshot.settings.preferences.analysisSidebar
+export const selectAnalysisSidebarSearchDepth = (
+  snapshot: SessionControllerSnapshot,
+) => snapshot.settings.preferences.analysisSidebar.searchDepth
+export const selectAnalysisSidebarBlameConfig = (
+  snapshot: SessionControllerSnapshot,
+) => snapshot.settings.preferences.analysisSidebar.blameConfig
 export const selectFolderViewAnalysisInputs = (
   snapshot: SessionControllerSnapshot,
 ) => snapshot.settings.preferences.folderViewAnalysisInputs

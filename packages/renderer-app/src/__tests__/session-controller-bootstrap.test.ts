@@ -1,7 +1,10 @@
 import assert from "node:assert/strict"
 import { beforeEach, describe, it } from "node:test"
 import type { WorkflowResult } from "@repo-edu/application-contract"
-import type { PersistedAppPreferences } from "@repo-edu/domain/settings"
+import {
+  defaultAppPreferences,
+  type PersistedAppPreferences,
+} from "@repo-edu/domain/settings"
 import type { PersistedCourse } from "@repo-edu/domain/types"
 import { useCourseStore } from "../stores/course-store.js"
 import { useToastStore } from "../stores/toast-store.js"
@@ -487,5 +490,78 @@ describe("SessionController bootstrap", () => {
     assert.equal(settingsLoadAttempts, 2)
 
     controller.dispose()
+  })
+
+  it("keeps clean bootstrap free of preference saves and opens closed repositories section", async () => {
+    const cleanSaves: PersistedAppPreferences[] = []
+    const cleanController = startController({
+      workflowClient: workflowClient(async (workflowId, input) => {
+        if (workflowId === "course.list") return []
+        if (workflowId === "settings.loadApp") return makeSettings()
+        if (workflowId === "settings.savePreferences") {
+          cleanSaves.push(input as PersistedAppPreferences)
+          return undefined
+        }
+        throw new Error(`Unexpected workflow ${workflowId}`)
+      }),
+    })
+    try {
+      await waitForSnapshot(
+        cleanController,
+        (snapshot) => snapshot.bootstrap.status === "ready",
+      )
+      await cleanController.waitForIdle()
+      assert.equal(cleanSaves.length, 0)
+    } finally {
+      cleanController.dispose()
+    }
+
+    const reopenedSaves: PersistedAppPreferences[] = []
+    const closedController = startController({
+      workflowClient: workflowClient(async (workflowId, input) => {
+        if (workflowId === "course.list") return []
+        if (workflowId === "settings.loadApp") {
+          return makeSettings({
+            analysisSidebar: {
+              ...defaultAppPreferences.analysisSidebar,
+              sectionState: {
+                ...defaultAppPreferences.analysisSidebar.sectionState,
+                repositories: false,
+                files: false,
+              },
+            },
+          })
+        }
+        if (workflowId === "settings.savePreferences") {
+          reopenedSaves.push(input as PersistedAppPreferences)
+          return undefined
+        }
+        throw new Error(`Unexpected workflow ${workflowId}`)
+      }),
+    })
+    try {
+      await waitForSnapshot(
+        closedController,
+        (snapshot) => snapshot.bootstrap.status === "ready",
+      )
+      await closedController.waitForIdle()
+      assert.equal(
+        closedController.getSnapshot().settings.preferences.analysisSidebar
+          .sectionState.repositories,
+        true,
+      )
+      assert.equal(
+        closedController.getSnapshot().settings.preferences.analysisSidebar
+          .sectionState.files,
+        false,
+      )
+      assert.equal(reopenedSaves.length, 1)
+      assert.equal(
+        reopenedSaves[0]?.analysisSidebar.sectionState.repositories,
+        true,
+      )
+    } finally {
+      closedController.dispose()
+    }
   })
 })

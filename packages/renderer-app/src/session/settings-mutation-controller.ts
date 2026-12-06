@@ -6,9 +6,12 @@ import type {
   PersistedLmsConnection,
 } from "@repo-edu/domain/connection"
 import type {
+  AnalysisSidebarFileSortMode,
+  AnalysisSidebarFileViewMode,
+  AnalysisSidebarRepoViewMode,
+  AnalysisSidebarSectionKey,
   DateFormatPreference,
   PersistedAnalysisConcurrency,
-  PersistedAnalysisSidebarSettings,
   SubmissionSurfaceState,
   SyntaxThemeId,
   ThemePreference,
@@ -93,8 +96,39 @@ export abstract class SettingsMutationController extends CourseMutationControlle
   setExaminationSubmissionSidebarSize(size: number): void {
     this.preference({ type: "set-examination-submission-sidebar-size", size })
   }
-  setAnalysisSidebar(sidebar: PersistedAnalysisSidebarSettings | null): void {
-    this.preference({ type: "set-analysis-sidebar", sidebar })
+  setAnalysisSidebarSearchDepth(depth: number): void {
+    this.preference({ type: "set-analysis-sidebar-search-depth", depth })
+  }
+  setAnalysisSidebarSectionOpen(
+    section: AnalysisSidebarSectionKey,
+    open: boolean,
+  ): void {
+    this.preference({
+      type: "set-analysis-sidebar-section-open",
+      section,
+      open,
+    })
+  }
+  setAllAnalysisSidebarSectionsOpen(open: boolean): void {
+    this.preference({
+      type: "set-analysis-sidebar-all-sections-open",
+      open,
+    })
+  }
+  setAnalysisSidebarRepoViewMode(mode: AnalysisSidebarRepoViewMode): void {
+    this.preference({ type: "set-analysis-sidebar-repo-view-mode", mode })
+  }
+  setAnalysisSidebarFileViewMode(mode: AnalysisSidebarFileViewMode): void {
+    this.preference({ type: "set-analysis-sidebar-file-view-mode", mode })
+  }
+  setAnalysisSidebarFileSortMode(mode: AnalysisSidebarFileSortMode): void {
+    this.preference({ type: "set-analysis-sidebar-file-sort-mode", mode })
+  }
+  setAnalysisSidebarBlameCopyMove(copyMove: number): void {
+    this.preference({
+      type: "set-analysis-sidebar-blame-copy-move",
+      copyMove,
+    })
   }
   setAnalysisConcurrency(concurrency: PersistedAnalysisConcurrency): void {
     this.preference({ type: "set-analysis-concurrency", concurrency })

@@ -29,24 +29,6 @@ describe("analysis view state", () => {
     assert.equal(selectActiveBlameFileForScope(state, "analysis-b"), null)
   })
 
-  it("hydrates only persisted sidebar settings", () => {
-    const store = useAnalysisStore.getState()
-    store.setSelectedRepoPath("source-a", "/repo")
-    store.hydrateFromPersistedSettings({
-      searchDepth: 8,
-      sectionState: {},
-      repoViewMode: "list",
-      fileViewMode: "tree",
-      fileSortMode: "alpha",
-      blameConfig: { copyMove: 4 },
-    })
-
-    const state = useAnalysisStore.getState()
-    assert.equal(selectSelectedRepoPathForScope(state, "source-a"), "/repo")
-    assert.equal(state.searchDepth, 8)
-    assert.equal(state.blameConfig.copyMove, 4)
-  })
-
   it("scopes selected repositories by analysis source", () => {
     const store = useAnalysisStore.getState()
     store.setSelectedRepoPath("course-a", "/repo-a")

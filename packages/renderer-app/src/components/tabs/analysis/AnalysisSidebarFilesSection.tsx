@@ -1,3 +1,4 @@
+import type { AnalysisSidebarSectionKey } from "@repo-edu/domain/settings"
 import type { AnalysisInputs } from "@repo-edu/domain/types"
 import {
   Button,
@@ -18,10 +19,7 @@ import {
   List,
 } from "@repo-edu/ui/components/icons"
 import type { AnalysisView } from "../../../stores/analysis-store.js"
-import {
-  type AnalysisSidebarSectionKey,
-  CollapsibleSection,
-} from "./AnalysisSidebarSection.js"
+import { CollapsibleSection } from "./AnalysisSidebarSection.js"
 import { FileTreeProvider, FolderNode } from "./analysis-tree.js"
 import type { buildFileTree } from "./file-tree.js"
 
@@ -61,9 +59,7 @@ export function AnalysisSidebarFilesSection({
   fileViewMode: AnalysisSidebarFileViewMode
   setFileViewMode: (mode: AnalysisSidebarFileViewMode) => void
   fileSortMode: AnalysisSidebarFileSortMode
-  setFileSortMode: React.Dispatch<
-    React.SetStateAction<AnalysisSidebarFileSortMode>
-  >
+  setFileSortMode: (mode: AnalysisSidebarFileSortMode) => void
   expandAllFolders: () => void
   collapseAllFolders: () => void
   hasResult: boolean
@@ -182,10 +178,10 @@ export function AnalysisSidebarFilesSection({
                   className="size-6 shrink-0"
                   disabled={fileViewMode !== "list"}
                   onClick={() =>
-                    setFileSortMode((previous) =>
-                      previous === "lines-desc"
+                    setFileSortMode(
+                      fileSortMode === "lines-desc"
                         ? "lines-asc"
-                        : previous === "lines-asc"
+                        : fileSortMode === "lines-asc"
                           ? "alpha"
                           : "lines-desc",
                     )

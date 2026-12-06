@@ -1,4 +1,5 @@
 import type { AnalysisProgress } from "@repo-edu/application-contract"
+import type { AnalysisSidebarSectionKey } from "@repo-edu/domain/settings"
 import {
   Collapsible,
   CollapsibleContent,
@@ -8,28 +9,6 @@ import {
 } from "@repo-edu/ui"
 import { ChevronDown, ChevronRight } from "@repo-edu/ui/components/icons"
 import { useElapsedSeconds } from "./use-elapsed-seconds.js"
-
-export const ANALYSIS_SIDEBAR_SECTION_KEYS = [
-  "repositories",
-  "files",
-  "fileSelection",
-  "dateRange",
-  "blame",
-  "options",
-  "exclusions",
-] as const
-
-export type AnalysisSidebarSectionKey =
-  (typeof ANALYSIS_SIDEBAR_SECTION_KEYS)[number]
-
-export function allAnalysisSidebarSectionsOpen(): Record<
-  AnalysisSidebarSectionKey,
-  boolean
-> {
-  return Object.fromEntries(
-    ANALYSIS_SIDEBAR_SECTION_KEYS.map((key) => [key, true]),
-  ) as Record<AnalysisSidebarSectionKey, boolean>
-}
 
 export function CollapsibleSection({
   title,

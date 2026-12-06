@@ -1,11 +1,9 @@
 import type { AnalysisBlameConfig } from "@repo-edu/domain/analysis"
+import type { AnalysisSidebarSectionKey } from "@repo-edu/domain/settings"
 import type { AnalysisInputs } from "@repo-edu/domain/types"
 import { Checkbox, Input, Label, Text } from "@repo-edu/ui"
 import { ExtensionTagInput } from "../../settings/ExtensionTagInput.js"
-import {
-  type AnalysisSidebarSectionKey,
-  CollapsibleSection,
-} from "./AnalysisSidebarSection.js"
+import { CollapsibleSection } from "./AnalysisSidebarSection.js"
 
 const COPY_MOVE_LABELS: Record<number, string> = {
   0: "None",
