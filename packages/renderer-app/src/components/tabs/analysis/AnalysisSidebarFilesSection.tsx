@@ -22,11 +22,8 @@ import {
   type AnalysisSidebarSectionKey,
   CollapsibleSection,
 } from "./AnalysisSidebarSection.js"
-import {
-  type buildFileTree,
-  FileTreeProvider,
-  FolderNode,
-} from "./analysis-tree.js"
+import { FileTreeProvider, FolderNode } from "./analysis-tree.js"
+import type { buildFileTree } from "./file-tree.js"
 
 export type AnalysisSidebarFileViewMode = "list" | "tree"
 export type AnalysisSidebarFileSortMode = "lines-desc" | "lines-asc" | "alpha"

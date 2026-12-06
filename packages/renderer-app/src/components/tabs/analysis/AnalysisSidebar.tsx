@@ -56,7 +56,7 @@ import {
   CollapsibleSection,
   ProgressDisplay,
 } from "./AnalysisSidebarSection.js"
-import { buildFileTree, collectFolderPaths } from "./analysis-tree.js"
+import { buildFileTree, collectFolderPaths } from "./file-tree.js"
 import {
   RepositoriesSection,
   RepositoriesToolbar,

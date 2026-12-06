@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useAnalysisDiscovery } from "../../../analysis/analysis-contexts.js"
 import { useAnalysisContext } from "../../../hooks/use-analysis-context.js"
-import { buildFileTree, collectFolderPaths } from "./analysis-tree.js"
+import { buildFileTree, collectFolderPaths } from "./file-tree.js"
 
 export type RepoTree = ReturnType<typeof useRepoTree>
 
