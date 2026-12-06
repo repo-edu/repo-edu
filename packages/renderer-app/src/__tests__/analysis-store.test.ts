@@ -55,17 +55,11 @@ function makeCourse(
   }
 }
 
-beforeEach(() => {
-  useAnalysisStore.getState().reset()
-  useAnalysisTransientStore.setState({
-    discoveryRequestId: null,
-    discoveryProgress: null,
-    analysisByRequestKey: new Map(),
-    blameByRequestKey: new Map(),
+describe("analysis workflow inputs", () => {
+  beforeEach(() => {
+    useAnalysisStore.getState().reset()
   })
-})
 
-describe("analysis view state", () => {
   it("builds blame workflow config from course inputs and blame fields", () => {
     const store = useAnalysisStore.getState()
     store.setBlameConfig({ copyMove: 3 })
@@ -104,6 +98,12 @@ describe("analysis view state", () => {
     )
 
     assert.equal(merged.maxConcurrency, MAX_ANALYSIS_WORKFLOW_CONCURRENCY)
+  })
+})
+
+describe("analysis view state", () => {
+  beforeEach(() => {
+    useAnalysisStore.getState().reset()
   })
 
   it("opens blame by storing only view focus", () => {
@@ -287,6 +287,17 @@ describe("analysis view state", () => {
       [...(selectBlameVisibleAuthorsForScope(state, "analysis-b") ?? [])],
       ["p_0002"],
     )
+  })
+})
+
+describe("analysis transient store", () => {
+  beforeEach(() => {
+    useAnalysisTransientStore.setState({
+      discoveryRequestId: null,
+      discoveryProgress: null,
+      analysisByRequestKey: new Map(),
+      blameByRequestKey: new Map(),
+    })
   })
 
   it("scopes transient analysis progress by result identity key", () => {
