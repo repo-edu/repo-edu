@@ -1,10 +1,6 @@
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
-import {
-  type ImplementationProgress,
-  implementationProgress,
-} from "../default-target.js"
 import type { LogCommit } from "../episode-log.js"
 import {
   type ImplementationDependencies,
@@ -12,6 +8,10 @@ import {
   runImplementation,
   type WorkerResume,
 } from "../implement.js"
+import {
+  type ImplementationProgress,
+  implementationProgress,
+} from "../implementation-progress.js"
 import type { PhaseInput } from "../phase.js"
 import { implementationPhase } from "../phase-runs.js"
 import type { PlanStep } from "../plan-steps.js"

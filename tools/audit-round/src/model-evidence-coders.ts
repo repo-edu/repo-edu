@@ -2,9 +2,9 @@ import { readFile } from "node:fs/promises"
 import { dirname, join, relative, sep } from "node:path"
 import { readModelRecord, readStepModelRecord } from "./commit-msg.js"
 import type { ExecutionContext } from "./context.js"
-import { readImplementationLogs } from "./default-target.js"
 import type { LogCommit } from "./episode-log.js"
 import { errorMessage } from "./feedback.js"
+import { readImplementationLogs } from "./implementation-progress.js"
 import {
   type ModelIdentity,
   modelKey,

@@ -1,12 +1,12 @@
 import { readFile } from "node:fs/promises"
 import { InvalidArgumentError } from "commander"
 import type { ExecutionContext } from "./context.js"
+import { errorMessage } from "./feedback.js"
 import {
   type ImplementationProgress,
   implementationProgress,
   readImplementationLogs,
-} from "./default-target.js"
-import { errorMessage } from "./feedback.js"
+} from "./implementation-progress.js"
 import { readReadyCoder, requireReadyMarker } from "./lifecycle.js"
 import type { InteractiveSession, PhaseInput, PhaseResult } from "./phase.js"
 import type { PhaseRun } from "./phase-runs.js"

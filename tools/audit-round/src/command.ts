@@ -21,8 +21,6 @@ import { type ExecutionContext, executionContext } from "./context.js"
 import {
   type AuditTargets,
   defaultPlan,
-  type LifecycleStage,
-  lifecycleStage,
   resolveTargets,
 } from "./default-target.js"
 import { readWatchEvidence } from "./episode.js"
@@ -65,6 +63,7 @@ import {
   type SettleCommit,
   settlePlan,
 } from "./lifecycle.js"
+import { type LifecycleStage, lifecycleStage } from "./lifecycle-stage.js"
 import { modelsReport } from "./models.js"
 import { type OpenDeferral, openDeferrals } from "./open-deferrals.js"
 import { type OutputOptions, RoundOutput, type Run } from "./output.js"
