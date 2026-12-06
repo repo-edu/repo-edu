@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import defaults from "../../default-settings.json" with { type: "json" }
-import { nextCoder } from "../lifecycle.js"
+import { nextCoder } from "../lifecycle-ready"
 import {
   coderRecord,
   defaultSettings,

@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import { join } from "node:path"
 import type { CleanInput } from "../clean.js"
 import type { WatchEvidenceInput } from "../episode.js"
+import type { LifecycleCommit } from "../git-commit.js"
 import type { GlanceDecision, GlanceInput, WatchGrade } from "../glance.js"
-import type { LifecycleCommit } from "../lifecycle.js"
 import type {
   PhaseInput,
   PhaseResult,

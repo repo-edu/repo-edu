@@ -1,6 +1,6 @@
 import type { ClosedRoundFiles } from "./evidence.js"
 import { errorMessage } from "./feedback.js"
-import type { LifecycleCommit } from "./lifecycle.js"
+import type { LifecycleCommit } from "./git-commit.js"
 import type { OpenDeferral } from "./open-deferrals.js"
 import { closePhase } from "./phase-runs.js"
 import type { RoundDependencies } from "./round-dependencies.js"

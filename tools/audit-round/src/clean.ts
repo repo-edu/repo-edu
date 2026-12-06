@@ -1,5 +1,5 @@
 import type { CommitStamps } from "./commit-msg.js"
-import { commitOnly } from "./lifecycle.js"
+import { commitOnly } from "./git-commit.js"
 import type { OpenDeferral } from "./open-deferrals.js"
 import type { LandedCommit } from "./round-data.js"
 import { targetLabel } from "./round-paths.js"

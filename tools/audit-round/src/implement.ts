@@ -7,7 +7,7 @@ import {
   implementationProgress,
   readImplementationLogs,
 } from "./implementation-progress.js"
-import { readReadyCoder, requireReadyMarker } from "./lifecycle.js"
+import { readReadyCoder, requireReadyMarker } from "./lifecycle-ready.js"
 import type { InteractiveSession, PhaseInput, PhaseResult } from "./phase.js"
 import type { PhaseRun } from "./phase-runs.js"
 import { type PlanStep, readPlanSteps } from "./plan-steps.js"

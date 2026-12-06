@@ -36,6 +36,7 @@ import {
   restoreSeries,
 } from "./evidence.js"
 import { errorMessage, type ModelReleases, observedOutput } from "./feedback.js"
+import { commitOnly } from "./git-commit.js"
 import { runGlance, writeWatchRecord } from "./glance.js"
 import {
   type ImplementationResult,
@@ -53,16 +54,16 @@ import { auditorText, openingAuditor } from "./judge.js"
 import {
   activeRoundData,
   archiveRoundData,
-  commitOnly,
   markImplemented,
-  readReadyCoder,
-  readyPlan,
   requireMoveAtHead,
   requirePlanAtHead,
-  requireReadyMarker,
-  type SettleCommit,
-  settlePlan,
 } from "./lifecycle.js"
+import {
+  readReadyCoder,
+  readyPlan,
+  requireReadyMarker,
+} from "./lifecycle-ready.js"
+import { type SettleCommit, settlePlan } from "./lifecycle-settle.js"
 import { type LifecycleStage, lifecycleStage } from "./lifecycle-stage.js"
 import { modelsReport } from "./models.js"
 import { type OpenDeferral, openDeferrals } from "./open-deferrals.js"
