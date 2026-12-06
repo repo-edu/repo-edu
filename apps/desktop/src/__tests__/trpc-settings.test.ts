@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { afterEach, describe, it } from "node:test"
 import { defaultAppPreferences } from "@repo-edu/domain/settings"
-import { resolveDesktopPreferencesSavePayload } from "../trpc"
+import { resolveDesktopPreferencesSavePayload } from "../settings-env-overrides"
 
 const originalRepoParallelism = process.env.REPO_EDU_REPO_PARALLELISM
 const originalFilesPerRepo = process.env.REPO_EDU_FILES_PER_REPO
