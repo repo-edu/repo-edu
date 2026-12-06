@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it } from "node:test"
 import { CommandOutcomeError } from "@repo-edu/application-contract"
-import { createNodeFileSystemPort } from "../index.js"
+import { createNodeFileSystemPort } from "../file-system-port.js"
 
 function isKnownFailure(error: unknown): boolean {
   return (

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { createNodeHttpPort } from "../index.js"
+import { createNodeHttpPort } from "../http-port.js"
 
 describe("createNodeHttpPort", () => {
   it("passes request fields through to global fetch and returns normalized response", async () => {

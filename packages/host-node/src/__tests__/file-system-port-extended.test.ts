@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it } from "node:test"
-import { createNodeFileSystemPort } from "../index.js"
+import { createNodeFileSystemPort } from "../file-system-port.js"
 
 describe("createNodeFileSystemPort (extended)", () => {
   it("move-directory publishes a complete directory", async () => {

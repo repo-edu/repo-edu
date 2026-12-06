@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { CommandOutcomeError } from "@repo-edu/application-contract"
 import { tokenizeSource } from "@repo-edu/domain/analysis"
-import { createNodeTokenizerPort } from "../index.js"
+import { createNodeTokenizerPort } from "../tokenizer-port.js"
 
 describe("createNodeTokenizerPort", () => {
   it("loads pilot grammars through the production Node path", async () => {
