@@ -4,10 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it } from "node:test"
 
-import type {
-  DependencyEdge,
-  DependencyGraph,
-} from "../dependency-cruiser-runner.js"
+import type { DependencyEdge, DependencyGraph } from "../dependency-graph.js"
 import { productProcessLaunchInventory } from "../product-process-launch-inventory.js"
 import { checkProductProcessLaunches } from "../product-process-launches.js"
 

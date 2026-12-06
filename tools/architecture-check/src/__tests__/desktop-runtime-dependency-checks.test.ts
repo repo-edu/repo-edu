@@ -3,10 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it } from "node:test"
-import type {
-  DependencyEdge,
-  DependencyGraph,
-} from "../dependency-cruiser-runner.js"
+import type { DependencyEdge, DependencyGraph } from "../dependency-graph.js"
 import { checkDesktopRuntimeDependencyOwnership } from "../desktop-runtime-dependency-checks.js"
 import type { SourceInventory } from "../inventory.js"
 

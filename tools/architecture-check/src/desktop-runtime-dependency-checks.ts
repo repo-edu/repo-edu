@@ -1,5 +1,5 @@
 import * as fs from "node:fs"
-import type { DependencyGraph } from "./dependency-cruiser-runner.js"
+import type { DependencyGraph } from "./dependency-graph.js"
 import { checkManifestOwnership } from "./desktop-runtime-dependency-manifests.js"
 import {
   analyzeDesktopRuntimeLoadSyntax,

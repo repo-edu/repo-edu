@@ -5,7 +5,7 @@ import * as path from "node:path"
 import {
   type DependencyGraph,
   isRuntimeDependencyEdge,
-} from "./dependency-cruiser-runner.js"
+} from "./dependency-graph.js"
 import { checkDesktopRuntimeDependencyOwnership } from "./desktop-runtime-dependency-checks.js"
 import { extractImportPaths } from "./imports.js"
 import type { SourceInventory } from "./inventory.js"

@@ -2,7 +2,7 @@ import { realpath } from "node:fs/promises"
 import * as path from "node:path"
 import { fileURLToPath } from "node:url"
 import ts from "typescript"
-
+import type { DependencyEdge, DependencyGraph } from "./dependency-graph.js"
 import type { DependencyCruiserRuleSet } from "./graph-policy.js"
 import type { SourceInventory } from "./inventory.js"
 import {
@@ -51,27 +51,6 @@ type DependencyCruiserModule = {
     resolveOptions: Record<string, unknown>,
     transpileOptions: Record<string, unknown>,
   ) => Promise<{ readonly output: unknown; readonly exitCode: number }>
-}
-
-export type DependencyEdge = {
-  readonly module: string
-  readonly resolved?: string
-  readonly coreModule: boolean
-  readonly dependencyTypes: readonly string[]
-  readonly preCompilationOnly: boolean
-  readonly typeOnly: boolean
-}
-
-export type DependencyGraph = ReadonlyMap<string, readonly DependencyEdge[]>
-
-export function isRuntimeDependencyEdge(edge: DependencyEdge): boolean {
-  return (
-    !edge.preCompilationOnly &&
-    !edge.typeOnly &&
-    !edge.dependencyTypes.includes("pre-compilation-only") &&
-    !edge.dependencyTypes.includes("type-only") &&
-    !edge.dependencyTypes.includes("type-import")
-  )
 }
 
 export type DependencyCruiserAnalysis = {

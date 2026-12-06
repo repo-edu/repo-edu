@@ -3,7 +3,7 @@ import * as fs from "node:fs"
 import {
   type DependencyGraph,
   isRuntimeDependencyEdge,
-} from "./dependency-cruiser-runner.js"
+} from "./dependency-graph.js"
 import {
   type ProductProcessLaunch,
   type ProductProcessMechanism,

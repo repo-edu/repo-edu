@@ -1,7 +1,7 @@
 import {
   type DependencyGraph,
   isRuntimeDependencyEdge,
-} from "./dependency-cruiser-runner.js"
+} from "./dependency-graph.js"
 import { isTestSourcePath, type SourceInventory } from "./inventory.js"
 
 export type RuntimeTestSourceImport = {
