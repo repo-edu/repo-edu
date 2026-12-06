@@ -5,7 +5,6 @@ import {
   selectBlameVisibleAuthorsForScope,
   selectEffectiveSelectedRepoPath,
   selectFileSelectionModeForScope,
-  selectFocusedFilePathForScope,
   selectPendingRepoDiscoveryRequestForScope,
   selectSelectedAuthorsForScope,
   selectSelectedFilesForScope,
@@ -25,7 +24,6 @@ describe("analysis view state", () => {
     const state = useAnalysisStore.getState()
     assert.equal(state.activeView, "blame")
     assert.equal(selectActiveBlameFileForScope(state, "analysis-a"), "src/a.ts")
-    assert.equal(selectFocusedFilePathForScope(state, "analysis-a"), "src/a.ts")
     assert.equal(selectActiveBlameFileForScope(state, "analysis-b"), null)
   })
 
@@ -133,10 +131,10 @@ describe("analysis view state", () => {
     )
     assert.deepEqual([...selectSelectedFilesForScope(state, "analysis-b")], [])
     assert.equal(
-      selectFocusedFilePathForScope(state, "analysis-a"),
+      selectActiveBlameFileForScope(state, "analysis-a"),
       "src/main.ts",
     )
-    assert.equal(selectFocusedFilePathForScope(state, "analysis-b"), null)
+    assert.equal(selectActiveBlameFileForScope(state, "analysis-b"), null)
     assert.deepEqual(
       [...(selectBlameVisibleAuthorsForScope(state, "analysis-a") ?? [])],
       ["p_0000"],
@@ -166,11 +164,11 @@ describe("analysis view state", () => {
       ["src/other.ts"],
     )
     assert.equal(
-      selectFocusedFilePathForScope(state, "analysis-a"),
+      selectActiveBlameFileForScope(state, "analysis-a"),
       "src/main.ts",
     )
     assert.equal(
-      selectFocusedFilePathForScope(state, "analysis-b"),
+      selectActiveBlameFileForScope(state, "analysis-b"),
       "src/other.ts",
     )
     assert.deepEqual(

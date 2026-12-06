@@ -26,7 +26,6 @@ export type AnalysisState = {
   pendingRepoDiscoveryRequestsByScope: Map<string, AnalysisDiscoveryRequest>
 
   activeBlameFiles: Map<string, string>
-  focusedFilePaths: Map<string, string>
 
   blameShowMetadata: boolean
   blameColorize: boolean
@@ -60,7 +59,6 @@ export type AnalysisActions = {
   ) => void
 
   openFileForBlame: (scopeKey: string, path: string) => void
-  setFocusedFilePath: (scopeKey: string, path: string | null) => void
 
   setBlameShowMetadata: (show: boolean) => void
   setBlameColorize: (colorize: boolean) => void
@@ -100,7 +98,6 @@ function createInitialAnalysisState(): AnalysisState {
     selectedRepoPaths: new Map(),
     pendingRepoDiscoveryRequestsByScope: new Map(),
     activeBlameFiles: new Map(),
-    focusedFilePaths: new Map(),
     blameShowMetadata: true,
     blameColorize: true,
     blameSyntaxColorize: true,
@@ -167,13 +164,6 @@ export function selectActiveBlameFileForScope(
   scopeKey: string | null,
 ): string | null {
   return selectScopedValue(state.activeBlameFiles, scopeKey)
-}
-
-export function selectFocusedFilePathForScope(
-  state: AnalysisState,
-  scopeKey: string | null,
-): string | null {
-  return selectScopedValue(state.focusedFilePaths, scopeKey)
 }
 
 export function selectBlameVisibleAuthorsForScope(
@@ -247,12 +237,7 @@ export const useAnalysisStore = create<AnalysisState & AnalysisActions>(
     openFileForBlame: (scopeKey, path) =>
       set((state) => ({
         activeBlameFiles: nextScopedMap(state.activeBlameFiles, scopeKey, path),
-        focusedFilePaths: nextScopedMap(state.focusedFilePaths, scopeKey, path),
         activeView: "blame",
-      })),
-    setFocusedFilePath: (scopeKey, path) =>
-      set((state) => ({
-        focusedFilePaths: nextScopedMap(state.focusedFilePaths, scopeKey, path),
       })),
 
     setBlameShowMetadata: (blameShowMetadata) => set({ blameShowMetadata }),

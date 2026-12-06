@@ -31,6 +31,7 @@ import {
   analysisSourceScopeKey,
 } from "../analysis/analysis-query-keys.js"
 import { AnalysisSidebar } from "../components/tabs/analysis/AnalysisSidebar.js"
+import { BlamePanel } from "../components/tabs/analysis/BlamePanel.js"
 import { BlameTab } from "../components/tabs/analysis/BlameTab.js"
 import { RendererHostProvider } from "../contexts/renderer-host.js"
 import { WorkflowClientProvider } from "../contexts/workflow-client.js"
@@ -93,6 +94,7 @@ export async function mountCoordinator(
     pickDirectory?: RendererHost["pickDirectory"]
     initialDiscovery?: AnalysisDiscoverReposResult
     sidebar?: boolean
+    blamePanel?: boolean
     blameFilePath?: string
     searchFolder?: string | null
     activeSurface?: PersistedActiveSurface
@@ -271,6 +273,7 @@ export async function mountCoordinator(
                     value = next
                   }}
                 />
+                {options.blamePanel && <BlamePanel />}
                 {options.blameFilePath !== undefined && (
                   <BlameTab filePath={options.blameFilePath} />
                 )}

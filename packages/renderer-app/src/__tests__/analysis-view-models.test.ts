@@ -9,9 +9,9 @@ import {
   filterFileStats,
   mergeAuthorStats,
   mergeFileStats,
+  selectEffectiveBlameFile,
   selectEffectiveBlameVisibleAuthors,
   selectEffectiveFileSelection,
-  selectEffectiveFocusedFile,
 } from "../analysis/analysis-view-models.js"
 import { authorColor } from "../utils/author-colors.js"
 import {
@@ -268,18 +268,104 @@ describe("analysis view models", () => {
     )
   })
 
-  it("projects active focus only when the file survives", () => {
+  it("derives the effective blame file from explicit choice or largest file", () => {
+    const files = [
+      { path: "src/alpha.ts", bytes: 100, lines: 10 },
+      { path: "src/beta.ts", bytes: 500, lines: 20 },
+      { path: "src/gamma.ts", bytes: 300, lines: 90 },
+    ]
+
     assert.equal(
-      selectEffectiveFocusedFile({
-        storedPath: "src/a.ts",
-        filePaths: ["src/a.ts", "src/b.ts"],
+      selectEffectiveBlameFile({
+        storedPath: "src/alpha.ts",
+        mergedFileStats: [],
+        hasBlame: false,
       }),
-      "src/a.ts",
+      null,
+    )
+
+    assert.equal(
+      selectEffectiveBlameFile({
+        storedPath: "src/alpha.ts",
+        mergedFileStats: files,
+        hasBlame: false,
+      }),
+      "src/alpha.ts",
     )
     assert.equal(
-      selectEffectiveFocusedFile({
-        storedPath: "deleted.ts",
-        filePaths: ["src/a.ts"],
+      selectEffectiveBlameFile({
+        storedPath: "src/alpha.ts",
+        mergedFileStats: files,
+        hasBlame: true,
+      }),
+      "src/alpha.ts",
+    )
+
+    assert.equal(
+      selectEffectiveBlameFile({
+        storedPath: null,
+        mergedFileStats: files,
+        hasBlame: false,
+      }),
+      "src/beta.ts",
+    )
+    assert.equal(
+      selectEffectiveBlameFile({
+        storedPath: "src/deleted.ts",
+        mergedFileStats: files,
+        hasBlame: false,
+      }),
+      "src/beta.ts",
+    )
+
+    assert.equal(
+      selectEffectiveBlameFile({
+        storedPath: null,
+        mergedFileStats: files,
+        hasBlame: true,
+      }),
+      "src/gamma.ts",
+    )
+    assert.equal(
+      selectEffectiveBlameFile({
+        storedPath: "src/deleted.ts",
+        mergedFileStats: files,
+        hasBlame: true,
+      }),
+      "src/gamma.ts",
+    )
+
+    const tied = [
+      { path: "src/zeta.ts", bytes: 400, lines: 50 },
+      { path: "src/alpha.ts", bytes: 400, lines: 50 },
+      { path: "src/middle.ts", bytes: 200, lines: 10 },
+    ]
+    assert.equal(
+      selectEffectiveBlameFile({
+        storedPath: null,
+        mergedFileStats: tied,
+        hasBlame: false,
+      }),
+      "src/alpha.ts",
+    )
+    assert.equal(
+      selectEffectiveBlameFile({
+        storedPath: null,
+        mergedFileStats: tied,
+        hasBlame: true,
+      }),
+      "src/alpha.ts",
+    )
+
+    const zeroMetric = [
+      { path: "src/b.ts", bytes: 0, lines: 0 },
+      { path: "src/a.ts", bytes: 0, lines: 0 },
+    ]
+    assert.equal(
+      selectEffectiveBlameFile({
+        storedPath: null,
+        mergedFileStats: zeroMetric,
+        hasBlame: true,
       }),
       "src/a.ts",
     )

@@ -1,55 +1,11 @@
 import { EmptyState } from "@repo-edu/ui"
-import { useEffect, useMemo } from "react"
-import {
-  useAnalysisBlameStatus,
-  useAnalysisResult,
-  useAnalysisSelection,
-} from "../../../analysis/analysis-contexts.js"
-import { useAnalysisContext } from "../../../hooks/use-analysis-context.js"
-import {
-  selectActiveBlameFileForScope,
-  selectFocusedFilePathForScope,
-  useAnalysisStore,
-} from "../../../stores/analysis-store.js"
+import { useAnalysisBlameStatus } from "../../../analysis/analysis-contexts.js"
 import { BlameTab } from "./BlameTab.js"
+import { useEffectiveBlameFile } from "./use-effective-blame-file.js"
 
 export function BlamePanel() {
-  const { result } = useAnalysisResult()
   const { blameErrorMessage } = useAnalysisBlameStatus()
-  const { analysisScopeKey } = useAnalysisSelection()
-  const activeBlameFile = useAnalysisStore((s) =>
-    selectActiveBlameFileForScope(s, analysisScopeKey),
-  )
-  const focusedFilePath = useAnalysisStore((s) =>
-    selectFocusedFilePathForScope(s, analysisScopeKey),
-  )
-  const openFileForBlame = useAnalysisStore((s) => s.openFileForBlame)
-  const blameSkip = useAnalysisContext().analysisInputs.blameSkip ?? false
-  const resultFilePaths = useMemo(
-    () => result?.fileStats.map((file) => file.path) ?? [],
-    [result],
-  )
-  const effectiveActiveBlameFile =
-    activeBlameFile !== null && resultFilePaths.includes(activeBlameFile)
-      ? activeBlameFile
-      : focusedFilePath !== null && resultFilePaths.includes(focusedFilePath)
-        ? focusedFilePath
-        : null
-
-  useEffect(() => {
-    if (blameSkip) return
-    if (effectiveActiveBlameFile !== null) return
-    const firstPath = resultFilePaths[0]
-    if (firstPath === undefined) return
-    if (analysisScopeKey === null) return
-    openFileForBlame(analysisScopeKey, firstPath)
-  }, [
-    analysisScopeKey,
-    blameSkip,
-    effectiveActiveBlameFile,
-    openFileForBlame,
-    resultFilePaths,
-  ])
+  const effectiveBlameFile = useEffectiveBlameFile()
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -60,8 +16,8 @@ export function BlamePanel() {
       )}
 
       <div className="flex-1 min-h-0 overflow-auto">
-        {effectiveActiveBlameFile ? (
-          <BlameTab filePath={effectiveActiveBlameFile} />
+        {effectiveBlameFile ? (
+          <BlameTab filePath={effectiveBlameFile} />
         ) : (
           <div className="flex h-full items-center justify-center">
             <EmptyState message="Select a file in the sidebar." />

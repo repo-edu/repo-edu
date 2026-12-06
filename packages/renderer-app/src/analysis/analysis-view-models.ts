@@ -249,13 +249,33 @@ export function selectEffectiveBlameVisibleAuthors(params: {
   return visible.size > 0 ? visible : null
 }
 
-export function selectEffectiveFocusedFile(params: {
+export function selectEffectiveBlameFile(params: {
   storedPath: string | null
-  filePaths: readonly string[]
+  mergedFileStats: readonly Pick<FileStats, "path" | "lines" | "bytes">[]
+  hasBlame: boolean
 }): string | null {
-  const { storedPath, filePaths } = params
-  if (storedPath !== null && filePaths.includes(storedPath)) return storedPath
-  return filePaths[0] ?? null
+  const { storedPath, mergedFileStats, hasBlame } = params
+  if (mergedFileStats.length === 0) return null
+
+  let bestPath: string | null = null
+  let bestMetric = -Infinity
+
+  for (const file of mergedFileStats) {
+    if (storedPath !== null && file.path === storedPath) {
+      return storedPath
+    }
+    const metric = hasBlame ? file.lines : file.bytes
+    if (
+      bestPath === null ||
+      metric > bestMetric ||
+      (metric === bestMetric && file.path.localeCompare(bestPath) < 0)
+    ) {
+      bestPath = file.path
+      bestMetric = metric
+    }
+  }
+
+  return bestPath
 }
 
 export function buildAuthorColorsByPersonId(

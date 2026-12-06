@@ -41,7 +41,6 @@ import {
 } from "../../../session/session-start.js"
 import {
   selectFileSelectionModeForScope,
-  selectFocusedFilePathForScope,
   selectSelectedFilesForScope,
   useAnalysisStore,
 } from "../../../stores/analysis-store.js"
@@ -59,6 +58,7 @@ import {
   RepositoriesSection,
   RepositoriesToolbar,
 } from "./RepositoriesSection.js"
+import { useEffectiveBlameFile } from "./use-effective-blame-file.js"
 import { useRepoTree } from "./use-repo-tree.js"
 
 // ---------------------------------------------------------------------------
@@ -93,10 +93,7 @@ export function AnalysisSidebar() {
   const searchFolder = analysisContext.searchFolder
 
   const activeView = useAnalysisStore((s) => s.activeView)
-  const focusedFilePath = useAnalysisStore((s) =>
-    selectFocusedFilePathForScope(s, analysisScopeKey),
-  )
-  const setFocusedFilePath = useAnalysisStore((s) => s.setFocusedFilePath)
+  const effectiveBlameFile = useEffectiveBlameFile()
   const fileSelectionMode = useAnalysisStore((s) =>
     selectFileSelectionModeForScope(s, analysisScopeKey),
   )
@@ -220,10 +217,9 @@ export function AnalysisSidebar() {
   const handleFileClick = useCallback(
     (path: string) => {
       if (analysisScopeKey === null) return
-      setFocusedFilePath(analysisScopeKey, path)
       openFileForBlame(analysisScopeKey, path)
     },
-    [analysisScopeKey, openFileForBlame, setFocusedFilePath],
+    [analysisScopeKey, openFileForBlame],
   )
 
   useEffect(() => {
@@ -231,35 +227,7 @@ export function AnalysisSidebar() {
     if (fileViewMode === "tree") {
       setOpenFolders(new Set(allFolderNames))
     }
-    if (
-      fileViewMode === "list" &&
-      !focusedFilePath &&
-      listFilePaths.length > 0
-    ) {
-      handleFileClick(listFilePaths[0])
-    }
-  }, [
-    activeView,
-    fileViewMode,
-    allFolderNames,
-    focusedFilePath,
-    listFilePaths,
-    handleFileClick,
-  ])
-
-  useEffect(() => {
-    if (!result) return
-    if (focusedFilePath) return
-    if (listFilePaths.length === 0) return
-    if (analysisScopeKey === null) return
-    setFocusedFilePath(analysisScopeKey, listFilePaths[0])
-  }, [
-    analysisScopeKey,
-    result,
-    focusedFilePath,
-    listFilePaths,
-    setFocusedFilePath,
-  ])
+  }, [activeView, fileViewMode, allFolderNames])
 
   const expandAllFolders = useCallback(
     () => setOpenFolders(new Set(allFolderNames)),
@@ -527,7 +495,7 @@ export function AnalysisSidebar() {
           hasResult={result !== null}
           listFilePaths={listFilePaths}
           activeView={activeView}
-          focusedFilePath={focusedFilePath}
+          focusedFilePath={effectiveBlameFile}
           handleFileClick={handleFileClick}
           fileTree={fileTree}
           openFolders={openFolders}
