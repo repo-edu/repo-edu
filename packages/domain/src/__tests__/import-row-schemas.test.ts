@@ -4,7 +4,7 @@ import {
   gitUsernameImportRowSchema,
   groupEditImportRowSchema,
   studentImportRowSchema,
-} from "../schemas.js"
+} from "../import-row-schemas.js"
 
 describe("studentImportRowSchema", () => {
   it("accepts a row with all fields", () => {
