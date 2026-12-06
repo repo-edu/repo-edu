@@ -97,11 +97,13 @@ function createPrivacyWarningEmitter(
   }
 }
 
-export function createExaminationWorkflowHandlers(
+function createGenerateQuestionsHandler(
   ports: ExaminationWorkflowPorts,
-): Pick<WorkflowHandlerMap<ExaminationWorkflowId>, ExaminationWorkflowId> {
+): Pick<
+  WorkflowHandlerMap<"examination.generateQuestions">,
+  "examination.generateQuestions"
+> {
   return {
-    ...createPrepareSubmissionSourceHandler(ports),
     "examination.generateQuestions": async (
       input: ExaminationGenerateQuestionsInput,
       options?: WorkflowCallOptions<
@@ -403,6 +405,18 @@ export function createExaminationWorkflowHandlers(
         requestedQuestionCount: input.questionCount,
       })
     },
+  }
+}
+
+function createLookupQuestionHandlers(
+  ports: ExaminationWorkflowPorts,
+): Pick<
+  WorkflowHandlerMap<
+    "examination.lookupQuestions" | "examination.lookupQuestionSummaries"
+  >,
+  "examination.lookupQuestions" | "examination.lookupQuestionSummaries"
+> {
+  return {
     "examination.lookupQuestions": async (
       input: ExaminationLookupQuestionsInput,
       options?: WorkflowCallOptions<MilestoneProgress, DiagnosticOutput>,
@@ -527,5 +541,15 @@ export function createExaminationWorkflowHandlers(
       }
       return { summaries }
     },
+  }
+}
+
+export function createExaminationWorkflowHandlers(
+  ports: ExaminationWorkflowPorts,
+): Pick<WorkflowHandlerMap<ExaminationWorkflowId>, ExaminationWorkflowId> {
+  return {
+    ...createPrepareSubmissionSourceHandler(ports),
+    ...createGenerateQuestionsHandler(ports),
+    ...createLookupQuestionHandlers(ports),
   }
 }

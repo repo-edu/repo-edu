@@ -280,10 +280,12 @@ describe("child-process completion routes", {
     assert.equal(tree.stderr.destroyed, true)
     await tree.result
   })
+})
 
-  it("lets a Windows target run longer than the launcher handshake bound", {
-    skip: process.platform !== "win32",
-  }, async () => {
+describe("Windows child-process completion routes", {
+  skip: process.platform !== "win32",
+}, () => {
+  it("lets a Windows target run longer than the launcher handshake bound", async () => {
     const startedAt = Date.now()
     const run = await runWindowsChildLifetimeTarget(
       {
@@ -305,9 +307,7 @@ describe("child-process completion routes", {
     assert.ok(Date.now() - startedAt >= 30_000)
   })
 
-  it("returns unknown and retains the job when Windows confirmation expires", {
-    skip: process.platform !== "win32",
-  }, async () => {
+  it("returns unknown and retains the job when Windows confirmation expires", async () => {
     let realJob: WindowsKillOnCloseJob | undefined
     let jobClosed = false
     const operations: WindowsChildLifetimeAdapterOperations = {
@@ -369,9 +369,7 @@ describe("child-process completion routes", {
     }
   })
 
-  it("releases local streams and retains the job when a Windows job query fails", {
-    skip: process.platform !== "win32",
-  }, async () => {
+  it("releases local streams and retains the job when a Windows job query fails", async () => {
     const queryFailure = new Error("Windows job query failed")
     let realJob: WindowsKillOnCloseJob | undefined
     let jobClosed = false
@@ -422,9 +420,7 @@ describe("child-process completion routes", {
     }
   })
 
-  it("reports one diagnostic when Windows confirmation expires after target exit", {
-    skip: process.platform !== "win32",
-  }, async () => {
+  it("reports one diagnostic when Windows confirmation expires after target exit", async () => {
     let realJob: WindowsKillOnCloseJob | undefined
     const operations: WindowsChildLifetimeAdapterOperations = {
       async createJob() {
