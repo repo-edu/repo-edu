@@ -213,3 +213,16 @@ function admissionMessage(reason: ExaminationPrivacyAdmissionReason): string {
       return "Provider output used a superseded privacy policy. Generate again to create a current record."
   }
 }
+
+export function createPrivacyWarningEmitter(
+  emit: (message: string) => void,
+): (warnings: readonly ExaminationPrivacyWarning[]) => void {
+  const emitted = new Set<ExaminationPrivacyWarning>()
+  return (warnings) => {
+    for (const warning of warnings) {
+      if (emitted.has(warning)) continue
+      emitted.add(warning)
+      emit(privacyWarningMessage(warning))
+    }
+  }
+}
