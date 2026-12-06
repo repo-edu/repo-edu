@@ -1,6 +1,14 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
+  type Group,
+  type GroupSet,
+  initialIdSequences,
+  ORIGIN_LOCAL,
+  type Roster,
+  type RosterMember,
+} from "../course.js"
+import {
   exportGroupSetRows,
   importGroupSet,
   previewImportGroupSet,
@@ -8,14 +16,6 @@ import {
   previewReplaceGroupSetFromRepoBee,
   reimportGroupSet,
 } from "../group-set-import-export.js"
-import {
-  type Group,
-  type GroupSet,
-  initialIdSequences,
-  ORIGIN_LOCAL,
-  type Roster,
-  type RosterMember,
-} from "../types.js"
 
 function makeMember(
   id: string,

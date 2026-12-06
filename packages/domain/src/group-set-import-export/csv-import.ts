@@ -1,23 +1,25 @@
+import type {
+  Group,
+  GroupOrigin,
+  IdSequences,
+  NamedGroupSet,
+  Roster,
+} from "../course.js"
+import { initialIdSequences } from "../course.js"
 import {
   allocateGroupId,
   allocateGroupIds,
   allocateGroupSetId,
 } from "../id-allocator.js"
 import type {
-  Group,
-  GroupOrigin,
   GroupSetImportMemberKey,
   GroupSetImportMissingMember,
   GroupSetImportPreview,
   GroupSetImportResult,
   GroupSetImportRow,
   GroupSetImportSource,
-  IdSequences,
-  NamedGroupSet,
-  Roster,
   ValidationResult,
 } from "../types.js"
-import { initialIdSequences } from "../types.js"
 import {
   buildMemberIndex,
   createImportConnection,

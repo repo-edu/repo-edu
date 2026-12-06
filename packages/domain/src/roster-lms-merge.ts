@@ -1,18 +1,17 @@
+import type {
+  IdSequences,
+  MemberStatus,
+  Roster,
+  RosterMember,
+} from "./course.js"
+import { initialIdSequences } from "./course.js"
 import { allocateMemberId } from "./id-allocator.js"
 import {
   normalizeEmail,
   normalizeMissingEmailStatus,
   normalizeOptionalString,
 } from "./roster.js"
-import type {
-  IdSequences,
-  LmsImportConflict,
-  MemberStatus,
-  Roster,
-  RosterImportFromLmsResult,
-  RosterMember,
-} from "./types.js"
-import { initialIdSequences } from "./types.js"
+import type { LmsImportConflict, RosterImportFromLmsResult } from "./types.js"
 
 // ---------------------------------------------------------------------------
 // Private helpers (merge-only)

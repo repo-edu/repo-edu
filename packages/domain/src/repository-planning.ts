@@ -1,21 +1,23 @@
-import { activeMemberIds, resolveGitUsernames } from "./group-set.js"
-import { importValidationError } from "./group-set-import-export.js"
-import { slugifyToken } from "./roster.js"
 import type {
   Assignment,
   Group,
   GroupSet,
   NamedGroupSet,
   PersistedCourse,
+  Roster,
+  UsernameGroupSet,
+} from "./course.js"
+import { activeMemberIds, resolveGitUsernames } from "./group-set.js"
+import { importValidationError } from "./group-set-import-export.js"
+import { slugifyToken } from "./roster.js"
+import type {
   PlannedRepositoryGroup,
   RepoCollision,
   RepoCollisionKind,
   RepoOperationMode,
   RepoPreflightResult,
   RepositoryOperationPlan,
-  Roster,
   SkippedGroup,
-  UsernameGroupSet,
   ValidationResult,
 } from "./types.js"
 

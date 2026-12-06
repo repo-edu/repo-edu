@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
+import { initialIdSequences } from "../course.js"
 import {
   allocateAssignmentId,
   allocateGroupId,
@@ -8,7 +9,6 @@ import {
   allocateMemberId,
   allocateMemberIds,
 } from "../id-allocator.js"
-import { initialIdSequences } from "../types.js"
 
 describe("allocateGroupId", () => {
   it("emits g_ prefixed ID with zero-padded sequence", () => {

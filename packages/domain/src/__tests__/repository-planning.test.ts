@@ -1,13 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
-  computeRepoName,
-  expandTemplate,
-  planRepositoryOperation,
-  preflightRepositoryOperation,
-  skippedGroupsFromRepoCollisions,
-} from "../repository-planning.js"
-import {
   type Assignment,
   type Group,
   type GroupSet,
@@ -17,7 +10,14 @@ import {
   persistedCourseKind,
   type Roster,
   type RosterMember,
-} from "../types.js"
+} from "../course.js"
+import {
+  computeRepoName,
+  expandTemplate,
+  planRepositoryOperation,
+  preflightRepositoryOperation,
+  skippedGroupsFromRepoCollisions,
+} from "../repository-planning.js"
 
 function makeMember(
   id: string,

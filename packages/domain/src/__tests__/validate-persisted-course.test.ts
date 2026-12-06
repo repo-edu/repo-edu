@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
+import { createBlankCourse } from "../course.js"
 import { validatePersistedCourse } from "../schemas.js"
-import { createBlankCourse } from "../types.js"
 
 describe("validatePersistedCourse", () => {
   const validProfile = {

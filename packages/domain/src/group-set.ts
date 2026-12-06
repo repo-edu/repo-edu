@@ -1,5 +1,3 @@
-import { allocateGroupId, allocateGroupSetId } from "./id-allocator.js"
-import { generateUniqueGroupName } from "./roster.js"
 import type {
   Group,
   GroupOrigin,
@@ -7,9 +5,13 @@ import type {
   GroupSetConnection,
   IdSequences,
   NamedGroupSet,
+  Roster,
+} from "./course.js"
+import { allocateGroupId, allocateGroupSetId } from "./id-allocator.js"
+import { generateUniqueGroupName } from "./roster.js"
+import type {
   ResolvedGitUsername,
   ResolveGitUsernamesResult,
-  Roster,
   SystemGroupSetEnsureResult,
 } from "./types.js"
 

@@ -1,5 +1,14 @@
 import { z } from "zod"
 import { analysisInputsSchema } from "./analysis-inputs.js"
+import type { PersistedCourse, RosterMember } from "./course.js"
+import {
+  enrollmentTypeKinds,
+  gitUsernameStatusKinds,
+  groupOriginKinds,
+  memberStatusKinds,
+  persistedCourseKind,
+  repositoryCloneDirectoryLayouts,
+} from "./course.js"
 import {
   type PersistedAppCredentials,
   type PersistedAppPreferences,
@@ -8,20 +17,7 @@ import {
   persistedAppPreferencesSchema,
   persistedAppSettingsSchema,
 } from "./settings.js"
-import type {
-  PersistedCourse,
-  RosterMember,
-  ValidationIssue,
-  ValidationResult,
-} from "./types.js"
-import {
-  enrollmentTypeKinds,
-  gitUsernameStatusKinds,
-  groupOriginKinds,
-  memberStatusKinds,
-  persistedCourseKind,
-  repositoryCloneDirectoryLayouts,
-} from "./types.js"
+import type { ValidationIssue, ValidationResult } from "./types.js"
 
 // ---------------------------------------------------------------------------
 // Internal zod schema definitions

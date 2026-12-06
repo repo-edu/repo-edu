@@ -1,15 +1,10 @@
-import type {
-  MemberStatus,
-  Roster,
-  RosterMember,
-  RosterMemberNormalizationInput,
-} from "./types.js"
-
+import type { MemberStatus, Roster, RosterMember } from "./course.js"
 import {
   enrollmentTypeKinds,
   gitUsernameStatusKinds,
   memberStatusKinds,
-} from "./types.js"
+} from "./course.js"
+import type { RosterMemberNormalizationInput } from "./types.js"
 
 // ---------------------------------------------------------------------------
 // Private helpers

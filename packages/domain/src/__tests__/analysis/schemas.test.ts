@@ -9,7 +9,7 @@ import {
   type PersistedCourse,
   persistedCourseKind,
   resolveAnalysisConfig,
-} from "../../types.js"
+} from "../../course.js"
 
 describe("validateAnalysisConfig", () => {
   it("accepts empty config with defaults", () => {

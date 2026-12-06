@@ -1,4 +1,4 @@
-import type { RosterMember } from "../types.js"
+import type { RosterMember } from "../course.js"
 import type {
   IdentityBridgeResult,
   IdentityConfidence,

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
+import type { Roster, RosterMember } from "../course.js"
 import {
   mergeRosterFromLms,
   mergeRosterFromLmsWithConflicts,
 } from "../roster-lms-merge.js"
-import type { Roster, RosterMember } from "../types.js"
 
 // ---------------------------------------------------------------------------
 // mergeRosterFromLms

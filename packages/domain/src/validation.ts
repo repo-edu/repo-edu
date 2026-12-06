@@ -1,18 +1,20 @@
+import type {
+  Assignment,
+  Group,
+  NamedGroupSet,
+  Roster,
+  UsernameGroupSet,
+} from "./course.js"
 import { resolveAssignmentGroups } from "./group-selection.js"
 import { systemSetsMissing } from "./group-set.js"
 import { normalizeName } from "./name-normalization.js"
 import { computeRepoName, defaultRepoTemplate } from "./repository-planning.js"
 import { normalizeEmail } from "./roster.js"
 import type {
-  Assignment,
   GitIdentityMode,
-  Group,
-  NamedGroupSet,
-  Roster,
   RosterValidationIssue,
   RosterValidationKind,
   RosterValidationResult,
-  UsernameGroupSet,
 } from "./types.js"
 
 export { normalizeName }

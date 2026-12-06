@@ -1,15 +1,17 @@
-import { normalizeName } from "../name-normalization.js"
-import { normalizeEmail, normalizeOptionalString } from "../roster.js"
 import type {
   Group,
   GroupSet,
   GroupSetConnection,
-  GroupSetImportMemberKey,
-  GroupSetImportSource,
   NamedGroupSet,
   Roster,
   RosterMember,
   UsernameGroupSet,
+} from "../course.js"
+import { normalizeName } from "../name-normalization.js"
+import { normalizeEmail, normalizeOptionalString } from "../roster.js"
+import type {
+  GroupSetImportMemberKey,
+  GroupSetImportSource,
   ValidationResult,
 } from "../types.js"
 

@@ -1,4 +1,4 @@
-import type { IdSequences } from "./types.js"
+import type { IdSequences } from "./course.js"
 
 function formatId(prefix: string, seq: number): string {
   return `${prefix}${String(seq).padStart(4, "0")}`

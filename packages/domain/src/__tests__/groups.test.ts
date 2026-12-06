@@ -1,17 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
-  resolveAssignmentGroups,
-  resolveGroupSetGroups,
-} from "../group-selection.js"
-import {
-  activeMemberIds,
-  ensureSystemGroupSets,
-  findSystemSet,
-  systemSetsMissing,
-} from "../group-set.js"
-import { generateGroupName, generateUniqueGroupName } from "../roster.js"
-import {
   type Assignment,
   type Group,
   type GroupSet,
@@ -23,7 +12,18 @@ import {
   STAFF_GROUP_NAME,
   SYSTEM_TYPE_INDIVIDUAL_STUDENTS,
   SYSTEM_TYPE_STAFF,
-} from "../types.js"
+} from "../course.js"
+import {
+  resolveAssignmentGroups,
+  resolveGroupSetGroups,
+} from "../group-selection.js"
+import {
+  activeMemberIds,
+  ensureSystemGroupSets,
+  findSystemSet,
+  systemSetsMissing,
+} from "../group-set.js"
+import { generateGroupName, generateUniqueGroupName } from "../roster.js"
 
 function makeMember(
   id: string,

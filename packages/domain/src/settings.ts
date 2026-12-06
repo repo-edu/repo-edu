@@ -17,7 +17,7 @@ import {
   persistedLlmConnectionSchema,
   persistedLmsConnectionSchema,
 } from "./connection.js"
-import type { CourseBacking } from "./types.js"
+import type { CourseBacking } from "./course.js"
 
 export const persistedAppSettingsKind = "repo-edu.app-settings.v2" as const
 export const persistedAppCredentialsKind =

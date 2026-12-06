@@ -1,15 +1,17 @@
-import { allocateGroupSetId, allocateTeamIds } from "../id-allocator.js"
 import type {
   Group,
   GroupSet,
-  GroupSetImportPreview,
-  GroupSetImportResult,
-  GroupSetImportSource,
   IdSequences,
-  RepoBeeTeamMembershipDiff,
   Roster,
   RosterMember,
   UsernameTeam,
+} from "../course.js"
+import { allocateGroupSetId, allocateTeamIds } from "../id-allocator.js"
+import type {
+  GroupSetImportPreview,
+  GroupSetImportResult,
+  GroupSetImportSource,
+  RepoBeeTeamMembershipDiff,
   ValidationResult,
 } from "../types.js"
 import {

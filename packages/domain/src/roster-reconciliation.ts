@@ -1,6 +1,6 @@
+import type { IdSequences, Roster, RosterMember } from "./course.js"
 import { allocateMemberId } from "./id-allocator.js"
 import { normalizeOptionalString } from "./roster.js"
-import type { IdSequences, Roster, RosterMember } from "./types.js"
 
 export type ReconcileRosterFromGitUsernamesResult = {
   roster: Roster

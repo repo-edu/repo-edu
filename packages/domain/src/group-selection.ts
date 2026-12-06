@@ -4,7 +4,7 @@ import type {
   GroupSet,
   Roster,
   UsernameTeam,
-} from "./types.js"
+} from "./course.js"
 
 function resolveNamedGroups(roster: Roster, groupIds: string[]): Group[] {
   return groupIds.flatMap((groupId) => {

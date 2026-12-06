@@ -1,9 +1,5 @@
-import type {
-  Group,
-  GroupSetExportRow,
-  Roster,
-  ValidationResult,
-} from "../types.js"
+import type { Group, Roster } from "../course.js"
+import type { GroupSetExportRow, ValidationResult } from "../types.js"
 import {
   buildMemberById,
   findRosterGroup,
