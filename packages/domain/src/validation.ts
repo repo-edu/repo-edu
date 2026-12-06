@@ -8,7 +8,7 @@ import type {
 import { resolveAssignmentGroups } from "./group-selection.js"
 import { systemSetsMissing } from "./group-set.js"
 import { normalizeName } from "./name-normalization.js"
-import { computeRepoName, defaultRepoTemplate } from "./repository-planning.js"
+import { computeRepoName, defaultRepoTemplate } from "./repository-naming.js"
 import { normalizeEmail } from "./roster.js"
 import type {
   GitIdentityMode,

@@ -11,13 +11,12 @@ import {
   type Roster,
   type RosterMember,
 } from "../course.js"
+import { computeRepoName, expandTemplate } from "../repository-naming.js"
+import { planRepositoryOperation } from "../repository-planning.js"
 import {
-  computeRepoName,
-  expandTemplate,
-  planRepositoryOperation,
   preflightRepositoryOperation,
   skippedGroupsFromRepoCollisions,
-} from "../repository-planning.js"
+} from "../repository-preflight.js"
 
 function makeMember(
   id: string,

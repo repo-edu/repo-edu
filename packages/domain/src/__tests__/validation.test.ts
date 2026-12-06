@@ -10,7 +10,7 @@ import type {
 } from "../course.js"
 import { initialIdSequences } from "../course.js"
 import { ensureSystemGroupSets } from "../group-set.js"
-import { computeRepoName } from "../repository-planning.js"
+import { computeRepoName } from "../repository-naming.js"
 import {
   blockingIssues,
   hasBlockingIssues,
