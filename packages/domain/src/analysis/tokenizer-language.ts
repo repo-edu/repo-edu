@@ -1,4 +1,8 @@
 import type { Parser } from "web-tree-sitter"
+import {
+  extensionToLanguage,
+  type SupportedLanguage,
+} from "./language-catalog.js"
 
 export const TOKENIZER_SUPPORTED_LANGUAGES = [
   "c",
@@ -36,4 +40,34 @@ export type TokenizerSupportedLanguage =
 export type LoadedTokenizerLanguage = {
   readonly language: TokenizerSupportedLanguage
   readonly parser: Parser
+}
+
+const TOKENIZER_SUPPORTED_LANGUAGE_SET = new Set<SupportedLanguage>(
+  TOKENIZER_SUPPORTED_LANGUAGES,
+)
+
+const TOKENIZER_EXTENSION_EXCLUSIONS = new Set([
+  "htm",
+  "html",
+  "lhs",
+  "rlib",
+  "xhtml",
+  "jspx",
+])
+
+export function isTokenizerSupportedLanguage(
+  language: SupportedLanguage,
+): language is TokenizerSupportedLanguage {
+  return TOKENIZER_SUPPORTED_LANGUAGE_SET.has(language)
+}
+
+export function extensionToTokenizerLanguage(
+  extension: string,
+): TokenizerSupportedLanguage | undefined {
+  const normalized = extension.trim().toLowerCase().replace(/^\./, "")
+  if (TOKENIZER_EXTENSION_EXCLUSIONS.has(normalized)) return undefined
+
+  const language = extensionToLanguage(normalized)
+  if (!language || !isTokenizerSupportedLanguage(language)) return undefined
+  return language
 }

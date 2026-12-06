@@ -1,15 +1,14 @@
 import type { Node } from "web-tree-sitter"
 import { Query } from "web-tree-sitter"
-import {
-  extensionToLanguage,
-  type SupportedLanguage,
-} from "./language-catalog.js"
-import {
-  type LoadedTokenizerLanguage,
-  TOKENIZER_SUPPORTED_LANGUAGES,
-  type TokenizerSupportedLanguage,
-} from "./tokenizer-language.js"
+import type { LoadedTokenizerLanguage } from "./tokenizer-language.js"
 import { TOKENIZER_LANGUAGE_MAPPINGS } from "./tokenizer-language-mappings.js"
+import {
+  type InternalKind,
+  normaliseRanges,
+  PRECEDENCE,
+  type RawRange,
+  type Token,
+} from "./tokenizer-ranges.js"
 
 export {
   type LoadedTokenizerLanguage,
@@ -17,63 +16,7 @@ export {
   type TokenizerSupportedLanguage,
 } from "./tokenizer-language.js"
 
-export type TokenKind = "code" | "string-literal" | "comment" | "documentation"
-
-export type Token = {
-  readonly kind: TokenKind
-  readonly start: number
-  readonly end: number
-}
-
-const TOKENIZER_SUPPORTED_LANGUAGE_SET = new Set<SupportedLanguage>(
-  TOKENIZER_SUPPORTED_LANGUAGES,
-)
-
-const TOKENIZER_EXTENSION_EXCLUSIONS = new Set([
-  "htm",
-  "html",
-  "lhs",
-  "rlib",
-  "xhtml",
-  "jspx",
-])
-
-type InternalKind = TokenKind
-
-type RawRange = {
-  readonly kind: InternalKind
-  readonly start: number
-  readonly end: number
-  readonly precedence: number
-}
-
-type Segment = RawRange
-
-const PRECEDENCE: Record<InternalKind, number> = {
-  code: 4,
-  documentation: 3,
-  comment: 2,
-  "string-literal": 1,
-}
-
 const textEncoder = new TextEncoder()
-
-export function isTokenizerSupportedLanguage(
-  language: SupportedLanguage,
-): language is TokenizerSupportedLanguage {
-  return TOKENIZER_SUPPORTED_LANGUAGE_SET.has(language)
-}
-
-export function extensionToTokenizerLanguage(
-  extension: string,
-): TokenizerSupportedLanguage | undefined {
-  const normalized = extension.trim().toLowerCase().replace(/^\./, "")
-  if (TOKENIZER_EXTENSION_EXCLUSIONS.has(normalized)) return undefined
-
-  const language = extensionToLanguage(normalized)
-  if (!language || !isTokenizerSupportedLanguage(language)) return undefined
-  return language
-}
 
 function buildByteToUtf16Map(source: string): number[] {
   const map: number[] = [0]
@@ -282,92 +225,6 @@ function collectStringNodeRanges(
     cursor = Math.max(cursor, child.endIndex)
   }
   pushRawRange(ranges, byteToUtf16, "string-literal", cursor, node.endIndex)
-}
-
-function applyRange(segments: Segment[], range: RawRange): Segment[] {
-  const next: Segment[] = []
-
-  for (const segment of segments) {
-    if (range.end <= segment.start || range.start >= segment.end) {
-      next.push(segment)
-      continue
-    }
-
-    if (segment.start < range.start) {
-      next.push({
-        ...segment,
-        end: range.start,
-      })
-    }
-
-    next.push({
-      kind: range.kind,
-      start: Math.max(segment.start, range.start),
-      end: Math.min(segment.end, range.end),
-      precedence: range.precedence,
-    })
-
-    if (range.end < segment.end) {
-      next.push({
-        ...segment,
-        start: range.end,
-      })
-    }
-  }
-
-  return compactSegments(next)
-}
-
-function compactSegments(segments: Segment[]): Segment[] {
-  const compacted: Segment[] = []
-  for (const segment of segments) {
-    if (segment.end <= segment.start) continue
-
-    const previous = compacted[compacted.length - 1]
-    if (
-      previous &&
-      previous.kind === segment.kind &&
-      previous.end === segment.start &&
-      previous.precedence === segment.precedence
-    ) {
-      compacted[compacted.length - 1] = { ...previous, end: segment.end }
-    } else {
-      compacted.push(segment)
-    }
-  }
-  return compacted
-}
-
-function normaliseRanges(sourceLength: number, rawRanges: RawRange[]): Token[] {
-  if (sourceLength === 0) return []
-
-  let segments: Segment[] = [
-    { kind: "code", start: 0, end: sourceLength, precedence: 0 },
-  ]
-
-  const sortedRanges = rawRanges
-    .filter((range) => range.end > range.start)
-    .map((range) => ({
-      ...range,
-      start: Math.max(0, Math.min(sourceLength, range.start)),
-      end: Math.max(0, Math.min(sourceLength, range.end)),
-    }))
-    .filter((range) => range.end > range.start)
-    .toSorted((a, b) => {
-      if (a.precedence !== b.precedence) return a.precedence - b.precedence
-      if (a.start !== b.start) return a.start - b.start
-      return a.end - b.end
-    })
-
-  for (const range of sortedRanges) {
-    segments = applyRange(segments, range)
-  }
-
-  return compactSegments(segments).map(({ kind, start, end }) => ({
-    kind,
-    start,
-    end,
-  }))
 }
 
 export function tokenizeSource(

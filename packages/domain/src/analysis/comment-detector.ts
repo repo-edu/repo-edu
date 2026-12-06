@@ -1,5 +1,6 @@
-import type { LoadedTokenizerLanguage, Token } from "./language-tokenizer.js"
+import type { LoadedTokenizerLanguage } from "./language-tokenizer.js"
 import { tokenizeSource } from "./language-tokenizer.js"
+import type { Token } from "./tokenizer-ranges.js"
 
 function isCommentLike(kind: Token["kind"]): boolean {
   return kind === "comment" || kind === "documentation"

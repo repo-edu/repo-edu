@@ -12,15 +12,7 @@ export {
   normalizeExtension,
   SUPPORTED_LANGUAGES,
 } from "./language-catalog.js"
-export type {
-  Token,
-  TokenKind,
-} from "./language-tokenizer.js"
-export {
-  extensionToTokenizerLanguage,
-  isTokenizerSupportedLanguage,
-  tokenizeSource,
-} from "./language-tokenizer.js"
+export { tokenizeSource } from "./language-tokenizer.js"
 export {
   applyBlameToPersonDb,
   buildPersonDbIdentityKey,
@@ -41,7 +33,12 @@ export type {
   LoadedTokenizerLanguage,
   TokenizerSupportedLanguage,
 } from "./tokenizer-language.js"
-export { TOKENIZER_SUPPORTED_LANGUAGES } from "./tokenizer-language.js"
+export {
+  extensionToTokenizerLanguage,
+  isTokenizerSupportedLanguage,
+  TOKENIZER_SUPPORTED_LANGUAGES,
+} from "./tokenizer-language.js"
+export type { Token, TokenKind } from "./tokenizer-ranges.js"
 export type {
   AnalysisCommit,
   AnalysisResult,
