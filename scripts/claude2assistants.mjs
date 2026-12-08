@@ -6,6 +6,15 @@ import { dirname, join } from "node:path"
 // other assistants always read current guidance without a copy step. Also
 // removes leftovers from the old copy scheme: GEMINI.md files, regular-file
 // AGENTS.md copies and AGENTS.md entries whose CLAUDE.md is gone.
+//
+// Every install runs this through `prepare`, so a fresh checkout or worktree
+// has the links before an assistant starts in it.
+
+// Windows needs a privilege to create a symlink, and no developer tool has to
+// run there. The Windows release jobs install too, so they skip the links.
+if (process.platform === "win32") {
+  process.exit(0)
+}
 
 const ignore = ["**/.git/**", "**/node_modules/**"]
 

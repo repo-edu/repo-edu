@@ -108,10 +108,10 @@ repo-edu/
     └── sweep/                     # Source-growth triage (pnpm sweep)
 ```
 
-After adding, removing or moving a `CLAUDE.md`, run
-`node scripts/claude2assistants.mjs` to refresh the gitignored `AGENTS.md`
-symlinks other assistants read. Content edits need no run; the symlinks serve
-current content by construction.
+Other assistants read the gitignored `AGENTS.md` symlink beside each `CLAUDE.md`. Every
+`pnpm install` makes the links with `node scripts/claude2assistants.mjs`, so a fresh checkout or
+worktree has them. After adding, removing or moving a `CLAUDE.md`, run the script again. Content
+edits need no run because each link serves the current content.
 
 Read the local `CLAUDE.md` before changing an app, package, tool or nested area, including
 [analysis workflows](packages/application/src/analysis-workflows/CLAUDE.md).

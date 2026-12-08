@@ -58,7 +58,7 @@
         "leak-scan:git": "sh ./scripts/leak-scan-git.sh",
         "pnpm:update": "pnpm self-update",
         "deps:latest": "pnpm up -r --latest && pnpm dedupe",
-        "prepare": "husky",
+        "prepare": "husky && node scripts/claude2assistants.mjs",
         "// ---- run by assistants ----": "",
         "audit-round:contract": "node --import tsx tools/audit-round/src/contract-main.ts",
         "audit-round:close-split": "node --import tsx tools/audit-round/src/close-split-main.ts",
