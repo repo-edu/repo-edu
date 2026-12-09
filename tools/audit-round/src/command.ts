@@ -845,6 +845,7 @@ export async function runCommand(
       ),
       writeSettledRound: (commits, account) =>
         active.writeSettledRound(commits, account),
+      setCommitCredit: (key) => active.setCommitCredit(key),
       requestRuling: (request) =>
         awaitRuling(active, {
           ruling: request.document,

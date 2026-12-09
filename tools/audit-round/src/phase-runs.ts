@@ -153,6 +153,17 @@ export function panelPhases(
 }
 
 /**
+ * The merge phase joins two or more reviewed file-audit reports into one
+ * numbered list on `fileAudit.merger`.
+ */
+export function fileAuditMergerPhase(config: RoundSettings): PhaseRun {
+  return implementationPhase(
+    config.fileAudit.merger,
+    "audit-round file-audit merger",
+  )
+}
+
+/**
  * The report session compares every build of a seed try in one fresh
  * read-only session on the first auditor in `seedTry.auditors`.
  */
@@ -320,7 +331,7 @@ export function roundFixer(
  * audit has no ruler and no watch; a seed-try chain has no watch.
  */
 export type RoundPhases = Readonly<
-  Record<Exclude<RoundPhase, "vet" | "rule" | "watch">, PhaseRun>
+  Record<Exclude<RoundPhase, "vet" | "merge" | "rule" | "watch">, PhaseRun>
 > & {
   readonly vet: readonly PhaseRun[]
   readonly rule: PhaseRun | null
@@ -393,9 +404,9 @@ export function closePhase(config: RoundSettings): PhaseRun {
 /**
  * Every model a round's phases may name for one assistant, whoever audits:
  * the default selection, every class's listed auditors, vetters, ruler and
- * watch writer, the file-audit auditors and vetters, the seed-try auditors,
- * vetters and coders, the planning fixer, the coders, the close's own pin,
- * the split designers and picker and each tier a tag can ask for.
+ * watch writer, the file-audit auditors, vetters and merger, the seed-try
+ * auditors, vetters and coders, the planning fixer, the coders, the close's
+ * own pin, the split designers and picker and each tier a tag can ask for.
  */
 export function namedModels(
   assistant: Assistant,
@@ -417,6 +428,7 @@ export function namedModels(
       config.split.picker,
       ...config.fileAudit.auditors,
       ...config.fileAudit.vetters,
+      config.fileAudit.merger,
       ...config.seedTry.auditors,
       ...config.seedTry.vetters,
       ...config.seedTry.coders,

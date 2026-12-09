@@ -3,6 +3,7 @@ import { test } from "node:test"
 import type { CommitGroup, CommitTarget } from "../commit-target.js"
 import {
   auditRoles,
+  fileAuditMergerPhase,
   panelPhases,
   rulerPhase,
   seedTryReportPhase,
@@ -383,6 +384,11 @@ test("a seed-try commit target routes auditors, vetters and report session throu
   config.fileAudit.vetters = [
     { assistant: "claude", model: "file-vetter", effort: "xhigh" },
   ]
+  config.fileAudit.merger = {
+    assistant: "claude",
+    model: "file-merger",
+    effort: "high",
+  }
   config.seedTry.auditors = [
     { assistant: "claude", model: "try-auditor", effort: "xhigh" },
   ]
@@ -426,6 +432,13 @@ test("a seed-try commit target routes auditors, vetters and report session throu
     auditors: config.fileAudit.auditors,
     vetters: config.fileAudit.vetters,
     ruler: null,
+  })
+  assert.deepEqual(fileAuditMergerPhase(config), {
+    assistant: "claude",
+    model: {
+      model: { value: "file-merger", source: "audit-round file-audit merger" },
+      effort: { value: "high", source: "audit-round file-audit merger" },
+    },
   })
   assert.deepEqual(
     targetAuditors(ordinaryCommit, config),

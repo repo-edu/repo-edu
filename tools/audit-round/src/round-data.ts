@@ -81,7 +81,7 @@ const vetPhaseEntry = z.strictObject({
   ...phaseMeasurement,
 })
 const phaseEntry = z.strictObject({
-  phase: z.enum(["audit", "rebut", "rule", "fix", "watch", "judge"]),
+  phase: z.enum(["audit", "rebut", "merge", "rule", "fix", "watch", "judge"]),
   ...phaseMeasurement,
 })
 const storedReports = z.strictObject({
@@ -167,15 +167,108 @@ export const commitRoundDataSchema = commonRoundData.extend({
   groups: z.array(auditedCommitGroup).min(1),
   judgedRepos: z.array(repository),
 })
+/** One report finding joined into a merged entry, keyed by 1-based auditor position. */
+export const mergedFindingSourceSchema = z.strictObject({
+  auditor: z.number().int().positive(),
+  finding: z.number().int().positive(),
+})
+export type MergedFindingSource = z.infer<typeof mergedFindingSourceSchema>
+
+/** One numbered fault in a file-audit merged list and the report findings it joins. */
+export const mergedGroupSchema = z
+  .strictObject({
+    number: z.number().int().positive(),
+    sources: z.array(mergedFindingSourceSchema).min(1),
+    chosen: mergedFindingSourceSchema,
+    /** Required when two or more report findings are joined; omitted for single-finding entries. */
+    reason: z.string().min(1).optional(),
+  })
+  .superRefine((group, context) => {
+    const hasChosen = group.sources.some(
+      (source) =>
+        source.auditor === group.chosen.auditor &&
+        source.finding === group.chosen.finding,
+    )
+    if (!hasChosen)
+      context.addIssue({
+        code: "custom",
+        message: "The chosen source must be one of the group's joined findings",
+        path: ["chosen"],
+      })
+    if (group.sources.length >= 2 && group.reason === undefined)
+      context.addIssue({
+        code: "custom",
+        message: "A multi-finding group requires a grouping reason",
+        path: ["reason"],
+      })
+    if (group.sources.length === 1 && group.reason !== undefined)
+      context.addIssue({
+        code: "custom",
+        message: "A single-finding group carries no grouping reason",
+        path: ["reason"],
+      })
+  })
+export type MergedGroup = z.infer<typeof mergedGroupSchema>
+
 export const fileAuditRoundDataSchema = commonRoundData.extend({
   source: z.string().min(1),
   judgedRepos: z.array(repository),
+  /**
+   * One-based position in `fileAudit.auditors` on a multi-auditor file round.
+   * Omitted on single-auditor file rounds.
+   */
+  auditorIndex: z.number().int().positive().optional(),
   /**
    * The stored seeds handed to this file round's audit and vet phases, an
    * empty list included, so a continued round passes the same list to vet.
    */
   knownSeeds: z.array(knownFileAuditSeedSchema).optional(),
 })
+
+/**
+ * The extra round-data entry written when a multi-auditor file round runs a
+ * merge phase. It holds the merge phase, the merged list, the fix phase and
+ * any landed fix commits, while each auditor's report keeps its own entry.
+ */
+export const fileAuditMergeRoundDataSchema = z.strictObject({
+  entryKind: z.literal("merge"),
+  target: z.string().min(1),
+  round: z.number().int().positive(),
+  tag: capabilityTag,
+  started: z.string().min(1),
+  status: roundStatus,
+  source: z.string().min(1),
+  judgedRepos: z.array(repository),
+  settings: z.strictObject({
+    merger: modelSelection.extend({ assistant }),
+    fix: modelSelection.extend({ assistant }),
+  }),
+  merger: modelSelection.extend({ assistant }),
+  phases: z.array(
+    z.strictObject({
+      phase: z.enum(["merge", "fix"]),
+      ...phaseMeasurement,
+    }),
+  ),
+  reports: z.strictObject({
+    merge: z.boolean(),
+  }),
+  groups: z.array(mergedGroupSchema),
+  findings: z.array(roundFindingSchema),
+  commits: z.array(
+    z.strictObject({
+      repository,
+      sha: fullCommit,
+    }),
+  ),
+  judge: z.null(),
+})
+
+export const fileAuditRoundEntrySchema = z.union([
+  fileAuditRoundDataSchema,
+  fileAuditMergeRoundDataSchema,
+])
+
 export const roundDataSchema = z.union([
   planningRoundDataSchema,
   implementationRoundDataSchema,
@@ -231,7 +324,7 @@ export const commitRoundFileSchema = z.strictObject({
   rounds: z.array(commitRoundDataSchema),
 })
 export const fileAuditRoundFileSchema = z.strictObject({
-  rounds: z.array(fileAuditRoundDataSchema),
+  rounds: z.array(fileAuditRoundEntrySchema),
 })
 export type SeriesAnswer = NonNullable<z.infer<typeof seriesAnswerSchema>>
 export type SeriesDecision = SeriesAnswer["answer"]
@@ -252,6 +345,10 @@ export type ImplementationRoundData = z.infer<
 >
 export type CommitRoundData = z.infer<typeof commitRoundDataSchema>
 export type FileAuditRoundData = z.infer<typeof fileAuditRoundDataSchema>
+export type FileAuditMergeRoundData = z.infer<
+  typeof fileAuditMergeRoundDataSchema
+>
+export type FileAuditRoundEntry = z.infer<typeof fileAuditRoundEntrySchema>
 export type ModelTokenUsage = z.infer<typeof tokenUsage>
 export type LandedCommit = RoundData["commits"][number]
 
@@ -274,7 +371,9 @@ export type RoundAccount = {
  * ruling. A rerun continues such a round, and a rerun of a plan's range list
  * goes on at the range that holds one.
  */
-export function stoppedEarly(entry: Pick<RoundData, "status">): boolean {
+export function stoppedEarly(
+  entry: Pick<RoundData | FileAuditMergeRoundData, "status">,
+): boolean {
   return (
     entry.status === "failed" ||
     entry.status === "interrupted" ||

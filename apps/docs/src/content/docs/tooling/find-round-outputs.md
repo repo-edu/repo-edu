@@ -46,6 +46,7 @@ settle and reopen markers, the handoff and the queue carry no tag.
 | `-2-audit.<tag>.md` | Audit report and its target, judged repositories and audited heads |
 | `-3-vet.<tag>.md` | Vet report: one vetter's verdicts on every finding; a round keeps one per vetter of its panel |
 | `-4-rebut.<tag>.md` | Rebuttal report: the rebuttal's answers to each vetter's revisions, drops and referrals, each naming its vetter |
+| `-5-merge.<tag>.md` | File-audit merge report: one numbered list joining findings across two or more file-audit reports |
 | `-6-rule.<tag>.md` | Ruler report: the ruler's winner and reason for each contest or split on a C or D finding, and the sources it opened |
 | `-7-ruling.<tag>.md` | The fix's current open decision |
 | `-9-watch.<tag>.md` | The episode's admitted green, amber or red trajectory judgement |
@@ -121,10 +122,14 @@ failed sessions.
 Each source file's file-audit rounds live directly in `../plan-evidence/file-audits/<source path>/`,
 never in `../plan-evidence/active/`. Each round uses the file-audit label
 `file-<file-name>-<hash5>` as its target prefix, with the same phase order numbers as other rounds
-(claim, transcript and log, audit, vet, rebuttal and any fix ruling, with no ruler or watch) and
-stores its machine-readable round data beside them in `<file-label>-rounds.json`. Clean file rounds
-and seed-only file rounds land no commit in Repo Edu; their audit reports and round data stay in the
-source's evidence folder.
+(no ruler or watch) and stores its machine-readable round data beside them in
+`<file-label>-rounds.json`. On a multi-auditor file round, the shared transcript and log omit the
+tag (`-1-round.md` and `-1-round.log`), each auditor's report files carry its 1-based position in
+`fileAudit.auditors` (`-2-audit-<i>.<tag>.md`, `-3-vet-<i>.<vetTag>.md`, `-4-rebut-<i>.<tag>.md`),
+an optional merge writes `-5-merge.<tag>.md` and `<file-label>-rounds.json` keeps one entry per
+report plus a merge entry (`entryKind: "merge"`) holding the merge, the fix and any landed commits.
+Clean file rounds and seed-only file rounds land no commit in Repo Edu; their audit reports and
+round data stay in the source's evidence folder.
 
 The shared record file `../plan-evidence/file-audits/records.json` sits beside the source folders.
 When a file audit finishes, the runner writes or replaces that file's record with its result

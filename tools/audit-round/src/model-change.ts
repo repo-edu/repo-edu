@@ -30,7 +30,7 @@ function sameSelection(a: ModelSelection, b: ModelSelection): boolean {
  * reference.
  */
 export function previousRoundModels(
-  rounds: readonly RoundData[],
+  rounds: readonly Pick<RoundData, "started" | "phases">[],
 ): readonly ModelReference[] {
   const references: DatedModelReference[] = []
   for (const round of rounds) {

@@ -153,9 +153,13 @@ test("round data admits the series answer, resolved auditor list and model setti
     },
   }
 
-  assert.deepEqual(parse(judged).rounds[0].judge, judged.judge)
-  assert.deepEqual(parse(judged).rounds[0].pool, judged.pool)
-  assert.equal(parse({ ...judged, pool: undefined }).rounds[0].pool, undefined)
+  const parsedJudged = parse(judged).rounds[0]
+  assert.ok(parsedJudged && !("entryKind" in parsedJudged))
+  assert.deepEqual(parsedJudged.judge, judged.judge)
+  assert.deepEqual(parsedJudged.pool, judged.pool)
+  const parsedNoPool = parse({ ...judged, pool: undefined }).rounds[0]
+  assert.ok(parsedNoPool && !("entryKind" in parsedNoPool))
+  assert.equal(parsedNoPool.pool, undefined)
   assert.throws(() =>
     parse({ ...judged, judge: { ...judged.judge, answer: "claude" } }),
   )

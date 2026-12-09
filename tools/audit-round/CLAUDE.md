@@ -75,8 +75,9 @@ the source paths specified relative to Repo Edu.
 | Audit | Audit report output, then the target described below |
 | Vet | Audit report input, this vetter's report output, then the stored-seeds object on a file round when stored seeds name the file. A vetter sees no other vet report |
 | Rebuttal | Audit report, all vet reports in panel order, rebuttal report output. Each answer names the finding number and vetter tag |
+| Merge | Source path relative to Repo Edu, non-empty reviewed report bundles (`auditor`, `tag`, `audit`, `vets`, `rebut`), merge report output (`5-merge.<tag>.md`), optional stored-seeds object. Loads `.agents/skills/audit/references/file-audit-merge.md`. Schema holds no user questions |
 | Rule | Audit report, all vet reports in panel order, rebuttal report, ruler report output, findings object. Each C or D contest or split carries its audit tier. The input supplies the panel separately |
-| Fix | Audit report, all vet reports, rebuttal report if present, ruler report if present, then the applicable deferral, contest and choice objects described below |
+| Fix | Audit report (or merge report first followed by every non-empty audit report with its vet and rebuttal reports on a merged file round), all vet reports, rebuttal report if present, ruler report if present, then the applicable deferral, contest and choice objects described below |
 | Implement | Plan, one-based step number, remaining hosting repo shares, resolved model release, launched effort (for a seed build under `seed-build.md`: seed name, resolved model release, launched effort; prompt supplies the seed brief) |
 | Try report | Seed name, start commit, array of per-build objects (`build`, `copyPath`, `buildCommit`, `fixCommits`, `endCommit`, `keptFindings`); prompt supplies the seed brief and `tools/audit-round/references/seed-try-report.md` |
 | Watch | No path arguments. The prompt supplies the evidence and the runner owns [both writes](references/watch.md#watch) |
@@ -98,10 +99,10 @@ The runner asks before starting the fix under
 The fix child's `COMMIT_OPEN_CONTESTS` names finding numbers still missing a winner. An empty value
 lifts the commit block.
 
-Each unattended phase receives its result schema. The runner writes the audit, vet, rebuttal and
-ruler reports from checked results to the output paths above. A report phase finishes only when
-its output exists and is non-empty. The runner displays the report or closing note at phase end.
-See [One invocation](references/sessions.md#one-invocation).
+Each unattended phase receives its result schema. The runner writes the audit, vet, rebuttal,
+merge and ruler reports from checked results to the output paths above. A report phase finishes
+only when its output exists and is non-empty. The runner displays the report or closing note at
+phase end. See [One invocation](references/sessions.md#one-invocation).
 
 A fix or implement worker gets its ruling path separately and reuses it on resume. An implement
 resume carries the user's reply after a ruling or the generic continuation after failure. Neither

@@ -8,7 +8,7 @@ import {
   raritySchema,
 } from "./finding-tokens.js"
 import {
-  type FileAuditRoundData,
+  type FileAuditRoundEntry,
   type LandedCommit,
   stoppedEarly,
 } from "./round-data.js"
@@ -140,13 +140,13 @@ export async function writeFileAuditRecord(
  * files.
  */
 export function hasStoppedFileAudit(
-  rounds: readonly FileAuditRoundData[],
+  rounds: readonly FileAuditRoundEntry[],
 ): boolean {
   if (rounds.length === 0) return false
-  const latest = rounds
-    .toSorted((left, right) => left.round - right.round)
-    .at(-1)
-  return latest !== undefined && stoppedEarly(latest)
+  const latestRound = Math.max(...rounds.map((entry) => entry.round))
+  return rounds
+    .filter((entry) => entry.round === latestRound)
+    .some((entry) => stoppedEarly(entry))
 }
 
 /** Extract every seed kept by one finished file-audit round, in finding order. */

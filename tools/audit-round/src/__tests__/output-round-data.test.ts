@@ -76,8 +76,9 @@ test("round data attributes the auditor to the audit phase's reported model", as
     run.data.path,
     await readFile(run.data.path, "utf8"),
   ).rounds
+  assert.ok(entry && !("entryKind" in entry))
   // The reported selection names the auditor; the stored selection keeps what it launched on.
-  assert.deepEqual(entry?.auditor, {
+  assert.deepEqual(entry.auditor, {
     assistant: "codex",
     model: "reported-auditor",
     effort: "xhigh",
@@ -198,12 +199,13 @@ test("the final retained write stores the series answer and resolved auditor lis
     run.data.path,
     await readFile(run.data.path, "utf8"),
   ).rounds
-  assert.equal(entry?.status, "finished")
-  assert.deepEqual(entry?.judge, {
+  assert.ok(entry && !("entryKind" in entry))
+  assert.equal(entry.status, "finished")
+  assert.deepEqual(entry.judge, {
     answer: { assistant: "claude", model: "opus", effort: "high" },
     reason: "Cross-check the retained result.",
   })
-  assert.deepEqual(entry?.pool, testSettings.implementationAudit.auditors)
+  assert.deepEqual(entry.pool, testSettings.implementationAudit.auditors)
 })
 
 for (const [name, abortReason, status] of [
@@ -366,7 +368,7 @@ for (const assistant of ["claude", "codex"] as const) {
       run.data.path,
       await readFile(run.data.path, "utf8"),
     ).rounds[0]
-    assert.ok(data)
+    assert.ok(data && !("entryKind" in data))
     assert.equal(data.target, "example-impl-audit-01..01")
     assert.equal(data.round, 1)
     assert.equal(data.started, "1970-01-01T00:00:10.000Z")
@@ -619,9 +621,10 @@ test("two vetters' mixed events keep their own slots and records, each vetter's 
     run.data.path,
     await readFile(run.data.path, "utf8"),
   ).rounds
+  assert.ok(entry && !("entryKind" in entry))
   // Each vetter keeps its own phase entry: its tag, model, time and tokens.
   assert.deepEqual(
-    entry?.phases.map((phase) =>
+    entry.phases.map((phase) =>
       phase.phase === "vet"
         ? {
             tag: phase.tag,
@@ -637,7 +640,7 @@ test("two vetters' mixed events keep their own slots and records, each vetter's 
     ],
   )
   // The settings name the panel by the releases its aliases resolved to.
-  assert.deepEqual(entry?.settings.vetters, [
+  assert.deepEqual(entry.settings.vetters, [
     { assistant: "claude", model: "claude-opus-5", effort: "high" },
     { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
   ])

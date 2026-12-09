@@ -161,7 +161,7 @@ time.
 | 2 | audit | Audit report |
 | 3 | vet | Vet report, one per vetter of the panel |
 | 4 | rebut | Rebuttal report |
-| 5 | fix | Reserved, no report |
+| 5 | merge | File-audit merge report (when two or more reports hold findings) |
 | 6 | rule | Ruler report |
 | 7 | ruling | Ruling |
 | 8 | glance | Reserved, no report |
@@ -208,8 +208,13 @@ not among them, because the close archives it beside the plan.
 
 **File audits.** Each source file's file-round files and round data live directly in
 `plan-evidence/file-audits/<source path>/`, which `fileAuditFolder` names, never in the round
-folder `active/`. The folder holds the target's claim, transcript, log, audit, vet, rebuttal and
-ruling files and `<file-label>-rounds.json`.
+folder `active/`. On a single-auditor file round, the folder holds the standard unindexed phase
+files (`-0-claim.md`, `-1-round.<tag>.md`/`.log`, `-2-audit.<tag>.md`, `-3-vet.<vetTag>.md`,
+`-4-rebut.<tag>.md`, `-7-ruling.<fixTag>.md`) and `<file-label>-rounds.json`. On a multi-auditor
+file round, the shared transcript and log omit the tag (`-1-round.md` and `-1-round.log`), each
+report's audit, vet and rebuttal files carry the auditor's 1-based position in `fileAudit.auditors`
+(`-2-audit-<i>.<tag>.md`, `-3-vet-<i>.<vetTag>.md`, `-4-rebut-<i>.<tag>.md`), an optional merge
+writes `-5-merge.<mergeTag>.md` and any fix ruling writes `-7-ruling.<fixTag>.md`.
 `plan-evidence/file-audits/records.json`, which `fileAuditRecordsPath` names, sits beside the
 source folders and holds one checked file-audit record per read source path, sorted by path and
 replaced atomically by rename. Each entry keeps `result` (`sound` or `findings`), audited `head`,
@@ -344,9 +349,16 @@ edited by hand.
   chained;
 - for a plan-scoped implementation round, the deferral list into Repo Edu its audit received, an
   empty one included;
-- for a file-audit entry, its Repo Edu-relative `source` path, `judgedRepos` (`["repo-edu"]`), the
-  stored seeds handed to its audit and vet (`knownSeeds`, an empty list included) and `judge: null`
-  (a file audit runs no automatic series).
+- for a file-audit report entry, its Repo Edu-relative `source` path, `judgedRepos`
+  (`["repo-edu"]`), the stored seeds handed to its audit and vet (`knownSeeds`, an empty list
+  included), an optional 1-based `auditorIndex` on multi-auditor rounds and `judge: null` (a file
+  audit runs no automatic series). When two or more reports of a multi-auditor file round hold
+  findings, `<file-label>-rounds.json` stores one extra merge entry (`entryKind: "merge"`) for the
+  round beside the per-report entries, holding `merger`, `settings: { merger, fix }`, `phases`
+  (`merge` and `fix`), `reports: { merge }`, the numbered `groups`, the settled merged `findings`
+  and any landed `commits`, while each report entry retains its own unmerged `findings`, reviews
+  and stored contest winners. `writeFileAuditRoundEntries` publishes all entries of one
+  multi-auditor round atomically.
 
 **A finding** holds one review per vetter of the panel: the vetter's tag, its verdict, its revised
 tier and the rebuttal's answer to it.
@@ -453,6 +465,13 @@ Which saved results still count depends on the phase and the target.
   report judges it.
 - **Commits.** A commit round keeps the exact commits and references its kept audit report judged,
   because the call's target has moved on to the fixes landed since.
+- **Multi-auditor file rounds.** `multiFileRoundRun` continues a stopped multi-auditor file round
+  whenever at least one report entry saved its audit result and kept its indexed audit report on
+  disk. Each finished report keeps its audit, kept vet reports, kept rebuttal and stored user
+  contest winners; any auditor whose audit did not finish runs fresh. A kept `5-merge.<tag>.md`
+  and its merge entry are reused when every non-empty report kept its full review. Unstored choices
+  (including Kind 2 mixed plan answers and Kind 3 keep-vs-drop) are asked again, and any fix
+  commits landed before the stop are restored from the merge entry (or sole non-empty report entry).
 
 ### Which phases run
 

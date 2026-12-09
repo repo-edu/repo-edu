@@ -1,6 +1,11 @@
 import { join } from "node:path"
 import type { PlanBlockedSplit } from "./close-split.js"
 import type { CommitAuditGroup } from "./commit-target.js"
+import type {
+  MergeReading,
+  MergeReportBundle,
+  MergeReportInput,
+} from "./file-audit-merge.js"
 import type { WatchGrade } from "./glance.js"
 import type { OpenDeferral } from "./open-deferrals.js"
 import type { PhaseRun } from "./phase-runs.js"
@@ -39,6 +44,7 @@ export type Phase =
   | "audit"
   | "vet"
   | "rebut"
+  | "merge"
   | "rule"
   | "fix"
   | "implement"
@@ -52,7 +58,10 @@ export type RoundPhase = Exclude<
 >
 
 /** Each skill-backed phase's skill name, which names its workflow folder. */
-export const phaseSkills: Record<Exclude<Phase, "try-report">, string> = {
+export const phaseSkills: Record<
+  Exclude<Phase, "try-report" | "merge">,
+  string
+> = {
   design: "design",
   pick: "pick",
   audit: "audit",
@@ -85,6 +94,11 @@ export function phaseWorkflow(
     return join(
       input.repoEduRoot,
       "tools/audit-round/references/seed-try-report.md",
+    )
+  if (input.phase === "merge")
+    return join(
+      input.repoEduRoot,
+      ".agents/skills/audit/references/file-audit-merge.md",
     )
   if (input.phase === "audit" && input.reportScope?.fileAudit === true)
     return join(
@@ -127,7 +141,12 @@ export function recorded(phase: Phase): boolean {
 
 /** The phases whose assistant text is kept in a round or step transcript. */
 export function transcribed(phase: Phase): boolean {
-  return recorded(phase) || phase === "rule" || phase === "implement"
+  return (
+    recorded(phase) ||
+    phase === "merge" ||
+    phase === "rule" ||
+    phase === "implement"
+  )
 }
 
 /** The open-deferral object a phase receives. */
@@ -201,6 +220,8 @@ type PhaseArguments = {
     readonly sessionId: null
   }
   audit: {
+    /** One-based position in `fileAudit.auditors` on a multi-auditor file round. */
+    readonly reportIndex?: number
     readonly reportScope: AuditScope
     readonly arguments: readonly [
       report: string,
@@ -215,6 +236,8 @@ type PhaseArguments = {
     readonly sessionId: null
   }
   vet: {
+    /** One-based position in `fileAudit.auditors` on a multi-auditor file round. */
+    readonly reportIndex?: number
     readonly findings: readonly FindingIdentity[]
     readonly arguments: readonly [
       report: string,
@@ -224,6 +247,8 @@ type PhaseArguments = {
     readonly sessionId: null
   }
   rebut: {
+    /** One-based position in `fileAudit.auditors` on a multi-auditor file round. */
+    readonly reportIndex?: number
     readonly findings: readonly FindingIdentity[]
     readonly reviews: readonly PanelVet[]
     /** Every vet report of the panel, in panel order, before the output. */
@@ -231,6 +256,17 @@ type PhaseArguments = {
       report: string,
       ...vets: string[],
       rebut: string,
+    ]
+    readonly sessionId: null
+  }
+  merge: {
+    readonly source: string
+    readonly reports: readonly MergeReportInput[]
+    readonly arguments: readonly [
+      source: string,
+      reports: readonly MergeReportBundle[],
+      mergeReport: string,
+      ...seeds: SeedScope[],
     ]
     readonly sessionId: null
   }
@@ -414,7 +450,7 @@ type ImplementResult =
 /** A finished ruler returns its admitted winners and the sources it opened. */
 export type RuleResult = ReportResult & { readonly reading: RulerReading }
 
-export type ReportPhase = "audit" | "vet" | "rebut" | "rule"
+export type ReportPhase = "audit" | "vet" | "rebut" | "merge" | "rule"
 
 type PhaseControlResults = {
   pick: ReportResult
@@ -422,6 +458,7 @@ type PhaseControlResults = {
   audit: ReportResult
   vet: ReportResult
   rebut: ReportResult
+  merge: ReportResult
   rule: ReportResult
   fix: FixResult
   implement: ImplementResult
@@ -441,6 +478,7 @@ type PhaseResults = {
   audit: ReportResult & { readonly report: AuditReport }
   vet: ReportResult & { readonly reviews: readonly FindingReview[] }
   rebut: ReportResult & { readonly answers: readonly FindingRebuttal[] }
+  merge: ReportResult & { readonly merge: MergeReading }
   rule: RuleResult
   fix: FixResult
   implement: ImplementResult

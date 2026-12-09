@@ -60,6 +60,7 @@ Each row names what set its model and effort:
 | `audit-round seed-try auditors` | The seed-try auditor running a seed-try report session |
 | `audit-round seed-try coders` | A coder in `seedTry.coders` building or fixing a seed try |
 | `audit-round <class> vetters` | A vetter (`planning`, `implementation`, `file-audit` or `seed-try`) |
+| `audit-round file-audit merger` | The merger in `fileAudit.merger` |
 | `audit-round <class> ruler` | The ruler |
 | `audit-round <class> watch` | The watch |
 | `audit-round split designers` | A designer in the split settings |
@@ -73,6 +74,9 @@ The output holds its round mark. `start` returns a recorder for one assistant in
 name identifies its slot. In three concurrent cases the slot name also identifies the session.
 
 - `vet <tag>` uses the vetter's tag from its vet report's filename.
+- `audit <n>`, `vet <n> <tag>` and `rebut <n>` use the auditor's 1-based position in
+  `fileAudit.auditors` on a multi-auditor file round so parallel report pipelines hold their texts
+  until each finishes and prefix their tool lines cleanly.
 - `design <n>` uses the designer's position in this call, starting at 1. Saved design numbers
   continue across calls.
 - `implement <n>` uses the coder's 1-based position in `seedTry.coders` during a seed-try build
@@ -118,7 +122,7 @@ context and compaction count.
   token once.
 - Each phase prints its per-model input, cached input and output totals beside its elapsed time.
 - Round data includes the compaction count for each round phase, including the watch.
-  It warns once when audit, vet, rebuttal, ruler or fix first compacts.
+  It warns once when audit, vet, rebuttal, merge, ruler or fix first compacts.
 
 ## Time readings
 

@@ -449,8 +449,12 @@ test("fileAudit and seedTry resolve defaults, place seedTry after fileAudit, all
     defaultKeys.indexOf("fileAudit") + 1,
   )
   assert.deepEqual(defaultSettings.fileAudit, {
-    auditors: [{ assistant: "claude", ...defaultSettings.defaults.claude }],
+    auditors: [
+      { assistant: "claude", ...defaultSettings.defaults.claude },
+      { assistant: "gemini", ...defaultSettings.defaults.gemini },
+    ],
     vetters: [{ assistant: "claude", ...defaultSettings.defaults.claude }],
+    merger: { assistant: "claude", ...defaultSettings.defaults.claude },
   })
   assert.deepEqual(defaultSettings.seedTry, {
     auditors: [{ assistant: "claude", ...defaultSettings.defaults.claude }],
@@ -473,6 +477,11 @@ test("fileAudit and seedTry resolve defaults, place seedTry after fileAudit, all
         coders: settings.seedTry.coders,
       },
     }).success,
+    false,
+  )
+  const { merger: _merger, ...withoutMerger } = settings.fileAudit
+  assert.equal(
+    settingsSchema.safeParse({ ...settings, fileAudit: withoutMerger }).success,
     false,
   )
   for (const field of ["auditors", "vetters"] as const) {
@@ -512,6 +521,7 @@ test("fileAudit and seedTry resolve defaults, place seedTry after fileAudit, all
         { assistant: "claude", model: "sonnet", effort: "high" },
         { assistant: "claude", model: "haiku", effort: "high" },
       ],
+      merger: { assistant: "claude", model: "default", effort: "default" },
     },
   })
   assert.equal(repeatedFileAuditVetters.success, false)
@@ -551,6 +561,17 @@ test("fileAudit and seedTry resolve defaults, place seedTry after fileAudit, all
     duplicateCoders.seedTry.coders[0],
     duplicateCoders.seedTry.coders[1],
   )
+  const duplicateFileAuditors = settingsSchema.parse({
+    ...settings,
+    fileAudit: {
+      ...settings.fileAudit,
+      auditors: [
+        { assistant: "claude", model: "default", effort: "default" },
+        { assistant: "claude", model: "default", effort: "default" },
+      ],
+    },
+  })
+  assert.equal(duplicateFileAuditors.fileAudit.auditors.length, 2)
   const custom = settingsSchema.parse({
     ...settings,
     fileAudit: {
@@ -560,6 +581,11 @@ test("fileAudit and seedTry resolve defaults, place seedTry after fileAudit, all
       vetters: [
         { assistant: "claude", model: "file-vetter-only", effort: "default" },
       ],
+      merger: {
+        assistant: "claude",
+        model: "file-merger-only",
+        effort: "default",
+      },
     },
     seedTry: {
       auditors: [
@@ -575,6 +601,7 @@ test("fileAudit and seedTry resolve defaults, place seedTry after fileAudit, all
   })
   assert.ok(namedModels("claude", custom).has("file-auditor-only"))
   assert.ok(namedModels("claude", custom).has("file-vetter-only"))
+  assert.ok(namedModels("claude", custom).has("file-merger-only"))
   assert.ok(namedModels("claude", custom).has("try-auditor-only"))
   assert.ok(namedModels("claude", custom).has("try-vetter-only"))
   assert.ok(namedModels("claude", custom).has("try-coder-only"))

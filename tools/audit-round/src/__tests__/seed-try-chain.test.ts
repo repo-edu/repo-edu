@@ -131,6 +131,7 @@ async function chainFixture(t: TestContext) {
     fileAudit: {
       auditors: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
       vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+      merger: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
     },
     seedTry: {
       auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
@@ -181,7 +182,7 @@ function controlledRoundRunner(input: {
   readonly copyContext: ExecutionContext
   readonly settings: RoundSettings
   readonly now: () => number
-  readonly runPhase: RoundDependencies["runPhase"]
+  readonly runPhase: Omit<RoundDependencies["runPhase"], "merge">
 }) {
   const { copyContext, settings, now, runPhase } = input
   const chainSession = roundContext(copyContext, "implementation")
@@ -247,7 +248,12 @@ function controlledRoundRunner(input: {
         )
       },
       readRecord: readLandedRecord,
-      runPhase,
+      runPhase: {
+        ...runPhase,
+        merge: async () => {
+          throw new Error("Unexpected merge phase in commit series")
+        },
+      },
       glance: async () => ({ due: false, text: "not due" }),
       watchEvidence: async () => ({
         evidence: "",

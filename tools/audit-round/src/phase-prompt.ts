@@ -66,7 +66,7 @@ function phaseOpening(input: PhaseInput, session: "fresh" | "resumed"): string {
             ? input.seedBuild === true
               ? `Run the implement phase, one unattended seed-build worker, in this ${session} session.`
               : `Run the implement phase, one unattended plan-step worker, in this ${session} session.`
-            : `Run the ${phase} phase of an unattended ${phase === "audit" && input.reportScope?.fileAudit === true ? "file-audit" : roundNames[input.roundKind]} round in this ${session} session.`
+            : `Run the ${phase} phase of an unattended ${phase === "merge" || (phase === "audit" && input.reportScope?.fileAudit === true) ? "file-audit" : roundNames[input.roundKind]} round in this ${session} session.`
 }
 
 function runnerResultRule(repoEduRoot: string): string {

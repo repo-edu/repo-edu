@@ -99,6 +99,8 @@ export type RoundDependencies = {
     commits: readonly LandedCommit[],
     account: RoundAccount,
   ) => void
+  /** Select which slot key's reported tag credits landed fix commits (defaults to `"audit"`). */
+  readonly setCommitCredit?: (key: string) => void
   /** Save an admitted watch document before its cadence record. */
   readonly writeWatchDocument: (file: string, document: string) => Promise<void>
   /** Replace only this episode's cadence entry after its document is durable. */

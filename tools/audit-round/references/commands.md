@@ -86,11 +86,13 @@ use `fileAudit`. A seed-try chain uses `seedTry.auditors` and `seedTry.vetters` 
 - `planningAudit.fixer` fixes every planning round, including one after ready or chained for a
   plan-bound deferral, and every plan-only commit audit. Planning fixes edit the plan and
   contribute no coder evidence.
-- `fileAudit` is a required block holding non-empty `auditors` and `vetters` lists in the same
-  selection shape. Tracked defaults use Claude's default selection in both lists. Duplicate vetter
-  tags within `fileAudit.vetters` are refused. `fileAudit` names no `ruler` (every file-audit
-  finding enters at tier A or B) and no `watch`; file-round fixes use the first entry of top-level
-  `coders`.
+- `fileAudit` is a required block holding non-empty `auditors` and `vetters` lists plus a required
+  `merger` selection in the same shape. Tracked defaults use Claude's and Gemini's default
+  selections in `auditors` and Claude's default selection in `vetters` and `merger`. Duplicate
+  vetter tags within `fileAudit.vetters` are refused; repeated entries in `fileAudit.auditors` are
+  allowed (each position keeps its own report files and round entry). `fileAudit` names no `ruler`
+  (every file-audit finding enters at tier A or B) and no `watch`; file-round fixes use the first
+  entry of top-level `coders`.
 - `seedTry` is a required block directly after `fileAudit` holding non-empty `auditors`, `vetters`
   and `coders` lists in the same selection shape. Tracked defaults use Claude's default selection
   in `auditors` and `vetters` and Gemini's and Claude's default selections in `coders`. Duplicate
@@ -509,17 +511,21 @@ the file it took and keeps its numbers and `--model`.
 ## file-audit
 
 1. `file-audit run <source>` runs one file-audit round on the named Repo Edu source file, also when
-   it already has a record in `plan-evidence/file-audits/records.json`. A finished file audit
-   replaces the file's record and seeds; a stopped file audit continues where it left off. Before
-   the audit starts, `lookupKnownSeeds` collects stored seeds from other files' records whose
-   `files` field names the source (excluding the file's own previous record so a named re-read
-   starts fresh) and hands them to audit and vet. The file audit ends after its single round with no
-   further read and no automatic commit audit. When the fix lands one or more commits in Repo Edu,
-   the runner prints a [direct-fix notice](output.md#direct-fix-notice) naming each commit, each
-   applied finding's tier and title, that code changed with no plan and no audit has read it, and
-   the `round-commits` command that audits it. The source path is relative to Repo Edu, belongs to a
-   workspace package under `apps/`, `packages/` or `tools/` and must be committed at `HEAD`
-   (`resolveFileTarget`).
+   it already has a record in `plan-evidence/file-audits/records.json`. When `fileAudit.auditors`
+   lists two or more entries, every listed auditor runs its audit, vet panel and optional rebuttal
+   side by side; when two or more reports hold findings, `fileAudit.merger` merges them into one
+   numbered list, every derived question (contests, splits, referrals, mixed plan answers and
+   keep-vs-drop disagreements) waits once after the merge and one fix runs on the merged list. A
+   finished file audit replaces the file's record and seeds; a stopped file audit continues where
+   it left off, keeping finished reports and any kept merge report. Before the audit starts,
+   `lookupKnownSeeds` collects stored seeds from other files' records whose `files` field names the
+   source (excluding the file's own previous record so a named re-read starts fresh) and hands them
+   to audit, vet and merge. The file audit ends after its single round with no further read and no
+   automatic commit audit. When the fix lands one or more commits in Repo Edu, the runner prints a
+   [direct-fix notice](output.md#direct-fix-notice) naming each commit, each applied finding's tier
+   and title, that code changed with no plan and no audit has read it, and the `round-commits`
+   command that audits it. The source path is relative to Repo Edu, belongs to a workspace package
+   under `apps/`, `packages/` or `tools/` and must be committed at `HEAD` (`resolveFileTarget`).
 2. `file-audit run next [n] [--area <area>]` takes up to `n` unrecorded due source files one after
    another (default 1) and runs one file audit on each. It stops on a failed round, an unanswered
    ruling, running out of due files or taking `n` files. Each round title carries its position in

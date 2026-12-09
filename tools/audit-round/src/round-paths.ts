@@ -38,14 +38,14 @@ const phaseOrder = {
   audit: 2,
   vet: 3,
   rebut: 4,
-  fix: 5,
+  merge: 5,
   rule: 6,
   ruling: 7,
   glance: 8,
   watch: 9,
 } as const
 
-export type FileKind = Exclude<keyof typeof phaseOrder, "fix" | "glance">
+export type FileKind = Exclude<keyof typeof phaseOrder, "glance">
 
 /** Tagless phase-change markers that take a round number so they sort among the rounds. */
 export type MarkerKind = "settle" | "reopen"
@@ -53,32 +53,54 @@ export type MarkerKind = "settle" | "reopen"
 export function phaseFilename(
   nameStart: string,
   kind: FileKind,
-  tag: string,
+  tag: string | null,
+  reportIndex?: number,
 ): string {
-  return `${nameStart}-${phaseOrder[kind]}-${kind}.${tag}`
+  if (
+    reportIndex !== undefined &&
+    kind !== "audit" &&
+    kind !== "vet" &&
+    kind !== "rebut"
+  )
+    throw new Error(`Phase ${kind} carries no report index`)
+  if (tag === null && kind !== "round")
+    throw new Error(`Phase ${kind} requires a capability tag`)
+  const index = reportIndex === undefined ? "" : `-${reportIndex}`
+  const suffix = tag === null ? "" : `.${tag}`
+  return `${nameStart}-${phaseOrder[kind]}-${kind}${index}${suffix}`
 }
 
 function readPhaseFilename(name: string): {
   nameStart: string
   kind: FileKind
-  tag: string
+  reportIndex: number | null
+  tag: string | null
   extension: "md" | "log"
 } | null {
   const match = new RegExp(
-    `^(.+-\\d{2,})-(\\d)-(round|audit|vet|rebut|rule|ruling|watch)\\.(${tagPatternSource})\\.(md|log)$`,
+    `^(.+-\\d{2,})-(\\d)-(round|audit|vet|rebut|merge|rule|ruling|watch)(?:-([1-9]\\d*))?(?:\\.(${tagPatternSource}))?\\.(md|log)$`,
   ).exec(name)
   if (match === null) return null
   const kind = match[3] as FileKind
+  const reportIndex = match[4] === undefined ? null : Number(match[4])
+  const tag = match[5] ?? null
+  const extension = match[6] as "md" | "log"
   if (
     Number(match[2]) !== phaseOrder[kind] ||
-    (match[5] === "log" && kind !== "round")
+    (extension === "log" && kind !== "round") ||
+    (tag === null && kind !== "round") ||
+    (reportIndex !== null &&
+      kind !== "audit" &&
+      kind !== "vet" &&
+      kind !== "rebut")
   )
     return null
   return {
     nameStart: match[1],
     kind,
-    tag: match[4],
-    extension: match[5] as "md" | "log",
+    reportIndex,
+    tag,
+    extension,
   }
 }
 
@@ -118,7 +140,12 @@ export function planRoundFile(stem: string, name: string): boolean {
   const target = `${prefix}-(?:${planTargetRole.planning}|${planTargetRole.implementation}-\\d{2,}\\.\\.\\d{2,})`
   const phase = readPhaseFilename(name)
   if (phase !== null)
-    return new RegExp(`^${target}-\\d{2,}$`).test(phase.nameStart)
+    return (
+      phase.tag !== null &&
+      phase.reportIndex === null &&
+      phase.kind !== "merge" &&
+      new RegExp(`^${target}-\\d{2,}$`).test(phase.nameStart)
+    )
   return new RegExp(
     `^(?:${[
       `${target}-\\d{2,}-0-(?:claim|settle|reopen)\\.md`,
@@ -139,7 +166,12 @@ export function seriesFile(label: string, name: string): boolean {
   const prefix = escapedPattern(label)
   const phase = readPhaseFilename(name)
   if (phase !== null)
-    return new RegExp(`^${prefix}-\\d{2,}$`).test(phase.nameStart)
+    return (
+      phase.tag !== null &&
+      phase.reportIndex === null &&
+      phase.kind !== "merge" &&
+      new RegExp(`^${prefix}-\\d{2,}$`).test(phase.nameStart)
+    )
   return new RegExp(
     `^${prefix}-(?:\\d{2,}-0-claim|queue|handoff\\.[0-9a-f]{6,})\\.md$`,
   ).test(name)
@@ -396,7 +428,7 @@ export function transcriptNameStart(transcript: string): string {
 /** The writer's tag a round document's name carries. */
 export function documentTag(document: string): string {
   const parsed = readPhaseFilename(basename(document))
-  if (parsed === null)
+  if (parsed === null || parsed.tag === null)
     throw new Error(
       `A round document's name carries no writer tag: ${document}`,
     )

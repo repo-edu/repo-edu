@@ -36,6 +36,39 @@ supply those operations explicitly. A returned phase failure stops the sequence.
 invocation also stops it without retrying. The invocation owner must release its resources before
 rejecting.
 
+### Multi-auditor file rounds
+
+When `fileAudit.auditors` lists two or more entries (or when continuing a stopped multi-auditor
+file round), `file-audit-round.ts` coordinates the round:
+
+1. **Parallel audits and reviews.** Every listed auditor runs its own audit, parallel vet panel and
+   optional rebuttal side by side, identified by its 1-based position in `fileAudit.auditors`. An
+   empty audit ends only its own report. If any report's audit, vet or rebuttal fails, the round
+   stops after saving every report that finished so a rerun keeps finished reports.
+2. **All empty.** When every report holds zero findings, the round finishes sound without a merge,
+   fix or Repo Edu commit.
+3. **One non-empty report.** When only one report holds findings, no merge runs. The round asks any
+   open questions from that report, credits that auditor's reported tag on any fix commit (while
+   still listing every audit in the commit model record) and fixes directly from that report.
+4. **Two or more non-empty reports (merge).** The runner runs one fresh read-only `merge` session on
+   `fileAudit.merger` under `.agents/skills/audit/references/file-audit-merge.md`. The merge joins
+   findings naming the same cause in code into one numbered list, dropping nothing and naming no
+   questions.
+5. **Single post-merge wait.** `mergedRulingQuestions` derives every question by rule from the
+   merge's groups and each joined finding's stored reviews and plan answer, at most one per merged
+   entry: open contests, splits and referrals (Kind 1); two different plan answers on surviving
+   joined findings of one fault (Kind 2, a choice); and one report's review keeping while another's
+   dropped (Kind 3, a choice). The runner stores each contest winner against every disputed joined
+   finding's own number in its report entry, and passes choices to the fix in the user's words
+   without storing them.
+6. **One fix.** The fix receives the merge report first, followed by each non-empty report with its
+   vet and rebuttal reports, plus the merged contest and choice objects. Its `[finding:<n>]` commit
+   bullets and returned `seeds` use merged entry numbers. Any landed Repo Edu commit carries the
+   merger's tag and names every audit that ran in its commit model record (leaving `merge` out).
+
+When `fileAudit.auditors` has one entry and no stopped multi-auditor round waits to continue, the
+file audit runs through the ordinary single-report `round.ts` coordinator with no merge.
+
 ### Clean audits
 
 A clean audit completes directly through `clean.ts`, without vet, rebuttal, ruler, fix, glance or
@@ -70,13 +103,14 @@ landed records and validates every subject under its repository's grammar.
   listed-file change lands no record; a finished entry settles the runner's read without a landed
   record. A file target may land nothing too, when every finding is dropped or kept as a seed.
 - On a file target, a finished fix returns `seeds` in its phase result (`null` when not finished).
-  The list holds one entry for each uncited audit finding that needs a plan, plus any other
-  uncited finding turned into a seed by a user ruling: either `dropped` or the kept seed (`tier`,
-  `name`, `scope` and `files`) as kept vet revisions, winners and user choices left it.
+  The list holds one entry for each uncited audit finding (or merged entry when a merge ran) that
+  needs a plan, plus any other uncited finding or merged entry turned into a seed by a user choice
+  or ruling: either `dropped` or the kept seed (`tier`, `name`, `scope` and `files`) as kept vet
+  revisions, winners and user choices left it.
   `settleRoundFindings` settles each listed finding from its entry, dropping any `complexity`
   rating on `seed` and keeping any changed `finalTier`. It fails a finished fix whose list omits
-  an uncited audit seed finding, names a finding twice, names an unknown finding or names a
-  finding already cited by a fix commit bullet. Any audit finding cited by a fix commit bullet
+  an uncited seed finding, names a finding twice, names an unknown finding or names a
+  finding already cited by a fix commit bullet. Any finding cited by a fix commit bullet
   settles as `kept` from its bullet, even when marked as needing a plan.
 
 Phase failures retain the owning phase and its session for recovery.
@@ -117,6 +151,17 @@ rendered report omits `[complexity:...]` and writes `#### Seed` in place of `###
 The vet schema has a slot for each audit finding. The rebuttal schema has a
 slot for each review that needs an answer. The runner writes findings in audit
 order and includes the audit's tier. Each rebuttal finding follows panel order.
+
+### Merge report
+
+`file-audit-merge.ts` owns the merge schema (`fileAuditMergeSchema`) and renderer
+(`fileAuditMergeReport`). The schema accepts `entries` (each with `sources`, `chosen`, `tier` and
+`reason`) and holds no list of user questions. Validation enforces an exact one-to-one partition of
+every finding from every supplied report (no dropped, unknown or duplicate finding), requires
+`chosen` to be one of `sources`, requires a non-empty `reason` on every group joining two or more
+findings and `null` on every single-finding entry, and requires `chosen` to be a no-plan finding
+whenever a group joins mixed plan answers. The runner writes `5-merge.<tag>.md` and retains the
+numbered `groups` and merged `findings` in the merge entry.
 
 ### Ruler report
 
@@ -159,12 +204,16 @@ the ruler names with the ruler as the namer. A failed ruler fails the round befo
 ### The user's ruling
 
 The runner asks every question the reviews leave to the user before the fix starts, so the fix
-begins with each decision it needs. `rulingQuestions` lists them in finding order:
+begins with each decision it needs. `rulingQuestions` lists them in finding order for single-report
+rounds, and `mergedRulingQuestions` in `file-audit-merge.ts` lists them in merged entry order
+(at most one question per merged entry) after a file-audit merge:
 
 - A serious contest or split without a stored winner needs a winner.
 - A referral that no review disputes needs a choice. `referredFindings` finds them. A referral the
   rebuttal disputes is a contest instead, and a revise or drop all sides agree on needs nothing.
 - An open choice in the ruler report needs a choice.
+- On a merged file round, a fault whose surviving joined findings gave two different plan answers
+  (Kind 2) or that one report's review kept while another's dropped (Kind 3) needs a choice.
 - A stored winner the user gave with a choice needs that choice again, because the choice is not
   stored. The winner stands and is not asked again.
 

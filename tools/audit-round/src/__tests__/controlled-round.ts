@@ -240,6 +240,11 @@ export function controlledRound(
       status: "finished",
       sessionId: "rebut-session",
     },
+    merge: {
+      status: "finished",
+      sessionId: "merge-session",
+      merge: { groups: [], findings: [] },
+    },
     // The stub ruler names `report` on every finding it is given.
     rule: {
       status: "finished",
@@ -273,6 +278,7 @@ export function controlledRound(
     if (input.phase === "audit") wrote(input.arguments[0])
     if (input.phase === "vet") wrote(input.arguments[1])
     if (input.phase === "rebut") wrote(input.arguments.at(-1) as string)
+    if (input.phase === "merge") wrote(input.arguments[2])
     if (input.phase === "rule") wrote(input.arguments.at(-2) as string)
   }
   const evidence: {
@@ -402,6 +408,10 @@ export function controlledRound(
         return results.rebut.status === "failed"
           ? results.rebut
           : { ...results.rebut, answers: rebuttalReading() }
+      },
+      async merge(input) {
+        await record(input)
+        return results.merge
       },
       async rule(input) {
         await record(input)

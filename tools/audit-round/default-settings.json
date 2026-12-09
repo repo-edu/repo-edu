@@ -132,6 +132,11 @@
                 "assistant": "claude",
                 "model": "default",
                 "effort": "default"
+            },
+            {
+                "assistant": "gemini",
+                "model": "default",
+                "effort": "default"
             }
         ],
         "vetters": [
@@ -140,7 +145,12 @@
                 "model": "default",
                 "effort": "default"
             }
-        ]
+        ],
+        "merger": {
+            "assistant": "claude",
+            "model": "default",
+            "effort": "default"
+        }
     },
     "seedTry": {
         "auditors": [

@@ -26,25 +26,38 @@ source belongs to a package under `apps/`, `packages/` or `tools/` and must be c
 ## How a file audit works
 
 Each file runs as one round using the `fileAudit` settings block in
-`tools/audit-round/settings.json` (by default one Opus auditor and one Opus vetter at xhigh
-effort). The first coder of top-level `coders` fixes accepted findings that need no plan. The
-separate `seedTry` block directly after `fileAudit` lists the auditors, vetters (by default Claude
-Opus at xhigh effort) and coders (by default Gemini Neon and Claude Opus at xhigh effort) used by
-seed tries.
+`tools/audit-round/settings.json` (by default Claude Opus and Gemini Neon at xhigh effort as
+parallel auditors, Claude Opus as vetter and Claude Opus as merger). The first coder of top-level
+`coders` fixes accepted findings that need no plan. The separate `seedTry` block directly after
+`fileAudit` lists the auditors, vetters (by default Claude Opus at xhigh effort) and coders (by
+default Gemini Neon and Claude Opus at xhigh effort) used by seed tries.
 
-1. **Audit.** The auditor reads the file whole under
-   `.agents/skills/audit/references/file-audit.md`, follows calls and state into other files as far
-   as a fault leads and reports only tier A or B faults with numbered steps and a concrete wrong
-   result. Before reporting a fault, it reads shipped plans in `../plan/archive/` behind the code so
-   settled designs are not reported. It states once per finding whether fixing it needs a plan
-   (changing state ownership, what other files call, pass or read, or a listed file).
-2. **Vet and rebuttal.** The vetter checks each finding, its tier, its correction (or its three
+1. **Parallel audits.** Every auditor in `fileAudit.auditors` reads the file whole side by side
+   under `.agents/skills/audit/references/file-audit.md`, follows calls and state into other files
+   as far as a fault leads and reports only tier A or B faults with numbered steps and a concrete
+   wrong result. Before reporting a fault, it reads shipped plans in `../plan/archive/` behind the
+   code so settled designs are not reported. It states once per finding whether fixing it needs a
+   plan (changing state ownership, what other files call, pass or read, or a listed file). An empty
+   report ends only that auditor's pipeline; the round ends sound without a fix only when every
+   auditor reports zero findings.
+2. **Per-report vet and rebuttal.** Each non-empty report runs its own vet panel and optional
+   rebuttal side by side. The vetter checks each finding, its tier, its correction (or its three
    seed fields: name, scope and files) and drops repeats of known seeds without re-asking whether a
-   plan is needed. Any contest goes to your ruling because every finding enters at tier A or B.
-3. **Fix or seed.** The fix applies kept findings that need no plan and commits them in Repo Edu
-   under `<file-label>/file-audit`. Findings that need a plan stay untouched in code and are stored
-   as seeds in the file's record. Sound rounds and seed-only rounds land no commit.
-4. **Notice and record.** The file audit ends after that round: no auditor reads the file again and
+   plan is needed.
+3. **Merge and one ruling wait.** When two or more reports hold findings, one fresh read-only
+   `merge` session on `fileAudit.merger` joins findings naming the same cause in code into one
+   numbered list without dropping any finding or deciding any contest. The runner derives every
+   open question from the merge's groups in one wait after the merge (at most one per fault): open
+   contests, splits and referrals; one fault with two different plan answers; and one fault that
+   one report's review kept while another's dropped. When only one report holds findings (or when
+   `fileAudit.auditors` lists one entry), no merge runs.
+4. **Fix or seed.** One fix runs on the merged list (using merged entry numbers in commit bullets
+   and returned seeds) or on the sole non-empty report. It applies kept findings that need no plan
+   and commits them in Repo Edu under `<file-label>/file-audit` with the merger's tag after a merge
+   (or the sole non-empty auditor's tag when no merge ran) and every audit's model in the commit
+   body. Findings that need a plan stay untouched in code and are stored as seeds in the file's
+   record. Sound rounds and seed-only rounds land no commit.
+5. **Notice and record.** The file audit ends after that round: no auditor reads the file again and
    no commit audit starts automatically. The runner writes the file's record to
    `../plan-evidence/file-audits/records.json`. When the fix landed a commit in Repo Edu, the runner
    prints a direct-fix notice naming the commit, each applied finding's tier and title, that code
@@ -52,9 +65,10 @@ seed tries.
    that audits it. A sound file or seed-only file prints no such notice.
 
 Before the audit starts, the runner looks up stored seeds from other files' records whose `files`
-field names the audited source and hands them to the audit and vet so cross-file redesigns are
+field names the audited source and hands them to audit, vet and merge so cross-file redesigns are
 stored once. A named re-read starts fresh without the file's own previous record so the new record
-replaces old seeds once a redesign has shipped.
+replaces old seeds once a redesign has shipped. A stopped file audit keeps finished reports and any
+kept merge report when continued.
 
 ## How the due list chooses files
 

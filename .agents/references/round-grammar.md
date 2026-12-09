@@ -115,11 +115,14 @@ hash of the raw bytes can differ.
 ```
 
 A bullet that lands an audit report's finding opens its tokens with that
-finding's number from the audit report. The round data joins the bullet to the finding by this
-number, so the bullet's title may say the correction in its own words. A bullet
-without a number records work no audit report finding asked for; the round data keeps
-it as unmatched. A number the audit report does not have is refused when the round
-data settles.
+finding's number from the audit report. On a file round with a merge report,
+that token carries the merged entry's number from the merge report, and the
+merge entry in round data joins the bullet to that entry; a single-report file
+round keeps its audit report's finding number. The round data joins the bullet
+to the finding by this number, so the bullet's title may say the correction in
+its own words. A bullet without a number records work no audit report finding
+asked for; the round data keeps it as unmatched. A number the audit report or
+merge report does not have is refused when the round data settles.
 
 A Repo Edu record uses the bracketed tier. Its local location is one area and
 any cover areas. A plan deferral replaces all area and cover tokens with one

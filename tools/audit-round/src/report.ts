@@ -205,7 +205,7 @@ export function auditSchema(scope: AuditScope): z.ZodType<AuditAnswer> {
     : ordinaryAuditSchema(scope)
 }
 
-function placeTokens(location: RoundFindingLocation): readonly string[] {
+export function placeTokens(location: RoundFindingLocation): readonly string[] {
   switch (location.kind) {
     case "planning":
       return [`[field:${location.field}]`, `[section:${location.section}]`]

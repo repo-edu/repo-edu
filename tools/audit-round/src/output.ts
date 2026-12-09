@@ -33,15 +33,21 @@ import {
 } from "./phase.js"
 import { recoveryCommand } from "./requests.js"
 import type {
+  FileAuditMergeRoundData,
+  FileAuditRoundData,
+  FileAuditRoundEntry,
   ModelTokenUsage,
   RoundAccount,
   RoundData,
   SeriesAnswer,
 } from "./round-data.js"
-import { writeRoundData } from "./round-data-files.js"
+import {
+  writeFileAuditRoundEntries,
+  writeRoundData,
+} from "./round-data-files.js"
 import type { KnownFileAuditSeed } from "./round-data-findings.js"
 import { documentTag } from "./round-paths.js"
-import type { RoundResult } from "./round-setup.js"
+import type { MultiFileRoundState, RoundResult } from "./round-setup.js"
 import { rulingCommandsText } from "./ruling-dialog.js"
 import {
   type RulingInput,
@@ -74,6 +80,33 @@ export type OutputOptions = {
   readonly openFiles?: typeof openRunFiles
 }
 
+/** Metadata needed to publish a multi-auditor file round's report and merge entries. */
+export type MultiFileRoundDataConfig = {
+  readonly path: string
+  readonly target: string
+  readonly round: number
+  readonly source: string
+  readonly started: string
+  readonly knownSeeds?: readonly KnownFileAuditSeed[]
+  readonly reports: readonly {
+    readonly auditorIndex: number
+    readonly tag: string
+    readonly settings: RoundData["settings"]
+    readonly auditor: RoundData["auditor"]
+  }[]
+  readonly merge: {
+    readonly tag: string
+    readonly settings: FileAuditMergeRoundData["settings"]
+    readonly merger: FileAuditMergeRoundData["merger"]
+  }
+}
+
+/** One restored phase slot for a continued multi-auditor file round. */
+export type ContinuedSlot = {
+  readonly key: string
+  readonly phase: RanPhase
+}
+
 /** What one command run is called, which phases it runs and where it records. */
 export type Run = {
   readonly settings: RoundSettings
@@ -94,6 +127,8 @@ export type Run = {
   readonly previousModels: readonly ModelReference[]
   /** The stored phase measurements of the stopped round this run continues. */
   readonly continued?: RoundData["phases"]
+  /** Restored keyed phase measurements for a continued multi-auditor file round. */
+  readonly continuedSlots?: readonly ContinuedSlot[]
   /**
    * The command that continues a round when it stops, which every round run
    * carries. A resumed phase session cannot finish the round, so a stopped
@@ -134,6 +169,8 @@ export type Run = {
         readonly knownSeeds?: readonly KnownFileAuditSeed[]
       }
   )
+  /** Present for multi-auditor file rounds, which write one entry per report plus an optional merge entry. */
+  readonly multiFileData?: MultiFileRoundDataConfig
   /** The reading that dates the run files. */
   readonly started: number
 }
@@ -146,12 +183,23 @@ type RoundDataCommitGroups = readonly {
   readonly references?: readonly [string, ...string[]]
 }[]
 
-/** Vetters, designers and seed builds run side by side, so their tool lines name their slot. */
+/** Multi-auditor file rounds run each auditor's audit, vet and rebuttal side by side. */
+function multiReportPhase(input: AssistantTurnInput): boolean {
+  return (
+    (input.phase === "audit" ||
+      input.phase === "vet" ||
+      input.phase === "rebut") &&
+    input.reportIndex !== undefined
+  )
+}
+
+/** Vetters, designers, seed builds and parallel file-audit readers run side by side. */
 function sideBySide(input: AssistantTurnInput): boolean {
   return (
     input.phase === "vet" ||
     input.phase === "design" ||
-    (input.phase === "implement" && input.seedBuild === true)
+    (input.phase === "implement" && input.seedBuild === true) ||
+    multiReportPhase(input)
   )
 }
 
@@ -209,6 +257,8 @@ export class RoundOutput<R extends Run = Run> {
    * a continued round runs again drops what its stopped run spent.
    */
   private readonly ran = new Map<string, RanPhase>()
+  /** Slot key whose reported tag credits landed fix commits (defaults to `"audit"`). */
+  private commitCredit = slotKey("audit")
 
   constructor(
     private readonly run: R,
@@ -232,6 +282,9 @@ export class RoundOutput<R extends Run = Run> {
         peakContext: phase.peakContext,
         compactions: phase.compactions,
       })
+    }
+    for (const slot of run.continuedSlots ?? []) {
+      this.ran.set(slot.key, slot.phase)
     }
     this.paths = run.paths
     this.files = (options.openFiles ?? openRunFiles)(this.paths)
@@ -350,6 +403,11 @@ export class RoundOutput<R extends Run = Run> {
     this.transcribe(`\`\`\`text\n${text}\n\`\`\`\n`)
   }
 
+  /** Select which slot key's reported tag credits landed fix commits. */
+  setCommitCredit(key: string): void {
+    this.commitCredit = key
+  }
+
   /**
    * What the commit-msg hook stamps into a commit this run's work lands, read
    * when a child starts so it names only the phases that ran by then and times
@@ -362,6 +420,7 @@ export class RoundOutput<R extends Run = Run> {
       this.ran,
       this.run.settings,
       this.run.series ?? null,
+      this.commitCredit,
     )
 
   private say(text: string): void {
@@ -420,14 +479,19 @@ export class RoundOutput<R extends Run = Run> {
   private start(input: AssistantTurnInput, prompt: string): PhaseRecorder {
     this.clock.active()
     const started = this.clock.mark()
-    // Vetter tags, designer positions and seed-build slots distinguish concurrent sessions.
+    // Vetter tags, report positions, designer positions and seed-build slots distinguish concurrent sessions.
     const tag =
       input.phase === "design" ||
       (input.phase === "implement" && input.seedBuild === true)
         ? String(input.number)
         : input.phase === "vet"
-          ? documentTag(input.arguments[1])
-          : undefined
+          ? input.reportIndex !== undefined
+            ? `${input.reportIndex} ${documentTag(input.arguments[1])}`
+            : documentTag(input.arguments[1])
+          : (input.phase === "audit" || input.phase === "rebut") &&
+              input.reportIndex !== undefined
+            ? String(input.reportIndex)
+            : undefined
     const key = slotKey(input.phase, tag)
     const slot: ActiveSlot = {
       input,
@@ -438,7 +502,7 @@ export class RoundOutput<R extends Run = Run> {
       previousToolTokens: null,
       // A fresh session starts empty, so its first stamp reports the startup context.
       statusTokens: input.sessionId === null ? 0 : null,
-      held: input.phase === "vet" ? [] : null,
+      held: input.phase === "vet" || multiReportPhase(input) ? [] : null,
       ended: null,
     }
     this.active.set(key, slot)
@@ -549,7 +613,9 @@ export class RoundOutput<R extends Run = Run> {
         })
         if (
           run.compactions === 0 &&
-          ["audit", "vet", "rebut", "rule", "fix"].includes(active.input.phase)
+          ["audit", "vet", "rebut", "merge", "rule", "fix"].includes(
+            active.input.phase,
+          )
         )
           this.say(
             `Warning: The ${slot.key} phase compacted. Use a narrower scope instead of a larger context window.`,
@@ -689,23 +755,32 @@ export class RoundOutput<R extends Run = Run> {
       stamp: slot.ended ?? this.end(slot),
     }))
     this.active.clear()
+    const roundStatus: RoundData["status"] =
+      result.status === "finished"
+        ? "finished"
+        : result.status === "awaiting-ruling"
+          ? "awaiting-ruling"
+          : signal?.aborted === true &&
+              signal.reason instanceof Error &&
+              signal.reason.message === "Interrupted"
+            ? "interrupted"
+            : "failed"
     if (this.run.data !== undefined) {
       if (!("commits" in result))
         throw new Error("A round ended without its landed commit account")
       this.writeRoundData(
-        result.status === "finished"
-          ? "finished"
-          : result.status === "awaiting-ruling"
-            ? "awaiting-ruling"
-            : signal?.aborted === true &&
-                signal.reason instanceof Error &&
-                signal.reason.message === "Interrupted"
-              ? "interrupted"
-              : "failed",
+        roundStatus,
         result.commits,
         result.account,
         result.status === "finished" ? result.decision : null,
       )
+    }
+    if (this.run.multiFileData !== undefined) {
+      if (!("multiFile" in result) || result.multiFile === undefined)
+        throw new Error(
+          "A multi-auditor file round ended without its multi-report account",
+        )
+      this.writeMultiFileRoundData(roundStatus, result.multiFile)
     }
     this.release()
     for (const { slot, stamp } of unfinished) {
@@ -772,6 +847,133 @@ export class RoundOutput<R extends Run = Run> {
     if (run === undefined)
       throw new Error("Phase feedback arrived before its phase started")
     return run
+  }
+
+  private phaseMeasurement(key: string, ran: RanPhase) {
+    const entry = this.run.phases.find(
+      (candidate) => slotKey(candidate.phase, candidate.tag) === key,
+    )
+    if (entry === undefined)
+      throw new Error(`Run data has no ${key} phase owner`)
+    return {
+      assistant: entry.assistant,
+      model: ran.selection.model,
+      effort: ran.selection.effort,
+      launched: ran.launched,
+      milliseconds: Math.round(ran.spent as number),
+      tokens: [...ran.tokens],
+      peakContext: ran.peakContext,
+      compactions: ran.compactions,
+    }
+  }
+
+  private writeMultiFileRoundData(
+    status: RoundData["status"],
+    multiFile: MultiFileRoundState,
+  ): void {
+    const config = this.run.multiFileData
+    if (config === undefined) return
+    const entries: FileAuditRoundEntry[] = []
+    for (const report of multiFile.reports) {
+      const reportConfig = config.reports.find(
+        (candidate) => candidate.auditorIndex === report.auditorIndex,
+      )
+      if (reportConfig === undefined)
+        throw new Error(
+          `Multi-auditor file round has no config for auditor ${report.auditorIndex}`,
+        )
+      const auditKey = slotKey("audit", String(report.auditorIndex))
+      const vetPrefix = `vet ${report.auditorIndex} `
+      const rebutKey = slotKey("rebut", String(report.auditorIndex))
+      const auditor = this.ran.get(auditKey)?.selection ?? reportConfig.auditor
+      const phases: FileAuditRoundData["phases"] = [...this.ran].flatMap(
+        ([key, ran]): FileAuditRoundData["phases"] => {
+          if (ran.spent === null) return []
+          if (key === auditKey)
+            return [{ phase: "audit", ...this.phaseMeasurement(key, ran) }]
+          if (key.startsWith(vetPrefix))
+            return [
+              {
+                phase: "vet",
+                tag: key.slice(vetPrefix.length),
+                ...this.phaseMeasurement(key, ran),
+              },
+            ]
+          if (key === rebutKey)
+            return [{ phase: "rebut", ...this.phaseMeasurement(key, ran) }]
+          if (multiFile.merge === null && report.ownsFix && key === "fix")
+            return [{ phase: "fix", ...this.phaseMeasurement(key, ran) }]
+          return []
+        },
+      )
+      entries.push({
+        target: config.target,
+        round: config.round,
+        tag: report.tag,
+        started: config.started,
+        status,
+        settings: reportConfig.settings,
+        auditor: {
+          ...reportConfig.auditor,
+          model: auditor.model,
+          effort: auditor.effort,
+        },
+        phases,
+        ...(report.account.reports === undefined
+          ? {}
+          : {
+              reports: {
+                ...report.account.reports,
+                vets: [...report.account.reports.vets],
+              },
+            }),
+        commits: [...report.commits],
+        findings: [...report.account.findings],
+        judge: null,
+        source: config.source,
+        judgedRepos: [...report.account.judgedRepos],
+        auditorIndex: report.auditorIndex,
+        ...(config.knownSeeds === undefined
+          ? {}
+          : { knownSeeds: [...config.knownSeeds] }),
+      })
+    }
+    if (multiFile.merge !== null) {
+      const merger = this.ran.get("merge")?.selection ?? config.merge.merger
+      const mergePhases: FileAuditMergeRoundData["phases"] = [
+        ...this.ran,
+      ].flatMap(([key, ran]): FileAuditMergeRoundData["phases"] => {
+        if (ran.spent === null) return []
+        if (key === "merge")
+          return [{ phase: "merge", ...this.phaseMeasurement(key, ran) }]
+        if (key === "fix")
+          return [{ phase: "fix", ...this.phaseMeasurement(key, ran) }]
+        return []
+      })
+      entries.push({
+        entryKind: "merge",
+        target: config.target,
+        round: config.round,
+        tag: multiFile.merge.tag,
+        started: config.started,
+        status,
+        source: config.source,
+        judgedRepos: [...multiFile.merge.judgedRepos],
+        settings: config.merge.settings,
+        merger: {
+          ...config.merge.merger,
+          model: merger.model,
+          effort: merger.effort,
+        },
+        phases: mergePhases,
+        reports: { merge: multiFile.merge.written },
+        groups: [...multiFile.merge.groups],
+        findings: [...multiFile.merge.findings],
+        commits: [...multiFile.merge.commits],
+        judge: null,
+      })
+    }
+    writeFileAuditRoundEntries(config.path, entries)
   }
 
   private writeRoundData(

@@ -44,10 +44,25 @@ export function openContests(
  * Whether a finding holds a dispute that needs a judge: the rebuttal contests
  * a vetter's verdict, or two vetters of the panel split under `reviewsSplit`.
  */
-function disputed(finding: RoundFinding): boolean {
+export function findingDisputed(finding: RoundFinding): boolean {
   return (
     finding.reviews.some((review) => review.answer === "contest") ||
     findingSplit(finding.reviews)
+  )
+}
+
+/**
+ * Whether a finding's reviews agree to refer it to the user without a contest
+ * or split.
+ */
+export function findingReferred(finding: RoundFinding): boolean {
+  return (
+    !findingDisputed(finding) &&
+    finding.reviews.some(
+      (review) =>
+        review.verdict === "needs-user-ruling" ||
+        review.answer === "for-user-ruling",
+    )
   )
 }
 
@@ -64,7 +79,7 @@ export function disputedFindings(
 ): readonly number[] {
   return account.findings.flatMap((finding) =>
     finding.number !== null &&
-    disputed(finding) &&
+    findingDisputed(finding) &&
     (judge === undefined ||
       tierWithin(highestGrade(finding), "A/B") === (judge === "user"))
       ? [finding.number]
@@ -96,15 +111,7 @@ export function openSeriousFindings(account: RoundAccount): readonly number[] {
  */
 export function referredFindings(account: RoundAccount): readonly number[] {
   return account.findings.flatMap((finding) =>
-    finding.number !== null &&
-    !disputed(finding) &&
-    finding.reviews.some(
-      (review) =>
-        review.verdict === "needs-user-ruling" ||
-        review.answer === "for-user-ruling",
-    )
-      ? [finding.number]
-      : [],
+    finding.number !== null && findingReferred(finding) ? [finding.number] : [],
   )
 }
 

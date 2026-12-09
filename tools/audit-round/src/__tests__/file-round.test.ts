@@ -171,6 +171,7 @@ test("file target stays in implementation work while using the fileAudit setting
   config.fileAudit = {
     auditors: [{ assistant: "claude", model: "opus", effort: "xhigh" }],
     vetters: [{ assistant: "claude", model: "opus", effort: "xhigh" }],
+    merger: { assistant: "claude", model: "opus", effort: "xhigh" },
   }
 
   assert.equal(targetWorkClass(fileTarget), "implementation")

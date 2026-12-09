@@ -10,11 +10,12 @@ import type { Phase, PhaseFailure } from "./phase.js"
 import type { PhaseRun, RoundFixer } from "./phase-runs.js"
 import type {
   LandedCommit,
+  MergedGroup,
   RoundAccount,
   RoundData,
   SeriesAnswer,
 } from "./round-data.js"
-import type { KnownFileAuditSeed } from "./round-data-findings.js"
+import type { KnownFileAuditSeed, RoundFinding } from "./round-data-findings.js"
 import type { DeferralChainOutcome } from "./round-dependencies.js"
 import {
   type Assistant,
@@ -183,6 +184,27 @@ export type RoundFailure = PhaseFailure &
     readonly phase: Phase | "ruling-input" | "complete"
   }
 
+/** State returned by a multi-auditor file round so output publishes all round entries atomically. */
+export type MultiFileRoundState = {
+  readonly reports: readonly {
+    readonly auditorIndex: number
+    readonly tag: string
+    readonly account: RoundAccount
+    readonly commits: readonly LandedCommit[]
+    /** True when this sole non-empty report owns the round's fix (no merge ran). */
+    readonly ownsFix: boolean
+  }[]
+  /** Present once the merge phase started (even if it failed); null when fewer than two reports held findings. */
+  readonly merge: {
+    readonly tag: string
+    readonly written: boolean
+    readonly groups: readonly MergedGroup[]
+    readonly findings: readonly RoundFinding[]
+    readonly commits: readonly LandedCommit[]
+    readonly judgedRepos: readonly Repository[]
+  } | null
+}
+
 export type RoundResult = (
   | {
       readonly status: "finished"
@@ -206,6 +228,7 @@ export type RoundResult = (
 ) & {
   readonly commits: readonly LandedCommit[]
   readonly account: RoundAccount
+  readonly multiFile?: MultiFileRoundState
 }
 
 /** A round that stopped, with what it landed and the account it reached. */

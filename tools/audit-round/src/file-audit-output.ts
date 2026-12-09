@@ -18,6 +18,11 @@ import {
   writeFileAuditRecord,
 } from "./file-audit-records.js"
 import {
+  latestStoppedFileRoundKind,
+  multiFileRoundRun,
+  runMultiFileRound,
+} from "./file-audit-round.js"
+import {
   type FileTarget,
   requireCommittedFile,
   resolveFileTarget,
@@ -31,7 +36,12 @@ import { runRound } from "./round.js"
 import type { RoundDependencies } from "./round-dependencies.js"
 import type { RoundResult } from "./round-setup.js"
 import type { RunClock } from "./run-clock.js"
-import { type Assistant, type AuditorSeat, noOverride } from "./selection.js"
+import {
+  type Assistant,
+  type AuditorSeat,
+  listedSeat,
+  noOverride,
+} from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 import { countSourceLines } from "./split-source.js"
 import { type RoundContext, roundContext } from "./target.js"
@@ -274,13 +284,77 @@ export async function fileAuditStage(
           (await execa("git", ["rev-parse", "HEAD"], { cwd })).stdout,
         countLines: countSourceLines,
         runRound: async (roundCall) => {
+          const stoppedKind = await latestStoppedFileRoundKind({
+            ...session,
+            ...roundCall.target,
+          })
+          const useMulti =
+            stoppedKind === "multi" ||
+            (stoppedKind === "none" && roundCall.auditors.length > 1)
+          if (useMulti) {
+            const baseRun = await multiFileRoundRun(
+              {
+                ...session,
+                ...roundCall.target,
+                ...roundCall.fixer,
+                auditors: roundCall.auditors,
+                knownSeeds: roundCall.knownSeeds,
+              },
+              options.now(),
+              releases,
+              settings,
+              rerun,
+            )
+            const run =
+              place === null
+                ? baseRun
+                : {
+                    ...baseRun,
+                    title: withFileAuditPlace(baseRun.title, place),
+                  }
+            if (run.continuedSummary !== null) {
+              const {
+                round: continuedNumber,
+                status,
+                keptReports,
+                totalReports,
+              } = run.continuedSummary
+              await say(
+                `Continuing round ${continuedNumber}, which ended ${status}, with ${keptReports} of ${totalReports} kept audit ${keptReports === 1 ? "report" : "reports"}.`,
+              )
+            }
+            active = options.open(run)
+            const round = await runMultiFileRound(
+              {
+                ...session,
+                ...roundCall.target,
+                ...roundCall.fixer,
+                slots: run.slots,
+                merger: run.merger,
+                documents: run.documents,
+                transcript: run.paths.markdown,
+                ...(run.knownSeeds === undefined
+                  ? {}
+                  : { knownSeeds: run.knownSeeds }),
+                ...(run.storedMerge === undefined
+                  ? {}
+                  : { storedMerge: run.storedMerge }),
+              },
+              options.dependenciesFor(active, session),
+              releases,
+            )
+            options.onResult(round)
+            active.finish(round, runtime.signal)
+            return { round }
+          }
+          const seat = listedSeat(roundCall.auditors[0])
           const setup = {
             ...session,
             ...roundCall.target,
             ...roundCall.fixer,
-            auditor: roundCall.seat.assistant,
+            auditor: seat.assistant,
             auditorSelectionSource: "settings" as const,
-            override: roundCall.seat.override,
+            override: seat.override,
             knownSeeds: roundCall.knownSeeds,
           }
           const baseRun = await roundRun(
@@ -296,7 +370,7 @@ export async function fileAuditStage(
               : { ...baseRun, title: withFileAuditPlace(baseRun.title, place) }
           const ranSeat: AuditorSeat =
             run.stored === undefined
-              ? roundCall.seat
+              ? seat
               : {
                   assistant: run.setup.auditor,
                   override: run.setup.override ?? noOverride,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
+import { execa } from "execa"
 import { readFileAuditRecords } from "../file-audit-records.js"
 import { fileAuditLabel } from "../file-target.js"
 import { readFileAuditRoundData } from "../round-data-files.js"
@@ -670,4 +671,152 @@ test("file-audit run next stops on a failed round and continues that stopped fil
   assert.equal(alphaRoundsAfter.length, 1)
   assert.equal(alphaRoundsAfter[0]?.status, "finished")
   assert.equal(alphaRoundsAfter[0]?.target, fileAuditLabel(alphaFile))
+})
+
+test("file-audit run with two listed auditors runs audits side by side, merges, stamps merger tag and both audits and commits evidence", async (t) => {
+  const target = "packages/alpha/src/parallel.ts"
+  const { f, command, phase } = await fileAuditCliFixture(t, {
+    [target]: linesOf(14),
+  })
+  const multiSettings = structuredClone(testSettings)
+  multiSettings.fileAudit = {
+    auditors: [
+      { assistant: "claude", model: "opus", effort: "high" },
+      { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+    ],
+    vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+    merger: { assistant: "claude", model: "opus", effort: "high" },
+  }
+
+  const claudeAudit = auditFixture(
+    [
+      {
+        title: "Parallel guard missing",
+        tier: "B",
+        growthPattern: "none",
+        reach: "end-user",
+        rarity: "ordinary",
+        harm: null,
+        complexity: "low",
+        needsPlan: false,
+        planReason: "Guard stays inside parallel.ts.",
+        correction: "Check empty input before reading.",
+        seed: null,
+        location: { kind: "repo-edu", area: "pkg-alpha", covers: [] },
+        evidence: "Trigger at parallel.ts:4.",
+      },
+    ],
+    "Nothing dropped.",
+  )
+  const geminiAudit = auditFixture(
+    [
+      {
+        title: "Missing empty guard",
+        tier: "B",
+        growthPattern: "none",
+        reach: "end-user",
+        rarity: "ordinary",
+        harm: null,
+        complexity: "low",
+        needsPlan: false,
+        planReason: "Guard stays inside parallel.ts.",
+        correction: "Guard empty input.",
+        seed: null,
+        location: { kind: "repo-edu", area: "pkg-alpha", covers: [] },
+        evidence: "Trigger at parallel.ts:4.",
+      },
+    ],
+    "Nothing dropped.",
+  )
+
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", claudeAudit, "claude-audit"),
+          },
+          gemini: {
+            stream: await phaseStream("gemini", geminiAudit, "gemini-audit"),
+          },
+        },
+      },
+      vet: {
+        ...phase("vet"),
+        result: vetFixture("accept"),
+      },
+      merge: {
+        stream: await phaseStream(
+          "claude",
+          {
+            status: "finished",
+            reason: null,
+            report: {
+              entries: [
+                {
+                  sources: [
+                    { auditor: 1, finding: 1 },
+                    { auditor: 2, finding: 1 },
+                  ],
+                  chosen: { auditor: 1, finding: 1 },
+                  tier: "B",
+                  reason:
+                    "Both findings name parallel.ts:4 where empty input passes unguarded.",
+                },
+              ],
+            },
+          },
+          "merge-session",
+        ),
+      },
+      fix: {
+        ...phase("fix"),
+        commits: [
+          {
+            cwd: f.repoRoot,
+            subject: "obh growth-none !B1 fix(pkg-alpha): guard parallel input",
+            body: "- [B] [finding:1] [area:pkg-alpha] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Parallel guard missing: Check empty input before reading.",
+          },
+        ],
+        result: { ...finishedFix, seeds: [] },
+      },
+    },
+  })
+
+  assert.equal(
+    await command(["run", target], multiSettings),
+    0,
+    [...f.errors, ...f.visible.slice(-15)].join("\n"),
+  )
+
+  const records = await readFileAuditRecords(f.evidenceRoot)
+  assert.equal(records[target]?.result, "findings")
+  assert.equal(records[target]?.fixedFindings, 1)
+  const fixSha = records[target]?.commits[0]
+  assert.ok(fixSha !== undefined)
+
+  // Verify the real Repo Edu commit carries the merger's tag and both audits' models (and no `merge` phase word).
+  const { stdout: commitMessage } = await execa(
+    "git",
+    ["log", "-1", "--format=%B", fixSha],
+    { cwd: f.repoRoot },
+  )
+  const label = fileAuditLabel(target)
+  assert.ok(commitMessage.startsWith(`${label}/file-audit `), commitMessage)
+  assert.match(commitMessage, /audit.*claude/i)
+  assert.match(commitMessage, /audit.*gemini/i)
+  assert.doesNotMatch(commitMessage, /\bmerge\b/)
+
+  const stored = await readFileAuditRoundData(f.evidenceRoot, target)
+  assert.equal(stored.length, 3)
+  assert.ok(
+    stored[0] && !("entryKind" in stored[0]) && stored[0].auditorIndex === 1,
+  )
+  assert.ok(
+    stored[1] && !("entryKind" in stored[1]) && stored[1].auditorIndex === 2,
+  )
+  assert.ok(
+    stored[2] && "entryKind" in stored[2] && stored[2].entryKind === "merge",
+  )
 })

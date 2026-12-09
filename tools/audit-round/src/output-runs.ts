@@ -354,8 +354,8 @@ export async function roundRun(
   }
 }
 
-/** Every phase of a round except the vet, whose panel holds one run per vetter. */
-type SinglePhase = Exclude<RoundPhase, "vet">
+/** Every single-session phase of a standard round, excluding vet panels and file-audit merges. */
+type SinglePhase = Exclude<RoundPhase, "vet" | "merge">
 const singlePhases: readonly SinglePhase[] = [
   "audit",
   "rebut",

@@ -648,7 +648,12 @@ async function readSeedFindingMarkdown(
   const rounds = await readFileAuditRoundData(evidenceRoot, source)
   const finished = rounds
     .filter((entry) => entry.status === "finished")
-    .toSorted((left, right) => right.round - left.round)
+    .toSorted(
+      (left, right) =>
+        right.round - left.round ||
+        Number("entryKind" in right) - Number("entryKind" in left),
+    )
+  const folder = fileAuditFolder(evidenceRoot, source)
   for (const entry of finished) {
     const finding = entry.findings.find(
       (candidate) =>
@@ -658,9 +663,47 @@ async function readSeedFindingMarkdown(
     )
     if (finding === undefined || finding.number === null) continue
     const nameStart = `${fileAuditLabel(source)}-${String(entry.round).padStart(2, "0")}`
+    if ("entryKind" in entry) {
+      const group = entry.groups.find(
+        (candidate) => candidate.number === finding.number,
+      )
+      if (group !== undefined) {
+        const chosenReport = rounds.find(
+          (candidate) =>
+            !("entryKind" in candidate) &&
+            candidate.round === entry.round &&
+            candidate.auditorIndex === group.chosen.auditor,
+        )
+        if (chosenReport !== undefined) {
+          const chosenPath = join(
+            folder,
+            `${phaseFilename(nameStart, "audit", chosenReport.tag, group.chosen.auditor)}.md`,
+          )
+          try {
+            const report = await readFile(chosenPath, "utf8")
+            const section = extractFindingSection(report, group.chosen.finding)
+            if (section !== null) return section
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+          }
+        }
+      }
+      const mergePath = join(
+        folder,
+        `${phaseFilename(nameStart, "merge", entry.tag)}.md`,
+      )
+      try {
+        const report = await readFile(mergePath, "utf8")
+        const section = extractFindingSection(report, finding.number)
+        if (section !== null) return section
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+      }
+      continue
+    }
     const reportPath = join(
-      fileAuditFolder(evidenceRoot, source),
-      `${phaseFilename(nameStart, "audit", entry.tag)}.md`,
+      folder,
+      `${phaseFilename(nameStart, "audit", entry.tag, entry.auditorIndex)}.md`,
     )
     let report: string
     try {

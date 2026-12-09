@@ -539,6 +539,7 @@ test("file-audit build runs a commit series that fixes a B finding with seedTry 
     fileAudit: {
       auditors: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
       vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+      merger: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
     },
     seedTry: {
       auditors: [{ assistant: "claude", model: "opus", effort: "high" }],

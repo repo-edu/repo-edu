@@ -32,6 +32,8 @@ which fixer.
   for an implementation plan target and passes it in. Seed-try chains use their own coder from
   `seedTry.coders`. File targets and ordinary Repo Edu commit targets use the first coder of
   `coders`.
+- `fileAuditMergerPhase` selects `fileAudit.merger` for the merge phase of a multi-auditor file
+  round.
 - `seedTryReportPhase` selects `seedTry.auditors[0]` for a try's single read-only report session.
 - `rulerPhase` names the ruler on the work class's `ruler` selection, and `watchPhase` the watch
   writer under [Watch](watch.md#watch).
@@ -55,16 +57,17 @@ field carries what named it, including which option a tag came from, so the sett
 the source of each field. `--models` and `--model` override a split call's designers and picker
 field by field in the same way.
 
-**Transcript.** `transcribed` in `phase.ts` includes audit, vet, rebuttal, ruler and fix text in
-the round transcript and implement text in the step transcript. The fix writes its ruling and
-the watch writes its own document.
+**Transcript.** `transcribed` in `phase.ts` includes audit, vet, rebuttal, merge, ruler and fix
+text in the round transcript and implement text in the step transcript. The fix writes its ruling
+and the watch writes its own document.
 
 **Workflows.** `phase.ts` owns workflow selection, and `phaseSkills` names each phase's skill
 folder. It also defines the private inputs and results for assistant invocations and the shared
 workflow selector.
 
 - The workflow of audit, vet, rebuttal, ruler and fix follows the round's kind, except that a file
-  round's audit loads Repo Edu's `.agents/skills/audit/references/file-audit.md`.
+  round's audit loads Repo Edu's `.agents/skills/audit/references/file-audit.md` and its merge
+  loads `.agents/skills/audit/references/file-audit-merge.md`.
 - The watch uses Repo Edu's workflow, implement uses Repo Edu's worker-only workflow (with
   `.agents/skills/implement/references/seed-build.md` for a seed-try build) and the seed-try
   report session loads `tools/audit-round/references/seed-try-report.md` outside `.agents/skills/`.
@@ -156,7 +159,7 @@ The runner reads a blank `reason` as none on every status, because an empty stri
 failure.
 
 **Saving.** After the process ends with at least one turn, the invocation saves audit, vet,
-rebuttal and ruler reports from the checked result. A failed write fails the phase before
+rebuttal, merge and ruler reports from the checked result. A failed write fails the phase before
 progression. The runner saves the results of the other document phases under
 [Watch](watch.md#watch) and [split](commands.md#split).
 
@@ -165,7 +168,7 @@ measurements to the output observer. The newest session total replaces the earli
 
 ### Cache lifetime
 
-A Claude child of the audit, vet, rebuttal, ruler, watch or try-report phase receives
+A Claude child of the audit, vet, rebuttal, merge, ruler, watch or try-report phase receives
 `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`, on a fresh run and on each automatic continuation of the same
 phase. Every other launch inherits the caller's cache setting, including Codex and Gemini
 invocations. `assistant.ts` sets the value per invocation, so

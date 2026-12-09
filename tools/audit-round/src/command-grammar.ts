@@ -714,9 +714,9 @@ Records and saved files:
 
   Each fix commit in Repo Edu opens with <file-label>/file-audit and prints
   a direct-fix notice with the round-commits command that audits it. Sound
-  and seed-only rounds land no commit. File-audit auditors and vetters
-  come from fileAudit, and seed-try auditors, vetters and coders come
-  from seedTry in tools/audit-round/settings.json.
+  and seed-only rounds land no commit. File-audit auditors, vetters and
+  merger come from fileAudit, and seed-try auditors, vetters and coders
+  come from seedTry in tools/audit-round/settings.json.
 
   Each seed try keeps its record (try.json), report (report.md), build
   logs and each chain's commit-series files in

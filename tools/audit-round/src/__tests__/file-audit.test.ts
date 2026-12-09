@@ -20,6 +20,7 @@ import type { PhaseInput } from "../phase.js"
 import { readFileAuditRoundData } from "../round-data-files.js"
 import type { FixSeedEntry, ReportFinding } from "../round-data-findings.js"
 import { RunClock } from "../run-clock.js"
+import { listedSeat } from "../selection.js"
 import type { RoundSettings } from "../settings.js"
 import { RoundOutput, releases, testSettings } from "./configured-runner.js"
 import { controlledRound, runRoundOn, vetTag } from "./controlled-round.js"
@@ -37,6 +38,7 @@ function fileAuditSettings(maximumAutomaticRounds = 10): RoundSettings {
   config.fileAudit = {
     auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
     vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+    merger: { assistant: "claude", model: "opus", effort: "high" },
   }
   config.maximumAutomaticRounds = maximumAutomaticRounds
   return config
@@ -127,14 +129,15 @@ async function fileAuditFixture(t: TestContext, maximumAutomaticRounds = 10) {
         runRound: async (call) => {
           const started = currentTime
           currentTime += 60_000
+          const seat = listedSeat(call.auditors[0])
           const run = await roundRunCore(
             {
               ...context,
               ...call.target,
               ...call.fixer,
-              auditor: call.seat.assistant,
+              auditor: seat.assistant,
               auditorSelectionSource: "settings",
-              override: call.seat.override,
+              override: seat.override,
               knownSeeds: call.knownSeeds,
             },
             started,
@@ -329,8 +332,10 @@ test("sound file ends after one audit with no series decision, no commit and no 
     source,
   )
   assert.equal(storedRounds.length, 1)
-  assert.equal(storedRounds[0]?.judge, null)
-  assert.equal(storedRounds[0]?.pool, undefined)
+  const firstStored = storedRounds[0]
+  assert.ok(firstStored !== undefined && !("entryKind" in firstStored))
+  assert.equal(firstStored.judge, null)
+  assert.equal(firstStored.pool, undefined)
   assert.deepEqual(await readFileAuditRecords(f.context.evidenceRoot), {
     [source]: outcome.record,
   })
@@ -580,10 +585,12 @@ test("a stopped file audit writes no record and continues its stopped round with
   )
   const rounds = await readFileAuditRoundData(f.context.evidenceRoot, source)
   assert.equal(rounds.length, 1)
-  assert.equal(rounds[0]?.round, 1)
-  assert.equal(rounds[0]?.status, "finished")
-  assert.deepEqual(rounds[0]?.knownSeeds, [])
-  assert.equal(rounds[0]?.findings[0]?.reviews[0]?.vet, vetTag)
+  const stored = rounds[0]
+  assert.ok(stored !== undefined && !("entryKind" in stored))
+  assert.equal(stored.round, 1)
+  assert.equal(stored.status, "finished")
+  assert.deepEqual(stored.knownSeeds, [])
+  assert.equal(stored.findings[0]?.reviews[0]?.vet, vetTag)
 })
 
 test("continuing a vet-failed file round hands vet the stored knownSeeds rather than seeds added later", async (t) => {

@@ -1,4 +1,8 @@
 import { z } from "zod"
+import {
+  fileAuditMergeReport,
+  fileAuditMergeSchema,
+} from "./file-audit-merge.js"
 import { watchGradeSchema } from "./glance.js"
 import type {
   FinishedReport,
@@ -284,6 +288,19 @@ export function phaseResultContract(input: PhaseInput): ResultContract {
             answer,
           )
           return { text, details: { answers } }
+        },
+      )
+    case "merge":
+      return reportContract(
+        input.arguments[2],
+        fileAuditMergeSchema(),
+        (answer) => {
+          const { text, merge } = fileAuditMergeReport(
+            input.source,
+            input.reports,
+            answer,
+          )
+          return { text, details: { merge } }
         },
       )
     case "rule": {

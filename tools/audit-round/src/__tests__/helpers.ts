@@ -227,6 +227,10 @@ export async function writePhaseInstructions(
     "---\nreads: []\n---\n\nfile-audit workflow\n",
   )
   await writeFile(
+    join(repoEduRoot, ".agents/skills/audit/references/file-audit-merge.md"),
+    "---\nreads:\n  - file-audit.md\n---\n\nfile-audit merge workflow\n",
+  )
+  await writeFile(
     join(repoEduRoot, ".agents/skills/implement/references/seed-build.md"),
     "---\nreads:\n  - workflow.md\n---\n\nseed-build workflow\n",
   )

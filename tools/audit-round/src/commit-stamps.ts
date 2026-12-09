@@ -1,6 +1,6 @@
 import type { ModelSelection } from "./feedback.js"
 import { type RanPhase, type RunEntry, slotKey } from "./output-format.js"
-import { type Phase, recorded } from "./phase.js"
+import { recorded } from "./phase.js"
 import {
   type Assistant,
   type Effort,
@@ -9,18 +9,34 @@ import {
 } from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 
+const recordedOrder = {
+  audit: 0,
+  vet: 1,
+  rebut: 2,
+  fix: 3,
+} as const satisfies Record<"audit" | "vet" | "rebut" | "fix", number>
+
 /**
  * The commit body's leading lines: the phases that carried out the round,
- * grouped by what they ran on. Phases keep round order within a line and lines
- * keep the order of their first phase, so one reading runs top to bottom.
+ * grouped by what they ran on. Each recorded phase appears at most once per
+ * line in round order, and lines keep the order of their first phase, so one
+ * reading runs top to bottom even when several parallel reports ran.
  */
 export function commitPhaseLines(ran: Iterable<RanPhase>): string {
-  const lines = new Map<string, Phase[]>()
+  const lines = new Map<string, ("audit" | "vet" | "rebut" | "fix")[]>()
   for (const { phase, selection } of ran) {
     if (!recorded(phase)) continue
+    const recordedPhase = phase as "audit" | "vet" | "rebut" | "fix"
     const { model, effort } = selection
     const runsOn = effort === null ? model : `${model} ${effort}`
-    lines.set(runsOn, [...(lines.get(runsOn) ?? []), phase])
+    const existing = lines.get(runsOn) ?? []
+    if (!existing.includes(recordedPhase))
+      lines.set(
+        runsOn,
+        [...existing, recordedPhase].sort(
+          (left, right) => recordedOrder[left] - recordedOrder[right],
+        ),
+      )
   }
   return [...lines]
     .map(([runsOn, phases]) => `${phases.join(", ")}: ${runsOn}`)
@@ -80,14 +96,17 @@ function reportedTag(
 
 /**
  * What a round stamps into a commit its fix lands: the body's phase lines with
- * their time line, the auditor's subject mark and a commit round's series
- * label, null for a plan round. A run with no audit phase stamps none of them.
+ * their time line, the credited subject mark (the audit's tag on an ordinary
+ * round, the sole non-empty report's audit tag or the merger's tag after a
+ * merge) and a commit or file round's label, null for a plan round. A run
+ * without the credited phase stamps none of them.
  */
 export function commitStamps(
   entries: readonly RunEntry[],
   ran: ReadonlyMap<string, RanPhase>,
   settings: RoundSettings,
   series: string | null,
+  creditKey = slotKey("audit"),
 ):
   | {
       readonly phases: string
@@ -95,16 +114,18 @@ export function commitStamps(
       readonly series: string | null
     }
   | undefined {
-  const audit = entries.find(({ phase }) => phase === "audit")
-  const run = ran.get(slotKey("audit"))
-  if (audit === undefined || run === undefined) return undefined
+  const credited = entries.find(
+    (entry) => slotKey(entry.phase, entry.tag) === creditKey,
+  )
+  const run = ran.get(creditKey)
+  if (credited === undefined || run === undefined) return undefined
   const time = reviewTimeLine(ran.values())
   return {
     phases: [
       commitPhaseLines(ran.values()),
       ...(time === null ? [] : [time]),
     ].join("\n"),
-    auditor: reportedTag(audit.assistant, run.selection, settings),
+    auditor: reportedTag(credited.assistant, run.selection, settings),
     series,
   }
 }

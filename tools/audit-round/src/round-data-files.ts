@@ -8,7 +8,8 @@ import {
   commitRoundFileSchema,
   type DisprovedFinding,
   disprovedFindingSchema,
-  type FileAuditRoundData,
+  type FileAuditRoundEntry,
+  fileAuditRoundEntrySchema,
   fileAuditRoundFileSchema,
   type ImplementationRoundData,
   implementationRoundFileSchema,
@@ -237,7 +238,7 @@ export async function readSeriesRoundData(
 export async function readFileAuditRoundData(
   evidenceRoot: string,
   source: string,
-): Promise<readonly FileAuditRoundData[]> {
+): Promise<readonly FileAuditRoundEntry[]> {
   const path = join(
     fileAuditFolder(evidenceRoot, source),
     roundDataFilename(fileAuditLabel(source), "file"),
@@ -253,8 +254,10 @@ export async function readFileAuditRoundData(
 }
 
 /**
- * The stored entry of one round in its round data file, or null when the file
- * or the entry does not exist, as for a round whose runner was killed.
+ * The stored entry of one single-entry round in its round data file, or null
+ * when the file or the entry does not exist, as for a round whose runner was
+ * killed. Multi-auditor file rounds store one entry per report plus an optional
+ * merge entry and are read through `readFileAuditRoundData`.
  */
 export async function readStoredRound(
   file: string,
@@ -270,7 +273,11 @@ export async function readStoredRound(
   }
   return (
     parseRoundDataFile(file, source).rounds.find(
-      (entry) => entry.target === target && entry.round === round,
+      (entry): entry is RoundData =>
+        !("entryKind" in entry) &&
+        (!("auditorIndex" in entry) || entry.auditorIndex === undefined) &&
+        entry.target === target &&
+        entry.round === round,
     ) ?? null
   )
 }
@@ -322,9 +329,13 @@ export function writeRoundData(path: string, value: RoundData): void {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
   }
-  const entries: RoundData[] = [...file.rounds]
+  const entries: (RoundData | FileAuditRoundEntry)[] = [...file.rounds]
   const index = entries.findIndex(
-    (entry) => entry.target === data.target && entry.round === data.round,
+    (entry) =>
+      !("entryKind" in entry) &&
+      (!("auditorIndex" in entry) || entry.auditorIndex === undefined) &&
+      entry.target === data.target &&
+      entry.round === data.round,
   )
   if (index === -1) entries.push(data)
   else entries[index] = data
@@ -337,6 +348,43 @@ export function writeRoundData(path: string, value: RoundData): void {
           disproved: "disproved" in file ? file.disproved : [],
         },
   )
+}
+
+/**
+ * Replace or append every entry belonging to one multi-auditor file round
+ * (one per auditor report plus any merge entry) and atomically publish the
+ * complete file-audit round-data collection.
+ */
+export function writeFileAuditRoundEntries(
+  path: string,
+  roundEntries: readonly FileAuditRoundEntry[],
+): void {
+  if (!isFileAuditRoundFile(basename(path)))
+    throw new Error(`Not a file-audit round data path: ${path}`)
+  if (roundEntries.length === 0)
+    throw new Error("A file-audit round must write at least one entry")
+  const validated = roundEntries.map((entry) =>
+    fileAuditRoundEntrySchema.parse(entry),
+  )
+  const { target, round } = validated[0]
+  if (
+    validated.some((entry) => entry.target !== target || entry.round !== round)
+  )
+    throw new Error(
+      `File-audit round entries must share one target and round (${target} round ${round})`,
+    )
+  let existing: readonly FileAuditRoundEntry[] = []
+  try {
+    existing = fileAuditRoundFileSchema.parse(
+      JSON.parse(readFileSync(path, "utf8")),
+    ).rounds
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+  }
+  const kept = existing.filter(
+    (entry) => entry.target !== target || entry.round !== round,
+  )
+  writeRoundDataFile(path, { rounds: [...kept, ...validated] })
 }
 
 /**

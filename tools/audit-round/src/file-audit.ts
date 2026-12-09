@@ -10,13 +10,12 @@ import type { FileTarget } from "./file-target.js"
 import { type RoundFixer, roundFixer, targetAuditors } from "./phase-runs.js"
 import type { RoundFinding } from "./round-data-findings.js"
 import type { RoundResult } from "./round-setup.js"
-import { type AuditorSeat, listedSeat } from "./selection.js"
-import type { RoundSettings } from "./settings.js"
+import type { Auditor, RoundSettings } from "./settings.js"
 
 /** Everything the file-audit runner passes to its round executor for one file round. */
 export type FileAuditRoundCall = {
   readonly target: FileTarget
-  readonly seat: AuditorSeat
+  readonly auditors: readonly Auditor[]
   readonly fixer: RoundFixer
   /** Stored seeds naming this file from other files' records. */
   readonly knownSeeds: readonly KnownFileAuditSeed[]
@@ -95,14 +94,13 @@ export async function runFileAudit(
   dependencies: FileAuditDependencies,
 ): Promise<FileAuditResult> {
   const { source } = input.target
-  const classAuditors = targetAuditors(input.target, input.settings)
-  const seat = listedSeat(classAuditors[0])
+  const auditors = targetAuditors(input.target, input.settings)
   const fixer = roundFixer(input.target, null, input.settings)
   const records = await dependencies.readRecords(input.evidenceRoot)
   const knownSeeds = lookupKnownSeeds(records, source)
   const { round } = await dependencies.runRound({
     target: input.target,
-    seat,
+    auditors,
     fixer,
     knownSeeds,
   })

@@ -120,14 +120,17 @@ export const settingsSchema = z
       growthBound: z.number().int().positive(),
     }),
     /**
-     * A file audit runs on standing Repo Edu files with its own auditor and
-     * vetter lists, no ruler (every audit finding is tier A or B) and no watch.
+     * A file audit runs on standing Repo Edu files with its own auditor list,
+     * vetter panel and merger, no ruler (every audit finding is tier A or B)
+     * and no watch.
      */
     fileAudit: z.strictObject({
-      /** The ordered auditor list for file audits. */
+      /** The ordered auditor list for file audits; repeated entries are allowed. */
       auditors: z.array(assignedSelection).min(1),
       /** The panel that vets every file-audit report, run in parallel. */
       vetters: z.array(assignedSelection).min(1),
+      /** The fresh session that merges two or more non-empty reports into one list. */
+      merger: assignedSelection,
     }),
     /**
      * A seed try builds and audits a stored file-audit seed side by side with
@@ -176,6 +179,7 @@ export const settingsSchema = z
       fileAudit: {
         auditors: settings.fileAudit.auditors.map(resolve),
         vetters: settings.fileAudit.vetters.map(resolve),
+        merger: resolve(settings.fileAudit.merger),
       },
       seedTry: {
         auditors: settings.seedTry.auditors.map(resolve),
