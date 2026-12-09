@@ -5,7 +5,6 @@ import type { ExecutionContext } from "./context.js"
 import { errorMessage, type ModelReleases } from "./feedback.js"
 import { implementationIdentity } from "./implement-output.js"
 import type { PhaseResult, SeedBuildInput } from "./phase.js"
-import { implementationPhase } from "./phase-runs.js"
 import type { CommitRoundData } from "./round-data.js"
 import {
   isContinuingSeedTry,
@@ -476,7 +475,7 @@ export async function runSeedTry(
 
   const updateChain = (
     index: number,
-    patch: Partial<Pick<SeedTryChain, "build" | "series">>,
+    patch: Partial<Pick<SeedTryChain, "build" | "series" | "release" | "tag">>,
   ): void => {
     const slot = chains.findIndex((candidate) => candidate.index === index)
     if (slot === -1) return
@@ -535,6 +534,24 @@ export async function runSeedTry(
         }
       }
 
+      const identity = implementationIdentity(
+        current.coder,
+        releases,
+        settings,
+        "audit-round file-audit coders",
+      )
+      if (
+        identity.release !== current.release ||
+        identity.tag !== current.tag
+      ) {
+        current = { ...current, release: identity.release, tag: identity.tag }
+        updateChain(current.index, {
+          release: identity.release,
+          tag: identity.tag,
+        })
+        await persist("in-progress")
+      }
+
       let sessionId = continuing ? current.build.sessionId : null
       let rulingReply: string | undefined
       const pendingRulingFile =
@@ -591,10 +608,7 @@ export async function runSeedTry(
           }
         }
 
-        const phaseRun = implementationPhase(
-          current.coder,
-          "audit-round file-audit coders",
-        )
+        const phaseRun = identity.phaseRun
         const workerContext = roundContext(copyContext, "implementation")
 
         while (true) {
@@ -605,11 +619,7 @@ export async function runSeedTry(
             seedBuild: true as const,
             number: current.index,
             seed: seed.brief,
-            arguments: [
-              seed.name,
-              current.release,
-              current.coder.effort,
-            ] as const,
+            arguments: [seed.name, identity.release, identity.effort] as const,
             rulingFile: handle.rulingFile,
           }
           const turnInput: SeedBuildInput =

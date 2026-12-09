@@ -1201,3 +1201,188 @@ test("a failed fresh-try copy setup over a finished try leaves the earlier try.j
   )
   assert.equal(await readFile(reportFile, "utf8"), reportBefore)
 })
+
+test("a stopped seed build refreshes its model release and tag when its alias resolves to a newer release on rerun", async (t) => {
+  const f = await seedTryFixture(t)
+  const settingsWithDistinctTags: RoundSettings = {
+    ...testSettings,
+    strengthModels: {
+      ...testSettings.strengthModels,
+      claude: {
+        base: "claude-opus-5",
+        top: "claude-opus-6",
+      },
+    },
+  }
+  const initialReleases = {
+    claude: new Map([["opus", "claude-opus-5"]]),
+    codex: new Map<string, string>(),
+    gemini: new Map<string, string>(),
+  }
+  const updatedReleases = {
+    claude: new Map([["opus", "claude-opus-6"]]),
+    codex: new Map<string, string>(),
+    gemini: new Map<string, string>(),
+  }
+
+  let failClaudeOnce = true
+  let activeClaudeRelease = "claude-opus-5"
+  const openedBuildMeta: {
+    readonly index: number
+    readonly release: string
+    readonly tag: string
+  }[] = []
+  const workerArgs: {
+    readonly index: number
+    readonly release: string
+    readonly effort: string
+  }[] = []
+
+  const makeDeps = () => ({
+    readHead: (cwd: string) => git(cwd, ["rev-parse", "HEAD"]),
+    lookupSeed: lookupSeedForTry,
+    readTry: readSeedTryRecord,
+    writeTry: writeSeedTryRecord,
+    clearTryFolder: (folder: string) =>
+      rm(folder, { recursive: true, force: true }),
+    ensureCopy: (copyPath: string, startCommit: string, mode: CopyMode) =>
+      ensureWorktreeCopy(
+        f.repoRoot,
+        copyPath,
+        startCommit,
+        mode,
+        async () => {},
+      ),
+    removeCopy: (copyPath: string) => removeWorktreeCopy(f.repoRoot, copyPath),
+    resolveCopyContext: executionContext,
+    verifyCommit: verifySeedBuildCommit,
+    isCleanWorktree,
+    countDiffLines,
+    readChainRounds: (tryFolder: string, label: string) =>
+      readSeriesRoundData({ roundRoot: tryFolder }, label),
+    writeReportFile: (reportPath: string, markdown: string) =>
+      writeFile(reportPath, `${markdown}\n`, "utf8"),
+    checkFile: async () => {},
+    message: async () => {},
+    openBuild: async ({
+      chain,
+      tryFolder,
+    }: {
+      chain: { index: number; release: string; tag: string }
+      tryFolder: string
+    }) => {
+      openedBuildMeta.push({
+        index: chain.index,
+        release: chain.release,
+        tag: chain.tag,
+      })
+      return {
+        rulingFile: join(
+          tryFolder,
+          `build-0${chain.index}-ruling.${chain.tag}.md`,
+        ),
+        requestRuling: async () => null,
+        message: async () => {},
+        close: () => {},
+        runWorker: async (
+          input: SeedBuildInput,
+        ): Promise<PhaseResult<"implement">> => {
+          workerArgs.push({
+            index: input.number,
+            release: input.arguments[1],
+            effort: input.arguments[2],
+          })
+          if (input.number === 1) {
+            await f.commitO1(
+              input.cwd,
+              "export const coder1 = 1\n",
+              `${chain.tag} growth-none B1 redesign(pkg-application): coder 1 fix`,
+            )
+            return { status: "finished", sessionId: "session-1" }
+          }
+          if (input.arguments[1] !== activeClaudeRelease) {
+            throw new Error(
+              `Seed build worker reported ${activeClaudeRelease} ${input.arguments[2]}; the runner launched claude on ${input.arguments[1]} ${input.arguments[2]}.`,
+            )
+          }
+          if (failClaudeOnce) {
+            failClaudeOnce = false
+            return {
+              status: "failed",
+              sessionId: "session-2",
+              reason: "Transient stream error.",
+            }
+          }
+          await f.commitO1(
+            input.cwd,
+            "export const coder2 = 2\n",
+            `${chain.tag} growth-none B1 redesign(pkg-application): coder 2 fix`,
+          )
+          return { status: "finished", sessionId: "session-2" }
+        },
+      }
+    },
+    runChain: async ({ chain }: RunChainRequest): Promise<SeedTrySeries> => ({
+      status: "finished",
+      label: `commit-${(chain.build.commit as string).slice(0, 6)}`,
+      ending: "complete",
+      commits: [],
+      rounds: 1,
+      findingsByRound: [{ round: 1, kept: { A: 0, B: 0, C: 0, D: 0 } }],
+      lines: chain.build.lines ?? { source: 0, test: 0 },
+      milliseconds: 2_000,
+      reason: "Rule 2: stop.",
+    }),
+    runReport: fakeReportRun,
+  })
+
+  // Run 1: coder 1 lands on gemini-4-neon; coder 2 fails on opus -> claude-opus-5 (abh).
+  const first = await runSeedTry(
+    {
+      context: f.context,
+      seedName,
+      settings: settingsWithDistinctTags,
+      releases: initialReleases,
+      now: () => Date.parse("2026-12-09T10:00:00.000Z"),
+    },
+    makeDeps(),
+  )
+  assert.equal(first.status, "stopped")
+  assert.equal(first.record.chains[0].build.status, "built")
+  assert.equal(first.record.chains[1].build.status, "failed")
+  assert.equal(first.record.chains[1].release, "claude-opus-5")
+  assert.equal(first.record.chains[1].tag, "abh")
+
+  // Run 2: alias `opus` now points to `claude-opus-6` (ath). Coder 2 refreshes and lands.
+  activeClaudeRelease = "claude-opus-6"
+  const second = await runSeedTry(
+    {
+      context: f.context,
+      seedName,
+      settings: settingsWithDistinctTags,
+      releases: updatedReleases,
+      now: () => Date.parse("2026-12-09T10:10:00.000Z"),
+    },
+    makeDeps(),
+  )
+  assert.equal(second.status, "finished")
+  assert.equal(second.continuing, true)
+  assert.equal(second.record.chains[0].release, "gemini-4-neon")
+  assert.equal(second.record.chains[0].tag, "gbh")
+  assert.equal(second.record.chains[1].release, "claude-opus-6")
+  assert.equal(second.record.chains[1].tag, "ath")
+  assert.deepEqual(openedBuildMeta.at(-1), {
+    index: 2,
+    release: "claude-opus-6",
+    tag: "ath",
+  })
+  assert.deepEqual(workerArgs.at(-1), {
+    index: 2,
+    release: "claude-opus-6",
+    effort: "high",
+  })
+  assert.ok(second.reportMarkdown?.includes("claude claude-opus-6 high"))
+  const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(stored?.chains[1].release, "claude-opus-6")
+  assert.equal(stored?.chains[1].tag, "ath")
+})

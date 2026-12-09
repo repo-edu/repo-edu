@@ -538,7 +538,8 @@ the file it took and keeps its numbers and `--model`.
    `fileAudit.coders` lists a coder twice). When Git refuses any commit (conflict or dirty file),
    nothing lands, local staged and unstaged changes stay intact, Git's message prints and the
    copies and `try.json` remain unchanged. When the commits land, the runner stores the new main
-   checkout commit SHAs in `try.json` and removes every worktree copy of the try. Starts no
+   checkout commit SHAs in `try.json`, moves any remaining handoffs of the try's chains from
+   `active/` into the try's folder and removes every worktree copy of the try. Starts no
    assistant, runs no checks and reads no settings.
 5. `file-audit print next [n] [--area <area>]` prints up to `n` due source files (default 1) in
    the exact order `file-audit run next` would take them, with each file's primary area, role

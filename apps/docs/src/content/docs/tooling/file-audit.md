@@ -146,8 +146,9 @@ tag (`gbx`, `abx` or a partial tag), configured model, resolved release, full co
 - If Git refuses any commit (because Repo Edu moved on and conflicts or because a touched file has
   uncommitted changes), nothing lands, staged and unstaged local changes stay intact, Git's
   message prints and the try's copies and record stay as they were.
-- Once the commits land, the runner records the new main-checkout commit IDs in `try.json` and
-  removes every worktree copy of the try.
+- Once the commits land, the runner records the new main-checkout commit IDs in `try.json`, moves
+  any remaining chain handoffs from `../plan-evidence/active/` into the try's folder and removes
+  every worktree copy of the try.
 - `keep` starts no assistant, runs no check of its own and starts no extra audit. If you keep no
   chain, the seed stays open for a plan or a later try.
 
@@ -182,8 +183,11 @@ Each source file's round files and `<file-label>-rounds.json` live directly in
 `../plan-evidence/file-audits/<source path>/`, never in `../plan-evidence/active/`. The shared
 record file `../plan-evidence/file-audits/records.json` sits beside the source folders. Each seed
 try's record (`try.json`), report (`report.md`), build transcripts and logs and each chain's
-`commit-` round files and round data live in `../plan-evidence/file-audits/tries/<seed>/`, never
-in `active/` or `commits/`. Worktree copies (`../repo-edu-try-<seed>-<n>`) stay beside Repo Edu
-until `keep` or a new try of the seed removes them. See
+runner-written `commit-` round files and round data live in
+`../plan-evidence/file-audits/tries/<seed>/`, never in `active/` or `commits/`. A chain's handoff
+sits in `../plan-evidence/active/` while the chain runs so the next audit can read it, and moves to
+`../plan-evidence/file-audits/tries/<seed>/` when the chain ends or when another chain of the try is
+kept. Worktree copies (`../repo-edu-try-<seed>-<n>`) stay beside Repo Edu until `keep` or a new try
+of the seed removes them. See
 [Find round outputs](/repo-edu/tooling/find-round-outputs/#file-audit-outputs) and
 [Recover a run](/repo-edu/tooling/recover-run/).

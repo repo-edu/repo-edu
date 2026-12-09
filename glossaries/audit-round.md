@@ -48,13 +48,14 @@ report kind is named in full; bare "report" means any kind.
   selection and its session. Each audit level names one; it runs read-only
   between rebuttal and fix in a session that wrote no round reports, and may
   leave an open choice for the user.
-- **Coder**: one entry on the settings coder list. Declaring a plan ready
-  assigns the next coder in turn to implement every step and fix its
-  implementation audits.
+- **Coder**: one entry on either settings coder list. The general coder list
+  assigns the next coder in turn when a plan is declared ready to implement
+  every step and fix its implementation audits; the file audit's coder list
+  names the coders that each build a try side by side.
 - **Fixer**: the selection running a round's fix. Planning audits and plan-only
   commit audits use the planning fixer; implementation audits use the plan's
-  coder; commit audits with any Repo Edu commit and file rounds use the first
-  coder.
+  coder; a try chain uses its build's coder; other commit audits with any Repo
+  Edu commit and file rounds use the first coder.
 - **Implementer**: the session that implements one plan step.
 
 ## Findings, verdicts and rulings
@@ -296,8 +297,10 @@ The runner writes the four round reports from phase results.
 - **Try chain**: one build's automatic commit series inside a seed try, running
   in that build's copy under the three series stop rules with the file audit's
   auditor and vetter lists, the implementation audit level's ruler and the
-  build's coder as fixer, keeping its round files and round data in the try's
-  folder outside `active/` and `commits/`.
+  build's coder as fixer. Its runner-written round files and round data stay in
+  the try's folder outside `active/` and `commits/`; any handoff sits in
+  `active/` while the chain runs and moves to the try's folder when the chain
+  ends or when another chain of the try is kept.
 - **Copy**: a detached Git worktree of Repo Edu created beside the main checkout
   at a try's start commit and installed for one coder's build and try chain,
   keeping unkept work out of the main checkout.

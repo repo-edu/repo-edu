@@ -1,7 +1,8 @@
 import { stat } from "node:fs/promises"
-import { resolve } from "node:path"
+import { join, resolve } from "node:path"
 import { execa } from "execa"
 import type { ExecutionContext } from "./context.js"
+import { type MovedSeriesFiles, moveSeriesHandoffs } from "./evidence.js"
 import { removeWorktreeCopy } from "./seed-try.js"
 import {
   keptChainOf,
@@ -9,6 +10,7 @@ import {
   type SeedTryChain,
   type SeedTryRecord,
   seedTryCopyPath,
+  seedTryFolder,
   writeSeedTryRecord,
 } from "./seed-try-records.js"
 
@@ -31,7 +33,8 @@ export type CherryPickResult =
     }
 
 export type KeepSeedTryInput = {
-  readonly context: Pick<ExecutionContext, "repoEduRoot" | "evidenceRoot">
+  readonly context: Pick<ExecutionContext, "repoEduRoot" | "evidenceRoot"> &
+    Partial<Pick<ExecutionContext, "roundRoot">>
   readonly seedName: string
   readonly coder: string
   readonly env?: NodeJS.ProcessEnv
@@ -53,6 +56,11 @@ export type KeepSeedTryDependencies = {
     env?: NodeJS.ProcessEnv,
   ) => Promise<CherryPickResult>
   readonly removeCopy?: (repoEduRoot: string, copyPath: string) => Promise<void>
+  readonly moveHandoffs?: (
+    roundRoot: string,
+    destination: string,
+    label: string,
+  ) => Promise<MovedSeriesFiles>
 }
 
 export type KeepSeedTryResult =
@@ -257,9 +265,10 @@ export async function cherryPickChainCommits(
 
 /**
  * Land the chosen chain's build and fix commits on Repo Edu's `HEAD` in order,
- * persist the landed commit SHAs in `try.json` and remove every worktree copy
- * of the try. Leaves `HEAD`, local changes, `try.json` and copies untouched
- * when Git refuses to apply the commits.
+ * persist the landed commit SHAs in `try.json`, move any remaining handoffs of
+ * the try's chains from `active/` into the try folder and remove every worktree
+ * copy of the try. Leaves `HEAD`, local changes, `try.json`, handoffs and
+ * copies untouched when Git refuses to apply the commits.
  */
 export async function keepSeedTry(
   input: KeepSeedTryInput,
@@ -269,6 +278,7 @@ export async function keepSeedTry(
   const writeTry = dependencies.writeTry ?? writeSeedTryRecord
   const cherryPick = dependencies.cherryPick ?? cherryPickChainCommits
   const removeCopy = dependencies.removeCopy ?? removeWorktreeCopy
+  const moveHandoffs = dependencies.moveHandoffs ?? moveSeriesHandoffs
 
   const record = await readTry(input.context.evidenceRoot, input.seedName)
   if (record === null)
@@ -320,8 +330,13 @@ export async function keepSeedTry(
   }
   await writeTry(input.context.evidenceRoot, input.seedName, updatedRecord)
 
+  const roundRoot =
+    input.context.roundRoot ?? join(input.context.evidenceRoot, "active")
+  const tryFolder = seedTryFolder(input.context.evidenceRoot, input.seedName)
   let removedCopies = 0
   for (const entry of updatedRecord.chains) {
+    if (entry.series.label !== null)
+      await moveHandoffs(roundRoot, tryFolder, entry.series.label)
     await removeCopy(
       input.context.repoEduRoot,
       seedTryCopyPath(input.context.repoEduRoot, entry.copy),

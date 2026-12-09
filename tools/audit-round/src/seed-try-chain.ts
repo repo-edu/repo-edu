@@ -6,6 +6,7 @@ import {
   resolveCommitGroup,
 } from "./commit-target.js"
 import type { ExecutionContext } from "./context.js"
+import { type MovedSeriesFiles, moveSeriesHandoffs } from "./evidence.js"
 import type { ModelReleases } from "./feedback.js"
 import { auditorText, openingAuditor } from "./judge.js"
 import { type RoundFixer, roundFixer, targetAuditors } from "./phase-runs.js"
@@ -87,6 +88,12 @@ export type SeedTryChainDependencies = {
     fromCommit: string,
     toCommit: string,
   ) => Promise<SeedTryLineCounts>
+  /** Move finished chain handoffs from `active/` into the try folder. */
+  readonly moveHandoffs?: (
+    roundRoot: string,
+    destination: string,
+    label: string,
+  ) => Promise<MovedSeriesFiles>
   /** Allocate and execute one commit round, writing its round data and series answer. */
   readonly runRound: (
     call: SeedTryChainRoundCall,
@@ -142,9 +149,10 @@ export async function seriesFixCommits(
  * Run one build's automatic commit series in its worktree copy under
  * `STOP-CONDITIONS.md`. Uses `fileAudit.auditors` and `fileAudit.vetters`
  * through `auditRoles`, `implementationAudit.ruler`, and the chain's own coder
- * as fixer through `roundFixer`. Keeps all round files and round data in
- * `tryFolder`, never in `active/` or `commits/`, and continues a stopped chain
- * on rerun without rebuilding.
+ * as fixer through `roundFixer`. Keeps runner-written round files and round
+ * data in `tryFolder`, never in `active/` or `commits/`, moves any chain
+ * handoffs from `active/` into `tryFolder` when the chain finishes and
+ * continues a stopped chain on rerun without rebuilding.
  */
 export async function runSeedTryChain(
   input: SeedTryChainInput,
@@ -171,6 +179,7 @@ export async function runSeedTryChain(
   const seriesEvidence = dependencies.seriesEvidence ?? readSeriesEvidence
   const fixCommitsFrom = dependencies.fixCommitsFrom ?? seriesFixCommits
   const diffLines = dependencies.countDiffLines ?? countDiffLines
+  const moveHandoffs = dependencies.moveHandoffs ?? moveSeriesHandoffs
 
   const buildGroup = await resolveBuildGroup(
     input.copyContext.repoEduRoot,
@@ -237,6 +246,21 @@ export async function runSeedTryChain(
     }
   }
 
+  const finishSeries = async (
+    rounds: readonly CommitRoundData[],
+    ending: "complete" | "limit",
+    reason: string,
+  ): Promise<SeedTrySeries> => {
+    const finished = await snapshot(rounds, {
+      status: "finished",
+      ending,
+      reason,
+    })
+    await moveHandoffs(input.copyContext.roundRoot, input.tryFolder, label)
+    await dependencies.onProgress?.(finished)
+    return finished
+  }
+
   const initialRounds = await readRounds(input.tryFolder, label)
   const latestInitial = initialRounds
     .toSorted((left, right) => left.round - right.round)
@@ -245,13 +269,7 @@ export async function runSeedTryChain(
     latestInitial?.status === "finished" &&
     latestInitial.judge?.answer === "stop"
   ) {
-    const finished = await snapshot(initialRounds, {
-      status: "finished",
-      ending: "complete",
-      reason: latestInitial.judge.reason,
-    })
-    await dependencies.onProgress?.(finished)
-    return finished
+    return finishSeries(initialRounds, "complete", latestInitial.judge.reason)
   }
 
   const retainedCommits = initialRounds.flatMap((round) => round.commits)
@@ -341,12 +359,11 @@ export async function runSeedTryChain(
         `Chain ${label} returned the plan-only ${decision.answer} answer`,
       )
     if (decision.answer === "stop") {
-      const finished = await snapshot(latestRounds, {
-        status: "finished",
-        ending: "complete",
-        reason: decision.reason,
-      })
-      await dependencies.onProgress?.(finished)
+      const finished = await finishSeries(
+        latestRounds,
+        "complete",
+        decision.reason,
+      )
       await dependencies.message?.(
         `Chain ${label}: automatic auditor series stopped after ${completed} round${completed === 1 ? "" : "s"}. ${decision.reason}`,
       )
@@ -354,12 +371,7 @@ export async function runSeedTryChain(
     }
     if (completed >= input.settings.maximumAutomaticRounds) {
       const reason = `Automatic auditor series reached its maximum of ${input.settings.maximumAutomaticRounds} round${input.settings.maximumAutomaticRounds === 1 ? "" : "s"}.`
-      const limited = await snapshot(latestRounds, {
-        status: "finished",
-        ending: "limit",
-        reason,
-      })
-      await dependencies.onProgress?.(limited)
+      const limited = await finishSeries(latestRounds, "limit", reason)
       await dependencies.message?.(`Chain ${label}: ${reason}`)
       return limited
     }

@@ -113,9 +113,11 @@ archived series, and the runner reads it after automatic rounds.
 
 A commit series started by a seed try (`seed-try-chain.ts`) runs the same automatic series inside
 that build's sibling worktree copy, taking `fileAudit.auditors` and `fileAudit.vetters`,
-`implementationAudit.ruler` and the chain's own coder as fixer. Its round files and round data
-stay in `plan-evidence/file-audits/tries/<seed>/` from the start and never move through `active/`
-or `commits/`.
+`implementationAudit.ruler` and the chain's own coder as fixer. Its runner-written round files and
+round data stay in `plan-evidence/file-audits/tries/<seed>/` from the start and never move through
+`active/` or `commits/`. Any handoff sits in `active/` while the chain runs and moves to
+`plan-evidence/file-audits/tries/<seed>/` when the chain ends or when another chain of the try is
+kept.
 
 ### File chains
 

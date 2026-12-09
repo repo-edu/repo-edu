@@ -889,3 +889,300 @@ test("a try chain ends with ending limit when maximumAutomaticRounds is reached"
   ])
   assert.match(series.reason ?? "", /maximum of 1 round/)
 })
+
+test("a try chain keeps its handoff in active/ while running or stopped and moves it to the try folder on every finished ending", async (t) => {
+  const f = await chainFixture(t)
+  const label = `commit-${f.buildCommit.slice(0, 6)}`
+  const coder = f.settings.fileAudit.coders[0]
+  const activeDir = join(f.evidenceRoot, "active")
+  const unrelatedHandoff = "commit-999999-handoff.aaaaaa.md"
+  await writeFile(join(activeDir, unrelatedHandoff), "other chain\n")
+
+  let clockOffsetMs = 10_000
+  const now = () => {
+    clockOffsetMs += 5_000
+    return Date.now() + clockOffsetMs
+  }
+  let auditCalls = 0
+  let handoffName = ""
+  let handoffPresentDuringRound2Audit = false
+
+  // Case 1: fix writes a handoff in active/ in round 1; round 2 audit still sees it there;
+  // when round 2 stops the chain, the handoff moves into tryFolder and leaves active/.
+  const stopRunner = controlledRoundRunner({
+    copyContext: f.copyContext,
+    settings: f.settings,
+    now,
+    runPhase: {
+      audit: async (input) => {
+        auditCalls += 1
+        await writeFile(input.arguments[0], "# Audit\n")
+        if (auditCalls === 1) {
+          return {
+            status: "finished",
+            sessionId: "audit-1",
+            report: {
+              settling: "",
+              judgedRepos: ["repo-edu"],
+              findings: [
+                {
+                  number: 1,
+                  title: "Missing failure detail",
+                  tier: "B",
+                  reach: "end-user",
+                  rarity: "ordinary",
+                  complexity: "none",
+                  growthPattern: "none",
+                  location: {
+                    kind: "repo-edu",
+                    area: "pkg-application",
+                    covers: [],
+                  },
+                },
+              ],
+            },
+          }
+        }
+        handoffPresentDuringRound2Audit = (await readdir(activeDir)).includes(
+          handoffName,
+        )
+        return {
+          status: "finished",
+          sessionId: "audit-2",
+          report: { settling: "", judgedRepos: ["repo-edu"], findings: [] },
+        }
+      },
+      vet: async (input) => {
+        await writeFile(input.arguments[1], "# Vet\n")
+        return {
+          status: "finished",
+          sessionId: "vet-1",
+          reviews: [{ number: 1, tier: "B", verdict: "accept" }],
+        }
+      },
+      rebut: async () => {
+        throw new Error("No rebut")
+      },
+      rule: async () => {
+        throw new Error("No rule")
+      },
+      fix: async (input) => {
+        await writeFile(
+          join(input.cwd, seedSource),
+          "export function createRepos() { return { created: 1, failed: ['repo-a'] } }\n",
+        )
+        await git(input.cwd, ["add", seedSource])
+        await git(input.cwd, [
+          "commit",
+          "-q",
+          "-m",
+          `${label}/commit-audit abh growth-none !B1 fix(pkg-application): preserve failure detail`,
+          "-m",
+          [
+            "audit, vet: claude-opus-5-5 high",
+            "fix: gemini-4-neon high",
+            "Audit and vet took 0 min.",
+            "",
+            "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:none] Missing failure detail: include repo name.",
+            "- Burden: unchanged.",
+          ].join("\n"),
+        ])
+        const fixSha = await git(input.cwd, ["rev-parse", "HEAD"])
+        handoffName = `${label}-handoff.${fixSha.slice(0, 6)}.md`
+        await writeFile(
+          join(activeDir, handoffName),
+          `${label}\nRound 1 handoff.\n`,
+        )
+        return { status: "finished", sessionId: "fix-1", settling: null }
+      },
+      watch: async () => {
+        throw new Error("No watch")
+      },
+      close: async () => {
+        throw new Error("No close")
+      },
+    },
+  })
+
+  const stoppedSeries = await runSeedTryChain(
+    {
+      copyContext: f.copyContext,
+      tryFolder: f.tryFolder,
+      startCommit: f.startCommit,
+      buildCommit: f.buildCommit,
+      coder,
+      settings: f.settings,
+      releases,
+    },
+    { runRound: stopRunner },
+  )
+  assert.equal(stoppedSeries.status, "finished")
+  assert.equal(stoppedSeries.ending, "complete")
+  assert.equal(handoffPresentDuringRound2Audit, true)
+  assert.equal(
+    await readFile(join(f.tryFolder, handoffName), "utf8"),
+    `${label}\nRound 1 handoff.\n`,
+  )
+  assert.deepEqual(await readdir(activeDir), [unrelatedHandoff])
+
+  // Case 2: rerun that finds the last round already stopped also moves a handoff left in active/.
+  const leftoverHandoff = `${label}-handoff.bbbbbb.md`
+  await writeFile(join(activeDir, leftoverHandoff), "leftover handoff\n")
+  const rerunSeries = await runSeedTryChain(
+    {
+      copyContext: f.copyContext,
+      tryFolder: f.tryFolder,
+      startCommit: f.startCommit,
+      buildCommit: f.buildCommit,
+      coder,
+      settings: f.settings,
+      releases,
+    },
+    {
+      runRound: async () => {
+        throw new Error("Rerun of an already-stopped chain must not run rounds")
+      },
+    },
+  )
+  assert.equal(rerunSeries.status, "finished")
+  assert.equal(rerunSeries.ending, "complete")
+  assert.equal(
+    await readFile(join(f.tryFolder, leftoverHandoff), "utf8"),
+    "leftover handoff\n",
+  )
+  assert.deepEqual(await readdir(activeDir), [unrelatedHandoff])
+
+  // Case 3: a stopped chain keeps its handoff in active/, and a limit ending moves it.
+  const f2 = await chainFixture(t)
+  const label2 = `commit-${f2.buildCommit.slice(0, 6)}`
+  const activeDir2 = join(f2.evidenceRoot, "active")
+  const round1Handoff = `${label2}-handoff.111111.md`
+  await writeFile(join(activeDir2, round1Handoff), "in-flight handoff\n")
+  let failFixOnce = true
+
+  const makeCase3Runner = (caseSettings: RoundSettings) =>
+    controlledRoundRunner({
+      copyContext: f2.copyContext,
+      settings: caseSettings,
+      now,
+      runPhase: {
+        audit: async (input) => {
+          await writeFile(input.arguments[0], "# Audit\n")
+          return {
+            status: "finished",
+            sessionId: "audit-case3",
+            report: {
+              settling: "",
+              judgedRepos: ["repo-edu"],
+              findings: [
+                {
+                  number: 1,
+                  title: "Real bug requiring follow-up read",
+                  tier: "B",
+                  reach: "end-user",
+                  rarity: "ordinary",
+                  complexity: "none",
+                  growthPattern: "none",
+                  location: {
+                    kind: "repo-edu",
+                    area: "pkg-application",
+                    covers: [],
+                  },
+                },
+              ],
+            },
+          }
+        },
+        vet: async (input) => {
+          await writeFile(input.arguments[1], "# Vet\n")
+          return {
+            status: "finished",
+            sessionId: "vet-case3",
+            reviews: [{ number: 1, tier: "B", verdict: "accept" }],
+          }
+        },
+        rebut: async () => {
+          throw new Error("No rebut")
+        },
+        rule: async () => {
+          throw new Error("No rule")
+        },
+        fix: async (input) => {
+          if (failFixOnce) {
+            failFixOnce = false
+            return {
+              status: "failed",
+              sessionId: "fix-fail",
+              reason: "Fix failed.",
+            }
+          }
+          await writeFile(
+            join(input.cwd, seedSource),
+            "export function createRepos() { return { created: 1, failed: ['x'] } }\n",
+          )
+          await git(input.cwd, ["add", seedSource])
+          await git(input.cwd, [
+            "commit",
+            "-q",
+            "-m",
+            `${label2}/commit-audit abh growth-none !B1 fix(pkg-application): fix real bug`,
+            "-m",
+            [
+              "audit, vet: claude-opus-5-5 high",
+              "fix: gemini-4-neon high",
+              "Audit and vet took 0 min.",
+              "",
+              "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:none] Real bug: fix it.",
+              "- Burden: unchanged.",
+            ].join("\n"),
+          ])
+          return { status: "finished", sessionId: "fix-ok", settling: null }
+        },
+        watch: async () => {
+          throw new Error("No watch")
+        },
+        close: async () => {
+          throw new Error("No close")
+        },
+      },
+    })
+
+  const failedChain = await runSeedTryChain(
+    {
+      copyContext: f2.copyContext,
+      tryFolder: f2.tryFolder,
+      startCommit: f2.startCommit,
+      buildCommit: f2.buildCommit,
+      coder,
+      settings: f2.settings,
+      releases,
+    },
+    { runRound: makeCase3Runner(f2.settings) },
+  )
+  assert.equal(failedChain.status, "failed")
+  assert.deepEqual(await readdir(activeDir2), [round1Handoff])
+
+  const cappedSettings: RoundSettings = {
+    ...f2.settings,
+    maximumAutomaticRounds: 1,
+  }
+  const limitChain = await runSeedTryChain(
+    {
+      copyContext: f2.copyContext,
+      tryFolder: f2.tryFolder,
+      startCommit: f2.startCommit,
+      buildCommit: f2.buildCommit,
+      coder,
+      settings: cappedSettings,
+      releases,
+    },
+    { runRound: makeCase3Runner(cappedSettings) },
+  )
+  assert.equal(limitChain.status, "finished")
+  assert.equal(limitChain.ending, "limit")
+  assert.equal(
+    await readFile(join(f2.tryFolder, round1Handoff), "utf8"),
+    "in-flight handoff\n",
+  )
+  assert.deepEqual(await readdir(activeDir2), [])
+})

@@ -130,6 +130,19 @@ async function seriesFiles(
   }
 }
 
+async function moveMatchingSeriesFiles(
+  fromFolder: string,
+  toFolder: string,
+  label: string,
+  include: (name: string) => boolean = () => true,
+): Promise<MovedSeriesFiles> {
+  const names = (await seriesFiles(fromFolder, label)).filter(include)
+  if (names.length > 0) await mkdir(toFolder, { recursive: true })
+  for (const name of names)
+    await rename(join(fromFolder, name), join(toFolder, name))
+  return { folder: toFolder, names }
+}
+
 /**
  * Move every file of a finished commit series from the round folder into its
  * own folder under `commits/`, so the round folder lists live work only. The
@@ -144,12 +157,27 @@ export async function archiveSeries(
   roundRoot: string,
   label: string,
 ): Promise<MovedSeriesFiles> {
-  const folder = seriesArchiveFolder(evidenceRoot, label)
-  const names = await seriesFiles(roundRoot, label)
-  if (names.length > 0) await mkdir(folder, { recursive: true })
-  for (const name of names)
-    await rename(join(roundRoot, name), join(folder, name))
-  return { folder, names }
+  return moveMatchingSeriesFiles(
+    roundRoot,
+    seriesArchiveFolder(evidenceRoot, label),
+    label,
+  )
+}
+
+/**
+ * Move a commit series' handoff files (`<label>-handoff.<sha>.md`) from the
+ * round folder into `destination`, keeping each file's name and contents. Uses
+ * `seriesFile` so neighbouring labels and unrelated files stay untouched, and
+ * does nothing when no matching handoff exists.
+ */
+export async function moveSeriesHandoffs(
+  roundRoot: string,
+  destination: string,
+  label: string,
+): Promise<MovedSeriesFiles> {
+  return moveMatchingSeriesFiles(roundRoot, destination, label, (name) =>
+    name.startsWith(`${label}-handoff.`),
+  )
 }
 
 /**

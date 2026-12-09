@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import {
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rm,
@@ -22,6 +23,7 @@ import {
   readSeedTryRecord,
   type SeedTryRecord,
   seedTryCopyPath,
+  seedTryFolder,
   seedTryRecordSchema,
   writeSeedTryRecord,
 } from "../seed-try-records.js"
@@ -541,4 +543,75 @@ test("seedTryRecordSchema rejects multiple kept chains or mismatched kept commit
   assert.equal(blocked.ok, false)
   // Pre-existing CHERRY_PICK_HEAD was preserved rather than aborted.
   assert.ok((await stat(join(f.repoEduRoot, ".git/CHERRY_PICK_HEAD"))).isFile())
+})
+
+test("keepSeedTry moves a stopped sibling chain's handoff from active/ into the try folder and leaves unrelated files untouched", async (t) => {
+  const f = await keepFixture(t)
+  const activeDir = join(f.evidenceRoot, "active")
+  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+  const stoppedChainLabel = f.record.chains[1].series.label as string
+
+  // Mark chain 2 as stopped (awaiting-ruling) after round 1 wrote a handoff into active/.
+  const stoppedRecord: SeedTryRecord = {
+    ...f.record,
+    status: "stopped",
+    report: null,
+    chains: [
+      { ...f.record.chains[0], report: null },
+      {
+        ...f.record.chains[1],
+        report: null,
+        series: {
+          ...f.record.chains[1].series,
+          status: "awaiting-ruling",
+          ending: null,
+          reason: null,
+        },
+      },
+    ],
+  }
+  await writeSeedTryRecord(f.evidenceRoot, seedName, stoppedRecord)
+
+  const stoppedHandoff = `${stoppedChainLabel}-handoff.abcdef.md`
+  const unrelatedHandoff = "commit-999999-handoff.123456.md"
+  await writeFile(
+    join(activeDir, stoppedHandoff),
+    `${stoppedChainLabel}\nStopped chain handoff.\n`,
+  )
+  await writeFile(join(activeDir, unrelatedHandoff), "other try\n")
+
+  // A failed keep leaves the stopped chain's handoff in active/.
+  await writeFile(join(f.repoEduRoot, fileB), "export const b = 'dirty'\n")
+  const failed = await keepSeedTry({
+    context: {
+      repoEduRoot: f.repoEduRoot,
+      evidenceRoot: f.evidenceRoot,
+      roundRoot: activeDir,
+    },
+    seedName,
+    coder: "gemini",
+  })
+  assert.equal(failed.status, "failed")
+  assert.deepEqual(
+    (await readdir(activeDir)).sort(),
+    [unrelatedHandoff, stoppedHandoff].sort(),
+  )
+
+  // Once local edit is cleared, keeping chain 1 moves chain 2's handoff into the try folder.
+  await writeFile(join(f.repoEduRoot, fileB), "export const b = 0\n")
+  const kept = await keepSeedTry({
+    context: {
+      repoEduRoot: f.repoEduRoot,
+      evidenceRoot: f.evidenceRoot,
+      roundRoot: activeDir,
+    },
+    seedName,
+    coder: "gemini",
+  })
+  assert.equal(kept.status, "kept")
+  assert.equal(
+    await readFile(join(tryDir, stoppedHandoff), "utf8"),
+    `${stoppedChainLabel}\nStopped chain handoff.\n`,
+  )
+  assert.deepEqual(await readdir(activeDir), [unrelatedHandoff])
 })
