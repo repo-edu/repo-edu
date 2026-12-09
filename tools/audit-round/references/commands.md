@@ -67,20 +67,20 @@ targets and ordinary commit targets with a Repo Edu group use `implementationAud
 use `fileAudit`. A seed-try chain uses `fileAudit.auditors` and `fileAudit.vetters` with
 `implementationAudit.ruler`.
 
-- `auditors` is a non-empty ordered list of assistant, model and effort selections. The work
-  class's list supplies every auditor in an automatic series. Different models of one vendor count
+- `auditors` is a non-empty ordered list of assistant, model and effort selections. The target's
+  list supplies every auditor in an automatic series. Different models of one vendor count
   separately towards the [read floor](series.md#automatic-series). A one-entry list runs every
   settings-chosen round on that entry. A `--first` selection must resolve to a listed auditor.
 - `defaultAuditor` supplies the opener when neither auditor option was given and rule 3 yields no
   opener from retained data. `first` chooses the first listed auditor. `random` picks one per
   scope's series so no auditor always takes the first look. Round data records the choice as
   settings-chosen.
-- `vetters` is a non-empty list of selections. All listed vetters check every report of their
-  class side by side, including reports from their own model and effort. Tags must be distinct
+- `vetters` is a non-empty list of selections. All listed vetters check every report their list
+  covers side by side, including reports from their own model and effort. Tags must be distinct
   within a panel because they name the vet report files.
-- `ruler` selects who judges C or D contests and splits. Each level requires a ruler and may
-  share that selection with the auditor or a vetter. The tracked rulers use Claude's default
-  selection.
+- `ruler` selects who judges C or D contests and splits. `planningAudit` and `implementationAudit`
+  each require a ruler and may share that selection with the auditor or a vetter. The tracked
+  rulers use Claude's default selection.
 - `watch` selects the watch writer for the level, independently of the auditor.
 - `planningAudit.fixer` fixes every planning round, including one after ready or chained for a
   plan-bound deferral, and every plan-only commit audit. Planning fixes edit the plan and

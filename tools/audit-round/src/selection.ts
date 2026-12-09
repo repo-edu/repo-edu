@@ -42,7 +42,7 @@ export type SelectionOption = AuditorOption | SplitOption
 /**
  * What the auditor's phases run on in place of the assistant's default
  * selection. `none` keeps the defaults. A listed auditor names both fields from
- * the target work class's auditor list. An assistant name
+ * the target's auditor list. An assistant name
  * on the command line keeps the defaults under its option's name. A tag names
  * its option, so the settings header says which one set a field; a null tag
  * field reads the defaults. The override binds audit and rebuttal because the
@@ -88,7 +88,7 @@ export type AuditorSeat<Option extends SelectionOption = AuditorOption> = {
   readonly override: AuditorOverride<Option>
 }
 
-/** The selection that runs a listed auditor of the target work class. */
+/** The selection that runs a listed auditor of the target's auditor list. */
 export function listedSeat(auditor: Auditor): AuditorSeat {
   return {
     assistant: auditor.assistant,

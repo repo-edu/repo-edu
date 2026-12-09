@@ -63,9 +63,8 @@ function resolveEntry(
 export const settingsSchema = z
   .strictObject({
     /**
-     * Selects an entry of the target work class's auditor list to open a series
-     * without a command-line choice. `random` picks one entry for each scope's
-     * series.
+     * Selects an entry of the target's auditor list to open a series without a
+     * command-line choice. `random` picks one entry for each scope's series.
      */
     defaultAuditor: z.enum(["first", "random"]),
     defaults: assistantDefaults,

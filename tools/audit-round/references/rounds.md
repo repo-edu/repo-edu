@@ -15,8 +15,8 @@ under [Stopped rounds](targets-and-files.md#stopped-rounds).
    the audit report, the vet reports, the rebuttal report, the ruler report, the ruling and the
    watch. The coordinator checks the audit result's finding list. An empty list ends the round
    under [Clean audits](#clean-audits).
-2. **Vet.** The vetters of the target work class's panel run side by side, each on the audit report
-   alone. The round waits for every vetter. A failed vet fails the round, and the finished vetters'
+2. **Vet.** The vetters of the target's panel run side by side, each on the audit report alone.
+   The round waits for every vetter. A failed vet fails the round, and the finished vetters'
    vet reports stay. The coordinator checks the vet results to see whether every vetter accepted
    every finding.
 3. **Rebuttal.** One rebuttal answers every vetter of the panel. It starts as a new session on the
