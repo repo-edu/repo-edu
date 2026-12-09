@@ -60,11 +60,11 @@ next file is read better in a fresh one. Ask explicitly to continue in the same 
 ### What it shows you
 
 The assistant reads the surfaced file end to end and shows you the file, its verdict and the
-reason. When the verdict is to refactor, it also recommends planning now or refactoring inline now.
-It weighs whether the change preserves behaviour, how obvious the seams are and whether a shared
-contract is involved. When an earlier plan on the file's primary area never reached its ready
-marker, it recommends a plan instead of an inline refactor. Nothing is recorded or changed before
-you answer.
+reason. When the verdict is to refactor, it also answers whether the refactor needs a plan, with one
+sentence of reason. That answer names the route for acting now: plan now or refactor inline now.
+The [`/refactor`](/repo-edu/tooling/refactor/#what-it-shows-you) page gives the line it applies.
+When an earlier plan on the file's primary area never reached its ready marker, the refactor needs
+a plan too. Nothing is recorded or changed before you answer.
 
 ### Your answers
 

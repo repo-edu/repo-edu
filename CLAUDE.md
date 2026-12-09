@@ -10,6 +10,20 @@ structure and reasons. The [tooling user guide](apps/docs/src/content/docs/tooli
 explains their commands, loops and user decisions. Keep both in sync under
 [Tooling mirrors](.agents/references/round-protocol.md#tooling-mirrors).
 
+When the user shows a fault or a wanted change in a chat, answer once whether it needs a plan and
+give one sentence of reason. The answer decides the route, so report it in one line and never hand
+the choice back. The route is a question of how the work is done, and the user rules on what the
+product should do. A change needs a plan in two cases:
+
+1. It changes which part owns state or what other files call, pass or read. This is the redesign
+   line of [Name the cure](.agents/skills/design/references/workflow.md#name-the-cure).
+2. It alters what a session does in a listed file, under
+   [Doctrine changes](../plan/.agents/references/planning-rules.md#doctrine-changes).
+
+Make any other change in the chat. If the work later shows that the change crosses this line, stop
+and say so. A plan opens under [Artifact lifecycle](../plan/CLAUDE.md#artifact-lifecycle). Case:
+[`chat-plan-answer`](../plan/CASES.md#chat-plan-answer).
+
 Attribute each touched tracked source file to its primary area ID in
 `tools/architecture-check/src/area-model.json`. Cover IDs give cross-cutting context.
 Before adding a tracked file under `apps/*/src`, `packages/*/src` or `tools/*/src`, assign

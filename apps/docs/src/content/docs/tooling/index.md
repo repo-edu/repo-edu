@@ -73,7 +73,7 @@ The [glossary](/repo-edu/tooling/glossary/) defines every word of the rounds and
 | Your situation | What to run | What you see and decide |
 | --- | --- | --- |
 | I want to inspect growing source files | [`/sweep`](/repo-edu/tooling/sweep/) in Repo Edu | One file and a proposed verdict; you choose whether to record, plan or refactor it |
-| I want to work through flagged refactors | Claude [`/refactor`](/repo-edu/tooling/refactor/) in Repo Edu | The backlog head and a recommended route; work starts only after your answer |
+| I want to work through flagged refactors | Claude [`/refactor`](/repo-edu/tooling/refactor/) in Repo Edu | The backlog head and whether its refactor needs a plan; work starts only after your answer |
 | I want to see which large source files are due for a split | [`pnpm audit-round split print next [n]`](/repo-edu/tooling/split/) | The `n` biggest due files and their line counts (default 1); starts no session and writes nothing. |
 | I want to see which files a split left blocked or with failed checks | [`pnpm audit-round split print next-retry [n]`](/repo-edu/tooling/split/) | The `n` biggest files that wait for a retry, with their line counts and recorded results (default 1); starts no session and writes nothing. A report on the due files counts them too. |
 | I removed what stopped a split and want to try those files again | [`pnpm audit-round split run next-retry [n]`](/repo-edu/tooling/split/) | Splits up to `n` waiting files in sequence (default 1), as `split run next` does for due files. `next-retry` stands in for `next` in every split command. |

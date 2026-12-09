@@ -4,8 +4,7 @@ description: Work through source files that the sweep marked for refactoring
 ---
 
 `/refactor` drains the refactor backlog that [`/sweep`](/repo-edu/tooling/sweep/) builds: it takes
-the largest flagged file, recommends refactoring it inline or routing it to a plan, and acts only on
-your go.
+the largest flagged file, says whether its refactor needs a plan, and acts only on your go.
 
 | Fact | Detail |
 | --- | --- |
@@ -15,8 +14,9 @@ your go.
 ## Usage
 
 ```text
-/refactor                          take the largest flagged Repo Edu file, recommend a route, then
-                                   on go refactor inline or route to a plan, walk to the next
+/refactor                          take the largest flagged Repo Edu file, say whether it needs a
+                                   plan, then on go refactor inline or route to a plan, walk to
+                                   the next
 /refactor help | -h | --help | ?   show the usage
 ```
 
@@ -26,16 +26,18 @@ the loop is described on the [Sweep](/repo-edu/tooling/sweep/#the-loop) page.
 ## What it shows you
 
 The command runs `pnpm sweep queue` and takes the first entry as the head. It rereads that file and
-tells you why it was flagged, the recorded reason and its read of the split, then recommends a
-route. It weighs whether the change preserves behaviour, whether the target shape is obvious and
-whether a shared contract is involved. Those inform the recommendation; the route is your call.
+tells you why it was flagged, the recorded reason and its read of the split. Then it answers
+whether the refactor needs a plan, with one sentence of reason. A refactor needs a plan when it
+changes which part owns state or what other files call, pass or read, or when it changes a listed
+file. Any other refactor is made inline. The answer decides the route, so you are not asked to
+choose it.
 
-1. **An earlier plan on the file's primary area never reached its `ready` marker.** It recommends a
-   plan under a wide name that states the problem, not an inline refactor.
+1. **An earlier plan on the file's primary area never reached its `ready` marker.** The refactor
+   needs a plan too, under a wide name that states the problem.
 2. **The file no longer matches its reason.** It says so and recommends dropping the stale entry.
 
-Nothing changes before your go. You can push on the route, ask how hard it is or what the seams are
-first.
+Nothing changes before your go. You can push on the answer, ask how hard it is or what the seams
+are first.
 
 ## Your answers
 
@@ -51,7 +53,7 @@ first.
    names it.
 3. **Go on dropping a stale entry.** The assistant runs `pnpm sweep done <path>` and leaves no
    commit.
-4. **Name the other route.** Go applies the route you name instead of the recommendation.
+4. **Name the other route.** Go applies the route you name instead of the assistant's answer.
 
 ## Afterwards
 
