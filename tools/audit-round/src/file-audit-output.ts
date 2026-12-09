@@ -2,12 +2,9 @@ import { execa } from "execa"
 import { join as shellJoin } from "shellwords"
 import type { AssistantRuntime } from "./assistant.js"
 import type { ExecutionContext } from "./context.js"
-import { readCommitTimes } from "./episode-log.js"
+import { shortSha } from "./episode-log.js"
 import type { ModelReleases } from "./feedback.js"
-import {
-  markFileAuditChainEnded,
-  runFileAuditChain,
-} from "./file-audit-chain.js"
+import { type AppliedFileAuditFinding, runFileAudit } from "./file-audit.js"
 import {
   type FileAuditDueDependencies,
   fileAuditEmptyText,
@@ -31,7 +28,6 @@ import { durationText } from "./output-readings.js"
 import { roundRun } from "./output-runs.js"
 import { auditorSetting } from "./queue.js"
 import { runRound } from "./round.js"
-import { readFileAuditRoundData } from "./round-data-files.js"
 import type { RoundDependencies } from "./round-dependencies.js"
 import type { RoundResult } from "./round-setup.js"
 import type { RunClock } from "./run-clock.js"
@@ -39,6 +35,8 @@ import { type Assistant, type AuditorSeat, noOverride } from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 import { countSourceLines } from "./split-source.js"
 import { type RoundContext, roundContext } from "./target.js"
+
+const noticeRule = "─".repeat(72)
 
 export type FileAuditCall =
   | {
@@ -62,7 +60,6 @@ export type FileAuditPlace = {
 export type TakenFileAudit = {
   readonly source: string
   readonly record: FileAuditRecord
-  readonly rounds: number
 }
 
 export type StoppedFileAudit = {
@@ -82,7 +79,6 @@ export type FileAuditStageOptions = {
   ) => RoundDependencies
   readonly onResult: (round: RoundResult) => void
   readonly now: () => number
-  readonly coin?: (count: number) => number
   readonly due?: FileAuditDueDependencies
 }
 
@@ -99,6 +95,48 @@ export function fileAuditRerunCommand(
     source,
     ...(verbose ? ["-v"] : []),
   ])
+}
+
+/** The `round-commits` command that audits one file audit's landed fix commit(s). */
+export function directFixAuditCommand(commits: readonly string[]): string {
+  if (commits.length === 0)
+    throw new Error("A direct-fix audit command requires at least one commit")
+  return shellJoin([
+    "pnpm",
+    "audit-round",
+    "round-commits",
+    ...commits.map(shortSha),
+  ])
+}
+
+/**
+ * Standalone notice printed when a file audit lands one or more fix commits in
+ * Repo Edu. Returns null when no fix commit landed (sound or seed-only).
+ */
+export function directFixNotice(
+  source: string,
+  commits: readonly string[],
+  appliedFindings: readonly AppliedFileAuditFinding[],
+): string | null {
+  if (commits.length === 0) return null
+  const plural = commits.length > 1
+  const commitList = commits.map(shortSha).join(", ")
+  const command = directFixAuditCommand(commits)
+  const findings = appliedFindings.map(
+    (finding, index) => `${index + 1}. [${finding.tier}] ${finding.title}`,
+  )
+  return [
+    noticeRule,
+    `Direct fix landed: ${source}`,
+    plural
+      ? "Code changed in Repo Edu with no plan, and no audit has read these commits."
+      : "Code changed in Repo Edu with no plan, and no audit has read this commit.",
+    `${plural ? "Commits" : "Commit"}: ${commitList}`,
+    "Applied findings:",
+    ...findings,
+    `${plural ? "Audit these commits" : "Audit this commit"}: ${command}`,
+    noticeRule,
+  ].join("\n")
 }
 
 /** Add `(file k of m)` to a file-audit round title when running under `run next`. */
@@ -127,33 +165,41 @@ function findingsDetail(record: FileAuditRecord): string {
   return parts.join(", ")
 }
 
-/** One closing line for a finished single-file chain. */
+/** One closing line for a finished file audit. */
 export function fileAuditResultLine(
   source: string,
   record: FileAuditRecord,
-  rounds: number,
 ): string {
-  const roundText = `${rounds} ${rounds === 1 ? "round" : "rounds"}`
-  if (record.result === "sound")
-    return `File audit result: sound — ${source} (${roundText}).`
-  return `File audit result: findings — ${source} (${findingsDetail(record)}; ${roundText}).`
+  if (record.result === "sound") return `File audit result: sound — ${source}.`
+  return `File audit result: findings — ${source} (${findingsDetail(record)}).`
 }
 
 /**
  * End-of-call summary for `file-audit run next [n] [--area <area>]`: one
- * numbered line per completed file, a count line of results and a run-time
- * line with the average per file taken.
+ * numbered entry per completed file (repeating each landed direct-fix commit
+ * and its `round-commits` command under its file), a count line of results and
+ * a run-time line with the average per file taken.
  */
 export function fileAuditRunSummary(
   taken: readonly TakenFileAudit[],
   stopped: StoppedFileAudit | null,
   runTime: number,
 ): string {
-  const entries = taken.map((entry, index) =>
-    entry.record.result === "sound"
-      ? `${index + 1}. sound — ${entry.source}`
-      : `${index + 1}. findings — ${entry.source} (${findingsDetail(entry.record)})`,
-  )
+  const entries = taken.map((entry, index) => {
+    const header =
+      entry.record.result === "sound"
+        ? `${index + 1}. sound — ${entry.source}`
+        : `${index + 1}. findings — ${entry.source} (${findingsDetail(entry.record)})`
+    if (entry.record.commits.length === 0) return header
+    const plural = entry.record.commits.length > 1
+    const commitList = entry.record.commits.map(shortSha).join(", ")
+    const command = directFixAuditCommand(entry.record.commits)
+    return [
+      header,
+      `   Direct fix ${plural ? "commits" : "commit"}: ${commitList} (no plan, not audited)`,
+      `   Audit: ${command}`,
+    ].join("\n")
+  })
   const soundCount = taken.filter(
     (entry) => entry.record.result === "sound",
   ).length
@@ -215,24 +261,18 @@ export async function fileAuditStage(
       else await active.message(text)
     }
     const rerun = fileAuditRerunCommand(target.source, call.verbose)
-    const chain = await runFileAuditChain(
+    const audit = await runFileAudit(
       {
         ...context,
         target,
         settings,
-        releases,
-        coin: options.coin,
       },
       {
-        readRounds: readFileAuditRoundData,
-        markChainEnded: markFileAuditChainEnded,
         readRecords: readFileAuditRecords,
         writeRecord: writeFileAuditRecord,
         readHead: async (cwd) =>
           (await execa("git", ["rev-parse", "HEAD"], { cwd })).stdout,
         countLines: countSourceLines,
-        readCommitTimes,
-        message: say,
         runRound: async (roundCall) => {
           const setup = {
             ...session,
@@ -241,9 +281,7 @@ export async function fileAuditStage(
             auditor: roundCall.seat.assistant,
             auditorSelectionSource: "settings" as const,
             override: roundCall.seat.override,
-            pool: roundCall.pool,
             knownSeeds: roundCall.knownSeeds,
-            chainStart: roundCall.chainStart,
           }
           const baseRun = await roundRun(
             setup,
@@ -263,15 +301,11 @@ export async function fileAuditStage(
                   assistant: run.setup.auditor,
                   override: run.setup.override ?? noOverride,
                 }
-          const opening =
-            run.stored !== undefined
-              ? `Continuing round ${run.stored.round}, which ended ${run.stored.status}, on its kept audit report by ${auditorText(auditorSetting(ranSeat, releases, settings))}.`
-              : roundCall.decisionReason !== null
-                ? roundCall.completed === 0
-                  ? `Opening round: ${auditorText(auditorSetting(roundCall.seat, releases, settings))}. ${roundCall.decisionReason}`
-                  : `Next round: ${auditorText(auditorSetting(roundCall.seat, releases, settings))}; ${roundCall.maximumAutomaticRounds - roundCall.completed} rounds remain before the maximum. ${roundCall.decisionReason}`
-                : null
-          if (opening !== null) await say(opening)
+          if (run.stored !== undefined) {
+            await say(
+              `Continuing round ${run.stored.round}, which ended ${run.stored.status}, on its kept audit report by ${auditorText(auditorSetting(ranSeat, releases, settings))}.`,
+            )
+          }
           active = options.open(run)
           const round = await runRound(
             {
@@ -291,10 +325,16 @@ export async function fileAuditStage(
         },
       },
     )
-    if (chain.status === "finished") {
-      await say(fileAuditResultLine(target.source, chain.record, chain.rounds))
+    if (audit.status === "finished") {
+      await say(fileAuditResultLine(target.source, audit.record))
+      const notice = directFixNotice(
+        target.source,
+        audit.record.commits,
+        audit.appliedFindings,
+      )
+      if (notice !== null) await say(notice)
     }
-    return chain
+    return audit
   }
 
   if (call.mode === "run") {
@@ -302,8 +342,8 @@ export async function fileAuditStage(
     runtime.signal?.throwIfAborted()
     const releases = await options.prepare()
     runtime.signal?.throwIfAborted()
-    const chain = await runOne(target, releases, null)
-    return chain.status === "stopped" && chain.outcome === "failed" ? 1 : 0
+    const audit = await runOne(target, releases, null)
+    return audit.status === "stopped" && audit.outcome === "failed" ? 1 : 0
   }
 
   let ranked = await rankFileAuditFiles(
@@ -361,22 +401,21 @@ export async function fileAuditStage(
         file: taken.length + 1,
         of: Math.min(call.count, taken.length + files.length),
       }
-      const chain = await runOne(
+      const audit = await runOne(
         { roundKind: "implementation", source: next.path },
         releases,
         place,
       )
-      if (chain.status === "stopped") {
-        stopped = { source: next.path, outcome: chain.outcome }
+      if (audit.status === "stopped") {
+        stopped = { source: next.path, outcome: audit.outcome }
         break
       }
       taken.push({
         source: next.path,
-        record: chain.record,
-        rounds: chain.rounds,
+        record: audit.record,
       })
       takenPaths.add(next.path)
-      if (chain.record.commits.length > 0) needsReindex = true
+      if (audit.record.commits.length > 0) needsReindex = true
     }
   } finally {
     if (taken.length > 0) {

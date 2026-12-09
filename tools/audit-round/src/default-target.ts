@@ -16,17 +16,17 @@ import { stoppedEarly } from "./round-data.js"
 import { readPlanRoundData } from "./round-data-files.js"
 import { newestRound, targetLabel } from "./round-paths.js"
 import {
-  type AuditTarget,
   activePlan,
   planningScope,
   planStem,
   resolvePlan,
   type ScopeRequest,
+  type SeriesTarget,
   type TargetRequest,
 } from "./target.js"
 
 /** The targets one command line runs in order; a scope list gives several. */
-export type AuditTargets = readonly [AuditTarget, ...AuditTarget[]]
+export type AuditTargets = readonly [SeriesTarget, ...SeriesTarget[]]
 
 /** The plan an omitted stem names, for the plan brief and close as for an omitted target. */
 export async function defaultPlan(context: ExecutionContext): Promise<string> {
@@ -95,7 +95,7 @@ export async function selectTargets(
       ? (await newestPlan(logs, roots.activeRoot)).path
       : await resolvePlan(roots, request.plan)
   const topic = planStem(plan)
-  const implementation = (scope: string): AuditTarget => ({
+  const implementation = (scope: string): SeriesTarget => ({
     roundKind: "implementation",
     plan,
     scope,

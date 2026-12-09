@@ -67,8 +67,8 @@ landed records and validates every subject under its repository's grammar.
   Another series or file has another label and hand-run work has none, so neither joins the round.
 - A plan target fails when a finished fix landed no commit.
 - A commit target may land nothing, because a round whose every accepted finding needs a
-  listed-file change lands no record. A file target may land nothing too, when every finding is
-  dropped or kept as a seed. A finished entry settles the runner's read without a landed record.
+  listed-file change lands no record; a finished entry settles the runner's read without a landed
+  record. A file target may land nothing too, when every finding is dropped or kept as a seed.
 - On a file target, a finished fix returns `seeds` in its phase result (`null` when not finished).
   The list holds one entry for each uncited audit finding that needs a plan, plus any other
   uncited finding turned into a seed by a user ruling: either `dropped` or the kept seed (`tier`,
@@ -88,8 +88,9 @@ asked. A fix outside widening must return none.
 
 Before the watch, `round.ts` publishes the settled findings as the current `in-progress` round-data
 entry. On a plan target the [watch](watch.md#watch) then runs, and an automatic series applies its
-[decision](series.md#automatic-series). Commit and file targets run no watch. The watch still runs
-when the fix changed the plan's phase, but the series decision does not.
+[decision](series.md#automatic-series). Commit targets run no watch. File targets run neither a
+watch nor an automatic series decision. The watch still runs when the fix changed the plan's phase,
+but the series decision does not.
 
 ## Report results
 

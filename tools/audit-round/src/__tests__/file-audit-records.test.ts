@@ -4,9 +4,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import {
-  activeFileAuditChain,
   buildFileAuditRecord,
   type FileAuditRecord,
+  hasStoppedFileAudit,
   lookupKnownSeeds,
   readFileAuditRecords,
   readKnownSeeds,
@@ -48,7 +48,7 @@ function sampleRound(
     phases: [],
     commits: [],
     findings: [],
-    judge: { answer: "stop", reason: "Rule 2: stop." },
+    judge: null,
     source,
     judgedRepos: ["repo-edu"],
     ...overrides,
@@ -169,88 +169,29 @@ test("file-audit records read empty before first write, sort keys, replace atomi
   }
 })
 
-test("activeFileAuditChain separates ended chains from unfinished chains", () => {
-  assert.deepEqual(activeFileAuditChain([]), {
-    chainStart: 1,
-    rounds: [],
-    continuing: false,
-  })
-
-  // Ended chain with stop starts a fresh chain at the next round number.
-  const chain1 = [
-    sampleRound(sourceA, 1, {
-      chainStart: 1,
-      judge: {
-        answer: {
-          assistant: "claude",
-          model: "claude-opus-5",
-          effort: "xhigh",
-        },
-        reason: "Rule 3",
-      },
-    }),
-    sampleRound(sourceA, 2, {
-      chainStart: 1,
-      judge: { answer: "stop", reason: "Rule 2" },
-    }),
-  ]
-  assert.deepEqual(activeFileAuditChain(chain1), {
-    chainStart: 3,
-    rounds: [],
-    continuing: false,
-  })
-
-  // Ended chain capped by maximumAutomaticRounds (chainEnded: true) also starts fresh.
-  const capped = [
-    sampleRound(sourceA, 1, {
-      chainStart: 1,
-      chainEnded: true,
-      judge: {
-        answer: {
-          assistant: "claude",
-          model: "claude-opus-5",
-          effort: "xhigh",
-        },
-        reason: "Rule 3",
-      },
-    }),
-  ]
-  assert.deepEqual(activeFileAuditChain(capped), {
-    chainStart: 2,
-    rounds: [],
-    continuing: false,
-  })
-
-  // In-flight second chain returns only its own rounds.
-  const inFlight = [
-    ...chain1,
-    sampleRound(sourceA, 3, {
-      chainStart: 3,
-      judge: {
-        answer: {
-          assistant: "claude",
-          model: "claude-opus-5",
-          effort: "xhigh",
-        },
-        reason: "Rule 3",
-      },
-    }),
-    sampleRound(sourceA, 4, {
-      chainStart: 3,
-      status: "awaiting-ruling",
-      judge: null,
-    }),
-  ]
-  const active = activeFileAuditChain(inFlight)
-  assert.equal(active.chainStart, 3)
-  assert.equal(active.continuing, true)
-  assert.deepEqual(
-    active.rounds.map((entry) => entry.round),
-    [3, 4],
+test("hasStoppedFileAudit detects only when the newest round stopped early", () => {
+  assert.equal(hasStoppedFileAudit([]), false)
+  assert.equal(hasStoppedFileAudit([sampleRound(sourceA, 1)]), false)
+  assert.equal(
+    hasStoppedFileAudit([
+      sampleRound(sourceA, 1, { status: "failed" }),
+      sampleRound(sourceA, 2, { status: "finished" }),
+    ]),
+    false,
   )
+  for (const status of ["failed", "interrupted", "awaiting-ruling"] as const) {
+    assert.equal(
+      hasStoppedFileAudit([
+        sampleRound(sourceA, 1, { status: "finished" }),
+        sampleRound(sourceA, 2, { status }),
+      ]),
+      true,
+      status,
+    )
+  }
 })
 
-test("buildFileAuditRecord aggregates fixed findings, commits and seeds across finished rounds only", () => {
+test("buildFileAuditRecord builds a file record from one finished round's commits and findings", () => {
   // All-dropped findings yield sound.
   const allDropped = sampleRound(sourceA, 1, {
     findings: [
@@ -272,7 +213,12 @@ test("buildFileAuditRecord aggregates fixed findings, commits and seeds across f
     ],
   })
   assert.deepEqual(
-    buildFileAuditRecord({ head, lines: 80, rounds: [allDropped] }),
+    buildFileAuditRecord({
+      head,
+      lines: 80,
+      commits: allDropped.commits,
+      findings: allDropped.findings,
+    }),
     {
       result: "sound",
       head,
@@ -283,9 +229,13 @@ test("buildFileAuditRecord aggregates fixed findings, commits and seeds across f
     },
   )
 
-  // Multiple fixed findings in one commit plus a revised seed yield findings.
-  const round1 = sampleRound(sourceA, 1, {
-    commits: [{ repository: "repo-edu", sha: commit1 }],
+  // Multiple fixed findings across commits plus a revised seed yield findings.
+  const mixed = sampleRound(sourceA, 1, {
+    commits: [
+      { repository: "repo-edu", sha: commit1 },
+      { repository: "repo-edu", sha: commit2 },
+      { repository: "repo-edu", sha: commit1 },
+    ],
     findings: [
       {
         number: 1,
@@ -341,45 +291,19 @@ test("buildFileAuditRecord aggregates fixed findings, commits and seeds across f
       },
     ],
   })
-  const round2 = sampleRound(sourceA, 2, {
-    commits: [{ repository: "repo-edu", sha: commit2 }],
-    findings: [
-      {
-        number: 1,
-        title: "Follow-up minor fix",
-        tier: "B",
-        reach: "end-user",
-        rarity: "ordinary",
-        complexity: "none",
-        growthPattern: "none",
-        location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
-        reviews: [
-          { vet: "abx", verdict: "revise", revisedTier: "C", answer: "agree" },
-        ],
-        outcome: "kept",
-        finalTier: "C",
-        finalReach: null,
-        finalRarity: null,
-      },
-    ],
-  })
-  const unfinished = sampleRound(sourceA, 3, {
-    status: "failed",
-    commits: [],
-    findings: [],
-  })
 
   assert.deepEqual(
     buildFileAuditRecord({
       head,
       lines: 95,
-      rounds: [round1, round2, unfinished],
+      commits: mixed.commits,
+      findings: mixed.findings,
     }),
     {
       result: "findings",
       head,
       lines: 95,
-      fixedFindings: 3,
+      fixedFindings: 2,
       commits: [commit1, commit2],
       seeds: [
         {
@@ -395,7 +319,7 @@ test("buildFileAuditRecord aggregates fixed findings, commits and seeds across f
   )
 })
 
-test("lookupKnownSeeds matches other files' seeds by files field, excludes own prior record and includes current chain seeds", async (t) => {
+test("lookupKnownSeeds matches other files' seeds by files field and excludes own prior record", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "audit-round-seed-lookup-"))
   t.after(() => rm(root, { recursive: true, force: true }))
 
@@ -431,7 +355,7 @@ test("lookupKnownSeeds matches other files' seeds by files field, excludes own p
     seeds: [
       {
         name: "beta-old-seed",
-        scope: "stale seed from beta's previous finished chain",
+        scope: "stale seed from beta's previous record",
         files: [sourceB],
         tier: "B",
         rarity: "ordinary",
@@ -465,74 +389,6 @@ test("lookupKnownSeeds matches other files' seeds by files field, excludes own p
       files: [sourceA, sourceB],
     },
   ])
-
-  // Later round in sourceB's current chain also receives seeds kept by earlier finished rounds of this chain.
-  const chainRounds: readonly FileAuditRoundData[] = [
-    sampleRound(sourceB, 3, {
-      chainStart: 3,
-      findings: [
-        {
-          number: 1,
-          title: "New intra-chain seed",
-          tier: "B",
-          reach: "end-user",
-          rarity: "ordinary",
-          seed: {
-            name: "beta-new-seed",
-            scope: "beta helper ownership",
-            files: [sourceC],
-          },
-          growthPattern: "none",
-          location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
-          reviews: [{ vet: "abx", verdict: "accept", answer: null }],
-          outcome: "seed",
-          finalTier: null,
-          finalReach: null,
-          finalRarity: null,
-        },
-      ],
-    }),
-    // Stopped round in progress does not contribute seeds yet.
-    sampleRound(sourceB, 4, {
-      chainStart: 3,
-      status: "awaiting-ruling",
-      judge: null,
-      findings: [
-        {
-          number: 1,
-          title: "Unsettled seed",
-          tier: "B",
-          reach: "end-user",
-          rarity: "ordinary",
-          seed: {
-            name: "unsettled-seed",
-            scope: "not settled yet",
-            files: [sourceB],
-          },
-          growthPattern: "none",
-          location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
-          reviews: [],
-          outcome: null,
-          finalTier: null,
-          finalReach: null,
-          finalRarity: null,
-        },
-      ],
-    }),
-  ]
   const records = await readFileAuditRecords(root)
-  assert.deepEqual(lookupKnownSeeds(records, sourceB, chainRounds), [
-    {
-      source: sourceA,
-      name: "shared-ab-seed",
-      scope: "shared ownership across alpha and beta",
-      files: [sourceA, sourceB],
-    },
-    {
-      source: sourceB,
-      name: "beta-new-seed",
-      scope: "beta helper ownership",
-      files: [sourceC],
-    },
-  ])
+  assert.deepEqual(lookupKnownSeeds(records, sourceB), freshSeeds)
 })

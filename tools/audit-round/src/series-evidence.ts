@@ -1,19 +1,20 @@
 import type { ExecutionContext } from "./context.js"
 import { episodeMembers } from "./episode.js"
 import { type LogCommit, readCommitTimes, readLog } from "./episode-log.js"
-import { activeFileAuditChain } from "./file-audit-records.js"
 import { readFindings } from "./findings.js"
 import type { FileAuditRoundData, RoundData } from "./round-data.js"
 import {
   type PlanRoundData,
-  readFileAuditRoundData,
   readPlanRoundData,
   readSeriesRoundData,
   roundDataFilename,
 } from "./round-data-files.js"
 import { targetLabel, targetRoundFolder } from "./round-paths.js"
 import { planForm, type Repository } from "./subject.js"
-import { type AuditTarget, planStem, type RoundKind } from "./target.js"
+import { planStem, type RoundKind, type SeriesTarget } from "./target.js"
+
+/** Round data kinds that participate in an automatic series (plan and commit targets). */
+export type SeriesRoundData = Exclude<RoundData, FileAuditRoundData>
 
 export function timestamp(value: string): number {
   const parsed = Date.parse(value)
@@ -40,7 +41,7 @@ export type SeriesCommit = {
 export type SeriesEvidence = {
   readonly roundData: {
     readonly file: string
-    readonly rounds: readonly RoundData[]
+    readonly rounds: readonly SeriesRoundData[]
   }
   /** Commits recorded by every round kind, used to distinguish outside edits. */
   readonly roundCommits: ReadonlySet<string>
@@ -50,7 +51,7 @@ export type SeriesEvidence = {
 }
 
 export type SeriesEvidenceInput = ExecutionContext & {
-  readonly target: AuditTarget
+  readonly target: SeriesTarget
 }
 
 function acceptedTiers(
@@ -219,37 +220,6 @@ async function readCommitSeriesEvidence(
   }
 }
 
-/** Build one file target's series evidence from its active chain's rounds and commit times. */
-export function fileAuditSeriesEvidence(input: {
-  readonly label: string
-  readonly rounds: readonly FileAuditRoundData[]
-  readonly roundCommitTimes: ReadonlyMap<string, number>
-}): SeriesEvidence {
-  return {
-    roundData: {
-      file: roundDataFilename(input.label, "file"),
-      rounds: activeFileAuditChain(input.rounds).rounds,
-    },
-    roundCommits: new Set(),
-    roundCommitTimes: input.roundCommitTimes,
-    commits: [],
-  }
-}
-
-async function readFileAuditSeriesEvidence(
-  input: ExecutionContext,
-  source: string,
-  label: string,
-): Promise<SeriesEvidence> {
-  const allRounds = await readFileAuditRoundData(input.evidenceRoot, source)
-  const rounds = activeFileAuditChain(allRounds).rounds
-  return fileAuditSeriesEvidence({
-    label,
-    rounds,
-    roundCommitTimes: await readRetainedRoundCommitTimes(input, rounds),
-  })
-}
-
 /** Read the retained round data and bounded commit facts used by the series rules. */
 export async function readSeriesEvidence(
   input: SeriesEvidenceInput,
@@ -260,12 +230,6 @@ export async function readSeriesEvidence(
       input,
       targetLabel(target),
       targetRoundFolder({ ...input, ...target }),
-    )
-  if ("source" in target)
-    return readFileAuditSeriesEvidence(
-      input,
-      target.source,
-      targetLabel(target),
     )
   return readPlanSeriesEvidence(input, planStem(target.plan), target.roundKind)
 }

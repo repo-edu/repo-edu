@@ -132,7 +132,6 @@ export type Run = {
     | {
         readonly source: string
         readonly knownSeeds?: readonly KnownFileAuditSeed[]
-        readonly chainStart?: number
       }
   )
   /** The reading that dates the run files. */
@@ -856,9 +855,6 @@ export class RoundOutput<R extends Run = Run> {
                 ...(data.knownSeeds === undefined
                   ? {}
                   : { knownSeeds: [...data.knownSeeds] }),
-                ...(data.chainStart === undefined
-                  ? {}
-                  : { chainStart: data.chainStart }),
               }
             : {
                 originalGroups: data.originalGroups.map(

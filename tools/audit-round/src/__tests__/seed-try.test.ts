@@ -215,7 +215,6 @@ async function seedTryFixture(t: TestContext) {
     source: seedSource,
     judgedRepos: ["repo-edu"],
     knownSeeds: [],
-    chainStart: 1,
     phases: [],
     findings: [
       {
@@ -240,10 +239,7 @@ async function seedTryFixture(t: TestContext) {
       },
     ],
     commits: [],
-    judge: {
-      answer: "stop",
-      reason: "All listed auditors have a current read.",
-    },
+    judge: null,
   })
   const auditReportPath = join(
     sourceFolder,

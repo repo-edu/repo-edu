@@ -3,10 +3,13 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
+import { runFileAudit } from "../file-audit.js"
 import {
-  markFileAuditChainEnded,
-  runFileAuditChain,
-} from "../file-audit-chain.js"
+  directFixAuditCommand,
+  directFixNotice,
+  fileAuditResultLine,
+  fileAuditRunSummary,
+} from "../file-audit-output.js"
 import {
   readFileAuditRecords,
   writeFileAuditRecord,
@@ -17,7 +20,6 @@ import type { PhaseInput } from "../phase.js"
 import { readFileAuditRoundData } from "../round-data-files.js"
 import type { FixSeedEntry, ReportFinding } from "../round-data-findings.js"
 import { RunClock } from "../run-clock.js"
-import { fileAuditSeriesEvidence, roundCommitKey } from "../series-evidence.js"
 import type { RoundSettings } from "../settings.js"
 import { RoundOutput, releases, testSettings } from "./configured-runner.js"
 import { controlledRound, runRoundOn, vetTag } from "./controlled-round.js"
@@ -97,50 +99,32 @@ type PlannedRound = {
   readonly failVet?: boolean
 }
 
-async function chainFixture(t: TestContext, maximumAutomaticRounds = 10) {
-  const root = await mkdtemp(join(tmpdir(), "audit-round-file-chain-"))
+async function fileAuditFixture(t: TestContext, maximumAutomaticRounds = 10) {
+  const root = await mkdtemp(join(tmpdir(), "audit-round-file-audit-"))
   t.after(() => rm(root, { recursive: true, force: true }))
   const context = testContext(join(root, "repo-edu"), "implementation")
   await mkdir(context.roundRoot, { recursive: true })
   const settings = fileAuditSettings(maximumAutomaticRounds)
   let currentTime = Date.parse("2026-12-09T10:00:00.000Z")
   let currentHead = baseHead
-  const commitTimes = new Map<string, string>()
   const roundCalls: PhaseInput[][] = []
-  const messages: string[] = []
 
-  const runWithPlan = async (
-    plan: readonly PlannedRound[],
+  const runOnce = async (
+    planned: PlannedRound,
     runSettings: RoundSettings = settings,
-  ) => {
-    let stepIndex = 0
-    return runFileAuditChain(
+  ) =>
+    runFileAudit(
       {
         ...context,
         target: fileTarget,
         settings: runSettings,
-        releases,
       },
       {
-        readRounds: readFileAuditRoundData,
-        markChainEnded: markFileAuditChainEnded,
         readRecords: readFileAuditRecords,
         writeRecord: writeFileAuditRecord,
         readHead: async () => currentHead,
         countLines: async () => 142,
-        readCommitTimes: async (_root, shas) =>
-          new Map(
-            shas.flatMap((sha) => {
-              const time = commitTimes.get(sha)
-              return time === undefined ? [] : [[sha, time] as const]
-            }),
-          ),
-        message: async (text) => {
-          messages.push(text)
-        },
         runRound: async (call) => {
-          const planned = plan[stepIndex++]
-          assert.ok(planned, `Unexpected extra round ${stepIndex}`)
           const started = currentTime
           currentTime += 60_000
           const run = await roundRunCore(
@@ -151,9 +135,7 @@ async function chainFixture(t: TestContext, maximumAutomaticRounds = 10) {
               auditor: call.seat.assistant,
               auditorSelectionSource: "settings",
               override: call.seat.override,
-              pool: call.pool,
               knownSeeds: call.knownSeeds,
-              chainStart: call.chainStart,
             },
             started,
             releases,
@@ -288,32 +270,16 @@ async function chainFixture(t: TestContext, maximumAutomaticRounds = 10) {
                 if (repo !== context.repoEduRoot || committed === null)
                   return []
                 currentHead = committed.sha
-                // Advance time past started so the fix commit dates after audit start.
                 currentTime += 60_000
-                commitTimes.set(
-                  committed.sha,
-                  new Date(currentTime).toISOString(),
-                )
                 return [committed]
               },
               writeSettledRound: (commits, account) => {
                 output.writeSettledRound(commits, account)
               },
               seriesEvidence: async () => {
-                const rounds = await readFileAuditRoundData(
-                  context.evidenceRoot,
-                  source,
+                throw new Error(
+                  "A file audit must never call the automatic series decision",
                 )
-                return fileAuditSeriesEvidence({
-                  label: fileLabel,
-                  rounds,
-                  roundCommitTimes: new Map(
-                    [...commitTimes].map(([sha, iso]) => [
-                      roundCommitKey("repo-edu", sha),
-                      Date.parse(iso),
-                    ]),
-                  ),
-                })
               },
             },
             releases,
@@ -327,19 +293,17 @@ async function chainFixture(t: TestContext, maximumAutomaticRounds = 10) {
         },
       },
     )
-  }
 
-  return { context, roundCalls, messages, runWithPlan }
+  return { context, roundCalls, runOnce }
 }
 
-test("Decision 9 case 1: first read with no finding ends after one audit and records sound", async (t) => {
-  const f = await chainFixture(t)
-  const outcome = await f.runWithPlan([{ findings: [] }])
+test("sound file ends after one audit with no series decision, no commit and no direct-fix notice", async (t) => {
+  const f = await fileAuditFixture(t)
+  const outcome = await f.runOnce({ findings: [] })
 
   assert.equal(outcome.status, "finished")
   if (outcome.status !== "finished") return
-  assert.equal(outcome.ending, "complete")
-  assert.equal(outcome.rounds, 1)
+  assert.deepEqual(outcome.appliedFindings, [])
   assert.deepEqual(outcome.record, {
     result: "sound",
     head: baseHead,
@@ -352,31 +316,41 @@ test("Decision 9 case 1: first read with no finding ends after one audit and rec
     f.roundCalls.map((calls) => calls.map((call) => call.phase)),
     [["audit"]],
   )
+  assert.equal(
+    directFixNotice(source, outcome.record.commits, outcome.appliedFindings),
+    null,
+  )
+  assert.equal(
+    fileAuditResultLine(source, outcome.record),
+    `File audit result: sound — ${source}.`,
+  )
+  const storedRounds = await readFileAuditRoundData(
+    f.context.evidenceRoot,
+    source,
+  )
+  assert.equal(storedRounds.length, 1)
+  assert.equal(storedRounds[0]?.judge, null)
+  assert.equal(storedRounds[0]?.pool, undefined)
   assert.deepEqual(await readFileAuditRecords(f.context.evidenceRoot), {
     [source]: outcome.record,
   })
 })
 
-test("Decision 9 case 2: fixing a tier A or B finding triggers a second read until a clean read ends the chain", async (t) => {
-  const f = await chainFixture(t)
+test("applied tier A or B fix ends the file audit at one round with no second read and returns direct-fix notice details", async (t) => {
+  const f = await fileAuditFixture(t, 1)
   const fixSha = "1".repeat(40)
-  const outcome = await f.runWithPlan([
-    {
-      findings: [noPlanFinding(1, "B")],
-      fixCommit: {
-        sha: fixSha,
-        tier: "B",
-        findingNumber: 1,
-        title: "Missing roster guard",
-      },
+  const outcome = await f.runOnce({
+    findings: [noPlanFinding(1, "B", "Missing roster guard")],
+    fixCommit: {
+      sha: fixSha,
+      tier: "B",
+      findingNumber: 1,
+      title: "Missing roster guard",
     },
-    { findings: [] },
-  ])
+  })
 
   assert.equal(outcome.status, "finished")
   if (outcome.status !== "finished") return
-  assert.equal(outcome.ending, "complete")
-  assert.equal(outcome.rounds, 2)
   assert.deepEqual(outcome.record, {
     result: "findings",
     head: fixSha,
@@ -385,23 +359,43 @@ test("Decision 9 case 2: fixing a tier A or B finding triggers a second read unt
     commits: [fixSha],
     seeds: [],
   })
+  assert.deepEqual(outcome.appliedFindings, [
+    { tier: "B", title: "Missing roster guard" },
+  ])
   assert.deepEqual(
     f.roundCalls.map((calls) => calls.map((call) => call.phase)),
-    [["audit", "vet", "fix"], ["audit"]],
+    [["audit", "vet", "fix"]],
+  )
+  const notice = directFixNotice(
+    source,
+    outcome.record.commits,
+    outcome.appliedFindings,
+  )
+  assert.ok(notice !== null)
+  assert.match(notice, /Direct fix landed: packages\/domain\/src\/roster\.ts/)
+  assert.match(
+    notice,
+    /Code changed in Repo Edu with no plan, and no audit has read this commit\./,
+  )
+  assert.match(notice, /Commit: 111111/)
+  assert.match(notice, /1\. \[B\] Missing roster guard/)
+  assert.match(
+    notice,
+    /Audit this commit: pnpm audit-round round-commits 111111/,
+  )
+  assert.equal(
+    fileAuditResultLine(source, outcome.record),
+    `File audit result: findings — ${source} (1 finding fixed).`,
   )
 })
 
-test("Decision 9 case 3: seeds-only and C-or-D-only fix rounds end the chain without a second read", async (t) => {
-  // 3a: seed-only round ends the chain with no commit and stores the seed.
-  const seedCase = await chainFixture(t)
-  const seedOutcome = await seedCase.runWithPlan([
-    { findings: [seedFinding(1)] },
-  ])
-  assert.equal(seedOutcome.status, "finished")
-  if (seedOutcome.status !== "finished") return
-  assert.equal(seedOutcome.ending, "complete")
-  assert.equal(seedOutcome.rounds, 1)
-  assert.deepEqual(seedOutcome.record, {
+test("seed-only file audit writes the seed with no commit and no direct-fix notice, and a named re-read replaces it", async (t) => {
+  const f = await fileAuditFixture(t)
+  const first = await f.runOnce({ findings: [seedFinding(1)] })
+  assert.equal(first.status, "finished")
+  if (first.status !== "finished") return
+  assert.deepEqual(first.appliedFindings, [])
+  assert.deepEqual(first.record, {
     result: "findings",
     head: baseHead,
     lines: 142,
@@ -418,104 +412,25 @@ test("Decision 9 case 3: seeds-only and C-or-D-only fix rounds end the chain wit
       },
     ],
   })
+  assert.equal(
+    directFixNotice(source, first.record.commits, first.appliedFindings),
+    null,
+  )
 
-  // 3b & 3c: findings revised down to C or D are fixed and end the chain.
-  for (const revisedTier of ["C", "D"] as const) {
-    const minorCase = await chainFixture(t)
-    const sha = (revisedTier === "C" ? "3" : "4").repeat(40)
-    const outcome = await minorCase.runWithPlan([
-      {
-        findings: [noPlanFinding(1, "B")],
-        vetVerdict: "revise",
-        revisedTier,
-        rebuttalAnswer: "agree",
-        fixCommit: {
-          sha,
-          tier: revisedTier,
-          findingNumber: 1,
-          title: "Minor roster guard",
-        },
-      },
-    ])
-    assert.equal(outcome.status, "finished")
-    if (outcome.status !== "finished") return
-    assert.equal(outcome.ending, "complete")
-    assert.equal(outcome.rounds, 1)
-    assert.deepEqual(outcome.record, {
-      result: "findings",
-      head: sha,
-      lines: 142,
-      fixedFindings: 1,
-      commits: [sha],
-      seeds: [],
-    })
-  }
+  // A subsequent named re-read starts round 2 without source's own previous seed and replaces the record.
+  const second = await f.runOnce({ findings: [] })
+  assert.equal(second.status, "finished")
+  if (second.status !== "finished") return
+  assert.equal(second.record.result, "sound")
+  const round2Audit = f.roundCalls[1]?.find((call) => call.phase === "audit")
+  assert.equal(round2Audit?.arguments.length, 2)
+  const stored = await readFileAuditRoundData(f.context.evidenceRoot, source)
+  assert.equal(stored.length, 2)
+  assert.equal(stored[1]?.round, 2)
 })
 
-test("Decision 9 case 4: reaching maximumAutomaticRounds ends the chain, writes the record and lets a named re-read start fresh", async (t) => {
-  const f = await chainFixture(t, 2)
-  const sha1 = "1".repeat(40)
-  const sha2 = "2".repeat(40)
-  const capped = await f.runWithPlan([
-    {
-      findings: [noPlanFinding(1, "B", "First bug")],
-      fixCommit: { sha: sha1, tier: "B", findingNumber: 1, title: "First bug" },
-    },
-    {
-      findings: [noPlanFinding(1, "A", "Second bug")],
-      fixCommit: {
-        sha: sha2,
-        tier: "A",
-        findingNumber: 1,
-        title: "Second bug",
-      },
-    },
-  ])
-
-  assert.equal(capped.status, "finished")
-  if (capped.status !== "finished") return
-  assert.equal(capped.ending, "limit")
-  assert.equal(capped.rounds, 2)
-  assert.deepEqual(capped.record, {
-    result: "findings",
-    head: sha2,
-    lines: 142,
-    fixedFindings: 2,
-    commits: [sha1, sha2],
-    seeds: [],
-  })
-  const storedAfterCap = await readFileAuditRoundData(
-    f.context.evidenceRoot,
-    source,
-  )
-  assert.equal(storedAfterCap.length, 2)
-  assert.equal(storedAfterCap[1].chainEnded, true)
-
-  // A subsequent named read starts a fresh chain (round 3) and replaces the record.
-  const fresh = await f.runWithPlan([{ findings: [] }])
-  assert.equal(fresh.status, "finished")
-  if (fresh.status !== "finished") return
-  assert.equal(fresh.ending, "complete")
-  assert.equal(fresh.rounds, 1)
-  assert.deepEqual(fresh.record, {
-    result: "sound",
-    head: sha2,
-    lines: 142,
-    fixedFindings: 0,
-    commits: [],
-    seeds: [],
-  })
-  const storedAfterFresh = await readFileAuditRoundData(
-    f.context.evidenceRoot,
-    source,
-  )
-  assert.equal(storedAfterFresh.length, 3)
-  assert.equal(storedAfterFresh[2].chainStart, 3)
-})
-
-test("stored seeds from peer records and earlier rounds of the chain are handed to both audit and vet, excluding own prior record", async (t) => {
-  const f = await chainFixture(t)
-  // Peer file holds a seed naming source; unrelated file does not; source holds an old record.
+test("stored seeds from peer records are handed to audit and vet while excluding own prior record and unrelated files", async (t) => {
+  const f = await fileAuditFixture(t)
   await writeFileAuditRecord(f.context.evidenceRoot, peerSource, {
     result: "findings",
     head: baseHead,
@@ -566,33 +481,29 @@ test("stored seeds from peer records and earlier rounds of the chain are handed 
   })
 
   const fixSha = "5".repeat(40)
-  const outcome = await f.runWithPlan([
-    // Round 1: fixes tier B + keeps an intra-chain seed -> triggers Round 2.
-    {
-      findings: [
-        noPlanFinding(1, "B", "Missing guard"),
-        seedFinding(2, "intra-chain-seed", [source, peerSource]),
-      ],
-      fixCommit: {
-        sha: fixSha,
-        tier: "B",
-        findingNumber: 1,
-        title: "Missing guard",
-      },
+  const outcome = await f.runOnce({
+    findings: [
+      noPlanFinding(1, "B", "Missing guard"),
+      seedFinding(2, "new-roster-seed", [source, peerSource]),
+    ],
+    vetVerdict: "revise",
+    revisedTier: "C",
+    rebuttalAnswer: "agree",
+    fixCommit: {
+      sha: fixSha,
+      tier: "C",
+      findingNumber: 1,
+      title: "Missing guard",
     },
-    // Round 2: reports a finding that vet drops -> both audit and vet run, chain ends.
-    {
-      findings: [noPlanFinding(1, "B", "Already fixed")],
-      vetVerdict: "drop",
-      rebuttalAnswer: "agree",
-    },
-  ])
+  })
 
   assert.equal(outcome.status, "finished")
   if (outcome.status !== "finished") return
-  assert.equal(outcome.rounds, 2)
+  assert.deepEqual(outcome.appliedFindings, [
+    { tier: "C", title: "Missing guard" },
+  ])
 
-  const expectedRound1Seeds = {
+  const expectedSeeds = {
     seeds: [
       {
         source: peerSource,
@@ -602,66 +513,35 @@ test("stored seeds from peer records and earlier rounds of the chain are handed 
       },
     ],
   }
-  const expectedRound2Seeds = {
-    seeds: [
-      ...expectedRound1Seeds.seeds,
-      {
-        source,
-        name: "intra-chain-seed",
-        scope: "who owns roster import normalisation and duplicate checks",
-        files: [source, peerSource],
-      },
-    ],
-  }
+  const round1Audit = f.roundCalls[0]?.find((call) => call.phase === "audit")
+  const round1Vet = f.roundCalls[0]?.find((call) => call.phase === "vet")
+  assert.deepEqual(round1Audit?.arguments.at(-1), expectedSeeds)
+  assert.deepEqual(round1Vet?.arguments.at(-1), expectedSeeds)
 
-  // Round 1 audit and vet both receive only the peer seed (not unrelated or stale own seed).
-  const round1Audit = f.roundCalls[0].find((call) => call.phase === "audit")
-  const round1Vet = f.roundCalls[0].find((call) => call.phase === "vet")
-  assert.deepEqual(round1Audit?.arguments.at(-1), expectedRound1Seeds)
-  assert.deepEqual(round1Vet?.arguments.at(-1), expectedRound1Seeds)
-
-  // Round 2 audit and vet both receive the peer seed PLUS Round 1's intra-chain seed.
-  const round2Audit = f.roundCalls[1].find((call) => call.phase === "audit")
-  const round2Vet = f.roundCalls[1].find((call) => call.phase === "vet")
-  assert.deepEqual(round2Audit?.arguments.at(-1), expectedRound2Seeds)
-  assert.deepEqual(round2Vet?.arguments.at(-1), expectedRound2Seeds)
-
-  // Final record replaces source's old record and preserves peer records.
   const allRecords = await readFileAuditRecords(f.context.evidenceRoot)
   assert.deepEqual(Object.keys(allRecords), [
     peerSource,
     unrelatedSource,
     source,
   ])
-  assert.deepEqual(allRecords[source].seeds, [
-    {
-      name: "intra-chain-seed",
-      scope: "who owns roster import normalisation and duplicate checks",
-      files: [source, peerSource],
-      tier: "B",
-      rarity: "rare",
-      harm: "high",
-    },
-  ])
+  assert.equal(allRecords[source]?.fixedFindings, 1)
+  assert.deepEqual(allRecords[source]?.commits, [fixSha])
+  assert.equal(allRecords[source]?.seeds[0]?.name, "new-roster-seed")
+  assert.equal(allRecords[source]?.seeds[0]?.tier, "C")
 })
 
-test("a chain that stops midway writes no record and continues its stopped round with stored knownSeeds on rerun", async (t) => {
-  const f = await chainFixture(t)
-  const stopped = await f.runWithPlan([
-    {
-      findings: [noPlanFinding(1, "B")],
-      awaitRuling: true,
-    },
-  ])
-
+test("a stopped file audit writes no record and continues its stopped round with kept audit report and stored knownSeeds", async (t) => {
+  const f = await fileAuditFixture(t)
+  const stopped = await f.runOnce({
+    findings: [noPlanFinding(1, "B")],
+    awaitRuling: true,
+  })
   assert.equal(stopped.status, "stopped")
   if (stopped.status !== "stopped") return
   assert.equal(stopped.outcome, "awaiting-ruling")
-  assert.equal(stopped.rounds, 1)
-  // No record is written while the chain is stopped midway.
   assert.deepEqual(await readFileAuditRecords(f.context.evidenceRoot), {})
 
-  // Another file adds a seed naming source while source's round 1 is paused.
+  // Another file adds a seed naming source while round 1 is paused.
   await writeFileAuditRecord(f.context.evidenceRoot, peerSource, {
     result: "findings",
     head: baseHead,
@@ -679,66 +559,43 @@ test("a chain that stops midway writes no record and continues its stopped round
     ],
   })
 
-  // Rerun continues round 1 (skipping audit and vet because both reports exist)
-  // then runs round 2 with the newly stored peer seed.
   const fixSha = "6".repeat(40)
-  const resumed = await f.runWithPlan([
-    {
-      findings: [noPlanFinding(1, "B")],
-      fixCommit: {
-        sha: fixSha,
-        tier: "B",
-        findingNumber: 1,
-        title: "Missing roster guard",
-      },
+  const resumed = await f.runOnce({
+    findings: [noPlanFinding(1, "B")],
+    fixCommit: {
+      sha: fixSha,
+      tier: "B",
+      findingNumber: 1,
+      title: "Missing roster guard",
     },
-    { findings: [] },
-  ])
+  })
 
   assert.equal(resumed.status, "finished")
   if (resumed.status !== "finished") return
-  assert.equal(resumed.ending, "complete")
-  assert.equal(resumed.rounds, 2)
   assert.equal(resumed.record.fixedFindings, 1)
   assert.deepEqual(resumed.record.commits, [fixSha])
-
-  // Round 1 continued directly into fix (audit and vet reused), keeping its original empty knownSeeds.
   assert.deepEqual(
-    f.roundCalls[1].map((call) => call.phase),
+    f.roundCalls[1]?.map((call) => call.phase),
     ["fix"],
   )
-  // Round 2 fresh audit received the peer seed added while paused.
-  const round2Audit = f.roundCalls[2].find((call) => call.phase === "audit")
-  assert.deepEqual(round2Audit?.arguments.at(-1), {
-    seeds: [
-      {
-        source: peerSource,
-        name: "added-while-paused",
-        scope: "added after round 1 audit ran",
-        files: [peerSource, source],
-      },
-    ],
-  })
-
   const rounds = await readFileAuditRoundData(f.context.evidenceRoot, source)
-  assert.equal(rounds.length, 2)
-  assert.equal(rounds[0].round, 1)
-  assert.deepEqual(rounds[0].knownSeeds, [])
-  assert.equal(rounds[0].findings[0].reviews[0].vet, vetTag)
-  assert.equal(rounds[1].round, 2)
-  assert.equal(rounds[1].knownSeeds?.length, 1)
+  assert.equal(rounds.length, 1)
+  assert.equal(rounds[0]?.round, 1)
+  assert.equal(rounds[0]?.status, "finished")
+  assert.deepEqual(rounds[0]?.knownSeeds, [])
+  assert.equal(rounds[0]?.findings[0]?.reviews[0]?.vet, vetTag)
 })
 
 test("continuing a vet-failed file round hands vet the stored knownSeeds rather than seeds added later", async (t) => {
-  const f = await chainFixture(t)
-  const stopped = await f.runWithPlan([
-    { findings: [seedFinding(1)], failVet: true },
-  ])
+  const f = await fileAuditFixture(t)
+  const stopped = await f.runOnce({
+    findings: [seedFinding(1)],
+    failVet: true,
+  })
   assert.equal(stopped.status, "stopped")
   if (stopped.status !== "stopped") return
   assert.equal(stopped.outcome, "failed")
 
-  // A peer seed arrives after audit finished and before vet resumes.
   await writeFileAuditRecord(f.context.evidenceRoot, peerSource, {
     result: "findings",
     head: baseHead,
@@ -756,117 +613,113 @@ test("continuing a vet-failed file round hands vet the stored knownSeeds rather 
     ],
   })
 
-  const resumed = await f.runWithPlan([{ findings: [seedFinding(1)] }])
+  const resumed = await f.runOnce({ findings: [seedFinding(1)] })
   assert.equal(resumed.status, "finished")
-  if (resumed.status !== "finished") return
-  assert.equal(resumed.rounds, 1)
   assert.deepEqual(
-    f.roundCalls[1].map((call) => call.phase),
+    f.roundCalls[1]?.map((call) => call.phase),
     ["vet", "fix"],
   )
-  // Vet receives no seed scope because round 1's audit ran with empty knownSeeds.
-  const continuedVet = f.roundCalls[1].find((call) => call.phase === "vet")
+  const continuedVet = f.roundCalls[1]?.find((call) => call.phase === "vet")
   assert.equal(continuedVet?.arguments.length, 2)
 })
 
-test("a chain resumed after a finished round counts every finished round of the chain", async (t) => {
-  const completeCase = await chainFixture(t)
-  const fixSha = "7".repeat(40)
-  const stoppedComplete = await completeCase.runWithPlan([
-    {
-      findings: [noPlanFinding(1, "B")],
-      fixCommit: {
-        sha: fixSha,
-        tier: "B",
-        findingNumber: 1,
-        title: "Missing roster guard",
-      },
-    },
-    {
-      findings: [noPlanFinding(1, "B", "Already fixed")],
-      failVet: true,
-    },
-  ])
-  assert.equal(stoppedComplete.status, "stopped")
-  if (stoppedComplete.status !== "stopped") return
-  assert.equal(stoppedComplete.outcome, "failed")
-  assert.equal(stoppedComplete.rounds, 2)
-  assert.deepEqual(
-    await readFileAuditRecords(completeCase.context.evidenceRoot),
-    {},
+test("directFixNotice and fileAuditRunSummary format single and multiple fix commits and leave sound and seed-only files plain", () => {
+  const sha1 = "a1b2c3".padEnd(40, "0")
+  const sha2 = "d4e5f6".padEnd(40, "0")
+  assert.equal(
+    directFixAuditCommand([sha1]),
+    "pnpm audit-round round-commits a1b2c3",
   )
+  assert.equal(
+    directFixAuditCommand([sha1, sha2]),
+    "pnpm audit-round round-commits a1b2c3 d4e5f6",
+  )
+  assert.equal(directFixNotice(source, [], []), null)
 
-  const resumedComplete = await completeCase.runWithPlan([
-    {
-      findings: [noPlanFinding(1, "B", "Already fixed")],
-      vetVerdict: "drop",
-      rebuttalAnswer: "agree",
-    },
-  ])
-  assert.equal(resumedComplete.status, "finished")
-  if (resumedComplete.status !== "finished") return
-  assert.equal(resumedComplete.ending, "complete")
-  assert.equal(resumedComplete.rounds, 2)
-  assert.deepEqual(resumedComplete.record, {
-    result: "findings",
-    head: fixSha,
-    lines: 142,
-    fixedFindings: 1,
-    commits: [fixSha],
-    seeds: [],
-  })
+  const multiNotice = directFixNotice(
+    source,
+    [sha1, sha2],
+    [
+      { tier: "A", title: "Data loss on save" },
+      { tier: "B", title: "Missing guard" },
+    ],
+  )
+  assert.ok(multiNotice !== null)
+  assert.match(multiNotice, /no audit has read these commits\./)
+  assert.match(multiNotice, /Commits: a1b2c3, d4e5f6/)
+  assert.match(multiNotice, /1\. \[A\] Data loss on save/)
+  assert.match(multiNotice, /2\. \[B\] Missing guard/)
   assert.match(
-    completeCase.messages.at(-1) ?? "",
-    /automatic auditor series stopped after 1 round\./,
+    multiNotice,
+    /Audit these commits: pnpm audit-round round-commits a1b2c3 d4e5f6/,
   )
 
-  const limitCase = await chainFixture(t, 2)
-  const sha1 = "8".repeat(40)
-  const sha2 = "9".repeat(40)
-  const stoppedLimit = await limitCase.runWithPlan([
-    {
-      findings: [noPlanFinding(1, "B", "First bug")],
-      fixCommit: {
-        sha: sha1,
-        tier: "B",
-        findingNumber: 1,
-        title: "First bug",
-      },
-    },
-    {
-      findings: [noPlanFinding(1, "B", "Second bug")],
-      awaitRuling: true,
-    },
-  ])
-  assert.equal(stoppedLimit.status, "stopped")
-  if (stoppedLimit.status !== "stopped") return
-  assert.equal(stoppedLimit.outcome, "awaiting-ruling")
-  assert.equal(stoppedLimit.rounds, 2)
-
-  const resumedLimit = await limitCase.runWithPlan(
+  const summary = fileAuditRunSummary(
     [
       {
-        findings: [noPlanFinding(1, "B", "Second bug")],
-        fixCommit: {
-          sha: sha2,
-          tier: "B",
-          findingNumber: 1,
-          title: "Second bug",
+        source: "packages/domain/src/types.ts",
+        record: {
+          result: "sound",
+          head: baseHead,
+          lines: 40,
+          fixedFindings: 0,
+          commits: [],
+          seeds: [],
+        },
+      },
+      {
+        source: "packages/domain/src/roster.ts",
+        record: {
+          result: "findings",
+          head: sha1,
+          lines: 120,
+          fixedFindings: 1,
+          commits: [sha1],
+          seeds: [
+            {
+              name: "roster-owner",
+              scope: "roster ownership",
+              files: ["packages/domain/src/roster.ts"],
+              tier: "B",
+              rarity: "ordinary",
+            },
+          ],
+        },
+      },
+      {
+        source: "packages/domain/src/course.ts",
+        record: {
+          result: "findings",
+          head: baseHead,
+          lines: 90,
+          fixedFindings: 0,
+          commits: [],
+          seeds: [
+            {
+              name: "course-owner",
+              scope: "course ownership",
+              files: ["packages/domain/src/course.ts"],
+              tier: "B",
+              rarity: "ordinary",
+            },
+          ],
         },
       },
     ],
-    fileAuditSettings(1),
+    null,
+    180_000,
   )
-  assert.equal(resumedLimit.status, "finished")
-  if (resumedLimit.status !== "finished") return
-  assert.equal(resumedLimit.ending, "limit")
-  assert.equal(resumedLimit.rounds, 2)
-  assert.deepEqual(resumedLimit.record, {
-    result: "findings",
-    head: sha2,
-    lines: 142,
-    fixedFindings: 2,
-    commits: [sha1, sha2],
-    seeds: [],
-  })
+  assert.equal(
+    summary,
+    [
+      "1. sound — packages/domain/src/types.ts",
+      "2. findings — packages/domain/src/roster.ts (1 finding fixed, 1 seed)",
+      "   Direct fix commit: a1b2c3 (no plan, not audited)",
+      "   Audit: pnpm audit-round round-commits a1b2c3",
+      "3. findings — packages/domain/src/course.ts (1 seed)",
+      "",
+      "3 files read: 1 sound, 2 with findings (1 finding fixed, 2 seeds).",
+      "Run time 3:00 min, average 1:00 min per file.",
+    ].join("\n"),
+  )
 })

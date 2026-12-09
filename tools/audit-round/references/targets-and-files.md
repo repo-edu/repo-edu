@@ -215,7 +215,8 @@ source folders and holds one checked file-audit record per read source path, sor
 replaced atomically by rename. Each entry keeps `result` (`sound` or `findings`), audited `head`,
 `lines`, `fixedFindings`, landed Repo Edu `commits` and kept `seeds` (`name`, `scope`, `files`,
 `tier`, `rarity` and optional `harm`). A `sound` record has no fixed findings, commits or seeds. A
-chain writes or replaces its record only when the chain ends (`stop` or `maximumAutomaticRounds`).
+file audit writes or replaces its record only when its round finishes; a stopped file audit writes
+none.
 
 **Seed tries.** Each seed try keeps its runner-written files directly in
 `plan-evidence/file-audits/tries/<seed>/`, which `seedTryFolder` names, never in `active/` or
@@ -344,9 +345,8 @@ edited by hand.
 - for a plan-scoped implementation round, the deferral list into Repo Edu its audit received, an
   empty one included;
 - for a file-audit entry, its Repo Edu-relative `source` path, `judgedRepos` (`["repo-edu"]`), the
-  stored seeds handed to its audit and vet (`knownSeeds`, an empty list included), its chain's
-  starting round (`chainStart`) and `chainEnded: true` when the chain ended at
-  `maximumAutomaticRounds`.
+  stored seeds handed to its audit and vet (`knownSeeds`, an empty list included) and `judge: null`
+  (a file audit runs no automatic series).
 
 **A finding** holds one review per vetter of the panel: the vetter's tag, its verdict, its revised
 tier and the rebuttal's answer to it.
@@ -431,8 +431,7 @@ rules and the range a bare plan name starts at read that time.
 The runner restores saved state from the round's entry. It checks that kept report files exist.
 
 1. `continuedSetup` restores the audit's launched selection, the stored deferral list, a commit
-   round's original and audited commit groups and a file round's stored `knownSeeds` and
-   `chainStart`.
+   round's original and audited commit groups and a file round's stored `knownSeeds`.
 2. `reviewRound` restores the findings. It reuses saved reviews, rebuttal answers and winners
    when their reports and inputs still apply.
 3. `runRound` carries forward commits the round already landed. This includes a round that waits
@@ -493,8 +492,8 @@ The `Rerun:` line is the command the user typed, built from the parsed command l
 - A `round` typed without a target names the resolved stem on a rerun because another plan may
   have gained the newest stem commit.
 - A `file-audit run` names its source file as `pnpm audit-round file-audit run <source>` (even when
-  started from `file-audit run next`), while `file-audit run next` also takes any stopped chain
-  first and continues it.
+  started from `file-audit run next`), while `file-audit run next` also takes any stopped file
+  audit first and continues it.
 - A stopped `file-audit build` prints `Rerun: pnpm audit-round file-audit build <seed>` and
   continues only unfinished builds, chains or the report session.
 

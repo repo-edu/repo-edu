@@ -366,11 +366,23 @@ test("controlled file round with no finding skips vet, rebut, fix and watch and 
   const round = controlledRound()
   round.evidence.findings = []
 
-  const result = await runRoundOn(fileRoundInput, round.dependencies)
+  const result = await runRoundOn(
+    {
+      ...fileRoundInput,
+      pool: [{ assistant: "claude", model: "opus", effort: "high" }],
+    },
+    {
+      ...round.dependencies,
+      seriesEvidence: async () => {
+        throw new Error("File targets must not run series decisions")
+      },
+    },
+  )
 
   assert.equal(result.status, "finished")
   if (result.status !== "finished") return
   assert.equal(result.cleanAudit, true)
+  assert.equal(result.decision, null)
   assert.equal(result.watch, null)
   assert.deepEqual(result.commits, [])
   assert.deepEqual(result.account.findings, [])
@@ -417,14 +429,24 @@ test("controlled file round applies a finding that needs no plan and lands a fil
     subject,
     message,
   }
-  const result = await runRoundOn(fileRoundInput, {
-    ...round.dependencies,
-    readRecords: async (root) => (root === repoRoot ? [committed] : []),
-  })
+  const result = await runRoundOn(
+    {
+      ...fileRoundInput,
+      pool: [{ assistant: "claude", model: "opus", effort: "high" }],
+    },
+    {
+      ...round.dependencies,
+      readRecords: async (root) => (root === repoRoot ? [committed] : []),
+      seriesEvidence: async () => {
+        throw new Error("File targets must not run series decisions")
+      },
+    },
+  )
 
   assert.equal(result.status, "finished")
   if (result.status !== "finished") return
   assert.equal(result.cleanAudit, false)
+  assert.equal(result.decision, null)
   assert.equal(result.watch, null)
   assert.deepEqual(result.commits, [
     { repository: "repo-edu", sha: committed.sha },
@@ -609,33 +631,8 @@ test("controlled file round settles seeds from the fix result and settles a cite
   const builtRecord = buildFileAuditRecord({
     head: appliedSeedCommit.sha,
     lines: 100,
-    rounds: [
-      {
-        target: fileLabel,
-        round: 1,
-        tag: "abh",
-        started: "2026-12-09T10:00:00.000Z",
-        status: "finished",
-        settings: {
-          vetters: [
-            { assistant: "claude", model: "claude-opus-5", effort: "high" },
-          ],
-          fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
-        },
-        auditor: {
-          assistant: "claude",
-          model: "claude-opus-5",
-          effort: "high",
-          chosenBy: "settings",
-        },
-        phases: [],
-        commits: [{ repository: "repo-edu", sha: appliedSeedCommit.sha }],
-        findings: [...appliedSeedResult.account.findings],
-        judge: { answer: "stop", reason: "Rule 2: stop." },
-        source,
-        judgedRepos: ["repo-edu"],
-      },
-    ],
+    commits: [{ repository: "repo-edu", sha: appliedSeedCommit.sha }],
+    findings: appliedSeedResult.account.findings,
   })
   assert.equal(builtRecord.fixedFindings, 1)
   assert.deepEqual(builtRecord.seeds, [])
@@ -708,33 +705,8 @@ test("controlled file round settles seeds from the fix result and settles a cite
   const promotedRecord = buildFileAuditRecord({
     head: "4".repeat(40),
     lines: 100,
-    rounds: [
-      {
-        target: fileLabel,
-        round: 1,
-        tag: "abh",
-        started: "2026-12-09T10:00:00.000Z",
-        status: "finished",
-        settings: {
-          vetters: [
-            { assistant: "claude", model: "claude-opus-5", effort: "high" },
-          ],
-          fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
-        },
-        auditor: {
-          assistant: "claude",
-          model: "claude-opus-5",
-          effort: "high",
-          chosenBy: "settings",
-        },
-        phases: [],
-        commits: [],
-        findings: [...promotedNoPlan.account.findings],
-        judge: { answer: "stop", reason: "Rule 2: stop." },
-        source,
-        judgedRepos: ["repo-edu"],
-      },
-    ],
+    commits: [],
+    findings: promotedNoPlan.account.findings,
   })
   assert.equal(promotedRecord.result, "findings")
   assert.equal(promotedRecord.fixedFindings, 0)

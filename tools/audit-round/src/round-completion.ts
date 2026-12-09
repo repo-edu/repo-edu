@@ -1,4 +1,5 @@
 import { errorMessage } from "./feedback.js"
+import type { FileTarget } from "./file-target.js"
 import type { WatchGrade } from "./glance.js"
 import { decideSeries } from "./judge.js"
 import {
@@ -141,7 +142,7 @@ async function runWatch(
 
 /** Apply the runner's deterministic rules after an automatic-series round. */
 async function runSeriesDecision(
-  input: RoundInput,
+  input: Exclude<RoundInput, FileTarget>,
   pool: readonly Auditor[],
   dependencies: Pick<RoundDependencies, "seriesEvidence">,
   settings: RoundSettings,
@@ -223,6 +224,7 @@ export async function concludeClean(
     const deferralChain = await runDeferralChain(input, dependencies)
     const decided =
       input.pool !== undefined &&
+      !("source" in input) &&
       (deferralChain === "none" || deferralChain === "finished")
         ? await runSeriesDecision(input, input.pool, dependencies, settings)
         : { answer: null }
@@ -295,8 +297,8 @@ export async function concludeFixed(
   if ("status" in watched) return { ...watched, commits, account }
   const seriesMayContinue =
     "groups" in input ||
-    "source" in input ||
-    (currentPlan !== null &&
+    ("plan" in input &&
+      currentPlan !== null &&
       planPhase(currentPlan) === planPhase(input.plan) &&
       watched.grade !== "red")
   let deferralChain: DeferralChainOutcome = "none"
@@ -309,6 +311,7 @@ export async function concludeFixed(
   }
   const decided =
     input.pool !== undefined &&
+    !("source" in input) &&
     seriesMayContinue &&
     (deferralChain === "none" || deferralChain === "finished")
       ? await runSeriesDecision(input, input.pool, dependencies, settings)

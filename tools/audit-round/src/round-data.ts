@@ -175,10 +175,6 @@ export const fileAuditRoundDataSchema = commonRoundData.extend({
    * empty list included, so a continued round passes the same list to vet.
    */
   knownSeeds: z.array(knownFileAuditSeedSchema).optional(),
-  /** First round number of the file-audit chain this round belongs to. */
-  chainStart: z.number().int().positive().optional(),
-  /** Set when a file-audit chain ended at the automatic-round limit. */
-  chainEnded: z.literal(true).optional(),
 })
 export const roundDataSchema = z.union([
   planningRoundDataSchema,

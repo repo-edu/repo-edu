@@ -2,7 +2,7 @@ import { dirname } from "node:path"
 import type { ExecutionContext } from "./context.js"
 import { readLog } from "./episode-log.js"
 import { auditorText, decideSeries } from "./judge.js"
-import type { RoundData, SeriesDecision } from "./round-data.js"
+import type { SeriesDecision } from "./round-data.js"
 import {
   type RetainedPlanRoundData,
   readAllCommitRoundData,
@@ -13,6 +13,7 @@ import {
   planSeriesEvidence,
   retainedRoundCommitTimes,
   type SeriesEvidence,
+  type SeriesRoundData,
 } from "./series-evidence.js"
 import type { Auditor } from "./settings.js"
 
@@ -97,7 +98,7 @@ function timestamp(value: string): number {
 }
 
 /** The legacy judge started after the earlier recorded phase durations. */
-function decisionTime(entry: RoundData): number {
+function decisionTime(entry: SeriesRoundData): number {
   const judgeAt = entry.phases.findIndex((phase) => phase.phase === "judge")
   const earlier = judgeAt === -1 ? entry.phases : entry.phases.slice(0, judgeAt)
   return (
@@ -106,7 +107,7 @@ function decisionTime(entry: RoundData): number {
   )
 }
 
-function replayCurrent(entry: RoundData): RoundData {
+function replayCurrent(entry: SeriesRoundData): SeriesRoundData {
   if (!("phase" in entry) || entry.phase !== "widening")
     return { ...entry, status: "in-progress" }
   if (/^(settle|keep open)\. \S.*$/.test(entry.settling))
@@ -123,7 +124,7 @@ function replayCurrent(entry: RoundData): RoundData {
 
 function historicalEvidence(
   evidence: SeriesEvidence,
-  entry: RoundData,
+  entry: SeriesRoundData,
 ): SeriesEvidence {
   const current = replayCurrent(entry)
   const currentCommits = new Set(entry.commits.map((commit) => commit.sha))
@@ -193,7 +194,7 @@ export function replayAnswersMatch(
     : computed.assistant === stored.assistant
 }
 
-function findings(entry: RoundData | undefined): string {
+function findings(entry: SeriesRoundData | undefined): string {
   if (entry === undefined) return "no next round"
   const counts = new Map<string, number>()
   for (const finding of entry.findings)
@@ -214,7 +215,7 @@ function answerText(answer: SeriesDecision): string {
   return typeof answer === "string" ? answer : auditorText(answer)
 }
 
-function phase(entry: RoundData): ReplayRow["phase"] {
+function phase(entry: SeriesRoundData): ReplayRow["phase"] {
   if ("originalGroups" in entry) return "commit"
   return "phase" in entry ? entry.phase : "implementation"
 }
@@ -222,7 +223,7 @@ function phase(entry: RoundData): ReplayRow["phase"] {
 function appendRows(
   rows: ReplayRow[],
   stem: string,
-  entries: readonly RoundData[],
+  entries: readonly SeriesRoundData[],
   evidence: SeriesEvidence,
 ): void {
   const answered = entries.filter((entry) => entry.judge !== null)

@@ -305,7 +305,7 @@ test("due list excludes tests and barrels, passes barrel imports through and ord
     ],
   )
 
-  // Continuing a stopped chain: an unrecorded file with an unfinished chain
+  // Continuing a stopped file audit: an unrecorded file with a stopped round
   // comes FIRST in both width and depth orders even if it is place 4!
   const stoppedPath = join(
     fileAuditFolder(context.evidenceRoot, alphaLeafB),
@@ -320,7 +320,6 @@ test("due list excludes tests and barrels, passes barrel imports through and ord
     source: alphaLeafB,
     judgedRepos: ["repo-edu"],
     knownSeeds: [],
-    chainStart: 1,
     settings: {
       vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
       fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },

@@ -25,8 +25,8 @@ export function roundContext(
   }
 }
 
-/** One scope owner for argument validation, phase routing and run presentation. */
-export type AuditTarget =
+/** Targets that run an automatic series (`round`, `round-commits` and seed-try chains). */
+export type SeriesTarget =
   | { readonly roundKind: "planning"; readonly plan: string }
   | {
       readonly roundKind: "implementation"
@@ -34,7 +34,9 @@ export type AuditTarget =
       readonly scope: string
     }
   | CommitTarget
-  | FileTarget
+
+/** One scope owner for argument validation, phase routing and run presentation. */
+export type AuditTarget = SeriesTarget | FileTarget
 
 /**
  * The scope word that names a plan's planning round whatever has landed. The

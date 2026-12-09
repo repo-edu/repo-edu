@@ -226,3 +226,18 @@ below differs. Every round phase and the close compare the same way.
 - A first observation, a different assistant and an unchanged reading produce no notice.
 - A phase entry recorded before the launched selection was kept matches nothing.
 - Invalid round data still stops the run before an assistant starts.
+
+## Direct-fix notice
+
+When a file audit finishes and its fix landed one or more commits in Repo Edu,
+`file-audit-output.ts` prints a boxed notice of its own after the file-audit result line. No session
+writes it; the runner builds it from the fix's settled findings and the landed Repo Edu commits:
+
+- it states that code changed in Repo Edu with no plan and that no audit has read the commit;
+- it names each landed commit by its six-character ID;
+- it lists each applied finding (`kept` or `unmatched`) with its final tier and title;
+- it prints the `pnpm audit-round round-commits` command that audits the commit(s).
+
+A file audit that landed no commit (sound or seed-only) prints no such notice. At the end of a
+`file-audit run next` call, `fileAuditRunSummary` repeats each file's landed direct-fix commit(s)
+and `round-commits` command directly under that file's entry.

@@ -127,10 +127,10 @@ and seed-only file rounds land no commit in Repo Edu; their audit reports and ro
 source's evidence folder.
 
 The shared record file `../plan-evidence/file-audits/records.json` sits beside the source folders.
-When a file's chain ends, the runner writes or replaces that file's record with its result (`sound`
-or `findings`), audited `head`, line count, fixed-finding count, landed fix commits and kept seeds
-(`name`, `scope`, `files`, `tier`, `rarity` and optional `harm`). A chain that stops midway writes
-no record so a later rerun continues it.
+When a file audit finishes, the runner writes or replaces that file's record with its result
+(`sound` or `findings`), audited `head`, line count, fixed-finding count, landed fix commits and
+kept seeds (`name`, `scope`, `files`, `tier`, `rarity` and optional `harm`). A file audit that stops
+early writes no record so a later rerun continues it.
 
 Each seed try keeps its runner-written outputs directly in
 `../plan-evidence/file-audits/tries/<seed>/`, never in `../plan-evidence/active/` or
@@ -144,7 +144,7 @@ when another chain of the try is kept. Worktree copies (`../repo-edu-try-<seed>-
 Repo Edu until `file-audit keep` or a new try removes them. In the evidence checkout,
 `file-audit print` reads `../plan-evidence/file-audits/records.json` and
 `../plan-evidence/file-audits/tries/*/try.json`, and `file-audit print next` checks
-`records.json` and stopped chains; neither writes or commits anything.
+`records.json` and stopped file audits; neither writes or commits anything.
 
 ## Commits
 

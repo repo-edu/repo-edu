@@ -166,7 +166,6 @@ import { splitRunSummary, type TakenSplit } from "./split-result.js"
 import { splitSource } from "./split-source.js"
 import { prepareAssistants, resolveCacheRoot } from "./startup.js"
 import {
-  type AuditTarget,
   activePlan,
   archivedPlans,
   isActivePlanPath,
@@ -179,6 +178,7 @@ import {
   requiredActivePlan,
   resolvePlan,
   roundContext,
+  type SeriesTarget,
   type TargetRequest,
 } from "./target.js"
 
@@ -896,7 +896,6 @@ export async function runCommand(
           result = round
         },
         now,
-        coin: options.coin,
       })
       return code
     }
@@ -1328,7 +1327,7 @@ export async function runCommand(
      * omitted plan is named explicitly because another plan may have gained
      * the newest stem commit since the series started.
      */
-    const rerunCommand = (target: AuditTarget): string => {
+    const rerunCommand = (target: SeriesTarget): string => {
       if (invocation.kind === "run")
         return shellJoin(planRunCommand(invocation))
       if (invocation.kind !== "round" && invocation.kind !== "round-commits")
@@ -1341,11 +1340,9 @@ export async function runCommand(
                   `${group.repository === "plan" && index === 0 ? planRepositoryPrefix : ""}${commit.slice(0, 6)}`,
               ),
             )
-          : "source" in target
-            ? [target.source]
-            : invocation.kind === "round" && invocation.stem !== undefined
-              ? [invocation.stem, ...invocation.scopes]
-              : [planStem(target.plan)]
+          : invocation.kind === "round" && invocation.stem !== undefined
+            ? [invocation.stem, ...invocation.scopes]
+            : [planStem(target.plan)]
       return shellJoin([
         "pnpm",
         "audit-round",
@@ -1414,7 +1411,7 @@ export async function runCommand(
       }
       // Only an implementation plan target reads its ready assignment; the
       // planning fixer and the first coder need none.
-      const fixerFor = async (target: AuditTarget) =>
+      const fixerFor = async (target: SeriesTarget) =>
         roundFixer(
           target,
           target.roundKind === "implementation" && "plan" in target
@@ -1435,7 +1432,7 @@ export async function runCommand(
         }
       }
       const runDeferralRound = async (
-        parent: Extract<AuditTarget, { scope: string }>,
+        parent: Extract<SeriesTarget, { scope: string }>,
         nested: boolean,
       ): Promise<DeferralChainOutcome> => {
         const { deferrals } = await deferralsInto(parent.plan, "plan")
@@ -1508,7 +1505,9 @@ export async function runCommand(
        * the maximum or an exhausted queue ends the series; an ending that
        * needs the user stops the whole list.
        */
-      const runSeries = async (initial: AuditTarget): Promise<SeriesEnding> => {
+      const runSeries = async (
+        initial: SeriesTarget,
+      ): Promise<SeriesEnding> => {
         // Only an `--auditor` sequence owns an editable queue. Automatic
         // series keep their next auditor in this invocation.
         const queue =
@@ -1558,12 +1557,10 @@ export async function runCommand(
         }
         let seat: AuditorSeat | null =
           opened ?? (await retainedOpener()) ?? settingsOpener(classAuditors)
-        const seriesName = (value: AuditTarget): string =>
+        const seriesName = (value: SeriesTarget): string =>
           "plan" in value
             ? `${roundSubject(value, planStem(value.plan))}: automatic auditor series`
-            : "source" in value
-              ? `File audit of ${value.source}: automatic auditor series`
-              : "Commit audit: automatic auditor series"
+            : "Commit audit: automatic auditor series"
         if ("groups" in target) {
           let retainedCommits: readonly LandedCommit[] = []
           try {

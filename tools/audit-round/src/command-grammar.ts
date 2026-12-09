@@ -598,20 +598,22 @@ const fileAuditForms: readonly {
   {
     name: "run",
     operands: "<source>",
-    text: `Run a chain of rounds on one source file, also when it has a record.
-The new record replaces the old one. A stopped chain continues where it
-left off. Applies findings that need no plan in Repo Edu and stores
-findings that need a plan as seeds.`,
+    text: `Run one file audit on one source file, also when it has a record.
+The new record replaces the old one. A stopped file audit continues
+where it left off. Applies findings that need no plan in Repo Edu
+(printing a direct-fix notice) and stores findings that need a plan
+as seeds.`,
   },
   {
     name: "run",
     operands: "next [n] [--area <area>]",
-    text: `Run a chain on up to n due source files one after another (default 1).
-By default, walk primary areas in turn, taking coordinators first and
-biggest first inside each area. --area zooms in on one primary area or
-cover area. A file whose chain stopped midway is taken first. Stops on a
-failed round, an unanswered ruling or running out of due files. Ends
-with a count of its results and the run time.`,
+    text: `Run one file audit on up to n due source files one after another
+(default 1). By default, walk primary areas in turn, taking
+coordinators first and biggest first inside each area. --area zooms
+in on one primary area or cover area. A file whose audit stopped
+early is taken first. Stops on a failed round, an unanswered ruling
+or running out of due files. Ends with a count of its results, each
+direct-fix commit and its audit command, and the run time.`,
   },
   {
     name: "build",
@@ -701,16 +703,17 @@ ${fileAuditSourceText}
   place first and size second so every primary area gets a turn. With
   --area <area> (depth), unrecorded files of that primary or cover area
   sort in that area's order (taking the cover's files as the area). Files
-  whose chain stopped midway are taken first.
+  whose audit stopped early are taken first.
 
 Records and saved files:
   Each source keeps its round files and <file-label>-rounds.json in
-  plan-evidence/file-audits/<source>/, never in active/. When a chain
-  ends, the runner writes its result (sound or findings), head, line
+  plan-evidence/file-audits/<source>/, never in active/. When a file audit
+  finishes, the runner writes its result (sound or findings), head, line
   count, fixed-finding count, commits and seeds to
   plan-evidence/file-audits/records.json.
 
-  Each fix commit in Repo Edu opens with <file-label>/file-audit. Sound
+  Each fix commit in Repo Edu opens with <file-label>/file-audit and prints
+  a direct-fix notice with the round-commits command that audits it. Sound
   and seed-only rounds land no commit. File-audit auditors and vetters
   come from fileAudit, and seed-try auditors, vetters and coders come
   from seedTry in tools/audit-round/settings.json.

@@ -9,9 +9,9 @@ opening a plan.
 
 | Command | What it does |
 | --- | --- |
-| `pnpm audit-round file-audit run <source>` | Run a chain of rounds on the named source file, also when it has a record. The new record replaces the old one. |
-| `pnpm audit-round file-audit run next [n]` | Run a chain on up to `n` unread due source files one after another (default 1), walking primary areas in turn. |
-| `pnpm audit-round file-audit run next [n] --area <area>` | Run a chain on up to `n` unread due source files of one primary area or cover area. |
+| `pnpm audit-round file-audit run <source>` | Run one file audit on the named source file, also when it has a record. The new record replaces the old one. |
+| `pnpm audit-round file-audit run next [n]` | Run one file audit on up to `n` unread due source files one after another (default 1), walking primary areas in turn. |
+| `pnpm audit-round file-audit run next [n] --area <area>` | Run one file audit on up to `n` unread due source files of one primary area or cover area. |
 | `pnpm audit-round file-audit build <seed>` | Start or continue a try on the named seed: one build and commit-series chain per coder in `seedTry.coders`, side by side in separate copies of Repo Edu, followed by one try report. Lands nothing in the main checkout. |
 | `pnpm audit-round file-audit keep <seed> <coder>` | Apply the chosen coder's build and fix commits to Repo Edu's `HEAD` in order, keeping their messages, record the kept commits and remove the try's copies. Starts no session and runs no checks. |
 | `pnpm audit-round file-audit print next [n] [--area <area>]` | List the files `run next` would take, with their primary area, role and line count. Starts no session and writes nothing. |
@@ -25,7 +25,7 @@ source belongs to a package under `apps/`, `packages/` or `tools/` and must be c
 
 ## How a file audit works
 
-Each file runs as an automatic chain of rounds using the `fileAudit` settings block in
+Each file runs as one round using the `fileAudit` settings block in
 `tools/audit-round/settings.json` (by default one Opus auditor and one Opus vetter at xhigh
 effort). The first coder of top-level `coders` fixes accepted findings that need no plan. The
 separate `seedTry` block directly after `fileAudit` lists the auditors, vetters (by default Claude
@@ -44,15 +44,17 @@ seed tries.
 3. **Fix or seed.** The fix applies kept findings that need no plan and commits them in Repo Edu
    under `<file-label>/file-audit`. Findings that need a plan stay untouched in code and are stored
    as seeds in the file's record. Sound rounds and seed-only rounds land no commit.
-4. **Repeat or end.** If the round applied a tier A or B fix, the auditor reads the file again so
-   the fix is checked for regressions. Kept seeds and C or D fixes do not start another read. The
-   chain ends at the first round that fixes no tier A or B finding (or at `maximumAutomaticRounds`)
-   and writes the file's record to `../plan-evidence/file-audits/records.json`.
+4. **Notice and record.** The file audit ends after that round: no auditor reads the file again and
+   no commit audit starts automatically. The runner writes the file's record to
+   `../plan-evidence/file-audits/records.json`. When the fix landed a commit in Repo Edu, the runner
+   prints a direct-fix notice naming the commit, each applied finding's tier and title, that code
+   changed with no plan and no audit has read it, and the `pnpm audit-round round-commits` command
+   that audits it. A sound file or seed-only file prints no such notice.
 
-Before each audit, the runner looks up stored seeds from other files' records (and earlier rounds
-of the same chain) whose `files` field names the audited source and hands them to the audit and vet
-so cross-file redesigns are stored once. A named re-read starts fresh without the file's own
-previous record so the new record replaces old seeds once a redesign has shipped.
+Before the audit starts, the runner looks up stored seeds from other files' records whose `files`
+field names the audited source and hands them to the audit and vet so cross-file redesigns are
+stored once. A named re-read starts fresh without the file's own previous record so the new record
+replaces old seeds once a redesign has shipped.
 
 ## How the due list chooses files
 
@@ -73,8 +75,8 @@ imports, type imports included):
 - **Depth order (`--area <area>`):** zooms in on one primary area or cover area (such as
   `cover-llm-runtime`). For a cover area, intra-area import counts treat the cover's files as the
   area. An unknown area name is refused with the valid primary and cover area names.
-- **Continuing a stopped chain:** a file whose chain stopped midway has no record yet and is placed
-  first ahead of unstarted due files (marked `continuing` in `print next`), so rerunning
+- **Continuing a stopped file audit:** a file whose audit stopped early has no record yet and is
+  placed first ahead of unstarted due files (marked `continuing` in `print next`), so rerunning
   `file-audit run next` or `file-audit run <source>` continues it before opening a new file.
 
 Each round title in `file-audit run next` gives the file's place in the call:
@@ -84,11 +86,14 @@ File audit of packages/domain/src/validation.ts (file 2 of 5, round 1)
 ```
 
 When a call finishes (or stops after completing earlier files), it prints one numbered entry per
-completed file, a count of its results and the run time with its average per file:
+completed file (repeating each landed direct-fix commit and its `round-commits` command under its
+file), a count of its results and the run time with its average per file:
 
 ```text
 1. sound — packages/domain/src/types.ts
 2. findings — packages/domain/src/validation.ts (1 finding fixed, 1 seed)
+   Direct fix commit: 3f2a1c (no plan, not audited)
+   Audit: pnpm audit-round round-commits 3f2a1c
 
 2 files read: 1 sound, 1 with findings (1 finding fixed, 1 seed).
 Run time 24:10 min, average 12:05 min per file.

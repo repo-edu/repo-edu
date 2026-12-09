@@ -51,8 +51,6 @@ export type RoundSetup = RoundContext &
     readonly deferrals?: readonly OpenDeferral[]
     /** Stored seeds handed to a file round's audit and vet phases. */
     readonly knownSeeds?: readonly KnownFileAuditSeed[]
-    /** First round number of the file-audit chain this round belongs to. */
-    readonly chainStart?: number
   } & AuditTarget
 
 /** Where a watch that follows the round writes, and where it keeps its history. */
@@ -121,12 +119,7 @@ export function continuedSetup(
   stored: RoundData,
 ): Pick<
   RoundSetup,
-  | "auditor"
-  | "auditorSelectionSource"
-  | "override"
-  | "deferrals"
-  | "knownSeeds"
-  | "chainStart"
+  "auditor" | "auditorSelectionSource" | "override" | "deferrals" | "knownSeeds"
 > &
   Partial<Pick<CommitTarget, "originalGroups" | "groups">> {
   const audit = stored.phases.find((phase) => phase.phase === "audit")
@@ -147,9 +140,6 @@ export function continuedSetup(
       : {}),
     ...("source" in stored && stored.knownSeeds !== undefined
       ? { knownSeeds: stored.knownSeeds }
-      : {}),
-    ...("source" in stored && stored.chainStart !== undefined
-      ? { chainStart: stored.chainStart }
       : {}),
     ...("groups" in stored
       ? {

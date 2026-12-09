@@ -273,9 +273,6 @@ export async function roundRun(
               ...(setup.knownSeeds === undefined
                 ? {}
                 : { knownSeeds: setup.knownSeeds }),
-              ...(setup.chainStart === undefined
-                ? {}
-                : { chainStart: setup.chainStart }),
             }
           : setup.roundKind === "planning"
             ? {

@@ -208,7 +208,7 @@ test("file-audit print and print next start no assistant, look up no release and
   )
 })
 
-test("file-audit run refuses uncommitted file and runs named chain and re-read", async (t) => {
+test("file-audit run refuses uncommitted file, prints no notice for sound or seed-only runs and prints a direct-fix notice on a fix commit", async (t) => {
   const target = "packages/alpha/src/entry.ts"
   const { f, command, phase } = await fileAuditCliFixture(t, {
     [target]: linesOf(10),
@@ -222,7 +222,7 @@ test("file-audit run refuses uncommitted file and runs named chain and re-read",
     code: "ENOENT",
   })
 
-  // Restore committed content and run a clean audit.
+  // Restore committed content and run a clean audit (sound: no direct-fix notice).
   await writeFile(join(f.repoRoot, target), linesOf(10))
   await f.configure({
     phases: {
@@ -233,22 +233,28 @@ test("file-audit run refuses uncommitted file and runs named chain and re-read",
       },
     },
   })
+  const beforeSound = f.visible.length
   assert.equal(
     await command(["run", target]),
     0,
     [...f.errors, ...f.visible.slice(-10)].join("\n"),
   )
+  const soundVisible = f.visible.slice(beforeSound)
   assert.ok(
-    f.visible.some((text) =>
-      text.includes(`File audit result: sound — ${target} (1 round).`),
+    soundVisible.some((text) =>
+      text.includes(`File audit result: sound — ${target}.`),
     ),
+  )
+  assert.ok(
+    !soundVisible.some((text) => text.includes("Direct fix landed:")),
+    soundVisible.join("\n"),
   )
   const firstRecords = await readFileAuditRecords(f.evidenceRoot)
   assert.equal(firstRecords[target]?.result, "sound")
   assert.equal(firstRecords[target]?.lines, 10)
   assert.ok((await evidenceSubjects(f.evidenceRoot)).length > 0)
 
-  // Named re-read replaces the record even when the file already has one.
+  // Named re-read replaces the record with a seed-only result (still no direct-fix notice).
   const seedAudit = auditFixture(
     [
       {
@@ -299,10 +305,21 @@ test("file-audit run refuses uncommitted file and runs named chain and re-read",
       },
     },
   })
+  const beforeSeed = f.visible.length
   assert.equal(
     await command(["run", target]),
     0,
     [...f.errors, ...f.visible.slice(-10)].join("\n"),
+  )
+  const seedVisible = f.visible.slice(beforeSeed)
+  assert.ok(
+    seedVisible.some((text) =>
+      text.includes(`File audit result: findings — ${target} (1 seed).`),
+    ),
+  )
+  assert.ok(
+    !seedVisible.some((text) => text.includes("Direct fix landed:")),
+    seedVisible.join("\n"),
   )
   const replaced = await readFileAuditRecords(f.evidenceRoot)
   assert.equal(replaced[target]?.result, "findings")
@@ -323,6 +340,181 @@ test("file-audit run refuses uncommitted file and runs named chain and re-read",
       "Total: 1 file read, 0 sound, 0 findings fixed, 1 seed (1 open, 0 fixed by a kept build).",
     ),
     printed,
+  )
+
+  // Named re-read that lands a Repo Edu fix commit ends after one round (no second read)
+  // and prints the standalone direct-fix notice with commit, applied finding and audit command.
+  const fixableAudit = auditFixture(
+    [
+      {
+        title: "Entry skips null check",
+        tier: "B",
+        growthPattern: "none",
+        reach: "end-user",
+        rarity: "ordinary",
+        harm: null,
+        complexity: "low",
+        needsPlan: false,
+        planReason: "Guard stays inside entry.ts.",
+        correction: "Check for null before reading.",
+        seed: null,
+        location: { kind: "repo-edu", area: "pkg-alpha", covers: [] },
+        evidence: "Trigger and wrong outcome.",
+      },
+    ],
+    "Dropped nothing.",
+  )
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: { ...phase("audit"), result: fixableAudit },
+      vet: { ...phase("vet"), result: vetFixture("accept") },
+      fix: {
+        ...phase("fix"),
+        commits: [
+          {
+            cwd: f.repoRoot,
+            subject: "abh growth-none !B1 fix(pkg-alpha): guard null entry",
+            body: "- [B] [finding:1] [area:pkg-alpha] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Entry skips null check: Check for null before reading.",
+          },
+        ],
+        result: { ...finishedFix, seeds: [] },
+      },
+    },
+  })
+  const promptsBeforeFix = (await f.prompts()).length
+  const beforeFix = f.visible.length
+  assert.equal(
+    await command(["run", target]),
+    0,
+    [...f.errors, ...f.visible.slice(-10)].join("\n"),
+  )
+  // Exactly one audit, one vet and one fix ran (no second audit after the tier B fix).
+  assert.equal((await f.prompts()).length - promptsBeforeFix, 3)
+  const fixedRecords = await readFileAuditRecords(f.evidenceRoot)
+  const fixSha = fixedRecords[target]?.commits[0]
+  assert.ok(fixSha !== undefined)
+  const shortCommit = fixSha.slice(0, 6)
+  const fixVisible = f.visible.slice(beforeFix)
+  assert.ok(
+    fixVisible.some((text) =>
+      text.includes(
+        `File audit result: findings — ${target} (1 finding fixed).`,
+      ),
+    ),
+  )
+  const notice = fixVisible.find((text) =>
+    text.includes(`Direct fix landed: ${target}`),
+  )
+  assert.ok(notice !== undefined, fixVisible.join("\n"))
+  assert.match(
+    notice,
+    /Code changed in Repo Edu with no plan, and no audit has read this commit\./,
+  )
+  assert.match(notice, new RegExp(`Commit: ${shortCommit}`))
+  assert.match(notice, /1\. \[B\] Entry skips null check/)
+  assert.match(
+    notice,
+    new RegExp(
+      `Audit this commit: pnpm audit-round round-commits ${shortCommit}`,
+    ),
+  )
+  const rounds = await readFileAuditRoundData(f.evidenceRoot, target)
+  assert.equal(rounds.length, 3)
+  assert.equal(rounds.at(-1)?.judge, null)
+})
+
+test("file-audit run next repeats each landed direct-fix commit and audit command in its closing list", async (t) => {
+  const alphaFile = "packages/alpha/src/fixme.ts"
+  const betaFile = "packages/beta/src/sound.ts"
+  const { f, command, phase } = await fileAuditCliFixture(t, {
+    [alphaFile]: linesOf(20),
+    [betaFile]: linesOf(10),
+  })
+
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...phase("audit"),
+        result: auditFixture(
+          [
+            {
+              title: "Alpha drops state",
+              tier: "A",
+              growthPattern: "none",
+              reach: "end-user",
+              rarity: "ordinary",
+              harm: null,
+              complexity: "low",
+              needsPlan: false,
+              planReason: "Fix stays inside fixme.ts.",
+              correction: "Keep state before returning.",
+              seed: null,
+              location: { kind: "repo-edu", area: "pkg-alpha", covers: [] },
+              evidence: "Trigger and wrong outcome.",
+            },
+          ],
+          "Dropped nothing.",
+        ),
+      },
+      vet: { ...phase("vet"), result: vetFixture("accept") },
+      fix: {
+        ...phase("fix"),
+        commits: [
+          {
+            cwd: f.repoRoot,
+            subject: "abh growth-none !A1 fix(pkg-alpha): keep state",
+            body: "- [A] [finding:1] [area:pkg-alpha] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Alpha drops state: Keep state before returning.",
+          },
+        ],
+        result: { ...finishedFix, seeds: [] },
+      },
+    },
+  })
+
+  // First file lands a direct fix; reconfigure nothing and run only 1 file first, or run both with 1 fix + 1 sound.
+  // Run `next 1` on alphaFile (fix commit), then verify its closing list repeats commit and command;
+  // then run `next 1` on betaFile (sound) to verify sound stays plain.
+  assert.equal(
+    await command(["run", "next", "1"]),
+    0,
+    [...f.errors, ...f.visible.slice(-10)].join("\n"),
+  )
+  const recordsAfterOne = await readFileAuditRecords(f.evidenceRoot)
+  const fixSha = recordsAfterOne[alphaFile]?.commits[0]
+  assert.ok(fixSha !== undefined)
+  const shortCommit = fixSha.slice(0, 6)
+  assert.equal(
+    withoutRunTime(f.visible.at(-1)),
+    [
+      `1. findings — ${alphaFile} (1 finding fixed)`,
+      `   Direct fix commit: ${shortCommit} (no plan, not audited)`,
+      `   Audit: pnpm audit-round round-commits ${shortCommit}`,
+      "",
+      "1 file read: 1 with findings (1 finding fixed).",
+    ].join("\n"),
+  )
+
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...phase("audit"),
+        result: auditFixture([], "Nothing dropped."),
+      },
+    },
+  })
+  const beforeSecond = f.visible.length
+  assert.equal(await command(["run", "next", "1"]), 0, f.errors.join("\n"))
+  assert.ok(
+    !f.visible
+      .slice(beforeSecond)
+      .some((text) => text.includes("Direct fix landed:")),
+  )
+  assert.equal(
+    withoutRunTime(f.visible.at(-1)),
+    `1. sound — ${betaFile}\n\n1 file read: 1 sound.`,
   )
 })
 
@@ -376,7 +568,7 @@ test("file-audit run next on a cover area runs every due file in order and repor
   assert.equal((await f.calls()).length, callsBefore)
 })
 
-test("file-audit run next stops on a failed round and continues that stopped chain first on rerun", async (t) => {
+test("file-audit run next stops on a failed round and continues that stopped file audit first on rerun", async (t) => {
   const alphaFile = "packages/alpha/src/alpha.ts"
   const betaFile = "packages/beta/src/beta.ts"
   const { f, command, phase } = await fileAuditCliFixture(t, {
@@ -436,7 +628,7 @@ test("file-audit run next stops on a failed round and continues that stopped cha
   const nextLines = (f.visible.at(-1) ?? "").split("\n")
   assert.match(nextLines[0], new RegExp(`^${alphaFile}.*continuing$`))
 
-  // On rerun, alphaFile's round 1 continues from its kept audit report (vet drops the finding -> clean chain),
+  // On rerun, alphaFile's round 1 continues from its kept audit report (vet drops the finding -> sound),
   // writes its record, and then moves on to betaFile!
   await f.configure({
     phases: {

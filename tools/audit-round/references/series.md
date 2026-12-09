@@ -40,7 +40,7 @@ a list with no entries. [Selections](sessions.md#selections) says how an entry r
 ### Automatic series
 
 The series reads the target's auditor list (`planningAudit.auditors`,
-`implementationAudit.auditors`, `fileAudit.auditors` or `seedTry.auditors`). It writes no queue.
+`implementationAudit.auditors` or `seedTry.auditors`). It writes no queue.
 
 **Opening.** The `--first` selection runs first. Without it, `openingAuditor` applies rule 3 to the
 target's retained data:
@@ -58,16 +58,12 @@ round that changes the plan's phase finishes without a series answer. `judge.ts`
 evidence for the decision:
 
 - A plan target supplies all of the stem's planning and implementation round data plus its episode
-  commits. A commit target supplies only its round data. A file target supplies only the rounds of
-  its active chain from its per-source round data.
+  commits. A commit target supplies only its round data.
 - A read is settled when its findings have outcomes and it has a landed record, except that a
-  finished or current commit or file round needs none, because a commit round whose every accepted
-  finding needs a listed-file change, and a clean, all-dropped or seed-only file round, land
-  nothing. The current `in-progress` entry is eligible.
+  finished or current commit round needs none, because a commit round whose every accepted finding
+  needs a listed-file change lands nothing. The current `in-progress` entry is eligible.
 - The glossary's **Current read** and **Real bug** entries name the events that make earlier reads
-  stale. Reads that started after the latest event are current. On a file target, only an applied
-  tier A or B fix (`kept` or `unmatched`) counts as a real bug; a kept seed (`seed`) changes no
-  code and leaves earlier reads current.
+  stale. Reads that started after the latest event are current.
 - A hand-run audit represented only by Git still contributes its event.
 - A retained real-bug round takes its event time from its latest landed record commit, so an
   overlapping audit that started before the fix is not current.
@@ -118,27 +114,6 @@ round data stay in `plan-evidence/file-audits/tries/<seed>/` from the start and 
 `active/` or `commits/`. Any handoff sits in `active/` while the chain runs and moves to
 `plan-evidence/file-audits/tries/<seed>/` when the chain ends or when another chain of the try is
 kept.
-
-### File chains
-
-`file-audit-chain.ts` runs one file target's automatic chain of rounds using `fileAudit.auditors`,
-`STOP-CONDITIONS.md` and `maximumAutomaticRounds`. A file chain has no lifecycle answer, no
-deferrals and no watch.
-
-- **Chain scope.** `activeFileAuditChain` in `file-audit-records.ts` splits a source file's
-  `<file-label>-rounds.json` into chains by `chainStart` and chain endings
-  (`judge.answer === "stop"` or `chainEnded: true`). A named re-read starts a fresh chain after an
-  ended one; a rerun after a failure, interrupt or unanswered ruling continues the unfinished chain.
-- **Seed handoff.** Before each round, `lookupKnownSeeds` collects stored seeds from other files'
-  records in `plan-evidence/file-audits/records.json` whose `files` field names the audited source
-  (excluding the source's own previous record so a named re-read starts fresh) plus seeds kept by
-  earlier finished rounds of the current chain. When non-empty, the runner passes `{ seeds }` to
-  both audit and vet. Each file round retains its `knownSeeds` list so a continued round passes the
-  same seeds to vet.
-- **Endings and records.** When the series stops (after the first round that applies no tier A or B
-  fix) or reaches `maximumAutomaticRounds` (marking `chainEnded: true` on the final round entry),
-  the runner writes the source's record (`result`, `head`, `lines`, `fixedFindings`, `commits` and
-  `seeds`) to `plan-evidence/file-audits/records.json`. A chain that stops midway writes no record.
 
 ### Scope lists
 

@@ -126,8 +126,8 @@ ready assignment. The implementation audit level has no fixer field.
   `split.growthBound` is a required positive integer (tracked default `200`) setting how many lines
   a recorded file must grow before becoming due again (`lines >= recorded + growthBound`). Neither
   key carries an omitted-field default: a settings file missing either key fails validation.
-- `maximumAutomaticRounds` caps an active plan, commit or file target's automatic series, counting
-  the first round.
+- `maximumAutomaticRounds` caps an active plan or commit target's automatic series, counting
+  the first round. File targets run one round and no automatic series.
 
 Tests use independent settings from `configured-runner.ts` and `fixtures/settings.json`, so
 edits to local or built-in settings cannot change their inputs. Settings tests separately cover
@@ -508,21 +508,29 @@ the file it took and keeps its numbers and `--model`.
 
 ## file-audit
 
-1. `file-audit run <source>` runs a chain of rounds on the named Repo Edu source file, also when
-   it already has a record in `plan-evidence/file-audits/records.json`. A finished chain replaces
-   the file's record and seeds; a stopped chain continues where it left off. The source path is
-   relative to Repo Edu, belongs to a workspace package under `apps/`, `packages/` or `tools/` and
-   must be committed at `HEAD` (`resolveFileTarget`).
+1. `file-audit run <source>` runs one file-audit round on the named Repo Edu source file, also when
+   it already has a record in `plan-evidence/file-audits/records.json`. A finished file audit
+   replaces the file's record and seeds; a stopped file audit continues where it left off. Before
+   the audit starts, `lookupKnownSeeds` collects stored seeds from other files' records whose
+   `files` field names the source (excluding the file's own previous record so a named re-read
+   starts fresh) and hands them to audit and vet. The file audit ends after its single round with no
+   further read and no automatic commit audit. When the fix lands one or more commits in Repo Edu,
+   the runner prints a [direct-fix notice](output.md#direct-fix-notice) naming each commit, each
+   applied finding's tier and title, that code changed with no plan and no audit has read it, and
+   the `round-commits` command that audits it. The source path is relative to Repo Edu, belongs to a
+   workspace package under `apps/`, `packages/` or `tools/` and must be committed at `HEAD`
+   (`resolveFileTarget`).
 2. `file-audit run next [n] [--area <area>]` takes up to `n` unrecorded due source files one after
-   another (default 1) and runs a chain on each. It stops on a failed round, an unanswered ruling,
-   running out of due files or taking `n` files. Each round title carries its position in the call,
-   as `File audit of <source> (file 2 of 5, round 1)`. When at least one file finished, the call
-   ends with one numbered entry per completed file, a count of its results (`files read`, `sound`,
-   `with findings`, `findings fixed`, `seeds` and any stopped file) and a line with the run time
-   and average per counted file. After a fix commit lands in Repo Edu, the call rebuilds the due
-   list before taking the next file; after a zero-commit sound or seed-only chain it filters the
-   already-ranked list against the updated records. Run one `file-audit run next` call at a time:
-   two calls at once take the same files and repeat each other's work.
+   another (default 1) and runs one file audit on each. It stops on a failed round, an unanswered
+   ruling, running out of due files or taking `n` files. Each round title carries its position in
+   the call, as `File audit of <source> (file 2 of 5, round 1)`. When at least one file finished,
+   the call ends with one numbered entry per completed file (repeating each landed direct-fix
+   commit and its `round-commits` command under its file), a count of its results (`files read`,
+   `sound`, `with findings`, `findings fixed`, `seeds` and any stopped file) and a line with the
+   run time and average per counted file. After a fix commit lands in Repo Edu, the call rebuilds
+   the due list before taking the next file; after a zero-commit sound or seed-only round it
+   filters the already-ranked list against the updated records. Run one `file-audit run next` call
+   at a time: two calls at once take the same files and repeat each other's work.
 3. `file-audit build <seed>` starts or continues a try of the stored seed named `<seed>`. The
    runner looks up the seed in `plan-evidence/file-audits/records.json`, captures Repo Edu's `HEAD`
    as the start commit, creates one detached installed worktree copy beside `repo-edu`
@@ -548,8 +556,9 @@ the file it took and keeps its numbers and `--model`.
    assistant, runs no checks and reads no settings.
 5. `file-audit print next [n] [--area <area>]` prints up to `n` due source files (default 1) in
    the exact order `file-audit run next` would take them, with each file's primary area, role
-   (`coordinator` or `other`), line count and a `continuing` marker when its chain stopped midway.
-   Starts no assistant, performs no startup checks or release lookups and writes or commits nothing.
+   (`coordinator` or `other`), line count and a `continuing` marker when its file audit stopped
+   early. Starts no assistant, performs no startup checks or release lookups and writes or commits
+   nothing.
 6. `file-audit print` lists every stored seed once (sorted by tier, rarity and name, showing its
    tier, rarity, harm when non-ordinary, state — `not tried`, `tried with no chain kept` or
    `fixed by a kept build` — name, scope and every file in `files`), followed by a per-primary-area
@@ -592,12 +601,14 @@ including type-only imports), with line counts from `split-source.ts`:
   areas (refusing an unknown area with exit code 2 and listing all valid primary and cover IDs).
   Takes unrecorded eligible files of that area in its coordinator-first, biggest-first order; for a
   cover area, intra-area import counts treat the cover's eligible files as the area.
-- **Continuing a stopped chain**: any unrecorded in-scope file whose `<file-label>-rounds.json`
-  holds an unfinished chain (`activeFileAuditChain(rounds).continuing`) is placed first ahead of
-  unstarted due files, so `next` continues it before starting a new file.
+- **Continuing a stopped file audit**: any unrecorded in-scope file whose
+  `<file-label>-rounds.json` ends in a stopped round (`hasStoppedFileAudit(rounds)`, using
+  `stoppedEarly`) is placed first ahead of unstarted due files, so `next` continues it before
+  starting a new file.
 
-`file-audit-output.ts` owns the `file-audit run` stage, calling `runFileAuditChain` in
-`file-audit-chain.ts` and reusing `command.ts`'s `RoundOutput`, ruling wait and evidence commit.
+`file-audit-output.ts` owns the `file-audit run` stage, calling `runFileAudit` in `file-audit.ts`,
+printing the direct-fix notice and closing summary and reusing `command.ts`'s `RoundOutput`, ruling
+wait and evidence commit.
 Every stopped file round prints `Rerun: pnpm audit-round file-audit run <source>` (keeping `-v` when
 typed). `seed-try-output.ts` owns the `file-audit build` and `file-audit keep` stages, calling
 `runSeedTry` (`seed-try.ts`), `runSeedTryChain` (`seed-try-chain.ts`) and `keepSeedTry`

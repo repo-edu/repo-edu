@@ -21,8 +21,8 @@ import {
 import { isProductionSource } from "../../architecture-check/src/runtime-source-closure.js"
 import type { ExecutionContext } from "./context.js"
 import {
-  activeFileAuditChain,
   type FileAuditRecords,
+  hasStoppedFileAudit,
   readFileAuditRecords,
   type StoredFileAuditSeed,
 } from "./file-audit-records.js"
@@ -58,7 +58,7 @@ export type RankedFileAuditFile = {
 }
 
 export type DueFileAuditFile = RankedFileAuditFile & {
-  /** True when the source has an unfinished chain whose next round should continue first. */
+  /** True when the source has a stopped file audit that should continue first. */
   readonly continuing: boolean
 }
 
@@ -433,8 +433,8 @@ export async function rankFileAuditFiles(
 
 /**
  * Filter a ranked file-audit list down to unrecorded files and place any file
- * whose chain stopped midway first so `next` continues it before opening a new
- * chain.
+ * whose file audit stopped early first so `next` continues it before opening a
+ * new file.
  */
 export async function selectDueFileAuditFiles(
   evidenceRoot: string,
@@ -460,7 +460,7 @@ export async function selectDueFileAuditFiles(
       const rounds = await readRounds(evidenceRoot, file.path)
       return {
         ...file,
-        continuing: activeFileAuditChain(rounds).continuing,
+        continuing: hasStoppedFileAudit(rounds),
       }
     }),
   )
@@ -477,7 +477,7 @@ export async function selectDueFileAuditFiles(
 /**
  * List the due files for `file-audit run next` and `file-audit print next`,
  * in width order by default or depth order when `area` names a primary or
- * cover area. Files with a stopped chain come first.
+ * cover area. Files with a stopped file audit come first.
  */
 export async function listDueFileAuditFiles(
   context: DueListContext,

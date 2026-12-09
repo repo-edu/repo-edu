@@ -33,7 +33,7 @@ options. Four targets are spelled out instead:
    may hold the newest stem commit by the time you rerun.
 3. A `file-audit run` names its source file as `pnpm audit-round file-audit run <source>` (even
    when started from `file-audit run next`). Rerunning `file-audit run next` also takes a stopped
-   chain first and continues it.
+   file audit first and continues it.
 4. A stopped `file-audit build` names its seed as `pnpm audit-round file-audit build <seed>` and
    continues only unfinished builds, chains or the report session without repeating finished work.
 

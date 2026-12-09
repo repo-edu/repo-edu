@@ -1,17 +1,18 @@
 import { shortSha } from "./episode-log.js"
-import type { RoundData, SeriesAnswer } from "./round-data.js"
+import type { SeriesAnswer } from "./round-data.js"
 import {
   roundCommitKey,
   type SeriesCommit,
   type SeriesEvidence,
+  type SeriesRoundData,
   timestamp,
 } from "./series-evidence.js"
 import type { Auditor } from "./settings.js"
 import { planForm } from "./subject.js"
 
-type CurrentRound = Pick<RoundData, "target" | "round">
+type CurrentRound = Pick<SeriesRoundData, "target" | "round">
 
-function settled(entry: RoundData, current?: CurrentRound): boolean {
+function settled(entry: SeriesRoundData, current?: CurrentRound): boolean {
   const currentInProgress =
     entry.status === "in-progress" &&
     entry.target === current?.target &&
@@ -22,7 +23,7 @@ function settled(entry: RoundData, current?: CurrentRound): boolean {
     entry.status === "interrupted" ||
     currentInProgress
   const emptyCommitSettled =
-    ("originalGroups" in entry || "source" in entry) &&
+    "originalGroups" in entry &&
     (entry.status === "finished" || currentInProgress)
   return (
     statusSettled &&
@@ -36,10 +37,9 @@ type ScopeEvent = { readonly time: number; readonly text: string }
 
 /**
  * The highest tier of a real bug this round found under its phase's settled
- * threshold. On a file target, kept seeds settle with outcome `seed`, change
- * no code and are excluded here so earlier reads stay current.
+ * threshold.
  */
-function realBugTier(entry: RoundData): "A" | "B" | null {
+function realBugTier(entry: SeriesRoundData): "A" | "B" | null {
   const tiers: readonly ("A" | "B")[] =
     "phase" in entry && entry.phase === "widening" ? ["A"] : ["A", "B"]
   const accepted = entry.findings
@@ -54,7 +54,7 @@ function realBugTier(entry: RoundData): "A" | "B" | null {
 /** A real-bug round is an event when its latest record lands. */
 function realBugEvent(
   evidence: SeriesEvidence,
-  entry: RoundData,
+  entry: SeriesRoundData,
   tier: "A" | "B",
   target: string,
 ): ScopeEvent {
@@ -159,9 +159,9 @@ function commitEvents(evidence: SeriesEvidence): ScopeEvent[] {
 }
 
 function currentRoundEntry(
-  rounds: readonly RoundData[],
+  rounds: readonly SeriesRoundData[],
   current: CurrentRound,
-): RoundData {
+): SeriesRoundData {
   const entry = rounds.find(
     (candidate) =>
       candidate.target === current.target && candidate.round === current.round,
@@ -173,7 +173,7 @@ function currentRoundEntry(
   return entry
 }
 
-function wideningEnding(entry: RoundData): "settle" | "stop" {
+function wideningEnding(entry: SeriesRoundData): "settle" | "stop" {
   if (!("phase" in entry) || entry.phase !== "widening") return "stop"
   const match = /^(settle|keep open)\. \S.*$/.exec(entry.settling)
   if (match === null)
@@ -182,7 +182,7 @@ function wideningEnding(entry: RoundData): "settle" | "stop" {
 }
 
 /** Whether a round launched its audit on this listed auditor's selection. */
-function readBy(entry: RoundData, auditor: Auditor): boolean {
+function readBy(entry: SeriesRoundData, auditor: Auditor): boolean {
   const seat = entry.auditor.seat ?? entry.auditor
   return (
     entry.auditor.assistant === auditor.assistant &&
@@ -193,9 +193,9 @@ function readBy(entry: RoundData, auditor: Auditor): boolean {
 
 /** The listed auditor's newest settled read of the target, current or stale. */
 function lastReadBy(
-  entries: readonly RoundData[],
+  entries: readonly SeriesRoundData[],
   auditor: Auditor,
-): RoundData | undefined {
+): SeriesRoundData | undefined {
   return entries
     .filter((entry) => readBy(entry, auditor))
     .toSorted(
@@ -209,7 +209,7 @@ function lastReadBy(
  */
 function leastRecentEntry(
   missing: readonly Auditor[],
-  entries: readonly RoundData[],
+  entries: readonly SeriesRoundData[],
 ): Auditor {
   const latest = (candidate: Auditor): number => {
     const read = lastReadBy(entries, candidate)
@@ -230,7 +230,7 @@ function leastRecentEntry(
  */
 function rule3Reason(
   answer: Auditor,
-  entries: readonly RoundData[],
+  entries: readonly SeriesRoundData[],
   latestEvent: ScopeEvent | undefined,
 ): string {
   const last = lastReadBy(entries, answer)
@@ -253,7 +253,7 @@ function currentReads(
   pool: readonly Auditor[],
   current?: CurrentRound,
 ): {
-  readonly entries: readonly RoundData[]
+  readonly entries: readonly SeriesRoundData[]
   readonly missing: readonly Auditor[]
   readonly latestEvent: ScopeEvent | undefined
 } {
