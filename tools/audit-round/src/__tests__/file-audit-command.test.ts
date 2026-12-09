@@ -326,7 +326,7 @@ test("file-audit run refuses uncommitted file and runs named chain and re-read",
   )
 })
 
-test("file-audit run next runs multiple files in width order, handles empty list and continues a stopped chain", async (t) => {
+test("file-audit run next on a cover area runs every due file in order and reports an empty list", async (t) => {
   const alphaOne = "packages/alpha/src/cover-a.ts"
   const betaOne = "packages/beta/src/cover-b.ts"
   const { f, command, phase } = await fileAuditCliFixture(t, {
