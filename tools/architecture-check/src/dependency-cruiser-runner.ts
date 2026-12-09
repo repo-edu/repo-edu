@@ -267,7 +267,9 @@ function formatTsConfigError(diagnostic: ts.Diagnostic): string {
 
 async function loadDependencyCruiser(): Promise<DependencyCruiserModule> {
   try {
-    return (await import("dependency-cruiser")) as DependencyCruiserModule
+    return (await import(
+      "dependency-cruiser"
+    )) as unknown as DependencyCruiserModule
   } catch (error) {
     throw new Error(
       `dependency-cruiser is required for graph-level architecture checks. Run pnpm install after this change. ${

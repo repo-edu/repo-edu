@@ -5,8 +5,8 @@
 - The first word selects a subcommand. `run` takes the plan stem so Commander can report an
   unknown command before checking its arguments or options.
 - Options belong to their subcommand and follow its name. Each command's `-h` prints its help.
-  A bare command line prints the top-level help and a bare `split` prints the split help. Both
-  exit successfully.
+  A bare command line prints the top-level help, a bare `split` prints the split help and a bare
+  `file-audit` prints the file-audit help. All three exit successfully.
 
 | Command | Purpose | Help |
 | --- | --- | --- |
@@ -18,6 +18,7 @@
 | [`implement`](#implement) | Implement the pending steps of a ready plan | Listed |
 | [`close`](#close) | Close a plan's loop | Listed |
 | [`split`](#split) | Split source files, design, pick or try move lists, or list due or waiting files | Listed |
+| [`file-audit`](#file-audit) | Audit standing source files for serious faults, list due files or print seeds and counts | Listed |
 | [`plan`](#plan) | Print the plan an omitted target selects | Listed |
 | [`models`](model-read-out.md) | Print the model read-out | Listed |
 | [`replay`](#replay) | Recompute the stored series answers | Listed |
@@ -132,6 +133,9 @@ pnpm audit-round split design packages/domain/src/roster.ts --models atx,gbx
 pnpm audit-round split pick packages/domain/src/roster.ts 1 2 --model atx
 pnpm audit-round split try packages/domain/src/roster.ts 1
 pnpm audit-round split apply packages/domain/src/roster.ts 1
+pnpm audit-round file-audit run next 10
+pnpm audit-round file-audit print next 5 --area cover-llm-runtime
+pnpm audit-round file-audit print
 ```
 
 ## round
@@ -488,6 +492,72 @@ a failed `split design` with a selector names the file it took and keeps its `--
 picker inside `split run` reruns as `split pick` with the saved design numbers. A failed
 `split pick` reruns as typed, keeping its `--model`, and a failed `split pick` with a selector names
 the file it took and keeps its numbers and `--model`.
+
+## file-audit
+
+1. `file-audit run <source>` runs a chain of rounds on the named Repo Edu source file, also when
+   it already has a record in `plan-evidence/file-audits/records.json`. A finished chain replaces
+   the file's record and seeds; a stopped chain continues where it left off. The source path is
+   relative to Repo Edu, belongs to a workspace package under `apps/`, `packages/` or `tools/` and
+   must be committed at `HEAD` (`resolveFileTarget`).
+2. `file-audit run next [n] [--area <area>]` takes up to `n` unrecorded due source files one after
+   another (default 1) and runs a chain on each. It stops on a failed round, an unanswered ruling,
+   running out of due files or taking `n` files. Each round title carries its position in the call,
+   as `File audit of <source> (file 2 of 5, round 1)`. When at least one file finished, the call
+   ends with one numbered entry per completed file, a count of its results (`files read`, `sound`,
+   `with findings`, `findings fixed`, `seeds` and any stopped file) and a line with the run time
+   and average per counted file. After a fix commit lands in Repo Edu, the call rebuilds the due
+   list before taking the next file; after a zero-commit sound or seed-only chain it filters the
+   already-ranked list against the updated records. Run one `file-audit run next` call at a time:
+   two calls at once take the same files and repeat each other's work.
+3. `file-audit print next [n] [--area <area>]` prints up to `n` due source files (default 1) in
+   the exact order `file-audit run next` would take them, with each file's primary area, role
+   (`coordinator` or `other`), line count and a `continuing` marker when its chain stopped midway.
+   Starts no assistant, performs no startup checks or release lookups and writes or commits nothing.
+4. `file-audit print` lists every stored seed once (sorted by tier, rarity and name, showing its
+   tier, rarity, harm when non-ordinary, name, scope and every file in `files`), followed by a
+   per-primary-area table (`Read`, `Sound`, `Fixed` and `Seeds`) and a closing total line. A seed
+   counts once for each distinct primary area named in its `files` field (including areas with zero
+   read files) and once in the closing total. The table has no rows for cover areas. Starts no
+   assistant, runs no dependency-cruiser graph pass and writes or commits nothing.
+
+Each form's first word is a subcommand of `file-audit`. Commander refuses any other first word as
+an unknown command. `-v` follows `run`, `print` takes no `-v`, and `--area <area>` applies only to
+`run next` and `print next` (it is refused with a named `<source>` or bare `print`). `file-audit`
+alone or `file-audit -h` prints all four forms with the due rules, records and caveats;
+`file-audit run -h` and `file-audit print -h` print only their own forms and point to
+`file-audit -h`.
+
+`file-audit-due.ts` builds the due list from the architecture check's source inventory
+(`readSourceInventory`), area reader (`loadAreaModel`, `compileAreaModel` and
+`reconcileAreaModel`) and import graph (`runDependencyCruiserAnalysis`, counting every import
+including type-only imports), with line counts from `split-source.ts`:
+
+- Test files (`!isProductionSource`, matching `__tests__/` or `.test.ts`/`.test.tsx`) and
+  re-export-only files (parsed with TypeScript's AST: files whose statements only pass on exports
+  plus static `packageId` and `workspaceDependencies` barrel metadata) are excluded from the due
+  list. In the import graph, re-export-only files pass their re-exported imports through
+  transitively so a file importing a barrel counts the area files behind it.
+- Inside an area, a coordinator is an eligible file that imports more eligible files of that area
+  than eligible files of that area import it (including a file imported by none that imports at
+  least one). Eligible files sort coordinators first and other files second, each group biggest
+  first and tie-broken by path, fixing each file's 1-based place across all eligible files of the
+  area, read or not.
+- **Width order** (default, no `--area`): takes every unrecorded eligible file sorted by fixed
+  place within its primary area first and line count second, so every primary area gets one read
+  before any gets its second, and depth or named reads do not disturb width order.
+- **Depth order** (`--area <area>`): validates `<area>` against the area model's primary and cover
+  areas (refusing an unknown area with exit code 2 and listing all valid primary and cover IDs).
+  Takes unrecorded eligible files of that area in its coordinator-first, biggest-first order; for a
+  cover area, intra-area import counts treat the cover's eligible files as the area.
+- **Continuing a stopped chain**: any unrecorded in-scope file whose `<file-label>-rounds.json`
+  holds an unfinished chain (`activeFileAuditChain(rounds).continuing`) is placed first ahead of
+  unstarted due files, so `next` continues it before starting a new file.
+
+`file-audit-output.ts` owns the `file-audit run` stage, calling `runFileAuditChain` in
+`file-audit-chain.ts` and reusing `command.ts`'s `RoundOutput`, ruling wait and evidence commit.
+Every stopped file round prints `Rerun: pnpm audit-round file-audit run <source>` (keeping `-v`
+when typed).
 
 ## plan
 

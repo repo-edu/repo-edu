@@ -83,6 +83,10 @@ The [glossary](/repo-edu/tooling/glossary/) defines every word of the rounds and
 | I want to compare saved designs | [`pnpm audit-round split pick (<file> \| next) <number>...`](/repo-edu/tooling/split/) | The choice and its reasons, with the command to apply the chosen design. Changes no code and records nothing. `--model` names the picker for one call. |
 | I want to know whether the move tool accepts a saved design | [`pnpm audit-round split try (<file> \| next) <number>`](/repo-edu/tooling/split/) | `clean`, or `refused` or `changed` with the tool's reason. Starts no session, changes no code and records nothing. |
 | I want to use a saved design | [`pnpm audit-round split apply (<file> \| next) <number>`](/repo-edu/tooling/split/) | Applies the file's saved design with that number. A no-split design gives its saved reason. |
+| I want to audit standing source files for serious faults | [`pnpm audit-round file-audit run next [n] [--area <area>]`](/repo-edu/tooling/file-audit/) | Runs file-audit chains across areas (or one primary or cover area), fixes findings that need no plan and stores redesigns as seeds. |
+| I want to audit or re-audit one standing source file | [`pnpm audit-round file-audit run <file>`](/repo-edu/tooling/file-audit/) | Runs a chain on the named file and replaces any earlier record; continues a stopped chain. |
+| I want to see which files a file audit would take next | [`pnpm audit-round file-audit print next [n] [--area <area>]`](/repo-edu/tooling/file-audit/) | Lists up to `n` due files with their area, role and line count; starts no session and writes nothing. |
+| I want to see stored redesign seeds and counts per area | [`pnpm audit-round file-audit print`](/repo-edu/tooling/file-audit/) | Lists every seed once with counts per primary area and a closing total; starts no session and writes nothing. |
 
 ### Chat helpers
 

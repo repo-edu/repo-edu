@@ -154,6 +154,7 @@ export default defineConfig({
                     { label: "pnpm audit-round implement", slug: "tooling/implement" },
                     { label: "pnpm audit-round close", slug: "tooling/runner-close" },
                     { label: "pnpm audit-round split", slug: "tooling/split" },
+                    { label: "pnpm audit-round file-audit", slug: "tooling/file-audit" },
                     { label: "pnpm audit-round plan", slug: "tooling/plan" },
                   ],
                 },

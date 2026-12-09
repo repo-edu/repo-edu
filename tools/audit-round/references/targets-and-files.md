@@ -136,6 +136,8 @@ its committed-file gate.
   five hexadecimal characters of the SHA-256 of the Repo Edu-relative source path.
 - `fileAuditRecordsPath` names `plan-evidence/file-audits/records.json`, the shared record file
   sitting beside the per-source folders.
+- [file-audit](commands.md#file-audit) owns the CLI command, due list (`file-audit-due.ts`),
+  running stage (`file-audit-output.ts`) and print forms.
 
 ## Round files
 
@@ -473,6 +475,9 @@ The `Rerun:` line is the command the user typed, built from the parsed command l
   stopped round would not be found.
 - A `round` typed without a target names the resolved stem on a rerun because another plan may
   have gained the newest stem commit.
+- A `file-audit run` names its source file as `pnpm audit-round file-audit run <source>` (even when
+  started from `file-audit run next`), while `file-audit run next` also takes any stopped chain
+  first and continues it.
 
 ## Report lifecycle
 
@@ -491,8 +496,9 @@ moments, so every round file is in Git within one command of being written:
 
 - Every command that may write a round file commits once it ends, after its run files close and
   whatever its outcome: the run, `round`, `round-commits`, `implement`, `close`, `mark`, `settle`,
-  `disprove` and `split` forms other than `print`. The other commands, including
-  `split print`, write nothing there, so a hand-run session's file waits for the next of these.
+  `disprove`, `split` forms other than `print` and `file-audit` forms other than `print`. The other
+  commands, including `split print` and `file-audit print`, write nothing there, so a hand-run
+  session's file waits for the next of these.
 - Before each ruling wait, the shared wait commits too, because a further open decision replaces
   the ruling in the same file and the commit keeps every version.
 

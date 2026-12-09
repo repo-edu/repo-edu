@@ -86,6 +86,28 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["split", "packages/missing/src/missing.ts"],
     ["split", "run", "../outside.ts"],
     ["split", "run", "packages/missing/src/missing.ts"],
+    ["file-audit", "unknown"],
+    ["file-audit", "run"],
+    ["file-audit", "run", "packages/missing/src/missing.ts", "2"],
+    [
+      "file-audit",
+      "run",
+      "packages/missing/src/missing.ts",
+      "--area",
+      "pkg-domain",
+    ],
+    ["file-audit", "run", "next", "0"],
+    ["file-audit", "run", "next", "-1"],
+    ["file-audit", "run", "next", "1", "2"],
+    ["file-audit", "run", "next", "--area", " "],
+    ["file-audit", "run", "../outside.ts"],
+    ["file-audit", "run", "packages/missing/src/missing.ts"],
+    ["file-audit", "print", "--area", "pkg-domain"],
+    ["file-audit", "print", "unknown"],
+    ["file-audit", "print", "next", "0"],
+    ["file-audit", "print", "next", "1", "2"],
+    ["file-audit", "print", "next", "-v"],
+    ["file-audit", "-v", "print"],
   ])
     assert.equal(await runCommand(argv, f.runtime, f.options), 2)
   assert.match(f.errors.join("\n"), /Auditor entry 2 \(other\): expected/)
@@ -115,6 +137,10 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["replay", "--help"],
     ["disprove", "--help"],
     ["split", "--help"],
+    ["file-audit", "--help"],
+    ["file-audit"],
+    ["file-audit", "run", "--help"],
+    ["file-audit", "print", "--help"],
     ["plan", "--help"],
   ])
     assert.equal(await runCommand(argv, f.runtime, f.options), 0)
@@ -141,6 +167,12 @@ test("argument errors and help start no assistant processes", async (t) => {
     "audit-round split apply [options] (<source> | next | next-retry) <number>",
     "audit-round split print (next | next-retry) [n]",
   ]
+  const fileAuditForms = [
+    "audit-round file-audit run [options] <source>",
+    "audit-round file-audit run [options] next [n] [--area <area>]",
+    "audit-round file-audit print next [n] [--area <area>]",
+    "audit-round file-audit print",
+  ]
   const rootForms = [
     "audit-round run [options] <stem>",
     ...roundForms,
@@ -153,9 +185,16 @@ test("argument errors and help start no assistant processes", async (t) => {
     "audit-round implement [options] <stem> [scope]",
     "audit-round close [options] [stem]",
     ...splitForms,
+    ...fileAuditForms,
     "audit-round plan",
   ]
-  for (const forms of [rootForms, roundForms, commitForms, splitForms]) {
+  for (const forms of [
+    rootForms,
+    roundForms,
+    commitForms,
+    splitForms,
+    fileAuditForms,
+  ]) {
     assert.ok(visible.includes(`Usage: ${forms.join("\n       ")}\n\n`))
   }
   const helpFor = (command: string) =>
@@ -195,6 +234,8 @@ test("argument errors and help start no assistant processes", async (t) => {
     "close",
     "round",
     "round-commits",
+    "split",
+    "file-audit",
     "plan",
   ])
     assert.match(visible, new RegExp(`^\\s+${name}\\s`, "m"))

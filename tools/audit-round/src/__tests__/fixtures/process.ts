@@ -141,7 +141,8 @@ if (scenario.phases !== undefined) {
   commitTarget =
     phase === "fix" &&
     typeof phaseArguments[0] === "string" &&
-    basename(phaseArguments[0]).startsWith("commit-")
+    (basename(phaseArguments[0]).startsWith("commit-") ||
+      basename(phaseArguments[0]).startsWith("file-"))
   const document = selected?.document
   if (document !== undefined && (phase === "fix" || phase === "implement")) {
     const output = JSON.parse(
@@ -241,7 +242,7 @@ for (const commit of scenario.commits ?? []) {
       "-q",
       "-m",
       stamped && series !== undefined
-        ? `${series}/commit-audit ${unformed}`
+        ? `${series}/${series.startsWith("file-") ? "file-audit" : "commit-audit"} ${unformed}`
         : subject,
       ...(body.length === 0 ? [] : ["-m", body]),
     ],

@@ -1,0 +1,429 @@
+import assert from "node:assert/strict"
+import { readFile, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+import { type TestContext, test } from "node:test"
+import { readFileAuditRecords } from "../file-audit-records.js"
+import { fileAuditLabel } from "../file-target.js"
+import { readFileAuditRoundData } from "../round-data-files.js"
+import { runCommand, testSettings } from "./configured-runner.js"
+import {
+  evidencePending,
+  evidenceSubjects,
+  finishedFix,
+  phaseStream,
+} from "./helpers.js"
+import { auditFixture, roundFixture, vetFixture } from "./round-fixture.js"
+import { linesOf, withoutRunTime, writeSources } from "./split-next-fixture.js"
+
+const testAreaModel = {
+  schemaVersion: 1 as const,
+  areas: [
+    {
+      id: "pkg-alpha",
+      name: "Alpha package",
+      kind: "partition" as const,
+      members: [{ type: "pattern" as const, path: "^packages/alpha/src/" }],
+    },
+    {
+      id: "pkg-beta",
+      name: "Beta package",
+      kind: "partition" as const,
+      members: [{ type: "pattern" as const, path: "^packages/beta/src/" }],
+    },
+    {
+      id: "cover-shared",
+      name: "Shared cover",
+      kind: "cover" as const,
+      members: [
+        { type: "pattern" as const, path: "^packages/alpha/src/cover-" },
+        { type: "pattern" as const, path: "^packages/beta/src/cover-" },
+      ],
+    },
+  ],
+}
+
+async function fileAuditCliFixture(
+  t: TestContext,
+  files: Readonly<Record<string, string>>,
+) {
+  const f = await roundFixture(
+    t,
+    "claude",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+    true,
+  )
+  await writeFile(
+    join(f.repoRoot, "tsconfig.base.json"),
+    JSON.stringify({ compilerOptions: { target: "ES2022", module: "ESNext" } }),
+  )
+  await writeFile(
+    join(f.repoRoot, "tools/architecture-check/src/area-model.json"),
+    JSON.stringify(testAreaModel, null, 2),
+  )
+  if (Object.keys(files).length > 0) await writeSources(f.repoRoot, files)
+  const command = (args: readonly string[], settings = testSettings) =>
+    runCommand(["file-audit", ...args], f.runtime, {
+      ...f.options,
+      settings,
+    })
+  const phase = (name: string) => f.phases[name] as Record<string, unknown>
+  return { f, command, phase }
+}
+
+test("file-audit help covers all four forms, due rules and caveats within 88 columns", async (t) => {
+  const { f, command } = await fileAuditCliFixture(t, {})
+  const helpFrom = async (args: readonly string[]) => {
+    const before = f.visible.length
+    assert.equal(await command(args), 0, f.errors.join("\n"))
+    return f.visible.slice(before).join("\n")
+  }
+  const overview = await helpFrom(["--help"])
+  assert.equal(await helpFrom([]), overview)
+  for (const form of [
+    "file-audit run <source>",
+    "file-audit run next [n] [--area <area>]",
+    "file-audit print next [n] [--area <area>]",
+    "file-audit print",
+  ]) {
+    assert.ok(overview.includes(form), form)
+  }
+  assert.ok(overview.includes("plan-evidence/file-audits/<source>/"))
+  assert.ok(overview.includes("plan-evidence/file-audits/records.json"))
+  assert.doesNotMatch(overview, /Commands:/)
+  assert.doesNotMatch(overview, /Run audit-round file-audit -h/)
+
+  const runHelp = await helpFrom(["run", "--help"])
+  assert.ok(
+    runHelp.startsWith(
+      "Usage: audit-round file-audit run [options] <source>\n       audit-round file-audit run [options] next [n] [--area <area>]\n\n",
+    ),
+    runHelp,
+  )
+  assert.match(runHelp, /--area <area>/)
+  assert.match(runHelp, /-v, --verbose/)
+  assert.match(runHelp, /Run audit-round file-audit -h/)
+
+  const printHelp = await helpFrom(["print", "--help"])
+  assert.ok(
+    printHelp.startsWith(
+      "Usage: audit-round file-audit print next [n] [--area <area>]\n       audit-round file-audit print\n\n",
+    ),
+    printHelp,
+  )
+  assert.match(printHelp, /--area <area>/)
+  assert.doesNotMatch(printHelp, /--verbose/)
+  assert.match(printHelp, /Run audit-round file-audit -h/)
+  assert.ok(
+    [overview, runHelp, printHelp]
+      .join("\n")
+      .split("\n")
+      .every((line) => line.length <= 88),
+  )
+})
+
+test("file-audit print and print next start no assistant, look up no release and commit nothing", async (t) => {
+  const alphaCoord = "packages/alpha/src/coord.ts"
+  const alphaLeaf = "packages/alpha/src/leaf.ts"
+  const betaOne = "packages/beta/src/one.ts"
+  const { f, command } = await fileAuditCliFixture(t, {
+    [alphaLeaf]: linesOf(20),
+    [alphaCoord]: `import { v0 } from "./leaf.js"\nexport const sum = v0\n${linesOf(10, "export const c")}`,
+    [betaOne]: linesOf(15),
+  })
+  await writeFile(
+    join(f.roundRoot, "pending-hand-run.md"),
+    "Uncommitted hand-run note\n",
+  )
+
+  assert.equal(await command(["print"]), 0, f.errors.join("\n"))
+  assert.equal(f.visible.at(-1), "No file audits have been recorded yet.")
+
+  assert.equal(await command(["print", "next", "3"]), 0, f.errors.join("\n"))
+  const lines = (f.visible.at(-1) ?? "").split("\n")
+  assert.equal(lines.length, 3)
+  assert.match(
+    lines[0],
+    /^packages\/beta\/src\/one\.ts\s+pkg-beta\s+other\s+15 lines$/,
+  )
+  assert.match(
+    lines[1],
+    /^packages\/alpha\/src\/coord\.ts\s+pkg-alpha\s+coordinator\s+12 lines$/,
+  )
+  assert.match(
+    lines[2],
+    /^packages\/alpha\/src\/leaf\.ts\s+pkg-alpha\s+other\s+20 lines$/,
+  )
+
+  assert.equal(
+    await command(["print", "next", "5", "--area", "pkg-alpha"]),
+    0,
+    f.errors.join("\n"),
+  )
+  const alphaLines = (f.visible.at(-1) ?? "").split("\n")
+  assert.equal(alphaLines.length, 2)
+  assert.ok(alphaLines[0].startsWith(alphaCoord))
+  assert.ok(alphaLines[1].startsWith(alphaLeaf))
+
+  // Unknown area exits 2 without starting assistants or committing evidence.
+  assert.equal(await command(["print", "next", "--area", "nope"]), 2)
+  assert.match(f.errors.at(-1) ?? "", /Unknown area "nope"/)
+
+  await assert.rejects(readFile(join(f.root, "calls.jsonl")), {
+    code: "ENOENT",
+  })
+  assert.equal(f.releaseLookup.mock.callCount(), 0)
+  assert.deepEqual(await evidenceSubjects(f.evidenceRoot), [])
+  assert.ok(
+    (await evidencePending(f.evidenceRoot)).some((line) =>
+      line.endsWith("pending-hand-run.md"),
+    ),
+  )
+})
+
+test("file-audit run refuses uncommitted file and runs named chain and re-read", async (t) => {
+  const target = "packages/alpha/src/entry.ts"
+  const { f, command, phase } = await fileAuditCliFixture(t, {
+    [target]: linesOf(10),
+  })
+
+  // Uncommitted edits refuse before starting any assistant.
+  await writeFile(join(f.repoRoot, target), `${linesOf(10)}// dirty\n`)
+  assert.equal(await command(["run", target]), 1)
+  assert.match(f.errors.at(-1) ?? "", /is not committed as it stands/)
+  await assert.rejects(readFile(join(f.root, "calls.jsonl")), {
+    code: "ENOENT",
+  })
+
+  // Restore committed content and run a clean audit.
+  await writeFile(join(f.repoRoot, target), linesOf(10))
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...phase("audit"),
+        result: auditFixture([], "Nothing dropped."),
+      },
+    },
+  })
+  assert.equal(await command(["run", target]), 0, f.errors.join("\n"))
+  assert.ok(
+    f.visible.some((text) =>
+      text.includes(`File audit result: sound — ${target} (1 round).`),
+    ),
+  )
+  const firstRecords = await readFileAuditRecords(f.evidenceRoot)
+  assert.equal(firstRecords[target]?.result, "sound")
+  assert.equal(firstRecords[target]?.lines, 10)
+  assert.ok((await evidenceSubjects(f.evidenceRoot)).length > 0)
+
+  // Named re-read replaces the record even when the file already has one.
+  const seedAudit = auditFixture(
+    [
+      {
+        title: "Entry owns duplicate state",
+        tier: "B",
+        growthPattern: "none",
+        reach: "end-user",
+        rarity: "rare",
+        harm: "high",
+        complexity: null,
+        needsPlan: true,
+        planReason: "Fixing changes which module owns state.",
+        correction: null,
+        seed: {
+          name: "entry-state-owner",
+          scope: "single owner for entry state",
+          files: [target],
+        },
+        location: { kind: "repo-edu", area: "pkg-alpha", covers: [] },
+        evidence: "Trigger and wrong outcome.",
+      },
+    ],
+    "Dropped nothing.",
+  )
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: { ...phase("audit"), result: seedAudit },
+      vet: { ...phase("vet"), result: vetFixture("accept") },
+      fix: {
+        ...phase("fix"),
+        commits: [],
+        stream: await phaseStream("codex", finishedFix, "fix-seed-only"),
+      },
+    },
+  })
+  assert.equal(await command(["run", target]), 0, f.errors.join("\n"))
+  const replaced = await readFileAuditRecords(f.evidenceRoot)
+  assert.equal(replaced[target]?.result, "findings")
+  assert.equal(replaced[target]?.seeds.length, 1)
+  assert.equal(replaced[target]?.seeds[0]?.name, "entry-state-owner")
+
+  // `file-audit print` now displays the recorded seed, area row and closing total.
+  assert.equal(await command(["print"]), 0, f.errors.join("\n"))
+  const printed = f.visible.at(-1) ?? ""
+  assert.ok(
+    printed.includes("**entry-state-owner** (`B`, `rare`, `high` harm)"),
+    printed,
+  )
+  assert.ok(printed.includes("| `pkg-alpha` | 1 | 0 | 0 | 1 |"), printed)
+  assert.ok(
+    printed.endsWith("Total: 1 file read, 0 sound, 0 findings fixed, 1 seed."),
+    printed,
+  )
+})
+
+test("file-audit run next runs multiple files in width order, handles empty list and continues a stopped chain", async (t) => {
+  const alphaOne = "packages/alpha/src/cover-a.ts"
+  const betaOne = "packages/beta/src/cover-b.ts"
+  const { f, command, phase } = await fileAuditCliFixture(t, {
+    [alphaOne]: linesOf(14),
+    [betaOne]: linesOf(10),
+  })
+
+  // Cover-area run next 2 runs both files, titles each (file k of 2, round 1),
+  // records both and prints the multi-file summary.
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...phase("audit"),
+        result: auditFixture([], "Nothing dropped."),
+      },
+    },
+  })
+  assert.equal(
+    await command(["run", "next", "5", "--area", "cover-shared"]),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.ok(
+    f.visible.some((text) =>
+      text.includes(`File audit of ${alphaOne} (file 1 of 2, round 1)`),
+    ),
+  )
+  assert.ok(
+    f.visible.some((text) =>
+      text.includes(`File audit of ${betaOne} (file 2 of 2, round 1)`),
+    ),
+  )
+  assert.equal(
+    f.visible.at(-2),
+    "No more source files in cover-shared are due.",
+  )
+  assert.equal(
+    withoutRunTime(f.visible.at(-1)),
+    `1. sound — ${alphaOne}\n2. sound — ${betaOne}\n\n2 files read: 2 sound.`,
+  )
+
+  // Now no files are due: starts nothing and prints the empty message.
+  const callsBefore = (await f.calls()).length
+  assert.equal(await command(["run", "next"]), 0, f.errors.join("\n"))
+  assert.equal(f.visible.at(-1), "No source files are due for a file audit.")
+  assert.equal((await f.calls()).length, callsBefore)
+})
+
+test("file-audit run next stops on a failed round and continues that stopped chain first on rerun", async (t) => {
+  const alphaFile = "packages/alpha/src/alpha.ts"
+  const betaFile = "packages/beta/src/beta.ts"
+  const { f, command, phase } = await fileAuditCliFixture(t, {
+    [alphaFile]: linesOf(16),
+    [betaFile]: linesOf(8),
+  })
+
+  const fixableFinding = {
+    title: "Alpha guard bug",
+    tier: "B",
+    growthPattern: "none",
+    reach: "end-user",
+    rarity: "ordinary",
+    harm: null,
+    complexity: "low",
+    needsPlan: false,
+    planReason: "Fix stays inside alpha.ts.",
+    correction: "Add the missing guard.",
+    seed: null,
+    location: { kind: "repo-edu", area: "pkg-alpha", covers: [] },
+    evidence: "Trigger and wrong outcome.",
+  }
+
+  // Round 1 on alphaFile saves its audit report and then fails in vet.
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...phase("audit"),
+        result: auditFixture([fixableFinding], "Nothing dropped."),
+      },
+      vet: {
+        ...phase("vet"),
+        stream: await phaseStream(
+          "claude",
+          { status: "failed", reason: "Transient vet failure", report: null },
+          "vet-fail",
+        ),
+        result: undefined,
+      },
+    },
+  })
+  assert.equal(await command(["run", "next", "2"]), 1)
+  // Alpha wrote no record yet and beta did not start.
+  assert.deepEqual(await readFileAuditRecords(f.evidenceRoot), {})
+  const stoppedRounds = await readFileAuditRoundData(f.evidenceRoot, alphaFile)
+  assert.equal(stoppedRounds.length, 1)
+  assert.equal(stoppedRounds[0]?.status, "failed")
+  assert.ok(
+    f.visible.some((text) =>
+      text.includes(`Rerun: pnpm audit-round file-audit run ${alphaFile}`),
+    ),
+  )
+
+  // Print next shows alphaFile first as continuing.
+  assert.equal(await command(["print", "next", "2"]), 0, f.errors.join("\n"))
+  const nextLines = (f.visible.at(-1) ?? "").split("\n")
+  assert.match(nextLines[0], new RegExp(`^${alphaFile}.*continuing$`))
+
+  // On rerun, alphaFile's round 1 continues from its kept audit report (vet drops the finding -> clean chain),
+  // writes its record, and then moves on to betaFile!
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...phase("audit"),
+        result: auditFixture([], "Nothing dropped."),
+      },
+      vet: {
+        ...phase("vet"),
+        result: vetFixture("drop", "Trace ships same behaviour."),
+      },
+      fix: {
+        ...phase("fix"),
+        commits: [],
+        stream: await phaseStream("codex", finishedFix, "fix-all-dropped"),
+      },
+    },
+  })
+  assert.equal(await command(["run", "next", "2"]), 0, f.errors.join("\n"))
+  assert.ok(
+    f.visible.some((text) =>
+      text.includes(
+        "Continuing round 1, which ended failed, on its kept audit report",
+      ),
+    ),
+  )
+  const finalRecords = await readFileAuditRecords(f.evidenceRoot)
+  assert.equal(finalRecords[alphaFile]?.result, "sound")
+  assert.equal(finalRecords[betaFile]?.result, "sound")
+  const alphaRoundsAfter = await readFileAuditRoundData(
+    f.evidenceRoot,
+    alphaFile,
+  )
+  assert.equal(alphaRoundsAfter.length, 1)
+  assert.equal(alphaRoundsAfter[0]?.status, "finished")
+  assert.equal(alphaRoundsAfter[0]?.target, fileAuditLabel(alphaFile))
+})

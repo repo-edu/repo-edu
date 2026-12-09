@@ -43,6 +43,12 @@ import {
   restoreSeries,
 } from "./evidence.js"
 import { errorMessage, type ModelReleases, observedOutput } from "./feedback.js"
+import {
+  formatDueFileAuditFiles,
+  listDueFileAuditFiles,
+  readFileAuditSummary,
+} from "./file-audit-due.js"
+import { fileAuditStage } from "./file-audit-output.js"
 import { requireCommittedFile } from "./file-target.js"
 import { commitOnly } from "./git-commit.js"
 import { runGlance, writeWatchRecord } from "./glance.js"
@@ -188,6 +194,7 @@ const roundFileWriters: ReadonlySet<Invocation["kind"]> = new Set([
   "settle",
   "disprove",
   "split",
+  "file-audit",
 ])
 
 function requestedTarget(
@@ -611,6 +618,22 @@ export async function runCommand(
       )
       return 0
     }
+    if (invocation.kind === "file-audit-print") {
+      if (invocation.mode === "summary") {
+        options.terminal.write(await readFileAuditSummary(context), "markdown")
+        return 0
+      }
+      const files = await listDueFileAuditFiles(context, {
+        area: invocation.area,
+      })
+      options.terminal.write(
+        formatDueFileAuditFiles(
+          files.slice(0, invocation.count),
+          invocation.area,
+        ),
+      )
+      return 0
+    }
     if (invocation.kind === "ruling") {
       const { ruling } = await waitingRun(
         resolveCacheRoot(runtime, options.cacheRoot),
@@ -679,6 +702,169 @@ export async function runCommand(
         settings,
         { cacheRoot: options.cacheRoot },
       )
+    /**
+     * Each round records its own file pair, so a chained run opens one output
+     * per round and retires the previous one first. Updates and releases are
+     * read once; later rounds reuse them rather than asking the assistant again.
+     */
+    const openOutput = (run: Run, verbose?: boolean): RoundOutput => {
+      const previous = output
+      output = undefined
+      previous?.close()
+      runtime.signal?.throwIfAborted()
+      const active = new RoundOutput(run, { ...options, verbose, clock })
+      output = active
+      return active
+    }
+    /**
+     * Wait for the chat's answer to one ruling. The run listens before it
+     * prints the notice and shows the dialog, so the chat finds it as soon as
+     * the user acts on either. The dialog lives as long as the wait: ending
+     * the wait closes it, so no stale dialog outlives its ruling.
+     */
+    const awaitRuling = async (
+      active: RoundOutput,
+      request: Pick<
+        WaitingRuling,
+        "ruling" | "reports" | "fixerSide" | "questions" | "panel"
+      >,
+    ): Promise<RulingInput | null> => {
+      const ruling: WaitingRuling = {
+        target: active.target,
+        title: active.title,
+        ...request,
+      }
+      const seam = options.awaitAnswer
+      const answered: () => Promise<RulingInput | null> =
+        seam === undefined
+          ? await listenForRuling({
+              cacheRoot: resolveCacheRoot(runtime, options.cacheRoot),
+              ruling,
+              signal: runtime.signal,
+            }).then((wait) => () => wait.answer)
+          : () => seam(ruling)
+      // A later ruling of the same session replaces its file, so Git keeps
+      // each version before the user is asked.
+      const evidence = await commitEvidence(
+        context.evidenceRoot,
+        `${commandText}: before the ruling wait of ${active.title}`,
+      )
+      if (evidence.status === "failed")
+        await active.message(evidenceFailureText(evidence))
+      let answer: RulingInput | null = null
+      active.beginRuling(ruling)
+      const dialog = new AbortController()
+      const shown = options
+        .dialog?.(rulingDialogText(ruling), dialog.signal)
+        .then((failure) => {
+          if (failure !== null) active.dialogFailed(failure)
+        })
+      try {
+        answer = await answered()
+        return answer
+      } finally {
+        dialog.abort()
+        await shown
+        active.endRuling(answer)
+      }
+    }
+    // The commit stamps are the output's, because the output records which
+    // phases ran and a child reads them only when it starts.
+    const dependenciesFor = (
+      active: RoundOutput,
+      phaseContext: RoundContext,
+      chainDeferrals: RoundDependencies["chainDeferrals"] = async () => "none",
+    ): RoundDependencies => ({
+      watchEvidence: readWatchEvidence,
+      writeWatchDocument: async (file, document) => {
+        await writeFile(file, `${document}\n`, "utf8")
+        active.watchDocument(document)
+      },
+      writeWatchRecord,
+      checkFile: async (file) => {
+        if (!(await readFile(file, "utf8")).trim())
+          throw new Error(`Phase output is empty: ${file}`)
+      },
+      completeClean: async (input) => {
+        const stamps = active.commitStamps()
+        if (stamps === undefined) throw new Error("Missing audit model record")
+        const completion = await completeClean(input, stamps)
+        active.cleanCompletion(completion.message)
+        return completion
+      },
+      seriesEvidence: readSeriesEvidence,
+      chainDeferrals,
+      readHead: async (cwd) =>
+        (await execa("git", ["rev-parse", "HEAD"], { cwd })).stdout,
+      readSteps: async (plan) => readPlanSteps(await readFile(plan, "utf8")),
+      requireCommittedFile,
+      resolvePlan,
+      fileExists: async (file) => {
+        try {
+          await stat(file)
+          return true
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return false
+          throw error
+        }
+      },
+      archiveRoundData: (stem, tag, record) =>
+        archiveRoundData(context, stem, tag, record),
+      moveRoundFiles: (stem) =>
+        moveClosedRoundFiles(context.evidenceRoot, context.roundRoot, stem),
+      readRecords: async (cwd, before, repository) => {
+        const { stdout } = await execa(
+          "git",
+          ["rev-list", "--reverse", `${before}..HEAD`],
+          { cwd },
+        )
+        const shas = stdout.length === 0 ? [] : stdout.split("\n")
+        return Promise.all(
+          shas.map((sha) => readLandedRecord(cwd, sha, repository)),
+        )
+      },
+      readRecord: readLandedRecord,
+      ...assistantDependencies(
+        { ...runtime, cwd: phaseContext.cwd, commit: active.commitStamps },
+        active.phase,
+      ),
+      writeSettledRound: (commits, account) =>
+        active.writeSettledRound(commits, account),
+      requestRuling: (request) =>
+        awaitRuling(active, {
+          ruling: request.document,
+          reports: request.reports,
+          fixerSide: request.fixerSide,
+          questions: request.questions,
+          panel: request.panel,
+        }),
+      // The glance decides in the runner; its sentence opens the watch's section
+      // of the log and terminal, whether or not a watch follows.
+      glance: async (input) => {
+        const decision = await runGlance(input)
+        await active.section(
+          `[glance] ${decision.due ? "due" : "not due"}: ${decision.text}`,
+        )
+        return decision
+      },
+    })
+    if (invocation.kind === "file-audit") {
+      const settings = options.settings ?? (await readSettings())
+      code = await fileAuditStage(context, invocation, runtime, {
+        terminal: options.terminal,
+        clock,
+        settings,
+        prepare: () => prepare(context.repoEduRoot, settings),
+        open: (run) => openOutput(run, invocation.verbose),
+        dependenciesFor,
+        onResult: (round) => {
+          result = round
+        },
+        now,
+        coin: options.coin,
+      })
+      return code
+    }
     if (invocation.kind === "split") {
       const settings = options.settings ?? (await readSettings())
       if (invocation.mode === "run-next") {
@@ -879,153 +1065,8 @@ export async function runCommand(
     runtime.signal?.throwIfAborted()
     const releases = await prepare(session.cwd, settings)
     runtime.signal?.throwIfAborted()
-    /**
-     * Each round records its own file pair, so a chained run opens one output
-     * per round and retires the previous one first. Updates and releases are
-     * read once; later rounds reuse them rather than asking the assistant again.
-     */
     const { verbose } = prepared
-    const open = (run: Run): RoundOutput => {
-      const previous = output
-      output = undefined
-      previous?.close()
-      runtime.signal?.throwIfAborted()
-      const active = new RoundOutput(run, { ...options, verbose, clock })
-      output = active
-      return active
-    }
-    /**
-     * Wait for the chat's answer to one ruling. The run listens before it
-     * prints the notice and shows the dialog, so the chat finds it as soon as
-     * the user acts on either. The dialog lives as long as the wait: ending
-     * the wait closes it, so no stale dialog outlives its ruling.
-     */
-    const awaitRuling = async (
-      active: RoundOutput,
-      request: Pick<
-        WaitingRuling,
-        "ruling" | "reports" | "fixerSide" | "questions" | "panel"
-      >,
-    ): Promise<RulingInput | null> => {
-      const ruling: WaitingRuling = {
-        target: active.target,
-        title: active.title,
-        ...request,
-      }
-      const seam = options.awaitAnswer
-      const answered: () => Promise<RulingInput | null> =
-        seam === undefined
-          ? await listenForRuling({
-              cacheRoot: resolveCacheRoot(runtime, options.cacheRoot),
-              ruling,
-              signal: runtime.signal,
-            }).then((wait) => () => wait.answer)
-          : () => seam(ruling)
-      // A later ruling of the same session replaces its file, so Git keeps
-      // each version before the user is asked.
-      const evidence = await commitEvidence(
-        context.evidenceRoot,
-        `${commandText}: before the ruling wait of ${active.title}`,
-      )
-      if (evidence.status === "failed")
-        await active.message(evidenceFailureText(evidence))
-      let answer: RulingInput | null = null
-      active.beginRuling(ruling)
-      const dialog = new AbortController()
-      const shown = options
-        .dialog?.(rulingDialogText(ruling), dialog.signal)
-        .then((failure) => {
-          if (failure !== null) active.dialogFailed(failure)
-        })
-      try {
-        answer = await answered()
-        return answer
-      } finally {
-        dialog.abort()
-        await shown
-        active.endRuling(answer)
-      }
-    }
-    // The commit stamps are the output's, because the output records which
-    // phases ran and a child reads them only when it starts.
-    const dependenciesFor = (
-      active: RoundOutput,
-      phaseContext: RoundContext,
-      chainDeferrals: RoundDependencies["chainDeferrals"] = async () => "none",
-    ): RoundDependencies => ({
-      watchEvidence: readWatchEvidence,
-      writeWatchDocument: async (file, document) => {
-        await writeFile(file, `${document}\n`, "utf8")
-        active.watchDocument(document)
-      },
-      writeWatchRecord,
-      checkFile: async (file) => {
-        if (!(await readFile(file, "utf8")).trim())
-          throw new Error(`Phase output is empty: ${file}`)
-      },
-      completeClean: async (input) => {
-        const stamps = active.commitStamps()
-        if (stamps === undefined) throw new Error("Missing audit model record")
-        const completion = await completeClean(input, stamps)
-        active.cleanCompletion(completion.message)
-        return completion
-      },
-      seriesEvidence: readSeriesEvidence,
-      chainDeferrals,
-      readHead: async (cwd) =>
-        (await execa("git", ["rev-parse", "HEAD"], { cwd })).stdout,
-      readSteps: async (plan) => readPlanSteps(await readFile(plan, "utf8")),
-      requireCommittedFile,
-      resolvePlan,
-      fileExists: async (file) => {
-        try {
-          await stat(file)
-          return true
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === "ENOENT") return false
-          throw error
-        }
-      },
-      archiveRoundData: (stem, tag, record) =>
-        archiveRoundData(context, stem, tag, record),
-      moveRoundFiles: (stem) =>
-        moveClosedRoundFiles(context.evidenceRoot, context.roundRoot, stem),
-      readRecords: async (cwd, before, repository) => {
-        const { stdout } = await execa(
-          "git",
-          ["rev-list", "--reverse", `${before}..HEAD`],
-          { cwd },
-        )
-        const shas = stdout.length === 0 ? [] : stdout.split("\n")
-        return Promise.all(
-          shas.map((sha) => readLandedRecord(cwd, sha, repository)),
-        )
-      },
-      readRecord: readLandedRecord,
-      ...assistantDependencies(
-        { ...runtime, cwd: phaseContext.cwd, commit: active.commitStamps },
-        active.phase,
-      ),
-      writeSettledRound: (commits, account) =>
-        active.writeSettledRound(commits, account),
-      requestRuling: (request) =>
-        awaitRuling(active, {
-          ruling: request.document,
-          reports: request.reports,
-          fixerSide: request.fixerSide,
-          questions: request.questions,
-          panel: request.panel,
-        }),
-      // The glance decides in the runner; its sentence opens the watch's section
-      // of the log and terminal, whether or not a watch follows.
-      glance: async (input) => {
-        const decision = await runGlance(input)
-        await active.section(
-          `[glance] ${decision.due ? "due" : "not due"}: ${decision.text}`,
-        )
-        return decision
-      },
-    })
+    const open = (run: Run): RoundOutput => openOutput(run, verbose)
 
     /**
      * One implementation stage: a worker per pending step, then the markers

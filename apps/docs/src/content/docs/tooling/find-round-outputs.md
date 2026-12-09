@@ -130,7 +130,9 @@ The shared record file `../plan-evidence/file-audits/records.json` sits beside t
 When a file's chain ends, the runner writes or replaces that file's record with its result (`sound`
 or `findings`), audited `head`, line count, fixed-finding count, landed fix commits and kept seeds
 (`name`, `scope`, `files`, `tier`, `rarity` and optional `harm`). A chain that stops midway writes
-no record so a later rerun continues it.
+no record so a later rerun continues it. In the evidence checkout, `file-audit print` reads only
+`../plan-evidence/file-audits/records.json`, and `file-audit print next` also checks for stopped
+chains; neither writes or commits anything.
 
 ## Commits
 

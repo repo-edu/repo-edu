@@ -169,6 +169,27 @@ export type Invocation =
       readonly selector: SplitSelector
       readonly count: number
     }
+  | {
+      readonly kind: "file-audit-print"
+      readonly mode: "summary"
+    }
+  | {
+      readonly kind: "file-audit-print"
+      readonly mode: "next"
+      readonly count: number
+      readonly area?: string
+    }
+  | ({
+      readonly kind: "file-audit"
+      readonly verbose?: boolean
+    } & (
+      | { readonly mode: "run"; readonly path: string }
+      | {
+          readonly mode: "run-next"
+          readonly count: number
+          readonly area?: string
+        }
+    ))
   | ({
       readonly kind: "split"
       readonly verbose?: boolean
@@ -446,7 +467,11 @@ function splitFormOperands(form: (typeof splitForms)[number]): string {
 
 /** Usage lines for one command. Commander prints the prefix before the first. */
 function usageLines(prefix: string, lines: readonly string[]): string {
-  return lines.join(`\n       ${prefix} `)
+  return lines
+    .map((line, index) =>
+      index === 0 ? line : line.length === 0 ? prefix : `${prefix} ${line}`,
+    )
+    .join("\n       ")
 }
 
 const splitUsage = usageLines(
@@ -556,6 +581,127 @@ Notes:
   always make fresh designs, even when saved designs for the file exist.
   Use split apply with a saved design's number to carry out one of them.`
 
+type FileAuditFormName = "run" | "print"
+
+/**
+ * The file-audit forms in help order. Each form's text appears in the
+ * `file-audit` overview and in its own subcommand's help.
+ */
+const fileAuditForms: readonly {
+  readonly name: FileAuditFormName
+  readonly operands: string
+  readonly text: string
+}[] = [
+  {
+    name: "run",
+    operands: "<source>",
+    text: `Run a chain of rounds on one source file, also when it has a record.
+The new record replaces the old one. A stopped chain continues where it
+left off. Applies findings that need no plan in Repo Edu and stores
+findings that need a plan as seeds.`,
+  },
+  {
+    name: "run",
+    operands: "next [n] [--area <area>]",
+    text: `Run a chain on up to n due source files one after another (default 1).
+By default, walk primary areas in turn, taking coordinators first and
+biggest first inside each area. --area zooms in on one primary area or
+cover area. A file whose chain stopped midway is taken first. Stops on a
+failed round, an unanswered ruling or running out of due files. Ends
+with a count of its results and the run time.`,
+  },
+  {
+    name: "print",
+    operands: "next [n] [--area <area>]",
+    text: `List the n due source files that file-audit run next would take
+(default 1), with each file's primary area, role and line count, or
+report that none are due. Starts no session and writes nothing.`,
+  },
+  {
+    name: "print",
+    operands: "",
+    text: `List every stored seed once with its tier, rarity, files, name and
+scope, followed by counts per primary area and a closing total of files
+read, sound files, findings fixed and seeds. Starts no session and
+writes nothing.`,
+  },
+]
+
+function fileAuditFormOperands(form: (typeof fileAuditForms)[number]): string {
+  return form.name === "run" ? `[options] ${form.operands}` : form.operands
+}
+
+function fileAuditUsageEntry(form: (typeof fileAuditForms)[number]): string {
+  const operands = fileAuditFormOperands(form)
+  return operands.length === 0 ? form.name : `${form.name} ${operands}`
+}
+
+const fileAuditUsage = usageLines(
+  "audit-round file-audit",
+  fileAuditForms.map(fileAuditUsageEntry),
+)
+
+function fileAuditFormsHelp(forms: typeof fileAuditForms): string {
+  const entries = forms.map((form) => {
+    const heading =
+      form.operands.length === 0
+        ? `  file-audit ${form.name}`
+        : `  file-audit ${form.name} ${form.operands}`
+    return `${heading}\n${form.text.replace(/^/gm, "    ")}`
+  })
+  return `\nForms:\n${entries.join("\n\n")}`
+}
+
+const fileAuditSourceText = `  <source> is a path relative to the Repo Edu root, inside a package under
+  apps/, packages/ or tools/. The source file must be committed at HEAD.`
+
+const fileAuditSourceHelp = `
+Source:
+${fileAuditSourceText}`
+
+const fileAuditOverviewPointer = `
+Run audit-round file-audit -h for due rules, records and saved files.`
+
+const fileAuditHelp = `${fileAuditFormsHelp(fileAuditForms)}
+
+Sources and due list:
+${fileAuditSourceText}
+
+  The due list reads the architecture check's source inventory and area
+  model, leaving out test files and files that only pass on other files'
+  exports. Inside an area, coordinators (files importing more files of
+  that area than import them, passing re-export-only files through) come
+  before other files, each group biggest first.
+
+  By default (width), each file has a fixed place in its primary area
+  among all eligible files, read or not, and unrecorded files sort by
+  place first and size second so every primary area gets a turn. With
+  --area <area> (depth), unrecorded files of that primary or cover area
+  sort in that area's order (taking the cover's files as the area). Files
+  whose chain stopped midway are taken first.
+
+Records and saved files:
+  Each source keeps its round files and <file-label>-rounds.json in
+  plan-evidence/file-audits/<source>/, never in active/. When a chain
+  ends, the runner writes its result (sound or findings), head, line
+  count, fixed-finding count, commits and seeds to
+  plan-evidence/file-audits/records.json.
+
+  Each fix commit in Repo Edu opens with <file-label>/file-audit. Sound
+  and seed-only rounds land no commit. Auditors and vetters come from
+  fileAudit in tools/audit-round/settings.json.
+
+Notes:
+  Run one file-audit run next call at a time: two calls at once take the
+  same files and repeat each other's work.`
+
+function areaOption(value: string): string {
+  const trimmed = value.trim()
+  if (trimmed.length === 0)
+    throw new InvalidArgumentError("Expected a primary or cover area ID.")
+  return trimmed
+}
+
 function withAuditorOptions(command: Command): Command {
   return command
     .addOption(
@@ -650,6 +796,7 @@ export function parseInvocation(
        audit-round implement [options] <stem> [scope]
        audit-round close [options] [stem]
        audit-round split ${splitUsage}
+       audit-round file-audit ${fileAuditUsage}
        audit-round plan`,
     )
     .configureOutput({
@@ -916,7 +1063,7 @@ Examples (from either checkout):
     )
     .argument(
       "[target]",
-      "the plan stem or commit label of the waiting run; defaults to the one run that waits",
+      "the plan stem, commit label or file-audit label of the waiting run; defaults to the one run that waits",
     )
     .action((target: string | undefined) => {
       invocation = { kind: "ruling", target }
@@ -928,7 +1075,7 @@ Examples (from either checkout):
     )
     .argument(
       "<target-and-file...>",
-      "an optional plan stem or commit label, then the answer file",
+      "an optional plan stem, commit label or file-audit label, then the answer file",
     )
     .action((parts: string[]) => {
       if (parts.length > 2)
@@ -1166,6 +1313,111 @@ Examples (from either checkout):
       const count = n === undefined ? 1 : positiveInteger(n, "file count")
       invocation = { kind: "split-print", selector, count }
     })
+  const fileAudit = command
+    .command("file-audit")
+    .description(
+      "Audit standing source files for serious faults, list due files or print seeds.",
+    )
+    .usage(fileAuditUsage)
+    .configureHelp({ ...command.configureHelp(), visibleCommands: () => [] })
+    .addHelpText("after", fileAuditHelp)
+  const fileAuditForm = (name: FileAuditFormName) => {
+    const forms = fileAuditForms.filter((form) => form.name === name)
+    const takesSource = forms.some((form) => form.operands.includes("<source>"))
+    return fileAudit
+      .command(name)
+      .usage(
+        usageLines(
+          `audit-round file-audit ${name}`,
+          forms.map(fileAuditFormOperands),
+        ),
+      )
+      .addHelpText(
+        "after",
+        [
+          fileAuditFormsHelp(forms),
+          ...(takesSource ? [fileAuditSourceHelp] : []),
+          fileAuditOverviewPointer,
+        ].join("\n"),
+      )
+  }
+  fileAuditForm("run")
+    .argument("<source>")
+    .argument("[n]")
+    .option(
+      "--area <area>",
+      "zoom in on one primary area or cover area (only with next)",
+      areaOption,
+    )
+    .option(...verbose)
+    .action(
+      (
+        source: string,
+        n: string | undefined,
+        flags: { area?: string; verbose?: boolean },
+      ) => {
+        if (source === "next") {
+          const count = n === undefined ? 1 : positiveInteger(n, "file count")
+          invocation = {
+            kind: "file-audit",
+            mode: "run-next",
+            count,
+            ...(flags.area === undefined ? {} : { area: flags.area }),
+            ...(flags.verbose ? { verbose: true } : {}),
+          }
+          return
+        }
+        if (n !== undefined)
+          throw new InvalidArgumentError(
+            "file-audit run takes one source path, or next with an optional count.",
+          )
+        if (flags.area !== undefined)
+          throw new InvalidArgumentError(
+            "--area applies only to file-audit run next.",
+          )
+        invocation = {
+          kind: "file-audit",
+          mode: "run",
+          path: source,
+          ...(flags.verbose ? { verbose: true } : {}),
+        }
+      },
+    )
+  fileAuditForm("print")
+    .argument("[selector]")
+    .argument("[n]")
+    .option(
+      "--area <area>",
+      "zoom in on one primary area or cover area (only with next)",
+      areaOption,
+    )
+    .action(
+      (
+        selector: string | undefined,
+        n: string | undefined,
+        flags: { area?: string },
+      ) => {
+        if (selector === undefined) {
+          if (flags.area !== undefined)
+            throw new InvalidArgumentError(
+              "--area applies only to file-audit print next.",
+            )
+          invocation = { kind: "file-audit-print", mode: "summary" }
+          return
+        }
+        if (selector !== "next")
+          throw new InvalidArgumentError(
+            "file-audit print takes no arguments for the summary, or next with an optional count.",
+          )
+        const count = n === undefined ? 1 : positiveInteger(n, "file count")
+        invocation = {
+          kind: "file-audit-print",
+          mode: "next",
+          count,
+          ...(flags.area === undefined ? {} : { area: flags.area }),
+        }
+      },
+    )
   command
     .command("plan")
     .description(
@@ -1236,9 +1488,11 @@ Examples (from either checkout):
       },
     )
   try {
-    // A bare command line and a bare split print their help and exit
-    // successfully.
-    const bare = argv.length === 0 || (argv.length === 1 && argv[0] === "split")
+    // A bare command line, a bare split and a bare file-audit print their help
+    // and exit successfully.
+    const bare =
+      argv.length === 0 ||
+      (argv.length === 1 && (argv[0] === "split" || argv[0] === "file-audit"))
     command.parse(bare ? [...argv, "--help"] : [...argv], { from: "user" })
   } catch (error) {
     // Commander reports its own refusals before its exit override throws a

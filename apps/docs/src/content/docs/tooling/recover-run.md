@@ -31,6 +31,9 @@ options. Two targets are spelled out instead:
    once `HEAD` has moved.
 2. A `round` typed without a target names the plan it chose, as `<stem>.md`, because another plan
    may hold the newest stem commit by the time you rerun.
+3. A `file-audit run` names its source file as `pnpm audit-round file-audit run <source>` (even
+   when started from `file-audit run next`). Rerunning `file-audit run next` also takes a stopped
+   chain first and continues it.
 
 The rerun continues the round when the runner saved the audit result and its report still exists.
 The round keeps its number and adds to its transcript and log. A report phase runs in a new session
