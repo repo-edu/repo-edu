@@ -389,6 +389,7 @@ test("a try chain fixes a tier B finding in its copy using fileAudit lists and t
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
       settings: f.settings,
@@ -402,6 +403,13 @@ test("a try chain fixes a tier B finding in its copy using fileAudit lists and t
   assert.equal(series.label, label)
   assert.equal(series.rounds, 2)
   assert.deepEqual(series.commits, [fixSha])
+  assert.deepEqual(series.findingsByRound, [
+    { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
+    { round: 2, kept: { A: 0, B: 0, C: 0, D: 0 } },
+  ])
+  assert.deepEqual(series.lines, { source: 1, test: 0 })
+  assert.equal(typeof series.milliseconds, "number")
+  assert.ok(series.milliseconds >= 0)
 
   // Routing: fileAudit auditors & vetters, chain's own coder as fixer, copy cwd.
   assert.equal(seen.audits.length, 2)
@@ -563,6 +571,7 @@ test("a C-tier contest in a try chain uses implementationAudit.ruler", async (t)
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
       settings: f.settings,
@@ -581,6 +590,10 @@ test("a C-tier contest in a try chain uses implementationAudit.ruler", async (t)
   assert.equal(series.ending, "complete")
   assert.equal(series.rounds, 1)
   assert.equal(series.commits.length, 1)
+  assert.deepEqual(series.findingsByRound, [
+    { round: 1, kept: { A: 0, B: 0, C: 1, D: 0 } },
+  ])
+  assert.deepEqual(series.lines, { source: 1, test: 0 })
 })
 
 test("rerunning a stopped try chain continues its stopped round on the kept audit report without re-auditing", async (t) => {
@@ -701,6 +714,7 @@ test("rerunning a stopped try chain continues its stopped round on the kept audi
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
       settings: f.settings,
@@ -712,6 +726,8 @@ test("rerunning a stopped try chain continues its stopped round on the kept audi
   assert.equal(first.label, label)
   assert.equal(first.rounds, 0)
   assert.deepEqual(first.commits, [])
+  assert.deepEqual(first.findingsByRound, [])
+  assert.deepEqual(first.lines, { source: 1, test: 0 })
   assert.match(first.reason ?? "", /Fix worker lost connection/)
   assert.equal(auditCalls, 1)
   assert.equal(vetCalls, 1)
@@ -722,6 +738,7 @@ test("rerunning a stopped try chain continues its stopped round on the kept audi
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
       settings: f.settings,
@@ -733,6 +750,11 @@ test("rerunning a stopped try chain continues its stopped round on the kept audi
   assert.equal(second.ending, "complete")
   assert.equal(second.rounds, 2)
   assert.deepEqual(second.commits, [fixSha])
+  assert.deepEqual(second.findingsByRound, [
+    { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
+    { round: 2, kept: { A: 0, B: 0, C: 0, D: 0 } },
+  ])
+  assert.deepEqual(second.lines, { source: 1, test: 0 })
   // Round 1 audit and vet were reused; only Round 2 audited again.
   assert.equal(auditCalls, 2)
   assert.equal(vetCalls, 1)
@@ -849,6 +871,7 @@ test("a try chain ends with ending limit when maximumAutomaticRounds is reached"
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
       settings: cappedSettings,
@@ -861,5 +884,8 @@ test("a try chain ends with ending limit when maximumAutomaticRounds is reached"
   assert.equal(series.ending, "limit")
   assert.equal(series.rounds, 1)
   assert.deepEqual(series.commits, [fixSha])
+  assert.deepEqual(series.findingsByRound, [
+    { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
+  ])
   assert.match(series.reason ?? "", /maximum of 1 round/)
 })

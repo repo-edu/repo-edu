@@ -266,6 +266,7 @@ export function controlledRound(
       input.phase === "implement" ||
       input.phase === "design" ||
       input.phase === "pick" ||
+      input.phase === "try-report" ||
       results[input.phase].status !== "finished"
     )
       return

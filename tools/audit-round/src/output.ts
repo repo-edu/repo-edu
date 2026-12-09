@@ -803,6 +803,7 @@ export class RoundOutput<R extends Run = Run> {
           phase === "implement" ||
           phase === "design" ||
           phase === "pick" ||
+          phase === "try-report" ||
           ran.spent === null
         )
           return []

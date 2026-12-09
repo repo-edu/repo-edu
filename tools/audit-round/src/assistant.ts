@@ -49,6 +49,7 @@ const fiveMinuteCachePhases: ReadonlySet<Phase> = new Set([
   "rebut",
   "rule",
   "watch",
+  "try-report",
 ])
 
 function decoder(assistant: Assistant) {

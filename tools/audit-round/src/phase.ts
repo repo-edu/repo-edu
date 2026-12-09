@@ -14,6 +14,10 @@ import type {
   RulingWinner,
 } from "./round-data-findings.js"
 import type { RulerReading } from "./ruler-report.js"
+import type {
+  SeedTryReportBuildInput,
+  SeedTryReportResult,
+} from "./seed-try-report.js"
 import type { Effort } from "./selection.js"
 import type {
   DesignResult,
@@ -24,8 +28,9 @@ import type { Repository } from "./subject.js"
 import type { RoundContext } from "./target.js"
 
 /**
- * The phases an assistant session can run. `implement`, `close` and a file
- * split's design and pick run outside audit rounds.
+ * The phases an assistant session can run. `implement`, `close`, a file
+ * split's design and pick, and a seed try's report session run outside audit
+ * rounds.
  */
 export type Phase =
   | "pick"
@@ -38,11 +43,15 @@ export type Phase =
   | "implement"
   | "watch"
   | "close"
+  | "try-report"
 
-export type RoundPhase = Exclude<Phase, "implement" | "design" | "pick">
+export type RoundPhase = Exclude<
+  Phase,
+  "implement" | "design" | "pick" | "try-report"
+>
 
-/** Each phase's skill name, which names its workflow folder. */
-export const phaseSkills: Record<Phase, string> = {
+/** Each skill-backed phase's skill name, which names its workflow folder. */
+export const phaseSkills: Record<Exclude<Phase, "try-report">, string> = {
   design: "design",
   pick: "pick",
   audit: "audit",
@@ -58,9 +67,11 @@ export const phaseSkills: Record<Phase, string> = {
 /**
  * A round phase's workflow follows the round's kind, so it lives in the
  * working checkout. A file round's audit loads the file-audit workflow in
- * Repo Edu, and a seed build loads the seed-build workflow in Repo Edu's
- * implement skill. The watch, implementation, design and pick use Repo Edu's
- * workflows. Loop-close uses the plan checkout's workflow.
+ * Repo Edu, a seed build loads the seed-build workflow in Repo Edu's
+ * implement skill and a seed-try report loads its reference file in the
+ * runner's references folder outside `.agents/skills/`. The watch,
+ * implementation, design and pick use Repo Edu's workflows. Loop-close uses
+ * the plan checkout's workflow.
  */
 export function phaseWorkflow(
   input: Pick<RoundContext, "cwd" | "repoEduRoot" | "planRoot"> & {
@@ -69,6 +80,11 @@ export function phaseWorkflow(
     seedBuild?: boolean
   },
 ): string {
+  if (input.phase === "try-report")
+    return join(
+      input.repoEduRoot,
+      "tools/audit-round/references/seed-try-report.md",
+    )
   if (input.phase === "audit" && input.reportScope?.fileAudit === true)
     return join(
       input.repoEduRoot,
@@ -304,12 +320,24 @@ type PhaseArguments = {
         ]
     readonly sessionId: null
   }
+  "try-report": {
+    /** The full seed brief handed to the report session. */
+    readonly seed: string
+    /** Absolute paths of every build's sibling worktree copy for read-only inspection. */
+    readonly extraDirectories: readonly string[]
+    readonly arguments: readonly [
+      seedName: string,
+      startCommit: string,
+      builds: readonly SeedTryReportBuildInput[],
+    ]
+    readonly sessionId: null
+  }
 }
 
 type PhaseInputs = {
   [K in Phase]: PhaseArguments[K] &
     PhaseRun &
-    (K extends "design" | "pick"
+    (K extends "design" | "pick" | "try-report"
       ? Omit<RoundContext, "roundKind">
       : RoundContext) & {
       readonly phase: K
@@ -393,6 +421,7 @@ type PhaseControlResults = {
   implement: ImplementResult
   watch: ReportResult
   close: ReportResult
+  "try-report": ReportResult
 }
 
 /** The phase outcome before the runner admits any returned document. */
@@ -411,6 +440,7 @@ type PhaseResults = {
   implement: ImplementResult
   watch: WatchResult
   close: ReportResult
+  "try-report": ReportResult & { readonly report: SeedTryReportResult }
 }
 
 /** Internal results, admitted only after the complete invocation has settled. */

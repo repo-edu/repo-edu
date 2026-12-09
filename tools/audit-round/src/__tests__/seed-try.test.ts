@@ -17,15 +17,21 @@ import { executionContext } from "../context.js"
 import { writeFileAuditRecord } from "../file-audit-records.js"
 import { fileAuditFolder, fileAuditLabel } from "../file-target.js"
 import type { PhaseResult, SeedBuildInput } from "../phase.js"
-import { roundDataFilename, writeRoundData } from "../round-data-files.js"
+import {
+  readSeriesRoundData,
+  roundDataFilename,
+  writeRoundData,
+} from "../round-data-files.js"
 import { phaseFilename } from "../round-paths.js"
 import {
   type CopyMode,
   ensureWorktreeCopy,
   isCleanWorktree,
   type RunChainRequest,
+  type RunReportRequest,
   removeWorktreeCopy,
   runSeedTry,
+  type SeedTryReportRunResult,
   verifySeedBuildCommit,
 } from "../seed-try.js"
 import {
@@ -34,11 +40,84 @@ import {
   type SeedTrySeries,
   seedTryCopyPath,
   seedTryFolder,
+  seedTryReportPath,
   writeSeedTryRecord,
 } from "../seed-try-records.js"
+import {
+  countDiffLines,
+  type SeedTryReportBuildInput,
+  type SeedTryReportResult,
+} from "../seed-try-report.js"
 import type { RoundSettings } from "../settings.js"
 import { releases, testSettings } from "./configured-runner.js"
 import { evidenceRepository, writePhaseInstructions } from "./helpers.js"
+
+function fakeReportResult(
+  builds: readonly SeedTryReportBuildInput[],
+): SeedTryReportResult {
+  return {
+    parts: [
+      {
+        description: "A refused team is reported as failed",
+        builds: Object.fromEntries(
+          builds.map((build) => [
+            String(build.build),
+            {
+              afterBuild: "fixed" as const,
+              atEnd: "fixed" as const,
+              basis: "read" as const,
+              note: "",
+            },
+          ]),
+        ),
+      },
+    ],
+    builds: Object.fromEntries(
+      builds.map((build) => [
+        String(build.build),
+        {
+          seedSteps: {
+            wrongResultGone: true,
+            basis: "read" as const,
+            trace: `Checked build ${build.build} at ${build.endCommit.slice(0, 6)}.`,
+          },
+          seriousFindings: Object.fromEntries(
+            build.keptFindings
+              .filter((finding) => finding.tier === "A" || finding.tier === "B")
+              .map((finding) => [
+                finding.id,
+                {
+                  origin: "left-open" as const,
+                  basis: "read" as const,
+                  explanation: "Left open by the initial build.",
+                },
+              ]),
+          ),
+          productChoices: [],
+          beyondScope: [],
+          testCases: [],
+          untestedFixedParts: [1],
+        },
+      ]),
+    ),
+  }
+}
+
+function fakeReportRun(
+  request: RunReportRequest,
+): Promise<SeedTryReportRunResult> {
+  return Promise.resolve({
+    status: "finished",
+    report: fakeReportResult(request.builds),
+    writer: {
+      assistant: "claude",
+      model: "claude-opus-5-5",
+      effort: "high",
+      tag: "abh",
+    },
+    milliseconds: 12_000,
+  })
+}
 
 const seedSource = "packages/application/src/create-handler.ts"
 const seedName = "create-result"
@@ -290,6 +369,7 @@ test("two coders build and run their chains concurrently in sibling worktrees fr
   })
   const receivedInputs: SeedBuildInput[] = []
   const receivedChains: RunChainRequest[] = []
+  const receivedReports: RunReportRequest[] = []
   let clockMs = Date.parse("2026-12-09T10:00:00.000Z")
 
   const result = await runSeedTry(
@@ -323,6 +403,11 @@ test("two coders build and run their chains concurrently in sibling worktrees fr
       resolveCopyContext: executionContext,
       verifyCommit: verifySeedBuildCommit,
       isCleanWorktree,
+      countDiffLines,
+      readChainRounds: (tryFolder, label) =>
+        readSeriesRoundData({ roundRoot: tryFolder }, label),
+      writeReportFile: (reportPath, markdown) =>
+        writeFile(reportPath, `${markdown}\n`, "utf8"),
       checkFile: async (file) => {
         if (!(await readFile(file, "utf8")).trim())
           throw new Error(`Empty: ${file}`)
@@ -367,9 +452,16 @@ test("two coders build and run their chains concurrently in sibling worktrees fr
           ending: "complete",
           commits: [],
           rounds: 1,
+          findingsByRound: [{ round: 1, kept: { A: 0, B: 0, C: 0, D: 0 } }],
+          lines: request.chain.build.lines ?? { source: 0, test: 0 },
+          milliseconds: 4_000,
           reason:
             "Rule 2: every listed auditor has a current read; the series stops.",
         }
+      },
+      runReport: async (request) => {
+        receivedReports.push(request)
+        return fakeReportRun(request)
       },
     },
   )
@@ -381,6 +473,14 @@ test("two coders build and run their chains concurrently in sibling worktrees fr
   assert.equal(peakChainConcurrency, 2)
   assert.equal(installed.length, 2)
   assert.equal(receivedChains.length, 2)
+  assert.equal(receivedReports.length, 1)
+  assert.equal(receivedReports[0].builds.length, 2)
+  assert.ok(result.reportMarkdown?.includes("# Seed try report: create-result"))
+  const writtenReport = await readFile(
+    seedTryReportPath(seedTryFolder(f.evidenceRoot, seedName)),
+    "utf8",
+  )
+  assert.ok(writtenReport.includes("# Seed try report: create-result"))
 
   // Both copies sit directly beside repo-edu in the parent folder and resolved via executionContext.
   for (const chain of result.record.chains) {
@@ -389,9 +489,11 @@ test("two coders build and run their chains concurrently in sibling worktrees fr
     assert.ok((await stat(join(copyPath, ".git"))).isFile())
     assert.equal(chain.build.status, "built")
     assert.ok(chain.build.commit)
+    assert.deepEqual(chain.build.lines, { source: 1, test: 0 })
     assert.equal(chain.series.status, "finished")
     assert.equal(chain.series.ending, "complete")
     assert.equal(chain.series.label, `commit-${chain.build.commit.slice(0, 6)}`)
+    assert.ok(chain.report)
     assert.notEqual(chain.build.commit, f.startCommit)
     assert.equal(await git(copyPath, ["rev-parse", "HEAD^"]), f.startCommit)
     const workerInput = receivedInputs.find(
@@ -460,6 +562,11 @@ test("a build waiting for a ruling does not block the sibling coder or its chain
       resolveCopyContext: executionContext,
       verifyCommit: verifySeedBuildCommit,
       isCleanWorktree,
+      countDiffLines,
+      readChainRounds: (tryFolder, label) =>
+        readSeriesRoundData({ roundRoot: tryFolder }, label),
+      writeReportFile: (reportPath, markdown) =>
+        writeFile(reportPath, `${markdown}\n`, "utf8"),
       checkFile: async (file) => {
         if (!(await readFile(file, "utf8")).trim())
           throw new Error(`Empty: ${file}`)
@@ -528,9 +635,13 @@ test("a build waiting for a ruling does not block the sibling coder or its chain
           ending: "complete",
           commits: [],
           rounds: 1,
+          findingsByRound: [{ round: 1, kept: { A: 0, B: 0, C: 0, D: 0 } }],
+          lines: chain.build.lines ?? { source: 0, test: 0 },
+          milliseconds: 2_000,
           reason: "Rule 2: stop.",
         }
       },
+      runReport: fakeReportRun,
     },
   )
 
@@ -565,8 +676,10 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
   const copyModes: CopyMode[] = []
   const runCalls: SeedBuildInput[] = []
   const chainCalls: number[] = []
+  let reportCalls = 0
   let failCoder2Build = true
   let failCoder2Chain = true
+  let failReportOnce = true
 
   const makeDeps = () => ({
     readHead: (cwd: string) => git(cwd, ["rev-parse", "HEAD"]),
@@ -591,6 +704,11 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
     resolveCopyContext: executionContext,
     verifyCommit: verifySeedBuildCommit,
     isCleanWorktree,
+    countDiffLines,
+    readChainRounds: (tryFolder: string, label: string) =>
+      readSeriesRoundData({ roundRoot: tryFolder }, label),
+    writeReportFile: (reportPath: string, markdown: string) =>
+      writeFile(reportPath, `${markdown}\n`, "utf8"),
     checkFile: async () => {},
     message: async () => {},
     openBuild: async ({
@@ -654,6 +772,9 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
           ending: null,
           commits: [],
           rounds: 0,
+          findingsByRound: [],
+          lines: chain.build.lines ?? { source: 0, test: 0 },
+          milliseconds: 1_000,
           reason: "Chain round 1 failed in fix.",
         }
       }
@@ -663,8 +784,25 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
         ending: "complete",
         commits: [],
         rounds: 1,
+        findingsByRound: [{ round: 1, kept: { A: 0, B: 0, C: 0, D: 0 } }],
+        lines: chain.build.lines ?? { source: 0, test: 0 },
+        milliseconds: 3_000,
         reason: "Rule 2: stop.",
       }
+    },
+    runReport: async (
+      request: RunReportRequest,
+    ): Promise<SeedTryReportRunResult> => {
+      reportCalls += 1
+      if (failReportOnce) {
+        failReportOnce = false
+        return {
+          status: "failed",
+          reason: "Transient report stream drop.",
+          sessionId: "report-fail-1",
+        }
+      }
+      return fakeReportRun(request)
     },
   })
 
@@ -713,7 +851,7 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
   assert.equal(second.record.chains[1].series.status, "failed")
   assert.deepEqual(chainCalls, [1, 2])
 
-  // Run 3: Coder 2 skips build (requires existing copy) and continues only its stopped chain.
+  // Run 3: Coder 2 skips build and finishes its chain, then the report session fails.
   const third = await runSeedTry(
     {
       context: f.context,
@@ -724,19 +862,43 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
     },
     makeDeps(),
   )
-  assert.equal(third.status, "finished")
-  assert.equal(third.outcome, "finished")
+  assert.equal(third.status, "stopped")
+  assert.equal(third.outcome, "failed")
   assert.equal(third.continuing, true)
+  assert.equal(third.reportReason, "Transient report stream drop.")
+  assert.equal(third.record.report, null)
   assert.equal(installed.length, 2)
   assert.equal(runCalls.length, 3) // No build ran on Run 3.
   assert.equal(copyModes.at(-1), "require")
   assert.deepEqual(chainCalls, [1, 2, 2])
+  assert.equal(reportCalls, 1)
+
+  // Run 4: All chains are already finished, so rerun retries ONLY the report session.
+  const resumedReport = await runSeedTry(
+    {
+      context: f.context,
+      seedName,
+      settings: testSettings,
+      releases,
+      now: () => Date.parse("2026-12-09T10:08:00.000Z"),
+    },
+    makeDeps(),
+  )
+  assert.equal(resumedReport.status, "finished")
+  assert.equal(resumedReport.outcome, "finished")
+  assert.equal(resumedReport.continuing, true)
+  assert.equal(installed.length, 2)
+  assert.equal(runCalls.length, 3)
+  assert.deepEqual(chainCalls, [1, 2, 2])
+  assert.equal(reportCalls, 2)
+  assert.ok(resumedReport.record.report)
+  assert.ok(resumedReport.reportMarkdown?.includes("# Seed try report"))
   assert.equal(
-    third.record.chains[0].build.commit,
+    resumedReport.record.chains[0].build.commit,
     first.record.chains[0].build.commit,
   )
   assert.equal(
-    third.record.chains[1].build.commit,
+    resumedReport.record.chains[1].build.commit,
     second.record.chains[1].build.commit,
   )
 

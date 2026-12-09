@@ -19,6 +19,8 @@ import {
   seedTryBuildOutputBase,
   seedTryCopyPath,
   seedTryFolder,
+  seedTryReportLogPath,
+  seedTryReportPath,
 } from "../seed-try-records.js"
 import type { RoundSettings } from "../settings.js"
 import { runCommand, testSettings } from "./configured-runner.js"
@@ -37,6 +39,74 @@ import {
 
 const seedSource = "packages/application/src/create-handler.ts"
 const seedName = "create-result"
+
+function tryReportFixture(
+  buildNumbers: readonly number[],
+  seriousByBuild: Record<number, readonly string[]> = {},
+) {
+  return {
+    status: "finished",
+    reason: null,
+    result: {
+      parts: [
+        {
+          description: "A refused team is reported as failed",
+          builds: Object.fromEntries(
+            buildNumbers.map((number) => [
+              String(number),
+              {
+                afterBuild: "fixed",
+                atEnd: "fixed",
+                basis: "read",
+                note: "",
+              },
+            ]),
+          ),
+        },
+      ],
+      builds: Object.fromEntries(
+        buildNumbers.map((number) => [
+          String(number),
+          {
+            seedSteps: {
+              wrongResultGone: true,
+              basis: "read",
+              trace: `Traced seed steps for build ${number}.`,
+            },
+            seriousFindings: Object.fromEntries(
+              (seriousByBuild[number] ?? []).map((id) => [
+                id,
+                {
+                  origin: "left-open",
+                  basis: "read",
+                  explanation: "Left open in the build and fixed in round 1.",
+                },
+              ]),
+            ),
+            productChoices: [
+              {
+                choice: `Banner wording in build ${number}`,
+                basis: "read",
+                location: seedSource,
+              },
+            ],
+            beyondScope: [],
+            testCases: [
+              {
+                file: "packages/application/src/__tests__/create.test.ts",
+                name: `reports failure in build ${number}`,
+                kind: "behaviour",
+                basis: "ran",
+                note: "",
+              },
+            ],
+            untestedFixedParts: [],
+          },
+        ]),
+      ),
+    },
+  }
+}
 
 async function commitAll(cwd: string, subject: string): Promise<string> {
   await execa("git", ["add", "--all"], { cwd })
@@ -191,6 +261,17 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
           },
         },
       },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1, 2]),
+              "report-session-1",
+            ),
+          },
+        },
+      },
     },
   })
 
@@ -229,9 +310,46 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
     record.chains[1].series.label,
     `commit-${record.chains[1].build.commit.slice(0, 6)}`,
   )
+  assert.ok(record.report)
+  assert.equal(record.report.file, "report.md")
+  assert.equal(record.report.assistant, "claude")
+  assert.equal(record.report.parts.length, 1)
+  assert.ok(record.chains[0].report)
+  assert.ok(record.chains[1].report)
+
+  // Report session ran once on fileAudit.auditors[0], with both worktree copies in --add-dir.
+  const allPrompts = await f.prompts()
+  const reportPrompts = allPrompts.filter((call) =>
+    call.prompt.startsWith("Run the try-report phase"),
+  )
+  assert.equal(reportPrompts.length, 1)
+  assert.equal(reportPrompts[0].assistant, "claude")
+  assert.ok(reportPrompts[0].prompt.includes("seed-try-report.md"))
+  assert.ok(
+    reportPrompts[0].prompt.includes("Seed (as given):\nName: create-result"),
+  )
+  const copy1 = await realpath(
+    seedTryCopyPath(f.repoRoot, record.chains[0].copy),
+  )
+  const copy2 = await realpath(
+    seedTryCopyPath(f.repoRoot, record.chains[1].copy),
+  )
+  assert.ok(reportPrompts[0].args.includes(copy1))
+  assert.ok(reportPrompts[0].args.includes(copy2))
+
+  // Report file and log live beside try.json and the report was printed to the terminal.
+  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+  const reportMarkdown = await readFile(seedTryReportPath(tryDir), "utf8")
+  assert.ok(reportMarkdown.includes("# Seed try report: create-result"))
+  assert.ok(reportMarkdown.includes("## Builds"))
+  assert.ok(reportMarkdown.includes("## Parts of the fault"))
+  assert.ok((await stat(seedTryReportLogPath(tryDir))).isFile())
+  assert.ok(
+    f.visible.some((text) => text.includes("# Seed try report: create-result")),
+  )
 
   // Prompts ran inside each coder's sibling worktree copy with the seed-build workflow.
-  const prompts = (await f.prompts()).filter((call) =>
+  const prompts = allPrompts.filter((call) =>
     call.prompt.startsWith(
       "Run the implement phase, one unattended seed-build worker",
     ),
@@ -239,9 +357,6 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
   assert.equal(prompts.length, 3)
   const geminiPrompt = prompts.find((call) => call.assistant === "gemini")
   assert.ok(geminiPrompt)
-  const copy1 = await realpath(
-    seedTryCopyPath(f.repoRoot, record.chains[0].copy),
-  )
   assert.ok(geminiPrompt.prompt.includes(`Working directory: ${copy1}`))
   assert.ok(geminiPrompt.prompt.includes("seed-build.md"))
   assert.ok(
@@ -256,7 +371,6 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
       "Name each failed team in the summary banner.",
     ),
   )
-  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
   const transcript2 = await readFile(
     `${seedTryBuildOutputBase(tryDir, 2)}.md`,
     "utf8",
@@ -329,6 +443,17 @@ test("file-audit build stops on a failed build and continues only the failed ses
                 stream: claudeRecovered,
               },
             ],
+          },
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1, 2]),
+              "report-session-2",
+            ),
           },
         },
       },
@@ -465,6 +590,17 @@ test("file-audit build runs a commit series that fixes a B finding with fileAudi
           },
         },
       },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1], { 1: ["r1-f1"] }),
+              "report-session-3",
+            ),
+          },
+        },
+      },
     },
   })
 
@@ -493,6 +629,13 @@ test("file-audit build runs a commit series that fixes a B finding with fileAudi
   assert.equal(chain.series.label, label)
   assert.equal(chain.series.rounds, 2)
   assert.equal(chain.series.commits.length, 1)
+  assert.deepEqual(chain.series.findingsByRound, [
+    { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
+    { round: 2, kept: { A: 0, B: 0, C: 0, D: 0 } },
+  ])
+  assert.equal(chain.report?.seriousFindings.length, 1)
+  assert.equal(chain.report?.seriousFindings[0]?.id, "r1-f1")
+  assert.equal(chain.report?.seriousFindings[0]?.origin, "left-open")
   const [fixSha] = chain.series.commits
 
   // Verify audit and vet used fileAudit (claude), fix used the chain's coder (gemini), all inside the copy.
@@ -655,6 +798,32 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
           },
         },
       },
+      "try-report": {
+        assistants: {
+          claude: {
+            turns: [
+              {
+                stream: await phaseStream(
+                  "claude",
+                  {
+                    status: "failed",
+                    reason: "Report session interrupted.",
+                    result: null,
+                  },
+                  "report-fail-4",
+                ),
+              },
+              {
+                stream: await phaseStream(
+                  "claude",
+                  tryReportFixture([1], { 1: ["r1-f1"] }),
+                  "report-ok-4",
+                ),
+              },
+            ],
+          },
+        },
+      },
     },
   })
 
@@ -687,7 +856,25 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
   )
   assert.equal(installed.length, 1)
 
-  // Run 2: skips build, continues round 1 without re-auditing or re-vetting, then finishes clean round 2.
+  // Run 2: skips build, continues round 1, finishes clean round 2, then report session fails once.
+  assert.equal(
+    await runBuild([seedName], {
+      settings: singleCoderSettings,
+      now: advancingNow,
+    }),
+    1,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  assert.equal(installed.length, 1)
+  const reportStopped = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(reportStopped?.status, "stopped")
+  assert.equal(reportStopped?.chains[0].series.status, "finished")
+  assert.equal(reportStopped?.report, null)
+  assert.ok(
+    f.visible.join("\n").includes("Report failed: Report session interrupted."),
+  )
+
+  // Run 3: retries ONLY the report session without rerunning builds or rounds.
   assert.equal(
     await runBuild([seedName], {
       settings: singleCoderSettings,
@@ -700,6 +887,7 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
 
   const finished = await readSeedTryRecord(f.evidenceRoot, seedName)
   assert.equal(finished?.status, "finished")
+  assert.ok(finished?.report)
   assert.equal(
     finished?.chains[0].build.commit,
     stopped?.chains[0].build.commit,
@@ -722,8 +910,12 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
   const fixes = allPrompts.filter((call) =>
     call.prompt.startsWith("Run the fix phase "),
   )
+  const reports = allPrompts.filter((call) =>
+    call.prompt.startsWith("Run the try-report phase"),
+  )
   assert.equal(builds.length, 1)
   assert.equal(audits.length, 2) // Round 1 in Run 1 + Round 2 in Run 2 (no duplicate Round 1 audit).
   assert.equal(vets.length, 1) // Round 1 vet reused on rerun.
   assert.equal(fixes.length, 2) // Round 1 failed fix + Round 1 continued fix.
+  assert.equal(reports.length, 2) // Failed report in Run 2 + retried report in Run 3.
 })

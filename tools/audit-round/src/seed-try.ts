@@ -6,15 +6,27 @@ import { errorMessage, type ModelReleases } from "./feedback.js"
 import { implementationIdentity } from "./implement-output.js"
 import type { PhaseResult, SeedBuildInput } from "./phase.js"
 import { implementationPhase } from "./phase-runs.js"
+import type { CommitRoundData } from "./round-data.js"
 import {
   type SeedTryChain,
+  type SeedTryLineCounts,
   type SeedTryRecord,
+  type SeedTryReportMeta,
   type SeedTrySeed,
   type SeedTrySeries,
   seedTryCopyName,
   seedTryCopyPath,
   seedTryFolder,
+  seedTryReportPath,
 } from "./seed-try-records.js"
+import {
+  applySeedTryReport,
+  formatSeedTryReport,
+  keptFindingsForReport,
+  type SeedTryReportBuildInput,
+  type SeedTryReportResult,
+  type SeedTryReportWriter,
+} from "./seed-try-report.js"
 import type { Assistant } from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 import { parseSubject, SubjectError } from "./subject.js"
@@ -194,12 +206,33 @@ export type OpenBuildRequest = {
 
 export type RunChainRequest = {
   readonly seed: SeedTrySeed
+  readonly startCommit: string
   readonly chain: SeedTryChain
   readonly total: number
   readonly tryFolder: string
   readonly copyContext: ExecutionContext
   readonly onProgress: (series: SeedTrySeries) => Promise<void>
 }
+
+export type RunReportRequest = {
+  readonly seed: SeedTrySeed
+  readonly startCommit: string
+  readonly tryFolder: string
+  readonly builds: readonly SeedTryReportBuildInput[]
+}
+
+export type SeedTryReportRunResult =
+  | {
+      readonly status: "finished"
+      readonly report: SeedTryReportResult
+      readonly writer: SeedTryReportWriter
+      readonly milliseconds: number
+    }
+  | {
+      readonly status: "failed"
+      readonly reason: string
+      readonly sessionId: string | null
+    }
 
 export type SeedTryDependencies = {
   readonly readHead: (cwd: string) => Promise<string>
@@ -229,9 +262,25 @@ export type SeedTryDependencies = {
     startCommit: string,
   ) => Promise<BuildCommitVerification>
   readonly isCleanWorktree: (copyPath: string) => Promise<boolean>
+  readonly countDiffLines: (
+    copyPath: string,
+    fromCommit: string,
+    toCommit: string,
+  ) => Promise<SeedTryLineCounts>
+  readonly readChainRounds: (
+    tryFolder: string,
+    label: string,
+  ) => Promise<readonly CommitRoundData[]>
   readonly checkFile: (file: string) => Promise<void>
   readonly openBuild: (request: OpenBuildRequest) => Promise<BuildSessionHandle>
   readonly runChain: (request: RunChainRequest) => Promise<SeedTrySeries>
+  readonly runReport: (
+    request: RunReportRequest,
+  ) => Promise<SeedTryReportRunResult>
+  readonly writeReportFile: (
+    reportPath: string,
+    markdown: string,
+  ) => Promise<void>
   readonly message: (text: string) => Promise<void>
 }
 
@@ -249,6 +298,37 @@ export type SeedTryResult = {
   readonly outcome: "finished" | "failed" | "awaiting-ruling" | "interrupted"
   readonly continuing: boolean
   readonly record: SeedTryRecord
+  /** Rendered Markdown try report when finished, or null when stopped before reporting. */
+  readonly reportMarkdown: string | null
+  /** Report session failure reason when all chains finished but the report failed. */
+  readonly reportReason: string | null
+}
+
+function cloneChain(chain: SeedTryChain): SeedTryChain {
+  return {
+    ...chain,
+    build: {
+      ...chain.build,
+      lines: chain.build.lines === null ? null : { ...chain.build.lines },
+    },
+    series: {
+      ...chain.series,
+      commits: [...chain.series.commits],
+      findingsByRound: chain.series.findingsByRound.map((entry) => ({
+        round: entry.round,
+        kept: { ...entry.kept },
+      })),
+      lines: chain.series.lines === null ? null : { ...chain.series.lines },
+    },
+  }
+}
+
+function isInterruptedSignal(signal: AbortSignal | undefined): boolean {
+  return (
+    signal?.aborted === true &&
+    signal.reason instanceof Error &&
+    signal.reason.message === "Interrupted"
+  )
 }
 
 /**
@@ -271,23 +351,22 @@ export async function runSeedTry(
   let startCommit: string
   let started: string
   let chains: SeedTryChain[]
+  let reportMeta: SeedTryReportMeta | null = null
 
   if (continuing) {
     seed = existing.seed
     startCommit = existing.startCommit
     started = existing.started
-    chains = existing.chains.map((chain) => ({
-      ...chain,
-      build: { ...chain.build },
-      series: { ...chain.series, commits: [...chain.series.commits] },
-    }))
+    chains = existing.chains.map(cloneChain)
     const finishedCount = chains.filter(
       (chain) =>
         chain.build.status === "built" && chain.series.status === "finished",
     ).length
     const pendingCount = chains.length - finishedCount
     await dependencies.message(
-      `Continuing try of ${seed.name} at ${startCommit.slice(0, 6)}: ${finishedCount} of ${chains.length} chains finished, ${pendingCount} remaining.`,
+      pendingCount === 0
+        ? `Continuing try of ${seed.name} at ${startCommit.slice(0, 6)}: all ${chains.length} chains finished, running report session.`
+        : `Continuing try of ${seed.name} at ${startCommit.slice(0, 6)}: ${finishedCount} of ${chains.length} chains finished, ${pendingCount} remaining.`,
     )
   } else {
     seed = await dependencies.lookupSeed(context.evidenceRoot, seedName)
@@ -317,6 +396,7 @@ export async function runSeedTry(
         build: {
           status: "in-progress",
           commit: null,
+          lines: null,
           sessionId: null,
           reason: null,
           rulingFile: null,
@@ -328,8 +408,12 @@ export async function runSeedTry(
           ending: null,
           commits: [],
           rounds: 0,
+          findingsByRound: [],
+          lines: null,
+          milliseconds: 0,
           reason: null,
         },
+        report: null,
       }
     })
   }
@@ -363,19 +447,18 @@ export async function runSeedTry(
     throw error
   }
 
+  const buildSnapshot = (status: SeedTryRecord["status"]): SeedTryRecord => ({
+    started,
+    status,
+    startCommit,
+    seed,
+    chains: chains.map(cloneChain),
+    report: reportMeta,
+  })
+
   let persistQueue = Promise.resolve()
   const persist = (status: SeedTryRecord["status"]): Promise<SeedTryRecord> => {
-    const snapshot: SeedTryRecord = {
-      started,
-      status,
-      startCommit,
-      seed,
-      chains: chains.map((chain) => ({
-        ...chain,
-        build: { ...chain.build },
-        series: { ...chain.series, commits: [...chain.series.commits] },
-      })),
-    }
+    const snapshot = buildSnapshot(status)
     const write = persistQueue.then(() =>
       dependencies.writeTry(context.evidenceRoot, seed.name, snapshot),
     )
@@ -424,10 +507,16 @@ export async function runSeedTry(
           existingCommit.ok &&
           (await dependencies.isCleanWorktree(copyContext.repoEduRoot))
         ) {
+          const lines = await dependencies.countDiffLines(
+            copyContext.repoEduRoot,
+            startCommit,
+            existingCommit.sha,
+          )
           await setBuild({
             ...current.build,
             status: "built",
             commit: existingCommit.sha,
+            lines,
             reason: null,
             rulingFile: null,
           })
@@ -533,6 +622,7 @@ export async function runSeedTry(
             await setBuild({
               status: "failed",
               commit: null,
+              lines: null,
               sessionId: worker.sessionId ?? sessionId,
               reason: worker.reason,
               rulingFile: null,
@@ -552,6 +642,7 @@ export async function runSeedTry(
               await setBuild({
                 status: "failed",
                 commit: null,
+                lines: null,
                 sessionId: worker.sessionId,
                 reason,
                 rulingFile: null,
@@ -564,6 +655,7 @@ export async function runSeedTry(
             await setBuild({
               status: "awaiting-ruling",
               commit: null,
+              lines: null,
               sessionId,
               reason: null,
               rulingFile: basename(handle.rulingFile),
@@ -593,6 +685,7 @@ export async function runSeedTry(
             await setBuild({
               status: "failed",
               commit: null,
+              lines: null,
               sessionId: worker.sessionId,
               reason: verified.reason,
               rulingFile: null,
@@ -604,9 +697,15 @@ export async function runSeedTry(
             return false
           }
 
+          const lines = await dependencies.countDiffLines(
+            copyContext.repoEduRoot,
+            startCommit,
+            verified.sha,
+          )
           await setBuild({
             status: "built",
             commit: verified.sha,
+            lines,
             sessionId: worker.sessionId,
             reason: null,
             rulingFile: null,
@@ -627,6 +726,7 @@ export async function runSeedTry(
 
     const finalSeries = await dependencies.runChain({
       seed,
+      startCommit,
       chain: current,
       total: chains.length,
       tryFolder,
@@ -643,36 +743,134 @@ export async function runSeedTry(
     (item): item is PromiseRejectedResult => item.status === "rejected",
   )
 
-  const allFinished = chains.every(
+  if (rejected !== undefined) {
+    await persist("stopped")
+    throw rejected.reason
+  }
+
+  const allChainsFinished = chains.every(
     (chain) =>
       chain.build.status === "built" && chain.series.status === "finished",
   )
-  const anyFailed = chains.some(
-    (chain) =>
-      chain.build.status === "failed" || chain.series.status === "failed",
-  )
-  const anyWaiting = chains.some(
-    (chain) =>
-      chain.build.status === "awaiting-ruling" ||
-      chain.series.status === "awaiting-ruling",
-  )
-  const anyInterrupted = chains.some(
-    (chain) => chain.series.status === "interrupted",
-  )
-  const finalStatus: SeedTryRecord["status"] =
-    rejected === undefined && allFinished ? "finished" : "stopped"
-  const record = await persist(finalStatus)
-
-  if (rejected !== undefined) throw rejected.reason
-
-  const outcome: SeedTryResult["outcome"] = allFinished
-    ? "finished"
-    : anyFailed
+  if (!allChainsFinished) {
+    const anyFailed = chains.some(
+      (chain) =>
+        chain.build.status === "failed" || chain.series.status === "failed",
+    )
+    const anyWaiting = chains.some(
+      (chain) =>
+        chain.build.status === "awaiting-ruling" ||
+        chain.series.status === "awaiting-ruling",
+    )
+    const anyInterrupted = chains.some(
+      (chain) => chain.series.status === "interrupted",
+    )
+    const record = await persist("stopped")
+    const outcome: SeedTryResult["outcome"] = anyFailed
       ? "failed"
       : anyWaiting
         ? "awaiting-ruling"
         : anyInterrupted
           ? "interrupted"
           : "failed"
-  return { status: finalStatus, outcome, continuing, record }
+    return {
+      status: "stopped",
+      outcome,
+      continuing,
+      record,
+      reportMarkdown: null,
+      reportReason: null,
+    }
+  }
+
+  if (signal?.aborted === true) {
+    const record = await persist("stopped")
+    return {
+      status: "stopped",
+      outcome: isInterruptedSignal(signal) ? "interrupted" : "failed",
+      continuing,
+      record,
+      reportMarkdown: null,
+      reportReason: null,
+    }
+  }
+
+  // Ensure every chain's worktree copy is still present for the report session,
+  // including chains that finished in an earlier invocation of this try.
+  for (const chain of chains) {
+    if (copyContexts.has(chain.index)) continue
+    const copyPath = seedTryCopyPath(context.repoEduRoot, chain.copy)
+    await dependencies.ensureCopy(copyPath, startCommit, "require")
+    copyContexts.set(
+      chain.index,
+      await dependencies.resolveCopyContext(copyPath),
+    )
+  }
+
+  const reportBuilds: SeedTryReportBuildInput[] = []
+  for (const chain of chains) {
+    const copyContext = copyContexts.get(chain.index)
+    if (copyContext === undefined)
+      throw new Error(`Missing copy context for build ${chain.index}`)
+    if (chain.build.commit === null || chain.series.label === null)
+      throw new Error(
+        `Finished chain ${chain.index} is missing its build commit or series label`,
+      )
+    const rounds = await dependencies.readChainRounds(
+      tryFolder,
+      chain.series.label,
+    )
+    reportBuilds.push({
+      build: chain.index,
+      copyPath: copyContext.repoEduRoot,
+      buildCommit: chain.build.commit,
+      fixCommits: [...chain.series.commits],
+      endCommit: chain.series.commits.at(-1) ?? chain.build.commit,
+      keptFindings: keptFindingsForReport(rounds),
+    })
+  }
+
+  const reportRun = await dependencies.runReport({
+    seed,
+    startCommit,
+    tryFolder,
+    builds: reportBuilds,
+  })
+  if (reportRun.status === "failed") {
+    const interrupted = isInterruptedSignal(signal)
+    const record = await persist("stopped")
+    return {
+      status: "stopped",
+      outcome: interrupted ? "interrupted" : "failed",
+      continuing,
+      record,
+      reportMarkdown: null,
+      reportReason: interrupted ? null : reportRun.reason,
+    }
+  }
+
+  const applied = applySeedTryReport({
+    chains,
+    builds: reportBuilds,
+    result: reportRun.report,
+    writer: reportRun.writer,
+    milliseconds: reportRun.milliseconds,
+  })
+  reportMeta = applied.report
+  chains = [...applied.chains]
+
+  const reportMarkdown = formatSeedTryReport(buildSnapshot("finished"))
+  await dependencies.writeReportFile(
+    seedTryReportPath(tryFolder),
+    reportMarkdown,
+  )
+  const record = await persist("finished")
+  return {
+    status: "finished",
+    outcome: "finished",
+    continuing,
+    record,
+    reportMarkdown,
+    reportReason: null,
+  }
 }

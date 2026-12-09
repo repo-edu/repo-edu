@@ -1,4 +1,4 @@
-import { readFile, rm } from "node:fs/promises"
+import { readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { execa } from "execa"
 import { join as shellJoin } from "shellwords"
@@ -8,9 +8,10 @@ import { type ModelReleases, observedOutput } from "./feedback.js"
 import { auditorText } from "./judge.js"
 import { type OutputOptions, RoundOutput, type Run } from "./output.js"
 import { roundRun } from "./output-runs.js"
-import { implementationPhase } from "./phase-runs.js"
+import { implementationPhase, seedTryReportPhase } from "./phase-runs.js"
 import { auditorSetting } from "./queue.js"
 import { runRound } from "./round.js"
+import { readSeriesRoundData } from "./round-data-files.js"
 import type { RoundDependencies } from "./round-dependencies.js"
 import type { RulingInput, WaitingRuling } from "./ruling-wait.js"
 import { RunClock } from "./run-clock.js"
@@ -30,10 +31,20 @@ import {
   type SeedTryRecord,
   seedTryBuildOutputBase,
   seedTryBuildRulingFilename,
+  seedTryFolder,
+  seedTryReportLogPath,
+  seedTryReportPath,
   seedTryRulingTarget,
   writeSeedTryRecord,
 } from "./seed-try-records.js"
-import { type Assistant, type AuditorSeat, noOverride } from "./selection.js"
+import { countDiffLines, type SeedTryReportWriter } from "./seed-try-report.js"
+import {
+  type Assistant,
+  type AuditorSeat,
+  efforts,
+  noOverride,
+  selectionTag,
+} from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 import { type RoundContext, roundContext } from "./target.js"
 import type { Terminal } from "./terminal.js"
@@ -132,6 +143,7 @@ function withSeedTryChainTitle(
 export function seedTryBuildSummary(
   record: SeedTryRecord,
   rerun: string,
+  reportReason: string | null = null,
 ): string {
   const lines = [
     `Seed try of ${record.seed.name} at ${record.startCommit.slice(0, 6)}:`,
@@ -164,6 +176,8 @@ export function seedTryBuildSummary(
       return `${chain.index}. failed: ${label}: ${chain.build.reason ?? "build did not finish"}${session}`
     }),
   ]
+  if (reportReason !== null) lines.push(`Report failed: ${reportReason}`)
+  else if (record.report !== null) lines.push(`Report: ${record.report.file}`)
   if (record.status !== "finished") lines.push(`Rerun: ${rerun}`)
   return lines.join("\n")
 }
@@ -220,6 +234,11 @@ export async function seedTryBuildStage(
       resolveCopyContext: (copyPath) => executionContext(copyPath),
       verifyCommit: verifySeedBuildCommit,
       isCleanWorktree,
+      countDiffLines,
+      readChainRounds: (tryFolder, label) =>
+        readSeriesRoundData({ roundRoot: tryFolder }, label),
+      writeReportFile: (reportPath, markdown) =>
+        writeFile(reportPath, `${markdown}\n`, "utf8"),
       checkFile: async (file) => {
         if (!(await readFile(file, "utf8")).trim())
           throw new Error(`Phase output is empty: ${file}`)
@@ -313,6 +332,7 @@ export async function seedTryBuildStage(
       },
       runChain: async ({
         seed,
+        startCommit,
         chain,
         total,
         tryFolder,
@@ -328,6 +348,7 @@ export async function seedTryBuildStage(
           {
             copyContext,
             tryFolder,
+            startCommit,
             buildCommit: chain.build.commit,
             coder: chain.coder,
             settings,
@@ -405,9 +426,94 @@ export async function seedTryBuildStage(
           },
         )
       },
+      runReport: async ({ seed, startCommit, tryFolder, builds }) => {
+        const phaseRun = seedTryReportPhase(settings)
+        const started = now()
+        const run: Run = {
+          name: "Seed try report",
+          title: `Seed try report of ${seed.name}`,
+          target: `try-${seed.name}-report`,
+          span: "report",
+          phases: [{ phase: "try-report", ...phaseRun }],
+          settings,
+          releases,
+          paths: {
+            claim: null,
+            log: seedTryReportLogPath(tryFolder),
+            markdown: null,
+            mode: "w",
+          },
+          previousModels: [],
+          started,
+        }
+        const active = new RoundOutput(run, {
+          terminal: options.terminal,
+          verbose: call.verbose,
+          clock: new RunClock(now),
+        })
+        try {
+          let writer: SeedTryReportWriter | undefined
+          const phaseOutput = observedOutput(active.phase, (feedback) => {
+            if (feedback.type !== "model") return
+            const { model, effort: reported } = feedback.selection
+            const effort =
+              efforts.find((value) => value === reported) ??
+              phaseRun.model.effort.value
+            writer = {
+              assistant: phaseRun.assistant,
+              model,
+              effort: reported,
+              tag: selectionTag(phaseRun.assistant, model, effort, settings),
+            }
+          })
+          const outcome = await runAssistantPhase<"try-report">(
+            {
+              ...context,
+              cwd: context.repoEduRoot,
+              ...phaseRun,
+              phase: "try-report",
+              seed: seed.brief,
+              extraDirectories: builds.map((build) => build.copyPath),
+              arguments: [seed.name, startCommit, builds],
+              sessionId: null,
+            },
+            phaseOutput,
+            {
+              ...runtime,
+              cwd: context.repoEduRoot,
+            },
+          )
+          const milliseconds = Math.max(0, Math.round(now() - started))
+          if (outcome.status === "failed") return outcome
+          if (writer === undefined)
+            return {
+              status: "failed",
+              sessionId: outcome.sessionId,
+              reason:
+                "Seed try report session finished without reporting its model.",
+            }
+          return {
+            status: "finished",
+            report: outcome.report,
+            writer,
+            milliseconds,
+          }
+        } finally {
+          active.close()
+        }
+      },
     },
   )
 
-  options.terminal.write(seedTryBuildSummary(result.record, rerun))
+  if (result.reportMarkdown !== null) {
+    options.terminal.write(result.reportMarkdown, "markdown")
+    options.terminal.write(
+      `Report: ${seedTryReportPath(seedTryFolder(context.evidenceRoot, call.seed))}`,
+    )
+  } else {
+    options.terminal.write(
+      seedTryBuildSummary(result.record, rerun, result.reportReason),
+    )
+  }
   return result.outcome === "failed" ? 1 : 0
 }

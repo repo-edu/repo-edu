@@ -14,7 +14,12 @@ import type { CommitRoundData, LandedCommit } from "./round-data.js"
 import { readSeriesRoundData } from "./round-data-files.js"
 import { commitTargetLabel } from "./round-paths.js"
 import type { RoundResult } from "./round-setup.js"
-import type { SeedTrySeries } from "./seed-try-records.js"
+import type { SeedTryLineCounts, SeedTrySeries } from "./seed-try-records.js"
+import {
+  chainAssistantMilliseconds,
+  countDiffLines,
+  keptFindingsByRound,
+} from "./seed-try-report.js"
 import { type Assistant, type AuditorSeat, listedSeat } from "./selection.js"
 import {
   readSeriesEvidence,
@@ -40,6 +45,7 @@ export type SeedTryChainRoundCall = {
 export type SeedTryChainInput = {
   readonly copyContext: ExecutionContext
   readonly tryFolder: string
+  readonly startCommit: string
   readonly buildCommit: string
   readonly coder: Coder
   readonly settings: RoundSettings
@@ -75,6 +81,12 @@ export type SeedTryChainDependencies = {
     copyRoot: string,
     rounds: readonly CommitRoundData[],
   ) => Promise<readonly string[]>
+  /** Count added source and test lines between `startCommit` and the chain's latest commit. */
+  readonly countDiffLines?: (
+    copyRoot: string,
+    fromCommit: string,
+    toCommit: string,
+  ) => Promise<SeedTryLineCounts>
   /** Allocate and execute one commit round, writing its round data and series answer. */
   readonly runRound: (
     call: SeedTryChainRoundCall,
@@ -158,6 +170,7 @@ export async function runSeedTryChain(
     ) => advanceCommitTarget(target, landed, copyContext))
   const seriesEvidence = dependencies.seriesEvidence ?? readSeriesEvidence
   const fixCommitsFrom = dependencies.fixCommitsFrom ?? seriesFixCommits
+  const diffLines = dependencies.countDiffLines ?? countDiffLines
 
   const buildGroup = await resolveBuildGroup(
     input.copyContext.repoEduRoot,
@@ -203,12 +216,26 @@ export async function runSeedTryChain(
   const snapshot = async (
     rounds: readonly CommitRoundData[],
     state: Pick<SeedTrySeries, "status" | "ending" | "reason">,
-  ): Promise<SeedTrySeries> => ({
-    ...state,
-    label,
-    commits: [...(await fixCommitsFrom(input.copyContext.repoEduRoot, rounds))],
-    rounds: rounds.filter((entry) => entry.status === "finished").length,
-  })
+  ): Promise<SeedTrySeries> => {
+    const commits = [
+      ...(await fixCommitsFrom(input.copyContext.repoEduRoot, rounds)),
+    ]
+    const endCommit = commits.at(-1) ?? input.buildCommit
+    const lines = await diffLines(
+      input.copyContext.repoEduRoot,
+      input.startCommit,
+      endCommit,
+    )
+    return {
+      ...state,
+      label,
+      commits,
+      rounds: rounds.filter((entry) => entry.status === "finished").length,
+      findingsByRound: [...keptFindingsByRound(rounds)],
+      lines,
+      milliseconds: chainAssistantMilliseconds(rounds),
+    }
+  }
 
   const initialRounds = await readRounds(input.tryFolder, label)
   const latestInitial = initialRounds

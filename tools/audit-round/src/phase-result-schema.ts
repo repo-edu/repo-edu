@@ -11,6 +11,7 @@ import type {
 } from "./phase.js"
 import { auditReport, auditSchema, settlingAdvice } from "./report.js"
 import { rulerReport, rulerSchema } from "./ruler-report.js"
+import { seedTryReportSchema } from "./seed-try-report.js"
 import { designSchema, pickSchema } from "./split-result-schema.js"
 import { rebuttalReport, rebuttalSchema, vetReport, vetSchema } from "./vet.js"
 
@@ -164,6 +165,7 @@ type DocumentDetails =
   | Pick<WatchResult, "document" | "grade">
   | Pick<Extract<PhaseResult<"design">, { status: "finished" }>, "design">
   | Pick<Extract<PhaseResult<"pick">, { status: "finished" }>, "pick">
+  | Pick<Extract<PhaseResult<"try-report">, { status: "finished" }>, "report">
 
 function documentContract<Payload>(
   payload: z.ZodType<Payload>,
@@ -263,5 +265,10 @@ export function phaseResultContract(input: PhaseInput): ResultContract {
       return documentContract(pickSchema(input.arguments[2]), (pick) => ({
         pick,
       }))
+    case "try-report":
+      return documentContract(
+        seedTryReportSchema(input.arguments[2]),
+        (report) => ({ report }),
+      )
   }
 }

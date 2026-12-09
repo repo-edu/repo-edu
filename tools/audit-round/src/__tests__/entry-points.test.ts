@@ -152,6 +152,36 @@ for (const working of ["repo-edu", "plan"] as const) {
             "Seed (as given):\nName: create-result\nScope: Create result reporting",
           ),
         )
+        assert.ok(!seedBuildPrompt.includes("seed-try-report.md"))
+        const { text: tryReportPrompt } = phasePrompt({
+          ...context,
+          phase: "try-report",
+          seed: "Name: create-result\nScope: Create result reporting",
+          extraDirectories: ["/workspace/repo-edu-try-create-result-1"],
+          assistant,
+          model: pinned(assistant),
+          sessionId: null,
+          arguments: ["create-result", "1".repeat(40), []],
+        })
+        for (const source of [
+          join(
+            installationRoot,
+            "tools/audit-round/references/seed-try-report.md",
+          ),
+          join(installationRoot, "glossaries/audit-round.md"),
+          join(context.planRoot, "home/claude/commands/simple.md"),
+        ]) {
+          assert.equal(
+            tryReportPrompt.split(`Source file: ${source}\n`).length,
+            2,
+            `try-report ${assistant} ${source}`,
+          )
+        }
+        assert.ok(
+          tryReportPrompt.includes(
+            "Seed (as given):\nName: create-result\nScope: Create result reporting",
+          ),
+        )
       }
     }
   })

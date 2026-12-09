@@ -55,8 +55,9 @@ export async function executionContext(
 
 /**
  * The checkouts a session may read and change besides its working one: the
- * peer checkout under the phase's authority and the evidence checkout where it
- * writes its round files.
+ * peer checkout under the phase's authority, the evidence checkout where it
+ * writes its round files and any extra directories a phase needs (such as
+ * every sibling worktree copy for a seed-try report session).
  */
 export function additionalDirectories(
   context: Pick<
@@ -64,10 +65,19 @@ export function additionalDirectories(
     "repoEduRoot" | "planRoot" | "evidenceRoot"
   > & {
     readonly cwd: string
+    readonly extraDirectories?: readonly string[]
   },
 ): readonly string[] {
-  return [
+  const directories = [
     context.cwd === context.planRoot ? context.repoEduRoot : context.planRoot,
     context.evidenceRoot,
   ]
+  const seen = new Set(directories)
+  for (const directory of context.extraDirectories ?? []) {
+    if (directory !== context.cwd && !seen.has(directory)) {
+      seen.add(directory)
+      directories.push(directory)
+    }
+  }
+  return directories
 }

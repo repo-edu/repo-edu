@@ -13,8 +13,8 @@ report kind is named in full; bare "report" means any kind.
   settle, ready, implementation, audit ranges and close.
 - **Phase**: two senses. A round phase is one assistant session or runner
   command (audit, vet, rebuttal, ruler, fix, watch, implementation step, design,
-  pick or close). A plan's phase is widening or detailing, shown by its
-  filename.
+  pick, close or try report). A plan's phase is widening or detailing, shown by
+  its filename.
 - **Session**: one conversation with an assistant, which the assistant keeps
   under a session ID. A fresh session starts with no earlier turns and knows
   nothing of other sessions. A resumed session continues after its earlier
@@ -304,8 +304,22 @@ The runner writes the four round reports from phase results.
 - **Start commit**: the Repo Edu `HEAD` commit captured when a try begins, from
   which every copy of that try starts so every coder works from the same code.
 - **Try record**: the checked per-seed record in the evidence repo under the
-  file audit's tries folder holding the seed as given, the start commit and each
-  coder's build and try-chain state, series label and landed commits.
+  file audit's tries folder holding the seed as given, the start commit, each
+  coder's build and try-chain state, series label, landed commits, runner phase
+  counts and the report session's results.
+- **Report session**: the fresh read-only session on the file audit's auditor
+  started by the runner after every chain of a try ends, reading every copy
+  against the seed and start commit to report six fixed parts (seed steps, one
+  shared list of fault parts, origins of kept tier A and B findings, product
+  choices, out-of-scope changes and test cases by kind plus untested fixed
+  parts) without ranking or recommending.
+- **Try report**: the Markdown comparison written beside the try record and
+  printed when a try finishes, joining the runner's phase counts with the
+  report session's results and giving no rank or recommendation.
+- **Test-case kind**: one of the five fixed classifications the report session
+  assigns to each added or changed test case in a try (`behaviour`, `guard`,
+  `literal`, `fixture-update` or `weak`) so builds can be compared on test
+  quality.
 
 ## What binds a round
 

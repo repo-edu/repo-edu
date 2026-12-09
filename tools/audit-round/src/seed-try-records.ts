@@ -22,10 +22,147 @@ import {
   repoRelativeFilePathSchema,
 } from "./round-data-findings.js"
 import { phaseFilename } from "./round-paths.js"
+import { assistants } from "./selection.js"
 import { coderSchema } from "./settings.js"
 
 const fullCommit = z.string().regex(/^[0-9a-f]{40}$/i)
 const copyFolderName = z.string().regex(/^[A-Za-z0-9._-]+$/)
+const oneLine = z.string().regex(/^\S[^\r\n]*$/)
+const optionalOneLine = z.string().regex(/^[^\r\n]*$/)
+const nonEmptyText = z.string().regex(/\S/)
+const tier = z.enum(["A", "B", "C", "D"])
+
+/** Added source and test lines measured from a try's start commit. */
+export const seedTryLineCountsSchema = z.strictObject({
+  source: z.number().int().nonnegative(),
+  test: z.number().int().nonnegative(),
+})
+export type SeedTryLineCounts = z.infer<typeof seedTryLineCountsSchema>
+
+/** Count of kept findings per implementation severity tier. */
+export const seedTryTierCountsSchema = z.strictObject({
+  A: z.number().int().nonnegative(),
+  B: z.number().int().nonnegative(),
+  C: z.number().int().nonnegative(),
+  D: z.number().int().nonnegative(),
+})
+export type SeedTryTierCounts = z.infer<typeof seedTryTierCountsSchema>
+
+/** Kept findings for one finished commit-series round in a try chain. */
+export const seedTryRoundCountsSchema = z.strictObject({
+  round: z.number().int().positive(),
+  kept: seedTryTierCountsSchema,
+})
+export type SeedTryRoundCounts = z.infer<typeof seedTryRoundCountsSchema>
+
+/** How the report session verified a statement about behaviour. */
+export const evidenceBasisValues = ["read", "ran", "inferred"] as const
+export const evidenceBasisSchema = z.enum(evidenceBasisValues)
+export type EvidenceBasis = z.infer<typeof evidenceBasisSchema>
+
+/** Resolution state of one shared part of the seed's fault in a build. */
+export const partStateValues = ["fixed", "partly-fixed", "open"] as const
+export const partStateSchema = z.enum(partStateValues)
+export type PartState = z.infer<typeof partStateSchema>
+
+/** Whether a kept tier A or B finding was left open from the seed or introduced by the build. */
+export const findingOriginValues = ["left-open", "introduced"] as const
+export const findingOriginSchema = z.enum(findingOriginValues)
+export type FindingOrigin = z.infer<typeof findingOriginSchema>
+
+/** The five fixed kinds the report session assigns to added or changed test cases. */
+export const testCaseKindValues = [
+  "behaviour",
+  "guard",
+  "literal",
+  "fixture-update",
+  "weak",
+] as const
+export const testCaseKindSchema = z.enum(testCaseKindValues)
+export type TestCaseKind = z.infer<typeof testCaseKindSchema>
+
+export const seedTrySeedStepsSchema = z.strictObject({
+  wrongResultGone: z.boolean(),
+  basis: evidenceBasisSchema,
+  trace: nonEmptyText,
+})
+export type SeedTrySeedSteps = z.infer<typeof seedTrySeedStepsSchema>
+
+export const storedSeriousFindingSchema = z.strictObject({
+  id: oneLine,
+  round: z.number().int().positive(),
+  number: z.number().int().positive().nullable(),
+  tier: z.enum(["A", "B"]),
+  title: oneLine,
+  origin: findingOriginSchema,
+  basis: evidenceBasisSchema,
+  explanation: oneLine,
+})
+export type StoredSeriousFinding = z.infer<typeof storedSeriousFindingSchema>
+
+export const seedTryProductChoiceSchema = z.strictObject({
+  choice: oneLine,
+  basis: evidenceBasisSchema,
+  location: oneLine,
+})
+export type SeedTryProductChoice = z.infer<typeof seedTryProductChoiceSchema>
+
+export const seedTryBeyondScopeSchema = z.strictObject({
+  change: oneLine,
+  basis: evidenceBasisSchema,
+  location: oneLine,
+})
+export type SeedTryBeyondScope = z.infer<typeof seedTryBeyondScopeSchema>
+
+export const seedTryTestCaseSchema = z.strictObject({
+  file: repoRelativeFilePathSchema,
+  name: oneLine,
+  kind: testCaseKindSchema,
+  basis: evidenceBasisSchema,
+  note: optionalOneLine,
+})
+export type SeedTryTestCase = z.infer<typeof seedTryTestCaseSchema>
+
+export const seedTryChainReportSchema = z.strictObject({
+  seedSteps: seedTrySeedStepsSchema,
+  seriousFindings: z.array(storedSeriousFindingSchema),
+  productChoices: z.array(seedTryProductChoiceSchema),
+  beyondScope: z.array(seedTryBeyondScopeSchema),
+  testCases: z.array(seedTryTestCaseSchema),
+  untestedFixedParts: z.array(z.number().int().positive()),
+})
+export type SeedTryChainReport = z.infer<typeof seedTryChainReportSchema>
+
+export const storedSeedTryPartStateSchema = z.strictObject({
+  build: z.number().int().positive(),
+  afterBuild: partStateSchema,
+  atEnd: partStateSchema,
+  basis: evidenceBasisSchema,
+  note: optionalOneLine,
+})
+export type StoredSeedTryPartState = z.infer<
+  typeof storedSeedTryPartStateSchema
+>
+
+export const storedSeedTryReportPartSchema = z.strictObject({
+  description: oneLine,
+  states: z.array(storedSeedTryPartStateSchema).min(1),
+})
+export type StoredSeedTryReportPart = z.infer<
+  typeof storedSeedTryReportPartSchema
+>
+
+export const seedTryReportMetaSchema = z.strictObject({
+  /** Filename of the rendered Markdown try report beside `try.json`. */
+  file: oneLine,
+  assistant: z.enum(assistants),
+  model: z.string().min(1),
+  effort: z.string().min(1).nullable(),
+  tag: capabilityTag,
+  milliseconds: z.number().int().nonnegative(),
+  parts: z.array(storedSeedTryReportPartSchema).min(1),
+})
+export type SeedTryReportMeta = z.infer<typeof seedTryReportMetaSchema>
 
 /**
  * The seed snapshot stored in a try record: Decision 7's fields from
@@ -38,7 +175,7 @@ export const seedTrySeedSchema = z
     name: findingLabelSchema,
     scope: z.string().regex(/^\S[^\r\n]*$/),
     files: z.array(repoRelativeFilePathSchema).min(1),
-    tier: z.enum(["A", "B", "C", "D"]),
+    tier,
     rarity: raritySchema,
     harm: harmSchema.optional(),
     brief: z.string().min(1),
@@ -58,6 +195,8 @@ export const seedTryBuildSchema = z
   .strictObject({
     status: z.enum(["in-progress", "built", "failed", "awaiting-ruling"]),
     commit: fullCommit.nullable(),
+    /** Added source and test lines between `startCommit` and `commit`. */
+    lines: seedTryLineCountsSchema.nullable(),
     sessionId: z.string().min(1).nullable(),
     reason: z.string().min(1).nullable(),
     rulingFile: z.string().min(1).nullable(),
@@ -75,6 +214,18 @@ export const seedTryBuildSchema = z
         code: "custom",
         message: "Only a built chain carries a landed build commit",
         path: ["commit"],
+      })
+    if (build.status === "built" && build.lines === null)
+      context.addIssue({
+        code: "custom",
+        message: "A finished build must record its added line counts",
+        path: ["lines"],
+      })
+    if (build.status !== "built" && build.lines !== null)
+      context.addIssue({
+        code: "custom",
+        message: "Only a built chain carries build line counts",
+        path: ["lines"],
       })
     if (build.status === "failed" && build.reason === null)
       context.addIssue({
@@ -116,6 +267,12 @@ export const seedTrySeriesSchema = z
     commits: z.array(fullCommit),
     /** Finished rounds recorded in `<label>-rounds.json`. */
     rounds: z.number().int().nonnegative(),
+    /** Kept findings per tier for each finished round in round order. */
+    findingsByRound: z.array(seedTryRoundCountsSchema),
+    /** Added source and test lines between `startCommit` and the chain's latest commit. */
+    lines: seedTryLineCountsSchema.nullable(),
+    /** Total assistant milliseconds recorded across this chain's rounds. */
+    milliseconds: z.number().int().nonnegative(),
     /** Failure reason when `status === "failed"`, or ending reason when finished. */
     reason: z.string().min(1).nullable(),
   })
@@ -150,6 +307,18 @@ export const seedTrySeriesSchema = z
         message: "A started chain series must record its series label",
         path: ["label"],
       })
+    if (series.status === "pending" && series.lines !== null)
+      context.addIssue({
+        code: "custom",
+        message: "A pending chain series has no chain line counts yet",
+        path: ["lines"],
+      })
+    if (series.status !== "pending" && series.lines === null)
+      context.addIssue({
+        code: "custom",
+        message: "A started chain series must record its added line counts",
+        path: ["lines"],
+      })
   })
 
 export type SeedTrySeries = z.infer<typeof seedTrySeriesSchema>
@@ -164,6 +333,7 @@ export const seedTryChainSchema = z.strictObject({
   copy: copyFolderName,
   build: seedTryBuildSchema,
   series: seedTrySeriesSchema,
+  report: seedTryChainReportSchema.nullable(),
 })
 
 export type SeedTryChain = z.infer<typeof seedTryChainSchema>
@@ -175,19 +345,69 @@ export const seedTryRecordSchema = z
     startCommit: fullCommit,
     seed: seedTrySeedSchema,
     chains: z.array(seedTryChainSchema).min(1),
+    report: seedTryReportMetaSchema.nullable(),
   })
   .superRefine((record, context) => {
+    const chainIndices = new Set(record.chains.map((chain) => chain.index))
+    if (record.report === null) {
+      if (record.chains.some((chain) => chain.report !== null))
+        context.addIssue({
+          code: "custom",
+          message: "Per-chain report results require the try's report metadata",
+          path: ["report"],
+        })
+    } else {
+      if (record.chains.some((chain) => chain.report === null))
+        context.addIssue({
+          code: "custom",
+          message:
+            "A try with report metadata requires report results on every chain",
+          path: ["chains"],
+        })
+      const partCount = record.report.parts.length
+      record.report.parts.forEach((part, partIndex) => {
+        const seen = new Set<number>()
+        for (const state of part.states) {
+          if (!chainIndices.has(state.build) || seen.has(state.build))
+            context.addIssue({
+              code: "custom",
+              message: `Part ${partIndex + 1} has an invalid or duplicate build index ${state.build}`,
+              path: ["report", "parts", partIndex, "states"],
+            })
+          seen.add(state.build)
+        }
+        if (seen.size !== chainIndices.size)
+          context.addIssue({
+            code: "custom",
+            message: `Part ${partIndex + 1} must record a state for every build in the try`,
+            path: ["report", "parts", partIndex, "states"],
+          })
+      })
+      record.chains.forEach((chain, chainIndex) => {
+        for (const untested of chain.report?.untestedFixedParts ?? []) {
+          if (untested > partCount)
+            context.addIssue({
+              code: "custom",
+              message: `Untested fixed part ${untested} exceeds the ${partCount} recorded parts`,
+              path: ["chains", chainIndex, "report", "untestedFixedParts"],
+            })
+        }
+      })
+    }
     if (
       record.status === "finished" &&
-      record.chains.some(
-        (chain) =>
-          chain.build.status !== "built" || chain.series.status !== "finished",
-      )
+      (record.report === null ||
+        record.chains.some(
+          (chain) =>
+            chain.build.status !== "built" ||
+            chain.series.status !== "finished" ||
+            chain.report === null,
+        ))
     )
       context.addIssue({
         code: "custom",
         message:
-          "A finished try requires every build to have landed and every chain to have finished",
+          "A finished try requires every build to have landed, every chain to have finished and the try report to be recorded",
         path: ["status"],
       })
   })
@@ -210,6 +430,19 @@ export function seedTryRecordPath(
   seedName: string,
 ): string {
   return join(seedTryFolder(evidenceRoot, seedName), "try.json")
+}
+
+/** Filename of the rendered Markdown try report written beside `try.json`. */
+export const seedTryReportFilename = "report.md"
+
+/** Path of the rendered Markdown try report inside a try folder. */
+export function seedTryReportPath(tryFolder: string): string {
+  return join(tryFolder, seedTryReportFilename)
+}
+
+/** Path of the report session's run log inside a try folder. */
+export function seedTryReportLogPath(tryFolder: string): string {
+  return join(tryFolder, "report.log")
 }
 
 /** Tagless base path for one build's log and transcript inside the try folder. */

@@ -156,6 +156,17 @@ export function panelPhases(
 }
 
 /**
+ * The report session compares every build of a seed try in one fresh
+ * read-only session on the file audit's auditor.
+ */
+export function seedTryReportPhase(config: RoundSettings): PhaseRun {
+  return implementationPhase(
+    config.fileAudit.auditors[0],
+    "audit-round file-audit auditors",
+  )
+}
+
+/**
  * The watch reads joined trajectory evidence, so the auditor does not select
  * it: the target work class's audit level names its one writer.
  */

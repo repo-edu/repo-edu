@@ -474,7 +474,8 @@ for (const [ending, sequence] of endings) {
       if (
         input.phase === "implement" ||
         input.phase === "design" ||
-        input.phase === "pick"
+        input.phase === "pick" ||
+        input.phase === "try-report"
       )
         throw new Error(`A round cannot start the ${input.phase} phase`)
       const index = sequence.indexOf(input.phase)
