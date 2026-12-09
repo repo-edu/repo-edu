@@ -37,7 +37,7 @@ For a file target, follow
 [file-audit.md#fix](../../audit/references/file-audit.md#fix). A file target has
 no plan and no deferrals. Apply only the findings that need no plan, never
 change a listed file and stop for a ruling if a finding needs a plan after all.
-Write the `file-audit` record and land no commit when no finding is applied.
+Commit applied fixes in the `file-audit` form and land no commit when no finding is applied.
 
 ## Audit report discovery
 

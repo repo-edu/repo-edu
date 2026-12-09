@@ -36,10 +36,10 @@ report kind is named in full; bare "report" means any kind.
 - **Vet**: the phase in which the panel checks an audit report independently
   from fresh contexts, returning one verdict per finding. Names the phase only,
   never one panel member.
-- **Vetter**: one entry of a work class's vetter list and its session. It checks
-  every audit report of its work class regardless of auditor and never reads
-  another vet report.
-- **Panel**: all vetters of the target's work class checking one audit report
+- **Vetter**: one entry of a vetter list (from a work class or the file audit's
+  settings block) and its session. It checks every audit report that its list
+  covers regardless of auditor and never reads another vet report.
+- **Panel**: all vetters of the target's vetter list checking one audit report
   side by side.
 - **Rebuttal**: the phase answering every non-accept vet verdict, its session
   and its answers. It always runs as a fresh session on the auditor's model and
@@ -142,9 +142,9 @@ The runner writes the four round reports from phase results.
   file round takes its auditor and vetter lists from its own settings block).
 - **Audit level**: runner settings for one work class: auditor list, vetter
   list, ruler, watch writer and (for planning) fixer.
-- **Auditor list**: the ordered auditors of a work class's audit level used by
-  automatic series.
-- **Listed auditor**: one entry on a work class's auditor list; each needs a
+- **Auditor list**: the ordered auditors that an automatic series reads: a work
+  class's audit level, or the file audit's settings block for a file round.
+- **Listed auditor**: one entry on the target's auditor list; each needs a
   current read before an automatic series ends.
 - **Auditor entry**: one entry in a user-typed manual queue, distinct from a
   listed auditor.
