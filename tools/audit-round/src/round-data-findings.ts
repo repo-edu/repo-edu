@@ -106,6 +106,22 @@ export const knownFileAuditSeedSchema = fileAuditSeedSchema.extend({
 })
 export type KnownFileAuditSeed = z.infer<typeof knownFileAuditSeedSchema>
 
+/**
+ * One file-audit seed finding settled by the fix phase: either kept with its
+ * final tier and seed fields after reviews and rulings, or dropped.
+ */
+export type FixSeedEntry =
+  | {
+      readonly finding: number
+      readonly outcome: "seed"
+      readonly seed: FileAuditSeed & { readonly tier: RoundFinding["tier"] }
+    }
+  | {
+      readonly finding: number
+      readonly outcome: "dropped"
+      readonly seed: null
+    }
+
 export const roundFindingSchema = z
   .strictObject({
     number: z.number().int().positive().nullable(),
@@ -207,13 +223,6 @@ export const roundFindingSchema = z
       context.addIssue({
         code: "custom",
         message: "Only a finding that needs a plan can settle as a seed",
-        path: ["outcome"],
-      })
-    if (hasSeed && finding.outcome === "kept")
-      context.addIssue({
-        code: "custom",
-        message:
-          "A finding that needs a plan settles as a seed or dropped, never kept",
         path: ["outcome"],
       })
     if (

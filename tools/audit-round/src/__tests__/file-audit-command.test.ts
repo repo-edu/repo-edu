@@ -233,7 +233,11 @@ test("file-audit run refuses uncommitted file and runs named chain and re-read",
       },
     },
   })
-  assert.equal(await command(["run", target]), 0, f.errors.join("\n"))
+  assert.equal(
+    await command(["run", target]),
+    0,
+    [...f.errors, ...f.visible.slice(-10)].join("\n"),
+  )
   assert.ok(
     f.visible.some((text) =>
       text.includes(`File audit result: sound — ${target} (1 round).`),
@@ -277,11 +281,29 @@ test("file-audit run refuses uncommitted file and runs named chain and re-read",
       fix: {
         ...phase("fix"),
         commits: [],
-        stream: await phaseStream("codex", finishedFix, "fix-seed-only"),
+        result: {
+          ...finishedFix,
+          seeds: [
+            {
+              finding: 1,
+              outcome: "seed",
+              seed: {
+                tier: "B",
+                name: "entry-state-owner",
+                scope: "single owner for entry state",
+                files: [target],
+              },
+            },
+          ],
+        },
       },
     },
   })
-  assert.equal(await command(["run", target]), 0, f.errors.join("\n"))
+  assert.equal(
+    await command(["run", target]),
+    0,
+    [...f.errors, ...f.visible.slice(-10)].join("\n"),
+  )
   const replaced = await readFileAuditRecords(f.evidenceRoot)
   assert.equal(replaced[target]?.result, "findings")
   assert.equal(replaced[target]?.seeds.length, 1)
@@ -430,11 +452,15 @@ test("file-audit run next stops on a failed round and continues that stopped cha
       fix: {
         ...phase("fix"),
         commits: [],
-        stream: await phaseStream("codex", finishedFix, "fix-all-dropped"),
+        result: { ...finishedFix, seeds: [] },
       },
     },
   })
-  assert.equal(await command(["run", "next", "2"]), 0, f.errors.join("\n"))
+  assert.equal(
+    await command(["run", "next", "2"]),
+    0,
+    [...f.errors, ...f.visible.slice(-10)].join("\n"),
+  )
   assert.ok(
     f.visible.some((text) =>
       text.includes(

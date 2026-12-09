@@ -15,7 +15,7 @@ import { type FileTarget, fileAuditLabel } from "../file-target.js"
 import { roundRun as roundRunCore } from "../output-runs.js"
 import type { PhaseInput } from "../phase.js"
 import { readFileAuditRoundData } from "../round-data-files.js"
-import type { ReportFinding } from "../round-data-findings.js"
+import type { FixSeedEntry, ReportFinding } from "../round-data-findings.js"
 import { RunClock } from "../run-clock.js"
 import { fileAuditSeriesEvidence, roundCommitKey } from "../series-evidence.js"
 import type { RoundSettings } from "../settings.js"
@@ -196,6 +196,40 @@ async function chainFixture(t: TestContext, maximumAutomaticRounds = 10) {
             round.results.fix = {
               status: "needs-ruling",
               sessionId: "fix-session",
+            }
+          } else {
+            const seeds: FixSeedEntry[] = planned.findings.flatMap(
+              (finding): FixSeedEntry[] => {
+                if (
+                  finding.seed === undefined ||
+                  planned.fixCommit?.findingNumber === finding.number
+                )
+                  return []
+                if (verdict === "drop")
+                  return [
+                    {
+                      finding: finding.number,
+                      outcome: "dropped",
+                      seed: null,
+                    },
+                  ]
+                return [
+                  {
+                    finding: finding.number,
+                    outcome: "seed",
+                    seed: {
+                      tier: planned.revisedTier ?? finding.tier,
+                      ...finding.seed,
+                    },
+                  },
+                ]
+              },
+            )
+            round.results.fix = {
+              status: "finished",
+              sessionId: "fix-session",
+              settling: null,
+              seeds,
             }
           }
           if (planned.failVet) {

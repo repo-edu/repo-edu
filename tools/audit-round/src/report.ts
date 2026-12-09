@@ -43,7 +43,7 @@ export const settlingAdvice = z.strictObject({
   recommendation: z.enum(["settle", "keep open"]),
   reason: oneLine,
 })
-const fileAuditSeedInput = z.strictObject({
+export const fileAuditSeedInput = z.strictObject({
   name: findingLabelSchema.describe(
     "Wide kebab-case plan name naming the problem area and never the fix",
   ),

@@ -9,7 +9,14 @@ import type {
   RulerScope,
   WatchResult,
 } from "./phase.js"
-import { auditReport, auditSchema, settlingAdvice } from "./report.js"
+import {
+  auditReport,
+  auditSchema,
+  fileAuditSeedInput,
+  findingTier,
+  settlingAdvice,
+} from "./report.js"
+import type { FixSeedEntry } from "./round-data-findings.js"
 import { rulerReport, rulerSchema } from "./ruler-report.js"
 import { seedTryReportSchema } from "./seed-try-report.js"
 import { designSchema, pickSchema } from "./split-result-schema.js"
@@ -22,6 +29,38 @@ const ending = {
   reason,
   closingNote: z.string().describe("The phase's closing note in Markdown"),
 }
+
+const settledSeed = z.strictObject({
+  tier: findingTier.describe(
+    "Final tier (A to D) after kept revisions, winners and choices",
+  ),
+  ...fileAuditSeedInput.shape,
+})
+
+const fixSeedEntry = z.union([
+  z.strictObject({
+    finding: z.int().positive().describe("Audit report finding number"),
+    outcome: z.literal("seed"),
+    seed: settledSeed,
+  }),
+  z.strictObject({
+    finding: z.int().positive().describe("Audit report finding number"),
+    outcome: z.literal("dropped"),
+    seed: z.null(),
+  }),
+])
+
+const fileFixSchema = z.strictObject({
+  status,
+  ...ending,
+  settling: z.null().describe("Always null on a file target"),
+  seeds: z
+    .array(fixSeedEntry)
+    .nullable()
+    .describe(
+      "When finished, one entry per audit finding that needs a plan and is not cited by a fix commit bullet; null when not finished",
+    ),
+})
 
 const schemas = {
   fix: z.strictObject({
@@ -44,14 +83,23 @@ export function structuredPhaseResult(
   phase: StructuredPhase,
   sessionId: string,
   value: unknown,
+  fileAudit = false,
 ): { result: PhaseControlResult<StructuredPhase>; text: string } {
-  const fix = phase === "fix" ? schemas.fix.parse(value) : null
-  const answer = fix ?? schemas[phase].parse(value)
+  const fileFix =
+    phase === "fix" && fileAudit ? fileFixSchema.parse(value) : null
+  const fix = phase === "fix" && !fileAudit ? schemas.fix.parse(value) : null
+  const answer = fileFix ?? fix ?? schemas[phase].parse(value)
   const { status, closingNote } = answer
   const reason = statedReason(answer.reason)
   const advice = fix?.settling ?? null
   if (status !== "finished" && advice !== null)
     throw new Error("Only a finished fix returns settling advice")
+  if (fileFix !== null) {
+    if (status !== "finished" && fileFix.seeds !== null)
+      throw new Error("Only a finished file-audit fix returns settled seeds")
+    if (status === "finished" && fileFix.seeds === null)
+      throw new Error("A finished file-audit fix needs its settled seeds list")
+  }
   if (status === "failed") {
     if (reason === null) throw new Error("A failed phase needs a reason")
     return {
@@ -68,8 +116,15 @@ export function structuredPhaseResult(
 
   const recommendation =
     advice === null ? null : `${advice.recommendation}. ${advice.reason}`
+  const seeds: readonly FixSeedEntry[] | undefined =
+    fileFix === null ? undefined : (fileFix.seeds ?? undefined)
   return {
-    result: { status, sessionId, settling: recommendation },
+    result: {
+      status,
+      sessionId,
+      settling: recommendation,
+      ...(seeds === undefined ? {} : { seeds }),
+    },
     text: [closingNote, recommendation && `Settling: ${recommendation}`]
       .filter(Boolean)
       .join("\n\n"),
@@ -246,7 +301,15 @@ export function phaseResultContract(input: PhaseInput): ResultContract {
         },
       )
     }
-    case "fix":
+    case "fix": {
+      const fileAudit = input.fileAudit === true
+      const schema = fileAudit ? fileFixSchema : schemas.fix
+      return {
+        ...resultShape(schema, (answer) => answer.closingNote),
+        read: (sessionId, value) =>
+          structuredPhaseResult("fix", sessionId, value, fileAudit),
+      }
+    }
     case "implement":
     case "close":
       return {

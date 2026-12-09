@@ -193,7 +193,12 @@ with these file-target rules:
    named files at `HEAD`, their covering tests and each touched package's
    `CLAUDE.md`.
 2. Apply only the kept findings that need no plan. Leave every kept finding that
-   needs a plan untouched in the code; the runner stores it as a seed in the
+   needs a plan untouched in the code. When you finish, return `seeds` with one
+   entry for each audit finding that needs a plan and that no fix commit bullet
+   cites. Return `seeds: null` when you do not finish. Each entry names the
+   finding number and either `outcome: "dropped"` with `seed: null` or
+   `outcome: "seed"` with `{ tier, name, scope, files }` as kept vet revisions,
+   winners and user choices left it. The runner stores each kept seed in the
    file's record. The fix workflow's rule to apply a structural change in full
    does not reach a finding that needs a plan.
 3. Never apply a finding whose correction changes a listed file in

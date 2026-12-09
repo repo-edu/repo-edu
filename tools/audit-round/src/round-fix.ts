@@ -188,8 +188,10 @@ export async function fixRound(
   // user named, and every choice the user made, from its first call.
   const serious = seriousFindings(account)
   const contests = contestScope(account.findings, disputedFindings(account))
+  const fileAudit = "source" in input
   let fixInput: PhaseInput<"fix"> = {
     phase: "fix",
+    ...(fileAudit ? { fileAudit: true as const } : {}),
     ...phases.fix,
     ...context,
     arguments: [
@@ -345,9 +347,19 @@ export async function fixRound(
             parseSubject(subject, repositories[index].repository)
           }
         }
+        if (fileAudit && fix.seeds === undefined)
+          throw new Error(
+            "A finished file-audit fix needs its settled seeds list",
+          )
+        if (!fileAudit && fix.seeds !== undefined)
+          throw new Error("Only a file-audit fix returns settled seeds")
         account = {
           ...account,
-          findings: settleRoundFindings(account.findings, landed.flat()),
+          findings: settleRoundFindings(
+            account.findings,
+            landed.flat(),
+            fix.seeds,
+          ),
         }
       } catch (error) {
         return fixFailure(fix.sessionId, error, commits)

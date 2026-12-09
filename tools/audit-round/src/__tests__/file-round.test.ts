@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
+import { buildFileAuditRecord } from "../file-audit-records.js"
 import {
   type FileTarget,
   fileAuditFolder,
@@ -20,7 +21,7 @@ import {
   roundDataFiles,
   writeDisprovedFinding,
 } from "../round-data-files.js"
-import type { ReportFinding } from "../round-data-findings.js"
+import type { FixSeedEntry, ReportFinding } from "../round-data-findings.js"
 import { settleRoundFindings } from "../round-data-settlement.js"
 import { targetLabel, targetRoundFolder } from "../round-paths.js"
 import { RunClock } from "../run-clock.js"
@@ -399,6 +400,12 @@ test("controlled file round applies a finding that needs no plan and lands a fil
   const round = controlledRound()
   round.evidence.findings = [noPlanFinding]
   round.evidence.accepted = true
+  round.results.fix = {
+    status: "finished",
+    sessionId: "fix-session",
+    settling: null,
+    seeds: [],
+  }
   const subject = `${fileLabel}/file-audit abh growth-none !B1 fix(pkg-domain): guard roster`
   const message = `${subject}\n\n- [B] [finding:1] [area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:none] Missing roster guard: Check roster before validating.`
   const committed = {
@@ -430,14 +437,31 @@ test("controlled file round applies a finding that needs no plan and lands a fil
   )
   assert.equal(round.calls[2].assistant, "codex")
   assert.deepEqual(round.calls[2].model, pinnedCoder())
+  assert.equal(round.calls[2].phase === "fix" && round.calls[2].fileAudit, true)
   assert.equal(result.account.findings[0]?.outcome, "kept")
   assert.deepEqual(round.glances, [])
 })
 
-test("controlled file round leaves a finding that needs a plan untouched and settles it as a seed", async () => {
+test("controlled file round settles seeds from the fix result and settles a cited seed finding as kept", async () => {
+  const keptSeedEntry = (
+    finding = 1,
+    tier: "A" | "B" | "C" | "D" = "B",
+    seed = seedValue,
+  ): FixSeedEntry => ({
+    finding,
+    outcome: "seed",
+    seed: { tier, ...seed },
+  })
+
   const round = controlledRound()
   round.evidence.findings = [seedFinding]
   round.evidence.accepted = true
+  round.results.fix = {
+    status: "finished",
+    sessionId: "fix-session",
+    settling: null,
+    seeds: [keptSeedEntry()],
+  }
 
   const result = await runRoundOn(fileRoundInput, {
     ...round.dependencies,
@@ -457,13 +481,33 @@ test("controlled file round leaves a finding that needs a plan untouched and set
   assert.equal(result.account.findings[0].complexity, undefined)
   assert.equal(result.account.findings[0].finalTier, null)
 
-  // A seed revised down to tier C by the vetter stays a seed with finalTier C.
+  // A seed revised to tier C with updated seed fields stores the fix's revised fields and finalTier C.
+  const revisedSeed = {
+    name: "roster-import-and-merge-ownership",
+    scope: "who owns roster import normalisation, merging and duplicate checks",
+    files: [
+      source,
+      "packages/application/src/roster-workflows.ts",
+      "packages/domain/src/validation.ts",
+    ],
+  }
   const revisedRound = controlledRound()
   revisedRound.evidence.findings = [seedFinding]
   revisedRound.evidence.accepted = false
   revisedRound.evidence.vetVerdict = "revise"
   revisedRound.evidence.revisedTier = "C"
   revisedRound.evidence.rebuttalAnswer = "agree"
+  revisedRound.results.fix = {
+    status: "finished",
+    sessionId: "fix-session",
+    settling: null,
+    seeds: [
+      keptSeedEntry(1, "C", {
+        ...revisedSeed,
+        files: [...revisedSeed.files, source],
+      }),
+    ],
+  }
 
   const revised = await runRoundOn(fileRoundInput, {
     ...revisedRound.dependencies,
@@ -472,11 +516,47 @@ test("controlled file round leaves a finding that needs a plan untouched and set
   assert.equal(revised.status, "finished")
   assert.equal(revised.account.findings[0]?.outcome, "seed")
   assert.equal(revised.account.findings[0]?.finalTier, "C")
+  assert.deepEqual(revised.account.findings[0]?.seed, revisedSeed)
+
+  // A dropped seed entry (including after a referral where the user chose drop) settles as dropped.
+  const droppedRound = controlledRound()
+  droppedRound.evidence.findings = [seedFinding]
+  droppedRound.evidence.rebuttalAnswer = "for-user-ruling"
+  droppedRound.results.fix = {
+    status: "finished",
+    sessionId: "fix-session",
+    settling: null,
+    seeds: [{ finding: 1, outcome: "dropped", seed: null }],
+  }
+  const dropped = await runRoundOn(fileRoundInput, {
+    ...droppedRound.dependencies,
+    vetResult: async () => ({
+      reviews: [{ number: 1, tier: "B", verdict: "drop" }],
+    }),
+    requestRuling: async (request) => {
+      droppedRound.rulings.push(request)
+      return {
+        rulings: [],
+        choices: [{ finding: 1, choice: "Drop the seed." }],
+        reply: "",
+      }
+    },
+    readRecords: async () => [],
+  })
+  assert.equal(dropped.status, "finished")
+  assert.equal(dropped.account.findings[0]?.outcome, "dropped")
+  assert.equal(dropped.account.findings[0]?.finalTier, null)
 
   // Mixed findings: finding 1 (no plan) settles kept from commit, finding 2 (needs plan) settles as seed.
   const mixed = controlledRound()
   mixed.evidence.findings = [noPlanFinding, { ...seedFinding, number: 2 }]
   mixed.evidence.accepted = true
+  mixed.results.fix = {
+    status: "finished",
+    sessionId: "fix-session",
+    settling: null,
+    seeds: [keptSeedEntry(2)],
+  }
   const fixSubject = `${fileLabel}/file-audit abh growth-none !B1 fix(pkg-domain): guard roster`
   const mixedCommit = {
     repository: "repo-edu" as const,
@@ -500,27 +580,111 @@ test("controlled file round leaves a finding that needs a plan untouched and set
     ],
   )
 
-  // A fix commit erroneously citing a seed finding is refused.
-  const forbidden = {
+  // A fix commit bullet citing a finding that asked for a plan settles as kept (no refusal) and stores no seed.
+  const appliedSeedRound = controlledRound()
+  appliedSeedRound.evidence.findings = [seedFinding]
+  appliedSeedRound.evidence.accepted = true
+  appliedSeedRound.results.fix = {
+    status: "finished",
+    sessionId: "fix-session",
+    settling: null,
+    seeds: [],
+  }
+  const appliedSeedCommit = {
     repository: "repo-edu" as const,
     sha: "3".repeat(40),
-    subject: fixSubject,
-    message: `${fixSubject}\n\n- [B] [finding:1] [area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:rare] [harm:high] [complexity:none] Split roster import state: Redesign inline.`,
+    subject: `${fileLabel}/file-audit abh growth-none C1 fix(pkg-domain): unify roster import`,
+    message: `${fileLabel}/file-audit abh growth-none C1 fix(pkg-domain): unify roster import\n\n- [C] [finding:1] [area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:rare] [harm:high] [complexity:none] Split roster import state: Fix inline.`,
   }
-  const badFix = await runRoundOn(fileRoundInput, {
-    ...round.dependencies,
-    readRecords: async (root) => (root === repoRoot ? [forbidden] : []),
+  const appliedSeedResult = await runRoundOn(fileRoundInput, {
+    ...appliedSeedRound.dependencies,
+    readRecords: async (root) => (root === repoRoot ? [appliedSeedCommit] : []),
   })
-  assert.equal(badFix.status, "failed")
-  if (badFix.status === "failed")
-    assert.match(badFix.reason, /needs a plan and must stay a seed/)
+  assert.equal(appliedSeedResult.status, "finished")
+  assert.equal(appliedSeedResult.account.findings[0]?.outcome, "kept")
+  assert.equal(appliedSeedResult.account.findings[0]?.finalTier, "C")
+  const builtRecord = buildFileAuditRecord({
+    head: appliedSeedCommit.sha,
+    lines: 100,
+    rounds: [
+      {
+        target: fileLabel,
+        round: 1,
+        tag: "abh",
+        started: "2026-12-09T10:00:00.000Z",
+        status: "finished",
+        settings: {
+          vetters: [
+            { assistant: "claude", model: "claude-opus-5", effort: "high" },
+          ],
+          fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+        },
+        auditor: {
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "high",
+          chosenBy: "settings",
+        },
+        phases: [],
+        commits: [{ repository: "repo-edu", sha: appliedSeedCommit.sha }],
+        findings: [...appliedSeedResult.account.findings],
+        judge: { answer: "stop", reason: "Rule 2: stop." },
+        source,
+        judgedRepos: ["repo-edu"],
+      },
+    ],
+  })
+  assert.equal(builtRecord.fixedFindings, 1)
+  assert.deepEqual(builtRecord.seeds, [])
+
+  // A finished fix whose seeds list leaves out an uncited seed finding fails the fix.
+  const missingSeedRound = controlledRound()
+  missingSeedRound.evidence.findings = [seedFinding]
+  missingSeedRound.evidence.accepted = true
+  missingSeedRound.results.fix = {
+    status: "finished",
+    sessionId: "fix-session",
+    settling: null,
+    seeds: [],
+  }
+  const missingSeed = await runRoundOn(fileRoundInput, {
+    ...missingSeedRound.dependencies,
+    readRecords: async () => [],
+  })
+  assert.equal(missingSeed.status, "failed")
+  if (missingSeed.status === "failed")
+    assert.match(missingSeed.reason, /omitted finding\(s\) that need a plan: 1/)
+
+  // A finished fix whose seeds list names an extra or already-cited finding fails the fix.
+  const extraSeedRound = controlledRound()
+  extraSeedRound.evidence.findings = [noPlanFinding]
+  extraSeedRound.evidence.accepted = true
+  extraSeedRound.results.fix = {
+    status: "finished",
+    sessionId: "fix-session",
+    settling: null,
+    seeds: [{ finding: 1, outcome: "dropped", seed: null }],
+  }
+  const extraSeed = await runRoundOn(fileRoundInput, {
+    ...extraSeedRound.dependencies,
+    readRecords: async () => [],
+  })
+  assert.equal(extraSeed.status, "failed")
+  if (extraSeed.status === "failed")
+    assert.match(extraSeed.reason, /does not need a plan/)
 })
 
-test("controlled file round sends a contest to the user without a ruler and settles by the winner", async () => {
+test("controlled file round sends a contest to the user without a ruler and settles by the winner and fix result", async () => {
   // Contest on a seed finding where the vetter dropped and the user picks report -> settles as seed.
   const reportRound = controlledRound()
   reportRound.evidence.findings = [seedFinding]
   reportRound.evidence.rebuttalAnswer = "contest"
+  reportRound.results.fix = {
+    status: "finished",
+    sessionId: "fix-session",
+    settling: null,
+    seeds: [{ finding: 1, outcome: "seed", seed: { tier: "B", ...seedValue } }],
+  }
   const reportResult = await runRoundOn(fileRoundInput, {
     ...reportRound.dependencies,
     vetResult: async () => ({
@@ -560,10 +724,64 @@ test("controlled file round sends a contest to the user without a ruler and sett
     namedBy: "user",
   })
 
+  // Contest with winner=neither and a user choice to keep a revised seed -> settles as seed with the chosen fields.
+  const neitherChoiceSeed = {
+    name: "roster-import-owner",
+    scope: "user-chosen narrower ownership scope",
+    files: [source],
+  }
+  const neitherRound = controlledRound()
+  neitherRound.evidence.findings = [seedFinding]
+  neitherRound.evidence.rebuttalAnswer = "contest"
+  neitherRound.results.fix = {
+    status: "finished",
+    sessionId: "fix-session",
+    settling: null,
+    seeds: [
+      {
+        finding: 1,
+        outcome: "seed",
+        seed: { tier: "B", ...neitherChoiceSeed },
+      },
+    ],
+  }
+  const neitherResult = await runRoundOn(fileRoundInput, {
+    ...neitherRound.dependencies,
+    vetResult: async () => ({
+      reviews: [{ number: 1, tier: "B", verdict: "drop" }],
+    }),
+    requestRuling: async (request) => {
+      neitherRound.rulings.push(request)
+      return {
+        rulings: [
+          {
+            finding: 1,
+            winner: "neither",
+            reason: "Keep a narrower seed.",
+          },
+        ],
+        choices: [
+          { finding: 1, choice: "Keep roster-import-owner on roster.ts." },
+        ],
+        reply: "",
+      }
+    },
+    readRecords: async () => [],
+  })
+  assert.equal(neitherResult.status, "finished")
+  assert.equal(neitherResult.account.findings[0]?.outcome, "seed")
+  assert.deepEqual(neitherResult.account.findings[0]?.seed, neitherChoiceSeed)
+
   // Same contest where the user picks the dropping vetter -> settles as dropped.
   const dropRound = controlledRound()
   dropRound.evidence.findings = [seedFinding]
   dropRound.evidence.rebuttalAnswer = "contest"
+  dropRound.results.fix = {
+    status: "finished",
+    sessionId: "fix-session",
+    settling: null,
+    seeds: [{ finding: 1, outcome: "dropped", seed: null }],
+  }
   const dropResult = await runRoundOn(fileRoundInput, {
     ...dropRound.dependencies,
     vetResult: async () => ({
@@ -582,6 +800,12 @@ test("controlled file round sends a contest to the user without a ruler and sett
   const fixRound = controlledRound()
   fixRound.evidence.findings = [noPlanFinding]
   fixRound.evidence.rebuttalAnswer = "contest"
+  fixRound.results.fix = {
+    status: "finished",
+    sessionId: "fix-session",
+    settling: null,
+    seeds: [],
+  }
   const subject = `${fileLabel}/file-audit abh growth-none !B1 fix(pkg-domain): guard roster`
   const fixResult = await runRoundOn(fileRoundInput, {
     ...fixRound.dependencies,
@@ -709,36 +933,129 @@ test("file-audit report schema and settlement cover plan question, seed fields, 
   assert.equal(report.findings[1].complexity, undefined)
   assert.deepEqual(report.findings[1].seed, seedValue)
 
-  // Verify agreed drop on a seed settles as dropped and winner=neither settles as dropped.
-  const settledDrop = settleRoundFindings(
-    [
-      {
-        ...seedFinding,
-        reviews: [{ vet: vetTag, verdict: "drop", answer: "agree" }],
-        outcome: null,
-        finalTier: null,
-        finalReach: null,
-        finalRarity: null,
-      },
-      {
-        ...seedFinding,
-        number: 2,
-        reviews: [{ vet: vetTag, verdict: "drop", answer: "contest" }],
-        ruling: {
-          winner: "neither",
-          reason: "Superseded by another change.",
-          namedBy: "user",
+  // Verify settleRoundFindings settles dropped and kept seed entries and rejects omitted, duplicate or cited entries.
+  const twoSeedFindings = [
+    {
+      ...seedFinding,
+      reviews: [
+        { vet: vetTag, verdict: "drop" as const, answer: "agree" as const },
+      ],
+      outcome: null,
+      finalTier: null,
+      finalReach: null,
+      finalRarity: null,
+    },
+    {
+      ...seedFinding,
+      number: 2,
+      reviews: [
+        {
+          vet: vetTag,
+          verdict: "revise" as const,
+          revisedTier: "C" as const,
+          answer: "agree" as const,
         },
-        outcome: null,
-        finalTier: null,
-        finalReach: null,
-        finalRarity: null,
+      ],
+      outcome: null,
+      finalTier: null,
+      finalReach: null,
+      finalRarity: null,
+    },
+  ]
+  const settledSeeds = settleRoundFindings(
+    twoSeedFindings,
+    [],
+    [
+      { finding: 1, outcome: "dropped", seed: null },
+      {
+        finding: 2,
+        outcome: "seed",
+        seed: {
+          tier: "C",
+          name: "revised-seed-name",
+          scope: "revised scope",
+          files: [source],
+        },
       },
     ],
-    [],
   )
   assert.deepEqual(
-    settledDrop.map((finding) => finding.outcome),
-    ["dropped", "dropped"],
+    settledSeeds.map(({ outcome, finalTier, seed }) => ({
+      outcome,
+      finalTier,
+      seed,
+    })),
+    [
+      { outcome: "dropped", finalTier: null, seed: seedValue },
+      {
+        outcome: "seed",
+        finalTier: "C",
+        seed: {
+          name: "revised-seed-name",
+          scope: "revised scope",
+          files: [source],
+        },
+      },
+    ],
+  )
+  assert.throws(
+    () =>
+      settleRoundFindings(
+        twoSeedFindings,
+        [],
+        [{ finding: 1, outcome: "dropped", seed: null }],
+      ),
+    /omitted finding\(s\) that need a plan: 2/,
+  )
+  assert.throws(
+    () =>
+      settleRoundFindings(
+        twoSeedFindings,
+        [],
+        [
+          { finding: 1, outcome: "dropped", seed: null },
+          { finding: 1, outcome: "dropped", seed: null },
+        ],
+      ),
+    /names finding 1 more than once/,
+  )
+  assert.throws(
+    () =>
+      settleRoundFindings(
+        twoSeedFindings,
+        [],
+        [
+          { finding: 1, outcome: "dropped", seed: null },
+          { finding: 2, outcome: "dropped", seed: null },
+          { finding: 9, outcome: "dropped", seed: null },
+        ],
+      ),
+    /names no audit report finding: 9/,
+  )
+  const citedSeedRecord = {
+    repository: "repo-edu" as const,
+    subject: `${fileLabel}/file-audit abh growth-none B1 fix(pkg-domain): apply finding 1`,
+    message: `${fileLabel}/file-audit abh growth-none B1 fix(pkg-domain): apply finding 1\n\n- [B] [finding:1] [area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:rare] [harm:high] [complexity:none] Split roster import state: Fix inline.`,
+  }
+  assert.throws(
+    () =>
+      settleRoundFindings(
+        twoSeedFindings,
+        [citedSeedRecord],
+        [
+          { finding: 1, outcome: "dropped", seed: null },
+          { finding: 2, outcome: "dropped", seed: null },
+        ],
+      ),
+    /fix commit bullet already cited/,
+  )
+  const citedAndUncited = settleRoundFindings(
+    twoSeedFindings,
+    [citedSeedRecord],
+    [{ finding: 2, outcome: "dropped", seed: null }],
+  )
+  assert.deepEqual(
+    citedAndUncited.map(({ outcome }) => outcome),
+    ["kept", "dropped"],
   )
 })

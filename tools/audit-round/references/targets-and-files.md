@@ -352,8 +352,10 @@ tier and the rebuttal's answer to it.
   `ordinary`, the harm level. A kept finding also keeps the record's tier, reach and rarity where a
   narrowing changed them, because those three set the commit subject's marks.
 - A file-audit finding that needs a plan stores its `seed` (`name`, `scope` and repo-relative
-  `files`), omits `complexity` (because it names no correction) and settles with outcome `seed`
-  when kept (or `dropped` when dropped) rather than `kept`, keeping any revised `finalTier`.
+  `files`) and omits `complexity` (because it names no correction). When no fix commit bullet
+  cites it, it settles from the fix's `seeds` entry as `seed` (replacing `seed` with the fix's
+  settled fields and recording any changed `finalTier`) or `dropped`. When a fix commit bullet
+  cites it, it settles as `kept` from that bullet and is not stored as a seed.
 - An entry written before the rarity token keeps its old reach value and carries no rarity, harm or
   final rarity. The schema admits it and no reader converts it.
 - A review records the verdict and any revised tier from the vet result.

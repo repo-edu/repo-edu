@@ -40,6 +40,101 @@ test("only a finished fix carries settling advice", () => {
   )
 })
 
+test("only a file-audit fix schema carries a seeds list and leaves plan and commit fixes unchanged", () => {
+  const fileFixInput = {
+    ...testContext("/repo-edu", "implementation"),
+    assistant: "codex" as const,
+    model: pinned("codex"),
+    sessionId: null,
+    phase: "fix" as const,
+    fileAudit: true as const,
+    arguments: ["audit.md", "vet.md"] as const,
+    rulingFile: "/repo-edu/ruling.md",
+  }
+  const fileContract = phaseResultContract(fileFixInput)
+  const keptEntry = {
+    finding: 1,
+    outcome: "seed" as const,
+    seed: {
+      tier: "C" as const,
+      name: "roster-import-ownership",
+      scope: "who owns roster import normalisation",
+      files: ["packages/domain/src/roster.ts"],
+    },
+  }
+  const droppedEntry = {
+    finding: 2,
+    outcome: "dropped" as const,
+    seed: null,
+  }
+  assert.deepEqual(
+    fileContract.read("session", {
+      ...finishedFix,
+      seeds: [keptEntry, droppedEntry],
+    }),
+    {
+      result: {
+        status: "finished",
+        sessionId: "session",
+        settling: null,
+        seeds: [keptEntry, droppedEntry],
+      },
+      text: "Résumé complete",
+    },
+  )
+  assert.deepEqual(
+    fileContract.read("session", {
+      ...finishedFix,
+      status: "needs-ruling",
+      seeds: null,
+    }).result,
+    { status: "needs-ruling", sessionId: "session" },
+  )
+  assert.deepEqual(
+    fileContract.read("session", {
+      ...finishedFix,
+      status: "failed",
+      reason: "Blocked",
+      seeds: null,
+    }).result,
+    { status: "failed", sessionId: "session", reason: "Blocked" },
+  )
+  assert.throws(
+    () => fileContract.read("session", { ...finishedFix, seeds: null }),
+    /needs its settled seeds list/,
+  )
+  assert.throws(
+    () =>
+      fileContract.read("session", {
+        ...finishedFix,
+        status: "needs-ruling",
+        seeds: [],
+      }),
+    /Only a finished file-audit fix returns settled seeds/,
+  )
+  assert.throws(() =>
+    fileContract.read("session", {
+      ...finishedFix,
+      settling: { recommendation: "settle", reason: "Not widening." },
+      seeds: [],
+    }),
+  )
+  assert.throws(() =>
+    fileContract.read("session", {
+      ...finishedFix,
+      seeds: [{ ...keptEntry, seed: { ...keptEntry.seed, files: [] } }],
+    }),
+  )
+
+  const ordinaryContract = phaseResultContract({
+    ...fileFixInput,
+    fileAudit: undefined,
+  })
+  assert.throws(() =>
+    ordinaryContract.read("session", { ...finishedFix, seeds: [] }),
+  )
+})
+
 test("implementation workers may request a ruling but close may not", () => {
   const result = { ...finishedPhase, status: "needs-ruling" }
   assert.deepEqual(

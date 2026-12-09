@@ -69,9 +69,13 @@ landed records and validates every subject under its repository's grammar.
 - A commit target may land nothing, because a round whose every accepted finding needs a
   listed-file change lands no record. A file target may land nothing too, when every finding is
   dropped or kept as a seed. A finished entry settles the runner's read without a landed record.
-- On a file target, `settleRoundFindings` settles each finding that needs a plan from its reviews
-  and any ruling winner as `seed` (retaining any revised `finalTier`) or `dropped`, and refuses a
-  fix commit bullet that cites a finding marked as needing a plan.
+- On a file target, a finished fix returns `seeds` in its phase result (`null` when not finished).
+  The list holds one entry for each audit finding that needs a plan and is not cited by a fix
+  commit bullet: either `dropped` or the kept seed (`tier`, `name`, `scope` and `files`) as kept
+  vet revisions, winners and user choices left it. `settleRoundFindings` settles each such finding
+  from its entry, keeping any changed `finalTier`, and fails a finished fix whose list omits one
+  or names any other finding. Any audit finding cited by a fix commit bullet settles as `kept`
+  from its bullet, even when marked as needing a plan.
 
 Phase failures retain the owning phase and its session for recovery.
 

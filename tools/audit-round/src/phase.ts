@@ -8,6 +8,7 @@ import type { AuditReport, AuditScope, FindingIdentity } from "./report.js"
 import type {
   FindingRebuttal,
   FindingReview,
+  FixSeedEntry,
   KnownFileAuditSeed,
   PanelVet,
   ReportFinding,
@@ -246,6 +247,8 @@ type PhaseArguments = {
     readonly sessionId: null
   }
   fix: {
+    /** Present and true on a standing-file audit round, which returns settled seeds. */
+    readonly fileAudit?: true
     readonly arguments: readonly [
       report: string,
       ...twinsDeferralsContestsOrChoices: (
@@ -386,12 +389,15 @@ export type WatchResult = ReportResult & {
 /**
  * A finished fix carries the settling advice it returned, or null when it
  * returned none. Only a widening round requires one; the round enforces that.
+ * A finished file-audit fix also carries its settled `seeds` list.
  */
 type FixResult =
   | {
       readonly status: "finished"
       readonly sessionId: string
       readonly settling: string | null
+      /** Present on a finished file-audit fix; omitted on plan and commit fixes. */
+      readonly seeds?: readonly FixSeedEntry[]
     }
   | {
       readonly status: "needs-ruling"

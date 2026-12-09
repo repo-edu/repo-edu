@@ -1,5 +1,6 @@
 import { type Finding, readFindings } from "./findings.js"
 import type {
+  FixSeedEntry,
   RoundFinding,
   RoundFindingLocation,
 } from "./round-data-findings.js"
@@ -107,67 +108,70 @@ function recordFindings(
 }
 
 /**
- * Settle a file-audit finding that needs a plan from its reviews and any
- * ruling winner. Because the fix leaves it untouched in the code, no commit
- * bullet names it; a kept finding settles as `seed` rather than `dropped`.
+ * Index and validate the file-audit fix's settled `seeds` list against the
+ * audit findings that need a plan and were not cited in a fix commit bullet.
  */
-function settleSeedFinding(finding: RoundFinding): RoundFinding {
-  const { reviews, ruling } = finding
-  if (ruling !== undefined) {
-    if (ruling.winner === "report")
-      return { ...finding, outcome: "seed", finalTier: null }
-    if (ruling.winner === "neither")
-      return { ...finding, outcome: "dropped", finalTier: null }
-    const winning = reviews.filter((review) =>
-      ruling.winner.includes(review.vet),
-    )
-    const kept = winning.filter((review) => review.verdict !== "drop")
-    if (kept.length === 0)
-      return { ...finding, outcome: "dropped", finalTier: null }
-    const resolvedTier = kept
-      .map((review) => review.revisedTier ?? finding.tier)
-      .toSorted()[0]
-    return {
-      ...finding,
-      outcome: "seed",
-      finalTier:
-        resolvedTier === undefined || resolvedTier === finding.tier
-          ? null
-          : resolvedTier,
-    }
+function indexSettledSeeds(
+  findings: readonly RoundFinding[],
+  recorded: ReadonlyMap<string, RecordedFinding>,
+  settledSeeds: readonly FixSeedEntry[] | undefined,
+): ReadonlyMap<number, FixSeedEntry> {
+  const byNumber = new Map<number, RoundFinding>()
+  const expected = new Set<number>()
+  for (const finding of findings) {
+    if (finding.number === null) continue
+    byNumber.set(finding.number, finding)
+    if (finding.seed !== undefined && !recorded.has(recordKey(finding)))
+      expected.add(finding.number)
   }
-  if (
-    reviews.length > 0 &&
-    reviews.every(
-      (review) =>
-        review.verdict === "drop" && review.answer !== "for-user-ruling",
-    )
-  )
-    return { ...finding, outcome: "dropped", finalTier: null }
-  const kept = reviews.filter((review) => review.verdict !== "drop")
-  const resolvedTier = kept
-    .map((review) => review.revisedTier ?? finding.tier)
-    .toSorted()[0]
-  return {
-    ...finding,
-    outcome: "seed",
-    finalTier:
-      resolvedTier === undefined || resolvedTier === finding.tier
-        ? null
-        : resolvedTier,
+  if (settledSeeds === undefined) {
+    if (expected.size > 0)
+      throw new Error(
+        `A finished file-audit fix must return settled seeds for finding(s): ${[...expected].join(", ")}`,
+      )
+    return new Map()
   }
+  const entries = new Map<number, FixSeedEntry>()
+  for (const entry of settledSeeds) {
+    if (entries.has(entry.finding))
+      throw new Error(
+        `Fix seed list names finding ${entry.finding} more than once`,
+      )
+    const auditFinding = byNumber.get(entry.finding)
+    if (auditFinding === undefined)
+      throw new Error(
+        `Fix seed list names no audit report finding: ${entry.finding}`,
+      )
+    if (auditFinding.seed === undefined)
+      throw new Error(
+        `Fix seed list names finding ${entry.finding}, which does not need a plan`,
+      )
+    if (!expected.has(entry.finding))
+      throw new Error(
+        `Fix seed list names finding ${entry.finding}, which a fix commit bullet already cited`,
+      )
+    entries.set(entry.finding, entry)
+  }
+  const missing = [...expected].filter((number) => !entries.has(number))
+  if (missing.length > 0)
+    throw new Error(
+      `Fix seed list omitted finding(s) that need a plan: ${missing.join(", ")}`,
+    )
+  return entries
 }
 
 /**
- * Join the fix's durable record bullets to audit report findings by finding
- * number. A numbered bullet lands the audit report finding it names, whatever
- * its title; a bullet without a number records work no audit report finding
- * asked for. A file-audit finding that needs a plan stays out of fix commits
- * and settles as `seed` or `dropped` from its reviews and ruling.
+ * Join the fix's durable record bullets and any file-audit `seeds` entries to
+ * audit report findings by finding number. A numbered bullet lands the audit
+ * report finding it names as `kept`, whatever its title or whether it asked
+ * for a plan; a bullet without a number records work no audit report finding
+ * asked for. An uncited file-audit finding that needs a plan settles as `seed`
+ * or `dropped` from its matching `seeds` entry.
  */
 export function settleRoundFindings(
   findings: readonly RoundFinding[],
   records: readonly FindingRecord[],
+  settledSeeds?: readonly FixSeedEntry[],
 ): readonly RoundFinding[] {
   const recorded = recordFindings(records)
   const numbers = new Set(findings.map((finding) => finding.number))
@@ -176,23 +180,39 @@ export function settleRoundFindings(
       throw new Error(
         `Record finding number names no audit report finding: ${finding.number}`,
       )
+  const seedEntries = indexSettledSeeds(findings, recorded, settledSeeds)
   const settled = findings.map((finding): RoundFinding => {
     const final = recorded.get(recordKey(finding))?.finding
-    if (finding.seed !== undefined) {
-      if (final !== undefined)
-        throw new Error(
-          `Record finding ${finding.number} needs a plan and must stay a seed, not be applied in a fix commit`,
-        )
-      return settleSeedFinding(finding)
+    if (final !== undefined)
+      return {
+        ...finding,
+        outcome: "kept",
+        finalTier: final.tier === finding.tier ? null : final.tier,
+        finalReach: final.reach === finding.reach ? null : final.reach,
+        finalRarity: final.rarity === finding.rarity ? null : final.rarity,
+      }
+    if (finding.seed !== undefined && finding.number !== null) {
+      const entry = seedEntries.get(finding.number) as FixSeedEntry
+      if (entry.outcome === "dropped")
+        return {
+          ...finding,
+          outcome: "dropped",
+          finalTier: null,
+          finalReach: null,
+          ...(finding.finalRarity === undefined ? {} : { finalRarity: null }),
+        }
+      return {
+        ...finding,
+        seed: {
+          name: entry.seed.name,
+          scope: entry.seed.scope,
+          files: [...new Set(entry.seed.files)],
+        },
+        outcome: "seed",
+        finalTier: entry.seed.tier === finding.tier ? null : entry.seed.tier,
+      }
     }
-    if (final === undefined) return { ...finding, outcome: "dropped" }
-    return {
-      ...finding,
-      outcome: "kept",
-      finalTier: final.tier === finding.tier ? null : final.tier,
-      finalReach: final.reach === finding.reach ? null : final.reach,
-      finalRarity: final.rarity === finding.rarity ? null : final.rarity,
-    }
+    return { ...finding, outcome: "dropped" }
   })
   return [
     ...settled,
