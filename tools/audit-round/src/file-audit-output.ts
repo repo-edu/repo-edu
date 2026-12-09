@@ -33,6 +33,7 @@ import { durationText } from "./output-readings.js"
 import { roundRun } from "./output-runs.js"
 import { auditorSetting } from "./queue.js"
 import { runRound } from "./round.js"
+import { readFileAuditRoundData } from "./round-data-files.js"
 import type { RoundDependencies } from "./round-dependencies.js"
 import type { RoundResult } from "./round-setup.js"
 import type { RunClock } from "./run-clock.js"
@@ -279,6 +280,7 @@ export async function fileAuditStage(
       },
       {
         readRecords: readFileAuditRecords,
+        readRounds: readFileAuditRoundData,
         writeRecord: writeFileAuditRecord,
         readHead: async (cwd) =>
           (await execa("git", ["rev-parse", "HEAD"], { cwd })).stdout,

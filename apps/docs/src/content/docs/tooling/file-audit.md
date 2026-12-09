@@ -15,7 +15,7 @@ opening a plan.
 | `pnpm audit-round file-audit build <seed>` | Start or continue a try on the named seed: one build and commit-series chain per coder in `seedTry.coders`, side by side in separate copies of Repo Edu, followed by one try report. Lands nothing in the main checkout. |
 | `pnpm audit-round file-audit keep <seed> <coder>` | Apply the chosen coder's build and fix commits to Repo Edu's `HEAD` in order, keeping their messages, record the kept commits and remove the try's copies. Starts no session and runs no checks. |
 | `pnpm audit-round file-audit print next [n] [--area <area>]` | List the files `run next` would take, with their primary area, role and line count. Starts no session and writes nothing. |
-| `pnpm audit-round file-audit print` | List every stored seed with its state, counts per primary area, open and fixed seed totals, each try's report and one comparison table per coder over all tries. Starts no session and writes nothing. |
+| `pnpm audit-round file-audit print` | List every stored seed with its state, counts per primary area, open and fixed seed totals, one table per auditor with a two-auditor missed-faults estimate, each try's report and one comparison table per coder over all tries. Starts no session and writes nothing. |
 
 Add `-v` after `run` or `build` to see assistant tool calls, as in `file-audit run -v next 5` or
 `file-audit build -v create-result`. `keep` and `print` take no `-v`. `file-audit` alone or
@@ -58,11 +58,12 @@ default Gemini Neon and Claude Opus at xhigh effort) used by seed tries.
    body. Findings that need a plan stay untouched in code and are stored as seeds in the file's
    record. Sound rounds and seed-only rounds land no commit.
 5. **Notice and record.** The file audit ends after that round: no auditor reads the file again and
-   no commit audit starts automatically. The runner writes the file's record to
-   `../plan-evidence/file-audits/records.json`. When the fix landed a commit in Repo Edu, the runner
-   prints a direct-fix notice naming the commit, each applied finding's tier and title, that code
-   changed with no plan and no audit has read it, and the `pnpm audit-round round-commits` command
-   that audits it. A sound file or seed-only file prints no such notice.
+   no commit audit starts automatically. The runner writes the file's record (including each
+   auditor's counts) to `../plan-evidence/file-audits/records.json`. When the fix landed a commit
+   in Repo Edu, the runner prints a direct-fix notice naming the commit, each applied finding's
+   tier and title, that code changed with no plan and no audit has read it, and the
+   `pnpm audit-round round-commits` command that audits it. A sound file or seed-only file prints
+   no such notice.
 
 Before the audit starts, the runner looks up stored seeds from other files' records whose `files`
 field names the audited source and hands them to audit, vet and merge so cross-file redesigns are
@@ -189,9 +190,22 @@ running the import graph. It prints:
    no rows here; pick a cover area from the seeds when one concern spans several primary areas.
 3. **Total:** one closing line counting total files read, sound files, findings fixed and each seed
    once, split into open seeds and seeds fixed by a kept build.
-4. **Tries:** when tries exist, each stored try's report (or runner counts for an unfinished try),
+4. **Per auditor:** one row per auditor summed across all recorded files (a named re-read replaces
+   its file's record, so each file counts once), showing audits run, findings reported, findings
+   kept as a fix, kept as a seed and dropped by review or ruling per tier (`A/B/C/D`), kept faults
+   found alone, shared with another auditor and missed that another auditor found, plan-answer
+   disagreements split by the auditor's answer and the outcome taken by the user
+   (`plan->seed`, `plan->fix`, `no-plan->fix`, `no-plan->seed`, read from the fix's checked result)
+   and total/average audit minutes. On single-auditor rounds only reported, per-tier outcomes and
+   audit minutes are counted, so comparison columns show `—` when an auditor has no multi-auditor
+   rounds. The table recommends nothing, and file audits stay out of `pnpm audit-round models`.
+   When two distinct auditors ran two-auditor rounds and found at least one kept fault together, a
+   line below the table prints the capture-recapture estimate of faults missed by both
+   (`(kept1 * kept2) / shared` estimated total minus faults found), noting that it assumes
+   independent misses and is a floor if both models share misses.
+5. **Tries:** when tries exist, each stored try's report (or runner counts for an unfinished try),
    sorted by seed name.
-5. **Per coder:** when tries exist, one comparison table over all tries with one row per coder
+6. **Per coder:** when tries exist, one comparison table over all tries with one row per coder
    (builds started and finished, chains kept, rounds per chain, findings kept per tier, parts fixed
    of parts found after the build and at the end, product choices, test cases by kind and average
    minutes per build and per chain), with no rank or recommendation. Tries stay out of

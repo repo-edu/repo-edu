@@ -133,8 +133,10 @@ round data stay in the source's evidence folder.
 
 The shared record file `../plan-evidence/file-audits/records.json` sits beside the source folders.
 When a file audit finishes, the runner writes or replaces that file's record with its result
-(`sound` or `findings`), audited `head`, line count, fixed-finding count, landed fix commits and
-kept seeds (`name`, `scope`, `files`, `tier`, `rarity` and optional `harm`). A file audit that stops
+(`sound` or `findings`), audited `head`, line count, fixed-finding count, landed fix commits,
+kept seeds (`name`, `scope`, `files`, `tier`, `rarity` and optional `harm`) and each auditor's
+counts (reported, per-tier kept fixes, kept seeds and dropped findings, audit duration and, on
+multi-auditor rounds, alone, shared, missed and plan-answer disagreements). A file audit that stops
 early writes no record so a later rerun continues it.
 
 Each seed try keeps its runner-written outputs directly in

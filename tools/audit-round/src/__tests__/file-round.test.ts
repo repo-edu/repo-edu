@@ -634,6 +634,33 @@ test("controlled file round settles seeds from the fix result and settles a cite
     lines: 100,
     commits: [{ repository: "repo-edu", sha: appliedSeedCommit.sha }],
     findings: appliedSeedResult.account.findings,
+    roundEntries: [
+      {
+        target: fileLabel,
+        round: 1,
+        tag: "abh",
+        started: "2026-12-09T10:00:00.000Z",
+        status: "finished",
+        settings: {
+          vetters: [
+            { assistant: "claude", model: "claude-opus-5", effort: "high" },
+          ],
+          fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+        },
+        auditor: {
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "high",
+          chosenBy: "settings",
+        },
+        phases: [],
+        commits: [{ repository: "repo-edu", sha: appliedSeedCommit.sha }],
+        findings: [...appliedSeedResult.account.findings],
+        judge: null,
+        source,
+        judgedRepos: ["repo-edu"],
+      },
+    ],
   })
   assert.equal(builtRecord.fixedFindings, 1)
   assert.deepEqual(builtRecord.seeds, [])
@@ -708,6 +735,33 @@ test("controlled file round settles seeds from the fix result and settles a cite
     lines: 100,
     commits: [],
     findings: promotedNoPlan.account.findings,
+    roundEntries: [
+      {
+        target: fileLabel,
+        round: 1,
+        tag: "abh",
+        started: "2026-12-09T10:00:00.000Z",
+        status: "finished",
+        settings: {
+          vetters: [
+            { assistant: "claude", model: "claude-opus-5", effort: "high" },
+          ],
+          fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+        },
+        auditor: {
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "high",
+          chosenBy: "settings",
+        },
+        phases: [],
+        commits: [],
+        findings: [...promotedNoPlan.account.findings],
+        judge: null,
+        source,
+        judgedRepos: ["repo-edu"],
+      },
+    ],
   })
   assert.equal(promotedRecord.result, "findings")
   assert.equal(promotedRecord.fixedFindings, 0)

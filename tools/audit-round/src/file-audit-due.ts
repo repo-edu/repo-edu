@@ -20,6 +20,7 @@ import {
 } from "../../architecture-check/src/inventory.js"
 import { isProductionSource } from "../../architecture-check/src/runtime-source-closure.js"
 import type { ExecutionContext } from "./context.js"
+import { formatFileAuditAuditorSection } from "./file-audit-auditors.js"
 import {
   type FileAuditRecords,
   hasStoppedFileAudit,
@@ -591,7 +592,8 @@ function seedStateText(tryRecord: SeedTryRecord | undefined): {
  * Format `file-audit print`: every stored seed once (with tier, rarity, harm,
  * state, name, scope and files), per-primary-area counts (no cover areas; each
  * seed counts once per distinct primary area it names), the closing total with
- * open and fixed seed counts, each stored try's report and the per-coder table.
+ * open and fixed seed counts, the per-auditor table with any two-auditor
+ * missed-faults estimate, each stored try's report and the per-coder table.
  */
 export function formatFileAuditSummary(
   records: FileAuditRecords,
@@ -705,6 +707,7 @@ export function formatFileAuditSummary(
     ...rows,
     "",
     closing,
+    ...formatFileAuditAuditorSection(records),
     ...formatSeedTryPrintSections(tries),
   ].join("\n")
 }

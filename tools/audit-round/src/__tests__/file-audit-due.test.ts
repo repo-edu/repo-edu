@@ -294,6 +294,18 @@ test("due list excludes tests and barrels, passes barrel imports through and ord
     fixedFindings: 0,
     commits: [],
     seeds: [],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "xhigh",
+        reported: 0,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 0, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 60_000,
+      },
+    ],
   })
   const widthAfterOne = await listDueFileAuditFiles(context)
   assert.deepEqual(
@@ -403,6 +415,50 @@ test("formatFileAuditSummary lists seeds once, counts cross-area seeds per prima
           rarity: "ordinary",
         },
       ],
+      auditors: [
+        {
+          assistant: "claude",
+          model: "claude-opus-5-5",
+          effort: "xhigh",
+          reported: 3,
+          keptFix: { A: 0, B: 1, C: 0, D: 0 },
+          keptSeed: { A: 1, B: 1, C: 0, D: 0 },
+          dropped: { A: 0, B: 0, C: 0, D: 0 },
+          comparison: {
+            alone: 1,
+            shared: 2,
+            missed: 1,
+            planDisagreements: {
+              planTakenSeed: 1,
+              planTakenFix: 0,
+              noPlanTakenFix: 0,
+              noPlanTakenSeed: 0,
+            },
+          },
+          milliseconds: 480_000,
+        },
+        {
+          assistant: "gemini",
+          model: "gemini-4-neon",
+          effort: "xhigh",
+          reported: 4,
+          keptFix: { A: 0, B: 2, C: 0, D: 0 },
+          keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+          dropped: { A: 0, B: 1, C: 0, D: 0 },
+          comparison: {
+            alone: 1,
+            shared: 2,
+            missed: 1,
+            planDisagreements: {
+              planTakenSeed: 0,
+              planTakenFix: 0,
+              noPlanTakenFix: 0,
+              noPlanTakenSeed: 1,
+            },
+          },
+          milliseconds: 360_000,
+        },
+      ],
     },
     [betaOne]: {
       result: "sound",
@@ -411,6 +467,50 @@ test("formatFileAuditSummary lists seeds once, counts cross-area seeds per prima
       fixedFindings: 0,
       commits: [],
       seeds: [],
+      auditors: [
+        {
+          assistant: "claude",
+          model: "claude-opus-5-5",
+          effort: "xhigh",
+          reported: 0,
+          keptFix: { A: 0, B: 0, C: 0, D: 0 },
+          keptSeed: { A: 0, B: 0, C: 0, D: 0 },
+          dropped: { A: 0, B: 0, C: 0, D: 0 },
+          comparison: {
+            alone: 0,
+            shared: 0,
+            missed: 0,
+            planDisagreements: {
+              planTakenSeed: 0,
+              planTakenFix: 0,
+              noPlanTakenFix: 0,
+              noPlanTakenSeed: 0,
+            },
+          },
+          milliseconds: 240_000,
+        },
+        {
+          assistant: "gemini",
+          model: "gemini-4-neon",
+          effort: "xhigh",
+          reported: 0,
+          keptFix: { A: 0, B: 0, C: 0, D: 0 },
+          keptSeed: { A: 0, B: 0, C: 0, D: 0 },
+          dropped: { A: 0, B: 0, C: 0, D: 0 },
+          comparison: {
+            alone: 0,
+            shared: 0,
+            missed: 0,
+            planDisagreements: {
+              planTakenSeed: 0,
+              planTakenFix: 0,
+              noPlanTakenFix: 0,
+              noPlanTakenSeed: 0,
+            },
+          },
+          milliseconds: 180_000,
+        },
+      ],
     },
   }
 
@@ -443,11 +543,31 @@ test("formatFileAuditSummary lists seeds once, counts cross-area seeds per prima
   assert.ok(summary.includes("| `pkg-beta` | 1 | 1 | 0 | 0 |"), summary)
   assert.ok(!summary.includes("cover-shared"), summary)
 
-  // Total counts each seed once (2 total, even though area table sums to 3), with open and fixed counts.
+  // Total counts each seed once (2 total, even though area table sums to 3), with open and fixed counts,
+  // followed by the per-auditor table and two-auditor capture-recapture estimate.
   assert.ok(summary.includes("- State: not tried"), summary)
   assert.ok(
-    summary.endsWith(
+    summary.includes(
       "Total: 2 files read, 1 sound, 2 findings fixed, 2 seeds (2 open, 0 fixed by a kept build).",
+    ),
+    summary,
+  )
+  assert.ok(summary.includes("## Per auditor"), summary)
+  assert.ok(
+    summary.includes(
+      "| claude claude-opus-5-5 xhigh | 2 | 3 | 0/1/0/0 | 1/1/0/0 | 0/0/0/0 | 1 | 2 | 1 | 1/0/0/0 | 12.0 / 6.0 |",
+    ),
+    summary,
+  )
+  assert.ok(
+    summary.includes(
+      "| gemini gemini-4-neon xhigh | 2 | 4 | 0/2/0/0 | 0/1/0/0 | 0/1/0/0 | 1 | 2 | 1 | 0/0/0/1 | 9.0 / 4.5 |",
+    ),
+    summary,
+  )
+  assert.ok(
+    summary.includes(
+      "Estimated faults missed by both (claude claude-opus-5-5 xhigh and gemini gemini-4-neon xhigh, 2 shared files): 0.5 (4.5 estimated total vs 4 found: 3 by claude claude-opus-5-5 xhigh, 3 by gemini gemini-4-neon xhigh, 2 by both). Assumes independent misses; a floor if both models share misses.",
     ),
     summary,
   )
@@ -663,6 +783,18 @@ test("formatFileAuditSummary matches stored tries by both seed name and source f
           harm: "high",
         },
       ],
+      auditors: [
+        {
+          assistant: "claude",
+          model: "claude-opus-5-5",
+          effort: "xhigh",
+          reported: 1,
+          keptFix: { A: 0, B: 0, C: 0, D: 0 },
+          keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+          dropped: { A: 0, B: 0, C: 0, D: 0 },
+          milliseconds: 60_000,
+        },
+      ],
     },
     [betaOne]: {
       result: "findings",
@@ -678,6 +810,18 @@ test("formatFileAuditSummary matches stored tries by both seed name and source f
           tier: "B",
           rarity: "rare",
           harm: "high",
+        },
+      ],
+      auditors: [
+        {
+          assistant: "claude",
+          model: "claude-opus-5-5",
+          effort: "xhigh",
+          reported: 1,
+          keptFix: { A: 0, B: 0, C: 0, D: 0 },
+          keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+          dropped: { A: 0, B: 0, C: 0, D: 0 },
+          milliseconds: 60_000,
         },
       ],
     },

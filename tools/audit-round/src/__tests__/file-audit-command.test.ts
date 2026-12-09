@@ -327,7 +327,7 @@ test("file-audit run refuses uncommitted file, prints no notice for sound or see
   assert.equal(replaced[target]?.seeds.length, 1)
   assert.equal(replaced[target]?.seeds[0]?.name, "entry-state-owner")
 
-  // `file-audit print` now displays the recorded seed, area row and closing total.
+  // `file-audit print` now displays the recorded seed, area row, closing total and per-auditor table.
   assert.equal(await command(["print"]), 0, f.errors.join("\n"))
   const printed = f.visible.at(-1) ?? ""
   assert.ok(
@@ -337,11 +337,17 @@ test("file-audit run refuses uncommitted file, prints no notice for sound or see
   assert.ok(printed.includes("- State: not tried"), printed)
   assert.ok(printed.includes("| `pkg-alpha` | 1 | 0 | 0 | 1 |"), printed)
   assert.ok(
-    printed.endsWith(
+    printed.includes(
       "Total: 1 file read, 0 sound, 0 findings fixed, 1 seed (1 open, 0 fixed by a kept build).",
     ),
     printed,
   )
+  assert.ok(printed.includes("## Per auditor"), printed)
+  assert.match(
+    printed,
+    /\| claude claude-opus-5-5 high \| 1 \| 1 \| 0\/0\/0\/0 \| 0\/1\/0\/0 \| 0\/0\/0\/0 \| — \| — \| — \| — \|/,
+  )
+  assert.ok(!printed.includes("Estimated faults missed by both"), printed)
 
   // Named re-read that lands a Repo Edu fix commit ends after one round (no second read)
   // and prints the standalone direct-fix notice with commit, applied finding and audit command.
@@ -818,5 +824,27 @@ test("file-audit run with two listed auditors runs audits side by side, merges, 
   )
   assert.ok(
     stored[2] && "entryKind" in stored[2] && stored[2].entryKind === "merge",
+  )
+  assert.equal(records[target]?.auditors.length, 2)
+  assert.equal(records[target]?.auditors[0]?.comparison?.shared, 1)
+  assert.equal(records[target]?.auditors[1]?.comparison?.shared, 1)
+
+  // `file-audit print` aggregates both auditors and prints the two-auditor estimate.
+  assert.equal(await command(["print"], multiSettings), 0, f.errors.join("\n"))
+  const multiPrinted = f.visible.at(-1) ?? ""
+  assert.ok(multiPrinted.includes("## Per auditor"), multiPrinted)
+  assert.match(
+    multiPrinted,
+    /\| claude claude-opus-5-5 high \| 1 \| 1 \| 0\/1\/0\/0 \| 0\/0\/0\/0 \| 0\/0\/0\/0 \| 0 \| 1 \| 0 \| 0\/0\/0\/0 \|/,
+  )
+  assert.match(
+    multiPrinted,
+    /\| gemini gemini-4-neon high \| 1 \| 1 \| 0\/1\/0\/0 \| 0\/0\/0\/0 \| 0\/0\/0\/0 \| 0 \| 1 \| 0 \| 0\/0\/0\/0 \|/,
+  )
+  assert.ok(
+    multiPrinted.includes(
+      "Estimated faults missed by both (claude claude-opus-5-5 high and gemini gemini-4-neon high, 1 shared file): 0.0 (1.0 estimated total vs 1 found: 1 by claude claude-opus-5-5 high, 1 by gemini gemini-4-neon high, 1 by both). Assumes independent misses; a floor if both models share misses.",
+    ),
+    multiPrinted,
   )
 })

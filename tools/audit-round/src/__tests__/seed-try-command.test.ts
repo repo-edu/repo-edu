@@ -191,6 +191,18 @@ async function seedTryCliFixture(t: TestContext) {
         harm: "high",
       },
     ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5-5",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 60_000,
+      },
+    ],
   })
 
   // Fixture recordings report claude-opus-5-5 high and gemini-4-neon high.

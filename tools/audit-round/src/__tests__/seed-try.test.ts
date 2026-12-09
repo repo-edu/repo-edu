@@ -192,6 +192,18 @@ async function seedTryFixture(t: TestContext) {
         harm: "high",
       },
     ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 60_000,
+      },
+    ],
   })
   const sourceFolder = fileAuditFolder(evidenceRoot, seedSource)
   await mkdir(sourceFolder, { recursive: true })
@@ -337,6 +349,18 @@ test("lookupSeedForTry extracts the seed brief from records and audit report and
         files: [otherSource],
         tier: "B",
         rarity: "ordinary",
+      },
+    ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 60_000,
       },
     ],
   })

@@ -739,6 +739,50 @@ test("round paths, commit stamps and seed lookup support multi-auditor phase fil
         rarity: "ordinary",
       },
     ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 0,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 0, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        comparison: {
+          alone: 0,
+          shared: 0,
+          missed: 1,
+          planDisagreements: {
+            planTakenSeed: 0,
+            planTakenFix: 0,
+            noPlanTakenFix: 0,
+            noPlanTakenSeed: 0,
+          },
+        },
+        milliseconds: 60_000,
+      },
+      {
+        assistant: "gemini",
+        model: "gemini-4-neon",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        comparison: {
+          alone: 1,
+          shared: 0,
+          missed: 0,
+          planDisagreements: {
+            planTakenSeed: 0,
+            planTakenFix: 0,
+            noPlanTakenFix: 0,
+            noPlanTakenSeed: 0,
+          },
+        },
+        milliseconds: 60_000,
+      },
+    ],
   })
   const dataPath = join(folder, `${fileLabel}-rounds.json`)
   writeFileAuditRoundEntries(dataPath, [
@@ -921,6 +965,7 @@ async function multiFileFixture(t: TestContext) {
       { ...context, target: fileTarget, settings },
       {
         readRecords: readFileAuditRecords,
+        readRounds: readFileAuditRoundData,
         writeRecord: writeFileAuditRecord,
         readHead: async () => currentHead,
         countLines: async () => 120,
@@ -1335,6 +1380,53 @@ test("two reports with one shared fault run side by side, merge, credit merger t
   assert.deepEqual(outcome.record.commits, [fixSha])
   assert.equal(outcome.record.seeds.length, 1)
   assert.equal(outcome.record.seeds[0]?.name, "roster-import-owner")
+  assert.equal(outcome.record.auditors.length, 2)
+  assert.deepEqual(
+    outcome.record.auditors.map(({ milliseconds: _ms, ...rest }) => rest),
+    [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 2,
+        keptFix: { A: 0, B: 1, C: 0, D: 0 },
+        keptSeed: { A: 1, B: 0, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        comparison: {
+          alone: 1,
+          shared: 1,
+          missed: 0,
+          planDisagreements: {
+            planTakenSeed: 0,
+            planTakenFix: 0,
+            noPlanTakenFix: 0,
+            noPlanTakenSeed: 0,
+          },
+        },
+      },
+      {
+        assistant: "gemini",
+        model: "gemini-4-neon",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 1, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 0, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        comparison: {
+          alone: 0,
+          shared: 1,
+          missed: 1,
+          planDisagreements: {
+            planTakenSeed: 0,
+            planTakenFix: 0,
+            noPlanTakenFix: 0,
+            noPlanTakenSeed: 0,
+          },
+        },
+      },
+    ],
+  )
+  assert.ok(outcome.record.auditors.every((entry) => entry.milliseconds > 0))
 
   // Commit stamps credit the merger's tag (`abx`), include both audits, and exclude merge.
   assert.equal(fixStamps?.auditor, "abx")
@@ -1610,6 +1702,51 @@ test("two plan answers, keep-vs-drop and a contest ask once after merge, store w
   )
   assert.equal(outcome.record.fixedFindings, 1)
   assert.equal(outcome.record.seeds[0]?.name, "mixed-plan-owner")
+  assert.deepEqual(
+    outcome.record.auditors.map(({ milliseconds: _ms, ...rest }) => rest),
+    [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 3,
+        keptFix: { A: 0, B: 1, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 1, C: 0, D: 0 },
+        comparison: {
+          alone: 0,
+          shared: 2,
+          missed: 0,
+          planDisagreements: {
+            planTakenSeed: 0,
+            planTakenFix: 0,
+            noPlanTakenFix: 0,
+            noPlanTakenSeed: 1,
+          },
+        },
+      },
+      {
+        assistant: "gemini",
+        model: "gemini-4-neon",
+        effort: "high",
+        reported: 3,
+        keptFix: { A: 0, B: 1, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 1, C: 0, D: 0 },
+        comparison: {
+          alone: 0,
+          shared: 2,
+          missed: 0,
+          planDisagreements: {
+            planTakenSeed: 1,
+            planTakenFix: 0,
+            noPlanTakenFix: 0,
+            noPlanTakenSeed: 0,
+          },
+        },
+      },
+    ],
+  )
 })
 
 test("one empty report skips merge, credits the sole non-empty auditor and lists both audits in the model record", async (t) => {
@@ -1666,6 +1803,51 @@ test("one empty report skips merge, credits the sole non-empty auditor and lists
   assert.equal(r2.findings[0]?.outcome, "kept")
   assert.deepEqual(r2.commits, [{ repository: "repo-edu", sha: fixSha }])
   assert.ok(r2.phases.some((phase) => phase.phase === "fix"))
+  assert.deepEqual(
+    outcome.record.auditors.map(({ milliseconds: _ms, ...rest }) => rest),
+    [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 0,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 0, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        comparison: {
+          alone: 0,
+          shared: 0,
+          missed: 1,
+          planDisagreements: {
+            planTakenSeed: 0,
+            planTakenFix: 0,
+            noPlanTakenFix: 0,
+            noPlanTakenSeed: 0,
+          },
+        },
+      },
+      {
+        assistant: "gemini",
+        model: "gemini-4-neon",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 1, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 0, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        comparison: {
+          alone: 1,
+          shared: 0,
+          missed: 0,
+          planDisagreements: {
+            planTakenSeed: 0,
+            planTakenFix: 0,
+            noPlanTakenFix: 0,
+            noPlanTakenSeed: 0,
+          },
+        },
+      },
+    ],
+  )
 })
 
 test("a list of one auditor keeps the single-entry round shape with no auditorIndex and no merge", async (t) => {
@@ -1713,6 +1895,15 @@ test("a list of one auditor keeps the single-entry round shape with no auditorIn
   })
 
   assert.equal(outcome.status, "finished")
+  if (outcome.status !== "finished") return
+  assert.equal(outcome.record.auditors.length, 1)
+  assert.equal(outcome.record.auditors[0]?.comparison, undefined)
+  assert.deepEqual(outcome.record.auditors[0]?.keptSeed, {
+    A: 0,
+    B: 1,
+    C: 0,
+    D: 0,
+  })
   assert.deepEqual(
     calls.map((call) => call.phase),
     ["audit", "vet", "fix"],
@@ -1896,6 +2087,54 @@ test("a stopped multi-report file audit continues, preserving finished reports, 
   assert.equal(run4.outcome.record.fixedFindings, 1)
   assert.deepEqual(run4.outcome.record.commits, [fixSha])
   assert.equal(run4.outcome.record.seeds[0]?.name, "continued-seed")
+  assert.deepEqual(
+    run4.outcome.record.auditors.map(({ milliseconds: _ms, ...rest }) => rest),
+    [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 2,
+        keptFix: { A: 0, B: 1, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        comparison: {
+          alone: 1,
+          shared: 1,
+          missed: 0,
+          planDisagreements: {
+            planTakenSeed: 0,
+            planTakenFix: 0,
+            noPlanTakenFix: 0,
+            noPlanTakenSeed: 1,
+          },
+        },
+      },
+      {
+        assistant: "gemini",
+        model: "gemini-4-neon",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        comparison: {
+          alone: 0,
+          shared: 1,
+          missed: 1,
+          planDisagreements: {
+            planTakenSeed: 1,
+            planTakenFix: 0,
+            noPlanTakenFix: 0,
+            noPlanTakenSeed: 0,
+          },
+        },
+      },
+    ],
+  )
+  assert.ok(
+    run4.outcome.record.auditors.every((entry) => entry.milliseconds > 0),
+  )
   assert.equal(
     hasStoppedFileAudit(
       await readFileAuditRoundData(f.context.evidenceRoot, source),

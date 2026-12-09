@@ -218,10 +218,16 @@ writes `-5-merge.<mergeTag>.md` and any fix ruling writes `-7-ruling.<fixTag>.md
 `plan-evidence/file-audits/records.json`, which `fileAuditRecordsPath` names, sits beside the
 source folders and holds one checked file-audit record per read source path, sorted by path and
 replaced atomically by rename. Each entry keeps `result` (`sound` or `findings`), audited `head`,
-`lines`, `fixedFindings`, landed Repo Edu `commits` and kept `seeds` (`name`, `scope`, `files`,
-`tier`, `rarity` and optional `harm`). A `sound` record has no fixed findings, commits or seeds. A
-file audit writes or replaces its record only when its round finishes; a stopped file audit writes
-none.
+`lines`, `fixedFindings`, landed Repo Edu `commits`, kept `seeds` (`name`, `scope`, `files`,
+`tier`, `rarity` and optional `harm`) and `auditors`, one per-auditor count entry per listed
+auditor slot of that round (`assistant`, `model`, `effort`, findings `reported`, per-tier `keptFix`,
+`keptSeed` and `dropped` counts, audit duration in `milliseconds` and, on rounds with two or more
+auditors, `comparison` holding kept faults found `alone`, `shared` and `missed` plus
+`planDisagreements` split by this auditor's plan answer and the outcome taken by the user:
+`planTakenSeed`, `planTakenFix`, `noPlanTakenFix` and `noPlanTakenSeed`, read from the fix's
+checked result). Single-auditor records omit `comparison` because cross-auditor measuring is off. A
+`sound` record has no fixed findings, commits, seeds or kept auditor faults. A file audit writes or
+replaces its record only when its round finishes; a stopped file audit writes none.
 
 **Seed tries.** Each seed try keeps its runner-written files directly in
 `plan-evidence/file-audits/tries/<seed>/`, which `seedTryFolder` names, never in `active/` or

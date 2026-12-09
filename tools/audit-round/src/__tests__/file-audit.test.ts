@@ -123,6 +123,7 @@ async function fileAuditFixture(t: TestContext, maximumAutomaticRounds = 10) {
       },
       {
         readRecords: readFileAuditRecords,
+        readRounds: readFileAuditRoundData,
         writeRecord: writeFileAuditRecord,
         readHead: async () => currentHead,
         countLines: async () => 142,
@@ -314,6 +315,18 @@ test("sound file ends after one audit with no series decision, no commit and no 
     fixedFindings: 0,
     commits: [],
     seeds: [],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 0,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 0, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 0,
+      },
+    ],
   })
   assert.deepEqual(
     f.roundCalls.map((calls) => calls.map((call) => call.phase)),
@@ -363,6 +376,18 @@ test("applied tier A or B fix ends the file audit at one round with no second re
     fixedFindings: 1,
     commits: [fixSha],
     seeds: [],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 1, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 0, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 0,
+      },
+    ],
   })
   assert.deepEqual(outcome.appliedFindings, [
     { tier: "B", title: "Missing roster guard" },
@@ -416,6 +441,18 @@ test("seed-only file audit writes the seed with no commit and no direct-fix noti
         harm: "high",
       },
     ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 0,
+      },
+    ],
   })
   assert.equal(
     directFixNotice(source, first.record.commits, first.appliedFindings),
@@ -451,6 +488,18 @@ test("stored seeds from peer records are handed to audit and vet while excluding
         rarity: "ordinary",
       },
     ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 0,
+      },
+    ],
   })
   await writeFileAuditRecord(f.context.evidenceRoot, unrelatedSource, {
     result: "findings",
@@ -467,6 +516,18 @@ test("stored seeds from peer records are handed to audit and vet while excluding
         rarity: "ordinary",
       },
     ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 0,
+      },
+    ],
   })
   await writeFileAuditRecord(f.context.evidenceRoot, source, {
     result: "findings",
@@ -481,6 +542,18 @@ test("stored seeds from peer records are handed to audit and vet while excluding
         files: [source],
         tier: "B",
         rarity: "ordinary",
+      },
+    ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 0,
       },
     ],
   })
@@ -562,6 +635,18 @@ test("a stopped file audit writes no record and continues its stopped round with
         rarity: "ordinary",
       },
     ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 0,
+      },
+    ],
   })
 
   const fixSha = "6".repeat(40)
@@ -618,6 +703,18 @@ test("continuing a vet-failed file round hands vet the stored knownSeeds rather 
         rarity: "ordinary",
       },
     ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 0,
+      },
+    ],
   })
 
   const resumed = await f.runOnce({ findings: [seedFinding(1)] })
@@ -672,6 +769,18 @@ test("directFixNotice and fileAuditRunSummary format single and multiple fix com
           fixedFindings: 0,
           commits: [],
           seeds: [],
+          auditors: [
+            {
+              assistant: "claude",
+              model: "claude-opus-5",
+              effort: "high",
+              reported: 0,
+              keptFix: { A: 0, B: 0, C: 0, D: 0 },
+              keptSeed: { A: 0, B: 0, C: 0, D: 0 },
+              dropped: { A: 0, B: 0, C: 0, D: 0 },
+              milliseconds: 0,
+            },
+          ],
         },
       },
       {
@@ -691,6 +800,18 @@ test("directFixNotice and fileAuditRunSummary format single and multiple fix com
               rarity: "ordinary",
             },
           ],
+          auditors: [
+            {
+              assistant: "claude",
+              model: "claude-opus-5",
+              effort: "high",
+              reported: 2,
+              keptFix: { A: 0, B: 1, C: 0, D: 0 },
+              keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+              dropped: { A: 0, B: 0, C: 0, D: 0 },
+              milliseconds: 0,
+            },
+          ],
         },
       },
       {
@@ -708,6 +829,18 @@ test("directFixNotice and fileAuditRunSummary format single and multiple fix com
               files: ["packages/domain/src/course.ts"],
               tier: "B",
               rarity: "ordinary",
+            },
+          ],
+          auditors: [
+            {
+              assistant: "claude",
+              model: "claude-opus-5",
+              effort: "high",
+              reported: 1,
+              keptFix: { A: 0, B: 0, C: 0, D: 0 },
+              keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+              dropped: { A: 0, B: 0, C: 0, D: 0 },
+              milliseconds: 0,
             },
           ],
         },

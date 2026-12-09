@@ -8,6 +8,7 @@ import {
 } from "./file-audit-records.js"
 import type { FileTarget } from "./file-target.js"
 import { type RoundFixer, roundFixer, targetAuditors } from "./phase-runs.js"
+import type { FileAuditRoundEntry } from "./round-data.js"
 import type { RoundFinding } from "./round-data-findings.js"
 import type { RoundResult } from "./round-setup.js"
 import type { Auditor, RoundSettings } from "./settings.js"
@@ -39,6 +40,11 @@ export type FileAuditInput = ExecutionContext & {
 export type FileAuditDependencies = {
   /** Read the shared file-audit record file for cross-file seed lookup. */
   readonly readRecords: (evidenceRoot: string) => Promise<FileAuditRecords>
+  /** Read this source file's round data so per-auditor counts come from the finished round. */
+  readonly readRounds: (
+    evidenceRoot: string,
+    source: string,
+  ) => Promise<readonly FileAuditRoundEntry[]>
   /** Atomically write this source file's record when its round finishes. */
   readonly writeRecord: (
     evidenceRoot: string,
@@ -111,15 +117,17 @@ export async function runFileAudit(
       round,
     }
   }
-  const [head, lines] = await Promise.all([
+  const [head, lines, roundEntries] = await Promise.all([
     dependencies.readHead(input.repoEduRoot),
     dependencies.countLines(input.repoEduRoot, source),
+    dependencies.readRounds(input.evidenceRoot, source),
   ])
   const record = buildFileAuditRecord({
     head,
     lines,
     commits: round.commits,
     findings: round.account.findings,
+    roundEntries,
   })
   await dependencies.writeRecord(input.evidenceRoot, source, record)
   return {

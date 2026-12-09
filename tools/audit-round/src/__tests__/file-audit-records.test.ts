@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import {
   buildFileAuditRecord,
+  type FileAuditAuditorCounts,
   type FileAuditRecord,
   hasStoppedFileAudit,
   lookupKnownSeeds,
@@ -21,6 +22,22 @@ const sourceC = "packages/domain/src/gamma.ts"
 const head = "a".repeat(40)
 const commit1 = "1".repeat(40)
 const commit2 = "2".repeat(40)
+
+function singleAuditor(
+  overrides: Partial<FileAuditAuditorCounts> = {},
+): FileAuditAuditorCounts {
+  return {
+    assistant: "claude",
+    model: "claude-opus-5",
+    effort: "xhigh",
+    reported: 0,
+    keptFix: { A: 0, B: 0, C: 0, D: 0 },
+    keptSeed: { A: 0, B: 0, C: 0, D: 0 },
+    dropped: { A: 0, B: 0, C: 0, D: 0 },
+    milliseconds: 0,
+    ...overrides,
+  }
+}
 
 function sampleRound(
   source: string,
@@ -70,6 +87,7 @@ test("file-audit records read empty before first write, sort keys, replace atomi
     fixedFindings: 0,
     commits: [],
     seeds: [],
+    auditors: [singleAuditor()],
   }
   await writeFileAuditRecord(root, sourceB, recordB)
 
@@ -90,6 +108,14 @@ test("file-audit records read empty before first write, sort keys, replace atomi
         rarity: "rare",
         harm: "high",
       },
+    ],
+    auditors: [
+      singleAuditor({
+        reported: 2,
+        keptFix: { A: 0, B: 1, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        milliseconds: 60_000,
+      }),
     ],
   }
   try {
@@ -123,6 +149,12 @@ test("file-audit records read empty before first write, sort keys, replace atomi
         rarity: "ordinary",
       },
     ],
+    auditors: [
+      singleAuditor({
+        reported: 1,
+        keptSeed: { A: 1, B: 0, C: 0, D: 0 },
+      }),
+    ],
   }
   await writeFileAuditRecord(root, sourceB, replacedB)
   assert.deepEqual(await readFileAuditRecords(root), {
@@ -142,6 +174,7 @@ test("file-audit records read empty before first write, sort keys, replace atomi
       fixedFindings: 0,
       commits: [],
       seeds: [],
+      auditors: [singleAuditor()],
     },
     {
       result: "findings",
@@ -150,6 +183,7 @@ test("file-audit records read empty before first write, sort keys, replace atomi
       fixedFindings: 0,
       commits: [commit1],
       seeds: replacedB.seeds,
+      auditors: replacedB.auditors,
     },
     {
       ...replacedB,
@@ -161,6 +195,85 @@ test("file-audit records read empty before first write, sort keys, replace atomi
     },
     { ...recordB, head: "short" },
     { ...recordB, extra: true },
+    { ...recordB, auditors: [] },
+    // Single auditor cannot include comparison counts.
+    {
+      ...recordB,
+      auditors: [
+        singleAuditor({
+          comparison: {
+            alone: 0,
+            shared: 0,
+            missed: 0,
+            planDisagreements: {
+              planTakenSeed: 0,
+              planTakenFix: 0,
+              noPlanTakenFix: 0,
+              noPlanTakenSeed: 0,
+            },
+          },
+        }),
+      ],
+    },
+    // Multi-auditor record requires comparison counts on every auditor.
+    {
+      ...recordB,
+      auditors: [
+        singleAuditor(),
+        singleAuditor({ assistant: "gemini", model: "gemini-4-neon" }),
+      ],
+    },
+    // Sound record cannot have kept fixes for an auditor.
+    {
+      ...recordB,
+      auditors: [
+        singleAuditor({
+          reported: 1,
+          keptFix: { A: 0, B: 1, C: 0, D: 0 },
+        }),
+      ],
+    },
+    // Auditor reported total must equal keptFix + keptSeed + dropped.
+    {
+      ...recordB,
+      auditors: [singleAuditor({ reported: 1 })],
+    },
+    // Two auditors on one file must agree on shared/missed symmetry.
+    {
+      ...replacedB,
+      auditors: [
+        singleAuditor({
+          reported: 1,
+          keptSeed: { A: 1, B: 0, C: 0, D: 0 },
+          comparison: {
+            alone: 1,
+            shared: 0,
+            missed: 0,
+            planDisagreements: {
+              planTakenSeed: 0,
+              planTakenFix: 0,
+              noPlanTakenFix: 0,
+              noPlanTakenSeed: 0,
+            },
+          },
+        }),
+        singleAuditor({
+          assistant: "gemini",
+          model: "gemini-4-neon",
+          comparison: {
+            alone: 0,
+            shared: 1,
+            missed: 0,
+            planDisagreements: {
+              planTakenSeed: 0,
+              planTakenFix: 0,
+              noPlanTakenFix: 0,
+              noPlanTakenSeed: 0,
+            },
+          },
+        }),
+      ],
+    },
   ]
   for (const invalid of invalidCases) {
     await assert.rejects(
@@ -218,6 +331,7 @@ test("buildFileAuditRecord builds a file record from one finished round's commit
       lines: 80,
       commits: allDropped.commits,
       findings: allDropped.findings,
+      roundEntries: [allDropped],
     }),
     {
       result: "sound",
@@ -226,6 +340,12 @@ test("buildFileAuditRecord builds a file record from one finished round's commit
       fixedFindings: 0,
       commits: [],
       seeds: [],
+      auditors: [
+        singleAuditor({
+          reported: 1,
+          dropped: { A: 0, B: 1, C: 0, D: 0 },
+        }),
+      ],
     },
   )
 
@@ -298,6 +418,7 @@ test("buildFileAuditRecord builds a file record from one finished round's commit
       lines: 95,
       commits: mixed.commits,
       findings: mixed.findings,
+      roundEntries: [mixed],
     }),
     {
       result: "findings",
@@ -314,6 +435,13 @@ test("buildFileAuditRecord builds a file record from one finished round's commit
           rarity: "rare",
           harm: "medium",
         },
+      ],
+      auditors: [
+        singleAuditor({
+          reported: 2,
+          keptFix: { A: 0, B: 1, C: 0, D: 0 },
+          keptSeed: { A: 0, B: 0, C: 1, D: 0 },
+        }),
       ],
     },
   )
@@ -345,6 +473,12 @@ test("lookupKnownSeeds matches other files' seeds by files field and excludes ow
         rarity: "ordinary",
       },
     ],
+    auditors: [
+      singleAuditor({
+        reported: 2,
+        keptSeed: { A: 1, B: 1, C: 0, D: 0 },
+      }),
+    ],
   })
   await writeFileAuditRecord(root, sourceB, {
     result: "findings",
@@ -361,6 +495,12 @@ test("lookupKnownSeeds matches other files' seeds by files field and excludes ow
         rarity: "ordinary",
       },
     ],
+    auditors: [
+      singleAuditor({
+        reported: 1,
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+      }),
+    ],
   })
   await writeFileAuditRecord(root, sourceC, {
     result: "findings",
@@ -376,6 +516,12 @@ test("lookupKnownSeeds matches other files' seeds by files field and excludes ow
         tier: "B",
         rarity: "ordinary",
       },
+    ],
+    auditors: [
+      singleAuditor({
+        reported: 1,
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+      }),
     ],
   })
 

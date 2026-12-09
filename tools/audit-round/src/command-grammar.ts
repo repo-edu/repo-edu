@@ -644,9 +644,9 @@ report that none are due. Starts no session and writes nothing.`,
     operands: "",
     text: `List every stored seed once with its tier, rarity, state, files, name
 and scope, followed by counts per primary area, a closing total of files
-read, sound files, findings fixed and open/fixed seeds, each try's
-report and one table per coder over all tries. Starts no session and
-writes nothing.`,
+read, sound files, findings fixed and open/fixed seeds, one table per
+auditor with a two-auditor missed-faults estimate, each try's report and
+one table per coder over all tries. Starts no session and writes nothing.`,
   },
 ]
 
@@ -709,7 +709,7 @@ Records and saved files:
   Each source keeps its round files and <file-label>-rounds.json in
   plan-evidence/file-audits/<source>/, never in active/. When a file audit
   finishes, the runner writes its result (sound or findings), head, line
-  count, fixed-finding count, commits and seeds to
+  count, fixed-finding count, commits, seeds and each auditor's counts to
   plan-evidence/file-audits/records.json.
 
   Each fix commit in Repo Edu opens with <file-label>/file-audit and prints

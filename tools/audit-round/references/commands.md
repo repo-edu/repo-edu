@@ -18,7 +18,7 @@
 | [`implement`](#implement) | Implement the pending steps of a ready plan | Listed |
 | [`close`](#close) | Close a plan's loop | Listed |
 | [`split`](#split) | Split source files, design, pick or try move lists, or list due or waiting files | Listed |
-| [`file-audit`](#file-audit) | Audit standing source files, try or keep stored seeds, list due files or print reports and coder tables | Listed |
+| [`file-audit`](#file-audit) | Audit standing source files, try or keep stored seeds, list due files or print reports, auditor counts and coder tables | Listed |
 | [`plan`](#plan) | Print the plan an omitted target selects | Listed |
 | [`models`](model-read-out.md) | Print the model read-out | Listed |
 | [`replay`](#replay) | Recompute the stored series answers | Listed |
@@ -569,14 +569,23 @@ the file it took and keeps its numbers and `--model`.
    tier, rarity, harm when non-ordinary, state — `not tried`, `tried with no chain kept` or
    `fixed by a kept build` — name, scope and every file in `files`), followed by a per-primary-area
    table (`Read`, `Sound`, `Fixed` and `Seeds`), a closing total naming open seeds beside seeds
-   fixed by a kept build, each stored try's report under `## Tries` and one comparison table per
-   coder over all tries under `## Per coder` (builds started and finished, chains kept, rounds per
-   chain, kept findings per tier, parts fixed of parts found after the build and at the end,
-   product choices, test cases by kind and average minutes per build and per chain, with no rank or
-   recommendation). A seed counts once for each distinct primary area named in its `files` field
-   (including areas with zero read files) and once in the closing total. The table has no rows for
-   cover areas. Starts no assistant, runs no dependency-cruiser graph pass and writes or commits
-   nothing.
+   fixed by a kept build, a per-auditor table over all recorded files under `## Per auditor` (one
+   row per auditor sorted by label with audits, findings reported, kept fixes, kept seeds and
+   dropped findings per tier, kept faults found alone, shared and missed, plan-answer
+   disagreements split by auditor answer and user outcome taken, and total/average audit minutes;
+   comparison columns show `—` when an auditor only ran in single-auditor rounds; recommends
+   nothing), a two-auditor capture-recapture missed-faults estimate printed beneath the table for
+   every distinct auditor pair that ran two-auditor rounds and found at least one kept fault
+   together (`(keptFirst * keptSecond) / shared` estimated total minus faults found, noting that
+   independent misses are assumed so it is a floor if both models share misses), each stored try's
+   report under `## Tries` and one comparison table per coder over all tries under `## Per coder`
+   (builds started and finished, chains kept, rounds per chain, kept findings per tier, parts fixed
+   of parts found after the build and at the end, product choices, test cases by kind and average
+   minutes per build and per chain, with no rank or recommendation). A named re-read replaces its
+   file's record, so each file counts once. A seed counts once for each distinct primary area named
+   in its `files` field (including areas with zero read files) and once in the closing total. The
+   area table has no rows for cover areas. File audits stay out of `pnpm audit-round models`.
+   Starts no assistant, runs no dependency-cruiser graph pass and writes or commits nothing.
 
 Each form's first word is a subcommand of `file-audit`. Commander refuses any other first word as
 an unknown command. `-v` follows `run` and `build`, `keep` and `print` take no `-v`, and
