@@ -89,6 +89,19 @@ async function auditScope(
       }),
     }
   }
+  if ("source" in input) {
+    return {
+      target,
+      planPhase: null,
+      fileAudit: true,
+      heads: [
+        {
+          repository: "repo-edu",
+          head: await dependencies.readHead(input.repoEduRoot),
+        },
+      ],
+    }
+  }
   if (input.roundKind === "planning") {
     return {
       target,
@@ -198,8 +211,10 @@ export async function reviewRound(
       findings: reviewedRoundFindings(stored.findings),
     }
   } else {
-    const audited = await reportPhase<"audit">(async () =>
-      dependencies.runPhase.audit({
+    const audited = await reportPhase<"audit">(async () => {
+      if ("source" in input)
+        await dependencies.requireCommittedFile(input.repoEduRoot, input.source)
+      return dependencies.runPhase.audit({
         phase: "audit",
         ...phases.audit,
         ...context,
@@ -207,12 +222,14 @@ export async function reviewRound(
         arguments:
           "groups" in input
             ? [report, ...commitAuditGroups(input)]
-            : input.roundKind === "planning"
-              ? [report, input.plan, ...deferralScope]
-              : [report, input.plan, input.scope, ...deferralScope],
+            : "source" in input
+              ? [report, input.source]
+              : input.roundKind === "planning"
+                ? [report, input.plan, ...deferralScope]
+                : [report, input.plan, input.scope, ...deferralScope],
         sessionId: null,
-      }),
-    )
+      })
+    })
     if (audited.status === "failed")
       return stopped("audit", phases.audit, audited)
     account = {
@@ -310,6 +327,11 @@ export async function reviewRound(
     tier: auditTier(findings, number),
   }))
   if (given.length > 0) {
+    const rulerRun = phases.rule
+    if (rulerRun === null || ruler === null)
+      throw new Error(
+        "A file round has no ruler because every file-audit finding is tier A or B",
+      )
     const keptRuler =
       keptRebut &&
       stored?.reports?.rule === true &&
@@ -320,14 +342,14 @@ export async function reviewRound(
       const ruled = await reportPhase<"rule">(() =>
         dependencies.runPhase.rule({
           phase: "rule",
-          ...phases.rule,
+          ...rulerRun,
           ...context,
           arguments: [report, ...twins, ruler, { findings: given }],
           panel: panel.map(({ tag }) => tag),
           sessionId: null,
         }),
       )
-      if (ruled.status === "failed") return stopped("rule", phases.rule, ruled)
+      if (ruled.status === "failed") return stopped("rule", rulerRun, ruled)
       const choices = new Set(
         ruled.reading.winners.flatMap(({ number, choice }) =>
           choice === null ? [] : [number],

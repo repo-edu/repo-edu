@@ -1,7 +1,9 @@
+import type { Dirent } from "node:fs"
 import { readdir } from "node:fs/promises"
 import { basename, join } from "node:path"
 import type { CommitGroup, CommitTarget } from "./commit-target.js"
 import type { ExecutionContext } from "./context.js"
+import { fileAuditFolder, fileAuditLabel } from "./file-target.js"
 import { roundDataFilename } from "./round-data-files.js"
 import { tagPatternSource } from "./subject.js"
 import {
@@ -168,10 +170,24 @@ export function commitTargetLabel(target: CommitTarget): string {
   return `commit-${target.originalGroups.map(groupLabel).join("+")}`
 }
 
+/**
+ * The folder in the evidence checkout that holds a target's round files and
+ * round data: per-source under `file-audits/` for a file target, and the
+ * shared `active/` round folder for plan and commit targets.
+ */
+export function targetRoundFolder(
+  target: Pick<ExecutionContext, "evidenceRoot" | "roundRoot"> & AuditTarget,
+): string {
+  return "source" in target
+    ? fileAuditFolder(target.evidenceRoot, target.source)
+    : target.roundRoot
+}
+
 /** The bounded label that owns one target's round files and round data. */
 export function targetLabel(target: AuditTarget): string {
   // Keep list filenames bounded; the title and phase arguments carry every reference.
   if ("groups" in target) return commitTargetLabel(target)
+  if ("source" in target) return fileAuditLabel(target.source)
   const stem = planStem(target.plan)
   if (target.roundKind === "planning")
     return `${stem}-${planTargetRole.planning}`
@@ -192,7 +208,9 @@ async function targetDescription(target: NamingTarget): Promise<{
     title:
       "groups" in target
         ? `Commit audit of ${target.groups.flatMap((group) => group.references).join(" ")}`
-        : roundSubject(target, target.plan),
+        : "source" in target
+          ? `File audit of ${target.source}`
+          : roundSubject(target, target.plan),
   }
 }
 
@@ -214,14 +232,20 @@ export function roundSubject(
 }
 
 /**
- * Every number a target's files in the round folder carry: a claim, a phase
+ * Every number a target's files in its round folder carry: a claim, a phase
  * file or a settle or reopen marker, which takes a number of its own.
  */
 async function numberedFiles(
-  context: Pick<ExecutionContext, "roundRoot">,
+  folder: string,
   target: string,
 ): Promise<readonly { readonly number: number; readonly marker: boolean }[]> {
-  const files = await readdir(context.roundRoot, { withFileTypes: true })
+  let files: Dirent[]
+  try {
+    files = await readdir(folder, { withFileTypes: true })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
+    throw error
+  }
   return files
     .filter((file) => file.isFile())
     .map((file) => file.name)
@@ -253,10 +277,10 @@ function highestNumber(
  * settle or reopen marker took, or zero before its first one.
  */
 async function nextRound(
-  context: ExecutionContext,
+  folder: string,
   target: string,
 ): Promise<{ round: number; marker: number }> {
-  const numbered = await numberedFiles(context, target)
+  const numbered = await numberedFiles(folder, target)
   const round = highestNumber(numbered) + 1
   if (!Number.isSafeInteger(round))
     throw new Error(`Round number exhausted for ${target}`)
@@ -271,11 +295,17 @@ async function nextRound(
  * reopen marker takes a number but is no round.
  */
 export async function newestRound(
-  context: Pick<ExecutionContext, "roundRoot">,
+  context:
+    | Pick<ExecutionContext, "roundRoot">
+    | (Pick<ExecutionContext, "evidenceRoot" | "roundRoot"> & AuditTarget),
   target: string,
 ): Promise<number | null> {
+  const folder =
+    "source" in context && "evidenceRoot" in context
+      ? fileAuditFolder(context.evidenceRoot, context.source)
+      : context.roundRoot
   const newest = highestNumber(
-    (await numberedFiles(context, target)).filter((entry) => !entry.marker),
+    (await numberedFiles(folder, target)).filter((entry) => !entry.marker),
   )
   return newest === 0 ? null : newest
 }
@@ -306,13 +336,14 @@ export async function roundIdentity(
   kept?: number,
 ): Promise<{ nameStart: string; title: string }> {
   const target = await targetDescription(setup)
+  const folder = targetRoundFolder(setup)
   const { round, marker } =
     kept === undefined
-      ? await nextRound(setup, target.label)
+      ? await nextRound(folder, target.label)
       : {
           round: kept,
           marker: highestNumber(
-            (await numberedFiles(setup, target.label)).filter(
+            (await numberedFiles(folder, target.label)).filter(
               (entry) => entry.marker && entry.number < kept,
             ),
           ),
@@ -343,7 +374,7 @@ export async function markerPath(
 /** The editable list of auditors still to run on this target, beside its rounds. */
 export async function queueFile(setup: NamingTarget): Promise<string> {
   return join(
-    setup.roundRoot,
+    targetRoundFolder(setup),
     `${(await targetDescription(setup)).label}-queue.md`,
   )
 }

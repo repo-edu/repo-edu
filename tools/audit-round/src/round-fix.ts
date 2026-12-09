@@ -335,13 +335,10 @@ export async function fixRound(
           throw new Error("Only a widening fix returns settling advice")
         if (fix.settling !== null)
           account = { ...account, settling: fix.settling }
-        // A plan fix lands the record with its change;
-        // only a commit round whose findings all need a listed-file change
-        // lands nothing.
-        if (
-          !("groups" in input) &&
-          landed.every((records) => records.length === 0)
-        )
+        // A plan fix lands the record with its change; a commit round whose
+        // findings all need a listed-file change, or a file round with no
+        // applied finding (all dropped or all seeds), lands nothing.
+        if ("plan" in input && landed.every((records) => records.length === 0))
           throw new Error("The finished fix landed no commit for a plan target")
         for (const [index, records] of landed.entries()) {
           for (const { subject } of records) {

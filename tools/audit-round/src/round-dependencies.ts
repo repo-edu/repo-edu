@@ -44,6 +44,11 @@ export type RoundDependencies = {
   readonly completeClean: (input: CleanInput) => Promise<CleanCompletion>
   readonly readHead: (root: string) => Promise<string>
   readonly readSteps: (plan: string) => Promise<readonly PlanStep[]>
+  /** Refuse a fresh file audit when the audited source file has uncommitted changes. */
+  readonly requireCommittedFile: (
+    repoEduRoot: string,
+    source: string,
+  ) => Promise<void>
   /** Resolve the plan's current file after a fix may have changed its phase. */
   readonly resolvePlan: (roots: PlanRoots, stem: string) => Promise<string>
   /**

@@ -1,5 +1,5 @@
 import { errorMessage, type ModelReleases } from "./feedback.js"
-import { roundPhases, targetWorkClass } from "./phase-runs.js"
+import { roundPhases, targetAuditLevel } from "./phase-runs.js"
 import { concludeClean, concludeFixed } from "./round-completion.js"
 import type { LandedCommit } from "./round-data.js"
 import type { RoundDependencies } from "./round-dependencies.js"
@@ -34,7 +34,7 @@ export async function runRound(
     input.override ?? noOverride,
     settings,
     input,
-    targetWorkClass(input),
+    targetAuditLevel(input),
   )
   const stored = input.stored
   if (stored !== undefined && settledAccount(stored)) {

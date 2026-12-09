@@ -85,6 +85,37 @@ for (const working of ["repo-edu", "plan"] as const) {
           /Source file: .*\/(SKILL\.md|commands\/(audit|vet|rebut|rule|fix|watch)\.md)\n/,
         )
       }
+      if (working === "repo-edu") {
+        const { text: filePrompt } = phasePrompt({
+          ...context,
+          phase: "audit",
+          assistant,
+          model: pinned(assistant),
+          sessionId: null,
+          arguments: ["report.md", "packages/domain/src/roster.ts"],
+          reportScope: {
+            target: "packages/domain/src/roster.ts",
+            planPhase: null,
+            heads: [{ repository: "repo-edu", head: "abcdef" }],
+            fileAudit: true,
+          },
+        })
+        assert.ok(
+          filePrompt.includes(
+            `Source file: ${join(installationRoot, ".agents/skills/audit/references/file-audit.md")}\n`,
+          ),
+        )
+        assert.ok(
+          filePrompt.includes(
+            `Source file: ${join(installationRoot, ".agents/references/round-protocol.md")}\n`,
+          ),
+        )
+        assert.ok(
+          filePrompt.includes(
+            `Source file: ${join(context.planRoot, "home/claude/commands/simple.md")}\n`,
+          ),
+        )
+      }
     }
   })
 

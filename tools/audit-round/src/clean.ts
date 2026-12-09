@@ -22,14 +22,22 @@ export type CleanCompletion = {
 /**
  * Record an audit report with no findings without starting another assistant.
  * Keep the audit report as evidence and leave handoffs untouched: no correction
- * consumed their reasoning. The one empty record lands in the sole judged repo,
- * or in Repo Edu when both were judged. A plan's record opens with its stem and
- * a commit audit's record opens with its series label.
+ * consumed their reasoning. A file audit lands no commit because clean rounds
+ * are kept in round data and the file record instead. Plan and commit targets
+ * land one empty record in the sole judged repo, or in Repo Edu when both were
+ * judged. A plan's record opens with its stem and a commit audit's record opens
+ * with its series label.
  */
 export async function completeClean(
   input: CleanInput,
   stamps: CommitStamps,
 ): Promise<CleanCompletion> {
+  if ("source" in input) {
+    return {
+      message: `Clean file audit completed with no commit. Audit report retained: ${input.report}`,
+      commits: [],
+    }
+  }
   const repository: Repository =
     input.judgedRepos.length === 1 ? input.judgedRepos[0] : "repo-edu"
   const cwd = repository === "plan" ? input.planRoot : input.repoEduRoot

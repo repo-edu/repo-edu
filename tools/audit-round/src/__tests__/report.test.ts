@@ -110,7 +110,13 @@ test("the exported audit contracts omit lookaheads and still check finding text"
     planPhase: null,
     heads: [{ repository: "repo-edu", head: "def12345" }],
   }
-  for (const reportScope of [planning, repoOnly]) {
+  const fileScope: AuditScope = {
+    target: "packages/domain/src/roster.ts",
+    planPhase: null,
+    fileAudit: true,
+    heads: [{ repository: "repo-edu", head: "def12345" }],
+  }
+  for (const reportScope of [planning, repoOnly, fileScope]) {
     const contract = phaseResultContract({
       ...testContext(
         "/repo-edu",
@@ -129,6 +135,67 @@ test("the exported audit contracts omit lookaheads and still check finding text"
       return value
     })
   }
+
+  // File-audit schema admits tier A/B and Repo Edu locations only, and enforces plan-question pairing.
+  const fileAudit = auditSchema(fileScope)
+  const validNoPlan = {
+    ...finding,
+    tier: "B",
+    location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+    needsPlan: false,
+    planReason: "Single-function guard fix.",
+    correction: "Add the missing guard.",
+    seed: null,
+  } as const
+  const validSeed = {
+    ...finding,
+    tier: "A",
+    location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+    needsPlan: true,
+    planReason: "Changes state ownership across files.",
+    complexity: null,
+    correction: null,
+    seed: {
+      name: "roster-ownership",
+      scope: "roster validation ownership",
+      files: ["packages/domain/src/roster.ts"],
+    },
+  } as const
+  assert.equal(
+    fileAudit.safeParse({
+      opening: "",
+      findings: [validNoPlan, validSeed],
+      settling: null,
+    }).success,
+    true,
+  )
+  for (const bad of [
+    { ...validNoPlan, tier: "C" },
+    { ...validNoPlan, tier: "D" },
+    {
+      ...validNoPlan,
+      location: { kind: "deferred", repository: "plan", plan: "example.md" },
+    },
+    { ...validNoPlan, correction: "   " },
+    { ...validNoPlan, seed: validSeed.seed },
+    { ...validSeed, complexity: "none" },
+    { ...validSeed, correction: "Do not propose a fix." },
+    { ...validSeed, seed: { ...validSeed.seed, name: "Not Kebab" } },
+    { ...validSeed, seed: { ...validSeed.seed, files: [] } },
+    {
+      ...validSeed,
+      seed: { ...validSeed.seed, files: ["/abs/path.ts"] },
+    },
+    {
+      ...validSeed,
+      seed: { ...validSeed.seed, files: ["packages/../secret.ts"] },
+    },
+  ])
+    assert.equal(
+      fileAudit.safeParse({ opening: "", findings: [bad], settling: null })
+        .success,
+      false,
+    )
 
   const schema = auditSchema(repoOnly)
   const accepts = (title: string, plan: string) =>

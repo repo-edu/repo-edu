@@ -121,6 +121,20 @@ advances each repository head, while the label stays the original one. A clean r
 it changes no file, so the next auditor has nothing to read in it. The round data still keeps it
 among its round's landed commits.
 
+## File targets
+
+`file-target.ts` owns the file target (`FileTarget`), its file-audit label, its evidence folder and
+its committed-file gate.
+
+- `resolveFileTarget` checks the source path through `splitSource` (a Repo Edu-relative path inside
+  `apps/`, `packages/` or `tools/`), then runs `requireCommittedFile`.
+- `requireCommittedFile` refuses a source file that differs from Repo Edu `HEAD` (untracked, staged
+  or unstaged edits), using `uncommittedStates` from `lifecycle.ts`. Uncommitted changes in other
+  files do not block the audit. A new file round checks this gate again right before its audit
+  phase starts.
+- `fileAuditLabel` builds `file-<percent-encoded-file-name>-<hash5>`, where `<hash5>` is the first
+  five hexadecimal characters of the SHA-256 of the Repo Edu-relative source path.
+
 ## Round files
 
 `round-paths.ts` owns every round filename and order number. It also names the step transcript,
@@ -168,6 +182,9 @@ Skipped phases leave gaps.
   the advancing exact set.
 - The same label opens every record the series' rounds land, under
   [After the fix](rounds.md#after-the-fix).
+- A file target uses `fileAuditLabel`, opening with `file-` followed by the percent-encoded
+  filename and five hash characters, as `file-roster.ts-58b58`. That file-audit label opens every
+  Repo Edu fix commit a file round lands.
 
 **Tags.**
 
@@ -184,6 +201,11 @@ claim, marker, phase file or queue of its plan or implementation audits, a step 
 ruling, a close log, a handoff or a yield report. Each form is read whole past the stem, never as a
 bare `<stem>-` prefix, so a plan whose stem extends this one never matches. The plan's round data is
 not among them, because the close archives it beside the plan.
+
+**File audits.** Each source file's file-round files and round data live directly in
+`plan-evidence/file-audits/<source path>/`, which `fileAuditFolder` names, never in the round
+folder `active/`. The folder holds the target's claim, transcript, log, audit, vet, rebuttal and
+ruling files, any manual queue and `<file-label>-rounds.json`.
 
 **Split designs.** Each source file's split files live directly in
 `plan-evidence/splits/<source path>/`, which `splitFolder` names, never in the round folder
@@ -240,8 +262,8 @@ both call it.
 
 ### Titles
 
-A round's title opens with its kind and scope, such as `Plan audit of <plan>` or
-`Implementation audit of <plan>, steps 1-6`.
+A round's title opens with its kind and scope, such as `Plan audit of <plan>`,
+`Implementation audit of <plan>, steps 1-6` or `File audit of <source>`.
 
 - The title ends with the round's file number in brackets, as `(round 2)`, because the round's
   files, its round data and `disprove` are keyed by that number.
@@ -256,22 +278,26 @@ A round's title opens with its kind and scope, such as `Plan audit of <plan>` or
 
 ### Round data
 
-`round-data.ts` owns `<stem>-plan-rounds.json`, `<stem>-impl-rounds.json` and
-`<commit-label>-rounds.json`. It owns their checked JSON schemas, the atomic replace-or-append
-writer, the writer for later rulings, the read of one plan's existing round-kind files from one
-selected active or archive folder and the commit-series readers. These are machine artifacts and
-are never edited by hand.
+`round-data.ts` owns `<stem>-plan-rounds.json`, `<stem>-impl-rounds.json`,
+`<commit-label>-rounds.json` and `<file-label>-rounds.json`. It owns their checked JSON schemas,
+the atomic replace-or-append writer, the writer for later rulings, the read of one plan's existing
+round-kind files from one selected active or archive folder, the commit-series readers and the
+per-source file-audit reader (`readFileAuditRoundData`). These are machine artifacts and are never
+edited by hand.
 
 **Files.**
 
 - Each file is a checked object whose `rounds` list holds one time-ordered entry per round, keyed
   by target and round number.
-- Plan files also hold the user's later rulings in a `disproved` list. Series files have none.
+- Plan files also hold the user's later rulings in a `disproved` list. Series and file-audit files
+  have none.
 - A round on an active plan updates its file in the round folder, and loop-close moves the files
   beside the archived plan. Closed-plan data remains archive evidence.
 - A commit series' file stays beside its round files and moves with them under
   [The series move](#the-series-move). The replay reads it in either place. Plan
   readers and the model read-out ignore it.
+- A file audit's file stays beside its round files in `plan-evidence/file-audits/<source path>/`.
+  Plan readers and the model read-out ignore it.
 
 **A round entry** records:
 
@@ -293,7 +319,8 @@ are never edited by hand.
 - for a chained planning round, the deferral list its audit judged, which marks the round as
   chained;
 - for a plan-scoped implementation round, the deferral list into Repo Edu its audit received, an
-  empty one included.
+  empty one included;
+- for a file-audit entry, its Repo Edu-relative `source` path and `judgedRepos` (`["repo-edu"]`).
 
 **A finding** holds one review per vetter of the panel: the vetter's tag, its verdict, its revised
 tier and the rebuttal's answer to it.
@@ -301,6 +328,9 @@ tier and the rebuttal's answer to it.
 - It keeps the audit report's ratings: the reach, the rarity and, beside a rarity other than
   `ordinary`, the harm level. A kept finding also keeps the record's tier, reach and rarity where a
   narrowing changed them, because those three set the commit subject's marks.
+- A file-audit finding that needs a plan stores its `seed` (`name`, `scope` and repo-relative
+  `files`), omits `complexity` (because it names no correction) and settles with outcome `seed`
+  when kept (or `dropped` when dropped) rather than `kept`, keeping any revised `finalTier`.
 - An entry written before the rarity token keeps its old reach value and carries no rarity, harm or
   final rarity. The schema admits it and no reader converts it.
 - A review records the verdict and any revised tier from the vet result.

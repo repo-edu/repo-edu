@@ -43,6 +43,7 @@ import {
   restoreSeries,
 } from "./evidence.js"
 import { errorMessage, type ModelReleases, observedOutput } from "./feedback.js"
+import { requireCommittedFile } from "./file-target.js"
 import { commitOnly } from "./git-commit.js"
 import { runGlance, writeWatchRecord } from "./glance.js"
 import {
@@ -80,8 +81,8 @@ import { closeRun, closeStamps, roundRun } from "./output-runs.js"
 import type { Pager } from "./pager.js"
 import {
   auditLevels,
-  auditRoles,
   roundFixer,
+  targetAuditors,
   targetWorkClass,
 } from "./phase-runs.js"
 import { readPlanSteps } from "./plan-steps.js"
@@ -974,6 +975,7 @@ export async function runCommand(
       readHead: async (cwd) =>
         (await execa("git", ["rev-parse", "HEAD"], { cwd })).stdout,
       readSteps: async (plan) => readPlanSteps(await readFile(plan, "utf8")),
+      requireCommittedFile,
       resolvePlan,
       fileExists: async (file) => {
         try {
@@ -1263,9 +1265,11 @@ export async function runCommand(
                   `${group.repository === "plan" && index === 0 ? planRepositoryPrefix : ""}${commit.slice(0, 6)}`,
               ),
             )
-          : invocation.kind === "round" && invocation.stem !== undefined
-            ? [invocation.stem, ...invocation.scopes]
-            : [planStem(target.plan)]
+          : "source" in target
+            ? [target.source]
+            : invocation.kind === "round" && invocation.stem !== undefined
+              ? [invocation.stem, ...invocation.scopes]
+              : [planStem(target.plan)]
       return shellJoin([
         "pnpm",
         "audit-round",
@@ -1298,12 +1302,13 @@ export async function runCommand(
       const automatic =
         series.auditor === undefined &&
         ("groups" in targets[0] ||
+          "source" in targets[0] ||
           isActivePlanPath(context.activeRoot, targets[0].plan))
       const coin =
         options.coin ?? ((count: number) => Math.floor(Math.random() * count))
       const cacheRoot = resolveCacheRoot(runtime, options.cacheRoot)
       const workClass = targetWorkClass(targets[0])
-      const classAuditors = auditRoles(workClass, settings).auditors
+      const classAuditors = targetAuditors(targets[0], settings)
       // A random default spreads first looks over every listed auditor without
       // binding any entry to the first position on every target.
       const settingsOpener = (auditors: readonly Auditor[]): AuditorSeat =>
@@ -1395,9 +1400,10 @@ export async function runCommand(
               ...chainedRun.setup,
               documents: chainedRun.documents,
               transcript: chainedRun.paths.markdown,
-              watch: series.watch
-                ? { file: chainedRun.watch, cacheRoot }
-                : null,
+              watch:
+                series.watch && chainedRun.watch !== null
+                  ? { file: chainedRun.watch, cacheRoot }
+                  : null,
               ...(chainedRun.stored === undefined
                 ? {}
                 : { stored: chainedRun.stored }),
@@ -1479,7 +1485,9 @@ export async function runCommand(
         const seriesName = (value: AuditTarget): string =>
           "plan" in value
             ? `${roundSubject(value, planStem(value.plan))}: automatic auditor series`
-            : "Commit audit: automatic auditor series"
+            : "source" in value
+              ? `File audit of ${value.source}: automatic auditor series`
+              : "Commit audit: automatic auditor series"
         const advanceCommitTarget = async (
           value: CommitTarget,
           landed: readonly LandedCommit[],
@@ -1657,7 +1665,10 @@ export async function runCommand(
               ...run.setup,
               documents: run.documents,
               transcript: run.paths.markdown,
-              watch: series.watch ? { file: run.watch, cacheRoot } : null,
+              watch:
+                series.watch && run.watch !== null
+                  ? { file: run.watch, cacheRoot }
+                  : null,
               ...(run.stored === undefined ? {} : { stored: run.stored }),
             },
             dependenciesFor(active, seriesSession, (parent) =>

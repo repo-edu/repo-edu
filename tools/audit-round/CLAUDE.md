@@ -30,7 +30,7 @@ the section for the behaviour that changes and add a row only for a new file. A
 | Reference | Subject |
 | --- | --- |
 | [Ownership](references/ownership.md) | Source files, their responsibilities and the sections that describe them |
-| [Targets and round files](references/targets-and-files.md) | Plan and commit targets, filenames, round data, stopped rounds and archiving |
+| [Targets and round files](references/targets-and-files.md) | Plan, commit and file targets, filenames, round data, stopped rounds and archiving |
 | [Commands](references/commands.md) | Command grammar, settings, examples and per-command behaviour |
 | [Rounds](references/rounds.md) | One round's phase sequence, its report results, the winner rule and a ruling's wait |
 | [Series](references/series.md) | The automatic series and its fixed rules, scope lists, open deferrals and the manual queue |
@@ -57,11 +57,11 @@ the moves after a close or completed commit series.
 
 ## Phase routing
 
-Planning sessions work in the plan checkout. Implementation and commit sessions work in Repo Edu.
-Claude and Gemini receive the peer and evidence checkouts as additional directories. Gemini
-receives one `--add-dir` per checkout. Recovery commands restore the working directory.
-For workflow headers and the files `requests.ts` supplies whole,
-see [Arguments and prompts](references/sessions.md#arguments-and-prompts).
+Planning sessions work in the plan checkout. Implementation, commit and file sessions work in Repo
+Edu. Claude and Gemini receive the peer and evidence checkouts as additional directories. Gemini
+receives one `--add-dir` per checkout. Recovery commands restore the working directory. For workflow
+headers and the files `requests.ts` supplies whole, see
+[Arguments and prompts](references/sessions.md#arguments-and-prompts).
 
 `round-paths.ts` supplies the following arguments in order. File paths are absolute except for
 the source paths specified relative to Repo Edu.
@@ -83,7 +83,8 @@ The audit takes a plan with its implementation scope and open-deferral object fo
 audit, a plan with the open-deferral object for a chained planning audit, or the plan alone for an
 ordinary planning audit. A commit audit takes one object per group with `repository`, carried
 `references`, `startingHead`, advancing exact `commits`, `originalCommits` and resolved
-`shortReferences`.
+`shortReferences`. A file audit takes the source path relative to Repo Edu and loads
+`.agents/skills/audit/references/file-audit.md`.
 
 A chained planning or plan-scoped implementation fix receives the same open-deferral object as its
 audit. When there are contests or splits, the contest object carries every one with its winner and

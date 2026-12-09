@@ -2,6 +2,7 @@ import { z } from "zod"
 import {
   complexitySchema,
   type FindingRatings,
+  findingLabelSchema,
   harmSchema,
   raritySchema,
   reachValues,
@@ -73,6 +74,32 @@ export const roundFindingReviewSchema = z.strictObject({
 const oldReachValues = ["ordinary", "rare", "very-rare", "developer"] as const
 const storedReach = z.enum([...reachValues, ...oldReachValues])
 
+/** One normalised Repo Edu-relative file path, with `/` separators and no `.` or `..` segments. */
+export const repoRelativeFilePathSchema = z
+  .string()
+  .regex(
+    /^[^/\\\r\n\t ][^/\\\r\n]*(?:\/[^/\\\r\n\t ][^/\\\r\n]*)*$/,
+    "Must be a repo-relative path with / separators",
+  )
+  .refine(
+    (value) =>
+      !value
+        .split("/")
+        .some(
+          (segment) =>
+            segment === "." || segment === ".." || segment.trim() !== segment,
+        ),
+    "Must be a normalised repo-relative path without . or .. segments",
+  )
+
+/** The three seed fields a file-audit finding carries when fixing it needs a plan. */
+export const fileAuditSeedSchema = z.strictObject({
+  name: findingLabelSchema,
+  scope: z.string().regex(/^\S[^\r\n]*$/),
+  files: z.array(repoRelativeFilePathSchema).min(1),
+})
+export type FileAuditSeed = z.infer<typeof fileAuditSeedSchema>
+
 export const roundFindingSchema = z
   .strictObject({
     number: z.number().int().positive().nullable(),
@@ -82,7 +109,10 @@ export const roundFindingSchema = z
     rarity: raritySchema.optional(),
     /** Present exactly when the rarity is present and not ordinary. */
     harm: harmSchema.optional(),
-    complexity: complexitySchema,
+    /** Present on every finding that carries a correction; omitted on a file-audit seed. */
+    complexity: complexitySchema.optional(),
+    /** Present on a file-audit finding whose correction needs a plan. */
+    seed: fileAuditSeedSchema.optional(),
     growthPattern: z.string().min(1),
     location: roundFindingLocationSchema,
     /** One review per vetter of the panel that judged the finding. */
@@ -106,7 +136,7 @@ export const roundFindingSchema = z
         withChoice: z.literal(true).optional(),
       })
       .optional(),
-    outcome: z.enum(["kept", "dropped", "unmatched"]).nullable(),
+    outcome: z.enum(["kept", "seed", "dropped", "unmatched"]).nullable(),
     finalTier: tier.nullable(),
     finalReach: storedReach.nullable(),
     /** The record's rarity where a narrowing changed it; old entries carry none. */
@@ -114,6 +144,7 @@ export const roundFindingSchema = z
   })
   .superRefine((finding, context) => {
     const current = finding.rarity !== undefined
+    const hasSeed = finding.seed !== undefined
     const reaches: readonly string[] = current ? reachValues : oldReachValues
     for (const key of ["reach", "finalReach"] as const) {
       const value = finding[key]
@@ -136,6 +167,18 @@ export const roundFindingSchema = z
         message: "A harm level stands exactly on a rarity other than ordinary",
         path: ["harm"],
       })
+    if (hasSeed && finding.complexity !== undefined)
+      context.addIssue({
+        code: "custom",
+        message: "A finding that needs a plan carries no complexity rating",
+        path: ["complexity"],
+      })
+    if (!hasSeed && finding.complexity === undefined)
+      context.addIssue({
+        code: "custom",
+        message: "A finding without a plan needs a complexity rating",
+        path: ["complexity"],
+      })
     if (current !== (finding.finalRarity !== undefined))
       context.addIssue({
         code: "custom",
@@ -154,15 +197,30 @@ export const roundFindingSchema = z
         message: "An audit finding needs its audit report number",
         path: ["number"],
       })
+    if (finding.outcome === "seed" && !hasSeed)
+      context.addIssue({
+        code: "custom",
+        message: "Only a finding that needs a plan can settle as a seed",
+        path: ["outcome"],
+      })
+    if (hasSeed && finding.outcome === "kept")
+      context.addIssue({
+        code: "custom",
+        message:
+          "A finding that needs a plan settles as a seed or dropped, never kept",
+        path: ["outcome"],
+      })
     if (
       finding.outcome !== "kept" &&
+      finding.outcome !== "seed" &&
       (finding.finalTier !== null ||
         finding.finalReach !== null ||
         (finding.finalRarity ?? null) !== null)
     )
       context.addIssue({
         code: "custom",
-        message: "Only a kept finding can record a final tier, reach or rarity",
+        message:
+          "Only a kept or seed finding can record a final tier, reach or rarity",
         path: ["outcome"],
       })
     finding.reviews.forEach((review, index) => {

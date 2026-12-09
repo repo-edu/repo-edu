@@ -41,7 +41,8 @@ validation error and remains available for correction.
 The file presents `defaultAuditor` and `defaults` first, then the plan's stages in order:
 `planningAudit`, `coders`, `implementationAudit` and `close`. Each audit level lists
 `auditors`, `vetters`, `ruler`, the planning-only `fixer` and `watch`. The `split` settings
-select designers and a picker and set the due-file thresholds. `maximumAutomaticRounds` and
+select designers and a picker and set the due-file thresholds, and `fileAudit` selects the
+file-audit auditors and vetters. `maximumAutomaticRounds` and
 `strengthModels` come last. Field order does not affect loading.
 
 **Defaults and overrides.** `defaults` gives an explicit model and effort for Claude, Codex and
@@ -61,7 +62,8 @@ the fields it names and takes omitted fields from those defaults. Each entry res
 independently and selects the audit and rebuttal together. Other phases keep their settings.
 
 **Audit levels.** Planning targets and plan-only commit targets use `planningAudit`. Implementation
-targets and commit targets with a Repo Edu group use `implementationAudit`.
+targets and commit targets with a Repo Edu group use `implementationAudit`. File targets use
+`fileAudit`.
 
 - `auditors` is a non-empty ordered list of assistant, model and effort selections. The work
   class's list supplies every auditor in an automatic series. Different models of one vendor count
@@ -81,6 +83,10 @@ targets and commit targets with a Repo Edu group use `implementationAudit`.
 - `planningAudit.fixer` fixes every planning round, including one after ready or chained for a
   plan-bound deferral, and every plan-only commit audit. Planning fixes edit the plan and
   contribute no coder evidence.
+- `fileAudit` is a required block holding non-empty `auditors` and `vetters` lists in the same
+  selection shape (tracked defaults use Claude's default selection in each). Duplicate vetter tags
+  within `fileAudit.vetters` are refused. `fileAudit` names no `ruler` (every file-audit finding
+  enters at tier A or B, so any contest or split goes to the user) and no `watch`.
 
 **Coders.** `coders` is a non-empty ordered list of assistant, model and effort selections. It
 sits outside the audit levels because the assigned coder implements every step and fixes the
@@ -90,8 +96,8 @@ coder has left the list. A one-entry list always selects its sole coder.
 
 The target determines the fixer even if an implementation fix corrects stale plan text. An
 implementation target uses its ready assignment, or the first coder if unassigned. A commit
-target with a Repo Edu group takes the first coder because it can change code and has no ready
-assignment. The implementation audit level has no fixer field.
+target with a Repo Edu group or a file target takes the first coder because it can change code and
+has no ready assignment. The implementation audit level has no fixer field.
 
 **Other settings.**
 

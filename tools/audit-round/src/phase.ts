@@ -56,14 +56,21 @@ export const phaseSkills: Record<Phase, string> = {
 
 /**
  * A round phase's workflow follows the round's kind, so it lives in the
- * working checkout. The watch, implementation, design and pick use Repo Edu's
+ * working checkout. A file round's audit loads the file-audit workflow in
+ * Repo Edu. The watch, implementation, design and pick use Repo Edu's
  * workflows. Loop-close uses the plan checkout's workflow.
  */
 export function phaseWorkflow(
   input: Pick<RoundContext, "cwd" | "repoEduRoot" | "planRoot"> & {
     phase: Phase
+    reportScope?: Pick<AuditScope, "target" | "fileAudit">
   },
 ): string {
+  if (input.phase === "audit" && input.reportScope?.fileAudit === true)
+    return join(
+      input.repoEduRoot,
+      ".agents/skills/audit/references/file-audit.md",
+    )
   const root =
     input.phase === "close"
       ? input.planRoot

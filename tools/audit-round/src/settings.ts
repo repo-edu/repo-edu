@@ -120,6 +120,16 @@ export const settingsSchema = z
       lineFloor: z.number().int().nonnegative(),
       growthBound: z.number().int().positive(),
     }),
+    /**
+     * A file audit runs on standing Repo Edu files with its own auditor and
+     * vetter lists, no ruler (every audit finding is tier A or B) and no watch.
+     */
+    fileAudit: z.strictObject({
+      /** The ordered auditor list for file audits. */
+      auditors: z.array(assignedSelection).min(1),
+      /** The panel that vets every file-audit report, run in parallel. */
+      vetters: z.array(assignedSelection).min(1),
+    }),
     maximumAutomaticRounds: z.number().int().positive(),
     strengthModels: z.record(assistant, strengths),
   })
@@ -151,6 +161,10 @@ export const settingsSchema = z
         lineFloor: settings.split.lineFloor,
         growthBound: settings.split.growthBound,
       },
+      fileAudit: {
+        auditors: settings.fileAudit.auditors.map(resolve),
+        vetters: settings.fileAudit.vetters.map(resolve),
+      },
     }
   })
   /**
@@ -160,7 +174,13 @@ export const settingsSchema = z
    * tier and effort; changing one effort lets both run.
    */
   .superRefine((settings, context) => {
-    for (const [workClass, level] of Object.entries(auditLevels)) {
+    const panels = [
+      ...Object.entries(auditLevels).map(
+        ([workClass, level]) => [workClass, level] as const,
+      ),
+      ["file audit", "fileAudit"] as const,
+    ]
+    for (const [label, level] of panels) {
       const tags = settings[level].vetters.map(({ assistant, model, effort }) =>
         selectionTag(assistant, model, effort, settings),
       )
@@ -169,7 +189,7 @@ export const settingsSchema = z
         context.addIssue({
           code: "custom",
           path: [level, "vetters"],
-          message: `Two ${workClass} vetters share the tag ${repeated}, so one vet report would overwrite the other; give one of them another model tier or effort`,
+          message: `Two ${label} vetters share the tag ${repeated}, so one vet report would overwrite the other; give one of them another model tier or effort`,
         })
     }
   })

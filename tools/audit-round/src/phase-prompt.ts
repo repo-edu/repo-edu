@@ -11,15 +11,16 @@ const workflowHeader = z.strictObject({
   reads: z.array(z.string().trim().min(1)),
 })
 
-/** Headers resolve from their own file, including a routed workflow's reads. */
+/** Headers resolve from their own file, including the entry workflow and any routed workflow. */
 function phaseInstructions(workflow: string): ReadonlyMap<string, string> {
+  const entry = resolve(workflow)
   const files = new Map<string, string>()
   function supply(path: string): void {
     const source = resolve(path)
     if (files.has(source)) return
     const content = readFileSync(source, "utf8")
     files.set(source, content)
-    if (basename(source) !== "workflow.md") return
+    if (source !== entry && basename(source) !== "workflow.md") return
     const file = new VFile({ path: source, value: content })
     matter(file)
     const header = workflowHeader.safeParse(file.data.matter)
@@ -61,7 +62,7 @@ function phaseOpening(input: PhaseInput, session: "fresh" | "resumed"): string {
         ? `Run the design phase, the unattended design session of one file split, in this ${session} session.`
         : phase === "implement"
           ? `Run the implement phase, one unattended plan-step worker, in this ${session} session.`
-          : `Run the ${phase} phase of an unattended ${roundNames[input.roundKind]} round in this ${session} session.`
+          : `Run the ${phase} phase of an unattended ${phase === "audit" && input.reportScope?.fileAudit === true ? "file-audit" : roundNames[input.roundKind]} round in this ${session} session.`
 }
 
 function runnerResultRule(repoEduRoot: string): string {

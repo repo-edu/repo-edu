@@ -441,3 +441,54 @@ test("settings reject null fields, unsupported effort, misspelt fields and indep
       false,
     )
 })
+
+test("fileAudit resolves defaults, rejects missing or empty lists and rejects duplicate vetter tags", () => {
+  assert.deepEqual(defaultSettings.fileAudit, {
+    auditors: [{ assistant: "claude", ...defaultSettings.defaults.claude }],
+    vetters: [{ assistant: "claude", ...defaultSettings.defaults.claude }],
+  })
+  const { fileAudit: _, ...withoutFileAudit } = settings
+  assert.equal(settingsSchema.safeParse(withoutFileAudit).success, false)
+  assert.equal(
+    settingsSchema.safeParse({
+      ...settings,
+      fileAudit: { ...settings.fileAudit, auditors: [] },
+    }).success,
+    false,
+  )
+  assert.equal(
+    settingsSchema.safeParse({
+      ...settings,
+      fileAudit: { ...settings.fileAudit, vetters: [] },
+    }).success,
+    false,
+  )
+  const repeated = settingsSchema.safeParse({
+    ...settings,
+    fileAudit: {
+      auditors: [{ assistant: "claude", model: "default", effort: "default" }],
+      vetters: [
+        { assistant: "claude", model: "sonnet", effort: "high" },
+        { assistant: "claude", model: "haiku", effort: "high" },
+      ],
+    },
+  })
+  assert.equal(repeated.success, false)
+  assert.match(
+    repeated.error?.message ?? "",
+    /Two file audit vetters share the tag auh/,
+  )
+  const custom = settingsSchema.parse({
+    ...settings,
+    fileAudit: {
+      auditors: [
+        { assistant: "claude", model: "file-auditor-only", effort: "default" },
+      ],
+      vetters: [
+        { assistant: "claude", model: "file-vetter-only", effort: "default" },
+      ],
+    },
+  })
+  assert.ok(namedModels("claude", custom).has("file-auditor-only"))
+  assert.ok(namedModels("claude", custom).has("file-vetter-only"))
+})

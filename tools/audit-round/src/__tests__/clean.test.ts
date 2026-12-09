@@ -407,3 +407,32 @@ test("clean records share archived and widening plan identities with output file
     /audit's model/,
   )
 })
+
+test("a clean file audit lands no commit and leaves HEAD unchanged", async (t) => {
+  const f = await roundFixture(t, "codex", "repo-edu", false, null, false)
+  const before = (
+    await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })
+  ).stdout
+  const completion = await completeClean(
+    {
+      cwd: f.repoRoot,
+      repoEduRoot: f.repoRoot,
+      planRoot: f.planRoot,
+      activeRoot: f.activeRoot,
+      evidenceRoot: f.evidenceRoot,
+      roundRoot: f.roundRoot,
+      roundKind: "implementation",
+      source: "packages/domain/src/roster.ts",
+      report:
+        "/plan-evidence/file-audits/packages/domain/src/roster.ts/file-roster.ts-58b58-01-2-audit.abx.md",
+      judgedRepos: ["repo-edu"],
+    },
+    { auditor: null, phases: null, series: null },
+  )
+  assert.deepEqual(completion.commits, [])
+  assert.match(completion.message, /no commit/)
+  assert.equal(
+    (await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })).stdout,
+    before,
+  )
+})

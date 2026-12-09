@@ -166,10 +166,15 @@ export const commitRoundDataSchema = commonRoundData.extend({
   groups: z.array(auditedCommitGroup).min(1),
   judgedRepos: z.array(repository),
 })
+export const fileAuditRoundDataSchema = commonRoundData.extend({
+  source: z.string().min(1),
+  judgedRepos: z.array(repository),
+})
 export const roundDataSchema = z.union([
   planningRoundDataSchema,
   implementationRoundDataSchema,
   commitRoundDataSchema,
+  fileAuditRoundDataSchema,
 ])
 const commonDisprovedFinding = {
   date: z.iso.date(),
@@ -219,6 +224,9 @@ export const implementationRoundFileSchema = z.strictObject({
 export const commitRoundFileSchema = z.strictObject({
   rounds: z.array(commitRoundDataSchema),
 })
+export const fileAuditRoundFileSchema = z.strictObject({
+  rounds: z.array(fileAuditRoundDataSchema),
+})
 export type SeriesAnswer = NonNullable<z.infer<typeof seriesAnswerSchema>>
 export type SeriesDecision = SeriesAnswer["answer"]
 export type RoundData = z.infer<typeof roundDataSchema>
@@ -227,12 +235,17 @@ export type PlanRoundDataFile =
   | z.infer<typeof planningRoundFileSchema>
   | z.infer<typeof implementationRoundFileSchema>
 export type CommitRoundDataFile = z.infer<typeof commitRoundFileSchema>
-export type RoundDataFile = PlanRoundDataFile | CommitRoundDataFile
+export type FileAuditRoundDataFile = z.infer<typeof fileAuditRoundFileSchema>
+export type RoundDataFile =
+  | PlanRoundDataFile
+  | CommitRoundDataFile
+  | FileAuditRoundDataFile
 export type PlanningRoundData = z.infer<typeof planningRoundDataSchema>
 export type ImplementationRoundData = z.infer<
   typeof implementationRoundDataSchema
 >
 export type CommitRoundData = z.infer<typeof commitRoundDataSchema>
+export type FileAuditRoundData = z.infer<typeof fileAuditRoundDataSchema>
 export type ModelTokenUsage = z.infer<typeof tokenUsage>
 export type LandedCommit = RoundData["commits"][number]
 

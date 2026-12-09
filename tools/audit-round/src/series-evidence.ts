@@ -5,6 +5,7 @@ import { readFindings } from "./findings.js"
 import type { RoundData } from "./round-data.js"
 import {
   type PlanRoundData,
+  readFileAuditRoundData,
   readPlanRoundData,
   readSeriesRoundData,
   roundDataFilename,
@@ -216,6 +217,23 @@ async function readCommitSeriesEvidence(
   }
 }
 
+async function readFileAuditSeriesEvidence(
+  input: ExecutionContext,
+  source: string,
+  label: string,
+): Promise<SeriesEvidence> {
+  const rounds = await readFileAuditRoundData(input.evidenceRoot, source)
+  return {
+    roundData: {
+      file: roundDataFilename(label, "file"),
+      rounds,
+    },
+    roundCommits: new Set(),
+    roundCommitTimes: await readRetainedRoundCommitTimes(input, rounds),
+    commits: [],
+  }
+}
+
 /** Read the retained round data and bounded commit facts used by the series rules. */
 export async function readSeriesEvidence(
   input: SeriesEvidenceInput,
@@ -223,5 +241,11 @@ export async function readSeriesEvidence(
   const { target } = input
   if ("groups" in target)
     return readCommitSeriesEvidence(input, targetLabel(target))
+  if ("source" in target)
+    return readFileAuditSeriesEvidence(
+      input,
+      target.source,
+      targetLabel(target),
+    )
   return readPlanSeriesEvidence(input, planStem(target.plan), target.roundKind)
 }

@@ -1,4 +1,5 @@
-import { closeSync, openSync, writeFileSync } from "node:fs"
+import { closeSync, mkdirSync, openSync, writeFileSync } from "node:fs"
+import { dirname } from "node:path"
 
 export type RunPaths = {
   /** Null for a close, implementation step or contract probe, which reserves no round. */
@@ -18,6 +19,7 @@ export type RunFiles = {
 
 /** A retained exclusive claim reserves the number for either entry route. */
 export function claimRound(path: string): void {
+  mkdirSync(dirname(path), { recursive: true })
   closeSync(openSync(path, "wx"))
 }
 
@@ -25,10 +27,14 @@ export function claimRound(path: string): void {
 export function openRunFiles(paths: RunPaths): RunFiles {
   // A claim is retained even when opening or writing the tagged files fails.
   if (paths.claim !== null) claimRound(paths.claim)
+  mkdirSync(dirname(paths.log), { recursive: true })
   const log = openSync(paths.log, paths.mode)
   let markdown: number | null = null
   try {
-    if (paths.markdown !== null) markdown = openSync(paths.markdown, paths.mode)
+    if (paths.markdown !== null) {
+      mkdirSync(dirname(paths.markdown), { recursive: true })
+      markdown = openSync(paths.markdown, paths.mode)
+    }
   } catch (error) {
     closeSync(log)
     throw error

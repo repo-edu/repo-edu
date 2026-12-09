@@ -337,6 +337,7 @@ export function controlledRound(
         number: index + 1,
         repositories: ["repo-edu"],
       })),
+    requireCommittedFile: async () => {},
     readHead: async (root) => `before-${root}`,
     resolvePlan: async (roots, stem) => join(roots.activeRoot, `${stem}.md`),
     fileExists: async (file) => planRemains || kept.has(file),

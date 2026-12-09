@@ -15,15 +15,19 @@ which fixer.
 **One owner each.**
 
 - `roundPhases` is the one owner of the round's phases. It resolves the assistant's selection once
-  for audit and rebuttal and takes the panel from the target work class's `vetters` list. The
-  runner invokes from the value it returns and the run's settings header prints the same value, so
-  what a round says it ran on is what it ran with.
+  for audit and rebuttal and takes the panel from the target's `vetters` list (`fileAudit.vetters`
+  for a file target, or the work class's `vetters` list otherwise). A file target leaves `rule` and
+  `watch` null. The runner invokes from the value it returns and the run's settings header prints
+  the same value, so what a round says it ran on is what it ran with.
 - `targetWorkClass` is the one owner of the target classification, as the glossary's
-  **Work class** entry states it.
+  **Work class** entry states it; file targets classify as `implementation`.
+- `targetAuditLevel` and `targetAuditors` route a file target to `fileAudit` and plan or commit
+  targets to `auditRoles`.
 - `auditRoles` is the one reader of a work class's audit level: `planningAudit` for planning and
   `implementationAudit` for implementation.
 - `roundFixer` is the one owner of who fixes a round. `command.ts` reads a ready assignment only
-  for an implementation plan target and passes it in.
+  for an implementation plan target and passes it in. File targets and Repo Edu commit targets use
+  the first coder.
 - `rulerPhase` names the ruler on the work class's `ruler` selection, and `watchPhase` the watch
   writer under [Watch](watch.md#watch).
 - `closePhase` names the loop-close on its own settings, because the close belongs to no auditor.
@@ -54,7 +58,8 @@ the watch writes its own document.
 folder. It also defines the private inputs and results for assistant invocations and the shared
 workflow selector.
 
-- The workflow of audit, vet, rebuttal, ruler and fix follows the round's kind.
+- The workflow of audit, vet, rebuttal, ruler and fix follows the round's kind, except that a file
+  round's audit loads Repo Edu's `.agents/skills/audit/references/file-audit.md`.
 - The watch uses Repo Edu's workflow, and implement uses Repo Edu's worker-only workflow.
 - The close's workflow lives in the plan checkout.
 
@@ -103,7 +108,9 @@ workflow's `reads` header.
 
 - Header paths resolve from the workflow file. `vfile-matter` parses the header and `zod` checks
   its shape.
-- Listed workflows supply their own reads recursively, with each source included once.
+- Listed workflows supply their own reads recursively, with each source included once. The entry
+  workflow's `reads` header is always parsed (even when its filename is not `workflow.md`, as for
+  `file-audit.md`), along with any routed `workflow.md`.
 - No phase receives a launcher: the audit, vet, rebuttal, ruler, fix and watch workflow headers
   list the `simple` definition directly. The close's prompt names a loop-close rather than a round
   phase.

@@ -9,6 +9,7 @@ import {
   roundRun as roundRunCore,
 } from "../output-runs.js"
 import {
+  type AuditLevelKind,
   defaultModel,
   implementationPhase,
   type PhaseRun,
@@ -26,7 +27,6 @@ import {
   modelStrength as modelStrengthCore,
 } from "../selection.js"
 import { settingsSchema } from "../settings.js"
-import type { RoundKind } from "../target.js"
 import fixture from "./fixtures/settings.json" with { type: "json" }
 
 export * from "../command.js"
@@ -52,6 +52,7 @@ export {
 export { closeStamps, type RoundDocuments } from "../output-runs.js"
 export * from "../phase.js"
 export {
+  type AuditLevelKind,
   auditLevels,
   auditPhase,
   auditRoles,
@@ -69,6 +70,8 @@ export {
   rulerPhase,
   type SplitRoles,
   splitRoles,
+  targetAuditLevel,
+  targetAuditors,
   targetWorkClass,
   watchPhase,
 } from "../phase-runs.js"
@@ -220,8 +223,8 @@ export const roundPhases = (
     null,
     settings,
   ),
-  workClass: RoundKind = "implementation",
-) => roundPhasesCore(auditor, override, settings, fixer, workClass)
+  level: AuditLevelKind = "implementation",
+) => roundPhasesCore(auditor, override, settings, fixer, level)
 
 export const modelStrength = (
   assistant: Assistant,

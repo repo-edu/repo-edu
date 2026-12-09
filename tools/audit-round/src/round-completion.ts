@@ -4,7 +4,7 @@ import { decideSeries } from "./judge.js"
 import {
   type RoundPhases,
   roundPhases,
-  targetWorkClass,
+  targetAuditLevel,
   watchPhase,
 } from "./phase-runs.js"
 import {
@@ -151,7 +151,7 @@ async function runSeriesDecision(
     input.override ?? noOverride,
     settings,
     input,
-    targetWorkClass(input),
+    targetAuditLevel(input),
   )
   const {
     cwd,
@@ -295,6 +295,7 @@ export async function concludeFixed(
   if ("status" in watched) return { ...watched, commits, account }
   const seriesMayContinue =
     "groups" in input ||
+    "source" in input ||
     (currentPlan !== null &&
       planPhase(currentPlan) === planPhase(input.plan) &&
       watched.grade !== "red")

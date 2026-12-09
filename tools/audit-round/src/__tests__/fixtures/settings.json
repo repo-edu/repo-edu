@@ -116,6 +116,22 @@
     "lineFloor": 500,
     "growthBound": 200
   },
+  "fileAudit": {
+    "auditors": [
+      {
+        "assistant": "claude",
+        "model": "default",
+        "effort": "default"
+      }
+    ],
+    "vetters": [
+      {
+        "assistant": "claude",
+        "model": "default",
+        "effort": "default"
+      }
+    ]
+  },
   "maximumAutomaticRounds": 10,
   "strengthModels": {
     "claude": {

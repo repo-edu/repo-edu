@@ -8,6 +8,7 @@ import type {
   SplitOption,
 } from "./selection.js"
 import type {
+  Auditor,
   Coder,
   Density,
   PhaseSelection,
@@ -135,17 +136,23 @@ export function splitRoles(
   }
 }
 
+/** Which settings panel a round reads its auditors and vetters from. */
+export type AuditLevelKind = RoundKind | "file-audit"
+
 /**
- * The panel that vets a round's audit report: every vetter of the target work
- * class's list, in list order, whatever the auditor's assistant.
+ * The panel that vets a round's audit report: every vetter of the target's
+ * settings list, in list order, whatever the auditor's assistant.
  */
 export function panelPhases(
-  workClass: RoundKind,
+  level: AuditLevelKind,
   config: RoundSettings,
 ): readonly PhaseRun[] {
-  return auditRoles(workClass, config).vetters.map((vetter) =>
-    implementationPhase(vetter, `audit-round ${workClass} vetters`),
-  )
+  const vetters =
+    level === "file-audit"
+      ? config.fileAudit.vetters
+      : auditRoles(level, config).vetters
+  const source = `audit-round ${level} vetters`
+  return vetters.map((vetter) => implementationPhase(vetter, source))
 }
 
 /**
@@ -184,13 +191,29 @@ export type RoundFixer = {
 
 /**
  * The one owner of a target's work class. A commit target is implementation
- * work when any group is in Repo Edu and planning work otherwise.
+ * work when any group is in Repo Edu and planning work otherwise. A file
+ * target is implementation work.
  */
 export function targetWorkClass(target: AuditTarget): RoundKind {
   if (!("groups" in target)) return target.roundKind
   return target.groups.some((group) => group.repository === "repo-edu")
     ? "implementation"
     : "planning"
+}
+
+/** Which settings block owns a target's auditor and vetter lists. */
+export function targetAuditLevel(target: AuditTarget): AuditLevelKind {
+  return "source" in target ? "file-audit" : targetWorkClass(target)
+}
+
+/** The ordered auditor list that an automatic series reads for this target. */
+export function targetAuditors(
+  target: AuditTarget,
+  config: RoundSettings,
+): readonly Auditor[] {
+  return "source" in target
+    ? config.fileAudit.auditors
+    : auditRoles(targetWorkClass(target), config).auditors
 }
 
 /**
@@ -221,9 +244,9 @@ export function auditRoles(
  * fixer: every planning round, before and after `ready`, and a commit target
  * whose groups are all in the plan repo. Code work fixes on a coder: an
  * implementation target on its plan's ready assignment, and a commit target
- * with a Repo Edu group on the first coder. The caller reads the assignment
- * only for an implementation plan target; an implementation target without one
- * also takes the first coder.
+ * with a Repo Edu group or a file target on the first coder. The caller reads
+ * the assignment only for an implementation plan target; an implementation
+ * target without one also takes the first coder.
  */
 export function roundFixer(
   target: AuditTarget,
@@ -239,7 +262,7 @@ export function roundFixer(
     fixerSource: "audit-round coders",
   }
   if (targetWorkClass(target) === "planning") return planning
-  if ("groups" in target) return firstCoder
+  if ("groups" in target || "source" in target) return firstCoder
   return assigned === null
     ? firstCoder
     : { fixer: assigned, fixerSource: "ready assignment" }
@@ -247,12 +270,15 @@ export function roundFixer(
 
 /**
  * Who runs each phase of a round. Every phase has one run except the vet,
- * whose panel runs one vet session per listed vetter in list order.
+ * whose panel runs one vet session per listed vetter in list order. A file
+ * audit has no ruler and no watch.
  */
 export type RoundPhases = Readonly<
-  Record<Exclude<RoundPhase, "vet">, PhaseRun>
+  Record<Exclude<RoundPhase, "vet" | "rule" | "watch">, PhaseRun>
 > & {
   readonly vet: readonly PhaseRun[]
+  readonly rule: PhaseRun | null
+  readonly watch: PhaseRun | null
 }
 
 /**
@@ -265,17 +291,17 @@ export function roundPhases(
   override: AuditorOverride,
   config: RoundSettings,
   { fixer, fixerSource }: RoundFixer,
-  workClass: RoundKind,
+  level: AuditLevelKind,
 ): RoundPhases {
   const audit = auditPhase({ assistant: auditor, override }, config)
   return {
     audit,
-    vet: panelPhases(workClass, config),
+    vet: panelPhases(level, config),
     // The rebuttal answers for the audit report on the same model and effort.
     rebut: audit,
-    rule: rulerPhase(workClass, config),
+    rule: level === "file-audit" ? null : rulerPhase(level, config),
     fix: implementationPhase(fixer, fixerSource),
-    watch: watchPhase(workClass, config),
+    watch: level === "file-audit" ? null : watchPhase(level, config),
     close: closePhase(config),
   }
 }
@@ -318,8 +344,9 @@ export function closePhase(config: RoundSettings): PhaseRun {
 /**
  * Every model a round's phases may name for one assistant, whoever audits:
  * the default selection, every class's listed auditors, vetters, ruler and
- * watch writer, the planning fixer, the coders, the close's own pin, the split
- * designers and picker and each tier a tag can ask for.
+ * watch writer, the file-audit auditors and vetters, the planning fixer, the
+ * coders, the close's own pin, the split designers and picker and each tier a
+ * tag can ask for.
  */
 export function namedModels(
   assistant: Assistant,
@@ -339,6 +366,8 @@ export function namedModels(
       config.implementationAudit.watch,
       ...config.split.designers,
       config.split.picker,
+      ...config.fileAudit.auditors,
+      ...config.fileAudit.vetters,
     ].map((entry) => implementationPhase(entry)),
     closePhase(config),
   ]

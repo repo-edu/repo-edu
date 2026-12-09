@@ -107,10 +107,63 @@ function recordFindings(
 }
 
 /**
+ * Settle a file-audit finding that needs a plan from its reviews and any
+ * ruling winner. Because the fix leaves it untouched in the code, no commit
+ * bullet names it; a kept finding settles as `seed` rather than `dropped`.
+ */
+function settleSeedFinding(finding: RoundFinding): RoundFinding {
+  const { reviews, ruling } = finding
+  if (ruling !== undefined) {
+    if (ruling.winner === "report")
+      return { ...finding, outcome: "seed", finalTier: null }
+    if (ruling.winner === "neither")
+      return { ...finding, outcome: "dropped", finalTier: null }
+    const winning = reviews.filter((review) =>
+      ruling.winner.includes(review.vet),
+    )
+    const kept = winning.filter((review) => review.verdict !== "drop")
+    if (kept.length === 0)
+      return { ...finding, outcome: "dropped", finalTier: null }
+    const resolvedTier = kept
+      .map((review) => review.revisedTier ?? finding.tier)
+      .toSorted()[0]
+    return {
+      ...finding,
+      outcome: "seed",
+      finalTier:
+        resolvedTier === undefined || resolvedTier === finding.tier
+          ? null
+          : resolvedTier,
+    }
+  }
+  if (
+    reviews.length > 0 &&
+    reviews.every(
+      (review) =>
+        review.verdict === "drop" && review.answer !== "for-user-ruling",
+    )
+  )
+    return { ...finding, outcome: "dropped", finalTier: null }
+  const kept = reviews.filter((review) => review.verdict !== "drop")
+  const resolvedTier = kept
+    .map((review) => review.revisedTier ?? finding.tier)
+    .toSorted()[0]
+  return {
+    ...finding,
+    outcome: "seed",
+    finalTier:
+      resolvedTier === undefined || resolvedTier === finding.tier
+        ? null
+        : resolvedTier,
+  }
+}
+
+/**
  * Join the fix's durable record bullets to audit report findings by finding
  * number. A numbered bullet lands the audit report finding it names, whatever
  * its title; a bullet without a number records work no audit report finding
- * asked for.
+ * asked for. A file-audit finding that needs a plan stays out of fix commits
+ * and settles as `seed` or `dropped` from its reviews and ruling.
  */
 export function settleRoundFindings(
   findings: readonly RoundFinding[],
@@ -125,6 +178,13 @@ export function settleRoundFindings(
       )
   const settled = findings.map((finding): RoundFinding => {
     const final = recorded.get(recordKey(finding))?.finding
+    if (finding.seed !== undefined) {
+      if (final !== undefined)
+        throw new Error(
+          `Record finding ${finding.number} needs a plan and must stay a seed, not be applied in a fix commit`,
+        )
+      return settleSeedFinding(finding)
+    }
     if (final === undefined) return { ...finding, outcome: "dropped" }
     return {
       ...finding,

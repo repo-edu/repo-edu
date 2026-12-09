@@ -1,12 +1,15 @@
-import { readFileSync, renameSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { readdir, readFile, stat } from "node:fs/promises"
-import { basename, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import type { RoundDataRoots } from "./context.js"
+import { fileAuditFolder, fileAuditLabel } from "./file-target.js"
 import {
   type CommitRoundData,
   commitRoundFileSchema,
   type DisprovedFinding,
   disprovedFindingSchema,
+  type FileAuditRoundData,
+  fileAuditRoundFileSchema,
   type ImplementationRoundData,
   implementationRoundFileSchema,
   type PlanningRoundData,
@@ -28,15 +31,23 @@ function isCommitRoundFile(name: string): boolean {
   )
 }
 
+/** File-audit round data sits in its source's folder under its file-audit label. */
+function isFileAuditRoundFile(name: string): boolean {
+  return (
+    !roundDataFilenamePattern.test(name) && /^file-.+-rounds\.json$/.test(name)
+  )
+}
+
 /**
  * The one file name shared by round-data writers and readers: a plan's
- * planning or implementation file under its stem, or a commit series' file under its label.
+ * planning or implementation file under its stem, or a commit series' or file
+ * audit's file under its label.
  */
 export function roundDataFilename(
   name: string,
-  kind: RoundKind | "series",
+  kind: RoundKind | "series" | "file",
 ): string {
-  return kind === "series"
+  return kind === "series" || kind === "file"
     ? `${name}-rounds.json`
     : `${name}-${kind === "planning" ? "plan" : "impl"}-rounds.json`
 }
@@ -220,6 +231,28 @@ export async function readSeriesRoundData(
 }
 
 /**
+ * Read one source file's file-audit round data from its evidence folder,
+ * or no rounds before its first file round has written it.
+ */
+export async function readFileAuditRoundData(
+  evidenceRoot: string,
+  source: string,
+): Promise<readonly FileAuditRoundData[]> {
+  const path = join(
+    fileAuditFolder(evidenceRoot, source),
+    roundDataFilename(fileAuditLabel(source), "file"),
+  )
+  let text: string
+  try {
+    text = await readFile(path, "utf8")
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
+    throw error
+  }
+  return fileAuditRoundFileSchema.parse(JSON.parse(text)).rounds
+}
+
+/**
  * The stored entry of one round in its round data file, or null when the file
  * or the entry does not exist, as for a round whose runner was killed.
  */
@@ -246,6 +279,7 @@ function fileSchema(path: string) {
   if (path.endsWith("-plan-rounds.json")) return planningRoundFileSchema
   if (path.endsWith("-impl-rounds.json")) return implementationRoundFileSchema
   if (isCommitRoundFile(basename(path))) return commitRoundFileSchema
+  if (isFileAuditRoundFile(basename(path))) return fileAuditRoundFileSchema
   throw new Error(`Invalid round data path: ${path}`)
 }
 
@@ -260,6 +294,7 @@ export function parseRoundDataFile(
 /** Atomically publish one complete, checked round-data file. */
 function writeRoundDataFile(path: string, value: unknown): void {
   const checked = fileSchema(path).parse(value)
+  mkdirSync(dirname(path), { recursive: true })
   const temporary = `${path}.tmp`
   writeFileSync(temporary, `${JSON.stringify(checked, null, 2)}\n`)
   renameSync(temporary, path)
@@ -269,14 +304,17 @@ function writeRoundDataFile(path: string, value: unknown): void {
 export function writeRoundData(path: string, value: RoundData): void {
   const schema = fileSchema(path)
   const data = roundDataSchema.parse(value)
-  const series = isCommitRoundFile(basename(path))
+  const name = basename(path)
+  const withoutDisproved = isCommitRoundFile(name) || isFileAuditRoundFile(name)
   const matches = path.endsWith("-plan-rounds.json")
     ? "phase" in data
     : path.endsWith("-impl-rounds.json")
       ? "scope" in data
-      : "originalGroups" in data
+      : isCommitRoundFile(name)
+        ? "originalGroups" in data
+        : "source" in data
   if (!matches) throw new Error(`Round data kind does not match ${path}`)
-  let file: RoundDataFile = series
+  let file: RoundDataFile = withoutDisproved
     ? { rounds: [] }
     : { rounds: [], disproved: [] }
   try {
@@ -292,7 +330,7 @@ export function writeRoundData(path: string, value: RoundData): void {
   else entries[index] = data
   writeRoundDataFile(
     path,
-    series
+    withoutDisproved
       ? { rounds: entries }
       : {
           rounds: entries,
@@ -328,8 +366,9 @@ export function writeDisprovedFinding(
   path: string,
   value: DisprovedFinding,
 ): void {
-  if (isCommitRoundFile(basename(path)))
-    throw new Error("Series round data has no disproved findings")
+  const name = basename(path)
+  if (isCommitRoundFile(name) || isFileAuditRoundFile(name))
+    throw new Error("Series or file-audit round data has no disproved findings")
   const schema = fileSchema(path)
   const disproved = disprovedFindingSchema.parse(value)
   let file: PlanRoundDataFile = { rounds: [], disproved: [] }

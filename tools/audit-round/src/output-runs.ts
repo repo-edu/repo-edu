@@ -16,7 +16,7 @@ import {
   type PhaseRun,
   type RoundPhases,
   roundPhases,
-  targetWorkClass,
+  targetAuditLevel,
 } from "./phase-runs.js"
 import {
   type RoundData,
@@ -32,6 +32,7 @@ import {
   roundIdentity,
   stepScopeText,
   targetLabel,
+  targetRoundFolder,
 } from "./round-paths.js"
 import { continuedSetup, type RoundSetup } from "./round-setup.js"
 import { type Assistant, noOverride } from "./selection.js"
@@ -43,8 +44,8 @@ export type RoundDocuments = {
   /** One vet report per vetter of the panel, in panel order. */
   readonly vets: readonly string[]
   readonly rebut: string
-  /** The ruler report, which sorts after the rebuttal report. */
-  readonly ruler: string
+  /** The ruler report, which sorts after the rebuttal report; null for a file audit. */
+  readonly ruler: string | null
   readonly ruling: string
 }
 
@@ -65,10 +66,14 @@ function roundSettingsData(
       assistant: vet.assistant,
       ...resolvedRun(vet, releases),
     })),
-    ruler: {
-      assistant: phases.rule.assistant,
-      ...resolvedRun(phases.rule, releases),
-    },
+    ...(phases.rule === null
+      ? {}
+      : {
+          ruler: {
+            assistant: phases.rule.assistant,
+            ...resolvedRun(phases.rule, releases),
+          },
+        }),
     fix: {
       assistant: phases.fix.assistant,
       ...resolvedRun(phases.fix, releases),
@@ -91,6 +96,11 @@ function roundDataPath(setup: RoundSetup): string | null {
     return join(
       setup.roundRoot,
       roundDataFilename(targetLabel(setup), "series"),
+    )
+  if ("source" in setup)
+    return join(
+      targetRoundFolder(setup),
+      roundDataFilename(targetLabel(setup), "file"),
     )
   return isActivePlanPath(setup.activeRoot, setup.plan)
     ? join(
@@ -135,13 +145,15 @@ async function continuedRound(
     stored.reports?.audit !== true ||
     ("phase" in stored &&
       (!("plan" in call) || stored.phase !== planPhase(call.plan))) ||
+    "source" in stored !== "source" in call ||
+    ("source" in stored && "source" in call && stored.source !== call.source) ||
     chainedEntry(stored) !== chainedCall(call)
   )
     return null
   const setup = { ...call, ...continuedSetup(stored) } as RoundSetup
   const { nameStart } = await roundIdentity(setup, round)
   const report = join(
-    call.roundRoot,
+    targetRoundFolder(call),
     `${phaseFilename(nameStart, "audit", stored.tag)}.md`,
   )
   try {
@@ -166,7 +178,7 @@ export async function roundRun(
 ): Promise<
   Run & {
     readonly nameStart: string
-    readonly watch: string
+    readonly watch: string | null
     readonly documents: RoundDocuments
     readonly paths: { readonly claim: string | null; readonly markdown: string }
     /** What the round runs on: the call's setup, or the stopped round's. */
@@ -186,14 +198,19 @@ export async function roundRun(
     setup.override ?? noOverride,
     settings,
     setup,
-    targetWorkClass(setup),
+    targetAuditLevel(setup),
   )
-  const entry = (phase: SinglePhase): RunEntry => ({ phase, ...phases[phase] })
+  const folder = targetRoundFolder(setup)
+  const entry = (phase: SinglePhase): RunEntry => {
+    const run = phases[phase]
+    if (run === null) throw new Error(`Round has no ${phase} phase selection`)
+    return { phase, ...run }
+  }
   const tag = (phase: SinglePhase): string =>
     fileTag(entry(phase), releases, settings)
   // The close runs alone, so a round needs no close tag.
   for (const phase of singlePhases) {
-    if (phase !== "close") tag(phase)
+    if (phase !== "close" && phases[phase] !== null) tag(phase)
   }
   // Each vetter's vet report and record are named by its own tag.
   const vets = phases.vet.map((run) => {
@@ -203,7 +220,7 @@ export async function roundRun(
   const { nameStart, title } = await roundIdentity(setup, stored?.round)
   const previousModels = await readPreviousRoundModels(setup)
   const named = (kind: FileKind, tag: string) =>
-    join(setup.roundRoot, phaseFilename(nameStart, kind, tag))
+    join(folder, phaseFilename(nameStart, kind, tag))
   const path = (kind: FileKind, phase: SinglePhase) => named(kind, tag(phase))
   // The kept audit report fixes a continued round's audit tag, which names
   // the audit report, the transcript, the log and the stored entry.
@@ -249,28 +266,33 @@ export async function roundRun(
               }),
             ),
           }
-        : setup.roundKind === "planning"
+        : "source" in setup
           ? {
               ...record,
-              phase: planPhase(setup.plan),
-              ...(setup.deferrals === undefined
-                ? {}
-                : { deferrals: setup.deferrals }),
+              source: setup.source,
             }
-          : {
-              ...record,
-              scope: setup.scope,
-              ...(setup.deferrals === undefined
-                ? {}
-                : { deferrals: setup.deferrals }),
-            }
+          : setup.roundKind === "planning"
+            ? {
+                ...record,
+                phase: planPhase(setup.plan),
+                ...(setup.deferrals === undefined
+                  ? {}
+                  : { deferrals: setup.deferrals }),
+              }
+            : {
+                ...record,
+                scope: setup.scope,
+                ...(setup.deferrals === undefined
+                  ? {}
+                  : { deferrals: setup.deferrals }),
+              }
   const runPhases: readonly RunEntry[] = [
     audit,
     ...vets,
     entry("rebut"),
-    entry("rule"),
+    ...(phases.rule === null ? [] : [entry("rule")]),
     entry("fix"),
-    ...("plan" in setup ? [entry("watch")] : []),
+    ...("plan" in setup && phases.watch !== null ? [entry("watch")] : []),
   ]
   // A kept vet report counts only for a vetter of the current panel.
   const slots = new Set(
@@ -278,12 +300,12 @@ export async function roundRun(
   )
   return {
     nameStart,
-    watch: `${path("watch", "watch")}.md`,
+    watch: phases.watch === null ? null : `${path("watch", "watch")}.md`,
     documents: {
       report: `${named("audit", auditTag)}.md`,
       vets: vets.map((vet) => `${named("vet", vet.tag)}.md`),
       rebut: `${path("rebut", "rebut")}.md`,
-      ruler: `${path("rule", "rule")}.md`,
+      ruler: phases.rule === null ? null : `${path("rule", "rule")}.md`,
       ruling: `${path("ruling", "fix")}.md`,
     },
     name: "Audit round",
@@ -299,9 +321,7 @@ export async function roundRun(
     phases: runPhases,
     paths: {
       claim:
-        stored === undefined
-          ? join(setup.roundRoot, `${nameStart}-0-claim.md`)
-          : null,
+        stored === undefined ? join(folder, `${nameStart}-0-claim.md`) : null,
       log: `${base}.log`,
       markdown: `${base}.md`,
       mode: stored === undefined ? "wx" : "a",

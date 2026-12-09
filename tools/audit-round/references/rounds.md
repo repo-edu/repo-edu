@@ -41,13 +41,15 @@ rejecting.
 A clean audit completes directly through `clean.ts`, without vet, rebuttal, ruler, fix, glance or
 watch. An automatic series still applies its decision rules to a clean round.
 
-- Every target lands one empty clean record in the sole judged repo, or in Repo Edu when both
-  repos were judged. The record uses the audit report's judged-repos opening and the audit's actual
-  model record and capability tag. `git commit --only --allow-empty` preserves staged work while
-  using the normal hooks and signing settings. Full commit IDs identify any deferrals that the
-  clean record closes.
+- Plan and commit targets land one empty clean record in the sole judged repo, or in Repo Edu when
+  both repos were judged. The record uses the audit report's judged-repos opening and the audit's
+  actual model record and capability tag. `git commit --only --allow-empty` preserves staged work
+  while using the normal hooks and signing settings. Full commit IDs identify any deferrals that
+  the clean record closes.
 - A plan target's record opens with its stem. A commit target's record opens with its series label
   and the `commit-audit` role, as the [hook](commit-hooks.md#the-hooks-rule) would open it.
+- A file target lands no commit in Repo Edu when its audit reports no findings. Its audit report
+  and finished round data stay in `plan-evidence/file-audits/<source path>/`.
 
 The round retains its audit report and leaves existing handoffs untouched. Completion failures
 stop the run without a fictitious fix session or resume command. `target.ts` supplies the active
@@ -60,13 +62,16 @@ landed records and validates every subject under its repository's grammar.
 
 - A plan target keeps only the records whose subject carries its stem, because another plan's
   round may land in the same checkout while the fix runs.
-- A commit target keeps only the records whose subject opens with its series label, which the
-  [hook](commit-hooks.md#the-hooks-rule) writes into every commit the fix lands. Another series
-  has another label and hand-run work has none, so neither joins the round.
+- A commit or file target keeps only the records whose subject opens with its series or file-audit
+  label, which the [hook](commit-hooks.md#the-hooks-rule) writes into every commit the fix lands.
+  Another series or file has another label and hand-run work has none, so neither joins the round.
 - A plan target fails when a finished fix landed no commit.
 - A commit target may land nothing, because a round whose every accepted finding needs a
-  listed-file change lands no record. A finished commit entry settles the runner's read without a
-  landed record.
+  listed-file change lands no record. A file target may land nothing too, when every finding is
+  dropped or kept as a seed. A finished entry settles the runner's read without a landed record.
+- On a file target, `settleRoundFindings` settles each finding that needs a plan from its reviews
+  and any ruling winner as `seed` (retaining any revised `finalTier`) or `dropped`, and refuses a
+  fix commit bullet that cites a finding marked as needing a plan.
 
 Phase failures retain the owning phase and its session for recovery.
 
@@ -76,9 +81,9 @@ retained settling recommendation, because the fix ends the round and has answere
 asked. A fix outside widening must return none.
 
 Before the watch, `round.ts` publishes the settled findings as the current `in-progress` round-data
-entry. The [watch](watch.md#watch) then runs, and an automatic series applies its
-[decision](series.md#automatic-series). The watch still runs when the fix changed the plan's phase,
-but the series decision does not.
+entry. On a plan target the [watch](watch.md#watch) then runs, and an automatic series applies its
+[decision](series.md#automatic-series). Commit and file targets run no watch. The watch still runs
+when the fix changed the plan's phase, but the series decision does not.
 
 ## Report results
 
@@ -93,6 +98,12 @@ The runner supplies the target and the judged repositories with their heads.
 It writes the opening metadata and numbers the findings. In a planning audit it
 groups excess before missing. It writes the recommendation last for a widening
 audit and retains its value for the series when a clean audit needs no fix.
+
+On a file target, the audit schema admits only implementation tiers A and B and Repo Edu locations.
+Each finding carries `needsPlan` and one-line `planReason`: when `needsPlan` is false, it requires
+`complexity` and `correction` (`seed: null`); when `needsPlan` is true, it requires `seed`
+(`name`, `scope` and repo-relative `files`) with `complexity: null` and `correction: null`, and the
+rendered report omits `[complexity:...]` and writes `#### Seed` in place of `#### Correction`.
 
 ### Vet and rebuttal reports
 

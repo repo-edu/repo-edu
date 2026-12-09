@@ -3,6 +3,7 @@ import { basename, dirname, join, resolve } from "node:path"
 import { InvalidArgumentError } from "commander"
 import type { CommitTarget, CommitTargetRequest } from "./commit-target.js"
 import type { ExecutionContext, PlanRoots } from "./context.js"
+import type { FileTarget } from "./file-target.js"
 import { splitEntries } from "./queue.js"
 
 /** The round kind selects the working checkout and workflow. */
@@ -33,6 +34,7 @@ export type AuditTarget =
       readonly scope: string
     }
   | CommitTarget
+  | FileTarget
 
 /**
  * The scope word that names a plan's planning round whatever has landed. The
@@ -87,6 +89,7 @@ export function planStem(plan: string): string {
 export function reportTarget(target: AuditTarget): string {
   if ("groups" in target)
     return target.groups.flatMap((group) => group.references).join(" ")
+  if ("source" in target) return target.source
   const plan = basename(target.plan)
   return target.roundKind === "planning" ? plan : `${plan} ${target.scope}`
 }

@@ -116,6 +116,16 @@ Per-file outputs stay in `../plan-evidence/splits/<source path>/` and
 `../plan-evidence/splits/records.json` stays beside them across `run`, `design`, `pick`, `apply` and
 failed sessions.
 
+## File audit outputs
+
+Each source file's file-audit rounds live directly in `../plan-evidence/file-audits/<source path>/`,
+never in `../plan-evidence/active/`. Each round uses the file-audit label
+`file-<file-name>-<hash5>` as its target prefix, with the same phase order numbers as other rounds
+(claim, transcript and log, audit, vet, rebuttal and any fix ruling, with no ruler or watch) and
+stores its machine-readable round data beside them in `<file-label>-rounds.json`. Clean file rounds
+and seed-only file rounds land no commit in Repo Edu; their audit reports and round data stay in the
+source's evidence folder.
+
 ## Commits
 
 The evidence checkout is a private Git repository. Every runner command that may write a round file

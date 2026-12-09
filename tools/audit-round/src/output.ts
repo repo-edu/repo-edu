@@ -128,6 +128,9 @@ export type Run = {
         readonly originalGroups: RoundDataCommitGroups
         readonly groups: RoundDataCommitGroups
       }
+    | {
+        readonly source: string
+      }
   )
   /** The reading that dates the run files. */
   readonly started: number
@@ -837,24 +840,29 @@ export class RoundOutput<R extends Run = Run> {
                 ? {}
                 : { deferrals: [...data.deferrals] }),
             }
-          : {
-              originalGroups: data.originalGroups.map(
-                ({ repository, commits, startingHead }) => ({
-                  repository,
-                  commits: [...commits],
-                  startingHead,
-                }),
-              ),
-              groups: data.groups.map((group) => ({
-                repository: group.repository,
-                commits: [...group.commits],
-                startingHead: group.startingHead,
-                ...(group.references === undefined
-                  ? {}
-                  : { references: [...group.references] }),
-              })),
-              judgedRepos: [...account.judgedRepos],
-            }),
+          : "source" in data
+            ? {
+                source: data.source,
+                judgedRepos: [...account.judgedRepos],
+              }
+            : {
+                originalGroups: data.originalGroups.map(
+                  ({ repository, commits, startingHead }) => ({
+                    repository,
+                    commits: [...commits],
+                    startingHead,
+                  }),
+                ),
+                groups: data.groups.map((group) => ({
+                  repository: group.repository,
+                  commits: [...group.commits],
+                  startingHead: group.startingHead,
+                  ...(group.references === undefined
+                    ? {}
+                    : { references: [...group.references] }),
+                })),
+                judgedRepos: [...account.judgedRepos],
+              }),
     })
   }
 }
