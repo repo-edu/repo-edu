@@ -20,15 +20,18 @@ import type { PhaseResult, SeedBuildInput } from "../phase.js"
 import { roundDataFilename, writeRoundData } from "../round-data-files.js"
 import { phaseFilename } from "../round-paths.js"
 import {
+  type CopyMode,
   ensureWorktreeCopy,
   isCleanWorktree,
+  type RunChainRequest,
   removeWorktreeCopy,
-  runSeedTryBuilds,
+  runSeedTry,
   verifySeedBuildCommit,
 } from "../seed-try.js"
 import {
   lookupSeedForTry,
   readSeedTryRecord,
+  type SeedTrySeries,
   seedTryCopyPath,
   seedTryFolder,
   writeSeedTryRecord,
@@ -268,20 +271,28 @@ test("lookupSeedForTry extracts the seed brief from records and audit report and
   )
 })
 
-test("two coders build concurrently in sibling worktrees from the same start commit without touching main or active/", async (t) => {
+test("two coders build and run their chains concurrently in sibling worktrees from the same start commit without touching main or active/", async (t) => {
   const f = await seedTryFixture(t)
   const installed: string[] = []
   const startedSlots: number[] = []
-  let activeCount = 0
-  let peakConcurrency = 0
-  let releaseBoth!: () => void
-  const barrier = new Promise<void>((resolve) => {
-    releaseBoth = resolve
+  let activeBuilds = 0
+  let peakBuildConcurrency = 0
+  let releaseBothBuilds!: () => void
+  const buildBarrier = new Promise<void>((resolve) => {
+    releaseBothBuilds = resolve
+  })
+  const startedChains: number[] = []
+  let activeChains = 0
+  let peakChainConcurrency = 0
+  let releaseBothChains!: () => void
+  const chainBarrier = new Promise<void>((resolve) => {
+    releaseBothChains = resolve
   })
   const receivedInputs: SeedBuildInput[] = []
+  const receivedChains: RunChainRequest[] = []
   let clockMs = Date.parse("2026-12-09T10:00:00.000Z")
 
-  const result = await runSeedTryBuilds(
+  const result = await runSeedTry(
     {
       context: f.context,
       seedName,
@@ -298,12 +309,12 @@ test("two coders build concurrently in sibling worktrees from the same start com
       readTry: readSeedTryRecord,
       writeTry: writeSeedTryRecord,
       clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
-      ensureCopy: (copyPath, startCommit, reuseExisting) =>
+      ensureCopy: (copyPath, startCommit, mode) =>
         ensureWorktreeCopy(
           f.repoRoot,
           copyPath,
           startCommit,
-          reuseExisting,
+          mode,
           async (path) => {
             installed.push(path)
           },
@@ -328,27 +339,48 @@ test("two coders build concurrently in sibling worktrees from the same start com
         runWorker: async (input) => {
           receivedInputs.push(input)
           startedSlots.push(input.number)
-          activeCount += 1
-          peakConcurrency = Math.max(peakConcurrency, activeCount)
-          if (startedSlots.length === 2) releaseBoth()
-          await barrier
+          activeBuilds += 1
+          peakBuildConcurrency = Math.max(peakBuildConcurrency, activeBuilds)
+          if (startedSlots.length === 2) releaseBothBuilds()
+          await buildBarrier
           await f.commitO1(
             input.cwd,
             `export const fix = ${input.number}\n`,
             `${chain.tag} growth-none B1 redesign(pkg-application): fix ${input.number}`,
           )
-          activeCount -= 1
+          activeBuilds -= 1
           return { status: "finished", sessionId: `build-${input.number}` }
         },
       }),
+      runChain: async (request): Promise<SeedTrySeries> => {
+        receivedChains.push(request)
+        startedChains.push(request.chain.index)
+        activeChains += 1
+        peakChainConcurrency = Math.max(peakChainConcurrency, activeChains)
+        if (startedChains.length === 2) releaseBothChains()
+        await chainBarrier
+        activeChains -= 1
+        const label = `commit-${(request.chain.build.commit as string).slice(0, 6)}`
+        return {
+          status: "finished",
+          label,
+          ending: "complete",
+          commits: [],
+          rounds: 1,
+          reason:
+            "Rule 2: every listed auditor has a current read; the series stops.",
+        }
+      },
     },
   )
 
   assert.equal(result.status, "finished")
-  assert.equal(result.outcome, "built")
+  assert.equal(result.outcome, "finished")
   assert.equal(result.continuing, false)
-  assert.equal(peakConcurrency, 2)
+  assert.equal(peakBuildConcurrency, 2)
+  assert.equal(peakChainConcurrency, 2)
   assert.equal(installed.length, 2)
+  assert.equal(receivedChains.length, 2)
 
   // Both copies sit directly beside repo-edu in the parent folder and resolved via executionContext.
   for (const chain of result.record.chains) {
@@ -357,6 +389,9 @@ test("two coders build concurrently in sibling worktrees from the same start com
     assert.ok((await stat(join(copyPath, ".git"))).isFile())
     assert.equal(chain.build.status, "built")
     assert.ok(chain.build.commit)
+    assert.equal(chain.series.status, "finished")
+    assert.equal(chain.series.ending, "complete")
+    assert.equal(chain.series.label, `commit-${chain.build.commit.slice(0, 6)}`)
     assert.notEqual(chain.build.commit, f.startCommit)
     assert.equal(await git(copyPath, ["rev-parse", "HEAD^"]), f.startCommit)
     const workerInput = receivedInputs.find(
@@ -386,7 +421,7 @@ test("two coders build concurrently in sibling worktrees from the same start com
   assert.equal(stored?.startCommit, f.startCommit)
 })
 
-test("a build waiting for a ruling does not block the sibling coder, and resumes on its own session with the reply", async (t) => {
+test("a build waiting for a ruling does not block the sibling coder or its chain, and resumes on its own session with the reply", async (t) => {
   const f = await seedTryFixture(t)
   const timeline: string[] = []
   let releaseRuling!: (reply: string) => void
@@ -396,7 +431,7 @@ test("a build waiting for a ruling does not block the sibling coder, and resumes
   const callsBySlot = new Map<number, SeedBuildInput[]>()
   let clockMs = Date.parse("2026-12-09T10:00:00.000Z")
 
-  const result = await runSeedTryBuilds(
+  const result = await runSeedTry(
     {
       context: f.context,
       seedName,
@@ -413,12 +448,12 @@ test("a build waiting for a ruling does not block the sibling coder, and resumes
       readTry: readSeedTryRecord,
       writeTry: writeSeedTryRecord,
       clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
-      ensureCopy: (copyPath, startCommit, reuseExisting) =>
+      ensureCopy: (copyPath, startCommit, mode) =>
         ensureWorktreeCopy(
           f.repoRoot,
           copyPath,
           startCommit,
-          reuseExisting,
+          mode,
           async () => {},
         ),
       removeCopy: (copyPath) => removeWorktreeCopy(f.repoRoot, copyPath),
@@ -466,8 +501,7 @@ test("a build waiting for a ruling does not block the sibling coder, and resumes
                 "export const c1 = true\n",
                 `${chain.tag} growth-none B1 redesign(pkg-application): coder 1 fix`,
               )
-              timeline.push("coder-1-done")
-              releaseRuling("Show the missing team name in a warning banner.")
+              timeline.push("coder-1-built")
               return { status: "finished", sessionId: "session-1" }
             }
             if (list.length === 1) {
@@ -479,23 +513,40 @@ test("a build waiting for a ruling does not block the sibling coder, and resumes
               "export const c2 = true\n",
               `${chain.tag} growth-none B1 redesign(pkg-application): coder 2 fix`,
             )
-            timeline.push("coder-2-done")
+            timeline.push("coder-2-built")
             return { status: "finished", sessionId: "session-2" }
           },
+        }
+      },
+      runChain: async ({ chain }): Promise<SeedTrySeries> => {
+        timeline.push(`chain-${chain.index}-done`)
+        if (chain.index === 1)
+          releaseRuling("Show the missing team name in a warning banner.")
+        return {
+          status: "finished",
+          label: `commit-${(chain.build.commit as string).slice(0, 6)}`,
+          ending: "complete",
+          commits: [],
+          rounds: 1,
+          reason: "Rule 2: stop.",
         }
       },
     },
   )
 
   assert.equal(result.status, "finished")
-  assert.equal(result.outcome, "built")
-  // Coder 1 completed while Coder 2 was waiting for its ruling.
+  assert.equal(result.outcome, "finished")
+  // Coder 1 built AND completed its chain while Coder 2 was waiting for its build ruling.
   assert.ok(
-    timeline.indexOf("wait-start-2") < timeline.indexOf("coder-1-done"),
+    timeline.indexOf("wait-start-2") < timeline.indexOf("coder-1-built"),
     timeline.join(", "),
   )
   assert.ok(
-    timeline.indexOf("coder-1-done") < timeline.indexOf("coder-2-done"),
+    timeline.indexOf("coder-1-built") < timeline.indexOf("chain-1-done"),
+    timeline.join(", "),
+  )
+  assert.ok(
+    timeline.indexOf("chain-1-done") < timeline.indexOf("coder-2-built"),
     timeline.join(", "),
   )
   const coder2Calls = callsBySlot.get(2) ?? []
@@ -508,11 +559,14 @@ test("a build waiting for a ruling does not block the sibling coder, and resumes
   )
 })
 
-test("a failed turn stops the try while the sibling finishes, and rerunning continues only the failed session in its existing copy", async (t) => {
+test("a failed build or stopped chain stops the try while the sibling finishes, and rerunning continues only the incomplete slot", async (t) => {
   const f = await seedTryFixture(t)
   const installed: string[] = []
+  const copyModes: CopyMode[] = []
   const runCalls: SeedBuildInput[] = []
-  let failCoder2 = true
+  const chainCalls: number[] = []
+  let failCoder2Build = true
+  let failCoder2Chain = true
 
   const makeDeps = () => ({
     readHead: (cwd: string) => git(cwd, ["rev-parse", "HEAD"]),
@@ -521,20 +575,18 @@ test("a failed turn stops the try while the sibling finishes, and rerunning cont
     writeTry: writeSeedTryRecord,
     clearTryFolder: (folder: string) =>
       rm(folder, { recursive: true, force: true }),
-    ensureCopy: (
-      copyPath: string,
-      startCommit: string,
-      reuseExisting: boolean,
-    ) =>
-      ensureWorktreeCopy(
+    ensureCopy: (copyPath: string, startCommit: string, mode: CopyMode) => {
+      copyModes.push(mode)
+      return ensureWorktreeCopy(
         f.repoRoot,
         copyPath,
         startCommit,
-        reuseExisting,
+        mode,
         async (path) => {
           installed.push(path)
         },
-      ),
+      )
+    },
     removeCopy: (copyPath: string) => removeWorktreeCopy(f.repoRoot, copyPath),
     resolveCopyContext: executionContext,
     verifyCommit: verifySeedBuildCommit,
@@ -567,7 +619,7 @@ test("a failed turn stops the try while the sibling finishes, and rerunning cont
           )
           return { status: "finished", sessionId: "session-1" }
         }
-        if (failCoder2) {
+        if (failCoder2Build) {
           // Leave an uncommitted draft in copy 2 to verify continuation preserves worktree state.
           await writeFile(join(input.cwd, "draft.txt"), "work in progress\n")
           return {
@@ -591,9 +643,33 @@ test("a failed turn stops the try while the sibling finishes, and rerunning cont
         return { status: "finished", sessionId: "session-2" }
       },
     }),
+    runChain: async ({ chain }: RunChainRequest): Promise<SeedTrySeries> => {
+      chainCalls.push(chain.index)
+      const label = `commit-${(chain.build.commit as string).slice(0, 6)}`
+      if (chain.index === 2 && failCoder2Chain) {
+        failCoder2Chain = false
+        return {
+          status: "failed",
+          label,
+          ending: null,
+          commits: [],
+          rounds: 0,
+          reason: "Chain round 1 failed in fix.",
+        }
+      }
+      return {
+        status: "finished",
+        label,
+        ending: "complete",
+        commits: [],
+        rounds: 1,
+        reason: "Rule 2: stop.",
+      }
+    },
   })
 
-  const first = await runSeedTryBuilds(
+  // Run 1: Coder 1 finishes build + chain; Coder 2 fails during build.
+  const first = await runSeedTry(
     {
       context: f.context,
       seedName,
@@ -606,13 +682,16 @@ test("a failed turn stops the try while the sibling finishes, and rerunning cont
   assert.equal(first.status, "stopped")
   assert.equal(first.outcome, "failed")
   assert.equal(first.record.chains[0].build.status, "built")
+  assert.equal(first.record.chains[0].series.status, "finished")
   assert.equal(first.record.chains[1].build.status, "failed")
+  assert.equal(first.record.chains[1].series.status, "pending")
   assert.equal(first.record.chains[1].build.sessionId, "session-2")
   assert.equal(installed.length, 2)
+  assert.deepEqual(chainCalls, [1])
 
-  // Rerun continues only coder 2 on session-2 without recreating or reinstalling either copy.
-  failCoder2 = false
-  const second = await runSeedTryBuilds(
+  // Run 2: Coder 2 resumes build (succeeds), then Coder 2's chain stops; Coder 1 is untouched.
+  failCoder2Build = false
+  const second = await runSeedTry(
     {
       context: f.context,
       seedName,
@@ -622,19 +701,44 @@ test("a failed turn stops the try while the sibling finishes, and rerunning cont
     },
     makeDeps(),
   )
-  assert.equal(second.status, "finished")
-  assert.equal(second.outcome, "built")
+  assert.equal(second.status, "stopped")
+  assert.equal(second.outcome, "failed")
   assert.equal(second.continuing, true)
   assert.equal(installed.length, 2)
   assert.equal(runCalls.length, 3)
   assert.equal(runCalls[2].number, 2)
   assert.equal(runCalls[2].sessionId, "session-2")
   assert.equal(runCalls[2].rulingReply, undefined)
+  assert.equal(second.record.chains[1].build.status, "built")
+  assert.equal(second.record.chains[1].series.status, "failed")
+  assert.deepEqual(chainCalls, [1, 2])
+
+  // Run 3: Coder 2 skips build (requires existing copy) and continues only its stopped chain.
+  const third = await runSeedTry(
+    {
+      context: f.context,
+      seedName,
+      settings: testSettings,
+      releases,
+      now: () => Date.parse("2026-12-09T10:07:00.000Z"),
+    },
+    makeDeps(),
+  )
+  assert.equal(third.status, "finished")
+  assert.equal(third.outcome, "finished")
+  assert.equal(third.continuing, true)
+  assert.equal(installed.length, 2)
+  assert.equal(runCalls.length, 3) // No build ran on Run 3.
+  assert.equal(copyModes.at(-1), "require")
+  assert.deepEqual(chainCalls, [1, 2, 2])
   assert.equal(
-    second.record.chains[0].build.commit,
+    third.record.chains[0].build.commit,
     first.record.chains[0].build.commit,
   )
-  assert.ok(second.record.chains[1].build.commit)
+  assert.equal(
+    third.record.chains[1].build.commit,
+    second.record.chains[1].build.commit,
+  )
 
   // Starting a new try after finish removes old copies, clears the try folder and uses the new HEAD.
   const duplicateSettings: RoundSettings = {
@@ -661,7 +765,7 @@ test("a failed turn stops the try while the sibling finishes, and rerunning cont
     "stale\n",
   )
 
-  const third = await runSeedTryBuilds(
+  const fourth = await runSeedTry(
     {
       context: f.context,
       seedName,
@@ -671,9 +775,9 @@ test("a failed turn stops the try while the sibling finishes, and rerunning cont
     },
     makeDeps(),
   )
-  assert.equal(third.status, "finished")
-  assert.equal(third.continuing, false)
-  assert.equal(third.record.startCommit, newHead)
+  assert.equal(fourth.status, "finished")
+  assert.equal(fourth.continuing, false)
+  assert.equal(fourth.record.startCommit, newHead)
   assert.equal(installed.length, 4)
   await assert.rejects(
     stat(join(seedTryFolder(f.evidenceRoot, seedName), "stale-file.txt")),
@@ -688,7 +792,7 @@ test("build commit verification refuses missing commits, multiple commits and no
     f.repoRoot,
     copyPath,
     f.startCommit,
-    false,
+    "create",
     async () => {},
   )
 

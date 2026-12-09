@@ -10,6 +10,7 @@ import {
   type SeedTryChain,
   type SeedTryRecord,
   type SeedTrySeed,
+  type SeedTrySeries,
   seedTryCopyName,
   seedTryCopyPath,
   seedTryFolder,
@@ -67,20 +68,31 @@ async function hasGitCheckout(copyPath: string): Promise<boolean> {
   }
 }
 
+/** How `ensureWorktreeCopy` treats an existing sibling worktree copy. */
+export type CopyMode = "create" | "reuse" | "require"
+
 /**
  * Create a detached Git worktree of Repo Edu at `startCommit` beside the main
  * checkout and run `installCopy`. Reuses an existing worktree when continuing
- * a stopped try.
+ * a stopped try, and requires the copy to exist when continuing a built chain.
  */
 export async function ensureWorktreeCopy(
   repoEduRoot: string,
   copyPath: string,
   startCommit: string,
-  reuseExisting: boolean,
+  mode: CopyMode,
   installCopy: (copyPath: string, signal?: AbortSignal) => Promise<void>,
   signal?: AbortSignal,
 ): Promise<void> {
-  if (reuseExisting && (await hasGitCheckout(copyPath))) return
+  const exists = await hasGitCheckout(copyPath)
+  if (mode === "require") {
+    if (!exists)
+      throw new Error(
+        `Worktree copy ${copyPath} is missing; cannot continue a built chain without its copy.`,
+      )
+    return
+  }
+  if (mode === "reuse" && exists) return
   await removeWorktreeCopy(repoEduRoot, copyPath)
   await execa("git", ["worktree", "add", "--detach", copyPath, startCommit], {
     cwd: repoEduRoot,
@@ -180,6 +192,15 @@ export type OpenBuildRequest = {
   readonly resumedSession: string | null
 }
 
+export type RunChainRequest = {
+  readonly seed: SeedTrySeed
+  readonly chain: SeedTryChain
+  readonly total: number
+  readonly tryFolder: string
+  readonly copyContext: ExecutionContext
+  readonly onProgress: (series: SeedTrySeries) => Promise<void>
+}
+
 export type SeedTryDependencies = {
   readonly readHead: (cwd: string) => Promise<string>
   readonly lookupSeed: (
@@ -199,7 +220,7 @@ export type SeedTryDependencies = {
   readonly ensureCopy: (
     copyPath: string,
     startCommit: string,
-    reuseExisting: boolean,
+    mode: CopyMode,
   ) => Promise<void>
   readonly removeCopy: (copyPath: string) => Promise<void>
   readonly resolveCopyContext: (copyPath: string) => Promise<ExecutionContext>
@@ -210,6 +231,7 @@ export type SeedTryDependencies = {
   readonly isCleanWorktree: (copyPath: string) => Promise<boolean>
   readonly checkFile: (file: string) => Promise<void>
   readonly openBuild: (request: OpenBuildRequest) => Promise<BuildSessionHandle>
+  readonly runChain: (request: RunChainRequest) => Promise<SeedTrySeries>
   readonly message: (text: string) => Promise<void>
 }
 
@@ -222,23 +244,24 @@ export type SeedTryInput = {
   readonly signal?: AbortSignal
 }
 
-export type SeedTryBuildResult = {
+export type SeedTryResult = {
   readonly status: "finished" | "stopped"
-  readonly outcome: "built" | "failed" | "awaiting-ruling"
+  readonly outcome: "finished" | "failed" | "awaiting-ruling" | "interrupted"
   readonly continuing: boolean
   readonly record: SeedTryRecord
 }
 
 /**
- * Start a fresh try for `seedName`, or continue a stopped try whose builds
- * have not all landed. Creates one detached worktree copy per listed coder
- * beside Repo Edu, resolves each copy through `executionContext`, runs all
- * pending builds concurrently and verifies that each lands one O1 commit.
+ * Start a fresh try for `seedName`, or continue a stopped try whose builds or
+ * chains have not all finished. Creates one detached worktree copy per listed
+ * coder beside Repo Edu, resolves each copy through `executionContext`, runs
+ * all pending coder slots concurrently (each build immediately followed by its
+ * commit-series chain) and persists progress to `try.json`.
  */
-export async function runSeedTryBuilds(
+export async function runSeedTry(
   input: SeedTryInput,
   dependencies: SeedTryDependencies,
-): Promise<SeedTryBuildResult> {
+): Promise<SeedTryResult> {
   const { context, seedName, settings, releases, now, signal } = input
   const tryFolder = seedTryFolder(context.evidenceRoot, seedName)
   const existing = await dependencies.readTry(context.evidenceRoot, seedName)
@@ -256,13 +279,15 @@ export async function runSeedTryBuilds(
     chains = existing.chains.map((chain) => ({
       ...chain,
       build: { ...chain.build },
+      series: { ...chain.series, commits: [...chain.series.commits] },
     }))
-    const builtCount = chains.filter(
-      (chain) => chain.build.status === "built",
+    const finishedCount = chains.filter(
+      (chain) =>
+        chain.build.status === "built" && chain.series.status === "finished",
     ).length
-    const pendingCount = chains.length - builtCount
+    const pendingCount = chains.length - finishedCount
     await dependencies.message(
-      `Continuing try of ${seed.name} at ${startCommit.slice(0, 6)}: ${builtCount} of ${chains.length} already built, ${pendingCount} remaining.`,
+      `Continuing try of ${seed.name} at ${startCommit.slice(0, 6)}: ${finishedCount} of ${chains.length} chains finished, ${pendingCount} remaining.`,
     )
   } else {
     seed = await dependencies.lookupSeed(context.evidenceRoot, seedName)
@@ -297,11 +322,22 @@ export async function runSeedTryBuilds(
           rulingFile: null,
           milliseconds: 0,
         },
+        series: {
+          status: "pending",
+          label: null,
+          ending: null,
+          commits: [],
+          rounds: 0,
+          reason: null,
+        },
       }
     })
   }
 
-  const pending = chains.filter((chain) => chain.build.status !== "built")
+  const pending = chains.filter(
+    (chain) =>
+      chain.build.status !== "built" || chain.series.status !== "finished",
+  )
   const copyContexts = new Map<number, ExecutionContext>()
   const createdCopies: string[] = []
   try {
@@ -309,7 +345,12 @@ export async function runSeedTryBuilds(
     for (const chain of pending) {
       signal?.throwIfAborted()
       const copyPath = seedTryCopyPath(context.repoEduRoot, chain.copy)
-      await dependencies.ensureCopy(copyPath, startCommit, continuing)
+      const mode: CopyMode = !continuing
+        ? "create"
+        : chain.build.status === "built"
+          ? "require"
+          : "reuse"
+      await dependencies.ensureCopy(copyPath, startCommit, mode)
       if (!continuing) createdCopies.push(copyPath)
       copyContexts.set(
         chain.index,
@@ -329,7 +370,11 @@ export async function runSeedTryBuilds(
       status,
       startCommit,
       seed,
-      chains: chains.map((chain) => ({ ...chain, build: { ...chain.build } })),
+      chains: chains.map((chain) => ({
+        ...chain,
+        build: { ...chain.build },
+        series: { ...chain.series, commits: [...chain.series.commits] },
+      })),
     }
     const write = persistQueue.then(() =>
       dependencies.writeTry(context.evidenceRoot, seed.name, snapshot),
@@ -338,10 +383,13 @@ export async function runSeedTryBuilds(
     return write.then(() => snapshot)
   }
 
-  const updateChain = (index: number, build: SeedTryChain["build"]): void => {
+  const updateChain = (
+    index: number,
+    patch: Partial<Pick<SeedTryChain, "build" | "series">>,
+  ): void => {
     const slot = chains.findIndex((candidate) => candidate.index === index)
     if (slot === -1) return
-    chains[slot] = { ...chains[slot], build }
+    chains[slot] = { ...chains[slot], ...patch }
   }
 
   await persist("in-progress")
@@ -354,213 +402,238 @@ export async function runSeedTryBuilds(
 
     const setBuild = async (build: SeedTryChain["build"]): Promise<void> => {
       current = { ...current, build }
-      updateChain(current.index, build)
+      updateChain(current.index, { build })
       await persist("in-progress")
     }
 
-    if (continuing) {
-      const existingCommit = await dependencies.verifyCommit(
-        copyContext.repoEduRoot,
-        startCommit,
-      )
-      if (
-        existingCommit.ok &&
-        (await dependencies.isCleanWorktree(copyContext.repoEduRoot))
-      ) {
-        await setBuild({
-          ...current.build,
-          status: "built",
-          commit: existingCommit.sha,
-          reason: null,
-          rulingFile: null,
-        })
-        await dependencies.message(
-          `Build ${current.index} (${current.coder.assistant} ${current.release} ${current.coder.effort}): commit ${existingCommit.sha.slice(0, 6)} already landed in ${current.copy}.`,
+    const setSeries = async (series: SeedTrySeries): Promise<void> => {
+      current = { ...current, series }
+      updateChain(current.index, { series })
+      await persist("in-progress")
+    }
+
+    const completeBuild = async (): Promise<boolean> => {
+      if (current.build.status === "built") return true
+
+      if (continuing) {
+        const existingCommit = await dependencies.verifyCommit(
+          copyContext.repoEduRoot,
+          startCommit,
         )
-        return
+        if (
+          existingCommit.ok &&
+          (await dependencies.isCleanWorktree(copyContext.repoEduRoot))
+        ) {
+          await setBuild({
+            ...current.build,
+            status: "built",
+            commit: existingCommit.sha,
+            reason: null,
+            rulingFile: null,
+          })
+          await dependencies.message(
+            `Build ${current.index} (${current.coder.assistant} ${current.release} ${current.coder.effort}): commit ${existingCommit.sha.slice(0, 6)} already landed in ${current.copy}.`,
+          )
+          return true
+        }
+      }
+
+      let sessionId = continuing ? current.build.sessionId : null
+      let rulingReply: string | undefined
+      const pendingRulingFile =
+        continuing &&
+        current.build.status === "awaiting-ruling" &&
+        current.build.rulingFile !== null
+          ? join(tryFolder, current.build.rulingFile)
+          : null
+
+      const handle = await dependencies.openBuild({
+        seed,
+        chain: current,
+        total: chains.length,
+        tryFolder,
+        copyContext,
+        resumedSession: sessionId,
+      })
+
+      const waitForRuling = async (
+        document: string,
+      ): Promise<string | null> => {
+        try {
+          return await handle.requestRuling({ document })
+        } catch (error) {
+          if (signal?.aborted === true) return null
+          throw error
+        }
+      }
+
+      try {
+        if (pendingRulingFile !== null && sessionId !== null) {
+          let hasRuling = false
+          try {
+            await dependencies.checkFile(pendingRulingFile)
+            hasRuling = true
+          } catch {
+            hasRuling = false
+          }
+          if (hasRuling) {
+            const reply = await waitForRuling(pendingRulingFile)
+            if (reply === null) {
+              await handle.message(
+                `Build ${current.index} stopped without a ruling reply.`,
+              )
+              return false
+            }
+            rulingReply = reply
+            await setBuild({
+              ...current.build,
+              status: "in-progress",
+              reason: null,
+              rulingFile: null,
+            })
+          }
+        }
+
+        const phaseRun = implementationPhase(
+          current.coder,
+          "audit-round file-audit coders",
+        )
+        const workerContext = roundContext(copyContext, "implementation")
+
+        while (true) {
+          const common = {
+            ...workerContext,
+            ...phaseRun,
+            phase: "implement" as const,
+            seedBuild: true as const,
+            number: current.index,
+            seed: seed.brief,
+            arguments: [
+              seed.name,
+              current.release,
+              current.coder.effort,
+            ] as const,
+            rulingFile: handle.rulingFile,
+          }
+          const turnInput: SeedBuildInput =
+            sessionId === null
+              ? { ...common, sessionId: null }
+              : {
+                  ...common,
+                  sessionId,
+                  ...(rulingReply === undefined ? {} : { rulingReply }),
+                }
+          const turnStarted = now()
+          const worker = await handle.runWorker(turnInput)
+          const elapsed = Math.max(0, Math.round(now() - turnStarted))
+          const milliseconds = current.build.milliseconds + elapsed
+          rulingReply = undefined
+
+          if (worker.status === "failed") {
+            await setBuild({
+              status: "failed",
+              commit: null,
+              sessionId: worker.sessionId ?? sessionId,
+              reason: worker.reason,
+              rulingFile: null,
+              milliseconds,
+            })
+            await handle.message(
+              `Build ${current.index} failed: ${worker.reason}`,
+            )
+            return false
+          }
+
+          if (worker.status === "needs-ruling") {
+            try {
+              await dependencies.checkFile(handle.rulingFile)
+            } catch (error) {
+              const reason = errorMessage(error)
+              await setBuild({
+                status: "failed",
+                commit: null,
+                sessionId: worker.sessionId,
+                reason,
+                rulingFile: null,
+                milliseconds,
+              })
+              await handle.message(`Build ${current.index} failed: ${reason}`)
+              return false
+            }
+            sessionId = worker.sessionId
+            await setBuild({
+              status: "awaiting-ruling",
+              commit: null,
+              sessionId,
+              reason: null,
+              rulingFile: basename(handle.rulingFile),
+              milliseconds,
+            })
+            const reply = await waitForRuling(handle.rulingFile)
+            if (reply === null) {
+              await handle.message(
+                `Build ${current.index} stopped without a ruling reply.`,
+              )
+              return false
+            }
+            rulingReply = reply
+            await setBuild({
+              ...current.build,
+              status: "in-progress",
+              rulingFile: null,
+            })
+            continue
+          }
+
+          const verified = await dependencies.verifyCommit(
+            copyContext.repoEduRoot,
+            startCommit,
+          )
+          if (!verified.ok) {
+            await setBuild({
+              status: "failed",
+              commit: null,
+              sessionId: worker.sessionId,
+              reason: verified.reason,
+              rulingFile: null,
+              milliseconds,
+            })
+            await handle.message(
+              `Build ${current.index} failed: ${verified.reason}`,
+            )
+            return false
+          }
+
+          await setBuild({
+            status: "built",
+            commit: verified.sha,
+            sessionId: worker.sessionId,
+            reason: null,
+            rulingFile: null,
+            milliseconds,
+          })
+          await handle.message(
+            `Build ${current.index} landed ${verified.sha.slice(0, 6)}: ${verified.subject}`,
+          )
+          return true
+        }
+      } finally {
+        handle.close()
       }
     }
 
-    let sessionId = continuing ? current.build.sessionId : null
-    let rulingReply: string | undefined
-    const pendingRulingFile =
-      continuing &&
-      current.build.status === "awaiting-ruling" &&
-      current.build.rulingFile !== null
-        ? join(tryFolder, current.build.rulingFile)
-        : null
+    if (!(await completeBuild())) return
+    if (current.series.status === "finished") return
 
-    const handle = await dependencies.openBuild({
+    const finalSeries = await dependencies.runChain({
       seed,
       chain: current,
       total: chains.length,
       tryFolder,
       copyContext,
-      resumedSession: sessionId,
+      onProgress: setSeries,
     })
-
-    const waitForRuling = async (document: string): Promise<string | null> => {
-      try {
-        return await handle.requestRuling({ document })
-      } catch (error) {
-        if (signal?.aborted === true) return null
-        throw error
-      }
-    }
-
-    try {
-      if (pendingRulingFile !== null && sessionId !== null) {
-        let hasRuling = false
-        try {
-          await dependencies.checkFile(pendingRulingFile)
-          hasRuling = true
-        } catch {
-          hasRuling = false
-        }
-        if (hasRuling) {
-          const reply = await waitForRuling(pendingRulingFile)
-          if (reply === null) {
-            await handle.message(
-              `Build ${current.index} stopped without a ruling reply.`,
-            )
-            return
-          }
-          rulingReply = reply
-          await setBuild({
-            ...current.build,
-            status: "in-progress",
-            reason: null,
-            rulingFile: null,
-          })
-        }
-      }
-
-      const phaseRun = implementationPhase(
-        current.coder,
-        "audit-round file-audit coders",
-      )
-      const workerContext = roundContext(copyContext, "implementation")
-
-      while (true) {
-        const common = {
-          ...workerContext,
-          ...phaseRun,
-          phase: "implement" as const,
-          seedBuild: true as const,
-          number: current.index,
-          seed: seed.brief,
-          arguments: [
-            seed.name,
-            current.release,
-            current.coder.effort,
-          ] as const,
-          rulingFile: handle.rulingFile,
-        }
-        const turnInput: SeedBuildInput =
-          sessionId === null
-            ? { ...common, sessionId: null }
-            : {
-                ...common,
-                sessionId,
-                ...(rulingReply === undefined ? {} : { rulingReply }),
-              }
-        const turnStarted = now()
-        const worker = await handle.runWorker(turnInput)
-        const elapsed = Math.max(0, Math.round(now() - turnStarted))
-        const milliseconds = current.build.milliseconds + elapsed
-        rulingReply = undefined
-
-        if (worker.status === "failed") {
-          await setBuild({
-            status: "failed",
-            commit: null,
-            sessionId: worker.sessionId ?? sessionId,
-            reason: worker.reason,
-            rulingFile: null,
-            milliseconds,
-          })
-          await handle.message(
-            `Build ${current.index} failed: ${worker.reason}`,
-          )
-          return
-        }
-
-        if (worker.status === "needs-ruling") {
-          try {
-            await dependencies.checkFile(handle.rulingFile)
-          } catch (error) {
-            const reason = errorMessage(error)
-            await setBuild({
-              status: "failed",
-              commit: null,
-              sessionId: worker.sessionId,
-              reason,
-              rulingFile: null,
-              milliseconds,
-            })
-            await handle.message(`Build ${current.index} failed: ${reason}`)
-            return
-          }
-          sessionId = worker.sessionId
-          await setBuild({
-            status: "awaiting-ruling",
-            commit: null,
-            sessionId,
-            reason: null,
-            rulingFile: basename(handle.rulingFile),
-            milliseconds,
-          })
-          const reply = await waitForRuling(handle.rulingFile)
-          if (reply === null) {
-            await handle.message(
-              `Build ${current.index} stopped without a ruling reply.`,
-            )
-            return
-          }
-          rulingReply = reply
-          await setBuild({
-            ...current.build,
-            status: "in-progress",
-            rulingFile: null,
-          })
-          continue
-        }
-
-        const verified = await dependencies.verifyCommit(
-          copyContext.repoEduRoot,
-          startCommit,
-        )
-        if (!verified.ok) {
-          await setBuild({
-            status: "failed",
-            commit: null,
-            sessionId: worker.sessionId,
-            reason: verified.reason,
-            rulingFile: null,
-            milliseconds,
-          })
-          await handle.message(
-            `Build ${current.index} failed: ${verified.reason}`,
-          )
-          return
-        }
-
-        await setBuild({
-          status: "built",
-          commit: verified.sha,
-          sessionId: worker.sessionId,
-          reason: null,
-          rulingFile: null,
-          milliseconds,
-        })
-        await handle.message(
-          `Build ${current.index} landed ${verified.sha.slice(0, 6)}: ${verified.subject}`,
-        )
-        return
-      }
-    } finally {
-      handle.close()
-    }
+    await setSeries(finalSeries)
   }
 
   const settled = await Promise.allSettled(
@@ -570,23 +643,36 @@ export async function runSeedTryBuilds(
     (item): item is PromiseRejectedResult => item.status === "rejected",
   )
 
-  const allBuilt = chains.every((chain) => chain.build.status === "built")
-  const anyFailed = chains.some((chain) => chain.build.status === "failed")
+  const allFinished = chains.every(
+    (chain) =>
+      chain.build.status === "built" && chain.series.status === "finished",
+  )
+  const anyFailed = chains.some(
+    (chain) =>
+      chain.build.status === "failed" || chain.series.status === "failed",
+  )
   const anyWaiting = chains.some(
-    (chain) => chain.build.status === "awaiting-ruling",
+    (chain) =>
+      chain.build.status === "awaiting-ruling" ||
+      chain.series.status === "awaiting-ruling",
+  )
+  const anyInterrupted = chains.some(
+    (chain) => chain.series.status === "interrupted",
   )
   const finalStatus: SeedTryRecord["status"] =
-    rejected === undefined && allBuilt ? "finished" : "stopped"
+    rejected === undefined && allFinished ? "finished" : "stopped"
   const record = await persist(finalStatus)
 
   if (rejected !== undefined) throw rejected.reason
 
-  const outcome = allBuilt
-    ? "built"
+  const outcome: SeedTryResult["outcome"] = allFinished
+    ? "finished"
     : anyFailed
       ? "failed"
       : anyWaiting
         ? "awaiting-ruling"
-        : "failed"
+        : anyInterrupted
+          ? "interrupted"
+          : "failed"
   return { status: finalStatus, outcome, continuing, record }
 }

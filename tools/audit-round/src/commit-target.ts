@@ -1,8 +1,11 @@
 import { InvalidArgumentError } from "commander"
 import { execa } from "execa"
+import type { ExecutionContext } from "./context.js"
 import { shortSha } from "./episode-log.js"
 import { splitEntries } from "./queue.js"
-import type { Repository } from "./subject.js"
+import type { LandedCommit } from "./round-data.js"
+import type { Coder } from "./settings.js"
+import { parseSubject, type Repository } from "./subject.js"
 
 /**
  * A group's starting HEAD is captured once, and every typed reference is
@@ -123,9 +126,22 @@ type CommitTargetWith<Group> = {
   readonly groups: readonly [Group, ...Group[]]
 }
 
+/**
+ * Routing metadata for a commit series that a seed try starts: keeps round
+ * files and round data in the try's folder outside `active/` and `commits/`,
+ * routes its auditor and vetter lists to `fileAudit` and fixes on the chain's
+ * own coder.
+ */
+export type SeedTryCommitContext = {
+  readonly roundFolder: string
+  readonly coder: Coder
+}
+
 export type CommitTarget = CommitTargetWith<CommitGroup> & {
   /** The immutable scope that owns this commit series' label and evidence. */
   readonly originalGroups: readonly [CommitGroup, ...CommitGroup[]]
+  /** Present only for a commit series started by a seed try. */
+  readonly seedTry?: SeedTryCommitContext
 }
 export type CommitAuditGroup = CommitGroup & {
   /** The immutable commits whose plan-stem gate the first round passed. */
@@ -146,6 +162,87 @@ export function commitAuditGroups(
     return { ...group, originalCommits: original.commits }
   })
   return groups as [CommitAuditGroup, ...CommitAuditGroup[]]
+}
+
+async function gitHead(cwd: string): Promise<string> {
+  return (await execa("git", ["rev-parse", "HEAD"], { cwd })).stdout
+}
+
+async function gitSubject(cwd: string, sha: string): Promise<string> {
+  return (await execa("git", ["show", "-s", "--format=%s", sha], { cwd }))
+    .stdout
+}
+
+/**
+ * Rebuild a commit target's advancing groups from its current groups and any
+ * newly landed round commits, omitting clean records (`C2`) because they change
+ * no file and refreshing each repository's `startingHead`.
+ */
+export async function advanceCommitTarget(
+  target: CommitTarget,
+  landed: readonly LandedCommit[],
+  roots: Pick<ExecutionContext, "repoEduRoot" | "planRoot">,
+  git: {
+    readonly readHead?: (cwd: string) => Promise<string>
+    readonly readSubject?: (cwd: string, sha: string) => Promise<string>
+  } = {},
+): Promise<CommitTarget> {
+  const readHead = git.readHead ?? gitHead
+  const readSubject = git.readSubject ?? gitSubject
+  const repositories = new Set(target.groups.map((group) => group.repository))
+  const unexpected = landed.find(
+    (commit) => !repositories.has(commit.repository),
+  )
+  if (unexpected !== undefined)
+    throw new Error(
+      `Commit round landed ${unexpected.repository}@${unexpected.sha} outside its original repository groups`,
+    )
+  const root = (repository: LandedCommit["repository"]): string =>
+    repository === "plan" ? roots.planRoot : roots.repoEduRoot
+  // A clean record changes no file, so the next auditor has nothing to read in
+  // it. The round data still keeps it among the landed commits.
+  const fixes = (
+    await Promise.all(
+      landed.map(async (commit) => {
+        const subject = await readSubject(root(commit.repository), commit.sha)
+        return parseSubject(subject, commit.repository).class === "C2"
+          ? []
+          : [commit]
+      }),
+    )
+  ).flat()
+  const rebuilt = await Promise.all(
+    target.groups.map(async (group) => {
+      const groupFixes = fixes
+        .filter((commit) => commit.repository === group.repository)
+        .map((commit) => commit.sha)
+      const commits = [...new Set([...group.commits, ...groupFixes])] as [
+        string,
+        ...string[],
+      ]
+      const startingHead = await readHead(root(group.repository))
+      const references = commits.map((commit, index) =>
+        group.repository === "plan" && index === 0
+          ? `${planRepositoryPrefix}${commit}`
+          : commit,
+      ) as [string, ...string[]]
+      return {
+        repository: group.repository,
+        references,
+        startingHead,
+        commits,
+        shortReferences: commits.map((commit) => commit.slice(0, 6)) as [
+          string,
+          ...string[],
+        ],
+      }
+    }),
+  )
+  const first = rebuilt[0]
+  if (first === undefined)
+    throw new Error("Commit target lost its required repository group")
+  const groups: [CommitGroup, ...CommitGroup[]] = [first, ...rebuilt.slice(1)]
+  return { ...target, groups }
 }
 
 /** The first-parent distance a `HEAD` or `HEAD-<n>` reference names, or null for any other form. */

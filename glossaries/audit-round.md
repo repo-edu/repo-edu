@@ -139,11 +139,13 @@ The runner writes the four round reports from phase results.
 - **Work class**: planning or implementation, which selects the audit level.
   Plan rounds and plan-only commit audits are planning; implementation audits,
   commit audits with any Repo Edu commit and file rounds are implementation (a
-  file round takes its auditor and vetter lists from its own settings block).
+  file round or a try chain takes its auditor and vetter lists from the file
+  audit's settings block).
 - **Audit level**: runner settings for one work class: auditor list, vetter
   list, ruler, watch writer and (for planning) fixer.
 - **Auditor list**: the ordered auditors that an automatic series reads: a work
-  class's audit level, or the file audit's settings block for a file round.
+  class's audit level, or the file audit's settings block for a file round or a
+  try chain.
 - **Listed auditor**: one entry on the target's auditor list; each needs a
   current read before an automatic series ends.
 - **Auditor entry**: one entry in a user-typed manual queue, distinct from a
@@ -286,18 +288,24 @@ The runner writes the four round reports from phase results.
 
 - **Try**: one side-by-side run on a stored file-audit seed, started by
   `file-audit build`, where every coder in the file audit's coder list builds a
-  fix from the same start commit in its own copy of Repo Edu without a plan.
+  fix from the same start commit in its own copy of Repo Edu without a plan and
+  gets its own try chain of commit-series rounds.
 - **Build**: one coder's implementation session fixing a seed in its own copy of
   Repo Edu, following the implement workflow with the seed as its brief and
   landing one off-plan Repo Edu commit.
+- **Try chain**: one build's automatic commit series inside a seed try, running
+  in that build's copy under the three series stop rules with the file audit's
+  auditor and vetter lists, the implementation audit level's ruler and the
+  build's coder as fixer, keeping its round files and round data in the try's
+  folder outside `active/` and `commits/`.
 - **Copy**: a detached Git worktree of Repo Edu created beside the main checkout
-  at a try's start commit and installed for one coder's build, keeping unkept
-  work out of the main checkout.
+  at a try's start commit and installed for one coder's build and try chain,
+  keeping unkept work out of the main checkout.
 - **Start commit**: the Repo Edu `HEAD` commit captured when a try begins, from
   which every copy of that try starts so every coder works from the same code.
 - **Try record**: the checked per-seed record in the evidence repo under the
   file audit's tries folder holding the seed as given, the start commit and each
-  coder's build state and landed commit.
+  coder's build and try-chain state, series label and landed commits.
 
 ## What binds a round
 

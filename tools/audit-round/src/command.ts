@@ -19,8 +19,7 @@ import {
   type SeriesOptions,
 } from "./command-grammar.js"
 import {
-  type CommitGroup,
-  type CommitTarget,
+  advanceCommitTarget,
   commitTargetRequest,
   planRepositoryPrefix,
 } from "./commit-target.js"
@@ -165,7 +164,6 @@ import { splitStage } from "./split-output.js"
 import { splitRunSummary, type TakenSplit } from "./split-result.js"
 import { splitSource } from "./split-source.js"
 import { prepareAssistants, resolveCacheRoot } from "./startup.js"
-import { parseSubject } from "./subject.js"
 import {
   type AuditTarget,
   activePlan,
@@ -872,7 +870,9 @@ export async function runCommand(
           settings,
           prepare: () => prepare(context.repoEduRoot, settings),
           awaitRuling,
+          dependenciesFor,
           now,
+          coin: options.coin,
           installCopy: options.seedTry?.installCopy,
         })
         return code
@@ -1556,78 +1556,6 @@ export async function runCommand(
             : "source" in value
               ? `File audit of ${value.source}: automatic auditor series`
               : "Commit audit: automatic auditor series"
-        const advanceCommitTarget = async (
-          value: CommitTarget,
-          landed: readonly LandedCommit[],
-        ): Promise<CommitTarget> => {
-          const repositories = new Set(
-            value.groups.map((group) => group.repository),
-          )
-          const unexpected = landed.find(
-            (commit) => !repositories.has(commit.repository),
-          )
-          if (unexpected !== undefined)
-            throw new Error(
-              `Commit round landed ${unexpected.repository}@${unexpected.sha} outside its original repository groups`,
-            )
-          const root = (repository: LandedCommit["repository"]): string =>
-            repository === "plan" ? context.planRoot : context.repoEduRoot
-          // A clean record changes no file, so the next auditor has nothing to
-          // read in it. The round data still keeps it among the landed commits.
-          const fixes = (
-            await Promise.all(
-              landed.map(async (commit) => {
-                const { subject } = await readLandedRecord(
-                  root(commit.repository),
-                  commit.sha,
-                  commit.repository,
-                )
-                return parseSubject(subject, commit.repository).class === "C2"
-                  ? []
-                  : [commit]
-              }),
-            )
-          ).flat()
-          const rebuilt = await Promise.all(
-            value.groups.map(async (group) => {
-              const groupFixes = fixes
-                .filter((commit) => commit.repository === group.repository)
-                .map((commit) => commit.sha)
-              const commits = [
-                ...new Set([...group.commits, ...groupFixes]),
-              ] as [string, ...string[]]
-              const cwd = root(group.repository)
-              const startingHead = (
-                await execa("git", ["rev-parse", "HEAD"], { cwd })
-              ).stdout
-              const references = commits.map((commit, index) =>
-                group.repository === "plan" && index === 0
-                  ? `${planRepositoryPrefix}${commit}`
-                  : commit,
-              ) as [string, ...string[]]
-              return {
-                repository: group.repository,
-                references,
-                startingHead,
-                commits,
-                shortReferences: commits.map((commit) =>
-                  commit.slice(0, 6),
-                ) as [string, ...string[]],
-              }
-            }),
-          )
-          const first = rebuilt[0]
-          if (first === undefined)
-            throw new Error("Commit target lost its required repository group")
-          const groups: [CommitGroup, ...CommitGroup[]] = [
-            first,
-            ...rebuilt.slice(1),
-          ]
-          return {
-            ...value,
-            groups,
-          }
-        }
         if ("groups" in target) {
           let retainedCommits: readonly LandedCommit[] = []
           try {
@@ -1638,7 +1566,7 @@ export async function runCommand(
             if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
           }
           if (retainedCommits.length > 0)
-            target = await advanceCommitTarget(target, retainedCommits)
+            target = await advanceCommitTarget(target, retainedCommits, context)
         }
         const printDeferrals = async () => {
           if (!("plan" in target)) return
@@ -1840,7 +1768,7 @@ export async function runCommand(
             auditorSelectionSource =
               waiting === undefined ? "settings" : "--first"
             if ("groups" in target)
-              target = await advanceCommitTarget(target, round.commits)
+              target = await advanceCommitTarget(target, round.commits, context)
             continue
           }
           const ending = round.cleanAudit ? "Clean audit" : null
@@ -1856,7 +1784,7 @@ export async function runCommand(
           auditorSelectionSource = "--auditor"
           rest = taken.rest
           if (seat !== null && "groups" in target)
-            target = await advanceCommitTarget(target, round.commits)
+            target = await advanceCommitTarget(target, round.commits, context)
           await active.message(
             seat === null
               ? `Auditor sequence finished after ${completed} round${completed === 1 ? "" : "s"}.`

@@ -1,7 +1,14 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { CommitGroup, CommitTarget } from "../commit-target.js"
-import { splitRoles } from "../phase-runs.js"
+import {
+  auditRoles,
+  panelPhases,
+  rulerPhase,
+  splitRoles,
+  targetAuditLevel,
+  targetAuditors,
+} from "../phase-runs.js"
 import { auditorSetting } from "../queue.js"
 import { codexArguments } from "../requests.js"
 import { settingsSchema } from "../settings.js"
@@ -351,6 +358,126 @@ test("planning work fixes on the planning fixer and code work on a coder", () =>
     roundFixer(commit(group("repo-edu"), group("plan")), null, config),
     firstCoder,
   )
+})
+
+test("a seed-try commit target routes auditors and vetters through fileAudit, ruler through implementationAudit and fixer through its chain coder", () => {
+  const config = structuredClone(settings)
+  config.coders = [
+    { assistant: "codex", model: "general-first-coder", effort: "high" },
+  ]
+  config.implementationAudit.auditors = [
+    { assistant: "codex", model: "impl-auditor", effort: "high" },
+  ]
+  config.implementationAudit.vetters = [
+    { assistant: "codex", model: "impl-vetter", effort: "high" },
+  ]
+  config.implementationAudit.ruler = {
+    assistant: "claude",
+    model: "impl-ruler",
+    effort: "xhigh",
+  }
+  config.fileAudit.auditors = [
+    { assistant: "claude", model: "file-auditor", effort: "xhigh" },
+  ]
+  config.fileAudit.vetters = [
+    { assistant: "claude", model: "file-vetter", effort: "xhigh" },
+  ]
+  const chainCoder = {
+    assistant: "gemini" as const,
+    model: "gemini-4-neon",
+    effort: "xhigh" as const,
+  }
+  const group: CommitGroup = {
+    repository: "repo-edu",
+    references: ["a".repeat(40)],
+    startingHead: "aaaaaa",
+    commits: ["a".repeat(40)],
+    shortReferences: ["aaaaaa"],
+  }
+  const ordinaryCommit: CommitTarget = {
+    roundKind: "implementation",
+    groups: [group],
+    originalGroups: [group],
+  }
+  const tryCommit: CommitTarget = {
+    ...ordinaryCommit,
+    seedTry: {
+      roundFolder: "/tmp/plan-evidence/file-audits/tries/create-result",
+      coder: chainCoder,
+    },
+  }
+
+  assert.equal(targetWorkClass(tryCommit), "implementation")
+  assert.equal(targetAuditLevel(ordinaryCommit), "implementation")
+  assert.equal(targetAuditLevel(tryCommit), "seed-try")
+  assert.deepEqual(auditRoles("seed-try", config), {
+    auditors: config.fileAudit.auditors,
+    vetters: config.fileAudit.vetters,
+    ruler: config.implementationAudit.ruler,
+  })
+  assert.deepEqual(auditRoles("file-audit", config), {
+    auditors: config.fileAudit.auditors,
+    vetters: config.fileAudit.vetters,
+    ruler: null,
+  })
+  assert.deepEqual(
+    targetAuditors(ordinaryCommit, config),
+    config.implementationAudit.auditors,
+  )
+  assert.deepEqual(targetAuditors(tryCommit, config), config.fileAudit.auditors)
+  assert.deepEqual(roundFixer(ordinaryCommit, null, config), {
+    fixer: config.coders[0],
+    fixerSource: "audit-round coders",
+  })
+  const fixer = roundFixer(tryCommit, null, config)
+  assert.deepEqual(fixer, {
+    fixer: chainCoder,
+    fixerSource: "audit-round file-audit coders",
+  })
+
+  const seat = listedSeat(config.fileAudit.auditors[0])
+  const phases = roundPhases(
+    seat.assistant,
+    seat.override,
+    config,
+    fixer,
+    targetAuditLevel(tryCommit),
+  )
+  assert.deepEqual(phases.vet, panelPhases("seed-try", config))
+  assert.deepEqual(phases.vet, [
+    {
+      assistant: "claude",
+      model: {
+        model: {
+          value: "file-vetter",
+          source: "audit-round file-audit vetters",
+        },
+        effort: { value: "xhigh", source: "audit-round file-audit vetters" },
+      },
+    },
+  ])
+  assert.deepEqual(phases.rule, rulerPhase("seed-try", config))
+  assert.deepEqual(phases.rule, {
+    assistant: "claude",
+    model: {
+      model: {
+        value: "impl-ruler",
+        source: "audit-round implementation ruler",
+      },
+      effort: { value: "xhigh", source: "audit-round implementation ruler" },
+    },
+  })
+  assert.deepEqual(phases.fix, {
+    assistant: "gemini",
+    model: {
+      model: {
+        value: "gemini-4-neon",
+        source: "audit-round file-audit coders",
+      },
+      effort: { value: "xhigh", source: "audit-round file-audit coders" },
+    },
+  })
+  assert.equal(phases.watch, null)
 })
 
 test("assistant names and bare letter tags both read the defaults across chained auditors", () => {

@@ -172,15 +172,18 @@ export function commitTargetLabel(target: CommitTarget): string {
 
 /**
  * The folder in the evidence checkout that holds a target's round files and
- * round data: per-source under `file-audits/` for a file target, and the
- * shared `active/` round folder for plan and commit targets.
+ * round data: per-source under `file-audits/` for a file target, the try's
+ * folder under `file-audits/tries/` for a seed-try chain and the shared
+ * `active/` round folder for ordinary plan and commit targets.
  */
 export function targetRoundFolder(
   target: Pick<ExecutionContext, "evidenceRoot" | "roundRoot"> & AuditTarget,
 ): string {
-  return "source" in target
-    ? fileAuditFolder(target.evidenceRoot, target.source)
-    : target.roundRoot
+  if ("source" in target)
+    return fileAuditFolder(target.evidenceRoot, target.source)
+  if ("groups" in target && target.seedTry !== undefined)
+    return target.seedTry.roundFolder
+  return target.roundRoot
 }
 
 /** The bounded label that owns one target's round files and round data. */
@@ -301,8 +304,9 @@ export async function newestRound(
   target: string,
 ): Promise<number | null> {
   const folder =
-    "source" in context && "evidenceRoot" in context
-      ? fileAuditFolder(context.evidenceRoot, context.source)
+    "evidenceRoot" in context &&
+    ("source" in context || "groups" in context || "plan" in context)
+      ? targetRoundFolder(context)
       : context.roundRoot
   const newest = highestNumber(
     (await numberedFiles(folder, target)).filter((entry) => !entry.marker),

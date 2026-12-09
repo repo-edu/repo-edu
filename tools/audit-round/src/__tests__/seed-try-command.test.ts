@@ -10,13 +10,17 @@ import {
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
+import { executionContext } from "../context.js"
 import { writeFileAuditRecord } from "../file-audit-records.js"
+import { replayRows } from "../replay.js"
+import { readSeriesRoundData } from "../round-data-files.js"
 import {
   readSeedTryRecord,
   seedTryBuildOutputBase,
   seedTryCopyPath,
   seedTryFolder,
 } from "../seed-try-records.js"
+import type { RoundSettings } from "../settings.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import {
   evidenceSubjects,
@@ -24,7 +28,12 @@ import {
   phaseStream,
   reply,
 } from "./helpers.js"
-import { roundFixture } from "./round-fixture.js"
+import {
+  auditFixture,
+  fixtureFinding,
+  roundFixture,
+  vetFixture,
+} from "./round-fixture.js"
 
 const seedSource = "packages/application/src/create-handler.ts"
 const seedName = "create-result"
@@ -204,8 +213,22 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
   assert.equal(record.chains.length, 2)
   assert.equal(record.chains[0].build.status, "built")
   assert.equal(record.chains[1].build.status, "built")
+  assert.equal(record.chains[0].series.status, "finished")
+  assert.equal(record.chains[1].series.status, "finished")
+  assert.equal(record.chains[0].series.ending, "complete")
+  assert.equal(record.chains[1].series.ending, "complete")
+  assert.equal(record.chains[0].series.rounds, 1)
+  assert.equal(record.chains[1].series.rounds, 1)
   assert.ok(record.chains[0].build.commit)
   assert.ok(record.chains[1].build.commit)
+  assert.equal(
+    record.chains[0].series.label,
+    `commit-${record.chains[0].build.commit.slice(0, 6)}`,
+  )
+  assert.equal(
+    record.chains[1].series.label,
+    `commit-${record.chains[1].build.commit.slice(0, 6)}`,
+  )
 
   // Prompts ran inside each coder's sibling worktree copy with the seed-build workflow.
   const prompts = (await f.prompts()).filter((call) =>
@@ -323,11 +346,13 @@ test("file-audit build stops on a failed build and continues only the failed ses
   const stoppedRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
   assert.equal(stoppedRecord?.status, "stopped")
   assert.equal(stoppedRecord?.chains[0].build.status, "built")
+  assert.equal(stoppedRecord?.chains[0].series.status, "finished")
   assert.equal(stoppedRecord?.chains[1].build.status, "failed")
+  assert.equal(stoppedRecord?.chains[1].series.status, "pending")
   assert.equal(stoppedRecord?.chains[1].build.sessionId, "claude-build-2")
   assert.equal(installed.length, 2)
 
-  // Rerun resumes only Claude on claude-build-2 without reinstalling copies.
+  // Rerun resumes only Claude on claude-build-2 without reinstalling copies or rerunning chain 1.
   assert.equal(
     await runBuild([seedName]),
     0,
@@ -337,7 +362,9 @@ test("file-audit build stops on a failed build and continues only the failed ses
   const finalRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
   assert.equal(finalRecord?.status, "finished")
   assert.equal(finalRecord?.chains[0].build.status, "built")
+  assert.equal(finalRecord?.chains[0].series.status, "finished")
   assert.equal(finalRecord?.chains[1].build.status, "built")
+  assert.equal(finalRecord?.chains[1].series.status, "finished")
 
   const prompts = (await f.prompts()).filter((call) =>
     call.prompt.startsWith(
@@ -351,4 +378,352 @@ test("file-audit build stops on a failed build and continues only the failed ses
   assert.ok(claudeResumed.args.includes("claude-build-2"))
   assert.match(claudeResumed.prompt, /in this resumed session\./)
   assert.doesNotMatch(claudeResumed.prompt, /User reply:/)
+})
+
+test("file-audit build runs a commit series that fixes a B finding with fileAudit lists and the chain coder, keeping files in the try folder", async (t) => {
+  const { f, startCommit, runBuild } = await seedTryCliFixture(t)
+  const singleCoderSettings: RoundSettings = {
+    ...testSettings,
+    coders: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+    implementationAudit: {
+      ...testSettings.implementationAudit,
+      auditors: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+      vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+    },
+    fileAudit: {
+      auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      coders: [{ assistant: "gemini", model: "gemini-4-neon", effort: "high" }],
+    },
+  }
+  const geminiBuildDone = await phaseStream(
+    "gemini",
+    finishedPhase,
+    "gemini-build-1",
+  )
+  const geminiFixDone = await phaseStream(
+    "gemini",
+    { status: "finished", reason: null, settling: null, closingNote: "Fixed." },
+    "gemini-fix-1",
+  )
+  const bFinding = {
+    ...fixtureFinding,
+    location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+  }
+  const fixBody = [
+    "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: fix the bug.",
+    "- Burden: unchanged.",
+  ].join("\n")
+
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                roundStamp: false,
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): build fix for create-result",
+              },
+            ],
+            stream: geminiBuildDone,
+          },
+        },
+      },
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "audit-1"),
+          },
+        },
+        results: {
+          claude: [auditFixture([bFinding]), auditFixture([])],
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", vetFixture("accept"), "vet-1"),
+          },
+        },
+        result: vetFixture("accept"),
+      },
+      fix: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                subject:
+                  "abh growth-none b1 fix(pkg-application): fix audit finding in copy",
+                body: fixBody,
+              },
+            ],
+            stream: geminiFixDone,
+          },
+        },
+      },
+    },
+  })
+
+  // Advance clock past git commit timestamps so round 2 starts after round 1's fix commit.
+  let offsetMs = 10_000
+  const exit = await runBuild([seedName], {
+    settings: singleCoderSettings,
+    now: () => {
+      offsetMs += 5_000
+      return Date.now() + offsetMs
+    },
+  })
+
+  assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
+
+  const record = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.ok(record)
+  assert.equal(record.status, "finished")
+  assert.equal(record.chains.length, 1)
+  const [chain] = record.chains
+  assert.equal(chain.build.status, "built")
+  assert.ok(chain.build.commit)
+  const label = `commit-${chain.build.commit.slice(0, 6)}`
+  assert.equal(chain.series.status, "finished")
+  assert.equal(chain.series.ending, "complete")
+  assert.equal(chain.series.label, label)
+  assert.equal(chain.series.rounds, 2)
+  assert.equal(chain.series.commits.length, 1)
+  const [fixSha] = chain.series.commits
+
+  // Verify audit and vet used fileAudit (claude), fix used the chain's coder (gemini), all inside the copy.
+  const allPrompts = await f.prompts()
+  const audits = allPrompts.filter((call) =>
+    call.prompt.startsWith("Run the audit phase "),
+  )
+  const vets = allPrompts.filter((call) =>
+    call.prompt.startsWith("Run the vet phase "),
+  )
+  const fixes = allPrompts.filter((call) =>
+    call.prompt.startsWith("Run the fix phase "),
+  )
+  assert.deepEqual(
+    audits.map((call) => call.assistant),
+    ["claude", "claude"],
+  )
+  assert.deepEqual(
+    vets.map((call) => call.assistant),
+    ["claude"],
+  )
+  assert.deepEqual(
+    fixes.map((call) => call.assistant),
+    ["gemini"],
+  )
+  assert.equal(fixes[0].series, label)
+
+  // Round 2 audited [buildCommit, fixSha] with originalCommits: [buildCommit].
+  const round2Args = /^Phase arguments \(JSON array\): (.+)$/m.exec(
+    audits[1].prompt,
+  )
+  assert.ok(round2Args)
+  const [, round2Group] = JSON.parse(round2Args[1]) as [
+    string,
+    { commits: string[]; originalCommits: string[] },
+  ]
+  assert.deepEqual(round2Group.commits, [chain.build.commit, fixSha])
+  assert.deepEqual(round2Group.originalCommits, [chain.build.commit])
+
+  // Round files and round data live in tryFolder, never active/ or commits/.
+  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+  const rounds = await readSeriesRoundData({ roundRoot: tryDir }, label)
+  assert.equal(rounds.length, 2)
+  assert.deepEqual(await readdir(f.roundRoot), [])
+  await assert.rejects(stat(join(f.evidenceRoot, "commits")), {
+    code: "ENOENT",
+  })
+
+  // Main checkout untouched, copy holds build + fix + clean, replay ignores try data.
+  assert.equal(
+    (await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })).stdout,
+    startCommit,
+  )
+  const copyPath = seedTryCopyPath(f.repoRoot, chain.copy)
+  const copySubjects = (
+    await execa(
+      "git",
+      ["log", "--reverse", "--format=%s", `${startCommit}..HEAD`],
+      { cwd: copyPath },
+    )
+  ).stdout.split("\n")
+  assert.equal(copySubjects.length, 3)
+  assert.match(copySubjects[1], new RegExp(`^${label}/commit-audit `))
+  assert.match(copySubjects[2], new RegExp(`^${label}/commit-audit .* clean:`))
+  const mainContext = await executionContext(f.repoRoot)
+  assert.deepEqual(await replayRows(mainContext), [])
+})
+
+test("file-audit build continues a stopped chain on rerun without rebuilding or re-auditing its kept round", async (t) => {
+  const { f, installed, runBuild } = await seedTryCliFixture(t)
+  const singleCoderSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      coders: [{ assistant: "gemini", model: "gemini-4-neon", effort: "high" }],
+    },
+  }
+  const geminiBuildDone = await phaseStream(
+    "gemini",
+    finishedPhase,
+    "gemini-build-1",
+  )
+  const geminiFixFailed = await phaseStream(
+    "gemini",
+    {
+      status: "failed",
+      reason: "Transient fix disconnect.",
+      settling: null,
+      closingNote: "Lost stream.",
+    },
+    "gemini-fix-1",
+  )
+  const geminiFixRecovered = await phaseStream(
+    "gemini",
+    { status: "finished", reason: null, settling: null, closingNote: "Fixed." },
+    "gemini-fix-2",
+  )
+  const bFinding = {
+    ...fixtureFinding,
+    location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+  }
+  const fixBody = [
+    "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: fix the bug.",
+    "- Burden: unchanged.",
+  ].join("\n")
+
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                roundStamp: false,
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): build fix for create-result",
+              },
+            ],
+            stream: geminiBuildDone,
+          },
+        },
+      },
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "audit-1"),
+          },
+        },
+        results: {
+          claude: [auditFixture([bFinding]), auditFixture([])],
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", vetFixture("accept"), "vet-1"),
+          },
+        },
+        result: vetFixture("accept"),
+      },
+      fix: {
+        assistants: {
+          gemini: {
+            turns: [
+              { stream: geminiFixFailed },
+              {
+                commits: [
+                  {
+                    subject:
+                      "abh growth-none b1 fix(pkg-application): fix audit finding on retry",
+                    body: fixBody,
+                  },
+                ],
+                stream: geminiFixRecovered,
+              },
+            ],
+          },
+        },
+      },
+    },
+  })
+
+  let offsetMs = 10_000
+  const advancingNow = () => {
+    offsetMs += 5_000
+    return Date.now() + offsetMs
+  }
+
+  // Run 1: build succeeds, round 1 audit & vet succeed, fix fails.
+  assert.equal(
+    await runBuild([seedName], {
+      settings: singleCoderSettings,
+      now: advancingNow,
+    }),
+    1,
+  )
+  const stopped = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(stopped?.status, "stopped")
+  assert.equal(stopped?.chains[0].build.status, "built")
+  assert.equal(stopped?.chains[0].series.status, "failed")
+  assert.match(
+    stopped?.chains[0].series.reason ?? "",
+    /Transient fix disconnect/,
+  )
+  assert.ok(
+    f.visible
+      .join("\n")
+      .includes(`Rerun: pnpm audit-round file-audit build ${seedName}`),
+  )
+  assert.equal(installed.length, 1)
+
+  // Run 2: skips build, continues round 1 without re-auditing or re-vetting, then finishes clean round 2.
+  assert.equal(
+    await runBuild([seedName], {
+      settings: singleCoderSettings,
+      now: advancingNow,
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  assert.equal(installed.length, 1)
+
+  const finished = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(finished?.status, "finished")
+  assert.equal(
+    finished?.chains[0].build.commit,
+    stopped?.chains[0].build.commit,
+  )
+  assert.equal(finished?.chains[0].series.status, "finished")
+  assert.equal(finished?.chains[0].series.ending, "complete")
+  assert.equal(finished?.chains[0].series.rounds, 2)
+  assert.equal(finished?.chains[0].series.commits.length, 1)
+
+  const allPrompts = await f.prompts()
+  const builds = allPrompts.filter((call) =>
+    call.prompt.startsWith("Run the implement phase"),
+  )
+  const audits = allPrompts.filter((call) =>
+    call.prompt.startsWith("Run the audit phase "),
+  )
+  const vets = allPrompts.filter((call) =>
+    call.prompt.startsWith("Run the vet phase "),
+  )
+  const fixes = allPrompts.filter((call) =>
+    call.prompt.startsWith("Run the fix phase "),
+  )
+  assert.equal(builds.length, 1)
+  assert.equal(audits.length, 2) // Round 1 in Run 1 + Round 2 in Run 2 (no duplicate Round 1 audit).
+  assert.equal(vets.length, 1) // Round 1 vet reused on rerun.
+  assert.equal(fixes.length, 2) // Round 1 failed fix + Round 1 continued fix.
 })

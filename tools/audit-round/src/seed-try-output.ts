@@ -5,8 +5,13 @@ import { join as shellJoin } from "shellwords"
 import { type AssistantRuntime, runAssistantPhase } from "./assistant.js"
 import { type ExecutionContext, executionContext } from "./context.js"
 import { type ModelReleases, observedOutput } from "./feedback.js"
+import { auditorText } from "./judge.js"
 import { type OutputOptions, RoundOutput, type Run } from "./output.js"
+import { roundRun } from "./output-runs.js"
 import { implementationPhase } from "./phase-runs.js"
+import { auditorSetting } from "./queue.js"
+import { runRound } from "./round.js"
+import type { RoundDependencies } from "./round-dependencies.js"
 import type { RulingInput, WaitingRuling } from "./ruling-wait.js"
 import { RunClock } from "./run-clock.js"
 import {
@@ -14,20 +19,23 @@ import {
   installWorktreeCopy,
   isCleanWorktree,
   removeWorktreeCopy,
-  runSeedTryBuilds,
+  runSeedTry,
   verifySeedBuildCommit,
 } from "./seed-try.js"
+import { runSeedTryChain } from "./seed-try-chain.js"
 import {
   lookupSeedForTry,
   readSeedTryRecord,
+  type SeedTryChain,
   type SeedTryRecord,
   seedTryBuildOutputBase,
   seedTryBuildRulingFilename,
   seedTryRulingTarget,
   writeSeedTryRecord,
 } from "./seed-try-records.js"
-import type { Assistant } from "./selection.js"
+import { type Assistant, type AuditorSeat, noOverride } from "./selection.js"
 import type { RoundSettings } from "./settings.js"
+import { type RoundContext, roundContext } from "./target.js"
 import type { Terminal } from "./terminal.js"
 
 export type SeedTryBuildCall = {
@@ -54,7 +62,12 @@ export type SeedTryStageOptions = {
       "ruling" | "reports" | "fixerSide" | "questions" | "panel"
     >,
   ) => Promise<RulingInput | null>
+  readonly dependenciesFor: (
+    active: RoundOutput,
+    phaseContext: RoundContext,
+  ) => RoundDependencies
   readonly now: () => number
+  readonly coin?: (count: number) => number
   readonly installCopy?: SeedTryStageDependencies["installCopy"]
 }
 
@@ -106,7 +119,16 @@ export function seedTryRerunCommand(
   ])
 }
 
-/** Format the closing build summary for `file-audit build <seed>`. */
+function withSeedTryChainTitle(
+  title: string,
+  chain: SeedTryChain,
+  total: number,
+): string {
+  const coder = `${chain.coder.assistant} ${chain.release} ${chain.coder.effort}`
+  return `Seed try chain ${chain.index} of ${total} (${coder}): ${title}`
+}
+
+/** Format the closing summary for `file-audit build <seed>`. */
 export function seedTryBuildSummary(
   record: SeedTryRecord,
   rerun: string,
@@ -115,8 +137,24 @@ export function seedTryBuildSummary(
     `Seed try of ${record.seed.name} at ${record.startCommit.slice(0, 6)}:`,
     ...record.chains.map((chain) => {
       const label = `${chain.coder.assistant} ${chain.release} ${chain.coder.effort}`
-      if (chain.build.status === "built" && chain.build.commit !== null)
-        return `${chain.index}. built: ${label} (${chain.build.commit.slice(0, 6)}, ${chain.copy})`
+      if (chain.build.status === "built" && chain.build.commit !== null) {
+        const buildPart = `build ${chain.build.commit.slice(0, 6)}, ${chain.copy}`
+        const roundText = `${chain.series.rounds} ${chain.series.rounds === 1 ? "round" : "rounds"}`
+        if (chain.series.status === "finished") {
+          const fixes = chain.series.commits.length
+          const fixPart =
+            fixes === 0 ? "" : `, ${fixes} ${fixes === 1 ? "fix" : "fixes"}`
+          const ending = chain.series.ending === "limit" ? "limit" : "stopped"
+          return `${chain.index}. finished: ${label} (${buildPart}; ${chain.series.label}, ${roundText}${fixPart}, ${ending})`
+        }
+        if (chain.series.status === "awaiting-ruling")
+          return `${chain.index}. awaiting ruling: ${label} (${buildPart}; ${chain.series.label}, ${roundText})`
+        if (chain.series.status === "interrupted")
+          return `${chain.index}. interrupted: ${label} (${buildPart}; ${chain.series.label}, ${roundText})`
+        if (chain.series.status === "failed")
+          return `${chain.index}. failed: ${label} (${buildPart}; ${chain.series.label}): ${chain.series.reason ?? "chain did not finish"}`
+        return `${chain.index}. built: ${label} (${buildPart})`
+      }
       const session =
         chain.build.sessionId === null
           ? ""
@@ -131,8 +169,8 @@ export function seedTryBuildSummary(
 }
 
 /**
- * Execute `file-audit build <seed>`, returning 0 on completion or unanswered
- * ruling and 1 when any build failed.
+ * Execute `file-audit build <seed>`, returning 0 on completion, interruption or
+ * unanswered ruling and 1 when any build or chain failed.
  */
 export async function seedTryBuildStage(
   context: ExecutionContext,
@@ -150,8 +188,9 @@ export async function seedTryBuildStage(
 
   const installCopy = options.installCopy ?? installWorktreeCopy
   const multiplexer = multiplexedTerminals(options.terminal)
+  const rerun = seedTryRerunCommand(call.seed, call.verbose)
 
-  const result = await runSeedTryBuilds(
+  const result = await runSeedTry(
     {
       context,
       seedName: call.seed,
@@ -167,12 +206,12 @@ export async function seedTryBuildStage(
       readTry: readSeedTryRecord,
       writeTry: writeSeedTryRecord,
       clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
-      ensureCopy: (copyPath, startCommit, reuseExisting) =>
+      ensureCopy: (copyPath, startCommit, mode) =>
         ensureWorktreeCopy(
           context.repoEduRoot,
           copyPath,
           startCommit,
-          reuseExisting,
+          mode,
           installCopy,
           runtime.signal,
         ),
@@ -200,7 +239,7 @@ export async function seedTryBuildStage(
           name: "Seed build",
           title: `Seed build of ${seed.name}, coder ${chain.index} of ${total} (${chain.coder.assistant} ${chain.release} ${chain.coder.effort})${resumedSession === null ? "" : `, resuming session ${resumedSession}`}`,
           target: seedTryRulingTarget(seed.name, chain.index),
-          span: "build",
+          span: `build ${chain.index}`,
           phases: [
             { phase: "implement", tag: String(chain.index), ...phaseRun },
           ],
@@ -216,7 +255,7 @@ export async function seedTryBuildStage(
           started: now(),
         }
         const active = new RoundOutput(run, {
-          terminal: multiplexer.forSlot(`build-${chain.index}`),
+          terminal: multiplexer.forSlot(`slot-${chain.index}`),
           verbose: call.verbose,
           clock: new RunClock(now),
         })
@@ -272,14 +311,103 @@ export async function seedTryBuildStage(
           close: () => active.close(),
         }
       },
+      runChain: async ({
+        seed,
+        chain,
+        total,
+        tryFolder,
+        copyContext,
+        onProgress,
+      }) => {
+        if (chain.build.commit === null)
+          throw new Error(`Build ${chain.index} has no landed commit to audit`)
+        const chainSession = roundContext(copyContext, "implementation")
+        const chainClock = new RunClock(now)
+        const chainPrefix = `Chain ${chain.index} (${chain.coder.assistant} ${chain.release} ${chain.coder.effort})`
+        return runSeedTryChain(
+          {
+            copyContext,
+            tryFolder,
+            buildCommit: chain.build.commit,
+            coder: chain.coder,
+            settings,
+            releases,
+            coin: options.coin,
+            signal: runtime.signal,
+          },
+          {
+            onProgress,
+            message: async (text) =>
+              options.terminal.write(`${chainPrefix}: ${text}`),
+            runRound: async (roundCall) => {
+              const setup = {
+                ...chainSession,
+                ...roundCall.target,
+                ...roundCall.fixer,
+                auditor: roundCall.seat.assistant,
+                auditorSelectionSource: "settings" as const,
+                override: roundCall.seat.override,
+                pool: roundCall.pool,
+              }
+              const baseRun = await roundRun(
+                setup,
+                now(),
+                releases,
+                settings,
+                rerun,
+              )
+              const run: typeof baseRun = {
+                ...baseRun,
+                target: seedTryRulingTarget(seed.name, chain.index),
+                span: `chain ${chain.index}`,
+                title: withSeedTryChainTitle(baseRun.title, chain, total),
+              }
+              const ranSeat: AuditorSeat =
+                run.stored === undefined
+                  ? roundCall.seat
+                  : {
+                      assistant: run.setup.auditor,
+                      override: run.setup.override ?? noOverride,
+                    }
+              const opening =
+                run.stored !== undefined
+                  ? `${chainPrefix}: Continuing round ${run.stored.round}, which ended ${run.stored.status}, on its kept audit report by ${auditorText(auditorSetting(ranSeat, releases, settings))}.`
+                  : roundCall.decisionReason !== null
+                    ? roundCall.completed === 0
+                      ? `${chainPrefix}: Opening round: ${auditorText(auditorSetting(roundCall.seat, releases, settings))}. ${roundCall.decisionReason}`
+                      : `${chainPrefix}: Next round: ${auditorText(auditorSetting(roundCall.seat, releases, settings))}; ${roundCall.maximumAutomaticRounds - roundCall.completed} rounds remain before the maximum. ${roundCall.decisionReason}`
+                    : null
+              if (opening !== null) options.terminal.write(opening)
+              const active = new RoundOutput(run, {
+                terminal: multiplexer.forSlot(`slot-${chain.index}`),
+                verbose: call.verbose,
+                clock: chainClock,
+              })
+              try {
+                const round = await runRound(
+                  {
+                    ...run.setup,
+                    documents: run.documents,
+                    transcript: run.paths.markdown,
+                    watch: null,
+                    ...(run.stored === undefined ? {} : { stored: run.stored }),
+                  },
+                  options.dependenciesFor(active, chainSession),
+                  releases,
+                  settings,
+                )
+                active.finish(round, runtime.signal)
+                return { round }
+              } finally {
+                active.close()
+              }
+            },
+          },
+        )
+      },
     },
   )
 
-  options.terminal.write(
-    seedTryBuildSummary(
-      result.record,
-      seedTryRerunCommand(call.seed, call.verbose),
-    ),
-  )
+  options.terminal.write(seedTryBuildSummary(result.record, rerun))
   return result.outcome === "failed" ? 1 : 0
 }

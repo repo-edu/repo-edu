@@ -136,8 +136,8 @@ export function splitRoles(
   }
 }
 
-/** Which settings panel a round reads its auditors and vetters from. */
-export type AuditLevelKind = RoundKind | "file-audit"
+/** Which settings level a round reads its auditors, vetters and ruler from. */
+export type AuditLevelKind = RoundKind | "file-audit" | "seed-try"
 
 /**
  * The panel that vets a round's audit report: every vetter of the target's
@@ -147,11 +147,11 @@ export function panelPhases(
   level: AuditLevelKind,
   config: RoundSettings,
 ): readonly PhaseRun[] {
-  const vetters =
-    level === "file-audit"
-      ? config.fileAudit.vetters
-      : auditRoles(level, config).vetters
-  const source = `audit-round ${level} vetters`
+  const vetters = auditRoles(level, config).vetters
+  const source =
+    level === "file-audit" || level === "seed-try"
+      ? "audit-round file-audit vetters"
+      : `audit-round ${level} vetters`
   return vetters.map((vetter) => implementationPhase(vetter, source))
 }
 
@@ -171,16 +171,18 @@ export function watchPhase(
 
 /**
  * The ruler judges every contest and split on a C or D finding, so the auditor
- * does not select it: the target work class's audit level names its one judge.
+ * does not select it: the target audit level names its one judge. A seed-try
+ * chain uses the implementation audit level's ruler.
  */
 export function rulerPhase(
-  workClass: RoundKind,
+  level: RoundKind | "seed-try",
   config: RoundSettings,
 ): PhaseRun {
-  return implementationPhase(
-    auditRoles(workClass, config).ruler,
-    `audit-round ${workClass} ruler`,
-  )
+  const source =
+    level === "planning"
+      ? "audit-round planning ruler"
+      : "audit-round implementation ruler"
+  return implementationPhase(auditRoles(level, config).ruler, source)
 }
 
 /** Who fixes a round, and what named that selection for the settings header. */
@@ -201,9 +203,11 @@ export function targetWorkClass(target: AuditTarget): RoundKind {
     : "planning"
 }
 
-/** Which settings block owns a target's auditor and vetter lists. */
+/** Which settings level owns a target's auditor list, vetter panel and ruler. */
 export function targetAuditLevel(target: AuditTarget): AuditLevelKind {
-  return "source" in target ? "file-audit" : targetWorkClass(target)
+  if ("source" in target) return "file-audit"
+  if ("groups" in target && target.seedTry !== undefined) return "seed-try"
+  return targetWorkClass(target)
 }
 
 /** The ordered auditor list that an automatic series reads for this target. */
@@ -211,9 +215,7 @@ export function targetAuditors(
   target: AuditTarget,
   config: RoundSettings,
 ): readonly Auditor[] {
-  return "source" in target
-    ? config.fileAudit.auditors
-    : auditRoles(targetWorkClass(target), config).auditors
+  return auditRoles(targetAuditLevel(target), config).auditors
 }
 
 /**
@@ -225,28 +227,59 @@ export const auditLevels = {
   implementation: "implementationAudit",
 } as const satisfies Record<RoundKind, string>
 
-/** The roles every audit level names. */
-type AuditRoles = Pick<
-  RoundSettings["implementationAudit"],
-  "auditors" | "vetters" | "ruler"
->
+/** The roles every audit level names; a file audit has no ruler. */
+export type AuditRoles = {
+  readonly auditors: readonly Auditor[]
+  readonly vetters: RoundSettings["implementationAudit"]["vetters"]
+  readonly ruler: RoundSettings["implementationAudit"]["ruler"] | null
+}
 
-/** The auditor list, vetter panel and ruler of one work class. */
+type AuditRolesWithRuler = AuditRoles & {
+  readonly ruler: RoundSettings["implementationAudit"]["ruler"]
+}
+
+/**
+ * The single owner of each audit level's auditor list, vetter panel and ruler.
+ * Planning and implementation read their own blocks; a file audit reads
+ * `fileAudit` with no ruler; a seed-try chain reads `fileAudit` for auditors
+ * and vetters and `implementationAudit.ruler` for C and D contests.
+ */
 export function auditRoles(
-  workClass: RoundKind,
+  level: RoundKind | "seed-try",
+  config: RoundSettings,
+): AuditRolesWithRuler
+export function auditRoles(
+  level: AuditLevelKind,
+  config: RoundSettings,
+): AuditRoles
+export function auditRoles(
+  level: AuditLevelKind,
   config: RoundSettings,
 ): AuditRoles {
-  return config[auditLevels[workClass]]
+  if (level === "file-audit")
+    return {
+      auditors: config.fileAudit.auditors,
+      vetters: config.fileAudit.vetters,
+      ruler: null,
+    }
+  if (level === "seed-try")
+    return {
+      auditors: config.fileAudit.auditors,
+      vetters: config.fileAudit.vetters,
+      ruler: config.implementationAudit.ruler,
+    }
+  return config[auditLevels[level]]
 }
 
 /**
  * The single owner of who fixes a round. Planning work fixes on the planning
  * fixer: every planning round, before and after `ready`, and a commit target
  * whose groups are all in the plan repo. Code work fixes on a coder: an
- * implementation target on its plan's ready assignment, and a commit target
- * with a Repo Edu group or a file target on the first coder. The caller reads
- * the assignment only for an implementation plan target; an implementation
- * target without one also takes the first coder.
+ * implementation target on its plan's ready assignment, a seed-try chain on
+ * its own coder from `fileAudit.coders` and any other Repo Edu commit target
+ * or file target on the first coder. The caller reads the assignment only for
+ * an implementation plan target; an implementation target without one also
+ * takes the first coder.
  */
 export function roundFixer(
   target: AuditTarget,
@@ -262,6 +295,11 @@ export function roundFixer(
     fixerSource: "audit-round coders",
   }
   if (targetWorkClass(target) === "planning") return planning
+  if ("groups" in target && target.seedTry !== undefined)
+    return {
+      fixer: target.seedTry.coder,
+      fixerSource: "audit-round file-audit coders",
+    }
   if ("groups" in target || "source" in target) return firstCoder
   return assigned === null
     ? firstCoder
@@ -271,7 +309,7 @@ export function roundFixer(
 /**
  * Who runs each phase of a round. Every phase has one run except the vet,
  * whose panel runs one vet session per listed vetter in list order. A file
- * audit has no ruler and no watch.
+ * audit has no ruler and no watch; a seed-try chain has no watch.
  */
 export type RoundPhases = Readonly<
   Record<Exclude<RoundPhase, "vet" | "rule" | "watch">, PhaseRun>
@@ -301,7 +339,10 @@ export function roundPhases(
     rebut: audit,
     rule: level === "file-audit" ? null : rulerPhase(level, config),
     fix: implementationPhase(fixer, fixerSource),
-    watch: level === "file-audit" ? null : watchPhase(level, config),
+    watch:
+      level === "file-audit" || level === "seed-try"
+        ? null
+        : watchPhase(level, config),
     close: closePhase(config),
   }
 }

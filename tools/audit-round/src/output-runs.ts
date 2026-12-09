@@ -94,7 +94,7 @@ function fileTag(
 function roundDataPath(setup: RoundSetup): string | null {
   if ("groups" in setup)
     return join(
-      setup.roundRoot,
+      targetRoundFolder(setup),
       roundDataFilename(targetLabel(setup), "series"),
     )
   if ("source" in setup)

@@ -11,7 +11,7 @@ import {
   readSeriesRoundData,
   roundDataFilename,
 } from "./round-data-files.js"
-import { targetLabel } from "./round-paths.js"
+import { targetLabel, targetRoundFolder } from "./round-paths.js"
 import { planForm, type Repository } from "./subject.js"
 import { type AuditTarget, planStem, type RoundKind } from "./target.js"
 
@@ -204,9 +204,10 @@ async function readPlanSeriesEvidence(
 async function readCommitSeriesEvidence(
   input: ExecutionContext,
   label: string,
+  folder: string,
 ): Promise<SeriesEvidence> {
   // A series opening on a fresh commit target has no file yet.
-  const rounds = await readSeriesRoundData(input, label)
+  const rounds = await readSeriesRoundData({ roundRoot: folder }, label)
   return {
     roundData: {
       file: roundDataFilename(label, "series"),
@@ -255,7 +256,11 @@ export async function readSeriesEvidence(
 ): Promise<SeriesEvidence> {
   const { target } = input
   if ("groups" in target)
-    return readCommitSeriesEvidence(input, targetLabel(target))
+    return readCommitSeriesEvidence(
+      input,
+      targetLabel(target),
+      targetRoundFolder({ ...input, ...target }),
+    )
   if ("source" in target)
     return readFileAuditSeriesEvidence(
       input,

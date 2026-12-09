@@ -98,6 +98,62 @@ export const seedTryBuildSchema = z
 
 export type SeedTryBuild = z.infer<typeof seedTryBuildSchema>
 
+export const seedTrySeriesSchema = z
+  .strictObject({
+    status: z.enum([
+      "pending",
+      "in-progress",
+      "finished",
+      "failed",
+      "interrupted",
+      "awaiting-ruling",
+    ]),
+    /** Commit series label (`commit-<sha6>`) once the build landed. */
+    label: z.string().min(1).nullable(),
+    /** How a finished chain ended: Rule 2 stop (`complete`) or round cap (`limit`). */
+    ending: z.enum(["complete", "limit"]).nullable(),
+    /** Landed Repo Edu fix commits (`C1`) in order, excluding empty clean records (`C2`). */
+    commits: z.array(fullCommit),
+    /** Finished rounds recorded in `<label>-rounds.json`. */
+    rounds: z.number().int().nonnegative(),
+    /** Failure reason when `status === "failed"`, or ending reason when finished. */
+    reason: z.string().min(1).nullable(),
+  })
+  .superRefine((series, context) => {
+    if (series.status === "finished" && series.ending === null)
+      context.addIssue({
+        code: "custom",
+        message: "A finished chain series must record its ending",
+        path: ["ending"],
+      })
+    if (series.status !== "finished" && series.ending !== null)
+      context.addIssue({
+        code: "custom",
+        message: "Only a finished chain series carries an ending",
+        path: ["ending"],
+      })
+    if (series.status === "failed" && series.reason === null)
+      context.addIssue({
+        code: "custom",
+        message: "A failed chain series must record its failure reason",
+        path: ["reason"],
+      })
+    if (series.status === "pending" && series.label !== null)
+      context.addIssue({
+        code: "custom",
+        message: "A pending chain series has no series label yet",
+        path: ["label"],
+      })
+    if (series.status !== "pending" && series.label === null)
+      context.addIssue({
+        code: "custom",
+        message: "A started chain series must record its series label",
+        path: ["label"],
+      })
+  })
+
+export type SeedTrySeries = z.infer<typeof seedTrySeriesSchema>
+
 export const seedTryChainSchema = z.strictObject({
   /** One-based position in `fileAudit.coders`, keeping duplicate coders distinct. */
   index: z.number().int().positive(),
@@ -107,6 +163,7 @@ export const seedTryChainSchema = z.strictObject({
   /** Sibling worktree folder name beside `repo-edu`. */
   copy: copyFolderName,
   build: seedTryBuildSchema,
+  series: seedTrySeriesSchema,
 })
 
 export type SeedTryChain = z.infer<typeof seedTryChainSchema>
@@ -122,11 +179,15 @@ export const seedTryRecordSchema = z
   .superRefine((record, context) => {
     if (
       record.status === "finished" &&
-      record.chains.some((chain) => chain.build.status !== "built")
+      record.chains.some(
+        (chain) =>
+          chain.build.status !== "built" || chain.series.status !== "finished",
+      )
     )
       context.addIssue({
         code: "custom",
-        message: "A finished try requires every build to have landed",
+        message:
+          "A finished try requires every build to have landed and every chain to have finished",
         path: ["status"],
       })
   })
