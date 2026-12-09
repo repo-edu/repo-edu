@@ -156,8 +156,10 @@ and its growth-pattern and rating tokens. In each finding's evidence, state:
 4. The numbered trigger steps and the concrete wrong outcome.
 5. The archived plans or commits checked for the finding and what they say.
 6. What you read from the code and what you inferred.
-7. For a finding that needs no plan, the correction (with its burden account and
-   any required trade explanation).
+
+For a finding that needs no plan, put the correction, its burden account and any
+required trade explanation in the schema's `correction` field instead of
+`evidence`.
 
 When no finding passes the bar, return an empty findings list. The round ends
 without vet, rebuttal, fix, glance or watch and lands no commit in Repo Edu.
@@ -184,8 +186,8 @@ three axes against the current code, with these file-target rules:
 ## Fix
 
 The implementation fix workflow routes file targets here. Follow that workflow's
-grounding, verification, handoff and runner-result rules against current Repo
-Edu code, with these file-target rules:
+grounding, verification and runner-result rules against current Repo Edu code,
+with these file-target rules:
 
 1. A file target has no plan and no deferrals. Ground every finding against the
    named files at `HEAD`, their covering tests and each touched package's
@@ -213,3 +215,5 @@ Edu code, with these file-target rules:
 6. Land no commit when no finding is applied: neither when reconciliation drops
    every finding nor when every kept finding needs a plan. The runner keeps the
    round data and writes the file's record in the evidence repo.
+7. Write no handoff. A file round's files never enter `plan-evidence/active/`,
+   and no later file round's auditor reads `../plan-evidence`.

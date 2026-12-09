@@ -108,8 +108,8 @@ The runner writes the four round reports from phase results.
   one-line reason, ending the audit report or following the fix's closing note.
 - **Evidence repo**: the private sibling checkout `plan-evidence` holding live
   round files (`active/`), closed plan rounds (`archive/`), completed commit
-  series (`commits/`), file splits (`splits/`) and file audits. Only the runner
-  commits it.
+  series (`commits/`), file splits (`splits/`) and file audits (`file-audits/`).
+  Only the runner commits it.
 - **Round folder**: `plan-evidence/active/`, holding live round files. The plan
   checkout's `active/` holds plans and briefs only.
 - **Round file**: any file written into the round folder by a round, plan step,
@@ -266,7 +266,8 @@ The runner writes the four round reports from phase results.
   targeted fix plan.
 - **File-audit record**: one read source file's entry in the evidence repo's
   shared file-audit record file, holding its result (`sound` or `findings`),
-  audited head, line count, landed fix commits and stored seeds.
+  audited head, line count, fixed-finding count, landed fix commits and stored
+  seeds.
 - **File-audit label**: `file-` followed by the percent-encoded filename and the
   first five characters of a hash of its path, opening a file round's fix commit
   subject before `/file-audit` and stamped by the commit hook.
