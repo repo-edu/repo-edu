@@ -16,18 +16,22 @@ which fixer.
 
 - `roundPhases` is the one owner of the round's phases. It resolves the assistant's selection once
   for audit and rebuttal and takes the panel from the target's `vetters` list (`fileAudit.vetters`
-  for a file target, or the work class's `vetters` list otherwise). A file target leaves `rule` and
-  `watch` null. The runner invokes from the value it returns and the run's settings header prints
-  the same value, so what a round says it ran on is what it ran with.
+  for a file target or a seed-try chain, or the work class's `vetters` list otherwise). A file
+  target leaves `rule` and `watch` null; a seed-try chain uses `implementationAudit.ruler` and
+  leaves `watch` null. The runner invokes from the value it returns and the run's settings header
+  prints the same value, so what a round says it ran on is what it ran with.
 - `targetWorkClass` is the one owner of the target classification, as the glossary's
-  **Work class** entry states it; file targets classify as `implementation`.
-- `targetAuditLevel` and `targetAuditors` route a file target to `fileAudit` and plan or commit
-  targets to `auditRoles`.
-- `auditRoles` is the one reader of a work class's audit level: `planningAudit` for planning and
-  `implementationAudit` for implementation.
+  **Work class** entry states it; file targets and seed-try chains classify as `implementation`.
+- `targetAuditLevel` and `targetAuditors` route a file target to `file-audit`, a seed-try chain to
+  `seed-try` and plan or ordinary commit targets to `auditRoles`.
+- `auditRoles` is the one reader of each audit level: `planningAudit` for planning,
+  `implementationAudit` for implementation, `fileAudit` (with no ruler) for a file target and
+  `fileAudit` auditors and vetters with `implementationAudit.ruler` for a seed-try chain.
 - `roundFixer` is the one owner of who fixes a round. `command.ts` reads a ready assignment only
-  for an implementation plan target and passes it in. File targets and Repo Edu commit targets use
-  the first coder.
+  for an implementation plan target and passes it in. Seed-try chains use their own coder from
+  `fileAudit.coders`. File targets and ordinary Repo Edu commit targets use the first coder of
+  `coders`.
+- `seedTryReportPhase` selects `fileAudit.auditors[0]` for a try's single read-only report session.
 - `rulerPhase` names the ruler on the work class's `ruler` selection, and `watchPhase` the watch
   writer under [Watch](watch.md#watch).
 - `closePhase` names the loop-close on its own settings, because the close belongs to no auditor.
@@ -60,7 +64,9 @@ workflow selector.
 
 - The workflow of audit, vet, rebuttal, ruler and fix follows the round's kind, except that a file
   round's audit loads Repo Edu's `.agents/skills/audit/references/file-audit.md`.
-- The watch uses Repo Edu's workflow, and implement uses Repo Edu's worker-only workflow.
+- The watch uses Repo Edu's workflow, implement uses Repo Edu's worker-only workflow (with
+  `.agents/skills/implement/references/seed-build.md` for a seed-try build) and the seed-try
+  report session loads `tools/audit-round/references/seed-try-report.md` outside `.agents/skills/`.
 - The close's workflow lives in the plan checkout.
 
 ## Assistant sessions

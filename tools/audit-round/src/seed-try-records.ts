@@ -1,4 +1,5 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import type { Dirent } from "node:fs"
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { z } from "zod"
 import {
@@ -334,6 +335,8 @@ export const seedTryChainSchema = z.strictObject({
   build: seedTryBuildSchema,
   series: seedTrySeriesSchema,
   report: seedTryChainReportSchema.nullable(),
+  /** Landed main-checkout Repo Edu commit SHAs in order when the user kept this chain. */
+  keptCommits: z.array(fullCommit).min(1).nullable(),
 })
 
 export type SeedTryChain = z.infer<typeof seedTryChainSchema>
@@ -410,6 +413,37 @@ export const seedTryRecordSchema = z
           "A finished try requires every build to have landed, every chain to have finished and the try report to be recorded",
         path: ["status"],
       })
+    const keptChains = record.chains.filter(
+      (chain) => chain.keptCommits !== null,
+    )
+    if (keptChains.length > 1)
+      context.addIssue({
+        code: "custom",
+        message: "At most one chain of a try may record kept commits",
+        path: ["chains"],
+      })
+    record.chains.forEach((chain, chainIndex) => {
+      if (chain.keptCommits === null) return
+      if (
+        chain.build.status !== "built" ||
+        chain.series.status !== "finished"
+      ) {
+        context.addIssue({
+          code: "custom",
+          message:
+            "Only a finished chain with a landed build may record kept commits",
+          path: ["chains", chainIndex, "keptCommits"],
+        })
+        return
+      }
+      const expectedCount = 1 + chain.series.commits.length
+      if (chain.keptCommits.length !== expectedCount)
+        context.addIssue({
+          code: "custom",
+          message: `Kept commit count (${chain.keptCommits.length}) must match the chain's build plus fix commits (${expectedCount})`,
+          path: ["chains", chainIndex, "keptCommits"],
+        })
+    })
   })
 
 export type SeedTryRecord = z.infer<typeof seedTryRecordSchema>
@@ -472,6 +506,20 @@ export function seedTryRulingTarget(seedName: string, index: number): string {
 
 let writeSequence = 0
 
+/** The chain whose commits were kept in Repo Edu, or null if none was kept. */
+export function keptChainOf(record: SeedTryRecord): SeedTryChain | null {
+  return record.chains.find((chain) => chain.keptCommits !== null) ?? null
+}
+
+/** Whether `file-audit build <seed>` should continue an existing try rather than start fresh. */
+export function isContinuingSeedTry(record: SeedTryRecord | null): boolean {
+  return (
+    record !== null &&
+    record.status !== "finished" &&
+    keptChainOf(record) === null
+  )
+}
+
 /** Read one seed's try record, or null before any try has been written. */
 export async function readSeedTryRecord(
   evidenceRoot: string,
@@ -485,6 +533,30 @@ export async function readSeedTryRecord(
     throw error
   }
   return seedTryRecordSchema.parse(JSON.parse(text))
+}
+
+/** Read every stored try record under `plan-evidence/file-audits/tries/`, sorted by seed name. */
+export async function readAllSeedTryRecords(
+  evidenceRoot: string,
+): Promise<ReadonlyMap<string, SeedTryRecord>> {
+  const root = seedTriesRoot(evidenceRoot)
+  let entries: Dirent[]
+  try {
+    entries = await readdir(root, { withFileTypes: true })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return new Map()
+    throw error
+  }
+  const names = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+  const records = new Map<string, SeedTryRecord>()
+  for (const name of names) {
+    const record = await readSeedTryRecord(evidenceRoot, name)
+    if (record !== null) records.set(record.seed.name, record)
+  }
+  return records
 }
 
 /** Validate and atomically write one seed's try record inside its try folder. */

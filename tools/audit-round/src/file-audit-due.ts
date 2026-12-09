@@ -28,6 +28,12 @@ import {
 } from "./file-audit-records.js"
 import type { FileAuditRoundData } from "./round-data.js"
 import { readFileAuditRoundData } from "./round-data-files.js"
+import {
+  keptChainOf,
+  readAllSeedTryRecords,
+  type SeedTryRecord,
+} from "./seed-try-records.js"
+import { formatSeedTryPrintSections } from "./seed-try-report.js"
 import { countLines } from "./split-source.js"
 
 type DueListContext = Pick<ExecutionContext, "repoEduRoot" | "evidenceRoot">
@@ -70,6 +76,9 @@ export type FileAuditDueDependencies = {
     evidenceRoot: string,
     source: string,
   ) => Promise<readonly FileAuditRoundData[]>
+  readonly readTries?: (
+    evidenceRoot: string,
+  ) => Promise<ReadonlyMap<string, SeedTryRecord>>
 }
 
 const packageMetadataNames = new Set(["packageId", "workspaceDependencies"])
@@ -555,20 +564,46 @@ type AreaCounts = {
   seeds: number
 }
 
+function seedStateText(tryRecord: SeedTryRecord | undefined): {
+  readonly label: string
+  readonly fixed: boolean
+} {
+  if (tryRecord === undefined) return { label: "not tried", fixed: false }
+  const kept = keptChainOf(tryRecord)
+  if (kept !== null && kept.keptCommits !== null) {
+    const coder = `${kept.coder.assistant} ${kept.release} ${kept.coder.effort}`
+    const count = kept.keptCommits.length
+    return {
+      label: `fixed by a kept build (chain ${kept.index}: ${coder}, ${count} ${count === 1 ? "commit" : "commits"})`,
+      fixed: true,
+    }
+  }
+  return {
+    label:
+      tryRecord.status === "finished"
+        ? "tried with no chain kept"
+        : `tried with no chain kept (${tryRecord.status})`,
+    fixed: false,
+  }
+}
+
 /**
  * Format `file-audit print`: every stored seed once (with tier, rarity, harm,
- * name, scope and files), per-primary-area counts (no cover areas; each seed
- * counts once per distinct primary area it names) and the closing total line.
+ * state, name, scope and files), per-primary-area counts (no cover areas; each
+ * seed counts once per distinct primary area it names), the closing total with
+ * open and fixed seed counts, each stored try's report and the per-coder table.
  */
 export function formatFileAuditSummary(
   records: FileAuditRecords,
   model: CompiledAreaModel,
   reconciliation: ReconciliationResult,
+  tries: ReadonlyMap<string, SeedTryRecord> = new Map(),
 ): string {
   const entries = Object.entries(records).sort(([left], [right]) =>
     comparePaths(left, right),
   )
-  if (entries.length === 0) return "No file audits have been recorded yet."
+  if (entries.length === 0 && tries.size === 0)
+    return "No file audits have been recorded yet."
 
   const seeds: {
     readonly source: string
@@ -621,6 +656,7 @@ export function formatFileAuditSummary(
       comparePaths(left.source, right.source),
   )
 
+  let fixedSeedTotal = 0
   const seedLines =
     seeds.length === 0
       ? ["No seeds recorded."]
@@ -629,8 +665,10 @@ export function formatFileAuditSummary(
             seed.harm === undefined
               ? `\`${seed.tier}\`, \`${seed.rarity}\``
               : `\`${seed.tier}\`, \`${seed.rarity}\`, \`${seed.harm}\` harm`
+          const state = seedStateText(tries.get(seed.name))
+          if (state.fixed) fixedSeedTotal += 1
           const files = seed.files.map((file) => `\`${file}\``).join(", ")
-          return `${index + 1}. **${seed.name}** (${rating})\n   - Scope: ${seed.scope}\n   - Files: ${files}`
+          return `${index + 1}. **${seed.name}** (${rating})\n   - State: ${state.label}\n   - Scope: ${seed.scope}\n   - Files: ${files}`
         })
 
   const rows = [...areaCounts.entries()]
@@ -648,7 +686,9 @@ export function formatFileAuditSummary(
 
   const totalRead = entries.length
   const totalSeeds = seeds.length
-  const closing = `Total: ${totalRead} ${totalRead === 1 ? "file" : "files"} read, ${soundTotal} sound, ${fixedTotal} ${fixedTotal === 1 ? "finding" : "findings"} fixed, ${totalSeeds} ${totalSeeds === 1 ? "seed" : "seeds"}.`
+  const openSeedTotal = totalSeeds - fixedSeedTotal
+  const seedCounts = `${totalSeeds} ${totalSeeds === 1 ? "seed" : "seeds"} (${openSeedTotal} open, ${fixedSeedTotal} fixed by a kept build)`
+  const closing = `Total: ${totalRead} ${totalRead === 1 ? "file" : "files"} read, ${soundTotal} sound, ${fixedTotal} ${fixedTotal === 1 ? "finding" : "findings"} fixed, ${seedCounts}.`
 
   return [
     "## Seeds",
@@ -662,21 +702,23 @@ export function formatFileAuditSummary(
     ...rows,
     "",
     closing,
+    ...formatSeedTryPrintSections(tries),
   ].join("\n")
 }
 
-/** Read stored file-audit records and format the `file-audit print` summary. */
+/** Read stored file-audit records and try records and format the `file-audit print` summary. */
 export async function readFileAuditSummary(
   context: DueListContext,
   dependencies: Pick<
     FileAuditDueDependencies,
-    "readInventory" | "readAreaModel" | "readRecords"
+    "readInventory" | "readAreaModel" | "readRecords" | "readTries"
   > = {},
 ): Promise<string> {
-  const records = await (dependencies.readRecords ?? readFileAuditRecords)(
-    context.evidenceRoot,
-  )
-  if (Object.keys(records).length === 0)
+  const [records, tries] = await Promise.all([
+    (dependencies.readRecords ?? readFileAuditRecords)(context.evidenceRoot),
+    (dependencies.readTries ?? readAllSeedTryRecords)(context.evidenceRoot),
+  ])
+  if (Object.keys(records).length === 0 && tries.size === 0)
     return "No file audits have been recorded yet."
   const model =
     dependencies.readAreaModel?.(context.repoEduRoot) ??
@@ -685,5 +727,5 @@ export async function readFileAuditSummary(
     dependencies.readInventory?.(context.repoEduRoot) ??
     readSourceInventory(context.repoEduRoot)
   const reconciliation = reconcileAreaModel(model, inventory)
-  return formatFileAuditSummary(records, model, reconciliation)
+  return formatFileAuditSummary(records, model, reconciliation, tries)
 }

@@ -24,7 +24,9 @@ import {
   verifySeedBuildCommit,
 } from "./seed-try.js"
 import { runSeedTryChain } from "./seed-try-chain.js"
+import { keepSeedTry } from "./seed-try-keep.js"
 import {
+  isContinuingSeedTry,
   lookupSeedForTry,
   readSeedTryRecord,
   type SeedTryChain,
@@ -53,6 +55,12 @@ export type SeedTryBuildCall = {
   readonly mode: "build"
   readonly seed: string
   readonly verbose?: boolean
+}
+
+export type SeedTryKeepCall = {
+  readonly mode: "keep"
+  readonly seed: string
+  readonly coder: string
 }
 
 export type SeedTryStageDependencies = {
@@ -194,7 +202,7 @@ export async function seedTryBuildStage(
 ): Promise<number> {
   const { settings, now } = options
   const existing = await readSeedTryRecord(context.evidenceRoot, call.seed)
-  if (existing === null || existing.status === "finished")
+  if (!isContinuingSeedTry(existing))
     await lookupSeedForTry(context.evidenceRoot, call.seed)
   runtime.signal?.throwIfAborted()
   const releases = await options.prepare()
@@ -516,4 +524,44 @@ export async function seedTryBuildStage(
     )
   }
   return result.outcome === "failed" ? 1 : 0
+}
+
+/**
+ * Execute `file-audit keep <seed> <coder>`: apply the chosen chain's commits
+ * to Repo Edu's `HEAD` in order, record the kept commits in `try.json` and
+ * remove the try's worktree copies. Starts no assistant and runs no checks.
+ */
+export async function seedTryKeepStage(
+  context: ExecutionContext,
+  call: SeedTryKeepCall,
+  runtime: AssistantRuntime,
+  options: {
+    readonly terminal: OutputOptions["terminal"]
+    readonly emergency: (text: string) => void
+  },
+): Promise<number> {
+  const result = await keepSeedTry({
+    context,
+    seedName: call.seed,
+    coder: call.coder,
+    env: runtime.env,
+  })
+  if (result.status === "failed") {
+    const coder = `${result.chain.coder.assistant} ${result.chain.release} ${result.chain.coder.effort}`
+    options.emergency(
+      `audit-round: Could not apply chain ${result.chain.index} (${coder}) of ${call.seed}; nothing landed and local changes remain.\n${result.gitMessage}`,
+    )
+    return 1
+  }
+  const coder = `${result.chain.coder.assistant} ${result.chain.release} ${result.chain.coder.effort}`
+  const lines = [
+    `Kept chain ${result.chain.index} (${coder}) of ${call.seed}:`,
+    ...result.commits.map(
+      (commit, index) =>
+        `${index + 1}. ${commit.sha.slice(0, 6)} ${commit.subject}`,
+    ),
+    `Removed ${result.removedCopies} worktree ${result.removedCopies === 1 ? "copy" : "copies"}.`,
+  ]
+  options.terminal.write(lines.join("\n"))
+  return 0
 }

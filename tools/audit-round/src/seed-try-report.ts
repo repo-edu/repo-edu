@@ -9,6 +9,7 @@ import {
   evidenceBasisSchema,
   type FindingOrigin,
   findingOriginSchema,
+  keptChainOf,
   type PartState,
   partStateSchema,
   type SeedTryBeyondScope,
@@ -575,27 +576,52 @@ function formatPartCell(state: {
   return escapeCell(`${transition} (${detail})`)
 }
 
+function headingLine(
+  baseLevel: number,
+  title: string,
+  headingOffset: number,
+): string {
+  const depth = Math.min(6, baseLevel + headingOffset)
+  return `${"#".repeat(depth)} ${title}`
+}
+
+function formatKeptLine(record: SeedTryRecord): string | null {
+  const kept = keptChainOf(record)
+  if (kept === null || kept.keptCommits === null) return null
+  const coder = `${kept.coder.assistant} ${kept.release} ${kept.coder.effort}`
+  const commits = kept.keptCommits
+    .map((sha) => `\`${sha.slice(0, 6)}\``)
+    .join(", ")
+  return `- Kept: chain ${kept.index} (${coder}) — ${commits}`
+}
+
 /**
  * Render the Markdown try report combining the runner's phase counts and the
  * report session's six fixed parts, without ranking or recommendations.
  */
-export function formatSeedTryReport(record: SeedTryRecord): string {
+export function formatSeedTryReport(
+  record: SeedTryRecord,
+  options: { readonly headingOffset?: number } = {},
+): string {
   if (record.report === null)
     throw new Error(
       `Cannot render try report for ${record.seed.name} without report results`,
     )
 
+  const headingOffset = options.headingOffset ?? 0
   const { report, seed, startCommit, chains } = record
   const effortText = report.effort ?? "effort unavailable"
+  const keptLine = formatKeptLine(record)
   const lines: string[] = [
-    `# Seed try report: ${seed.name}`,
+    headingLine(1, `Seed try report: ${seed.name}`, headingOffset),
     "",
     `- Source: \`${seed.source}\``,
     `- Start commit: \`${startCommit.slice(0, 6)}\` (\`${startCommit}\`)`,
     `- Scope: ${seed.scope}`,
     `- Report session: ${report.assistant} ${report.model} ${effortText} (\`${report.tag}\`, ${durationText(report.milliseconds)})`,
+    ...(keptLine === null ? [] : [keptLine]),
     "",
-    "## Builds",
+    headingLine(2, "Builds", headingOffset),
     "",
     "| # | Coder | Build | Rounds | Kept (A/B/C/D) | Parts (build -> end) | Choices | Beyond scope | Tests (B/G/L/F/W) | Lines src/test (build -> end) | Time (build / chain) |",
     "| ---: | --- | --- | --- | --- | --- | ---: | ---: | --- | --- | --- |",
@@ -603,7 +629,12 @@ export function formatSeedTryReport(record: SeedTryRecord): string {
 
   for (const chain of chains) {
     const coder = `${chain.coder.assistant} ${chain.release} ${chain.coder.effort}`
-    const buildState = chain.build.status === "built" ? "built" : "not finished"
+    const buildState =
+      chain.keptCommits !== null
+        ? "built (kept)"
+        : chain.build.status === "built"
+          ? "built"
+          : "not finished"
     const endingText =
       chain.series.ending !== null
         ? `${chain.series.rounds} (${chain.series.ending})`
@@ -627,7 +658,7 @@ export function formatSeedTryReport(record: SeedTryRecord): string {
     "",
     "Tests columns: Behaviour / Guard / Literal / Fixture update / Weak.",
     "",
-    "## Parts of the fault",
+    headingLine(2, "Parts of the fault", headingOffset),
     "",
   )
 
@@ -656,7 +687,11 @@ export function formatSeedTryReport(record: SeedTryRecord): string {
   for (const chain of chains) {
     const coder = `${chain.coder.assistant} ${chain.release} ${chain.coder.effort}`
     const chainReport = chain.report
-    lines.push("", `## Build ${chain.index}: ${coder}`, "")
+    lines.push(
+      "",
+      headingLine(2, `Build ${chain.index}: ${coder}`, headingOffset),
+      "",
+    )
     const buildCommitText =
       chain.build.commit === null
         ? "none"
@@ -675,6 +710,11 @@ export function formatSeedTryReport(record: SeedTryRecord): string {
       `- Copy: \`${chain.copy}\``,
       `- Build commit: ${buildCommitText}`,
       `- Fix commits: ${fixCommitsText}`,
+      ...(chain.keptCommits === null
+        ? []
+        : [
+            `- Kept commits: ${chain.keptCommits.map((sha) => `\`${sha.slice(0, 6)}\` (\`${sha}\`)`).join(", ")}`,
+          ]),
       `- Chain: ${seriesSummary}`,
       `- Added lines: build ${formatLineCounts(chain.build.lines)}; end ${formatLineCounts(chain.series.lines)}`,
       `- Time: build ${durationText(chain.build.milliseconds)}; chain ${durationText(chain.series.milliseconds)}`,
@@ -696,14 +736,18 @@ export function formatSeedTryReport(record: SeedTryRecord): string {
 
     lines.push(
       "",
-      "### Seed's steps",
+      headingLine(3, "Seed's steps", headingOffset),
       "",
       `- Wrong result gone: ${chainReport.seedSteps.wrongResultGone ? "yes" : "no"} (${chainReport.seedSteps.basis})`,
       "",
       chainReport.seedSteps.trace,
     )
 
-    lines.push("", "### Kept tier A and B findings", "")
+    lines.push(
+      "",
+      headingLine(3, "Kept tier A and B findings", headingOffset),
+      "",
+    )
     if (chainReport.seriousFindings.length === 0) {
       lines.push("None.")
     } else {
@@ -716,7 +760,7 @@ export function formatSeedTryReport(record: SeedTryRecord): string {
       })
     }
 
-    lines.push("", "### Product choices", "")
+    lines.push("", headingLine(3, "Product choices", headingOffset), "")
     if (chainReport.productChoices.length === 0) {
       lines.push("None.")
     } else {
@@ -727,7 +771,11 @@ export function formatSeedTryReport(record: SeedTryRecord): string {
       })
     }
 
-    lines.push("", "### Places beyond the seed's scope", "")
+    lines.push(
+      "",
+      headingLine(3, "Places beyond the seed's scope", headingOffset),
+      "",
+    )
     if (chainReport.beyondScope.length === 0) {
       lines.push("None.")
     } else {
@@ -738,7 +786,7 @@ export function formatSeedTryReport(record: SeedTryRecord): string {
       })
     }
 
-    lines.push("", "### Test cases", "")
+    lines.push("", headingLine(3, "Test cases", headingOffset), "")
     const kinds = countTestCaseKinds(chainReport.testCases)
     const totalsText = testCaseKindValues
       .map((kind) => `${testCaseKindLabel[kind]} ${kinds[kind]}`)
@@ -771,4 +819,225 @@ export function formatSeedTryReport(record: SeedTryRecord): string {
   }
 
   return lines.join("\n")
+}
+
+/**
+ * Render a try whose report session has not finished yet, showing the runner's
+ * recorded build and chain counts without starting a session.
+ */
+export function formatSeedTryPendingSummary(
+  record: SeedTryRecord,
+  options: { readonly headingOffset?: number } = {},
+): string {
+  const headingOffset = options.headingOffset ?? 0
+  const keptLine = formatKeptLine(record)
+  const lines: string[] = [
+    headingLine(
+      1,
+      `Seed try: ${record.seed.name} (${record.status})`,
+      headingOffset,
+    ),
+    "",
+    `- Source: \`${record.seed.source}\``,
+    `- Start commit: \`${record.startCommit.slice(0, 6)}\` (\`${record.startCommit}\`)`,
+    `- Scope: ${record.seed.scope}`,
+    ...(keptLine === null ? [] : [keptLine]),
+    "",
+    headingLine(2, "Builds", headingOffset),
+    "",
+    "| # | Coder | Build | Rounds | Kept (A/B/C/D) | Lines src/test (build -> end) | Time (build / chain) |",
+    "| ---: | --- | --- | --- | --- | --- | --- |",
+  ]
+  for (const chain of record.chains) {
+    const coder = `${chain.coder.assistant} ${chain.release} ${chain.coder.effort}`
+    const buildState =
+      chain.keptCommits !== null
+        ? "built (kept)"
+        : chain.build.status === "built"
+          ? "built"
+          : chain.build.status
+    const endingText =
+      chain.series.ending !== null
+        ? `${chain.series.rounds} (${chain.series.ending})`
+        : `${chain.series.rounds} (${chain.series.status})`
+    const kept = sumTierCounts(chain.series.findingsByRound)
+    const keptText = `${kept.A}/${kept.B}/${kept.C}/${kept.D}`
+    const linesText = `${formatLineCounts(chain.build.lines)} -> ${formatLineCounts(chain.series.lines)}`
+    const timeText = `${durationText(chain.build.milliseconds)} / ${durationText(chain.series.milliseconds)}`
+    lines.push(
+      `| ${chain.index} | ${escapeCell(coder)} | ${buildState} | ${escapeCell(endingText)} | ${keptText} | ${linesText} | ${timeText} |`,
+    )
+  }
+  lines.push("", "Report session has not finished yet.")
+  return lines.join("\n")
+}
+
+type CoderAggregate = {
+  readonly coder: string
+  started: number
+  finishedBuilds: number
+  chainsKept: number
+  finishedChains: number
+  finishedChainRounds: number
+  findings: { A: number; B: number; C: number; D: number }
+  reportedChains: number
+  totalParts: number
+  fixedAfterBuild: number
+  partlyAfterBuild: number
+  fixedAtEnd: number
+  partlyAtEnd: number
+  productChoices: number
+  testCases: Record<TestCaseKind, number>
+  builtMilliseconds: number
+  finishedChainMilliseconds: number
+}
+
+/**
+ * Render one comparison table over all stored tries with one row per coder,
+ * naming no rank or recommendation.
+ */
+export function formatSeedTryCoderTable(
+  tries: readonly SeedTryRecord[],
+): string {
+  const byCoder = new Map<string, CoderAggregate>()
+  const rowFor = (coder: string): CoderAggregate => {
+    let row = byCoder.get(coder)
+    if (row === undefined) {
+      row = {
+        coder,
+        started: 0,
+        finishedBuilds: 0,
+        chainsKept: 0,
+        finishedChains: 0,
+        finishedChainRounds: 0,
+        findings: { A: 0, B: 0, C: 0, D: 0 },
+        reportedChains: 0,
+        totalParts: 0,
+        fixedAfterBuild: 0,
+        partlyAfterBuild: 0,
+        fixedAtEnd: 0,
+        partlyAtEnd: 0,
+        productChoices: 0,
+        testCases: {
+          behaviour: 0,
+          guard: 0,
+          literal: 0,
+          "fixture-update": 0,
+          weak: 0,
+        },
+        builtMilliseconds: 0,
+        finishedChainMilliseconds: 0,
+      }
+      byCoder.set(coder, row)
+    }
+    return row
+  }
+
+  for (const record of tries) {
+    for (const chain of record.chains) {
+      const coder = `${chain.coder.assistant} ${chain.release} ${chain.coder.effort}`
+      const row = rowFor(coder)
+      row.started += 1
+      if (chain.build.status === "built") {
+        row.finishedBuilds += 1
+        row.builtMilliseconds += chain.build.milliseconds
+      }
+      if (chain.keptCommits !== null) row.chainsKept += 1
+      if (chain.series.status === "finished") {
+        row.finishedChains += 1
+        row.finishedChainRounds += chain.series.rounds
+        row.finishedChainMilliseconds += chain.series.milliseconds
+      }
+      const kept = sumTierCounts(chain.series.findingsByRound)
+      row.findings.A += kept.A
+      row.findings.B += kept.B
+      row.findings.C += kept.C
+      row.findings.D += kept.D
+      if (record.report !== null && chain.report !== null) {
+        row.reportedChains += 1
+        const parts = countPartStates(record.report.parts, chain.index)
+        row.totalParts += parts.total
+        row.fixedAfterBuild += parts.fixedAfterBuild
+        row.partlyAfterBuild += parts.partlyAfterBuild
+        row.fixedAtEnd += parts.fixedAtEnd
+        row.partlyAtEnd += parts.partlyAtEnd
+        row.productChoices += chain.report.productChoices.length
+        const kinds = countTestCaseKinds(chain.report.testCases)
+        for (const kind of testCaseKindValues)
+          row.testCases[kind] += kinds[kind]
+      }
+    }
+  }
+
+  const ordered = [...byCoder.values()].sort((left, right) =>
+    left.coder < right.coder ? -1 : left.coder > right.coder ? 1 : 0,
+  )
+  const lines = [
+    "| Coder | Started | Finished | Chains kept | Rounds/chain | Findings (A/B/C/D) | Parts (build -> end) | Choices | Tests (B/G/L/F/W) | Minutes (build / chain) |",
+    "| --- | ---: | ---: | ---: | ---: | --- | --- | ---: | --- | --- |",
+  ]
+  for (const row of ordered) {
+    const roundsPerChain =
+      row.finishedChains === 0
+        ? "—"
+        : (row.finishedChainRounds / row.finishedChains).toFixed(1)
+    const findingsText = `${row.findings.A}/${row.findings.B}/${row.findings.C}/${row.findings.D}`
+    const partsText =
+      row.totalParts === 0
+        ? "—"
+        : `${formatPartProgress(row.fixedAfterBuild, row.partlyAfterBuild, row.totalParts)} -> ${formatPartProgress(row.fixedAtEnd, row.partlyAtEnd, row.totalParts)}`
+    const choicesText =
+      row.reportedChains === 0 ? "—" : String(row.productChoices)
+    const testsText =
+      row.reportedChains === 0
+        ? "—"
+        : testCaseKindValues.map((kind) => row.testCases[kind]).join("/")
+    const buildMin =
+      row.finishedBuilds === 0
+        ? "—"
+        : (row.builtMilliseconds / (row.finishedBuilds * 60_000)).toFixed(1)
+    const chainMin =
+      row.finishedChains === 0
+        ? "—"
+        : (
+            row.finishedChainMilliseconds /
+            (row.finishedChains * 60_000)
+          ).toFixed(1)
+    lines.push(
+      `| ${escapeCell(row.coder)} | ${row.started} | ${row.finishedBuilds} | ${row.chainsKept} | ${roundsPerChain} | ${findingsText} | ${escapeCell(partsText)} | ${choicesText} | ${testsText} | ${buildMin} / ${chainMin} |`,
+    )
+  }
+  lines.push(
+    "",
+    "Tests columns: Behaviour / Guard / Literal / Fixture update / Weak.",
+  )
+  return lines.join("\n")
+}
+
+/**
+ * Render the `## Tries` and `## Per coder` sections appended to
+ * `file-audit print` when at least one seed try exists.
+ */
+export function formatSeedTryPrintSections(
+  tries: ReadonlyMap<string, SeedTryRecord>,
+): readonly string[] {
+  if (tries.size === 0) return []
+  const ordered = [...tries.values()].sort((left, right) =>
+    left.seed.name < right.seed.name
+      ? -1
+      : left.seed.name > right.seed.name
+        ? 1
+        : 0,
+  )
+  const lines: string[] = ["", "## Tries"]
+  for (const record of ordered) {
+    lines.push(
+      "",
+      record.report !== null
+        ? formatSeedTryReport(record, { headingOffset: 2 })
+        : formatSeedTryPendingSummary(record, { headingOffset: 2 }),
+    )
+  }
+  lines.push("", "## Per coder", "", formatSeedTryCoderTable(ordered))
+  return lines
 }

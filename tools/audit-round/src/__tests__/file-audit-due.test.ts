@@ -25,6 +25,7 @@ import {
 } from "../file-audit-records.js"
 import { fileAuditFolder, fileAuditLabel } from "../file-target.js"
 import { roundDataFilename, writeRoundData } from "../round-data-files.js"
+import { type SeedTryRecord, writeSeedTryRecord } from "../seed-try-records.js"
 
 const testAreaModel = {
   schemaVersion: 1 as const,
@@ -443,11 +444,194 @@ test("formatFileAuditSummary lists seeds once, counts cross-area seeds per prima
   assert.ok(summary.includes("| `pkg-beta` | 1 | 1 | 0 | 0 |"), summary)
   assert.ok(!summary.includes("cover-shared"), summary)
 
-  // Total counts each seed once (2 total, even though area table sums to 3).
+  // Total counts each seed once (2 total, even though area table sums to 3), with open and fixed counts.
+  assert.ok(summary.includes("- State: not tried"), summary)
   assert.ok(
     summary.endsWith(
-      "Total: 2 files read, 1 sound, 2 findings fixed, 2 seeds.",
+      "Total: 2 files read, 1 sound, 2 findings fixed, 2 seeds (2 open, 0 fixed by a kept build).",
     ),
     summary,
+  )
+
+  // With a tried seed (no chain kept) and a kept seed (fixed by a kept build),
+  // print shows all three states, open vs fixed counts, each try's report and the per-coder table.
+  const shaBase = "a".repeat(40)
+  const sha1 = "b".repeat(40)
+  const sha2 = "c".repeat(40)
+  const shaKept = "d".repeat(40)
+  const makeTry = (name: string, kept: boolean): SeedTryRecord => ({
+    started: "2026-12-09T10:00:00.000Z",
+    status: "finished",
+    startCommit: shaBase,
+    seed: {
+      source: alphaOne,
+      name,
+      scope: "test scope",
+      files: [alphaOne],
+      tier: "A",
+      rarity: "ordinary",
+      brief: `Name: ${name}`,
+    },
+    chains: [
+      {
+        index: 1,
+        coder: { assistant: "gemini", model: "gemini-4-neon", effort: "xhigh" },
+        release: "gemini-4-neon",
+        tag: "gbx",
+        copy: `repo-edu-try-${name}-1`,
+        build: {
+          status: "built",
+          commit: sha1,
+          lines: { source: 20, test: 30 },
+          sessionId: "s1",
+          reason: null,
+          rulingFile: null,
+          milliseconds: 120_000,
+        },
+        series: {
+          status: "finished",
+          label: `commit-${sha1.slice(0, 6)}`,
+          ending: "complete",
+          commits: [],
+          rounds: 1,
+          findingsByRound: [{ round: 1, kept: { A: 0, B: 0, C: 0, D: 0 } }],
+          lines: { source: 20, test: 30 },
+          milliseconds: 60_000,
+          reason: "Rule 2: stop.",
+        },
+        report: {
+          seedSteps: { wrongResultGone: true, basis: "ran", trace: "Gone." },
+          seriousFindings: [],
+          productChoices: [],
+          beyondScope: [],
+          testCases: [
+            {
+              file: "packages/alpha/src/__tests__/one.test.ts",
+              name: "handles fault",
+              kind: "behaviour",
+              basis: "ran",
+              note: "",
+            },
+          ],
+          untestedFixedParts: [],
+        },
+        keptCommits: kept ? [shaKept] : null,
+      },
+      {
+        index: 2,
+        coder: { assistant: "claude", model: "opus", effort: "xhigh" },
+        release: "claude-opus-5-5",
+        tag: "abx",
+        copy: `repo-edu-try-${name}-2`,
+        build: {
+          status: "built",
+          commit: sha2,
+          lines: { source: 15, test: 10 },
+          sessionId: "s2",
+          reason: null,
+          rulingFile: null,
+          milliseconds: 180_000,
+        },
+        series: {
+          status: "finished",
+          label: `commit-${sha2.slice(0, 6)}`,
+          ending: "complete",
+          commits: [],
+          rounds: 1,
+          findingsByRound: [{ round: 1, kept: { A: 0, B: 0, C: 0, D: 0 } }],
+          lines: { source: 15, test: 10 },
+          milliseconds: 90_000,
+          reason: "Rule 2: stop.",
+        },
+        report: {
+          seedSteps: { wrongResultGone: true, basis: "read", trace: "Gone." },
+          seriousFindings: [],
+          productChoices: [],
+          beyondScope: [],
+          testCases: [],
+          untestedFixedParts: [1],
+        },
+        keptCommits: null,
+      },
+    ],
+    report: {
+      file: "report.md",
+      assistant: "claude",
+      model: "claude-opus-5-5",
+      effort: "xhigh",
+      tag: "abx",
+      milliseconds: 30_000,
+      parts: [
+        {
+          description: "Main fault part",
+          states: [
+            {
+              build: 1,
+              afterBuild: "fixed",
+              atEnd: "fixed",
+              basis: "ran",
+              note: "",
+            },
+            {
+              build: 2,
+              afterBuild: "fixed",
+              atEnd: "fixed",
+              basis: "read",
+              note: "",
+            },
+          ],
+        },
+      ],
+    },
+  })
+
+  await writeFileAuditRecord(context.evidenceRoot, alphaOne, records[alphaOne])
+  await writeFileAuditRecord(context.evidenceRoot, betaOne, records[betaOne])
+  await writeSeedTryRecord(
+    context.evidenceRoot,
+    "alpha-core-bug",
+    makeTry("alpha-core-bug", true),
+  )
+  await writeSeedTryRecord(
+    context.evidenceRoot,
+    "cross-area-state",
+    makeTry("cross-area-state", false),
+  )
+
+  const withTries = await readFileAuditSummary(context)
+  assert.ok(
+    withTries.includes(
+      "- State: fixed by a kept build (chain 1: gemini gemini-4-neon xhigh, 1 commit)",
+    ),
+    withTries,
+  )
+  assert.ok(withTries.includes("- State: tried with no chain kept"), withTries)
+  assert.ok(
+    withTries.includes(
+      "Total: 2 files read, 1 sound, 2 findings fixed, 2 seeds (1 open, 1 fixed by a kept build).",
+    ),
+    withTries,
+  )
+  assert.ok(withTries.includes("## Tries"), withTries)
+  assert.ok(
+    withTries.includes("### Seed try report: alpha-core-bug"),
+    withTries,
+  )
+  assert.ok(
+    withTries.includes("### Seed try report: cross-area-state"),
+    withTries,
+  )
+  assert.ok(withTries.includes("## Per coder"), withTries)
+  assert.ok(
+    withTries.includes(
+      "| gemini gemini-4-neon xhigh | 2 | 2 | 1 | 1.0 | 0/0/0/0 | 2/2 -> 2/2 | 0 | 2/0/0/0/0 | 2.0 / 1.0 |",
+    ),
+    withTries,
+  )
+  assert.ok(
+    withTries.includes(
+      "| claude claude-opus-5-5 xhigh | 2 | 2 | 0 | 1.0 | 0/0/0/0 | 2/2 -> 2/2 | 0 | 0/0/0/0/0 | 3.0 / 1.5 |",
+    ),
+    withTries,
   )
 })

@@ -130,9 +130,18 @@ The shared record file `../plan-evidence/file-audits/records.json` sits beside t
 When a file's chain ends, the runner writes or replaces that file's record with its result (`sound`
 or `findings`), audited `head`, line count, fixed-finding count, landed fix commits and kept seeds
 (`name`, `scope`, `files`, `tier`, `rarity` and optional `harm`). A chain that stops midway writes
-no record so a later rerun continues it. In the evidence checkout, `file-audit print` reads only
-`../plan-evidence/file-audits/records.json`, and `file-audit print next` also checks for stopped
-chains; neither writes or commits anything.
+no record so a later rerun continues it.
+
+Each seed try keeps its outputs directly in `../plan-evidence/file-audits/tries/<seed>/`, never in
+`../plan-evidence/active/` or `../plan-evidence/commits/`. That folder holds the checked try record
+`try.json` (seed snapshot, start commit, per-chain build and series state, runner counts, report
+results and `keptCommits` once kept), the rendered report `report.md`, `report.log`, each build's
+`build-<n>.md`, `build-<n>.log` and `build-<n>-ruling.<tag>.md` and each chain's `commit-` round
+files and `<commit-label>-rounds.json`. Worktree copies (`../repo-edu-try-<seed>-<n>`) sit beside
+Repo Edu until `file-audit keep` or a new try removes them. In the evidence checkout,
+`file-audit print` reads `../plan-evidence/file-audits/records.json` and
+`../plan-evidence/file-audits/tries/*/try.json`, and `file-audit print next` checks
+`records.json` and stopped chains; neither writes or commits anything.
 
 ## Commits
 

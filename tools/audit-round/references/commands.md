@@ -18,7 +18,7 @@
 | [`implement`](#implement) | Implement the pending steps of a ready plan | Listed |
 | [`close`](#close) | Close a plan's loop | Listed |
 | [`split`](#split) | Split source files, design, pick or try move lists, or list due or waiting files | Listed |
-| [`file-audit`](#file-audit) | Audit standing source files for serious faults, list due files or print seeds and counts | Listed |
+| [`file-audit`](#file-audit) | Audit standing source files, try or keep stored seeds, list due files or print reports and coder tables | Listed |
 | [`plan`](#plan) | Print the plan an omitted target selects | Listed |
 | [`models`](model-read-out.md) | Print the model read-out | Listed |
 | [`replay`](#replay) | Recompute the stored series answers | Listed |
@@ -43,7 +43,7 @@ The file presents `defaultAuditor` and `defaults` first, then the plan's stages 
 `planningAudit`, `coders`, `implementationAudit` and `close`. Each audit level lists
 `auditors`, `vetters`, `ruler`, the planning-only `fixer` and `watch`. The `split` settings
 select designers and a picker and set the due-file thresholds, and `fileAudit` selects the
-file-audit auditors and vetters. `maximumAutomaticRounds` and
+file-audit auditors, vetters and seed-try coders. `maximumAutomaticRounds` and
 `strengthModels` come last. Field order does not affect loading.
 
 **Defaults and overrides.** `defaults` gives an explicit model and effort for Claude, Codex and
@@ -63,8 +63,9 @@ the fields it names and takes omitted fields from those defaults. Each entry res
 independently and selects the audit and rebuttal together. Other phases keep their settings.
 
 **Audit levels.** Planning targets and plan-only commit targets use `planningAudit`. Implementation
-targets and commit targets with a Repo Edu group use `implementationAudit`. File targets use
-`fileAudit`.
+targets and ordinary commit targets with a Repo Edu group use `implementationAudit`. File targets
+use `fileAudit`. A seed-try chain uses `fileAudit.auditors` and `fileAudit.vetters` with
+`implementationAudit.ruler`.
 
 - `auditors` is a non-empty ordered list of assistant, model and effort selections. The work
   class's list supplies every auditor in an automatic series. Different models of one vendor count
@@ -84,10 +85,14 @@ targets and commit targets with a Repo Edu group use `implementationAudit`. File
 - `planningAudit.fixer` fixes every planning round, including one after ready or chained for a
   plan-bound deferral, and every plan-only commit audit. Planning fixes edit the plan and
   contribute no coder evidence.
-- `fileAudit` is a required block holding non-empty `auditors` and `vetters` lists in the same
-  selection shape (tracked defaults use Claude's default selection in each). Duplicate vetter tags
-  within `fileAudit.vetters` are refused. `fileAudit` names no `ruler` (every file-audit finding
-  enters at tier A or B, so any contest or split goes to the user) and no `watch`.
+- `fileAudit` is a required block holding non-empty `auditors`, `vetters` and `coders` lists in the
+  same selection shape. Tracked defaults use Claude's default selection in `auditors` and `vetters`
+  and Gemini's and Claude's default selections in `coders`. Duplicate vetter tags within
+  `fileAudit.vetters` are refused; repeated entries in `fileAudit.coders` are allowed (each entry
+  runs its own chain in a try). `fileAudit` names no `ruler` (every file-audit finding enters at
+  tier A or B, while a seed-try chain borrows `implementationAudit.ruler` for C or D contests) and
+  no `watch`. `fileAudit.coders` applies to seed tries only; file-round fixes still use the first
+  entry of top-level `coders`.
 
 **Coders.** `coders` is a non-empty ordered list of assistant, model and effort selections. It
 sits outside the audit levels because the assigned coder implements every step and fixes the
@@ -96,9 +101,10 @@ wrapping to the first. It also takes the first when there is no previous assignm
 coder has left the list. A one-entry list always selects its sole coder.
 
 The target determines the fixer even if an implementation fix corrects stale plan text. An
-implementation target uses its ready assignment, or the first coder if unassigned. A commit
-target with a Repo Edu group or a file target takes the first coder because it can change code and
-has no ready assignment. The implementation audit level has no fixer field.
+implementation target uses its ready assignment, or the first coder if unassigned. A seed-try
+chain fixes on its own coder from `fileAudit.coders`. Any other commit target with a Repo Edu
+group or a file target takes the first coder of `coders` because it can change code and has no
+ready assignment. The implementation audit level has no fixer field.
 
 **Other settings.**
 
@@ -134,6 +140,8 @@ pnpm audit-round split pick packages/domain/src/roster.ts 1 2 --model atx
 pnpm audit-round split try packages/domain/src/roster.ts 1
 pnpm audit-round split apply packages/domain/src/roster.ts 1
 pnpm audit-round file-audit run next 10
+pnpm audit-round file-audit build create-result
+pnpm audit-round file-audit keep create-result gemini
 pnpm audit-round file-audit print next 5 --area cover-llm-runtime
 pnpm audit-round file-audit print
 ```
@@ -510,23 +518,51 @@ the file it took and keeps its numbers and `--model`.
    list before taking the next file; after a zero-commit sound or seed-only chain it filters the
    already-ranked list against the updated records. Run one `file-audit run next` call at a time:
    two calls at once take the same files and repeat each other's work.
-3. `file-audit print next [n] [--area <area>]` prints up to `n` due source files (default 1) in
+3. `file-audit build <seed>` starts or continues a try of the stored seed named `<seed>`. The
+   runner looks up the seed in `plan-evidence/file-audits/records.json`, captures Repo Edu's `HEAD`
+   as the start commit, creates one detached installed worktree copy beside `repo-edu`
+   (`repo-edu-try-<seed>-<n>`) per entry in `fileAudit.coders`, runs all builds side by side under
+   `.agents/skills/implement/references/seed-build.md` (each landing one off-plan `O1` commit in
+   its copy) and runs one automatic commit-series chain per build in its copy side by side using
+   `fileAudit.auditors`, `fileAudit.vetters`, `implementationAudit.ruler` and that chain's coder as
+   fixer. When every chain finishes, the runner starts one fresh read-only report session on
+   `fileAudit.auditors[0]` under `tools/audit-round/references/seed-try-report.md`, writes
+   `report.md` beside `try.json` in `plan-evidence/file-audits/tries/<seed>/`, prints the Markdown
+   report and lands nothing in the main checkout. Rerunning continues only unfinished builds,
+   chains or the report session; running on a finished or kept try removes old copies, clears the
+   try folder and starts a fresh try from current `HEAD`.
+4. `file-audit keep <seed> <coder>` lands the chosen chain's build and fix commits on Repo Edu's
+   `HEAD` in order via `git cherry-pick`, keeping their exact messages. `<coder>` selects one
+   finished chain of the try by assistant name, capability tag (full or partial), configured model,
+   resolved release, full coder label or 1-based build number (use the build number when
+   `fileAudit.coders` lists a coder twice). When Git refuses any commit (conflict or dirty file),
+   nothing lands, local staged and unstaged changes stay intact, Git's message prints and the
+   copies and `try.json` remain unchanged. When the commits land, the runner stores the new main
+   checkout commit SHAs in `try.json` and removes every worktree copy of the try. Starts no
+   assistant, runs no checks and reads no settings.
+5. `file-audit print next [n] [--area <area>]` prints up to `n` due source files (default 1) in
    the exact order `file-audit run next` would take them, with each file's primary area, role
    (`coordinator` or `other`), line count and a `continuing` marker when its chain stopped midway.
    Starts no assistant, performs no startup checks or release lookups and writes or commits nothing.
-4. `file-audit print` lists every stored seed once (sorted by tier, rarity and name, showing its
-   tier, rarity, harm when non-ordinary, name, scope and every file in `files`), followed by a
-   per-primary-area table (`Read`, `Sound`, `Fixed` and `Seeds`) and a closing total line. A seed
-   counts once for each distinct primary area named in its `files` field (including areas with zero
-   read files) and once in the closing total. The table has no rows for cover areas. Starts no
-   assistant, runs no dependency-cruiser graph pass and writes or commits nothing.
+6. `file-audit print` lists every stored seed once (sorted by tier, rarity and name, showing its
+   tier, rarity, harm when non-ordinary, state — `not tried`, `tried with no chain kept` or
+   `fixed by a kept build` — name, scope and every file in `files`), followed by a per-primary-area
+   table (`Read`, `Sound`, `Fixed` and `Seeds`), a closing total naming open seeds beside seeds
+   fixed by a kept build, each stored try's report under `## Tries` and one comparison table per
+   coder over all tries under `## Per coder` (builds started and finished, chains kept, rounds per
+   chain, kept findings per tier, parts fixed of parts found after the build and at the end,
+   product choices, test cases by kind and average minutes per build and per chain, with no rank or
+   recommendation). A seed counts once for each distinct primary area named in its `files` field
+   (including areas with zero read files) and once in the closing total. The table has no rows for
+   cover areas. Starts no assistant, runs no dependency-cruiser graph pass and writes or commits
+   nothing.
 
 Each form's first word is a subcommand of `file-audit`. Commander refuses any other first word as
-an unknown command. `-v` follows `run`, `print` takes no `-v`, and `--area <area>` applies only to
-`run next` and `print next` (it is refused with a named `<source>` or bare `print`). `file-audit`
-alone or `file-audit -h` prints all four forms with the due rules, records and caveats;
-`file-audit run -h` and `file-audit print -h` print only their own forms and point to
-`file-audit -h`.
+an unknown command. `-v` follows `run` and `build`, `keep` and `print` take no `-v`, and
+`--area <area>` applies only to `run next` and `print next` (it is refused with a named `<source>`
+or bare `print`). `file-audit` alone or `file-audit -h` prints all six forms with the due rules,
+records and caveats; `file-audit run -h`, `file-audit build -h`, `file-audit keep -h` and
+`file-audit print -h` print only their own forms and point to `file-audit -h`.
 
 `file-audit-due.ts` builds the due list from the architecture check's source inventory
 (`readSourceInventory`), area reader (`loadAreaModel`, `compileAreaModel` and
@@ -556,8 +592,11 @@ including type-only imports), with line counts from `split-source.ts`:
 
 `file-audit-output.ts` owns the `file-audit run` stage, calling `runFileAuditChain` in
 `file-audit-chain.ts` and reusing `command.ts`'s `RoundOutput`, ruling wait and evidence commit.
-Every stopped file round prints `Rerun: pnpm audit-round file-audit run <source>` (keeping `-v`
-when typed).
+Every stopped file round prints `Rerun: pnpm audit-round file-audit run <source>` (keeping `-v` when
+typed). `seed-try-output.ts` owns the `file-audit build` and `file-audit keep` stages, calling
+`runSeedTry` (`seed-try.ts`), `runSeedTryChain` (`seed-try-chain.ts`) and `keepSeedTry`
+(`seed-try-keep.ts`). Every stopped seed try prints
+`Rerun: pnpm audit-round file-audit build <seed>`.
 
 ## plan
 
@@ -569,8 +608,8 @@ omitted stem.
 
 `replay` reads every active and archived plan's retained round data and every commit series' data
 file. A commit series lives in the round folder or its own folder under `commits/`, so its answers
-count once. Loose recovered files directly in `commits/` stay out. Replay starts no assistant and
-writes nothing.
+count once. Loose recovered files directly in `commits/` and seed-try chains under
+`file-audits/tries/` stay out. Replay starts no assistant and writes nothing.
 
 - It applies the automatic-series decision function of `judge.ts` to each stored answer.
   `replay.ts` reads each answer stored without an auditor list as the assistant-keyed rules that

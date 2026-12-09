@@ -111,6 +111,12 @@ commit series. The series runner reads the commit data file before reruns, after
 archived series, and the runner reads it after automatic rounds.
 [Commit targets](targets-and-files.md#commit-targets) says how each later round's commit set grows.
 
+A commit series started by a seed try (`seed-try-chain.ts`) runs the same automatic series inside
+that build's sibling worktree copy, taking `fileAudit.auditors` and `fileAudit.vetters`,
+`implementationAudit.ruler` and the chain's own coder as fixer. Its round files and round data
+stay in `plan-evidence/file-audits/tries/<seed>/` from the start and never move through `active/`
+or `commits/`.
+
 ### File chains
 
 `file-audit-chain.ts` runs one file target's automatic chain of rounds using `fileAudit.auditors`,

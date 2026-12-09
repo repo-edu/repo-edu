@@ -58,9 +58,11 @@ the moves after a close or completed commit series.
 ## Phase routing
 
 Planning sessions work in the plan checkout. Implementation, commit and file sessions work in Repo
-Edu. Claude and Gemini receive the peer and evidence checkouts as additional directories. Gemini
-receives one `--add-dir` per checkout. Recovery commands restore the working directory. For workflow
-headers and the files `requests.ts` supplies whole, see
+Edu. A seed try's build and commit-series sessions work in each coder's sibling worktree copy of
+Repo Edu (`repo-edu-try-<seed>-<n>`), resolved through `executionContext`. Claude and Gemini
+receive the peer and evidence checkouts as additional directories (and the report session also
+receives every worktree copy). Gemini receives one `--add-dir` per directory. Recovery commands
+restore the working directory. For workflow headers and the files `requests.ts` supplies whole, see
 [Arguments and prompts](references/sessions.md#arguments-and-prompts).
 
 `round-paths.ts` supplies the following arguments in order. File paths are absolute except for
@@ -75,7 +77,8 @@ the source paths specified relative to Repo Edu.
 | Rebuttal | Audit report, all vet reports in panel order, rebuttal report output. Each answer names the finding number and vetter tag |
 | Rule | Audit report, all vet reports in panel order, rebuttal report, ruler report output, findings object. Each C or D contest or split carries its audit tier. The input supplies the panel separately |
 | Fix | Audit report, all vet reports, rebuttal report if present, ruler report if present, then the applicable deferral, contest and choice objects described below |
-| Implement | Plan, one-based step number, remaining hosting repo shares, resolved model release, launched effort |
+| Implement | Plan, one-based step number, remaining hosting repo shares, resolved model release, launched effort (for a seed build under `seed-build.md`: seed name, resolved model release, launched effort; prompt supplies the seed brief) |
+| Try report | Seed name, start commit, array of per-build objects (`build`, `copyPath`, `buildCommit`, `fixCommits`, `endCommit`, `keptFindings`); prompt supplies the seed brief and `tools/audit-round/references/seed-try-report.md` |
 | Watch | No path arguments. The prompt supplies the evidence and the runner owns [both writes](references/watch.md#watch) |
 | Close | Plan, capability tag, model record, object with open deferrals and any plan-blocked splits for review, optional abort reason |
 

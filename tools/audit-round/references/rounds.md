@@ -121,6 +121,18 @@ files supplied whole in the prompt. It leaves out the call that returns the
 result because that call repeats the names. It asks the same session once to open any
 missing sources and obtain a new result. A second miss fails the phase.
 
+### Seed-try report
+
+After every chain of a seed try finishes, the runner runs one fresh read-only `try-report` session
+on `fileAudit.auditors[0]` under `tools/audit-round/references/seed-try-report.md`.
+`seedTryReportSchema` validates the six fixed parts across every build in the try (seed's steps, one
+shared list of fault parts with states after the build and at the chain's end, origin of every kept
+tier A or B finding, product choices, out-of-scope changes and added or changed test cases
+classified into the five fixed kinds plus untested fixed parts). The runner merges those results
+with its own phase counts, writes `report.md` beside `try.json` in
+`plan-evidence/file-audits/tries/<seed>/`, stores the results in `try.json` and prints the report
+without ranking or recommending.
+
 ## Winners and rulings
 
 One winner rule holds in every round and both work classes, under the round review protocol's

@@ -85,8 +85,10 @@ The [glossary](/repo-edu/tooling/glossary/) defines every word of the rounds and
 | I want to use a saved design | [`pnpm audit-round split apply (<file> \| next) <number>`](/repo-edu/tooling/split/) | Applies the file's saved design with that number. A no-split design gives its saved reason. |
 | I want to audit standing source files for serious faults | [`pnpm audit-round file-audit run next [n] [--area <area>]`](/repo-edu/tooling/file-audit/) | Runs file-audit chains across areas (or one primary or cover area), fixes findings that need no plan and stores redesigns as seeds. |
 | I want to audit or re-audit one standing source file | [`pnpm audit-round file-audit run <file>`](/repo-edu/tooling/file-audit/) | Runs a chain on the named file and replaces any earlier record; continues a stopped chain. |
+| I want coders to try fixing a stored seed side by side before opening a plan | [`pnpm audit-round file-audit build <seed>`](/repo-edu/tooling/file-audit/#trying-seeds-before-opening-a-plan) | Builds and runs one commit-series chain per coder in `fileAudit.coders` in separate copies of Repo Edu, prints one try report and lands nothing in the main checkout. |
+| I want to land one coder's finished seed-try chain in Repo Edu | [`pnpm audit-round file-audit keep <seed> <coder>`](/repo-edu/tooling/file-audit/#keeping-one-chain) | Applies that chain's build and fix commits to Repo Edu `HEAD` in order keeping their messages, records the kept commits and removes the try's copies. |
 | I want to see which files a file audit would take next | [`pnpm audit-round file-audit print next [n] [--area <area>]`](/repo-edu/tooling/file-audit/) | Lists up to `n` due files with their area, role and line count; starts no session and writes nothing. |
-| I want to see stored redesign seeds and counts per area | [`pnpm audit-round file-audit print`](/repo-edu/tooling/file-audit/) | Lists every seed once with counts per primary area and a closing total; starts no session and writes nothing. |
+| I want to see stored redesign seeds, try reports and per-coder tables | [`pnpm audit-round file-audit print`](/repo-edu/tooling/file-audit/#reading-seeds-and-counts) | Lists every seed with its state, counts per primary area, open and fixed seed totals, each try's report and one comparison table per coder; starts no session and writes nothing. |
 
 ### Chat helpers
 

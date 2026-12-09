@@ -139,6 +139,7 @@ import { claimRound } from "./run-files.js"
 import {
   type SeedTryStageDependencies,
   seedTryBuildStage,
+  seedTryKeepStage,
 } from "./seed-try-output.js"
 import {
   type Assistant,
@@ -863,6 +864,13 @@ export async function runCommand(
       },
     })
     if (invocation.kind === "file-audit") {
+      if (invocation.mode === "keep") {
+        code = await seedTryKeepStage(context, invocation, runtime, {
+          terminal: options.terminal,
+          emergency: options.emergency,
+        })
+        return code
+      }
       const settings = options.settings ?? (await readSettings())
       if (invocation.mode === "build") {
         code = await seedTryBuildStage(context, invocation, runtime, {

@@ -225,6 +225,20 @@ if (scenario.phases !== undefined) {
 // series label opens the subject in place of any form it opened with. A
 // commit without the round's stamps stands for hand-run work.
 for (const commit of scenario.commits ?? []) {
+  const commitCwd = commit.cwd ?? process.cwd()
+  if (commit.files !== undefined) {
+    const filePaths = Object.keys(commit.files)
+    for (const filePath of filePaths) {
+      const fullPath = join(commitCwd, filePath)
+      await mkdir(dirname(fullPath), { recursive: true })
+      await writeFile(fullPath, String(commit.files[filePath]))
+    }
+    if (filePaths.length > 0) {
+      await promisify(execFile)("git", ["add", "--", ...filePaths], {
+        cwd: commitCwd,
+      })
+    }
+  }
   const stamped = commit.roundStamp !== false
   const phaseStamp = process.env.COMMIT_PHASES?.trim()
   const series = process.env.COMMIT_SERIES || undefined

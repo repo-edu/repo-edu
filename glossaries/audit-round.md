@@ -306,7 +306,7 @@ The runner writes the four round reports from phase results.
 - **Try record**: the checked per-seed record in the evidence repo under the
   file audit's tries folder holding the seed as given, the start commit, each
   coder's build and try-chain state, series label, landed commits, runner phase
-  counts and the report session's results.
+  counts, the report session's results and the kept commits once a chain is kept.
 - **Report session**: the fresh read-only session on the file audit's auditor
   started by the runner after every chain of a try ends, reading every copy
   against the seed and start commit to report six fixed parts (seed steps, one

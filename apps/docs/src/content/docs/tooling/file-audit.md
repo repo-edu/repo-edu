@@ -1,29 +1,35 @@
 ---
 title: pnpm audit-round file-audit
-description: Audit standing source files for serious faults, fix small ones and collect redesign seeds
+description: Audit standing source files for serious faults, collect redesign seeds and run side-by-side seed tries
 ---
 
-Run a file audit from either checkout. Name one source file relative to the Repo Edu root, or use
-`next` to walk unread files across areas.
+Run a file audit from either checkout. Name one source file relative to the Repo Edu root, use
+`next` to walk unread files across areas, or run a side-by-side try on a stored seed before
+opening a plan.
 
 | Command | What it does |
 | --- | --- |
 | `pnpm audit-round file-audit run <source>` | Run a chain of rounds on the named source file, also when it has a record. The new record replaces the old one. |
 | `pnpm audit-round file-audit run next [n]` | Run a chain on up to `n` unread due source files one after another (default 1), walking primary areas in turn. |
 | `pnpm audit-round file-audit run next [n] --area <area>` | Run a chain on up to `n` unread due source files of one primary area or cover area. |
+| `pnpm audit-round file-audit build <seed>` | Start or continue a try on the named seed: one build and commit-series chain per coder in `fileAudit.coders`, side by side in separate copies of Repo Edu, followed by one try report. Lands nothing in the main checkout. |
+| `pnpm audit-round file-audit keep <seed> <coder>` | Apply the chosen coder's build and fix commits to Repo Edu's `HEAD` in order, keeping their messages, record the kept commits and remove the try's copies. Starts no session and runs no checks. |
 | `pnpm audit-round file-audit print next [n] [--area <area>]` | List the files `run next` would take, with their primary area, role and line count. Starts no session and writes nothing. |
-| `pnpm audit-round file-audit print` | List every stored seed and count files read, sound files, findings fixed and seeds, in total and per primary area. Starts no session and writes nothing. |
+| `pnpm audit-round file-audit print` | List every stored seed with its state, counts per primary area, open and fixed seed totals, each try's report and one comparison table per coder over all tries. Starts no session and writes nothing. |
 
-Add `-v` after `run` to see assistant tool calls, as in `file-audit run -v next 5`. `file-audit`
-alone or `file-audit -h` lists all four forms with the due rules, records and caveats.
-`file-audit run -h` and `file-audit print -h` show only their own forms. A source belongs to a
-package under `apps/`, `packages/` or `tools/` and must be committed at `HEAD`.
+Add `-v` after `run` or `build` to see assistant tool calls, as in `file-audit run -v next 5` or
+`file-audit build -v create-result`. `keep` and `print` take no `-v`. `file-audit` alone or
+`file-audit -h` lists all six forms with the due rules, records and caveats. `file-audit run -h`,
+`file-audit build -h`, `file-audit keep -h` and `file-audit print -h` show only their own forms. A
+source belongs to a package under `apps/`, `packages/` or `tools/` and must be committed at `HEAD`.
 
 ## How a file audit works
 
 Each file runs as an automatic chain of rounds using the `fileAudit` settings block in
 `tools/audit-round/settings.json` (by default one Opus auditor and one Opus vetter at xhigh
-effort). The first coder fixes accepted findings that need no plan.
+effort). The first coder of top-level `coders` fixes accepted findings that need no plan.
+`fileAudit.coders` (by default Gemini Neon and Claude Opus at xhigh effort) is separate and lists
+the coders that run side by side in a seed try.
 
 1. **Audit.** The auditor reads the file whole under
    `.agents/skills/audit/references/file-audit.md`, follows calls and state into other files as far
@@ -90,25 +96,94 @@ Run time 24:10 min, average 12:05 min per file.
 Run one `file-audit run next` call at a time. Two calls at once take the same due files and repeat
 each other's work.
 
+## Trying seeds before opening a plan
+
+A stored seed holds a fault, a name, a scope and its files, with no design. Before opening a plan
+for a seed, you can run `pnpm audit-round file-audit build <seed>` to compare coders on it from the
+same commit and inspect the result.
+
+1. **Copies and builds.** The runner takes Repo Edu's current `HEAD` as the start commit and
+   creates one detached installed Git worktree copy beside `repo-edu` (`repo-edu-try-<seed>-<n>`)
+   for each entry in `fileAudit.coders` (repeated entries are allowed and produce separate chains).
+   All listed coders build in parallel under `.agents/skills/implement/references/seed-build.md`
+   with the seed brief in place of a plan step. Each build lands one off-plan `O1` commit in its
+   own copy, naming the seed in its commit body.
+2. **Parallel chains.** Once a build lands, the runner starts a normal automatic commit series on
+   that build commit inside the copy, running all chains side by side. Each chain uses the
+   unchanged audit, vet, rebuttal, ruler and fix workflows under `STOP-CONDITIONS.md`, taking its
+   auditor list and vetter list from `fileAudit`, its ruler from `implementationAudit.ruler` and
+   its fixer from that chain's own coder. While one build or chain waits for a ruling or stops,
+   sibling builds and chains keep running.
+3. **One try report.** When every chain has ended, the runner pairs its own phase counts (build
+   status, rounds, kept findings per tier, added source and test lines and build and chain time)
+   with one fresh read-only report session on `fileAudit.auditors[0]` under
+   `tools/audit-round/references/seed-try-report.md`. That session stays completely separate from
+   the builds and rounds and reports six fixed parts: the seed's steps, one shared list of parts of
+   the fault (after the build and at the end), whether each kept tier A or B finding was left open
+   or introduced, product choices beyond the seed, places beyond the seed's scope and added or
+   changed test cases classified into five kinds (`Behaviour`, `Guard`, `Literal`,
+   `Fixture update`, `Weak`) plus untested fixed parts. The runner writes `report.md` beside
+   `try.json`, prints the report and recommends nothing.
+4. **Continue or start fresh.** Rerunning `pnpm audit-round file-audit build <seed>` after a stop
+   continues only unfinished builds, chains or the report session. Running it after a try finished
+   or had a chain kept removes the earlier try's copies, clears its try folder and starts a fresh
+   try from Repo Edu's current `HEAD` (so each seed counts once in the figures).
+
+### Keeping one chain
+
+Nothing of a try lands in Repo Edu until you choose a chain with:
+
+```bash
+pnpm audit-round file-audit keep <seed> <coder>
+```
+
+`<coder>` selects one finished chain by assistant name (`gemini`, `claude`, `codex`), capability
+tag (`gbx`, `abx` or a partial tag), configured model, resolved release, full coder label or
+1-based build number (use the build number when `fileAudit.coders` lists a coder twice).
+
+- The runner applies the chain's build commit and each fix commit to Repo Edu's `HEAD` in order
+  with `git cherry-pick`, keeping their exact messages.
+- If Git refuses any commit (because Repo Edu moved on and conflicts or because a touched file has
+  uncommitted changes), nothing lands, staged and unstaged local changes stay intact, Git's
+  message prints and the try's copies and record stay as they were.
+- Once the commits land, the runner records the new main-checkout commit IDs in `try.json` and
+  removes every worktree copy of the try.
+- `keep` starts no assistant, runs no check of its own and starts no extra audit. If you keep no
+  chain, the seed stays open for a plan or a later try.
+
 ## Reading seeds and counts
 
-`pnpm audit-round file-audit print` reads `../plan-evidence/file-audits/records.json` without
-starting assistants or running the import graph. It prints:
+`pnpm audit-round file-audit print` reads `../plan-evidence/file-audits/records.json` and all
+stored `../plan-evidence/file-audits/tries/*/try.json` records without starting assistants or
+running the import graph. It prints:
 
 1. **Seeds:** every stored seed once, sorted by tier and rarity, with its name, tier, rarity (and
-   harm when non-ordinary), scope and every file it names, so you can pass over rare ones and open
-   a plan from seeds that share an owner.
+   harm when non-ordinary), state (`not tried`, `tried with no chain kept` or
+   `fixed by a kept build`), scope and every file it names, so you can pass over rare ones, try a
+   seed or open a plan from seeds that share an owner.
 2. **Per primary area:** counts of files read, sound files, findings fixed and seeds per primary
    area so you can see where to zoom in with `--area`. A seed counts once for every distinct primary
-   area its files name, even if that area has zero read files yet. Cover areas have no rows here;
-   pick a cover area from the seeds when one concern spans several primary areas.
+   area its files name, even if that area has zero read files yet. Kept builds stay in the file's
+   record and area counts because the seed marks a place that needed a redesign. Cover areas have
+   no rows here; pick a cover area from the seeds when one concern spans several primary areas.
 3. **Total:** one closing line counting total files read, sound files, findings fixed and each seed
-   once.
+   once, split into open seeds and seeds fixed by a kept build.
+4. **Tries:** when tries exist, each stored try's report (or runner counts for an unfinished try),
+   sorted by seed name.
+5. **Per coder:** when tries exist, one comparison table over all tries with one row per coder
+   (builds started and finished, chains kept, rounds per chain, findings kept per tier, parts fixed
+   of parts found after the build and at the end, product choices, test cases by kind and average
+   minutes per build and per chain), with no rank or recommendation. Tries stay out of
+   `pnpm audit-round models`.
 
 ## Files and records
 
 Each source file's round files and `<file-label>-rounds.json` live directly in
 `../plan-evidence/file-audits/<source path>/`, never in `../plan-evidence/active/`. The shared
-record file `../plan-evidence/file-audits/records.json` sits beside the source folders. See
+record file `../plan-evidence/file-audits/records.json` sits beside the source folders. Each seed
+try's record (`try.json`), report (`report.md`), build transcripts and logs and each chain's
+`commit-` round files and round data live in `../plan-evidence/file-audits/tries/<seed>/`, never
+in `active/` or `commits/`. Worktree copies (`../repo-edu-try-<seed>-<n>`) stay beside Repo Edu
+until `keep` or a new try of the seed removes them. See
 [Find round outputs](/repo-edu/tooling/find-round-outputs/#file-audit-outputs) and
 [Recover a run](/repo-edu/tooling/recover-run/).

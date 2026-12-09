@@ -1,0 +1,544 @@
+import assert from "node:assert/strict"
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { type TestContext, test } from "node:test"
+import { execa } from "execa"
+import { ensureWorktreeCopy } from "../seed-try.js"
+import {
+  cherryPickChainCommits,
+  keepSeedTry,
+  resolveKeepChain,
+} from "../seed-try-keep.js"
+import {
+  readSeedTryRecord,
+  type SeedTryRecord,
+  seedTryCopyPath,
+  seedTryRecordSchema,
+  writeSeedTryRecord,
+} from "../seed-try-records.js"
+
+const fileA = "packages/application/src/a.ts"
+const fileB = "packages/application/src/b.ts"
+const fileUnrelated = "packages/application/src/unrelated.ts"
+const seedName = "create-result"
+
+async function git(cwd: string, args: readonly string[]): Promise<string> {
+  return (
+    await execa(
+      "git",
+      [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.test",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd },
+    )
+  ).stdout
+}
+
+async function keepFixture(t: TestContext) {
+  const root = await realpath(
+    await mkdtemp(join(tmpdir(), "audit-round-seed-keep-")),
+  )
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const repoEduRoot = join(root, "repo-edu")
+  const evidenceRoot = join(root, "plan-evidence")
+  await mkdir(join(repoEduRoot, "packages/application/src"), {
+    recursive: true,
+  })
+  await mkdir(join(evidenceRoot, "active"), { recursive: true })
+  await writeFile(join(repoEduRoot, fileA), "export const a = 0\n")
+  await writeFile(join(repoEduRoot, fileB), "export const b = 0\n")
+  await writeFile(join(repoEduRoot, fileUnrelated), "export const u = 0\n")
+
+  await git(repoEduRoot, ["init", "--quiet"])
+  await git(repoEduRoot, ["add", "--all"])
+  await git(repoEduRoot, [
+    "commit",
+    "-q",
+    "-m",
+    "gbx growth-none c1 chore(repo): init fixture",
+  ])
+  const startCommit = await git(repoEduRoot, ["rev-parse", "HEAD"])
+
+  const copy1Name = `repo-edu-try-${seedName}-1`
+  const copy2Name = `repo-edu-try-${seedName}-2`
+  const copy1Path = seedTryCopyPath(repoEduRoot, copy1Name)
+  const copy2Path = seedTryCopyPath(repoEduRoot, copy2Name)
+
+  await ensureWorktreeCopy(
+    repoEduRoot,
+    copy1Path,
+    startCommit,
+    "create",
+    async () => {},
+  )
+  await ensureWorktreeCopy(
+    repoEduRoot,
+    copy2Path,
+    startCommit,
+    "create",
+    async () => {},
+  )
+
+  // Chain 1 (gemini): build commit changes fileA, fix commit changes fileB.
+  const build1Message = [
+    "gbx growth-none !B1 redesign(pkg-application): fix create result in build 1",
+    "",
+    "gemini-4-neon xhigh",
+    "",
+    "- [B] [area:pkg-application] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Create result: report partial failures.",
+    "- Burden: adds error aggregation.",
+    "",
+    "Seed (as given):",
+    `Name: ${seedName}`,
+  ].join("\n")
+  await writeFile(join(copy1Path, fileA), "export const a = 1\n")
+  await git(copy1Path, ["add", fileA])
+  await git(copy1Path, ["commit", "-q", "-m", build1Message])
+  const build1Sha = await git(copy1Path, ["rev-parse", "HEAD"])
+  const series1Label = `commit-${build1Sha.slice(0, 6)}`
+
+  const fix1Message = [
+    `${series1Label}/commit-audit abx growth-none b1 fix(pkg-application): name refused repository`,
+    "",
+    "audit, vet: claude-opus-5-5 xhigh",
+    "fix: gemini-4-neon xhigh",
+    "Audit and vet took 3 min.",
+    "",
+    "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Missing repo name: include repository.",
+    "- Burden: unchanged.",
+  ].join("\n")
+  await writeFile(join(copy1Path, fileB), "export const b = 1\n")
+  await git(copy1Path, ["add", fileB])
+  await git(copy1Path, ["commit", "-q", "-m", fix1Message])
+  const fix1Sha = await git(copy1Path, ["rev-parse", "HEAD"])
+
+  // Chain 2 (claude): single build commit touching fileA.
+  await writeFile(join(copy2Path, fileA), "export const a = 2\n")
+  await git(copy2Path, ["add", fileA])
+  await git(copy2Path, [
+    "commit",
+    "-q",
+    "-m",
+    "abx growth-none !B1 redesign(pkg-application): fix create result in build 2",
+  ])
+  const build2Sha = await git(copy2Path, ["rev-parse", "HEAD"])
+  const series2Label = `commit-${build2Sha.slice(0, 6)}`
+
+  const record: SeedTryRecord = {
+    started: "2026-12-09T10:00:00.000Z",
+    status: "finished",
+    startCommit,
+    seed: {
+      source: fileA,
+      name: seedName,
+      scope: "what Create returns and what the groups tab shows for it",
+      files: [fileA, fileB],
+      tier: "B",
+      rarity: "rare",
+      harm: "high",
+      brief: `Name: ${seedName}`,
+    },
+    chains: [
+      {
+        index: 1,
+        coder: { assistant: "gemini", model: "gemini-4-neon", effort: "xhigh" },
+        release: "gemini-4-neon",
+        tag: "gbx",
+        copy: copy1Name,
+        build: {
+          status: "built",
+          commit: build1Sha,
+          lines: { source: 1, test: 0 },
+          sessionId: "b1",
+          reason: null,
+          rulingFile: null,
+          milliseconds: 60_000,
+        },
+        series: {
+          status: "finished",
+          label: series1Label,
+          ending: "complete",
+          commits: [fix1Sha],
+          rounds: 2,
+          findingsByRound: [
+            { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
+            { round: 2, kept: { A: 0, B: 0, C: 0, D: 0 } },
+          ],
+          lines: { source: 2, test: 0 },
+          milliseconds: 120_000,
+          reason: "Rule 2: stop.",
+        },
+        report: {
+          seedSteps: { wrongResultGone: true, basis: "read", trace: "Fixed." },
+          seriousFindings: [],
+          productChoices: [],
+          beyondScope: [],
+          testCases: [],
+          untestedFixedParts: [],
+        },
+        keptCommits: null,
+      },
+      {
+        index: 2,
+        coder: { assistant: "claude", model: "opus", effort: "xhigh" },
+        release: "claude-opus-5-5",
+        tag: "abx",
+        copy: copy2Name,
+        build: {
+          status: "built",
+          commit: build2Sha,
+          lines: { source: 1, test: 0 },
+          sessionId: "b2",
+          reason: null,
+          rulingFile: null,
+          milliseconds: 90_000,
+        },
+        series: {
+          status: "finished",
+          label: series2Label,
+          ending: "complete",
+          commits: [],
+          rounds: 1,
+          findingsByRound: [{ round: 1, kept: { A: 0, B: 0, C: 0, D: 0 } }],
+          lines: { source: 1, test: 0 },
+          milliseconds: 30_000,
+          reason: "Rule 2: stop.",
+        },
+        report: {
+          seedSteps: { wrongResultGone: true, basis: "read", trace: "Fixed." },
+          seriousFindings: [],
+          productChoices: [],
+          beyondScope: [],
+          testCases: [],
+          untestedFixedParts: [],
+        },
+        keptCommits: null,
+      },
+    ],
+    report: {
+      file: "report.md",
+      assistant: "claude",
+      model: "claude-opus-5-5",
+      effort: "xhigh",
+      tag: "abx",
+      milliseconds: 10_000,
+      parts: [
+        {
+          description: "Partial failure reported",
+          states: [
+            {
+              build: 1,
+              afterBuild: "fixed",
+              atEnd: "fixed",
+              basis: "read",
+              note: "",
+            },
+            {
+              build: 2,
+              afterBuild: "fixed",
+              atEnd: "fixed",
+              basis: "read",
+              note: "",
+            },
+          ],
+        },
+      ],
+    },
+  }
+  await writeSeedTryRecord(evidenceRoot, seedName, record)
+
+  return {
+    root,
+    repoEduRoot,
+    evidenceRoot,
+    startCommit,
+    copy1Path,
+    copy2Path,
+    build1Message,
+    fix1Message,
+    build1Sha,
+    fix1Sha,
+    build2Sha,
+    record,
+  }
+}
+
+test("resolveKeepChain matches assistant, tags, model, release, full label and build number, refusing ambiguity", async (t) => {
+  const f = await keepFixture(t)
+  assert.equal(resolveKeepChain(f.record, "gemini").index, 1)
+  assert.equal(resolveKeepChain(f.record, "gbx").index, 1)
+  assert.equal(resolveKeepChain(f.record, "g").index, 1)
+  assert.equal(resolveKeepChain(f.record, "gb").index, 1)
+  assert.equal(resolveKeepChain(f.record, "gemini-4-neon").index, 1)
+  assert.equal(
+    resolveKeepChain(f.record, "gemini gemini-4-neon xhigh").index,
+    1,
+  )
+  assert.equal(resolveKeepChain(f.record, "1").index, 1)
+
+  assert.equal(resolveKeepChain(f.record, "claude").index, 2)
+  assert.equal(resolveKeepChain(f.record, "abx").index, 2)
+  assert.equal(resolveKeepChain(f.record, "opus").index, 2)
+  assert.equal(resolveKeepChain(f.record, "claude-opus-5-5").index, 2)
+  assert.equal(resolveKeepChain(f.record, "2").index, 2)
+
+  assert.throws(
+    () => resolveKeepChain(f.record, "codex"),
+    /No chain matching "codex"/,
+  )
+  assert.throws(() => resolveKeepChain(f.record, "3"), /No build 3/)
+
+  // Duplicate coder entries require build number disambiguation.
+  const duplicate: SeedTryRecord = {
+    ...f.record,
+    chains: [
+      f.record.chains[0],
+      {
+        ...f.record.chains[1],
+        coder: f.record.chains[0].coder,
+        release: f.record.chains[0].release,
+        tag: f.record.chains[0].tag,
+      },
+    ],
+  }
+  assert.throws(
+    () => resolveKeepChain(duplicate, "gemini"),
+    /matches 2 chains.*build number/,
+  )
+  assert.equal(resolveKeepChain(duplicate, "1").index, 1)
+  assert.equal(resolveKeepChain(duplicate, "2").index, 2)
+})
+
+test("keepSeedTry cherry-picks build and fix commits in order keeping messages, records keptCommits, preserves unrelated edits and removes all copies", async (t) => {
+  const f = await keepFixture(t)
+  // Unrelated unstaged local edit stays intact when kept commits apply cleanly.
+  await writeFile(join(f.repoEduRoot, fileUnrelated), "export const u = 99\n")
+
+  const outcome = await keepSeedTry({
+    context: { repoEduRoot: f.repoEduRoot, evidenceRoot: f.evidenceRoot },
+    seedName,
+    coder: "gemini",
+  })
+  assert.equal(outcome.status, "kept")
+  if (outcome.status !== "kept") return
+  assert.equal(outcome.chain.index, 1)
+  assert.equal(outcome.commits.length, 2)
+  assert.equal(outcome.removedCopies, 2)
+
+  // Both commits landed in order with their exact messages preserved.
+  const landedShas = (
+    await git(f.repoEduRoot, [
+      "rev-list",
+      "--reverse",
+      `${f.startCommit}..HEAD`,
+    ])
+  ).split("\n")
+  assert.deepEqual(
+    landedShas,
+    outcome.commits.map((commit) => commit.sha),
+  )
+  assert.equal(
+    (
+      await git(f.repoEduRoot, ["show", "-s", "--format=%B", landedShas[0]])
+    ).trim(),
+    f.build1Message,
+  )
+  assert.equal(
+    (
+      await git(f.repoEduRoot, ["show", "-s", "--format=%B", landedShas[1]])
+    ).trim(),
+    f.fix1Message,
+  )
+  assert.equal(
+    await readFile(join(f.repoEduRoot, fileA), "utf8"),
+    "export const a = 1\n",
+  )
+  assert.equal(
+    await readFile(join(f.repoEduRoot, fileB), "utf8"),
+    "export const b = 1\n",
+  )
+  assert.equal(
+    await readFile(join(f.repoEduRoot, fileUnrelated), "utf8"),
+    "export const u = 99\n",
+  )
+
+  // try.json records the landed main-checkout SHAs on chain 1 only, and all copies are gone.
+  const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.deepEqual(stored?.chains[0].keptCommits, landedShas)
+  assert.equal(stored?.chains[1].keptCommits, null)
+  await assert.rejects(stat(f.copy1Path), { code: "ENOENT" })
+  await assert.rejects(stat(f.copy2Path), { code: "ENOENT" })
+
+  // A second keep on the same try is refused.
+  await assert.rejects(
+    keepSeedTry({
+      context: { repoEduRoot: f.repoEduRoot, evidenceRoot: f.evidenceRoot },
+      seedName,
+      coder: "claude",
+    }),
+    /already kept chain 1/,
+  )
+})
+
+test("keepSeedTry rolls back completely when commits conflict after HEAD moved on", async (t) => {
+  const f = await keepFixture(t)
+  // Advance main HEAD on fileB so commit 1 (fileA) applies cleanly and commit 2 (fileB) conflicts!
+  await writeFile(join(f.repoEduRoot, fileB), "export const b = 999\n")
+  await git(f.repoEduRoot, ["add", fileB])
+  await git(f.repoEduRoot, [
+    "commit",
+    "-q",
+    "-m",
+    "gbx growth-none c1 fix(pkg-application): conflicting edit on main",
+  ])
+  const movedHead = await git(f.repoEduRoot, ["rev-parse", "HEAD"])
+
+  const outcome = await keepSeedTry({
+    context: { repoEduRoot: f.repoEduRoot, evidenceRoot: f.evidenceRoot },
+    seedName,
+    coder: "gemini",
+  })
+  assert.equal(outcome.status, "failed")
+  if (outcome.status !== "failed") return
+  assert.match(outcome.gitMessage, /could not apply/i)
+
+  // Nothing landed: HEAD is back at movedHead, fileA is reverted, no sequencer remains, copies stay.
+  assert.equal(await git(f.repoEduRoot, ["rev-parse", "HEAD"]), movedHead)
+  assert.equal(
+    await readFile(join(f.repoEduRoot, fileA), "utf8"),
+    "export const a = 0\n",
+  )
+  assert.equal(
+    await readFile(join(f.repoEduRoot, fileB), "utf8"),
+    "export const b = 999\n",
+  )
+  await assert.rejects(stat(join(f.repoEduRoot, ".git/CHERRY_PICK_HEAD")), {
+    code: "ENOENT",
+  })
+  await assert.rejects(stat(join(f.repoEduRoot, ".git/sequencer")), {
+    code: "ENOENT",
+  })
+  assert.ok((await stat(f.copy1Path)).isDirectory())
+  assert.ok((await stat(f.copy2Path)).isDirectory())
+  const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(stored?.chains[0].keptCommits, null)
+})
+
+test("keepSeedTry lands nothing and preserves both unstaged and staged local edits on touched files", async (t) => {
+  const f = await keepFixture(t)
+
+  // Case 1: unstaged modification to fileB (touched by the SECOND commit of chain 1!).
+  await writeFile(
+    join(f.repoEduRoot, fileB),
+    "export const b = 'local-dirty'\n",
+  )
+  const unstaged = await keepSeedTry({
+    context: { repoEduRoot: f.repoEduRoot, evidenceRoot: f.evidenceRoot },
+    seedName,
+    coder: "gemini",
+  })
+  assert.equal(unstaged.status, "failed")
+  if (unstaged.status !== "failed") return
+  assert.match(unstaged.gitMessage, /local changes.*overwritten/i)
+  assert.equal(await git(f.repoEduRoot, ["rev-parse", "HEAD"]), f.startCommit)
+  assert.equal(
+    await readFile(join(f.repoEduRoot, fileA), "utf8"),
+    "export const a = 0\n",
+  )
+  assert.equal(
+    await readFile(join(f.repoEduRoot, fileB), "utf8"),
+    "export const b = 'local-dirty'\n",
+  )
+  await assert.rejects(stat(join(f.repoEduRoot, ".git/sequencer")), {
+    code: "ENOENT",
+  })
+
+  // Case 2: staged modification to fileB (must NOT be wiped by cherry-pick --abort!).
+  await git(f.repoEduRoot, ["add", fileB])
+  const staged = await keepSeedTry({
+    context: { repoEduRoot: f.repoEduRoot, evidenceRoot: f.evidenceRoot },
+    seedName,
+    coder: "gemini",
+  })
+  assert.equal(staged.status, "failed")
+  if (staged.status !== "failed") return
+  assert.match(staged.gitMessage, /local changes.*overwritten/i)
+  assert.equal(await git(f.repoEduRoot, ["rev-parse", "HEAD"]), f.startCommit)
+  assert.equal(
+    await readFile(join(f.repoEduRoot, fileB), "utf8"),
+    "export const b = 'local-dirty'\n",
+  )
+  assert.equal(
+    await git(f.repoEduRoot, ["diff", "--cached", "--name-only"]),
+    fileB,
+  )
+  await assert.rejects(stat(join(f.repoEduRoot, ".git/sequencer")), {
+    code: "ENOENT",
+  })
+  assert.ok((await stat(f.copy1Path)).isDirectory())
+})
+
+test("seedTryRecordSchema rejects multiple kept chains or mismatched kept commit counts, and cherryPickChainCommits leaves pre-existing cherry-picks untouched", async (t) => {
+  const f = await keepFixture(t)
+  const sha = "a".repeat(40)
+  const sha2 = "b".repeat(40)
+
+  // Two chains with keptCommits is invalid.
+  assert.throws(
+    () =>
+      seedTryRecordSchema.parse({
+        ...f.record,
+        chains: [
+          { ...f.record.chains[0], keptCommits: [sha, sha2] },
+          { ...f.record.chains[1], keptCommits: [sha] },
+        ],
+      }),
+    /At most one chain/,
+  )
+
+  // Mismatched commit count (chain 1 has build + 1 fix = 2 commits).
+  assert.throws(
+    () =>
+      seedTryRecordSchema.parse({
+        ...f.record,
+        chains: [{ ...f.record.chains[0], keptCommits: [sha] }],
+      }),
+    /Kept commit count \(1\) must match.*\(2\)/,
+  )
+
+  // Pre-existing cherry-pick state is NOT aborted by cherryPickChainCommits.
+  await writeFile(join(f.repoEduRoot, fileA), "export const a = 777\n")
+  await git(f.repoEduRoot, ["add", fileA])
+  await git(f.repoEduRoot, [
+    "commit",
+    "-q",
+    "-m",
+    "gbx growth-none c1 fix(pkg-application): conflict for pre-existing cherry-pick",
+  ])
+  await execa("git", ["cherry-pick", f.build2Sha], {
+    cwd: f.repoEduRoot,
+    reject: false,
+  })
+  assert.ok((await stat(join(f.repoEduRoot, ".git/CHERRY_PICK_HEAD"))).isFile())
+  const blocked = await cherryPickChainCommits(f.repoEduRoot, [f.build1Sha])
+  assert.equal(blocked.ok, false)
+  // Pre-existing CHERRY_PICK_HEAD was preserved rather than aborted.
+  assert.ok((await stat(join(f.repoEduRoot, ".git/CHERRY_PICK_HEAD"))).isFile())
+})

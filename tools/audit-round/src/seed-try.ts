@@ -8,6 +8,7 @@ import type { PhaseResult, SeedBuildInput } from "./phase.js"
 import { implementationPhase } from "./phase-runs.js"
 import type { CommitRoundData } from "./round-data.js"
 import {
+  isContinuingSeedTry,
   type SeedTryChain,
   type SeedTryLineCounts,
   type SeedTryRecord,
@@ -320,6 +321,7 @@ function cloneChain(chain: SeedTryChain): SeedTryChain {
       })),
       lines: chain.series.lines === null ? null : { ...chain.series.lines },
     },
+    keptCommits: chain.keptCommits === null ? null : [...chain.keptCommits],
   }
 }
 
@@ -345,7 +347,7 @@ export async function runSeedTry(
   const { context, seedName, settings, releases, now, signal } = input
   const tryFolder = seedTryFolder(context.evidenceRoot, seedName)
   const existing = await dependencies.readTry(context.evidenceRoot, seedName)
-  const continuing = existing !== null && existing.status !== "finished"
+  const continuing = isContinuingSeedTry(existing)
 
   let seed: SeedTrySeed
   let startCommit: string
@@ -353,7 +355,7 @@ export async function runSeedTry(
   let chains: SeedTryChain[]
   let reportMeta: SeedTryReportMeta | null = null
 
-  if (continuing) {
+  if (existing !== null && continuing) {
     seed = existing.seed
     startCommit = existing.startCommit
     started = existing.started
@@ -414,6 +416,7 @@ export async function runSeedTry(
           reason: null,
         },
         report: null,
+        keptCommits: null,
       }
     })
   }

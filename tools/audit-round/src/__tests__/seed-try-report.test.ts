@@ -11,6 +11,8 @@ import {
   applySeedTryReport,
   chainAssistantMilliseconds,
   countDiffLines,
+  formatSeedTryCoderTable,
+  formatSeedTryPendingSummary,
   formatSeedTryReport,
   keptFindingsByRound,
   keptFindingsForReport,
@@ -605,6 +607,7 @@ test("applySeedTryReport and formatSeedTryReport join runner counts and report s
           reason: "Rule 2: stop.",
         },
         report: null,
+        keptCommits: null,
       },
       {
         index: 2,
@@ -636,6 +639,7 @@ test("applySeedTryReport and formatSeedTryReport join runner counts and report s
           reason: "Rule 2: stop.",
         },
         report: null,
+        keptCommits: null,
       },
     ],
     report: null,
@@ -795,6 +799,104 @@ test("applySeedTryReport and formatSeedTryReport join runner counts and report s
   assert.ok(
     markdown.includes(
       "Untested fixed parts: 2. A refused repository is named.",
+    ),
+  )
+
+  // Embedded try report shifts headings by headingOffset and shows kept metadata when kept.
+  const keptTry: SeedTryRecord = {
+    ...finished,
+    chains: [
+      { ...finished.chains[0], keptCommits: [sha2] },
+      finished.chains[1],
+    ],
+  }
+  const embedded = formatSeedTryReport(keptTry, { headingOffset: 2 })
+  assert.ok(embedded.includes("### Seed try report: create-result"), embedded)
+  assert.ok(embedded.includes("#### Builds"), embedded)
+  assert.ok(embedded.includes("##### Seed's steps"), embedded)
+  assert.ok(
+    embedded.includes(
+      `- Kept: chain 1 (gemini gemini-4-neon xhigh) — \`${sha2.slice(0, 6)}\``,
+    ),
+    embedded,
+  )
+  assert.ok(embedded.includes("| built (kept) |"), embedded)
+
+  // Pending summary handles a try without report results yet.
+  const pendingSummary = formatSeedTryPendingSummary(
+    { ...baseRecord, status: "stopped" },
+    { headingOffset: 2 },
+  )
+  assert.ok(
+    pendingSummary.includes("### Seed try: create-result (stopped)"),
+    pendingSummary,
+  )
+  assert.ok(
+    pendingSummary.includes("Report session has not finished yet."),
+    pendingSummary,
+  )
+
+  // Per-coder comparison table aggregates across tries with no recommendation.
+  const secondTry: SeedTryRecord = {
+    ...baseRecord,
+    status: "stopped",
+    seed: { ...baseRecord.seed, name: "prompt-check" },
+    chains: [
+      {
+        ...baseRecord.chains[0],
+        build: { ...baseRecord.chains[0].build, milliseconds: 278_000 },
+        series: {
+          ...baseRecord.chains[0].series,
+          rounds: 2,
+          findingsByRound: [
+            { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
+            { round: 2, kept: { A: 0, B: 0, C: 0, D: 0 } },
+          ],
+          milliseconds: 170_000,
+        },
+        report: null,
+        keptCommits: null,
+      },
+      {
+        ...baseRecord.chains[1],
+        build: {
+          status: "failed",
+          commit: null,
+          lines: null,
+          sessionId: "b2-fail",
+          reason: "Stream error",
+          rulingFile: null,
+          milliseconds: 60_000,
+        },
+        series: {
+          status: "pending",
+          label: null,
+          ending: null,
+          commits: [],
+          rounds: 0,
+          findingsByRound: [],
+          lines: null,
+          milliseconds: 0,
+          reason: null,
+        },
+        report: null,
+        keptCommits: null,
+      },
+    ],
+    report: null,
+  }
+  const coderTable = formatSeedTryCoderTable([keptTry, secondTry])
+  // Alphabetical order: claude before gemini.
+  const claudeRow =
+    "| claude claude-opus-5-5 xhigh | 2 | 1 | 0 | 2.0 | 0/1/1/0 | 1 (+1 partly)/2 -> 2/2 | 0 | 0/0/1/0/0 | 6.1 / 7.8 |"
+  const geminiRow =
+    "| gemini gemini-4-neon xhigh | 2 | 2 | 1 | 1.5 | 0/1/0/0 | 2/2 -> 2/2 | 1 | 1/1/0/0/0 | 10.0 / 3.0 |"
+  assert.ok(coderTable.includes(claudeRow), coderTable)
+  assert.ok(coderTable.includes(geminiRow), coderTable)
+  assert.ok(coderTable.indexOf(claudeRow) < coderTable.indexOf(geminiRow))
+  assert.ok(
+    coderTable.includes(
+      "Tests columns: Behaviour / Guard / Literal / Fixture update / Weak.",
     ),
   )
 })

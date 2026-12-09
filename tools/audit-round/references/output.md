@@ -29,6 +29,10 @@ A run description names the run, lists the phases it may run and locates its fil
 - A commit audit updates its label's machine-readable series data file.
 - A file audit updates its source's machine-readable round data file in
   `plan-evidence/file-audits/<source path>/`.
+- A seed try records each build's transcript and log (`build-<n>.md`/`.log`), each chain's
+  `commit-` round files and round data, `report.log`, `report.md` and `try.json` in
+  `plan-evidence/file-audits/tries/<seed>/`. Concurrent builds and chains multiplex their live
+  status lines through `seed-try-output.ts`.
 - A close and a split call record only their log.
 
 Startup messages go only to the terminal. The terminal and log show the run title before the
@@ -53,6 +57,8 @@ Each row names what set its model and effort:
 | `--auditor` or `--first` | The option named the field |
 | `--models` or `--model` | The split call's option named the field |
 | `audit-round auditors` | A listed auditor |
+| `audit-round file-audit auditors` | The file-audit auditor running a seed-try report session |
+| `audit-round file-audit coders` | A coder in `fileAudit.coders` building or fixing a seed try |
 | `audit-round <class> vetters` | A vetter (`planning`, `implementation` or `file-audit`) |
 | `audit-round <class> ruler` | The ruler |
 | `audit-round <class> watch` | The watch |

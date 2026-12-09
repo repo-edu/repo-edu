@@ -75,7 +75,7 @@ async function fileAuditCliFixture(
   return { f, command, phase }
 }
 
-test("file-audit help covers all five forms, due rules and caveats within 88 columns", async (t) => {
+test("file-audit help covers all six forms, due rules and caveats within 88 columns", async (t) => {
   const { f, command } = await fileAuditCliFixture(t, {})
   const helpFrom = async (args: readonly string[]) => {
     const before = f.visible.length
@@ -88,6 +88,7 @@ test("file-audit help covers all five forms, due rules and caveats within 88 col
     "file-audit run <source>",
     "file-audit run next [n] [--area <area>]",
     "file-audit build <seed>",
+    "file-audit keep <seed> <coder>",
     "file-audit print next [n] [--area <area>]",
     "file-audit print",
   ]) {
@@ -120,6 +121,16 @@ test("file-audit help covers all five forms, due rules and caveats within 88 col
   assert.match(buildHelp, /-v, --verbose/)
   assert.match(buildHelp, /Run audit-round file-audit -h/)
 
+  const keepHelp = await helpFrom(["keep", "--help"])
+  assert.ok(
+    keepHelp.startsWith(
+      "Usage: audit-round file-audit keep <seed> <coder>\n\n",
+    ),
+    keepHelp,
+  )
+  assert.doesNotMatch(keepHelp, /--verbose/)
+  assert.match(keepHelp, /Run audit-round file-audit -h/)
+
   const printHelp = await helpFrom(["print", "--help"])
   assert.ok(
     printHelp.startsWith(
@@ -131,7 +142,7 @@ test("file-audit help covers all five forms, due rules and caveats within 88 col
   assert.doesNotMatch(printHelp, /--verbose/)
   assert.match(printHelp, /Run audit-round file-audit -h/)
   assert.ok(
-    [overview, runHelp, buildHelp, printHelp]
+    [overview, runHelp, buildHelp, keepHelp, printHelp]
       .join("\n")
       .split("\n")
       .every((line) => line.length <= 88),
@@ -283,9 +294,12 @@ test("file-audit run refuses uncommitted file and runs named chain and re-read",
     printed.includes("**entry-state-owner** (`B`, `rare`, `high` harm)"),
     printed,
   )
+  assert.ok(printed.includes("- State: not tried"), printed)
   assert.ok(printed.includes("| `pkg-alpha` | 1 | 0 | 0 | 1 |"), printed)
   assert.ok(
-    printed.endsWith("Total: 1 file read, 0 sound, 0 findings fixed, 1 seed."),
+    printed.endsWith(
+      "Total: 1 file read, 0 sound, 0 findings fixed, 1 seed (1 open, 0 fixed by a kept build).",
+    ),
     printed,
   )
 })

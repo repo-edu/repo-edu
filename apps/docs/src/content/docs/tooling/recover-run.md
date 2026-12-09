@@ -34,6 +34,8 @@ options. Two targets are spelled out instead:
 3. A `file-audit run` names its source file as `pnpm audit-round file-audit run <source>` (even
    when started from `file-audit run next`). Rerunning `file-audit run next` also takes a stopped
    chain first and continues it.
+4. A stopped `file-audit build` names its seed as `pnpm audit-round file-audit build <seed>` and
+   continues only unfinished builds, chains or the report session without repeating finished work.
 
 The rerun continues the round when the runner saved the audit result and its report still exists.
 The round keeps its number and adds to its transcript and log. A report phase runs in a new session

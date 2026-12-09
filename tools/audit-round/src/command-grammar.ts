@@ -191,6 +191,7 @@ export type Invocation =
           readonly area?: string
         }
       | { readonly mode: "build"; readonly seed: string }
+      | { readonly mode: "keep"; readonly seed: string; readonly coder: string }
     ))
   | ({
       readonly kind: "split"
@@ -583,7 +584,7 @@ Notes:
   always make fresh designs, even when saved designs for the file exist.
   Use split apply with a saved design's number to carry out one of them.`
 
-type FileAuditFormName = "run" | "build" | "print"
+type FileAuditFormName = "run" | "build" | "keep" | "print"
 
 /**
  * The file-audit forms in help order. Each form's text appears in the
@@ -616,9 +617,18 @@ with a count of its results and the run time.`,
     name: "build",
     operands: "<seed>",
     text: `Start or continue a try of one stored seed: make one installed copy of
-Repo Edu per coder in fileAudit.coders from HEAD, run all builds side by
-side and check that each ends with one off-plan O1 commit. Land nothing
-in the main checkout.`,
+Repo Edu per coder in fileAudit.coders from HEAD, run all builds and
+commit-series chains side by side, then run one report session and print
+the report. Land nothing in the main checkout.`,
+  },
+  {
+    name: "keep",
+    operands: "<seed> <coder>",
+    text: `Apply the chosen coder's build and fix commits to Repo Edu's HEAD in
+order, keeping their messages, record the kept commits and remove the
+try's worktree copies. <coder> names a chain by assistant, tag, model,
+release or 1-based build number. When Git refuses any commit, nothing
+lands and local changes stay. Starts no session and runs no checks.`,
   },
   {
     name: "print",
@@ -630,9 +640,10 @@ report that none are due. Starts no session and writes nothing.`,
   {
     name: "print",
     operands: "",
-    text: `List every stored seed once with its tier, rarity, files, name and
-scope, followed by counts per primary area and a closing total of files
-read, sound files, findings fixed and seeds. Starts no session and
+    text: `List every stored seed once with its tier, rarity, state, files, name
+and scope, followed by counts per primary area, a closing total of files
+read, sound files, findings fixed and open/fixed seeds, each try's
+report and one table per coder over all tries. Starts no session and
 writes nothing.`,
   },
 ]
@@ -703,8 +714,11 @@ Records and saved files:
   and seed-only rounds land no commit. Auditors, vetters and seed-try
   coders come from fileAudit in tools/audit-round/settings.json.
 
-  Each seed try keeps its record and build files in
+  Each seed try keeps its record (try.json), report (report.md), build
+  logs and each chain's commit-series files in
   plan-evidence/file-audits/tries/<seed>/, never in active/ or commits/.
+  Worktree copies sit beside repo-edu until keep or a new try removes
+  them.
 
 Notes:
   Run one file-audit run next call at a time: two calls at once take the
@@ -723,6 +737,15 @@ function seedNameOperand(value: string): string {
       "Name the seed by its kebab-case label from file-audit print.",
     )
   return value
+}
+
+function coderOperand(value: string): string {
+  const trimmed = value.trim()
+  if (trimmed.length === 0)
+    throw new InvalidArgumentError(
+      "Name the chain's coder by assistant, tag, model, release or build number.",
+    )
+  return trimmed
 }
 
 function withAuditorOptions(command: Command): Command {
@@ -1339,7 +1362,7 @@ Examples (from either checkout):
   const fileAudit = command
     .command("file-audit")
     .description(
-      "Audit standing source files for serious faults, list due files or print seeds.",
+      "Audit standing source files, try or keep seeds, list due files or print reports.",
     )
     .usage(fileAuditUsage)
     .configureHelp({ ...command.configureHelp(), visibleCommands: () => [] })
@@ -1419,6 +1442,25 @@ Examples (from either checkout):
         mode: "build",
         seed,
         ...(flags.verbose ? { verbose: true } : {}),
+      }
+    })
+  fileAuditForm("keep")
+    .argument(
+      "<seed>",
+      "the stored seed name from file-audit print",
+      seedNameOperand,
+    )
+    .argument(
+      "<coder>",
+      "the chain's assistant, tag, model, release or 1-based build number",
+      coderOperand,
+    )
+    .action((seed: string, coder: string) => {
+      invocation = {
+        kind: "file-audit",
+        mode: "keep",
+        seed,
+        coder,
       }
     })
   fileAuditForm("print")

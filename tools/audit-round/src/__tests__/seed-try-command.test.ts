@@ -145,6 +145,27 @@ async function seedTryCliFixture(t: TestContext) {
   )
   // Track `.agents/` and `pnpm-workspace.yaml` in Git so detached worktrees pass `executionContext`.
   await mkdir(join(f.repoRoot, "packages/application/src"), { recursive: true })
+  await mkdir(join(f.repoRoot, "tools/architecture-check/src"), {
+    recursive: true,
+  })
+  await writeFile(
+    join(f.repoRoot, "tools/architecture-check/src/area-model.json"),
+    JSON.stringify(
+      {
+        schemaVersion: 1,
+        areas: [
+          {
+            id: "pkg-application",
+            name: "Application package",
+            kind: "partition",
+            members: [{ type: "pattern", path: "^packages/application/src/" }],
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+  )
   await writeFile(
     join(f.repoRoot, seedSource),
     "export const create = () => true\n",
@@ -918,4 +939,450 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
   assert.equal(vets.length, 1) // Round 1 vet reused on rerun.
   assert.equal(fixes.length, 2) // Round 1 failed fix + Round 1 continued fix.
   assert.equal(reports.length, 2) // Failed report in Run 2 + retried report in Run 3.
+})
+
+test("file-audit keep covers a kept multi-commit chain, dirty touched files, conflicting HEAD and file-audit print", async (t) => {
+  const { f, startCommit, runBuild } = await seedTryCliFixture(t)
+  const fixFile = "packages/application/src/create-errors.ts"
+  await writeFile(
+    join(f.repoRoot, fixFile),
+    "export const formatError = () => 'ok'\n",
+  )
+  const headWithFixFile = await commitAll(
+    f.repoRoot,
+    "gbh growth-none c1 chore(repo): add create-errors file",
+  )
+  assert.notEqual(headWithFixFile, startCommit)
+
+  const singleCoderSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      coders: [{ assistant: "gemini", model: "gemini-4-neon", effort: "high" }],
+    },
+  }
+  const buildBody = [
+    "gemini-4-neon high",
+    "",
+    "- [B] [area:pkg-application] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Create result: return failed teams.",
+    "- Burden: adds failure result.",
+    "",
+    `Seed: ${seedName}`,
+  ].join("\n")
+  const fixBody = [
+    "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: report repository name.",
+    "- Burden: unchanged.",
+  ].join("\n")
+  const bFinding = {
+    ...fixtureFinding,
+    location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+  }
+
+  const runKeep = (args: readonly string[]) =>
+    runCommand(["file-audit", "keep", ...args], f.runtime, {
+      ...f.options,
+      settings: singleCoderSettings,
+    })
+  const runPrint = () =>
+    runCommand(["file-audit", "print"], f.runtime, {
+      ...f.options,
+      settings: singleCoderSettings,
+    })
+
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                roundStamp: false,
+                files: {
+                  [seedSource]:
+                    "export const create = () => ({ ok: false, failedTeams: ['t1'] })\n",
+                },
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): fix create result in gemini build",
+                body: buildBody,
+              },
+            ],
+            stream: await phaseStream(
+              "gemini",
+              finishedPhase,
+              "gemini-keep-build",
+            ),
+          },
+        },
+      },
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "audit-keep"),
+          },
+        },
+        results: {
+          claude: [auditFixture([bFinding]), auditFixture([])],
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              vetFixture("accept"),
+              "vet-keep",
+            ),
+          },
+        },
+        result: vetFixture("accept"),
+      },
+      fix: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                files: {
+                  [fixFile]:
+                    'export const formatError = (repo: string) => "failed:" + repo\n',
+                },
+                subject:
+                  "abh growth-none b1 fix(pkg-application): include refused repository name",
+                body: fixBody,
+              },
+            ],
+            stream: await phaseStream(
+              "gemini",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Fixed.",
+              },
+              "gemini-keep-fix",
+            ),
+          },
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1], { 1: ["r1-f1"] }),
+              "report-keep",
+            ),
+          },
+        },
+      },
+    },
+  })
+
+  let offsetMs = 10_000
+  const advancingNow = () => {
+    offsetMs += 5_000
+    return Date.now() + offsetMs
+  }
+  assert.equal(
+    await runBuild([seedName], {
+      settings: singleCoderSettings,
+      now: advancingNow,
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+
+  const builtRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.ok(builtRecord)
+  assert.equal(builtRecord.status, "finished")
+  const [chain] = builtRecord.chains
+  assert.equal(chain.series.commits.length, 1)
+  const copyPath = seedTryCopyPath(f.repoRoot, chain.copy)
+  assert.ok((await stat(copyPath)).isDirectory())
+
+  // `file-audit print` before keep shows "tried with no chain kept", the try report and the per-coder table.
+  assert.equal(await runPrint(), 0, f.errors.join("\n"))
+  const beforeKeepPrint = f.visible.at(-1) ?? ""
+  assert.ok(
+    beforeKeepPrint.includes("- State: tried with no chain kept"),
+    beforeKeepPrint,
+  )
+  assert.ok(
+    beforeKeepPrint.includes("1 seed (1 open, 0 fixed by a kept build)."),
+    beforeKeepPrint,
+  )
+  assert.ok(beforeKeepPrint.includes("## Tries"), beforeKeepPrint)
+  assert.ok(
+    beforeKeepPrint.includes("### Seed try report: create-result"),
+    beforeKeepPrint,
+  )
+  assert.ok(beforeKeepPrint.includes("## Per coder"), beforeKeepPrint)
+
+  // 1) File with uncommitted changes touched by the second commit: nothing lands, local change stays, copy remains.
+  const callsBeforeKeep = (await f.calls()).length
+  const releasesBeforeKeep = f.releaseLookup.mock.callCount()
+  await writeFile(
+    join(f.repoRoot, fixFile),
+    "export const formatError = () => 'local-edit'\n",
+  )
+  assert.equal(await runKeep([seedName, "gemini"]), 1)
+  assert.match(f.errors.at(-1) ?? "", /nothing landed and local changes remain/)
+  assert.match(f.errors.at(-1) ?? "", /local changes.*overwritten/i)
+  assert.equal(
+    (await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })).stdout,
+    headWithFixFile,
+  )
+  assert.equal(
+    await readFile(join(f.repoRoot, fixFile), "utf8"),
+    "export const formatError = () => 'local-edit'\n",
+  )
+  assert.equal(
+    await readFile(join(f.repoRoot, seedSource), "utf8"),
+    "export const create = () => true\n",
+  )
+  assert.ok((await stat(copyPath)).isDirectory())
+  assert.equal(
+    (await readSeedTryRecord(f.evidenceRoot, seedName))?.chains[0].keptCommits,
+    null,
+  )
+
+  // 2) Commits that no longer apply after HEAD moved on: nothing lands, Git's message printed, copy remains.
+  await writeFile(
+    join(f.repoRoot, fixFile),
+    "export const formatError = () => 'conflicting-main-change'\n",
+  )
+  const conflictingHead = await commitAll(
+    f.repoRoot,
+    "gbh growth-none c1 fix(pkg-application): move main HEAD with conflict",
+  )
+  assert.equal(await runKeep([seedName, "gemini"]), 1)
+  assert.match(f.errors.at(-1) ?? "", /nothing landed and local changes remain/)
+  assert.match(f.errors.at(-1) ?? "", /could not apply/i)
+  assert.equal(
+    (await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })).stdout,
+    conflictingHead,
+  )
+  assert.equal(
+    await readFile(join(f.repoRoot, seedSource), "utf8"),
+    "export const create = () => true\n",
+  )
+  assert.ok((await stat(copyPath)).isDirectory())
+
+  // 3) Reset main HEAD back to headWithFixFile and keep the chain cleanly!
+  await execa("git", ["reset", "--hard", headWithFixFile], { cwd: f.repoRoot })
+  assert.equal(
+    await runKeep([seedName, "gemini"]),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  // keep starts no assistant and looks up no releases.
+  assert.equal((await f.calls()).length, callsBeforeKeep)
+  assert.equal(f.releaseLookup.mock.callCount(), releasesBeforeKeep)
+
+  const landedShas = (
+    await execa("git", ["rev-list", "--reverse", `${headWithFixFile}..HEAD`], {
+      cwd: f.repoRoot,
+    })
+  ).stdout.split("\n")
+  assert.equal(landedShas.length, 2)
+
+  // Both build and fix commits kept their messages and applied in order.
+  const subjects = (
+    await execa(
+      "git",
+      ["log", "--reverse", "--format=%s", `${headWithFixFile}..HEAD`],
+      { cwd: f.repoRoot },
+    )
+  ).stdout.split("\n")
+  assert.equal(
+    subjects[0],
+    "gbh growth-none !B1 redesign(pkg-application): fix create result in gemini build",
+  )
+  assert.match(subjects[1], new RegExp(`^${chain.series.label}/commit-audit `))
+  const buildBodyLanded = (
+    await execa("git", ["show", "-s", "--format=%b", landedShas[0]], {
+      cwd: f.repoRoot,
+    })
+  ).stdout
+  assert.ok(buildBodyLanded.includes(`Seed: ${seedName}`), buildBodyLanded)
+
+  // Copy is removed and try.json records the landed main-checkout SHAs (committed in plan-evidence).
+  await assert.rejects(stat(copyPath), { code: "ENOENT" })
+  const keptRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.deepEqual(keptRecord?.chains[0].keptCommits, landedShas)
+  assert.ok(
+    (await evidenceSubjects(f.evidenceRoot)).some((subject) =>
+      subject.includes(`file-audit keep ${seedName} gemini`),
+    ),
+  )
+
+  // `file-audit print` after keep shows "fixed by a kept build", updated closing counts and Chains kept = 1.
+  assert.equal(await runPrint(), 0, f.errors.join("\n"))
+  const afterKeepPrint = f.visible.at(-1) ?? ""
+  assert.ok(
+    afterKeepPrint.includes("- State: fixed by a kept build"),
+    afterKeepPrint,
+  )
+  assert.ok(
+    afterKeepPrint.includes("1 seed (0 open, 1 fixed by a kept build)."),
+    afterKeepPrint,
+  )
+  assert.ok(afterKeepPrint.includes("| built (kept) |"), afterKeepPrint)
+  assert.ok(
+    afterKeepPrint.includes("| gemini gemini-4-neon high | 1 | 1 | 1 | 2.0 |"),
+    afterKeepPrint,
+  )
+})
+
+test("file-audit keep and a new file-audit build remove all sibling worktree copies of the earlier try", async (t) => {
+  const { f, runBuild } = await seedTryCliFixture(t)
+  const twoCoderSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      coders: testSettings.fileAudit.coders,
+    },
+  }
+  const oneCoderSettings: RoundSettings = {
+    ...twoCoderSettings,
+    fileAudit: {
+      ...twoCoderSettings.fileAudit,
+      coders: [testSettings.fileAudit.coders[0]],
+    },
+  }
+
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                roundStamp: false,
+                files: {
+                  [seedSource]: "export const create = () => 'gemini'\n",
+                },
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): gemini build",
+              },
+            ],
+            stream: await phaseStream("gemini", finishedPhase, "g-two-1"),
+          },
+          claude: {
+            commits: [
+              {
+                roundStamp: false,
+                files: {
+                  [seedSource]: "export const create = () => 'claude'\n",
+                },
+                subject:
+                  "abh growth-none !B1 redesign(pkg-application): claude build",
+              },
+            ],
+            stream: await phaseStream("claude", finishedPhase, "c-two-2"),
+          },
+        },
+      },
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "a-two"),
+          },
+        },
+        result: auditFixture([]),
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1, 2]),
+              "r-two",
+            ),
+          },
+        },
+      },
+    },
+  })
+
+  // First try creates two sibling worktree copies.
+  assert.equal(
+    await runBuild([seedName], { settings: twoCoderSettings }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  const firstTry = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.ok(firstTry)
+  assert.equal(firstTry.chains.length, 2)
+  const copy1 = seedTryCopyPath(f.repoRoot, firstTry.chains[0].copy)
+  const copy2 = seedTryCopyPath(f.repoRoot, firstTry.chains[1].copy)
+  assert.ok((await stat(copy1)).isDirectory())
+  assert.ok((await stat(copy2)).isDirectory())
+
+  // Starting a new try with 1 coder removes BOTH old copies (including copy2 which has no new slot).
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                roundStamp: false,
+                files: {
+                  [seedSource]: "export const create = () => 'gemini-v2'\n",
+                },
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): gemini second try",
+              },
+            ],
+            stream: await phaseStream("gemini", finishedPhase, "g-one-1"),
+          },
+        },
+      },
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "a-one"),
+          },
+        },
+        result: auditFixture([]),
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", tryReportFixture([1]), "r-one"),
+          },
+        },
+      },
+    },
+  })
+  assert.equal(
+    await runBuild([seedName], { settings: oneCoderSettings }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  await assert.rejects(stat(copy2), { code: "ENOENT" })
+  assert.ok((await stat(copy1)).isDirectory())
+
+  // Keeping chain 1 removes its remaining copy too.
+  assert.equal(
+    await runCommand(["file-audit", "keep", seedName, "1"], f.runtime, {
+      ...f.options,
+      settings: oneCoderSettings,
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  await assert.rejects(stat(copy1), { code: "ENOENT" })
+  assert.equal(
+    await readFile(join(f.repoRoot, seedSource), "utf8"),
+    "export const create = () => 'gemini-v2'\n",
+  )
 })

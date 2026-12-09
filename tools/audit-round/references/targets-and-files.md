@@ -217,6 +217,16 @@ replaced atomically by rename. Each entry keeps `result` (`sound` or `findings`)
 `tier`, `rarity` and optional `harm`). A `sound` record has no fixed findings, commits or seeds. A
 chain writes or replaces its record only when the chain ends (`stop` or `maximumAutomaticRounds`).
 
+**Seed tries.** Each seed try keeps all of its files directly in
+`plan-evidence/file-audits/tries/<seed>/`, which `seedTryFolder` names, never in `active/` or
+`commits/`. The folder holds the checked try record `try.json` (start commit, seed snapshot,
+per-chain build and series state, runner phase counts, stored report results and `keptCommits` once
+kept, plus report-session metadata), the rendered report `report.md`, `report.log`, each build's
+`build-<n>.md`, `build-<n>.log` and `build-<n>-ruling.<tag>.md` and each chain's `commit-` round
+files and `<commit-label>-rounds.json`. Sibling worktree copies (`repo-edu-try-<seed>-<n>`) sit
+beside `repo-edu` until `file-audit keep` or a new try of the same seed removes them. Unkept try
+chains never enter `active/` or `commits/`, so `replay` and `models` ignore them.
+
 **Split designs.** Each source file's split files live directly in
 `plan-evidence/splits/<source path>/`, which `splitFolder` names, never in the round folder
 `active/`. That folder holds its numbered designs, pick reports, writer record and call logs.
@@ -478,6 +488,8 @@ The `Rerun:` line is the command the user typed, built from the parsed command l
 - A `file-audit run` names its source file as `pnpm audit-round file-audit run <source>` (even when
   started from `file-audit run next`), while `file-audit run next` also takes any stopped chain
   first and continues it.
+- A stopped `file-audit build` prints `Rerun: pnpm audit-round file-audit build <seed>` and
+  continues only unfinished builds, chains or the report session.
 
 ## Report lifecycle
 
@@ -546,4 +558,7 @@ A completed commit series moves out of the round folder, so the folder lists liv
 - **A move cut short.** Each file moves by one rename, so it sits in exactly one folder at every
   moment. A rerun restores whatever the archive folder holds, so no file is lost and no number is
   claimed twice.
+- A completed commit series started by `round-commits` moves out of `active/` into
+  `commits/<label>/`. A seed-try chain keeps its files in
+  `plan-evidence/file-audits/tries/<seed>/` from the start and never moves to or from `commits/`.
 - The loose files directly in `commits/` are recovered evidence that no series owns.

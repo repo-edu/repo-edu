@@ -106,6 +106,12 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["file-audit", "build", "bad/seed"],
     ["file-audit", "build", "BadSeed"],
     ["file-audit", "build", "create-result", "extra"],
+    ["file-audit", "keep"],
+    ["file-audit", "keep", "create-result"],
+    ["file-audit", "keep", "bad/seed", "gemini"],
+    ["file-audit", "keep", "create-result", " "],
+    ["file-audit", "keep", "create-result", "gemini", "extra"],
+    ["file-audit", "keep", "create-result", "gemini", "-v"],
     ["file-audit", "print", "--area", "pkg-domain"],
     ["file-audit", "print", "unknown"],
     ["file-audit", "print", "next", "0"],
@@ -145,6 +151,7 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["file-audit"],
     ["file-audit", "run", "--help"],
     ["file-audit", "build", "--help"],
+    ["file-audit", "keep", "--help"],
     ["file-audit", "print", "--help"],
     ["plan", "--help"],
   ])
@@ -176,6 +183,7 @@ test("argument errors and help start no assistant processes", async (t) => {
     "audit-round file-audit run [options] <source>",
     "audit-round file-audit run [options] next [n] [--area <area>]",
     "audit-round file-audit build [options] <seed>",
+    "audit-round file-audit keep <seed> <coder>",
     "audit-round file-audit print next [n] [--area <area>]",
     "audit-round file-audit print",
   ]
