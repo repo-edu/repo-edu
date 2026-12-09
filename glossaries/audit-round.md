@@ -161,9 +161,9 @@ The runner writes the four round reports from phase results.
 
 ## Series
 
-- **Automatic series**: consecutive rounds on one target where fixed series
-  rules pick the next listed auditor or end the series; runs whenever no manual
-  queue is typed.
+- **Automatic series**: consecutive rounds on a plan or commit target where
+  fixed series rules pick the next listed auditor or end the series. It runs
+  whenever no manual queue is typed.
 - **Commit series**: a series targeting commits rather than a plan, adding
   landed fixes each round. It has no close (files move to `commits/` and return
   on re-audit), and its `commit-` label of initial short IDs names its files and
