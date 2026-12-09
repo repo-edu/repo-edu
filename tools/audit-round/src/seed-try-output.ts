@@ -181,6 +181,8 @@ export function seedTryBuildSummary(
           : `\n   Session: ${chain.build.sessionId}`
       if (chain.build.status === "awaiting-ruling")
         return `${chain.index}. awaiting ruling: ${label}${session}`
+      if (chain.build.status === "interrupted")
+        return `${chain.index}. interrupted: ${label}${session}`
       return `${chain.index}. failed: ${label}: ${chain.build.reason ?? "build did not finish"}${session}`
     }),
   ]

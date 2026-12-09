@@ -1386,3 +1386,152 @@ test("file-audit keep and a new file-audit build remove all sibling worktree cop
     "export const create = () => 'gemini-v2'\n",
   )
 })
+
+test("file-audit build records an interrupted build with exit code 0 and continues it on rerun", async (t) => {
+  const { f, installed, runBuild } = await seedTryCliFixture(t)
+  const singleCoderSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      coders: [{ assistant: "gemini", model: "gemini-4-neon", effort: "high" }],
+    },
+  }
+  const interruptedInit = `${JSON.stringify({
+    event: "init",
+    conversation_id: "gemini-interrupted-1",
+    init: { model: "gemini-4-neon-high" },
+  })}\n`
+  const geminiResumed = await phaseStream(
+    "gemini",
+    finishedPhase,
+    "gemini-interrupted-1",
+  )
+
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            turns: [
+              { stream: interruptedInit, wait: true },
+              {
+                commits: [
+                  {
+                    roundStamp: false,
+                    subject:
+                      "gbh growth-none !B1 redesign(pkg-application): fix create result after interrupt",
+                  },
+                ],
+                stream: geminiResumed,
+              },
+            ],
+          },
+        },
+      },
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "audit-int"),
+          },
+        },
+        result: auditFixture([]),
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1]),
+              "report-int",
+            ),
+          },
+        },
+      },
+    },
+  })
+
+  const controller = new AbortController()
+  const interruptedExit = await runCommand(
+    ["file-audit", "build", seedName],
+    { ...f.runtime, signal: controller.signal },
+    {
+      ...f.options,
+      terminal: {
+        ...f.options.terminal,
+        write: (text) => {
+          f.options.terminal.write(text)
+          if (
+            text.includes("gemini-interrupted-1") &&
+            !controller.signal.aborted
+          )
+            controller.abort(new Error("Interrupted"))
+        },
+      },
+      settings: singleCoderSettings,
+      seedTry: {
+        installCopy: async (copyPath) => {
+          installed.push(copyPath)
+        },
+      },
+    },
+  )
+
+  assert.equal(interruptedExit, 0, [...f.errors, ...f.visible].join("\n"))
+  const stoppedRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(stoppedRecord?.status, "stopped")
+  assert.equal(stoppedRecord?.chains[0].build.status, "interrupted")
+  assert.equal(stoppedRecord?.chains[0].build.reason, null)
+  assert.equal(stoppedRecord?.chains[0].build.sessionId, "gemini-interrupted-1")
+  const interruptedOutput = f.visible.join("\n")
+  assert.ok(
+    interruptedOutput.includes("1. interrupted: gemini gemini-4-neon high"),
+    interruptedOutput,
+  )
+  assert.ok(
+    interruptedOutput.includes("Session: gemini-interrupted-1"),
+    interruptedOutput,
+  )
+  assert.ok(
+    interruptedOutput.includes(
+      `Rerun: pnpm audit-round file-audit build ${seedName}`,
+    ),
+    interruptedOutput,
+  )
+  assert.doesNotMatch(interruptedOutput, /1\. failed:/)
+
+  // `file-audit print` shows the interrupted build state rather than failed.
+  assert.equal(
+    await runCommand(["file-audit", "print"], f.runtime, {
+      ...f.options,
+      settings: singleCoderSettings,
+    }),
+    0,
+  )
+  assert.ok(
+    (f.visible.at(-1) ?? "").includes("| interrupted |"),
+    f.visible.at(-1) ?? "",
+  )
+
+  // Rerun resumes the interrupted build session and finishes the try.
+  assert.equal(
+    await runBuild([seedName], { settings: singleCoderSettings }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  assert.equal(installed.length, 1)
+  const finalRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(finalRecord?.status, "finished")
+  assert.equal(finalRecord?.chains[0].build.status, "built")
+  assert.equal(finalRecord?.chains[0].series.status, "finished")
+  const buildPrompts = (await f.prompts()).filter((call) =>
+    call.prompt.startsWith(
+      "Run the implement phase, one unattended seed-build worker",
+    ),
+  )
+  assert.equal(buildPrompts.length, 2)
+  assert.ok(buildPrompts[1].args.includes("--conversation"))
+  assert.ok(buildPrompts[1].args.includes("gemini-interrupted-1"))
+})

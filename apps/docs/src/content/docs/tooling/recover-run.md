@@ -25,7 +25,7 @@ Rerun: pnpm audit-round run <stem>
 Correct any problem the failure names, such as a usage limit, a model name in the settings or a
 premise the plan must settle. Then run the printed command. It repeats the command you typed, so a
 full-plan run prints `pnpm audit-round run <stem>` and a `round` command prints its own target and
-options. Two targets are spelled out instead:
+options. Four targets are spelled out instead:
 
 1. A commit audit names its commits by their IDs, because a `HEAD` form would name other commits
    once `HEAD` has moved.

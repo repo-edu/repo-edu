@@ -194,7 +194,13 @@ export type SeedTrySeed = z.infer<typeof seedTrySeedSchema>
 
 export const seedTryBuildSchema = z
   .strictObject({
-    status: z.enum(["in-progress", "built", "failed", "awaiting-ruling"]),
+    status: z.enum([
+      "in-progress",
+      "built",
+      "failed",
+      "interrupted",
+      "awaiting-ruling",
+    ]),
     commit: fullCommit.nullable(),
     /** Added source and test lines between `startCommit` and `commit`. */
     lines: seedTryLineCountsSchema.nullable(),

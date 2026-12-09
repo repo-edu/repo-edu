@@ -998,3 +998,206 @@ test("build commit verification refuses missing commits, multiple commits and no
   assert.equal(ok.ok, true)
   if (ok.ok) assert.equal(ok.sha, validSha)
 })
+
+test("interrupting a running seed build records interrupted with null reason and outcome interrupted", async (t) => {
+  const f = await seedTryFixture(t)
+  const controller = new AbortController()
+  const buildMessages: string[] = []
+  const singleCoderSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      coders: [testSettings.fileAudit.coders[0]],
+    },
+  }
+  let clockMs = Date.parse("2026-12-09T10:00:00.000Z")
+
+  const result = await runSeedTry(
+    {
+      context: f.context,
+      seedName,
+      settings: singleCoderSettings,
+      releases,
+      now: () => {
+        clockMs += 1_000
+        return clockMs
+      },
+      signal: controller.signal,
+    },
+    {
+      readHead: (cwd) => git(cwd, ["rev-parse", "HEAD"]),
+      lookupSeed: lookupSeedForTry,
+      readTry: readSeedTryRecord,
+      writeTry: writeSeedTryRecord,
+      clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
+      ensureCopy: (copyPath, startCommit, mode) =>
+        ensureWorktreeCopy(
+          f.repoRoot,
+          copyPath,
+          startCommit,
+          mode,
+          async () => {},
+          controller.signal,
+        ),
+      removeCopy: (copyPath) => removeWorktreeCopy(f.repoRoot, copyPath),
+      resolveCopyContext: executionContext,
+      verifyCommit: verifySeedBuildCommit,
+      isCleanWorktree,
+      countDiffLines,
+      readChainRounds: (tryFolder, label) =>
+        readSeriesRoundData({ roundRoot: tryFolder }, label),
+      writeReportFile: (reportPath, markdown) =>
+        writeFile(reportPath, `${markdown}\n`, "utf8"),
+      checkFile: async () => {},
+      message: async () => {},
+      openBuild: async ({ chain, tryFolder }) => ({
+        rulingFile: join(
+          tryFolder,
+          `build-0${chain.index}-ruling.${chain.tag}.md`,
+        ),
+        requestRuling: async () => null,
+        message: async (text) => {
+          buildMessages.push(text)
+        },
+        close: () => {},
+        runWorker: async () => {
+          controller.abort(new Error("Interrupted"))
+          return {
+            status: "failed",
+            sessionId: "interrupted-build-session",
+            reason: "Command was canceled",
+          }
+        },
+      }),
+      runChain: async () => {
+        throw new Error("Chain must not start for an interrupted build")
+      },
+      runReport: fakeReportRun,
+    },
+  )
+
+  assert.equal(result.status, "stopped")
+  assert.equal(result.outcome, "interrupted")
+  assert.equal(result.record.chains[0].build.status, "interrupted")
+  assert.equal(result.record.chains[0].build.reason, null)
+  assert.equal(
+    result.record.chains[0].build.sessionId,
+    "interrupted-build-session",
+  )
+  assert.ok(result.record.chains[0].build.milliseconds > 0)
+  assert.deepEqual(buildMessages, ["Build 1 interrupted."])
+  const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.deepEqual(stored, result.record)
+})
+
+test("a failed fresh-try copy setup over a finished try leaves the earlier try.json and report.md intact", async (t) => {
+  const f = await seedTryFixture(t)
+  let clockMs = Date.parse("2026-12-09T10:00:00.000Z")
+  let failSecondCopy = false
+
+  const makeDeps = () => ({
+    readHead: (cwd: string) => git(cwd, ["rev-parse", "HEAD"]),
+    lookupSeed: lookupSeedForTry,
+    readTry: readSeedTryRecord,
+    writeTry: writeSeedTryRecord,
+    clearTryFolder: (folder: string) =>
+      rm(folder, { recursive: true, force: true }),
+    ensureCopy: (copyPath: string, startCommit: string, mode: CopyMode) =>
+      ensureWorktreeCopy(f.repoRoot, copyPath, startCommit, mode, async () => {
+        if (failSecondCopy && copyPath.endsWith("-2"))
+          throw new Error("pnpm install failed")
+      }),
+    removeCopy: (copyPath: string) => removeWorktreeCopy(f.repoRoot, copyPath),
+    resolveCopyContext: executionContext,
+    verifyCommit: verifySeedBuildCommit,
+    isCleanWorktree,
+    countDiffLines,
+    readChainRounds: (tryFolder: string, label: string) =>
+      readSeriesRoundData({ roundRoot: tryFolder }, label),
+    writeReportFile: (reportPath: string, markdown: string) =>
+      writeFile(reportPath, `${markdown}\n`, "utf8"),
+    checkFile: async () => {},
+    message: async () => {},
+    openBuild: async ({
+      chain,
+      tryFolder,
+    }: {
+      chain: { index: number; tag: string }
+      tryFolder: string
+    }) => ({
+      rulingFile: join(
+        tryFolder,
+        `build-0${chain.index}-ruling.${chain.tag}.md`,
+      ),
+      requestRuling: async () => null,
+      message: async () => {},
+      close: () => {},
+      runWorker: async (
+        input: SeedBuildInput,
+      ): Promise<PhaseResult<"implement">> => {
+        await f.commitO1(
+          input.cwd,
+          `export const v = ${input.number}\n`,
+          `${chain.tag} growth-none B1 redesign(pkg-application): fix ${input.number}`,
+        )
+        return { status: "finished", sessionId: `session-${input.number}` }
+      },
+    }),
+    runChain: async ({ chain }: RunChainRequest): Promise<SeedTrySeries> => ({
+      status: "finished",
+      label: `commit-${(chain.build.commit as string).slice(0, 6)}`,
+      ending: "complete",
+      commits: [],
+      rounds: 1,
+      findingsByRound: [{ round: 1, kept: { A: 0, B: 0, C: 0, D: 0 } }],
+      lines: chain.build.lines ?? { source: 0, test: 0 },
+      milliseconds: 2_000,
+      reason: "Rule 2: stop.",
+    }),
+    runReport: fakeReportRun,
+  })
+
+  const first = await runSeedTry(
+    {
+      context: f.context,
+      seedName,
+      settings: testSettings,
+      releases,
+      now: () => {
+        clockMs += 1_000
+        return clockMs
+      },
+    },
+    makeDeps(),
+  )
+  assert.equal(first.status, "finished")
+
+  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+  const reportFile = seedTryReportPath(tryDir)
+  const recordBefore = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const reportBefore = await readFile(reportFile, "utf8")
+
+  failSecondCopy = true
+  await assert.rejects(
+    runSeedTry(
+      {
+        context: f.context,
+        seedName,
+        settings: testSettings,
+        releases,
+        now: () => {
+          clockMs += 1_000
+          return clockMs
+        },
+      },
+      makeDeps(),
+    ),
+    /pnpm install failed/,
+  )
+
+  assert.deepEqual(
+    await readSeedTryRecord(f.evidenceRoot, seedName),
+    recordBefore,
+  )
+  assert.equal(await readFile(reportFile, "utf8"), reportBefore)
+})

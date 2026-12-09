@@ -70,16 +70,19 @@ Each row names what set its model and effort:
 ## Recorder slots
 
 The output holds its round mark. `start` returns a recorder for one assistant invocation. The phase
-name identifies its slot. In two phases the slot name also identifies the session.
+name identifies its slot. In three concurrent cases the slot name also identifies the session.
 
 - `vet <tag>` uses the vetter's tag from its vet report's filename.
 - `design <n>` uses the designer's position in this call, starting at 1. Saved design numbers
   continue across calls.
+- `implement <n>` uses the coder's 1-based position in `fileAudit.coders` during a seed-try build
+  (a plan-step `implement` uses bare `implement`).
 
-A vetter's or designer's status stamps and tool lines carry that session's slot name. The runner
+Status stamps and tool lines for those concurrent sessions carry the session's slot name. The runner
 holds each vetter's text until that vetter ends, so the text stands together under the vetter's
-transcript heading. A designer's text prints as it arrives under its own stamp. A split keeps no
-transcript, and held text would leave a design call silent until its first designer ends.
+transcript heading. A designer's or seed-build coder's text prints as it arrives under its own
+stamp. A split keeps no transcript, and held text would leave a design call silent until its first
+designer ends; each seed build writes to its own transcript file.
 
 - The live status line joins every running slot's stamp and every running
   [runner step](#runner-steps).

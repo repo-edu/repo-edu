@@ -374,13 +374,6 @@ export async function runSeedTry(
     seed = await dependencies.lookupSeed(context.evidenceRoot, seedName)
     startCommit = await dependencies.readHead(context.repoEduRoot)
     started = new Date(now()).toISOString()
-    if (existing !== null) {
-      for (const oldChain of existing.chains)
-        await dependencies.removeCopy(
-          seedTryCopyPath(context.repoEduRoot, oldChain.copy),
-        )
-      await dependencies.clearTryFolder(tryFolder)
-    }
     chains = settings.fileAudit.coders.map((coder, zeroIndex) => {
       const index = zeroIndex + 1
       const identity = implementationIdentity(
@@ -444,10 +437,22 @@ export async function runSeedTry(
         await dependencies.resolveCopyContext(copyPath),
       )
     }
+    signal?.throwIfAborted()
   } catch (error) {
     for (const copyPath of createdCopies)
       await dependencies.removeCopy(copyPath)
     throw error
+  }
+
+  if (existing !== null && !continuing) {
+    const currentCopies = new Set(chains.map((chain) => chain.copy))
+    for (const oldChain of existing.chains) {
+      if (!currentCopies.has(oldChain.copy))
+        await dependencies.removeCopy(
+          seedTryCopyPath(context.repoEduRoot, oldChain.copy),
+        )
+    }
+    await dependencies.clearTryFolder(tryFolder)
   }
 
   const buildSnapshot = (status: SeedTryRecord["status"]): SeedTryRecord => ({
@@ -622,17 +627,20 @@ export async function runSeedTry(
           rulingReply = undefined
 
           if (worker.status === "failed") {
+            const interrupted = isInterruptedSignal(signal)
             await setBuild({
-              status: "failed",
+              status: interrupted ? "interrupted" : "failed",
               commit: null,
               lines: null,
               sessionId: worker.sessionId ?? sessionId,
-              reason: worker.reason,
+              reason: interrupted ? null : worker.reason,
               rulingFile: null,
               milliseconds,
             })
             await handle.message(
-              `Build ${current.index} failed: ${worker.reason}`,
+              interrupted
+                ? `Build ${current.index} interrupted.`
+                : `Build ${current.index} failed: ${worker.reason}`,
             )
             return false
           }
@@ -766,7 +774,9 @@ export async function runSeedTry(
         chain.series.status === "awaiting-ruling",
     )
     const anyInterrupted = chains.some(
-      (chain) => chain.series.status === "interrupted",
+      (chain) =>
+        chain.build.status === "interrupted" ||
+        chain.series.status === "interrupted",
     )
     const record = await persist("stopped")
     const outcome: SeedTryResult["outcome"] = anyFailed

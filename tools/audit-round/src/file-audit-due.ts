@@ -660,12 +660,15 @@ export function formatFileAuditSummary(
   const seedLines =
     seeds.length === 0
       ? ["No seeds recorded."]
-      : seeds.map(({ seed }, index) => {
+      : seeds.map(({ source, seed }, index) => {
           const rating =
             seed.harm === undefined
               ? `\`${seed.tier}\`, \`${seed.rarity}\``
               : `\`${seed.tier}\`, \`${seed.rarity}\`, \`${seed.harm}\` harm`
-          const state = seedStateText(tries.get(seed.name))
+          const matchedTry = tries.get(seed.name)
+          const state = seedStateText(
+            matchedTry?.seed.source === source ? matchedTry : undefined,
+          )
           if (state.fixed) fixedSeedTotal += 1
           const files = seed.files.map((file) => `\`${file}\``).join(", ")
           return `${index + 1}. **${seed.name}** (${rating})\n   - State: ${state.label}\n   - Scope: ${seed.scope}\n   - Files: ${files}`

@@ -69,13 +69,14 @@ export type RunEntry = {
   readonly phase: Phase
   readonly assistant: Assistant
   readonly model: PinnedModel
-  /** Identifies the vetter or designer in the phase's slot key. */
+  /** Identifies the vetter, designer or seed-try build in the phase's slot key. */
   readonly tag?: string
 }
 
 /**
- * A slot key starts with the phase name. Vet slots add the vetter's tag.
- * Design slots add the designer's position in this call, starting at 1.
+ * A slot key starts with the phase name. Vet slots add the vetter's tag,
+ * design slots add the designer's 1-based position in this call and
+ * seed-try build slots add the coder's 1-based position in `fileAudit.coders`.
  */
 export function slotKey(phase: Phase, tag?: string): string {
   return tag === undefined ? phase : `${phase} ${tag}`
@@ -84,7 +85,7 @@ export function slotKey(phase: Phase, tag?: string): string {
 /** One started phase: what it ran on and the assistant time it took. */
 export type RanPhase = {
   readonly phase: Phase
-  /** The vetter's tag or the designer's position in this call, starting at 1. */
+  /** The vetter's tag, designer's 1-based position or seed-try build's 1-based coder position. */
   readonly tag?: string
   /** What the settings named for the phase; the round data keeps it. */
   readonly launched: ModelSelection

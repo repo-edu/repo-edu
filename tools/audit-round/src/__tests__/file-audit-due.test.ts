@@ -635,3 +635,162 @@ test("formatFileAuditSummary lists seeds once, counts cross-area seeds per prima
     withTries,
   )
 })
+
+test("formatFileAuditSummary matches stored tries by both seed name and source file", async (t) => {
+  const alphaOne = "packages/alpha/src/one.ts"
+  const betaOne = "packages/beta/src/one.ts"
+  const context = await dueFixture(t, {
+    [alphaOne]: "export const a1 = 1\n",
+    [betaOne]: "export const b1 = 1\n",
+  })
+  const shaBase = "a".repeat(40)
+  const sha1 = "b".repeat(40)
+  const shaKept = "d".repeat(40)
+
+  const records: FileAuditRecords = {
+    [alphaOne]: {
+      result: "findings",
+      head: shaBase,
+      lines: 20,
+      fixedFindings: 0,
+      commits: [],
+      seeds: [
+        {
+          name: "shared-seed-name",
+          scope: "alpha ownership bug",
+          files: [alphaOne],
+          tier: "B",
+          rarity: "rare",
+          harm: "high",
+        },
+      ],
+    },
+    [betaOne]: {
+      result: "findings",
+      head: shaBase,
+      lines: 25,
+      fixedFindings: 0,
+      commits: [],
+      seeds: [
+        {
+          name: "shared-seed-name",
+          scope: "beta ownership bug",
+          files: [betaOne],
+          tier: "B",
+          rarity: "rare",
+          harm: "high",
+        },
+      ],
+    },
+  }
+
+  const alphaTry: SeedTryRecord = {
+    started: "2026-12-09T10:00:00.000Z",
+    status: "finished",
+    startCommit: shaBase,
+    seed: {
+      source: alphaOne,
+      name: "shared-seed-name",
+      scope: "alpha ownership bug",
+      files: [alphaOne],
+      tier: "B",
+      rarity: "rare",
+      harm: "high",
+      brief: "Name: shared-seed-name",
+    },
+    chains: [
+      {
+        index: 1,
+        coder: { assistant: "gemini", model: "gemini-4-neon", effort: "xhigh" },
+        release: "gemini-4-neon",
+        tag: "gbx",
+        copy: "repo-edu-try-shared-seed-name-1",
+        build: {
+          status: "built",
+          commit: sha1,
+          lines: { source: 10, test: 20 },
+          sessionId: "s1",
+          reason: null,
+          rulingFile: null,
+          milliseconds: 60_000,
+        },
+        series: {
+          status: "finished",
+          label: `commit-${sha1.slice(0, 6)}`,
+          ending: "complete",
+          commits: [],
+          rounds: 1,
+          findingsByRound: [{ round: 1, kept: { A: 0, B: 0, C: 0, D: 0 } }],
+          lines: { source: 10, test: 20 },
+          milliseconds: 30_000,
+          reason: "Rule 2: stop.",
+        },
+        report: {
+          seedSteps: { wrongResultGone: true, basis: "ran", trace: "Gone." },
+          seriousFindings: [],
+          productChoices: [],
+          beyondScope: [],
+          testCases: [],
+          untestedFixedParts: [],
+        },
+        keptCommits: [shaKept],
+      },
+    ],
+    report: {
+      file: "report.md",
+      assistant: "claude",
+      model: "claude-opus-5-5",
+      effort: "xhigh",
+      tag: "abx",
+      milliseconds: 10_000,
+      parts: [
+        {
+          description: "Main fault part",
+          states: [
+            {
+              build: 1,
+              afterBuild: "fixed",
+              atEnd: "fixed",
+              basis: "ran",
+              note: "",
+            },
+          ],
+        },
+      ],
+    },
+  }
+
+  const model = compileAreaModel(parseAreaModel(testAreaModel))
+  const inventory = readSourceInventory(context.repoEduRoot)
+  const reconciliation = reconcileAreaModel(model, inventory)
+  const summary = formatFileAuditSummary(
+    records,
+    model,
+    reconciliation,
+    new Map([["shared-seed-name", alphaTry]]),
+  )
+
+  const alphaEntry = summary.indexOf("1. **shared-seed-name**")
+  const betaEntry = summary.indexOf("2. **shared-seed-name**")
+  assert.ok(alphaEntry !== -1 && betaEntry > alphaEntry, summary)
+  const alphaBlock = summary.slice(alphaEntry, betaEntry)
+  const betaBlock = summary.slice(
+    betaEntry,
+    summary.indexOf("## Per primary area"),
+  )
+  assert.ok(alphaBlock.includes(`- Files: \`${alphaOne}\``), alphaBlock)
+  assert.ok(
+    alphaBlock.includes(
+      "- State: fixed by a kept build (chain 1: gemini gemini-4-neon xhigh, 1 commit)",
+    ),
+    alphaBlock,
+  )
+  assert.ok(betaBlock.includes(`- Files: \`${betaOne}\``), betaBlock)
+  assert.ok(betaBlock.includes("- State: not tried"), betaBlock)
+  assert.ok(
+    summary.includes(
+      "Total: 2 files read, 0 sound, 0 findings fixed, 2 seeds (1 open, 1 fixed by a kept build).",
+    ),
+    summary,
+  )
+})

@@ -164,7 +164,7 @@ measurements to the output observer. The newest session total replaces the earli
 
 ### Cache lifetime
 
-A Claude child of the audit, vet, rebuttal, ruler or watch receives
+A Claude child of the audit, vet, rebuttal, ruler, watch or try-report phase receives
 `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`, on a fresh run and on each automatic continuation of the same
 phase. Every other launch inherits the caller's cache setting, including Codex and Gemini
 invocations. `assistant.ts` sets the value per invocation, so
@@ -172,8 +172,9 @@ concurrent vetters and the parent environment never share it.
 
 - **Why five minutes.** Claude's print mode otherwise writes a one-hour cache on a subscription's
   included allowance. Five-minute writes cost 37.5% less, and each cache hit restarts the five
-  minutes. Across a measured week of 307 sessions in these five phases, no follow-up request came
-  five or more minutes after the one before it, so no hit inside a session is lost.
+  minutes. Across a measured week of 307 sessions in audit, vet, rebuttal, ruler and watch, no
+  follow-up request came five or more minutes after the one before it, so no hit inside a session is
+  lost. The read-only try-report phase takes the same setting.
 - **What it costs.** A later session that reuses the same prompt between five minutes and an hour
   later misses the cache and Claude processes that input again. The session's conversation and
   evidence stay the same.
