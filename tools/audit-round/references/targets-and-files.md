@@ -209,7 +209,7 @@ not among them, because the close archives it beside the plan.
 **File audits.** Each source file's file-round files and round data live directly in
 `plan-evidence/file-audits/<source path>/`, which `fileAuditFolder` names, never in the round
 folder `active/`. The folder holds the target's claim, transcript, log, audit, vet, rebuttal and
-ruling files, any manual queue and `<file-label>-rounds.json`.
+ruling files and `<file-label>-rounds.json`.
 `plan-evidence/file-audits/records.json`, which `fileAuditRecordsPath` names, sits beside the
 source folders and holds one checked file-audit record per read source path, sorted by path and
 replaced atomically by rename. Each entry keeps `result` (`sound` or `findings`), audited `head`,

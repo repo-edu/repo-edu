@@ -230,7 +230,7 @@ export async function runFileAuditChain(
     return {
       status: "finished",
       ending,
-      rounds: completed,
+      rounds: chainRounds.filter((entry) => entry.status === "finished").length,
       record,
       reason,
     }

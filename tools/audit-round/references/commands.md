@@ -121,7 +121,7 @@ ready assignment. The implementation audit level has no fixer field.
   `split.growthBound` is a required positive integer (tracked default `200`) setting how many lines
   a recorded file must grow before becoming due again (`lines >= recorded + growthBound`). Neither
   key carries an omitted-field default: a settings file missing either key fails validation.
-- `maximumAutomaticRounds` caps an active plan or commit target's automatic series, counting
+- `maximumAutomaticRounds` caps an active plan, commit or file target's automatic series, counting
   the first round.
 
 Tests use independent settings from `configured-runner.ts` and `fixtures/settings.json`, so

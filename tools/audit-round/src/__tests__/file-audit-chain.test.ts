@@ -769,3 +769,105 @@ test("continuing a vet-failed file round hands vet the stored knownSeeds rather 
   const continuedVet = f.roundCalls[1].find((call) => call.phase === "vet")
   assert.equal(continuedVet?.arguments.length, 2)
 })
+
+test("a chain resumed after a finished round counts every finished round of the chain", async (t) => {
+  const completeCase = await chainFixture(t)
+  const fixSha = "7".repeat(40)
+  const stoppedComplete = await completeCase.runWithPlan([
+    {
+      findings: [noPlanFinding(1, "B")],
+      fixCommit: {
+        sha: fixSha,
+        tier: "B",
+        findingNumber: 1,
+        title: "Missing roster guard",
+      },
+    },
+    {
+      findings: [noPlanFinding(1, "B", "Already fixed")],
+      failVet: true,
+    },
+  ])
+  assert.equal(stoppedComplete.status, "stopped")
+  if (stoppedComplete.status !== "stopped") return
+  assert.equal(stoppedComplete.outcome, "failed")
+  assert.equal(stoppedComplete.rounds, 2)
+  assert.deepEqual(
+    await readFileAuditRecords(completeCase.context.evidenceRoot),
+    {},
+  )
+
+  const resumedComplete = await completeCase.runWithPlan([
+    {
+      findings: [noPlanFinding(1, "B", "Already fixed")],
+      vetVerdict: "drop",
+      rebuttalAnswer: "agree",
+    },
+  ])
+  assert.equal(resumedComplete.status, "finished")
+  if (resumedComplete.status !== "finished") return
+  assert.equal(resumedComplete.ending, "complete")
+  assert.equal(resumedComplete.rounds, 2)
+  assert.deepEqual(resumedComplete.record, {
+    result: "findings",
+    head: fixSha,
+    lines: 142,
+    fixedFindings: 1,
+    commits: [fixSha],
+    seeds: [],
+  })
+  assert.match(
+    completeCase.messages.at(-1) ?? "",
+    /automatic auditor series stopped after 1 round\./,
+  )
+
+  const limitCase = await chainFixture(t, 2)
+  const sha1 = "8".repeat(40)
+  const sha2 = "9".repeat(40)
+  const stoppedLimit = await limitCase.runWithPlan([
+    {
+      findings: [noPlanFinding(1, "B", "First bug")],
+      fixCommit: {
+        sha: sha1,
+        tier: "B",
+        findingNumber: 1,
+        title: "First bug",
+      },
+    },
+    {
+      findings: [noPlanFinding(1, "B", "Second bug")],
+      awaitRuling: true,
+    },
+  ])
+  assert.equal(stoppedLimit.status, "stopped")
+  if (stoppedLimit.status !== "stopped") return
+  assert.equal(stoppedLimit.outcome, "awaiting-ruling")
+  assert.equal(stoppedLimit.rounds, 2)
+
+  const resumedLimit = await limitCase.runWithPlan(
+    [
+      {
+        findings: [noPlanFinding(1, "B", "Second bug")],
+        fixCommit: {
+          sha: sha2,
+          tier: "B",
+          findingNumber: 1,
+          title: "Second bug",
+        },
+      },
+    ],
+    fileAuditSettings(1),
+  )
+  assert.equal(resumedLimit.status, "finished")
+  if (resumedLimit.status !== "finished") return
+  assert.equal(resumedLimit.ending, "limit")
+  assert.equal(resumedLimit.rounds, 2)
+  assert.deepEqual(resumedLimit.record, {
+    result: "findings",
+    head: sha2,
+    lines: 142,
+    fixedFindings: 2,
+    commits: [sha1, sha2],
+    seeds: [],
+  })
+})
