@@ -12,9 +12,9 @@ report kind is named in full; bare "report" means any kind.
   `run` command's run takes a plan through every stage it still needs: series,
   settle, ready, implementation, audit ranges and close.
 - **Phase**: two senses. A round phase is one assistant session or runner
-  command (audit, vet, rebuttal, ruler, fix, watch, implementation step, design,
-  pick, close or try report). A plan's phase is widening or detailing, shown by
-  its filename.
+  command (audit, vet, rebuttal, merge, ruler, fix, watch, implementation step,
+  design, pick, close or try report). A plan's phase is widening or detailing,
+  shown by its filename.
 - **Session**: one conversation with an assistant, which the assistant keeps
   under a session ID. A fresh session starts with no earlier turns and knows
   nothing of other sessions. A resumed session continues after its earlier
@@ -75,9 +75,10 @@ report kind is named in full; bare "report" means any kind.
   runner asks the questions the reviews leave before the fix; a fix or step worker writes
   a ruling document for new questions, the user answers with a free-text reply
   in a ruling chat and the same session resumes.
-- **Choice**: what the fix does for a user's call (an unoverturned referral or
-  ruler open choice), given in the pre-fix ruling chat. It credits no reviewer
-  and is not stored, so a stopped round asks again.
+- **Choice**: what the fix does for a user's call (an unoverturned referral, a
+  ruler open choice or a merged file-audit disagreement on whether a fault needs
+  a plan or on keep versus drop), given in the pre-fix ruling chat. It credits
+  no reviewer and is not stored, so a stopped round asks again.
 - **Ruling paragraph**: a paragraph inside a plan decision recording date,
   round, finding or open item, weighed options and answer. It stays a plan
   decision that a later round may change with a new fact.
@@ -141,15 +142,18 @@ The runner writes the four round reports from phase results.
 - **Work class**: planning or implementation, which selects the audit level.
   Plan rounds and plan-only commit audits are planning; implementation audits,
   commit audits with any Repo Edu commit and file rounds are implementation (a
-  file round takes its auditor and vetter lists from the file audit's settings
-  block, and a try chain takes them from the seed try's settings block).
+  file round takes its auditor list, vetter list and merger from the file
+  audit's settings block, and a try chain takes its lists from the seed try's
+  settings block).
 - **Audit level**: runner settings for one work class: auditor list, vetter
   list, ruler, watch writer and (for planning) fixer.
-- **Auditor list**: the ordered auditors that an automatic series reads: a work
-  class's audit level, the file audit's settings block for a file round or the
-  seed try's settings block for a try chain.
-- **Listed auditor**: one entry on the target's auditor list; each needs a
-  current read before an automatic series ends.
+- **Auditor list**: the ordered auditors of a target: a work class's audit level
+  or the seed try's settings block (which an automatic series reads in turn), or
+  the file audit's settings block (whose auditors read a file side by side in
+  one round).
+- **Listed auditor**: one entry on the target's auditor list; on a series target
+  each needs a current read before an automatic series ends, and in a file audit
+  each reads the file side by side in the same round.
 - **Auditor entry**: one entry in a user-typed manual queue, distinct from a
   listed auditor.
 - **Tier**: two senses. A finding's tier is its grade (A to D). A model tier is
@@ -168,9 +172,7 @@ The runner writes the four round reports from phase results.
   scope-changing event (settle, reopen, plan step, off-round plan edit or audit
   with a real bug).
 - **Real bug**: an accepted finding grave enough to make earlier reads stale: A
-  in widening; A or B in detailing, implementation or commit series; an applied
-  A or B finding in a file round (a stored seed changes no code and leaves
-  earlier reads current).
+  in widening; A or B in detailing, implementation or commit series.
 - **Read floor**: the point where every listed auditor has a current read and an
   automatic series ends with its series answer.
 - **Series answer**: the runner's post-round decision with reason (settle,
@@ -257,11 +259,35 @@ The runner writes the four round reports from phase results.
 
 - **File target**: one standing Repo Edu source file audited outside a plan or
   commit range, with no plan, ready gate, coverage table, deferral or watch.
-- **File audit**: one chain of file rounds on a single source file, ending at
-  the first round that applies no tier A or B finding (or at the
-  automatic-round limit) and writing the file's record.
-- **File round**: one audit round within a file audit, using the file audit's
-  workflow, settings block and seed rules.
+- **File audit**: one round on a single source file with no automatic series:
+  every listed auditor in the file audit's settings block reads the file side by
+  side, each report with findings runs its own vet and rebuttal, a merge joins
+  multi-report findings, one fix applies no-plan findings and returns seeds and
+  the runner writes the file's record.
+- **File round**: the single audit round of a file audit, using the file audit's
+  workflow, merge workflow, settings block and seed rules.
+- **Merge**: the fresh read-only phase in a file round, run after each report's
+  vet and rebuttal when two or more audit reports hold a finding, that groups
+  findings naming the same cause in the code into one numbered list with a
+  reason per multi-finding group, dropping nothing, writing no correction and
+  deciding no contest or plan answer.
+- **Merger**: the selection in the file audit's settings block and the fresh
+  read-only session running the merge phase; its capability tag credits a fix
+  commit landed after a merge.
+- **Merge report**: the runner-written document from the merge phase's result,
+  giving each merged entry, the report findings it joins and the reason why each
+  multi-finding group is one fault.
+- **Merged list**: the single numbered list of faults built by the merge phase
+  from all audit reports of a file round, whose merged entry numbers are used by
+  the ruling wait, the fix's commit record bullets and the returned seeds.
+- **Merged entry**: one numbered fault in a merged list, joining one or more
+  report findings of the same cause in the code.
+- **Merge entry**: the extra round-data entry in a multi-report file round that
+  holds the merge phase, the merged list, the fix phase and any fix commits,
+  while each auditor's report keeps its own single-report round entry.
+- **Direct fix**: a fix commit landed by a file audit (changing code without a
+  plan and without an automatic commit audit), which the runner highlights in
+  its own notice with the command to audit that commit.
 - **Seed**: two senses. In a file audit, a kept finding that needs a plan (its
   correction changes state ownership, what other files call, pass or read, or a
   listed file), stored in the file-audit record with a name, a scope and its
@@ -270,8 +296,8 @@ The runner writes the four round reports from phase results.
   targeted fix plan.
 - **File-audit record**: one read source file's entry in the evidence repo's
   shared file-audit record file, holding its result (`sound` or `findings`),
-  audited head, line count, fixed-finding count, landed fix commits and stored
-  seeds.
+  audited head, line count, fixed-finding count, landed fix commits, stored
+  seeds and each auditor's counts.
 - **File-audit label**: `file-` followed by the percent-encoded filename and the
   first five characters of a hash of its path, opening a file round's fix commit
   subject before `/file-audit` and stamped by the commit hook.

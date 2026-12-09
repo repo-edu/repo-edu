@@ -76,8 +76,10 @@ proposed record, and that yes grants no permission to run a command.
 2. **Read the evidence yourself.** Read the ruling file whole when `ruling`
    names one. For each finding that needs an answer, read its part of every
    round report: the audit report's finding, each vet verdict, the rebuttal's
-   answers and any ruler entry with its open choice. An implementation
-   worker's ruling has no finding; read the plan step it names.
+   answers and any ruler entry with its open choice. For an entry of a merged
+   list, read the merge report and every report finding (with its reviews) that
+   the entry joins. An implementation worker's ruling has no finding; read the
+   plan step it names.
 
    Then follow the [Reading order](ruling.md#reading-order) for each open item
    and build your own evidence record. Take the points from the round's

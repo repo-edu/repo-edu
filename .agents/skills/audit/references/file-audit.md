@@ -161,8 +161,9 @@ For a finding that needs no plan, put the correction, its burden account and any
 required trade explanation in the schema's `correction` field instead of
 `evidence`.
 
-When no finding passes the bar, return an empty findings list. The round ends
-without vet, rebuttal, fix, glance or watch and lands no commit in Repo Edu.
+When no finding passes the bar, return an empty findings list. That ends this
+report without vet or rebuttal; the round ends without a fix and lands no
+commit in Repo Edu only when every auditor's report is empty.
 
 ## Vet
 
@@ -189,19 +190,25 @@ The implementation fix workflow routes file targets here. Follow that workflow's
 grounding, verification and runner-result rules against current Repo Edu code,
 with these file-target rules:
 
-1. A file target has no plan and no deferrals. Ground every finding against the
-   named files at `HEAD`, their covering tests and each touched package's
-   `CLAUDE.md`.
+1. A file target has no plan and no deferrals. When a merge report is supplied,
+   work from its merged list and use its merged entry numbers in commit bullets
+   and returned seeds; otherwise work from the single audit report and its
+   finding numbers. Ground every finding against the named files at `HEAD`,
+   their covering tests and each touched package's `CLAUDE.md`.
 2. Apply only the kept findings that need no plan. Leave every kept finding that
    needs a plan untouched in the code. When you finish, return `seeds` with one
-   entry for each audit finding that needs a plan and that no fix commit bullet
-   cites, plus any uncited finding turned into a seed by a ruling under item 4.
-   Return `seeds: null` when you do not finish. Each entry names the finding
-   number and either `outcome: "dropped"` with `seed: null` or `outcome: "seed"`
-   with `{ tier, name, scope, files }` as kept vet revisions, winners and user
-   choices left it. The runner stores each kept seed in the file's record. The
-   fix workflow's rule to apply a structural change in full does not reach a
-   finding that needs a plan.
+   entry for each uncited finding or merged entry that needs a plan, plus any
+   uncited finding or merged entry turned into a seed by a user choice (such as
+   a merged entry whose joined findings gave two plan answers) or by a ruling
+   under item 4. Return `seeds: null` when you do not finish. Each entry names
+   the finding or merged entry number and either `outcome: "dropped"` with
+   `seed: null` or `outcome: "seed"` with `{ tier, name, scope, files }` as kept
+   vet revisions, winners and user choices left it. When a merged entry carried
+   a no-plan correction and a user choice stores it as a seed, write `name`,
+   `scope` and `files` under
+   [Whether a finding needs a plan](#whether-a-finding-needs-a-plan). The runner
+   stores each kept seed in the file's record. The fix workflow's rule to apply
+   a structural change in full does not reach a finding that needs a plan.
 3. Never apply a finding whose correction changes a listed file in
    [listed-files.json](../../../../tools/audit-round/src/listed-files.json)
    ([Doctrine changes](../../../../../plan/.agents/references/planning-rules.md#doctrine-changes)
