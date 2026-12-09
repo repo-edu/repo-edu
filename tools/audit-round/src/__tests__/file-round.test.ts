@@ -21,7 +21,11 @@ import {
   roundDataFiles,
   writeDisprovedFinding,
 } from "../round-data-files.js"
-import type { FixSeedEntry, ReportFinding } from "../round-data-findings.js"
+import {
+  type FixSeedEntry,
+  type ReportFinding,
+  roundFindingSchema,
+} from "../round-data-findings.js"
 import { settleRoundFindings } from "../round-data-settlement.js"
 import { targetLabel, targetRoundFolder } from "../round-paths.js"
 import { RunClock } from "../run-clock.js"
@@ -655,23 +659,93 @@ test("controlled file round settles seeds from the fix result and settles a cite
   if (missingSeed.status === "failed")
     assert.match(missingSeed.reason, /omitted finding\(s\) that need a plan: 1/)
 
-  // A finished fix whose seeds list names an extra or already-cited finding fails the fix.
-  const extraSeedRound = controlledRound()
-  extraSeedRound.evidence.findings = [noPlanFinding]
-  extraSeedRound.evidence.accepted = true
-  extraSeedRound.results.fix = {
+  // A fix commit bullet citing a finding still fails if that finding is also listed in seeds.
+  const citedNoPlanRound = controlledRound()
+  citedNoPlanRound.evidence.findings = [noPlanFinding]
+  citedNoPlanRound.evidence.accepted = true
+  citedNoPlanRound.results.fix = {
     status: "finished",
     sessionId: "fix-session",
     settling: null,
-    seeds: [{ finding: 1, outcome: "dropped", seed: null }],
+    seeds: [keptSeedEntry(1)],
   }
-  const extraSeed = await runRoundOn(fileRoundInput, {
-    ...extraSeedRound.dependencies,
+  const citedNoPlan = await runRoundOn(fileRoundInput, {
+    ...citedNoPlanRound.dependencies,
+    readRecords: async (root) => (root === repoRoot ? [mixedCommit] : []),
+  })
+  assert.equal(citedNoPlan.status, "failed")
+  if (citedNoPlan.status === "failed")
+    assert.match(citedNoPlan.reason, /fix commit bullet already cited/)
+
+  // An uncited no-plan finding promoted by a user ruling settles as seed, drops complexity,
+  // passes roundFindingSchema and is stored in the file-audit record.
+  const promotedNoPlanRound = controlledRound()
+  promotedNoPlanRound.evidence.findings = [noPlanFinding]
+  promotedNoPlanRound.evidence.accepted = true
+  promotedNoPlanRound.results.fix = {
+    status: "finished",
+    sessionId: "fix-session",
+    settling: null,
+    seeds: [
+      keptSeedEntry(1, "C", {
+        ...seedValue,
+        files: [...seedValue.files, source],
+      }),
+    ],
+  }
+  const promotedNoPlan = await runRoundOn(fileRoundInput, {
+    ...promotedNoPlanRound.dependencies,
     readRecords: async () => [],
   })
-  assert.equal(extraSeed.status, "failed")
-  if (extraSeed.status === "failed")
-    assert.match(extraSeed.reason, /does not need a plan/)
+  assert.equal(promotedNoPlan.status, "finished")
+  if (promotedNoPlan.status !== "finished") return
+  assert.deepEqual(promotedNoPlan.commits, [])
+  const promotedFinding = promotedNoPlan.account.findings[0]
+  assert.equal(promotedFinding?.outcome, "seed")
+  assert.equal(promotedFinding?.complexity, undefined)
+  assert.equal(promotedFinding?.finalTier, "C")
+  assert.deepEqual(promotedFinding?.seed, seedValue)
+  assert.deepEqual(roundFindingSchema.parse(promotedFinding), promotedFinding)
+  const promotedRecord = buildFileAuditRecord({
+    head: "4".repeat(40),
+    lines: 100,
+    rounds: [
+      {
+        target: fileLabel,
+        round: 1,
+        tag: "abh",
+        started: "2026-12-09T10:00:00.000Z",
+        status: "finished",
+        settings: {
+          vetters: [
+            { assistant: "claude", model: "claude-opus-5", effort: "high" },
+          ],
+          fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+        },
+        auditor: {
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "high",
+          chosenBy: "settings",
+        },
+        phases: [],
+        commits: [],
+        findings: [...promotedNoPlan.account.findings],
+        judge: { answer: "stop", reason: "Rule 2: stop." },
+        source,
+        judgedRepos: ["repo-edu"],
+      },
+    ],
+  })
+  assert.equal(promotedRecord.result, "findings")
+  assert.equal(promotedRecord.fixedFindings, 0)
+  assert.deepEqual(promotedRecord.seeds, [
+    {
+      ...seedValue,
+      tier: "C",
+      rarity: "ordinary",
+    },
+  ])
 })
 
 test("controlled file round sends a contest to the user without a ruler and settles by the winner and fix result", async () => {

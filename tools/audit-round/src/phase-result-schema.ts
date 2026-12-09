@@ -58,7 +58,7 @@ const fileFixSchema = z.strictObject({
     .array(fixSeedEntry)
     .nullable()
     .describe(
-      "When finished, one entry per audit finding that needs a plan and is not cited by a fix commit bullet; null when not finished",
+      "When finished, one entry per uncited audit finding that needs a plan plus any other uncited finding turned into a seed by a user ruling; null when not finished",
     ),
 })
 

@@ -195,12 +195,13 @@ with these file-target rules:
 2. Apply only the kept findings that need no plan. Leave every kept finding that
    needs a plan untouched in the code. When you finish, return `seeds` with one
    entry for each audit finding that needs a plan and that no fix commit bullet
-   cites. Return `seeds: null` when you do not finish. Each entry names the
-   finding number and either `outcome: "dropped"` with `seed: null` or
-   `outcome: "seed"` with `{ tier, name, scope, files }` as kept vet revisions,
-   winners and user choices left it. The runner stores each kept seed in the
-   file's record. The fix workflow's rule to apply a structural change in full
-   does not reach a finding that needs a plan.
+   cites, plus any uncited finding turned into a seed by a ruling under item 4.
+   Return `seeds: null` when you do not finish. Each entry names the finding
+   number and either `outcome: "dropped"` with `seed: null` or `outcome: "seed"`
+   with `{ tier, name, scope, files }` as kept vet revisions, winners and user
+   choices left it. The runner stores each kept seed in the file's record. The
+   fix workflow's rule to apply a structural change in full does not reach a
+   finding that needs a plan.
 3. Never apply a finding whose correction changes a listed file in
    [listed-files.json](../../../../tools/audit-round/src/listed-files.json)
    ([Doctrine changes](../../../../../plan/.agents/references/planning-rules.md#doctrine-changes)
@@ -209,6 +210,11 @@ with these file-target rules:
    a plan after all (it changes state ownership, what other files call, pass or
    read, or a listed file), stop and write a ruling under
    [Writing a ruling](../../fix/references/ruling.md) instead of applying it.
+   When the ruling decides the finding needs a plan and should be stored as a
+   seed, leave the code untouched and return that finding in `seeds` with
+   `outcome: "seed"` and `{ tier, name, scope, files }`, following
+   [Whether a finding needs a plan](#whether-a-finding-needs-a-plan) for `name`,
+   `scope` and `files`.
 5. Every fix commit uses the `file-audit` form (`<label>/file-audit` plus tag,
    burden mark, severity sequence and kind). Write from the tag onward (such as
    `abx growth-none fix(pkg-domain): ...`): the commit hook prepends

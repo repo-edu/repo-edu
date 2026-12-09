@@ -354,8 +354,10 @@ tier and the rebuttal's answer to it.
 - A file-audit finding that needs a plan stores its `seed` (`name`, `scope` and repo-relative
   `files`) and omits `complexity` (because it names no correction). When no fix commit bullet
   cites it, it settles from the fix's `seeds` entry as `seed` (replacing `seed` with the fix's
-  settled fields and recording any changed `finalTier`) or `dropped`. When a fix commit bullet
-  cites it, it settles as `kept` from that bullet and is not stored as a seed.
+  settled fields and recording any changed `finalTier`) or `dropped`. An uncited finding marked
+  as needing no plan can also settle as `seed` from a `seeds` entry after a user ruling;
+  settlement drops its `complexity` rating when attaching `seed`. When a fix commit bullet cites
+  a finding, it settles as `kept` from that bullet and is not stored as a seed.
 - An entry written before the rarity token keeps its old reach value and carries no rarity, harm or
   final rarity. The schema admits it and no reader converts it.
 - A review records the verdict and any revised tier from the vet result.

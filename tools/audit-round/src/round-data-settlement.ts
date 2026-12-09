@@ -108,8 +108,10 @@ function recordFindings(
 }
 
 /**
- * Index and validate the file-audit fix's settled `seeds` list against the
- * audit findings that need a plan and were not cited in a fix commit bullet.
+ * Index and validate the file-audit fix's settled `seeds` list. Every uncited
+ * audit finding that asked for a plan must appear, and any other uncited
+ * numbered audit finding may appear (for example, a no-plan finding turned
+ * into a seed by a user ruling).
  */
 function indexSettledSeeds(
   findings: readonly RoundFinding[],
@@ -142,11 +144,7 @@ function indexSettledSeeds(
       throw new Error(
         `Fix seed list names no audit report finding: ${entry.finding}`,
       )
-    if (auditFinding.seed === undefined)
-      throw new Error(
-        `Fix seed list names finding ${entry.finding}, which does not need a plan`,
-      )
-    if (!expected.has(entry.finding))
+    if (recorded.has(recordKey(auditFinding)))
       throw new Error(
         `Fix seed list names finding ${entry.finding}, which a fix commit bullet already cited`,
       )
@@ -165,8 +163,8 @@ function indexSettledSeeds(
  * audit report findings by finding number. A numbered bullet lands the audit
  * report finding it names as `kept`, whatever its title or whether it asked
  * for a plan; a bullet without a number records work no audit report finding
- * asked for. An uncited file-audit finding that needs a plan settles as `seed`
- * or `dropped` from its matching `seeds` entry.
+ * asked for. An uncited numbered finding with a matching `seeds` entry settles
+ * as `seed` (dropping any `complexity` rating) or `dropped`.
  */
 export function settleRoundFindings(
   findings: readonly RoundFinding[],
@@ -191,8 +189,9 @@ export function settleRoundFindings(
         finalReach: final.reach === finding.reach ? null : final.reach,
         finalRarity: final.rarity === finding.rarity ? null : final.rarity,
       }
-    if (finding.seed !== undefined && finding.number !== null) {
-      const entry = seedEntries.get(finding.number) as FixSeedEntry
+    const entry =
+      finding.number === null ? undefined : seedEntries.get(finding.number)
+    if (entry !== undefined) {
       if (entry.outcome === "dropped")
         return {
           ...finding,
@@ -201,8 +200,9 @@ export function settleRoundFindings(
           finalReach: null,
           ...(finding.finalRarity === undefined ? {} : { finalRarity: null }),
         }
+      const { complexity: _complexity, ...withoutComplexity } = finding
       return {
-        ...finding,
+        ...withoutComplexity,
         seed: {
           name: entry.seed.name,
           scope: entry.seed.scope,
