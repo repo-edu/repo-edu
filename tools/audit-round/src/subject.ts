@@ -31,12 +31,15 @@ const seriesRole = "commit-audit"
 /** The role of the commit that carries out a file split. */
 const splitRole = "split"
 
-/** A role that opens with a series label rather than a plan's stem. */
-type SeriesRole = typeof seriesRole | typeof splitRole
+/** The role of a file round's fix commit. */
+export const fileAuditRole = "file-audit"
+
+/** A role that opens with a non-plan label rather than a plan's stem. */
+type SeriesRole = typeof seriesRole | typeof splitRole | typeof fileAuditRole
 export type RoleName = PlanRoleName | SeriesRole
 
 function isSeriesRole(role: string): role is SeriesRole {
-  return role === seriesRole || role === splitRole
+  return role === seriesRole || role === splitRole || role === fileAuditRole
 }
 
 /**
@@ -56,8 +59,9 @@ export type PlanForm = {
 }
 
 /**
- * `<series>/commit-audit` or `<split>/split`: a form that a series'
- * label opens, a commit audit's record or a file split's commit.
+ * `<series>/commit-audit`, `<file-audit>/file-audit` or `<split>/split`: a
+ * form that a non-plan label opens, a commit audit's record, a file round's
+ * fix commit or a file split's commit.
  */
 export type SeriesForm = {
   readonly series: string
@@ -136,6 +140,7 @@ export type SubjectClass =
   | "I5"
   | "C1"
   | "C2"
+  | "F1"
   | "S3"
   | "O1"
   | "O2"
@@ -165,9 +170,12 @@ const stepPattern = /^[1-9]\d*$/
 const auditScopePattern = /^(?:[1-9]\d*|[1-9]\d*-[1-9]\d*)$/
 const seriesPattern =
   /^commit-[0-9a-f]{6}(?:\.\.[0-9a-f]{6})?(?:\+[0-9a-f]{6}(?:\.\.[0-9a-f]{6})?)?$/
+const sourceFileLabelSuffix =
+  "(?:[A-Za-z0-9._~!*'()-]|%[0-9A-F]{2})+-[0-9a-f]{5}"
 /** `split-`, the percent-encoded file name and five characters of the path's hash. */
-const splitPattern =
-  /^split-(?:[A-Za-z0-9._~!*'()-]|%[0-9A-F]{2})+-[0-9a-f]{5}$/
+const splitPattern = new RegExp(`^split-${sourceFileLabelSuffix}$`)
+/** `file-`, the percent-encoded file name and five characters of the path's hash. */
+const fileAuditPattern = new RegExp(`^file-${sourceFileLabelSuffix}$`)
 
 function fail(message: string): never {
   throw new SubjectError(message)
@@ -182,6 +190,13 @@ function parseForm(token: string): Form {
     if (!seriesPattern.test(stem))
       fail(
         `the series label ${stem} is not commit-<group>[+<group>], each group <sha6> or <sha6>..<sha6>`,
+      )
+    return { series: stem, role }
+  }
+  if (role === fileAuditRole) {
+    if (!fileAuditPattern.test(stem))
+      fail(
+        `the file-audit label ${stem} is not file-<file-name>-<hash5>, the name percent-encoded and the hash five lowercase hexadecimal characters`,
       )
     return { series: stem, role }
   }
@@ -284,6 +299,19 @@ function classify(slots: Slots, repository: Repository): SubjectClass {
   return found
 }
 
+const planOnlyRoles: ReadonlySet<RoleName> = new Set([
+  "init",
+  "settle",
+  "ready",
+  "disprove",
+  "plan-audit",
+  "chat",
+])
+const repoEduOnlyRoles: ReadonlySet<RoleName> = new Set([
+  fileAuditRole,
+  splitRole,
+])
+
 function classOf(slots: Slots, repository: Repository): SubjectClass {
   const { form, tag, burden, severity, kind } = slots
   const sequence = severity === null || severity === "clean" ? null : severity
@@ -292,6 +320,12 @@ function classOf(slots: Slots, repository: Repository): SubjectClass {
     form === null
       ? "an off-plan subject"
       : `a subject with the ${form.role} role`
+  if (form !== null) {
+    if (planOnlyRoles.has(form.role) && repository !== "plan")
+      fail(`${where} belongs to the plan repository`)
+    if (repoEduOnlyRoles.has(form.role) && repository !== "repo-edu")
+      fail(`${where} belongs to the Repo Edu repository`)
+  }
   if (burden !== null && sequence === null)
     fail("a growth or pruning mark appears only beside a severity sequence")
   if (form === null) {
@@ -307,17 +341,14 @@ function classOf(slots: Slots, repository: Repository): SubjectClass {
   switch (form.role) {
     case "init":
       if (tag === null) fail(`${where} needs a capability tag`)
-      if (repository !== "plan") fail(`${where} belongs to the plan repository`)
       if (!empty) fail(`${where} carries nothing after its tag`)
       return "P1"
     case "settle":
     case "ready":
-      if (repository !== "plan") fail(`${where} belongs to the plan repository`)
       if (tag !== null) fail(`${where} carries no capability tag`)
       if (!empty) fail(`${where} carries nothing after its form`)
       return "P3"
     case "disprove":
-      if (repository !== "plan") fail(`${where} belongs to the plan repository`)
       if (tag !== null) fail(`${where} carries no capability tag`)
       if (!empty) fail(`${where} carries nothing after its form`)
       if (
@@ -331,13 +362,11 @@ function classOf(slots: Slots, repository: Repository): SubjectClass {
       return "P4"
     case "plan-audit":
       if (tag === null) fail(`${where} needs a capability tag`)
-      if (repository !== "plan") fail(`${where} belongs to the plan repository`)
       if (severity === null) fail(`${where} needs a severity sequence or clean`)
       if (kind !== null) fail(`${where} carries no conventional kind`)
       return "P2"
     case "chat":
       if (tag === null) fail(`${where} needs a capability tag`)
-      if (repository !== "plan") fail(`${where} belongs to the plan repository`)
       if (kind !== null) fail(`${where} carries no conventional kind`)
       if (severity === "clean")
         fail(`${where} carries a severity sequence or nothing, never clean`)
@@ -375,10 +404,15 @@ function classOf(slots: Slots, repository: Repository): SubjectClass {
       if (severity !== "clean")
         fail(`${where} needs a conventional kind after its severity sequence`)
       return "C2"
+    case "file-audit":
+      if (tag === null) fail(`${where} needs a capability tag`)
+      if (severity === null) fail(`${where} needs a severity sequence`)
+      if (severity === "clean")
+        fail(`${where} carries a severity sequence, never clean`)
+      if (kind === null) fail(`${where} needs a conventional kind`)
+      return "F1"
     case "split":
       if (tag === null) fail(`${where} needs a capability tag`)
-      if (repository !== "repo-edu")
-        fail(`${where} belongs to the Repo Edu repository`)
       if (severity !== null) fail("a split subject carries no severity")
       if (kind === null) fail(`${where} needs a conventional kind`)
       return "S3"
@@ -503,32 +537,45 @@ export function looseRole(line: string): string | null {
 }
 
 /**
- * The label of a commit audit record, or null for any other subject.
+ * The label of a commit-audit or file-audit record, or null for any other subject.
  */
 export function seriesLabel(line: string): string | null {
   const form = looseSplit(line)
-  return form?.role === seriesRole ? form.stem : null
+  return form?.role === seriesRole || form?.role === fileAuditRole
+    ? form.stem
+    : null
 }
 
 /**
- * Open a subject with a series' record form, in place of any form it opened
- * with. The commit hook writes a commit round's label this way,
+ * The role of a round record that a non-plan label opens. The runner builds
+ * every label, and a file audit's label opens with `file-`.
+ */
+function seriesRecordRole(
+  series: string,
+): typeof seriesRole | typeof fileAuditRole {
+  return series.startsWith("file-") ? fileAuditRole : seriesRole
+}
+
+/**
+ * Open a subject with a commit or file round's record form, in place of any
+ * form it opened with. The commit hook writes the round's label this way,
  * so a fix session never types it.
  */
 export function withSeriesForm(line: string, series: string): string {
   const tokens = line.split(" ")
   const rest = looseSplit(line) === null ? tokens : tokens.slice(1)
-  return [`${series}/${seriesRole}`, ...rest].join(" ")
+  return [`${series}/${seriesRecordRole(series)}`, ...rest].join(" ")
 }
 
 /**
  * Whether a loosely read role is an audit record's: a plan round, an
- * implementation-audit round or commit audit.
+ * implementation-audit round, a commit audit or a file audit.
  */
 export function isAuditRole(role: string): boolean {
   return (
     role === "plan-audit" ||
     role.startsWith("impl-audit-") ||
-    role === seriesRole
+    role === seriesRole ||
+    role === fileAuditRole
   )
 }

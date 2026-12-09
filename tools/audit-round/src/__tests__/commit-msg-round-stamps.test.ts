@@ -140,6 +140,69 @@ test("a commit round's label opens every record its fix lands, in place of any f
   )
 })
 
+test("a file round's label opens every fix commit it lands, in place of any form the fix wrote", () => {
+  const stamps = {
+    auditor: "abx",
+    phases:
+      "audit, vet: claude-opus-5-5 xhigh\nfix: gemini-4-neon xhigh\nAudit and vet took 10 min.",
+    series: "file-roster.ts-58b58",
+  }
+  const expected = message(
+    "file-roster.ts-58b58/file-audit abx growth-none c1 fix(pkg-domain): s",
+    codeFinding,
+    stamps.phases,
+  )
+  for (const subject of [
+    "o growth-none fix(pkg-domain): s",
+    "commit-804833/commit-audit o growth-none fix(pkg-domain): s",
+    "example/impl-audit-1 o growth-none fix(pkg-domain): s",
+    "file-other.ts-12345/file-audit o growth-none fix(pkg-domain): s",
+  ]) {
+    const stamped = stampCommitMessage(
+      message(subject, codeFinding),
+      "repo-edu",
+      stamps,
+      areaKinds,
+    )
+    assert.equal(stamped, expected, subject)
+    assert.equal(
+      stampCommitMessage(stamped, "repo-edu", stamps, areaKinds),
+      expected,
+      subject,
+    )
+  }
+  assert.throws(
+    () =>
+      stampCommitMessage(
+        message("o growth-none fix(pkg-domain): s"),
+        "repo-edu",
+        stamps,
+        areaKinds,
+      ),
+    /graded finding bullet/,
+  )
+  assert.throws(
+    () =>
+      stampCommitMessage(
+        message("o growth-none docs(x): s", planFinding),
+        "plan",
+        stamps,
+        areaKinds,
+      ),
+    /belongs to the Repo Edu repository/,
+  )
+  assert.throws(
+    () =>
+      stampCommitMessage(
+        message("o growth-none fix(pkg-domain): s", codeFinding),
+        "repo-edu",
+        { ...stamps, series: "file-bad" },
+        areaKinds,
+      ),
+    /file-audit label file-bad/,
+  )
+})
+
 test("round stamps replace the whole opening model record and time line without changing on a second stamp", () => {
   const stamps = {
     auditor: "ath",

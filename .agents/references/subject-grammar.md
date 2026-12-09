@@ -95,19 +95,20 @@ Audit, vet and rebuttal took 7 min.
 ## Terminals and small non-terminals
 
 ```text
-<form>      ::= <stem>/<role> | <series>/commit-audit | <split>/split
-<stem>      ::= <stem-char>+                ; the plan file's name without .md and without a -widen postfix
-<stem-char> ::= any character except / and space
-<role>      ::= init | plan-audit | settle | ready | disprove | chat | impl-<n> | impl-audit-<scope> | implemented | closed
-<series>    ::= commit-<group>[+<group>]     ; a commit series' label
-<group>     ::= <sha6> | <sha6>..<sha6>
-<sha6>      ::= six lowercase hexadecimal characters ; a commit's first six
-<split>     ::= split-<file-name>-<hash5>   ; a source file's split label
-<file-name> ::= the source file's name, percent-encoded
-<hash5>     ::= five lowercase hexadecimal characters ; the first five of the source path's SHA-256
-<scope>     ::= <n> | <n>-<n>
-<n>         ::= <digit>+                    ; a positive integer without leading zeros
-<digit>     ::= 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+<form>       ::= <stem>/<role> | <series>/commit-audit | <file-audit>/file-audit | <split>/split
+<stem>       ::= <stem-char>+                ; the plan file's name without .md and without a -widen postfix
+<stem-char>  ::= any character except / and space
+<role>       ::= init | plan-audit | settle | ready | disprove | chat | impl-<n> | impl-audit-<scope> | implemented | closed
+<series>     ::= commit-<group>[+<group>]     ; a commit series' label
+<group>      ::= <sha6> | <sha6>..<sha6>
+<sha6>       ::= six lowercase hexadecimal characters ; a commit's first six
+<file-audit> ::= file-<file-name>-<hash5>    ; a source file's file-audit label
+<split>      ::= split-<file-name>-<hash5>   ; a source file's split label
+<file-name>  ::= the source file's name, percent-encoded
+<hash5>      ::= five lowercase hexadecimal characters ; the first five of the source path's SHA-256
+<scope>      ::= <n> | <n>-<n>
+<n>          ::= <digit>+                    ; a positive integer without leading zeros
+<digit>      ::= 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 
 <tag>       ::= <vendor><tier><effort>
 <vendor>    ::= a | o | g                   ; Claude | Codex | Gemini
@@ -140,14 +141,18 @@ Commit audits open with their series label
 ([Names](../../tools/audit-round/references/targets-and-files.md#names)). The
 `commit-audit` role, not the label spelling, distinguishes them from plan forms,
 so a plan whose stem looks like a series label keeps its plan forms. The
-parser's plan-form test also treats `chat` and `split` as non-plan forms.
+parser's plan-form test also treats `chat`, `file-audit` and `split` as non-plan
+forms, so a plan whose stem looks like a file-audit or split label keeps its
+plan forms too.
 
-Split commits open with `split-`, the percent-encoded file name (as JavaScript's
+File-audit fix commits open with `file-` and split commits open with `split-`,
+each followed by the percent-encoded file name (as JavaScript's
 `encodeURIComponent` writes it), a hyphen and the first five SHA-256 characters
-of the source path, such as `split-roster.ts-58b58` for
-`packages/domain/src/roster.ts`. Percent-encoding keeps the label one token,
+of the source path, such as `file-roster.ts-58b58` and `split-roster.ts-58b58`
+for `packages/domain/src/roster.ts`. Percent-encoding keeps the label one token,
 omitting folders keeps roles and tags visible in one-line logs and the hash
-separates same-named files (`plan-evidence/splits/` holds the full path).
+separates same-named files (`plan-evidence/` holds each file's full path under
+its command folder).
 
 The three `<tag>` alphabets share no letter, so each position reads alone.
 `<conventional>` is the Angular list plus `redesign`; add new kinds by editing
@@ -201,6 +206,12 @@ changes:
 <C2 clean record> ::= <series>/commit-audit <tag> clean: <S>
 ```
 
+File-audit fix commits, Repo Edu only:
+
+```text
+<F1 fix>          ::= <file-audit>/file-audit <tag> <growth> <sequence> <kind>: <S>
+```
+
 File split commits, Repo Edu only:
 
 ```text
@@ -244,6 +255,7 @@ Rules across classes:
 | `implemented` | either | every step this repo hosts has landed |
 | `closed` | either | Repo Edu: its audit rounds have settled; plan: the loop-close move to `archive/` |
 | `commit-audit` | either | a commit audit's fix commit or clean record; its name pairs it with `plan-audit` and `impl-audit-<scope>`, so a record says which audit it was |
+| `file-audit` | Repo Edu | a file round's fix commit, stamped with the source file's label by the commit hook; its name pairs it with `plan-audit`, `impl-audit-<scope>` and `commit-audit`, so a record says which audit it was |
 | `split` | Repo Edu | the split commit that carries out a move list, written by the runner |
 
 ## Subject examples
@@ -292,6 +304,7 @@ I5           planning-rounds/closed oth:
 C1           commit-804833/commit-audit abx pruning-low c3 docs(audit-round):
 C1           commit-733686..d081b7/commit-audit abx growth-none c1 fix(audit-round):
 C2           commit-83bde0+3095d1/commit-audit obx clean:
+F1           file-roster.ts-58b58/file-audit abx growth-none !B1 fix(pkg-domain):
 S3           split-roster.ts-58b58/split abx refactor(pkg-domain):
 O1           ath growth-medium c1 feat(audit-round):
 O1           abx pruning-low c1 redesign(audit-round):

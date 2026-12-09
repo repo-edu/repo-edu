@@ -172,6 +172,28 @@ test("an off-plan commit whose graded bullets are all tier D changes a listed pa
       refused(repository),
     )
   }
+  // A file round's fix commit never changes a listed file, even with tier-D
+  // wording bullets or when stamped from an off-plan subject via COMMIT_SERIES.
+  const repoEduWording = codeFinding
+    .replace("- [C] ", "- [D] ")
+    .replace("Correct: the record.", "Wording: the sentence reads plainer.")
+  for (const [subject, body, series] of [
+    [
+      "file-roster.ts-58b58/file-audit oth growth-none fix(x): s",
+      codeFinding,
+      null,
+    ],
+    [
+      "file-roster.ts-58b58/file-audit oth growth-none docs(x): s",
+      repoEduWording,
+      null,
+    ],
+    ["oth growth-none docs(x): s", repoEduWording, "file-roster.ts-58b58"],
+  ] as const)
+    assert.throws(
+      () => changing(subject, body, "repo-edu", series),
+      refused("repo-edu"),
+    )
   assert.throws(() => changing("oth docs(x): s", "", "plan"), refused("plan"))
   assert.throws(
     () =>

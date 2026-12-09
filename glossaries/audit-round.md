@@ -267,8 +267,9 @@ The runner writes the four round reports from phase results.
 - **File-audit record**: one read source file's entry in the evidence repo's
   shared file-audit record file, holding its result (`sound` or `findings`),
   audited head, line count, landed fix commits and stored seeds.
-- **File-audit label**: the source-file label opening a file round's fix commit
-  subject before `/file-audit`, stamped by the commit hook.
+- **File-audit label**: `file-` followed by the percent-encoded filename and the
+  first five characters of a hash of its path, opening a file round's fix commit
+  subject before `/file-audit` and stamped by the commit hook.
 - **Coordinator**: in a file audit's due list, a non-test source file that
   imports more files of its area than files of its area import it (counting a
   file that none imports when it imports at least one, and passing

@@ -1,6 +1,7 @@
 import type { Finding } from "./findings.js"
 import {
   chatRole,
+  fileAuditRole,
   isAuditRole,
   locateSubjectSlots,
   looseRole,
@@ -52,11 +53,12 @@ export function printSequence(sequence: Severity): string {
 /**
  * Fill only the severity slot before full subject validation. The role, repo
  * and presence of a kind decide whether this class takes findings or clean. A
- * commit audit's record takes them as a plan's audit record does, and a chat's
- * plan-file commit as an off-plan plan-repo commit does: a sequence when it
- * closes a graded concern and none otherwise. Everything outside the derived
- * slot remains subject to parseSubject, which also keeps the chat form out of
- * Repo Edu.
+ * commit audit's record takes them as a plan's audit record does, a file
+ * audit's fix commit takes only a sequence in Repo Edu (never clean) and a
+ * chat's plan-file commit takes them as an off-plan plan-repo commit does: a
+ * sequence when it closes a graded concern and none otherwise. Everything
+ * outside the derived slot remains subject to parseSubject, which also keeps
+ * the chat form out of Repo Edu and the file-audit form out of the plan repo.
  */
 export function stampSequence(
   line: string,
@@ -77,9 +79,15 @@ export function stampSequence(
   const hasKind = kind !== null
   if (audit || role === null || role === chatRole) {
     if (sequence !== "clean") tags.splice(slot, 0, printSequence(sequence))
-    else if (role === "plan-audit" || (audit && !hasKind))
+    else if (
+      role === "plan-audit" ||
+      (audit && role !== fileAuditRole && !hasKind)
+    )
       tags.splice(slot, 0, "clean")
-    else if (audit || (role === null && repository === "repo-edu"))
+    else if (
+      (audit && (role !== fileAuditRole || repository === "repo-edu")) ||
+      (role === null && repository === "repo-edu")
+    )
       throw new SubjectError(
         "a fix or off-plan Repo Edu commit needs at least one graded finding bullet",
       )

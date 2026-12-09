@@ -351,6 +351,71 @@ test("a refused subject, missing model and disagreeing effort still stop the com
   }
 })
 
+test("file-audit commits derive severity in Repo Edu only and refuse clean or missing bullets", () => {
+  const label = "file-roster.ts-58b58"
+  assert.equal(
+    stamp(
+      message(
+        `${label}/file-audit oth growth-low fix(pkg-domain): s`,
+        codeFinding,
+      ),
+      "repo-edu",
+    ),
+    message(
+      `${label}/file-audit oth growth-low c1 fix(pkg-domain): s`,
+      codeFinding,
+    ),
+  )
+  assert.equal(
+    stamp(
+      message(
+        `${label}/file-audit oth growth-none clean fix(pkg-domain): s`,
+        codeFinding,
+      ),
+      "repo-edu",
+    ),
+    message(
+      `${label}/file-audit oth growth-none c1 fix(pkg-domain): s`,
+      codeFinding,
+    ),
+  )
+  for (const subject of [
+    `${label}/file-audit oth growth-none fix(pkg-domain): s`,
+    `${label}/file-audit oth: s`,
+    `${label}/file-audit oth clean: s`,
+  ])
+    assert.throws(
+      () => stamp(message(subject), "repo-edu"),
+      /graded finding bullet/,
+      subject,
+    )
+  assert.throws(
+    () =>
+      stamp(
+        message(`${label}/file-audit oth growth-none: s`, codeFinding),
+        "repo-edu",
+      ),
+    /needs a conventional kind/,
+  )
+  assert.throws(
+    () =>
+      stamp(
+        message(`${label}/file-audit oth fix(pkg-domain): s`, codeFinding),
+        "repo-edu",
+      ),
+    /carries a growth or pruning mark/,
+  )
+  for (const body of ["", planFinding])
+    assert.throws(
+      () =>
+        stamp(
+          message(`${label}/file-audit oth growth-none docs(x): s`, body),
+          "plan",
+        ),
+      /belongs to the Repo Edu repository/,
+    )
+})
+
 test("split commits carry no severity", () => {
   const label = "split-roster.ts-58b58"
   const subject = `${label}/split oth refactor(pkg-domain): s`

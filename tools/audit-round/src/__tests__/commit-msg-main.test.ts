@@ -150,6 +150,49 @@ test("the hook entry writes the derived sequence and leaves a refused file untou
         ),
       )
     }
+    const fileAuditInput = message(
+      "gbx growth-none fix(pkg-domain): s",
+      codeFinding,
+    )
+    await writeFile(file, fileAuditInput)
+    const fileAuditStamped = await run("repo-edu", {
+      COMMIT_AUDITOR: "abx",
+      COMMIT_PHASES:
+        "audit, vet: claude-opus-5-5 xhigh\nfix: gemini-4-neon xhigh\nAudit and vet took 8 min.",
+      COMMIT_SERIES: "file-roster.ts-58b58",
+    })
+    assert.equal(fileAuditStamped.exitCode, 0, fileAuditStamped.stderr)
+    assert.equal(
+      await readFile(file, "utf8"),
+      message(
+        "file-roster.ts-58b58/file-audit abx growth-none c1 fix(pkg-domain): s",
+        codeFinding,
+        "audit, vet: claude-opus-5-5 xhigh\nfix: gemini-4-neon xhigh\nAudit and vet took 8 min.",
+      ),
+    )
+    const fileAuditPlanInput = message(
+      "gbx growth-none docs(x): s",
+      planFinding,
+    )
+    await writeFile(file, fileAuditPlanInput)
+    const fileAuditPlanRefused = await run("plan", {
+      COMMIT_SERIES: "file-roster.ts-58b58",
+    })
+    assert.equal(fileAuditPlanRefused.exitCode, 1)
+    assert.match(fileAuditPlanRefused.stderr, /belongs to the Repo Edu/)
+    assert.equal(await readFile(file, "utf8"), fileAuditPlanInput)
+    await writeFile(file, fileAuditInput)
+    const fileAuditListedRefused = await run(
+      "repo-edu",
+      { COMMIT_SERIES: "file-roster.ts-58b58" },
+      ".agents/references/round-protocol.md\0",
+    )
+    assert.equal(fileAuditListedRefused.exitCode, 1)
+    assert.match(
+      fileAuditListedRefused.stderr,
+      /\.agents\/references\/round-protocol\.md is a listed file/,
+    )
+    assert.equal(await readFile(file, "utf8"), fileAuditInput)
     const joined = message(
       "oth fix(audit-round): correct the record",
       `${codeFinding}\n${codeFinding.replace("[C] ", "[C]")}`,

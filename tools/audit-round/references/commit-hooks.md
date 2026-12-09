@@ -22,9 +22,9 @@ Its two loose reads split the first token at its slash. They are the only reads 
 subjects older than the settled grammar, because episode scoping and auditor stamping need nothing
 else from them.
 
-- The plan-form read is the one test that tells a commit audit's series form from a plan form. It
-  reads a series form as no plan form, so every reader that groups commits by plan reads through
-  it and never takes a series label for a plan stem.
+- The plan-form read is the one test that tells non-plan forms (`commit-audit`, `file-audit` and
+  `split`) from a plan form. It reads them as no plan form, so every reader that groups commits by
+  plan reads through it and never takes a series, file-audit or split label for a plan stem.
 - The plan-form read also reads a chat's form as no plan form, though the form opens with a
   plan's stem. A chat may land the same plan edit without the form, so no reader that groups
   commits by plan counts the commit as the plan's own. A reader that needs that edit finds it by
@@ -56,14 +56,16 @@ subject. It then stamps and refuses as follows.
 Stamps the runner supplies:
 
 - It replaces an audit record's auditor tag with `COMMIT_AUDITOR` when the runner supplies it. A
-  commit audit's record is an audit record like a plan's.
+  commit audit's or file audit's record is an audit record like a plan's.
 - It replaces the body's opening phase lines and time line with `COMMIT_PHASES` when a round
   supplies it, so a second stamp repeats neither. It requires a model line otherwise.
-- It opens the subject with `<label>/commit-audit` when a commit round supplies its series label as
+- It opens the subject with `<label>/commit-audit` for a commit round's `commit-` label or
+  `<label>/file-audit` for a file round's `file-` label when the runner supplies the label as
   `COMMIT_SERIES`, in place of any form the subject opened with. The fix session never types the
   label: a mistyped one would leave the record outside the round without a sign, because a commit
-  round may land nothing. The subject is then an audit record, so the other stamps and the derived
-  severity apply to it. A plan round supplies an empty label.
+  or file round may land nothing. The subject is then an audit record, so the other stamps and the
+  derived severity apply to it; a file round lands fix commits in Repo Edu only and admits no
+  `clean` record. A plan round supplies an empty label.
 - Every assistant child carries the round's commit stamps, overriding any inherited ones, so a
   phase that commits records the round that ran rather than whatever started it.
 - The stamps are read when the child starts, from the output's record of the phases that have run.
@@ -81,8 +83,9 @@ Refusals:
 - a ready marker without its coder;
 - a commit that changes a listed file unless the subject has an `impl-<n>` or
   `impl-audit-<scope>` role, or is off-plan, class O1 or O2, with at least one graded bullet and
-  every graded bullet at tier D. A commit audit's record, a planning round's record and a chat's
-  plan-file commit are refused too, because their forms are no off-plan class. The D grades are the
+  every graded bullet at tier D. A commit audit's record, a file audit's record, a planning
+  round's record and a chat's plan-file commit are refused too, because their forms are no
+  off-plan class. The D grades are the
   writer's claim that the change is wording, and the hook cannot see whether it alters what a
   session does. That refusal names `FAILURES.md` and the plan repo's **Route** under
   **Doctrine changes**, which owns the route.

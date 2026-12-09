@@ -39,7 +39,7 @@ async function examples(): Promise<Example[]> {
   )) {
     const repository: Repository = heading === "Plan repo" ? "plan" : "repo-edu"
     for (const line of block.split("\n").filter((line) => line.length > 0)) {
-      const match = /^([PICOS]\d)(?: plan| Repo Edu)?\s+(.+)$/.exec(line)
+      const match = /^([PICFSO]\d)(?: plan| Repo Edu)?\s+(.+)$/.exec(line)
       assert.ok(match, `unreadable example line: ${line}`)
       found.push({
         repository,
@@ -379,6 +379,93 @@ const refusals: [Repository, string, RegExp][] = [
     "commit-804833/commit-audit atx growth-none clean: s",
     /beside a severity/,
   ],
+  // A file audit's fix form and its label.
+  [
+    "repo-edu",
+    "example/file-audit abx growth-none b1 fix(x): s",
+    /file-audit label example/,
+  ],
+  [
+    "repo-edu",
+    "commit-804833/file-audit abx growth-none b1 fix(x): s",
+    /file-audit label commit-804833/,
+  ],
+  [
+    "repo-edu",
+    "split-roster.ts-58b58/file-audit abx growth-none b1 fix(x): s",
+    /file-audit label split-roster\.ts-58b58/,
+  ],
+  [
+    "repo-edu",
+    "file-a/b.ts-58b58/file-audit abx growth-none b1 fix(x): s",
+    /role b\.ts-58b58\/file-audit/,
+  ],
+  [
+    "repo-edu",
+    "file-b%2f.ts-868d9/file-audit abx growth-none b1 fix(x): s",
+    /file-audit label/,
+  ],
+  [
+    "repo-edu",
+    "file-b.ts/file-audit abx growth-none b1 fix(x): s",
+    /file-audit label/,
+  ],
+  [
+    "repo-edu",
+    "file-b.ts-868D9/file-audit abx growth-none b1 fix(x): s",
+    /file-audit label/,
+  ],
+  [
+    "repo-edu",
+    "file-a+b.ts-868d9/file-audit abx growth-none b1 fix(x): s",
+    /file-audit label/,
+  ],
+  [
+    "repo-edu",
+    "file-roster.ts-58b58/file-audit growth-none b1 fix(x): s",
+    /capability tag/,
+  ],
+  [
+    "plan",
+    "file-roster.ts-58b58/file-audit abx growth-none b1 fix(x): s",
+    /belongs to the Repo Edu/,
+  ],
+  [
+    "repo-edu",
+    "file-roster.ts-58b58/file-audit abx: s",
+    /needs a severity sequence/,
+  ],
+  [
+    "repo-edu",
+    "file-roster.ts-58b58/file-audit abx fix(x): s",
+    /needs a severity sequence/,
+  ],
+  ["repo-edu", "file-roster.ts-58b58/file-audit abx clean: s", /never clean/],
+  [
+    "repo-edu",
+    "file-roster.ts-58b58/file-audit abx clean fix(x): s",
+    /never clean/,
+  ],
+  [
+    "repo-edu",
+    "file-roster.ts-58b58/file-audit abx growth-none clean: s",
+    /beside a severity/,
+  ],
+  [
+    "repo-edu",
+    "file-roster.ts-58b58/file-audit abx growth-none b1: s",
+    /needs a conventional kind/,
+  ],
+  [
+    "repo-edu",
+    "file-roster.ts-58b58/file-audit abx b1 fix(x): s",
+    /carries a growth or pruning mark/,
+  ],
+  [
+    "repo-edu",
+    "file-roster.ts-58b58/file-audit abx pruning-none b1 fix(x): s",
+    /write growth-none/,
+  ],
   // A file split's form and its label.
   ["repo-edu", "example/split abx refactor(x): s", /series label example/],
   ["repo-edu", "split-a/b.ts/split abx refactor(x): s", /role b.ts\/split/],
@@ -443,6 +530,7 @@ test("the loose form read reaches subjects older than the settled grammar", () =
   assert.equal(isAuditRole("impl-audit-2-3"), true)
   assert.equal(isAuditRole("impl-audit-all/C4D1"), true)
   assert.equal(isAuditRole("commit-audit"), true)
+  assert.equal(isAuditRole("file-audit"), true)
   assert.equal(isAuditRole("impl-3"), false)
   assert.equal(isAuditRole("audit-x"), false)
 })
@@ -525,6 +613,69 @@ test("a commit round reads its records by their series label and writes that lab
       "commit-804833/commit-audit abx growth-none c1 fix(repo): x",
       subject,
     )
+})
+
+test("a file audit's fix form opens with its label, names no plan and stamps through withSeriesForm", () => {
+  const label = "file-roster.ts-58b58"
+  assert.deepEqual(
+    parseSubject(
+      `${label}/file-audit abx growth-none !B1 fix(pkg-domain): s`,
+      "repo-edu",
+    ),
+    {
+      class: "F1",
+      form: { series: label, role: "file-audit" },
+      tag: { vendor: "a", tier: "b", effort: "x" },
+      burden: { direction: "growth", level: "none" },
+      severity: {
+        ordinary: true,
+        upper: [{ tier: "b", count: 1 }],
+        lower: [],
+      },
+      kind: { conventional: "fix", scope: "pkg-domain" },
+      sentence: "s",
+    },
+  )
+  // Percent-encoded and hyphenated filenames keep the label one token.
+  assert.equal(
+    parseSubject(
+      "file-c%25d.ts-977a1/file-audit abx pruning-low b1 fix(x): s",
+      "repo-edu",
+    ).class,
+    "F1",
+  )
+  assert.equal(
+    parseSubject(
+      "file-commit-msg.ts-12345/file-audit abx growth-low B1c1 fix(audit-round): s",
+      "repo-edu",
+    ).class,
+    "F1",
+  )
+  const subject = `${label}/file-audit abx growth-none b1 fix(pkg-domain): s`
+  assert.equal(planForm(subject), null)
+  assert.equal(
+    planForm("anything/file-audit abx growth-none b1 fix(x): s"),
+    null,
+  )
+  assert.equal(looseRole(subject), "file-audit")
+  assert.equal(isAuditRole("file-audit"), true)
+  assert.equal(seriesLabel(subject), label)
+  // A plan whose stem looks like a file-audit label keeps its plan forms.
+  assert.deepEqual(planForm(`${label}/plan-audit abx: x`), {
+    stem: label,
+    role: "plan-audit",
+  })
+  assert.equal(
+    parseSubject(`${label}/impl-audit-1 abx clean: x`, "repo-edu").class,
+    "I4",
+  )
+  for (const input of [
+    "abx growth-none b1 fix(pkg-domain): s",
+    "commit-804833/commit-audit abx growth-none b1 fix(pkg-domain): s",
+    "example/impl-audit-1 abx growth-none b1 fix(pkg-domain): s",
+    "file-other.ts-12345/file-audit abx growth-none b1 fix(pkg-domain): s",
+  ])
+    assert.equal(withSeriesForm(input, label), subject, input)
 })
 
 test("a file split's form opens with its label and names no plan", () => {
