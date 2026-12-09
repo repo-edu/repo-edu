@@ -53,7 +53,8 @@ report kind is named in full; bare "report" means any kind.
   implementation audits.
 - **Fixer**: the selection running a round's fix. Planning audits and plan-only
   commit audits use the planning fixer; implementation audits use the plan's
-  coder; commit audits with any Repo Edu commit use the first coder.
+  coder; commit audits with any Repo Edu commit and file rounds use the first
+  coder.
 - **Implementer**: the session that implements one plan step.
 
 ## Findings, verdicts and rulings
@@ -107,7 +108,8 @@ The runner writes the four round reports from phase results.
   one-line reason, ending the audit report or following the fix's closing note.
 - **Evidence repo**: the private sibling checkout `plan-evidence` holding live
   round files (`active/`), closed plan rounds (`archive/`), completed commit
-  series (`commits/`) and file splits (`splits/`). Only the runner commits it.
+  series (`commits/`), file splits (`splits/`) and file audits. Only the runner
+  commits it.
 - **Round folder**: `plan-evidence/active/`, holding live round files. The plan
   checkout's `active/` holds plans and briefs only.
 - **Round file**: any file written into the round folder by a round, plan step,
@@ -120,8 +122,9 @@ The runner writes the four round reports from phase results.
   file recording a `settle` or `reopen`. Text that could mean either says marker
   commit or marker file.
 - **Round data**: the checked machine files storing round settings, phases,
-  findings, outcomes and series answers for plan rounds, implementation rounds
-  and commit series. Plan round data moves beside the archived plan at close.
+  findings, outcomes and series answers for plan rounds, implementation rounds,
+  commit series and file rounds. Plan round data moves beside the archived plan
+  at close.
 - **Model read-out**: the runner's comparison of auditors, vetters and coders
   built from round data and Git histories. It starts no assistant and writes
   nothing.
@@ -134,8 +137,9 @@ The runner writes the four round reports from phase results.
   recorded by every phase. It differs from the audit's resolved selection, which
   the series rules match against listed auditors.
 - **Work class**: planning or implementation, which selects the audit level.
-  Plan rounds and plan-only commit audits are planning; implementation audits
-  and commit audits with any Repo Edu commit are implementation.
+  Plan rounds and plan-only commit audits are planning; implementation audits,
+  commit audits with any Repo Edu commit and file rounds are implementation (a
+  file round takes its auditor and vetter lists from its own settings block).
 - **Audit level**: runner settings for one work class: auditor list, vetter
   list, ruler, watch writer and (for planning) fixer.
 - **Auditor list**: the ordered auditors of a work class's audit level used by
@@ -160,7 +164,9 @@ The runner writes the four round reports from phase results.
   scope-changing event (settle, reopen, plan step, off-round plan edit or audit
   with a real bug).
 - **Real bug**: an accepted finding grave enough to make earlier reads stale: A
-  in widening; A or B in detailing, implementation or commit series.
+  in widening; A or B in detailing, implementation or commit series; an applied
+  A or B finding in a file round (a stored seed changes no code and leaves
+  earlier reads current).
 - **Read floor**: the point where every listed auditor has a current read and an
   automatic series ends with its series answer.
 - **Series answer**: the runner's post-round decision with reason (settle,
@@ -242,6 +248,37 @@ The runner writes the four round reports from phase results.
   takes the biggest file of a list. `next` takes from the files due for a
   split. `next-retry` takes from the files that wait for a retry: those whose
   split record says `blocked` or `checks-failed`.
+
+## File audits
+
+- **File target**: one standing Repo Edu source file audited outside a plan or
+  commit range, with no plan, ready gate, coverage table, deferral or watch.
+- **File audit**: one chain of file rounds on a single source file, ending at
+  the first round that applies no tier A or B finding (or at the
+  automatic-round limit) and writing the file's record.
+- **File round**: one audit round within a file audit, using the file audit's
+  workflow, settings block and seed rules.
+- **Seed**: two senses. In a file audit, a kept finding that needs a plan (its
+  correction changes state ownership, what other files call, pass or read, or a
+  listed file), stored in the file-audit record with a name, a scope and its
+  repo-relative file paths so a chat can open a plan from it; it designs
+  nothing and holds no done-test. In a watch, a red watch's brief for a
+  targeted fix plan.
+- **File-audit record**: one read source file's entry in the evidence repo's
+  shared file-audit record file, holding its result (`sound` or `findings`),
+  audited head, line count, landed fix commits and stored seeds.
+- **File-audit label**: the source-file label opening a file round's fix commit
+  subject before `/file-audit`, stamped by the commit hook.
+- **Coordinator**: in a file audit's due list, a non-test source file that
+  imports more files of its area than files of its area import it (counting a
+  file that none imports when it imports at least one, and passing
+  re-export-only files through).
+- **Width order**: the default due-list order for `file-audit`, taking unread
+  files across primary areas in turn (place inside the primary area first, line
+  count second) so every primary area gets one read before any gets its second.
+- **Depth order**: the `--area` due-list order for `file-audit`, taking unread
+  files of one primary area or cover area in coordinator-first, biggest-first
+  order.
 
 ## What binds a round
 

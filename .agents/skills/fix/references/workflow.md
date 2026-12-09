@@ -33,6 +33,12 @@ paths and arguments. Follow **Reconciliation** after grounding, follow the
 [Runner result](../../../references/round-protocol.md#runner-result) with
 `closingNote` and `settling: null`.
 
+For a file target, follow
+[file-audit.md#fix](../../audit/references/file-audit.md#fix). A file target has
+no plan and no deferrals. Apply only the findings that need no plan, never
+change a listed file and stop for a ruling if a finding needs a plan after all.
+Write the `file-audit` record and land no commit when no finding is applied.
+
 ## Audit report discovery
 
 Use supplied paths unchanged
@@ -97,6 +103,7 @@ Land records under
 commit-audit form under
 [commit-scope.md#record](../../audit/references/commit-scope.md#record) and
 never apply listed-file findings (name them in the handoff for a chat or plan).
+File rounds follow [file-audit.md#fix](../../audit/references/file-audit.md#fix).
 
 The invocation grants round record commits, directed plan-repo fixes and
 admitted stale-text plan-repo fixes once checks pass. Anything outside the

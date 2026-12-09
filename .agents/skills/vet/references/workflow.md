@@ -20,6 +20,12 @@ Vet the graded findings of an implementation-audit report by any assistant;
 never run an audit of your own. Apply **Vet checks** for read-only authority,
 panel independence and disallowed axes, and **Runner result** for every ending.
 
+For a file target, follow
+[file-audit.md#vet](../../audit/references/file-audit.md#vet). A file target has
+no plan, no coverage table and no deferrals. Check each seed's name, scope and
+files, drop any finding that repeats a supplied seed and never ask again whether
+a finding needs a plan.
+
 ## Audit report discovery
 
 [round-protocol.md](../../../references/round-protocol.md) owns evidence, tiers,
