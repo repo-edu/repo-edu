@@ -1,8 +1,17 @@
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises"
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
+import type { CleanInput } from "../clean.js"
 import { commitStamps } from "../commit-stamps.js"
 import { runFileAudit } from "../file-audit.js"
 import {
@@ -938,6 +947,10 @@ type ControlledMultiScenario = {
   readonly fixSeeds?: readonly FixSeedEntry[]
   readonly failFix?: string
   readonly synchronizeAudits?: boolean
+  readonly requireCommittedFile?: (
+    repoEduRoot: string,
+    file: string,
+  ) => Promise<void>
 }
 
 async function multiFileFixture(t: TestContext) {
@@ -952,6 +965,7 @@ async function multiFileFixture(t: TestContext) {
   const runOnce = async (scenario: ControlledMultiScenario) => {
     const settings = scenario.settings ?? multiAuditorSettings()
     const calls: PhaseInput[] = []
+    const completions: CleanInput[] = []
     const rulingRequests: RulingRequest[] = []
     let fixStamps: ReturnType<RoundOutput["commitStamps"]>
     let parallelAuditsObserved = false
@@ -1102,6 +1116,13 @@ async function multiFileFixture(t: TestContext) {
             },
             {
               ...base.dependencies,
+              completeClean: async (cleanInput) => {
+                completions.push(cleanInput)
+                return base.dependencies.completeClean(cleanInput)
+              },
+              requireCommittedFile:
+                scenario.requireCommittedFile ??
+                base.dependencies.requireCommittedFile,
               setCommitCredit: (key) => output.setCommitCredit(key),
               fileExists: async (file) => {
                 try {
@@ -1271,6 +1292,7 @@ async function multiFileFixture(t: TestContext) {
     return {
       outcome,
       calls,
+      completions,
       rulingRequests,
       fixStamps,
       parallelAuditsObserved,
@@ -2140,5 +2162,104 @@ test("a stopped multi-report file audit continues, preserving finished reports, 
       await readFileAuditRoundData(f.context.evidenceRoot, source),
     ),
     false,
+  )
+})
+
+test("all-empty multi-auditor file round calls completeClean with every report and writes a sound record", async (t) => {
+  const f = await multiFileFixture(t)
+  const { outcome, calls, completions } = await f.runOnce({
+    audits: {
+      1: { findings: [] },
+      2: { findings: [] },
+    },
+  })
+  assert.equal(outcome.status, "finished")
+  if (outcome.status !== "finished") return
+  assert.equal(outcome.record.result, "sound")
+  assert.deepEqual(outcome.record.commits, [])
+  assert.deepEqual(
+    calls.map((call) => call.phase),
+    ["audit", "audit"],
+  )
+  assert.equal(completions.length, 1)
+  assert.equal(completions[0]?.reports?.length, 2)
+  assert.match(completions[0]?.reports?.[0] ?? "", /-01-2-audit-1\.abh\.md$/)
+  assert.match(completions[0]?.reports?.[1] ?? "", /-01-2-audit-2\.gbh\.md$/)
+})
+
+test("missing vet report on a continued multi-auditor file round reruns that vet and the merge, and uncommitted check stops fresh audits", async (t) => {
+  const dirtyFixture = await multiFileFixture(t)
+  // Uncommitted source file stops fresh audits inside reviewRound before any session starts.
+  const dirty = await dirtyFixture.runOnce({
+    requireCommittedFile: async () => {
+      throw new Error(`${source} is not committed as it stands`)
+    },
+  })
+  assert.equal(dirty.outcome.status, "stopped")
+  assert.deepEqual(dirty.calls, [])
+
+  const f = await multiFileFixture(t)
+  const sharedFinding: ReportFinding = {
+    number: 1,
+    title: "Missing guard",
+    tier: "B",
+    reach: "end-user",
+    rarity: "ordinary",
+    complexity: "low",
+    growthPattern: "none",
+    location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+  }
+  const mergeEntries = [
+    {
+      sources: [
+        { auditor: 1, finding: 1 },
+        { auditor: 2, finding: 1 },
+      ],
+      chosen: { auditor: 1, finding: 1 },
+      tier: "B" as const,
+      reason: "Same cause at roster.ts:10.",
+    },
+  ]
+
+  // Run 1: both reports accepted, merge runs, fix fails so the round stops with a kept merge.
+  const run1 = await f.runOnce({
+    audits: {
+      1: { findings: [sharedFinding] },
+      2: { findings: [sharedFinding] },
+    },
+    mergeEntries,
+    failFix: "Fix crashed",
+  })
+  assert.equal(run1.outcome.status, "stopped")
+
+  // Remove auditor 2's vet report so slot 2's review is no longer fully kept.
+  const folder = fileAuditFolder(f.context.evidenceRoot, source)
+  await unlink(join(folder, `${fileLabel}-01-3-vet-2.abh.md`))
+
+  // Run 2: slot 1 keeps its review, slot 2 reruns its vet, so keptReview is false and merge reruns!
+  const fixSha = "8".repeat(40)
+  const fixSubject = `${fileLabel}/file-audit abx growth-none !B1 fix(pkg-domain): guard roster`
+  const run2 = await f.runOnce({
+    mergeEntries,
+    fixCommits: [
+      {
+        repository: "repo-edu",
+        sha: fixSha,
+        subject: fixSubject,
+        message: `${fixSubject}\n\n- [B] [finding:1] [area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Missing guard: Add guard.`,
+      },
+    ],
+  })
+  assert.equal(run2.outcome.status, "finished")
+  assert.deepEqual(
+    run2.calls.map((call) => [
+      call.phase,
+      "reportIndex" in call ? call.reportIndex : undefined,
+    ]),
+    [
+      ["vet", 2],
+      ["merge", undefined],
+      ["fix", undefined],
+    ],
   )
 })

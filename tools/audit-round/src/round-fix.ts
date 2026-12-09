@@ -1,7 +1,9 @@
 import { errorMessage, type ModelReleases } from "./feedback.js"
+import type { OpenDeferral } from "./open-deferrals.js"
 import { phaseSelection } from "./output-format.js"
 import type {
   ChoiceScope,
+  ContestScope,
   DeferralScope,
   PhaseInput,
   PhaseResult,
@@ -9,6 +11,7 @@ import type {
 import type { PhaseRun, RoundPhases } from "./phase-runs.js"
 import { concludeFixed } from "./round-completion.js"
 import type { LandedCommit } from "./round-data.js"
+import type { RoundFinding } from "./round-data-findings.js"
 import { settleRoundFindings } from "./round-data-settlement.js"
 import type {
   FixerSide,
@@ -26,13 +29,12 @@ import {
   seriousFindings,
 } from "./round-rulings.js"
 import {
-  type FailedRound,
   type PanelRun,
   phaseContext,
   type RoundInput,
   type RoundResult,
 } from "./round-setup.js"
-import type { RulingInput } from "./ruling-wait.js"
+import type { RulingInput, RulingQuestion } from "./ruling-wait.js"
 import type { Assistant } from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 import {
@@ -41,7 +43,12 @@ import {
   type Repository,
   seriesLabel,
 } from "./subject.js"
-import { planPhase, planStem } from "./target.js"
+import {
+  type AuditTarget,
+  planPhase,
+  planStem,
+  type RoundContext,
+} from "./target.js"
 
 /**
  * Whether two phases run on the same release and effort. Each model name reads
@@ -59,88 +66,153 @@ function samePhaseSelection(
 }
 
 /**
- * Name whether the fix uses the selected model and effort of the auditor or of
- * one vetter of the panel, which it names by its tag.
+ * Name whether the fix uses the selected model and effort of any listed
+ * auditor or of one vetter of the panel, which it names by its tag.
  */
-function selectedFixerSide(
-  phases: Pick<RoundPhases, "audit" | "fix">,
+export function selectedFixerSide(
+  fix: PhaseRun,
+  auditors: readonly PhaseRun[],
   panel: readonly PanelRun[],
   releases: Record<Assistant, ModelReleases>,
 ): FixerSide {
-  const same = (run: PhaseRun) => samePhaseSelection(phases.fix, run, releases)
-  if (same(phases.audit)) return "auditor"
+  const same = (run: PhaseRun) => samePhaseSelection(fix, run, releases)
+  if (auditors.some(same)) return "auditor"
   const vet = panel.find(({ run }) => same(run))
   return vet === undefined ? "neither" : { vet: vet.tag }
 }
 
-/**
- * Fix a round whose reviews left findings. Ask the user every question the
- * reviews leave open and run the fix, resuming its session after each ruling
- * it asks for. Check the finished fix's records, then finish the round.
- */
-export async function fixRound(
-  input: RoundInput,
-  phases: RoundPhases,
-  panel: readonly PanelRun[],
-  review: Review,
-  dependencies: RoundDependencies,
-  releases: Record<Assistant, ModelReleases>,
-  settings: RoundSettings,
-): Promise<RoundResult> {
-  const context = phaseContext(input)
-  const { repoEduRoot, planRoot, roundKind } = context
-  const stored = input.stored
-  const report = input.documents.report
-  const { twins } = review
-  let account = review.account
-  // One wait before the fix asks every question the reviews leave, so no fix
-  // writes a recommendation for them. A stored winner is not asked again; a
-  // choice is, because only winners are stored.
-  const fixerSide = selectedFixerSide(phases, panel, releases)
-  const tags = panel.map((vet) => vet.tag)
-  const reports = [report, ...twins]
-  const questions = rulingQuestions(account)
-  let choices: ChoiceScope["choices"] = []
-  if (questions.length > 0) {
-    const asked = stored?.commits ?? []
-    let answer: RulingInput | null
-    try {
-      answer = await dependencies.requestRuling({
-        document: null,
-        reports,
-        fixerSide,
-        questions,
-        panel: tags,
-      })
-    } catch (error) {
-      return {
-        status: "failed",
-        phase: "ruling-input",
-        ...phases.fix,
-        ...context,
-        sessionId: null,
-        reason: errorMessage(error),
-        commits: asked,
-        account,
-      }
-    }
-    if (answer === null)
-      return {
-        status: "awaiting-ruling",
-        report,
-        sessionId: null,
-        commits: asked,
-        account,
-      }
-    choices = answer.choices
-    account = recordWinners(
-      account,
-      answer.rulings,
-      "user",
-      new Set(choices.map(({ finding }) => finding)),
-    )
+/** Target and repository roots needed to run a round's pre-fix wait and fix loop. */
+export type FixTargetInput = RoundContext &
+  AuditTarget & {
+    readonly deferrals?: readonly OpenDeferral[]
   }
 
+/** Outcome of the single pre-fix ruling wait shared by single- and multi-auditor rounds. */
+export type PreFixWaitOutcome =
+  | {
+      readonly status: "ready"
+      readonly choices: ChoiceScope["choices"]
+    }
+  | {
+      readonly status: "awaiting-ruling"
+      readonly sessionId: null
+      readonly commits: readonly LandedCommit[]
+    }
+  | {
+      readonly status: "failed"
+      readonly phase: "ruling-input"
+      readonly sessionId: null
+      readonly reason: string
+      readonly commits: readonly LandedCommit[]
+    }
+
+/**
+ * Ask the user every question open before the fix starts in one wait, so no
+ * fix writes a recommendation for them. A stored winner is not asked again; a
+ * choice is, because only winners are stored.
+ */
+export async function awaitPreFixRuling(
+  options: {
+    readonly questions: readonly RulingQuestion[]
+    readonly reports: readonly string[]
+    readonly fixerSide: FixerSide
+    readonly panelTags: readonly string[]
+    readonly storedCommits: readonly LandedCommit[]
+    readonly applyAnswer: (
+      rulings: RulingInput["rulings"],
+      chosen: ReadonlySet<number>,
+    ) => void
+  },
+  dependencies: Pick<RoundDependencies, "requestRuling">,
+): Promise<PreFixWaitOutcome> {
+  if (options.questions.length === 0) return { status: "ready", choices: [] }
+  let answer: RulingInput | null
+  try {
+    answer = await dependencies.requestRuling({
+      document: null,
+      reports: options.reports,
+      fixerSide: options.fixerSide,
+      questions: options.questions,
+      panel: options.panelTags,
+    })
+  } catch (error) {
+    return {
+      status: "failed",
+      phase: "ruling-input",
+      sessionId: null,
+      reason: errorMessage(error),
+      commits: options.storedCommits,
+    }
+  }
+  if (answer === null) {
+    return {
+      status: "awaiting-ruling",
+      sessionId: null,
+      commits: options.storedCommits,
+    }
+  }
+  options.applyAnswer(
+    answer.rulings,
+    new Set(answer.choices.map(({ finding }) => finding)),
+  )
+  return { status: "ready", choices: answer.choices }
+}
+
+/** Inputs that separate single-report and merged multi-auditor fix runs. */
+export type FixOptions = {
+  readonly fixRun: PhaseRun
+  readonly rulingFile: string
+  /** The primary report first (audit or merge report), followed by its supporting reports. */
+  readonly reports: readonly [string, ...string[]]
+  readonly fixerSide: FixerSide
+  readonly panelTags: readonly string[]
+  readonly storedCommits: readonly LandedCommit[]
+  readonly questions: readonly RulingQuestion[]
+  readonly applyAnswer: (
+    rulings: RulingInput["rulings"],
+    chosen: ReadonlySet<number>,
+  ) => void
+  readonly contests: () => ContestScope | null
+  readonly openContests: () => readonly number[]
+  readonly findingsToSettle: () => readonly RoundFinding[]
+}
+
+/** Result of running the pre-fix wait, fix session loop and landed-record checks. */
+export type FixExecutionOutcome =
+  | {
+      readonly status: "finished"
+      readonly commits: readonly LandedCommit[]
+      readonly findings: readonly RoundFinding[]
+      readonly settling: string | null
+    }
+  | {
+      readonly status: "awaiting-ruling"
+      readonly sessionId: string | null
+      readonly commits: readonly LandedCommit[]
+    }
+  | {
+      readonly status: "failed"
+      readonly phase: "fix" | "ruling-input"
+      readonly sessionId: string | null
+      readonly reason: string
+      readonly commits: readonly LandedCommit[]
+    }
+
+/**
+ * Run the shared pre-fix ruling wait, fix session loop (resuming after any
+ * in-fix ruling) and finished-fix record, contest and seed checks.
+ */
+export async function runFix(
+  input: FixTargetInput,
+  options: FixOptions,
+  dependencies: RoundDependencies,
+): Promise<FixExecutionOutcome> {
+  const waited = await awaitPreFixRuling(options, dependencies)
+  if (waited.status !== "ready") return waited
+  const { choices } = waited
+
+  const context = phaseContext(input)
+  const { repoEduRoot, planRoot, roundKind } = context
   const deferralScope: DeferralScope | null =
     input.deferrals === undefined ? null : { deferrals: input.deferrals }
   const repositories: readonly { root: string; repository: Repository }[] = [
@@ -151,15 +223,12 @@ export async function fixRound(
     sessionId: string | null,
     error: unknown,
     commits: readonly LandedCommit[],
-  ): FailedRound => ({
+  ): Extract<FixExecutionOutcome, { readonly status: "failed" }> => ({
     status: "failed",
-    sessionId,
     phase: "fix",
-    ...phases.fix,
-    ...context,
+    sessionId,
     reason: errorMessage(error),
     commits,
-    account,
   })
   let before: readonly string[]
   // The commits the stopped fix landed count for this round as if the new fix
@@ -170,7 +239,7 @@ export async function fixRound(
       repositories.map(({ root }) => dependencies.readHead(root)),
     )
     const kept = await Promise.all(
-      (stored?.commits ?? []).map(({ repository, sha }) =>
+      options.storedCommits.map(({ repository, sha }) =>
         dependencies.readRecord(
           repository === "repo-edu" ? repoEduRoot : planRoot,
           sha,
@@ -182,33 +251,32 @@ export async function fixRound(
       kept.filter((record) => record.repository === repository),
     )
   } catch (error) {
-    return fixFailure(null, error, stored?.commits ?? [])
+    return fixFailure(null, error, options.storedCommits)
   }
   // The fix receives every contest and split with the winner the ruler or the
   // user named, and every choice the user made, from its first call.
-  const serious = seriousFindings(account)
-  const contests = contestScope(account.findings, disputedFindings(account))
+  const contests = options.contests()
   const fileAudit = "source" in input
   let fixInput: PhaseInput<"fix"> = {
     phase: "fix",
     ...(fileAudit ? { fileAudit: true as const } : {}),
-    ...phases.fix,
+    ...options.fixRun,
     ...context,
     arguments: [
-      report,
-      ...twins,
+      options.reports[0],
+      ...options.reports.slice(1),
       ...(deferralScope === null ? [] : [deferralScope]),
       ...(contests === null ? [] : [contests]),
       ...(choices.length === 0 ? [] : [{ choices }]),
     ],
-    rulingFile: input.documents.ruling,
+    rulingFile: options.rulingFile,
     sessionId: null,
   }
   let commits: readonly LandedCommit[] = landed
     .flat()
     .map(({ repository, sha }) => ({ repository, sha }))
   // A commit belongs to the round when it opens with the round's own form: a
-  // plan round's stem or a commit round's series label. Another plan's round,
+  // plan round's stem or a commit/file round's label. Another plan's round,
   // another series and hand-run work carry another form or none.
   const belongsToRound =
     "plan" in input
@@ -253,31 +321,26 @@ export async function fixRound(
       let answer: RulingInput | null
       try {
         answer = await dependencies.requestRuling({
-          document: input.documents.ruling,
-          reports,
-          fixerSide,
+          document: options.rulingFile,
+          reports: options.reports,
+          fixerSide: options.fixerSide,
           questions: [],
-          panel: tags,
+          panel: options.panelTags,
         })
       } catch (error) {
         return {
           status: "failed",
           phase: "ruling-input",
-          ...phases.fix,
-          ...context,
           sessionId,
           reason: errorMessage(error),
           commits,
-          account,
         }
       }
       if (answer === null)
         return {
           status: "awaiting-ruling",
-          report,
           sessionId,
           commits,
-          account,
         }
       fixInput = { ...fixInput, sessionId, rulingReply: answer.reply }
       pendingRuling = false
@@ -300,81 +363,139 @@ export async function fixRound(
     }
     if (fix.status === "failed") {
       return {
-        ...fix,
+        status: "failed",
         phase: "fix",
-        ...phases.fix,
-        ...context,
+        sessionId: fix.sessionId,
+        reason: fix.reason,
         commits,
-        account,
       }
     }
 
     if (fix.status === "needs-ruling") {
       try {
-        await dependencies.checkFile(input.documents.ruling)
+        await dependencies.checkFile(options.rulingFile)
       } catch (error) {
         return fixFailure(fix.sessionId, error, commits)
       }
+      fixInput = { ...fixInput, sessionId: fix.sessionId }
+      pendingRuling = true
+      continue
     }
 
-    if (fix.status === "finished") {
-      try {
-        const unresolved = openContests(account, serious)
-        if (unresolved.length > 0)
-          throw new Error(
-            `The finished fix left serious contests or splits without winners: ${unresolved.map((number) => `finding ${number}`).join(", ")}`,
-          )
-        // The fix ends the round and has answered every ruling it asked, so
-        // its settling advice is the recommendation the series rules read. The
-        // audit report's closing line stands only when no fix ran.
-        const widening =
-          "plan" in input &&
-          roundKind === "planning" &&
-          planPhase(input.plan) === "widening"
-        if (widening && fix.settling === null)
-          throw new Error("A widening fix must return settling advice")
-        if (!widening && fix.settling !== null)
-          throw new Error("Only a widening fix returns settling advice")
-        if (fix.settling !== null)
-          account = { ...account, settling: fix.settling }
-        // A plan fix lands the record with its change; a commit round whose
-        // findings all need a listed-file change, or a file round with no
-        // applied finding (all dropped or all seeds), lands nothing.
-        if ("plan" in input && landed.every((records) => records.length === 0))
-          throw new Error("The finished fix landed no commit for a plan target")
-        for (const [index, records] of landed.entries()) {
-          for (const { subject } of records) {
-            parseSubject(subject, repositories[index].repository)
-          }
+    try {
+      const unresolved = options.openContests()
+      if (unresolved.length > 0)
+        throw new Error(
+          `The finished fix left serious contests or splits without winners: ${unresolved.map((number) => `finding ${number}`).join(", ")}`,
+        )
+      // The fix ends the round and has answered every ruling it asked, so
+      // its settling advice is the recommendation the series rules read. The
+      // audit report's closing line stands only when no fix ran.
+      const widening =
+        "plan" in input &&
+        roundKind === "planning" &&
+        planPhase(input.plan) === "widening"
+      if (widening && fix.settling === null)
+        throw new Error("A widening fix must return settling advice")
+      if (!widening && fix.settling !== null)
+        throw new Error("Only a widening fix returns settling advice")
+      // A plan fix lands the record with its change; a commit round whose
+      // findings all need a listed-file change, or a file round with no
+      // applied finding (all dropped or all seeds), lands nothing.
+      if ("plan" in input && landed.every((records) => records.length === 0))
+        throw new Error("The finished fix landed no commit for a plan target")
+      for (const [index, records] of landed.entries()) {
+        for (const { subject } of records) {
+          parseSubject(subject, repositories[index].repository)
         }
-        if (fileAudit && fix.seeds === undefined)
-          throw new Error(
-            "A finished file-audit fix needs its settled seeds list",
-          )
-        if (!fileAudit && fix.seeds !== undefined)
-          throw new Error("Only a file-audit fix returns settled seeds")
-        account = {
-          ...account,
-          findings: settleRoundFindings(
-            account.findings,
-            landed.flat(),
-            fix.seeds,
-          ),
-        }
-      } catch (error) {
-        return fixFailure(fix.sessionId, error, commits)
       }
-      return concludeFixed(
-        input,
-        phases,
-        commits,
-        account,
-        dependencies,
-        settings,
+      if (fileAudit && fix.seeds === undefined)
+        throw new Error(
+          "A finished file-audit fix needs its settled seeds list",
+        )
+      if (!fileAudit && fix.seeds !== undefined)
+        throw new Error("Only a file-audit fix returns settled seeds")
+      const findings = settleRoundFindings(
+        options.findingsToSettle(),
+        landed.flat(),
+        fix.seeds,
       )
+      return {
+        status: "finished",
+        commits,
+        findings,
+        settling: fix.settling,
+      }
+    } catch (error) {
+      return fixFailure(fix.sessionId, error, commits)
     }
-
-    fixInput = { ...fixInput, sessionId: fix.sessionId }
-    pendingRuling = true
   }
+}
+
+/**
+ * Fix a round whose reviews left findings. Ask the user every question the
+ * reviews leave open and run the fix, resuming its session after each ruling
+ * it asks for. Check the finished fix's records, then finish the round.
+ */
+export async function fixRound(
+  input: RoundInput,
+  phases: RoundPhases,
+  panel: readonly PanelRun[],
+  review: Review,
+  dependencies: RoundDependencies,
+  releases: Record<Assistant, ModelReleases>,
+  settings: RoundSettings,
+): Promise<RoundResult> {
+  const context = phaseContext(input)
+  const report = input.documents.report
+  let account = review.account
+  const fixed = await runFix(
+    input,
+    {
+      fixRun: phases.fix,
+      rulingFile: input.documents.ruling,
+      reports: [report, ...review.twins],
+      fixerSide: selectedFixerSide(phases.fix, [phases.audit], panel, releases),
+      panelTags: panel.map((vet) => vet.tag),
+      storedCommits: input.stored?.commits ?? [],
+      questions: rulingQuestions(account),
+      applyAnswer: (rulings, chosen) => {
+        account = recordWinners(account, rulings, "user", chosen)
+      },
+      contests: () => contestScope(account.findings, disputedFindings(account)),
+      openContests: () => openContests(account, seriousFindings(account)),
+      findingsToSettle: () => account.findings,
+    },
+    dependencies,
+  )
+  if (fixed.status === "failed") {
+    return {
+      ...fixed,
+      ...phases.fix,
+      ...context,
+      account,
+    }
+  }
+  if (fixed.status === "awaiting-ruling") {
+    return {
+      status: "awaiting-ruling",
+      report,
+      sessionId: fixed.sessionId,
+      commits: fixed.commits,
+      account,
+    }
+  }
+  account = {
+    ...account,
+    ...(fixed.settling === null ? {} : { settling: fixed.settling }),
+    findings: fixed.findings,
+  }
+  return concludeFixed(
+    input,
+    phases,
+    fixed.commits,
+    account,
+    dependencies,
+    settings,
+  )
 }

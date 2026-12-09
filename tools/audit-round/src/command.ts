@@ -801,7 +801,10 @@ export async function runCommand(
           throw new Error(`Phase output is empty: ${file}`)
       },
       completeClean: async (input) => {
-        const stamps = active.commitStamps()
+        const stamps =
+          "source" in input
+            ? { auditor: null, phases: null, series: null }
+            : active.commitStamps()
         if (stamps === undefined) throw new Error("Missing audit model record")
         const completion = await completeClean(input, stamps)
         active.cleanCompletion(completion.message)

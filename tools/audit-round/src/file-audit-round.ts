@@ -24,17 +24,7 @@ import {
   type RunEntry,
   slotKey,
 } from "./output-format.js"
-import type {
-  ChoiceScope,
-  ContestScope,
-  FinishedReport,
-  Phase,
-  PhaseFailure,
-  PhaseInput,
-  PhaseResult,
-  ReportPhase,
-  SeedScope,
-} from "./phase.js"
+import type { Phase, SeedScope } from "./phase.js"
 import {
   auditPhase,
   fileAuditMergerPhase,
@@ -43,7 +33,6 @@ import {
   panelPhases,
   type RoundFixer,
 } from "./phase-runs.js"
-import type { FindingIdentity } from "./report.js"
 import {
   type FileAuditMergeRoundData,
   type FileAuditRoundData,
@@ -57,25 +46,11 @@ import {
   readFileAuditRoundData,
   roundDataFilename,
 } from "./round-data-files.js"
-import {
-  type FindingRebuttal,
-  type KnownFileAuditSeed,
-  type PanelVet,
-  type RoundFinding,
-  reviewedRoundFindings,
-} from "./round-data-findings.js"
-import { settleRoundFindings } from "./round-data-settlement.js"
-import type {
-  FixerSide,
-  LandedRecord,
-  RoundDependencies,
-} from "./round-dependencies.js"
-import {
-  newestRound,
-  phaseFilename,
-  roundIdentity,
-  targetLabel,
-} from "./round-paths.js"
+import type { KnownFileAuditSeed, RoundFinding } from "./round-data-findings.js"
+import type { RoundDependencies } from "./round-dependencies.js"
+import { runFix, selectedFixerSide } from "./round-fix.js"
+import { newestRound, phaseFilename, roundIdentity } from "./round-paths.js"
+import { type Review, reportPhase, reviewRound } from "./round-review.js"
 import {
   contestScope,
   disputedFindings,
@@ -91,9 +66,7 @@ import {
   type PanelRun,
   phaseContext,
   type RoundResult,
-  storedAccount,
 } from "./round-setup.js"
-import type { RulingInput } from "./ruling-wait.js"
 import {
   type Assistant,
   type Effort,
@@ -102,8 +75,7 @@ import {
   noOverride,
 } from "./selection.js"
 import type { Auditor, RoundSettings } from "./settings.js"
-import { parseSubject, type Repository, seriesLabel } from "./subject.js"
-import { type RoundContext, reportTarget } from "./target.js"
+import type { RoundContext } from "./target.js"
 
 /** Setup for a multi-auditor file-audit round. */
 export type MultiFileRoundSetup = RoundContext &
@@ -622,512 +594,11 @@ export async function multiFileRoundRun(
   }
 }
 
-async function reportPhase<P extends ReportPhase>(
-  invoke: () => Promise<PhaseFailure | FinishedReport<P>>,
-): Promise<PhaseFailure | FinishedReport<P>> {
-  try {
-    return await invoke()
-  } catch (error) {
-    return {
-      status: "failed",
-      sessionId: null,
-      reason: errorMessage(error),
-    }
-  }
-}
-
-function findingIdentities(account: RoundAccount): readonly FindingIdentity[] {
-  return account.findings.flatMap(({ number, tier }) =>
-    number === null ? [] : [{ number, tier }],
-  )
-}
-
-function storedVet(stored: FileAuditRoundData, tag: string): PanelVet {
-  return {
-    vet: tag,
-    reviews: stored.findings.flatMap(({ number, tier, reviews }) => {
-      const saved = reviews.find(({ vet }) => vet === tag)
-      if (number === null || saved === undefined) return []
-      const { verdict, revisedTier } = saved
-      return [
-        {
-          number,
-          tier,
-          verdict,
-          ...(revisedTier === undefined ? {} : { revisedTier }),
-        },
-      ]
-    }),
-  }
-}
-
-function storedRebuttals(
-  stored: FileAuditRoundData,
-): readonly FindingRebuttal[] {
-  return stored.findings.flatMap(({ number, tier, reviews }) =>
-    number === null
-      ? []
-      : reviews.flatMap(({ vet, answer }) =>
-          answer === null ? [] : [{ number, tier, vet, answer }],
-        ),
-  )
-}
-
-function restoreUserWinners(
-  account: RoundAccount,
-  saved: readonly RoundFinding[],
-): RoundAccount {
-  const rulings = new Map(saved.map(({ number, ruling }) => [number, ruling]))
-  return {
-    ...account,
-    findings: account.findings.map((finding) => {
-      const ruling = rulings.get(finding.number)
-      return ruling?.namedBy === "user" ? { ...finding, ruling } : finding
-    }),
-  }
-}
-
-function samePhaseSelection(
-  first: PhaseRun,
-  second: PhaseRun,
-  releases: Record<Assistant, ModelReleases>,
-): boolean {
-  if (first.assistant !== second.assistant) return false
-  const one = phaseSelection(first.model, releases[first.assistant])
-  const other = phaseSelection(second.model, releases[second.assistant])
-  return one.model === other.model && one.effort === other.effort
-}
-
-function multiFixerSide(
-  fixRun: PhaseRun,
-  auditors: readonly PhaseRun[],
-  panel: readonly PanelRun[],
-  releases: Record<Assistant, ModelReleases>,
-): FixerSide {
-  const same = (run: PhaseRun) => samePhaseSelection(fixRun, run, releases)
-  if (auditors.some(same)) return "auditor"
-  const vet = panel.find(({ run }) => same(run))
-  return vet === undefined ? "neither" : { vet: vet.tag }
-}
-
-type ReportReviewOutcome =
-  | {
-      readonly ok: true
-      readonly slot: MultiFileAuditorSlot
-      account: RoundAccount
-      readonly twins: readonly string[]
-      readonly keptReview: boolean
-    }
-  | {
-      readonly ok: false
-      readonly slot: MultiFileAuditorSlot
-      readonly account: RoundAccount
-      readonly failure: {
-        readonly phase: Phase
-        readonly run: PhaseRun
-        readonly failure: PhaseFailure
-      }
-    }
-
-async function reviewReportSlot(
-  input: MultiFileRoundInput,
-  slot: MultiFileAuditorSlot,
-  head: string | null,
-  seedScope: readonly SeedScope[],
-  dependencies: RoundDependencies,
-): Promise<ReportReviewOutcome> {
-  const context = phaseContext(input)
-  const { report, rebut } = slot.documents
-  let account: RoundAccount = { settling: "", judgedRepos: [], findings: [] }
-
-  if (slot.keptAudit && slot.stored !== undefined) {
-    account = {
-      ...storedAccount(slot.stored),
-      findings: reviewedRoundFindings(slot.stored.findings),
-    }
-  } else {
-    const audited = await reportPhase<"audit">(async () => {
-      const auditHead = head ?? (await dependencies.readHead(input.repoEduRoot))
-      return dependencies.runPhase.audit({
-        phase: "audit",
-        reportIndex: slot.auditorIndex,
-        ...slot.audit,
-        ...context,
-        reportScope: {
-          target: reportTarget(input),
-          planPhase: null,
-          fileAudit: true,
-          heads: [{ repository: "repo-edu", head: auditHead }],
-        },
-        arguments: [report, input.source, ...seedScope],
-        sessionId: null,
-      })
-    })
-    if (audited.status === "failed") {
-      return {
-        ok: false,
-        slot,
-        account,
-        failure: { phase: "audit", run: slot.audit, failure: audited },
-      }
-    }
-    account = {
-      settling: audited.report.settling,
-      judgedRepos: audited.report.judgedRepos,
-      findings: reviewedRoundFindings(audited.report.findings),
-    }
-  }
-
-  account = {
-    ...account,
-    reports: { audit: true, vets: [], rebut: false, rule: false },
-  }
-  const findings = findingIdentities(account)
-  if (findings.length === 0) {
-    return { ok: true, slot, account, twins: [], keptReview: slot.keptAudit }
-  }
-
-  const keptVets = slot.keptAudit ? (slot.stored?.reports?.vets ?? []) : []
-  const vetted = await Promise.all(
-    slot.vets.map(async (vet) => {
-      const kept =
-        slot.keptAudit &&
-        slot.stored !== undefined &&
-        keptVets.includes(vet.tag) &&
-        (await dependencies.fileExists(vet.report))
-      const result = kept
-        ? storedVet(slot.stored as FileAuditRoundData, vet.tag)
-        : await reportPhase<"vet">(() =>
-            dependencies.runPhase.vet({
-              phase: "vet",
-              reportIndex: slot.auditorIndex,
-              ...vet.run,
-              ...context,
-              findings,
-              arguments: [report, vet.report, ...seedScope],
-              sessionId: null,
-            }),
-          )
-      return { vet, kept, result }
-    }),
-  )
-  const vets = vetted.flatMap(({ vet, result }) =>
-    "reviews" in result ? [{ vet: vet.tag, reviews: result.reviews }] : [],
-  )
-  const savedVets = {
-    audit: true as const,
-    vets: vets.map(({ vet }) => vet),
-    rebut: false,
-    rule: false,
-  }
-  account = {
-    ...account,
-    reports: savedVets,
-    findings: reviewedRoundFindings(account.findings, vets),
-  }
-  for (const { vet, result } of vetted) {
-    if ("status" in result && result.status === "failed") {
-      return {
-        ok: false,
-        slot,
-        account,
-        failure: { phase: "vet", run: vet.run, failure: result },
-      }
-    }
-  }
-
-  const twins = slot.vets.map((vet) => vet.report)
-  const keptPanel =
-    slot.keptAudit &&
-    keptVets.length === slot.vets.length &&
-    vetted.every(({ kept }) => kept)
-  if (
-    vets.every(({ reviews }) =>
-      reviews.every(({ verdict }) => verdict === "accept"),
-    )
-  ) {
-    return { ok: true, slot, account, twins, keptReview: keptPanel }
-  }
-
-  const keptRebut =
-    keptPanel &&
-    slot.stored?.reports?.rebut === true &&
-    (await dependencies.fileExists(rebut))
-  const rebutted = keptRebut
-    ? { answers: storedRebuttals(slot.stored as FileAuditRoundData) }
-    : await reportPhase<"rebut">(() =>
-        dependencies.runPhase.rebut({
-          phase: "rebut",
-          reportIndex: slot.auditorIndex,
-          ...slot.rebut,
-          ...context,
-          findings,
-          reviews: vets,
-          arguments: [report, ...twins, rebut],
-          sessionId: null,
-        }),
-      )
-  if ("status" in rebutted && rebutted.status === "failed") {
-    return {
-      ok: false,
-      slot,
-      account,
-      failure: { phase: "rebut", run: slot.rebut, failure: rebutted },
-    }
-  }
-  account = {
-    ...account,
-    reports: { ...savedVets, rebut: true },
-    findings: reviewedRoundFindings(account.findings, vets, rebutted.answers),
-  }
-  if (keptRebut && slot.stored !== undefined) {
-    account = restoreUserWinners(account, slot.stored.findings)
-  }
-  twins.push(rebut)
-  return { ok: true, slot, account, twins, keptReview: keptRebut }
-}
-
-type FileFixOutcome =
-  | {
-      readonly status: "finished"
-      readonly commits: readonly LandedCommit[]
-      readonly findings: readonly RoundFinding[]
-    }
-  | {
-      readonly status: "awaiting-ruling"
-      readonly sessionId: string
-      readonly commits: readonly LandedCommit[]
-    }
-  | {
-      readonly status: "failed"
-      readonly phase: "fix" | "ruling-input"
-      readonly sessionId: string | null
-      readonly reason: string
-      readonly commits: readonly LandedCommit[]
-    }
-
-async function runFileFix(
-  input: MultiFileRoundInput,
-  fixRun: PhaseRun,
-  options: {
-    readonly reportArguments: readonly string[]
-    readonly rulingReports: readonly string[]
-    readonly fixerSide: FixerSide
-    readonly panelTags: readonly string[]
-    readonly contests: ContestScope | null
-    readonly choices: ChoiceScope["choices"]
-    readonly storedCommits: readonly LandedCommit[]
-    readonly findingsToSettle: readonly RoundFinding[]
-    readonly openContests: () => readonly number[]
-  },
-  dependencies: RoundDependencies,
-): Promise<FileFixOutcome> {
-  const context = phaseContext(input)
-  const { repoEduRoot, planRoot } = context
-  const repositories: readonly { root: string; repository: Repository }[] = [
-    { root: repoEduRoot, repository: "repo-edu" },
-    { root: planRoot, repository: "plan" },
-  ]
-  const label = targetLabel(input)
-  const belongsToRound = (record: LandedRecord) =>
-    seriesLabel(record.subject) === label
-
-  let before: readonly string[]
-  let landed: readonly (readonly LandedRecord[])[]
-  try {
-    before = await Promise.all(
-      repositories.map(({ root }) => dependencies.readHead(root)),
-    )
-    const kept = await Promise.all(
-      options.storedCommits.map(({ repository, sha }) =>
-        dependencies.readRecord(
-          repository === "repo-edu" ? repoEduRoot : planRoot,
-          sha,
-          repository,
-        ),
-      ),
-    )
-    landed = repositories.map(({ repository }) =>
-      kept.filter((record) => record.repository === repository),
-    )
-  } catch (error) {
-    return {
-      status: "failed",
-      phase: "fix",
-      sessionId: null,
-      reason: errorMessage(error),
-      commits: options.storedCommits,
-    }
-  }
-
-  let commits: readonly LandedCommit[] = landed
-    .flat()
-    .map(({ repository, sha }) => ({ repository, sha }))
-
-  const collectFixRecords = async (): Promise<void> => {
-    const found = (
-      await Promise.all(
-        repositories.map(({ root, repository }, index) =>
-          dependencies.readRecords(root, before[index], repository),
-        ),
-      )
-    ).map((records) => records.filter(belongsToRound))
-    landed = landed.map((records, index) => {
-      const joined = new Map(
-        [...records, ...(found[index] ?? [])].map((record) => [
-          record.sha,
-          record,
-        ]),
-      )
-      return [...joined.values()]
-    })
-    commits = landed.flat().map(({ repository, sha }) => ({ repository, sha }))
-  }
-
-  let fixInput: PhaseInput<"fix"> = {
-    phase: "fix",
-    fileAudit: true,
-    ...fixRun,
-    ...context,
-    arguments: [
-      options.reportArguments[0],
-      ...options.reportArguments.slice(1),
-      ...(options.contests === null ? [] : [options.contests]),
-      ...(options.choices.length === 0 ? [] : [{ choices: options.choices }]),
-    ],
-    rulingFile: input.documents.ruling,
-    sessionId: null,
-  }
-
-  let pendingRuling = false
-  while (true) {
-    if (pendingRuling) {
-      const sessionId: string | null = fixInput.sessionId
-      if (sessionId === null)
-        throw new Error("A ruling has no fix session to resume")
-      let answer: RulingInput | null
-      try {
-        answer = await dependencies.requestRuling({
-          document: input.documents.ruling,
-          reports: options.rulingReports,
-          fixerSide: options.fixerSide,
-          questions: [],
-          panel: options.panelTags,
-        })
-      } catch (error) {
-        return {
-          status: "failed",
-          phase: "ruling-input",
-          sessionId,
-          reason: errorMessage(error),
-          commits,
-        }
-      }
-      if (answer === null)
-        return { status: "awaiting-ruling", sessionId, commits }
-      fixInput = { ...fixInput, sessionId, rulingReply: answer.reply }
-      pendingRuling = false
-    }
-
-    let fix: PhaseResult<"fix">
-    try {
-      fix = await dependencies.runPhase.fix(fixInput)
-    } catch (error) {
-      try {
-        await collectFixRecords()
-      } catch (recordError) {
-        return {
-          status: "failed",
-          phase: "fix",
-          sessionId: fixInput.sessionId,
-          reason: errorMessage(recordError),
-          commits,
-        }
-      }
-      return {
-        status: "failed",
-        phase: "fix",
-        sessionId: fixInput.sessionId,
-        reason: errorMessage(error),
-        commits,
-      }
-    }
-    try {
-      await collectFixRecords()
-    } catch (error) {
-      return {
-        status: "failed",
-        phase: "fix",
-        sessionId: fix.sessionId,
-        reason: errorMessage(error),
-        commits,
-      }
-    }
-    if (fix.status === "failed") {
-      return {
-        status: "failed",
-        phase: "fix",
-        sessionId: fix.sessionId,
-        reason: fix.reason,
-        commits,
-      }
-    }
-    if (fix.status === "needs-ruling") {
-      try {
-        await dependencies.checkFile(input.documents.ruling)
-      } catch (error) {
-        return {
-          status: "failed",
-          phase: "fix",
-          sessionId: fix.sessionId,
-          reason: errorMessage(error),
-          commits,
-        }
-      }
-      fixInput = { ...fixInput, sessionId: fix.sessionId }
-      pendingRuling = true
-      continue
-    }
-
-    try {
-      const unresolved = options.openContests()
-      if (unresolved.length > 0)
-        throw new Error(
-          `The finished fix left serious contests or splits without winners: ${unresolved.map((number) => `finding ${number}`).join(", ")}`,
-        )
-      if (fix.settling !== null)
-        throw new Error("Only a widening fix returns settling advice")
-      for (const [index, records] of landed.entries()) {
-        for (const { subject } of records) {
-          parseSubject(subject, repositories[index].repository)
-        }
-      }
-      if (fix.seeds === undefined)
-        throw new Error(
-          "A finished file-audit fix needs its settled seeds list",
-        )
-      const findings = settleRoundFindings(
-        options.findingsToSettle,
-        landed.flat(),
-        fix.seeds,
-      )
-      return { status: "finished", commits, findings }
-    } catch (error) {
-      return {
-        status: "failed",
-        phase: "fix",
-        sessionId: fix.sessionId,
-        reason: errorMessage(error),
-        commits,
-      }
-    }
-  }
-}
-
 /**
  * Execute a multi-auditor file round: run every listed auditor's audit, vet
- * and rebuttal side by side, merge when two or more reports hold findings,
- * ask every derived question in one wait, then run one fix.
+ * and rebuttal side by side through `reviewRound`, merge when two or more
+ * reports hold findings, ask every derived question in one wait and run one
+ * fix through `runFix`.
  */
 export async function runMultiFileRound(
   input: MultiFileRoundInput,
@@ -1135,49 +606,43 @@ export async function runMultiFileRound(
   releases: Record<Assistant, ModelReleases>,
 ): Promise<RoundResult> {
   const context = phaseContext(input)
+  const fileContext = {
+    ...context,
+    roundKind: input.roundKind,
+    source: input.source,
+  }
   const fixRun = implementationPhase(input.fixer, input.fixerSource)
   const seedScope: readonly SeedScope[] =
     input.knownSeeds !== undefined && input.knownSeeds.length > 0
       ? [{ seeds: input.knownSeeds }]
       : []
 
-  const needsFreshAudit = input.slots.some((slot) => !slot.keptAudit)
-  let auditHead: string | null = null
-  if (needsFreshAudit) {
-    try {
-      await dependencies.requireCommittedFile(input.repoEduRoot, input.source)
-      auditHead = await dependencies.readHead(input.repoEduRoot)
-    } catch (error) {
-      const emptyReports: MultiFileRoundState["reports"] = input.slots.map(
-        (slot) => ({
-          auditorIndex: slot.auditorIndex,
-          tag: slot.tag,
-          account:
-            slot.keptAudit && slot.stored !== undefined
-              ? storedAccount(slot.stored)
-              : { settling: "", judgedRepos: [], findings: [] },
-          commits: slot.stored?.commits ?? [],
-          ownsFix: false,
-        }),
-      )
-      return {
-        status: "failed",
-        sessionId: null,
-        phase: "audit",
-        ...input.slots[0].audit,
-        ...context,
-        reason: errorMessage(error),
-        commits: [],
-        account: { settling: "", judgedRepos: [], findings: [] },
-        multiFile: { reports: emptyReports, merge: null },
-      }
-    }
-  }
-
   const reviewed = await Promise.all(
-    input.slots.map((slot) =>
-      reviewReportSlot(input, slot, auditHead, seedScope, dependencies),
-    ),
+    input.slots.map(async (slot) => {
+      const result = await reviewRound(
+        {
+          ...fileContext,
+          ...(input.knownSeeds === undefined
+            ? {}
+            : { knownSeeds: input.knownSeeds }),
+          documents: {
+            report: slot.documents.report,
+            rebut: slot.documents.rebut,
+            ruler: null,
+          },
+          // Pass stored data only when the audit report file survived on disk,
+          // so a stopped slot whose report is missing runs fresh.
+          ...(slot.keptAudit && slot.stored !== undefined
+            ? { stored: slot.stored }
+            : {}),
+          reportIndex: slot.auditorIndex,
+        },
+        { audit: slot.audit, rebut: slot.rebut, rule: null },
+        slot.vets,
+        dependencies,
+      )
+      return { slot, account: result.account, result }
+    }),
   )
 
   const reportEntries = (overrides?: {
@@ -1196,25 +661,22 @@ export async function runMultiFileRound(
     }))
 
   const firstFailure = reviewed.find(
-    (entry): entry is Extract<ReportReviewOutcome, { readonly ok: false }> =>
-      !entry.ok,
+    (entry): entry is typeof entry & { readonly result: FailedRound } =>
+      "status" in entry.result,
   )
   if (firstFailure !== undefined) {
     return {
-      ...firstFailure.failure.failure,
-      phase: firstFailure.failure.phase,
-      ...firstFailure.failure.run,
-      ...context,
+      ...firstFailure.result,
       commits: [],
-      account: firstFailure.account,
       multiFile: { reports: reportEntries(), merge: null },
     }
   }
 
-  const okReports = reviewed as Extract<
-    ReportReviewOutcome,
-    { readonly ok: true }
-  >[]
+  const okReports = reviewed as {
+    readonly slot: MultiFileAuditorSlot
+    account: RoundAccount
+    readonly result: Review
+  }[]
   const nonEmpty = okReports.filter(
     (entry) => entry.account.findings.length > 0,
   )
@@ -1222,15 +684,41 @@ export async function runMultiFileRound(
   const panelTags = panel.map((vet) => vet.tag)
 
   if (nonEmpty.length === 0) {
+    const reports = input.slots.map((slot) => slot.documents.report)
+    const account: RoundAccount = {
+      settling: "",
+      judgedRepos: ["repo-edu"],
+      findings: [],
+    }
+    try {
+      await dependencies.completeClean({
+        ...fileContext,
+        report: reports[0],
+        reports,
+        judgedRepos: account.judgedRepos,
+      })
+    } catch (error) {
+      return {
+        status: "failed",
+        sessionId: null,
+        phase: "complete",
+        ...input.slots[0].audit,
+        ...context,
+        reason: errorMessage(error),
+        commits: [],
+        account,
+        multiFile: { reports: reportEntries(), merge: null },
+      }
+    }
     return {
       status: "finished",
-      report: input.slots[0].documents.report,
+      report: reports[0],
       cleanAudit: true,
       decision: null,
       watch: null,
       deferralChain: "none",
       commits: [],
-      account: { settling: "", judgedRepos: ["repo-edu"], findings: [] },
+      account,
       multiFile: { reports: reportEntries(), merge: null },
     }
   }
@@ -1238,101 +726,48 @@ export async function runMultiFileRound(
   if (nonEmpty.length === 1) {
     const sole = nonEmpty[0]
     const soleIndex = sole.slot.auditorIndex
-    const soleReports = [sole.slot.documents.report, ...sole.twins]
-    const storedCommits = sole.slot.stored?.commits ?? []
-    const fixerSide = multiFixerSide(
-      fixRun,
-      [sole.slot.audit],
-      sole.slot.vets,
-      releases,
-    )
-    const questions = rulingQuestions(sole.account)
-    let choices: ChoiceScope["choices"] = []
-    if (questions.length > 0) {
-      let answer: RulingInput | null
-      try {
-        answer = await dependencies.requestRuling({
-          document: null,
-          reports: soleReports,
-          fixerSide,
-          questions,
-          panel: panelTags,
-        })
-      } catch (error) {
-        return {
-          status: "failed",
-          phase: "ruling-input",
-          ...fixRun,
-          ...context,
-          sessionId: null,
-          reason: errorMessage(error),
-          commits: storedCommits,
-          account: sole.account,
-          multiFile: {
-            reports: reportEntries({ soleIndex, soleCommits: storedCommits }),
-            merge: null,
-          },
-        }
-      }
-      if (answer === null) {
-        return {
-          status: "awaiting-ruling",
-          report: sole.slot.documents.report,
-          sessionId: null,
-          commits: storedCommits,
-          account: sole.account,
-          multiFile: {
-            reports: reportEntries({ soleIndex, soleCommits: storedCommits }),
-            merge: null,
-          },
-        }
-      }
-      choices = answer.choices
-      sole.account = recordWinners(
-        sole.account,
-        answer.rulings,
-        "user",
-        new Set(choices.map(({ finding }) => finding)),
-      )
-    }
-
+    const soleReports: readonly [string, ...string[]] = [
+      sole.slot.documents.report,
+      ...sole.result.twins,
+    ]
     dependencies.setCommitCredit?.(slotKey("audit", String(soleIndex)))
-    const fixed = await runFileFix(
+    const fixed = await runFix(
       input,
-      fixRun,
       {
-        reportArguments: soleReports,
-        rulingReports: soleReports,
-        fixerSide,
-        panelTags,
-        contests: contestScope(
-          sole.account.findings,
-          disputedFindings(sole.account),
+        fixRun,
+        rulingFile: input.documents.ruling,
+        reports: soleReports,
+        fixerSide: selectedFixerSide(
+          fixRun,
+          [sole.slot.audit],
+          sole.slot.vets,
+          releases,
         ),
-        choices,
-        storedCommits,
-        findingsToSettle: sole.account.findings,
+        panelTags,
+        storedCommits: sole.slot.stored?.commits ?? [],
+        questions: rulingQuestions(sole.account),
+        applyAnswer: (rulings, chosen) => {
+          sole.account = recordWinners(sole.account, rulings, "user", chosen)
+        },
+        contests: () =>
+          contestScope(sole.account.findings, disputedFindings(sole.account)),
         openContests: () =>
           openContests(sole.account, seriousFindings(sole.account)),
+        findingsToSettle: () => sole.account.findings,
       },
       dependencies,
     )
     if (fixed.status === "failed") {
-      const failure: FailedRound = {
-        status: "failed",
-        phase: fixed.phase,
-        sessionId: fixed.sessionId,
-        reason: fixed.reason,
+      return {
+        ...fixed,
         ...fixRun,
         ...context,
-        commits: fixed.commits,
         account: sole.account,
         multiFile: {
           reports: reportEntries({ soleIndex, soleCommits: fixed.commits }),
           merge: null,
         },
       }
-      return failure
     }
     if (fixed.status === "awaiting-ruling") {
       return {
@@ -1368,7 +803,7 @@ export async function runMultiFileRound(
   const canReuseMerge =
     input.storedMerge !== undefined &&
     input.storedMerge.reports.merge === true &&
-    nonEmpty.every((entry) => entry.keptReview) &&
+    nonEmpty.every((entry) => entry.result.keptReview) &&
     (await dependencies.fileExists(input.documents.merge))
 
   let mergeReading: MergeReading
@@ -1431,20 +866,20 @@ export async function runMultiFileRound(
   let reportsByIndex: ReadonlyMap<number, readonly RoundFinding[]> = new Map(
     nonEmpty.map((entry) => [entry.slot.auditorIndex, entry.account.findings]),
   )
-  const mergeReportsList = [
+  const mergeReportsList: readonly [string, ...string[]] = [
     input.documents.merge,
     ...nonEmpty.flatMap((entry) => [
       entry.slot.documents.report,
-      ...entry.twins,
+      ...entry.result.twins,
     ]),
   ]
-  const fixerSide = multiFixerSide(
-    fixRun,
-    nonEmpty.map((entry) => entry.slot.audit),
-    panel,
-    releases,
-  )
-  const storedCommits = input.storedMerge?.commits ?? []
+  const mergeAccount = (
+    findings: readonly RoundFinding[] = mergeReading.findings,
+  ): RoundAccount => ({
+    settling: "",
+    judgedRepos: ["repo-edu"],
+    findings,
+  })
   const mergeState = (
     commits: readonly LandedCommit[],
     findings: readonly RoundFinding[] = mergeReading.findings,
@@ -1457,102 +892,49 @@ export async function runMultiFileRound(
     judgedRepos: ["repo-edu"],
   })
 
-  const questions = mergedRulingQuestions(mergeReading.groups, reportsByIndex)
-  let choices: ChoiceScope["choices"] = []
-  if (questions.length > 0) {
-    let answer: RulingInput | null
-    try {
-      answer = await dependencies.requestRuling({
-        document: null,
-        reports: mergeReportsList,
-        fixerSide,
-        questions,
-        panel: panelTags,
-      })
-    } catch (error) {
-      return {
-        status: "failed",
-        phase: "ruling-input",
-        ...fixRun,
-        ...context,
-        sessionId: null,
-        reason: errorMessage(error),
-        commits: storedCommits,
-        account: {
-          settling: "",
-          judgedRepos: ["repo-edu"],
-          findings: mergeReading.findings,
-        },
-        multiFile: {
-          reports: reportEntries(),
-          merge: mergeState(storedCommits),
-        },
-      }
-    }
-    if (answer === null) {
-      return {
-        status: "awaiting-ruling",
-        report: input.documents.merge,
-        sessionId: null,
-        commits: storedCommits,
-        account: {
-          settling: "",
-          judgedRepos: ["repo-edu"],
-          findings: mergeReading.findings,
-        },
-        multiFile: {
-          reports: reportEntries(),
-          merge: mergeState(storedCommits),
-        },
-      }
-    }
-    choices = answer.choices
-    reportsByIndex = applyMergedWinners(
-      mergeReading.groups,
-      reportsByIndex,
-      answer.rulings,
-      new Set(choices.map(({ finding }) => finding)),
-    )
-    for (const entry of nonEmpty) {
-      const updated = reportsByIndex.get(entry.slot.auditorIndex)
-      if (updated !== undefined) {
-        entry.account = { ...entry.account, findings: updated }
-      }
-    }
-  }
-
   dependencies.setCommitCredit?.(slotKey("merge"))
-  const fixed = await runFileFix(
+  const fixed = await runFix(
     input,
-    fixRun,
     {
-      reportArguments: mergeReportsList,
-      rulingReports: mergeReportsList,
-      fixerSide,
+      fixRun,
+      rulingFile: input.documents.ruling,
+      reports: mergeReportsList,
+      fixerSide: selectedFixerSide(
+        fixRun,
+        nonEmpty.map((entry) => entry.slot.audit),
+        panel,
+        releases,
+      ),
       panelTags,
-      contests: mergedContestScope(mergeReading.groups, reportsByIndex),
-      choices,
-      storedCommits,
-      findingsToSettle: mergeReading.findings,
+      storedCommits: input.storedMerge?.commits ?? [],
+      questions: mergedRulingQuestions(mergeReading.groups, reportsByIndex),
+      applyAnswer: (rulings, chosen) => {
+        reportsByIndex = applyMergedWinners(
+          mergeReading.groups,
+          reportsByIndex,
+          rulings,
+          chosen,
+        )
+        for (const entry of nonEmpty) {
+          const updated = reportsByIndex.get(entry.slot.auditorIndex)
+          if (updated !== undefined) {
+            entry.account = { ...entry.account, findings: updated }
+          }
+        }
+      },
+      contests: () => mergedContestScope(mergeReading.groups, reportsByIndex),
       openContests: () =>
         openMergedContests(mergeReading.groups, reportsByIndex),
+      findingsToSettle: () => mergeReading.findings,
     },
     dependencies,
   )
   if (fixed.status === "failed") {
     return {
-      status: "failed",
-      phase: fixed.phase,
-      sessionId: fixed.sessionId,
-      reason: fixed.reason,
+      ...fixed,
       ...fixRun,
       ...context,
-      commits: fixed.commits,
-      account: {
-        settling: "",
-        judgedRepos: ["repo-edu"],
-        findings: mergeReading.findings,
-      },
+      account: mergeAccount(),
       multiFile: {
         reports: reportEntries(),
         merge: mergeState(fixed.commits),
@@ -1565,11 +947,7 @@ export async function runMultiFileRound(
       report: input.documents.merge,
       sessionId: fixed.sessionId,
       commits: fixed.commits,
-      account: {
-        settling: "",
-        judgedRepos: ["repo-edu"],
-        findings: mergeReading.findings,
-      },
+      account: mergeAccount(),
       multiFile: {
         reports: reportEntries(),
         merge: mergeState(fixed.commits),
@@ -1584,11 +962,7 @@ export async function runMultiFileRound(
     watch: null,
     deferralChain: "none",
     commits: fixed.commits,
-    account: {
-      settling: "",
-      judgedRepos: ["repo-edu"],
-      findings: fixed.findings,
-    },
+    account: mergeAccount(fixed.findings),
     multiFile: {
       reports: reportEntries(),
       merge: mergeState(fixed.commits, fixed.findings),

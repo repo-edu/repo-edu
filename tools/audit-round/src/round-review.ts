@@ -1,5 +1,6 @@
 import { commitAuditGroups } from "./commit-target.js"
 import { errorMessage } from "./feedback.js"
+import type { OpenDeferral } from "./open-deferrals.js"
 import type {
   DeferralScope,
   FinishedReport,
@@ -8,11 +9,12 @@ import type {
   ReportPhase,
   SeedScope,
 } from "./phase.js"
-import type { PhaseRun, RoundPhases } from "./phase-runs.js"
+import type { PhaseRun } from "./phase-runs.js"
 import type { AuditScope, FindingIdentity } from "./report.js"
 import type { RoundAccount, RoundData } from "./round-data.js"
 import {
   type FindingRebuttal,
+  type KnownFileAuditSeed,
   type PanelVet,
   type RoundFinding,
   reviewedRoundFindings,
@@ -23,10 +25,15 @@ import {
   type FailedRound,
   type PanelRun,
   phaseContext,
-  type RoundInput,
   storedAccount,
 } from "./round-setup.js"
-import { parseStepScope, planPhase, reportTarget } from "./target.js"
+import {
+  type AuditTarget,
+  parseStepScope,
+  planPhase,
+  type RoundContext,
+  reportTarget,
+} from "./target.js"
 
 /** The tier the audit report gave one of its findings. */
 function auditTier(
@@ -56,7 +63,7 @@ function restoreWinners(
 }
 
 /** One report phase may fail before its session can start. */
-async function reportPhase<P extends ReportPhase>(
+export async function reportPhase<P extends ReportPhase>(
   invoke: () => Promise<PhaseFailure | FinishedReport<P>>,
 ): Promise<PhaseFailure | FinishedReport<P>> {
   try {
@@ -72,7 +79,7 @@ async function reportPhase<P extends ReportPhase>(
 
 /** Resolve the repository set and heads before the audit session starts. */
 async function auditScope(
-  input: RoundInput,
+  input: ReviewInput,
   dependencies: Pick<RoundDependencies, "readHead" | "readSteps">,
 ): Promise<AuditScope> {
   const target = reportTarget(input)
@@ -175,22 +182,51 @@ function storedRebuttals(stored: RoundData): readonly FindingRebuttal[] {
   )
 }
 
+/** Report paths one audit-to-ruler review pipeline owns. */
+export type ReviewDocuments = {
+  readonly report: string
+  readonly rebut: string
+  readonly ruler: string | null
+}
+
+/** Inputs to one report's review pipeline, shared by single- and multi-auditor rounds. */
+export type ReviewInput = RoundContext &
+  AuditTarget & {
+    readonly deferrals?: readonly OpenDeferral[]
+    readonly knownSeeds?: readonly KnownFileAuditSeed[]
+    readonly documents: ReviewDocuments
+    readonly stored?: RoundData
+    /** One-based position in `fileAudit.auditors` on a multi-auditor file round. */
+    readonly reportIndex?: number
+  }
+
+/** Phase selections needed by one report's review pipeline. */
+export type ReviewPhases = {
+  readonly audit: PhaseRun
+  readonly rebut: PhaseRun
+  readonly rule: PhaseRun | null
+}
+
 export type Review = {
   readonly account: RoundAccount
   /** The vet, rebuttal and ruler reports the fix reads after the audit report. */
   readonly twins: readonly string[]
+  /** True when the audit and every review phase that ran came from kept files. */
+  readonly keptReview: boolean
 }
 
 /** Run the report phases, reusing only admitted results whose files and inputs still stand. */
 export async function reviewRound(
-  input: RoundInput,
-  phases: RoundPhases,
+  input: ReviewInput,
+  phases: ReviewPhases,
   panel: readonly PanelRun[],
   dependencies: RoundDependencies,
 ): Promise<Review | FailedRound> {
   const context = phaseContext(input)
   const { report, rebut, ruler } = input.documents
   const stored = input.stored
+  const reportSlot =
+    input.reportIndex === undefined ? {} : { reportIndex: input.reportIndex }
   let account: RoundAccount = { settling: "", judgedRepos: [], findings: [] }
   const stopped = (
     phase: Phase,
@@ -212,7 +248,8 @@ export async function reviewRound(
     input.knownSeeds.length > 0
       ? [{ seeds: input.knownSeeds }]
       : []
-  if (stored?.reports !== undefined) {
+  const keptAudit = stored?.reports !== undefined
+  if (keptAudit) {
     account = {
       ...storedAccount(stored),
       findings: reviewedRoundFindings(stored.findings),
@@ -223,6 +260,7 @@ export async function reviewRound(
         await dependencies.requireCommittedFile(input.repoEduRoot, input.source)
       return dependencies.runPhase.audit({
         phase: "audit",
+        ...reportSlot,
         ...phases.audit,
         ...context,
         reportScope: await auditScope(input, dependencies),
@@ -250,7 +288,8 @@ export async function reviewRound(
     reports: { audit: true, vets: [], rebut: false, rule: false },
   }
   const findings = findingIdentities(account)
-  if (findings.length === 0) return { account, twins: [] }
+  if (findings.length === 0)
+    return { account, twins: [], keptReview: keptAudit }
 
   const keptVets = stored?.reports?.vets ?? []
   const vetted = await Promise.all(
@@ -264,6 +303,7 @@ export async function reviewRound(
         : await reportPhase<"vet">(() =>
             dependencies.runPhase.vet({
               phase: "vet",
+              ...reportSlot,
               ...vet.run,
               ...context,
               findings,
@@ -293,15 +333,17 @@ export async function reviewRound(
       return stopped("vet", vet.run, result)
 
   const twins = panel.map((vet) => vet.report)
+  const keptPanel =
+    keptAudit &&
+    keptVets.length === panel.length &&
+    vetted.every(({ kept }) => kept)
   if (
     vets.every(({ reviews }) =>
       reviews.every(({ verdict }) => verdict === "accept"),
     )
   )
-    return { account, twins }
+    return { account, twins, keptReview: keptPanel }
 
-  const keptPanel =
-    keptVets.length === panel.length && vetted.every(({ kept }) => kept)
   const keptRebut =
     stored?.reports?.rebut === true &&
     keptPanel &&
@@ -311,6 +353,7 @@ export async function reviewRound(
     : await reportPhase<"rebut">(() =>
         dependencies.runPhase.rebut({
           phase: "rebut",
+          ...reportSlot,
           ...phases.rebut,
           ...context,
           findings,
@@ -329,6 +372,7 @@ export async function reviewRound(
   }
   twins.push(rebut)
 
+  let keptReview = keptRebut
   const given = rulerFindings(account).map((number) => ({
     finding: number,
     tier: auditTier(findings, number),
@@ -343,6 +387,7 @@ export async function reviewRound(
       keptRebut &&
       stored?.reports?.rule === true &&
       (await dependencies.fileExists(ruler))
+    keptReview = keptRuler
     if (keptRuler) {
       account = restoreWinners(account, stored.findings, "ruler")
     } else {
@@ -384,5 +429,6 @@ export async function reviewRound(
       ? restoreWinners(account, stored.findings, "user")
       : account,
     twins,
+    keptReview,
   }
 }

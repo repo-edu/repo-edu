@@ -847,4 +847,37 @@ test("file-audit run with two listed auditors runs audits side by side, merges, 
     ),
     multiPrinted,
   )
+
+  // Clean two-auditor re-read runs completeClean without demanding single-audit commit stamps.
+  const emptyAudit = auditFixture([], "Nothing dropped.")
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", emptyAudit, "claude-clean"),
+          },
+          gemini: {
+            stream: await phaseStream("gemini", emptyAudit, "gemini-clean"),
+          },
+        },
+      },
+    },
+  })
+  const beforeClean = f.visible.length
+  assert.equal(
+    await command(["run", target], multiSettings),
+    0,
+    [...f.errors, ...f.visible.slice(-15)].join("\n"),
+  )
+  const cleanVisible = f.visible.slice(beforeClean)
+  assert.ok(
+    cleanVisible.some((text) =>
+      text.includes(
+        "Clean file audit completed with no commit. Audit reports retained:",
+      ),
+    ),
+    cleanVisible.join("\n"),
+  )
 })

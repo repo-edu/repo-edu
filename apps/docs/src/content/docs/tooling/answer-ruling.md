@@ -36,6 +36,10 @@ An audit round asks you once, after its reviews and before its fix starts:
 3. **An open choice from the ruler.** The ruler names the winner of the same disputes on a C or D
    finding. When the winning side leaves a real choice, the ruler states it and you give your
    choice.
+4. **A disagreement on a merged file audit.** On a file audit with a merge, the wait comes after the
+   merge, once per merged entry. Besides the questions above, it asks for your choice when one fault
+   has two different plan answers or when one report's review kept a fault and another report's
+   review dropped it. See [pnpm audit-round file-audit](/repo-edu/tooling/file-audit/).
 
 A fix or an implementation worker writes a ruling only for a decision it meets in its own work: a
 real product or cost choice that remains after the plan, code, boundaries and earlier decisions
