@@ -60,8 +60,9 @@ wait ends. On Linux the terminal notice asks for your answer.
 1. **What is open.** The chat asks the waiting run through the hidden `pnpm audit-round ruling`
    command. When several runs wait, it asks you which one.
 2. **What it reads.** It reads any ruling and, for each open finding, its part of the round's audit
-   report, vet reports, rebuttal report and any ruler report. It answers your questions from those
-   files and the sources they cite.
+   report, vet reports, rebuttal report and any ruler report. For an entry of a merged file-audit
+   list, it also reads the merge report and every report finding (with its reviews) that the entry
+   joins. It answers your questions from those files and the sources they cite.
 3. **Its own reading.** Before its first message the chat lists the points an open item rests on,
    opens every source behind them itself and builds its own full record. The first message opens
    with one line for each open item. It gives the chat's recommendation and, on a ruling, says
