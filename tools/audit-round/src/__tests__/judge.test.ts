@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { decideSeries, openingAuditor } from "../judge.js"
 import type {
+  FileAuditRoundData,
   ImplementationRoundData,
   PlanningRoundData,
   RoundData,
@@ -483,4 +484,146 @@ test("a series opens on the listed auditor without a current read when another h
     target: "example-impl-audit-03..03",
   }
   assert.equal(openingAuditor(evidence([otherScope]), target, pool), null)
+})
+
+function fileRound(
+  auditor: Auditor,
+  round: number,
+  started: string,
+  options: {
+    readonly status?: RoundData["status"]
+    readonly commits?: FileAuditRoundData["commits"]
+    readonly findings?: FileAuditRoundData["findings"]
+  } = {},
+): FileAuditRoundData {
+  return {
+    target: "file-roster.ts-58b58",
+    round,
+    tag: auditor.assistant === "claude" ? "abx" : "obx",
+    started,
+    status: options.status ?? "finished",
+    settings: {
+      vetters: [{ assistant: "claude", ...selection }],
+      fix: { assistant: "codex", ...selection },
+    },
+    auditor: { ...auditor, chosenBy: "settings" },
+    phases: [],
+    commits: options.commits ?? [],
+    findings: options.findings ?? [],
+    judge: null,
+    source: "packages/domain/src/roster.ts",
+    judgedRepos: ["repo-edu"],
+  }
+}
+
+test("file targets count zero-commit rounds from round data and treat only applied A or B fixes as real bugs", () => {
+  const oneAuditor: readonly Auditor[] = [opus]
+
+  // Case 1: clean zero-commit file round ends the chain.
+  const clean = fileRound(opus, 1, "2026-11-08T10:00:00Z", {
+    status: "in-progress",
+  })
+  assert.equal(
+    decideSeries(evidence([clean]), current(clean), oneAuditor).answer,
+    "stop",
+  )
+
+  // Case 3a: seed-only file round (tier B or A) changes no code and ends the chain.
+  const seedOnly = fileRound(opus, 1, "2026-11-08T10:00:00Z", {
+    status: "in-progress",
+    findings: [
+      {
+        number: 1,
+        title: "Split roster ownership",
+        tier: "A",
+        reach: "end-user",
+        rarity: "ordinary",
+        seed: {
+          name: "roster-ownership",
+          scope: "who owns roster normalisation",
+          files: ["packages/domain/src/roster.ts"],
+        },
+        growthPattern: "none",
+        location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+        reviews: [{ vet: "abx", verdict: "accept", answer: null }],
+        outcome: "seed",
+        finalTier: null,
+        finalReach: null,
+        finalRarity: null,
+      },
+    ],
+  })
+  assert.equal(
+    decideSeries(evidence([seedOnly]), current(seedOnly), oneAuditor).answer,
+    "stop",
+  )
+
+  // Case 3b: fix revised down to C or D ends the chain.
+  for (const revised of ["C", "D"] as const) {
+    const minorFix = fileRound(opus, 1, "2026-11-08T10:00:00Z", {
+      status: "in-progress",
+      commits: [{ repository: "repo-edu", sha: "1".repeat(40) }],
+      findings: [
+        {
+          ...finding("B"),
+          location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+          finalTier: revised,
+        },
+      ],
+    })
+    assert.equal(
+      decideSeries(evidence([minorFix]), current(minorFix), oneAuditor).answer,
+      "stop",
+    )
+  }
+
+  // Case 2: applied tier B fix invalidates the read even on same-second git commit time.
+  const fixedSha = "2".repeat(40)
+  const fixedB = fileRound(opus, 1, "2026-11-08T10:00:00.500Z", {
+    status: "in-progress",
+    commits: [{ repository: "repo-edu", sha: fixedSha }],
+    findings: [
+      {
+        ...finding("B"),
+        location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+      },
+    ],
+  })
+  const sameSecond = new Map([
+    [`repo-edu@${fixedSha}`, Date.parse("2026-11-08T10:00:00Z")],
+  ])
+  assert.deepEqual(
+    decideSeries(
+      evidence([fixedB], [], sameSecond),
+      current(fixedB),
+      oneAuditor,
+    ),
+    {
+      answer: opus,
+      reason:
+        "Rule 3: claude claude-opus-5-5 xhigh last read in round 1, before round 1's accepted B landed as 222222, so it reads again.",
+    },
+  )
+
+  // A subsequent clean read started after the fix ends the chain.
+  const reread = fileRound(opus, 2, "2026-11-08T10:01:00Z", {
+    status: "in-progress",
+  })
+  assert.equal(
+    decideSeries(
+      evidence([{ ...fixedB, status: "finished" }, reread], [], sameSecond),
+      current(reread),
+      oneAuditor,
+    ).answer,
+    "stop",
+  )
+
+  // Unfinished zero-commit failed file round does not count as a settled read.
+  const failedZero = fileRound(opus, 1, "2026-11-08T10:00:00Z", {
+    status: "failed",
+  })
+  assert.equal(
+    openingAuditor(evidence([failedZero]), failedZero.target, pool),
+    null,
+  )
 })

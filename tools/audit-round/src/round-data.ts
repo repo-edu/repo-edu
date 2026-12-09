@@ -1,6 +1,7 @@
 import { z } from "zod"
 import {
   capabilityTag,
+  knownFileAuditSeedSchema,
   type RoundFinding,
   roundFindingSchema,
 } from "./round-data-findings.js"
@@ -169,6 +170,15 @@ export const commitRoundDataSchema = commonRoundData.extend({
 export const fileAuditRoundDataSchema = commonRoundData.extend({
   source: z.string().min(1),
   judgedRepos: z.array(repository),
+  /**
+   * The stored seeds handed to this file round's audit and vet phases, an
+   * empty list included, so a continued round passes the same list to vet.
+   */
+  knownSeeds: z.array(knownFileAuditSeedSchema).optional(),
+  /** First round number of the file-audit chain this round belongs to. */
+  chainStart: z.number().int().positive().optional(),
+  /** Set when a file-audit chain ended at the automatic-round limit. */
+  chainEnded: z.literal(true).optional(),
 })
 export const roundDataSchema = z.union([
   planningRoundDataSchema,

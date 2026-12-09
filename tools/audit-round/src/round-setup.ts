@@ -14,6 +14,7 @@ import type {
   RoundData,
   SeriesAnswer,
 } from "./round-data.js"
+import type { KnownFileAuditSeed } from "./round-data-findings.js"
 import type { DeferralChainOutcome } from "./round-dependencies.js"
 import {
   type Assistant,
@@ -48,6 +49,10 @@ export type RoundSetup = RoundContext &
     readonly pool?: readonly Auditor[]
     /** The open deferrals this round must inspect and settle. */
     readonly deferrals?: readonly OpenDeferral[]
+    /** Stored seeds handed to a file round's audit and vet phases. */
+    readonly knownSeeds?: readonly KnownFileAuditSeed[]
+    /** First round number of the file-audit chain this round belongs to. */
+    readonly chainStart?: number
   } & AuditTarget
 
 /** Where a watch that follows the round writes, and where it keeps its history. */
@@ -116,7 +121,12 @@ export function continuedSetup(
   stored: RoundData,
 ): Pick<
   RoundSetup,
-  "auditor" | "auditorSelectionSource" | "override" | "deferrals"
+  | "auditor"
+  | "auditorSelectionSource"
+  | "override"
+  | "deferrals"
+  | "knownSeeds"
+  | "chainStart"
 > &
   Partial<Pick<CommitTarget, "originalGroups" | "groups">> {
   const audit = stored.phases.find((phase) => phase.phase === "audit")
@@ -134,6 +144,12 @@ export function continuedSetup(
     override: { listed: { model, effort: effort as Effort } },
     ...("deferrals" in stored && stored.deferrals !== undefined
       ? { deferrals: stored.deferrals }
+      : {}),
+    ...("source" in stored && stored.knownSeeds !== undefined
+      ? { knownSeeds: stored.knownSeeds }
+      : {}),
+    ...("source" in stored && stored.chainStart !== undefined
+      ? { chainStart: stored.chainStart }
       : {}),
     ...("groups" in stored
       ? {

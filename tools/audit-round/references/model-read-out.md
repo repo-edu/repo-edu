@@ -40,13 +40,13 @@ time.
 ## Owners
 
 - `models.ts` owns the model read-out and its core and optional detail sections.
-- `model-evidence.ts` reads checked round data once, in the round folder and the closed-plan
-  archives. It records each auditor sample's plan and whether it is that class's first complete
-  round on the plan. It builds one sample per pair of panel vetters and shared finding, with its
-  highest grade, the round's auditor, both verdicts and the ending and judge of a ruled split. It
-  totals vetter times and participant counts from the recorded vet phases of each round. It collects
-  the findings whose round stored a winner, split by who named it. It then joins the step, ready and
-  closed records from both Git histories.
+- `model-evidence.ts` reads checked plan round data once, in the round folder and the closed-plan
+  archives, skipping commit-series and file-audit round data. It records each auditor sample's plan
+  and whether it is that class's first complete round on the plan. It builds one sample per pair of
+  panel vetters and shared finding, with its highest grade, the round's auditor, both verdicts and
+  the ending and judge of a ruled split. It totals vetter times and participant counts from the
+  recorded vet phases of each round. It collects the findings whose round stored a winner, split by
+  who named it. It then joins the step, ready and closed records from both Git histories.
 - `model-comparison.ts` owns the same-plan comparison, the floor, the opener bounds and the direct
   range comparisons that remain for coders.
 - `pager.ts` owns the [full-screen view](#full-screen-view).

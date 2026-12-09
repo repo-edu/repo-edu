@@ -71,7 +71,7 @@ the source paths specified relative to Repo Edu.
 | Design | Source path relative to Repo Edu, blob hash, designer entry's density |
 | Pick | Source path relative to Repo Edu, current hash, designs in number order (each number and absolute design path) |
 | Audit | Audit report output, then the target described below |
-| Vet | Audit report input, this vetter's report output. A vetter sees no other vet report |
+| Vet | Audit report input, this vetter's report output, then the stored-seeds object on a file round when stored seeds name the file. A vetter sees no other vet report |
 | Rebuttal | Audit report, all vet reports in panel order, rebuttal report output. Each answer names the finding number and vetter tag |
 | Rule | Audit report, all vet reports in panel order, rebuttal report, ruler report output, findings object. Each C or D contest or split carries its audit tier. The input supplies the panel separately |
 | Fix | Audit report, all vet reports, rebuttal report if present, ruler report if present, then the applicable deferral, contest and choice objects described below |
@@ -83,7 +83,8 @@ The audit takes a plan with its implementation scope and open-deferral object fo
 audit, a plan with the open-deferral object for a chained planning audit, or the plan alone for an
 ordinary planning audit. A commit audit takes one object per group with `repository`, carried
 `references`, `startingHead`, advancing exact `commits`, `originalCommits` and resolved
-`shortReferences`. A file audit takes the source path relative to Repo Edu and loads
+`shortReferences`. A file audit takes the source path relative to Repo Edu, followed by a
+stored-seeds object when stored seeds name the file, and loads
 `.agents/skills/audit/references/file-audit.md`.
 
 A chained planning or plan-scoped implementation fix receives the same open-deferral object as its

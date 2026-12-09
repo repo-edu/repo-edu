@@ -8,6 +8,7 @@ import type { AuditReport, AuditScope, FindingIdentity } from "./report.js"
 import type {
   FindingRebuttal,
   FindingReview,
+  KnownFileAuditSeed,
   PanelVet,
   ReportFinding,
   RulingWinner,
@@ -110,6 +111,11 @@ export type DeferralScope = {
   readonly deferrals: readonly OpenDeferral[]
 }
 
+/** The stored seeds a file round's audit and vet phases receive so they do not repeat them. */
+export type SeedScope = {
+  readonly seeds: readonly KnownFileAuditSeed[]
+}
+
 export type CloseReview = DeferralScope & {
   readonly planBlockedSplits?: readonly PlanBlockedSplit[]
 }
@@ -175,13 +181,22 @@ type PhaseArguments = {
     readonly arguments: readonly [
       report: string,
       target: string | CommitAuditGroup,
-      ...scopeGroupsOrDeferrals: (string | CommitAuditGroup | DeferralScope)[],
+      ...scopeGroupsOrDeferrals: (
+        | string
+        | CommitAuditGroup
+        | DeferralScope
+        | SeedScope
+      )[],
     ]
     readonly sessionId: null
   }
   vet: {
     readonly findings: readonly FindingIdentity[]
-    readonly arguments: readonly [report: string, vet: string]
+    readonly arguments: readonly [
+      report: string,
+      vet: string,
+      ...seeds: SeedScope[],
+    ]
     readonly sessionId: null
   }
   rebut: {

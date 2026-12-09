@@ -100,6 +100,12 @@ export const fileAuditSeedSchema = z.strictObject({
 })
 export type FileAuditSeed = z.infer<typeof fileAuditSeedSchema>
 
+/** One stored seed handed to a file round's audit and vet phases so they do not repeat it. */
+export const knownFileAuditSeedSchema = fileAuditSeedSchema.extend({
+  source: repoRelativeFilePathSchema,
+})
+export type KnownFileAuditSeed = z.infer<typeof knownFileAuditSeedSchema>
+
 export const roundFindingSchema = z
   .strictObject({
     number: z.number().int().positive().nullable(),

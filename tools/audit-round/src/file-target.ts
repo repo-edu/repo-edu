@@ -30,6 +30,11 @@ export function fileAuditFolder(evidenceRoot: string, source: string): string {
   return join(fileAuditRoot(evidenceRoot), source)
 }
 
+/** The shared record file in the evidence checkout holding every read source's latest file-audit result. */
+export function fileAuditRecordsPath(evidenceRoot: string): string {
+  return join(fileAuditRoot(evidenceRoot), "records.json")
+}
+
 /**
  * Refuse to start a file round while the audited source file differs from
  * HEAD. Dirty untouched files elsewhere in the checkout do not block.

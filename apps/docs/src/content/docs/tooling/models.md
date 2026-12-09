@@ -35,8 +35,8 @@ implementation rounds within the period.
 
 The command reads every checked planning and implementation round-data file in
 `../plan-evidence/active/` and the closed-plan archive, and joins it with the step, ready and closed
-records of both Git histories. Commit-series data is not part of the read-out. It starts no
-assistant.
+records of both Git histories. Commit-series and file-audit data are not part of the read-out. It
+starts no assistant.
 
 The read-out compares rather than ranks by taste:
 

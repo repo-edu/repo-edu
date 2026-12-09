@@ -126,6 +126,12 @@ stores its machine-readable round data beside them in `<file-label>-rounds.json`
 and seed-only file rounds land no commit in Repo Edu; their audit reports and round data stay in the
 source's evidence folder.
 
+The shared record file `../plan-evidence/file-audits/records.json` sits beside the source folders.
+When a file's chain ends, the runner writes or replaces that file's record with its result (`sound`
+or `findings`), audited `head`, line count, fixed-finding count, landed fix commits and kept seeds
+(`name`, `scope`, `files`, `tier`, `rarity` and optional `harm`). A chain that stops midway writes
+no record so a later rerun continues it.
+
 ## Commits
 
 The evidence checkout is a private Git repository. Every runner command that may write a round file

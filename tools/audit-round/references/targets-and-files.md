@@ -134,6 +134,8 @@ its committed-file gate.
   phase starts.
 - `fileAuditLabel` builds `file-<percent-encoded-file-name>-<hash5>`, where `<hash5>` is the first
   five hexadecimal characters of the SHA-256 of the Repo Edu-relative source path.
+- `fileAuditRecordsPath` names `plan-evidence/file-audits/records.json`, the shared record file
+  sitting beside the per-source folders.
 
 ## Round files
 
@@ -206,6 +208,12 @@ not among them, because the close archives it beside the plan.
 `plan-evidence/file-audits/<source path>/`, which `fileAuditFolder` names, never in the round
 folder `active/`. The folder holds the target's claim, transcript, log, audit, vet, rebuttal and
 ruling files, any manual queue and `<file-label>-rounds.json`.
+`plan-evidence/file-audits/records.json`, which `fileAuditRecordsPath` names, sits beside the
+source folders and holds one checked file-audit record per read source path, sorted by path and
+replaced atomically by rename. Each entry keeps `result` (`sound` or `findings`), audited `head`,
+`lines`, `fixedFindings`, landed Repo Edu `commits` and kept `seeds` (`name`, `scope`, `files`,
+`tier`, `rarity` and optional `harm`). A `sound` record has no fixed findings, commits or seeds. A
+chain writes or replaces its record only when the chain ends (`stop` or `maximumAutomaticRounds`).
 
 **Split designs.** Each source file's split files live directly in
 `plan-evidence/splits/<source path>/`, which `splitFolder` names, never in the round folder
@@ -320,7 +328,10 @@ edited by hand.
   chained;
 - for a plan-scoped implementation round, the deferral list into Repo Edu its audit received, an
   empty one included;
-- for a file-audit entry, its Repo Edu-relative `source` path and `judgedRepos` (`["repo-edu"]`).
+- for a file-audit entry, its Repo Edu-relative `source` path, `judgedRepos` (`["repo-edu"]`), the
+  stored seeds handed to its audit and vet (`knownSeeds`, an empty list included), its chain's
+  starting round (`chainStart`) and `chainEnded: true` when the chain ended at
+  `maximumAutomaticRounds`.
 
 **A finding** holds one review per vetter of the panel: the vetter's tag, its verdict, its revised
 tier and the rebuttal's answer to it.
@@ -400,8 +411,9 @@ rules and the range a bare plan name starts at read that time.
 
 The runner restores saved state from the round's entry. It checks that kept report files exist.
 
-1. `continuedSetup` restores the audit's launched selection, the stored deferral list and a commit
-   round's original and audited commit groups.
+1. `continuedSetup` restores the audit's launched selection, the stored deferral list, a commit
+   round's original and audited commit groups and a file round's stored `knownSeeds` and
+   `chainStart`.
 2. `reviewRound` restores the findings. It reuses saved reviews, rebuttal answers and winners
    when their reports and inputs still apply.
 3. `runRound` carries forward commits the round already landed. This includes a round that waits

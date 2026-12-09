@@ -1,8 +1,9 @@
 import type { ExecutionContext } from "./context.js"
 import { episodeMembers } from "./episode.js"
 import { type LogCommit, readCommitTimes, readLog } from "./episode-log.js"
+import { activeFileAuditChain } from "./file-audit-records.js"
 import { readFindings } from "./findings.js"
-import type { RoundData } from "./round-data.js"
+import type { FileAuditRoundData, RoundData } from "./round-data.js"
 import {
   type PlanRoundData,
   readFileAuditRoundData,
@@ -217,21 +218,35 @@ async function readCommitSeriesEvidence(
   }
 }
 
+/** Build one file target's series evidence from its active chain's rounds and commit times. */
+export function fileAuditSeriesEvidence(input: {
+  readonly label: string
+  readonly rounds: readonly FileAuditRoundData[]
+  readonly roundCommitTimes: ReadonlyMap<string, number>
+}): SeriesEvidence {
+  return {
+    roundData: {
+      file: roundDataFilename(input.label, "file"),
+      rounds: activeFileAuditChain(input.rounds).rounds,
+    },
+    roundCommits: new Set(),
+    roundCommitTimes: input.roundCommitTimes,
+    commits: [],
+  }
+}
+
 async function readFileAuditSeriesEvidence(
   input: ExecutionContext,
   source: string,
   label: string,
 ): Promise<SeriesEvidence> {
-  const rounds = await readFileAuditRoundData(input.evidenceRoot, source)
-  return {
-    roundData: {
-      file: roundDataFilename(label, "file"),
-      rounds,
-    },
-    roundCommits: new Set(),
+  const allRounds = await readFileAuditRoundData(input.evidenceRoot, source)
+  const rounds = activeFileAuditChain(allRounds).rounds
+  return fileAuditSeriesEvidence({
+    label,
+    rounds,
     roundCommitTimes: await readRetainedRoundCommitTimes(input, rounds),
-    commits: [],
-  }
+  })
 }
 
 /** Read the retained round data and bounded commit facts used by the series rules. */

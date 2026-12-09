@@ -6,6 +6,7 @@ import type {
   Phase,
   PhaseFailure,
   ReportPhase,
+  SeedScope,
 } from "./phase.js"
 import type { PhaseRun, RoundPhases } from "./phase-runs.js"
 import type { AuditScope, FindingIdentity } from "./report.js"
@@ -205,6 +206,12 @@ export async function reviewRound(
   })
   const deferralScope: readonly DeferralScope[] =
     input.deferrals === undefined ? [] : [{ deferrals: input.deferrals }]
+  const seedScope: readonly SeedScope[] =
+    "source" in input &&
+    input.knownSeeds !== undefined &&
+    input.knownSeeds.length > 0
+      ? [{ seeds: input.knownSeeds }]
+      : []
   if (stored?.reports !== undefined) {
     account = {
       ...storedAccount(stored),
@@ -223,7 +230,7 @@ export async function reviewRound(
           "groups" in input
             ? [report, ...commitAuditGroups(input)]
             : "source" in input
-              ? [report, input.source]
+              ? [report, input.source, ...seedScope]
               : input.roundKind === "planning"
                 ? [report, input.plan, ...deferralScope]
                 : [report, input.plan, input.scope, ...deferralScope],
@@ -260,7 +267,7 @@ export async function reviewRound(
               ...vet.run,
               ...context,
               findings,
-              arguments: [report, vet.report],
+              arguments: [report, vet.report, ...seedScope],
               sessionId: null,
             }),
           )

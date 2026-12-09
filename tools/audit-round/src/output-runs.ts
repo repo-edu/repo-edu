@@ -270,6 +270,12 @@ export async function roundRun(
           ? {
               ...record,
               source: setup.source,
+              ...(setup.knownSeeds === undefined
+                ? {}
+                : { knownSeeds: setup.knownSeeds }),
+              ...(setup.chainStart === undefined
+                ? {}
+                : { chainStart: setup.chainStart }),
             }
           : setup.roundKind === "planning"
             ? {

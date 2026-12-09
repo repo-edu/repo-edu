@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
-import { readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
+import { fileAuditFolder, fileAuditLabel } from "../file-target.js"
 import { readModelEvidence } from "../model-evidence.js"
 import { writeDisprovedFinding, writeRoundData } from "../round-data-files.js"
 import { runCommand, testSettings } from "./configured-runner.js"
@@ -20,15 +21,44 @@ import {
   settings,
 } from "./models-fixture.js"
 
-test("the model read-out ignores commit round data", async (t) => {
+test("the model read-out ignores commit and file-audit round data and file-audit commits", async (t) => {
   const f = await modelFixture(t)
   await writeFile(
     join(f.roundRoot, "commit-abc123-rounds.json"),
     "not plan round data\n",
   )
+  const source = "packages/domain/src/roster.ts"
+  const label = fileAuditLabel(source)
+  const folder = fileAuditFolder(f.runtime.evidenceRoot, source)
+  await mkdir(folder, { recursive: true })
+  writeRoundData(join(folder, `${label}-rounds.json`), {
+    ...round(
+      label,
+      1,
+      "2026-12-09T10:00:00.000Z",
+      { assistant: "claude", ...selection("audit-file"), chosenBy: "settings" },
+      settings,
+      [phase("audit", "claude", "audit-file", 60_000)],
+      [{ repository: "repo-edu", sha: "1".repeat(40) }],
+    ),
+    source,
+    judgedRepos: ["repo-edu"],
+  })
+  await writeFile(
+    join(f.roundRoot, `${label}-rounds.json`),
+    "not plan round data\n",
+  )
+  await commit(
+    f.root,
+    `${label}/file-audit abx growth-none !B1 fix(pkg-domain): fix roster`,
+    "audit, vet: claude-opus-5 xhigh\nfix: gpt-5.6-sol high\nAudit and vet took 2 min.",
+    "2026-12-09T10:05:00Z",
+  )
 
   const evidence = await readModelEvidence(f.runtime)
   assert.equal(evidence.auditors.size, 0)
+  assert.equal(evidence.coders.size, 0)
+  assert.deepEqual(evidence.vetPairs, [])
   assert.deepEqual(evidence.disproved, [])
 })
 

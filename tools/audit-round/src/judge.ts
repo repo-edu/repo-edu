@@ -22,7 +22,7 @@ function settled(entry: RoundData, current?: CurrentRound): boolean {
     entry.status === "interrupted" ||
     currentInProgress
   const emptyCommitSettled =
-    "originalGroups" in entry &&
+    ("originalGroups" in entry || "source" in entry) &&
     (entry.status === "finished" || currentInProgress)
   return (
     statusSettled &&
@@ -34,7 +34,11 @@ function settled(entry: RoundData, current?: CurrentRound): boolean {
 /** One event that changed a scope, in the words the series reason names it by. */
 type ScopeEvent = { readonly time: number; readonly text: string }
 
-/** The highest tier of a real bug this round found under its phase's settled threshold. */
+/**
+ * The highest tier of a real bug this round found under its phase's settled
+ * threshold. On a file target, kept seeds settle with outcome `seed`, change
+ * no code and are excluded here so earlier reads stay current.
+ */
 function realBugTier(entry: RoundData): "A" | "B" | null {
   const tiers: readonly ("A" | "B")[] =
     "phase" in entry && entry.phase === "widening" ? ["A"] : ["A", "B"]
@@ -71,7 +75,7 @@ function realBugEvent(
       ? `round ${entry.round}`
       : `${entry.target} round ${entry.round}`
   return {
-    time: newest.time,
+    time: Math.max(newest.time, timestamp(entry.started)),
     text: `${round}'s accepted ${tier} landed as ${shortSha(newest.sha)}`,
   }
 }
