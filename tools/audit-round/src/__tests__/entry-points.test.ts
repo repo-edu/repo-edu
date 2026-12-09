@@ -115,6 +115,43 @@ for (const working of ["repo-edu", "plan"] as const) {
             `Source file: ${join(context.planRoot, "home/claude/commands/simple.md")}\n`,
           ),
         )
+        const { text: seedBuildPrompt } = phasePrompt({
+          ...context,
+          phase: "implement",
+          seedBuild: true,
+          number: 1,
+          seed: "Name: create-result\nScope: Create result reporting",
+          assistant,
+          model: pinned(assistant),
+          sessionId: null,
+          arguments: ["create-result", "gemini-4-neon", "xhigh"],
+          rulingFile: "build-01-ruling.gbx.md",
+        })
+        for (const source of [
+          join(
+            installationRoot,
+            ".agents/skills/implement/references/seed-build.md",
+          ),
+          join(
+            installationRoot,
+            ".agents/skills/implement/references/workflow.md",
+          ),
+          join(installationRoot, ".agents/references/round-protocol.md"),
+          join(installationRoot, ".agents/references/subject-grammar.md"),
+          join(installationRoot, ".agents/references/round-grammar.md"),
+          join(installationRoot, "glossaries/audit-round.md"),
+        ]) {
+          assert.equal(
+            seedBuildPrompt.split(`Source file: ${source}\n`).length,
+            2,
+            `seed-build ${assistant} ${source}`,
+          )
+        }
+        assert.ok(
+          seedBuildPrompt.includes(
+            "Seed (as given):\nName: create-result\nScope: Create result reporting",
+          ),
+        )
       }
     }
   })

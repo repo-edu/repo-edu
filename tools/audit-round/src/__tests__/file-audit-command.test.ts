@@ -75,7 +75,7 @@ async function fileAuditCliFixture(
   return { f, command, phase }
 }
 
-test("file-audit help covers all four forms, due rules and caveats within 88 columns", async (t) => {
+test("file-audit help covers all five forms, due rules and caveats within 88 columns", async (t) => {
   const { f, command } = await fileAuditCliFixture(t, {})
   const helpFrom = async (args: readonly string[]) => {
     const before = f.visible.length
@@ -87,6 +87,7 @@ test("file-audit help covers all four forms, due rules and caveats within 88 col
   for (const form of [
     "file-audit run <source>",
     "file-audit run next [n] [--area <area>]",
+    "file-audit build <seed>",
     "file-audit print next [n] [--area <area>]",
     "file-audit print",
   ]) {
@@ -94,6 +95,7 @@ test("file-audit help covers all four forms, due rules and caveats within 88 col
   }
   assert.ok(overview.includes("plan-evidence/file-audits/<source>/"))
   assert.ok(overview.includes("plan-evidence/file-audits/records.json"))
+  assert.ok(overview.includes("plan-evidence/file-audits/tries/<seed>/"))
   assert.doesNotMatch(overview, /Commands:/)
   assert.doesNotMatch(overview, /Run audit-round file-audit -h/)
 
@@ -108,6 +110,16 @@ test("file-audit help covers all four forms, due rules and caveats within 88 col
   assert.match(runHelp, /-v, --verbose/)
   assert.match(runHelp, /Run audit-round file-audit -h/)
 
+  const buildHelp = await helpFrom(["build", "--help"])
+  assert.ok(
+    buildHelp.startsWith(
+      "Usage: audit-round file-audit build [options] <seed>\n\n",
+    ),
+    buildHelp,
+  )
+  assert.match(buildHelp, /-v, --verbose/)
+  assert.match(buildHelp, /Run audit-round file-audit -h/)
+
   const printHelp = await helpFrom(["print", "--help"])
   assert.ok(
     printHelp.startsWith(
@@ -119,7 +131,7 @@ test("file-audit help covers all four forms, due rules and caveats within 88 col
   assert.doesNotMatch(printHelp, /--verbose/)
   assert.match(printHelp, /Run audit-round file-audit -h/)
   assert.ok(
-    [overview, runHelp, printHelp]
+    [overview, runHelp, buildHelp, printHelp]
       .join("\n")
       .split("\n")
       .every((line) => line.length <= 88),

@@ -102,6 +102,10 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["file-audit", "run", "next", "--area", " "],
     ["file-audit", "run", "../outside.ts"],
     ["file-audit", "run", "packages/missing/src/missing.ts"],
+    ["file-audit", "build"],
+    ["file-audit", "build", "bad/seed"],
+    ["file-audit", "build", "BadSeed"],
+    ["file-audit", "build", "create-result", "extra"],
     ["file-audit", "print", "--area", "pkg-domain"],
     ["file-audit", "print", "unknown"],
     ["file-audit", "print", "next", "0"],
@@ -140,6 +144,7 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["file-audit", "--help"],
     ["file-audit"],
     ["file-audit", "run", "--help"],
+    ["file-audit", "build", "--help"],
     ["file-audit", "print", "--help"],
     ["plan", "--help"],
   ])
@@ -170,6 +175,7 @@ test("argument errors and help start no assistant processes", async (t) => {
   const fileAuditForms = [
     "audit-round file-audit run [options] <source>",
     "audit-round file-audit run [options] next [n] [--area <area>]",
+    "audit-round file-audit build [options] <seed>",
     "audit-round file-audit print next [n] [--area <area>]",
     "audit-round file-audit print",
   ]

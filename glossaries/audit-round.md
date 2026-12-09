@@ -282,6 +282,23 @@ The runner writes the four round reports from phase results.
   files of one primary area or cover area in coordinator-first, biggest-first
   order.
 
+## Seed tries
+
+- **Try**: one side-by-side run on a stored file-audit seed, started by
+  `file-audit build`, where every coder in the file audit's coder list builds a
+  fix from the same start commit in its own copy of Repo Edu without a plan.
+- **Build**: one coder's implementation session fixing a seed in its own copy of
+  Repo Edu, following the implement workflow with the seed as its brief and
+  landing one off-plan Repo Edu commit.
+- **Copy**: a detached Git worktree of Repo Edu created beside the main checkout
+  at a try's start commit and installed for one coder's build, keeping unkept
+  work out of the main checkout.
+- **Start commit**: the Repo Edu `HEAD` commit captured when a try begins, from
+  which every copy of that try starts so every coder works from the same code.
+- **Try record**: the checked per-seed record in the evidence repo under the
+  file audit's tries folder holding the seed as given, the start commit and each
+  coder's build state and landed commit.
+
 ## What binds a round
 
 - **Fixed input**: something an ordinary finding cannot change. There are four

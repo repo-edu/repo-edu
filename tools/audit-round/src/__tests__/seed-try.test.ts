@@ -1,0 +1,734 @@
+import assert from "node:assert/strict"
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { type TestContext, test } from "node:test"
+import { execa } from "execa"
+import { executionContext } from "../context.js"
+import { writeFileAuditRecord } from "../file-audit-records.js"
+import { fileAuditFolder, fileAuditLabel } from "../file-target.js"
+import type { PhaseResult, SeedBuildInput } from "../phase.js"
+import { roundDataFilename, writeRoundData } from "../round-data-files.js"
+import { phaseFilename } from "../round-paths.js"
+import {
+  ensureWorktreeCopy,
+  isCleanWorktree,
+  removeWorktreeCopy,
+  runSeedTryBuilds,
+  verifySeedBuildCommit,
+} from "../seed-try.js"
+import {
+  lookupSeedForTry,
+  readSeedTryRecord,
+  seedTryCopyPath,
+  seedTryFolder,
+  writeSeedTryRecord,
+} from "../seed-try-records.js"
+import type { RoundSettings } from "../settings.js"
+import { releases, testSettings } from "./configured-runner.js"
+import { evidenceRepository, writePhaseInstructions } from "./helpers.js"
+
+const seedSource = "packages/application/src/create-handler.ts"
+const seedName = "create-result"
+
+async function git(cwd: string, args: readonly string[]): Promise<string> {
+  return (
+    await execa(
+      "git",
+      [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.test",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd },
+    )
+  ).stdout
+}
+
+async function seedTryFixture(t: TestContext) {
+  const root = await realpath(
+    await mkdtemp(join(tmpdir(), "audit-round-seed-try-")),
+  )
+  t.after(() => rm(root, { recursive: true, force: true }))
+
+  const repoRoot = join(root, "repo-edu")
+  const planRoot = join(root, "plan")
+  const evidenceRoot = join(root, "plan-evidence")
+  await mkdir(repoRoot, { recursive: true })
+  await mkdir(join(planRoot, "active"), { recursive: true })
+  await mkdir(join(evidenceRoot, "active"), { recursive: true })
+  await writePhaseInstructions(repoRoot, planRoot)
+  await writeFile(join(repoRoot, "pnpm-workspace.yaml"), "packages: []\n")
+  await mkdir(join(repoRoot, "packages/application/src"), { recursive: true })
+  await writeFile(
+    join(repoRoot, seedSource),
+    "export function createRepos() { return { created: 1 } }\n",
+  )
+
+  await git(repoRoot, ["init", "--quiet"])
+  await git(repoRoot, ["add", "--all"])
+  await git(repoRoot, [
+    "commit",
+    "-q",
+    "-m",
+    "gbx growth-none c1 chore(repo): initial fixture",
+  ])
+  const startCommit = await git(repoRoot, ["rev-parse", "HEAD"])
+
+  await evidenceRepository(evidenceRoot)
+  const context = await executionContext(repoRoot)
+
+  // Seed `records.json` and the matching file-audit round + audit report.
+  await writeFileAuditRecord(evidenceRoot, seedSource, {
+    result: "findings",
+    head: startCommit,
+    lines: 1,
+    fixedFindings: 0,
+    commits: [],
+    seeds: [
+      {
+        name: seedName,
+        scope: "what Create returns and what the groups tab shows for it",
+        files: [seedSource],
+        tier: "B",
+        rarity: "rare",
+        harm: "high",
+      },
+    ],
+  })
+  const sourceFolder = fileAuditFolder(evidenceRoot, seedSource)
+  await mkdir(sourceFolder, { recursive: true })
+  const label = fileAuditLabel(seedSource)
+  writeRoundData(join(sourceFolder, roundDataFilename(label, "file")), {
+    target: label,
+    round: 1,
+    tag: "abh",
+    started: "2026-12-09T09:00:00.000Z",
+    status: "finished",
+    settings: {
+      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+    },
+    auditor: {
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "high",
+      chosenBy: "settings",
+    },
+    source: seedSource,
+    judgedRepos: ["repo-edu"],
+    knownSeeds: [],
+    chainStart: 1,
+    phases: [],
+    findings: [
+      {
+        number: 1,
+        title: "Create reports success when part of its work failed",
+        tier: "B",
+        reach: "end-user",
+        rarity: "rare",
+        harm: "high",
+        seed: {
+          name: seedName,
+          scope: "what Create returns and what the groups tab shows for it",
+          files: [seedSource],
+        },
+        growthPattern: "none",
+        location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+        reviews: [{ vet: "abh", verdict: "accept", answer: null }],
+        outcome: "seed",
+        finalTier: "B",
+        finalReach: "end-user",
+        finalRarity: "rare",
+      },
+    ],
+    commits: [],
+    judge: {
+      answer: "stop",
+      reason: "All listed auditors have a current read.",
+    },
+  })
+  const auditReportPath = join(
+    sourceFolder,
+    `${phaseFilename(`${label}-01`, "audit", "abh")}.md`,
+  )
+  await writeFile(
+    auditReportPath,
+    `# File audit workflow
+
+Target: ${seedSource}
+Judged repos: repo-edu@${startCommit.slice(0, 6)}
+
+Nothing dropped.
+
+## Findings
+
+### 1. B: Create reports success when part of its work failed
+
+[area:pkg-application] [growth-pattern:none] [reach:end-user] [rarity:rare] [harm:high]
+
+Needs a plan: yes. The result shape read by callers must change.
+
+Steps:
+1. Run Create when one team fails.
+2. Observe that Create still reports success.
+
+\`\`\`ts
+// ### 2. Heading inside a fence must not truncate finding 1.
+\`\`\`
+
+#### Seed
+
+- Name: \`${seedName}\`
+- Scope: what Create returns and what the groups tab shows for it
+- Files: \`${seedSource}\`
+`,
+  )
+
+  const commitO1 = async (
+    copyPath: string,
+    fileContent: string,
+    subject = "gbh growth-none B1 redesign(pkg-application): report partial create failures",
+  ): Promise<string> => {
+    await writeFile(join(copyPath, seedSource), fileContent)
+    await git(copyPath, ["add", seedSource])
+    await git(copyPath, ["commit", "-q", "-m", subject])
+    return git(copyPath, ["rev-parse", "HEAD"])
+  }
+
+  return {
+    root,
+    repoRoot,
+    planRoot,
+    evidenceRoot,
+    context,
+    startCommit,
+    commitO1,
+  }
+}
+
+test("lookupSeedForTry extracts the seed brief from records and audit report and rejects missing or duplicate names", async (t) => {
+  const f = await seedTryFixture(t)
+  const seed = await lookupSeedForTry(f.evidenceRoot, seedName)
+  assert.equal(seed.name, seedName)
+  assert.equal(seed.source, seedSource)
+  assert.equal(seed.tier, "B")
+  assert.equal(seed.rarity, "rare")
+  assert.equal(seed.harm, "high")
+  assert.ok(seed.brief.includes("Name: create-result"))
+  assert.ok(
+    seed.brief.includes(
+      "### 1. B: Create reports success when part of its work failed",
+    ),
+  )
+  assert.ok(
+    seed.brief.includes("Heading inside a fence must not truncate finding 1"),
+  )
+
+  await assert.rejects(
+    lookupSeedForTry(f.evidenceRoot, "unknown-seed"),
+    /No stored seed named unknown-seed/,
+  )
+
+  const otherSource = "packages/application/src/other.ts"
+  await writeFileAuditRecord(f.evidenceRoot, otherSource, {
+    result: "findings",
+    head: f.startCommit,
+    lines: 10,
+    fixedFindings: 0,
+    commits: [],
+    seeds: [
+      {
+        name: seedName,
+        scope: "duplicate seed scope",
+        files: [otherSource],
+        tier: "B",
+        rarity: "ordinary",
+      },
+    ],
+  })
+  await assert.rejects(
+    lookupSeedForTry(f.evidenceRoot, seedName),
+    /Multiple stored seeds are named create-result/,
+  )
+})
+
+test("two coders build concurrently in sibling worktrees from the same start commit without touching main or active/", async (t) => {
+  const f = await seedTryFixture(t)
+  const installed: string[] = []
+  const startedSlots: number[] = []
+  let activeCount = 0
+  let peakConcurrency = 0
+  let releaseBoth!: () => void
+  const barrier = new Promise<void>((resolve) => {
+    releaseBoth = resolve
+  })
+  const receivedInputs: SeedBuildInput[] = []
+  let clockMs = Date.parse("2026-12-09T10:00:00.000Z")
+
+  const result = await runSeedTryBuilds(
+    {
+      context: f.context,
+      seedName,
+      settings: testSettings,
+      releases,
+      now: () => {
+        clockMs += 1_000
+        return clockMs
+      },
+    },
+    {
+      readHead: (cwd) => git(cwd, ["rev-parse", "HEAD"]),
+      lookupSeed: lookupSeedForTry,
+      readTry: readSeedTryRecord,
+      writeTry: writeSeedTryRecord,
+      clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
+      ensureCopy: (copyPath, startCommit, reuseExisting) =>
+        ensureWorktreeCopy(
+          f.repoRoot,
+          copyPath,
+          startCommit,
+          reuseExisting,
+          async (path) => {
+            installed.push(path)
+          },
+        ),
+      removeCopy: (copyPath) => removeWorktreeCopy(f.repoRoot, copyPath),
+      resolveCopyContext: executionContext,
+      verifyCommit: verifySeedBuildCommit,
+      isCleanWorktree,
+      checkFile: async (file) => {
+        if (!(await readFile(file, "utf8")).trim())
+          throw new Error(`Empty: ${file}`)
+      },
+      message: async () => {},
+      openBuild: async ({ chain, tryFolder }) => ({
+        rulingFile: join(
+          tryFolder,
+          `build-0${chain.index}-ruling.${chain.tag}.md`,
+        ),
+        requestRuling: async () => null,
+        message: async () => {},
+        close: () => {},
+        runWorker: async (input) => {
+          receivedInputs.push(input)
+          startedSlots.push(input.number)
+          activeCount += 1
+          peakConcurrency = Math.max(peakConcurrency, activeCount)
+          if (startedSlots.length === 2) releaseBoth()
+          await barrier
+          await f.commitO1(
+            input.cwd,
+            `export const fix = ${input.number}\n`,
+            `${chain.tag} growth-none B1 redesign(pkg-application): fix ${input.number}`,
+          )
+          activeCount -= 1
+          return { status: "finished", sessionId: `build-${input.number}` }
+        },
+      }),
+    },
+  )
+
+  assert.equal(result.status, "finished")
+  assert.equal(result.outcome, "built")
+  assert.equal(result.continuing, false)
+  assert.equal(peakConcurrency, 2)
+  assert.equal(installed.length, 2)
+
+  // Both copies sit directly beside repo-edu in the parent folder and resolved via executionContext.
+  for (const chain of result.record.chains) {
+    const copyPath = seedTryCopyPath(f.repoRoot, chain.copy)
+    assert.equal(dirname(copyPath), dirname(f.repoRoot))
+    assert.ok((await stat(join(copyPath, ".git"))).isFile())
+    assert.equal(chain.build.status, "built")
+    assert.ok(chain.build.commit)
+    assert.notEqual(chain.build.commit, f.startCommit)
+    assert.equal(await git(copyPath, ["rev-parse", "HEAD^"]), f.startCommit)
+    const workerInput = receivedInputs.find(
+      (candidate) => candidate.number === chain.index,
+    )
+    assert.ok(workerInput)
+    assert.equal(workerInput.cwd, await realpath(copyPath))
+    assert.equal(workerInput.repoEduRoot, await realpath(copyPath))
+    assert.equal(workerInput.planRoot, f.context.planRoot)
+    assert.equal(workerInput.evidenceRoot, f.context.evidenceRoot)
+    assert.equal(workerInput.seedBuild, true)
+    assert.deepEqual(workerInput.arguments, [
+      seedName,
+      chain.release,
+      chain.coder.effort,
+    ])
+  }
+
+  // Main checkout HEAD is untouched; try record lives under file-audits/tries/<seed>/, never active/ or commits/.
+  assert.equal(await git(f.repoRoot, ["rev-parse", "HEAD"]), f.startCommit)
+  assert.deepEqual(await readdir(join(f.evidenceRoot, "active")), [])
+  await assert.rejects(stat(join(f.evidenceRoot, "commits")), {
+    code: "ENOENT",
+  })
+  const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.deepEqual(stored, result.record)
+  assert.equal(stored?.startCommit, f.startCommit)
+})
+
+test("a build waiting for a ruling does not block the sibling coder, and resumes on its own session with the reply", async (t) => {
+  const f = await seedTryFixture(t)
+  const timeline: string[] = []
+  let releaseRuling!: (reply: string) => void
+  const rulingReady = new Promise<string>((resolve) => {
+    releaseRuling = resolve
+  })
+  const callsBySlot = new Map<number, SeedBuildInput[]>()
+  let clockMs = Date.parse("2026-12-09T10:00:00.000Z")
+
+  const result = await runSeedTryBuilds(
+    {
+      context: f.context,
+      seedName,
+      settings: testSettings,
+      releases,
+      now: () => {
+        clockMs += 5_000
+        return clockMs
+      },
+    },
+    {
+      readHead: (cwd) => git(cwd, ["rev-parse", "HEAD"]),
+      lookupSeed: lookupSeedForTry,
+      readTry: readSeedTryRecord,
+      writeTry: writeSeedTryRecord,
+      clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
+      ensureCopy: (copyPath, startCommit, reuseExisting) =>
+        ensureWorktreeCopy(
+          f.repoRoot,
+          copyPath,
+          startCommit,
+          reuseExisting,
+          async () => {},
+        ),
+      removeCopy: (copyPath) => removeWorktreeCopy(f.repoRoot, copyPath),
+      resolveCopyContext: executionContext,
+      verifyCommit: verifySeedBuildCommit,
+      isCleanWorktree,
+      checkFile: async (file) => {
+        if (!(await readFile(file, "utf8")).trim())
+          throw new Error(`Empty: ${file}`)
+      },
+      message: async () => {},
+      openBuild: async ({ chain, tryFolder }) => {
+        const rulingFile = join(
+          tryFolder,
+          `build-0${chain.index}-ruling.${chain.tag}.md`,
+        )
+        return {
+          rulingFile,
+          message: async () => {},
+          close: () => {},
+          requestRuling: async ({ document }) => {
+            assert.equal(document, rulingFile)
+            timeline.push(`wait-start-${chain.index}`)
+            const storedDuringWait = await readSeedTryRecord(
+              f.evidenceRoot,
+              seedName,
+            )
+            assert.equal(
+              storedDuringWait?.chains[chain.index - 1]?.build.status,
+              "awaiting-ruling",
+            )
+            const reply = await rulingReady
+            timeline.push(`wait-end-${chain.index}`)
+            return reply
+          },
+          runWorker: async (input): Promise<PhaseResult<"implement">> => {
+            const list = callsBySlot.get(input.number) ?? []
+            list.push(input)
+            callsBySlot.set(input.number, list)
+            if (input.number === 1) {
+              // Wait briefly so coder 2 enters its ruling wait first, then finish coder 1 while coder 2 waits.
+              await new Promise((resolve) => setTimeout(resolve, 20))
+              await f.commitO1(
+                input.cwd,
+                "export const c1 = true\n",
+                `${chain.tag} growth-none B1 redesign(pkg-application): coder 1 fix`,
+              )
+              timeline.push("coder-1-done")
+              releaseRuling("Show the missing team name in a warning banner.")
+              return { status: "finished", sessionId: "session-1" }
+            }
+            if (list.length === 1) {
+              await writeFile(rulingFile, "# Ruling\n\nPick warning text.\n")
+              return { status: "needs-ruling", sessionId: "session-2" }
+            }
+            await f.commitO1(
+              input.cwd,
+              "export const c2 = true\n",
+              `${chain.tag} growth-none B1 redesign(pkg-application): coder 2 fix`,
+            )
+            timeline.push("coder-2-done")
+            return { status: "finished", sessionId: "session-2" }
+          },
+        }
+      },
+    },
+  )
+
+  assert.equal(result.status, "finished")
+  assert.equal(result.outcome, "built")
+  // Coder 1 completed while Coder 2 was waiting for its ruling.
+  assert.ok(
+    timeline.indexOf("wait-start-2") < timeline.indexOf("coder-1-done"),
+    timeline.join(", "),
+  )
+  assert.ok(
+    timeline.indexOf("coder-1-done") < timeline.indexOf("coder-2-done"),
+    timeline.join(", "),
+  )
+  const coder2Calls = callsBySlot.get(2) ?? []
+  assert.equal(coder2Calls.length, 2)
+  assert.equal(coder2Calls[0].sessionId, null)
+  assert.equal(coder2Calls[1].sessionId, "session-2")
+  assert.equal(
+    coder2Calls[1].rulingReply,
+    "Show the missing team name in a warning banner.",
+  )
+})
+
+test("a failed turn stops the try while the sibling finishes, and rerunning continues only the failed session in its existing copy", async (t) => {
+  const f = await seedTryFixture(t)
+  const installed: string[] = []
+  const runCalls: SeedBuildInput[] = []
+  let failCoder2 = true
+
+  const makeDeps = () => ({
+    readHead: (cwd: string) => git(cwd, ["rev-parse", "HEAD"]),
+    lookupSeed: lookupSeedForTry,
+    readTry: readSeedTryRecord,
+    writeTry: writeSeedTryRecord,
+    clearTryFolder: (folder: string) =>
+      rm(folder, { recursive: true, force: true }),
+    ensureCopy: (
+      copyPath: string,
+      startCommit: string,
+      reuseExisting: boolean,
+    ) =>
+      ensureWorktreeCopy(
+        f.repoRoot,
+        copyPath,
+        startCommit,
+        reuseExisting,
+        async (path) => {
+          installed.push(path)
+        },
+      ),
+    removeCopy: (copyPath: string) => removeWorktreeCopy(f.repoRoot, copyPath),
+    resolveCopyContext: executionContext,
+    verifyCommit: verifySeedBuildCommit,
+    isCleanWorktree,
+    checkFile: async () => {},
+    message: async () => {},
+    openBuild: async ({
+      chain,
+      tryFolder,
+    }: {
+      chain: { index: number; tag: string }
+      tryFolder: string
+    }) => ({
+      rulingFile: join(
+        tryFolder,
+        `build-0${chain.index}-ruling.${chain.tag}.md`,
+      ),
+      requestRuling: async () => null,
+      message: async () => {},
+      close: () => {},
+      runWorker: async (
+        input: SeedBuildInput,
+      ): Promise<PhaseResult<"implement">> => {
+        runCalls.push(input)
+        if (input.number === 1) {
+          await f.commitO1(
+            input.cwd,
+            "export const coder1 = 1\n",
+            `${chain.tag} growth-none B1 redesign(pkg-application): coder 1 fix`,
+          )
+          return { status: "finished", sessionId: "session-1" }
+        }
+        if (failCoder2) {
+          // Leave an uncommitted draft in copy 2 to verify continuation preserves worktree state.
+          await writeFile(join(input.cwd, "draft.txt"), "work in progress\n")
+          return {
+            status: "failed",
+            sessionId: "session-2",
+            reason: "Stream disconnected mid-turn.",
+          }
+        }
+        if (input.sessionId === "session-2") {
+          assert.equal(
+            await readFile(join(input.cwd, "draft.txt"), "utf8"),
+            "work in progress\n",
+          )
+          await rm(join(input.cwd, "draft.txt"))
+        }
+        await f.commitO1(
+          input.cwd,
+          "export const coder2 = 2\n",
+          `${chain.tag} growth-none B1 redesign(pkg-application): coder 2 fix`,
+        )
+        return { status: "finished", sessionId: "session-2" }
+      },
+    }),
+  })
+
+  const first = await runSeedTryBuilds(
+    {
+      context: f.context,
+      seedName,
+      settings: testSettings,
+      releases,
+      now: () => Date.parse("2026-12-09T10:00:00.000Z"),
+    },
+    makeDeps(),
+  )
+  assert.equal(first.status, "stopped")
+  assert.equal(first.outcome, "failed")
+  assert.equal(first.record.chains[0].build.status, "built")
+  assert.equal(first.record.chains[1].build.status, "failed")
+  assert.equal(first.record.chains[1].build.sessionId, "session-2")
+  assert.equal(installed.length, 2)
+
+  // Rerun continues only coder 2 on session-2 without recreating or reinstalling either copy.
+  failCoder2 = false
+  const second = await runSeedTryBuilds(
+    {
+      context: f.context,
+      seedName,
+      settings: testSettings,
+      releases,
+      now: () => Date.parse("2026-12-09T10:05:00.000Z"),
+    },
+    makeDeps(),
+  )
+  assert.equal(second.status, "finished")
+  assert.equal(second.outcome, "built")
+  assert.equal(second.continuing, true)
+  assert.equal(installed.length, 2)
+  assert.equal(runCalls.length, 3)
+  assert.equal(runCalls[2].number, 2)
+  assert.equal(runCalls[2].sessionId, "session-2")
+  assert.equal(runCalls[2].rulingReply, undefined)
+  assert.equal(
+    second.record.chains[0].build.commit,
+    first.record.chains[0].build.commit,
+  )
+  assert.ok(second.record.chains[1].build.commit)
+
+  // Starting a new try after finish removes old copies, clears the try folder and uses the new HEAD.
+  const duplicateSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      coders: [
+        testSettings.fileAudit.coders[0],
+        testSettings.fileAudit.coders[0],
+      ],
+    },
+  }
+  await writeFile(join(f.repoRoot, "marker.txt"), "new head\n")
+  await git(f.repoRoot, ["add", "marker.txt"])
+  await git(f.repoRoot, [
+    "commit",
+    "-q",
+    "-m",
+    "gbh growth-none d1 chore(repo): advance head",
+  ])
+  const newHead = await git(f.repoRoot, ["rev-parse", "HEAD"])
+  await writeFile(
+    join(seedTryFolder(f.evidenceRoot, seedName), "stale-file.txt"),
+    "stale\n",
+  )
+
+  const third = await runSeedTryBuilds(
+    {
+      context: f.context,
+      seedName,
+      settings: duplicateSettings,
+      releases,
+      now: () => Date.parse("2026-12-09T10:10:00.000Z"),
+    },
+    makeDeps(),
+  )
+  assert.equal(third.status, "finished")
+  assert.equal(third.continuing, false)
+  assert.equal(third.record.startCommit, newHead)
+  assert.equal(installed.length, 4)
+  await assert.rejects(
+    stat(join(seedTryFolder(f.evidenceRoot, seedName), "stale-file.txt")),
+    { code: "ENOENT" },
+  )
+})
+
+test("build commit verification refuses missing commits, multiple commits and non-O1 subjects", async (t) => {
+  const f = await seedTryFixture(t)
+  const copyPath = seedTryCopyPath(f.repoRoot, "repo-edu-try-verify-1")
+  await ensureWorktreeCopy(
+    f.repoRoot,
+    copyPath,
+    f.startCommit,
+    false,
+    async () => {},
+  )
+
+  // Zero commits.
+  const zero = await verifySeedBuildCommit(copyPath, f.startCommit)
+  assert.equal(zero.ok, false)
+  if (!zero.ok) assert.match(zero.reason, /without landing a commit/)
+
+  // Plan-step commit (I1) instead of off-plan O1.
+  await f.commitO1(
+    copyPath,
+    "export const step = 1\n",
+    "example/impl-1 gbh feat(pkg-application): wrong class",
+  )
+  const planClass = await verifySeedBuildCommit(copyPath, f.startCommit)
+  assert.equal(planClass.ok, false)
+  if (!planClass.ok)
+    assert.match(
+      planClass.reason,
+      /class I1.*expected off-plan Repo Edu class O1/,
+    )
+
+  // Two commits on top of startCommit.
+  await f.commitO1(
+    copyPath,
+    "export const step = 2\n",
+    "gbh growth-none B1 redesign(pkg-application): second commit",
+  )
+  const two = await verifySeedBuildCommit(copyPath, f.startCommit)
+  assert.equal(two.ok, false)
+  if (!two.ok) assert.match(two.reason, /landed 2 commits/)
+
+  // Reset to startCommit and land one valid O1 commit.
+  await git(copyPath, ["reset", "--hard", f.startCommit])
+  const validSha = await f.commitO1(
+    copyPath,
+    "export const ok = true\n",
+    "gbh growth-none !B1 redesign(pkg-application): fix create result",
+  )
+  const ok = await verifySeedBuildCommit(copyPath, f.startCommit)
+  assert.equal(ok.ok, true)
+  if (ok.ok) assert.equal(ok.sha, validSha)
+})

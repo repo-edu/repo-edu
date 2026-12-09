@@ -276,8 +276,13 @@ relying on outside references or ecosystem jargon. Code identifiers go stale on 
 
 ## Testing Strategy
 
-Tests are functional/behavioral — they verify *what* the code must do, not *how*
-it's structured internally. Prefer tests at package boundaries:
+Tests are functional and behavioural: they verify *what* the code must do, not *how* it is
+structured internally.
+
+- Test through the entry point that a caller or a user has, and not through an inner helper.
+- Do not assert how the inside is built.
+
+Prefer tests at package boundaries:
 
 - domain invariants in `packages/domain/src/__tests__`
 - workflow behavior in `packages/application/src/__tests__`

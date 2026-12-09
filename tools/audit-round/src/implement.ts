@@ -8,7 +8,11 @@ import {
   readImplementationLogs,
 } from "./implementation-progress.js"
 import { readReadyCoder, requireReadyMarker } from "./lifecycle-ready.js"
-import type { InteractiveSession, PhaseInput, PhaseResult } from "./phase.js"
+import type {
+  InteractiveSession,
+  PhaseResult,
+  PlanImplementInput,
+} from "./phase.js"
 import type { PhaseRun } from "./phase-runs.js"
 import { type PlanStep, readPlanSteps } from "./plan-steps.js"
 import type { Coder } from "./settings.js"
@@ -112,7 +116,7 @@ export type ImplementationDependencies = {
     resumedSession: string | null,
   ) => Promise<OpenStep>
   readonly runWorker: (
-    input: PhaseInput<"implement">,
+    input: PlanImplementInput,
   ) => Promise<PhaseResult<"implement">>
   readonly checkFile: (file: string) => Promise<void>
   /** Waits for the user's reply to the worker's ruling; null when the wait ends unanswered. */

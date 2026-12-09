@@ -119,6 +119,18 @@ if (scenario.phases !== undefined) {
   const selected = scenario.phases[phase]
   // A chained round can change which assistant runs the phase.
   scenario = { ...scenario, ...selected, ...selected?.assistants?.[assistant] }
+  if (Array.isArray(scenario.turns)) {
+    const counter = join(root, `${phase}-${assistant}-turn-count`)
+    let index = 0
+    try {
+      index = Number(await readFile(counter, "utf8"))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    }
+    await writeFile(counter, String(index + 1))
+    const turn = scenario.turns[index] ?? scenario.turns.at(-1)
+    scenario = { ...scenario, ...turn }
+  }
   // A fix may answer differently when resumed in detailing and then started
   // fresh in widening.
   if (selected?.streams !== undefined) {
@@ -143,7 +155,7 @@ if (scenario.phases !== undefined) {
     typeof phaseArguments[0] === "string" &&
     (basename(phaseArguments[0]).startsWith("commit-") ||
       basename(phaseArguments[0]).startsWith("file-"))
-  const document = selected?.document
+  const document = scenario.document
   if (document !== undefined && (phase === "fix" || phase === "implement")) {
     const output = JSON.parse(
       /^Ruling output path \(JSON string\): (.+)$/m.exec(prompt ?? "")?.[1] ??

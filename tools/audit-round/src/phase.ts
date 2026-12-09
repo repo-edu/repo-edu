@@ -58,19 +58,26 @@ export const phaseSkills: Record<Phase, string> = {
 /**
  * A round phase's workflow follows the round's kind, so it lives in the
  * working checkout. A file round's audit loads the file-audit workflow in
- * Repo Edu. The watch, implementation, design and pick use Repo Edu's
+ * Repo Edu, and a seed build loads the seed-build workflow in Repo Edu's
+ * implement skill. The watch, implementation, design and pick use Repo Edu's
  * workflows. Loop-close uses the plan checkout's workflow.
  */
 export function phaseWorkflow(
   input: Pick<RoundContext, "cwd" | "repoEduRoot" | "planRoot"> & {
     phase: Phase
     reportScope?: Pick<AuditScope, "target" | "fileAudit">
+    seedBuild?: boolean
   },
 ): string {
   if (input.phase === "audit" && input.reportScope?.fileAudit === true)
     return join(
       input.repoEduRoot,
       ".agents/skills/audit/references/file-audit.md",
+    )
+  if (input.phase === "implement" && input.seedBuild === true)
+    return join(
+      input.repoEduRoot,
+      ".agents/skills/implement/references/seed-build.md",
     )
   const root =
     input.phase === "close"
@@ -241,23 +248,39 @@ type PhaseArguments = {
         readonly rulingReply?: string
       }
   )
-  implement: {
-    readonly arguments: readonly [
-      plan: string,
-      step: number,
-      shares: readonly Repository[],
-      release: string,
-      effort: Effort,
-    ]
+  implement: (
+    | {
+        readonly seedBuild?: false
+        readonly arguments: readonly [
+          plan: string,
+          step: number,
+          shares: readonly Repository[],
+          release: string,
+          effort: Effort,
+        ]
+      }
+    | {
+        readonly seedBuild: true
+        /** One-based coder slot in the try, distinguishing parallel builds in output. */
+        readonly number: number
+        /** The full seed brief handed to the coder on a fresh session. */
+        readonly seed: string
+        readonly arguments: readonly [
+          seedName: string,
+          release: string,
+          effort: Effort,
+        ]
+      }
+  ) & {
     readonly rulingFile: string
   } & (
-    | { readonly sessionId: null; readonly rulingReply?: never }
-    | {
-        readonly sessionId: string
-        /** Absent when a failed worker resumes on the generic continuation. */
-        readonly rulingReply?: string
-      }
-  )
+      | { readonly sessionId: null; readonly rulingReply?: never }
+      | {
+          readonly sessionId: string
+          /** Absent when a failed worker resumes on the generic continuation. */
+          readonly rulingReply?: string
+        }
+    )
   watch: {
     readonly evidence: string
     readonly arguments: readonly []
@@ -294,6 +317,18 @@ type PhaseInputs = {
 }
 
 export type PhaseInput<P extends Phase = Phase> = PhaseInputs[P]
+
+/** A plan-step implementation worker input. */
+export type PlanImplementInput = Extract<
+  PhaseInput<"implement">,
+  { readonly seedBuild?: false }
+>
+
+/** A seed-try build worker input. */
+export type SeedBuildInput = Extract<
+  PhaseInput<"implement">,
+  { readonly seedBuild: true }
+>
 
 export type AssistantTurnInput = PhaseInput
 

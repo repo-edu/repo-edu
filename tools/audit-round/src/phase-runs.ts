@@ -344,9 +344,9 @@ export function closePhase(config: RoundSettings): PhaseRun {
 /**
  * Every model a round's phases may name for one assistant, whoever audits:
  * the default selection, every class's listed auditors, vetters, ruler and
- * watch writer, the file-audit auditors and vetters, the planning fixer, the
- * coders, the close's own pin, the split designers and picker and each tier a
- * tag can ask for.
+ * watch writer, the file-audit auditors, vetters and coders, the planning
+ * fixer, the coders, the close's own pin, the split designers and picker and
+ * each tier a tag can ask for.
  */
 export function namedModels(
   assistant: Assistant,
@@ -368,6 +368,7 @@ export function namedModels(
       config.split.picker,
       ...config.fileAudit.auditors,
       ...config.fileAudit.vetters,
+      ...config.fileAudit.coders,
     ].map((entry) => implementationPhase(entry)),
     closePhase(config),
   ]

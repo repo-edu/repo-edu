@@ -121,14 +121,17 @@ export const settingsSchema = z
       growthBound: z.number().int().positive(),
     }),
     /**
-     * A file audit runs on standing Repo Edu files with its own auditor and
-     * vetter lists, no ruler (every audit finding is tier A or B) and no watch.
+     * A file audit runs on standing Repo Edu files with its own auditor,
+     * vetter and seed-try coder lists, no ruler (every audit finding is tier
+     * A or B) and no watch.
      */
     fileAudit: z.strictObject({
       /** The ordered auditor list for file audits. */
       auditors: z.array(assignedSelection).min(1),
       /** The panel that vets every file-audit report, run in parallel. */
       vetters: z.array(assignedSelection).min(1),
+      /** The coders that build each seed try side by side; repeated entries are allowed. */
+      coders: z.array(assignedSelection).min(1),
     }),
     maximumAutomaticRounds: z.number().int().positive(),
     strengthModels: z.record(assistant, strengths),
@@ -164,6 +167,7 @@ export const settingsSchema = z
       fileAudit: {
         auditors: settings.fileAudit.auditors.map(resolve),
         vetters: settings.fileAudit.vetters.map(resolve),
+        coders: settings.fileAudit.coders.map(resolve),
       },
     }
   })

@@ -7,6 +7,7 @@ import {
 import { format, isValid, parse } from "date-fns"
 import { planRepositoryPrefix } from "./commit-target.js"
 import { errorMessage } from "./feedback.js"
+import { findingLabelSchema } from "./finding-tokens.js"
 import type { WorkerResume } from "./implement.js"
 import type { ModelsReportOptions } from "./models.js"
 import type { OutputOptions } from "./output.js"
@@ -189,6 +190,7 @@ export type Invocation =
           readonly count: number
           readonly area?: string
         }
+      | { readonly mode: "build"; readonly seed: string }
     ))
   | ({
       readonly kind: "split"
@@ -581,7 +583,7 @@ Notes:
   always make fresh designs, even when saved designs for the file exist.
   Use split apply with a saved design's number to carry out one of them.`
 
-type FileAuditFormName = "run" | "print"
+type FileAuditFormName = "run" | "build" | "print"
 
 /**
  * The file-audit forms in help order. Each form's text appears in the
@@ -611,6 +613,14 @@ failed round, an unanswered ruling or running out of due files. Ends
 with a count of its results and the run time.`,
   },
   {
+    name: "build",
+    operands: "<seed>",
+    text: `Start or continue a try of one stored seed: make one installed copy of
+Repo Edu per coder in fileAudit.coders from HEAD, run all builds side by
+side and check that each ends with one off-plan O1 commit. Land nothing
+in the main checkout.`,
+  },
+  {
     name: "print",
     operands: "next [n] [--area <area>]",
     text: `List the n due source files that file-audit run next would take
@@ -628,7 +638,9 @@ writes nothing.`,
 ]
 
 function fileAuditFormOperands(form: (typeof fileAuditForms)[number]): string {
-  return form.name === "run" ? `[options] ${form.operands}` : form.operands
+  return form.name === "run" || form.name === "build"
+    ? `[options] ${form.operands}`
+    : form.operands
 }
 
 function fileAuditUsageEntry(form: (typeof fileAuditForms)[number]): string {
@@ -688,8 +700,11 @@ Records and saved files:
   plan-evidence/file-audits/records.json.
 
   Each fix commit in Repo Edu opens with <file-label>/file-audit. Sound
-  and seed-only rounds land no commit. Auditors and vetters come from
-  fileAudit in tools/audit-round/settings.json.
+  and seed-only rounds land no commit. Auditors, vetters and seed-try
+  coders come from fileAudit in tools/audit-round/settings.json.
+
+  Each seed try keeps its record and build files in
+  plan-evidence/file-audits/tries/<seed>/, never in active/ or commits/.
 
 Notes:
   Run one file-audit run next call at a time: two calls at once take the
@@ -700,6 +715,14 @@ function areaOption(value: string): string {
   if (trimmed.length === 0)
     throw new InvalidArgumentError("Expected a primary or cover area ID.")
   return trimmed
+}
+
+function seedNameOperand(value: string): string {
+  if (!findingLabelSchema.safeParse(value).success)
+    throw new InvalidArgumentError(
+      "Name the seed by its kebab-case label from file-audit print.",
+    )
+  return value
 }
 
 function withAuditorOptions(command: Command): Command {
@@ -1383,6 +1406,21 @@ Examples (from either checkout):
         }
       },
     )
+  fileAuditForm("build")
+    .argument(
+      "<seed>",
+      "the stored seed name from file-audit print",
+      seedNameOperand,
+    )
+    .option(...verbose)
+    .action((seed: string, flags: { verbose?: boolean }) => {
+      invocation = {
+        kind: "file-audit",
+        mode: "build",
+        seed,
+        ...(flags.verbose ? { verbose: true } : {}),
+      }
+    })
   fileAuditForm("print")
     .argument("[selector]")
     .argument("[n]")

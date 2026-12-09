@@ -12,7 +12,7 @@ import {
   type ImplementationProgress,
   implementationProgress,
 } from "../implementation-progress.js"
-import type { PhaseInput } from "../phase.js"
+import type { PlanImplementInput } from "../phase.js"
 import { phasePrompt } from "../phase-prompt.js"
 import { implementationPhase } from "../phase-runs.js"
 import type { PlanStep } from "../plan-steps.js"
@@ -74,7 +74,7 @@ function recoveryDependencies(
   history: ReturnType<typeof mutableProgress>,
   failing: (call: number) => boolean = () => false,
 ) {
-  const workers: PhaseInput<"implement">[] = []
+  const workers: PlanImplementInput[] = []
   const opened: [number, string | null][] = []
   const messages: string[] = []
   const markers: Repository[] = []
@@ -181,7 +181,7 @@ test("remaining shares run in step order and markers follow the last hosted shar
   ]
   const history = mutableProgress(steps)
   history.land("repo-edu", 1)
-  const workers: PhaseInput<"implement">[] = []
+  const workers: PlanImplementInput[] = []
   const markers: Repository[] = []
   const result = await runImplementation(input(steps), {
     readProgress: async () => history.read(),
@@ -296,7 +296,7 @@ test("a finished worker without every requested share stops the sequence", async
 test("a ruling reply resumes the same worker without adding a time argument", async () => {
   const steps: PlanStep[] = [{ number: 1, repositories: ["repo-edu"] }]
   const history = mutableProgress(steps)
-  const calls: PhaseInput<"implement">[] = []
+  const calls: PlanImplementInput[] = []
   let checked = false
   const dependencies: ImplementationDependencies = {
     readProgress: async () => history.read(),
@@ -455,7 +455,7 @@ test("a sessionless failure retains no session to resume", async () => {
 test("the implement phase uses Repo Edu's worker workflow", async (t) => {
   const f = await fixture(t)
   const context = testContext(f.root)
-  const phase: PhaseInput<"implement"> = {
+  const phase: PlanImplementInput = {
     ...context,
     ...implementationPhase(coder),
     phase: "implement",

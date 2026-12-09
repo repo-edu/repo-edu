@@ -35,6 +35,7 @@ function fileAuditSettings(maximumAutomaticRounds = 10): RoundSettings {
   config.fileAudit = {
     auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
     vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+    coders: testSettings.fileAudit.coders,
   }
   config.maximumAutomaticRounds = maximumAutomaticRounds
   return config

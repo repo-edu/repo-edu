@@ -138,6 +138,10 @@ import {
 import { RunClock } from "./run-clock.js"
 import { claimRound } from "./run-files.js"
 import {
+  type SeedTryStageDependencies,
+  seedTryBuildStage,
+} from "./seed-try-output.js"
+import {
   type Assistant,
   type AuditorSeat,
   type AuditorSelectionSource,
@@ -509,6 +513,8 @@ export async function runCommand(
     readonly pager?: Pager
     /** Supplies move attempts and checks in place of child processes, in tests. */
     readonly split?: Partial<Pick<SplitDependencies, "attempt" | "check">>
+    /** Supplies worktree copy installation in place of `pnpm install`, in tests. */
+    readonly seedTry?: Partial<Pick<SeedTryStageDependencies, "installCopy">>
   },
 ): Promise<number> {
   const now = options.now ?? Date.now
@@ -716,6 +722,17 @@ export async function runCommand(
       output = active
       return active
     }
+    let evidenceCommitQueue = Promise.resolve()
+    const serializeEvidenceCommit = (subject: string) => {
+      const next = evidenceCommitQueue.then(() =>
+        commitEvidence(context.evidenceRoot, subject),
+      )
+      evidenceCommitQueue = next.then(
+        () => undefined,
+        () => undefined,
+      )
+      return next
+    }
     /**
      * Wait for the chat's answer to one ruling. The run listens before it
      * prints the notice and shows the dialog, so the chat finds it as soon as
@@ -745,8 +762,7 @@ export async function runCommand(
           : () => seam(ruling)
       // A later ruling of the same session replaces its file, so Git keeps
       // each version before the user is asked.
-      const evidence = await commitEvidence(
-        context.evidenceRoot,
+      const evidence = await serializeEvidenceCommit(
         `${commandText}: before the ruling wait of ${active.title}`,
       )
       if (evidence.status === "failed")
@@ -850,6 +866,17 @@ export async function runCommand(
     })
     if (invocation.kind === "file-audit") {
       const settings = options.settings ?? (await readSettings())
+      if (invocation.mode === "build") {
+        code = await seedTryBuildStage(context, invocation, runtime, {
+          terminal: options.terminal,
+          settings,
+          prepare: () => prepare(context.repoEduRoot, settings),
+          awaitRuling,
+          now,
+          installCopy: options.seedTry?.installCopy,
+        })
+        return code
+      }
       code = await fileAuditStage(context, invocation, runtime, {
         terminal: options.terminal,
         clock,

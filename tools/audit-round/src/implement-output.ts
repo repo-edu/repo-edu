@@ -16,13 +16,14 @@ export type ImplementationIdentity = {
   readonly record: string
 }
 
-/** Resolve the ready assignment once for worker launches, records and markers. */
+/** Resolve one coder selection once for worker launches, records and markers. */
 export function implementationIdentity(
   coder: Coder,
   releases: Record<Assistant, ModelReleases>,
   settings: RoundSettings,
+  source = "ready assignment",
 ): ImplementationIdentity {
-  const phaseRun = implementationPhase(coder)
+  const phaseRun = implementationPhase(coder, source)
   const selected = phaseSelection(phaseRun.model, releases[coder.assistant])
   const entry = { phase: "implement" as const, ...phaseRun }
   return {

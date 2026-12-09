@@ -130,6 +130,18 @@
         "model": "default",
         "effort": "default"
       }
+    ],
+    "coders": [
+      {
+        "assistant": "gemini",
+        "model": "default",
+        "effort": "default"
+      },
+      {
+        "assistant": "claude",
+        "model": "default",
+        "effort": "default"
+      }
     ]
   },
   "maximumAutomaticRounds": 10,

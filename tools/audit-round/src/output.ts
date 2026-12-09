@@ -147,9 +147,13 @@ type RoundDataCommitGroups = readonly {
   readonly references?: readonly [string, ...string[]]
 }[]
 
-/** Vetters and designers run side by side, so their tool lines name their slot. */
-function sideBySide(phase: AssistantTurnInput["phase"]): boolean {
-  return phase === "vet" || phase === "design"
+/** Vetters, designers and seed builds run side by side, so their tool lines name their slot. */
+function sideBySide(input: AssistantTurnInput): boolean {
+  return (
+    input.phase === "vet" ||
+    input.phase === "design" ||
+    (input.phase === "implement" && input.seedBuild === true)
+  )
 }
 
 /** One piece of the runner's own work that is still running. */
@@ -417,9 +421,10 @@ export class RoundOutput<R extends Run = Run> {
   private start(input: AssistantTurnInput, prompt: string): PhaseRecorder {
     this.clock.active()
     const started = this.clock.mark()
-    // Vetter tags and designer positions distinguish concurrent sessions.
+    // Vetter tags, designer positions and seed-build slots distinguish concurrent sessions.
     const tag =
-      input.phase === "design"
+      input.phase === "design" ||
+      (input.phase === "implement" && input.seedBuild === true)
         ? String(input.number)
         : input.phase === "vet"
           ? documentTag(input.arguments[1])
@@ -578,7 +583,7 @@ export class RoundOutput<R extends Run = Run> {
         break
       case "tool": {
         if (feedback.invocation !== null) {
-          const line = `${sideBySide(slot.input.phase) ? `${prefix} ` : ""}${toolText(
+          const line = `${sideBySide(slot.input) ? `${prefix} ` : ""}${toolText(
             feedback.invocation,
             elapsedText(this.clock.elapsed(active.previousToolMark)),
             elapsedText(this.clock.elapsed(this.round)),

@@ -442,30 +442,36 @@ test("settings reject null fields, unsupported effort, misspelt fields and indep
     )
 })
 
-test("fileAudit resolves defaults, rejects missing or empty lists and rejects duplicate vetter tags", () => {
+test("fileAudit resolves defaults, allows duplicate coders, rejects missing or empty lists and rejects duplicate vetter tags", () => {
   assert.deepEqual(defaultSettings.fileAudit, {
     auditors: [{ assistant: "claude", ...defaultSettings.defaults.claude }],
     vetters: [{ assistant: "claude", ...defaultSettings.defaults.claude }],
+    coders: [
+      { assistant: "gemini", ...defaultSettings.defaults.gemini },
+      { assistant: "claude", ...defaultSettings.defaults.claude },
+    ],
   })
   const { fileAudit: _, ...withoutFileAudit } = settings
   assert.equal(settingsSchema.safeParse(withoutFileAudit).success, false)
-  assert.equal(
-    settingsSchema.safeParse({
-      ...settings,
-      fileAudit: { ...settings.fileAudit, auditors: [] },
-    }).success,
-    false,
-  )
-  assert.equal(
-    settingsSchema.safeParse({
-      ...settings,
-      fileAudit: { ...settings.fileAudit, vetters: [] },
-    }).success,
-    false,
-  )
-  const repeated = settingsSchema.safeParse({
+  for (const field of ["auditors", "vetters", "coders"] as const) {
+    assert.equal(
+      settingsSchema.safeParse({
+        ...settings,
+        fileAudit: { ...settings.fileAudit, [field]: [] },
+      }).success,
+      false,
+    )
+    const { [field]: _omitted, ...withoutField } = settings.fileAudit
+    assert.equal(
+      settingsSchema.safeParse({ ...settings, fileAudit: withoutField })
+        .success,
+      false,
+    )
+  }
+  const repeatedVetters = settingsSchema.safeParse({
     ...settings,
     fileAudit: {
+      ...settings.fileAudit,
       auditors: [{ assistant: "claude", model: "default", effort: "default" }],
       vetters: [
         { assistant: "claude", model: "sonnet", effort: "high" },
@@ -473,10 +479,26 @@ test("fileAudit resolves defaults, rejects missing or empty lists and rejects du
       ],
     },
   })
-  assert.equal(repeated.success, false)
+  assert.equal(repeatedVetters.success, false)
   assert.match(
-    repeated.error?.message ?? "",
+    repeatedVetters.error?.message ?? "",
     /Two file audit vetters share the tag auh/,
+  )
+  // Duplicate coders are allowed so one coder can run two parallel chains.
+  const duplicateCoders = settingsSchema.parse({
+    ...settings,
+    fileAudit: {
+      ...settings.fileAudit,
+      coders: [
+        { assistant: "gemini", model: "default", effort: "default" },
+        { assistant: "gemini", model: "default", effort: "default" },
+      ],
+    },
+  })
+  assert.equal(duplicateCoders.fileAudit.coders.length, 2)
+  assert.deepEqual(
+    duplicateCoders.fileAudit.coders[0],
+    duplicateCoders.fileAudit.coders[1],
   )
   const custom = settingsSchema.parse({
     ...settings,
@@ -487,8 +509,12 @@ test("fileAudit resolves defaults, rejects missing or empty lists and rejects du
       vetters: [
         { assistant: "claude", model: "file-vetter-only", effort: "default" },
       ],
+      coders: [
+        { assistant: "claude", model: "file-coder-only", effort: "default" },
+      ],
     },
   })
   assert.ok(namedModels("claude", custom).has("file-auditor-only"))
   assert.ok(namedModels("claude", custom).has("file-vetter-only"))
+  assert.ok(namedModels("claude", custom).has("file-coder-only"))
 })

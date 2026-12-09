@@ -61,7 +61,9 @@ function phaseOpening(input: PhaseInput, session: "fresh" | "resumed"): string {
       : phase === "design"
         ? `Run the design phase, the unattended design session of one file split, in this ${session} session.`
         : phase === "implement"
-          ? `Run the implement phase, one unattended plan-step worker, in this ${session} session.`
+          ? input.seedBuild === true
+            ? `Run the implement phase, one unattended seed-build worker, in this ${session} session.`
+            : `Run the implement phase, one unattended plan-step worker, in this ${session} session.`
           : `Run the ${phase} phase of an unattended ${phase === "audit" && input.reportScope?.fileAudit === true ? "file-audit" : roundNames[input.roundKind]} round in this ${session} session.`
 }
 
@@ -115,6 +117,12 @@ function formatPhasePrompt(
 ): string {
   const { repoEduRoot, cwd } = input
   const ending = `${runnerResultRule(repoEduRoot)}\nReturn your final response in the supplied schema. Use the schema for this invocation even when continuing an earlier session.`
+  const seedBlock =
+    input.phase === "implement" &&
+    input.seedBuild === true &&
+    input.sessionId === null
+      ? `\n\nSeed (as given):\n${input.seed}`
+      : ""
   const prompt = `${phaseOpening(input, input.sessionId === null ? "fresh" : "resumed")}
 Working directory: ${cwd}
 Repo Edu checkout: ${repoEduRoot}
@@ -123,7 +131,7 @@ ${instructions === null ? "Continue the supplied workflow in this resumed sessio
 Phase arguments (JSON array): ${JSON.stringify(input.arguments)}
 ${input.phase === "audit" ? `Audit scope (JSON): ${JSON.stringify(input.reportScope)}\n` : ""}Workflow: ${phaseWorkflow(input)}
 The supplied workflow and phase arguments are already resolved. Work in the printed working directory and follow its repository instructions even if this session started elsewhere. This invokes the selected phase with its ordinary authority and gates.
-${ending}${input.phase === "watch" ? `\n\nJoined watch evidence:\n${omitEvidence ? "(contents omitted from log)" : input.evidence}` : ""}`
+${ending}${input.phase === "watch" ? `\n\nJoined watch evidence:\n${omitEvidence ? "(contents omitted from log)" : input.evidence}` : ""}${seedBlock}`
   if (input.phase !== "fix" && input.phase !== "implement") return prompt
   const fixPrompt = `${prompt}\n\nRuling output path (JSON string): ${JSON.stringify(input.rulingFile)}\nIf a user decision remains open, follow ${repoEduRoot}/.agents/skills/fix/references/ruling.md at that path.`
   if (input.rulingReply === undefined) return fixPrompt
