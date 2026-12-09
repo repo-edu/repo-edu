@@ -617,7 +617,7 @@ with a count of its results and the run time.`,
     name: "build",
     operands: "<seed>",
     text: `Start or continue a try of one stored seed: make one installed copy of
-Repo Edu per coder in fileAudit.coders from HEAD, run all builds and
+Repo Edu per coder in seedTry.coders from HEAD, run all builds and
 commit-series chains side by side, then run one report session and print
 the report. Land nothing in the main checkout.`,
   },
@@ -711,8 +711,9 @@ Records and saved files:
   plan-evidence/file-audits/records.json.
 
   Each fix commit in Repo Edu opens with <file-label>/file-audit. Sound
-  and seed-only rounds land no commit. Auditors, vetters and seed-try
-  coders come from fileAudit in tools/audit-round/settings.json.
+  and seed-only rounds land no commit. File-audit auditors and vetters
+  come from fileAudit, and seed-try auditors, vetters and coders come
+  from seedTry in tools/audit-round/settings.json.
 
   Each seed try keeps its record (try.json), report (report.md), build
   logs and each chain's commit-series files in

@@ -148,21 +148,18 @@ export function panelPhases(
   config: RoundSettings,
 ): readonly PhaseRun[] {
   const vetters = auditRoles(level, config).vetters
-  const source =
-    level === "file-audit" || level === "seed-try"
-      ? "audit-round file-audit vetters"
-      : `audit-round ${level} vetters`
+  const source = `audit-round ${level} vetters`
   return vetters.map((vetter) => implementationPhase(vetter, source))
 }
 
 /**
  * The report session compares every build of a seed try in one fresh
- * read-only session on the file audit's auditor.
+ * read-only session on the first auditor in `seedTry.auditors`.
  */
 export function seedTryReportPhase(config: RoundSettings): PhaseRun {
   return implementationPhase(
-    config.fileAudit.auditors[0],
-    "audit-round file-audit auditors",
+    config.seedTry.auditors[0],
+    "audit-round seed-try auditors",
   )
 }
 
@@ -252,7 +249,7 @@ type AuditRolesWithRuler = AuditRoles & {
 /**
  * The single owner of each audit level's auditor list, vetter panel and ruler.
  * Planning and implementation read their own blocks; a file audit reads
- * `fileAudit` with no ruler; a seed-try chain reads `fileAudit` for auditors
+ * `fileAudit` with no ruler; a seed-try chain reads `seedTry` for auditors
  * and vetters and `implementationAudit.ruler` for C and D contests.
  */
 export function auditRoles(
@@ -275,8 +272,8 @@ export function auditRoles(
     }
   if (level === "seed-try")
     return {
-      auditors: config.fileAudit.auditors,
-      vetters: config.fileAudit.vetters,
+      auditors: config.seedTry.auditors,
+      vetters: config.seedTry.vetters,
       ruler: config.implementationAudit.ruler,
     }
   return config[auditLevels[level]]
@@ -287,7 +284,7 @@ export function auditRoles(
  * fixer: every planning round, before and after `ready`, and a commit target
  * whose groups are all in the plan repo. Code work fixes on a coder: an
  * implementation target on its plan's ready assignment, a seed-try chain on
- * its own coder from `fileAudit.coders` and any other Repo Edu commit target
+ * its own coder from `seedTry.coders` and any other Repo Edu commit target
  * or file target on the first coder. The caller reads the assignment only for
  * an implementation plan target; an implementation target without one also
  * takes the first coder.
@@ -309,7 +306,7 @@ export function roundFixer(
   if ("groups" in target && target.seedTry !== undefined)
     return {
       fixer: target.seedTry.coder,
-      fixerSource: "audit-round file-audit coders",
+      fixerSource: "audit-round seed-try coders",
     }
   if ("groups" in target || "source" in target) return firstCoder
   return assigned === null
@@ -396,9 +393,9 @@ export function closePhase(config: RoundSettings): PhaseRun {
 /**
  * Every model a round's phases may name for one assistant, whoever audits:
  * the default selection, every class's listed auditors, vetters, ruler and
- * watch writer, the file-audit auditors, vetters and coders, the planning
- * fixer, the coders, the close's own pin, the split designers and picker and
- * each tier a tag can ask for.
+ * watch writer, the file-audit auditors and vetters, the seed-try auditors,
+ * vetters and coders, the planning fixer, the coders, the close's own pin,
+ * the split designers and picker and each tier a tag can ask for.
  */
 export function namedModels(
   assistant: Assistant,
@@ -420,7 +417,9 @@ export function namedModels(
       config.split.picker,
       ...config.fileAudit.auditors,
       ...config.fileAudit.vetters,
-      ...config.fileAudit.coders,
+      ...config.seedTry.auditors,
+      ...config.seedTry.vetters,
+      ...config.seedTry.coders,
     ].map((entry) => implementationPhase(entry)),
     closePhase(config),
   ]

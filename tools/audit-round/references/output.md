@@ -57,9 +57,9 @@ Each row names what set its model and effort:
 | `--auditor` or `--first` | The option named the field |
 | `--models` or `--model` | The split call's option named the field |
 | `audit-round auditors` | A listed auditor |
-| `audit-round file-audit auditors` | The file-audit auditor running a seed-try report session |
-| `audit-round file-audit coders` | A coder in `fileAudit.coders` building or fixing a seed try |
-| `audit-round <class> vetters` | A vetter (`planning`, `implementation` or `file-audit`) |
+| `audit-round seed-try auditors` | The seed-try auditor running a seed-try report session |
+| `audit-round seed-try coders` | A coder in `seedTry.coders` building or fixing a seed try |
+| `audit-round <class> vetters` | A vetter (`planning`, `implementation`, `file-audit` or `seed-try`) |
 | `audit-round <class> ruler` | The ruler |
 | `audit-round <class> watch` | The watch |
 | `audit-round split designers` | A designer in the split settings |
@@ -75,7 +75,7 @@ name identifies its slot. In three concurrent cases the slot name also identifie
 - `vet <tag>` uses the vetter's tag from its vet report's filename.
 - `design <n>` uses the designer's position in this call, starting at 1. Saved design numbers
   continue across calls.
-- `implement <n>` uses the coder's 1-based position in `fileAudit.coders` during a seed-try build
+- `implement <n>` uses the coder's 1-based position in `seedTry.coders` during a seed-try build
   (a plan-step `implement` uses bare `implement`).
 
 Status stamps and tool lines for those concurrent sessions carry the session's slot name. The runner

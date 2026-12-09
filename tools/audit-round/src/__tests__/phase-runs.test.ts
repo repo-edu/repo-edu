@@ -5,6 +5,7 @@ import {
   auditRoles,
   panelPhases,
   rulerPhase,
+  seedTryReportPhase,
   splitRoles,
   targetAuditLevel,
   targetAuditors,
@@ -360,7 +361,7 @@ test("planning work fixes on the planning fixer and code work on a coder", () =>
   )
 })
 
-test("a seed-try commit target routes auditors and vetters through fileAudit, ruler through implementationAudit and fixer through its chain coder", () => {
+test("a seed-try commit target routes auditors, vetters and report session through seedTry, ruler through implementationAudit and fixer through its chain coder", () => {
   const config = structuredClone(settings)
   config.coders = [
     { assistant: "codex", model: "general-first-coder", effort: "high" },
@@ -381,6 +382,12 @@ test("a seed-try commit target routes auditors and vetters through fileAudit, ru
   ]
   config.fileAudit.vetters = [
     { assistant: "claude", model: "file-vetter", effort: "xhigh" },
+  ]
+  config.seedTry.auditors = [
+    { assistant: "claude", model: "try-auditor", effort: "xhigh" },
+  ]
+  config.seedTry.vetters = [
+    { assistant: "claude", model: "try-vetter", effort: "xhigh" },
   ]
   const chainCoder = {
     assistant: "gemini" as const,
@@ -411,8 +418,8 @@ test("a seed-try commit target routes auditors and vetters through fileAudit, ru
   assert.equal(targetAuditLevel(ordinaryCommit), "implementation")
   assert.equal(targetAuditLevel(tryCommit), "seed-try")
   assert.deepEqual(auditRoles("seed-try", config), {
-    auditors: config.fileAudit.auditors,
-    vetters: config.fileAudit.vetters,
+    auditors: config.seedTry.auditors,
+    vetters: config.seedTry.vetters,
     ruler: config.implementationAudit.ruler,
   })
   assert.deepEqual(auditRoles("file-audit", config), {
@@ -424,7 +431,14 @@ test("a seed-try commit target routes auditors and vetters through fileAudit, ru
     targetAuditors(ordinaryCommit, config),
     config.implementationAudit.auditors,
   )
-  assert.deepEqual(targetAuditors(tryCommit, config), config.fileAudit.auditors)
+  assert.deepEqual(targetAuditors(tryCommit, config), config.seedTry.auditors)
+  assert.deepEqual(seedTryReportPhase(config), {
+    assistant: "claude",
+    model: {
+      model: { value: "try-auditor", source: "audit-round seed-try auditors" },
+      effort: { value: "xhigh", source: "audit-round seed-try auditors" },
+    },
+  })
   assert.deepEqual(roundFixer(ordinaryCommit, null, config), {
     fixer: config.coders[0],
     fixerSource: "audit-round coders",
@@ -432,10 +446,10 @@ test("a seed-try commit target routes auditors and vetters through fileAudit, ru
   const fixer = roundFixer(tryCommit, null, config)
   assert.deepEqual(fixer, {
     fixer: chainCoder,
-    fixerSource: "audit-round file-audit coders",
+    fixerSource: "audit-round seed-try coders",
   })
 
-  const seat = listedSeat(config.fileAudit.auditors[0])
+  const seat = listedSeat(config.seedTry.auditors[0])
   const phases = roundPhases(
     seat.assistant,
     seat.override,
@@ -449,10 +463,10 @@ test("a seed-try commit target routes auditors and vetters through fileAudit, ru
       assistant: "claude",
       model: {
         model: {
-          value: "file-vetter",
-          source: "audit-round file-audit vetters",
+          value: "try-vetter",
+          source: "audit-round seed-try vetters",
         },
-        effort: { value: "xhigh", source: "audit-round file-audit vetters" },
+        effort: { value: "xhigh", source: "audit-round seed-try vetters" },
       },
     },
   ])
@@ -472,9 +486,9 @@ test("a seed-try commit target routes auditors and vetters through fileAudit, ru
     model: {
       model: {
         value: "gemini-4-neon",
-        source: "audit-round file-audit coders",
+        source: "audit-round seed-try coders",
       },
-      effort: { value: "xhigh", source: "audit-round file-audit coders" },
+      effort: { value: "xhigh", source: "audit-round seed-try coders" },
     },
   })
   assert.equal(phases.watch, null)

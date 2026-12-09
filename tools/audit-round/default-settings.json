@@ -140,6 +140,22 @@
                 "model": "default",
                 "effort": "default"
             }
+        ]
+    },
+    "seedTry": {
+        "auditors": [
+            {
+                "assistant": "claude",
+                "model": "default",
+                "effort": "default"
+            }
+        ],
+        "vetters": [
+            {
+                "assistant": "claude",
+                "model": "default",
+                "effort": "default"
+            }
         ],
         "coders": [
             {

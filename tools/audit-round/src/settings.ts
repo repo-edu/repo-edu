@@ -120,14 +120,24 @@ export const settingsSchema = z
       growthBound: z.number().int().positive(),
     }),
     /**
-     * A file audit runs on standing Repo Edu files with its own auditor,
-     * vetter and seed-try coder lists, no ruler (every audit finding is tier
-     * A or B) and no watch.
+     * A file audit runs on standing Repo Edu files with its own auditor and
+     * vetter lists, no ruler (every audit finding is tier A or B) and no watch.
      */
     fileAudit: z.strictObject({
       /** The ordered auditor list for file audits. */
       auditors: z.array(assignedSelection).min(1),
       /** The panel that vets every file-audit report, run in parallel. */
+      vetters: z.array(assignedSelection).min(1),
+    }),
+    /**
+     * A seed try builds and audits a stored file-audit seed side by side with
+     * its own auditor, vetter and coder lists, borrowing
+     * `implementationAudit.ruler` for C or D contests and running no watch.
+     */
+    seedTry: z.strictObject({
+      /** The ordered auditor list for seed-try chains; its first entry runs the report session. */
+      auditors: z.array(assignedSelection).min(1),
+      /** The panel that vets every seed-try audit report, run in parallel. */
       vetters: z.array(assignedSelection).min(1),
       /** The coders that build each seed try side by side; repeated entries are allowed. */
       coders: z.array(assignedSelection).min(1),
@@ -166,7 +176,11 @@ export const settingsSchema = z
       fileAudit: {
         auditors: settings.fileAudit.auditors.map(resolve),
         vetters: settings.fileAudit.vetters.map(resolve),
-        coders: settings.fileAudit.coders.map(resolve),
+      },
+      seedTry: {
+        auditors: settings.seedTry.auditors.map(resolve),
+        vetters: settings.seedTry.vetters.map(resolve),
+        coders: settings.seedTry.coders.map(resolve),
       },
     }
   })
@@ -182,6 +196,7 @@ export const settingsSchema = z
         ([workClass, level]) => [workClass, level] as const,
       ),
       ["file audit", "fileAudit"] as const,
+      ["seed try", "seedTry"] as const,
     ]
     for (const [label, level] of panels) {
       const tags = settings[level].vetters.map(({ assistant, model, effort }) =>

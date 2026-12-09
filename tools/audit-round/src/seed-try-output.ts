@@ -262,7 +262,7 @@ export async function seedTryBuildStage(
         )
         const phaseRun = implementationPhase(
           chain.coder,
-          "audit-round file-audit coders",
+          "audit-round seed-try coders",
         )
         const run: Run = {
           name: "Seed build",

@@ -338,7 +338,7 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
   assert.ok(record.chains[0].report)
   assert.ok(record.chains[1].report)
 
-  // Report session ran once on fileAudit.auditors[0], with both worktree copies in --add-dir.
+  // Report session ran once on seedTry.auditors[0], with both worktree copies in --add-dir.
   const allPrompts = await f.prompts()
   const reportPrompts = allPrompts.filter((call) =>
     call.prompt.startsWith("Run the try-report phase"),
@@ -526,7 +526,7 @@ test("file-audit build stops on a failed build and continues only the failed ses
   assert.doesNotMatch(claudeResumed.prompt, /User reply:/)
 })
 
-test("file-audit build runs a commit series that fixes a B finding with fileAudit lists and the chain coder, keeping files in the try folder", async (t) => {
+test("file-audit build runs a commit series that fixes a B finding with seedTry lists and the chain coder, keeping files in the try folder", async (t) => {
   const { f, startCommit, runBuild } = await seedTryCliFixture(t)
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
@@ -537,6 +537,10 @@ test("file-audit build runs a commit series that fixes a B finding with fileAudi
       vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
     },
     fileAudit: {
+      auditors: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+      vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+    },
+    seedTry: {
       auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
       vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
       coders: [{ assistant: "gemini", model: "gemini-4-neon", effort: "high" }],
@@ -659,7 +663,7 @@ test("file-audit build runs a commit series that fixes a B finding with fileAudi
   assert.equal(chain.report?.seriousFindings[0]?.origin, "left-open")
   const [fixSha] = chain.series.commits
 
-  // Verify audit and vet used fileAudit (claude), fix used the chain's coder (gemini), all inside the copy.
+  // Verify audit and vet used seedTry (claude), fix used the chain's coder (gemini), all inside the copy.
   const allPrompts = await f.prompts()
   const audits = allPrompts.filter((call) =>
     call.prompt.startsWith("Run the audit phase "),
@@ -729,7 +733,7 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
   const { f, installed, runBuild } = await seedTryCliFixture(t)
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
-    fileAudit: {
+    seedTry: {
       auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
       vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
       coders: [{ assistant: "gemini", model: "gemini-4-neon", effort: "high" }],
@@ -956,7 +960,7 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
 
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
-    fileAudit: {
+    seedTry: {
       auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
       vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
       coders: [{ assistant: "gemini", model: "gemini-4-neon", effort: "high" }],
@@ -1240,17 +1244,17 @@ test("file-audit keep and a new file-audit build remove all sibling worktree cop
   const { f, runBuild } = await seedTryCliFixture(t)
   const twoCoderSettings: RoundSettings = {
     ...testSettings,
-    fileAudit: {
+    seedTry: {
       auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
       vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
-      coders: testSettings.fileAudit.coders,
+      coders: testSettings.seedTry.coders,
     },
   }
   const oneCoderSettings: RoundSettings = {
     ...twoCoderSettings,
-    fileAudit: {
-      ...twoCoderSettings.fileAudit,
-      coders: [testSettings.fileAudit.coders[0]],
+    seedTry: {
+      ...twoCoderSettings.seedTry,
+      coders: [testSettings.seedTry.coders[0]],
     },
   }
 
@@ -1391,7 +1395,7 @@ test("file-audit build records an interrupted build with exit code 0 and continu
   const { f, installed, runBuild } = await seedTryCliFixture(t)
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
-    fileAudit: {
+    seedTry: {
       auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
       vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
       coders: [{ assistant: "gemini", model: "gemini-4-neon", effort: "high" }],

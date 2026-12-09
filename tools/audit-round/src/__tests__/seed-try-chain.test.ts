@@ -129,6 +129,10 @@ async function chainFixture(t: TestContext) {
       ruler: { assistant: "claude", model: "opus", effort: "high" },
     },
     fileAudit: {
+      auditors: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+      vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+    },
+    seedTry: {
       auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
       vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
       coders: [
@@ -278,10 +282,10 @@ function controlledRoundRunner(input: {
   }
 }
 
-test("a try chain fixes a tier B finding in its copy using fileAudit lists and the chain coder, keeps files in the try folder and stays out of replay", async (t) => {
+test("a try chain fixes a tier B finding in its copy using seedTry lists and the chain coder, keeps files in the try folder and stays out of replay", async (t) => {
   const f = await chainFixture(t)
   const label = `commit-${f.buildCommit.slice(0, 6)}`
-  const coder = f.settings.fileAudit.coders[0] // gemini
+  const coder = f.settings.seedTry.coders[0] // gemini
   const seen: {
     audits: PhaseInput<"audit">[]
     vets: PhaseInput<"vet">[]
@@ -411,7 +415,7 @@ test("a try chain fixes a tier B finding in its copy using fileAudit lists and t
   assert.equal(typeof series.milliseconds, "number")
   assert.ok(series.milliseconds >= 0)
 
-  // Routing: fileAudit auditors & vetters, chain's own coder as fixer, copy cwd.
+  // Routing: seedTry auditors & vetters, chain's own coder as fixer, copy cwd.
   assert.equal(seen.audits.length, 2)
   assert.equal(seen.vets.length, 1)
   assert.equal(seen.fixes.length, 1)
@@ -459,7 +463,7 @@ test("a try chain fixes a tier B finding in its copy using fileAudit lists and t
 test("a C-tier contest in a try chain uses implementationAudit.ruler", async (t) => {
   const f = await chainFixture(t)
   const label = `commit-${f.buildCommit.slice(0, 6)}`
-  const coder = f.settings.fileAudit.coders[0]
+  const coder = f.settings.seedTry.coders[0]
   const ruled: PhaseInput<"rule">[] = []
   let clockOffsetMs = 10_000
   const now = () => {
@@ -599,7 +603,7 @@ test("a C-tier contest in a try chain uses implementationAudit.ruler", async (t)
 test("rerunning a stopped try chain continues its stopped round on the kept audit report without re-auditing", async (t) => {
   const f = await chainFixture(t)
   const label = `commit-${f.buildCommit.slice(0, 6)}`
-  const coder = f.settings.fileAudit.coders[0]
+  const coder = f.settings.seedTry.coders[0]
   let failFixOnce = true
   let auditCalls = 0
   let vetCalls = 0
@@ -776,7 +780,7 @@ test("rerunning a stopped try chain continues its stopped round on the kept audi
 test("a try chain ends with ending limit when maximumAutomaticRounds is reached", async (t) => {
   const f = await chainFixture(t)
   const label = `commit-${f.buildCommit.slice(0, 6)}`
-  const coder = f.settings.fileAudit.coders[0]
+  const coder = f.settings.seedTry.coders[0]
   const cappedSettings: RoundSettings = {
     ...f.settings,
     maximumAutomaticRounds: 1,
@@ -893,7 +897,7 @@ test("a try chain ends with ending limit when maximumAutomaticRounds is reached"
 test("a try chain keeps its handoff in active/ while running or stopped and moves it to the try folder on every finished ending", async (t) => {
   const f = await chainFixture(t)
   const label = `commit-${f.buildCommit.slice(0, 6)}`
-  const coder = f.settings.fileAudit.coders[0]
+  const coder = f.settings.seedTry.coders[0]
   const activeDir = join(f.evidenceRoot, "active")
   const unrelatedHandoff = "commit-999999-handoff.aaaaaa.md"
   await writeFile(join(activeDir, unrelatedHandoff), "other chain\n")

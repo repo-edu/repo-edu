@@ -130,7 +130,7 @@ missing sources and obtain a new result. A second miss fails the phase.
 ### Seed-try report
 
 After every chain of a seed try finishes, the runner runs one fresh read-only `try-report` session
-on `fileAudit.auditors[0]` under `tools/audit-round/references/seed-try-report.md`.
+on `seedTry.auditors[0]` under `tools/audit-round/references/seed-try-report.md`.
 `seedTryReportSchema` validates the six fixed parts across every build in the try (seed's steps, one
 shared list of fault parts with states after the build and at the chain's end, origin of every kept
 tier A or B finding, product choices, out-of-scope changes and added or changed test cases

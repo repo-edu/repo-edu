@@ -39,8 +39,8 @@ a list with no entries. [Selections](sessions.md#selections) says how an entry r
 
 ### Automatic series
 
-The series reads the target's auditor list (`planningAudit.auditors`, `implementationAudit.auditors`
-or `fileAudit.auditors`). It writes no queue.
+The series reads the target's auditor list (`planningAudit.auditors`,
+`implementationAudit.auditors`, `fileAudit.auditors` or `seedTry.auditors`). It writes no queue.
 
 **Opening.** The `--first` selection runs first. Without it, `openingAuditor` applies rule 3 to the
 target's retained data:
@@ -112,7 +112,7 @@ archived series, and the runner reads it after automatic rounds.
 [Commit targets](targets-and-files.md#commit-targets) says how each later round's commit set grows.
 
 A commit series started by a seed try (`seed-try-chain.ts`) runs the same automatic series inside
-that build's sibling worktree copy, taking `fileAudit.auditors` and `fileAudit.vetters`,
+that build's sibling worktree copy, taking `seedTry.auditors` and `seedTry.vetters`,
 `implementationAudit.ruler` and the chain's own coder as fixer. Its runner-written round files and
 round data stay in `plan-evidence/file-audits/tries/<seed>/` from the start and never move through
 `active/` or `commits/`. Any handoff sits in `active/` while the chain runs and moves to

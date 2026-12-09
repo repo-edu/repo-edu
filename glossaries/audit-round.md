@@ -36,9 +36,10 @@ report kind is named in full; bare "report" means any kind.
 - **Vet**: the phase in which the panel checks an audit report independently
   from fresh contexts, returning one verdict per finding. Names the phase only,
   never one panel member.
-- **Vetter**: one entry of a vetter list (from a work class or the file audit's
-  settings block) and its session. It checks every audit report that its list
-  covers regardless of auditor and never reads another vet report.
+- **Vetter**: one entry of a vetter list (from a work class, the file audit's
+  settings block or the seed try's settings block) and its session. It checks
+  every audit report that its list covers regardless of auditor and never reads
+  another vet report.
 - **Panel**: all vetters of the target's vetter list checking one audit report
   side by side.
 - **Rebuttal**: the phase answering every non-accept vet verdict, its session
@@ -50,8 +51,8 @@ report kind is named in full; bare "report" means any kind.
   leave an open choice for the user.
 - **Coder**: one entry on either settings coder list. The general coder list
   assigns the next coder in turn when a plan is declared ready to implement
-  every step and fix its implementation audits; the file audit's coder list
-  names the coders that each build a try side by side.
+  every step and fix its implementation audits; the seed try's coder list names
+  the coders that each build a try side by side.
 - **Fixer**: the selection running a round's fix. Planning audits and plan-only
   commit audits use the planning fixer; implementation audits use the plan's
   coder; a try chain uses its build's coder; other commit audits with any Repo
@@ -140,13 +141,13 @@ The runner writes the four round reports from phase results.
 - **Work class**: planning or implementation, which selects the audit level.
   Plan rounds and plan-only commit audits are planning; implementation audits,
   commit audits with any Repo Edu commit and file rounds are implementation (a
-  file round or a try chain takes its auditor and vetter lists from the file
-  audit's settings block).
+  file round takes its auditor and vetter lists from the file audit's settings
+  block, and a try chain takes them from the seed try's settings block).
 - **Audit level**: runner settings for one work class: auditor list, vetter
   list, ruler, watch writer and (for planning) fixer.
 - **Auditor list**: the ordered auditors that an automatic series reads: a work
-  class's audit level, or the file audit's settings block for a file round or a
-  try chain.
+  class's audit level, the file audit's settings block for a file round or the
+  seed try's settings block for a try chain.
 - **Listed auditor**: one entry on the target's auditor list; each needs a
   current read before an automatic series ends.
 - **Auditor entry**: one entry in a user-typed manual queue, distinct from a
@@ -288,14 +289,14 @@ The runner writes the four round reports from phase results.
 ## Seed tries
 
 - **Try**: one side-by-side run on a stored file-audit seed, started by
-  `file-audit build`, where every coder in the file audit's coder list builds a
+  `file-audit build`, where every coder in the seed try's coder list builds a
   fix from the same start commit in its own copy of Repo Edu without a plan and
   gets its own try chain of commit-series rounds.
 - **Build**: one coder's implementation session fixing a seed in its own copy of
   Repo Edu, following the implement workflow with the seed as its brief and
   landing one off-plan Repo Edu commit.
 - **Try chain**: one build's automatic commit series inside a seed try, running
-  in that build's copy under the three series stop rules with the file audit's
+  in that build's copy under the three series stop rules with the seed try's
   auditor and vetter lists, the implementation audit level's ruler and the
   build's coder as fixer. Its runner-written round files and round data stay in
   the try's folder outside `active/` and `commits/`; any handoff sits in
@@ -310,10 +311,10 @@ The runner writes the four round reports from phase results.
   file audit's tries folder holding the seed as given, the start commit, each
   coder's build and try-chain state, series label, landed commits, runner phase
   counts, the report session's results and the kept commits once a chain is kept.
-- **Report session**: the fresh read-only session on the file audit's auditor
-  started by the runner after every chain of a try ends, reading every copy
-  against the seed and start commit to report six fixed parts (seed steps, one
-  shared list of fault parts, origins of kept tier A and B findings, product
+- **Report session**: the fresh read-only session on the seed try's first
+  auditor started by the runner after every chain of a try ends, reading every
+  copy against the seed and start commit to report six fixed parts (seed steps,
+  one shared list of fault parts, origins of kept tier A and B findings, product
   choices, out-of-scope changes and test cases by kind plus untested fixed
   parts) without ranking or recommending.
 - **Try report**: the Markdown comparison written beside the try record and
