@@ -345,7 +345,7 @@ test("file-audit run refuses uncommitted file, prints no notice for sound or see
   assert.ok(printed.includes("## Per auditor"), printed)
   assert.match(
     printed,
-    /\| claude claude-opus-5-5 high \| 1 \| 1 \| 0\/0\/0\/0 \| 0\/1\/0\/0 \| 0\/0\/0\/0 \| — \| — \| — \| — \|/,
+    /\| claude claude-opus-5-5 high \| 1 \| 0 \| 1 \| 0\/0\/0\/0 \| 0\/1\/0\/0 \| 0\/0\/0\/0 \| — \| — \| — \| — \|/,
   )
   assert.ok(!printed.includes("Estimated faults missed by both"), printed)
 
@@ -835,11 +835,11 @@ test("file-audit run with two listed auditors runs audits side by side, merges, 
   assert.ok(multiPrinted.includes("## Per auditor"), multiPrinted)
   assert.match(
     multiPrinted,
-    /\| claude claude-opus-5-5 high \| 1 \| 1 \| 0\/1\/0\/0 \| 0\/0\/0\/0 \| 0\/0\/0\/0 \| 0 \| 1 \| 0 \| 0\/0\/0\/0 \|/,
+    /\| claude claude-opus-5-5 high \| 1 \| 1 \| 1 \| 0\/1\/0\/0 \| 0\/0\/0\/0 \| 0\/0\/0\/0 \| 0 \| 1 \| 0 \| 0\/0\/0\/0 \|/,
   )
   assert.match(
     multiPrinted,
-    /\| gemini gemini-4-neon high \| 1 \| 1 \| 0\/1\/0\/0 \| 0\/0\/0\/0 \| 0\/0\/0\/0 \| 0 \| 1 \| 0 \| 0\/0\/0\/0 \|/,
+    /\| gemini gemini-4-neon high \| 1 \| 1 \| 1 \| 0\/1\/0\/0 \| 0\/0\/0\/0 \| 0\/0\/0\/0 \| 0 \| 1 \| 0 \| 0\/0\/0\/0 \|/,
   )
   assert.ok(
     multiPrinted.includes(

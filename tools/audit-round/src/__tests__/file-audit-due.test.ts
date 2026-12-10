@@ -555,13 +555,13 @@ test("formatFileAuditSummary lists seeds once, counts cross-area seeds per prima
   assert.ok(summary.includes("## Per auditor"), summary)
   assert.ok(
     summary.includes(
-      "| claude claude-opus-5-5 xhigh | 2 | 3 | 0/1/0/0 | 1/1/0/0 | 0/0/0/0 | 1 | 2 | 1 | 1/0/0/0 | 12.0 / 6.0 |",
+      "| claude claude-opus-5-5 xhigh | 2 | 2 | 3 | 0/1/0/0 | 1/1/0/0 | 0/0/0/0 | 1 | 2 | 1 | 1/0/0/0 | 12.0 / 6.0 |",
     ),
     summary,
   )
   assert.ok(
     summary.includes(
-      "| gemini gemini-4-neon xhigh | 2 | 4 | 0/2/0/0 | 0/1/0/0 | 0/1/0/0 | 1 | 2 | 1 | 0/0/0/1 | 9.0 / 4.5 |",
+      "| gemini gemini-4-neon xhigh | 2 | 2 | 4 | 0/2/0/0 | 0/1/0/0 | 0/1/0/0 | 1 | 2 | 1 | 0/0/0/1 | 9.0 / 4.5 |",
     ),
     summary,
   )

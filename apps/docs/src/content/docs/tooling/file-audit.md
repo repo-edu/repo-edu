@@ -191,14 +191,16 @@ running the import graph. It prints:
 3. **Total:** one closing line counting total files read, sound files, findings fixed and each seed
    once, split into open seeds and seeds fixed by a kept build.
 4. **Per auditor:** one row per auditor summed across all recorded files (a named re-read replaces
-   its file's record, so each file counts once), showing audits run, findings reported, findings
-   kept as a fix, kept as a seed and dropped by review or ruling per tier (`A/B/C/D`), kept faults
-   found alone, shared with another auditor and missed that another auditor found, plan-answer
-   disagreements split by the auditor's answer and the outcome taken by the user
-   (`plan->seed`, `plan->fix`, `no-plan->fix`, `no-plan->seed`, read from the fix's checked result)
-   and total/average audit minutes. On single-auditor rounds only reported, per-tier outcomes and
-   audit minutes are counted, so comparison columns show `—` when an auditor has no multi-auditor
-   rounds. The table recommends nothing, and file audits stay out of `pnpm audit-round models`.
+   its file's record, so each file counts once). Each row shows audits run, compared audits
+   (`Compared`, counting multi-auditor rounds), findings reported, findings kept as a fix, kept as
+   a seed and dropped by review or ruling per tier (`A/B/C/D`), kept faults found alone, shared
+   with another auditor and missed that another auditor found, plan-answer disagreements split by
+   the auditor's answer and the outcome taken by the user (`plan->seed`, `plan->fix`,
+   `no-plan->fix`, `no-plan->seed`, read from the fix's checked result) and total/average audit
+   minutes. Comparison columns cover only compared audits. On single-auditor rounds only reported,
+   per-tier outcomes and audit minutes are counted, so `Compared` is `0` and comparison columns
+   show `—` when an auditor has no multi-auditor rounds. The table recommends nothing, and file
+   audits stay out of `pnpm audit-round models`.
    When two distinct auditors ran two-auditor rounds and found at least one kept fault together, a
    line below the table prints the capture-recapture estimate of faults missed by both
    (`(kept1 * kept2) / shared` estimated total minus faults found), noting that it assumes

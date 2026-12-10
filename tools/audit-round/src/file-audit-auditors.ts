@@ -728,8 +728,8 @@ export function formatFileAuditAuditorSection(
     "",
     "## Per auditor",
     "",
-    "| Auditor | Audits | Reported | Fixed (A/B/C/D) | Seeds (A/B/C/D) | Dropped (A/B/C/D) | Alone | Shared | Missed | Plan diff (P->S/P->F/N->F/N->S) | Minutes (total / avg) |",
-    "| --- | ---: | ---: | --- | --- | --- | ---: | ---: | ---: | --- | --- |",
+    "| Auditor | Audits | Compared | Reported | Fixed (A/B/C/D) | Seeds (A/B/C/D) | Dropped (A/B/C/D) | Alone | Shared | Missed | Plan diff (P->S/P->F/N->F/N->S) | Minutes (total / avg) |",
+    "| --- | ---: | ---: | ---: | --- | --- | --- | ---: | ---: | ---: | --- | --- |",
   ]
 
   for (const row of rows) {
@@ -743,7 +743,7 @@ export function formatFileAuditAuditorSection(
     const totalMinutes = (row.milliseconds / 60_000).toFixed(1)
     const avgMinutes = (row.milliseconds / (row.audits * 60_000)).toFixed(1)
     lines.push(
-      `| ${escapeCell(row.auditor)} | ${row.audits} | ${row.reported} | ${formatTiers(row.keptFix)} | ${formatTiers(row.keptSeed)} | ${formatTiers(row.dropped)} | ${aloneText} | ${sharedText} | ${missedText} | ${planDiffText} | ${totalMinutes} / ${avgMinutes} |`,
+      `| ${escapeCell(row.auditor)} | ${row.audits} | ${row.comparedAudits} | ${row.reported} | ${formatTiers(row.keptFix)} | ${formatTiers(row.keptSeed)} | ${formatTiers(row.dropped)} | ${aloneText} | ${sharedText} | ${missedText} | ${planDiffText} | ${totalMinutes} / ${avgMinutes} |`,
     )
   }
 

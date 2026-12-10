@@ -479,7 +479,13 @@ test("aggregateFileAuditAuditors, estimateTwoAuditorMissed and formatFileAuditAu
   assert.ok(soloSection.includes("## Per auditor"), soloSection)
   assert.ok(
     soloSection.includes(
-      "| claude claude-opus-5 xhigh | 1 | 1 | 1/0/0/0 | 0/0/0/0 | 0/0/0/0 | — | — | — | — | 6.0 / 6.0 |",
+      "| Auditor | Audits | Compared | Reported | Fixed (A/B/C/D) | Seeds (A/B/C/D) | Dropped (A/B/C/D) | Alone | Shared | Missed | Plan diff (P->S/P->F/N->F/N->S) | Minutes (total / avg) |",
+    ),
+    soloSection,
+  )
+  assert.ok(
+    soloSection.includes(
+      "| claude claude-opus-5 xhigh | 1 | 0 | 1 | 1/0/0/0 | 0/0/0/0 | 0/0/0/0 | — | — | — | — | 6.0 / 6.0 |",
     ),
     soloSection,
   )
@@ -657,13 +663,13 @@ test("aggregateFileAuditAuditors, estimateTwoAuditorMissed and formatFileAuditAu
   const rendered = formatFileAuditAuditorSection(mixedRecords).join("\n")
   assert.ok(
     rendered.includes(
-      "| claude claude-opus-5 xhigh | 3 | 18 | 2/15/0/0 | 0/1/0/0 | 0/0/0/0 | 2 | 6 | 3 | 1/0/0/0 | 25.0 / 8.3 |",
+      "| claude claude-opus-5 xhigh | 3 | 2 | 18 | 2/15/0/0 | 0/1/0/0 | 0/0/0/0 | 2 | 6 | 3 | 1/0/0/0 | 25.0 / 8.3 |",
     ),
     rendered,
   )
   assert.ok(
     rendered.includes(
-      "| gemini gemini-4-neon xhigh | 2 | 11 | 2/4/0/0 | 1/2/0/0 | 0/2/0/0 | 3 | 6 | 2 | 0/0/0/1 | 12.0 / 6.0 |",
+      "| gemini gemini-4-neon xhigh | 2 | 2 | 11 | 2/4/0/0 | 1/2/0/0 | 0/2/0/0 | 3 | 6 | 2 | 0/0/0/1 | 12.0 / 6.0 |",
     ),
     rendered,
   )

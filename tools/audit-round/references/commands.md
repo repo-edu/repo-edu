@@ -570,11 +570,12 @@ the file it took and keeps its numbers and `--model`.
    `fixed by a kept build` — name, scope and every file in `files`), followed by a per-primary-area
    table (`Read`, `Sound`, `Fixed` and `Seeds`), a closing total naming open seeds beside seeds
    fixed by a kept build, a per-auditor table over all recorded files under `## Per auditor` (one
-   row per auditor sorted by label with audits, findings reported, kept fixes, kept seeds and
-   dropped findings per tier, kept faults found alone, shared and missed, plan-answer
-   disagreements split by auditor answer and user outcome taken, and total/average audit minutes;
-   comparison columns show `—` when an auditor only ran in single-auditor rounds; recommends
-   nothing), a two-auditor capture-recapture missed-faults estimate printed beneath the table for
+   row per auditor sorted by label with audits, compared audits in the `Compared` column for
+   multi-auditor rounds, findings reported, kept fixes, kept seeds and dropped findings per tier,
+   kept faults found alone, shared and missed, plan-answer disagreements split by auditor answer
+   and user outcome taken and total/average audit minutes; comparison columns cover only compared
+   audits and show `—` when an auditor ran only in single-auditor rounds; recommends nothing), a
+   two-auditor capture-recapture missed-faults estimate printed beneath the table for
    every distinct auditor pair that ran two-auditor rounds and found at least one kept fault
    together (`(keptFirst * keptSecond) / shared` estimated total minus faults found, noting that
    independent misses are assumed so it is a floor if both models share misses), each stored try's
