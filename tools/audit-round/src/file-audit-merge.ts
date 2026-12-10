@@ -335,9 +335,12 @@ function resolveGroupFindings(
 /**
  * Derive every question the user answers in one wait after the merge, at most
  * one per merged entry, in merged entry order:
- * 1. Open contest or split on any joined report finding -> needs `"winner"`.
+ * 1. Open contest or split on any joined report finding -> needs `"winner"`, or
+ *    `"winner-and-choice"` when the entry also has a referral or two plan
+ *    answers among surviving joined findings.
  * 2. Referral, stored `withChoice`, two plan answers among surviving joined
- *    findings, or one report's review keeping while another dropped -> needs `"choice"`.
+ *    findings or one report's review keeping while another dropped -> needs
+ *    `"choice"`.
  */
 export function mergedRulingQuestions(
   groups: readonly MergedGroup[],
@@ -346,18 +349,7 @@ export function mergedRulingQuestions(
   const questions: RulingQuestion[] = []
   for (const group of groups) {
     const joined = resolveGroupFindings(group, reportsByIndex)
-    if (
-      joined.some(
-        (finding) => findingDisputed(finding) && finding.ruling === undefined,
-      )
-    ) {
-      questions.push({ finding: group.number, needs: "winner" })
-      continue
-    }
     const dispositions = joined.map(reviewDisposition)
-    const hasWithChoice = joined.some(
-      (finding) => finding.ruling?.withChoice === true,
-    )
     const hasReferral = joined.some((finding) => findingReferred(finding))
     const surviving = joined.filter(
       (_, index) => dispositions[index] !== "dropped",
@@ -365,6 +357,21 @@ export function mergedRulingQuestions(
     const hasMixedPlanAnswers =
       surviving.some((finding) => finding.seed !== undefined) &&
       surviving.some((finding) => finding.seed === undefined)
+    if (
+      joined.some(
+        (finding) => findingDisputed(finding) && finding.ruling === undefined,
+      )
+    ) {
+      questions.push({
+        finding: group.number,
+        needs:
+          hasReferral || hasMixedPlanAnswers ? "winner-and-choice" : "winner",
+      })
+      continue
+    }
+    const hasWithChoice = joined.some(
+      (finding) => finding.ruling?.withChoice === true,
+    )
     const userSettledWithoutChoice = joined.some(
       (finding) =>
         finding.ruling !== undefined && finding.ruling.withChoice !== true,

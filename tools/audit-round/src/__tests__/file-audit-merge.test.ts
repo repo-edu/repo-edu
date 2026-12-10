@@ -59,7 +59,13 @@ import {
   seriesFile,
   transcriptNameStart,
 } from "../round-paths.js"
-import type { RulingInput } from "../ruling-wait.js"
+import {
+  admitAnswer,
+  answerFormText,
+  type RulingInput,
+  type WaitingRuling,
+  waitingRulingText,
+} from "../ruling-wait.js"
 import { RunClock } from "../run-clock.js"
 import { lookupSeedForTry } from "../seed-try-records.js"
 import { listedSeat } from "../selection.js"
@@ -536,6 +542,112 @@ test("mergedRulingQuestions derives all three question kinds once per fault and 
     { finding: 1, needs: "choice" },
     { finding: 2, needs: "choice" },
     { finding: 5, needs: "choice" },
+  ])
+})
+
+test("mergedRulingQuestions asks for winner-and-choice when a contested entry also has two plan answers or a referral", () => {
+  const reportsByIndex = new Map<number, readonly RoundFinding[]>([
+    [
+      1,
+      [
+        // Entry 1: open contest (no-plan) + accepted needs-plan on report 2 -> winner-and-choice
+        makeNoPlanFinding(1, "Contested mixed plan fault", "B", [
+          { vet: "abh", verdict: "drop", answer: "contest" },
+        ]),
+        // Entry 2: open contest (no-plan) + referral on report 2 -> winner-and-choice
+        makeNoPlanFinding(2, "Contested referred fault", "B", [
+          { vet: "abh", verdict: "drop", answer: "contest" },
+        ]),
+        // Entry 3: open contest (no-plan) + dropped needs-plan on report 2 -> winner alone
+        makeNoPlanFinding(3, "Contested with dropped seed", "B", [
+          { vet: "abh", verdict: "drop", answer: "contest" },
+        ]),
+      ],
+    ],
+    [
+      2,
+      [
+        makeSeedFinding(
+          1,
+          "contested-mixed-seed",
+          "Contested mixed plan fault",
+        ),
+        makeNoPlanFinding(2, "Contested referred fault", "B", [
+          {
+            vet: "abh",
+            verdict: "needs-user-ruling",
+            answer: "for-user-ruling",
+          },
+        ]),
+        makeSeedFinding(3, "dropped-seed", "Contested with dropped seed", "B", [
+          { vet: "abh", verdict: "drop", answer: "agree" },
+        ]),
+      ],
+    ],
+  ])
+  const groups = [
+    {
+      number: 1,
+      sources: [
+        { auditor: 1, finding: 1 },
+        { auditor: 2, finding: 1 },
+      ],
+      chosen: { auditor: 1, finding: 1 },
+      reason: "Same cause 1.",
+    },
+    {
+      number: 2,
+      sources: [
+        { auditor: 1, finding: 2 },
+        { auditor: 2, finding: 2 },
+      ],
+      chosen: { auditor: 1, finding: 2 },
+      reason: "Same cause 2.",
+    },
+    {
+      number: 3,
+      sources: [
+        { auditor: 1, finding: 3 },
+        { auditor: 2, finding: 3 },
+      ],
+      chosen: { auditor: 1, finding: 3 },
+      reason: "Same cause 3.",
+    },
+  ]
+
+  assert.deepEqual(mergedRulingQuestions(groups, reportsByIndex), [
+    { finding: 1, needs: "winner-and-choice" },
+    { finding: 2, needs: "winner-and-choice" },
+    { finding: 3, needs: "winner" },
+  ])
+
+  const afterWinners = applyMergedWinners(
+    groups,
+    reportsByIndex,
+    [
+      { finding: 1, winner: "report", reason: "Entry 1 stands." },
+      { finding: 2, winner: "report", reason: "Entry 2 stands." },
+      { finding: 3, winner: "report", reason: "Entry 3 stands." },
+    ],
+    new Set([1, 2]),
+  )
+  assert.equal(
+    afterWinners.get(1)?.find((f) => f.number === 1)?.ruling?.withChoice,
+    true,
+  )
+  assert.equal(
+    afterWinners.get(1)?.find((f) => f.number === 2)?.ruling?.withChoice,
+    true,
+  )
+  assert.equal(
+    afterWinners.get(1)?.find((f) => f.number === 3)?.ruling?.withChoice,
+    undefined,
+  )
+
+  // On continuation: stored winners stay settled, entries 1 and 2 re-ask their unstored choices, entry 3 asks nothing.
+  assert.deepEqual(mergedRulingQuestions(groups, afterWinners), [
+    { finding: 1, needs: "choice" },
+    { finding: 2, needs: "choice" },
   ])
 })
 
@@ -2298,6 +2410,297 @@ test("two plan answers, keep-vs-drop and a contest ask once after merge, store w
       },
     ],
   )
+})
+
+test("a contested merged entry with mixed plan answers or a referral requires both winner and choice in the wait and passes the choices to the fix", async (t) => {
+  const f = await multiFileFixture(t)
+  const fixSha = "4".repeat(40)
+  const fixSubject = `${fileLabel}/file-audit abx growth-none !B1 fix(pkg-domain): fix referred fault`
+  const waitChecks = {
+    checked: false,
+  }
+  const { outcome, calls, rulingRequests } = await f.runOnce({
+    audits: {
+      1: {
+        findings: [
+          // Entry 1: no-plan (dropped by vet, rebut contested!) + needs-plan accepted on auditor 2
+          {
+            number: 1,
+            title: "Contested mixed plan fault",
+            tier: "B",
+            reach: "end-user",
+            rarity: "ordinary",
+            complexity: "low",
+            growthPattern: "none",
+            location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+          },
+          // Entry 2: no-plan (dropped by vet, rebut contested!) + referred on auditor 2
+          {
+            number: 2,
+            title: "Contested referred fault",
+            tier: "B",
+            reach: "end-user",
+            rarity: "ordinary",
+            complexity: "low",
+            growthPattern: "none",
+            location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+          },
+        ],
+      },
+      2: {
+        findings: [
+          {
+            number: 1,
+            title: "Contested mixed plan fault",
+            tier: "B",
+            reach: "end-user",
+            rarity: "ordinary",
+            seed: {
+              name: "contested-mixed-owner",
+              scope: "shared contested mixed plan ownership",
+              files: [source],
+            },
+            growthPattern: "none",
+            location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+          },
+          {
+            number: 2,
+            title: "Contested referred fault",
+            tier: "B",
+            reach: "end-user",
+            rarity: "ordinary",
+            complexity: "low",
+            growthPattern: "none",
+            location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+          },
+        ],
+      },
+    },
+    vets: {
+      1: [
+        { number: 1, tier: "B", verdict: "drop" },
+        { number: 2, tier: "B", verdict: "drop" },
+      ],
+      2: [
+        { number: 1, tier: "B", verdict: "accept" },
+        { number: 2, tier: "B", verdict: "needs-user-ruling" },
+      ],
+    },
+    rebuts: {
+      1: [
+        { number: 1, tier: "B", vet: "abh", answer: "contest" },
+        { number: 2, tier: "B", vet: "abh", answer: "contest" },
+      ],
+      2: [{ number: 2, tier: "B", vet: "abh", answer: "for-user-ruling" }],
+    },
+    mergeEntries: [
+      {
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        tier: "B",
+        reason: "Same cause at roster.ts:15.",
+      },
+      {
+        sources: [
+          { auditor: 1, finding: 2 },
+          { auditor: 2, finding: 2 },
+        ],
+        chosen: { auditor: 1, finding: 2 },
+        tier: "B",
+        reason: "Same cause at roster.ts:25.",
+      },
+    ],
+    rulingAnswer: (request) => {
+      const waiting: WaitingRuling = {
+        target: fileLabel,
+        title: `File audit of ${source} (round 1)`,
+        ruling: request.document,
+        reports: request.reports,
+        fixerSide: request.fixerSide,
+        questions: request.questions,
+        panel: request.panel,
+      }
+      // Notice text lists both entries under both winner and choice lines.
+      const notice = waitingRulingText(waiting)
+      assert.match(notice, /^Findings that need a winner: 1, 2$/m)
+      assert.match(notice, /^Findings that need a choice: 1, 2$/m)
+
+      // Answer form shows winner, reason and choice for both entries and passes admission.
+      const form = answerFormText(waiting)
+      assert.match(form, /add a choice when it also needs a choice/)
+      assert.match(
+        form,
+        /Give each finding that needs only a choice the choice alone\./,
+      )
+      const exampleJson = form.split("\n").at(-1) ?? ""
+      const parsedExample = JSON.parse(exampleJson) as {
+        rulings: {
+          finding: number
+          winner?: string
+          reason?: string
+          choice?: string
+        }[]
+      }
+      assert.deepEqual(
+        parsedExample.rulings.map((entry) => ({
+          finding: entry.finding,
+          hasWinner: entry.winner !== undefined,
+          hasReason: entry.reason !== undefined,
+          hasChoice: entry.choice !== undefined,
+        })),
+        [
+          { finding: 1, hasWinner: true, hasReason: true, hasChoice: true },
+          { finding: 2, hasWinner: true, hasReason: true, hasChoice: true },
+        ],
+      )
+      assert.ok("answer" in admitAnswer(waiting, exampleJson))
+
+      // The wait refuses a winner with no choice for entry 1 (contest + mixed plan answers).
+      assert.deepEqual(
+        admitAnswer(
+          waiting,
+          JSON.stringify({
+            rulings: [
+              { finding: 1, winner: "report", reason: "Real mixed fault." },
+              {
+                finding: 2,
+                winner: "report",
+                reason: "Real referred fault.",
+                choice: "Apply the direct fix.",
+              },
+            ],
+            reply: "",
+          }),
+        ),
+        { refusal: "Finding 1 also needs a choice." },
+      )
+
+      // The wait refuses a winner with no choice for entry 2 (contest + referral).
+      assert.deepEqual(
+        admitAnswer(
+          waiting,
+          JSON.stringify({
+            rulings: [
+              {
+                finding: 1,
+                winner: "report",
+                reason: "Real mixed fault.",
+                choice: "Store as a seed.",
+              },
+              { finding: 2, winner: "report", reason: "Real referred fault." },
+            ],
+            reply: "",
+          }),
+        ),
+        { refusal: "Finding 2 also needs a choice." },
+      )
+
+      const admitted = admitAnswer(
+        waiting,
+        JSON.stringify({
+          rulings: [
+            {
+              finding: 1,
+              winner: "report",
+              reason: "Real mixed fault.",
+              choice: "Store as a seed.",
+            },
+            {
+              finding: 2,
+              winner: "report",
+              reason: "Real referred fault.",
+              choice: "Apply the direct fix.",
+            },
+          ],
+          reply: "",
+        }),
+      )
+      assert.ok("answer" in admitted)
+      waitChecks.checked = true
+      return admitted.answer
+    },
+    fixCommits: [
+      {
+        repository: "repo-edu",
+        sha: fixSha,
+        subject: fixSubject,
+        message: `${fixSubject}\n\n- [B] [finding:2] [area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Contested referred fault: Apply direct fix.`,
+      },
+    ],
+    fixSeeds: [
+      {
+        finding: 1,
+        outcome: "seed",
+        seed: {
+          tier: "B",
+          name: "contested-mixed-owner",
+          scope: "shared contested mixed plan ownership",
+          files: [source],
+        },
+      },
+    ],
+  })
+
+  assert.equal(waitChecks.checked, true)
+  assert.equal(outcome.status, "finished")
+  if (outcome.status !== "finished") return
+  assert.equal(rulingRequests.length, 1)
+  assert.deepEqual(rulingRequests[0]?.questions, [
+    { finding: 1, needs: "winner-and-choice" },
+    { finding: 2, needs: "winner-and-choice" },
+  ])
+
+  const fixCall = calls.find((call) => call.phase === "fix")
+  assert.ok(fixCall !== undefined && fixCall.phase === "fix")
+  assert.ok(
+    fixCall.arguments.some(
+      (arg) =>
+        typeof arg === "object" &&
+        "contests" in arg &&
+        arg.contests.length === 2 &&
+        arg.contests[0]?.finding === 1 &&
+        arg.contests[0]?.winner === "report" &&
+        arg.contests[1]?.finding === 2 &&
+        arg.contests[1]?.winner === "report",
+    ),
+  )
+  assert.ok(
+    fixCall.arguments.some(
+      (arg) =>
+        typeof arg === "object" &&
+        "choices" in arg &&
+        arg.choices.length === 2 &&
+        arg.choices[0]?.finding === 1 &&
+        arg.choices[0]?.choice === "Store as a seed." &&
+        arg.choices[1]?.finding === 2 &&
+        arg.choices[1]?.choice === "Apply the direct fix.",
+    ),
+  )
+
+  const entries = await readFileAuditRoundData(f.context.evidenceRoot, source)
+  const r1 = entries[0]
+  const r2 = entries[1]
+  assert.ok(r1 && !("entryKind" in r1))
+  assert.ok(r2 && !("entryKind" in r2))
+  assert.deepEqual(r1.findings[0]?.ruling, {
+    winner: "report",
+    reason: "Real mixed fault.",
+    namedBy: "user",
+    withChoice: true,
+  })
+  assert.deepEqual(r1.findings[1]?.ruling, {
+    winner: "report",
+    reason: "Real referred fault.",
+    namedBy: "user",
+    withChoice: true,
+  })
+  assert.equal(r2.findings[0]?.ruling, undefined)
+  assert.equal(r2.findings[1]?.ruling, undefined)
+  assert.equal(outcome.record.fixedFindings, 1)
+  assert.equal(outcome.record.seeds[0]?.name, "contested-mixed-owner")
 })
 
 test("one empty report skips merge, credits the sole non-empty auditor and lists both audits in the model record", async (t) => {

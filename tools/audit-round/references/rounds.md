@@ -208,7 +208,9 @@ begins with each decision it needs. `rulingQuestions` lists them in finding orde
 rounds, and `mergedRulingQuestions` in `file-audit-merge.ts` lists them in merged entry order
 (at most one question per merged entry) after a file-audit merge:
 
-- A serious contest or split without a stored winner needs a winner.
+- A serious contest or split without a stored winner needs a winner. On a merged file round, it also
+  needs a choice when the entry has an undisputed referral or two different plan answers among its
+  surviving joined findings.
 - A referral that no review disputes needs a choice. `referredFindings` finds them. A referral the
   rebuttal disputes is a contest instead, and a revise or drop all sides agree on needs nothing.
 - An open choice in the ruler report needs a choice.
@@ -267,13 +269,14 @@ requests: what is open, and the answer.
 
 **The answer.** One `zod` schema covers the waiting ruling and the answer document. The waiting
 ruling names the ruling file when a fix or worker wrote one, the round's reports and each finding
-that needs a winner or a choice. The winner words are `round-data.ts`'s list. The waiting ruling
-carries the round's panel tags once, because every finding of a round has the same panel, and the
-notice and `ruling` print them among the winner words. The module owns the one check for a
+that needs a winner, a choice or both. The winner words are `round-data.ts`'s list. The waiting
+ruling carries the round's panel tags once, because every finding of a round has the same panel, and
+the notice and `ruling` print them among the winner words. The module owns the one check for a
 complete answer:
 
 - Each finding that needs a winner gets one with a one-line reason, and may add a choice.
-- Each finding that needs a choice gets a choice alone.
+- Each finding that needs both a winner and a choice gets a winner, a one-line reason and a choice.
+- Each finding that needs only a choice gets a choice alone.
 - A winner's vetter tags name vetters of the round's panel.
 - The answer names only asked findings, each once.
 - A ruling that asks about no finding, such as an implementation ruling, takes the reply as its

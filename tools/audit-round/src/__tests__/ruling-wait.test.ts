@@ -6,6 +6,7 @@ import {
   waitingRun,
 } from "../ruling-socket.js"
 import {
+  admitAnswer,
   answerFormText,
   type RulingQuestion,
   waitingRulingText,
@@ -100,7 +101,7 @@ test("the answer form writes vetter tags as a list and an implementation ruling 
   const form = answerFormText(waiting("example"))
   assert.match(
     form,
-    /with report and neither as strings and vetter tags as a list, as \["abh"\]; add a choice when the winning side leaves one open\. Give each finding that needs a choice the choice alone\. The reply stays empty:$/m,
+    /with report and neither as strings and vetter tags as a list, as \["abh"\]; add a choice when it also needs a choice or when the winning side leaves one open\. Give each finding that needs only a choice the choice alone\. The reply stays empty:$/m,
   )
   assert.match(form, /"rulings":\[\{"finding":1,"winner":"report"/)
   assert.match(form, /\{"finding":2,"choice":/)
@@ -108,6 +109,110 @@ test("the answer form writes vetter tags as a list and an implementation ruling 
     answerFormText(waiting("example", [])),
     /This ruling asks about no finding, so its answer is the reply alone:$/m,
   )
+})
+
+test("a finding needing both winner and choice appears under both lines, shows both in its example and refuses missing parts", () => {
+  const bothWaiting = waiting("example", [
+    { finding: 1, needs: "winner-and-choice" },
+    { finding: 2, needs: "choice" },
+  ])
+  const notice = waitingRulingText(bothWaiting)
+  assert.match(notice, /^Findings that need a winner: 1$/m)
+  assert.match(notice, /^Findings that need a choice: 1, 2$/m)
+  assert.match(
+    notice,
+    /^Winner words: report, neither or one or more of the vetter tags abh, oth$/m,
+  )
+
+  const form = answerFormText(bothWaiting)
+  assert.match(form, /add a choice when it also needs a choice/)
+  assert.match(
+    form,
+    /Give each finding that needs only a choice the choice alone\./,
+  )
+  const exampleLine = form.split("\n").at(-1) ?? ""
+  const example = JSON.parse(exampleLine) as {
+    rulings: {
+      finding: number
+      winner?: string
+      reason?: string
+      choice?: string
+    }[]
+  }
+  assert.equal(example.rulings[0]?.finding, 1)
+  assert.equal(example.rulings[0]?.winner, "report")
+  assert.ok(example.rulings[0]?.reason)
+  assert.ok(example.rulings[0]?.choice)
+  assert.equal(example.rulings[1]?.finding, 2)
+  assert.equal(example.rulings[1]?.winner, undefined)
+  assert.ok(example.rulings[1]?.choice)
+  assert.ok("answer" in admitAnswer(bothWaiting, exampleLine))
+
+  const missingChoice = admitAnswer(
+    bothWaiting,
+    JSON.stringify({
+      rulings: [
+        { finding: 1, winner: "report", reason: "Real fault." },
+        { finding: 2, choice: "Drop it." },
+      ],
+      reply: "",
+    }),
+  )
+  assert.deepEqual(missingChoice, {
+    refusal: "Finding 1 also needs a choice.",
+  })
+
+  const missingBoth = admitAnswer(
+    bothWaiting,
+    JSON.stringify({
+      rulings: [{ finding: 1 }, { finding: 2, choice: "Drop it." }],
+      reply: "",
+    }),
+  )
+  assert.deepEqual(missingBoth, {
+    refusal:
+      "Finding 1 needs a winner; use report, neither or one or more of the vetter tags abh, oth.\nFinding 1 also needs a choice.",
+  })
+
+  const omitted = admitAnswer(
+    bothWaiting,
+    JSON.stringify({
+      rulings: [{ finding: 2, choice: "Drop it." }],
+      reply: "",
+    }),
+  )
+  assert.deepEqual(omitted, {
+    refusal:
+      "Finding 1 has no answer; use report, neither or one or more of the vetter tags abh, oth and give the user's choice.",
+  })
+
+  const accepted = admitAnswer(
+    bothWaiting,
+    JSON.stringify({
+      rulings: [
+        {
+          finding: 1,
+          winner: ["abh"],
+          reason: "The vet read the contract.",
+          choice: "Store as a seed.",
+        },
+        { finding: 2, choice: "Drop it." },
+      ],
+      reply: "",
+    }),
+  )
+  assert.deepEqual(accepted, {
+    answer: {
+      rulings: [
+        { finding: 1, winner: ["abh"], reason: "The vet read the contract." },
+      ],
+      choices: [
+        { finding: 1, choice: "Store as a seed." },
+        { finding: 2, choice: "Drop it." },
+      ],
+      reply: "",
+    },
+  })
 })
 
 test("an implementation ruling takes a free reply alone", {
@@ -258,6 +363,36 @@ for (const { name, questions, answer, refusal } of [
     refusal: "The answer does not have the answer form:",
   },
   {
+    name: "a winner without a choice when both are required",
+    questions: [{ finding: 1, needs: "winner-and-choice" }],
+    answer: {
+      rulings: [{ finding: 1, winner: "report", reason: "Fine." }],
+      reply: "",
+    },
+    refusal: "Finding 1 also needs a choice.",
+  },
+  {
+    name: "an omitted finding needing both winner and choice",
+    questions: [
+      { finding: 1, needs: "winner" },
+      { finding: 2, needs: "winner-and-choice" },
+    ],
+    answer: {
+      rulings: [{ finding: 1, winner: ["abh"], reason: "Fine." }],
+      reply: "",
+    },
+    refusal: `Finding 2 has no answer; use ${winnerWords} and give the user's choice.`,
+  },
+  {
+    name: "a choice in place of a winner when both are required",
+    questions: [{ finding: 1, needs: "winner-and-choice" }],
+    answer: {
+      rulings: [{ finding: 1, choice: "Store as a seed." }],
+      reply: "",
+    },
+    refusal: `Finding 1 needs a winner; use ${winnerWords}.`,
+  },
+  {
     name: "a document that is not JSON",
     questions: winners(1),
     answer: "auditor — the finding stands",
@@ -288,7 +423,14 @@ for (const { name, questions, answer, refusal } of [
       rulings: questions.map(({ finding, needs }) =>
         needs === "winner"
           ? { finding, winner: ["abh"], reason: "The vet read the contract." }
-          : { finding, choice: "Keep it." },
+          : needs === "winner-and-choice"
+            ? {
+                finding,
+                winner: ["abh"],
+                reason: "The vet read the contract.",
+                choice: "Keep it.",
+              }
+            : { finding, choice: "Keep it." },
       ),
       reply: questions.length === 0 ? "Go on." : "",
     })

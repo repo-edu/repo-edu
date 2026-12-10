@@ -14,13 +14,15 @@ import {
  */
 
 /**
- * What the user answers on one finding: the winner of a serious contest or
- * split, or a choice on what the fix does when the reviews or the ruler leave
- * that choice to the user.
+ * What the user answers on one finding:
+ * - `winner`: the winner of a serious contest or split.
+ * - `choice`: what the fix does when the reviews or the ruler leave a choice.
+ * - `winner-and-choice`: both, on a merged entry that has an open contest or
+ *   split together with a referral or two plan answers.
  */
 export const rulingQuestionSchema = z.strictObject({
   finding: z.number().int().positive(),
-  needs: z.enum(["winner", "choice"]),
+  needs: z.enum(["winner", "choice", "winner-and-choice"]),
 })
 export type RulingQuestion = z.infer<typeof rulingQuestionSchema>
 
@@ -94,23 +96,26 @@ function winnerWords(panel: readonly string[]): string {
   return `report, neither or one or more of the vetter tags ${panel.join(", ")}`
 }
 
-/** The findings of one waiting ruling that need the given answer. */
+/** The findings of one waiting ruling that need a winner or a choice. */
 function asked(
   questions: readonly RulingQuestion[],
-  needs: RulingQuestion["needs"],
+  part: "winner" | "choice",
 ): readonly number[] {
   return questions.flatMap((question) =>
-    question.needs === needs ? [question.finding] : [],
+    question.needs === part || question.needs === "winner-and-choice"
+      ? [question.finding]
+      : [],
   )
 }
 
 /**
  * The one check for a complete answer. Every asked finding gets its answer: a
- * winner with a one-line reason, which a choice may join when the winning side
- * leaves one open, or a choice alone, which credits no side. A vetter tag must
- * name a vetter of the round's panel. The free reply is for the session that
- * wrote the ruling: it is the whole answer when the ruling asks about no
- * finding, and it stays empty before the fix, when no session would read it.
+ * winner with a one-line reason (which a choice must join when the finding
+ * needs both, or may join when the winning side leaves one open) or a choice
+ * alone, which credits no side. A vetter tag must name a vetter of the round's
+ * panel. The free reply is for the session that wrote the ruling: it is the
+ * whole answer when the ruling asks about no finding, and it stays empty
+ * before the fix, when no session would read it.
  */
 function answerRefusals(
   waiting: Pick<WaitingRuling, "ruling" | "questions" | "panel">,
@@ -148,28 +153,32 @@ function answerRefusals(
       refusals.push(
         `Finding ${finding} needs a winner; use ${winnerWords(panel)}.`,
       )
-      continue
+    } else {
+      if (Array.isArray(ruling.winner))
+        for (const tag of ruling.winner)
+          if (!panel.includes(tag))
+            refusals.push(
+              `Finding ${finding} names ${tag}, which is no vetter of this round; use ${winnerWords(panel)}.`,
+            )
+      const reason = ruling.reason?.trim() ?? ""
+      if (reason.length === 0)
+        refusals.push(
+          `Finding ${finding} needs a one-line reason for its winner.`,
+        )
+      else if (/[\r\n]/.test(reason))
+        refusals.push(`Finding ${finding} needs its reason on one line.`)
     }
-    if (Array.isArray(ruling.winner))
-      for (const tag of ruling.winner)
-        if (!panel.includes(tag))
-          refusals.push(
-            `Finding ${finding} names ${tag}, which is no vetter of this round; use ${winnerWords(panel)}.`,
-          )
-    const reason = ruling.reason?.trim() ?? ""
-    if (reason.length === 0)
-      refusals.push(
-        `Finding ${finding} needs a one-line reason for its winner.`,
-      )
-    else if (/[\r\n]/.test(reason))
-      refusals.push(`Finding ${finding} needs its reason on one line.`)
+    if (question.needs === "winner-and-choice" && ruling.choice === undefined)
+      refusals.push(`Finding ${finding} also needs a choice.`)
   }
   for (const { finding, needs } of questions)
     if (!answered.has(finding))
       refusals.push(
         needs === "winner"
           ? `Finding ${finding} has no answer; use ${winnerWords(panel)}.`
-          : `Finding ${finding} has no answer; give the user's choice.`,
+          : needs === "winner-and-choice"
+            ? `Finding ${finding} has no answer; use ${winnerWords(panel)} and give the user's choice.`
+            : `Finding ${finding} has no answer; give the user's choice.`,
       )
   const replied = answer.reply.trim().length > 0
   if (!replied && questions.length === 0)
@@ -264,7 +273,14 @@ export function answerFormText(ruling: WaitingRuling): string {
             winner: "report",
             reason: "One line in the user's words.",
           }
-        : { finding, choice: "What the fix does, in the user's words." },
+        : needs === "winner-and-choice"
+          ? {
+              finding,
+              winner: "report",
+              reason: "One line in the user's words.",
+              choice: "What the fix does, in the user's words.",
+            }
+          : { finding, choice: "What the fix does, in the user's words." },
     ),
     reply:
       ruling.ruling === null
@@ -274,7 +290,7 @@ export function answerFormText(ruling: WaitingRuling): string {
   const words =
     ruling.questions.length === 0
       ? "This ruling asks about no finding, so its answer is the reply alone"
-      : `Give each finding that needs a winner one winner word and a one-line reason, with report and neither as strings and vetter tags as a list, as ${JSON.stringify(ruling.panel.slice(0, 1))}; add a choice when the winning side leaves one open. Give each finding that needs a choice the choice alone.${ruling.ruling === null ? " The reply stays empty" : ""}`
+      : `Give each finding that needs a winner one winner word and a one-line reason, with report and neither as strings and vetter tags as a list, as ${JSON.stringify(ruling.panel.slice(0, 1))}; add a choice when it also needs a choice or when the winning side leaves one open. Give each finding that needs only a choice the choice alone.${ruling.ruling === null ? " The reply stays empty" : ""}`
   return [
     `Answer with: pnpm audit-round answer ${ruling.target} <file>`,
     `The file holds one JSON document in this form. ${words}:`,
