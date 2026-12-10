@@ -206,7 +206,7 @@ export const pinnedCoder = () =>
 
 /** The fixture's one implementation vetter, as the round's panel runs it. */
 export function testVetter(): PhaseRun {
-  const [vetter] = panelPhases("implementation", testSettings)
+  const [vetter] = panelPhases("implementation", "codex", testSettings)
   if (vetter === undefined) throw new Error("The test settings list no vetter")
   return vetter
 }

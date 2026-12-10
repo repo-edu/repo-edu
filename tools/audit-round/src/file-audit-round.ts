@@ -320,11 +320,6 @@ export async function multiFileRoundRun(
 
   const { nameStart, title } = await roundIdentity(call, continued?.round)
   const previousModels = await readPreviousRoundModels(call)
-  const vetRuns = panelPhases("file-audit", settings)
-  const vetMeta = vetRuns.map((run) => {
-    const tag = fileTag({ phase: "vet", ...run }, releases, settings)
-    return { run, tag }
-  })
   const fixRun = implementationPhase(call.fixer, call.fixerSource)
   const fixTag = fileTag({ phase: "fix", ...fixRun }, releases, settings)
 
@@ -350,15 +345,9 @@ export async function multiFileRoundRun(
   const continuedSlots: ContinuedSlot[] = []
   const reportConfigs: MultiFileRoundDataConfig["reports"][number][] = []
 
-  const reportSettingsData = {
-    vetters: vetRuns.map((vet) => ({
-      assistant: vet.assistant,
-      ...resolvedRun(vet, releases),
-    })),
-    fix: {
-      assistant: fixRun.assistant,
-      ...resolvedRun(fixRun, releases),
-    },
+  const fixSettingsData = {
+    assistant: fixRun.assistant,
+    ...resolvedRun(fixRun, releases),
   }
 
   for (let index = 1; index <= slotCount; index += 1) {
@@ -394,6 +383,7 @@ export async function multiFileRoundRun(
         throw new Error(`No auditor configured for file-audit slot ${index}`)
       }
     }
+    const vetRuns = panelPhases("file-audit", auditRun.assistant, settings)
     const auditEntry: RunEntry = {
       phase: "audit",
       tag: String(index),
@@ -406,11 +396,17 @@ export async function multiFileRoundRun(
       folder,
       `${phaseFilename(nameStart, "audit", auditTag, index)}.md`,
     )
-    const vets: PanelRun[] = vetMeta.map(({ run, tag }) => ({
-      run,
-      tag,
-      report: join(folder, `${phaseFilename(nameStart, "vet", tag, index)}.md`),
-    }))
+    const vets: PanelRun[] = vetRuns.map((run) => {
+      const tag = fileTag({ phase: "vet", ...run }, releases, settings)
+      return {
+        run,
+        tag,
+        report: join(
+          folder,
+          `${phaseFilename(nameStart, "vet", tag, index)}.md`,
+        ),
+      }
+    })
     const rebutPath = join(
       folder,
       `${phaseFilename(nameStart, "rebut", auditTag, index)}.md`,
@@ -447,7 +443,13 @@ export async function multiFileRoundRun(
     reportConfigs.push({
       auditorIndex: index,
       tag: auditTag,
-      settings: reportSettingsData,
+      settings: {
+        vetters: vetRuns.map((vet) => ({
+          assistant: vet.assistant,
+          ...resolvedRun(vet, releases),
+        })),
+        fix: fixSettingsData,
+      },
       auditor: keptAudit
         ? stored.auditor
         : {
@@ -680,8 +682,6 @@ export async function runMultiFileRound(
   const nonEmpty = okReports.filter(
     (entry) => entry.account.findings.length > 0,
   )
-  const panel = input.slots[0]?.vets ?? []
-  const panelTags = panel.map((vet) => vet.tag)
 
   if (nonEmpty.length === 0) {
     const reports = input.slots.map((slot) => slot.documents.report)
@@ -743,7 +743,7 @@ export async function runMultiFileRound(
           sole.slot.vets,
           releases,
         ),
-        panelTags,
+        panelTags: sole.slot.vets.map((vet) => vet.tag),
         storedCommits: sole.slot.stored?.commits ?? [],
         questions: rulingQuestions(sole.account),
         applyAnswer: (rulings, chosen) => {
@@ -892,6 +892,15 @@ export async function runMultiFileRound(
     judgedRepos: ["repo-edu"],
   })
 
+  const seenTags = new Set<string>()
+  const mergedPanel = nonEmpty
+    .flatMap((entry) => entry.slot.vets)
+    .filter((vet) => {
+      if (seenTags.has(vet.tag)) return false
+      seenTags.add(vet.tag)
+      return true
+    })
+
   dependencies.setCommitCredit?.(slotKey("merge"))
   const fixed = await runFix(
     input,
@@ -902,10 +911,10 @@ export async function runMultiFileRound(
       fixerSide: selectedFixerSide(
         fixRun,
         nonEmpty.map((entry) => entry.slot.audit),
-        panel,
+        mergedPanel,
         releases,
       ),
-      panelTags,
+      panelTags: mergedPanel.map((vet) => vet.tag),
       storedCommits: input.storedMerge?.commits ?? [],
       questions: mergedRulingQuestions(mergeReading.groups, reportsByIndex),
       applyAnswer: (rulings, chosen) => {

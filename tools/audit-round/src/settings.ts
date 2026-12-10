@@ -145,6 +145,13 @@ export const settingsSchema = z
       /** The coders that build each seed try side by side; repeated entries are allowed. */
       coders: z.array(assignedSelection).min(1),
     }),
+    /**
+     * Assistants excluded from vetting their own audits across all
+     * implementation workflows (`implementationAudit`, `fileAudit` and
+     * `seedTry`), removing every model of that assistant while leaving
+     * `planningAudit` unchanged.
+     */
+    implementationSelfVetExclusions: z.array(assistant),
     maximumAutomaticRounds: z.number().int().positive(),
     strengthModels: z.record(assistant, strengths),
   })

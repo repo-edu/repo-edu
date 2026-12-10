@@ -93,7 +93,11 @@ test("a failed vetter of a panel fails the round once every vetter has ended", a
   assert.deepEqual(result.account.findings[0]?.reviews, [
     { vet: "abh", verdict: "accept", answer: null },
   ])
-  const [, codexVet] = panelPhases("implementation", panelSettings)
+  const [, codexVet] = panelPhases(
+    "implementation",
+    files.auditor,
+    panelSettings,
+  )
   assert.deepEqual(withoutAccount(result), {
     ...failure,
     phase: "vet",

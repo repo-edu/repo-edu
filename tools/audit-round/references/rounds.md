@@ -279,9 +279,10 @@ requests: what is open, and the answer.
 **The answer.** One `zod` schema covers the waiting ruling and the answer document. The waiting
 ruling names the ruling file when a fix or worker wrote one, the round's reports and each finding
 that needs a winner, a choice or both. The winner words are `round-data.ts`'s list. The waiting
-ruling carries the round's panel tags once, because every finding of a round has the same panel, and
-the notice and `ruling` print them among the winner words. The module owns the one check for a
-complete answer:
+ruling carries the panel tags once (the sole report's panel tags on a single-report round, or the
+deduplicated union of non-empty slots' panel tags on a merged multi-auditor file round), and the
+notice and `ruling` print them among the winner words. The module owns the one check for a complete
+answer:
 
 - Each finding that needs a winner gets one with a one-line reason, and may add a choice.
 - Each finding that needs both a winner and a choice gets a winner, a one-line reason and a choice.

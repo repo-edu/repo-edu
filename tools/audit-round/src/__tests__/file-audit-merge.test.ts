@@ -3445,3 +3445,292 @@ test("missing vet report on a continued multi-auditor file round reruns that vet
     ],
   )
 })
+
+test("multi-auditor file round filters each slot's panel independently, uses sole non-first slot tags in ruling wait and refuses an empty slot before claiming", async (t) => {
+  const emptyFixture = await multiFileFixture(t)
+  const emptySettings = structuredClone(multiAuditorSettings())
+  emptySettings.implementationSelfVetExclusions = ["claude"]
+  await assert.rejects(
+    emptyFixture.runOnce({ settings: emptySettings }),
+    /file-audit.*claude.*implementationSelfVetExclusions/,
+  )
+  const emptyFolder = fileAuditFolder(emptyFixture.context.evidenceRoot, source)
+  await assert.rejects(readdir(emptyFolder), { code: "ENOENT" })
+
+  const f = await multiFileFixture(t)
+  const filteredSettings = structuredClone(testSettings)
+  filteredSettings.coders = [
+    { assistant: "claude", model: "opus", effort: "high" },
+  ]
+  filteredSettings.fileAudit = {
+    auditors: [
+      { assistant: "claude", model: "opus", effort: "xhigh" },
+      { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+    ],
+    vetters: [
+      { assistant: "claude", model: "opus", effort: "high" },
+      { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+      { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+    ],
+    merger: { assistant: "claude", model: "opus", effort: "xhigh" },
+  }
+  filteredSettings.implementationSelfVetExclusions = ["claude", "gemini"]
+
+  const fixSha = "a".repeat(40)
+  const fixSubject = `${fileLabel}/file-audit gbh growth-none !B1 fix(pkg-domain): fix sole non-first fault`
+  let waitChecked = false
+  const { outcome, calls, rulingRequests } = await f.runOnce({
+    settings: filteredSettings,
+    audits: {
+      1: { findings: [] },
+      2: {
+        findings: [
+          {
+            number: 1,
+            title: "Slot 2 contested bug",
+            tier: "B",
+            reach: "end-user",
+            rarity: "ordinary",
+            complexity: "low",
+            growthPattern: "none",
+            location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+          },
+        ],
+      },
+    },
+    vets: {
+      2: [{ number: 1, tier: "B", verdict: "revise" }],
+    },
+    rebuts: {
+      2: [
+        { number: 1, tier: "B", vet: "abh", answer: "contest" },
+        { number: 1, tier: "B", vet: "obh", answer: "agree" },
+      ],
+    },
+    rulingAnswer: (request) => {
+      assert.deepEqual(request.panel, ["abh", "obh"])
+      assert.deepEqual(request.fixerSide, { vet: "abh" })
+      const waiting: WaitingRuling = {
+        target: fileLabel,
+        title: `File audit of ${source} (round 1)`,
+        ruling: request.document,
+        reports: request.reports,
+        fixerSide: request.fixerSide,
+        questions: request.questions,
+        panel: request.panel,
+      }
+      const rejected = admitAnswer(
+        waiting,
+        JSON.stringify({
+          rulings: [
+            { finding: 1, winner: ["gbh"], reason: "Slot 1 vetter tag." },
+          ],
+          reply: "",
+        }),
+      )
+      assert.ok("refusal" in rejected)
+      const admitted = admitAnswer(
+        waiting,
+        JSON.stringify({
+          rulings: [
+            { finding: 1, winner: ["abh"], reason: "Slot 2 vetter tag." },
+          ],
+          reply: "",
+        }),
+      )
+      assert.ok("answer" in admitted)
+      waitChecked = true
+      return admitted.answer
+    },
+    fixCommits: [
+      {
+        repository: "repo-edu",
+        sha: fixSha,
+        subject: fixSubject,
+        message: `${fixSubject}\n\n- [B] [finding:1] [area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Slot 2 contested bug: Apply fix.`,
+      },
+    ],
+  })
+
+  assert.equal(waitChecked, true)
+  assert.equal(outcome.status, "finished")
+  assert.equal(rulingRequests.length, 1)
+  assert.deepEqual(
+    calls
+      .filter((call) => call.phase === "vet")
+      .map((call) => [call.reportIndex, call.assistant]),
+    [
+      [2, "claude"],
+      [2, "codex"],
+    ],
+  )
+  const entries = await readFileAuditRoundData(f.context.evidenceRoot, source)
+  assert.equal(entries.length, 2)
+  const [slot1, slot2] = entries
+  assert.ok(slot1 && !("entryKind" in slot1))
+  assert.ok(slot2 && !("entryKind" in slot2))
+  assert.deepEqual(
+    slot1.settings.vetters.map((vetter) => vetter.assistant),
+    ["codex", "gemini"],
+  )
+  assert.deepEqual(
+    slot2.settings.vetters.map((vetter) => vetter.assistant),
+    ["claude", "codex"],
+  )
+})
+
+test("merged multi-auditor ruling wait carries the deduplicated union of non-empty slots' panels and accepts winner tags from every slot", async (t) => {
+  const f = await multiFileFixture(t)
+  const filteredSettings = structuredClone(testSettings)
+  filteredSettings.coders = [
+    { assistant: "claude", model: "opus", effort: "high" },
+  ]
+  filteredSettings.fileAudit = {
+    auditors: [
+      { assistant: "claude", model: "opus", effort: "xhigh" },
+      { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+    ],
+    vetters: [
+      { assistant: "claude", model: "opus", effort: "high" },
+      { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+      { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+    ],
+    merger: { assistant: "claude", model: "opus", effort: "xhigh" },
+  }
+  filteredSettings.implementationSelfVetExclusions = ["claude", "gemini"]
+
+  const fixSha = "b".repeat(40)
+  const fixSubject = `${fileLabel}/file-audit abx growth-none !B2 fix(pkg-domain): fix merged contested faults`
+  let waitChecked = false
+  const { outcome, calls, rulingRequests } = await f.runOnce({
+    settings: filteredSettings,
+    audits: {
+      1: {
+        findings: [
+          {
+            number: 1,
+            title: "Slot 1 fault",
+            tier: "B",
+            reach: "end-user",
+            rarity: "ordinary",
+            complexity: "low",
+            growthPattern: "none",
+            location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+          },
+        ],
+      },
+      2: {
+        findings: [
+          {
+            number: 1,
+            title: "Slot 2 fault",
+            tier: "B",
+            reach: "end-user",
+            rarity: "ordinary",
+            complexity: "low",
+            growthPattern: "none",
+            location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+          },
+        ],
+      },
+    },
+    vets: {
+      1: [{ number: 1, tier: "B", verdict: "revise" }],
+      2: [{ number: 1, tier: "B", verdict: "revise" }],
+    },
+    rebuts: {
+      1: [
+        { number: 1, tier: "B", vet: "obh", answer: "agree" },
+        { number: 1, tier: "B", vet: "gbh", answer: "contest" },
+      ],
+      2: [
+        { number: 1, tier: "B", vet: "abh", answer: "contest" },
+        { number: 1, tier: "B", vet: "obh", answer: "agree" },
+      ],
+    },
+    mergeEntries: [
+      {
+        sources: [{ auditor: 1, finding: 1 }],
+        chosen: { auditor: 1, finding: 1 },
+        tier: "B",
+        reason: null,
+      },
+      {
+        sources: [{ auditor: 2, finding: 1 }],
+        chosen: { auditor: 2, finding: 1 },
+        tier: "B",
+        reason: null,
+      },
+    ],
+    rulingAnswer: (request) => {
+      assert.deepEqual(request.panel, ["obh", "gbh", "abh"])
+      assert.deepEqual(request.fixerSide, { vet: "abh" })
+      const waiting: WaitingRuling = {
+        target: fileLabel,
+        title: `File audit of ${source} (round 1)`,
+        ruling: request.document,
+        reports: request.reports,
+        fixerSide: request.fixerSide,
+        questions: request.questions,
+        panel: request.panel,
+      }
+      const admitted = admitAnswer(
+        waiting,
+        JSON.stringify({
+          rulings: [
+            {
+              finding: 1,
+              winner: ["gbh"],
+              reason: "Slot 1 Gemini vetter caught it.",
+            },
+            {
+              finding: 2,
+              winner: ["abh"],
+              reason: "Slot 2 Claude vetter caught it.",
+            },
+          ],
+          reply: "",
+        }),
+      )
+      assert.ok("answer" in admitted)
+      waitChecked = true
+      return admitted.answer
+    },
+    fixCommits: [
+      {
+        repository: "repo-edu",
+        sha: fixSha,
+        subject: fixSubject,
+        message: `${fixSubject}\n\n- [B] [finding:1] [area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Slot 1 fault: Fix 1.\n- [B] [finding:2] [area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Slot 2 fault: Fix 2.`,
+      },
+    ],
+  })
+
+  assert.equal(waitChecked, true)
+  assert.equal(outcome.status, "finished")
+  assert.equal(rulingRequests.length, 1)
+  assert.deepEqual(
+    calls
+      .filter((call) => call.phase === "vet")
+      .map((call) => [call.reportIndex, call.assistant]),
+    [
+      [1, "codex"],
+      [1, "gemini"],
+      [2, "claude"],
+      [2, "codex"],
+    ],
+  )
+  const entries = await readFileAuditRoundData(f.context.evidenceRoot, source)
+  assert.equal(entries.length, 3)
+  const [slot1, slot2] = entries
+  assert.ok(slot1 && !("entryKind" in slot1))
+  assert.ok(slot2 && !("entryKind" in slot2))
+  assert.deepEqual(
+    slot1.settings.vetters.map((vetter) => vetter.assistant),
+    ["codex", "gemini"],
+  )
+  assert.deepEqual(
+    slot2.settings.vetters.map((vetter) => vetter.assistant),
+    ["claude", "codex"],
+  )
+})

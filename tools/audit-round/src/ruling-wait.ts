@@ -52,9 +52,10 @@ export const waitingRulingSchema = z.strictObject({
   /** The findings the user answers, each with what it needs. */
   questions: z.array(rulingQuestionSchema).readonly(),
   /**
-   * The round's panel tags, which a winner may name. Every finding of a round
-   * has the same panel, so the tags appear once; an implementation worker has
-   * none.
+   * The panel tags a winner may name, carried once per waiting ruling. On a
+   * single-report round these are that report's panel tags; on a merged
+   * multi-auditor file round they are the deduplicated union of non-empty
+   * slots' panel tags. An implementation worker has none.
    */
   panel: z.array(capabilityTag).readonly(),
 })

@@ -74,7 +74,9 @@ The first line of every round names the target it resolved.
 
 1. **Audit.** The selected auditor reports findings.
 2. **Vet.** Every vetter in the target work class's `vetters` list in
-   `tools/audit-round/settings.json` checks the findings, side by side and whoever audited.
+   `tools/audit-round/settings.json` checks the findings side by side; on implementation targets,
+   assistants listed in `implementationSelfVetExclusions` are removed from the panel when that
+   assistant audited, and an empty filtered panel stops the round before startup.
 3. **Rebuttal.** A new session on the audit's model and effort answers every vetter's revisions,
    drops and ruling items for the audit report. It is skipped when every vetter accepts every
    finding.

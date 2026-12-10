@@ -141,13 +141,24 @@ export type AuditLevelKind = RoundKind | "file-audit" | "seed-try"
 
 /**
  * The panel that vets a round's audit report: every vetter of the target's
- * settings list, in list order, whatever the auditor's assistant.
+ * settings list, in list order, excluding the auditor's assistant across
+ * implementation levels when listed in `implementationSelfVetExclusions`.
  */
 export function panelPhases(
   level: AuditLevelKind,
+  auditor: Assistant,
   config: RoundSettings,
 ): readonly PhaseRun[] {
-  const vetters = auditRoles(level, config).vetters
+  const configured = auditRoles(level, config).vetters
+  const vetters =
+    level !== "planning" &&
+    config.implementationSelfVetExclusions.includes(auditor)
+      ? configured.filter((vetter) => vetter.assistant !== auditor)
+      : configured
+  if (vetters.length === 0)
+    throw new Error(
+      `No vetters remain for ${level} audits by ${auditor} after applying implementationSelfVetExclusions`,
+    )
   const source = `audit-round ${level} vetters`
   return vetters.map((vetter) => implementationPhase(vetter, source))
 }
@@ -327,7 +338,7 @@ export function roundFixer(
 
 /**
  * Who runs each phase of a round. Every phase has one run except the vet,
- * whose panel runs one vet session per listed vetter in list order. A file
+ * whose panel runs one vet session per eligible vetter in list order. A file
  * audit has no ruler and no watch; a seed-try chain has no watch.
  */
 export type RoundPhases = Readonly<
@@ -353,7 +364,7 @@ export function roundPhases(
   const audit = auditPhase({ assistant: auditor, override }, config)
   return {
     audit,
-    vet: panelPhases(level, config),
+    vet: panelPhases(level, auditor, config),
     // The rebuttal answers for the audit report on the same model and effort.
     rebut: audit,
     rule: level === "file-audit" ? null : rulerPhase(level, config),

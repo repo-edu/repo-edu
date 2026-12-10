@@ -38,10 +38,11 @@ report kind is named in full; bare "report" means any kind.
   never one panel member.
 - **Vetter**: one entry of a vetter list (from a work class, the file audit's
   settings block or the seed try's settings block) and its session. It checks
-  every audit report that its list covers regardless of auditor and never reads
-  another vet report.
+  every audit report that its list covers unless excluded from vetting its own
+  implementation audits, and never reads another vet report.
 - **Panel**: all vetters of the target's vetter list checking one audit report
-  side by side.
+  side by side, excluding the auditor's assistant on implementation workflows
+  when listed in the self-vet exclusion setting.
 - **Rebuttal**: the phase answering every non-accept vet verdict, its session
   and its answers. It always runs as a fresh session on the auditor's model and
   effort, and is skipped when every vetter accepts every finding.

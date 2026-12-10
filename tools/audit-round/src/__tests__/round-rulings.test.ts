@@ -244,10 +244,12 @@ test("a panel of both assistants vets side by side, and every vet report reaches
       model,
       arguments: args,
     })),
-    panelPhases("implementation", panelSettings).map((run, index) => ({
-      ...run,
-      arguments: [files.documents.report, panelReports[index]],
-    })),
+    panelPhases("implementation", "claude", panelSettings).map(
+      (run, index) => ({
+        ...run,
+        arguments: [files.documents.report, panelReports[index]],
+      }),
+    ),
   )
   const rebut = round.calls.find((call) => call.phase === "rebut")
   assert.deepEqual(rebut?.arguments, [

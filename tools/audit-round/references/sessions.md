@@ -15,12 +15,15 @@ which fixer.
 **One owner each.**
 
 - `roundPhases` is the one owner of the round's phases. It resolves the assistant's selection once
-  for audit and rebuttal and takes the panel from the target's `vetters` list (`fileAudit.vetters`
-  for a file target, `seedTry.vetters` for a seed-try chain or the work class's `vetters` list
-  otherwise). A file target leaves `rule` and `watch` null; a seed-try chain uses
-  `implementationAudit.ruler` and leaves `watch` null. The runner invokes from the value it returns
-  and the run's settings header prints the same value, so what a round says it ran on is what it
-  ran with.
+  for audit and rebuttal and gets the panel through `panelPhases`. A file target leaves `rule` and
+  `watch` null; a seed-try chain uses `implementationAudit.ruler` and leaves `watch` null. The
+  runner invokes from the value it returns and the run's settings header prints the same value, so
+  what a round says it ran on is what it ran with.
+- `panelPhases` is the one owner of a round's or file-round slot's vetter panel. It reads the
+  target's `vetters` list (`fileAudit.vetters` for a file target, `seedTry.vetters` for a seed-try
+  chain or the work class's `vetters` list otherwise). Outside `planning`, when
+  `implementationSelfVetExclusions` names the auditing assistant, it removes every vetter of that
+  assistant while keeping panel order and throws before round startup if no vetter remains.
 - `targetWorkClass` is the one owner of the target classification, as the glossary's
   **Work class** entry states it; file targets and seed-try chains classify as `implementation`.
 - `targetAuditLevel` and `targetAuditors` route a file target to `file-audit`, a seed-try chain to

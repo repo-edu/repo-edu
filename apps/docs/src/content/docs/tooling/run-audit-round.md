@@ -17,8 +17,10 @@ work so no phase checks itself:
 
 1. **Audit.** One assistant reads the bounded target and returns any findings. The runner writes
    the audit report and records a clean result when there are no findings.
-2. **Vet.** Every vetter listed for the work class checks each finding for authority, evidence and
-   fit, side by side and each from a fresh context. A reach, rarity or harm value that a vetter
+2. **Vet.** Every eligible vetter listed for the work class checks each finding for authority,
+   evidence and fit, side by side and each from a fresh context (on implementation workflows,
+   assistants listed in `implementationSelfVetExclusions` are removed when that assistant audited).
+   A reach, rarity or harm value that a vetter
    reads differently is an `Accept` with a note, and the audit report's value stands. It is a
    `Drop` only when it puts the finding in a cell that a round does not raise, and a `Revise` only
    when its rarity changes the correction. A dispute on such a `Drop` or `Revise` reaches the ruler

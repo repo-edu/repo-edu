@@ -606,3 +606,47 @@ test("fileAudit and seedTry resolve defaults, place seedTry after fileAudit, all
   assert.ok(namedModels("claude", custom).has("try-vetter-only"))
   assert.ok(namedModels("claude", custom).has("try-coder-only"))
 })
+
+test("implementationSelfVetExclusions defaults to empty after seedTry, accepts assistant lists and rejects missing or invalid entries", () => {
+  const defaultKeys = Object.keys(defaults)
+  assert.equal(
+    defaultKeys.indexOf("implementationSelfVetExclusions"),
+    defaultKeys.indexOf("seedTry") + 1,
+  )
+  assert.equal(
+    defaultKeys.indexOf("maximumAutomaticRounds"),
+    defaultKeys.indexOf("implementationSelfVetExclusions") + 1,
+  )
+  assert.deepEqual(defaultSettings.implementationSelfVetExclusions, [])
+
+  for (const implementationSelfVetExclusions of [
+    [],
+    ["codex"],
+    ["claude"],
+    ["codex", "gemini"],
+    ["codex", "codex"],
+  ]) {
+    const parsed = settingsSchema.parse({
+      ...settings,
+      implementationSelfVetExclusions,
+    })
+    assert.deepEqual(
+      parsed.implementationSelfVetExclusions,
+      implementationSelfVetExclusions,
+    )
+  }
+
+  const { implementationSelfVetExclusions: _omitted, ...withoutExclusions } =
+    settings
+  assert.equal(settingsSchema.safeParse(withoutExclusions).success, false)
+
+  for (const bad of [["openai"], [""], "codex", [null]]) {
+    assert.equal(
+      settingsSchema.safeParse({
+        ...settings,
+        implementationSelfVetExclusions: bad,
+      }).success,
+      false,
+    )
+  }
+})

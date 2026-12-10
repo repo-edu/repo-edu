@@ -44,8 +44,8 @@ The file presents `defaultAuditor` and `defaults` first, then the plan's stages 
 `auditors`, `vetters`, `ruler`, the planning-only `fixer` and `watch`. The `split` settings
 select designers and a picker and set the due-file thresholds, `fileAudit` selects the
 file-audit auditors, vetters and merger, and `seedTry` selects the seed-try auditors, vetters and
-coders. `maximumAutomaticRounds` and `strengthModels` come last. Field order does not affect
-loading.
+coders. `implementationSelfVetExclusions`, `maximumAutomaticRounds` and `strengthModels` come last.
+Field order does not affect loading.
 
 **Defaults and overrides.** `defaults` gives an explicit model and effort for Claude, Codex and
 Gemini. The tracked Gemini default is `gemini-4-neon` at `xhigh`.
@@ -77,8 +77,9 @@ use `fileAudit`. A seed-try chain uses `seedTry.auditors` and `seedTry.vetters` 
   scope's series so no auditor always takes the first look. Round data records the choice as
   settings-chosen.
 - `vetters` is a non-empty list of selections. All listed vetters check every report their list
-  covers side by side, including reports from their own model and effort. Tags must be distinct
-  within a panel because they name the vet report files.
+  covers side by side, including reports from their own model and effort, except where
+  `implementationSelfVetExclusions` removes the auditor's assistant on implementation workflows.
+  Tags must be distinct within a panel because they name the vet report files.
 - `ruler` selects who judges C or D contests and splits. `planningAudit` and `implementationAudit`
   each require a ruler and may share that selection with the auditor or a vetter. The tracked
   rulers use Claude's default selection.
@@ -128,6 +129,13 @@ ready assignment. The implementation audit level has no fixer field.
   `split.growthBound` is a required positive integer (tracked default `200`) setting how many lines
   a recorded file must grow before becoming due again (`lines >= recorded + growthBound`). Neither
   key carries an omitted-field default: a settings file missing either key fails validation.
+- `implementationSelfVetExclusions` is a required list of assistant names (`claude`, `codex` or
+  `gemini`; tracked default `[]`) placed directly after `seedTry` and before
+  `maximumAutomaticRounds`. When an excluded assistant audits any implementation workflow
+  (`implementationAudit`, `fileAudit` or `seedTry`), the runner removes every vetter of that
+  assistant from that report's panel, whatever its model or effort; `planningAudit` is unchanged.
+  If filtering leaves zero vetters for a round or file-round slot, the runner refuses the round
+  before claiming it or starting any session.
 - `maximumAutomaticRounds` caps an active plan or commit target's automatic series, counting
   the first round. File targets run one round and no automatic series.
 

@@ -470,7 +470,7 @@ test("a seed-try commit target routes auditors, vetters and report session throu
     fixer,
     targetAuditLevel(tryCommit),
   )
-  assert.deepEqual(phases.vet, panelPhases("seed-try", config))
+  assert.deepEqual(phases.vet, panelPhases("seed-try", seat.assistant, config))
   assert.deepEqual(phases.vet, [
     {
       assistant: "claude",
@@ -597,4 +597,124 @@ test("every audit report of a class gets that class's whole panel, whoever audit
   }
   assert.ok(namedModels("codex", config).has("codex-vetter"))
   assert.ok(namedModels("claude", config).has("planning-vetter"))
+})
+
+test("implementationSelfVetExclusions filters every model of an excluded assistant across implementation levels, leaves planning and other auditors intact and refuses empty panels", () => {
+  const sharedVetters = [
+    {
+      assistant: "codex" as const,
+      model: "gpt-5.6-sol",
+      effort: "high" as const,
+    },
+    { assistant: "claude" as const, model: "opus", effort: "high" as const },
+    {
+      assistant: "codex" as const,
+      model: "gpt-6-astra",
+      effort: "xhigh" as const,
+    },
+    {
+      assistant: "gemini" as const,
+      model: "gemini-4-neon",
+      effort: "high" as const,
+    },
+  ]
+  const config = settingsSchema.parse({
+    ...settings,
+    planningAudit: {
+      ...settings.planningAudit,
+      vetters: sharedVetters,
+    },
+    implementationAudit: {
+      ...settings.implementationAudit,
+      vetters: sharedVetters,
+    },
+    fileAudit: {
+      ...settings.fileAudit,
+      vetters: sharedVetters,
+    },
+    seedTry: {
+      ...settings.seedTry,
+      vetters: sharedVetters,
+    },
+    implementationSelfVetExclusions: ["codex"],
+  })
+
+  for (const level of ["implementation", "file-audit", "seed-try"] as const) {
+    assert.deepEqual(
+      panelPhases(level, "codex", config).map(({ assistant, model }) => [
+        assistant,
+        model.model.value,
+        model.effort.value,
+      ]),
+      [
+        ["claude", "opus", "high"],
+        ["gemini", "gemini-4-neon", "high"],
+      ],
+    )
+    assert.deepEqual(
+      panelPhases(level, "claude", config).map(({ assistant, model }) => [
+        assistant,
+        model.model.value,
+        model.effort.value,
+      ]),
+      sharedVetters.map(({ assistant, model, effort }) => [
+        assistant,
+        model,
+        effort,
+      ]),
+    )
+    assert.deepEqual(
+      roundPhases("codex", noOverride, config, undefined, level).vet,
+      panelPhases(level, "codex", config),
+    )
+    assert.deepEqual(
+      roundPhases("claude", noOverride, config, undefined, level).vet,
+      panelPhases(level, "claude", config),
+    )
+  }
+
+  assert.equal(panelPhases("planning", "codex", config).length, 4)
+  assert.deepEqual(
+    roundPhases(
+      "codex",
+      noOverride,
+      config,
+      roundFixer({ roundKind: "planning", plan: "example.md" }, null, config),
+      "planning",
+    ).vet,
+    panelPhases("planning", "codex", config),
+  )
+  assert.ok(namedModels("codex", config).has("gpt-6-astra"))
+
+  const soleCodexConfig = settingsSchema.parse({
+    ...settings,
+    planningAudit: {
+      ...settings.planningAudit,
+      vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+    },
+    implementationAudit: {
+      ...settings.implementationAudit,
+      vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+    },
+    fileAudit: {
+      ...settings.fileAudit,
+      vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+    },
+    seedTry: {
+      ...settings.seedTry,
+      vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+    },
+    implementationSelfVetExclusions: ["codex"],
+  })
+  for (const level of ["implementation", "file-audit", "seed-try"] as const) {
+    assert.throws(
+      () => panelPhases(level, "codex", soleCodexConfig),
+      new RegExp(`${level}.*codex.*implementationSelfVetExclusions`),
+    )
+    assert.throws(
+      () => roundPhases("codex", noOverride, soleCodexConfig, undefined, level),
+      new RegExp(`${level}.*codex.*implementationSelfVetExclusions`),
+    )
+  }
+  assert.equal(panelPhases("planning", "codex", soleCodexConfig).length, 1)
 })

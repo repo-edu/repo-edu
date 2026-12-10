@@ -30,7 +30,10 @@ Each file runs as one round using the `fileAudit` settings block in
 parallel auditors, Claude Opus as vetter and Claude Opus as merger). The first coder of top-level
 `coders` fixes accepted findings that need no plan. The separate `seedTry` block directly after
 `fileAudit` lists the auditors, vetters (by default Claude Opus at xhigh effort) and coders (by
-default Gemini Neon and Claude Opus at xhigh effort) used by seed tries.
+default Gemini Neon and Claude Opus at xhigh effort) used by seed tries. Top-level
+`implementationSelfVetExclusions` (by default `[]`) removes an excluded assistant from vetting its
+own audits in both `fileAudit` and `seedTry`, refusing a round or slot whose filtered panel would be
+empty.
 
 1. **Parallel audits.** Every auditor in `fileAudit.auditors` reads the file whole side by side
    under `.agents/skills/audit/references/file-audit.md`, follows calls and state into other files
@@ -40,8 +43,9 @@ default Gemini Neon and Claude Opus at xhigh effort) used by seed tries.
    plan (changing state ownership, what other files call, pass or read, or a listed file). An empty
    report ends only that auditor's pipeline; the round ends sound without a fix only when every
    auditor reports zero findings.
-2. **Per-report vet and rebuttal.** Each non-empty report runs its own vet panel and optional
-   rebuttal side by side. The vetter checks each finding, its tier, its correction (or its three
+2. **Per-report vet and rebuttal.** Each non-empty report runs its own vet panel (filtered against
+   that report's auditor under `implementationSelfVetExclusions`) and optional rebuttal side by
+   side. The vetter checks each finding, its tier, its correction (or its three
    seed fields: name, scope and files) and drops repeats of known seeds without re-asking whether a
    plan is needed.
 3. **Merge and one ruling wait.** When two or more reports hold findings, one fresh read-only
