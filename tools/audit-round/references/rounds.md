@@ -156,12 +156,21 @@ order and includes the audit's tier. Each rebuttal finding follows panel order.
 
 `file-audit-merge.ts` owns the merge schema (`fileAuditMergeSchema`) and renderer
 (`fileAuditMergeReport`). The schema accepts `entries` (each with `sources`, `chosen`, `tier` and
-`reason`) and holds no list of user questions. Validation enforces an exact one-to-one partition of
-every finding from every supplied report (no dropped, unknown or duplicate finding), requires
-`chosen` to be one of `sources`, requires a non-empty `reason` on every group joining two or more
-findings and `null` on every single-finding entry, and requires `chosen` to be a no-plan finding
-whenever a group joins mixed plan answers. The runner writes `5-merge.<tag>.md` and retains the
-numbered `groups` and merged `findings` in the merge entry.
+`reason`) and holds no list of user questions. Validation enforces five checks:
+
+1. Every finding from every supplied report appears in exactly one entry, with no dropped, unknown
+   or duplicate finding.
+2. `chosen` names one of `sources`.
+3. When any joined finding survived its review (was not dropped), `chosen` must name a surviving
+   finding.
+4. Every group joining two or more findings has a non-empty `reason`, and every single-finding entry
+   has `reason: null`.
+5. When a group's surviving findings give mixed plan answers, `chosen` must name a surviving
+   no-plan finding. When every joined finding was dropped and they give mixed plan answers, `chosen`
+   must name a dropped no-plan finding.
+
+The runner writes `5-merge.<tag>.md` and retains the numbered `groups` and merged `findings` in the
+merge entry.
 
 ### Ruler report
 

@@ -52,7 +52,7 @@ const mergedEntry = z.strictObject({
       "Every report finding joined into this fault, from the supplied reports",
     ),
   chosen: mergedSource.describe(
-    "The joined report finding whose wording and correction or seed fields this entry takes",
+    "The joined report finding whose wording and correction or seed fields this entry takes; choose a finding not dropped by its review when any joined finding survived",
   ),
   tier: findingTier.describe(
     "Highest implementation tier (A highest, D lowest) left on the fault by a report's review",
@@ -184,13 +184,21 @@ export function fileAuditMergeReport(
         `Merged entry ${number} has one finding and must carry a null grouping reason`,
       )
     }
-    const anyNeedsPlan = joined.some(
+    const surviving = joined.filter(
+      ({ finding }) => reviewDisposition(finding) !== "dropped",
+    )
+    if (surviving.length > 0 && reviewDisposition(chosen.finding) === "dropped")
+      throw new Error(
+        `Merged entry ${number} chose dropped source auditor ${entry.chosen.auditor} finding ${entry.chosen.finding} while another joined finding survived`,
+      )
+    const active = surviving.length > 0 ? surviving : joined
+    const anyNeedsPlan = active.some(
       ({ finding }) => finding.seed !== undefined,
     )
-    const anyNoPlan = joined.some(({ finding }) => finding.seed === undefined)
+    const anyNoPlan = active.some(({ finding }) => finding.seed === undefined)
     if (anyNeedsPlan && anyNoPlan && chosen.finding.seed !== undefined)
       throw new Error(
-        `Merged entry ${number} joins findings with different plan answers and must choose a finding that needs no plan`,
+        `Merged entry ${number} joins ${surviving.length > 0 ? "surviving " : ""}findings with different plan answers and must choose a finding that needs no plan`,
       )
 
     groups.push({

@@ -57,11 +57,15 @@ each entry joins. Build each entry from its joined findings:
    the fault (`A` highest, `D` lowest).
 2. **Correction or seed fields.** Take the entry's wording and its correction or
    seed fields from one joined report's finding, as that report's review left
-   them. Write no new finding, no new correction and no seed fields of your own.
-3. **Two plan answers.** When a group joins findings that gave different plan
-   answers, take the correction of a finding that needs no plan, as its review
-   left it. Leave choosing between fixing and storing a seed to the user; if the
-   user stores it as a seed, the fix writes the seed fields under
+   them. When any joined finding was not dropped by its review, choose from
+   those surviving findings. Write no new finding, no new correction and no seed
+   fields of your own.
+3. **Two plan answers.** When a group's surviving findings gave different plan
+   answers, take the correction of a surviving finding that needs no plan, as
+   its review left it. When every joined finding was dropped and they gave
+   different plan answers, take a dropped finding that needs no plan. Leave
+   choosing between fixing and storing a seed to the user. If the user stores it
+   as a seed, the fix writes the seed fields under
    [file-audit.md#fix](file-audit.md#fix).
 
 ## Boundaries of this phase

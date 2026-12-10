@@ -406,6 +406,256 @@ test("fileAuditMergeSchema carries no questions field and validates grouping inv
   )
 })
 
+test("fileAuditMergeReport ignores dropped findings when checking mixed plan answers and rejects a dropped chosen source when another finding survived", () => {
+  const acceptedSeedReports = [
+    {
+      auditor: 1,
+      tag: "abh",
+      findings: [makeSeedFinding(1, "roster-owner", "Split roster owner", "A")],
+    },
+    {
+      auditor: 2,
+      tag: "gbh",
+      findings: [
+        makeNoPlanFinding(1, "Split roster owner", "B", [
+          { vet: "abh", verdict: "drop", answer: "agree" },
+        ]),
+      ],
+    },
+  ]
+
+  // Accepted surviving seed + dropped no-plan: choosing the surviving seed keeps its seed and #### Seed block.
+  const acceptedSeedMerge = fileAuditMergeReport(source, acceptedSeedReports, {
+    entries: [
+      {
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        tier: "A",
+        reason: "Both findings point at roster.ts:42; read roster.ts:40-48.",
+      },
+    ],
+  })
+  assert.deepEqual(acceptedSeedMerge.merge.groups[0]?.chosen, {
+    auditor: 1,
+    finding: 1,
+  })
+  assert.deepEqual(acceptedSeedMerge.merge.findings[0]?.seed, {
+    name: "roster-owner",
+    scope: "ownership of roster-owner",
+    files: [source, peerSource],
+  })
+  assert.match(acceptedSeedMerge.text, /Needs a plan: yes/)
+  assert.doesNotMatch(acceptedSeedMerge.text, /Needs a plan: mixed/)
+  assert.match(
+    acceptedSeedMerge.text,
+    /Chosen source: auditor 1 \(abh\) finding 1/,
+  )
+  assert.match(acceptedSeedMerge.text, /#### Seed\n\n- Name: `roster-owner`/)
+
+  // Rejects choosing the dropped no-plan source while the seed survived.
+  assert.throws(
+    () =>
+      fileAuditMergeReport(source, acceptedSeedReports, {
+        entries: [
+          {
+            sources: [
+              { auditor: 1, finding: 1 },
+              { auditor: 2, finding: 1 },
+            ],
+            chosen: { auditor: 2, finding: 1 },
+            tier: "A",
+            reason: "Both findings point at roster.ts:42.",
+          },
+        ],
+      }),
+    /chose dropped source auditor 2 finding 1 while another joined finding survived/,
+  )
+
+  // Contested surviving seed + dropped no-plan: choosing the contested seed keeps its seed and rejects the dropped source.
+  const contestedSeedReports = [
+    {
+      auditor: 1,
+      tag: "abh",
+      findings: [
+        makeSeedFinding(1, "contested-owner", "Contested roster owner", "B", [
+          { vet: "abh", verdict: "drop", answer: "contest" },
+        ]),
+      ],
+    },
+    {
+      auditor: 2,
+      tag: "gbh",
+      findings: [
+        makeNoPlanFinding(1, "Contested roster owner", "B", [
+          { vet: "abh", verdict: "drop", answer: "agree" },
+        ]),
+      ],
+    },
+  ]
+  const contestedSeedMerge = fileAuditMergeReport(
+    source,
+    contestedSeedReports,
+    {
+      entries: [
+        {
+          sources: [
+            { auditor: 1, finding: 1 },
+            { auditor: 2, finding: 1 },
+          ],
+          chosen: { auditor: 1, finding: 1 },
+          tier: "B",
+          reason: "Both findings point at roster.ts:42; read roster.ts:40-48.",
+        },
+      ],
+    },
+  )
+  assert.deepEqual(contestedSeedMerge.merge.groups[0]?.chosen, {
+    auditor: 1,
+    finding: 1,
+  })
+  assert.equal(
+    contestedSeedMerge.merge.findings[0]?.seed?.name,
+    "contested-owner",
+  )
+  assert.match(contestedSeedMerge.text, /Needs a plan: yes/)
+  assert.match(
+    contestedSeedMerge.text,
+    /#### Seed\n\n- Name: `contested-owner`/,
+  )
+  assert.throws(
+    () =>
+      fileAuditMergeReport(source, contestedSeedReports, {
+        entries: [
+          {
+            sources: [
+              { auditor: 1, finding: 1 },
+              { auditor: 2, finding: 1 },
+            ],
+            chosen: { auditor: 2, finding: 1 },
+            tier: "B",
+            reason: "Both findings point at roster.ts:42.",
+          },
+        ],
+      }),
+    /chose dropped source auditor 2 finding 1 while another joined finding survived/,
+  )
+
+  // Surviving no-plan + dropped seed: plan summary is "no" (not "mixed") and choosing the dropped seed throws.
+  const survivingNoPlanReports = [
+    {
+      auditor: 1,
+      tag: "abh",
+      findings: [makeNoPlanFinding(1, "Local guard bug", "B")],
+    },
+    {
+      auditor: 2,
+      tag: "gbh",
+      findings: [
+        makeSeedFinding(1, "dropped-seed", "Local guard bug", "B", [
+          { vet: "abh", verdict: "drop", answer: "agree" },
+        ]),
+      ],
+    },
+  ]
+  const survivingNoPlanMerge = fileAuditMergeReport(
+    source,
+    survivingNoPlanReports,
+    {
+      entries: [
+        {
+          sources: [
+            { auditor: 1, finding: 1 },
+            { auditor: 2, finding: 1 },
+          ],
+          chosen: { auditor: 1, finding: 1 },
+          tier: "B",
+          reason: "Both findings point at roster.ts:42.",
+        },
+      ],
+    },
+  )
+  assert.equal(survivingNoPlanMerge.merge.findings[0]?.seed, undefined)
+  assert.match(survivingNoPlanMerge.text, /Needs a plan: no/)
+  assert.throws(
+    () =>
+      fileAuditMergeReport(source, survivingNoPlanReports, {
+        entries: [
+          {
+            sources: [
+              { auditor: 1, finding: 1 },
+              { auditor: 2, finding: 1 },
+            ],
+            chosen: { auditor: 2, finding: 1 },
+            tier: "B",
+            reason: "Both findings point at roster.ts:42.",
+          },
+        ],
+      }),
+    /chose dropped source auditor 2 finding 1 while another joined finding survived/,
+  )
+
+  // All joined findings dropped with mixed plan answers: falls back to all joined findings and requires the no-plan source.
+  const allDroppedReports = [
+    {
+      auditor: 1,
+      tag: "abh",
+      findings: [
+        makeSeedFinding(1, "both-dropped-seed", "Dropped fault", "B", [
+          { vet: "abh", verdict: "drop", answer: "agree" },
+        ]),
+      ],
+    },
+    {
+      auditor: 2,
+      tag: "gbh",
+      findings: [
+        makeNoPlanFinding(1, "Dropped fault", "B", [
+          { vet: "abh", verdict: "drop", answer: "agree" },
+        ]),
+      ],
+    },
+  ]
+  const allDroppedMerge = fileAuditMergeReport(source, allDroppedReports, {
+    entries: [
+      {
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 2, finding: 1 },
+        tier: "B",
+        reason: "Both dropped findings point at roster.ts:42.",
+      },
+    ],
+  })
+  assert.deepEqual(allDroppedMerge.merge.groups[0]?.chosen, {
+    auditor: 2,
+    finding: 1,
+  })
+  assert.equal(allDroppedMerge.merge.findings[0]?.seed, undefined)
+  assert.match(allDroppedMerge.text, /Needs a plan: mixed/)
+  assert.throws(
+    () =>
+      fileAuditMergeReport(source, allDroppedReports, {
+        entries: [
+          {
+            sources: [
+              { auditor: 1, finding: 1 },
+              { auditor: 2, finding: 1 },
+            ],
+            chosen: { auditor: 1, finding: 1 },
+            tier: "B",
+            reason: "Both dropped findings point at roster.ts:42.",
+          },
+        ],
+      }),
+    /different plan answers and must choose a finding that needs no plan/,
+  )
+})
+
 test("mergedRulingQuestions derives all three question kinds once per fault and applyMergedWinners stores only on disputed joined findings", () => {
   const reportsByIndex = new Map<number, readonly RoundFinding[]>([
     [
