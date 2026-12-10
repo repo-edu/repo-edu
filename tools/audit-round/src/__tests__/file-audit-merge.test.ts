@@ -3709,17 +3709,20 @@ test("merged multi-auditor ruling wait carries the deduplicated union of non-emp
   assert.equal(waitChecked, true)
   assert.equal(outcome.status, "finished")
   assert.equal(rulingRequests.length, 1)
+  const vetCalls = calls.filter((call) => call.phase === "vet")
   assert.deepEqual(
-    calls
-      .filter((call) => call.phase === "vet")
-      .map((call) => [call.reportIndex, call.assistant]),
-    [
-      [1, "codex"],
-      [1, "gemini"],
-      [2, "claude"],
-      [2, "codex"],
-    ],
+    vetCalls
+      .filter((call) => call.reportIndex === 1)
+      .map((call) => call.assistant),
+    ["codex", "gemini"],
   )
+  assert.deepEqual(
+    vetCalls
+      .filter((call) => call.reportIndex === 2)
+      .map((call) => call.assistant),
+    ["claude", "codex"],
+  )
+  assert.equal(vetCalls.length, 4)
   const entries = await readFileAuditRoundData(f.context.evidenceRoot, source)
   assert.equal(entries.length, 3)
   const [slot1, slot2] = entries

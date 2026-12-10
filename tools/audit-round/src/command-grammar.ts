@@ -976,8 +976,9 @@ Round sequence:
 
   Phases within a round:
     1. Audit     The selected auditor reports findings.
-    2. Vet       Every vetter listed for the work class reviews those findings,
-                 side by side, whoever audited.
+    2. Vet       Every vetter listed for the work class reviews those findings
+                 side by side. On implementation targets, an assistant listed
+                 in implementationSelfVetExclusions is removed when it audited.
     3. Rebuttal  A new session on the auditor's model answers each vetter's
                  revisions, drops or ruling items. Skipped if every vetter
                  accepts every finding.

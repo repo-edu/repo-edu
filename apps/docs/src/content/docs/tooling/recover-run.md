@@ -39,10 +39,11 @@ options. Four targets are spelled out instead:
 
 The rerun continues the round when the runner saved the audit result and its report still exists.
 The round keeps its number and adds to its transcript and log. A report phase runs in a new session
-if its saved result or report is missing. The runner uses the current list of vetters to decide
-which reviews and decisions still apply. A phase still to run takes the current settings, so a
-vetter you switched after a usage limit runs on the new selection. The audit and the rebuttal keep
-the auditor of the kept audit report.
+if its saved result or report is missing. The runner uses the current filtered vetter panel for the
+auditor to decide which reviews and decisions still apply. On implementation workflows, that panel
+excludes the auditor's assistant when `implementationSelfVetExclusions` lists it. A phase still to
+run takes the current settings, so a vetter you switched after a usage limit runs on the new
+selection. The audit and the rebuttal keep the auditor of the kept audit report.
 
 A stopped multi-auditor file round continues when at least one auditor saved its audit result and
 its indexed audit report still exists on disk. Each finished audit keeps its report, kept reviews
