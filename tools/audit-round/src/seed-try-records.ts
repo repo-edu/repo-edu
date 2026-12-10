@@ -2,6 +2,7 @@ import type { Dirent } from "node:fs"
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { z } from "zod"
+import { reviewDisposition } from "./file-audit-merge.js"
 import {
   readFileAuditRecords,
   type StoredFileAuditSeed,
@@ -17,9 +18,11 @@ import {
   harmSchema,
   raritySchema,
 } from "./finding-tokens.js"
+import type { FileAuditRoundData, MergedGroup } from "./round-data.js"
 import { readFileAuditRoundData } from "./round-data-files.js"
 import {
   capabilityTag,
+  type RoundFinding,
   repoRelativeFilePathSchema,
 } from "./round-data-findings.js"
 import { phaseFilename } from "./round-paths.js"
@@ -580,6 +583,135 @@ export async function writeSeedTryRecord(
   await rename(temporary, path)
 }
 
+type FenceState = {
+  readonly marker: "`" | "~"
+  readonly length: number
+}
+
+function nextFenceState(
+  line: string,
+  fence: FenceState | null,
+): FenceState | null {
+  if (fence === null) {
+    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+    if (match === null) return null
+    const marker = match[1][0] as "`" | "~"
+    if (marker === "`" && match[2].includes("`")) return null
+    return { marker, length: match[1].length }
+  }
+  const close = new RegExp(`^ {0,3}${fence.marker}{${fence.length},}[ \\t]*$`)
+  return close.test(line) ? null : fence
+}
+
+const tokenLinePattern = /^(?:\[[^\s[\]]+\])(?:\s+\[[^\s[\]]+\])*$/
+
+/**
+ * Strip the report's old plan answer, complexity token and proposed correction
+ * or old seed block outside fenced code blocks so the seed brief carries only
+ * the stored seed header, finding heading, rating tokens and fault evidence.
+ */
+function stripSeedBriefFields(section: string): string {
+  const lines = section.split(/\r?\n/)
+  if (lines.length === 0) return ""
+  const kept: string[] = [lines[0]]
+  let stage: "tokens" | "plan" | "body" = "tokens"
+  let bodyStarted = false
+  let fence: FenceState | null = null
+
+  for (let index = 1; index < lines.length; index += 1) {
+    const line = lines[index]
+    const trimmed = line.trim()
+    if (stage === "tokens") {
+      if (trimmed === "") continue
+      if (tokenLinePattern.test(trimmed)) {
+        const cleaned = trimmed
+          .split(/\s+/)
+          .filter((token) => !token.startsWith("[complexity:"))
+          .join(" ")
+        if (cleaned.length > 0) kept.push("", cleaned)
+        stage = "plan"
+        continue
+      }
+      stage = "plan"
+    }
+    if (stage === "plan") {
+      if (trimmed === "") continue
+      if (trimmed.startsWith("Needs a plan:")) {
+        stage = "body"
+        continue
+      }
+      stage = "body"
+    }
+    if (!bodyStarted) {
+      if (trimmed === "") continue
+      bodyStarted = true
+      kept.push("")
+    }
+    const updatedFence = nextFenceState(line, fence)
+    if (
+      fence === null &&
+      updatedFence === null &&
+      (trimmed === "#### Correction" || trimmed === "#### Seed")
+    ) {
+      break
+    }
+    fence = updatedFence
+    kept.push(line)
+  }
+
+  return kept.join("\n").trim()
+}
+
+function mergedSeedSourceCandidates(
+  group: MergedGroup,
+  reportsByAuditor: ReadonlyMap<number, FileAuditRoundData>,
+  seedName: string,
+): readonly {
+  readonly report: FileAuditRoundData
+  readonly finding: number
+}[] {
+  const seen = new Set<string>()
+  const sources = [...group.sources, group.chosen].filter((source) => {
+    const key = `${source.auditor}:${source.finding}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+
+  return sources
+    .flatMap((source, order) => {
+      const report = reportsByAuditor.get(source.auditor)
+      if (report === undefined) return []
+      const stored: RoundFinding | undefined = report.findings.find(
+        (candidate) => candidate.number === source.finding,
+      )
+      const hasSeed = stored?.seed !== undefined
+      const dropped =
+        stored !== undefined && reviewDisposition(stored) === "dropped"
+      const matchesName = stored?.seed?.name === seedName
+      const isChosen =
+        source.auditor === group.chosen.auditor &&
+        source.finding === group.chosen.finding
+      const rank =
+        hasSeed && !dropped
+          ? matchesName
+            ? isChosen
+              ? 0
+              : 1
+            : isChosen
+              ? 2
+              : 3
+          : isChosen
+            ? 4
+            : 5
+      return [{ report, finding: source.finding, rank, order }]
+    })
+    .toSorted(
+      (left, right) => left.rank - right.rank || left.order - right.order,
+    )
+    .map(({ report, finding }) => ({ report, finding }))
+}
+
 /**
  * Extract one finding section (`### <number>. ...`) from a file-audit report,
  * ignoring headings inside fenced code blocks.
@@ -588,22 +720,19 @@ export function extractFindingSection(
   markdown: string,
   findingNumber: number,
 ): string | null {
-  const lines = markdown.split("\n")
+  const lines = markdown.split(/\r?\n/)
   const targetPrefix = `### ${findingNumber}. `
-  let fence: string | null = null
+  let fence: FenceState | null = null
   let start = -1
   let end = lines.length
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]
-    const fenceMatch = /^(`{3,}|~{3,})/.exec(line)
-    if (fenceMatch !== null) {
-      const marker = fenceMatch[1][0]
-      if (fence === null) fence = marker
-      else if (fence === marker) fence = null
+    const updatedFence = nextFenceState(line, fence)
+    if (fence !== null || updatedFence !== null) {
+      fence = updatedFence
       continue
     }
-    if (fence !== null) continue
     if (start === -1) {
       if (line.startsWith(targetPrefix)) start = index
       continue
@@ -668,21 +797,29 @@ async function readSeedFindingMarkdown(
         (candidate) => candidate.number === finding.number,
       )
       if (group !== undefined) {
-        const chosenReport = rounds.find(
-          (candidate) =>
+        const reportsByAuditor = new Map<number, FileAuditRoundData>()
+        for (const candidate of rounds) {
+          if (
             !("entryKind" in candidate) &&
             candidate.round === entry.round &&
-            candidate.auditorIndex === group.chosen.auditor,
-        )
-        if (chosenReport !== undefined) {
-          const chosenPath = join(
+            candidate.auditorIndex !== undefined
+          ) {
+            reportsByAuditor.set(candidate.auditorIndex, candidate)
+          }
+        }
+        for (const candidate of mergedSeedSourceCandidates(
+          group,
+          reportsByAuditor,
+          seedName,
+        )) {
+          const reportPath = join(
             folder,
-            `${phaseFilename(nameStart, "audit", chosenReport.tag, group.chosen.auditor)}.md`,
+            `${phaseFilename(nameStart, "audit", candidate.report.tag, candidate.report.auditorIndex)}.md`,
           )
           try {
-            const report = await readFile(chosenPath, "utf8")
-            const section = extractFindingSection(report, group.chosen.finding)
-            if (section !== null) return section
+            const report = await readFile(reportPath, "utf8")
+            const section = extractFindingSection(report, candidate.finding)
+            if (section !== null) return stripSeedBriefFields(section)
           } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
           }
@@ -695,7 +832,7 @@ async function readSeedFindingMarkdown(
       try {
         const report = await readFile(mergePath, "utf8")
         const section = extractFindingSection(report, finding.number)
-        if (section !== null) return section
+        if (section !== null) return stripSeedBriefFields(section)
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
       }
@@ -713,7 +850,7 @@ async function readSeedFindingMarkdown(
       throw error
     }
     const section = extractFindingSection(report, finding.number)
-    if (section !== null) return section
+    if (section !== null) return stripSeedBriefFields(section)
   }
   return null
 }

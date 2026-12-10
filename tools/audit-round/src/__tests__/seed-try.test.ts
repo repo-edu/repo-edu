@@ -329,6 +329,8 @@ test("lookupSeedForTry extracts the seed brief from records and audit report and
   assert.ok(
     seed.brief.includes("Heading inside a fence must not truncate finding 1"),
   )
+  assert.doesNotMatch(seed.brief, /Needs a plan:/)
+  assert.doesNotMatch(seed.brief, /#### Seed/)
 
   await assert.rejects(
     lookupSeedForTry(f.evidenceRoot, "unknown-seed"),

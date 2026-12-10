@@ -44,11 +44,18 @@ which reviews and decisions still apply. A phase still to run takes the current 
 vetter you switched after a usage limit runs on the new selection. The audit and the rebuttal keep
 the auditor of the kept audit report.
 
+A stopped multi-auditor file round continues when at least one auditor saved its audit result and
+its indexed audit report still exists on disk. Each finished audit keeps its report, kept reviews
+and stored contest winners, while any unfinished auditor runs in a new session on the current
+settings. A kept merge report is reused only when every non-empty report kept its full review, so
+rerunning a vet or rebuttal also reruns the merge.
+
 Editing a report changes what people and later sessions read. The runner uses
 the saved results to decide which phases still need to run.
 
-A round without a stored audit result opens a new round. This includes rounds
-that stopped in their audit and rounds kept before structured results. This is
+A round with no stored audit result opens a new round. This includes single-report rounds
+that stopped in their audit, multi-auditor file rounds where no auditor finished and rounds kept
+before structured results. This is
 also how a premise stop is answered: record the decision in the plan or in `BOUNDARIES.md`, then
 run the printed command, and the new audit reads the changed text.
 

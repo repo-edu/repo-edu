@@ -723,15 +723,56 @@ test("round paths, commit stamps and seed lookup support multi-auditor phase fil
   const soleAuditor2 = commitStamps(entries, ran, config, fileLabel, "audit 2")
   assert.equal(soleAuditor2?.auditor, "gbh")
 
-  // Seed lookup reads the chosen auditor's indexed audit report for a merged seed.
+  // Seed lookup prefers an undropped seed source on a mixed-plan merge even
+  // though `chosen` must name the no-plan finding, and strips old plan/seed blocks.
   const root = await mkdtemp(join(tmpdir(), "audit-round-merge-seed-"))
   t.after(() => rm(root, { recursive: true, force: true }))
   const evidenceRoot = join(root, "plan-evidence")
   const folder = fileAuditFolder(evidenceRoot, source)
   await mkdir(folder, { recursive: true })
   await writeFile(
+    join(folder, `${nameStart}-2-audit-1.abh.md`),
+    [
+      "# File audit workflow",
+      "",
+      "## Findings",
+      "",
+      "### 1. B: Split roster owner",
+      "",
+      "[area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low]",
+      "",
+      "Needs a plan: no. Local guard stays in roster.ts.",
+      "",
+      "Trigger from auditor 1.",
+      "",
+      "#### Correction",
+      "",
+      "Patch line 42 locally.",
+      "",
+    ].join("\n"),
+  )
+  await writeFile(
     join(folder, `${nameStart}-2-audit-2.gbh.md`),
-    "# File audit workflow\n\n## Findings\n\n### 1. B: Split roster owner\n\nEvidence from auditor 2.\n",
+    [
+      "# File audit workflow",
+      "",
+      "## Findings",
+      "",
+      "### 1. B: Split roster owner",
+      "",
+      "[area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:rare] [harm:high]",
+      "",
+      "Needs a plan: yes. State ownership crosses modules.",
+      "",
+      "Evidence from auditor 2.",
+      "",
+      "#### Seed",
+      "",
+      "- Name: `roster-owner`",
+      "- Scope: old auditor scope",
+      `- Files: \`${source}\``,
+      "",
+    ].join("\n"),
   )
   await writeFileAuditRecord(evidenceRoot, source, {
     result: "findings",
@@ -753,19 +794,19 @@ test("round paths, commit stamps and seed lookup support multi-auditor phase fil
         assistant: "claude",
         model: "claude-opus-5",
         effort: "high",
-        reported: 0,
+        reported: 1,
         keptFix: { A: 0, B: 0, C: 0, D: 0 },
-        keptSeed: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
         dropped: { A: 0, B: 0, C: 0, D: 0 },
         comparison: {
           alone: 0,
-          shared: 0,
-          missed: 1,
+          shared: 1,
+          missed: 0,
           planDisagreements: {
             planTakenSeed: 0,
             planTakenFix: 0,
             noPlanTakenFix: 0,
-            noPlanTakenSeed: 0,
+            noPlanTakenSeed: 1,
           },
         },
         milliseconds: 60_000,
@@ -779,11 +820,11 @@ test("round paths, commit stamps and seed lookup support multi-auditor phase fil
         keptSeed: { A: 0, B: 1, C: 0, D: 0 },
         dropped: { A: 0, B: 0, C: 0, D: 0 },
         comparison: {
-          alone: 1,
-          shared: 0,
+          alone: 0,
+          shared: 1,
           missed: 0,
           planDisagreements: {
-            planTakenSeed: 0,
+            planTakenSeed: 1,
             planTakenFix: 0,
             noPlanTakenFix: 0,
             noPlanTakenSeed: 0,
@@ -876,7 +917,7 @@ test("round paths, commit stamps and seed lookup support multi-auditor phase fil
             { auditor: 1, finding: 1 },
             { auditor: 2, finding: 1 },
           ],
-          chosen: { auditor: 2, finding: 1 },
+          chosen: { auditor: 1, finding: 1 },
           reason: "Same cause.",
         },
       ],
@@ -906,7 +947,495 @@ test("round paths, commit stamps and seed lookup support multi-auditor phase fil
     },
   ])
   const lookedUp = await lookupSeedForTry(evidenceRoot, "roster-owner")
+  assert.match(lookedUp.brief, /^Name: roster-owner\n/)
+  assert.match(lookedUp.brief, /Scope: who owns roster state/)
   assert.match(lookedUp.brief, /Evidence from auditor 2\./)
+  assert.doesNotMatch(lookedUp.brief, /Patch line 42 locally/)
+  assert.doesNotMatch(lookedUp.brief, /Needs a plan:/)
+  assert.doesNotMatch(lookedUp.brief, /\[complexity:/)
+  assert.doesNotMatch(lookedUp.brief, /#### Correction/)
+  assert.doesNotMatch(lookedUp.brief, /#### Seed/)
+  assert.doesNotMatch(lookedUp.brief, /old auditor scope/)
+})
+
+test("lookupSeedForTry omits rejected plan answers, complexity and corrections across mixed-merge, promoted-merge and promoted-single seeds", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "audit-round-seed-brief-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const evidenceRoot = join(root, "plan-evidence")
+  const roundSettings = {
+    vetters: [
+      {
+        assistant: "claude" as const,
+        model: "claude-opus-5",
+        effort: "high" as const,
+      },
+    ],
+    fix: {
+      assistant: "codex" as const,
+      model: "gpt-5.6-sol",
+      effort: "high" as const,
+    },
+  }
+  const baseAuditor = {
+    assistant: "claude" as const,
+    model: "claude-opus-5",
+    effort: "high" as const,
+    chosenBy: "settings" as const,
+  }
+  const emptyCounts = { A: 0, B: 0, C: 0, D: 0 }
+
+  // 1. Mixed-plan merge with a dropped seed source (auditor 2) and an undropped
+  //    seed source (auditor 3) selects auditor 3 over both auditor 2 and no-plan chosen auditor 1.
+  const folder = fileAuditFolder(evidenceRoot, source)
+  await mkdir(folder, { recursive: true })
+  const nameStart = `${fileLabel}-01`
+  await writeFile(
+    join(folder, `${nameStart}-2-audit-1.abh.md`),
+    [
+      "# File audit workflow",
+      "",
+      "## Findings",
+      "",
+      "### 1. B: Split roster owner",
+      "",
+      "[area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low]",
+      "",
+      "Needs a plan: no. Single file check.",
+      "",
+      "1. Call save while load runs.",
+      "2. Stale roster overwrites disk.",
+      "",
+      "#### Correction",
+      "",
+      "Add a local flag.",
+      "",
+      "### 2. B: Duplicate save queue",
+      "",
+      "[area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low]",
+      "",
+      "Needs a plan: no. Only queue.ts changes.",
+      "",
+      "1. Queue two saves back to back.",
+      "2. Second save drops the first update.",
+      "",
+      "```md",
+      "#### Correction",
+      "Quoted inside a fence must stay in evidence.",
+      "```",
+      "",
+      "#### Correction",
+      "",
+      "Merge the two queue items in place.",
+      "",
+      "#### Burden account",
+      "",
+      "Adds one local check.",
+      "",
+    ].join("\n"),
+  )
+  await writeFile(
+    join(folder, `${nameStart}-2-audit-2.gbh.md`),
+    [
+      "# File audit workflow",
+      "",
+      "## Findings",
+      "",
+      "### 1. B: Split roster owner",
+      "",
+      "[area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:rare] [harm:high]",
+      "",
+      "Needs a plan: yes. Dropped seed reasoning.",
+      "",
+      "Dropped auditor 2 evidence.",
+      "",
+      "#### Seed",
+      "",
+      "- Name: `roster-owner`",
+      "- Scope: dropped scope",
+      `- Files: \`${source}\``,
+      "",
+      "### 2. B: Duplicate save queue",
+      "",
+      "[area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low]",
+      "",
+      "Needs a plan: no. Local patch.",
+      "",
+      "Auditor 2 queue evidence.",
+      "",
+      "#### Correction",
+      "",
+      "Patch from auditor 2.",
+      "",
+    ].join("\n"),
+  )
+  await writeFile(
+    join(folder, `${nameStart}-2-audit-3.oth.md`),
+    [
+      "# File audit workflow",
+      "",
+      "## Findings",
+      "",
+      "### 1. B: Split roster owner",
+      "",
+      "[area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:rare] [harm:high]",
+      "",
+      "Needs a plan: yes. Ownership crosses domain and application.",
+      "",
+      "1. Load roster while edit saves.",
+      "2. Auditor 3 concrete wrong outcome.",
+      "",
+      "#### Seed",
+      "",
+      "- Name: `roster-owner`",
+      "- Scope: auditor 3 draft scope",
+      `- Files: \`${source}\``,
+      "",
+    ].join("\n"),
+  )
+  await writeFileAuditRecord(evidenceRoot, source, {
+    result: "findings",
+    head: baseHead,
+    lines: 80,
+    fixedFindings: 0,
+    commits: [],
+    seeds: [
+      {
+        name: "roster-owner",
+        scope: "final stored roster ownership scope",
+        files: [source, peerSource],
+        tier: "A",
+        rarity: "ordinary",
+      },
+      {
+        name: "save-queue-owner",
+        scope: "final stored save queue scope",
+        files: [source],
+        tier: "B",
+        rarity: "ordinary",
+      },
+    ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 2,
+        keptFix: emptyCounts,
+        keptSeed: { A: 1, B: 1, C: 0, D: 0 },
+        dropped: emptyCounts,
+        milliseconds: 60_000,
+      },
+    ],
+  })
+  writeFileAuditRoundEntries(join(folder, `${fileLabel}-rounds.json`), [
+    {
+      target: fileLabel,
+      round: 1,
+      tag: "abh",
+      started: "2026-12-09T10:00:00.000Z",
+      status: "finished",
+      settings: roundSettings,
+      auditor: baseAuditor,
+      phases: [],
+      reports: { audit: true, vets: ["abh"], rebut: false, rule: false },
+      commits: [],
+      findings: [
+        makeNoPlanFinding(1, "Split roster owner"),
+        makeNoPlanFinding(2, "Duplicate save queue"),
+      ],
+      judge: null,
+      source,
+      judgedRepos: ["repo-edu"],
+      auditorIndex: 1,
+    },
+    {
+      target: fileLabel,
+      round: 1,
+      tag: "gbh",
+      started: "2026-12-09T10:00:00.000Z",
+      status: "finished",
+      settings: roundSettings,
+      auditor: {
+        assistant: "gemini",
+        model: "gemini-4-neon",
+        effort: "high",
+        chosenBy: "settings",
+      },
+      phases: [],
+      reports: { audit: true, vets: ["abh"], rebut: true, rule: false },
+      commits: [],
+      findings: [
+        makeSeedFinding(1, "roster-owner", "Split roster owner", "B", [
+          { vet: "abh", verdict: "drop", answer: "agree" },
+        ]),
+        makeNoPlanFinding(2, "Duplicate save queue"),
+      ],
+      judge: null,
+      source,
+      judgedRepos: ["repo-edu"],
+      auditorIndex: 2,
+    },
+    {
+      target: fileLabel,
+      round: 1,
+      tag: "oth",
+      started: "2026-12-09T10:00:00.000Z",
+      status: "finished",
+      settings: roundSettings,
+      auditor: {
+        assistant: "codex",
+        model: "gpt-5.6-sol",
+        effort: "high",
+        chosenBy: "settings",
+      },
+      phases: [],
+      reports: { audit: true, vets: ["abh"], rebut: false, rule: false },
+      commits: [],
+      findings: [makeSeedFinding(1, "roster-owner", "Split roster owner")],
+      judge: null,
+      source,
+      judgedRepos: ["repo-edu"],
+      auditorIndex: 3,
+    },
+    {
+      entryKind: "merge",
+      target: fileLabel,
+      round: 1,
+      tag: "abx",
+      started: "2026-12-09T10:00:00.000Z",
+      status: "finished",
+      source,
+      judgedRepos: ["repo-edu"],
+      settings: {
+        merger: {
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "xhigh",
+        },
+        fix: roundSettings.fix,
+      },
+      merger: { assistant: "claude", model: "claude-opus-5", effort: "xhigh" },
+      phases: [],
+      reports: { merge: true },
+      groups: [
+        {
+          number: 1,
+          sources: [
+            { auditor: 1, finding: 1 },
+            { auditor: 2, finding: 1 },
+            { auditor: 3, finding: 1 },
+          ],
+          chosen: { auditor: 1, finding: 1 },
+          reason: "Same cause.",
+        },
+        {
+          number: 2,
+          sources: [
+            { auditor: 1, finding: 2 },
+            { auditor: 2, finding: 2 },
+          ],
+          chosen: { auditor: 1, finding: 2 },
+          reason: "Same cause.",
+        },
+      ],
+      findings: [
+        {
+          number: 1,
+          title: "Split roster owner",
+          tier: "B",
+          reach: "end-user",
+          rarity: "ordinary",
+          seed: {
+            name: "roster-owner",
+            scope: "final stored roster ownership scope",
+            files: [source, peerSource],
+          },
+          growthPattern: "none",
+          location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+          reviews: [],
+          outcome: "seed",
+          finalTier: "A",
+          finalReach: null,
+          finalRarity: null,
+        },
+        {
+          number: 2,
+          title: "Duplicate save queue",
+          tier: "B",
+          reach: "end-user",
+          rarity: "ordinary",
+          seed: {
+            name: "save-queue-owner",
+            scope: "final stored save queue scope",
+            files: [source],
+          },
+          growthPattern: "none",
+          location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+          reviews: [],
+          outcome: "seed",
+          finalTier: "B",
+          finalReach: null,
+          finalRarity: null,
+        },
+      ],
+      commits: [],
+      judge: null,
+    },
+  ])
+
+  const mixedSeed = await lookupSeedForTry(evidenceRoot, "roster-owner")
+  assert.match(mixedSeed.brief, /Tier: A/)
+  assert.match(mixedSeed.brief, /Scope: final stored roster ownership scope/)
+  assert.match(mixedSeed.brief, /Auditor 3 concrete wrong outcome\./)
+  assert.doesNotMatch(mixedSeed.brief, /Dropped auditor 2 evidence/)
+  assert.doesNotMatch(mixedSeed.brief, /Add a local flag/)
+  assert.doesNotMatch(mixedSeed.brief, /Needs a plan:/)
+  assert.doesNotMatch(mixedSeed.brief, /\[complexity:/)
+  assert.doesNotMatch(mixedSeed.brief, /#### Seed/)
+  assert.doesNotMatch(mixedSeed.brief, /auditor 3 draft scope/)
+
+  // 2. All-no-plan merged entry turned into a seed by a fix ruling uses chosen's
+  //    fault evidence (preserving fenced examples) while omitting plan answer,
+  //    complexity and the trailing correction + burden account.
+  const promotedMergeSeed = await lookupSeedForTry(
+    evidenceRoot,
+    "save-queue-owner",
+  )
+  assert.match(promotedMergeSeed.brief, /Scope: final stored save queue scope/)
+  assert.match(promotedMergeSeed.brief, /1\. Queue two saves back to back\./)
+  assert.match(
+    promotedMergeSeed.brief,
+    /2\. Second save drops the first update\./,
+  )
+  assert.match(
+    promotedMergeSeed.brief,
+    /Quoted inside a fence must stay in evidence\./,
+  )
+  assert.doesNotMatch(promotedMergeSeed.brief, /Needs a plan:/)
+  assert.doesNotMatch(promotedMergeSeed.brief, /\[complexity:/)
+  assert.doesNotMatch(
+    promotedMergeSeed.brief,
+    /Merge the two queue items in place/,
+  )
+  assert.doesNotMatch(promotedMergeSeed.brief, /#### Burden account/)
+
+  // 3. Single-report no-plan finding turned into a seed by a fix ruling
+  //    (settled entry carries `seed`, while the original audit report carries
+  //    `[complexity:medium]`, `Needs a plan: no.` and `#### Correction`).
+  const peerLabel = fileAuditLabel(peerSource)
+  const peerFolder = fileAuditFolder(evidenceRoot, peerSource)
+  await mkdir(peerFolder, { recursive: true })
+  await writeFile(
+    join(peerFolder, `${peerLabel}-01-2-audit.abh.md`),
+    [
+      "# File audit workflow",
+      "",
+      "## Findings",
+      "",
+      "### 1. B: Stale workflow cache",
+      "",
+      "[area:pkg-application] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:medium]",
+      "",
+      "Needs a plan: no. Invalidate cache in one handler.",
+      "",
+      "1. Edit course settings.",
+      "2. Next workflow reads stale settings from cache.",
+      "",
+      "#### Correction",
+      "",
+      "Clear the map key after save.",
+      "",
+    ].join("\n"),
+  )
+  await writeFileAuditRecord(evidenceRoot, peerSource, {
+    result: "findings",
+    head: baseHead,
+    lines: 40,
+    fixedFindings: 0,
+    commits: [],
+    seeds: [
+      {
+        name: "workflow-cache-owner",
+        scope: "who invalidates cached workflow state",
+        files: [peerSource],
+        tier: "B",
+        rarity: "ordinary",
+      },
+    ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 1,
+        keptFix: emptyCounts,
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: emptyCounts,
+        milliseconds: 30_000,
+      },
+    ],
+  })
+  writeFileAuditRoundEntries(join(peerFolder, `${peerLabel}-rounds.json`), [
+    {
+      target: peerLabel,
+      round: 1,
+      tag: "abh",
+      started: "2026-12-09T10:00:00.000Z",
+      status: "finished",
+      settings: roundSettings,
+      auditor: baseAuditor,
+      phases: [],
+      reports: { audit: true, vets: ["abh"], rebut: false, rule: false },
+      commits: [],
+      findings: [
+        {
+          number: 1,
+          title: "Stale workflow cache",
+          tier: "B",
+          reach: "end-user",
+          rarity: "ordinary",
+          seed: {
+            name: "workflow-cache-owner",
+            scope: "who invalidates cached workflow state",
+            files: [peerSource],
+          },
+          growthPattern: "none",
+          location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+          reviews: [{ vet: "abh", verdict: "accept", answer: null }],
+          outcome: "seed",
+          finalTier: "B",
+          finalReach: null,
+          finalRarity: null,
+        },
+      ],
+      judge: null,
+      source: peerSource,
+      judgedRepos: ["repo-edu"],
+    },
+  ])
+
+  const promotedSingleSeed = await lookupSeedForTry(
+    evidenceRoot,
+    "workflow-cache-owner",
+  )
+  assert.match(
+    promotedSingleSeed.brief,
+    /Scope: who invalidates cached workflow state/,
+  )
+  assert.match(promotedSingleSeed.brief, /### 1\. B: Stale workflow cache/)
+  assert.match(
+    promotedSingleSeed.brief,
+    /\[area:pkg-application\] \[growth-pattern:none\] \[reach:end-user\] \[rarity:ordinary\]/,
+  )
+  assert.match(promotedSingleSeed.brief, /1\. Edit course settings\./)
+  assert.match(
+    promotedSingleSeed.brief,
+    /2\. Next workflow reads stale settings from cache\./,
+  )
+  assert.doesNotMatch(promotedSingleSeed.brief, /Needs a plan:/)
+  assert.doesNotMatch(promotedSingleSeed.brief, /\[complexity:/)
+  assert.doesNotMatch(promotedSingleSeed.brief, /#### Correction/)
+  assert.doesNotMatch(promotedSingleSeed.brief, /Clear the map key after save/)
 })
 
 type ControlledMultiScenario = {

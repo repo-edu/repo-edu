@@ -43,7 +43,7 @@ The file presents `defaultAuditor` and `defaults` first, then the plan's stages 
 `planningAudit`, `coders`, `implementationAudit` and `close`. Each audit level lists
 `auditors`, `vetters`, `ruler`, the planning-only `fixer` and `watch`. The `split` settings
 select designers and a picker and set the due-file thresholds, `fileAudit` selects the
-file-audit auditors and vetters, and `seedTry` selects the seed-try auditors, vetters and
+file-audit auditors, vetters and merger, and `seedTry` selects the seed-try auditors, vetters and
 coders. `maximumAutomaticRounds` and `strengthModels` come last. Field order does not affect
 loading.
 

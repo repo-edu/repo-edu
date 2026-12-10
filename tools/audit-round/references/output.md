@@ -71,7 +71,7 @@ Each row names what set its model and effort:
 ## Recorder slots
 
 The output holds its round mark. `start` returns a recorder for one assistant invocation. The phase
-name identifies its slot. In three concurrent cases the slot name also identifies the session.
+name identifies its slot. In four concurrent cases the slot name also identifies the session.
 
 - `vet <tag>` uses the vetter's tag from its vet report's filename.
 - `audit <n>`, `vet <n> <tag>` and `rebut <n>` use the auditor's 1-based position in

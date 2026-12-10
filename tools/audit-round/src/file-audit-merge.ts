@@ -285,13 +285,13 @@ export function fileAuditMergeReport(
   return { text, merge: { groups, findings } }
 }
 
-type FindingDisposition = "kept" | "dropped" | "open"
+export type FindingDisposition = "kept" | "dropped" | "open"
 
 /**
  * How one report finding's review (and any stored user winner) settled it:
  * kept, dropped or still open for the user.
  */
-function reviewDisposition(finding: RoundFinding): FindingDisposition {
+export function reviewDisposition(finding: RoundFinding): FindingDisposition {
   if (finding.reviews.length === 0) return "kept"
   if (finding.ruling !== undefined) {
     const { winner } = finding.ruling
