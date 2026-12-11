@@ -334,7 +334,7 @@ export const seedTrySeriesSchema = z
 export type SeedTrySeries = z.infer<typeof seedTrySeriesSchema>
 
 export const seedTryChainSchema = z.strictObject({
-  /** One-based position in `seedTry.coders`, keeping duplicate coders distinct. */
+  /** One-based position in `fileAudit.seedTry.coders`, keeping duplicate coders distinct. */
   index: z.number().int().positive(),
   coder: coderSchema,
   release: z.string().min(1),

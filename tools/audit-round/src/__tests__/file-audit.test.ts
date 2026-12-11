@@ -36,6 +36,7 @@ const baseHead = "a".repeat(40)
 function fileAuditSettings(maximumAutomaticRounds = 10): RoundSettings {
   const config = structuredClone(testSettings)
   config.fileAudit = {
+    ...config.fileAudit,
     auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
     vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
     merger: { assistant: "claude", model: "opus", effort: "high" },

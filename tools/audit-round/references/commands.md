@@ -42,10 +42,10 @@ validation error and remains available for correction.
 The file presents `defaultAuditor` and `defaults` first, then the plan's stages in order:
 `planningAudit`, `coders`, `implementationAudit` and `close`. Each audit level lists
 `auditors`, `vetters`, `ruler`, the planning-only `fixer` and `watch`. The `split` settings
-select designers and a picker and set the due-file thresholds, `fileAudit` selects the
-file-audit auditors, vetters and merger, and `seedTry` selects the seed-try auditors, vetters and
-coders. `implementationSelfVetExclusions`, `maximumAutomaticRounds` and `strengthModels` come last.
-Field order does not affect loading.
+select designers and a picker and set the due-file thresholds, and `fileAudit` selects the
+file-audit auditors, vetters and merger plus its nested `seedTry` block for seed-try coders,
+auditors and vetters. `implementationSelfVetExclusions`, `maximumAutomaticRounds` and
+`strengthModels` come last. Field order does not affect loading.
 
 **Defaults and overrides.** `defaults` gives an explicit model and effort for Claude, Codex and
 Gemini. The tracked Gemini default is `gemini-4-neon` at `xhigh`.
@@ -65,8 +65,8 @@ independently and selects the audit and rebuttal together. Other phases keep the
 
 **Audit levels.** Planning targets and plan-only commit targets use `planningAudit`. Implementation
 targets and ordinary commit targets with a Repo Edu group use `implementationAudit`. File targets
-use `fileAudit`. A seed-try chain uses `seedTry.auditors` and `seedTry.vetters` with
-`implementationAudit.ruler`.
+use `fileAudit`. A seed-try chain uses `fileAudit.seedTry.auditors` and
+`fileAudit.seedTry.vetters` with `implementationAudit.ruler`.
 
 - `auditors` is a non-empty ordered list of assistant, model and effort selections. The target's
   list supplies every auditor in an automatic series. Different models of one vendor count
@@ -87,20 +87,20 @@ use `fileAudit`. A seed-try chain uses `seedTry.auditors` and `seedTry.vetters` 
 - `planningAudit.fixer` fixes every planning round, including one after ready or chained for a
   plan-bound deferral, and every plan-only commit audit. Planning fixes edit the plan and
   contribute no coder evidence.
-- `fileAudit` is a required block holding non-empty `auditors` and `vetters` lists plus a required
-  `merger` selection in the same shape. Tracked defaults use Claude's and Gemini's default
-  selections in `auditors` and Claude's default selection in `vetters` and `merger`. Duplicate
-  vetter tags within `fileAudit.vetters` are refused; repeated entries in `fileAudit.auditors` are
-  allowed (each position keeps its own report files and round entry). `fileAudit` names no `ruler`
-  (every file-audit finding enters at tier A or B) and no `watch`; file-round fixes use the first
-  entry of top-level `coders`.
-- `seedTry` is a required block directly after `fileAudit` holding non-empty `auditors`, `vetters`
-  and `coders` lists in the same selection shape. Tracked defaults use Claude's default selection
-  in `auditors` and `vetters` and Gemini's and Claude's default selections in `coders`. Duplicate
-  vetter tags within `seedTry.vetters` are refused; repeated entries in `seedTry.coders` are
-  allowed (each entry runs its own chain in a try). A seed-try chain borrows
-  `implementationAudit.ruler` for C or D contests and runs no `watch`; the report session runs on
-  `seedTry.auditors[0]`.
+- `fileAudit` is a required block holding non-empty `auditors` and `vetters` lists, a required
+  `merger` selection and a required nested `seedTry` block in that order. Tracked defaults use
+  Claude's and Gemini's default selections in `auditors` and Claude's default selection in
+  `vetters` and `merger`. Duplicate vetter tags within `fileAudit.vetters` are refused; repeated
+  entries in `fileAudit.auditors` are allowed (each position keeps its own report files and round
+  entry). `fileAudit` names no `ruler` (every file-audit finding enters at tier A or B) and no
+  `watch`; file-round fixes use the first entry of top-level `coders`.
+- `fileAudit.seedTry` is a required block directly after `fileAudit.merger` holding non-empty
+  `coders`, `auditors` and `vetters` lists in execution order in the same selection shape. Tracked
+  defaults use Gemini's and Claude's default selections in `coders` and Claude's default selection
+  in `auditors` and `vetters`. Duplicate vetter tags within `fileAudit.seedTry.vetters` are
+  refused; repeated entries in `fileAudit.seedTry.coders` are allowed (each entry runs its own
+  chain in a try). A seed-try chain borrows `implementationAudit.ruler` for C or D contests and
+  runs no `watch`; the report session runs on `fileAudit.seedTry.auditors[0]`.
 
 **Coders.** `coders` is a non-empty ordered list of assistant, model and effort selections. It
 sits outside the audit levels because the assigned coder implements every step and fixes the
@@ -110,8 +110,8 @@ coder has left the list. A one-entry list always selects its sole coder.
 
 The target determines the fixer even if an implementation fix corrects stale plan text. An
 implementation target uses its ready assignment, or the first coder if unassigned. A seed-try
-chain fixes on its own coder from `seedTry.coders`. Any other commit target with a Repo Edu
-group or a file target takes the first coder of `coders` because it can change code and has no
+chain fixes on its own coder from `fileAudit.seedTry.coders`. Any other commit target with a Repo
+Edu group or a file target takes the first coder of `coders` because it can change code and has no
 ready assignment. The implementation audit level has no fixer field.
 
 **Other settings.**
@@ -130,12 +130,12 @@ ready assignment. The implementation audit level has no fixer field.
   a recorded file must grow before becoming due again (`lines >= recorded + growthBound`). Neither
   key carries an omitted-field default: a settings file missing either key fails validation.
 - `implementationSelfVetExclusions` is a required list of assistant names (`claude`, `codex` or
-  `gemini`; tracked default `[]`) placed directly after `seedTry` and before
+  `gemini`; tracked default `[]`) placed directly after `fileAudit` and before
   `maximumAutomaticRounds`. When an excluded assistant audits any implementation workflow
-  (`implementationAudit`, `fileAudit` or `seedTry`), the runner removes every vetter of that
-  assistant from that report's panel, whatever its model or effort; `planningAudit` is unchanged.
-  If filtering leaves zero vetters for a round or file-round slot, the runner refuses the round
-  before claiming it or starting any session.
+  (`implementationAudit`, `fileAudit` or `fileAudit.seedTry`), the runner removes every vetter of
+  that assistant from that report's panel, whatever its model or effort; `planningAudit` is
+  unchanged. If filtering leaves zero vetters for a round or file-round slot, the runner refuses
+  the round before claiming it or starting any session.
 - `maximumAutomaticRounds` caps an active plan or commit target's automatic series, counting
   the first round. File targets run one round and no automatic series.
 
@@ -548,24 +548,25 @@ the file it took and keeps its numbers and `--model`.
 3. `file-audit build <seed>` starts or continues a try of the stored seed named `<seed>`. The
    runner looks up the seed in `plan-evidence/file-audits/records.json`, captures Repo Edu's `HEAD`
    as the start commit, creates one detached installed worktree copy beside `repo-edu`
-   (`repo-edu-try-<seed>-<n>`) per entry in `seedTry.coders`, runs all builds side by side under
-   `.agents/skills/implement/references/seed-build.md` (each landing one off-plan `O1` commit in
-   its copy) and runs one automatic commit-series chain per build in its copy side by side using
-   `seedTry.auditors`, `seedTry.vetters`, `implementationAudit.ruler` and that chain's coder as
-   fixer. When every chain finishes, the runner starts one fresh read-only report session on
-   `seedTry.auditors[0]` under `tools/audit-round/references/seed-try-report.md`, writes
-   `report.md` beside `try.json` in `plan-evidence/file-audits/tries/<seed>/`, prints the Markdown
-   report and lands nothing in the main checkout. Rerunning continues only unfinished builds,
-   chains or the report session; running on a finished or kept try removes old copies, clears the
-   try folder and starts a fresh try from current `HEAD`.
+   (`repo-edu-try-<seed>-<n>`) per entry in `fileAudit.seedTry.coders`, runs all builds side by
+   side under `.agents/skills/implement/references/seed-build.md` (each landing one off-plan `O1`
+   commit in its copy) and runs one automatic commit-series chain per build in its copy side by
+   side using `fileAudit.seedTry.auditors`, `fileAudit.seedTry.vetters`,
+   `implementationAudit.ruler` and that chain's coder as fixer. When every chain finishes, the
+   runner starts one fresh read-only report session on `fileAudit.seedTry.auditors[0]` under
+   `tools/audit-round/references/seed-try-report.md`, writes `report.md` beside `try.json` in
+   `plan-evidence/file-audits/tries/<seed>/`, prints the Markdown report and lands nothing in the
+   main checkout. Rerunning continues only unfinished builds, chains or the report session;
+   running on a finished or kept try removes old copies, clears the try folder and starts a fresh
+   try from current `HEAD`.
 4. `file-audit keep <seed> <coder>` lands the chosen chain's build and fix commits on Repo Edu's
    `HEAD` in order via `git cherry-pick`, keeping their exact messages. `<coder>` selects one
    finished chain of the try by assistant name, capability tag (full or partial), configured model,
    resolved release, full coder label or 1-based build number (use the build number when
-   `seedTry.coders` lists a coder twice). When Git refuses any commit (conflict or dirty file),
-   nothing lands, local staged and unstaged changes stay intact, Git's message prints and the
-   copies and `try.json` remain unchanged. When the commits land, the runner stores the new main
-   checkout commit SHAs in `try.json`, moves any remaining handoffs of the try's chains from
+   `fileAudit.seedTry.coders` lists a coder twice). When Git refuses any commit (conflict or dirty
+   file), nothing lands, local staged and unstaged changes stay intact, Git's message prints and
+   the copies and `try.json` remain unchanged. When the commits land, the runner stores the new
+   main checkout commit SHAs in `try.json`, moves any remaining handoffs of the try's chains from
    `active/` into the try's folder and removes every worktree copy of the try. Starts no
    assistant, runs no checks and reads no settings.
 5. `file-audit print next [n] [--area <area>]` prints up to `n` due source files (default 1) in

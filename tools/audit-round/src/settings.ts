@@ -121,8 +121,8 @@ export const settingsSchema = z
     }),
     /**
      * A file audit runs on standing Repo Edu files with its own auditor list,
-     * vetter panel and merger, no ruler (every audit finding is tier A or B)
-     * and no watch.
+     * vetter panel, merger and nested `seedTry` block, no ruler (every audit
+     * finding is tier A or B) and no watch.
      */
     fileAudit: z.strictObject({
       /** The ordered auditor list for file audits; repeated entries are allowed. */
@@ -131,25 +131,25 @@ export const settingsSchema = z
       vetters: z.array(assignedSelection).min(1),
       /** The fresh session that merges two or more non-empty reports into one list. */
       merger: assignedSelection,
-    }),
-    /**
-     * A seed try builds and audits a stored file-audit seed side by side with
-     * its own auditor, vetter and coder lists, borrowing
-     * `implementationAudit.ruler` for C or D contests and running no watch.
-     */
-    seedTry: z.strictObject({
-      /** The ordered auditor list for seed-try chains; its first entry runs the report session. */
-      auditors: z.array(assignedSelection).min(1),
-      /** The panel that vets every seed-try audit report, run in parallel. */
-      vetters: z.array(assignedSelection).min(1),
-      /** The coders that build each seed try side by side; repeated entries are allowed. */
-      coders: z.array(assignedSelection).min(1),
+      /**
+       * A seed try builds and audits a stored file-audit seed side by side with
+       * its own coder, auditor and vetter lists in execution order, borrowing
+       * `implementationAudit.ruler` for C or D contests and running no watch.
+       */
+      seedTry: z.strictObject({
+        /** The coders that build each seed try side by side; repeated entries are allowed. */
+        coders: z.array(assignedSelection).min(1),
+        /** The ordered auditor list for seed-try chains; its first entry runs the report session. */
+        auditors: z.array(assignedSelection).min(1),
+        /** The panel that vets every seed-try audit report, run in parallel. */
+        vetters: z.array(assignedSelection).min(1),
+      }),
     }),
     /**
      * Assistants excluded from vetting their own audits across all
      * implementation workflows (`implementationAudit`, `fileAudit` and
-     * `seedTry`), removing every model of that assistant while leaving
-     * `planningAudit` unchanged.
+     * `fileAudit.seedTry`), removing every model of that assistant while
+     * leaving `planningAudit` unchanged.
      */
     implementationSelfVetExclusions: z.array(assistant),
     maximumAutomaticRounds: z.number().int().positive(),
@@ -187,11 +187,11 @@ export const settingsSchema = z
         auditors: settings.fileAudit.auditors.map(resolve),
         vetters: settings.fileAudit.vetters.map(resolve),
         merger: resolve(settings.fileAudit.merger),
-      },
-      seedTry: {
-        auditors: settings.seedTry.auditors.map(resolve),
-        vetters: settings.seedTry.vetters.map(resolve),
-        coders: settings.seedTry.coders.map(resolve),
+        seedTry: {
+          coders: settings.fileAudit.seedTry.coders.map(resolve),
+          auditors: settings.fileAudit.seedTry.auditors.map(resolve),
+          vetters: settings.fileAudit.seedTry.vetters.map(resolve),
+        },
       },
     }
   })
@@ -202,22 +202,36 @@ export const settingsSchema = z
    * tier and effort; changing one effort lets both run.
    */
   .superRefine((settings, context) => {
-    const panels = [
-      ...Object.entries(auditLevels).map(
-        ([workClass, level]) => [workClass, level] as const,
-      ),
-      ["file audit", "fileAudit"] as const,
-      ["seed try", "seedTry"] as const,
+    const panels: readonly {
+      readonly label: string
+      readonly path: readonly string[]
+      readonly vetters: readonly Coder[]
+    }[] = [
+      ...Object.entries(auditLevels).map(([workClass, level]) => ({
+        label: workClass,
+        path: [level, "vetters"],
+        vetters: settings[level].vetters,
+      })),
+      {
+        label: "file audit",
+        path: ["fileAudit", "vetters"],
+        vetters: settings.fileAudit.vetters,
+      },
+      {
+        label: "seed try",
+        path: ["fileAudit", "seedTry", "vetters"],
+        vetters: settings.fileAudit.seedTry.vetters,
+      },
     ]
-    for (const [label, level] of panels) {
-      const tags = settings[level].vetters.map(({ assistant, model, effort }) =>
+    for (const { label, path, vetters } of panels) {
+      const tags = vetters.map(({ assistant, model, effort }) =>
         selectionTag(assistant, model, effort, settings),
       )
       const repeated = tags.find((tag, index) => tags.indexOf(tag) !== index)
       if (repeated !== undefined)
         context.addIssue({
           code: "custom",
-          path: [level, "vetters"],
+          path: [...path],
           message: `Two ${label} vetters share the tag ${repeated}, so one vet report would overwrite the other; give one of them another model tier or effort`,
         })
     }

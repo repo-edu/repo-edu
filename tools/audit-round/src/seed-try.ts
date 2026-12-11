@@ -373,7 +373,7 @@ export async function runSeedTry(
     seed = await dependencies.lookupSeed(context.evidenceRoot, seedName)
     startCommit = await dependencies.readHead(context.repoEduRoot)
     started = new Date(now()).toISOString()
-    chains = settings.seedTry.coders.map((coder, zeroIndex) => {
+    chains = settings.fileAudit.seedTry.coders.map((coder, zeroIndex) => {
       const index = zeroIndex + 1
       const identity = implementationIdentity(
         coder,

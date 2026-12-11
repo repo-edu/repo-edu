@@ -362,7 +362,7 @@ test("planning work fixes on the planning fixer and code work on a coder", () =>
   )
 })
 
-test("a seed-try commit target routes auditors, vetters and report session through seedTry, ruler through implementationAudit and fixer through its chain coder", () => {
+test("a seed-try commit target routes auditors, vetters and report session through fileAudit.seedTry, ruler through implementationAudit and fixer through its chain coder", () => {
   const config = structuredClone(settings)
   config.coders = [
     { assistant: "codex", model: "general-first-coder", effort: "high" },
@@ -389,10 +389,10 @@ test("a seed-try commit target routes auditors, vetters and report session throu
     model: "file-merger",
     effort: "high",
   }
-  config.seedTry.auditors = [
+  config.fileAudit.seedTry.auditors = [
     { assistant: "claude", model: "try-auditor", effort: "xhigh" },
   ]
-  config.seedTry.vetters = [
+  config.fileAudit.seedTry.vetters = [
     { assistant: "claude", model: "try-vetter", effort: "xhigh" },
   ]
   const chainCoder = {
@@ -424,8 +424,8 @@ test("a seed-try commit target routes auditors, vetters and report session throu
   assert.equal(targetAuditLevel(ordinaryCommit), "implementation")
   assert.equal(targetAuditLevel(tryCommit), "seed-try")
   assert.deepEqual(auditRoles("seed-try", config), {
-    auditors: config.seedTry.auditors,
-    vetters: config.seedTry.vetters,
+    auditors: config.fileAudit.seedTry.auditors,
+    vetters: config.fileAudit.seedTry.vetters,
     ruler: config.implementationAudit.ruler,
   })
   assert.deepEqual(auditRoles("file-audit", config), {
@@ -444,7 +444,10 @@ test("a seed-try commit target routes auditors, vetters and report session throu
     targetAuditors(ordinaryCommit, config),
     config.implementationAudit.auditors,
   )
-  assert.deepEqual(targetAuditors(tryCommit, config), config.seedTry.auditors)
+  assert.deepEqual(
+    targetAuditors(tryCommit, config),
+    config.fileAudit.seedTry.auditors,
+  )
   assert.deepEqual(seedTryReportPhase(config), {
     assistant: "claude",
     model: {
@@ -462,7 +465,7 @@ test("a seed-try commit target routes auditors, vetters and report session throu
     fixerSource: "audit-round seed-try coders",
   })
 
-  const seat = listedSeat(config.seedTry.auditors[0])
+  const seat = listedSeat(config.fileAudit.seedTry.auditors[0])
   const phases = roundPhases(
     seat.assistant,
     seat.override,
@@ -631,10 +634,10 @@ test("implementationSelfVetExclusions filters every model of an excluded assista
     fileAudit: {
       ...settings.fileAudit,
       vetters: sharedVetters,
-    },
-    seedTry: {
-      ...settings.seedTry,
-      vetters: sharedVetters,
+      seedTry: {
+        ...settings.fileAudit.seedTry,
+        vetters: sharedVetters,
+      },
     },
     implementationSelfVetExclusions: ["codex"],
   })
@@ -699,10 +702,10 @@ test("implementationSelfVetExclusions filters every model of an excluded assista
     fileAudit: {
       ...settings.fileAudit,
       vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
-    },
-    seedTry: {
-      ...settings.seedTry,
-      vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+      seedTry: {
+        ...settings.fileAudit.seedTry,
+        vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+      },
     },
     implementationSelfVetExclusions: ["codex"],
   })

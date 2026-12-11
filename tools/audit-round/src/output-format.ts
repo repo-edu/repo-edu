@@ -76,7 +76,8 @@ export type RunEntry = {
 /**
  * A slot key starts with the phase name. Vet slots add the vetter's tag,
  * design slots add the designer's 1-based position in this call and
- * seed-try build slots add the coder's 1-based position in `seedTry.coders`.
+ * seed-try build slots add the coder's 1-based position in
+ * `fileAudit.seedTry.coders`.
  */
 export function slotKey(phase: Phase, tag?: string): string {
   return tag === undefined ? phase : `${phase} ${tag}`

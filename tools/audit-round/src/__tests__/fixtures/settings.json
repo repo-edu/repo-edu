@@ -135,35 +135,35 @@
       "assistant": "claude",
       "model": "default",
       "effort": "default"
+    },
+    "seedTry": {
+      "coders": [
+        {
+          "assistant": "gemini",
+          "model": "default",
+          "effort": "default"
+        },
+        {
+          "assistant": "claude",
+          "model": "default",
+          "effort": "default"
+        }
+      ],
+      "auditors": [
+        {
+          "assistant": "claude",
+          "model": "default",
+          "effort": "default"
+        }
+      ],
+      "vetters": [
+        {
+          "assistant": "claude",
+          "model": "default",
+          "effort": "default"
+        }
+      ]
     }
-  },
-  "seedTry": {
-    "auditors": [
-      {
-        "assistant": "claude",
-        "model": "default",
-        "effort": "default"
-      }
-    ],
-    "vetters": [
-      {
-        "assistant": "claude",
-        "model": "default",
-        "effort": "default"
-      }
-    ],
-    "coders": [
-      {
-        "assistant": "gemini",
-        "model": "default",
-        "effort": "default"
-      },
-      {
-        "assistant": "claude",
-        "model": "default",
-        "effort": "default"
-      }
-    ]
   },
   "implementationSelfVetExclusions": [],
   "maximumAutomaticRounds": 10,

@@ -619,9 +619,9 @@ direct-fix commit and its audit command, and the run time.`,
     name: "build",
     operands: "<seed>",
     text: `Start or continue a try of one stored seed: make one installed copy of
-Repo Edu per coder in seedTry.coders from HEAD, run all builds and
-commit-series chains side by side, then run one report session and print
-the report. Land nothing in the main checkout.`,
+Repo Edu per coder in fileAudit.seedTry.coders from HEAD, run all builds
+and commit-series chains side by side, then run one report session and
+print the report. Land nothing in the main checkout.`,
   },
   {
     name: "keep",
@@ -715,8 +715,8 @@ Records and saved files:
   Each fix commit in Repo Edu opens with <file-label>/file-audit and prints
   a direct-fix notice with the round-commits command that audits it. Sound
   and seed-only rounds land no commit. File-audit auditors, vetters and
-  merger come from fileAudit, and seed-try auditors, vetters and coders
-  come from seedTry in tools/audit-round/settings.json.
+  merger come from fileAudit, and seed-try coders, auditors and vetters
+  come from fileAudit.seedTry in tools/audit-round/settings.json.
 
   Each seed try keeps its record (try.json), report (report.md), build
   logs and each chain's commit-series files in

@@ -12,7 +12,7 @@ opening a plan.
 | `pnpm audit-round file-audit run <source>` | Run one file audit on the named source file, also when it has a record. The new record replaces the old one. |
 | `pnpm audit-round file-audit run next [n]` | Run one file audit on up to `n` unread due source files one after another (default 1), walking primary areas in turn. |
 | `pnpm audit-round file-audit run next [n] --area <area>` | Run one file audit on up to `n` unread due source files of one primary area or cover area. |
-| `pnpm audit-round file-audit build <seed>` | Start or continue a try on the named seed: one build and commit-series chain per coder in `seedTry.coders`, side by side in separate copies of Repo Edu, followed by one try report. Lands nothing in the main checkout. |
+| `pnpm audit-round file-audit build <seed>` | Start or continue a try on the named seed: one build and commit-series chain per coder in `fileAudit.seedTry.coders`, side by side in separate copies of Repo Edu, followed by one try report. Lands nothing in the main checkout. |
 | `pnpm audit-round file-audit keep <seed> <coder>` | Apply the chosen coder's build and fix commits to Repo Edu's `HEAD` in order, keeping their messages, record the kept commits and remove the try's copies. Starts no session and runs no checks. |
 | `pnpm audit-round file-audit print next [n] [--area <area>]` | List the files `run next` would take, with their primary area, role and line count. Starts no session and writes nothing. |
 | `pnpm audit-round file-audit print` | List every stored seed with its state, counts per primary area, open and fixed seed totals, one table per auditor with a two-auditor missed-faults estimate, each try's report and one comparison table per coder over all tries. Starts no session and writes nothing. |
@@ -28,12 +28,12 @@ source belongs to a package under `apps/`, `packages/` or `tools/` and must be c
 Each file runs as one round using the `fileAudit` settings block in
 `tools/audit-round/settings.json` (by default Claude Opus and Gemini Neon at xhigh effort as
 parallel auditors, Claude Opus as vetter and Claude Opus as merger). The first coder of top-level
-`coders` fixes accepted findings that need no plan. The separate `seedTry` block directly after
-`fileAudit` lists the auditors, vetters (by default Claude Opus at xhigh effort) and coders (by
-default Gemini Neon and Claude Opus at xhigh effort) used by seed tries. Top-level
-`implementationSelfVetExclusions` (by default `[]`) removes an excluded assistant from vetting its
-own audits in both `fileAudit` and `seedTry`, refusing a round or slot whose filtered panel would be
-empty.
+`coders` fixes accepted findings that need no plan. The nested `fileAudit.seedTry` block directly
+after `fileAudit.merger` lists the coders (by default Gemini Neon and Claude Opus at xhigh effort),
+auditors and vetters (by default Claude Opus at xhigh effort) used by seed tries. Top-level
+`implementationSelfVetExclusions` (by default `[]`, directly after `fileAudit`) removes an excluded
+assistant from vetting its own audits in both `fileAudit` and `fileAudit.seedTry`, refusing a round
+or slot whose filtered panel would be empty.
 
 1. **Parallel audits.** Every auditor in `fileAudit.auditors` reads the file whole side by side
    under `.agents/skills/audit/references/file-audit.md`, follows calls and state into other files
@@ -129,19 +129,20 @@ same commit and inspect the result.
 
 1. **Copies and builds.** The runner takes Repo Edu's current `HEAD` as the start commit and
    creates one detached installed Git worktree copy beside `repo-edu` (`repo-edu-try-<seed>-<n>`)
-   for each entry in `seedTry.coders` (repeated entries are allowed and produce separate chains).
-   All listed coders build in parallel under `.agents/skills/implement/references/seed-build.md`
-   with the seed brief in place of a plan step. Each build lands one off-plan `O1` commit in its
-   own copy, naming the seed in its commit body.
+   for each entry in `fileAudit.seedTry.coders` (repeated entries are allowed and produce separate
+   chains). All listed coders build in parallel under
+   `.agents/skills/implement/references/seed-build.md` with the seed brief in place of a plan
+   step. Each build lands one off-plan `O1` commit in its own copy, naming the seed in its commit
+   body.
 2. **Parallel chains.** Once a build lands, the runner starts a normal automatic commit series on
    that build commit inside the copy, running all chains side by side. Each chain uses the
    unchanged audit, vet, rebuttal, ruler and fix workflows under `STOP-CONDITIONS.md`, taking its
-   auditor list and vetter list from `seedTry`, its ruler from `implementationAudit.ruler` and
-   its fixer from that chain's own coder. While one build or chain waits for a ruling or stops,
-   sibling builds and chains keep running.
+   auditor list and vetter list from `fileAudit.seedTry`, its ruler from
+   `implementationAudit.ruler` and its fixer from that chain's own coder. While one build or chain
+   waits for a ruling or stops, sibling builds and chains keep running.
 3. **One try report.** When every chain has ended, the runner pairs its own phase counts (build
    status, rounds, kept findings per tier, added source and test lines and build and chain time)
-   with one fresh read-only report session on `seedTry.auditors[0]` under
+   with one fresh read-only report session on `fileAudit.seedTry.auditors[0]` under
    `tools/audit-round/references/seed-try-report.md`. That session stays completely separate from
    the builds and rounds and reports six fixed parts: the seed's steps, one shared list of parts of
    the fault (after the build and at the end), whether each kept tier A or B finding was left open
@@ -164,7 +165,7 @@ pnpm audit-round file-audit keep <seed> <coder>
 
 `<coder>` selects one finished chain by assistant name (`gemini`, `claude`, `codex`), capability
 tag (`gbx`, `abx` or a partial tag), configured model, resolved release, full coder label or
-1-based build number (use the build number when `seedTry.coders` lists a coder twice).
+1-based build number (use the build number when `fileAudit.seedTry.coders` lists a coder twice).
 
 - The runner applies the chain's build commit and each fix commit to Repo Edu's `HEAD` in order
   with `git cherry-pick`, keeping their exact messages.

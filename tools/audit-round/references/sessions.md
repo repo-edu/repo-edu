@@ -20,8 +20,8 @@ which fixer.
   runner invokes from the value it returns and the run's settings header prints the same value, so
   what a round says it ran on is what it ran with.
 - `panelPhases` is the one owner of a round's or file-round slot's vetter panel. It reads the
-  target's `vetters` list (`fileAudit.vetters` for a file target, `seedTry.vetters` for a seed-try
-  chain or the work class's `vetters` list otherwise). Outside `planning`, when
+  target's `vetters` list (`fileAudit.vetters` for a file target, `fileAudit.seedTry.vetters` for
+  a seed-try chain or the work class's `vetters` list otherwise). Outside `planning`, when
   `implementationSelfVetExclusions` names the auditing assistant, it removes every vetter of that
   assistant while keeping panel order and throws before round startup if no vetter remains.
 - `targetWorkClass` is the one owner of the target classification, as the glossary's
@@ -30,14 +30,15 @@ which fixer.
   `seed-try` and plan or ordinary commit targets to `auditRoles`.
 - `auditRoles` is the one reader of each audit level: `planningAudit` for planning,
   `implementationAudit` for implementation, `fileAudit` (with no ruler) for a file target and
-  `seedTry` auditors and vetters with `implementationAudit.ruler` for a seed-try chain.
+  `fileAudit.seedTry` auditors and vetters with `implementationAudit.ruler` for a seed-try chain.
 - `roundFixer` is the one owner of who fixes a round. `command.ts` reads a ready assignment only
   for an implementation plan target and passes it in. Seed-try chains use their own coder from
-  `seedTry.coders`. File targets and ordinary Repo Edu commit targets use the first coder of
-  `coders`.
+  `fileAudit.seedTry.coders`. File targets and ordinary Repo Edu commit targets use the first coder
+  of `coders`.
 - `fileAuditMergerPhase` selects `fileAudit.merger` for the merge phase of a multi-auditor file
   round.
-- `seedTryReportPhase` selects `seedTry.auditors[0]` for a try's single read-only report session.
+- `seedTryReportPhase` selects `fileAudit.seedTry.auditors[0]` for a try's single read-only report
+  session.
 - `rulerPhase` names the ruler on the work class's `ruler` selection, and `watchPhase` the watch
   writer under [Watch](watch.md#watch).
 - `closePhase` names the loop-close on its own settings, because the close belongs to no auditor.

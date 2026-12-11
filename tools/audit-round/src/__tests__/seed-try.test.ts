@@ -927,9 +927,15 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
   // Starting a new try after finish removes old copies, clears the try folder and uses the new HEAD.
   const duplicateSettings: RoundSettings = {
     ...testSettings,
-    seedTry: {
-      ...testSettings.seedTry,
-      coders: [testSettings.seedTry.coders[0], testSettings.seedTry.coders[0]],
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        ...testSettings.fileAudit.seedTry,
+        coders: [
+          testSettings.fileAudit.seedTry.coders[0],
+          testSettings.fileAudit.seedTry.coders[0],
+        ],
+      },
     },
   }
   await writeFile(join(f.repoRoot, "marker.txt"), "new head\n")
@@ -1024,9 +1030,12 @@ test("interrupting a running seed build records interrupted with null reason and
   const buildMessages: string[] = []
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
-    seedTry: {
-      ...testSettings.seedTry,
-      coders: [testSettings.seedTry.coders[0]],
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        ...testSettings.fileAudit.seedTry,
+        coders: [testSettings.fileAudit.seedTry.coders[0]],
+      },
     },
   }
   let clockMs = Date.parse("2026-12-09T10:00:00.000Z")

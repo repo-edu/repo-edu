@@ -350,7 +350,7 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
   assert.ok(record.chains[0].report)
   assert.ok(record.chains[1].report)
 
-  // Report session ran once on seedTry.auditors[0], with both worktree copies in --add-dir.
+  // Report session ran once on fileAudit.seedTry.auditors[0], with both worktree copies in --add-dir.
   const allPrompts = await f.prompts()
   const reportPrompts = allPrompts.filter((call) =>
     call.prompt.startsWith("Run the try-report phase"),
@@ -538,7 +538,7 @@ test("file-audit build stops on a failed build and continues only the failed ses
   assert.doesNotMatch(claudeResumed.prompt, /User reply:/)
 })
 
-test("file-audit build runs a commit series that fixes a B finding with seedTry lists and the chain coder, keeping files in the try folder", async (t) => {
+test("file-audit build runs a commit series that fixes a B finding with fileAudit.seedTry lists and the chain coder, keeping files in the try folder", async (t) => {
   const { f, startCommit, runBuild } = await seedTryCliFixture(t)
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
@@ -552,11 +552,13 @@ test("file-audit build runs a commit series that fixes a B finding with seedTry 
       auditors: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
       vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
       merger: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
-    },
-    seedTry: {
-      auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
-      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
-      coders: [{ assistant: "gemini", model: "gemini-4-neon", effort: "high" }],
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
     },
   }
   const geminiBuildDone = await phaseStream(
@@ -676,7 +678,7 @@ test("file-audit build runs a commit series that fixes a B finding with seedTry 
   assert.equal(chain.report?.seriousFindings[0]?.origin, "left-open")
   const [fixSha] = chain.series.commits
 
-  // Verify audit and vet used seedTry (claude), fix used the chain's coder (gemini), all inside the copy.
+  // Verify audit and vet used fileAudit.seedTry (claude), fix used the chain's coder (gemini), all inside the copy.
   const allPrompts = await f.prompts()
   const audits = allPrompts.filter((call) =>
     call.prompt.startsWith("Run the audit phase "),
@@ -746,10 +748,15 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
   const { f, installed, runBuild } = await seedTryCliFixture(t)
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
-    seedTry: {
-      auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
-      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
-      coders: [{ assistant: "gemini", model: "gemini-4-neon", effort: "high" }],
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
     },
   }
   const geminiBuildDone = await phaseStream(
@@ -973,10 +980,15 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
 
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
-    seedTry: {
-      auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
-      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
-      coders: [{ assistant: "gemini", model: "gemini-4-neon", effort: "high" }],
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
     },
   }
   const buildBody = [
@@ -1257,17 +1269,23 @@ test("file-audit keep and a new file-audit build remove all sibling worktree cop
   const { f, runBuild } = await seedTryCliFixture(t)
   const twoCoderSettings: RoundSettings = {
     ...testSettings,
-    seedTry: {
-      auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
-      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
-      coders: testSettings.seedTry.coders,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        coders: testSettings.fileAudit.seedTry.coders,
+        auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
     },
   }
   const oneCoderSettings: RoundSettings = {
     ...twoCoderSettings,
-    seedTry: {
-      ...twoCoderSettings.seedTry,
-      coders: [testSettings.seedTry.coders[0]],
+    fileAudit: {
+      ...twoCoderSettings.fileAudit,
+      seedTry: {
+        ...twoCoderSettings.fileAudit.seedTry,
+        coders: [testSettings.fileAudit.seedTry.coders[0]],
+      },
     },
   }
 
@@ -1408,10 +1426,15 @@ test("file-audit build records an interrupted build with exit code 0 and continu
   const { f, installed, runBuild } = await seedTryCliFixture(t)
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
-    seedTry: {
-      auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
-      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
-      coders: [{ assistant: "gemini", model: "gemini-4-neon", effort: "high" }],
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
     },
   }
   const interruptedInit = `${JSON.stringify({

@@ -139,6 +139,7 @@ function makeSeedFinding(
 function multiAuditorSettings(): RoundSettings {
   const config = structuredClone(testSettings)
   config.fileAudit = {
+    ...config.fileAudit,
     auditors: [
       { assistant: "claude", model: "opus", effort: "high" },
       { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
@@ -3058,6 +3059,7 @@ test("a list of one auditor keeps the single-entry round shape with no auditorIn
   const f = await multiFileFixture(t)
   const singleSettings = structuredClone(testSettings)
   singleSettings.fileAudit = {
+    ...singleSettings.fileAudit,
     auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
     vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
     merger: { assistant: "claude", model: "opus", effort: "xhigh" },
@@ -3463,6 +3465,7 @@ test("multi-auditor file round filters each slot's panel independently, uses sol
     { assistant: "claude", model: "opus", effort: "high" },
   ]
   filteredSettings.fileAudit = {
+    ...filteredSettings.fileAudit,
     auditors: [
       { assistant: "claude", model: "opus", effort: "xhigh" },
       { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
@@ -3586,6 +3589,7 @@ test("merged multi-auditor ruling wait carries the deduplicated union of non-emp
     { assistant: "claude", model: "opus", effort: "high" },
   ]
   filteredSettings.fileAudit = {
+    ...filteredSettings.fileAudit,
     auditors: [
       { assistant: "claude", model: "opus", effort: "xhigh" },
       { assistant: "gemini", model: "gemini-4-neon", effort: "high" },

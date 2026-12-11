@@ -686,6 +686,7 @@ test("file-audit run with two listed auditors runs audits side by side, merges, 
   })
   const multiSettings = structuredClone(testSettings)
   multiSettings.fileAudit = {
+    ...multiSettings.fileAudit,
     auditors: [
       { assistant: "claude", model: "opus", effort: "high" },
       { assistant: "gemini", model: "gemini-4-neon", effort: "high" },

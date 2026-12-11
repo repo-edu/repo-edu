@@ -147,10 +147,10 @@ export async function seriesFixCommits(
 
 /**
  * Run one build's automatic commit series in its worktree copy under
- * `STOP-CONDITIONS.md`. Uses `seedTry.auditors` and `seedTry.vetters`
- * through `auditRoles`, `implementationAudit.ruler`, and the chain's own coder
- * as fixer through `roundFixer`. Keeps runner-written round files and round
- * data in `tryFolder`, never in `active/` or `commits/`, moves any chain
+ * `STOP-CONDITIONS.md`. Uses `fileAudit.seedTry.auditors` and
+ * `fileAudit.seedTry.vetters` through `auditRoles`,
+ * `implementationAudit.ruler`, and the chain's own coder as fixer through
+ * `roundFixer`. Keeps runner-written round files and round data in `tryFolder`, never in `active/` or `commits/`, moves any chain
  * handoffs from `active/` into `tryFolder` when the chain finishes and
  * continues a stopped chain on rerun without rebuilding.
  */
@@ -217,7 +217,7 @@ export async function runSeedTryChain(
     )
     if (index === -1)
       throw new Error(
-        `The series rules chose ${auditorText(chosen)}, which seedTry.auditors does not hold`,
+        `The series rules chose ${auditorText(chosen)}, which fileAudit.seedTry.auditors does not hold`,
       )
     return pool[index]
   }

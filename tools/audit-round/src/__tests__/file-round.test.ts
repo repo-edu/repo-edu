@@ -169,6 +169,7 @@ test("file target stays in implementation work while using the fileAudit setting
     { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
   ]
   config.fileAudit = {
+    ...config.fileAudit,
     auditors: [{ assistant: "claude", model: "opus", effort: "xhigh" }],
     vetters: [{ assistant: "claude", model: "opus", effort: "xhigh" }],
     merger: { assistant: "claude", model: "opus", effort: "xhigh" },
