@@ -25,6 +25,8 @@ import {
   RoundOutput,
   roundRun,
   runCommand,
+  singleAuditorSettings,
+  splitAuditorSettings,
   testSettings,
 } from "./configured-runner.js"
 import {
@@ -118,6 +120,16 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
       commandKind: "round",
       target: "x",
       title: "x",
+    }),
+  )
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      type: "run-finished",
+      runId: "run-1",
+      timestamp: 2000,
+      status: "awaiting-ruling",
+      exitCode: 0,
+      elapsedMs: 1000,
     }),
   )
 })
@@ -1263,4 +1275,156 @@ test("split emits parallel design slots, pick and design report documents, runne
   assert.ok(finished && finished.type === "run-finished")
   assert.equal(finished.status, "finished")
   assert.equal(finished.exitCode, 0)
+})
+
+test("unanswered rulings in a round and in a nested deferral chain emit interrupted on default lane and run-finished", async (t) => {
+  // 1. Direct round ending unanswered without an Interrupted signal.
+  const direct = await roundFixture(t, "codex", "repo-edu", true)
+  const directCollector = validatedCollector()
+  const directExit = await runCommand(
+    ["round", "example.md", "1", "--no-watch"],
+    direct.runtime,
+    {
+      ...direct.options,
+      settings: singleAuditorSettings,
+      awaitAnswer: async () => null,
+      viewer: directCollector.sink,
+      runId: () => "unanswered-direct-run",
+    },
+  )
+  assert.equal(directExit, 0, [...direct.errors, ...direct.visible].join("\n"))
+  const directLaneEnd = directCollector.events
+    .filter(
+      (event) =>
+        event.type === "lane-updated" && event.laneId === DEFAULT_LANE_ID,
+    )
+    .at(-1)
+  assert.ok(directLaneEnd && directLaneEnd.type === "lane-updated")
+  assert.equal(directLaneEnd.status, "interrupted")
+  const directFinished = directCollector.events.at(-1)
+  assert.ok(directFinished && directFinished.type === "run-finished")
+  assert.equal(directFinished.status, "interrupted")
+  assert.equal(directFinished.exitCode, 0)
+
+  // 2. Nested chained deferral round ending unanswered after the parent round finished.
+  const nested = await roundFixture(t, "codex", "repo-edu", false, "c")
+  const deferralRatings =
+    "[growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none]"
+  await nested.configure({
+    phases: {
+      ...nested.phases,
+      audit: {
+        ...(nested.phases.audit as Record<string, unknown>),
+        result: undefined,
+        streams: [
+          await phaseStream(
+            "codex",
+            auditFixture([
+              {
+                ...fixtureFinding,
+                title: "Decide the plan correction",
+                tier: "C",
+                location: {
+                  kind: "deferred",
+                  repository: "plan",
+                  plan: "../plan/example.md#decisions",
+                },
+                evidence: "The plan needs the deferred decision.",
+              },
+            ]),
+            "audit-session",
+          ),
+          await phaseStream(
+            "claude",
+            auditFixture([
+              {
+                ...fixtureFinding,
+                title: "Apply the deferred decision",
+                location: {
+                  kind: "planning",
+                  field: "missing",
+                  section: "decisions",
+                },
+                evidence: "Apply the deferred correction.",
+              },
+            ]),
+            "audit-session",
+          ),
+        ],
+      },
+      vet: {
+        ...(nested.phases.vet as Record<string, unknown>),
+        result: vetFixture("accept"),
+      },
+      fix: {
+        ...(nested.phases.fix as Record<string, unknown>),
+        commits: [],
+        turns: [
+          {
+            commits: [
+              {
+                cwd: nested.repoRoot,
+                subject: "example/impl-audit-1 oth c1: defer the plan decision",
+                body: `- [C] [finding:1] [plan:../plan/example.md#decisions] ${deferralRatings} Plan decision: the plan needs a decision.`,
+              },
+            ],
+            stream: await phaseStream(
+              "codex",
+              {
+                status: "finished",
+                reason: null,
+                closingNote: "Deferred to the plan.",
+                settling: null,
+              },
+              "fix-session",
+            ),
+          },
+          {
+            commits: [],
+            document: { text: "Choose how to update the plan." },
+            stream: await phaseStream(
+              "codex",
+              {
+                status: "needs-ruling",
+                reason: null,
+                closingNote: "Waiting on chained deferral ruling.",
+                settling: null,
+              },
+              "fix-session",
+            ),
+          },
+        ],
+      },
+    },
+  })
+
+  const nestedCollector = validatedCollector()
+  const nestedExit = await runCommand(
+    ["round", "example.md", "1", "--no-watch"],
+    nested.runtime,
+    {
+      ...nested.options,
+      settings: splitAuditorSettings,
+      awaitAnswer: async () => null,
+      viewer: nestedCollector.sink,
+      runId: () => "unanswered-nested-run",
+    },
+  )
+  assert.equal(nestedExit, 0, [...nested.errors, ...nested.visible].join("\n"))
+  assert.match(
+    nested.visible.join("\n"),
+    /chained deferral round ended with awaiting ruling/,
+  )
+  const nestedLaneEnd = nestedCollector.events
+    .filter(
+      (event) =>
+        event.type === "lane-updated" && event.laneId === DEFAULT_LANE_ID,
+    )
+    .at(-1)
+  assert.ok(nestedLaneEnd && nestedLaneEnd.type === "lane-updated")
+  assert.equal(nestedLaneEnd.status, "interrupted")
+  const nestedFinished = nestedCollector.events.at(-1)
+  assert.ok(nestedFinished && nestedFinished.type === "run-finished")
+  assert.equal(nestedFinished.status, "interrupted")
+  assert.equal(nestedFinished.exitCode, 0)
 })

@@ -40,11 +40,7 @@ function runStarted(
 function runFinished(
   runId: string,
   timestamp = 5_000,
-  status:
-    | "finished"
-    | "failed"
-    | "interrupted"
-    | "awaiting-ruling" = "finished",
+  status: "finished" | "failed" | "interrupted" = "finished",
 ): ViewerEvent {
   return {
     type: "run-finished",

@@ -874,7 +874,167 @@ test("replays a disconnected run from SSE events and closes EventSource cleanly 
     container.textContent ?? "",
     /Partial audit prose before SIGKILL\./,
   )
+  const defaultLane = container.querySelector('[data-lane-id="default"]')
+  assert.ok(defaultLane)
+  assert.ok(defaultLane.querySelector('[data-status="disconnected"]'))
   const auditPane = container.querySelector('[data-slot-key="audit"]')
   assert.ok(auditPane)
   assert.ok(auditPane.querySelector('[data-status="disconnected"]'))
+})
+
+test("settles active lane statuses to interrupted on terminal run-finished while preserving completed lanes", async (t) => {
+  const { container, latestSource } = await mountViewer(t, "/runs/stopped-1")
+  const t0 = 1_700_000_400_000
+
+  const runningRun: ViewerRunEntry = {
+    runId: "stopped-1",
+    command: "pnpm audit-round file-audit build fix-lock",
+    commandKind: "file-audit-build",
+    target: "fix-lock",
+    title: "Seed try of fix-lock",
+    status: "awaiting-ruling",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [
+      {
+        target: "try-fix-lock-2",
+        title: "Seed build 2",
+        laneId: "chain-2",
+        roundId: "build-2",
+        slotKey: "implement 2",
+      },
+    ],
+  }
+  const interruptedRun: ViewerRunEntry = {
+    ...runningRun,
+    status: "interrupted",
+    endedAt: t0 + 4_000,
+    waitingRulings: [],
+  }
+
+  const runStream = latestSource("/api/runs/stopped-1/events")
+  const lanes: ReadonlyArray<{
+    readonly laneId: string
+    readonly index: number
+    readonly status:
+      | "in-progress"
+      | "awaiting-ruling"
+      | "built"
+      | "finished"
+      | "failed"
+  }> = [
+    { laneId: "chain-1", index: 1, status: "in-progress" },
+    { laneId: "chain-2", index: 2, status: "awaiting-ruling" },
+    { laneId: "chain-3", index: 3, status: "built" },
+    { laneId: "chain-4", index: 4, status: "finished" },
+    { laneId: "chain-5", index: 5, status: "failed" },
+  ]
+
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stopped-1",
+        timestamp: t0,
+        type: "run-started",
+        command: runningRun.command,
+        commandKind: runningRun.commandKind,
+        target: runningRun.target,
+        title: runningRun.title,
+      } satisfies ViewerEvent,
+      "0",
+    )
+    for (const [offset, lane] of lanes.entries()) {
+      runStream.emitMessage(
+        SSE_EVENT_VIEWER_EVENT,
+        {
+          runId: "stopped-1",
+          timestamp: t0 + 100 + offset,
+          type: "lane-updated",
+          laneId: lane.laneId,
+          kind: "chain",
+          index: lane.index,
+          label: `Coder ${lane.index}`,
+          assistant: "claude",
+          model: "claude-opus-4-6",
+          effort: "high",
+          worktreePath: null,
+          status: lane.status,
+        } satisfies ViewerEvent,
+        String(offset + 1),
+      )
+    }
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stopped-1",
+        timestamp: t0 + 500,
+        type: "ruling-requested",
+        laneId: "chain-2",
+        roundId: "build-2",
+        slotKey: "implement 2",
+        ruling: {
+          target: "try-fix-lock-2",
+          title: "Seed build 2",
+          ruling: "/tmp/ruling.md",
+          reports: [],
+          fixerSide: null,
+          questions: [],
+          panel: [],
+        },
+        rulingText: "Pick one.",
+      } satisfies ViewerEvent,
+      "6",
+    )
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: runningRun })
+  })
+
+  const laneStatus = (laneId: string) =>
+    container
+      .querySelector(`[data-lane-id="${laneId}"] [data-status]`)
+      ?.getAttribute("data-status")
+
+  // While live, active lanes keep their live badges.
+  assert.equal(laneStatus("chain-1"), "in-progress")
+  assert.equal(laneStatus("chain-2"), "awaiting-ruling")
+  assert.equal(laneStatus("chain-3"), "built")
+  assert.equal(laneStatus("chain-4"), "finished")
+  assert.equal(laneStatus("chain-5"), "failed")
+
+  // When the run ends, still-active lanes settle to interrupted while completed lanes stay unchanged.
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stopped-1",
+        timestamp: t0 + 3_900,
+        type: "ruling-answered",
+        laneId: "chain-2",
+        roundId: "build-2",
+        target: "try-fix-lock-2",
+        answered: false,
+        summary: null,
+      } satisfies ViewerEvent,
+      "7",
+    )
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stopped-1",
+        timestamp: t0 + 4_000,
+        type: "run-finished",
+        status: "interrupted",
+        exitCode: 0,
+        elapsedMs: 4_000,
+      } satisfies ViewerEvent,
+      "8",
+    )
+    runStream.emitMessage(SSE_EVENT_RUN_END, { run: interruptedRun })
+  })
+
+  assert.equal(laneStatus("chain-1"), "interrupted")
+  assert.equal(laneStatus("chain-2"), "interrupted")
+  assert.equal(laneStatus("chain-3"), "interrupted")
+  assert.equal(laneStatus("chain-4"), "finished")
+  assert.equal(laneStatus("chain-5"), "failed")
 })

@@ -348,7 +348,7 @@ export const slotFinishedEventSchema = z.strictObject({
 export const runFinishedEventSchema = z.strictObject({
   ...eventEnvelope,
   type: z.literal("run-finished"),
-  status: z.enum(["finished", "failed", "interrupted", "awaiting-ruling"]),
+  status: z.enum(["finished", "failed", "interrupted"]),
   exitCode: z.number().int(),
   elapsedMs: z.number().int().nonnegative(),
 })

@@ -635,3 +635,115 @@ test("split designs use the source path folder with short names, separate same-n
   assert.match(f.errors.at(-1) ?? "", /folder and source disagree/)
   assert.equal((await f.calls()).length, callsBeforeApply)
 })
+
+test("split design, failed-picker split run and split pick preserve --plain in Pick, Rerun and Apply commands", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+  )
+  await mkdir(join(f.repoRoot, "packages/demo/src"), { recursive: true })
+  await writeFile(join(f.repoRoot, source), "export const a = 1\n")
+  await commitAll(f.repoRoot, "add source")
+  const cli = testSettings.split.picker
+  const config = {
+    ...testSettings,
+    split: {
+      ...testSettings.split,
+      designers: [
+        { ...cli, density: "normal" as const },
+        {
+          assistant: "codex" as const,
+          ...testSettings.defaults.codex,
+          density: "coarse" as const,
+        },
+      ],
+      picker: cli,
+    },
+  }
+  const design = {
+    assistants: {
+      claude: {
+        stream: await phaseStream(
+          "claude",
+          completed(noSplitDesign("fine")),
+          "design-plain-claude",
+        ),
+      },
+      codex: {
+        stream: await phaseStream(
+          "codex",
+          completed(noSplitDesign("blocked")),
+          "design-plain-codex",
+        ),
+        usage: {
+          path: join(f.root, "rollout-design-plain-codex.jsonl"),
+          text: await recorded("codex-rollout.jsonl"),
+        },
+      },
+    },
+  }
+  const configurePick = async (result: object, sessionId: string) =>
+    f.configure({
+      phases: {
+        ...f.phases,
+        design,
+        pick: { stream: await phaseStream("claude", result, sessionId) },
+      },
+    })
+  const command = (...args: string[]) =>
+    runCommand(["split", ...args], f.runtime, {
+      ...f.options,
+      settings: config,
+    })
+
+  // split design --plain keeps --plain in Pick: and Split result.
+  await configurePick(
+    { status: "failed", reason: "Picker stopped.", result: null },
+    "failed-plain-picker",
+  )
+  assert.equal(
+    await command("design", source, "--plain"),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.ok(
+    f.visible.some((line) =>
+      line.includes(`Pick: pnpm audit-round split pick ${source} 1 2 --plain`),
+    ),
+  )
+  assert.equal(
+    f.visible.at(-1),
+    `Split result: designs-saved\npnpm audit-round split pick ${source} 1 2 --plain`,
+  )
+
+  // Failed picker in split run -v --plain preserves both --verbose and --plain in Rerun:.
+  assert.equal(await command("run", source, "-v", "--plain"), 1)
+  assert.equal(
+    f.visible.find((line) => line.includes("Session: failed-plain-picker")),
+    `Split session failed: Picker stopped.\nSession: failed-plain-picker\nRerun: pnpm audit-round split pick ${source} 3 4 --verbose --plain`,
+  )
+
+  // split pick -v --plain keeps --plain on Apply: and omits --verbose.
+  await configurePick(
+    completed({
+      ...picked(3),
+      judgements: { 3: "Keep it whole.", 4: "Agrees." },
+    }),
+    "retry-plain-picker",
+  )
+  assert.equal(
+    await command("pick", source, "3", "4", "-v", "--plain"),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.equal(
+    f.visible.at(-3),
+    `Apply: pnpm audit-round split apply ${source} 3 --plain`,
+  )
+})

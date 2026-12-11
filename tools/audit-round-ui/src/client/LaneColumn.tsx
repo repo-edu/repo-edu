@@ -25,6 +25,7 @@ import {
   computeContainerTokenTotals,
   computeLaneClockMs,
   computeSlotElapsedMs,
+  isTerminalRunStatus,
   isWaitingRulingOnSlot,
   type LaneState,
   type PhaseGroup,
@@ -76,12 +77,12 @@ function laneDisplayStatus(
   runStatus: RunViewState["status"],
 ): AnyViewerStatus {
   if (
-    runStatus === "disconnected" &&
+    isTerminalRunStatus(runStatus) &&
     (lane.status === "in-progress" ||
       lane.status === "awaiting-ruling" ||
       lane.status === "built")
   ) {
-    return "disconnected"
+    return runStatus === "disconnected" ? "disconnected" : "interrupted"
   }
   return lane.status
 }

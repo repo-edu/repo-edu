@@ -603,7 +603,7 @@ function ensureSlotForEvent(
   return { state: nextState, slot: created }
 }
 
-function isTerminalRunStatus(status: ViewerRunStatus): boolean {
+export function isTerminalRunStatus(status: ViewerRunStatus): boolean {
   return (
     status === "finished" ||
     status === "failed" ||

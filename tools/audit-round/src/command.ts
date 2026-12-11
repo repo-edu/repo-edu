@@ -163,7 +163,7 @@ import {
   splitListTexts,
   withRetryNotice,
 } from "./split-due.js"
-import { splitStage } from "./split-output.js"
+import { splitCommand, splitStage } from "./split-output.js"
 import { splitRunSummary, type TakenSplit } from "./split-result.js"
 import { splitSource } from "./split-source.js"
 import { prepareAssistants, resolveCacheRoot } from "./startup.js"
@@ -481,29 +481,6 @@ function settleReport(result: SettleCommit): string {
   ].join("\n")
 }
 
-/**
- * The command that reruns one file of a `next` call, which names no file
- * itself. `rest` keeps the design numbers and the selection the call named.
- */
-function splitRerunCommand(
-  mode: "run" | "design" | "pick",
-  source: string,
-  verbose?: boolean,
-  rest: readonly string[] = [],
-  plain?: boolean,
-): string {
-  return shellJoin([
-    "pnpm",
-    "audit-round",
-    "split",
-    mode,
-    source,
-    ...rest,
-    ...(verbose ? ["--verbose"] : []),
-    ...(plain ? ["--plain"] : []),
-  ])
-}
-
 export async function runCommand(
   argv: readonly string[],
   runtime: AssistantRuntime,
@@ -550,12 +527,7 @@ export async function runCommand(
   let viewer: ViewerRunEmitter | undefined
   let viewerClient: ViewerClient | undefined
   let defaultLaneLabel: string | null = null
-  let viewerOutcome:
-    | "finished"
-    | "failed"
-    | "interrupted"
-    | "awaiting-ruling"
-    | null = null
+  let viewerOutcome: "finished" | "failed" | "interrupted" | null = null
   const plainMode = "plain" in invocation && invocation.plain === true
   let activeTerminal: Terminal = options.terminal
   const terminal: Terminal = {
@@ -998,7 +970,8 @@ export async function runCommand(
           installCopy: options.seedTry?.installCopy,
           startRun: startViewerRun,
           onOutcome: (outcome) => {
-            viewerOutcome = outcome
+            viewerOutcome =
+              outcome === "awaiting-ruling" ? "interrupted" : outcome
           },
         })
         return code
@@ -1065,6 +1038,7 @@ export async function runCommand(
               terminal,
               clock,
               verbose: invocation.verbose,
+              plain: invocation.plain,
               viewer,
               laneId: DEFAULT_LANE_ID,
               signal: runtime.signal,
@@ -1072,13 +1046,10 @@ export async function runCommand(
             settings,
             releases,
             now(),
-            splitRerunCommand(
-              "run",
-              next.path,
-              invocation.verbose,
-              [],
-              invocation.plain,
-            ),
+            splitCommand("run", next.path, [], {
+              verbose: invocation.verbose,
+              plain: invocation.plain,
+            }),
             // The list can hold fewer files than the count asks for, so the
             // total is the number of files the call can still reach.
             {
@@ -1147,10 +1118,9 @@ export async function runCommand(
           // A call that names a saved design starts no session, so it has
           // no rerun.
           if (!namesSavedDesign(invocation))
-            rerun = splitRerunCommand(
+            rerun = splitCommand(
               invocation.mode,
               source,
-              invocation.verbose,
               invocation.mode === "pick"
                 ? [
                     ...invocation.numbers.map(String),
@@ -1164,7 +1134,7 @@ export async function runCommand(
                       "--models",
                       invocation.models.map((entry) => entry.text).join(","),
                     ],
-              invocation.plain,
+              { verbose: invocation.verbose, plain: invocation.plain },
             )
         } else {
           source = await splitSource(
@@ -1206,6 +1176,7 @@ export async function runCommand(
           terminal,
           clock,
           verbose: invocation.verbose,
+          plain: invocation.plain,
           viewer,
           laneId: DEFAULT_LANE_ID,
           signal: runtime.signal,
@@ -1444,7 +1415,8 @@ export async function runCommand(
           await writeRunNotice(resume)
         }
         code = outcome.status === "failed" ? 1 : 0
-        viewerOutcome = outcome.status
+        viewerOutcome =
+          outcome.status === "awaiting-ruling" ? "interrupted" : outcome.status
       }
       return outcome.status
     }
@@ -1776,6 +1748,7 @@ export async function runCommand(
           outcome: Exclude<DeferralChainOutcome, "none" | "finished">,
         ): Promise<"stopped"> => {
           code = outcome === "failed" ? 1 : 0
+          if (outcome === "awaiting-ruling") viewerOutcome = "interrupted"
           const series =
             "plan" in initial
               ? roundSubject(initial, planStem(initial.plan))
@@ -2183,7 +2156,7 @@ export async function runCommand(
           : viewerOutcome !== null
             ? viewerOutcome
             : result?.status === "awaiting-ruling"
-              ? "awaiting-ruling"
+              ? "interrupted"
               : "finished"
       if (defaultLaneLabel !== null) {
         viewer.emit({

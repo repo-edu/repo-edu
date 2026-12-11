@@ -67,12 +67,31 @@ export async function claimCallLog(
  */
 export type SplitPlace = { readonly file: number; readonly of: number }
 
+/** Format a `pnpm audit-round split <mode> <source> ...` continuation or rerun command. */
+export function splitCommand(
+  mode: "run" | "design" | "pick" | "apply",
+  source: string,
+  rest: readonly string[] = [],
+  flags?: { readonly verbose?: boolean; readonly plain?: boolean },
+): string {
+  return shellJoin([
+    "pnpm",
+    "audit-round",
+    "split",
+    mode,
+    source,
+    ...rest,
+    ...(flags?.verbose ? ["--verbose"] : []),
+    ...(flags?.plain ? ["--plain"] : []),
+  ])
+}
+
 /** An apply call and a try call have no assistant phases or release lookups. */
 export async function splitStage(
   context: ExecutionContext,
   call: SplitCall,
   runtime: AssistantRuntime,
-  options: OutputOptions,
+  options: OutputOptions & { readonly plain?: boolean },
   settings: RoundSettings,
   releases: Record<Assistant, ModelReleases>,
   started: number,
@@ -81,6 +100,7 @@ export async function splitStage(
   place: SplitPlace | null,
   dependencies?: Partial<Pick<SplitDependencies, "attempt" | "check">>,
 ): Promise<SplitStageOutcome> {
+  const { plain, ...outputOptions } = options
   const { source } = call
   const label = splitLabel(source)
   const folder = splitFolder(context.evidenceRoot, source)
@@ -102,15 +122,10 @@ export async function splitStage(
   if (call.mode === "pick" || call.mode === "run")
     entries.push({ ...picker, phase: "pick" })
   const pickCommand = (numbers: readonly number[]) =>
-    shellJoin([
-      "pnpm",
-      "audit-round",
-      "split",
-      "pick",
-      source,
-      ...numbers.map(String),
-      ...(options.verbose ? ["--verbose"] : []),
-    ])
+    splitCommand("pick", source, numbers.map(String), {
+      verbose: outputOptions.verbose,
+      plain,
+    })
   const previousModels = namesSavedDesign(call)
     ? []
     : await readPreviousRoundModels(context)
@@ -133,7 +148,7 @@ export async function splitStage(
       },
       previousModels,
     },
-    options,
+    outputOptions,
   )
   const invoke = async <P extends "design" | "pick">(
     input: PhaseInput<P>,
@@ -248,7 +263,7 @@ export async function splitStage(
     if (outcome.design !== undefined) {
       await output.message(`Design: ${outcome.result.message}`)
       await output.message(
-        `Apply: ${shellJoin(["pnpm", "audit-round", "split", "apply", source, String(outcome.design)])}`,
+        `Apply: ${splitCommand("apply", source, [String(outcome.design)], { plain })}`,
       )
     }
     await output.message(output.timeLine())
