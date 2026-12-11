@@ -293,8 +293,9 @@ The runner writes the four round reports from phase results.
   correction changes state ownership, what other files call, pass or read, or a
   listed file), stored in the file-audit record with a name, a scope and its
   repo-relative file paths so a chat can open a plan from it; it designs
-  nothing and holds no done-test. In a watch, a red watch's brief for a
-  targeted fix plan.
+  nothing and holds no done-test. The runner names a finished file audit's
+  seeds in its own notice with the command that tries each. In a watch, a red
+  watch's brief for a targeted fix plan.
 - **File-audit record**: one read source file's entry in the evidence repo's
   shared file-audit record file, holding its result (`sound` or `findings`),
   audited head, line count, fixed-finding count, landed fix commits, stored
@@ -362,7 +363,7 @@ The runner writes the four round reports from phase results.
   **milestone** or a **detail**. A **milestone** is a short progress or action
   line kept while attached to the viewer: opening boxes, phase start blocks,
   closing stamps, phase endings, runner steps, warnings, ruling notices,
-  direct-fix notices, closing lines and runner messages. A **detail** is
+  direct-fix notices, seed notices, closing lines and runner messages. A **detail** is
   full-output text dropped from an attached terminal while kept in the log and
   transcript: models tables, session and model lines, pre-text stamps, assistant
   Markdown, watch documents, diagnostics, tool lines and try-report Markdown.

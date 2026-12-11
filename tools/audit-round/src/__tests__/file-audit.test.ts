@@ -9,6 +9,7 @@ import {
   directFixNotice,
   fileAuditResultLine,
   fileAuditRunSummary,
+  seedNotice,
 } from "../file-audit-output.js"
 import {
   readFileAuditRecords,
@@ -459,6 +460,17 @@ test("seed-only file audit writes the seed with no commit and no direct-fix noti
     directFixNotice(source, first.record.commits, first.appliedFindings),
     null,
   )
+  assert.equal(
+    seedNotice(source, first.record.seeds),
+    [
+      `Seed stored: ${source}`,
+      "This finding needs a plan, so no code changed for it.",
+      "1. [B] roster-import-ownership (rare, high harm)",
+      "   Try: pnpm audit-round file-audit build roster-import-ownership",
+      "Scope and files: pnpm audit-round file-audit print",
+      "Or open a plan from the seed in a chat in the plan checkout, or leave it stored.",
+    ].join("\n"),
+  )
 
   // A subsequent named re-read starts round 2 without source's own previous seed and replaces the record.
   const second = await f.runOnce({ findings: [] })
@@ -728,7 +740,7 @@ test("continuing a vet-failed file round hands vet the stored knownSeeds rather 
   assert.equal(continuedVet?.arguments.length, 2)
 })
 
-test("directFixNotice and fileAuditRunSummary format single and multiple fix commits and leave sound and seed-only files plain", () => {
+test("directFixNotice, seedNotice and fileAuditRunSummary format fix commits and seeds and leave sound files plain", () => {
   const sha1 = "a1b2c3".padEnd(40, "0")
   const sha2 = "d4e5f6".padEnd(40, "0")
   assert.equal(
@@ -740,6 +752,36 @@ test("directFixNotice and fileAuditRunSummary format single and multiple fix com
     "pnpm audit-round round-commits a1b2c3 d4e5f6",
   )
   assert.equal(directFixNotice(source, [], []), null)
+  assert.equal(seedNotice(source, []), null)
+  assert.equal(
+    seedNotice(source, [
+      {
+        name: "roster-owner",
+        scope: "roster ownership",
+        files: [source],
+        tier: "A",
+        rarity: "ordinary",
+      },
+      {
+        name: "roster-import",
+        scope: "roster import",
+        files: [source],
+        tier: "B",
+        rarity: "rare",
+        harm: "low",
+      },
+    ]),
+    [
+      `Seeds stored: ${source}`,
+      "These findings need a plan, so no code changed for them.",
+      "1. [A] roster-owner (ordinary)",
+      "   Try: pnpm audit-round file-audit build roster-owner",
+      "2. [B] roster-import (rare, low harm)",
+      "   Try: pnpm audit-round file-audit build roster-import",
+      "Scope and files: pnpm audit-round file-audit print",
+      "Or open a plan from a seed in a chat in the plan checkout, or leave it stored.",
+    ].join("\n"),
+  )
 
   const multiNotice = directFixNotice(
     source,
@@ -857,7 +899,9 @@ test("directFixNotice and fileAuditRunSummary format single and multiple fix com
       "2. findings — packages/domain/src/roster.ts (1 finding fixed, 1 seed)",
       "   Direct fix commit: a1b2c3 (no plan, not audited)",
       "   Audit: pnpm audit-round round-commits a1b2c3",
+      "   Seed: roster-owner",
       "3. findings — packages/domain/src/course.ts (1 seed)",
+      "   Seed: course-owner",
       "",
       "3 files read: 1 sound, 2 with findings (1 finding fixed, 2 seeds).",
       "Run time 3:00 min, average 1:00 min per file.",

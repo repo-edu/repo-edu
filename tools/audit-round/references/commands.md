@@ -535,14 +535,17 @@ the file it took and keeps its numbers and `--model`.
    automatic commit audit. When the fix lands one or more commits in Repo Edu, the runner prints a
    [direct-fix notice](output.md#direct-fix-notice) naming each commit, each applied finding's tier
    and title, that code changed with no plan and no audit has read it, and the `round-commits`
-   command that audits it. The source path is relative to Repo Edu, belongs to a workspace package
+   command that audits it. When the record holds seeds, the runner prints a
+   [seed notice](output.md#seed-notice) naming each one with the command that tries it. The
+   source path is relative to Repo Edu, belongs to a workspace package
    under `apps/`, `packages/` or `tools/` and must be committed at `HEAD` (`resolveFileTarget`).
 2. `file-audit run next [n] [--area <area>]` takes up to `n` unrecorded due source files one after
    another (default 1) and runs one file audit on each. It stops on a failed round, an unanswered
    ruling, running out of due files or taking `n` files. Each round title carries its position in
    the call, as `File audit of <source> (file 2 of 5, round 1)`. When at least one file finished,
-   the call ends with one numbered entry per completed file (repeating each landed direct-fix
-   commit and its `round-commits` command under its file), a count of its results (`files read`,
+   the call ends with one numbered entry per completed file (repeating under its file each landed
+   direct-fix commit with its `round-commits` command and the names of its seeds), a count of its
+   results (`files read`,
    `sound`, `with findings`, `findings fixed`, `seeds` and any stopped file) and a line with the
    run time and average per counted file. After a fix commit lands in Repo Edu, the call rebuilds
    the due list before taking the next file; after a zero-commit sound or seed-only round it
@@ -600,12 +603,13 @@ the file it took and keeps its numbers and `--model`.
    area table has no rows for cover areas. File audits stay out of `pnpm audit-round models`.
    Starts no assistant, runs no dependency-cruiser graph pass and writes or commits nothing.
 
-Each form's first word is a subcommand of `file-audit`. Commander refuses any other first word as
-an unknown command. `-v` and `--plain` follow `run` and `build`, `keep` and `print` take neither,
-and `--area <area>` applies only to `run next` and `print next` (it is refused with a named
-`<source>` or bare `print`). `file-audit` alone or `file-audit -h` prints all six forms with the
-due rules, records and caveats; `file-audit run -h`, `file-audit build -h`, `file-audit keep -h`
-and `file-audit print -h` print only their own forms and point to `file-audit -h`.
+Each form's first word is a subcommand of `file-audit`. Commander refuses any other first word as an
+unknown command. `-v` and `--plain` follow `run` and `build`, `keep` and `print` take neither, and
+`--area <area>` applies only to `run next` and `print next` (it is refused with a named `<source>`
+or bare `print`). `file-audit` alone or `file-audit -h` prints all six forms with the steps after a
+file audit, the due rules, records and caveats; `file-audit run -h`, `file-audit build -h`,
+`file-audit keep -h` and `file-audit print -h` print only their own forms and point to
+`file-audit -h`.
 
 `file-audit-due.ts` builds the due list from the architecture check's source inventory
 (`readSourceInventory`), area reader (`loadAreaModel`, `compileAreaModel` and
@@ -635,13 +639,13 @@ including type-only imports), with line counts from `split-source.ts`:
   starting a new file.
 
 `file-audit-output.ts` owns the `file-audit run` stage, calling `runFileAudit` in `file-audit.ts`,
-printing the direct-fix notice and closing summary and reusing `command.ts`'s `RoundOutput`, ruling
-wait and evidence commit.
-Every stopped file round prints `Rerun: pnpm audit-round file-audit run <source>` (keeping `-v`
-and `--plain` when typed). `seed-try-output.ts` owns the `file-audit build` and `file-audit keep`
-stages, calling `runSeedTry` (`seed-try.ts`), `runSeedTryChain` (`seed-try-chain.ts`) and
-`keepSeedTry` (`seed-try-keep.ts`). Every stopped seed try prints
-`Rerun: pnpm audit-round file-audit build <seed>` (keeping `-v` and `--plain` when typed).
+printing the direct-fix notice, the seed notice and the closing summary and reusing `command.ts`'s
+`RoundOutput`, ruling wait and evidence commit. Every stopped file round prints
+`Rerun: pnpm audit-round file-audit run <source>` (keeping `-v` and `--plain` when typed).
+`seed-try-output.ts` owns the `file-audit build` and `file-audit keep` stages, calling `runSeedTry`
+(`seed-try.ts`), `runSeedTryChain` (`seed-try-chain.ts`) and `keepSeedTry` (`seed-try-keep.ts`).
+Every stopped seed try prints `Rerun: pnpm audit-round file-audit build <seed>` (keeping `-v` and
+`--plain` when typed).
 
 ## plan
 

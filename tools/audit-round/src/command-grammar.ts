@@ -625,7 +625,7 @@ const fileAuditForms: readonly {
 The new record replaces the old one. A stopped file audit continues
 where it left off. Applies findings that need no plan in Repo Edu
 (printing a direct-fix notice) and stores findings that need a plan
-as seeds.`,
+as seeds (printing a seed notice).`,
   },
   {
     name: "run",
@@ -636,7 +636,8 @@ coordinators first and biggest first inside each area. --area zooms
 in on one primary area or cover area. A file whose audit stopped
 early is taken first. Stops on a failed round, an unanswered ruling
 or running out of due files. Ends with a count of its results, each
-direct-fix commit and its audit command, and the run time.`,
+direct-fix commit and its audit command, each file's seeds and the
+run time.`,
   },
   {
     name: "build",
@@ -708,9 +709,25 @@ Source:
 ${fileAuditSourceText}`
 
 const fileAuditOverviewPointer = `
-Run audit-round file-audit -h for due rules, records and saved files.`
+Run audit-round file-audit -h for the steps after a file audit, due rules,
+records and saved files.`
 
 const fileAuditHelp = `${fileAuditFormsHelp(fileAuditForms)}
+
+After a file audit:
+  A file audit ends after its one round and the runner starts nothing
+  more. A sound result needs no step. A result with findings leaves up to
+  three steps, and each is yours to start.
+
+  1. Audit the fix. When findings were fixed, the direct-fix notice names
+     the commit, which no audit has read, and prints its command:
+     audit-round round-commits <commit>
+  2. Decide on each seed. A finding that needs a plan changes no code and
+     is stored as a seed. The seed notice names each one. Try it with
+     file-audit build <seed> and land one chain with file-audit keep,
+     open a plan from it in a chat in the plan checkout, or leave it
+     stored. file-audit print shows every seed's scope and files.
+  3. Read the next file with file-audit run next.
 
 Sources and due list:
 ${fileAuditSourceText}

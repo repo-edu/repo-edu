@@ -98,6 +98,8 @@ test("file-audit help covers all six forms, due rules and caveats within 88 colu
   assert.ok(overview.includes("plan-evidence/file-audits/<source>/"))
   assert.ok(overview.includes("plan-evidence/file-audits/records.json"))
   assert.ok(overview.includes("plan-evidence/file-audits/tries/<seed>/"))
+  assert.ok(overview.includes("After a file audit:"))
+  assert.ok(overview.includes("audit-round round-commits <commit>"))
   assert.doesNotMatch(overview, /Commands:/)
   assert.doesNotMatch(overview, /Run audit-round file-audit -h/)
 
@@ -213,7 +215,7 @@ test("file-audit print and print next start no assistant, look up no release and
   )
 })
 
-test("file-audit run refuses uncommitted file, prints no notice for sound or seed-only runs and prints a direct-fix notice on a fix commit", async (t) => {
+test("file-audit run refuses uncommitted file, prints no notice for a sound run, a seed notice for a seed-only run and a direct-fix notice on a fix commit", async (t) => {
   const target = "packages/alpha/src/entry.ts"
   const { f, command, phase } = await fileAuditCliFixture(t, {
     [target]: linesOf(10),
@@ -251,7 +253,10 @@ test("file-audit run refuses uncommitted file, prints no notice for sound or see
     ),
   )
   assert.ok(
-    !soundVisible.some((text) => text.includes("Direct fix landed:")),
+    !soundVisible.some(
+      (text) =>
+        text.includes("Direct fix landed:") || text.includes("Seed stored:"),
+    ),
     soundVisible.join("\n"),
   )
   const firstRecords = await readFileAuditRecords(f.evidenceRoot)
@@ -324,6 +329,17 @@ test("file-audit run refuses uncommitted file, prints no notice for sound or see
   )
   assert.ok(
     !seedVisible.some((text) => text.includes("Direct fix landed:")),
+    seedVisible.join("\n"),
+  )
+  assert.ok(
+    seedVisible.some(
+      (text) =>
+        text.includes(`Seed stored: ${target}`) &&
+        text.includes("1. [B] entry-state-owner (rare, high harm)") &&
+        text.includes(
+          "Try: pnpm audit-round file-audit build entry-state-owner",
+        ),
+    ),
     seedVisible.join("\n"),
   )
   const replaced = await readFileAuditRecords(f.evidenceRoot)

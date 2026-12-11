@@ -139,7 +139,7 @@ function multiplexedTerminals(terminal: Terminal) {
   }
 }
 
-/** The command that continues a stopped seed try. */
+/** The command that starts a seed try or continues a stopped one. */
 export function seedTryRerunCommand(
   seedName: string,
   verbose?: boolean,

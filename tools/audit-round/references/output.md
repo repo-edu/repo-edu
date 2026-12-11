@@ -250,6 +250,24 @@ A file audit that landed no commit (sound or seed-only) prints no such notice. A
 `file-audit run next` call, `fileAuditRunSummary` repeats each file's landed direct-fix commit(s)
 and `round-commits` command directly under that file's entry.
 
+## Seed notice
+
+When a file audit finishes and its record holds one or more seeds, `file-audit-output.ts` prints
+the seed notice after the file-audit result line and any direct-fix notice. No session writes it;
+the runner builds it from the record's seeds:
+
+- it states that the findings need a plan and that no code changed for them;
+- it lists each seed with its tier, name, rarity and harm (harm only when rarity is not
+  `ordinary`), followed by the `pnpm audit-round file-audit build` command that tries it;
+- it prints the `pnpm audit-round file-audit print` command that shows scope and files;
+- it names the two other choices: open a plan from a seed in a chat, or leave it stored.
+
+The notice has no rule of its own, so it reads on from the result line or the direct-fix notice's
+closing rule. A file audit whose record holds no seed prints no such notice. At the end of a
+`file-audit run next` call, `fileAuditRunSummary` repeats each file's seed names under that file's
+entry. Both name the seeds because `file-audit build` takes a seed's name and the result line gives
+only a count.
+
 ## Event stream
 
 Alongside durable `.log`, `.md`, `round-data` and `commitStamps` recording, `tools/audit-round`
@@ -314,8 +332,8 @@ always `detail`.
   Markdown prose, the watch document, diagnostics, tool lines and the try report's Markdown.
 - `milestone` writes: everything else (the opening box, phase start blocks, closing stamps,
   `[<slot>] <status>` lines, runner step lines, `Warning:` lines, ruling notices, direct-fix
-  notices, failure/`Session:`/`Rerun:` lines, closing summaries including `Report: <path>` and
-  runner messages).
+  notices, seed notices, failure/`Session:`/`Rerun:` lines, closing summaries including
+  `Report: <path>` and runner messages).
 
 ### Viewer attachment
 

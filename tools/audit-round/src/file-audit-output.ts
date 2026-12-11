@@ -16,6 +16,7 @@ import {
 import {
   type FileAuditRecord,
   readFileAuditRecords,
+  type StoredFileAuditSeed,
   writeFileAuditRecord,
 } from "./file-audit-records.js"
 import {
@@ -38,6 +39,7 @@ import { readFileAuditRoundData } from "./round-data-files.js"
 import type { RoundDependencies } from "./round-dependencies.js"
 import type { RoundResult } from "./round-setup.js"
 import type { RunClock } from "./run-clock.js"
+import { seedTryRerunCommand } from "./seed-try-output.js"
 import {
   type Assistant,
   type AuditorSeat,
@@ -162,6 +164,40 @@ export function directFixNotice(
   ].join("\n")
 }
 
+/**
+ * Notice printed when a finished file audit stored one or more seeds: each
+ * seed's tier, name, rating and try command, then the command that shows scope
+ * and files and the two other choices. It carries no rule of its own, so it
+ * reads on from the result line or a direct-fix notice's closing rule. Returns
+ * null when the record holds no seed.
+ */
+export function seedNotice(
+  source: string,
+  seeds: readonly StoredFileAuditSeed[],
+): string | null {
+  if (seeds.length === 0) return null
+  const plural = seeds.length > 1
+  const entries = seeds.flatMap((seed, index) => {
+    const rating =
+      seed.harm === undefined
+        ? seed.rarity
+        : `${seed.rarity}, ${seed.harm} harm`
+    return [
+      `${index + 1}. [${seed.tier}] ${seed.name} (${rating})`,
+      `   Try: ${seedTryRerunCommand(seed.name)}`,
+    ]
+  })
+  return [
+    `${plural ? "Seeds" : "Seed"} stored: ${source}`,
+    plural
+      ? "These findings need a plan, so no code changed for them."
+      : "This finding needs a plan, so no code changed for it.",
+    ...entries,
+    "Scope and files: pnpm audit-round file-audit print",
+    `Or open a plan from ${plural ? "a seed" : "the seed"} in a chat in the plan checkout, or leave it stored.`,
+  ].join("\n")
+}
+
 /** Add `(file k of m)` to a file-audit round title when running under `run next`. */
 export function withFileAuditPlace(
   title: string,
@@ -215,9 +251,10 @@ export function fileAuditResultLine(
 
 /**
  * End-of-call summary for `file-audit run next [n] [--area <area>]`: one
- * numbered entry per completed file (repeating each landed direct-fix commit
- * and its `round-commits` command under its file), a count line of results and
- * a run-time line with the average per file taken.
+ * numbered entry per completed file (repeating under its file each landed
+ * direct-fix commit with its `round-commits` command and the names of its
+ * seeds), a count line of results and a run-time line with the average per
+ * file taken.
  */
 export function fileAuditRunSummary(
   taken: readonly TakenFileAudit[],
@@ -229,15 +266,22 @@ export function fileAuditRunSummary(
       entry.record.result === "sound"
         ? `${index + 1}. sound — ${entry.source}`
         : `${index + 1}. findings — ${entry.source} (${findingsDetail(entry.record)})`
-    if (entry.record.commits.length === 0) return header
-    const plural = entry.record.commits.length > 1
-    const commitList = entry.record.commits.map(shortSha).join(", ")
-    const command = directFixAuditCommand(entry.record.commits)
-    return [
-      header,
-      `   Direct fix ${plural ? "commits" : "commit"}: ${commitList} (no plan, not audited)`,
-      `   Audit: ${command}`,
-    ].join("\n")
+    const lines = [header]
+    if (entry.record.commits.length > 0) {
+      const plural = entry.record.commits.length > 1
+      const commitList = entry.record.commits.map(shortSha).join(", ")
+      lines.push(
+        `   Direct fix ${plural ? "commits" : "commit"}: ${commitList} (no plan, not audited)`,
+        `   Audit: ${directFixAuditCommand(entry.record.commits)}`,
+      )
+    }
+    if (entry.record.seeds.length > 0) {
+      const names = entry.record.seeds.map((seed) => seed.name).join(", ")
+      lines.push(
+        `   ${entry.record.seeds.length > 1 ? "Seeds" : "Seed"}: ${names}`,
+      )
+    }
+    return lines.join("\n")
   })
   const soundCount = taken.filter(
     (entry) => entry.record.result === "sound",
@@ -520,6 +564,8 @@ export async function fileAuditStage(
         audit.appliedFindings,
       )
       if (notice !== null) await say(notice)
+      const seeds = seedNotice(target.source, audit.record.seeds)
+      if (seeds !== null) await say(seeds)
     }
     return audit
   }

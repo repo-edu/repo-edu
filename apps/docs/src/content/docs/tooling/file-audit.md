@@ -20,7 +20,8 @@ opening a plan.
 Add `-v` after `run` or `build` to see assistant tool calls, or `--plain` to keep full terminal
 output without attaching to the local viewer, as in `file-audit run -v next 5` or
 `file-audit build --plain create-result`. `keep` and `print` take neither option. `file-audit`
-alone or `file-audit -h` lists all six forms with the due rules, records and caveats.
+alone or `file-audit -h` lists all six forms with the steps after a file audit, the due rules,
+records and caveats.
 `file-audit run -h`, `file-audit build -h`, `file-audit keep -h` and `file-audit print -h` show
 only their own forms. A source belongs to a package under `apps/`, `packages/` or `tools/` and
 must be committed at `HEAD`.
@@ -69,13 +70,56 @@ or slot whose filtered panel would be empty.
    in Repo Edu, the runner prints a direct-fix notice naming the commit, each applied finding's
    tier and title, that code changed with no plan and no audit has read it, and the
    `pnpm audit-round round-commits` command that audits it. A sound file or seed-only file prints
-   no such notice.
+   no such notice. When the record holds seeds, the runner prints a seed notice naming each seed's
+   tier, name and rating with the command that tries it.
 
 Before the audit starts, the runner looks up stored seeds from other files' records whose `files`
 field names the audited source and hands them to audit, vet and merge so cross-file redesigns are
 stored once. A named re-read starts fresh without the file's own previous record so the new record
 replaces old seeds once a redesign has shipped. A stopped file audit keeps finished reports and any
 kept merge report when continued.
+
+## After a file audit
+
+A file audit ends after its one round and the runner starts nothing more. A sound result needs no
+step. A result with findings leaves up to three steps, and each is yours to start.
+
+1. **Audit the fix.** When findings were fixed, the direct-fix notice names the commit, which no
+   audit has read, and prints the command that audits it:
+
+   ```bash
+   pnpm audit-round round-commits <commit>
+   ```
+
+2. **Decide on each seed.** A finding that needs a plan changes no code and is stored as a seed.
+   The seed notice names each seed, and `pnpm audit-round file-audit print` shows every seed's
+   scope and files. For each seed you can do one of three things:
+   1. [Try it](#trying-seeds-before-opening-a-plan) with
+      `pnpm audit-round file-audit build <seed>` and land one chain with `file-audit keep`.
+   2. Open a plan from it in a chat in the plan checkout.
+   3. Leave it stored.
+
+3. **Read the next file.** `pnpm audit-round file-audit run next` takes the next due file.
+
+A file audit that fixed one finding and stored one seed ends like this:
+
+```text
+File audit result: findings — packages/domain/src/validation.ts (1 finding fixed, 1 seed).
+────────────────────────────────────────────────────────────────────────
+Direct fix landed: packages/domain/src/validation.ts
+Code changed in Repo Edu with no plan, and no audit has read this commit.
+Commit: 3f2a1c
+Applied findings:
+1. [B] An empty roster passes validation
+Audit this commit: pnpm audit-round round-commits 3f2a1c
+────────────────────────────────────────────────────────────────────────
+Seed stored: packages/domain/src/validation.ts
+This finding needs a plan, so no code changed for it.
+1. [B] validation-rule-owner (rare, medium harm)
+   Try: pnpm audit-round file-audit build validation-rule-owner
+Scope and files: pnpm audit-round file-audit print
+Or open a plan from the seed in a chat in the plan checkout, or leave it stored.
+```
 
 ## How the due list chooses files
 
@@ -107,14 +151,16 @@ File audit of packages/domain/src/validation.ts (file 2 of 5, round 1)
 ```
 
 When a call finishes (or stops after completing earlier files), it prints one numbered entry per
-completed file (repeating each landed direct-fix commit and its `round-commits` command under its
-file), a count of its results and the run time with its average per file:
+completed file (repeating under its file each landed direct-fix commit with its `round-commits`
+command and the names of its seeds), a count of its results and the run time with its average per
+file:
 
 ```text
 1. sound — packages/domain/src/types.ts
 2. findings — packages/domain/src/validation.ts (1 finding fixed, 1 seed)
    Direct fix commit: 3f2a1c (no plan, not audited)
    Audit: pnpm audit-round round-commits 3f2a1c
+   Seed: validation-rule-owner
 
 2 files read: 1 sound, 1 with findings (1 finding fixed, 1 seed).
 Run time 24:10 min, average 12:05 min per file.
