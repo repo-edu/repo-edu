@@ -6,9 +6,8 @@ import type { TestContext } from "node:test"
 import { execa } from "execa"
 import type { Assistant } from "../selection.js"
 import { tagPatternSource } from "../subject.js"
-import { commitFixture } from "./git-fixture.js"
+import { commitFixture, fixtureRepository } from "./git-fixture.js"
 import {
-  evidenceRepository,
   finishedPhase,
   fixture,
   phaseStream,
@@ -160,11 +159,11 @@ Audit ranges: ${steps === 1 ? "1" : `1-${steps}`}.
   // Every round file lands in the evidence checkout's round folder.
   await mkdir(join(f.root, "plan-evidence/active"), { recursive: true })
   const evidenceRoot = await realpath(join(f.root, "plan-evidence"))
-  await evidenceRepository(evidenceRoot)
+  await fixtureRepository(evidenceRoot)
   const roundRoot = join(evidenceRoot, "active")
   const outputRoot = roundRoot
   // The plan checkout's init commit holds its plans, as a planning round requires.
-  await execa("git", ["init", "--quiet"], { cwd: planRoot })
+  await fixtureRepository(planRoot)
   await execa("git", ["add", "active"], { cwd: planRoot })
   const recordHeads = {
     "repo-edu": await commitFixture(

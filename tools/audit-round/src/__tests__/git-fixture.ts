@@ -1,4 +1,17 @@
+import { fileURLToPath } from "node:url"
 import { execa } from "execa"
+
+const template = fileURLToPath(new URL("git-template", import.meta.url))
+
+/**
+ * Make a folder a Git repository with the test identity, no hooks and no
+ * signing. Git copies the template's config during `init`, so the one process
+ * also configures the repository: a process per key made a third of the
+ * suite's child processes. A repository that already has a config keeps it.
+ */
+export async function fixtureRepository(cwd: string): Promise<void> {
+  await execa("git", ["init", "--quiet", `--template=${template}`], { cwd })
+}
 
 /** One empty commit under a stem, so the glance finds an episode and a head to count from. */
 export async function commitFixture(
@@ -6,14 +19,7 @@ export async function commitFixture(
   subject = "example/init ath: fixture",
   committedAt?: string,
 ): Promise<string> {
-  await execa("git", ["init", "--quiet"], { cwd })
-  for (const [key, value] of Object.entries({
-    "user.name": "Test",
-    "user.email": "test@example.test",
-    "core.hooksPath": "/dev/null",
-    "commit.gpgsign": "false",
-  }))
-    await execa("git", ["config", key, value], { cwd })
+  await fixtureRepository(cwd)
   await execa(
     "git",
     [

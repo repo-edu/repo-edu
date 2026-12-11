@@ -50,7 +50,8 @@ import {
 } from "../seed-try-report.js"
 import type { RoundSettings } from "../settings.js"
 import { releases, testSettings } from "./configured-runner.js"
-import { evidenceRepository, writePhaseInstructions } from "./helpers.js"
+import { fixtureRepository } from "./git-fixture.js"
+import { writePhaseInstructions } from "./helpers.js"
 
 function fakeReportResult(
   builds: readonly SeedTryReportBuildInput[],
@@ -172,7 +173,7 @@ async function seedTryFixture(t: TestContext) {
   ])
   const startCommit = await git(repoRoot, ["rev-parse", "HEAD"])
 
-  await evidenceRepository(evidenceRoot)
+  await fixtureRepository(evidenceRoot)
   const context = await executionContext(repoRoot)
 
   // Seed `records.json` and the matching file-audit round + audit report.

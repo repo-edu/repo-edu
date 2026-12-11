@@ -26,6 +26,7 @@ import {
 import { fileAuditFolder, fileAuditLabel } from "../file-target.js"
 import { roundDataFilename, writeRoundData } from "../round-data-files.js"
 import { type SeedTryRecord, writeSeedTryRecord } from "../seed-try-records.js"
+import { fixtureRepository } from "./git-fixture.js"
 
 const testAreaModel = {
   schemaVersion: 1 as const,
@@ -85,11 +86,7 @@ async function dueFixture(
     await mkdir(dirname(full), { recursive: true })
     await writeFile(full, text)
   }
-  await execa("git", ["init", "--quiet"], { cwd: repoEduRoot })
-  await execa("git", ["config", "user.name", "Test"], { cwd: repoEduRoot })
-  await execa("git", ["config", "user.email", "test@example.com"], {
-    cwd: repoEduRoot,
-  })
+  await fixtureRepository(repoEduRoot)
   await execa("git", ["add", "--all"], { cwd: repoEduRoot })
   await execa("git", ["commit", "--quiet", "-m", "init"], { cwd: repoEduRoot })
   return { repoEduRoot, evidenceRoot }

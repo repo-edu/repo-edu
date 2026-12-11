@@ -31,6 +31,7 @@ import {
   pickSchema,
 } from "../split-result-schema.js"
 import { pinned } from "./configured-runner.js"
+import { fixtureRepository } from "./git-fixture.js"
 import {
   fixture as assistantFixture,
   phaseStream,
@@ -53,14 +54,7 @@ const picker = { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" } as const
 
 async function repository(root: string): Promise<void> {
   await mkdir(root, { recursive: true })
-  await execa("git", ["init", "--quiet"], { cwd: root })
-  for (const [key, value] of Object.entries({
-    "user.name": "Test",
-    "user.email": "test@example.test",
-    "commit.gpgsign": "false",
-    "core.hooksPath": "/dev/null",
-  }))
-    await execa("git", ["config", key, value], { cwd: root })
+  await fixtureRepository(root)
 }
 
 /** A Repo Edu checkout holding one source file, and an empty plan checkout. */

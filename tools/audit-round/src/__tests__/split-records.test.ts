@@ -26,6 +26,7 @@ import type { Cure } from "../split-result.js"
 import type { DesignResult, PickResult } from "../split-result-schema.js"
 import { countLines } from "../split-source.js"
 import { runCommand, testSettings } from "./configured-runner.js"
+import { fixtureRepository } from "./git-fixture.js"
 import { evidencePending, phaseStream, testContext } from "./helpers.js"
 import { roundFixture } from "./round-fixture.js"
 
@@ -37,14 +38,7 @@ const keptPath = "/evidence/call-01-run.log"
 
 async function repository(root: string): Promise<void> {
   await mkdir(root, { recursive: true })
-  await execa("git", ["init", "--quiet"], { cwd: root })
-  for (const [key, value] of Object.entries({
-    "user.name": "Test",
-    "user.email": "test@example.test",
-    "commit.gpgsign": "false",
-    "core.hooksPath": "/dev/null",
-  }))
-    await execa("git", ["config", key, value], { cwd: root })
+  await fixtureRepository(root)
 }
 
 async function commitAll(root: string, subject: string): Promise<void> {

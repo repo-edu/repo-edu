@@ -35,6 +35,7 @@ import {
   releases,
   testFixer,
 } from "./configured-runner.js"
+import { fixtureRepository } from "./git-fixture.js"
 
 export function testContext(
   repoEduRoot: string,
@@ -341,22 +342,6 @@ export async function shortCacheRoot(t: TestContext): Promise<string> {
   return root
 }
 
-/**
- * Make the evidence checkout a Git repository, as the real one is, so every
- * command that writes a round file commits it there.
- */
-export async function evidenceRepository(root: string): Promise<void> {
-  await execa("git", ["init", "--quiet"], { cwd: root })
-  for (const [key, value] of Object.entries({
-    "user.name": "Test",
-    "user.email": "test@example.test",
-    "commit.gpgsign": "false",
-    // Finish Git's maintenance before test cleanup removes the repository.
-    "maintenance.autoDetach": "false",
-  }))
-    await execa("git", ["config", key, value], { cwd: root })
-}
-
 /** The evidence checkout's commit subjects, newest first. */
 export async function evidenceSubjects(root: string): Promise<string[]> {
   const { stdout, exitCode } = await execa("git", ["log", "--format=%s"], {
@@ -391,7 +376,9 @@ export async function fixture(
   await mkdir(root)
   await mkdir(join(directory, "plan/active"), { recursive: true })
   await mkdir(join(directory, "plan-evidence/active"), { recursive: true })
-  await evidenceRepository(join(directory, "plan-evidence"))
+  // The evidence checkout is a Git repository, as the real one is, so every
+  // command that writes a round file commits it there.
+  await fixtureRepository(join(directory, "plan-evidence"))
   await writePhaseInstructions(root, join(directory, "plan"))
   await writeFile(join(root, "scenario.json"), JSON.stringify(scenario))
   const executable = (assistant: Assistant) => ({

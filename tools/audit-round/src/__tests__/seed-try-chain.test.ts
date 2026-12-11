@@ -30,7 +30,8 @@ import { readSeriesEvidence } from "../series-evidence.js"
 import type { RoundSettings } from "../settings.js"
 import { roundContext } from "../target.js"
 import { releases, testSettings } from "./configured-runner.js"
-import { evidenceRepository, writePhaseInstructions } from "./helpers.js"
+import { fixtureRepository } from "./git-fixture.js"
+import { writePhaseInstructions } from "./helpers.js"
 
 const seedSource = "packages/application/src/create-handler.ts"
 const seedName = "create-result"
@@ -89,7 +90,7 @@ async function chainFixture(t: TestContext) {
   await git(planRoot, ["add", "--all"])
   await git(planRoot, ["commit", "-q", "-m", "gbx docs(plan): init"])
 
-  await evidenceRepository(evidenceRoot)
+  await fixtureRepository(evidenceRoot)
   const mainContext = await executionContext(repoRoot)
 
   const copyPath = seedTryCopyPath(repoRoot, `repo-edu-try-${seedName}-1`)

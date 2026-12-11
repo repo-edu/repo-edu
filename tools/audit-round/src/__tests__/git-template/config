@@ -1,0 +1,10 @@
+[user]
+	name = Test
+	email = test@example.test
+[core]
+	hooksPath = /dev/null
+[commit]
+	gpgsign = false
+[maintenance]
+	# Finish Git's maintenance before test cleanup removes the repository.
+	autoDetach = false
