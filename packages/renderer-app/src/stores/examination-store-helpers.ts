@@ -44,26 +44,45 @@ export function nextLookupDisplay(
   session: ExaminationSession,
   entryKey: string,
   exactEntry: ExaminationEntry | null,
+  availableEntryKeys: ReadonlySet<string>,
 ): ExaminationSession {
-  if (exactEntry === null) {
-    if (
-      session.display.kind === "archived" &&
-      session.display.source === "lookup"
-    ) {
-      return { ...session, display: { kind: "idle" } }
-    }
-    return session
+  const pinnedEntryKey =
+    session.pinnedEntryKey !== null &&
+    availableEntryKeys.has(session.pinnedEntryKey)
+      ? session.pinnedEntryKey
+      : null
+  if (session.display.kind === "loading") {
+    return { ...session, pinnedEntryKey }
   }
-  if (session.display.kind === "loading") return session
   if (
     session.display.kind === "archived" &&
     (session.display.source === "pinned" ||
       session.display.source === "just-generated")
   ) {
-    return session
+    if (availableEntryKeys.has(session.display.entryKey)) {
+      return { ...session, pinnedEntryKey }
+    }
+    return {
+      ...session,
+      pinnedEntryKey,
+      display:
+        exactEntry === null
+          ? { kind: "idle" }
+          : { kind: "archived", entryKey, source: "lookup" },
+    }
+  }
+  if (exactEntry === null) {
+    if (
+      session.display.kind === "archived" &&
+      session.display.source === "lookup"
+    ) {
+      return { ...session, pinnedEntryKey, display: { kind: "idle" } }
+    }
+    return { ...session, pinnedEntryKey }
   }
   return {
     ...session,
+    pinnedEntryKey,
     display: { kind: "archived", entryKey, source: "lookup" },
   }
 }
@@ -97,13 +116,11 @@ export function updateSummaryForGeneration(
   entry: ExaminationEntry,
 ): ExaminationSourceSummary {
   const counts = new Map(summary.generatedQuestionCountBySubjectId)
-  counts.set(
-    session.sourceIdentity.subjectId,
-    Math.max(
-      counts.get(session.sourceIdentity.subjectId) ?? 0,
-      entry.archivedQuestionCount ?? 0,
-    ),
+  const largestArchivedCount = session.archiveEntries.reduce(
+    (max, archiveEntry) => Math.max(max, archiveEntry.questionCount),
+    entry.archivedQuestionCount ?? 0,
   )
+  counts.set(session.sourceIdentity.subjectId, largestArchivedCount)
   return {
     ...summary,
     generatedQuestionCountBySubjectId: counts,
@@ -144,15 +161,13 @@ export function applyGenerationCompletionToCurrentState(
         entriesByKey.delete(key)
       }
     }
-    sourceSessions.set(
-      payload.sourceSessionKey,
-      completeGenerationSession(session, payload),
-    )
+    const completedSession = completeGenerationSession(session, payload)
+    sourceSessions.set(payload.sourceSessionKey, completedSession)
     const summary = sourceSummaries.get(payload.sourceSummaryKey ?? "")
     if (summary !== undefined) {
       sourceSummaries.set(
         summary.sourceSummaryKey,
-        updateSummaryForGeneration(summary, session, payload.entry),
+        updateSummaryForGeneration(summary, completedSession, payload.entry),
       )
     }
   }

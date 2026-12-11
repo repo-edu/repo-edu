@@ -169,6 +169,12 @@ function validateProvenance(
     return null
   }
   if (
+    !Number.isFinite(createdAtMs) ||
+    Number.isNaN(new Date(createdAtMs).getTime())
+  ) {
+    return null
+  }
+  if (
     !Number.isInteger(questionCount) ||
     questionCount < EXAMINATION_QUESTION_COUNT_MIN ||
     questionCount > EXAMINATION_QUESTION_COUNT_MAX

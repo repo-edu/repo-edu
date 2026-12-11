@@ -21,14 +21,17 @@ export function SubjectList({
   return (
     <div className="flex flex-col gap-1 overflow-auto rounded border p-2">
       {sorted.map((subject) => {
-        const generatedQuestionCount =
-          generatedQuestionCountBySubjectId.get(subject.id) ?? 0
+        const generatedQuestionCount = generatedQuestionCountBySubjectId.get(
+          subject.id,
+        )
         const questionsLabel =
-          generatedQuestionCount === 0
-            ? "no questions yet"
-            : `${generatedQuestionCount} ${
-                generatedQuestionCount === 1 ? "question" : "questions"
-              }`
+          generatedQuestionCount === undefined
+            ? null
+            : generatedQuestionCount === 0
+              ? "no questions yet"
+              : `${generatedQuestionCount} ${
+                  generatedQuestionCount === 1 ? "question" : "questions"
+                }`
         const active = subject.id === selectedSubjectId
         return (
           <button
@@ -41,8 +44,8 @@ export function SubjectList({
           >
             <span className="font-medium">{subject.name}</span>
             <span className="text-xs text-muted-foreground">
-              {subject.lines} lines · {subject.linesPercent.toFixed(1)}% ·{" "}
-              {questionsLabel}
+              {subject.lines} lines · {subject.linesPercent.toFixed(1)}%
+              {questionsLabel !== null ? ` · ${questionsLabel}` : null}
             </span>
           </button>
         )

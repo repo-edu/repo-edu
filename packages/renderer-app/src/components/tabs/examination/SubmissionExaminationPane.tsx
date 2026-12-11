@@ -121,6 +121,7 @@ export function SubmissionExaminationPane({
               hasLoadedQuestions={engine.hasLoadedQuestions}
               onLoadQuestions={engine.commands.loadQuestions}
               canRegenerate={engine.display.canRegenerate}
+              regenerateBlocker={engine.display.regenerateBlocker}
               canToggleAnswers={engine.display.canToggleAnswers}
               canCopyMarkdown={engine.display.canCopyMarkdown}
               onQuestionCountChange={engine.commands.changeQuestionCount}

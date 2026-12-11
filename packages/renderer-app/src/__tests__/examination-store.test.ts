@@ -252,6 +252,118 @@ describe("examination store", () => {
     assert.equal(state.entriesByKey.get(eightQuestionKey)?.status, "loaded")
   })
 
+  it("recomputes the author question count when a shorter replacement supersedes a longer set", () => {
+    const store = activateSession()
+    const sixQuestionKey = archiveStorageKey(6)
+    const threeQuestionOtherContextKey = archiveStorageKey(3, "d".repeat(64))
+    const oneQuestionKey = archiveStorageKey(1)
+
+    const summaryLookup = store.startSourceSummaryLookup("summary-1")
+    if (summaryLookup === null) throw new Error("Summary lookup did not start.")
+    store.applySourceSummaryLookupResult({
+      sourceSummaryKey: "summary-1",
+      requestId: summaryLookup.requestId,
+      archiveRevision: summaryLookup.archiveRevision,
+      counts: new Map([["p_1", 6]]),
+    })
+
+    const lookup = store.startLookup(sourceSessionKey)
+    if (lookup === null) throw new Error("Lookup did not start.")
+    store.applyLookupResult({
+      sourceSessionKey,
+      requestId: lookup.requestId,
+      archiveRevision: lookup.archiveRevision,
+      archiveKeyIdentityKey: buildArchiveKeyIdentityKey(identity),
+      requestedIdentity: identity,
+      resolvedIdentity: identity,
+      entryKey: sixQuestionKey,
+      exactEntry: loadedEntry(6, "2026-01-01T00:00:00.000Z"),
+      archiveEntries: [
+        availableArchiveEntry(sixQuestionKey, 6, "2026-01-01T00:00:00.000Z"),
+        availableArchiveEntry(
+          threeQuestionOtherContextKey,
+          3,
+          "2026-01-02T00:00:00.000Z",
+        ),
+      ],
+    })
+
+    const started = store.startGenerationSession({
+      sourceSessionKey,
+      entryKey: "session-1",
+      seedQuestions: [],
+      sourceReferences: [],
+      requestedQuestionCount: 6,
+    })
+    if (started === null) throw new Error("Generation did not start.")
+    store.applyLoadedArchiveResult({
+      sourceSummaryKey: "summary-1",
+      sourceSessionKey,
+      requestId: started.requestId,
+      loadingKey: "session-1",
+      resultKey: oneQuestionKey,
+      entry: loadedEntry(1, "2026-01-03T00:00:00.000Z"),
+      archiveEntry: availableArchiveEntry(
+        oneQuestionKey,
+        1,
+        "2026-01-03T00:00:00.000Z",
+      ),
+    })
+
+    assert.equal(
+      useExaminationStore
+        .getState()
+        .sourceSummaries.get("summary-1")
+        ?.generatedQuestionCountBySubjectId.get("p_1"),
+      3,
+    )
+
+    const lookupSingle = store.startLookup(sourceSessionKey)
+    if (lookupSingle === null) throw new Error("Lookup did not start.")
+    store.applyLookupResult({
+      sourceSessionKey,
+      requestId: lookupSingle.requestId,
+      archiveRevision: lookupSingle.archiveRevision,
+      archiveKeyIdentityKey: buildArchiveKeyIdentityKey(identity),
+      requestedIdentity: identity,
+      resolvedIdentity: identity,
+      entryKey: sixQuestionKey,
+      exactEntry: loadedEntry(6, "2026-01-01T00:00:00.000Z"),
+      archiveEntries: [
+        availableArchiveEntry(sixQuestionKey, 6, "2026-01-01T00:00:00.000Z"),
+      ],
+    })
+    const startedSingle = store.startGenerationSession({
+      sourceSessionKey,
+      entryKey: "session-2",
+      seedQuestions: [],
+      sourceReferences: [],
+      requestedQuestionCount: 6,
+    })
+    if (startedSingle === null) throw new Error("Generation did not start.")
+    store.applyLoadedArchiveResult({
+      sourceSummaryKey: "summary-1",
+      sourceSessionKey,
+      requestId: startedSingle.requestId,
+      loadingKey: "session-2",
+      resultKey: oneQuestionKey,
+      entry: loadedEntry(1, "2026-01-04T00:00:00.000Z"),
+      archiveEntry: availableArchiveEntry(
+        oneQuestionKey,
+        1,
+        "2026-01-04T00:00:00.000Z",
+      ),
+    })
+
+    assert.equal(
+      useExaminationStore
+        .getState()
+        .sourceSummaries.get("summary-1")
+        ?.generatedQuestionCountBySubjectId.get("p_1"),
+      1,
+    )
+  })
+
   it("updates the generation owner summary when another summary is active", () => {
     const store = activateSession()
     const started = store.startGenerationSession({

@@ -123,7 +123,7 @@ describe("examination session display state", () => {
       resolvedIdentity: courseIdentity,
       entryKey: "archive-requested",
       exactEntry: null,
-      archiveEntries: [],
+      archiveEntries: [selected],
     })
 
     const session = useExaminationStore
@@ -242,7 +242,7 @@ describe("examination session display state", () => {
       resolvedIdentity: courseIdentity,
       entryKey: "archive-old",
       exactEntry: archiveEntry({ key: "archive-old" }).entry,
-      archiveEntries: [archiveEntry({ key: "archive-old" })],
+      archiveEntries: [fresh, archiveEntry({ key: "archive-old" })],
     })
 
     assert.deepEqual(
@@ -254,6 +254,90 @@ describe("examination session display state", () => {
         source: "just-generated",
       },
     )
+  })
+
+  it("replaces available sets on lookup and clears a removed pinned selection", () => {
+    const store = activateSession()
+    const removed = archiveEntry({ key: "archive-removed", questionCount: 4 })
+    const replacement = archiveEntry({
+      key: "archive-replacement",
+      questionCount: 8,
+    })
+    store.setEntry(removed.key, removed.entry)
+    store.selectArchiveEntry(
+      sourceSessionKey,
+      courseIdentity,
+      removed,
+      "llm-1",
+      "claude",
+    )
+    const lookup = store.startLookup(sourceSessionKey)
+    if (lookup === null) throw new Error("Lookup did not start.")
+
+    store.applyLookupResult({
+      sourceSessionKey,
+      requestId: lookup.requestId,
+      archiveRevision: lookup.archiveRevision,
+      archiveKeyIdentityKey: buildArchiveKeyIdentityKey(courseIdentity),
+      requestedIdentity: courseIdentity,
+      resolvedIdentity: courseIdentity,
+      entryKey: "archive-requested",
+      exactEntry: null,
+      archiveEntries: [replacement],
+    })
+
+    const state = useExaminationStore.getState()
+    const session = state.sourceSessions.get(sourceSessionKey)
+    assert.deepEqual(
+      session?.archiveEntries.map((entry) => entry.key),
+      [replacement.key],
+    )
+    assert.deepEqual(session?.display, { kind: "idle" })
+    assert.equal(session?.pinnedEntryKey, null)
+    assert.equal(state.entriesByKey.has(removed.key), false)
+  })
+
+  it("clears a removed pinned key on lookup without interrupting an active loading display", () => {
+    const store = activateSession()
+    const removed = archiveEntry({ key: "archive-removed", questionCount: 4 })
+    store.selectArchiveEntry(
+      sourceSessionKey,
+      courseIdentity,
+      removed,
+      "llm-1",
+      "claude",
+    )
+    store.startGenerationSession({
+      sourceSessionKey,
+      entryKey: "session-1",
+      seedQuestions: [],
+      sourceReferences: [],
+      requestedQuestionCount: 4,
+    })
+    const lookup = store.startLookup(sourceSessionKey)
+    if (lookup === null) throw new Error("Lookup did not start.")
+
+    store.applyLookupResult({
+      sourceSessionKey,
+      requestId: lookup.requestId,
+      archiveRevision: lookup.archiveRevision,
+      archiveKeyIdentityKey: buildArchiveKeyIdentityKey(courseIdentity),
+      requestedIdentity: courseIdentity,
+      resolvedIdentity: courseIdentity,
+      entryKey: "archive-requested",
+      exactEntry: null,
+      archiveEntries: [],
+    })
+
+    const session = useExaminationStore
+      .getState()
+      .sourceSessions.get(sourceSessionKey)
+    assert.deepEqual(session?.display, {
+      kind: "loading",
+      entryKey: "session-1",
+    })
+    assert.equal(session?.pinnedEntryKey, null)
+    assert.deepEqual(session?.archiveEntries, [])
   })
 })
 

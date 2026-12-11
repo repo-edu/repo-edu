@@ -2,18 +2,21 @@ import type { ExaminationArchiveKey } from "@repo-edu/application-contract"
 import { parseExaminationArchiveStorageKey } from "@repo-edu/application-contract"
 import type { AvailableArchiveEntry } from "./examination-store-types.js"
 
+export function sortAvailableArchiveEntries(
+  entries: readonly AvailableArchiveEntry[],
+): AvailableArchiveEntry[] {
+  const byKey = new Map<string, AvailableArchiveEntry>()
+  for (const entry of entries) {
+    byKey.set(entry.key, entry)
+  }
+  return [...byKey.values()].sort(compareAvailableArchiveEntries)
+}
+
 export function mergeAvailableArchiveEntries(
   current: readonly AvailableArchiveEntry[],
   incoming: readonly AvailableArchiveEntry[],
 ): AvailableArchiveEntry[] {
-  const byKey = new Map<string, AvailableArchiveEntry>()
-  for (const entry of current) {
-    byKey.set(entry.key, entry)
-  }
-  for (const entry of incoming) {
-    byKey.set(entry.key, entry)
-  }
-  return [...byKey.values()].sort(compareAvailableArchiveEntries)
+  return sortAvailableArchiveEntries([...current, ...incoming])
 }
 
 export function mergeSupersedingAvailableArchiveEntries(

@@ -17,7 +17,7 @@ import {
   refreshExaminationLookup,
 } from "./examination-lookup-body.js"
 import { resolveExaminationGenerationPlan } from "./generation-plan.js"
-import { buildArchiveKeyIdentityKey, type SourceIdentity } from "./source.js"
+import type { SourceIdentity } from "./source.js"
 
 type ExaminationGenerationRequest = {
   modelCode: string
@@ -47,14 +47,8 @@ export async function generateExaminationQuestions(
       addToast(getErrorMessage(error), { tone: "error" })
     return
   }
-  const {
-    source,
-    selectedSubject,
-    sourceIdentity,
-    sourceSessionKey,
-    sourceSummaryKey,
-    analysisSourceKey,
-  } = context
+  const { source, selectedSubject, sourceSessionKey, sourceSummaryKey } =
+    context
   if (selectedSubject.excerpts.length === 0) {
     addToast("No code is attributed to this subject; nothing to generate.", {
       tone: "warning",
@@ -63,13 +57,28 @@ export async function generateExaminationQuestions(
   }
   const state = useExaminationStore.getState()
   const currentSession = state.sourceSessions.get(sourceSessionKey)
+  const archiveEntries = currentSession?.archiveEntries ?? []
+  const llmSettings = request.readLlmSettings()
   const display = selectExaminationDisplay({
     displayedState: currentSession?.display ?? { kind: "idle" },
     entriesByKey: state.entriesByKey,
-    archiveEntries: currentSession?.archiveEntries ?? [],
+    archiveEntries,
     blocker: null,
+    liveSelection: {
+      modelCode,
+      effort,
+      connections: llmSettings.llmConnections,
+    },
   })
-  const generationPlan = resolveExaminationGenerationPlan({
+  if (regenerate && !display.canRegenerate) {
+    addToast(
+      display.regenerateBlocker ??
+        "Load or select an archived set to regenerate it.",
+      { tone: "warning" },
+    )
+    return
+  }
+  let generationPlan = resolveExaminationGenerationPlan({
     display: {
       archiveEntry: display.archiveEntry,
       displayEntry: display.displayEntry,
@@ -79,6 +88,34 @@ export async function generateExaminationQuestions(
     questionCount,
     regenerate,
   })
+  if (!regenerate && generationPlan.seedQuestions.length === 0) {
+    const matchingEntries = archiveEntries.filter(
+      (candidate) =>
+        candidate.entry.status === "loaded" &&
+        candidate.model === modelCode &&
+        candidate.effort === effort,
+    )
+    if (matchingEntries.length > 1) {
+      addToast(
+        "Multiple saved sets match this model. Select one under Archived sets before generating.",
+        { tone: "warning" },
+      )
+      return
+    }
+    const soleMatch = matchingEntries[0]
+    if (soleMatch !== undefined) {
+      generationPlan = resolveExaminationGenerationPlan({
+        display: {
+          archiveEntry: soleMatch,
+          displayEntry: soleMatch.entry,
+        },
+        modelCode,
+        effort,
+        questionCount,
+        regenerate,
+      })
+    }
+  }
   if (generationPlan.additionalQuestionCount < 1) {
     addToast(
       `This set already has the maximum ${EXAMINATION_QUESTION_COUNT_MAX} examination questions.`,
@@ -92,13 +129,7 @@ export async function generateExaminationQuestions(
       { tone: "warning" },
     )
   }
-  const metadata = currentSession?.lookupMetadata ?? null
-  const loadingKey =
-    metadata?.archiveKeyIdentityKey ===
-      buildArchiveKeyIdentityKey(sourceIdentity, analysisSourceKey) &&
-    generationPlan.targetQuestionCount === questionCount
-      ? metadata.entryKey
-      : `session-${createUuid()}`
+  const loadingKey = sourceSessionKey
   const workflowInput: ExaminationGenerateQuestionsInput = {
     personId: selectedSubject.id,
     contentScopeId:
@@ -109,7 +140,7 @@ export async function generateExaminationQuestions(
     excerpts: selectedSubject.excerpts,
     excerptFileSources: selectedSubject.excerptFileSources,
     questionCount: generationPlan.targetQuestionCount,
-    llmSettings: request.readLlmSettings(),
+    llmSettings,
     ...(generationPlan.seedQuestions.length > 0
       ? { seedQuestions: generationPlan.seedQuestions }
       : {}),
@@ -198,10 +229,4 @@ export async function generateExaminationQuestions(
         started.requestId,
       )
   }
-}
-
-function createUuid(): string {
-  return (
-    globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)
-  )
 }

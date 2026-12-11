@@ -35,6 +35,17 @@ it("validates saved examination records without changing them", () => {
     { ...entry, payloadJson: "{}" },
     { ...entry, storageKey: "wrong-key" },
     { ...entry, createdAtMs: entry.createdAtMs + 1 },
+    {
+      ...entry,
+      createdAtMs: 8_640_000_000_000_001,
+      payloadJson: JSON.stringify({
+        ...baseRecord,
+        provenance: {
+          ...baseRecord.provenance,
+          createdAtMs: 8_640_000_000_000_001,
+        },
+      }),
+    },
   ]) {
     const before = structuredClone(invalid)
     assert.throws(
@@ -342,6 +353,31 @@ describe("examination archive adapter", () => {
       ],
     })
     assert.equal(mismatchedGenerationContextSummary.rejected, 1)
+
+    const outOfRangeDateSummary = archive.importBundle({
+      format: "repo-edu-examination-archive",
+      bundleVersion: EXAMINATION_ARCHIVE_BUNDLE_VERSION,
+      exportedAt: "2026-05-25T00:00:00.000Z",
+      records: [
+        {
+          ...baseRecord,
+          provenance: {
+            ...baseRecord.provenance,
+            createdAtMs: 8_640_000_000_000_001,
+          },
+        },
+        {
+          ...baseRecord,
+          provenance: {
+            ...baseRecord.provenance,
+            createdAtMs: -8_640_000_000_000_001,
+          },
+        },
+        baseRecord,
+      ],
+    })
+    assert.equal(outOfRangeDateSummary.rejected, 2)
+    assert.equal(outOfRangeDateSummary.inserted, 1)
   })
 })
 

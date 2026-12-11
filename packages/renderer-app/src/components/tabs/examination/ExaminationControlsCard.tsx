@@ -30,6 +30,7 @@ type ExaminationControlsCardProps = {
   onLoadQuestions: () => void
   isGenerating: boolean
   canRegenerate: boolean
+  regenerateBlocker?: string | null
   canToggleAnswers: boolean
   canCopyMarkdown: boolean
   onQuestionCountChange: (count: number) => void
@@ -48,6 +49,7 @@ export function ExaminationControlsCard({
   onLoadQuestions,
   isGenerating,
   canRegenerate,
+  regenerateBlocker = null,
   canToggleAnswers,
   canCopyMarkdown,
   onQuestionCountChange,
@@ -105,6 +107,7 @@ export function ExaminationControlsCard({
             disabled={!canRegenerate}
             title={
               blocker ??
+              regenerateBlocker ??
               "Force a fresh LLM call, overwriting the archived entry."
             }
           >
@@ -127,6 +130,10 @@ export function ExaminationControlsCard({
         </div>
         {blocker !== null ? (
           <p className="mt-3 text-xs text-muted-foreground">{blocker}</p>
+        ) : regenerateBlocker !== null ? (
+          <p className="mt-3 text-xs text-muted-foreground">
+            {regenerateBlocker}
+          </p>
         ) : null}
       </CardContent>
     </Card>

@@ -113,6 +113,7 @@ export function SubjectPanel({
         hasLoadedQuestions={hasLoadedQuestions}
         onLoadQuestions={onLoadQuestions}
         canRegenerate={display.canRegenerate}
+        regenerateBlocker={display.regenerateBlocker}
         canToggleAnswers={display.canToggleAnswers}
         canCopyMarkdown={display.canCopyMarkdown}
         onQuestionCountChange={onQuestionCountChange}

@@ -1,6 +1,9 @@
 import { create } from "zustand"
 import { subscribeCourseRemoval } from "../session/source-lifecycle-events.js"
-import { mergeAvailableArchiveEntries } from "./examination-archive-entries.js"
+import {
+  mergeAvailableArchiveEntries,
+  sortAvailableArchiveEntries,
+} from "./examination-archive-entries.js"
 import {
   examinationKeyMatchesCourseScope,
   examinationKeyMatchesSourceScope,
@@ -382,10 +385,19 @@ export const useExaminationStore = create<
         }
         const sourceSessions = new Map(state.sourceSessions)
         const entriesByKey = new Map(state.entriesByKey)
-        const archiveEntries = mergeAvailableArchiveEntries(
-          session.archiveEntries,
+        const archiveEntries = sortAvailableArchiveEntries(
           payload.archiveEntries,
         )
+        const availableEntryKeys = new Set(
+          archiveEntries.map((entry) => entry.key),
+        )
+        for (const previousEntry of session.archiveEntries) {
+          if (availableEntryKeys.has(previousEntry.key)) continue
+          const currentEntry = entriesByKey.get(previousEntry.key) ?? null
+          if (currentEntry !== null && currentEntry.status !== "loading") {
+            entriesByKey.delete(previousEntry.key)
+          }
+        }
         if (payload.exactEntry === null) {
           const currentEntry = entriesByKey.get(payload.entryKey) ?? null
           if (currentEntry !== null && currentEntry.status !== "loading") {
@@ -406,7 +418,12 @@ export const useExaminationStore = create<
         }
 
         sourceSessions.set(payload.sourceSessionKey, {
-          ...nextLookupDisplay(session, payload.entryKey, payload.exactEntry),
+          ...nextLookupDisplay(
+            session,
+            payload.entryKey,
+            payload.exactEntry,
+            availableEntryKeys,
+          ),
           sourceIdentity: withPreferences(
             payload.resolvedIdentity,
             session.preferences,

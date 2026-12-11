@@ -409,6 +409,11 @@ export function useExaminationEngine({
     entriesByKey,
     archiveEntries,
     blocker,
+    liveSelection: {
+      modelCode: selectedModelCode,
+      effort: selectedModelSpec?.effort ?? null,
+      connections: preferenceSnapshot.connections,
+    },
   })
   const showArchiveSelector =
     archiveEntries.length > 1 ||
@@ -591,6 +596,10 @@ export function useExaminationEngine({
             addToast(blocker, { tone: "warning" })
             return
           }
+          if (options?.regenerate && display.regenerateBlocker !== null) {
+            addToast(display.regenerateBlocker, { tone: "warning" })
+            return
+          }
           await workflowClient.execute(
             start,
             "examination.generateQuestions",
@@ -613,6 +622,7 @@ export function useExaminationEngine({
     [
       addToast,
       blocker,
+      display.regenerateBlocker,
       readLlmSettings,
       prepareLookupContext,
       questionCount,
