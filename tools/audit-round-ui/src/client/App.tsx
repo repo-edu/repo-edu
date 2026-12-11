@@ -147,6 +147,7 @@ export function App() {
           key={state.selectedRunId}
           runId={state.selectedRunId}
           initialSummary={selectedSummary}
+          now={now}
         />
       ) : (
         <main className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">

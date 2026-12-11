@@ -603,6 +603,55 @@ function ensureSlotForEvent(
   return { state: nextState, slot: created }
 }
 
+type SlotClockEvent = {
+  readonly laneId: string | null
+  readonly roundId: string
+  readonly slotKey: string
+  readonly clock: SlotClock
+  readonly timestamp: number
+}
+
+function applySlotEvent(
+  state: RunViewState,
+  event: SlotClockEvent,
+  options: {
+    readonly patch?: (slot: SlotState) => Partial<SlotState>
+    readonly item?: (id: string) => SlotItem
+    readonly containerContext?: ViewerContext | null
+  },
+): RunViewState {
+  const ensured = ensureSlotForEvent(state, event)
+  const item =
+    options.item !== undefined
+      ? options.item(`item-${ensured.state.nextItemSeq}`)
+      : null
+  const updatedSlot: SlotState = {
+    ...ensured.slot,
+    ...options.patch?.(ensured.slot),
+    ...(item !== null ? { items: [...ensured.slot.items, item] } : {}),
+    clock: event.clock,
+    lastClockAt: event.timestamp,
+  }
+  return updateContainer(
+    {
+      ...ensured.state,
+      ...(item !== null ? { nextItemSeq: ensured.state.nextItemSeq + 1 } : {}),
+      slotsById: {
+        ...ensured.state.slotsById,
+        [updatedSlot.slotId]: updatedSlot,
+      },
+    },
+    updatedSlot.laneId,
+    (container) =>
+      updateContainerClock(
+        container,
+        event.clock,
+        event.timestamp,
+        options.containerContext,
+      ),
+  )
+}
+
 export function isTerminalRunStatus(status: ViewerRunStatus): boolean {
   return (
     status === "finished" ||
@@ -788,236 +837,82 @@ function applyViewerEvent(
       return nextState
     }
 
-    case "session": {
-      const ensured = ensureSlotForEvent(state, event)
-      const updatedSlot: SlotState = {
-        ...ensured.slot,
-        sessionId: event.sessionId,
-        clock: event.clock,
-        lastClockAt: event.timestamp,
-      }
-      return updateContainer(
-        {
-          ...ensured.state,
-          slotsById: {
-            ...ensured.state.slotsById,
-            [updatedSlot.slotId]: updatedSlot,
-          },
-        },
-        updatedSlot.laneId,
-        (container) =>
-          updateContainerClock(container, event.clock, event.timestamp),
-      )
-    }
+    case "session":
+      return applySlotEvent(state, event, {
+        patch: () => ({ sessionId: event.sessionId }),
+      })
 
-    case "model": {
-      const ensured = ensureSlotForEvent(state, event)
-      const updatedSlot: SlotState = {
-        ...ensured.slot,
-        assistant: event.assistant,
-        selection: event.selection,
-        clock: event.clock,
-        lastClockAt: event.timestamp,
-      }
-      return updateContainer(
-        {
-          ...ensured.state,
-          slotsById: {
-            ...ensured.state.slotsById,
-            [updatedSlot.slotId]: updatedSlot,
-          },
-        },
-        updatedSlot.laneId,
-        (container) =>
-          updateContainerClock(container, event.clock, event.timestamp),
-      )
-    }
+    case "model":
+      return applySlotEvent(state, event, {
+        patch: () => ({
+          assistant: event.assistant,
+          selection: event.selection,
+        }),
+      })
 
-    case "context": {
-      const ensured = ensureSlotForEvent(state, event)
-      const updatedSlot: SlotState = {
-        ...ensured.slot,
-        context: event.context,
-        peakContext: fullerContext(ensured.slot.peakContext, event.context),
-        clock: event.clock,
-        lastClockAt: event.timestamp,
-      }
-      return updateContainer(
-        {
-          ...ensured.state,
-          slotsById: {
-            ...ensured.state.slotsById,
-            [updatedSlot.slotId]: updatedSlot,
-          },
-        },
-        updatedSlot.laneId,
-        (container) =>
-          updateContainerClock(
-            container,
-            event.clock,
-            event.timestamp,
-            event.context,
-          ),
-      )
-    }
+    case "context":
+      return applySlotEvent(state, event, {
+        patch: (slot) => ({
+          context: event.context,
+          peakContext: fullerContext(slot.peakContext, event.context),
+        }),
+        containerContext: event.context,
+      })
 
-    case "tokens": {
-      const ensured = ensureSlotForEvent(state, event)
-      const updatedSlot: SlotState = {
-        ...ensured.slot,
-        tokens: event.models,
-        clock: event.clock,
-        lastClockAt: event.timestamp,
-      }
-      return updateContainer(
-        {
-          ...ensured.state,
-          slotsById: {
-            ...ensured.state.slotsById,
-            [updatedSlot.slotId]: updatedSlot,
-          },
-        },
-        updatedSlot.laneId,
-        (container) =>
-          updateContainerClock(container, event.clock, event.timestamp),
-      )
-    }
+    case "tokens":
+      return applySlotEvent(state, event, {
+        patch: () => ({ tokens: event.models }),
+      })
 
-    case "compaction": {
-      const ensured = ensureSlotForEvent(state, event)
-      const updatedSlot: SlotState = {
-        ...ensured.slot,
-        compactionCount: event.count,
-        clock: event.clock,
-        lastClockAt: event.timestamp,
-      }
-      return updateContainer(
-        {
-          ...ensured.state,
-          slotsById: {
-            ...ensured.state.slotsById,
-            [updatedSlot.slotId]: updatedSlot,
-          },
-        },
-        updatedSlot.laneId,
-        (container) =>
-          updateContainerClock(container, event.clock, event.timestamp),
-      )
-    }
+    case "compaction":
+      return applySlotEvent(state, event, {
+        patch: () => ({ compactionCount: event.count }),
+      })
 
-    case "text": {
-      const ensured = ensureSlotForEvent(state, event)
-      const itemId = `item-${ensured.state.nextItemSeq}`
-      const updatedSlot: SlotState = {
-        ...ensured.slot,
-        clock: event.clock,
-        lastClockAt: event.timestamp,
-        items: [
-          ...ensured.slot.items,
-          {
-            kind: "text",
-            id: itemId,
-            text: event.text,
-            timestamp: event.timestamp,
-            clock: event.clock,
-          },
-        ],
-      }
-      return updateContainer(
-        {
-          ...ensured.state,
-          nextItemSeq: ensured.state.nextItemSeq + 1,
-          slotsById: {
-            ...ensured.state.slotsById,
-            [updatedSlot.slotId]: updatedSlot,
-          },
-        },
-        updatedSlot.laneId,
-        (container) =>
-          updateContainerClock(container, event.clock, event.timestamp),
-      )
-    }
+    case "text":
+      return applySlotEvent(state, event, {
+        item: (id) => ({
+          kind: "text",
+          id,
+          text: event.text,
+          timestamp: event.timestamp,
+          clock: event.clock,
+        }),
+      })
 
-    case "tool": {
-      const ensured = ensureSlotForEvent(state, event)
-      const itemId = `item-${ensured.state.nextItemSeq}`
-      const nextContext = event.context ?? ensured.slot.context
-      const updatedSlot: SlotState = {
-        ...ensured.slot,
-        context: nextContext,
-        peakContext:
-          event.context !== null
-            ? fullerContext(ensured.slot.peakContext, event.context)
-            : ensured.slot.peakContext,
-        clock: event.clock,
-        lastClockAt: event.timestamp,
-        toolCount: ensured.slot.toolCount + 1,
-        items: [
-          ...ensured.slot.items,
-          {
-            kind: "tool",
-            id: itemId,
-            invocation: event.invocation,
-            stepMs: event.stepMs,
-            context: event.context,
-            contextDelta: event.contextDelta,
-            timestamp: event.timestamp,
-            clock: event.clock,
-          },
-        ],
-      }
-      return updateContainer(
-        {
-          ...ensured.state,
-          nextItemSeq: ensured.state.nextItemSeq + 1,
-          slotsById: {
-            ...ensured.state.slotsById,
-            [updatedSlot.slotId]: updatedSlot,
-          },
-        },
-        updatedSlot.laneId,
-        (container) =>
-          updateContainerClock(
-            container,
-            event.clock,
-            event.timestamp,
-            event.context,
-          ),
-      )
-    }
+    case "tool":
+      return applySlotEvent(state, event, {
+        patch: (slot) => ({
+          context: event.context ?? slot.context,
+          peakContext:
+            event.context !== null
+              ? fullerContext(slot.peakContext, event.context)
+              : slot.peakContext,
+          toolCount: slot.toolCount + 1,
+        }),
+        item: (id) => ({
+          kind: "tool",
+          id,
+          invocation: event.invocation,
+          stepMs: event.stepMs,
+          context: event.context,
+          contextDelta: event.contextDelta,
+          timestamp: event.timestamp,
+          clock: event.clock,
+        }),
+        containerContext: event.context,
+      })
 
-    case "diagnostic": {
-      const ensured = ensureSlotForEvent(state, event)
-      const itemId = `item-${ensured.state.nextItemSeq}`
-      const updatedSlot: SlotState = {
-        ...ensured.slot,
-        clock: event.clock,
-        lastClockAt: event.timestamp,
-        items: [
-          ...ensured.slot.items,
-          {
-            kind: "diagnostic",
-            id: itemId,
-            text: event.text,
-            timestamp: event.timestamp,
-            clock: event.clock,
-          },
-        ],
-      }
-      return updateContainer(
-        {
-          ...ensured.state,
-          nextItemSeq: ensured.state.nextItemSeq + 1,
-          slotsById: {
-            ...ensured.state.slotsById,
-            [updatedSlot.slotId]: updatedSlot,
-          },
-        },
-        updatedSlot.laneId,
-        (container) =>
-          updateContainerClock(container, event.clock, event.timestamp),
-      )
-    }
+    case "diagnostic":
+      return applySlotEvent(state, event, {
+        item: (id) => ({
+          kind: "diagnostic",
+          id,
+          text: event.text,
+          timestamp: event.timestamp,
+          clock: event.clock,
+        }),
+      })
 
     case "report": {
       const itemId = `item-${state.nextItemSeq}`
@@ -1239,30 +1134,15 @@ function applyViewerEvent(
       return nextState
     }
 
-    case "slot-finished": {
-      const ensured = ensureSlotForEvent(state, event)
-      const updatedSlot: SlotState = {
-        ...ensured.slot,
-        status: event.status,
-        reason: event.reason,
-        outcome: event.outcome,
-        tokens: event.tokens.length > 0 ? event.tokens : ensured.slot.tokens,
-        clock: event.clock,
-        lastClockAt: event.timestamp,
-      }
-      return updateContainer(
-        {
-          ...ensured.state,
-          slotsById: {
-            ...ensured.state.slotsById,
-            [updatedSlot.slotId]: updatedSlot,
-          },
-        },
-        updatedSlot.laneId,
-        (container) =>
-          updateContainerClock(container, event.clock, event.timestamp),
-      )
-    }
+    case "slot-finished":
+      return applySlotEvent(state, event, {
+        patch: (slot) => ({
+          status: event.status,
+          reason: event.reason,
+          outcome: event.outcome,
+          tokens: event.tokens.length > 0 ? event.tokens : slot.tokens,
+        }),
+      })
 
     case "run-finished":
       return {
@@ -1498,14 +1378,6 @@ export function isWaitingRulingOnSlot(
       item.roundId === slot.roundId &&
       item.laneId === slot.laneId &&
       (item.slotKey === null || item.slotKey === slot.slotKey),
-  )
-}
-
-/** Whether any slot in `state` is actively running (to drive the 1 s live clock tick). */
-export function hasRunningSlots(state: RunViewState): boolean {
-  if (isTerminalRunStatus(state.status)) return false
-  return Object.values(state.slotsById).some(
-    (slot) => slot.status === "running",
   )
 }
 

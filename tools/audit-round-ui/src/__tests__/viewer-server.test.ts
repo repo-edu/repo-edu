@@ -575,16 +575,6 @@ test("probes an existing viewer.sock before building, cleans stale sockets and f
     (error: NodeJS.ErrnoException) => error.code === "ENOENT",
   )
 
-  // Windows platform guard.
-  await assert.rejects(
-    () =>
-      runViewerCli({
-        cacheRoot: clashCacheRoot,
-        platform: "win32",
-      }),
-    /does not run on Windows/,
-  )
-
   controller.abort()
   assert.equal((await firstRun).status, "stopped")
 })

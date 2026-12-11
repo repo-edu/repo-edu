@@ -106,7 +106,6 @@ export type RunViewerCliOptions = {
   readonly maxFinishedRuns?: number
   readonly heartbeatIntervalMs?: number
   readonly signal?: AbortSignal
-  readonly platform?: NodeJS.Platform
   readonly buildClient?: () => Promise<string>
   readonly writeOut?: (text: string) => void
   readonly writeErr?: (text: string) => void
@@ -128,13 +127,6 @@ export type RunViewerCliResult =
 export async function runViewerCli(
   options: RunViewerCliOptions = {},
 ): Promise<RunViewerCliResult> {
-  const platform = options.platform ?? process.platform
-  if (platform === "win32") {
-    throw new Error(
-      "The audit-round viewer is a macOS and Linux developer tool and does not run on Windows.",
-    )
-  }
-
   const writeOut = options.writeOut ?? ((text) => process.stdout.write(text))
   const writeErr = options.writeErr ?? ((text) => process.stderr.write(text))
   const cacheRoot = resolveViewerCacheRoot(options.cacheRoot, options.env)

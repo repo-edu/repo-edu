@@ -84,8 +84,9 @@ export function RulingBanner({
   if (rulings.length === 0) return null
 
   const handleCopy = async (key: string, command: string) => {
-    await copyText(command)
-    setCopiedKey(key)
+    if (await copyText(command)) {
+      setCopiedKey(key)
+    }
   }
 
   const toggleCollapsed = (id: string) => {

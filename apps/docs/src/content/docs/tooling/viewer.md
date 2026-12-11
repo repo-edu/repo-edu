@@ -85,7 +85,6 @@ All non-`GET` requests receive `405 Method Not Allowed`.
 
 ## Refuses when
 
-- Run on Windows (the viewer is a macOS and Linux developer tool).
 - Another program holds `127.0.0.1:4317` (exits with status `1` before creating `viewer.sock`, so
   CLI runs keep plain terminal output).
 - Unexpected command-line arguments are passed (exits with status `2`).

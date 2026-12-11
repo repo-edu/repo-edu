@@ -33,7 +33,6 @@ import { RulingBanner } from "./RulingBanner.js"
 import {
   computeSlotElapsedMs,
   createInitialRunState,
-  hasRunningSlots,
   isWaitingRulingOnSlot,
   runViewReducer,
 } from "./run-reducer.js"
@@ -52,20 +51,15 @@ function isProminentNotice(text: string, level: string): boolean {
 type RunViewProps = {
   readonly runId: string
   readonly initialSummary: ViewerRunEntry | null
-  readonly now?: number
+  readonly now: number
 }
 
-export function RunView({
-  runId,
-  initialSummary,
-  now: externalNow,
-}: RunViewProps) {
+export function RunView({ runId, initialSummary, now }: RunViewProps) {
   const [state, dispatch] = useReducer(
     runViewReducer,
     { runId, summary: initialSummary },
     ({ runId: id, summary }) => createInitialRunState(id, summary),
   )
-  const [localNow, setLocalNow] = useState(() => Date.now())
   const [showAllRunNotices, setShowAllRunNotices] = useState(false)
 
   useEffect(() => {
@@ -143,15 +137,6 @@ export function RunView({
     }
   }, [runId])
 
-  const shouldTick = externalNow === undefined && hasRunningSlots(state)
-  useEffect(() => {
-    if (!shouldTick) return
-    const timer = setInterval(() => {
-      setLocalNow(Date.now())
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [shouldTick])
-
   const isMaximized = state.maximizedSlotId !== null
   useEffect(() => {
     if (!isMaximized) return
@@ -164,7 +149,6 @@ export function RunView({
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [isMaximized])
 
-  const now = externalNow ?? localNow
   const lanes = state.laneOrder
     .map((id) => state.lanesById[id])
     .filter((lane) => lane !== undefined)

@@ -60,7 +60,7 @@ Use pnpm scripts only. Run validation from the workspace root.
 | `pnpm fmt` | Format Markdown with rumdl |
 | `pnpm fix` | Apply Markdown and Biome fixes |
 | `pnpm check` | Run fix, typecheck, build:types, check:fixtures and check:architecture |
-| `pnpm test` | Run workspace tests. The default Windows run excludes the macOS and Linux audit runner |
+| `pnpm test` | Run workspace tests. The default Windows run excludes the macOS and Linux audit runner and viewer |
 | `pnpm test tools/audit-round` | Run one package's tests by workspace-relative path |
 | `pnpm test tools/audit-round/src/__tests__/split.test.ts` | Run named test files of one package |
 | `pnpm file-sizes` | Show options for tree-style line and file counts by subfolder |
@@ -113,6 +113,7 @@ repo-edu/
 └── tools/                         # Workspace tooling (each runs via tsx)
     ├── architecture-check/        # Boundary/architecture lint (pnpm check:architecture)
     ├── audit-round/               # Implementation-audit rounds and assistant contract recorder
+    ├── audit-round-ui/            # Standing local web viewer (pnpm audit-round:ui)
     ├── dev-fixture/               # Local seed runner (pnpm dev:fixture)
     ├── file-sizes/                # Tree-style line/file counter (pnpm file-sizes)
     ├── fixture-cli/               # `pnpm fixture` entry into @repo-edu/fixture-engine

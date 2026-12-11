@@ -23,7 +23,6 @@ import {
   computeLaneClockMs,
   computeSlotElapsedMs,
   createInitialRunState,
-  hasRunningSlots,
   isRulingPausedForLane,
   isWaitingRulingOnSlot,
   makeSlotId,
@@ -322,7 +321,6 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
   assert.deepEqual(state.laneOrder, ["chain-1", "chain-2"])
   assert.equal(state.status, "awaiting-ruling")
   assert.equal(state.waitingRulings.length, 1)
-  assert.equal(hasRunningSlots(state), true)
 
   // Chain 1 shows both vetters in one phase group and its clock keeps ticking while chain 2 is paused.
   const chain1 = state.lanesById["chain-1"]
@@ -664,9 +662,143 @@ test("reducer maps multi-auditor report paths, delays converging pane until merg
   }
   state = runViewReducer(state, { type: "run-end", run: disconnectedSummary })
   assert.equal(state.status, "disconnected")
-  assert.equal(hasRunningSlots(state), false)
   assert.equal(
     state.slotsById[makeSlotId("round-1", "merge")].status,
     "disconnected",
   )
+})
+
+test("reducer updates slot fields, items and container clock across all slot event kinds", () => {
+  const t0 = 1_700_000_200_000
+  const events: ViewerEvent[] = [
+    {
+      runId: "slot-run",
+      timestamp: t0,
+      type: "run-started",
+      command: "pnpm audit-round round demo",
+      commandKind: "round",
+      target: "demo",
+      title: "Audit round of demo",
+    },
+    {
+      runId: "slot-run",
+      timestamp: t0 + 100,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "slot-run",
+      timestamp: t0 + 200,
+      type: "session",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      sessionId: "sess-1",
+      clock: clock(100),
+    },
+    {
+      runId: "slot-run",
+      timestamp: t0 + 300,
+      type: "model",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh" },
+      clock: clock(200),
+    },
+    {
+      runId: "slot-run",
+      timestamp: t0 + 400,
+      type: "context",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      context: { tokens: 50_000, window: 200_000 },
+      clock: clock(300),
+    },
+    {
+      runId: "slot-run",
+      timestamp: t0 + 500,
+      type: "compaction",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      count: 1,
+      clock: clock(400),
+    },
+    {
+      runId: "slot-run",
+      timestamp: t0 + 600,
+      type: "tool",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      invocation: "read src/foo.ts",
+      stepMs: 100,
+      context: { tokens: 30_000, window: 200_000 },
+      contextDelta: -20_000,
+      clock: clock(500),
+    },
+    {
+      runId: "slot-run",
+      timestamp: t0 + 700,
+      type: "diagnostic",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      text: "retrying once",
+      clock: clock(600),
+    },
+    {
+      runId: "slot-run",
+      timestamp: t0 + 800,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      status: "finished",
+      reason: null,
+      outcome: "clean",
+      tokens: [],
+      clock: clock(700),
+    },
+  ]
+
+  let state = createInitialRunState("slot-run")
+  for (const [index, event] of events.entries()) {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: index,
+    })
+  }
+
+  const slot = state.slotsById[makeSlotId("round-1", "audit")]
+  assert.equal(slot.sessionId, "sess-1")
+  assert.deepEqual(slot.selection, { model: "claude-opus-5", effort: "xhigh" })
+  assert.deepEqual(slot.context, { tokens: 30_000, window: 200_000 })
+  assert.deepEqual(slot.peakContext, { tokens: 50_000, window: 200_000 })
+  assert.equal(slot.compactionCount, 1)
+  assert.equal(slot.toolCount, 1)
+  assert.equal(slot.outcome, "clean")
+  assert.equal(slot.status, "finished")
+  assert.deepEqual(
+    slot.items.map((item) => item.kind),
+    ["tool", "diagnostic"],
+  )
+  assert.notEqual(slot.items[0]?.id, slot.items[1]?.id)
+  assert.equal(state.lanesById.default.container.lastClock?.runMs, 700)
+  assert.deepEqual(state.lanesById.default.container.latestContext, {
+    tokens: 30_000,
+    window: 200_000,
+  })
 })

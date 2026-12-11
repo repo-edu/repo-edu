@@ -86,6 +86,9 @@ function clock(slotMs: number, spanLabel = "round"): SlotClock {
 async function mountViewer(
   t: { after: (fn: () => Promise<void> | void) => void },
   initialPath = "/",
+  options: {
+    readonly writeText?: (text: string) => Promise<void>
+  } = {},
 ) {
   MockEventSource.instances = []
   const copied: string[] = []
@@ -101,9 +104,11 @@ async function mountViewer(
   Object.defineProperty(window.navigator, "clipboard", {
     configurable: true,
     value: {
-      writeText: async (text: string) => {
-        copied.push(text)
-      },
+      writeText:
+        options.writeText ??
+        (async (text: string) => {
+          copied.push(text)
+        }),
     },
   })
 
@@ -760,6 +765,7 @@ test("highlights waiting rulings, links matched report paths, leaves earlier-run
     "/ruling file-app.ts-12345",
     "$ruling file-app.ts-12345",
   ])
+  assert.ok(dollarBtn.querySelector(".text-success"))
 
   // Answering the ruling clears the banner and records the answer notice.
   await React.act(async () => {
@@ -1037,4 +1043,176 @@ test("settles active lane statuses to interrupted on terminal run-finished while
   assert.equal(laneStatus("chain-3"), "interrupted")
   assert.equal(laneStatus("chain-4"), "finished")
   assert.equal(laneStatus("chain-5"), "failed")
+})
+
+test("keeps the run header clock ticking in step with the switcher during a ruling wait with no running slots", async (t) => {
+  const t0 = 1_700_000_500_000
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: t0 + 5_000 })
+
+  const { container, latestSource } = await mountViewer(t, "/runs/ruling-1")
+  const waitingRun: ViewerRunEntry = {
+    runId: "ruling-1",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Planning round of demo",
+    status: "awaiting-ruling",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [
+      {
+        target: "demo",
+        title: "Planning round of demo",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: null,
+      },
+    ],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/ruling-1/events")
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [waitingRun] })
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "ruling-1",
+        timestamp: t0,
+        type: "run-started",
+        command: waitingRun.command,
+        commandKind: waitingRun.commandKind,
+        target: waitingRun.target,
+        title: waitingRun.title,
+      } satisfies ViewerEvent,
+      "0",
+    )
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "ruling-1",
+        timestamp: t0 + 4_000,
+        type: "ruling-requested",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: null,
+        ruling: {
+          target: "demo",
+          title: "Planning round of demo",
+          ruling: null,
+          reports: [],
+          fixerSide: null,
+          questions: [{ finding: 1, needs: "winner" }],
+          panel: ["abx"],
+        },
+        rulingText: null,
+      } satisfies ViewerEvent,
+      "1",
+    )
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: waitingRun })
+  })
+
+  const switcherTab = container.querySelector('[data-run-id="ruling-1"]')
+  const runHeader = container.querySelector("main > div")
+  assert.match(switcherTab?.textContent ?? "", /5 s/)
+  assert.match(runHeader?.textContent ?? "", /5 s/)
+
+  await React.act(async () => {
+    t.mock.timers.tick(3_000)
+  })
+
+  assert.match(switcherTab?.textContent ?? "", /8 s/)
+  assert.match(runHeader?.textContent ?? "", /8 s/)
+})
+
+test("does not show the copy success check when clipboard write fails", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/copy-fail",
+    {
+      writeText: async () => {
+        throw new Error("clipboard denied")
+      },
+    },
+  )
+  const t0 = 1_700_000_600_000
+
+  const waitingRun: ViewerRunEntry = {
+    runId: "copy-fail",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Planning round of demo",
+    status: "awaiting-ruling",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [
+      {
+        target: "demo",
+        title: "Planning round of demo",
+        laneId: null,
+        roundId: "round-1",
+        slotKey: null,
+      },
+    ],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/copy-fail/events")
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [waitingRun] })
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "copy-fail",
+        timestamp: t0,
+        type: "run-started",
+        command: waitingRun.command,
+        commandKind: waitingRun.commandKind,
+        target: waitingRun.target,
+        title: waitingRun.title,
+      } satisfies ViewerEvent,
+      "0",
+    )
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "copy-fail",
+        timestamp: t0 + 100,
+        type: "ruling-requested",
+        laneId: null,
+        roundId: "round-1",
+        slotKey: null,
+        ruling: {
+          target: "demo",
+          title: "Planning round of demo",
+          ruling: null,
+          reports: [],
+          fixerSide: null,
+          questions: [],
+          panel: [],
+        },
+        rulingText: null,
+      } satisfies ViewerEvent,
+      "1",
+    )
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: waitingRun })
+  })
+
+  const banner = container.querySelector('[data-ruling-target="demo"]')
+  assert.ok(banner)
+  const slashBtn = [...banner.querySelectorAll("button")].find((btn) =>
+    btn.textContent?.includes("/ruling demo"),
+  )
+  assert.ok(slashBtn)
+  assert.equal(slashBtn.querySelector(".text-success"), null)
+
+  await React.act(async () => {
+    slashBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+
+  assert.equal(slashBtn.querySelector(".text-success"), null)
 })

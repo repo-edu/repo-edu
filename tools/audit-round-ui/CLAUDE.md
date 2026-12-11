@@ -36,7 +36,7 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   `Last-Event-ID` support), static assets from `dist/client` and SPA fallback for `/` and
   `/runs/:runId`.
 - `src/server/build-client.ts`: programmatic Vite + React 19 + Tailwind CSS v4 build into
-  `dist/client`, reading workspace aliases from `tsconfig.base.json`.
+  `dist/client`, resolving workspace imports with Vite's `tsconfigPaths` option.
 - `src/server/viewer-server.ts` and `src/main.ts`: server composition, CLI startup probe and signal
   shutdown.
 - `src/client/`: React 19 + Tailwind CSS v4 + `@repo-edu/ui` browser client. Must import only
