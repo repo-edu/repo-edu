@@ -1,0 +1,1264 @@
+import assert from "node:assert/strict"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+import { test } from "node:test"
+import { execa } from "execa"
+import { writeFileAuditRecord } from "../file-audit-records.js"
+import { fileAuditFolder, fileAuditLabel } from "../file-target.js"
+import { roundDataFilename, writeRoundData } from "../round-data-files.js"
+import { phaseFilename } from "../round-paths.js"
+import { RunClock } from "../run-clock.js"
+import type { RoundSettings } from "../settings.js"
+import { type TerminalWriteMode, terminalLineKind } from "../terminal.js"
+import { ViewerRunEmitter } from "../viewer-events.js"
+import { resolveViewerCacheRoot, viewerSocketPath } from "../viewer-host.js"
+import {
+  DEFAULT_LANE_ID,
+  VIEWER_URL,
+  type ViewerEvent,
+  type ViewerSink,
+  viewerEventSchema,
+  viewerRunEntrySchema,
+} from "../viewer-protocol.js"
+import {
+  pinned,
+  RoundOutput,
+  roundRun,
+  runCommand,
+  testSettings,
+} from "./configured-runner.js"
+import {
+  finishedFix,
+  finishedPhase,
+  fixture,
+  phaseStream,
+  releases,
+  reply,
+  testContext,
+  testSetup,
+} from "./helpers.js"
+import {
+  auditFixture,
+  fixtureFinding,
+  roundFixture,
+  vetFixture,
+} from "./round-fixture.js"
+import {
+  clean,
+  commitAll as commitSplitAll,
+  completed,
+  moveDesign,
+  picked,
+  source as splitSourceFile,
+} from "./split-fixture.js"
+import { linesOf, writeSources } from "./split-next-fixture.js"
+
+function validatedCollector(): {
+  readonly events: ViewerEvent[]
+  readonly sink: ViewerSink
+} {
+  const events: ViewerEvent[] = []
+  return {
+    events,
+    sink: {
+      emit(event) {
+        events.push(viewerEventSchema.parse(event))
+      },
+    },
+  }
+}
+
+test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins, and viewer-host resolves cache root and socket path", async () => {
+  assert.equal(VIEWER_URL, "http://127.0.0.1:4317")
+  assert.equal(resolveViewerCacheRoot("/custom/cache"), "/custom/cache")
+  assert.equal(
+    resolveViewerCacheRoot(undefined, { XDG_CACHE_HOME: "/xdg-cache" }),
+    "/xdg-cache/audit-round",
+  )
+  assert.equal(
+    viewerSocketPath("/xdg-cache/audit-round"),
+    "/xdg-cache/audit-round/viewer.sock",
+  )
+
+  const protocolSource = await readFile(
+    new URL("../viewer-protocol.ts", import.meta.url),
+    "utf8",
+  )
+  assert.doesNotMatch(protocolSource, /["']node:/)
+
+  const entry = viewerRunEntrySchema.parse({
+    runId: "run-1",
+    command: "audit-round file-audit build demo",
+    commandKind: "file-audit-build",
+    target: "demo",
+    title: "Seed try of demo",
+    status: "awaiting-ruling",
+    startedAt: 1000,
+    endedAt: null,
+    waitingRulings: [
+      {
+        target: "try-demo-1",
+        title: "Seed build of demo",
+        laneId: "chain-1",
+        roundId: "build-1-1",
+        slotKey: "implement 1",
+      },
+    ],
+  })
+  assert.equal(entry.status, "awaiting-ruling")
+  assert.throws(() =>
+    viewerRunEntrySchema.parse({ ...entry, status: "unknown-status" }),
+  )
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      type: "run-started",
+      runId: "",
+      timestamp: 1000,
+      command: "audit-round",
+      commandKind: "round",
+      target: "x",
+      title: "x",
+    }),
+  )
+})
+
+test("RoundOutput classifies terminal line kinds, streams unheld vet text and unconditional tools, tracks RunClock readings and reads ruling text once", async (t) => {
+  const f = await fixture(t)
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 10_000 })
+  const writes: { readonly text: string; readonly mode?: TerminalWriteMode }[] =
+    []
+  const { events, sink } = validatedCollector()
+  const emitter = new ViewerRunEmitter("run-unit", Date.now, sink)
+  const run = await roundRun(
+    { ...testSetup(f.root), plan: "example.md", scope: "1" },
+    Date.now(),
+    releases,
+  )
+  const rulingFile = join(f.root, "ruling.md")
+  await writeFile(rulingFile, "# Ruling\n\nPick option A or B.\n", "utf8")
+
+  const output = new RoundOutput(run, {
+    clock: new RunClock(Date.now),
+    verbose: false,
+    viewer: emitter,
+    terminal: {
+      write(text, mode) {
+        writes.push({ text, mode })
+      },
+      status() {},
+      clear() {},
+    },
+  })
+  t.after(() => output.close())
+
+  // Opening box is milestone; models table is detail.
+  assert.equal(terminalLineKind(writes[0]?.mode), "milestone")
+  assert.match(writes[0]?.text ?? "", /Implementation audit of/)
+  assert.equal(terminalLineKind(writes[1]?.mode), "detail")
+  assert.match(writes[1]?.text ?? "", /audit\s+codex/)
+
+  const roundStarted = events.find((event) => event.type === "round-started")
+  assert.ok(roundStarted && roundStarted.type === "round-started")
+  assert.equal(roundStarted.laneId, DEFAULT_LANE_ID)
+  assert.equal(roundStarted.spanLabel, "round")
+  assert.ok(roundStarted.phases.length > 0)
+
+  // Vet slot holds plain terminal and transcript prose until finish, but streams text immediately to viewer.
+  t.mock.timers.tick(5_000)
+  const vetRecorder = await output.phase.start(
+    {
+      phase: "vet",
+      findings: [],
+      assistant: "claude",
+      model: pinned("claude"),
+      ...testContext(f.root),
+      arguments: [run.documents.report, run.documents.vets[0]],
+      sessionId: null,
+    },
+    "vet prompt",
+  )
+  const vetStartEvent = events.find(
+    (event) => event.type === "slot-started" && event.phase === "vet",
+  )
+  assert.ok(vetStartEvent && vetStartEvent.type === "slot-started")
+  assert.equal(vetStartEvent.reportPath, run.documents.vets[0])
+  assert.equal(vetStartEvent.clock.slotMs, 0)
+  assert.equal(vetStartEvent.clock.spanMs, 5_000)
+  assert.equal(vetStartEvent.clock.runMs, 5_000)
+
+  t.mock.timers.tick(2_000)
+  await vetRecorder.observe({ type: "session", sessionId: "vet-sess" })
+  await vetRecorder.observe({
+    type: "model",
+    selection: { model: "claude-opus-5", effort: "high" },
+  })
+  await vetRecorder.observe({
+    type: "context",
+    tokens: 12_000,
+    window: 200_000,
+  })
+  // Tool line emits to viewer even with verbose=false and without 160-char truncation.
+  const longInvocation = `Read ${"a".repeat(200)}.ts`
+  await vetRecorder.observe({
+    type: "tool",
+    invocation: longInvocation,
+    detail: null,
+    stage: "started",
+  })
+  assert.ok(
+    !writes.some((entry) => entry.text.includes(longInvocation.slice(0, 40))),
+    "verbose=false must not print tool lines to terminal",
+  )
+  const toolEvent = events.find((event) => event.type === "tool")
+  assert.ok(toolEvent && toolEvent.type === "tool")
+  assert.equal(toolEvent.invocation, longInvocation)
+  assert.equal(toolEvent.stepMs, 2_000)
+  assert.deepEqual(toolEvent.context, { tokens: 12_000, window: 200_000 })
+  assert.equal(toolEvent.contextDelta, null)
+
+  await vetRecorder.observe({ type: "diagnostic", text: "stderr line" })
+  await vetRecorder.observe({ type: "compaction" })
+  await vetRecorder.observe({
+    type: "text",
+    text: "Live vet prose before finish.",
+  })
+
+  // Plain terminal and .md transcript have NOT received the held vet text yet,
+  // while the viewer already received the live text event.
+  assert.ok(
+    !writes.some((entry) =>
+      entry.text.includes("Live vet prose before finish."),
+    ),
+  )
+  assert.doesNotMatch(
+    await readFile(output.paths.markdown, "utf8"),
+    /Live vet prose before finish\./,
+  )
+  const textEventsBeforeFinish = events.filter((event) => event.type === "text")
+  assert.equal(textEventsBeforeFinish.length, 1)
+  assert.equal(textEventsBeforeFinish[0]?.text, "Live vet prose before finish.")
+
+  await vetRecorder.finish({ status: "finished", sessionId: "vet-sess" })
+  vetRecorder.release()
+
+  // After finish, plain terminal and transcript flushed the held vet text once,
+  // and viewer did not receive a duplicate text event.
+  assert.equal(events.filter((event) => event.type === "text").length, 1)
+  assert.ok(
+    writes.some(
+      (entry) =>
+        entry.text === "Live vet prose before finish." &&
+        entry.mode === "markdown" &&
+        terminalLineKind(entry.mode) === "detail",
+    ),
+  )
+  assert.match(
+    await readFile(output.paths.markdown, "utf8"),
+    /Live vet prose before finish\./,
+  )
+
+  // Check terminal line kinds on key writes:
+  const findWrite = (pattern: RegExp) =>
+    writes.find((entry) => pattern.test(entry.text))
+  assert.equal(
+    terminalLineKind(findWrite(/starting claude/)?.mode),
+    "milestone",
+  )
+  assert.equal(terminalLineKind(findWrite(/session vet-sess/)?.mode), "detail")
+  assert.equal(
+    terminalLineKind(findWrite(/claude claude-opus-5 high/)?.mode),
+    "detail",
+  )
+  assert.equal(terminalLineKind(findWrite(/stderr line/)?.mode), "detail")
+  assert.equal(
+    terminalLineKind(findWrite(/^Warning: The vet .* compacted\./)?.mode),
+    "milestone",
+  )
+  assert.equal(terminalLineKind(findWrite(/\] finished$/)?.mode), "milestone")
+
+  // Ruling wait excludes user wait time from RunClock and reads ruling text once.
+  output.beginRuling({
+    target: "example",
+    title: output.title,
+    ruling: rulingFile,
+    reports: [run.documents.report, run.documents.vets[0]],
+    fixerSide: "auditor",
+    questions: [],
+    panel: ["abh"],
+  })
+  t.mock.timers.tick(10 * 60_000)
+  output.endRuling(reply("Choose option A."))
+
+  const rulingRequested = events.find(
+    (event) => event.type === "ruling-requested",
+  )
+  assert.ok(rulingRequested && rulingRequested.type === "ruling-requested")
+  assert.equal(rulingRequested.rulingText, "# Ruling\n\nPick option A or B.\n")
+  assert.equal(rulingRequested.slotKey, vetStartEvent.slotKey)
+  const rulingAnswered = events.find(
+    (event) => event.type === "ruling-answered",
+  )
+  assert.ok(rulingAnswered && rulingAnswered.type === "ruling-answered")
+  assert.equal(rulingAnswered.target, "example")
+  assert.equal(rulingAnswered.answered, true)
+  assert.equal(rulingAnswered.summary, "Choose option A.")
+
+  // Next slot's span/run clock excluded the 10-minute ruling wait.
+  await output.step(
+    "pnpm check",
+    async () => {
+      t.mock.timers.tick(3_000)
+      return "passed"
+    },
+    (value) => value,
+  )
+  const stepFinished = events.find(
+    (event) => event.type === "slot-finished" && event.slotKey === "pnpm check",
+  )
+  assert.ok(stepFinished && stepFinished.type === "slot-finished")
+  assert.equal(stepFinished.outcome, "passed")
+  assert.equal(stepFinished.clock.slotMs, 3_000)
+  assert.equal(stepFinished.clock.spanMs, 10_000)
+  assert.equal(stepFinished.clock.runMs, 10_000)
+
+  // Watch document is detail on terminal and emits a `report` event.
+  output.watchDocument("# Watch\n\nGreen.", "/evidence/watch.md")
+  assert.equal(terminalLineKind(writes.at(-1)?.mode), "detail")
+  const watchReport = events.find(
+    (event) => event.type === "report" && event.kind === "watch",
+  )
+  assert.ok(watchReport && watchReport.type === "report")
+  assert.equal(watchReport.path, "/evidence/watch.md")
+  assert.equal(watchReport.content, "# Watch\n\nGreen.")
+})
+
+test("parallel seed-try emits lane, build, chain, vetter, ruling, notice and try-report events", async (t) => {
+  const f = await roundFixture(
+    t,
+    "claude",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+    true,
+  )
+  const seedSource = "packages/application/src/create-handler.ts"
+  const seedName = "create-result"
+  await mkdir(join(f.repoRoot, "packages/application/src"), { recursive: true })
+  await mkdir(join(f.repoRoot, "tools/architecture-check/src"), {
+    recursive: true,
+  })
+  await writeFile(
+    join(f.repoRoot, "tools/architecture-check/src/area-model.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      areas: [
+        {
+          id: "pkg-application",
+          name: "Application package",
+          kind: "partition",
+          members: [{ type: "pattern", path: "^packages/application/src/" }],
+        },
+      ],
+    }),
+  )
+  await writeFile(
+    join(f.repoRoot, seedSource),
+    "export const create = () => true\n",
+  )
+  await execa("git", ["add", "--all"], { cwd: f.repoRoot })
+  await execa(
+    "git",
+    [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.test",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "-m",
+      "gbh growth-none c1 chore(repo): seed fixture",
+    ],
+    { cwd: f.repoRoot },
+  )
+  const startCommit = (
+    await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })
+  ).stdout
+
+  await writeFileAuditRecord(f.evidenceRoot, seedSource, {
+    result: "findings",
+    head: startCommit,
+    lines: 1,
+    fixedFindings: 0,
+    commits: [],
+    seeds: [
+      {
+        name: seedName,
+        scope: "what Create returns",
+        files: [seedSource],
+        tier: "B",
+        rarity: "rare",
+        harm: "high",
+      },
+    ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5-5",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 60_000,
+      },
+    ],
+  })
+  const sourceFolder = fileAuditFolder(f.evidenceRoot, seedSource)
+  await mkdir(sourceFolder, { recursive: true })
+  const label = fileAuditLabel(seedSource)
+  writeRoundData(join(sourceFolder, roundDataFilename(label, "file")), {
+    target: label,
+    round: 1,
+    tag: "abh",
+    started: "2026-12-09T09:00:00.000Z",
+    status: "finished",
+    settings: {
+      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+    },
+    auditor: {
+      assistant: "claude",
+      model: "claude-opus-5-5",
+      effort: "high",
+      chosenBy: "settings",
+    },
+    source: seedSource,
+    judgedRepos: ["repo-edu"],
+    knownSeeds: [],
+    phases: [],
+    findings: [
+      {
+        number: 1,
+        title: "Create reports success when part of its work failed",
+        tier: "B",
+        reach: "end-user",
+        rarity: "rare",
+        harm: "high",
+        seed: {
+          name: seedName,
+          scope: "what Create returns",
+          files: [seedSource],
+        },
+        growthPattern: "none",
+        location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+        reviews: [{ vet: "abh", verdict: "accept", answer: null }],
+        outcome: "seed",
+        finalTier: "B",
+        finalReach: "end-user",
+        finalRarity: "rare",
+      },
+    ],
+    commits: [],
+    judge: null,
+  })
+  await writeFile(
+    join(sourceFolder, `${phaseFilename(`${label}-01`, "audit", "abh")}.md`),
+    `# File audit workflow
+
+Target: ${seedSource}
+Judged repos: repo-edu@${startCommit.slice(0, 6)}
+
+Nothing dropped.
+
+## Findings
+
+### 1. B: Create reports success when part of its work failed
+
+[area:pkg-application] [growth-pattern:none] [reach:end-user] [rarity:rare] [harm:high]
+
+Needs a plan: yes. The result shape read by callers must change.
+
+#### Seed
+
+- Name: \`${seedName}\`
+- Scope: what Create returns
+- Files: \`${seedSource}\`
+`,
+  )
+
+  const twoVetterSeedSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+          { assistant: "claude", model: "opus", effort: "high" },
+        ],
+        auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+        vetters: [
+          { assistant: "claude", model: "opus", effort: "high" },
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+      },
+    },
+  }
+
+  const bFinding = {
+    ...fixtureFinding,
+    location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+  }
+  const fixBody = [
+    "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: fix the bug.",
+    "- Burden: unchanged.",
+  ].join("\n")
+
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                roundStamp: false,
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): build in gemini copy",
+              },
+            ],
+            stream: await phaseStream(
+              "gemini",
+              finishedPhase,
+              "gemini-build-1",
+            ),
+          },
+          claude: {
+            turns: [
+              {
+                document: { text: "# Build ruling\n\nChoose banner copy.\n" },
+                stream: await phaseStream(
+                  "claude",
+                  {
+                    status: "needs-ruling",
+                    reason: null,
+                    closingNote: "Waiting for build ruling.",
+                  },
+                  "claude-build-2",
+                ),
+              },
+              {
+                commits: [
+                  {
+                    roundStamp: false,
+                    subject:
+                      "abh growth-none !B1 redesign(pkg-application): build in claude copy",
+                  },
+                ],
+                stream: await phaseStream(
+                  "claude",
+                  finishedPhase,
+                  "claude-build-2",
+                ),
+              },
+            ],
+          },
+        },
+      },
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              auditFixture([]),
+              "audit-clean",
+            ),
+          },
+        },
+        results: {
+          claude: [
+            auditFixture([bFinding]),
+            auditFixture([]),
+            auditFixture([]),
+          ],
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              vetFixture("accept"),
+              "vet-claude",
+            ),
+          },
+          gemini: {
+            stream: await phaseStream(
+              "gemini",
+              vetFixture("accept"),
+              "vet-gemini",
+            ),
+          },
+        },
+        result: vetFixture("accept"),
+      },
+      fix: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                subject:
+                  "abh growth-none b1 fix(pkg-application): fix finding in gemini copy",
+                body: fixBody,
+              },
+            ],
+            stream: await phaseStream(
+              "gemini",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Fixed.",
+              },
+              "fix-gemini",
+            ),
+          },
+          claude: {
+            commits: [
+              {
+                subject:
+                  "abh growth-none b1 fix(pkg-application): fix finding in claude copy",
+                body: fixBody,
+              },
+            ],
+            stream: await phaseStream(
+              "claude",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Fixed.",
+              },
+              "fix-claude",
+            ),
+          },
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              {
+                status: "finished",
+                reason: null,
+                result: {
+                  parts: [
+                    {
+                      description: "Returns failed teams",
+                      builds: {
+                        "1": {
+                          afterBuild: "fixed",
+                          atEnd: "fixed",
+                          basis: "read",
+                          note: "",
+                        },
+                        "2": {
+                          afterBuild: "fixed",
+                          atEnd: "fixed",
+                          basis: "read",
+                          note: "",
+                        },
+                      },
+                    },
+                  ],
+                  builds: {
+                    "1": {
+                      seedSteps: {
+                        wrongResultGone: true,
+                        basis: "read",
+                        trace: "Traced 1.",
+                      },
+                      seriousFindings: {
+                        "r1-f1": {
+                          origin: "left-open",
+                          basis: "read",
+                          explanation: "Left open in build 1.",
+                        },
+                      },
+                      productChoices: [],
+                      beyondScope: [],
+                      testCases: [],
+                      untestedFixedParts: [],
+                    },
+                    "2": {
+                      seedSteps: {
+                        wrongResultGone: true,
+                        basis: "read",
+                        trace: "Traced 2.",
+                      },
+                      seriousFindings: {},
+                      productChoices: [],
+                      beyondScope: [],
+                      testCases: [],
+                      untestedFixedParts: [],
+                    },
+                  },
+                },
+              },
+              "report-session",
+            ),
+          },
+        },
+      },
+    },
+  })
+
+  const { events, sink: baseSink } = validatedCollector()
+  let resolveChain1Audit!: () => void
+  const chain1AuditFinished = new Promise<void>((resolve) => {
+    resolveChain1Audit = resolve
+  })
+  const sink: ViewerSink = {
+    emit(event) {
+      baseSink.emit(event)
+      if (
+        event.type === "slot-finished" &&
+        event.laneId === "chain-1" &&
+        event.slotKey === "audit"
+      )
+        resolveChain1Audit()
+    },
+  }
+  const modes: { readonly text: string; readonly mode?: TerminalWriteMode }[] =
+    []
+  let offsetMs = 10_000
+  const exit = await runCommand(["file-audit", "build", seedName], f.runtime, {
+    ...f.options,
+    terminal: {
+      write(text, mode) {
+        modes.push({ text, mode })
+        f.options.terminal.write(text)
+      },
+      status: f.options.terminal.status,
+      clear: f.options.terminal.clear,
+    },
+    settings: twoVetterSeedSettings,
+    now: () => {
+      offsetMs += 5_000
+      return Date.now() + offsetMs
+    },
+    seedTry: { installCopy: async () => {} },
+    awaitAnswer: async () => {
+      await chain1AuditFinished
+      return reply("Use the short banner.")
+    },
+    viewer: sink,
+    runId: () => "seed-try-run",
+  })
+
+  assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
+  assert.equal(events[0]?.type, "run-started")
+  assert.equal(events.at(-1)?.type, "run-finished")
+  assert.ok(events.every((event) => event.runId === "seed-try-run"))
+
+  // Both coder chains emitted lane updates with distinct worktree paths and finished status.
+  const laneEvents = events.filter((event) => event.type === "lane-updated")
+  for (const laneId of ["chain-1", "chain-2"]) {
+    const lane = laneEvents.filter((event) => event.laneId === laneId)
+    assert.ok(lane.length > 0, `expected lane-updated events for ${laneId}`)
+    assert.equal(lane[0]?.kind, "chain")
+    assert.ok(lane[0]?.worktreePath?.includes("repo-edu-try-"))
+    assert.equal(lane.at(-1)?.status, "finished")
+  }
+
+  // Build slots and chain rounds belong to their coder lanes, with level-2 parallel vetters.
+  const slotStarts = events.filter((event) => event.type === "slot-started")
+  assert.ok(
+    slotStarts.some(
+      (event) => event.laneId === "chain-1" && event.slotKey === "implement 1",
+    ),
+  )
+  assert.ok(
+    slotStarts.some(
+      (event) => event.laneId === "chain-2" && event.slotKey === "implement 2",
+    ),
+  )
+  const vetStarts = slotStarts.filter((event) => event.phase === "vet")
+  assert.ok(
+    vetStarts.length >= 2,
+    "expected parallel vetters inside a chain round",
+  )
+  assert.ok(vetStarts.every((event) => event.reportPath !== null))
+  assert.ok(
+    new Set(vetStarts.map((event) => event.slotKey)).size >= 2,
+    "expected distinct level-2 vetter slot keys",
+  )
+
+  // Build 2 ruling carried the ruling file's Markdown and cleared via ruling-answered.
+  const rulingRequested = events.find(
+    (event) => event.type === "ruling-requested",
+  )
+  assert.ok(rulingRequested && rulingRequested.type === "ruling-requested")
+  assert.equal(rulingRequested.laneId, "chain-2")
+  assert.equal(rulingRequested.ruling.target, `try-${seedName}-2`)
+  assert.equal(
+    rulingRequested.rulingText,
+    "# Build ruling\n\nChoose banner copy.\n",
+  )
+  const rulingAnswered = events.find(
+    (event) => event.type === "ruling-answered",
+  )
+  assert.ok(rulingAnswered && rulingAnswered.type === "ruling-answered")
+  assert.equal(rulingAnswered.laneId, "chain-2")
+  assert.equal(rulingAnswered.target, `try-${seedName}-2`)
+  assert.equal(rulingAnswered.answered, true)
+
+  // Chain messages emitted as lane-attributed notices.
+  assert.ok(
+    events.some(
+      (event) =>
+        event.type === "notice" &&
+        (event.laneId === "chain-1" || event.laneId === "chain-2") &&
+        event.text.includes("Chain "),
+    ),
+  )
+
+  // Converging try-report ran with laneId=null and emitted a report event; Markdown write is detail, Report: line is milestone.
+  assert.ok(
+    slotStarts.some(
+      (event) => event.laneId === null && event.slotKey === "try-report",
+    ),
+  )
+  const tryReport = events.find(
+    (event) => event.type === "report" && event.kind === "try-report",
+  )
+  assert.ok(tryReport && tryReport.type === "report")
+  assert.equal(tryReport.laneId, null)
+  assert.match(tryReport.content, /# Seed try report: create-result/)
+  const markdownWrite = modes.find((entry) =>
+    entry.text.includes("# Seed try report: create-result"),
+  )
+  assert.equal(terminalLineKind(markdownWrite?.mode), "detail")
+  const reportPathWrite = modes.find((entry) =>
+    entry.text.startsWith("Report: "),
+  )
+  assert.equal(terminalLineKind(reportPathWrite?.mode), "milestone")
+
+  const finished = events.at(-1)
+  assert.ok(finished && finished.type === "run-finished")
+  assert.equal(finished.status, "finished")
+  assert.equal(finished.exitCode, 0)
+})
+
+test("parallel multi-auditor file round emits auditor lanes, nested vetters, converged merge/fix, linked ruling reports and direct-fix notice", async (t) => {
+  const target = "packages/alpha/src/parallel.ts"
+  const f = await roundFixture(
+    t,
+    "claude",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+    true,
+  )
+  await writeFile(
+    join(f.repoRoot, "tsconfig.base.json"),
+    JSON.stringify({ compilerOptions: { target: "ES2022", module: "ESNext" } }),
+  )
+  await writeFile(
+    join(f.repoRoot, "tools/architecture-check/src/area-model.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      areas: [
+        {
+          id: "pkg-alpha",
+          name: "Alpha package",
+          kind: "partition",
+          members: [{ type: "pattern", path: "^packages/alpha/src/" }],
+        },
+      ],
+    }),
+  )
+  await writeSources(f.repoRoot, { [target]: linesOf(14) })
+
+  const multiSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      auditors: [
+        { assistant: "claude", model: "opus", effort: "high" },
+        { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+      ],
+      vetters: [
+        { assistant: "claude", model: "opus", effort: "high" },
+        { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+      ],
+      merger: { assistant: "claude", model: "opus", effort: "high" },
+    },
+  }
+
+  const finding = {
+    title: "Parallel guard missing",
+    tier: "B",
+    growthPattern: "none",
+    reach: "end-user",
+    rarity: "ordinary",
+    harm: null,
+    complexity: "low",
+    needsPlan: false,
+    planReason: "Guard stays inside parallel.ts.",
+    correction: "Check empty input before reading.",
+    seed: null,
+    location: { kind: "repo-edu", area: "pkg-alpha", covers: [] },
+    evidence: "Trigger at parallel.ts:4.",
+  }
+
+  // Trigger a pre-fix ruling by having vetter 1 accept and vetter 2 refer to user.
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              auditFixture([finding], "Nothing dropped."),
+              "audit-1",
+            ),
+          },
+          gemini: {
+            stream: await phaseStream(
+              "gemini",
+              auditFixture(
+                [{ ...finding, title: "Missing empty guard" }],
+                "Nothing dropped.",
+              ),
+              "audit-2",
+            ),
+          },
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", vetFixture("accept"), "vet-a"),
+          },
+          gemini: {
+            stream: await phaseStream(
+              "gemini",
+              vetFixture("needs-user-ruling", "Product choice."),
+              "vet-g",
+            ),
+          },
+        },
+      },
+      rebut: {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              {
+                status: "finished",
+                reason: null,
+                report: {
+                  answers: {
+                    1: {
+                      gbh: {
+                        answer: "for-user-ruling",
+                        explanation: "Leaving to user.",
+                      },
+                    },
+                  },
+                },
+              },
+              "rebut-1",
+            ),
+          },
+          gemini: {
+            stream: await phaseStream(
+              "gemini",
+              {
+                status: "finished",
+                reason: null,
+                report: {
+                  answers: {
+                    1: {
+                      gbh: {
+                        answer: "for-user-ruling",
+                        explanation: "Leaving to user.",
+                      },
+                    },
+                  },
+                },
+              },
+              "rebut-2",
+            ),
+          },
+        },
+      },
+      merge: {
+        stream: await phaseStream(
+          "claude",
+          {
+            status: "finished",
+            reason: null,
+            report: {
+              entries: [
+                {
+                  sources: [
+                    { auditor: 1, finding: 1 },
+                    { auditor: 2, finding: 1 },
+                  ],
+                  chosen: { auditor: 1, finding: 1 },
+                  tier: "B",
+                  reason: "Both name parallel.ts:4.",
+                },
+              ],
+            },
+          },
+          "merge-1",
+        ),
+      },
+      fix: {
+        ...(f.phases.fix as object),
+        commits: [
+          {
+            cwd: f.repoRoot,
+            subject: "abh growth-none !B1 fix(pkg-alpha): guard parallel input",
+            body: "- [B] [finding:1] [area:pkg-alpha] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Parallel guard missing: Check empty input before reading.",
+          },
+        ],
+        result: { ...finishedFix, seeds: [] },
+      },
+    },
+  })
+
+  const { events, sink } = validatedCollector()
+  const exit = await runCommand(["file-audit", "run", target], f.runtime, {
+    ...f.options,
+    settings: multiSettings,
+    viewer: sink,
+    runId: () => "multi-file-run",
+    awaitAnswer: async () => ({
+      rulings: [{ finding: 1, winner: "report", reason: "Guard is required." }],
+      choices: [{ finding: 1, choice: "Add empty guard in parallel.ts." }],
+      reply: "",
+    }),
+  })
+
+  assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
+  assert.equal(events[0]?.type, "run-started")
+  assert.equal(events.at(-1)?.type, "run-finished")
+
+  // Both auditor lanes emitted and finished.
+  const laneEvents = events.filter((event) => event.type === "lane-updated")
+  for (const laneId of ["auditor-1", "auditor-2"]) {
+    const lane = laneEvents.filter((event) => event.laneId === laneId)
+    assert.ok(lane.length >= 2)
+    assert.equal(lane[0]?.kind, "auditor")
+    assert.equal(lane.at(-1)?.status, "finished")
+  }
+
+  // Each auditor lane ran its audit, two parallel vetters and rebuttal; merge and fix converged on laneId=null.
+  const slotStarts = events.filter((event) => event.type === "slot-started")
+  assert.ok(
+    slotStarts.some(
+      (event) => event.laneId === "auditor-1" && event.slotKey === "audit 1",
+    ),
+  )
+  assert.ok(
+    slotStarts.some(
+      (event) => event.laneId === "auditor-2" && event.slotKey === "audit 2",
+    ),
+  )
+  assert.equal(
+    slotStarts.filter(
+      (event) => event.laneId === "auditor-1" && event.phase === "vet",
+    ).length,
+    2,
+  )
+  assert.equal(
+    slotStarts.filter(
+      (event) => event.laneId === "auditor-2" && event.phase === "vet",
+    ).length,
+    2,
+  )
+  assert.ok(
+    slotStarts.some(
+      (event) => event.laneId === "auditor-1" && event.slotKey === "rebut 1",
+    ),
+  )
+  assert.ok(
+    slotStarts.some(
+      (event) => event.laneId === "auditor-2" && event.slotKey === "rebut 2",
+    ),
+  )
+  assert.ok(
+    slotStarts.some(
+      (event) => event.laneId === null && event.slotKey === "merge",
+    ),
+  )
+  assert.ok(
+    slotStarts.some(
+      (event) => event.laneId === null && event.slotKey === "fix",
+    ),
+  )
+
+  // Every report path in the pre-fix ruling alert matches a slot-started reportPath, and rulingText is null.
+  const reportPaths = new Set(
+    slotStarts
+      .map((event) => event.reportPath)
+      .filter((path): path is string => path !== null),
+  )
+  const rulingRequested = events.find(
+    (event) => event.type === "ruling-requested",
+  )
+  assert.ok(rulingRequested && rulingRequested.type === "ruling-requested")
+  assert.equal(rulingRequested.laneId, null)
+  assert.equal(rulingRequested.ruling.ruling, null)
+  assert.equal(rulingRequested.rulingText, null)
+  assert.ok(rulingRequested.ruling.reports.length >= 7)
+  for (const path of rulingRequested.ruling.reports) {
+    assert.ok(
+      reportPaths.has(path),
+      `ruling report path ${path} must match a slot-started reportPath`,
+    )
+  }
+
+  // Direct-fix notice and result line emitted as notices.
+  assert.ok(
+    events.some(
+      (event) =>
+        event.type === "notice" && event.text.includes("Direct fix landed:"),
+    ),
+  )
+})
+
+test("split emits parallel design slots, pick and design report documents, runner steps and clean run-finished, while read-only commands emit no viewer events", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+  )
+  await mkdir(join(f.repoRoot, "packages/demo/src"), { recursive: true })
+  await writeFile(
+    join(f.repoRoot, splitSourceFile),
+    "export const a = 1\nexport const b = 2\n",
+  )
+  await commitSplitAll(f.repoRoot, "add source")
+
+  const cli = testSettings.split.picker
+  const config: RoundSettings = {
+    ...testSettings,
+    split: {
+      ...testSettings.split,
+      designers: [
+        { ...cli, density: "normal" },
+        { ...cli, density: "coarse" },
+      ],
+      picker: cli,
+    },
+  }
+  await f.configure({
+    phases: {
+      ...f.phases,
+      design: {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              completed(moveDesign()),
+              "design-1",
+            ),
+          },
+        },
+        results: {
+          claude: [
+            completed(moveDesign("Holds b.")),
+            completed(moveDesign("Holds b helper.")),
+          ],
+        },
+      },
+      pick: {
+        stream: await phaseStream(
+          "claude",
+          completed({
+            ...picked(1),
+            judgements: {
+              1: "Moves b out cleanly.",
+              2: "Leaves b in place.",
+            },
+          }),
+          "pick-1",
+        ),
+      },
+    },
+  })
+
+  // Quick read-only command emits zero viewer events.
+  const readOnly = validatedCollector()
+  assert.equal(
+    await runCommand(["plan"], f.runtime, {
+      ...f.options,
+      viewer: readOnly.sink,
+    }),
+    0,
+  )
+  assert.equal(readOnly.events.length, 0)
+
+  // Split run emits design slots, pick slot, design + pick report events, runner steps and finished run.
+  const { events, sink } = validatedCollector()
+  const exit = await runCommand(["split", "run", splitSourceFile], f.runtime, {
+    ...f.options,
+    settings: config,
+    viewer: sink,
+    runId: () => "split-run",
+    split: {
+      attempt: async () => clean,
+      check: async () => null,
+    },
+  })
+  assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
+
+  const slotStarts = events.filter((event) => event.type === "slot-started")
+  assert.ok(slotStarts.some((event) => event.slotKey === "design 1"))
+  assert.ok(slotStarts.some((event) => event.slotKey === "design 2"))
+  assert.ok(slotStarts.some((event) => event.slotKey === "pick"))
+  assert.ok(
+    slotStarts.some(
+      (event) => event.phase === "step" && event.slotKey === "pnpm check",
+    ),
+  )
+
+  const reports = events.filter((event) => event.type === "report")
+  assert.equal(
+    reports.filter((event) => event.kind === "design").length,
+    2,
+    "expected both saved design documents as report events",
+  )
+  assert.equal(
+    reports.filter((event) => event.kind === "pick").length,
+    1,
+    "expected pick report document as a report event",
+  )
+
+  const finished = events.at(-1)
+  assert.ok(finished && finished.type === "run-finished")
+  assert.equal(finished.status, "finished")
+  assert.equal(finished.exitCode, 0)
+})

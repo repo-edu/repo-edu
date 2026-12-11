@@ -36,6 +36,13 @@ export type SplitSessions = {
 export type Choice = {
   selected: NumberedDesign
 }
+/** A runner-written split document forwarded to the viewer event stream. */
+export type SplitReportEvent = {
+  readonly kind: "design" | "pick"
+  readonly slotKey: string
+  readonly path: string
+  readonly content: string
+}
 type SourceSnapshot = {
   readonly source: string
   readonly hash: string
@@ -57,6 +64,7 @@ export async function designSplit(
   folder: string,
   designers: SplitSessions["designers"],
   exclusive: <T>(save: () => Promise<T>) => Promise<T>,
+  onReport?: (report: SplitReportEvent) => void,
 ): Promise<{ designs: readonly NumberedDesign[] } | PhaseFailure> {
   const { source, hash, size } = snapshot
   const results = await Promise.allSettled(
@@ -117,6 +125,16 @@ export async function designSplit(
     await saveDesigns(folder, numbered)
     return numbered
   })
+  for (const { record, text } of designs) {
+    if (record.designer !== null) {
+      onReport?.({
+        kind: "design",
+        slotKey: `design ${record.designer}`,
+        path: join(folder, designFilename(record.number, record.tag)),
+        content: text,
+      })
+    }
+  }
   return failure ?? { designs }
 }
 
@@ -135,6 +153,7 @@ export async function pickSplit(
   pickDesign: SplitSessions["pick"],
   exclusive: <T>(save: () => Promise<T>) => Promise<T>,
   say: (text: string) => Promise<void>,
+  onReport?: (report: SplitReportEvent) => void,
 ): Promise<Choice | PhaseFailure> {
   const { hash } = snapshot
   const initial = designs[0]
@@ -167,15 +186,33 @@ export async function pickSplit(
     const written = selection.newDesign
       ? selection.selected.record.number
       : null
+    const reportText = pickReport(candidates, pick.pick, written)
     const report = join(folder, pickFilename(reportNumber, pick.writer.tag))
-    await writeFile(report, `${pickReport(candidates, pick.pick, written)}\n`)
+    await writeFile(report, `${reportText}\n`)
     return {
       selected: selection.selected,
+      newDesign: selection.newDesign,
       closing: pickLine(pick.pick.number, written),
       report,
+      reportText,
     }
   })
   if ("status" in saved) return saved
+  if (saved.newDesign) {
+    const { record, text } = saved.selected
+    onReport?.({
+      kind: "design",
+      slotKey: "pick",
+      path: join(folder, designFilename(record.number, record.tag)),
+      content: text,
+    })
+  }
+  onReport?.({
+    kind: "pick",
+    slotKey: "pick",
+    path: saved.report,
+    content: saved.reportText,
+  })
   await say(`${saved.closing}\nPick report: ${saved.report}`)
   return { selected: saved.selected }
 }

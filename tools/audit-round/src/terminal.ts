@@ -2,8 +2,16 @@ import { stripVTControlCharacters, styleText } from "node:util"
 import { Markdown, type MarkdownTheme } from "@earendil-works/pi-tui"
 import { createLogUpdate } from "log-update"
 
+export type TerminalLineKind = "milestone" | "detail"
+export type TerminalWriteMode = "markdown" | TerminalLineKind
+
+/** Resolve whether a terminal write is a milestone or detail line; Markdown is always detail. */
+export function terminalLineKind(mode?: TerminalWriteMode): TerminalLineKind {
+  return mode === "markdown" || mode === "detail" ? "detail" : "milestone"
+}
+
 export type Terminal = {
-  readonly write: (text: string, format?: "markdown") => void
+  readonly write: (text: string, mode?: TerminalWriteMode) => void
   readonly status: (text: string) => void
   readonly clear: () => void
 }
@@ -67,9 +75,9 @@ export function createTerminal(
     ? createLogUpdate(stream, { showCursor: true })
     : undefined
   return {
-    write(text, format) {
+    write(text, mode) {
       const rendered =
-        update !== undefined && format === "markdown"
+        update !== undefined && mode === "markdown"
           ? trimRenderedPadding(
               render(text, stream.columns > 0 ? stream.columns : 80),
             )

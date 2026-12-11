@@ -1,0 +1,87 @@
+import type {
+  ViewerEvent,
+  ViewerNoticeLevel,
+  ViewerReportKind,
+  ViewerSink,
+} from "./viewer-protocol.js"
+
+/** Distributive Omit so discriminated union payloads keep every branch's exact fields. */
+export type ViewerEventPayload = ViewerEvent extends infer E
+  ? E extends ViewerEvent
+    ? Omit<E, "runId" | "timestamp">
+    : never
+  : never
+
+/** Lane ID for a seed-try coder chain (1-based). */
+export function seedTryLaneId(index: number): string {
+  return `chain-${index}`
+}
+
+/** Lane ID for a multi-auditor file-round auditor (1-based). */
+export function fileAuditLaneId(index: number): string {
+  return `auditor-${index}`
+}
+
+/**
+ * Stamps one invocation's `runId`, wall-clock timestamps and monotonic round
+ * IDs onto structured viewer events before forwarding them to a `ViewerSink`.
+ */
+export class ViewerRunEmitter {
+  private roundCounter = 0
+
+  constructor(
+    readonly runId: string,
+    private readonly now: () => number,
+    private readonly sink: ViewerSink,
+  ) {}
+
+  nextRoundId(prefix = "round"): string {
+    this.roundCounter += 1
+    return `${prefix}-${this.roundCounter}`
+  }
+
+  emit(payload: ViewerEventPayload): void {
+    const event = {
+      ...payload,
+      runId: this.runId,
+      timestamp: Math.max(0, Math.round(this.now())),
+    } as ViewerEvent
+    this.sink.emit(event)
+  }
+
+  emitNotice(
+    laneId: string | null,
+    roundId: string | null,
+    slotKey: string | null,
+    level: ViewerNoticeLevel,
+    text: string,
+  ): void {
+    this.emit({
+      type: "notice",
+      laneId,
+      roundId,
+      slotKey,
+      level,
+      text,
+    })
+  }
+
+  emitReport(
+    laneId: string | null,
+    roundId: string | null,
+    slotKey: string | null,
+    kind: ViewerReportKind,
+    path: string | null,
+    content: string,
+  ): void {
+    this.emit({
+      type: "report",
+      laneId,
+      roundId,
+      slotKey,
+      kind,
+      path,
+      content,
+    })
+  }
+}

@@ -12,6 +12,7 @@ import {
   designSplit,
   type Moves,
   pickSplit,
+  type SplitReportEvent,
   type SplitSessions,
 } from "./split-design.js"
 import { withSplitLock } from "./split-lock.js"
@@ -95,6 +96,8 @@ export type SplitDependencies = {
   keep: (text: string) => Promise<string>
   message: (text: string) => Promise<void>
   step: SplitStep
+  /** Optional sink for runner-written design and pick Markdown documents. */
+  onReport?: (report: SplitReportEvent) => void
 }
 
 /** A commit whose environment carries no round's stamps, so its own record stands. */
@@ -237,6 +240,7 @@ export async function runSplit(
             folder,
             request.sessions.designers,
             exclusive,
+            dependencies.onReport,
           )
     if ("status" in designed) return designed
     const { designs } = designed
@@ -249,6 +253,7 @@ export async function runSplit(
       request.sessions.pick,
       exclusive,
       say,
+      dependencies.onReport,
     )
     if ("status" in outcome)
       return {

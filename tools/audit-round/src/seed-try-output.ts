@@ -21,6 +21,7 @@ import {
   isCleanWorktree,
   removeWorktreeCopy,
   runSeedTry,
+  type SeedTryResult,
   verifySeedBuildCommit,
 } from "./seed-try.js"
 import { runSeedTryChain } from "./seed-try-chain.js"
@@ -33,6 +34,7 @@ import {
   type SeedTryRecord,
   seedTryBuildOutputBase,
   seedTryBuildRulingFilename,
+  seedTryCopyPath,
   seedTryFolder,
   seedTryReportLogPath,
   seedTryReportPath,
@@ -50,6 +52,8 @@ import {
 import type { RoundSettings } from "./settings.js"
 import { type RoundContext, roundContext } from "./target.js"
 import type { Terminal } from "./terminal.js"
+import { seedTryLaneId, type ViewerRunEmitter } from "./viewer-events.js"
+import type { ViewerLaneStatus } from "./viewer-protocol.js"
 
 export type SeedTryBuildCall = {
   readonly mode: "build"
@@ -88,6 +92,17 @@ export type SeedTryStageOptions = {
   readonly now: () => number
   readonly coin?: (count: number) => number
   readonly installCopy?: SeedTryStageDependencies["installCopy"]
+  readonly startRun?: (info: {
+    readonly commandKind: string
+    readonly target: string
+    readonly title: string
+  }) => ViewerRunEmitter | undefined
+  readonly onOutcome?: (outcome: SeedTryResult["outcome"]) => void
+}
+
+function seedTryLaneStatus(chain: SeedTryChain): ViewerLaneStatus {
+  if (chain.build.status !== "built") return chain.build.status
+  return chain.series.status === "pending" ? "built" : chain.series.status
 }
 
 /**
@@ -105,8 +120,8 @@ function multiplexedTerminals(terminal: Terminal) {
   return {
     forSlot(key: string): Terminal {
       return {
-        write(text, format) {
-          terminal.write(text, format)
+        write(text, mode) {
+          terminal.write(text, mode)
           renderStatus()
         },
         status(text) {
@@ -207,12 +222,43 @@ export async function seedTryBuildStage(
   if (!isContinuingSeedTry(existing))
     await lookupSeedForTry(context.evidenceRoot, call.seed)
   runtime.signal?.throwIfAborted()
+  const viewer = options.startRun?.({
+    commandKind: "file-audit-build",
+    target: call.seed,
+    title: `Seed try of ${call.seed}`,
+  })
   const releases = await options.prepare()
   runtime.signal?.throwIfAborted()
 
   const installCopy = options.installCopy ?? installWorktreeCopy
   const multiplexer = multiplexedTerminals(options.terminal)
   const rerun = seedTryRerunCommand(call.seed, call.verbose)
+  const lastLaneState = new Map<number, string>()
+  let tryReportRoundId: string | null = null
+
+  const emitSeedTryLanes = (snapshot: SeedTryRecord) => {
+    if (viewer === undefined) return
+    for (const chain of snapshot.chains) {
+      const status = seedTryLaneStatus(chain)
+      const label = `Coder ${chain.index}: ${chain.coder.assistant} ${chain.release} ${chain.coder.effort}`
+      const worktreePath = seedTryCopyPath(context.repoEduRoot, chain.copy)
+      const key = `${label}|${worktreePath}|${status}`
+      if (lastLaneState.get(chain.index) === key) continue
+      lastLaneState.set(chain.index, key)
+      viewer.emit({
+        type: "lane-updated",
+        laneId: seedTryLaneId(chain.index),
+        kind: "chain",
+        index: chain.index,
+        label,
+        assistant: chain.coder.assistant,
+        model: chain.release,
+        effort: chain.coder.effort,
+        worktreePath,
+        status,
+      })
+    }
+  }
 
   const result = await runSeedTry(
     {
@@ -228,7 +274,10 @@ export async function seedTryBuildStage(
         (await execa("git", ["rev-parse", "HEAD"], { cwd })).stdout,
       lookupSeed: lookupSeedForTry,
       readTry: readSeedTryRecord,
-      writeTry: writeSeedTryRecord,
+      writeTry: async (evidenceRoot, seedName, record) => {
+        await writeSeedTryRecord(evidenceRoot, seedName, record)
+        emitSeedTryLanes(record)
+      },
       clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
       ensureCopy: (copyPath, startCommit, mode) =>
         ensureWorktreeCopy(
@@ -253,7 +302,10 @@ export async function seedTryBuildStage(
         if (!(await readFile(file, "utf8")).trim())
           throw new Error(`Phase output is empty: ${file}`)
       },
-      message: async (text) => options.terminal.write(text),
+      message: async (text) => {
+        options.terminal.write(text)
+        viewer?.emitNotice(null, null, null, "info", text)
+      },
       openBuild: async ({ seed, chain, total, tryFolder, resumedSession }) => {
         const base = seedTryBuildOutputBase(tryFolder, chain.index)
         const rulingFile = join(
@@ -287,6 +339,10 @@ export async function seedTryBuildStage(
           terminal: multiplexer.forSlot(`slot-${chain.index}`),
           verbose: call.verbose,
           clock: new RunClock(now),
+          viewer,
+          laneId: seedTryLaneId(chain.index),
+          roundId: viewer?.nextRoundId(`build-${chain.index}`),
+          signal: runtime.signal,
         })
         return {
           rulingFile,
@@ -353,6 +409,7 @@ export async function seedTryBuildStage(
           throw new Error(`Build ${chain.index} has no landed commit to audit`)
         const chainSession = roundContext(copyContext, "implementation")
         const chainClock = new RunClock(now)
+        const chainLane = seedTryLaneId(chain.index)
         const chainPrefix = `Chain ${chain.index} (${chain.coder.assistant} ${chain.release} ${chain.coder.effort})`
         return runSeedTryChain(
           {
@@ -368,8 +425,11 @@ export async function seedTryBuildStage(
           },
           {
             onProgress,
-            message: async (text) =>
-              options.terminal.write(`${chainPrefix}: ${text}`),
+            message: async (text) => {
+              const line = `${chainPrefix}: ${text}`
+              options.terminal.write(line)
+              viewer?.emitNotice(chainLane, null, null, "info", line)
+            },
             runRound: async (roundCall) => {
               const setup = {
                 ...chainSession,
@@ -408,11 +468,18 @@ export async function seedTryBuildStage(
                       ? `${chainPrefix}: Opening round: ${auditorText(auditorSetting(roundCall.seat, releases, settings))}. ${roundCall.decisionReason}`
                       : `${chainPrefix}: Next round: ${auditorText(auditorSetting(roundCall.seat, releases, settings))}; ${roundCall.maximumAutomaticRounds - roundCall.completed} rounds remain before the maximum. ${roundCall.decisionReason}`
                     : null
-              if (opening !== null) options.terminal.write(opening)
+              if (opening !== null) {
+                options.terminal.write(opening)
+                viewer?.emitNotice(chainLane, null, null, "info", opening)
+              }
               const active = new RoundOutput(run, {
                 terminal: multiplexer.forSlot(`slot-${chain.index}`),
                 verbose: call.verbose,
                 clock: chainClock,
+                viewer,
+                laneId: chainLane,
+                roundId: viewer?.nextRoundId(`chain-${chain.index}-round`),
+                signal: runtime.signal,
               })
               try {
                 const round = await runRound(
@@ -456,10 +523,15 @@ export async function seedTryBuildStage(
           previousModels: [],
           started,
         }
+        tryReportRoundId = viewer?.nextRoundId("try-report") ?? null
         const active = new RoundOutput(run, {
           terminal: options.terminal,
           verbose: call.verbose,
           clock: new RunClock(now),
+          viewer,
+          laneId: null,
+          roundId: tryReportRoundId ?? undefined,
+          signal: runtime.signal,
         })
         try {
           let writer: SeedTryReportWriter | undefined
@@ -515,14 +587,36 @@ export async function seedTryBuildStage(
     },
   )
 
+  options.onOutcome?.(result.outcome)
   if (result.reportMarkdown !== null) {
-    options.terminal.write(result.reportMarkdown, "markdown")
-    options.terminal.write(
-      `Report: ${seedTryReportPath(seedTryFolder(context.evidenceRoot, call.seed))}`,
+    const reportPath = seedTryReportPath(
+      seedTryFolder(context.evidenceRoot, call.seed),
     )
+    options.terminal.write(result.reportMarkdown, "markdown")
+    viewer?.emitReport(
+      null,
+      tryReportRoundId,
+      "try-report",
+      "try-report",
+      reportPath,
+      result.reportMarkdown,
+    )
+    const reportLine = `Report: ${reportPath}`
+    options.terminal.write(reportLine)
+    viewer?.emitNotice(null, tryReportRoundId, null, "info", reportLine)
   } else {
-    options.terminal.write(
-      seedTryBuildSummary(result.record, rerun, result.reportReason),
+    const summary = seedTryBuildSummary(
+      result.record,
+      rerun,
+      result.reportReason,
+    )
+    options.terminal.write(summary)
+    viewer?.emitNotice(
+      null,
+      null,
+      null,
+      result.outcome === "failed" ? "warning" : "info",
+      summary,
     )
   }
   return result.outcome === "failed" ? 1 : 0

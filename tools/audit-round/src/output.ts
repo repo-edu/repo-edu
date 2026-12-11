@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { format } from "date-fns"
 import type { CloseResult } from "./close.js"
 import { commitStamps } from "./commit-stamps.js"
@@ -59,7 +60,17 @@ import type { RunClock, RunMark } from "./run-clock.js"
 import { openRunFiles, type RunFiles, type RunPaths } from "./run-files.js"
 import type { Assistant } from "./selection.js"
 import type { Auditor, RoundSettings } from "./settings.js"
-import type { Terminal } from "./terminal.js"
+import type { Terminal, TerminalLineKind } from "./terminal.js"
+import {
+  fileAuditLaneId,
+  type ViewerEventPayload,
+  type ViewerRunEmitter,
+} from "./viewer-events.js"
+import {
+  DEFAULT_LANE_ID,
+  type SlotClock,
+  type ViewerReportKind,
+} from "./viewer-protocol.js"
 
 /** The rule that sets a phase start or a glance off from what came before. */
 const separator = "─".repeat(72)
@@ -78,6 +89,14 @@ export type OutputOptions = {
    */
   readonly clock: RunClock
   readonly openFiles?: typeof openRunFiles
+  /** Optional viewer run emitter beside the terminal. */
+  readonly viewer?: ViewerRunEmitter
+  /** Owning lane ID (`"default"` if omitted; `null` for multi-lane or converging outputs). */
+  readonly laneId?: string | null
+  /** Stable round ID within the viewer run (allocated from `viewer` if omitted). */
+  readonly roundId?: string
+  /** Optional abort signal so released unfinished slots can distinguish interruption from failure. */
+  readonly signal?: AbortSignal
 }
 
 /** Metadata needed to publish a multi-auditor file round's report and merge entries. */
@@ -184,7 +203,12 @@ type RoundDataCommitGroups = readonly {
 }[]
 
 /** Multi-auditor file rounds run each auditor's audit, vet and rebuttal side by side. */
-function multiReportPhase(input: AssistantTurnInput): boolean {
+function multiReportPhase(
+  input: AssistantTurnInput,
+): input is Extract<
+  AssistantTurnInput,
+  { readonly phase: "audit" | "vet" | "rebut" }
+> & { readonly reportIndex: number } {
   return (
     (input.phase === "audit" ||
       input.phase === "vet" ||
@@ -203,6 +227,44 @@ function sideBySide(input: AssistantTurnInput): boolean {
   )
 }
 
+/** Output report path written by report phases, from `Phase routing` arguments. */
+function slotReportPath(input: AssistantTurnInput): string | null {
+  switch (input.phase) {
+    case "audit":
+      return input.arguments[0]
+    case "vet":
+      return input.arguments[1]
+    case "rebut": {
+      const path = input.arguments.at(-1)
+      return typeof path === "string" ? path : null
+    }
+    case "merge":
+      return input.arguments[2]
+    case "rule": {
+      const path = input.arguments.at(-2)
+      return typeof path === "string" ? path : null
+    }
+    default:
+      return null
+  }
+}
+
+function isInterruptedSignal(signal: AbortSignal | undefined): boolean {
+  return (
+    signal?.aborted === true &&
+    signal.reason instanceof Error &&
+    signal.reason.message === "Interrupted"
+  )
+}
+
+function readRulingTextSafe(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8")
+  } catch {
+    return null
+  }
+}
+
 /** One piece of the runner's own work that is still running. */
 type RunningStep = { readonly name: string; readonly started: RunMark }
 
@@ -214,6 +276,8 @@ type ActiveSlot = {
   readonly input: AssistantTurnInput
   /** The slot's key, which opens every line the output writes for it. */
   readonly key: string
+  /** Owning viewer lane ID (`auditor-<n>` on multi-report file phases, else the output's lane). */
+  readonly laneId: string | null
   readonly started: RunMark
   context: Context | null
   /** Where the next tool line's step time counts from: the previous tool line, else the phase start. */
@@ -238,6 +302,8 @@ type ActiveSlot = {
 export class RoundOutput<R extends Run = Run> {
   readonly paths: R["paths"]
   readonly phase: PhaseOutput
+  readonly roundId: string
+  private readonly laneId: string | null
   private readonly files: RunFiles
   private readonly clock: RunClock
   /** Where this round's reading counts from: the output's construction. */
@@ -247,6 +313,8 @@ export class RoundOutput<R extends Run = Run> {
   /** The runner's own running steps, which the live status line follows too. */
   private readonly steps = new Set<RunningStep>()
   private timer: ReturnType<typeof setInterval> | undefined
+  private lastSlotKey: string | null = null
+  private waitingRulingTarget: string | null = null
   /**
    * Started phases in order by slot key, with each assistant's applied selection and
    * the assistant time the phase took. Before a phase reports, its launch
@@ -266,6 +334,13 @@ export class RoundOutput<R extends Run = Run> {
   ) {
     this.clock = options.clock
     this.round = options.clock.mark()
+    this.laneId =
+      options.laneId !== undefined
+        ? options.laneId
+        : run.multiFileData !== undefined
+          ? null
+          : DEFAULT_LANE_ID
+    this.roundId = options.roundId ?? options.viewer?.nextRoundId() ?? "round-0"
     for (const phase of run.continued ?? []) {
       if (phase.phase === "judge") continue
       const tag = phase.phase === "vet" ? phase.tag : undefined
@@ -304,6 +379,30 @@ export class RoundOutput<R extends Run = Run> {
       this.say(
         `\n${runRule}\n${opening.join("\n")}\nLog: ${this.paths.log}${texts}`,
       )
+      this.emit({
+        type: "round-started",
+        laneId: this.laneId,
+        roundId: this.roundId,
+        name: run.name,
+        title: run.title,
+        target: run.target,
+        spanLabel: run.span ?? "round",
+        openingNote: run.openingNote ?? null,
+        logPath: this.paths.log,
+        markdownPath: this.paths.markdown,
+        phases: run.phases.map(({ phase, tag, assistant, model }) => {
+          const resolved = phaseSelection(model, run.releases[assistant])
+          const { source } = phaseText(model, run.releases[assistant])
+          return {
+            slotKey: slotKey(phase, tag),
+            phase,
+            assistant,
+            model: resolved.model,
+            effort: resolved.effort,
+            source,
+          }
+        }),
+      })
       if (run.phases.length > 0) this.models(run.releases)
     } catch (error) {
       this.files.close()
@@ -313,6 +412,14 @@ export class RoundOutput<R extends Run = Run> {
 
   message = async (text: string): Promise<void> => {
     this.say(text)
+    this.emit({
+      type: "notice",
+      laneId: this.laneId,
+      roundId: this.roundId,
+      slotKey: null,
+      level: "info",
+      text,
+    })
   }
 
   /**
@@ -328,11 +435,38 @@ export class RoundOutput<R extends Run = Run> {
   cleanCompletion(text: string): void {
     this.say(`[complete] ${text}`)
     this.transcribe(`## Clean completion\n\n${text}\n`)
+    this.emit({
+      type: "notice",
+      laneId: this.laneId,
+      roundId: this.roundId,
+      slotKey: null,
+      level: "info",
+      text: `[complete] ${text}`,
+    })
   }
 
-  watchDocument(document: string): void {
+  /** Emit a runner-written Markdown document (`watch`, split `design`/`pick`, `try-report`). */
+  reportDocument(
+    kind: ViewerReportKind,
+    path: string | null,
+    content: string,
+    slotKey: string | null,
+  ): void {
+    this.emit({
+      type: "report",
+      laneId: this.laneId,
+      roundId: this.roundId,
+      slotKey,
+      kind,
+      path,
+      content,
+    })
+  }
+
+  watchDocument(document: string, path?: string): void {
     this.transcribe(`## Watch\n\n${document}\n`)
     this.options.terminal.write(document, "markdown")
+    this.reportDocument("watch", path ?? null, document, "watch")
   }
   /**
    * One piece of the runner's own work, shown the way a phase is: a start
@@ -347,17 +481,59 @@ export class RoundOutput<R extends Run = Run> {
     const step: RunningStep = { name, started: this.clock.mark() }
     this.steps.add(step)
     this.say(`[${name}] starting`)
+    if (this.options.viewer !== undefined) {
+      this.emit({
+        type: "slot-started",
+        laneId: this.laneId,
+        roundId: this.roundId,
+        slotKey: name,
+        phase: "step",
+        assistant: null,
+        selection: null,
+        mode: null,
+        reportPath: null,
+        clock: this.slotClock(step.started),
+      })
+    }
     this.watch()
     let ending = "did not finish"
+    let threw = true
     try {
       const value = await work()
       ending = outcome(value)
+      threw = false
       return value
     } finally {
       this.steps.delete(step)
-      this.say(
-        `[${name}] ${elapsedText(this.clock.elapsed(step.started))}  ${ending}`,
-      )
+      const slotMs = Math.max(0, Math.round(this.clock.elapsed(step.started)))
+      this.say(`[${name}] ${elapsedText(slotMs)}  ${ending}`)
+      if (this.options.viewer !== undefined) {
+        this.emit({
+          type: "slot-finished",
+          laneId: this.laneId,
+          roundId: this.roundId,
+          slotKey: name,
+          status: threw
+            ? isInterruptedSignal(this.options.signal)
+              ? "interrupted"
+              : "failed"
+            : ending === "failed"
+              ? "failed"
+              : "finished",
+          reason: null,
+          outcome: ending,
+          tokens: [],
+          clock: {
+            slotMs,
+            spanLabel: this.run.span ?? "round",
+            spanMs: Math.max(0, Math.round(this.clock.elapsed(this.round))),
+            runMs: Math.max(
+              0,
+              Math.round(this.clock.elapsed(this.clock.invocation)),
+            ),
+          },
+        })
+      }
       this.follow()
     }
   }
@@ -373,9 +549,25 @@ export class RoundOutput<R extends Run = Run> {
   /** A message that opens a new section of the run, set off the way a phase start is. */
   section = async (text: string): Promise<void> => {
     this.say(`\n${separator}\n${text}`)
+    this.emit({
+      type: "notice",
+      laneId: this.laneId,
+      roundId: this.roundId,
+      slotKey: null,
+      level: "section",
+      text,
+    })
   }
   warning = async (text: string): Promise<void> => {
     this.say(`Warning: ${text}`)
+    this.emit({
+      type: "notice",
+      laneId: this.laneId,
+      roundId: this.roundId,
+      slotKey: null,
+      level: "warning",
+      text,
+    })
   }
 
   models(releases: Record<Assistant, ModelReleases>): void {
@@ -398,7 +590,7 @@ export class RoundOutput<R extends Run = Run> {
           `${phase.padEnd(phaseWidth)}  ${assistant.padEnd(assistantWidth)}  ${model.padEnd(modelWidth)} ${effort.padEnd(effortWidth)}  ${source}`,
       )
       .join("\n")
-    this.say(text)
+    this.say(text, "detail")
     // Fenced, so the column alignment survives markdown rendering.
     this.transcribe(`\`\`\`text\n${text}\n\`\`\`\n`)
   }
@@ -423,9 +615,53 @@ export class RoundOutput<R extends Run = Run> {
       this.commitCredit,
     )
 
-  private say(text: string): void {
+  private emit(payload: ViewerEventPayload): void {
+    this.options.viewer?.emit(payload)
+  }
+
+  private emitSlot(
+    slot: ActiveSlot,
+    payload:
+      | { readonly type: "session"; readonly sessionId: string }
+      | {
+          readonly type: "model"
+          readonly assistant: Assistant
+          readonly selection: {
+            readonly model: string
+            readonly effort: string | null
+          }
+        }
+      | { readonly type: "context"; readonly context: Context }
+      | {
+          readonly type: "tokens"
+          readonly models: readonly ModelTokenUsage[]
+        }
+      | { readonly type: "compaction"; readonly count: number }
+      | { readonly type: "text"; readonly text: string }
+      | { readonly type: "diagnostic"; readonly text: string },
+  ): void {
+    if (this.options.viewer === undefined) return
+    this.emit({
+      ...payload,
+      laneId: slot.laneId,
+      roundId: this.roundId,
+      slotKey: slot.key,
+      clock: this.slotClock(slot.started),
+    })
+  }
+
+  private slotClock(started: RunMark): SlotClock {
+    return {
+      slotMs: Math.max(0, Math.round(this.clock.elapsed(started))),
+      spanLabel: this.run.span ?? "round",
+      spanMs: Math.max(0, Math.round(this.clock.elapsed(this.round))),
+      runMs: Math.max(0, Math.round(this.clock.elapsed(this.clock.invocation))),
+    }
+  }
+
+  private say(text: string, kind: TerminalLineKind = "milestone"): void {
     this.files.log(text)
-    this.options.terminal.write(text)
+    this.options.terminal.write(text, kind)
   }
 
   private transcribe(text: string): void {
@@ -493,9 +729,13 @@ export class RoundOutput<R extends Run = Run> {
             ? String(input.reportIndex)
             : undefined
     const key = slotKey(input.phase, tag)
+    const laneId = multiReportPhase(input)
+      ? fileAuditLaneId(input.reportIndex)
+      : this.laneId
     const slot: ActiveSlot = {
       input,
       key,
+      laneId,
       started,
       context: null,
       previousToolMark: started,
@@ -507,26 +747,42 @@ export class RoundOutput<R extends Run = Run> {
     }
     this.active.set(key, slot)
     const earlier = input.sessionId === null ? undefined : this.ran.get(key)
+    const initialSelection = phaseSelection(
+      input.model,
+      this.run.releases[input.assistant],
+    )
     this.ran.set(key, {
       phase: input.phase,
       ...(tag === undefined ? {} : { tag }),
       launched: pinnedSelection(input.model),
-      selection: phaseSelection(
-        input.model,
-        this.run.releases[input.assistant],
-      ),
+      selection: initialSelection,
       spent: earlier?.spent ?? null,
       tokens: earlier?.tokens ?? [],
       peakContext: earlier?.peakContext ?? null,
       compactions: earlier?.compactions ?? 0,
     })
+    const mode = this.mode(slot)
     const title =
       input.phase === this.run.phases[0]?.phase ? "" : `${this.run.title}\n`
     this.say(
-      `\n${separator}\n${title}[${key}] starting ${input.assistant} (${this.mode(slot)})`,
+      `\n${separator}\n${title}[${key}] starting ${input.assistant} (${mode})`,
     )
     this.files.log(`[${key}] prompt:\n${prompt}\n`)
     if (slot.held === null) this.heading(slot)
+    if (this.options.viewer !== undefined) {
+      this.emit({
+        type: "slot-started",
+        laneId: slot.laneId,
+        roundId: this.roundId,
+        slotKey: key,
+        phase: input.phase,
+        assistant: input.assistant,
+        selection: initialSelection,
+        mode,
+        reportPath: slotReportPath(input),
+        clock: this.slotClock(started),
+      })
+    }
     this.watch()
     return {
       observe: async (feedback) => this.observe(slot, feedback),
@@ -535,7 +791,7 @@ export class RoundOutput<R extends Run = Run> {
     }
   }
 
-  private mode(slot: ActiveSlot): string {
+  private mode(slot: ActiveSlot): "fresh" | "resumed" {
     return slot.input.sessionId === null ? "fresh" : "resumed"
   }
 
@@ -558,7 +814,7 @@ export class RoundOutput<R extends Run = Run> {
     if (slot.held === null) return
     this.heading(slot)
     if (slot.held.length === 0) return
-    this.say(this.report(slot))
+    this.say(this.report(slot), "detail")
     for (const text of slot.held.splice(0)) this.text(slot, text)
   }
 
@@ -571,11 +827,18 @@ export class RoundOutput<R extends Run = Run> {
       )
     this.clock.active()
     const prefix = `[${slot.key}]`
+    const hasViewer = this.options.viewer !== undefined
     switch (feedback.type) {
       case "session":
         this.say(
           `${prefix} ${active.input.assistant} session ${feedback.sessionId}`,
+          "detail",
         )
+        if (feedback.sessionId.length > 0)
+          this.emitSlot(slot, {
+            type: "session",
+            sessionId: feedback.sessionId,
+          })
         break
       case "model": {
         const run = this.phaseRun(slot.key)
@@ -585,7 +848,13 @@ export class RoundOutput<R extends Run = Run> {
         })
         this.say(
           `${prefix} ${active.input.assistant} ${modelText(feedback.selection)}`,
+          "detail",
         )
+        this.emitSlot(slot, {
+          type: "model",
+          assistant: active.input.assistant,
+          selection: feedback.selection,
+        })
         const notice = modelChangeNotice(
           this.run.previousModels,
           active.input.phase,
@@ -593,7 +862,17 @@ export class RoundOutput<R extends Run = Run> {
           run.launched,
           feedback.selection,
         )
-        if (notice !== null) this.say(`Warning: ${notice}`)
+        if (notice !== null) {
+          this.say(`Warning: ${notice}`)
+          this.emit({
+            type: "notice",
+            laneId: slot.laneId,
+            roundId: this.roundId,
+            slotKey: slot.key,
+            level: "warning",
+            text: notice,
+          })
+        }
         break
       }
       case "context": {
@@ -603,23 +882,37 @@ export class RoundOutput<R extends Run = Run> {
           ...run,
           peakContext: fullerContext(run.peakContext, feedback),
         })
+        this.emitSlot(slot, {
+          type: "context",
+          context: { tokens: feedback.tokens, window: feedback.window },
+        })
         break
       }
       case "compaction": {
         const run = this.phaseRun(slot.key)
+        const count = run.compactions + 1
         this.ran.set(slot.key, {
           ...run,
-          compactions: run.compactions + 1,
+          compactions: count,
         })
+        this.emitSlot(slot, { type: "compaction", count })
         if (
           run.compactions === 0 &&
           ["audit", "vet", "rebut", "merge", "rule", "fix"].includes(
             active.input.phase,
           )
-        )
-          this.say(
-            `Warning: The ${slot.key} phase compacted. Use a narrower scope instead of a larger context window.`,
-          )
+        ) {
+          const text = `The ${slot.key} phase compacted. Use a narrower scope instead of a larger context window.`
+          this.say(`Warning: ${text}`)
+          this.emit({
+            type: "notice",
+            laneId: slot.laneId,
+            roundId: this.roundId,
+            slotKey: slot.key,
+            level: "warning",
+            text,
+          })
+        }
         break
       }
       case "tokens": {
@@ -629,35 +922,75 @@ export class RoundOutput<R extends Run = Run> {
             ? [{ model: run.selection.model, ...feedback.update.tokens }]
             : feedback.update.models
         this.ran.set(slot.key, { ...run, tokens: totals })
+        this.emitSlot(slot, { type: "tokens", models: [...totals] })
         break
       }
       case "text":
         if (feedback.text.length === 0) break
+        this.emitSlot(slot, { type: "text", text: feedback.text })
         if (slot.held !== null) {
           slot.held.push(feedback.text)
           break
         }
-        this.say(this.report(slot))
+        this.say(this.report(slot), "detail")
         this.text(slot, feedback.text)
         break
       case "diagnostic":
-        this.say(`${prefix} ${feedback.text}`)
+        this.say(`${prefix} ${feedback.text}`, "detail")
+        this.emitSlot(slot, { type: "diagnostic", text: feedback.text })
         break
       case "structured-result":
         this.files.log(`${prefix} result: ${JSON.stringify(feedback.value)}\n`)
         break
       case "tool": {
         if (feedback.invocation !== null) {
+          const stepElapsed = this.clock.elapsed(active.previousToolMark)
+          const roundElapsed = this.clock.elapsed(this.round)
+          const runElapsed = this.clock.elapsed(this.clock.invocation)
           const line = `${sideBySide(slot.input) ? `${prefix} ` : ""}${toolText(
             feedback.invocation,
-            elapsedText(this.clock.elapsed(active.previousToolMark)),
-            elapsedText(this.clock.elapsed(this.round)),
-            elapsedText(this.clock.elapsed(this.clock.invocation)),
+            elapsedText(stepElapsed),
+            elapsedText(roundElapsed),
+            elapsedText(runElapsed),
             active.context,
             changeSince(active.context, active.previousToolTokens),
           )}`
           this.files.log(line)
-          if (this.options.verbose) terminal?.write(line.slice(0, 160))
+          if (this.options.verbose)
+            terminal?.write(line.slice(0, 160), "detail")
+          if (hasViewer) {
+            const invocation = feedback.invocation.replace(/[\r\n\t]/g, " ")
+            if (invocation.length > 0) {
+              this.emit({
+                type: "tool",
+                laneId: slot.laneId,
+                roundId: this.roundId,
+                slotKey: slot.key,
+                invocation,
+                stepMs: Math.max(0, Math.round(stepElapsed)),
+                context:
+                  active.context === null
+                    ? null
+                    : {
+                        tokens: active.context.tokens,
+                        window: active.context.window,
+                      },
+                contextDelta:
+                  active.context !== null && active.previousToolTokens !== null
+                    ? active.context.tokens - active.previousToolTokens
+                    : null,
+                clock: {
+                  slotMs: Math.max(
+                    0,
+                    Math.round(this.clock.elapsed(slot.started)),
+                  ),
+                  spanLabel: this.run.span ?? "round",
+                  spanMs: Math.max(0, Math.round(roundElapsed)),
+                  runMs: Math.max(0, Math.round(runElapsed)),
+                },
+              })
+            }
+          }
           active.previousToolMark = this.clock.mark()
           active.previousToolTokens = active.context?.tokens ?? null
         }
@@ -673,8 +1006,22 @@ export class RoundOutput<R extends Run = Run> {
     this.flush(slot)
     this.say(this.end(slot))
     this.active.delete(slot.key)
+    this.lastSlotKey = slot.key
     // The run's finish line owns the failure reason, session and resume command.
     this.say(`[${slot.key}] ${result.status}`)
+    if (this.options.viewer !== undefined) {
+      this.emit({
+        type: "slot-finished",
+        laneId: slot.laneId,
+        roundId: this.roundId,
+        slotKey: slot.key,
+        status: result.status,
+        reason: result.status === "failed" ? result.reason : null,
+        outcome: null,
+        tokens: [...this.phaseRun(slot.key).tokens],
+        clock: this.slotClock(slot.started),
+      })
+    }
     this.follow()
   }
 
@@ -694,8 +1041,25 @@ export class RoundOutput<R extends Run = Run> {
 
   /** Stop following one invocation; one that never finished waits for the round's finish. */
   private releasePhase(slot: ActiveSlot): void {
-    if (this.active.get(slot.key) === slot && slot.ended === null)
+    if (this.active.get(slot.key) === slot && slot.ended === null) {
       slot.ended = this.end(slot)
+      this.lastSlotKey = slot.key
+      if (this.options.viewer !== undefined) {
+        this.emit({
+          type: "slot-finished",
+          laneId: slot.laneId,
+          roundId: this.roundId,
+          slotKey: slot.key,
+          status: isInterruptedSignal(this.options.signal)
+            ? "interrupted"
+            : "failed",
+          reason: null,
+          outcome: null,
+          tokens: [...this.phaseRun(slot.key).tokens],
+          clock: this.slotClock(slot.started),
+        })
+      }
+    }
     this.follow()
   }
 
@@ -714,17 +1078,43 @@ export class RoundOutput<R extends Run = Run> {
   }
 
   /** Print the notice in place of the ruling's text; the chat explains the ruling. */
-  beginRuling(ruling: WaitingRuling): void {
+  beginRuling(ruling: WaitingRuling, rulingText?: string | null): void {
     this.release()
+    this.waitingRulingTarget = ruling.target
     this.say(
       `\n${separator}\n${waitingRulingText(ruling)}\n${rulingCommandsText(ruling.target)}\nThe run waits for that answer; Ctrl-C stops without one.`,
     )
+    if (this.options.viewer !== undefined) {
+      const text =
+        ruling.ruling === null
+          ? null
+          : rulingText !== undefined
+            ? rulingText
+            : readRulingTextSafe(ruling.ruling)
+      this.emit({
+        type: "ruling-requested",
+        laneId: this.laneId,
+        roundId: this.roundId,
+        slotKey: ruling.ruling === null ? null : this.lastSlotKey,
+        ruling,
+        rulingText: text,
+      })
+    }
     this.clock.active()
   }
 
   /** Say that the ruling dialog did not show; the notice already holds what the user needs. */
   dialogFailed(reason: string): void {
-    this.say(`The ruling dialog did not show: ${reason}`)
+    const text = `The ruling dialog did not show: ${reason}`
+    this.say(text)
+    this.emit({
+      type: "notice",
+      laneId: this.laneId,
+      roundId: this.roundId,
+      slotKey: null,
+      level: "warning",
+      text,
+    })
   }
 
   /**
@@ -733,10 +1123,21 @@ export class RoundOutput<R extends Run = Run> {
    */
   endRuling(answer: RulingInput | null): void {
     this.clock.awaited()
-    if (answer === null) return
-    const text = rulingAnswerText(answer)
-    this.files.log(`[ruling] User answer:\n${text}`)
-    this.transcribe(`## User ruling\n\n${text}\n`)
+    const target = this.waitingRulingTarget ?? this.run.target
+    this.waitingRulingTarget = null
+    const text = answer === null ? null : rulingAnswerText(answer)
+    if (text !== null) {
+      this.files.log(`[ruling] User answer:\n${text}`)
+      this.transcribe(`## User ruling\n\n${text}\n`)
+    }
+    this.emit({
+      type: "ruling-answered",
+      laneId: this.laneId,
+      roundId: this.roundId,
+      target,
+      answered: answer !== null,
+      summary: text,
+    })
   }
 
   /** Publish the settled account before the watch and series rules read this round. */
@@ -752,6 +1153,7 @@ export class RoundOutput<R extends Run = Run> {
     // and closing stamp precede the run's final line.
     const unfinished = [...this.active.values()].map((slot) => ({
       slot,
+      wasOpen: slot.ended === null,
       stamp: slot.ended ?? this.end(slot),
     }))
     this.active.clear()
@@ -760,9 +1162,7 @@ export class RoundOutput<R extends Run = Run> {
         ? "finished"
         : result.status === "awaiting-ruling"
           ? "awaiting-ruling"
-          : signal?.aborted === true &&
-              signal.reason instanceof Error &&
-              signal.reason.message === "Interrupted"
+          : isInterruptedSignal(signal)
             ? "interrupted"
             : "failed"
     if (this.run.data !== undefined) {
@@ -783,12 +1183,35 @@ export class RoundOutput<R extends Run = Run> {
       this.writeMultiFileRoundData(roundStatus, result.multiFile)
     }
     this.release()
-    for (const { slot, stamp } of unfinished) {
+    for (const { slot, wasOpen, stamp } of unfinished) {
       this.flush(slot)
       this.say(stamp)
+      if (wasOpen && this.options.viewer !== undefined) {
+        this.emit({
+          type: "slot-finished",
+          laneId: slot.laneId,
+          roundId: this.roundId,
+          slotKey: slot.key,
+          status: roundStatus === "interrupted" ? "interrupted" : "failed",
+          reason: result.status === "failed" ? result.reason : null,
+          outcome: null,
+          tokens: [...this.phaseRun(slot.key).tokens],
+          clock: this.slotClock(slot.started),
+        })
+      }
     }
-    if (result.status === "finished") this.say(`${this.run.name} finished.`)
-    else {
+    if (result.status === "finished") {
+      const text = `${this.run.name} finished.`
+      this.say(text)
+      this.emit({
+        type: "notice",
+        laneId: this.laneId,
+        roundId: this.roundId,
+        slotKey: null,
+        level: "info",
+        text,
+      })
+    } else {
       const failure =
         result.status === "failed"
           ? `\n[${result.phase}] failed: ${result.reason}`
@@ -798,9 +1221,18 @@ export class RoundOutput<R extends Run = Run> {
         failure ?? "Stopped without a ruling. The round files are retained."
       const session = `Session: ${result.sessionId ?? "unavailable"}`
       const recovery = this.recoveryText(result)
-      this.say(
-        [outcome, session, recovery].filter((line) => line !== null).join("\n"),
-      )
+      const text = [outcome, session, recovery]
+        .filter((line) => line !== null)
+        .join("\n")
+      this.say(text)
+      this.emit({
+        type: "notice",
+        laneId: this.laneId,
+        roundId: this.roundId,
+        slotKey: null,
+        level: "warning",
+        text,
+      })
     }
     // The closing rule pairs with the opening one, so the chain's messages
     // between rounds sit outside both boxes.
@@ -836,6 +1268,10 @@ export class RoundOutput<R extends Run = Run> {
 
   close(): void {
     try {
+      for (const slot of this.active.values()) {
+        if (slot.ended === null) this.releasePhase(slot)
+      }
+      this.active.clear()
       this.release()
     } finally {
       this.files.close()

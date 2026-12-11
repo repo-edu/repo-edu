@@ -2,6 +2,18 @@
   "name": "@repo-edu/audit-round",
   "private": true,
   "type": "module",
+  "exports": {
+    "./viewer-protocol": {
+      "source": "./src/viewer-protocol.ts",
+      "types": "./src/viewer-protocol.ts",
+      "default": "./src/viewer-protocol.ts"
+    },
+    "./viewer-host": {
+      "source": "./src/viewer-host.ts",
+      "types": "./src/viewer-host.ts",
+      "default": "./src/viewer-host.ts"
+    }
+  },
   "dependencies": {
     "@earendil-works/pi-tui": "^1.0.0",
     "commander": "^15.0.0",

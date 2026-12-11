@@ -126,7 +126,13 @@
         "./packages/integrations-lms/src/index.ts"
       ],
       "@repo-edu/integrations-git": ["./packages/integrations-git/src/index.ts"],
-      "@repo-edu/fixture-engine": ["./packages/fixture-engine/src/index.ts"]
+      "@repo-edu/fixture-engine": ["./packages/fixture-engine/src/index.ts"],
+      "@repo-edu/audit-round/viewer-protocol": [
+        "./tools/audit-round/src/viewer-protocol.ts"
+      ],
+      "@repo-edu/audit-round/viewer-host": [
+        "./tools/audit-round/src/viewer-host.ts"
+      ]
     }
   }
 }

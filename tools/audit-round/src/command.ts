@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { readFile, stat, writeFile } from "node:fs/promises"
 import { dirname, join, relative, resolve } from "node:path"
 import { InvalidArgumentError } from "commander"
@@ -181,6 +182,8 @@ import {
   type SeriesTarget,
   type TargetRequest,
 } from "./target.js"
+import { ViewerRunEmitter } from "./viewer-events.js"
+import { DEFAULT_LANE_ID, type ViewerSink } from "./viewer-protocol.js"
 
 /**
  * The commands that may write a round file. Each ends with an evidence commit;
@@ -493,7 +496,10 @@ function splitRerunCommand(
 export async function runCommand(
   argv: readonly string[],
   runtime: AssistantRuntime,
-  options: Omit<OutputOptions, "clock"> & {
+  options: Omit<
+    OutputOptions,
+    "clock" | "viewer" | "laneId" | "roundId" | "signal"
+  > & {
     /** The invocation's time source; its clock and every dated record read it. */
     readonly now?: () => number
     readonly emergency: (text: string) => void
@@ -514,6 +520,10 @@ export async function runCommand(
     readonly split?: Partial<Pick<SplitDependencies, "attempt" | "check">>
     /** Supplies worktree copy installation in place of `pnpm install`, in tests. */
     readonly seedTry?: Partial<Pick<SeedTryStageDependencies, "installCopy">>
+    /** Optional viewer event sink beside the terminal. */
+    readonly viewer?: ViewerSink
+    /** Supplies deterministic run IDs in tests; defaults to `randomUUID`. */
+    readonly runId?: () => string
   },
 ): Promise<number> {
   const now = options.now ?? Date.now
@@ -526,10 +536,55 @@ export async function runCommand(
   let code = 1
   /** Set once the context resolves, so the command's evidence commit knows its checkout. */
   let evidenceRoot: string | undefined
+  let viewer: ViewerRunEmitter | undefined
+  let defaultLaneLabel: string | null = null
+  let viewerOutcome:
+    | "finished"
+    | "failed"
+    | "interrupted"
+    | "awaiting-ruling"
+    | null = null
   const commandText = shellJoin(["audit-round", ...argv])
   /** A finished or interrupted outcome exits clean; only a failure exits 1. */
   const exitCode = (outcome: { readonly status: string }): number =>
     outcome.status === "failed" ? 1 : 0
+  const startViewerRun = (info: {
+    readonly commandKind: string
+    readonly target: string
+    readonly title: string
+    readonly defaultLane?: string
+  }): ViewerRunEmitter | undefined => {
+    if (options.viewer === undefined) return undefined
+    if (viewer !== undefined) return viewer
+    viewer = new ViewerRunEmitter(
+      options.runId?.() ?? randomUUID(),
+      now,
+      options.viewer,
+    )
+    viewer.emit({
+      type: "run-started",
+      command: commandText,
+      commandKind: info.commandKind,
+      target: info.target,
+      title: info.title,
+    })
+    if (info.defaultLane !== undefined) {
+      defaultLaneLabel = info.defaultLane
+      viewer.emit({
+        type: "lane-updated",
+        laneId: DEFAULT_LANE_ID,
+        kind: "default",
+        index: 1,
+        label: info.defaultLane,
+        assistant: null,
+        model: null,
+        effort: null,
+        worktreePath: null,
+        status: "in-progress",
+      })
+    }
+    return viewer
+  }
   try {
     const context = await executionContext(options.repoEduRoot)
     evidenceRoot = context.evidenceRoot
@@ -701,8 +756,14 @@ export async function runCommand(
       prepareAssistants(
         { ...runtime, cwd },
         {
-          message: async (text) => options.terminal.write(text),
-          warning: async (text) => options.terminal.write(`Warning: ${text}`),
+          message: async (text) => {
+            options.terminal.write(text)
+            viewer?.emitNotice(null, null, null, "info", text)
+          },
+          warning: async (text) => {
+            options.terminal.write(`Warning: ${text}`)
+            viewer?.emitNotice(null, null, null, "warning", text)
+          },
         },
         settings,
         { cacheRoot: options.cacheRoot },
@@ -717,7 +778,13 @@ export async function runCommand(
       output = undefined
       previous?.close()
       runtime.signal?.throwIfAborted()
-      const active = new RoundOutput(run, { ...options, verbose, clock })
+      const active = new RoundOutput(run, {
+        ...options,
+        verbose,
+        clock,
+        viewer,
+        signal: runtime.signal,
+      })
       output = active
       return active
     }
@@ -767,7 +834,15 @@ export async function runCommand(
       if (evidence.status === "failed")
         await active.message(evidenceFailureText(evidence))
       let answer: RulingInput | null = null
-      active.beginRuling(ruling)
+      let rulingText: string | null = null
+      if (ruling.ruling !== null && viewer !== undefined) {
+        try {
+          rulingText = await readFile(ruling.ruling, "utf8")
+        } catch {
+          rulingText = null
+        }
+      }
+      active.beginRuling(ruling, rulingText)
       const dialog = new AbortController()
       const shown = options
         .dialog?.(rulingDialogText(ruling), dialog.signal)
@@ -793,7 +868,7 @@ export async function runCommand(
       watchEvidence: readWatchEvidence,
       writeWatchDocument: async (file, document) => {
         await writeFile(file, `${document}\n`, "utf8")
-        active.watchDocument(document)
+        active.watchDocument(document, file)
       },
       writeWatchRecord,
       checkFile: async (file) => {
@@ -886,6 +961,10 @@ export async function runCommand(
           now,
           coin: options.coin,
           installCopy: options.seedTry?.installCopy,
+          startRun: startViewerRun,
+          onOutcome: (outcome) => {
+            viewerOutcome = outcome
+          },
         })
         return code
       }
@@ -900,6 +979,7 @@ export async function runCommand(
           result = round
         },
         now,
+        startRun: startViewerRun,
       })
       return code
     }
@@ -907,10 +987,11 @@ export async function runCommand(
       const settings = options.settings ?? (await readSettings())
       if (invocation.mode === "run-next") {
         const texts = splitListTexts[invocation.selector]
-        const report = async (text: string) =>
-          options.terminal.write(
-            await withRetryNotice(context, invocation.selector, text),
-          )
+        const report = async (text: string) => {
+          const line = await withRetryNotice(context, invocation.selector, text)
+          options.terminal.write(line)
+          viewer?.emitNotice(DEFAULT_LANE_ID, null, null, "info", line)
+        }
         // A skipped file stays due and a file that fails again still waits
         // for a retry, so the call leaves out every file it has taken.
         const takenPaths = new Set<string>()
@@ -931,6 +1012,12 @@ export async function runCommand(
             break
           }
           if (releases === undefined) {
+            startViewerRun({
+              commandKind: "split",
+              target: invocation.selector,
+              title: `Split ${invocation.selector}`,
+              defaultLane: invocation.selector,
+            })
             releases = await prepare(context.repoEduRoot, settings)
             runtime.signal?.throwIfAborted()
           }
@@ -938,7 +1025,14 @@ export async function runCommand(
             context,
             { mode: "run", source: next.path },
             runtime,
-            { ...options, clock, verbose: invocation.verbose },
+            {
+              ...options,
+              clock,
+              verbose: invocation.verbose,
+              viewer,
+              laneId: DEFAULT_LANE_ID,
+              signal: runtime.signal,
+            },
             settings,
             releases,
             now(),
@@ -961,22 +1055,24 @@ export async function runCommand(
           taken.push({ source: next.path, ...stage.result })
           takenPaths.add(next.path)
           if (stage.result.result === "checks-failed") {
-            options.terminal.write(
-              `Stopped after checks failed on ${next.path}.`,
-            )
+            const stoppedLine = `Stopped after checks failed on ${next.path}.`
+            options.terminal.write(stoppedLine)
+            viewer?.emitNotice(DEFAULT_LANE_ID, null, null, "info", stoppedLine)
             break
           }
         }
         // A call whose first file failed has nothing to add to those lines.
-        if (taken.length > 0)
-          options.terminal.write(
-            splitRunSummary(
-              taken,
-              sessionFailed,
-              clock.elapsed(clock.invocation),
-            ),
+        if (taken.length > 0) {
+          const summary = splitRunSummary(
+            taken,
+            sessionFailed,
+            clock.elapsed(clock.invocation),
           )
-        return sessionFailed ? 1 : 0
+          options.terminal.write(summary)
+          viewer?.emitNotice(DEFAULT_LANE_ID, null, null, "info", summary)
+        }
+        code = sessionFailed ? 1 : 0
+        return code
       }
       let call: SplitCall
       // A call with a selector names no file, so its rerun names the file it took.
@@ -1002,7 +1098,8 @@ export async function runCommand(
                 splitListTexts[invocation.source].empty,
               ),
             )
-            return 0
+            code = 0
+            return code
           }
           source = next.path
           // A call that names a saved design starts no session, so it has
@@ -1043,6 +1140,12 @@ export async function runCommand(
               }
             : { mode: "design", source, designers: invocation.models }
       }
+      startViewerRun({
+        commandKind: "split",
+        target: call.source,
+        title: `Split of ${call.source}`,
+        defaultLane: call.source,
+      })
       const releases = namesSavedDesign(call)
         ? {
             claude: new Map<string, string>(),
@@ -1055,7 +1158,14 @@ export async function runCommand(
         context,
         call,
         runtime,
-        { ...options, clock, verbose: invocation.verbose },
+        {
+          ...options,
+          clock,
+          verbose: invocation.verbose,
+          viewer,
+          laneId: DEFAULT_LANE_ID,
+          signal: runtime.signal,
+        },
         settings,
         releases,
         now(),
@@ -1063,7 +1173,8 @@ export async function runCommand(
         null,
         options.split,
       )
-      return stage.code
+      code = stage.code
+      return code
     }
     const prepared =
       invocation.kind === "implement"
@@ -1101,10 +1212,44 @@ export async function runCommand(
     )
     const settings = options.settings ?? (await readSettings())
     runtime.signal?.throwIfAborted()
+    const runTarget =
+      prepared.kind === "implement" || prepared.kind === "run"
+        ? prepared.stem
+        : prepared.kind === "close"
+          ? "leftover" in prepared
+            ? prepared.leftover
+            : planStem(prepared.plan)
+          : "plan" in prepared.targets[0]
+            ? planStem(prepared.targets[0].plan)
+            : targetLabel(prepared.targets[0])
+    const runTitle =
+      prepared.kind === "implement"
+        ? `Implementation of ${runTarget}`
+        : prepared.kind === "close"
+          ? `Close of ${runTarget}`
+          : prepared.kind === "run"
+            ? `Run of ${runTarget}`
+            : prepared.kind === "round-commits"
+              ? `Commit audit of ${runTarget}`
+              : `Audit round of ${runTarget}`
+    startViewerRun({
+      commandKind: prepared.kind,
+      target: runTarget,
+      title: runTitle,
+      defaultLane: runTarget,
+    })
     const releases = await prepare(session.cwd, settings)
     runtime.signal?.throwIfAborted()
     const { verbose } = prepared
     const open = (run: Run): RoundOutput => openOutput(run, verbose)
+    const writeRunNotice = async (text: string) => {
+      if (output === undefined) {
+        options.terminal.write(text)
+        viewer?.emitNotice(DEFAULT_LANE_ID, null, null, "info", text)
+      } else {
+        await output.message(text)
+      }
+    }
 
     /**
      * One implementation stage: a worker per pending step, then the markers
@@ -1222,30 +1367,24 @@ export async function runCommand(
               identity.tag,
               identity.record,
             ),
-          message: async (text) => {
-            if (output === undefined) options.terminal.write(text)
-            else await output.message(text)
-          },
+          message: writeRunNotice,
         },
       )
       if (outcome.status === "finished") {
-        await output?.message(
+        const text =
           outcome.markers.length === 0
             ? "Implementation finished; no completion marker was due."
-            : "Implementation finished.",
-        )
-        if (output === undefined && outcome.markers.length === 0)
-          options.terminal.write(
-            "Implementation finished; no completion marker was due.",
-          )
+            : "Implementation finished."
+        if (output !== undefined) await output.message(text)
+        else if (outcome.markers.length === 0) await writeRunNotice(text)
         code = 0
+        viewerOutcome = "finished"
       } else {
         const line =
           outcome.status === "failed"
             ? `Step ${outcome.step} failed: ${outcome.reason}`
             : `Step ${outcome.step} stopped without a ruling reply.`
-        if (output === undefined) options.terminal.write(line)
-        else await output.message(line)
+        await writeRunNotice(line)
         // A failed worker returns through its runner entry; an unanswered
         // ruling is answered in the worker's own session.
         if (outcome.session !== null) {
@@ -1258,10 +1397,10 @@ export async function runCommand(
                 ])
               : recoveryCommand(outcome.session)
           }`
-          if (output === undefined) options.terminal.write(resume)
-          else await output.message(resume)
+          await writeRunNotice(resume)
         }
         code = outcome.status === "failed" ? 1 : 0
+        viewerOutcome = outcome.status
       }
       return outcome.status
     }
@@ -1282,14 +1421,14 @@ export async function runCommand(
           context.roundRoot,
           close.leftover,
         )
-        options.terminal.write(
-          [
-            commit === null
-              ? `No round data of ${close.leftover} is left in ${context.roundRoot}.`
-              : `Committed ${commit.sha}: ${commit.subject}`,
-            closedRoundFilesText(close.leftover, moved),
-          ].join("\n"),
-        )
+        const text = [
+          commit === null
+            ? `No round data of ${close.leftover} is left in ${context.roundRoot}.`
+            : `Committed ${commit.sha}: ${commit.subject}`,
+          closedRoundFilesText(close.leftover, moved),
+        ].join("\n")
+        options.terminal.write(text)
+        viewer?.emitNotice(DEFAULT_LANE_ID, null, null, "info", text)
         code = 0
         return "finished"
       }
@@ -1469,6 +1608,9 @@ export async function runCommand(
               ...options,
               verbose,
               clock,
+              viewer,
+              laneId: DEFAULT_LANE_ID,
+              signal: runtime.signal,
             })
           : open(chainedRun)
         try {
@@ -1648,10 +1790,7 @@ export async function runCommand(
                   ? `Opening round: ${auditorText(auditorSetting(seat, releases, settings))}. ${decisionReason}`
                   : `Next round: ${auditorText(auditorSetting(seat, releases, settings))}; ${settings.maximumAutomaticRounds - completed} rounds remain before the maximum. ${decisionReason}`
                 : null
-          if (opening !== null) {
-            if (output === undefined) options.terminal.write(opening)
-            else await output.message(opening)
-          }
+          if (opening !== null) await writeRunNotice(opening)
           if (
             run.stored !== undefined &&
             queue !== null &&
@@ -1804,8 +1943,7 @@ export async function runCommand(
       }
       const say = async (text: string | null) => {
         if (text === null) return
-        if (output === undefined) options.terminal.write(text)
-        else await output.message(text)
+        await writeRunNotice(text)
       }
       let ending: SeriesEnding = "complete"
       for (const [index, target] of targets.entries()) {
@@ -1867,10 +2005,7 @@ export async function runCommand(
     const runStages = async (run: PreparedRun): Promise<void> => {
       const { stem } = run
       const completed: string[] = []
-      const say = async (text: string) => {
-        if (output === undefined) options.terminal.write(text)
-        else await output.message(text)
-      }
+      const say = writeRunNotice
       // The ending repeats the invocation's reading, so it survives the last stamp.
       const runTime = () =>
         `Run time ${elapsedText(clock.elapsed(clock.invocation))}.`
@@ -1924,6 +2059,7 @@ export async function runCommand(
             if (status !== "finished") break
             stage = "ranges"
           } else if (stage === "ranges") {
+            viewerOutcome = null
             const targets = await resolveTargets(context, {
               plan: stem,
               scope: null,
@@ -1931,6 +2067,7 @@ export async function runCommand(
             if ((await seriesStage(targets, defaults)) === "stopped") break
             stage = "close"
           } else {
+            viewerOutcome = null
             const status = await closeStage(
               await preparedClose(context, {
                 kind: "close",
@@ -1969,7 +2106,9 @@ export async function runCommand(
   } catch (error) {
     code = error instanceof InvalidArgumentError ? 2 : 1
     options.terminal.clear()
-    options.emergency(`audit-round: ${errorMessage(error)}`)
+    const errorLine = `audit-round: ${errorMessage(error)}`
+    options.emergency(errorLine)
+    viewer?.emitNotice(null, null, null, "warning", errorLine)
     // Required recording failures cannot be reported through the failed writer.
     if (result?.status === "failed") {
       options.emergency(
@@ -1986,6 +2125,41 @@ export async function runCommand(
         `audit-round: closing run files failed: ${errorMessage(error)}`,
       )
       code = 1
+    }
+    if (viewer !== undefined) {
+      const interrupted =
+        runtime.signal?.aborted === true &&
+        runtime.signal.reason instanceof Error &&
+        runtime.signal.reason.message === "Interrupted"
+      const finalStatus = interrupted
+        ? "interrupted"
+        : code !== 0
+          ? "failed"
+          : viewerOutcome !== null
+            ? viewerOutcome
+            : result?.status === "awaiting-ruling"
+              ? "awaiting-ruling"
+              : "finished"
+      if (defaultLaneLabel !== null) {
+        viewer.emit({
+          type: "lane-updated",
+          laneId: DEFAULT_LANE_ID,
+          kind: "default",
+          index: 1,
+          label: defaultLaneLabel,
+          assistant: null,
+          model: null,
+          effort: null,
+          worktreePath: null,
+          status: finalStatus,
+        })
+      }
+      viewer.emit({
+        type: "run-finished",
+        status: finalStatus,
+        exitCode: code,
+        elapsedMs: Math.max(0, Math.round(now() - clock.invocation.instant)),
+      })
     }
     // After the run files close, so the commit takes their last lines. A
     // command refused for its arguments wrote no round file, so it leaves any

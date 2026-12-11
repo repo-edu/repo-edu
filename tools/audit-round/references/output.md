@@ -12,10 +12,14 @@ The runner documentation owns the neighbouring subjects: file names and round da
 
 ## Owners
 
-- `output.ts` owns terminal presentation and incremental run recording. It uses `round-paths.ts`
-  for file names and round identity.
+- `output.ts` owns terminal presentation, incremental run recording and slot-level viewer event
+  emission. It uses `round-paths.ts` for file names and round identity.
 - `run-clock.ts` owns what the time readings count.
-- `terminal.ts` renders assistant Markdown for the terminal.
+- `terminal.ts` renders assistant Markdown for the terminal and classifies writes as `milestone`
+  or `detail`.
+- `viewer-protocol.ts`, `viewer-host.ts` and `viewer-events.ts` own the typed hierarchical
+  run-event stream, run-switcher entry schemas, fixed viewer URL and cache-root/socket path
+  helpers.
 - `model-change.ts` owns the non-blocking model and effort notice.
 - `run-files.ts` completes each required write before returning to its caller. No complete
   transcript accumulates in memory.
@@ -245,3 +249,66 @@ writes it; the runner builds it from the fix's settled findings and the landed R
 A file audit that landed no commit (sound or seed-only) prints no such notice. At the end of a
 `file-audit run next` call, `fileAuditRunSummary` repeats each file's landed direct-fix commit(s)
 and `round-commits` command directly under that file's entry.
+
+## Event stream
+
+Alongside durable `.log`, `.md`, `round-data` and `commitStamps` recording, `tools/audit-round`
+emits a typed hierarchical run-event stream to an optional `ViewerSink` passed beside the
+terminal.
+
+The shared contract is exported through two narrow subpaths:
+
+- `@repo-edu/audit-round/viewer-protocol` (`viewer-protocol.ts`): browser-safe Zod schemas (zero
+  `node:*` imports) for all 18 event types, `WaitingRuling`, run-switcher entries
+  (`ViewerRunEntry`) and the fixed viewer URL constant (`http://127.0.0.1:4317`).
+- `@repo-edu/audit-round/viewer-host` (`viewer-host.ts`): Node-only wrapper around
+  `resolveCacheRoot` (`resolveViewerCacheRoot`) and `<cacheRoot>/viewer.sock` (`viewerSocketPath`).
+
+### Hierarchy and events
+
+Events model every long-running command (`file-audit build`, `file-audit run`, `round`,
+`round-commits`, `run`, `split`, `implement` and `close`) across four levels:
+
+1. `run`: one CLI invocation (`run-started`, `run-finished`), carrying a unique `runId` and
+   wall-clock timestamps.
+2. `lane`: level-1 parallel columns (`lane-updated`): coder worktree chains (`chain-1` ..
+   `chain-n`) in a seed try, parallel auditors (`auditor-1` .. `auditor-n`) in a multi-auditor
+   file round or `"default"` on single-lane commands. Converging full-width phases (`merge`, a
+   multi-auditor round's `fix` and `try-report`) emit with `laneId: null`.
+3. `round`: one opened `RoundOutput` (`round-started`) carrying its title, target, span label,
+   log/transcript paths and planned phase selections.
+4. `slot`: individual phase invocations and runner steps (`slot-started`, `session`, `model`,
+   `context`, `tokens`, `compaction`, `text`, `tool`, `diagnostic`, `slot-finished`).
+
+Key emission rules:
+
+- **Unheld live prose and unconditional tool events.** `RoundOutput` emits `text` events
+  immediately even for phases whose plain terminal and `.md` output stays buffered in `held`
+  (`vet` and multi-report `audit`/`vet`/`rebut`), and emits structured `tool` events regardless
+  of `-v`.
+- **Runner-written documents.** `report` events carry the Markdown of documents that send no
+  `text` event: the watch document, split design and pick documents and the seed-try report. Their
+  path field is a display label only.
+- **Runner messages.** `notice` events carry every runner message (`info`, `warning` or `section`),
+  whether printed through `RoundOutput` (`message`, `section`, `warning`, `cleanCompletion`,
+  `dialogFailed`, model-change/compaction warnings, closing lines) or straight to the terminal by
+  `command.ts` or a stage output.
+- **Report paths on `slot-started`.** `audit`, `vet`, `rebut`, `rule` and `merge` slots carry the
+  output report path built by **Phase routing**, matching the paths listed in `ruling-requested`.
+- **Slot clocks.** Every slot event carries `{ slotMs, spanLabel, spanMs, runMs }` in milliseconds
+  from the emitting output's `RunClock` (excluding ruling waits).
+- **Rulings.** `beginRuling` emits `ruling-requested` with `WaitingRuling` and the ruling file's
+  text read once when the wait starts (`null` for pre-fix questions with no ruling file).
+  `endRuling` emits `ruling-answered` keyed by the ruling's target.
+
+### Terminal line kinds
+
+`RoundOutput` and stage outputs format each terminal line once and classify every `Terminal.write`
+as either `milestone` (the default when omitted) or `detail`. Markdown writes (`"markdown"`) are
+always `detail`.
+
+- `detail` writes: the models table, session and model lines, the stamp before a text, assistant
+  text, the watch document, diagnostics, tool lines and the try report's Markdown.
+- `milestone` writes: everything else (the opening box, phase start blocks, closing stamps,
+  `[<slot>] <status>` lines, runner step lines, `Warning:` lines, ruling notices, closing lines,
+  direct-fix notices and runner messages).

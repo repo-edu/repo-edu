@@ -46,6 +46,8 @@ import {
 import type { RoundSettings } from "./settings.js"
 import { countSourceLines } from "./split-source.js"
 import { type RoundContext, roundContext } from "./target.js"
+import { fileAuditLaneId, type ViewerRunEmitter } from "./viewer-events.js"
+import { DEFAULT_LANE_ID, type ViewerLaneStatus } from "./viewer-protocol.js"
 
 const noticeRule = "─".repeat(72)
 
@@ -91,6 +93,19 @@ export type FileAuditStageOptions = {
   readonly onResult: (round: RoundResult) => void
   readonly now: () => number
   readonly due?: FileAuditDueDependencies
+  readonly startRun?: (info: {
+    readonly commandKind: string
+    readonly target: string
+    readonly title: string
+  }) => ViewerRunEmitter | undefined
+}
+
+function isInterruptedSignal(signal: AbortSignal | undefined): boolean {
+  return (
+    signal?.aborted === true &&
+    signal.reason instanceof Error &&
+    signal.reason.message === "Interrupted"
+  )
 }
 
 /** The command that reruns or continues one file audit. */
@@ -260,6 +275,7 @@ export async function fileAuditStage(
 ): Promise<number> {
   const { settings } = options
   const session = roundContext(context, "implementation")
+  let viewer: ViewerRunEmitter | undefined
 
   const runOne = async (
     target: FileTarget,
@@ -268,8 +284,12 @@ export async function fileAuditStage(
   ) => {
     let active: RoundOutput | undefined
     const say = async (text: string) => {
-      if (active === undefined) options.terminal.write(text)
-      else await active.message(text)
+      if (active === undefined) {
+        options.terminal.write(text)
+        viewer?.emitNotice(null, null, null, "info", text)
+      } else {
+        await active.message(text)
+      }
     }
     const rerun = fileAuditRerunCommand(target.source, call.verbose)
     const audit = await runFileAudit(
@@ -325,6 +345,31 @@ export async function fileAuditStage(
                 `Continuing round ${continuedNumber}, which ended ${status}, with ${keptReports} of ${totalReports} kept audit ${keptReports === 1 ? "report" : "reports"}.`,
               )
             }
+            const emitMultiLanes = (
+              statusFor: (auditorIndex: number) => ViewerLaneStatus,
+            ) => {
+              if (viewer === undefined || run.multiFileData === undefined)
+                return
+              for (const report of run.multiFileData.reports) {
+                const { auditor } = report
+                const effort = auditor.effort ?? ""
+                const label =
+                  `Auditor ${report.auditorIndex}: ${auditor.assistant} ${auditor.model} ${effort}`.trim()
+                viewer.emit({
+                  type: "lane-updated",
+                  laneId: fileAuditLaneId(report.auditorIndex),
+                  kind: "auditor",
+                  index: report.auditorIndex,
+                  label,
+                  assistant: auditor.assistant,
+                  model: auditor.model,
+                  effort: auditor.effort,
+                  worktreePath: null,
+                  status: statusFor(report.auditorIndex),
+                })
+              }
+            }
+            emitMultiLanes(() => "in-progress")
             active = options.open(run)
             const round = await runMultiFileRound(
               {
@@ -347,6 +392,42 @@ export async function fileAuditStage(
             )
             options.onResult(round)
             active.finish(round, runtime.signal)
+            emitMultiLanes((auditorIndex) => {
+              if (
+                round.status === "finished" ||
+                round.status === "awaiting-ruling"
+              )
+                return "finished"
+              if (isInterruptedSignal(runtime.signal)) return "interrupted"
+              if (
+                round.phase === "merge" ||
+                round.phase === "fix" ||
+                round.phase === "ruling-input" ||
+                round.phase === "complete"
+              )
+                return "finished"
+              const report = round.multiFile?.reports.find(
+                (entry) => entry.auditorIndex === auditorIndex,
+              )
+              const slot = run.slots.find(
+                (candidate) => candidate.auditorIndex === auditorIndex,
+              )
+              if (report?.account.reports === undefined) return "failed"
+              if (
+                report.account.findings.length > 0 &&
+                slot !== undefined &&
+                report.account.reports.vets.length < slot.vets.length
+              )
+                return "failed"
+              if (
+                report.account.findings.some((finding) =>
+                  finding.reviews.some((review) => review.verdict !== "accept"),
+                ) &&
+                !report.account.reports.rebut
+              )
+                return "failed"
+              return "finished"
+            })
             return { round }
           }
           const seat = listedSeat(roundCall.auditors[0])
@@ -382,6 +463,23 @@ export async function fileAuditStage(
               `Continuing round ${run.stored.round}, which ended ${run.stored.status}, on its kept audit report by ${auditorText(auditorSetting(ranSeat, releases, settings))}.`,
             )
           }
+          const emitSingleLane = (status: ViewerLaneStatus) => {
+            if (viewer === undefined) return
+            const auditor = run.data?.auditor
+            viewer.emit({
+              type: "lane-updated",
+              laneId: DEFAULT_LANE_ID,
+              kind: "default",
+              index: 1,
+              label: target.source,
+              assistant: auditor?.assistant ?? run.setup.auditor,
+              model: auditor?.model ?? null,
+              effort: auditor?.effort ?? null,
+              worktreePath: null,
+              status,
+            })
+          }
+          emitSingleLane("in-progress")
           active = options.open(run)
           const round = await runRound(
             {
@@ -397,6 +495,15 @@ export async function fileAuditStage(
           )
           options.onResult(round)
           active.finish(round, runtime.signal)
+          emitSingleLane(
+            round.status === "finished"
+              ? "finished"
+              : round.status === "awaiting-ruling"
+                ? "awaiting-ruling"
+                : isInterruptedSignal(runtime.signal)
+                  ? "interrupted"
+                  : "failed",
+          )
           return { round }
         },
       },
@@ -416,6 +523,11 @@ export async function fileAuditStage(
   if (call.mode === "run") {
     const target = await resolveFileTarget(context.repoEduRoot, call.path)
     runtime.signal?.throwIfAborted()
+    viewer = options.startRun?.({
+      commandKind: "file-audit-run",
+      target: target.source,
+      title: `File audit of ${target.source}`,
+    })
     const releases = await options.prepare()
     runtime.signal?.throwIfAborted()
     const audit = await runOne(target, releases, null)
@@ -465,11 +577,21 @@ export async function fileAuditStage(
       }
       const [next] = files
       if (next === undefined) {
-        options.terminal.write(fileAuditExhaustedText(call.area))
+        const text = fileAuditExhaustedText(call.area)
+        options.terminal.write(text)
+        viewer?.emitNotice(null, null, null, "info", text)
         break
       }
       await requireCommittedFile(context.repoEduRoot, next.path)
       if (releases === undefined) {
+        viewer = options.startRun?.({
+          commandKind: "file-audit-run",
+          target: call.area === undefined ? "next" : `next (${call.area})`,
+          title:
+            call.area === undefined
+              ? "File audit (next)"
+              : `File audit (next, ${call.area})`,
+        })
         releases = await options.prepare()
         runtime.signal?.throwIfAborted()
       }
@@ -495,13 +617,13 @@ export async function fileAuditStage(
     }
   } finally {
     if (taken.length > 0) {
-      options.terminal.write(
-        fileAuditRunSummary(
-          taken,
-          stopped,
-          options.clock.elapsed(options.clock.invocation),
-        ),
+      const summary = fileAuditRunSummary(
+        taken,
+        stopped,
+        options.clock.elapsed(options.clock.invocation),
       )
+      options.terminal.write(summary)
+      viewer?.emitNotice(null, null, null, "info", summary)
     }
   }
   return stopped?.outcome === "failed" ? 1 : 0

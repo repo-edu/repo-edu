@@ -5,6 +5,7 @@ import { test } from "node:test"
 import { fileAuditFolder, fileAuditLabel } from "../file-target.js"
 import { readModelEvidence } from "../model-evidence.js"
 import { writeDisprovedFinding, writeRoundData } from "../round-data-files.js"
+import type { TerminalWriteMode } from "../terminal.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
 import { fixture } from "./helpers.js"
@@ -329,7 +330,10 @@ test("models groups every recorded model, counts rebuttal cost, admits settings 
     settling: "",
   })
 
-  const visible: { readonly text: string; readonly format?: "markdown" }[] = []
+  const visible: {
+    readonly text: string
+    readonly format?: TerminalWriteMode
+  }[] = []
   const paged: string[] = []
   const errors: string[] = []
   const commandOptions = {

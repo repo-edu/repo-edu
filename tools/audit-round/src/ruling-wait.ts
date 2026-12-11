@@ -1,10 +1,19 @@
 import { z } from "zod"
 import { errorMessage } from "./feedback.js"
+import { type RulingWinner, rulingWinnerSchema } from "./round-data-findings.js"
 import {
-  capabilityTag,
-  type RulingWinner,
-  rulingWinnerSchema,
-} from "./round-data-findings.js"
+  type RulingQuestion,
+  rulingQuestionSchema,
+  type WaitingRuling,
+  waitingRulingSchema,
+} from "./viewer-protocol.js"
+
+export {
+  type RulingQuestion,
+  rulingQuestionSchema,
+  type WaitingRuling,
+  waitingRulingSchema,
+}
 
 /**
  * The waiting run owns a ruling's wait. While it waits it listens on one Unix
@@ -12,54 +21,6 @@ import {
  * and the answer. It checks the answer itself, because it alone holds the
  * findings still open, so the sending command only carries the document.
  */
-
-/**
- * What the user answers on one finding:
- * - `winner`: the winner of a serious contest or split.
- * - `choice`: what the fix does when the reviews or the ruler leave a choice.
- * - `winner-and-choice`: both, on a merged entry that has an open contest or
- *   split together with a referral or two plan answers.
- */
-export const rulingQuestionSchema = z.strictObject({
-  finding: z.number().int().positive(),
-  needs: z.enum(["winner", "choice", "winner-and-choice"]),
-})
-export type RulingQuestion = z.infer<typeof rulingQuestionSchema>
-
-/** What a waiting run asks, as the notice and the `ruling` command print it. */
-export const waitingRulingSchema = z.strictObject({
-  /** The plan stem or commit label the commands name the run by. */
-  target: z.string().min(1),
-  /** The round or step, as the run's own title names it. */
-  title: z.string().min(1),
-  /**
-   * The ruling a fix or an implementation worker wrote; null for the questions
-   * the runner asks before the fix starts, which have no ruling document.
-   */
-  ruling: z.string().min(1).nullable(),
-  /** The round's reports the chat reads; an implementation worker has none. */
-  reports: z.array(z.string().min(1)).readonly(),
-  /**
-   * Whose model runs the fix: the auditor's, one panel vetter's named by its tag,
-   * or neither side's; null for an implementation worker.
-   */
-  fixerSide: z
-    .union([
-      z.enum(["auditor", "neither"]),
-      z.strictObject({ vet: capabilityTag }),
-    ])
-    .nullable(),
-  /** The findings the user answers, each with what it needs. */
-  questions: z.array(rulingQuestionSchema).readonly(),
-  /**
-   * The panel tags a winner may name, carried once per waiting ruling. On a
-   * single-report round these are that report's panel tags; on a merged
-   * multi-auditor file round they are the deduplicated union of non-empty
-   * slots' panel tags. An implementation worker has none.
-   */
-  panel: z.array(capabilityTag).readonly(),
-})
-export type WaitingRuling = z.infer<typeof waitingRulingSchema>
 
 /** The one answer document the chat writes and `answer` carries. */
 const rulingAnswerSchema = z.strictObject({

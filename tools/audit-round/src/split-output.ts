@@ -204,6 +204,8 @@ export async function splitStage(
         keep: output.keep,
         message: output.message,
         step: output.step,
+        onReport: ({ kind, slotKey, path, content }) =>
+          output.reportDocument(kind, path, content, slotKey),
       },
     )
     // Every ending prints the call's time just above its last line.

@@ -1,0 +1,402 @@
+import { z } from "zod"
+import { fullTagPattern } from "./subject.js"
+
+/** Fixed loopback host, port and URL for the standing local viewer server. */
+export const VIEWER_HOST = "127.0.0.1"
+export const VIEWER_PORT = 4317
+export const VIEWER_URL = `http://${VIEWER_HOST}:${VIEWER_PORT}`
+
+/** Lane identifier used by single-lane commands. */
+export const DEFAULT_LANE_ID = "default"
+
+const capabilityTagSchema = z.string().regex(fullTagPattern)
+
+export const viewerAssistantSchema = z.enum(["claude", "codex", "gemini"])
+export type ViewerAssistant = z.infer<typeof viewerAssistantSchema>
+
+export const viewerPhaseSchema = z.enum([
+  "pick",
+  "design",
+  "audit",
+  "vet",
+  "rebut",
+  "merge",
+  "rule",
+  "fix",
+  "implement",
+  "watch",
+  "close",
+  "try-report",
+  "step",
+])
+export type ViewerPhase = z.infer<typeof viewerPhaseSchema>
+
+export const viewerModelSelectionSchema = z.strictObject({
+  model: z.string().min(1),
+  effort: z.string().min(1).nullable(),
+})
+export type ViewerModelSelection = z.infer<typeof viewerModelSelectionSchema>
+
+export const viewerContextSchema = z.strictObject({
+  tokens: z.number().int().nonnegative(),
+  window: z.number().int().positive().nullable(),
+})
+export type ViewerContext = z.infer<typeof viewerContextSchema>
+
+export const viewerTokenUsageSchema = z.strictObject({
+  model: z.string().min(1),
+  input: z.number().int().nonnegative(),
+  cached: z.number().int().nonnegative(),
+  output: z.number().int().nonnegative(),
+})
+export type ViewerTokenUsage = z.infer<typeof viewerTokenUsageSchema>
+
+/**
+ * The three assistant-time readings printed on a slot's terminal stamp, in
+ * milliseconds, from the emitting output's `RunClock` (which excludes time the
+ * user spends on a ruling).
+ */
+export const slotClockSchema = z.strictObject({
+  slotMs: z.number().int().nonnegative(),
+  spanLabel: z.string().min(1),
+  spanMs: z.number().int().nonnegative(),
+  runMs: z.number().int().nonnegative(),
+})
+export type SlotClock = z.infer<typeof slotClockSchema>
+
+/**
+ * What the user answers on one finding:
+ * - `winner`: the winner of a serious contest or split.
+ * - `choice`: what the fix does when the reviews or the ruler leave a choice.
+ * - `winner-and-choice`: both, on a merged entry that has an open contest or
+ *   split together with a referral or two plan answers.
+ */
+export const rulingQuestionSchema = z.strictObject({
+  finding: z.number().int().positive(),
+  needs: z.enum(["winner", "choice", "winner-and-choice"]),
+})
+export type RulingQuestion = z.infer<typeof rulingQuestionSchema>
+
+/** What a waiting run asks, shared by the ruling socket, notice and viewer events. */
+export const waitingRulingSchema = z.strictObject({
+  /** The plan stem or commit label the commands name the run by. */
+  target: z.string().min(1),
+  /** The round or step, as the run's own title names it. */
+  title: z.string().min(1),
+  /**
+   * The ruling a fix or an implementation worker wrote; null for the questions
+   * the runner asks before the fix starts, which have no ruling document.
+   */
+  ruling: z.string().min(1).nullable(),
+  /** The round's reports the chat reads; an implementation worker has none. */
+  reports: z.array(z.string().min(1)).readonly(),
+  /**
+   * Whose model runs the fix: the auditor's, one panel vetter's named by its tag,
+   * or neither side's; null for an implementation worker.
+   */
+  fixerSide: z
+    .union([
+      z.enum(["auditor", "neither"]),
+      z.strictObject({ vet: capabilityTagSchema }),
+    ])
+    .nullable(),
+  /** The findings the user answers, each with what it needs. */
+  questions: z.array(rulingQuestionSchema).readonly(),
+  /**
+   * The panel tags a winner may name, carried once per waiting ruling. On a
+   * single-report round these are that report's panel tags; on a merged
+   * multi-auditor file round they are the deduplicated union of non-empty
+   * slots' panel tags. An implementation worker has none.
+   */
+  panel: z.array(capabilityTagSchema).readonly(),
+})
+export type WaitingRuling = z.infer<typeof waitingRulingSchema>
+
+export const viewerLaneKindSchema = z.enum(["default", "chain", "auditor"])
+export type ViewerLaneKind = z.infer<typeof viewerLaneKindSchema>
+
+export const viewerLaneStatusSchema = z.enum([
+  "pending",
+  "in-progress",
+  "built",
+  "awaiting-ruling",
+  "finished",
+  "failed",
+  "interrupted",
+])
+export type ViewerLaneStatus = z.infer<typeof viewerLaneStatusSchema>
+
+export const viewerRunStatusSchema = z.enum([
+  "running",
+  "awaiting-ruling",
+  "finished",
+  "failed",
+  "interrupted",
+  "disconnected",
+])
+export type ViewerRunStatus = z.infer<typeof viewerRunStatusSchema>
+
+export const viewerSlotStatusSchema = z.enum([
+  "finished",
+  "failed",
+  "needs-ruling",
+  "interrupted",
+])
+export type ViewerSlotStatus = z.infer<typeof viewerSlotStatusSchema>
+
+export const viewerReportKindSchema = z.enum([
+  "watch",
+  "design",
+  "pick",
+  "try-report",
+])
+export type ViewerReportKind = z.infer<typeof viewerReportKindSchema>
+
+export const viewerNoticeLevelSchema = z.enum(["info", "warning", "section"])
+export type ViewerNoticeLevel = z.infer<typeof viewerNoticeLevelSchema>
+
+const eventEnvelope = {
+  runId: z.string().min(1),
+  timestamp: z.number().int().nonnegative(),
+}
+
+const slotScope = {
+  laneId: z.string().min(1).nullable(),
+  roundId: z.string().min(1),
+  slotKey: z.string().min(1),
+  clock: slotClockSchema,
+}
+
+export const runStartedEventSchema = z.strictObject({
+  ...eventEnvelope,
+  type: z.literal("run-started"),
+  command: z.string().min(1),
+  commandKind: z.string().min(1),
+  target: z.string().min(1),
+  title: z.string().min(1),
+})
+
+export const laneUpdatedEventSchema = z.strictObject({
+  ...eventEnvelope,
+  type: z.literal("lane-updated"),
+  laneId: z.string().min(1),
+  kind: viewerLaneKindSchema,
+  index: z.number().int().positive(),
+  label: z.string().min(1),
+  assistant: viewerAssistantSchema.nullable(),
+  model: z.string().min(1).nullable(),
+  effort: z.string().min(1).nullable(),
+  worktreePath: z.string().min(1).nullable(),
+  status: viewerLaneStatusSchema,
+})
+
+export const roundPlannedPhaseSchema = z.strictObject({
+  slotKey: z.string().min(1),
+  phase: viewerPhaseSchema,
+  assistant: viewerAssistantSchema,
+  model: z.string().min(1),
+  effort: z.string().min(1).nullable(),
+  source: z.string().min(1),
+})
+export type RoundPlannedPhase = z.infer<typeof roundPlannedPhaseSchema>
+
+export const roundStartedEventSchema = z.strictObject({
+  ...eventEnvelope,
+  type: z.literal("round-started"),
+  laneId: z.string().min(1).nullable(),
+  roundId: z.string().min(1),
+  name: z.string().min(1),
+  title: z.string().min(1),
+  target: z.string().min(1),
+  spanLabel: z.string().min(1),
+  openingNote: z.string().min(1).nullable(),
+  logPath: z.string().min(1),
+  markdownPath: z.string().min(1).nullable(),
+  phases: z.array(roundPlannedPhaseSchema).readonly(),
+})
+
+export const slotStartedEventSchema = z.strictObject({
+  ...eventEnvelope,
+  ...slotScope,
+  type: z.literal("slot-started"),
+  phase: viewerPhaseSchema,
+  assistant: viewerAssistantSchema.nullable(),
+  selection: viewerModelSelectionSchema.nullable(),
+  mode: z.enum(["fresh", "resumed"]).nullable(),
+  /** Output report path written by audit, vet, rebut, rule or merge phases; null otherwise. */
+  reportPath: z.string().min(1).nullable(),
+})
+
+export const sessionEventSchema = z.strictObject({
+  ...eventEnvelope,
+  ...slotScope,
+  type: z.literal("session"),
+  sessionId: z.string().min(1),
+})
+
+export const modelEventSchema = z.strictObject({
+  ...eventEnvelope,
+  ...slotScope,
+  type: z.literal("model"),
+  assistant: viewerAssistantSchema,
+  selection: viewerModelSelectionSchema,
+})
+
+export const contextEventSchema = z.strictObject({
+  ...eventEnvelope,
+  ...slotScope,
+  type: z.literal("context"),
+  context: viewerContextSchema,
+})
+
+export const tokensEventSchema = z.strictObject({
+  ...eventEnvelope,
+  ...slotScope,
+  type: z.literal("tokens"),
+  models: z.array(viewerTokenUsageSchema).readonly(),
+})
+
+export const compactionEventSchema = z.strictObject({
+  ...eventEnvelope,
+  ...slotScope,
+  type: z.literal("compaction"),
+  count: z.number().int().positive(),
+})
+
+export const textEventSchema = z.strictObject({
+  ...eventEnvelope,
+  ...slotScope,
+  type: z.literal("text"),
+  text: z.string(),
+})
+
+export const toolEventSchema = z.strictObject({
+  ...eventEnvelope,
+  ...slotScope,
+  type: z.literal("tool"),
+  invocation: z.string().min(1),
+  stepMs: z.number().int().nonnegative(),
+  context: viewerContextSchema.nullable(),
+  contextDelta: z.number().int().nullable(),
+})
+
+export const reportEventSchema = z.strictObject({
+  ...eventEnvelope,
+  type: z.literal("report"),
+  laneId: z.string().min(1).nullable(),
+  roundId: z.string().min(1).nullable(),
+  slotKey: z.string().min(1).nullable(),
+  kind: viewerReportKindSchema,
+  /** File path as a display label only; null when none exists. */
+  path: z.string().min(1).nullable(),
+  content: z.string(),
+})
+
+export const noticeEventSchema = z.strictObject({
+  ...eventEnvelope,
+  type: z.literal("notice"),
+  laneId: z.string().min(1).nullable(),
+  roundId: z.string().min(1).nullable(),
+  slotKey: z.string().min(1).nullable(),
+  level: viewerNoticeLevelSchema,
+  text: z.string(),
+})
+
+export const diagnosticEventSchema = z.strictObject({
+  ...eventEnvelope,
+  ...slotScope,
+  type: z.literal("diagnostic"),
+  text: z.string(),
+})
+
+export const rulingRequestedEventSchema = z.strictObject({
+  ...eventEnvelope,
+  type: z.literal("ruling-requested"),
+  laneId: z.string().min(1).nullable(),
+  roundId: z.string().min(1),
+  slotKey: z.string().min(1).nullable(),
+  ruling: waitingRulingSchema,
+  /** Ruling document Markdown read once when the wait begins; null when none exists. */
+  rulingText: z.string().nullable(),
+})
+
+export const rulingAnsweredEventSchema = z.strictObject({
+  ...eventEnvelope,
+  type: z.literal("ruling-answered"),
+  laneId: z.string().min(1).nullable(),
+  roundId: z.string().min(1),
+  target: z.string().min(1),
+  answered: z.boolean(),
+  summary: z.string().nullable(),
+})
+
+export const slotFinishedEventSchema = z.strictObject({
+  ...eventEnvelope,
+  ...slotScope,
+  type: z.literal("slot-finished"),
+  status: viewerSlotStatusSchema,
+  reason: z.string().nullable(),
+  outcome: z.string().nullable(),
+  tokens: z.array(viewerTokenUsageSchema).readonly(),
+})
+
+export const runFinishedEventSchema = z.strictObject({
+  ...eventEnvelope,
+  type: z.literal("run-finished"),
+  status: z.enum(["finished", "failed", "interrupted", "awaiting-ruling"]),
+  exitCode: z.number().int(),
+  elapsedMs: z.number().int().nonnegative(),
+})
+
+export const viewerEventSchema = z.discriminatedUnion("type", [
+  runStartedEventSchema,
+  laneUpdatedEventSchema,
+  roundStartedEventSchema,
+  slotStartedEventSchema,
+  sessionEventSchema,
+  modelEventSchema,
+  contextEventSchema,
+  tokensEventSchema,
+  compactionEventSchema,
+  textEventSchema,
+  toolEventSchema,
+  reportEventSchema,
+  noticeEventSchema,
+  diagnosticEventSchema,
+  rulingRequestedEventSchema,
+  rulingAnsweredEventSchema,
+  slotFinishedEventSchema,
+  runFinishedEventSchema,
+])
+export type ViewerEvent = z.infer<typeof viewerEventSchema>
+
+/** One waiting ruling surfaced in a run-switcher entry. */
+export const viewerWaitingRulingSummarySchema = z.strictObject({
+  target: z.string().min(1),
+  title: z.string().min(1),
+  laneId: z.string().min(1).nullable(),
+  roundId: z.string().min(1),
+  slotKey: z.string().min(1).nullable(),
+})
+export type ViewerWaitingRulingSummary = z.infer<
+  typeof viewerWaitingRulingSummarySchema
+>
+
+/** One run summary listed in the viewer's run switcher (live or logged finished). */
+export const viewerRunEntrySchema = z.strictObject({
+  runId: z.string().min(1),
+  command: z.string().min(1),
+  commandKind: z.string().min(1),
+  target: z.string().min(1),
+  title: z.string().min(1),
+  status: viewerRunStatusSchema,
+  startedAt: z.number().int().nonnegative(),
+  endedAt: z.number().int().nonnegative().nullable(),
+  waitingRulings: z.array(viewerWaitingRulingSummarySchema).readonly(),
+})
+export type ViewerRunEntry = z.infer<typeof viewerRunEntrySchema>
+
+/** Event sink passed beside the terminal in `tools/audit-round`. */
+export type ViewerSink = {
+  readonly emit: (event: ViewerEvent) => void
+}
