@@ -124,6 +124,7 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
       roundId: "build-1-1",
       name: "Seed build",
       title: "Seed build 1",
+      label: "build 1",
       target: "try-fix-bug-1",
       spanLabel: "build 1",
       openingNote: null,
@@ -191,6 +192,7 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
       roundId: "chain-1-round-2",
       name: "Round",
       title: "Seed try chain 1: round 1",
+      label: "R1",
       target: "try-fix-bug-1",
       spanLabel: "chain 1",
       openingNote: null,
@@ -245,6 +247,7 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
       roundId: "build-2-3",
       name: "Seed build",
       title: "Seed build 2",
+      label: "build 2",
       target: "try-fix-bug-2",
       spanLabel: "build 2",
       openingNote: null,
@@ -321,6 +324,8 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
   assert.deepEqual(state.laneOrder, ["chain-1", "chain-2"])
   assert.equal(state.status, "awaiting-ruling")
   assert.equal(state.waitingRulings.length, 1)
+  assert.equal(state.roundsById["build-1-1"].label, "build 1")
+  assert.equal(state.roundsById["chain-1-round-2"].label, "R1")
 
   // Chain 1 shows both vetters in one phase group and its clock keeps ticking while chain 2 is paused.
   const chain1 = state.lanesById["chain-1"]
@@ -520,6 +525,7 @@ test("reducer maps multi-auditor report paths, delays converging pane until merg
       roundId: "round-1",
       name: "Round",
       title: "File audit of src/foo.ts (round 1)",
+      label: "R1",
       target: "src/foo.ts",
       spanLabel: "round",
       openingNote: null,
@@ -783,6 +789,7 @@ test("reducer updates slot fields, items and container clock across all slot eve
   }
 
   const slot = state.slotsById[makeSlotId("round-1", "audit")]
+  assert.equal(state.roundsById["round-1"].label, "round-1")
   assert.equal(slot.sessionId, "sess-1")
   assert.deepEqual(slot.selection, { model: "claude-opus-5", effort: "xhigh" })
   assert.deepEqual(slot.context, { tokens: 30_000, window: 200_000 })

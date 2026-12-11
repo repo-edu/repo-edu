@@ -275,8 +275,9 @@ levels:
    `chain-n`) in a seed try, parallel auditors (`auditor-1` .. `auditor-n`) in a multi-auditor
    file round or `"default"` on single-lane commands. Converging full-width phases (`merge`, a
    multi-auditor round's `fix` and `try-report`) emit with `laneId: null`.
-3. `round`: one opened `RoundOutput` (`round-started`) carrying its title, target, span label,
-   log/transcript paths and planned phase selections.
+3. `round`: one opened `RoundOutput` (`round-started`) carrying its title, short strip `label`
+   (`R<n>` for audit rounds, `step <n>` for implementation steps, `close` for closes or the run's
+   `span` label), target, span label, log/transcript paths and planned phase selections.
 4. `slot`: individual phase invocations and runner steps (`slot-started`, `session`, `model`,
    `context`, `tokens`, `compaction`, `text`, `tool`, `diagnostic`, `slot-finished`).
 

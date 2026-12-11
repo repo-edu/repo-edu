@@ -218,6 +218,7 @@ export async function roundRun(
     return { ...vet, tag: fileTag(vet, releases, settings) }
   })
   const { nameStart, title } = await roundIdentity(setup, stored?.round)
+  const identity = roundDataIdentity(nameStart)
   const previousModels = await readPreviousRoundModels(setup)
   const named = (kind: FileKind, tag: string) =>
     join(folder, phaseFilename(nameStart, kind, tag))
@@ -232,7 +233,7 @@ export async function roundRun(
       ? undefined
       : {
           path: dataPath,
-          ...roundDataIdentity(nameStart),
+          ...identity,
           tag: auditTag,
           settings: roundSettingsData(releases, phases),
           auditor: stored?.auditor ?? {
@@ -312,6 +313,7 @@ export async function roundRun(
       ruling: `${path("ruling", "fix")}.md`,
     },
     name: "Audit round",
+    label: `R${identity.round}`,
     target: "plan" in setup ? planStem(setup.plan) : targetLabel(setup),
     ...("plan" in setup ? {} : { series: targetLabel(setup) }),
     title: stored === undefined ? title : `${title}, continued`,
@@ -403,6 +405,7 @@ export async function closeRun(
     tag,
     record,
     name: "Close",
+    label: "close",
     title: `Close of plan ${basename(plan)}`,
     target: planStem(plan),
     phases: [phase],

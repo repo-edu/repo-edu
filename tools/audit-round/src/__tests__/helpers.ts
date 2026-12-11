@@ -105,7 +105,7 @@ export function inTurn(output: { readonly phase: PhaseOutput }) {
     },
     observe: (feedback: Feedback) => recorder().observe(feedback),
     finish: (result: PhaseControlResult) => recorder().finish(result),
-    release: () => recorder().release(),
+    release: (reason?: string) => recorder().release(reason),
   }
 }
 export { releases }

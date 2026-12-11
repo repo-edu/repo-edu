@@ -575,6 +575,7 @@ export async function multiFileRoundRun(
     ...(storedMerge === undefined ? {} : { storedMerge }),
     continuedSummary,
     name: "Audit round",
+    label: `R${multiFileData.round}`,
     target: label,
     series: label,
     title: continued === null ? title : `${title}, continued`,

@@ -213,6 +213,7 @@ export async function runAssistantInvocation(
           : structuredOutput,
     }
   }
+  let failureReason: string | undefined
   try {
     try {
       runtime.signal?.throwIfAborted()
@@ -276,9 +277,10 @@ export async function runAssistantInvocation(
       }
     }
   } catch (error) {
-    return { status: "failed", sessionId, reason: errorMessage(error) }
+    failureReason = errorMessage(error)
+    return { status: "failed", sessionId, reason: failureReason }
   } finally {
-    recorder?.release()
+    recorder?.release(failureReason)
   }
 }
 

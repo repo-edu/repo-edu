@@ -132,6 +132,8 @@ export type Run = {
   /** The run's kind, as the terminal names it when it ends. */
   readonly name: string
   readonly title: string
+  /** Short label for the viewer's round strip (`span` or `"round"` unless named). */
+  readonly label?: string
   readonly openingNote?: string
   /** The plan stem or commit label the run serves; a ruling wait answers to it. */
   readonly target: string
@@ -369,6 +371,7 @@ export class RoundOutput<R extends Run = Run> {
         roundId: this.roundId,
         name: run.name,
         title: run.title,
+        label: run.label ?? run.span ?? "round",
         target: run.target,
         spanLabel: run.span ?? "round",
         openingNote: run.openingNote ?? null,
@@ -771,7 +774,7 @@ export class RoundOutput<R extends Run = Run> {
     return {
       observe: async (feedback) => this.observe(slot, feedback),
       finish: async (result) => this.finishPhase(slot, result),
-      release: () => this.releasePhase(slot),
+      release: (reason) => this.releasePhase(slot, reason),
     }
   }
 
@@ -1024,20 +1027,19 @@ export class RoundOutput<R extends Run = Run> {
   }
 
   /** Stop following one invocation; one that never finished waits for the round's finish. */
-  private releasePhase(slot: ActiveSlot): void {
+  private releasePhase(slot: ActiveSlot, reason?: string): void {
     if (this.active.get(slot.key) === slot && slot.ended === null) {
       slot.ended = this.end(slot)
       this.lastSlotKey = slot.key
       if (this.options.viewer !== undefined) {
+        const interrupted = isInterruptedSignal(this.options.signal)
         this.emit({
           type: "slot-finished",
           laneId: slot.laneId,
           roundId: this.roundId,
           slotKey: slot.key,
-          status: isInterruptedSignal(this.options.signal)
-            ? "interrupted"
-            : "failed",
-          reason: null,
+          status: interrupted ? "interrupted" : "failed",
+          reason: interrupted ? null : (reason ?? null),
           outcome: null,
           tokens: [...this.phaseRun(slot.key).tokens],
           clock: this.slotClock(slot.started),

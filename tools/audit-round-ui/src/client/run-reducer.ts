@@ -104,6 +104,7 @@ export type RoundViewState = {
   readonly laneId: string | null
   readonly name: string
   readonly title: string
+  readonly label: string
   readonly target: string
   readonly spanLabel: string
   readonly openingNote: string | null
@@ -436,6 +437,7 @@ function ensureRound(
     laneId,
     name: roundId,
     title: roundId,
+    label: roundId,
     target: state.target,
     spanLabel: "round",
     openingNote: null,
@@ -729,6 +731,7 @@ function applyViewerEvent(
         laneId: event.laneId,
         name: event.name,
         title: event.title,
+        label: event.label,
         target: event.target,
         spanLabel: event.spanLabel,
         openingNote: event.openingNote,

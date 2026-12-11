@@ -103,7 +103,7 @@ export type PhaseRecorder = {
    * Ends the invocation's live output even after a required write fails. An
    * invocation that never finished keeps the time and tokens it spent.
    */
-  readonly release: () => void
+  readonly release: (reason?: string) => void
 }
 
 export const eventSchema = z.looseObject({ type: z.string().min(1) })

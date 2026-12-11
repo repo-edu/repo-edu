@@ -3,8 +3,15 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
+import { runAssistantPhase } from "../assistant.js"
+import { interruptedMessage } from "../assistant-process.js"
+import { observedOutput } from "../feedback.js"
 import { writeFileAuditRecord } from "../file-audit-records.js"
 import { fileAuditFolder, fileAuditLabel } from "../file-target.js"
+import {
+  implementationIdentity,
+  implementationRun,
+} from "../implement-output.js"
 import { roundDataFilename, writeRoundData } from "../round-data-files.js"
 import { phaseFilename } from "../round-paths.js"
 import { RunClock } from "../run-clock.js"
@@ -20,13 +27,16 @@ import {
   viewerEventSchema,
   viewerRunEntrySchema,
 } from "../viewer-protocol.js"
+import { input as assistantInput } from "./assistant-fixture.js"
 import {
+  closeRun,
   pinned,
   RoundOutput,
   roundRun,
   runCommand,
   singleAuditorSettings,
   splitAuditorSettings,
+  testFixer,
   testSettings,
 } from "./configured-runner.js"
 import {
@@ -171,6 +181,7 @@ test("RoundOutput classifies terminal line kinds, streams unheld vet text and un
   const roundStarted = events.find((event) => event.type === "round-started")
   assert.ok(roundStarted && roundStarted.type === "round-started")
   assert.equal(roundStarted.laneId, DEFAULT_LANE_ID)
+  assert.equal(roundStarted.label, "R1")
   assert.equal(roundStarted.spanLabel, "round")
   assert.ok(roundStarted.phases.length > 0)
 
@@ -793,7 +804,20 @@ Needs a plan: yes. The result shape read by callers must change.
     assert.equal(lane.at(-1)?.status, "finished")
   }
 
-  // Build slots and chain rounds belong to their coder lanes, with level-2 parallel vetters.
+  // Build slots and chain rounds belong to their coder lanes, with runner-supplied labels and level-2 parallel vetters.
+  const roundStarts = events.filter((event) => event.type === "round-started")
+  assert.deepEqual(
+    roundStarts
+      .filter((event) => event.laneId === "chain-1")
+      .map((event) => event.label),
+    ["build 1", "R1", "R2"],
+  )
+  assert.deepEqual(
+    roundStarts
+      .filter((event) => event.laneId === "chain-2")
+      .map((event) => event.label),
+    ["build 2", "R1"],
+  )
   const slotStarts = events.filter((event) => event.type === "slot-started")
   assert.ok(
     slotStarts.some(
@@ -1073,6 +1097,11 @@ test("parallel multi-auditor file round emits auditor lanes, nested vetters, con
   assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
   assert.equal(events[0]?.type, "run-started")
   assert.equal(events.at(-1)?.type, "run-finished")
+  const multiRoundStarted = events.find(
+    (event) => event.type === "round-started",
+  )
+  assert.ok(multiRoundStarted && multiRoundStarted.type === "round-started")
+  assert.equal(multiRoundStarted.label, "R1")
 
   // Both auditor lanes emitted and finished.
   const laneEvents = events.filter((event) => event.type === "lane-updated")
@@ -1427,4 +1456,183 @@ test("unanswered rulings in a round and in a nested deferral chain emit interrup
   assert.ok(nestedFinished && nestedFinished.type === "run-finished")
   assert.equal(nestedFinished.status, "interrupted")
   assert.equal(nestedFinished.exitCode, 0)
+})
+
+test("round-started carries runner-supplied strip labels for audit rounds, implementation steps, closes and span fallbacks", async (t) => {
+  const f = await fixture(t)
+  const { events, sink } = validatedCollector()
+  const emitter = new ViewerRunEmitter("run-labels", Date.now, sink)
+  const silentTerminal = {
+    write() {},
+    status() {},
+    clear() {},
+  }
+  const clock = new RunClock(Date.now)
+
+  // 1. Audit round 1 and audit round 2 carry R1 and R2 from roundIdentity.
+  const round1 = await roundRun(
+    { ...testSetup(f.root), plan: "example.md", scope: "1" },
+    Date.now(),
+    releases,
+  )
+  new RoundOutput(round1, {
+    clock,
+    viewer: emitter,
+    terminal: silentTerminal,
+  }).close()
+  const round2 = await roundRun(
+    { ...testSetup(f.root), plan: "example.md", scope: "1" },
+    Date.now(),
+    releases,
+  )
+  new RoundOutput(round2, {
+    clock,
+    viewer: emitter,
+    terminal: silentTerminal,
+  }).close()
+
+  // 2. Implementation step carries `step <n>`.
+  const identity = implementationIdentity(
+    testFixer.fixer,
+    releases,
+    testSettings,
+  )
+  const stepRun = implementationRun(
+    "example.md",
+    testContext(f.root).roundRoot,
+    2,
+    Date.now(),
+    releases,
+    testSettings,
+    identity,
+    null,
+  )
+  new RoundOutput(stepRun, {
+    clock,
+    viewer: emitter,
+    terminal: silentTerminal,
+  }).close()
+
+  // 3. Close run carries `close`.
+  const close = await closeRun(
+    "example.md",
+    testContext(f.root),
+    Date.now(),
+    releases,
+  )
+  new RoundOutput(close, {
+    clock,
+    viewer: emitter,
+    terminal: silentTerminal,
+  }).close()
+
+  // 4. A run without explicit label falls back to `span`, or `"round"` when neither is set.
+  new RoundOutput(
+    {
+      ...close,
+      label: undefined,
+      span: "build 1",
+      paths: { ...close.paths, log: join(f.root, "build-1.log") },
+    },
+    { clock, viewer: emitter, terminal: silentTerminal },
+  ).close()
+  new RoundOutput(
+    {
+      ...close,
+      label: undefined,
+      span: undefined,
+      paths: { ...close.paths, log: join(f.root, "fallback.log") },
+    },
+    { clock, viewer: emitter, terminal: silentTerminal },
+  ).close()
+
+  const labels = events
+    .filter((event) => event.type === "round-started")
+    .map((event) => event.label)
+  assert.deepEqual(labels, ["R1", "R2", "step 2", "close", "build 1", "round"])
+})
+
+test("thrown assistant phases emit slot-finished with the failure reason and keep reason null on interruption", async (t) => {
+  const silentTerminal = {
+    write() {},
+    status() {},
+    clear() {},
+  }
+
+  // 1. Thrown assistant failure (non-zero exit code) carries its error text on slot-finished.reason.
+  const failedFixture = await fixture(t, { exitCode: 7 })
+  const failedCollector = validatedCollector()
+  const failedEmitter = new ViewerRunEmitter(
+    "run-thrown",
+    Date.now,
+    failedCollector.sink,
+  )
+  const failedRun = await roundRun(
+    { ...testSetup(failedFixture.root), plan: "example.md", scope: "1" },
+    Date.now(),
+    releases,
+  )
+  const failedOutput = new RoundOutput(failedRun, {
+    clock: new RunClock(Date.now),
+    viewer: failedEmitter,
+    terminal: silentTerminal,
+  })
+  t.after(() => failedOutput.close())
+
+  const failedResult = await runAssistantPhase(
+    assistantInput("claude", failedFixture.root),
+    failedOutput.phase,
+    failedFixture.runtime,
+  )
+  assert.equal(failedResult.status, "failed")
+  assert.ok(failedResult.reason.length > 0)
+
+  const failedSlots = failedCollector.events.filter(
+    (event) => event.type === "slot-finished",
+  )
+  assert.equal(failedSlots.length, 1)
+  assert.equal(failedSlots[0]?.status, "failed")
+  assert.equal(failedSlots[0]?.reason, failedResult.reason)
+
+  // 2. Interruption via stop signal emits status "interrupted" and keeps reason null.
+  const interruptedFixture = await fixture(t, {
+    stream: '{"type":"thread.started","thread_id":"test-session"}\n',
+    wait: true,
+  })
+  const interruptedCollector = validatedCollector()
+  const interruptedEmitter = new ViewerRunEmitter(
+    "run-interrupted",
+    Date.now,
+    interruptedCollector.sink,
+  )
+  const abort = new AbortController()
+  const interruptedRun = await roundRun(
+    { ...testSetup(interruptedFixture.root), plan: "example.md", scope: "1" },
+    Date.now(),
+    releases,
+  )
+  const interruptedOutput = new RoundOutput(interruptedRun, {
+    clock: new RunClock(Date.now),
+    viewer: interruptedEmitter,
+    signal: abort.signal,
+    terminal: silentTerminal,
+  })
+  t.after(() => interruptedOutput.close())
+
+  const interruptedPhase = observedOutput(interruptedOutput.phase, () => {
+    abort.abort(new Error(interruptedMessage))
+  })
+  const interruptedResult = await runAssistantPhase(
+    assistantInput("codex", interruptedFixture.root),
+    interruptedPhase,
+    { ...interruptedFixture.runtime, signal: abort.signal },
+  )
+  assert.equal(interruptedResult.status, "failed")
+
+  const interruptedSlots = interruptedCollector.events.filter(
+    (event) => event.type === "slot-finished",
+  )
+  assert.equal(interruptedSlots.length, 1)
+  assert.equal(interruptedSlots[0]?.status, "interrupted")
+  assert.equal(interruptedSlots[0]?.reason, null)
 })

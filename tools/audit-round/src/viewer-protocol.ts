@@ -212,6 +212,7 @@ export const roundStartedEventSchema = z.strictObject({
   roundId: z.string().min(1),
   name: z.string().min(1),
   title: z.string().min(1),
+  label: z.string().min(1),
   target: z.string().min(1),
   spanLabel: z.string().min(1),
   openingNote: z.string().min(1).nullable(),

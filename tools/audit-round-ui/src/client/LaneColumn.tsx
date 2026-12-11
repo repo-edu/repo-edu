@@ -41,13 +41,8 @@ import { type AnyViewerStatus, StatusBadge } from "./StatusBadge.js"
 function roundPillLabel(
   round: RoundViewState | undefined,
   roundId: string,
-  index: number,
-  total: number,
 ): string {
-  if (round === undefined) return total > 1 ? `R${index + 1}` : roundId
-  if (round.spanLabel.startsWith("build ")) return round.spanLabel
-  if (total === 1) return round.spanLabel
-  return `R${index + 1}`
+  return round?.label ?? roundId
 }
 
 function phaseGroupDotClass(group: PhaseGroup, state: RunViewState): string {
@@ -126,6 +121,9 @@ export function LaneColumn({
           .join(" ")
       : ""
 
+  const visibleRoundIds = container.roundIds.filter(
+    (roundId) => (container.phaseGroupsByRound[roundId]?.length ?? 0) > 0,
+  )
   const visibleRoundId = visible?.roundId ?? null
   const visibleGroups =
     visibleRoundId !== null
@@ -247,20 +245,17 @@ export function LaneColumn({
       </div>
 
       {/* Compact round & phase history strip */}
-      {(container.roundIds.length > 0 || container.notices.length > 0) && (
+      {(visibleRoundIds.length > 0 || container.notices.length > 0) && (
         <nav
           aria-label={`Round and phase history for ${headerTitle}`}
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-2.5 py-1"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-1">
-            {container.roundIds.length > 1 && (
+            {visibleRoundIds.length > 1 && (
               <div className="mr-1 flex items-center gap-1 border-r border-border pr-2">
-                {container.roundIds.map((roundId, index) => {
+                {visibleRoundIds.map((roundId) => {
                   const round = state.roundsById[roundId]
                   const selected = roundId === visibleRoundId
-                  const hasGroups =
-                    (container.phaseGroupsByRound[roundId]?.length ?? 0) > 0
-                  if (!hasGroups) return null
                   return (
                     <Button
                       key={roundId}
@@ -271,12 +266,7 @@ export function LaneColumn({
                       title={round?.title ?? roundId}
                       onClick={() => handleSelectRound(roundId)}
                     >
-                      {roundPillLabel(
-                        round,
-                        roundId,
-                        index,
-                        container.roundIds.length,
-                      )}
+                      {roundPillLabel(round, roundId)}
                     </Button>
                   )
                 })}

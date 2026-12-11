@@ -280,6 +280,7 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
       roundId: "build-1-1",
       name: "Seed build",
       title: "Seed build 1",
+      label: "build 1",
       target: "try-fix-lock-1",
       spanLabel: "build 1",
       openingNote: null,
@@ -333,6 +334,7 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
       roundId: "chain-1-round-2",
       name: "Round",
       title: "Chain 1 round 1",
+      label: "R1",
       target: "try-fix-lock-1",
       spanLabel: "chain 1",
       openingNote: null,
@@ -410,6 +412,7 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
       roundId: "build-2-3",
       name: "Seed build",
       title: "Seed build 2",
+      label: "build 2",
       target: "try-fix-lock-2",
       spanLabel: "build 2",
       openingNote: null,
@@ -491,7 +494,13 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
     /git diff HEAD~1 -- src\/lock\.ts/,
   )
 
-  // Round/phase history strip lets user inspect earlier build 1 and snap back via Follow latest.
+  // Round/phase history strip labels chain round 1 as R1 after build 1 and lets user inspect build 1 and snap back via Follow latest.
+  const lane1RoundButtons = [...lane1.querySelectorAll("nav button")].map(
+    (btn) => btn.textContent?.trim(),
+  )
+  assert.ok(lane1RoundButtons.includes("build 1"))
+  assert.ok(lane1RoundButtons.includes("R1"))
+  assert.ok(!lane1RoundButtons.includes("R2"))
   const build1Button = [...lane1.querySelectorAll("button")].find(
     (btn) => btn.textContent?.trim() === "build 1",
   )
@@ -1727,4 +1736,355 @@ test("resets single-slot scroll position across equal-count phase switches and s
     container.querySelector('[data-slot-key="rule"]')?.textContent ?? "",
     /Ruler timed out\./,
   )
+})
+
+test("labels round history pills from runner labels across build+chain, continued chains and empty rounds", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/round-labels",
+  )
+  const t0 = 1_700_000_900_000
+
+  const liveRun: ViewerRunEntry = {
+    runId: "round-labels",
+    command: "pnpm audit-round file-audit build fix-lock",
+    commandKind: "file-audit-build",
+    target: "fix-lock",
+    title: "Seed try of fix-lock",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/round-labels/events")
+  const events: ViewerEvent[] = [
+    {
+      runId: "round-labels",
+      timestamp: t0,
+      type: "run-started",
+      command: liveRun.command,
+      commandKind: liveRun.commandKind,
+      target: liveRun.target,
+      title: liveRun.title,
+    },
+    // Lane 1: fresh build 1 followed by chain round 1 (R1), plus a newly opened empty round 2 (no slots yet).
+    {
+      runId: "round-labels",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "chain-1",
+      kind: "chain",
+      index: 1,
+      label: "Coder 1: claude",
+      assistant: "claude",
+      model: "claude-opus-4-6",
+      effort: "high",
+      worktreePath: "/tmp/try-1",
+      status: "in-progress",
+    },
+    // Lane 2: continued chain whose first visible round is R2, followed by R3.
+    {
+      runId: "round-labels",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "chain-2",
+      kind: "chain",
+      index: 2,
+      label: "Coder 2: codex",
+      assistant: "codex",
+      model: "gpt-5.4",
+      effort: "high",
+      worktreePath: "/tmp/try-2",
+      status: "in-progress",
+    },
+    // Lane 3: one visible round (R2) plus a second round with no phase groups yet (must render no round strip).
+    {
+      runId: "round-labels",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "chain-3",
+      kind: "chain",
+      index: 3,
+      label: "Coder 3: gemini",
+      assistant: "gemini",
+      model: "gemini-4-neon",
+      effort: "xhigh",
+      worktreePath: "/tmp/try-3",
+      status: "in-progress",
+    },
+    // Lane 1 build 1
+    {
+      runId: "round-labels",
+      timestamp: t0 + 100,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "build-1-1",
+      name: "Seed build",
+      title: "Seed build 1",
+      label: "build 1",
+      target: "try-fix-lock-1",
+      spanLabel: "build 1",
+      openingNote: null,
+      logPath: "/tmp/b1.log",
+      markdownPath: "/tmp/b1.md",
+      phases: [],
+    },
+    {
+      runId: "round-labels",
+      timestamp: t0 + 120,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "build-1-1",
+      slotKey: "implement 1",
+      phase: "implement",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "build 1"),
+    },
+    {
+      runId: "round-labels",
+      timestamp: t0 + 150,
+      type: "slot-finished",
+      laneId: "chain-1",
+      roundId: "build-1-1",
+      slotKey: "implement 1",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(30, "build 1"),
+    },
+    // Lane 1 chain round 1 (R1)
+    {
+      runId: "round-labels",
+      timestamp: t0 + 200,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-2",
+      name: "Audit round",
+      title: "Seed try chain 1: Commit audit (round 1)",
+      label: "R1",
+      target: "try-fix-lock-1",
+      spanLabel: "chain 1",
+      openingNote: null,
+      logPath: "/tmp/c1-r1.log",
+      markdownPath: "/tmp/c1-r1.md",
+      phases: [],
+    },
+    {
+      runId: "round-labels",
+      timestamp: t0 + 220,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-2",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high" },
+      mode: "fresh",
+      reportPath: "/tmp/c1-r1-audit.md",
+      clock: clock(0, "chain 1"),
+    },
+    // Lane 1 empty round 2 (no slots yet)
+    {
+      runId: "round-labels",
+      timestamp: t0 + 250,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-3",
+      name: "Audit round",
+      title: "Seed try chain 1: Commit audit (round 2)",
+      label: "R2",
+      target: "try-fix-lock-1",
+      spanLabel: "chain 1",
+      openingNote: null,
+      logPath: "/tmp/c1-r2.log",
+      markdownPath: "/tmp/c1-r2.md",
+      phases: [],
+    },
+    // Lane 2 continued chain starting at R2, then R3
+    {
+      runId: "round-labels",
+      timestamp: t0 + 300,
+      type: "round-started",
+      laneId: "chain-2",
+      roundId: "chain-2-round-4",
+      name: "Audit round",
+      title: "Seed try chain 2: Commit audit (round 2), continued",
+      label: "R2",
+      target: "try-fix-lock-2",
+      spanLabel: "chain 2",
+      openingNote: null,
+      logPath: "/tmp/c2-r2.log",
+      markdownPath: "/tmp/c2-r2.md",
+      phases: [],
+    },
+    {
+      runId: "round-labels",
+      timestamp: t0 + 320,
+      type: "slot-started",
+      laneId: "chain-2",
+      roundId: "chain-2-round-4",
+      slotKey: "fix",
+      phase: "fix",
+      assistant: "codex",
+      selection: { model: "gpt-5.4", effort: "high" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "chain 2"),
+    },
+    {
+      runId: "round-labels",
+      timestamp: t0 + 340,
+      type: "text",
+      laneId: "chain-2",
+      roundId: "chain-2-round-4",
+      slotKey: "fix",
+      text: "Continued round 2 fix prose.",
+      clock: clock(20, "chain 2"),
+    },
+    {
+      runId: "round-labels",
+      timestamp: t0 + 360,
+      type: "slot-finished",
+      laneId: "chain-2",
+      roundId: "chain-2-round-4",
+      slotKey: "fix",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(40, "chain 2"),
+    },
+    {
+      runId: "round-labels",
+      timestamp: t0 + 400,
+      type: "round-started",
+      laneId: "chain-2",
+      roundId: "chain-2-round-5",
+      name: "Audit round",
+      title: "Seed try chain 2: Commit audit (round 3)",
+      label: "R3",
+      target: "try-fix-lock-2",
+      spanLabel: "chain 2",
+      openingNote: null,
+      logPath: "/tmp/c2-r3.log",
+      markdownPath: "/tmp/c2-r3.md",
+      phases: [],
+    },
+    {
+      runId: "round-labels",
+      timestamp: t0 + 420,
+      type: "slot-started",
+      laneId: "chain-2",
+      roundId: "chain-2-round-5",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high" },
+      mode: "fresh",
+      reportPath: "/tmp/c2-r3-audit.md",
+      clock: clock(0, "chain 2"),
+    },
+    {
+      runId: "round-labels",
+      timestamp: t0 + 440,
+      type: "text",
+      laneId: "chain-2",
+      roundId: "chain-2-round-5",
+      slotKey: "audit",
+      text: "Round 3 audit prose.",
+      clock: clock(20, "chain 2"),
+    },
+    // Lane 3: one visible round R2 and one empty round R3
+    {
+      runId: "round-labels",
+      timestamp: t0 + 500,
+      type: "round-started",
+      laneId: "chain-3",
+      roundId: "chain-3-round-6",
+      name: "Audit round",
+      title: "Seed try chain 3: Commit audit (round 2)",
+      label: "R2",
+      target: "try-fix-lock-3",
+      spanLabel: "chain 3",
+      openingNote: null,
+      logPath: "/tmp/c3-r2.log",
+      markdownPath: "/tmp/c3-r2.md",
+      phases: [],
+    },
+    {
+      runId: "round-labels",
+      timestamp: t0 + 520,
+      type: "slot-started",
+      laneId: "chain-3",
+      roundId: "chain-3-round-6",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high" },
+      mode: "fresh",
+      reportPath: "/tmp/c3-r2-audit.md",
+      clock: clock(0, "chain 3"),
+    },
+    {
+      runId: "round-labels",
+      timestamp: t0 + 550,
+      type: "round-started",
+      laneId: "chain-3",
+      roundId: "chain-3-round-7",
+      name: "Audit round",
+      title: "Seed try chain 3: Commit audit (round 3)",
+      label: "R3",
+      target: "try-fix-lock-3",
+      spanLabel: "chain 3",
+      openingNote: null,
+      logPath: "/tmp/c3-r3.log",
+      markdownPath: "/tmp/c3-r3.md",
+      phases: [],
+    },
+  ]
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+
+  const roundStripLabels = (laneId: string) => {
+    const lane = container.querySelector(`[data-lane-id="${laneId}"]`)
+    assert.ok(lane, `expected lane ${laneId}`)
+    const strip = lane.querySelector("nav div.border-r")
+    if (strip === null) return []
+    return [...strip.querySelectorAll("button")].map(
+      (btn) => btn.textContent?.trim() ?? "",
+    )
+  }
+
+  // Lane 1 shows build 1 and R1, omitting the empty round 2.
+  assert.deepEqual(roundStripLabels("chain-1"), ["build 1", "R1"])
+
+  // Lane 2 shows R2 as its first visible round followed by R3, and switching to R2 displays round 2's fix prose.
+  assert.deepEqual(roundStripLabels("chain-2"), ["R2", "R3"])
+  const lane2 = container.querySelector('[data-lane-id="chain-2"]')
+  assert.ok(lane2)
+  assert.match(lane2.textContent ?? "", /Round 3 audit prose\./)
+  const r2Button = [...lane2.querySelectorAll("nav div.border-r button")].find(
+    (btn) => btn.textContent?.trim() === "R2",
+  )
+  assert.ok(r2Button)
+  await React.act(async () => {
+    r2Button.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.match(lane2.textContent ?? "", /Continued round 2 fix prose\./)
+
+  // Lane 3 has only one round with phase groups (plus one empty round), so no round pill strip renders.
+  assert.deepEqual(roundStripLabels("chain-3"), [])
 })
