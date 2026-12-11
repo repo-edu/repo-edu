@@ -150,9 +150,10 @@ export async function seriesFixCommits(
  * `STOP-CONDITIONS.md`. Uses `fileAudit.seedTry.auditors` and
  * `fileAudit.seedTry.vetters` through `auditRoles`,
  * `implementationAudit.ruler`, and the chain's own coder as fixer through
- * `roundFixer`. Keeps runner-written round files and round data in `tryFolder`, never in `active/` or `commits/`, moves any chain
- * handoffs from `active/` into `tryFolder` when the chain finishes and
- * continues a stopped chain on rerun without rebuilding.
+ * `roundFixer`. Keeps runner-written round files and round data in
+ * `tryFolder`, never in `active/` or `commits/`, moves any chain handoffs
+ * from `active/` into `tryFolder` when the chain finishes and continues a
+ * stopped chain on rerun without rebuilding.
  */
 export async function runSeedTryChain(
   input: SeedTryChainInput,
