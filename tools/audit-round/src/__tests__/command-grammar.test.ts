@@ -291,6 +291,17 @@ test("argument errors and help start no assistant processes", async (t) => {
     helpFor("file-audit build"),
     /--plain\s+keep full terminal output/,
   )
+  // The overview introduces the viewer that --plain opts out of.
+  assert.match(
+    visible,
+    /\nViewer:\n {2}pnpm audit-round:ui starts the standing local web viewer at\n {2}http:\/\/127\.0\.0\.1:4317\./,
+  )
+  assert.match(
+    visible,
+    /every command that takes --plain\n {2}attaches on its own/,
+  )
+  assert.doesNotMatch(helpFor("run"), /Viewer:/)
+  assert.match(helpFor("run"), /audit-round:ui\)/)
   assert.doesNotMatch(helpFor("file-audit keep"), /--plain/)
   assert.doesNotMatch(helpFor("file-audit print"), /--plain/)
   assert.doesNotMatch(helpFor("plan"), /--plain/)

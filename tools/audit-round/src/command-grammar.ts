@@ -21,6 +21,7 @@ import type { DisprovedFinding } from "./round-data.js"
 import type { MarkerKind } from "./round-paths.js"
 import type { SelectionOption, SplitOption } from "./selection.js"
 import { planStem } from "./target.js"
+import { VIEWER_URL } from "./viewer-protocol.js"
 
 /** Both round commands use these options. The full plan run supplies the defaults. */
 export type SeriesOptions = {
@@ -348,8 +349,19 @@ const resumeOption = () =>
 
 const plainOption = [
   "--plain",
-  "keep full terminal output without viewer attachment",
+  "keep full terminal output instead of attaching to the viewer (pnpm audit-round:ui)",
 ] as const
+
+/** The overview's closing block, the one place the help introduces the viewer. */
+const viewerHelp = `
+Viewer:
+  pnpm audit-round:ui starts the standing local web viewer at
+  ${VIEWER_URL}. Leave it running in its own terminal tab and open
+  that address in a browser. While it runs, every command that takes --plain
+  attaches on its own: it prints its viewer address, shows each parallel thread
+  in its own pane there and keeps only milestone lines in the terminal. With
+  --plain, or with no viewer running, a command prints its full output to the
+  terminal.`
 
 /** One option's entries in the queue's grammar; an empty list is refused. */
 function optionEntries<Option extends SelectionOption>(
@@ -861,6 +873,7 @@ export function parseInvocation(
        audit-round file-audit ${fileAuditUsage}
        audit-round plan`,
     )
+    .addHelpText("after", viewerHelp)
     .configureOutput({
       writeOut: (text) => options.terminal.write(text.trimEnd()),
       writeErr: (text) => options.emergency(text.trimEnd()),
