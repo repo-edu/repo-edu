@@ -313,7 +313,10 @@ export async function roundRun(
       ruling: `${path("ruling", "fix")}.md`,
     },
     name: "Audit round",
-    label: `R${identity.round}`,
+    label:
+      "scope" in setup
+        ? `${setup.scope} R${identity.round}`
+        : `R${identity.round}`,
     target: "plan" in setup ? planStem(setup.plan) : targetLabel(setup),
     ...("plan" in setup ? {} : { series: targetLabel(setup) }),
     title: stored === undefined ? title : `${title}, continued`,

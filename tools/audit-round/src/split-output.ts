@@ -132,6 +132,7 @@ export async function splitStage(
   const output = new RoundOutput(
     {
       name: "Split",
+      ...(place === null ? {} : { label: `file ${place.file}` }),
       title: `Split of ${source}${place === null ? "" : ` (file ${place.file} of ${place.of})`}`,
       target: label,
       span: "split",

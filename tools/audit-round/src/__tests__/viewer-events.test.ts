@@ -63,7 +63,12 @@ import {
   picked,
   source as splitSourceFile,
 } from "./split-fixture.js"
-import { linesOf, writeSources } from "./split-next-fixture.js"
+import {
+  linesOf,
+  noSplitDesign,
+  splitNextFixture,
+  writeSources,
+} from "./split-next-fixture.js"
 
 function validatedCollector(): {
   readonly events: ViewerEvent[]
@@ -181,7 +186,7 @@ test("RoundOutput classifies terminal line kinds, streams unheld vet text and un
   const roundStarted = events.find((event) => event.type === "round-started")
   assert.ok(roundStarted && roundStarted.type === "round-started")
   assert.equal(roundStarted.laneId, DEFAULT_LANE_ID)
-  assert.equal(roundStarted.label, "R1")
+  assert.equal(roundStarted.label, "1 R1")
   assert.equal(roundStarted.spanLabel, "round")
   assert.ok(roundStarted.phases.length > 0)
 
@@ -1278,6 +1283,12 @@ test("split emits parallel design slots, pick and design report documents, runne
   })
   assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
 
+  const splitRoundStarted = events.find(
+    (event) => event.type === "round-started",
+  )
+  assert.ok(splitRoundStarted && splitRoundStarted.type === "round-started")
+  assert.equal(splitRoundStarted.label, "split")
+
   const slotStarts = events.filter((event) => event.type === "slot-started")
   assert.ok(slotStarts.some((event) => event.slotKey === "design 1"))
   assert.ok(slotStarts.some((event) => event.slotKey === "design 2"))
@@ -1458,7 +1469,7 @@ test("unanswered rulings in a round and in a nested deferral chain emit interrup
   assert.equal(nestedFinished.exitCode, 0)
 })
 
-test("round-started carries runner-supplied strip labels for audit rounds, implementation steps, closes and span fallbacks", async (t) => {
+test("round-started carries runner-supplied strip labels for planning, scoped implementation, implementation steps, closes and span fallbacks", async (t) => {
   const f = await fixture(t)
   const { events, sink } = validatedCollector()
   const emitter = new ViewerRunEmitter("run-labels", Date.now, sink)
@@ -1469,23 +1480,43 @@ test("round-started carries runner-supplied strip labels for audit rounds, imple
   }
   const clock = new RunClock(Date.now)
 
-  // 1. Audit round 1 and audit round 2 carry R1 and R2 from roundIdentity.
-  const round1 = await roundRun(
-    { ...testSetup(f.root), plan: "example.md", scope: "1" },
+  // 1. Planning rounds keep bare `R<n>`, while scoped implementation rounds prefix their scope so ranges in one lane stay distinct.
+  const planRound1 = await roundRun(
+    { ...testSetup(f.root, "planning"), plan: "example.md" },
     Date.now(),
     releases,
   )
-  new RoundOutput(round1, {
+  new RoundOutput(planRound1, {
     clock,
     viewer: emitter,
     terminal: silentTerminal,
   }).close()
-  const round2 = await roundRun(
-    { ...testSetup(f.root), plan: "example.md", scope: "1" },
+  const scope1Round1 = await roundRun(
+    { ...testSetup(f.root), plan: "example.md", scope: "1-2" },
     Date.now(),
     releases,
   )
-  new RoundOutput(round2, {
+  new RoundOutput(scope1Round1, {
+    clock,
+    viewer: emitter,
+    terminal: silentTerminal,
+  }).close()
+  const scope1Round2 = await roundRun(
+    { ...testSetup(f.root), plan: "example.md", scope: "1-2" },
+    Date.now(),
+    releases,
+  )
+  new RoundOutput(scope1Round2, {
+    clock,
+    viewer: emitter,
+    terminal: silentTerminal,
+  }).close()
+  const scope2Round1 = await roundRun(
+    { ...testSetup(f.root), plan: "example.md", scope: "3-4" },
+    Date.now(),
+    releases,
+  )
+  new RoundOutput(scope2Round1, {
     clock,
     viewer: emitter,
     terminal: silentTerminal,
@@ -1549,7 +1580,196 @@ test("round-started carries runner-supplied strip labels for audit rounds, imple
   const labels = events
     .filter((event) => event.type === "round-started")
     .map((event) => event.label)
-  assert.deepEqual(labels, ["R1", "R2", "step 2", "close", "build 1", "round"])
+  assert.deepEqual(labels, [
+    "R1",
+    "1-2 R1",
+    "1-2 R2",
+    "3-4 R1",
+    "step 2",
+    "close",
+    "build 1",
+    "round",
+  ])
+})
+
+test("file-audit run next and split run next distinguish strip labels by file place", async (t) => {
+  // 1. Single-auditor and multi-auditor `file-audit run next 2` prefix each round with `file <k>`.
+  const fileAuditFixture = await roundFixture(
+    t,
+    "claude",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+    true,
+  )
+  await writeFile(
+    join(fileAuditFixture.repoRoot, "tsconfig.base.json"),
+    JSON.stringify({ compilerOptions: { target: "ES2022", module: "ESNext" } }),
+  )
+  await writeFile(
+    join(
+      fileAuditFixture.repoRoot,
+      "tools/architecture-check/src/area-model.json",
+    ),
+    JSON.stringify({
+      schemaVersion: 1,
+      areas: [
+        {
+          id: "pkg-alpha",
+          name: "Alpha package",
+          kind: "partition",
+          members: [{ type: "pattern", path: "^packages/alpha/src/" }],
+        },
+      ],
+    }),
+  )
+  await writeSources(fileAuditFixture.repoRoot, {
+    "packages/alpha/src/one.ts": linesOf(14),
+    "packages/alpha/src/two.ts": linesOf(12),
+    "packages/alpha/src/three.ts": linesOf(10),
+    "packages/alpha/src/four.ts": linesOf(8),
+  })
+  await fileAuditFixture.configure({
+    phases: {
+      ...fileAuditFixture.phases,
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              auditFixture([], "Nothing dropped."),
+              "audit-claude",
+            ),
+          },
+          gemini: {
+            stream: await phaseStream(
+              "gemini",
+              auditFixture([], "Nothing dropped."),
+              "audit-gemini",
+            ),
+          },
+        },
+        result: auditFixture([], "Nothing dropped."),
+      },
+    },
+  })
+
+  const singleFileCollector = validatedCollector()
+  const singleFileSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+    },
+  }
+  const singleExit = await runCommand(
+    ["file-audit", "run", "next", "2"],
+    fileAuditFixture.runtime,
+    {
+      ...fileAuditFixture.options,
+      settings: singleFileSettings,
+      viewer: singleFileCollector.sink,
+      runId: () => "file-audit-next-single",
+    },
+  )
+  assert.equal(
+    singleExit,
+    0,
+    [...fileAuditFixture.errors, ...fileAuditFixture.visible].join("\n"),
+  )
+  assert.deepEqual(
+    singleFileCollector.events
+      .filter((event) => event.type === "round-started")
+      .map((event) => event.label),
+    ["file 1 R1", "file 2 R1"],
+  )
+
+  const multiFileCollector = validatedCollector()
+  const multiFileSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      auditors: [
+        { assistant: "claude", model: "opus", effort: "high" },
+        { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+      ],
+    },
+  }
+  const multiExit = await runCommand(
+    ["file-audit", "run", "next", "2"],
+    fileAuditFixture.runtime,
+    {
+      ...fileAuditFixture.options,
+      settings: multiFileSettings,
+      viewer: multiFileCollector.sink,
+      runId: () => "file-audit-next-multi",
+    },
+  )
+  assert.equal(
+    multiExit,
+    0,
+    [...fileAuditFixture.errors, ...fileAuditFixture.visible].join("\n"),
+  )
+  assert.deepEqual(
+    multiFileCollector.events
+      .filter((event) => event.type === "round-started")
+      .map((event) => event.label),
+    ["file 1 R1", "file 2 R1"],
+  )
+
+  // 2. `split run next 2` labels each split round with `file <k>`.
+  const { f: splitFixture, config: splitConfig } = await splitNextFixture(
+    t,
+    {
+      "packages/demo/src/first.ts": linesOf(10),
+      "packages/demo/src/second.ts": linesOf(8),
+    },
+    { lineFloor: 3, growthBound: 3 },
+  )
+  await splitFixture.configure({
+    phases: {
+      ...splitFixture.phases,
+      design: {
+        streams: [
+          await phaseStream(
+            "claude",
+            completed(noSplitDesign("fine", "First is fine.")),
+            "design-first",
+          ),
+          await phaseStream(
+            "claude",
+            completed(noSplitDesign("fine", "Second is fine.")),
+            "design-second",
+          ),
+        ],
+      },
+    },
+  })
+  const splitCollector = validatedCollector()
+  const splitExit = await runCommand(
+    ["split", "run", "next", "2"],
+    splitFixture.runtime,
+    {
+      ...splitFixture.options,
+      settings: splitConfig,
+      viewer: splitCollector.sink,
+      runId: () => "split-next",
+    },
+  )
+  assert.equal(
+    splitExit,
+    0,
+    [...splitFixture.errors, ...splitFixture.visible].join("\n"),
+  )
+  assert.deepEqual(
+    splitCollector.events
+      .filter((event) => event.type === "round-started")
+      .map((event) => event.label),
+    ["file 1", "file 2"],
+  )
 })
 
 test("thrown assistant phases emit slot-finished with the failure reason and keep reason null on interruption", async (t) => {
