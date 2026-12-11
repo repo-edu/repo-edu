@@ -802,3 +802,285 @@ test("reducer updates slot fields, items and container clock across all slot eve
     window: 200_000,
   })
 })
+
+test("pre-fix ruling with null slotKey pauses the lane clock without marking finished slots as waiting", () => {
+  const t0 = 1_700_000_300_000
+  const events: ViewerEvent[] = [
+    {
+      runId: "prefix-ruling-run",
+      timestamp: t0,
+      type: "run-started",
+      command: "pnpm audit-round round demo",
+      commandKind: "round",
+      target: "demo",
+      title: "Audit round of demo",
+    },
+    {
+      runId: "prefix-ruling-run",
+      timestamp: t0 + 50,
+      type: "lane-updated",
+      laneId: "default",
+      kind: "default",
+      index: 1,
+      label: "demo",
+      assistant: null,
+      model: null,
+      effort: null,
+      worktreePath: null,
+      status: "in-progress",
+    },
+    {
+      runId: "prefix-ruling-run",
+      timestamp: t0 + 100,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh" },
+      mode: "fresh",
+      reportPath: "/evidence/audit.md",
+      clock: clock(0),
+    },
+    {
+      runId: "prefix-ruling-run",
+      timestamp: t0 + 2_100,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(2_000, 2_000, 2_000),
+    },
+    {
+      runId: "prefix-ruling-run",
+      timestamp: t0 + 2_200,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "rebut",
+      phase: "rebut",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh" },
+      mode: "fresh",
+      reportPath: "/evidence/rebut.md",
+      clock: clock(0, 2_100, 2_100),
+    },
+    {
+      runId: "prefix-ruling-run",
+      timestamp: t0 + 3_200,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "rebut",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(1_000, 3_100, 3_100),
+    },
+    {
+      runId: "prefix-ruling-run",
+      timestamp: t0 + 3_500,
+      type: "ruling-requested",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: null,
+      ruling: {
+        target: "demo",
+        title: "Audit round of demo",
+        ruling: null,
+        reports: ["/evidence/audit.md", "/evidence/rebut.md"],
+        fixerSide: null,
+        questions: [{ finding: 1, needs: "winner" }],
+        panel: ["abx", "otx"],
+      },
+      rulingText: null,
+    },
+  ]
+
+  let state = createInitialRunState("prefix-ruling-run")
+  for (const [index, event] of events.entries()) {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: index,
+    })
+  }
+
+  const defaultLane = state.lanesById.default
+  const auditSlot = state.slotsById[makeSlotId("round-1", "audit")]
+  const rebutSlot = state.slotsById[makeSlotId("round-1", "rebut")]
+
+  assert.equal(defaultLane.status, "awaiting-ruling")
+  assert.equal(isRulingPausedForLane(state, "default"), true)
+  assert.equal(
+    computeLaneClockMs(state, defaultLane.container, "default", t0 + 10_000),
+    3_100,
+  )
+  assert.equal(isWaitingRulingOnSlot(state, auditSlot), false)
+  assert.equal(isWaitingRulingOnSlot(state, rebutSlot), false)
+  assert.equal(auditSlot.status, "finished")
+  assert.equal(rebutSlot.status, "finished")
+})
+
+test("focus-slot follows later phases when targeting the latest phase and pins when targeting an earlier phase", () => {
+  const t0 = 1_700_000_400_000
+  let state = createInitialRunState("focus-follow-run")
+  let eventIndex = 0
+  const feed = (event: ViewerEvent) => {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: eventIndex++,
+    })
+  }
+
+  feed({
+    runId: "focus-follow-run",
+    timestamp: t0,
+    type: "run-started",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Audit round of demo",
+  })
+  feed({
+    runId: "focus-follow-run",
+    timestamp: t0 + 100,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "audit",
+    phase: "audit",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "xhigh" },
+    mode: "fresh",
+    reportPath: "/evidence/audit.md",
+    clock: clock(0),
+  })
+  feed({
+    runId: "focus-follow-run",
+    timestamp: t0 + 500,
+    type: "slot-finished",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "audit",
+    status: "finished",
+    reason: null,
+    outcome: null,
+    tokens: [],
+    clock: clock(400),
+  })
+  feed({
+    runId: "focus-follow-run",
+    timestamp: t0 + 600,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "rebut",
+    phase: "rebut",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "xhigh" },
+    mode: "fresh",
+    reportPath: "/evidence/rebut.md",
+    clock: clock(0, 500, 500),
+  })
+  feed({
+    runId: "focus-follow-run",
+    timestamp: t0 + 900,
+    type: "slot-finished",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "rebut",
+    status: "finished",
+    reason: null,
+    outcome: null,
+    tokens: [],
+    clock: clock(300, 800, 800),
+  })
+
+  // Focusing the latest phase (`rebut`) keeps the container unpinned so a later `fix` phase auto-follows.
+  const rebutLocator = state.reportPathToSlot["/evidence/rebut.md"]
+  assert.ok(rebutLocator)
+  state = runViewReducer(state, { type: "focus-slot", locator: rebutLocator })
+  assert.equal(state.focusedSlotId, rebutLocator.slotId)
+  const visibleRebut = resolveVisibleSelection(
+    state,
+    state.lanesById.default.container,
+  )
+  assert.equal(visibleRebut?.group.groupKey, "rebut")
+  assert.equal(visibleRebut?.isPinned, false)
+
+  feed({
+    runId: "focus-follow-run",
+    timestamp: t0 + 1_200,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "fix",
+    phase: "fix",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "xhigh" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0, 1_100, 1_100),
+  })
+  const visibleFix = resolveVisibleSelection(
+    state,
+    state.lanesById.default.container,
+  )
+  assert.equal(visibleFix?.group.groupKey, "fix")
+  assert.equal(visibleFix?.isPinned, false)
+
+  // Focusing an earlier phase (`audit`) pins the container so further phases stay behind it.
+  const auditLocator = state.reportPathToSlot["/evidence/audit.md"]
+  assert.ok(auditLocator)
+  state = runViewReducer(state, { type: "focus-slot", locator: auditLocator })
+  const pinnedAudit = resolveVisibleSelection(
+    state,
+    state.lanesById.default.container,
+  )
+  assert.equal(pinnedAudit?.group.groupKey, "audit")
+  assert.equal(pinnedAudit?.isPinned, true)
+  assert.equal(pinnedAudit?.hasNewer, true)
+
+  feed({
+    runId: "focus-follow-run",
+    timestamp: t0 + 1_500,
+    type: "slot-finished",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "fix",
+    status: "finished",
+    reason: null,
+    outcome: null,
+    tokens: [],
+    clock: clock(300, 1_400, 1_400),
+  })
+  feed({
+    runId: "focus-follow-run",
+    timestamp: t0 + 1_600,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "watch",
+    phase: "watch",
+    assistant: "claude",
+    selection: { model: "claude-opus-5-5", effort: "xhigh" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0, 1_500, 1_500),
+  })
+  const stillPinnedAudit = resolveVisibleSelection(
+    state,
+    state.lanesById.default.container,
+  )
+  assert.equal(stillPinnedAudit?.group.groupKey, "audit")
+  assert.equal(stillPinnedAudit?.isPinned, true)
+  assert.equal(stillPinnedAudit?.hasNewer, true)
+})

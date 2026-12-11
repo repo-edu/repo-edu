@@ -388,6 +388,7 @@ export function LaneColumn({
           </div>
         ) : visibleSlots.length === 1 ? (
           <SlotPane
+            key={visibleSlots[0].slotId}
             slot={visibleSlots[0]}
             elapsedMs={computeSlotElapsedMs(state, visibleSlots[0], now)}
             showTools={state.showToolsBySlot[visibleSlots[0].slotId] ?? false}

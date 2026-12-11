@@ -1157,6 +1157,27 @@ function applyViewerEvent(
   }
 }
 
+function selectContainerPhase(
+  state: RunViewState,
+  laneId: string | null,
+  roundId: string,
+  groupKey: string,
+): RunViewState {
+  return updateContainer(state, laneId, (container) => {
+    const latest = findLatestSelection(state, container)
+    const isLatest =
+      latest !== null &&
+      latest.roundId === roundId &&
+      latest.group.groupKey === groupKey
+    return {
+      ...container,
+      selection: {
+        pinned: isLatest ? null : { roundId, groupKey },
+      },
+    }
+  })
+}
+
 export function runViewReducer(
   state: RunViewState,
   action: RunViewAction,
@@ -1219,21 +1240,12 @@ export function runViewReducer(
         action.containerKey === CONVERGING_CONTAINER_KEY
           ? null
           : action.containerKey
-      return updateContainer(state, laneId, (container) => {
-        const latest = findLatestSelection(state, container)
-        const isLatest =
-          latest !== null &&
-          latest.roundId === action.roundId &&
-          latest.group.groupKey === action.groupKey
-        return {
-          ...container,
-          selection: {
-            pinned: isLatest
-              ? null
-              : { roundId: action.roundId, groupKey: action.groupKey },
-          },
-        }
-      })
+      return selectContainerPhase(
+        state,
+        laneId,
+        action.roundId,
+        action.groupKey,
+      )
     }
 
     case "follow-latest": {
@@ -1281,12 +1293,12 @@ export function runViewReducer(
 
     case "focus-slot": {
       const { locator } = action
-      const next = updateContainer(state, locator.laneId, (container) => ({
-        ...container,
-        selection: {
-          pinned: { roundId: locator.roundId, groupKey: locator.groupKey },
-        },
-      }))
+      const next = selectContainerPhase(
+        state,
+        locator.laneId,
+        locator.roundId,
+        locator.groupKey,
+      )
       return {
         ...next,
         focusedSlotId: locator.slotId,
@@ -1377,7 +1389,8 @@ export function isWaitingRulingOnSlot(
     (item) =>
       item.roundId === slot.roundId &&
       item.laneId === slot.laneId &&
-      (item.slotKey === null || item.slotKey === slot.slotKey),
+      item.slotKey !== null &&
+      item.slotKey === slot.slotKey,
   )
 }
 

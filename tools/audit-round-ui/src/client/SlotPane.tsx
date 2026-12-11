@@ -155,13 +155,15 @@ export function SlotPane({
     : slot.items.filter((item) => item.kind !== "tool")
 
   const visibleCount = visibleItems.length
+  const closing =
+    slot.reason ?? (slot.outcome === null ? null : `Outcome: ${slot.outcome}`)
 
   useEffect(() => {
-    if (!autoFollow || visibleCount === 0) return
+    if (!autoFollow || (visibleCount === 0 && closing === null)) return
     const element = scrollRef.current
     if (element === null) return
     element.scrollTop = element.scrollHeight
-  }, [autoFollow, visibleCount])
+  }, [autoFollow, visibleCount, closing])
 
   const handleScroll = () => {
     const element = scrollRef.current
@@ -344,19 +346,18 @@ export function SlotPane({
             </p>
           )}
 
-          {(slot.outcome !== null || slot.reason !== null) &&
-            visibleItems.length > 0 && (
-              <div
-                className={cn(
-                  "rounded border px-2.5 py-1.5 font-mono text-xs",
-                  slot.status === "failed"
-                    ? "border-destructive/40 bg-destructive/10 text-destructive"
-                    : "border-border bg-muted/40 text-muted-foreground",
-                )}
-              >
-                {slot.reason ?? `Outcome: ${slot.outcome}`}
-              </div>
-            )}
+          {closing !== null && visibleItems.length > 0 && (
+            <div
+              className={cn(
+                "rounded border px-2.5 py-1.5 font-mono text-xs",
+                slot.status === "failed"
+                  ? "border-destructive/40 bg-destructive/10 text-destructive"
+                  : "border-border bg-muted/40 text-muted-foreground",
+              )}
+            >
+              {closing}
+            </div>
+          )}
 
           {slot.reason !== null && visibleItems.length === 0 && (
             <div className="rounded border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 font-mono text-xs text-destructive">
