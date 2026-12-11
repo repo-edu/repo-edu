@@ -143,19 +143,22 @@ for (const [side, line] of [
       },
     )
     t.after(() => output.close())
-    output.beginRuling({
-      target: "example",
-      title: output.title,
-      ruling: null,
-      reports: ["/active/AUDIT.md", "/active/VET.abh.md"],
-      fixerSide: side,
-      questions: [
-        { finding: 1, needs: "winner" },
-        { finding: 2, needs: "choice" },
-        { finding: 3, needs: "winner" },
-      ],
-      panel: ["abh", "oth"],
-    })
+    output.beginRuling(
+      {
+        target: "example",
+        title: output.title,
+        ruling: null,
+        reports: ["/active/AUDIT.md", "/active/VET.abh.md"],
+        fixerSide: side,
+        questions: [
+          { finding: 1, needs: "winner" },
+          { finding: 2, needs: "choice" },
+          { finding: 3, needs: "winner" },
+        ],
+        panel: ["abh", "oth"],
+      },
+      null,
+    )
     output.endRuling(null)
     const text = written.join("\n")
     assert.match(text, /Your ruling is needed: Implementation audit of example/)

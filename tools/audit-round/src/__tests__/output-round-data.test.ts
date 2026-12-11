@@ -330,7 +330,7 @@ for (const assistant of ["claude", "codex"] as const) {
       status: "needs-ruling",
       sessionId: "fix-session",
     })
-    output.beginRuling(waiting)
+    output.beginRuling(waiting, null)
     t.mock.timers.tick(60000)
     output.endRuling(reply("Use the single owner."))
     await inTurn(output).start(

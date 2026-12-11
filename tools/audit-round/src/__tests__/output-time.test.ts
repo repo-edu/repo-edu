@@ -158,7 +158,7 @@ test("elapsed readings count assistant work and never the user's own time", asyn
     sessionId: "session",
     ...testContext("/repo"),
   }
-  output.beginRuling(waiting)
+  output.beginRuling(waiting, null)
   // The user is away with the ruling; the round is doing nothing meanwhile.
   t.mock.timers.tick(30 * 60_000)
   output.endRuling(reply("Take the redesign."))
@@ -179,7 +179,7 @@ test("elapsed readings count assistant work and never the user's own time", asyn
   await inTurn(output).observe({ type: "text", text: "Applied." })
   assert.equal(stamp(), "\n[fix] 02:00  round 03:05  run 03:05")
 
-  output.beginRuling(waiting)
+  output.beginRuling(waiting, null)
   t.mock.timers.tick(10 * 60_000)
   output.endRuling(null)
   output.finish({
@@ -253,7 +253,7 @@ test("outputs sharing one clock carry the run reading across rounds and subtract
     status: "needs-ruling",
     sessionId: "second",
   })
-  second.output.beginRuling(waiting)
+  second.output.beginRuling(waiting, null)
   t.mock.timers.tick(30 * 60_000)
   second.output.endRuling(reply("Take the redesign."))
   await inTurn(second.output).start(
@@ -489,7 +489,7 @@ test("tool lines report step and total assistant time, excluding user waits", as
     sessionId: "session",
     ...testContext("/repo"),
   }
-  output.beginRuling(waiting)
+  output.beginRuling(waiting, null)
   t.mock.timers.tick(30 * 60_000)
   output.endRuling(reply("Take the redesign."))
   await inTurn(output).start(

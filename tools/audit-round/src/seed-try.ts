@@ -1,6 +1,7 @@
 import { rm, stat } from "node:fs/promises"
 import { basename, join } from "node:path"
 import { execa } from "execa"
+import { isInterruptedSignal } from "./assistant-process.js"
 import type { ExecutionContext } from "./context.js"
 import { errorMessage, type ModelReleases } from "./feedback.js"
 import { implementationIdentity } from "./implement-output.js"
@@ -322,14 +323,6 @@ function cloneChain(chain: SeedTryChain): SeedTryChain {
     },
     keptCommits: chain.keptCommits === null ? null : [...chain.keptCommits],
   }
-}
-
-function isInterruptedSignal(signal: AbortSignal | undefined): boolean {
-  return (
-    signal?.aborted === true &&
-    signal.reason instanceof Error &&
-    signal.reason.message === "Interrupted"
-  )
 }
 
 /**

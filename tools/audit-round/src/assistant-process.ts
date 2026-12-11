@@ -14,6 +14,18 @@ export const assistantExecutables: Record<Assistant, string> = {
  */
 export const stopSignals = ["SIGINT", "SIGHUP", "SIGTERM"] as const
 
+/** The error message attached when a stop signal aborts a run's signal. */
+export const interruptedMessage = "Interrupted"
+
+/** Whether an abort signal stopped from a stop signal rather than an output failure. */
+export function isInterruptedSignal(signal: AbortSignal | undefined): boolean {
+  return (
+    signal?.aborted === true &&
+    signal.reason instanceof Error &&
+    signal.reason.message === interruptedMessage
+  )
+}
+
 export type ProcessRuntime = {
   readonly cwd: string
   readonly executables?: Partial<

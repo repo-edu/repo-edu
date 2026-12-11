@@ -10,6 +10,7 @@ import {
   assistantDependencies,
   runAssistantPhase,
 } from "./assistant.js"
+import { isInterruptedSignal } from "./assistant-process.js"
 import { completeClean } from "./clean.js"
 import { type CloseResult, runClose } from "./close.js"
 import { planBlockedSplits } from "./close-split.js"
@@ -2174,10 +2175,7 @@ export async function runCommand(
       code = 1
     }
     if (viewer !== undefined) {
-      const interrupted =
-        runtime.signal?.aborted === true &&
-        runtime.signal.reason instanceof Error &&
-        runtime.signal.reason.message === "Interrupted"
+      const interrupted = isInterruptedSignal(runtime.signal)
       const finalStatus = interrupted
         ? "interrupted"
         : code !== 0

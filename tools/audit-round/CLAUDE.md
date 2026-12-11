@@ -123,14 +123,9 @@ On macOS, `main.ts` starts `caffeinate -i -w <runner pid>` before any command to
 unattended run awake after the display sleeps on battery. The hold ends when the runner exits.
 A failed start warns once and the command continues. Linux takes no hold.
 
-**Viewer attachment.** Long-running commands (`run`, `round`, `round-commits`, `implement`,
-`close`, `split` except `split print`, `file-audit run` and `file-audit build`) probe
-`<cacheRoot>/viewer.sock` at startup and attach unless `--plain` is passed. While attached, the
-CLI streams one-way NDJSON run events over the socket on a best-effort basis, prints the viewer
-URL opening line and keeps only milestone lines in the terminal. If no viewer listens, `--plain`
-is passed or the socket fails mid-run, execution and durable writes continue unaffected; an absent
-viewer or `--plain` keeps full plain terminal output. Quick commands stay plain terminal and
-refuse `--plain`. See [Viewer attachment](references/output.md#viewer-attachment).
+**Viewer attachment.** Long-running commands attach to the standing local viewer at startup unless
+`--plain` is passed; see [Viewer attachment](references/output.md#viewer-attachment) for the
+command list, fallback rules and attached output.
 
 **Stopping.** Interrupt, hang-up and termination signals abort the run as `Interrupted`.
 `assistant-process.ts` cancels the child on those signals because a child sharing the terminal's

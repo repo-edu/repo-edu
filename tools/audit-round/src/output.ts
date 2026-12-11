@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs"
 import { format } from "date-fns"
+import { isInterruptedSignal } from "./assistant-process.js"
 import type { CloseResult } from "./close.js"
 import { commitStamps } from "./commit-stamps.js"
 import type {
@@ -246,22 +246,6 @@ function slotReportPath(input: AssistantTurnInput): string | null {
     }
     default:
       return null
-  }
-}
-
-function isInterruptedSignal(signal: AbortSignal | undefined): boolean {
-  return (
-    signal?.aborted === true &&
-    signal.reason instanceof Error &&
-    signal.reason.message === "Interrupted"
-  )
-}
-
-function readRulingTextSafe(path: string): string | null {
-  try {
-    return readFileSync(path, "utf8")
-  } catch {
-    return null
   }
 }
 
@@ -1078,26 +1062,20 @@ export class RoundOutput<R extends Run = Run> {
   }
 
   /** Print the notice in place of the ruling's text; the chat explains the ruling. */
-  beginRuling(ruling: WaitingRuling, rulingText?: string | null): void {
+  beginRuling(ruling: WaitingRuling, rulingText: string | null): void {
     this.release()
     this.waitingRulingTarget = ruling.target
     this.say(
       `\n${separator}\n${waitingRulingText(ruling)}\n${rulingCommandsText(ruling.target)}\nThe run waits for that answer; Ctrl-C stops without one.`,
     )
     if (this.options.viewer !== undefined) {
-      const text =
-        ruling.ruling === null
-          ? null
-          : rulingText !== undefined
-            ? rulingText
-            : readRulingTextSafe(ruling.ruling)
       this.emit({
         type: "ruling-requested",
         laneId: this.laneId,
         roundId: this.roundId,
         slotKey: ruling.ruling === null ? null : this.lastSlotKey,
         ruling,
-        rulingText: text,
+        rulingText: ruling.ruling === null ? null : rulingText,
       })
     }
     this.clock.active()

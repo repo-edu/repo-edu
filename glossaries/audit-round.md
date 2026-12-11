@@ -352,6 +352,26 @@ The runner writes the four round reports from phase results.
   `literal`, `fixture-update` or `weak`) so builds can be compared on test
   quality.
 
+## Viewer and terminal output
+
+- **Lane**: one top-level parallel column in a watched run. In a seed try each
+  coder's build and chain has a lane. In a multi-auditor file round each auditor
+  has a lane. Single-lane commands use one full-width lane. Converging phases
+  (merge, fix and try report) span the run rather than belonging to one lane.
+- **Terminal line kind**: the split of every runner terminal write into a
+  **milestone** or a **detail**. A **milestone** is a short progress or action
+  line kept while attached to the viewer: opening boxes, phase start blocks,
+  closing stamps, phase endings, runner steps, warnings, ruling notices,
+  direct-fix notices, closing lines and runner messages. A **detail** is
+  full-output text dropped from an attached terminal while kept in the log and
+  transcript: models tables, session and model lines, pre-text stamps, assistant
+  Markdown, watch documents, diagnostics, tool lines and try-report Markdown.
+- **Attached output**: the reduced terminal output a long-running command prints
+  while connected to the standing local viewer. It prints the viewer address
+  line and every milestone unchanged, and omits detail lines and the live bottom
+  status bar. Durable log and transcript files stay complete, and `--plain` or
+  an absent viewer keeps full plain terminal output.
+
 ## What binds a round
 
 - **Fixed input**: something an ordinary finding cannot change. There are four

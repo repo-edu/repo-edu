@@ -30,13 +30,8 @@
 Help lists the commands a user runs. The hand-run watch calls `episode`, the ruling chat calls
 `ruling` and `answer`, and the reopen step calls `mark`, so help hides them.
 
-Long-running commands (`run`, `round`, `round-commits`, `implement`, `close`, `split` except
-`split print`, `file-audit run` and `file-audit build`) probe `<cacheRoot>/viewer.sock` at startup
-and attach when the standing viewer listens, switching the terminal to concise milestone output.
-Pass `--plain` on any of those commands to skip viewer attachment and keep full terminal output.
-Quick commands (`plan`, `models`, `replay`, `disprove`, `settle`, `ready`, `mark`, `episode`,
-`ruling`, `answer`, `split print`, `file-audit print` and `file-audit keep`) stay plain terminal
-and refuse `--plain`. See [Viewer attachment](output.md#viewer-attachment).
+Long-running commands attach to the standing local viewer at startup unless `--plain` is passed;
+see [Viewer attachment](output.md#viewer-attachment) for which commands attach or refuse `--plain`.
 
 ## Model settings
 

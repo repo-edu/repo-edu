@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process"
-import { stopSignals } from "./assistant-process.js"
+import { interruptedMessage, stopSignals } from "./assistant-process.js"
 import { runCommand } from "./command.js"
 import { createPager } from "./pager.js"
 import { macRulingDialog } from "./ruling-dialog.js"
@@ -18,7 +18,7 @@ if (process.platform === "darwin") {
 }
 
 const interruption = new AbortController()
-const interrupt = () => interruption.abort(new Error("Interrupted"))
+const interrupt = () => interruption.abort(new Error(interruptedMessage))
 // A closed terminal fails every later write to both streams. An unobserved
 // failure would end the process before the run's ending lands, and a write's
 // failure can arrive after the command returns, so these listeners stay.

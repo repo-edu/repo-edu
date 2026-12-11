@@ -1,4 +1,5 @@
 import { execa } from "execa"
+import { isInterruptedSignal } from "./assistant-process.js"
 import {
   advanceCommitTarget,
   type CommitGroup,
@@ -107,14 +108,6 @@ export type SeedTryChainDependencies = {
 async function readCommitSubject(cwd: string, sha: string): Promise<string> {
   return (await execa("git", ["show", "-s", "--format=%s", sha], { cwd }))
     .stdout
-}
-
-function isInterruptedSignal(signal: AbortSignal | undefined): boolean {
-  return (
-    signal?.aborted === true &&
-    signal.reason instanceof Error &&
-    signal.reason.message === "Interrupted"
-  )
 }
 
 /**

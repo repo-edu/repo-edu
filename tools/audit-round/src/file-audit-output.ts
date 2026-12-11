@@ -1,6 +1,7 @@
 import { execa } from "execa"
 import { join as shellJoin } from "shellwords"
 import type { AssistantRuntime } from "./assistant.js"
+import { isInterruptedSignal } from "./assistant-process.js"
 import type { ExecutionContext } from "./context.js"
 import { shortSha } from "./episode-log.js"
 import type { ModelReleases } from "./feedback.js"
@@ -100,14 +101,6 @@ export type FileAuditStageOptions = {
     readonly target: string
     readonly title: string
   }) => Promise<ViewerRunEmitter | undefined> | ViewerRunEmitter | undefined
-}
-
-function isInterruptedSignal(signal: AbortSignal | undefined): boolean {
-  return (
-    signal?.aborted === true &&
-    signal.reason instanceof Error &&
-    signal.reason.message === "Interrupted"
-  )
 }
 
 /** The command that reruns or continues one file audit. */

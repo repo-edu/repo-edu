@@ -266,8 +266,8 @@ The shared contract is exported through two narrow subpaths:
 
 ### Hierarchy and events
 
-Events model every long-running command (`file-audit build`, `file-audit run`, `round`,
-`round-commits`, `run`, `split`, `implement` and `close`) across four levels:
+Events model every long-running command (see [Viewer attachment](#viewer-attachment)) across four
+levels:
 
 1. `run`: one CLI invocation (`run-started`, `run-finished`), carrying a unique `runId` and
    wall-clock timestamps.
@@ -308,10 +308,11 @@ as either `milestone` (the default when omitted) or `detail`. Markdown writes (`
 always `detail`.
 
 - `detail` writes: the models table, session and model lines, the stamp before a text, assistant
-  text, the watch document, diagnostics, tool lines and the try report's Markdown.
+  Markdown prose, the watch document, diagnostics, tool lines and the try report's Markdown.
 - `milestone` writes: everything else (the opening box, phase start blocks, closing stamps,
-  `[<slot>] <status>` lines, runner step lines, `Warning:` lines, ruling notices, closing lines,
-  direct-fix notices and runner messages).
+  `[<slot>] <status>` lines, runner step lines, `Warning:` lines, ruling notices, direct-fix
+  notices, failure/`Session:`/`Rerun:` lines, closing summaries including `Report: <path>` and
+  runner messages).
 
 ### Viewer attachment
 
@@ -319,7 +320,7 @@ Long-running commands (`run`, `round`, `round-commits`, `implement`, `close`, `s
 `split print`, `file-audit run` and `file-audit build`) probe `<cacheRoot>/viewer.sock` at startup
 and attach unless `--plain` is passed. Quick read-only and chat-helper commands (`plan`, `models`,
 `replay`, `disprove`, `settle`, `ready`, `mark`, `episode`, `ruling`, `answer`, `split print`,
-`file-audit print` and `file-audit keep`) never attach and stay plain terminal.
+`file-audit print` and `file-audit keep`) never attach, stay plain terminal and refuse `--plain`.
 
 - **Best-effort one-way NDJSON (`viewer-client.ts`).** The CLI writes each event as one JSON line
   to `<cacheRoot>/viewer.sock` and never reads from the socket. If no viewer listens (`ENOENT`,
@@ -330,10 +331,7 @@ and attach unless `--plain` is passed. Quick read-only and chat-helper commands 
   `SIGKILL` closes the socket at OS exit without `run-finished`.
 - **Attached terminal output (`createAttachedTerminal`).** While attached, the CLI prints
   `Viewer: http://127.0.0.1:4317/runs/<runId>` (reading `VIEWER_URL` from `viewer-protocol.ts`) as
-  its opening line, passes `milestone` writes unchanged (opening box with `Log:`/`Texts:`, phase
-  start blocks, closing stamps, `[<slot>] <status>` lines, runner step lines, warnings, ruling
-  notices, direct-fix notices, failure/`Session:`/`Rerun:` lines and closing summaries including
-  `Report: <path>`) and drops `detail` writes (models tables, session/model lines, pre-text stamps,
-  assistant Markdown prose, watch documents, diagnostics, `-v` tool lines and try-report Markdown),
-  live `status` updates and `clear`. Durable `.log` and `.md` writes stay unchanged. Passing
-  `--plain` or running when no viewer listens restores full plain terminal output.
+  its opening line, passes `milestone` writes unchanged and drops `detail` writes (see
+  [Terminal line kinds](#terminal-line-kinds)), live `status` updates and `clear`. Durable `.log`
+  and `.md` writes stay unchanged. Passing `--plain` or running when no viewer listens restores
+  full plain terminal output.

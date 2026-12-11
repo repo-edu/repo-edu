@@ -122,7 +122,7 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
   )
 })
 
-test("RoundOutput classifies terminal line kinds, streams unheld vet text and unconditional tools, tracks RunClock readings and reads ruling text once", async (t) => {
+test("RoundOutput classifies terminal line kinds, streams unheld vet text and unconditional tools, tracks RunClock readings and emits supplied ruling text", async (t) => {
   const f = await fixture(t)
   t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 10_000 })
   const writes: { readonly text: string; readonly mode?: TerminalWriteMode }[] =
@@ -135,7 +135,6 @@ test("RoundOutput classifies terminal line kinds, streams unheld vet text and un
     releases,
   )
   const rulingFile = join(f.root, "ruling.md")
-  await writeFile(rulingFile, "# Ruling\n\nPick option A or B.\n", "utf8")
 
   const output = new RoundOutput(run, {
     clock: new RunClock(Date.now),
@@ -276,16 +275,19 @@ test("RoundOutput classifies terminal line kinds, streams unheld vet text and un
   )
   assert.equal(terminalLineKind(findWrite(/\] finished$/)?.mode), "milestone")
 
-  // Ruling wait excludes user wait time from RunClock and reads ruling text once.
-  output.beginRuling({
-    target: "example",
-    title: output.title,
-    ruling: rulingFile,
-    reports: [run.documents.report, run.documents.vets[0]],
-    fixerSide: "auditor",
-    questions: [],
-    panel: ["abh"],
-  })
+  // Ruling wait excludes user wait time from RunClock and emits the supplied ruling text.
+  output.beginRuling(
+    {
+      target: "example",
+      title: output.title,
+      ruling: rulingFile,
+      reports: [run.documents.report, run.documents.vets[0]],
+      fixerSide: "auditor",
+      questions: [],
+      panel: ["abh"],
+    },
+    "# Ruling\n\nPick option A or B.\n",
+  )
   t.mock.timers.tick(10 * 60_000)
   output.endRuling(reply("Choose option A."))
 
