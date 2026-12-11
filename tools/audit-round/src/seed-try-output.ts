@@ -59,6 +59,7 @@ export type SeedTryBuildCall = {
   readonly mode: "build"
   readonly seed: string
   readonly verbose?: boolean
+  readonly plain?: boolean
 }
 
 export type SeedTryKeepCall = {
@@ -96,7 +97,7 @@ export type SeedTryStageOptions = {
     readonly commandKind: string
     readonly target: string
     readonly title: string
-  }) => ViewerRunEmitter | undefined
+  }) => Promise<ViewerRunEmitter | undefined> | ViewerRunEmitter | undefined
   readonly onOutcome?: (outcome: SeedTryResult["outcome"]) => void
 }
 
@@ -142,6 +143,7 @@ function multiplexedTerminals(terminal: Terminal) {
 export function seedTryRerunCommand(
   seedName: string,
   verbose?: boolean,
+  plain?: boolean,
 ): string {
   return shellJoin([
     "pnpm",
@@ -150,6 +152,7 @@ export function seedTryRerunCommand(
     "build",
     seedName,
     ...(verbose ? ["-v"] : []),
+    ...(plain ? ["--plain"] : []),
   ])
 }
 
@@ -222,7 +225,7 @@ export async function seedTryBuildStage(
   if (!isContinuingSeedTry(existing))
     await lookupSeedForTry(context.evidenceRoot, call.seed)
   runtime.signal?.throwIfAborted()
-  const viewer = options.startRun?.({
+  const viewer = await options.startRun?.({
     commandKind: "file-audit-build",
     target: call.seed,
     title: `Seed try of ${call.seed}`,
@@ -232,7 +235,7 @@ export async function seedTryBuildStage(
 
   const installCopy = options.installCopy ?? installWorktreeCopy
   const multiplexer = multiplexedTerminals(options.terminal)
-  const rerun = seedTryRerunCommand(call.seed, call.verbose)
+  const rerun = seedTryRerunCommand(call.seed, call.verbose, call.plain)
   const lastLaneState = new Map<number, string>()
   let tryReportRoundId: string | null = null
 

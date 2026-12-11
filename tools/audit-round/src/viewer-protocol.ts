@@ -6,6 +6,11 @@ export const VIEWER_HOST = "127.0.0.1"
 export const VIEWER_PORT = 4317
 export const VIEWER_URL = `http://${VIEWER_HOST}:${VIEWER_PORT}`
 
+/** Per-run browser URL in the standing local viewer. */
+export function viewerRunUrl(runId: string): string {
+  return `${VIEWER_URL}/runs/${encodeURIComponent(runId)}`
+}
+
 /** Lane identifier used by single-lane commands. */
 export const DEFAULT_LANE_ID = "default"
 

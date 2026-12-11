@@ -182,8 +182,15 @@ import {
   type SeriesTarget,
   type TargetRequest,
 } from "./target.js"
+import { createAttachedTerminal, type Terminal } from "./terminal.js"
+import { connectViewerClient, type ViewerClient } from "./viewer-client.js"
 import { ViewerRunEmitter } from "./viewer-events.js"
-import { DEFAULT_LANE_ID, type ViewerSink } from "./viewer-protocol.js"
+import { viewerSocketPath } from "./viewer-host.js"
+import {
+  DEFAULT_LANE_ID,
+  type ViewerSink,
+  viewerRunUrl,
+} from "./viewer-protocol.js"
 
 /**
  * The commands that may write a round file. Each ends with an evidence commit;
@@ -428,6 +435,7 @@ function planRunCommand(run: Extract<Invocation, { kind: "run" }>): string[] {
     run.kind,
     run.stem,
     ...(run.verbose ? ["-v"] : []),
+    ...(run.plain ? ["--plain"] : []),
   ]
 }
 
@@ -481,6 +489,7 @@ function splitRerunCommand(
   source: string,
   verbose?: boolean,
   rest: readonly string[] = [],
+  plain?: boolean,
 ): string {
   return shellJoin([
     "pnpm",
@@ -490,6 +499,7 @@ function splitRerunCommand(
     source,
     ...rest,
     ...(verbose ? ["--verbose"] : []),
+    ...(plain ? ["--plain"] : []),
   ])
 }
 
@@ -537,6 +547,7 @@ export async function runCommand(
   /** Set once the context resolves, so the command's evidence commit knows its checkout. */
   let evidenceRoot: string | undefined
   let viewer: ViewerRunEmitter | undefined
+  let viewerClient: ViewerClient | undefined
   let defaultLaneLabel: string | null = null
   let viewerOutcome:
     | "finished"
@@ -544,23 +555,45 @@ export async function runCommand(
     | "interrupted"
     | "awaiting-ruling"
     | null = null
+  const plainMode = "plain" in invocation && invocation.plain === true
+  let activeTerminal: Terminal = options.terminal
+  const terminal: Terminal = {
+    write: (text, mode) => activeTerminal.write(text, mode),
+    status: (text) => activeTerminal.status(text),
+    clear: () => activeTerminal.clear(),
+  }
   const commandText = shellJoin(["audit-round", ...argv])
   /** A finished or interrupted outcome exits clean; only a failure exits 1. */
   const exitCode = (outcome: { readonly status: string }): number =>
     outcome.status === "failed" ? 1 : 0
-  const startViewerRun = (info: {
+  const startViewerRun = async (info: {
     readonly commandKind: string
     readonly target: string
     readonly title: string
     readonly defaultLane?: string
-  }): ViewerRunEmitter | undefined => {
-    if (options.viewer === undefined) return undefined
+  }): Promise<ViewerRunEmitter | undefined> => {
+    if (plainMode) return undefined
     if (viewer !== undefined) return viewer
-    viewer = new ViewerRunEmitter(
-      options.runId?.() ?? randomUUID(),
-      now,
-      options.viewer,
-    )
+    let sink = options.viewer
+    let attachedToSocket = false
+    if (sink === undefined) {
+      const socketPath = viewerSocketPath(
+        resolveCacheRoot(runtime, options.cacheRoot),
+      )
+      const client = await connectViewerClient(socketPath, {
+        signal: runtime.signal,
+      })
+      if (client === null) return undefined
+      viewerClient = client
+      sink = client
+      attachedToSocket = true
+    }
+    const runId = options.runId?.() ?? randomUUID()
+    if (attachedToSocket) {
+      activeTerminal = createAttachedTerminal(options.terminal)
+      activeTerminal.write(`Viewer: ${viewerRunUrl(runId)}`)
+    }
+    viewer = new ViewerRunEmitter(runId, now, sink)
     viewer.emit({
       type: "run-started",
       command: commandText,
@@ -757,11 +790,11 @@ export async function runCommand(
         { ...runtime, cwd },
         {
           message: async (text) => {
-            options.terminal.write(text)
+            terminal.write(text)
             viewer?.emitNotice(null, null, null, "info", text)
           },
           warning: async (text) => {
-            options.terminal.write(`Warning: ${text}`)
+            terminal.write(`Warning: ${text}`)
             viewer?.emitNotice(null, null, null, "warning", text)
           },
         },
@@ -780,6 +813,7 @@ export async function runCommand(
       runtime.signal?.throwIfAborted()
       const active = new RoundOutput(run, {
         ...options,
+        terminal,
         verbose,
         clock,
         viewer,
@@ -953,7 +987,7 @@ export async function runCommand(
       const settings = options.settings ?? (await readSettings())
       if (invocation.mode === "build") {
         code = await seedTryBuildStage(context, invocation, runtime, {
-          terminal: options.terminal,
+          terminal,
           settings,
           prepare: () => prepare(context.repoEduRoot, settings),
           awaitRuling,
@@ -969,7 +1003,7 @@ export async function runCommand(
         return code
       }
       code = await fileAuditStage(context, invocation, runtime, {
-        terminal: options.terminal,
+        terminal,
         clock,
         settings,
         prepare: () => prepare(context.repoEduRoot, settings),
@@ -989,7 +1023,7 @@ export async function runCommand(
         const texts = splitListTexts[invocation.selector]
         const report = async (text: string) => {
           const line = await withRetryNotice(context, invocation.selector, text)
-          options.terminal.write(line)
+          terminal.write(line)
           viewer?.emitNotice(DEFAULT_LANE_ID, null, null, "info", line)
         }
         // A skipped file stays due and a file that fails again still waits
@@ -1012,7 +1046,7 @@ export async function runCommand(
             break
           }
           if (releases === undefined) {
-            startViewerRun({
+            await startViewerRun({
               commandKind: "split",
               target: invocation.selector,
               title: `Split ${invocation.selector}`,
@@ -1027,6 +1061,7 @@ export async function runCommand(
             runtime,
             {
               ...options,
+              terminal,
               clock,
               verbose: invocation.verbose,
               viewer,
@@ -1036,7 +1071,13 @@ export async function runCommand(
             settings,
             releases,
             now(),
-            splitRerunCommand("run", next.path, invocation.verbose),
+            splitRerunCommand(
+              "run",
+              next.path,
+              invocation.verbose,
+              [],
+              invocation.plain,
+            ),
             // The list can hold fewer files than the count asks for, so the
             // total is the number of files the call can still reach.
             {
@@ -1056,7 +1097,7 @@ export async function runCommand(
           takenPaths.add(next.path)
           if (stage.result.result === "checks-failed") {
             const stoppedLine = `Stopped after checks failed on ${next.path}.`
-            options.terminal.write(stoppedLine)
+            terminal.write(stoppedLine)
             viewer?.emitNotice(DEFAULT_LANE_ID, null, null, "info", stoppedLine)
             break
           }
@@ -1068,7 +1109,7 @@ export async function runCommand(
             sessionFailed,
             clock.elapsed(clock.invocation),
           )
-          options.terminal.write(summary)
+          terminal.write(summary)
           viewer?.emitNotice(DEFAULT_LANE_ID, null, null, "info", summary)
         }
         code = sessionFailed ? 1 : 0
@@ -1091,7 +1132,7 @@ export async function runCommand(
             settings.split,
           )
           if (next === undefined) {
-            options.terminal.write(
+            terminal.write(
               await withRetryNotice(
                 context,
                 invocation.source,
@@ -1122,6 +1163,7 @@ export async function runCommand(
                       "--models",
                       invocation.models.map((entry) => entry.text).join(","),
                     ],
+              invocation.plain,
             )
         } else {
           source = await splitSource(
@@ -1140,7 +1182,7 @@ export async function runCommand(
               }
             : { mode: "design", source, designers: invocation.models }
       }
-      startViewerRun({
+      await startViewerRun({
         commandKind: "split",
         target: call.source,
         title: `Split of ${call.source}`,
@@ -1160,6 +1202,7 @@ export async function runCommand(
         runtime,
         {
           ...options,
+          terminal,
           clock,
           verbose: invocation.verbose,
           viewer,
@@ -1232,7 +1275,7 @@ export async function runCommand(
             : prepared.kind === "round-commits"
               ? `Commit audit of ${runTarget}`
               : `Audit round of ${runTarget}`
-    startViewerRun({
+    await startViewerRun({
       commandKind: prepared.kind,
       target: runTarget,
       title: runTitle,
@@ -1244,7 +1287,7 @@ export async function runCommand(
     const open = (run: Run): RoundOutput => openOutput(run, verbose)
     const writeRunNotice = async (text: string) => {
       if (output === undefined) {
-        options.terminal.write(text)
+        terminal.write(text)
         viewer?.emitNotice(DEFAULT_LANE_ID, null, null, "info", text)
       } else {
         await output.message(text)
@@ -1427,7 +1470,7 @@ export async function runCommand(
             : `Committed ${commit.sha}: ${commit.subject}`,
           closedRoundFilesText(close.leftover, moved),
         ].join("\n")
-        options.terminal.write(text)
+        terminal.write(text)
         viewer?.emitNotice(DEFAULT_LANE_ID, null, null, "info", text)
         code = 0
         return "finished"
@@ -1502,6 +1545,7 @@ export async function runCommand(
           : ["--first", invocation.first.text]),
         ...(invocation.watch ? [] : ["--no-watch"]),
         ...(invocation.verbose === true ? ["-v"] : []),
+        ...(invocation.plain === true ? ["--plain"] : []),
       ])
     }
     /**
@@ -1606,6 +1650,7 @@ export async function runCommand(
         const active = nested
           ? new RoundOutput(chainedRun, {
               ...options,
+              terminal,
               verbose,
               clock,
               viewer,
@@ -2073,6 +2118,7 @@ export async function runCommand(
                 kind: "close",
                 stem,
                 verbose: run.verbose,
+                plain: run.plain,
               }),
             )
             closed = status === "finished"
@@ -2097,6 +2143,7 @@ export async function runCommand(
           prepared.stem,
           ...(prepared.scope === undefined ? [] : [prepared.scope]),
           ...(prepared.verbose === true ? ["-v"] : []),
+          ...(prepared.plain === true ? ["--plain"] : []),
         ],
         resume: prepared.resume ?? null,
       })
@@ -2105,7 +2152,7 @@ export async function runCommand(
     else await seriesStage(prepared.targets, prepared)
   } catch (error) {
     code = error instanceof InvalidArgumentError ? 2 : 1
-    options.terminal.clear()
+    terminal.clear()
     const errorLine = `audit-round: ${errorMessage(error)}`
     options.emergency(errorLine)
     viewer?.emitNotice(null, null, null, "warning", errorLine)
@@ -2161,6 +2208,7 @@ export async function runCommand(
         elapsedMs: Math.max(0, Math.round(now() - clock.invocation.instant)),
       })
     }
+    await viewerClient?.close()
     // After the run files close, so the commit takes their last lines. A
     // command refused for its arguments wrote no round file, so it leaves any
     // pending file for the next writer rather than commit under its own text.

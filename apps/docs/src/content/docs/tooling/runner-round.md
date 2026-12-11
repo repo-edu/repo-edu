@@ -24,6 +24,7 @@ pnpm audit-round round <stem> --first <selection>      open the automatic series
 pnpm audit-round round <stem> --auditor <list>         run a manual series in this auditor order
 pnpm audit-round round <stem> --no-watch               skip the trajectory glance and watch
 pnpm audit-round round <stem> --verbose                also show assistant tool calls
+pnpm audit-round round <stem> --plain                  keep full terminal output without attaching to the viewer
 pnpm audit-round round -h                              show plan audit help
 
 pnpm audit-round round-commits <commits>               audit commits from Repo Edu
@@ -39,8 +40,9 @@ pnpm audit-round round-commits HEAD plan@HEAD
 pnpm audit-round round-commits HEAD-2..HEAD
 ```
 
-Both commands accept `--first`, `--auditor` and `-v` or `--verbose`. Select an auditor by name
-(`claude`, `codex` or `gemini`) or by tag. The vendor letters are `a`, `o` and `g` respectively.
+Both commands accept `--first`, `--auditor`, `-v` or `--verbose` and `--plain`. Select an auditor
+by name (`claude`, `codex` or `gemini`) or by tag. The vendor letters are `a`, `o` and `g`
+respectively.
 A tag can also specify the base or top model (`b` or `t`) and effort (`l`, `m`, `h` or `x`).
 Omitted fields use that assistant's defaults in `tools/audit-round/settings.json`. For example,
 `--auditor gbx` selects the Gemini base model at xhigh effort. A top-tier tag requires a

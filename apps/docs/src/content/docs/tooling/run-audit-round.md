@@ -107,10 +107,18 @@ The runner invokes `agy` for Gemini. The first startup each day that prepares as
 checks all three command-line programs for updates. If `agy update` fails, the runner warns,
 continues and tries the update again on the next startup.
 
-The terminal shows the target, phase selection, elapsed time and each phase's Markdown. Each
-session returns a result in a fixed form, and the runner writes the readable report from it. The
-evidence checkout's `../plan-evidence/active/` folder keeps the transcript, tool log and retained
-round data. Use
+The terminal shows the target, phase selection, elapsed time and each phase's Markdown when no
+viewer is listening or when you pass `--plain`. When the local viewer is listening on
+`<cacheRoot>/viewer.sock`, long-running commands attach automatically: they stream live events to
+the viewer and keep the terminal to the opening `Viewer:` URL, the `.log` path, phase start and
+end lines, warnings, ruling notices, direct-fix notices, failure lines and the closing summary,
+leaving prose, full reports, models tables, `-v` tool lines and the live status bar out of the
+terminal. If the viewer is absent or stops mid-run, the CLI keeps running and writes all durable
+files as usual.
+
+Each session returns a result in a fixed form, and the runner writes the readable report from it.
+The evidence checkout's `../plan-evidence/active/` folder keeps the transcript, tool log and
+retained round data. Use
 [Find round outputs](/repo-edu/tooling/find-round-outputs/) when you need the audit report, a vet
 or rebuttal report or the complete conversation after the terminal has scrolled.
 

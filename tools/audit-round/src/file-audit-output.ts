@@ -56,12 +56,14 @@ export type FileAuditCall =
       readonly mode: "run"
       readonly path: string
       readonly verbose?: boolean
+      readonly plain?: boolean
     }
   | {
       readonly mode: "run-next"
       readonly count: number
       readonly area?: string
       readonly verbose?: boolean
+      readonly plain?: boolean
     }
 
 /** One file's position in a `file-audit run next [n]` call. */
@@ -97,7 +99,7 @@ export type FileAuditStageOptions = {
     readonly commandKind: string
     readonly target: string
     readonly title: string
-  }) => ViewerRunEmitter | undefined
+  }) => Promise<ViewerRunEmitter | undefined> | ViewerRunEmitter | undefined
 }
 
 function isInterruptedSignal(signal: AbortSignal | undefined): boolean {
@@ -112,6 +114,7 @@ function isInterruptedSignal(signal: AbortSignal | undefined): boolean {
 export function fileAuditRerunCommand(
   source: string,
   verbose?: boolean,
+  plain?: boolean,
 ): string {
   return shellJoin([
     "pnpm",
@@ -120,6 +123,7 @@ export function fileAuditRerunCommand(
     "run",
     source,
     ...(verbose ? ["-v"] : []),
+    ...(plain ? ["--plain"] : []),
   ])
 }
 
@@ -291,7 +295,7 @@ export async function fileAuditStage(
         await active.message(text)
       }
     }
-    const rerun = fileAuditRerunCommand(target.source, call.verbose)
+    const rerun = fileAuditRerunCommand(target.source, call.verbose, call.plain)
     const audit = await runFileAudit(
       {
         ...context,
@@ -523,7 +527,7 @@ export async function fileAuditStage(
   if (call.mode === "run") {
     const target = await resolveFileTarget(context.repoEduRoot, call.path)
     runtime.signal?.throwIfAborted()
-    viewer = options.startRun?.({
+    viewer = await options.startRun?.({
       commandKind: "file-audit-run",
       target: target.source,
       title: `File audit of ${target.source}`,
@@ -584,7 +588,7 @@ export async function fileAuditStage(
       }
       await requireCommittedFile(context.repoEduRoot, next.path)
       if (releases === undefined) {
-        viewer = options.startRun?.({
+        viewer = await options.startRun?.({
           commandKind: "file-audit-run",
           target: call.area === undefined ? "next" : `next (${call.area})`,
           title:

@@ -17,11 +17,13 @@ opening a plan.
 | `pnpm audit-round file-audit print next [n] [--area <area>]` | List the files `run next` would take, with their primary area, role and line count. Starts no session and writes nothing. |
 | `pnpm audit-round file-audit print` | List every stored seed with its state, counts per primary area, open and fixed seed totals, one table per auditor with a two-auditor missed-faults estimate, each try's report and one comparison table per coder over all tries. Starts no session and writes nothing. |
 
-Add `-v` after `run` or `build` to see assistant tool calls, as in `file-audit run -v next 5` or
-`file-audit build -v create-result`. `keep` and `print` take no `-v`. `file-audit` alone or
-`file-audit -h` lists all six forms with the due rules, records and caveats. `file-audit run -h`,
-`file-audit build -h`, `file-audit keep -h` and `file-audit print -h` show only their own forms. A
-source belongs to a package under `apps/`, `packages/` or `tools/` and must be committed at `HEAD`.
+Add `-v` after `run` or `build` to see assistant tool calls, or `--plain` to keep full terminal
+output without attaching to the local viewer, as in `file-audit run -v next 5` or
+`file-audit build --plain create-result`. `keep` and `print` take neither option. `file-audit`
+alone or `file-audit -h` lists all six forms with the due rules, records and caveats.
+`file-audit run -h`, `file-audit build -h`, `file-audit keep -h` and `file-audit print -h` show
+only their own forms. A source belongs to a package under `apps/`, `packages/` or `tools/` and
+must be committed at `HEAD`.
 
 ## How a file audit works
 

@@ -4,7 +4,7 @@ import { test } from "node:test"
 import { WriteStream } from "node:tty"
 import { stripVTControlCharacters } from "node:util"
 import { visibleWidth } from "@earendil-works/pi-tui"
-import { createTerminal } from "../terminal.js"
+import { createAttachedTerminal, createTerminal } from "../terminal.js"
 
 function capture(tty: boolean) {
   const chunks: string[] = []
@@ -218,4 +218,20 @@ test("terminal adapter uses replaceable output only on terminals and retains ful
       assert.ok(text.includes("\u001b"))
     } else assert.equal(text, "A permanent message\n")
   }
+})
+
+test("attached terminal keeps milestone writes unchanged and drops detail, Markdown, status and clear", () => {
+  const { stream, chunks } = capture(true)
+  const base = createTerminal(stream, () => {
+    assert.fail("Attached terminal must never render Markdown")
+  })
+  const terminal = createAttachedTerminal(base)
+  terminal.status("[audit] 00:01")
+  terminal.write("Opening milestone")
+  terminal.write("Explicit milestone", "milestone")
+  terminal.write("Models table row", "detail")
+  terminal.write("# Assistant Markdown\n\nBody.", "markdown")
+  terminal.status("[audit] 00:02")
+  terminal.clear()
+  assert.equal(chunks.join(""), "Opening milestone\nExplicit milestone\n")
 })

@@ -110,6 +110,7 @@ test("file-audit help covers all six forms, due rules and caveats within 88 colu
   )
   assert.match(runHelp, /--area <area>/)
   assert.match(runHelp, /-v, --verbose/)
+  assert.match(runHelp, /--plain/)
   assert.match(runHelp, /Run audit-round file-audit -h/)
 
   const buildHelp = await helpFrom(["build", "--help"])
@@ -120,6 +121,7 @@ test("file-audit help covers all six forms, due rules and caveats within 88 colu
     buildHelp,
   )
   assert.match(buildHelp, /-v, --verbose/)
+  assert.match(buildHelp, /--plain/)
   assert.match(buildHelp, /Run audit-round file-audit -h/)
 
   const keepHelp = await helpFrom(["keep", "--help"])
@@ -130,6 +132,7 @@ test("file-audit help covers all six forms, due rules and caveats within 88 colu
     keepHelp,
   )
   assert.doesNotMatch(keepHelp, /--verbose/)
+  assert.doesNotMatch(keepHelp, /--plain/)
   assert.match(keepHelp, /Run audit-round file-audit -h/)
 
   const printHelp = await helpFrom(["print", "--help"])
@@ -141,6 +144,7 @@ test("file-audit help covers all six forms, due rules and caveats within 88 colu
   )
   assert.match(printHelp, /--area <area>/)
   assert.doesNotMatch(printHelp, /--verbose/)
+  assert.doesNotMatch(printHelp, /--plain/)
   assert.match(printHelp, /Run audit-round file-audit -h/)
   assert.ok(
     [overview, runHelp, buildHelp, keepHelp, printHelp]

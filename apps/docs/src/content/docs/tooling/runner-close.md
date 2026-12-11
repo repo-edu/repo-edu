@@ -20,6 +20,7 @@ pnpm audit-round close <stem>                      close the named shipped plan
 pnpm audit-round close                             close the plan pnpm audit-round plan prints
 pnpm audit-round close <stem> --aborted "<reason>" archive an episode that never shipped
 pnpm audit-round close [stem] -v | --verbose       also show assistant tool calls
+pnpm audit-round close [stem] --plain              keep full terminal output without attaching to the viewer
 pnpm audit-round close -h | --help                 show the command's help
 ```
 

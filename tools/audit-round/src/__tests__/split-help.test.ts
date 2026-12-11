@@ -62,6 +62,7 @@ test("split help and runner usage name all seven split forms and explain due rul
     applyHelp,
   )
   assert.match(applyHelp, /-v, --verbose/)
+  assert.match(applyHelp, /--plain/)
   assert.deepEqual(
     forms.filter((form) => applyHelp.includes(form)),
     ["split apply (<source> | next | next-retry) <number>"],
@@ -88,6 +89,7 @@ test("split help and runner usage name all seven split forms and explain due rul
     printHelp,
   )
   assert.doesNotMatch(printHelp, /--verbose/)
+  assert.doesNotMatch(printHelp, /--plain/)
   // Only the forms that take a selection option explain its grammar.
   const designHelp = await formHelp("design")
   assert.match(designHelp, /--models <selections>/)

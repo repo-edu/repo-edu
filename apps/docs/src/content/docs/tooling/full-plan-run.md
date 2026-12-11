@@ -16,6 +16,7 @@ by running the same stages the single runner commands run, in lifecycle order.
 ```text
 pnpm audit-round run <stem>                               run the plan from its current stage to close
 pnpm audit-round run <stem> -v | --verbose                also show assistant tool calls
+pnpm audit-round run <stem> --plain                       keep full terminal output without attaching to the viewer
 pnpm audit-round run <stem> --resume <step>:<session-id>  resume the failed worker the runner printed
 pnpm audit-round run -h | --help                          show help for the run command
 ```

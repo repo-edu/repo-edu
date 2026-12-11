@@ -6,6 +6,10 @@ description: Choose the planning, audit or maintenance command that fits the wor
 Use this guide to choose the planning, audit or maintenance command for the work in front of you.
 
 Runner commands beginning with `pnpm audit-round` work from either the Repo Edu or plan checkout.
+Long-running commands (`run`, `round`, `round-commits`, `implement`, `close`, `split` except
+`split print`, `file-audit run` and `file-audit build`) attach automatically to the local viewer
+when it is running, keeping terminal output to short milestones; pass `--plain` to keep full
+terminal output instead.
 For shared chat tools, type `/<name>` in Claude or Antigravity and `$<name>` in Codex.
 The `/refactor` command is specific to Claude.
 

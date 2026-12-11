@@ -19,6 +19,7 @@ pnpm audit-round implement <stem>                           implement every pend
 pnpm audit-round implement <stem> <step>                    implement one step if it is pending
 pnpm audit-round implement <stem> <first>-<last>            implement the pending steps in a range
 pnpm audit-round implement <stem> [scope] -v | --verbose    also show worker tool calls
+pnpm audit-round implement <stem> [scope] --plain           keep full terminal output without attaching to the viewer
 pnpm audit-round implement <stem> [scope] --resume <step>:<session-id>
                                                             resume the failed worker it printed
 pnpm audit-round implement -h | --help                      show the command's help
@@ -83,6 +84,7 @@ step. The runner never retries a worker on its own.
    recovery command. Answer in that session, then run the runner again. See
    [Answer a ruling](/repo-edu/tooling/answer-ruling/).
 2. **A worker failed or landed no share.** Fix any outside problem the failure names, then run the
-   printed command. It repeats the command you typed, `-v` included, with `--resume <step>:<id>`.
+   printed command. It repeats the command you typed, `-v` and `--plain` included, with
+   `--resume <step>:<id>`.
    A failure without a known session prints no command; run the same command again and a fresh
    worker takes the step. See [Recover a run](/repo-edu/tooling/recover-run/).

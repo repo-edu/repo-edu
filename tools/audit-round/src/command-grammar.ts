@@ -28,6 +28,7 @@ export type SeriesOptions = {
   readonly first?: AuditorEntry
   readonly watch: boolean
   readonly verbose?: boolean
+  readonly plain?: boolean
 }
 
 export type LineRange = {
@@ -132,6 +133,7 @@ export type Invocation =
       readonly stem: string
       readonly scope?: string
       readonly verbose?: boolean
+      readonly plain?: boolean
       /** A failed worker's step and session, which this entry resumes. */
       readonly resume?: WorkerResume
     }
@@ -157,11 +159,13 @@ export type Invocation =
       /** Present when the episode never shipped, carrying why. */
       readonly aborted?: string
       readonly verbose?: boolean
+      readonly plain?: boolean
     }
   | {
       readonly kind: "run"
       readonly stem: string
       readonly verbose?: boolean
+      readonly plain?: boolean
       /** A failed worker's step and session, which this entry resumes. */
       readonly resume?: WorkerResume
     }
@@ -183,6 +187,7 @@ export type Invocation =
   | ({
       readonly kind: "file-audit"
       readonly verbose?: boolean
+      readonly plain?: boolean
     } & (
       | { readonly mode: "run"; readonly path: string }
       | {
@@ -196,6 +201,7 @@ export type Invocation =
   | ({
       readonly kind: "split"
       readonly verbose?: boolean
+      readonly plain?: boolean
     } & (
       | { readonly mode: "run"; readonly path: string }
       | {
@@ -339,6 +345,11 @@ const resumeOption = () =>
     "--resume <step:session-id>",
     "resume a failed implementation worker's session on its step",
   ).argParser(workerResume)
+
+const plainOption = [
+  "--plain",
+  "keep full terminal output without viewer attachment",
+] as const
 
 /** One option's entries in the queue's grammar; an empty list is refused. */
 function optionEntries<Option extends SelectionOption>(
@@ -776,6 +787,7 @@ function withAuditorOptions(command: Command): Command {
         .conflicts("auditor"),
     )
     .option("-v, --verbose", "show tool calls as well as assistant text")
+    .option(...plainOption)
 }
 
 const auditorSelectionHelp = `Auditor selection (--auditor <selections>):
@@ -859,6 +871,7 @@ export function parseInvocation(
     .description("Run an active plan from its current stage through its close.")
     .argument("<stem>", "the active plan to run")
     .option("-v, --verbose", "show tool calls as well as assistant text")
+    .option(...plainOption)
     .addOption(resumeOption())
     .addHelpText(
       "after",
@@ -876,7 +889,10 @@ A failed implementation worker prints this command with --resume, which resumes
 that worker's session on its step before the run continues.`,
     )
     .action(
-      (stem: string, flags: { verbose?: boolean; resume?: WorkerResume }) => {
+      (
+        stem: string,
+        flags: { verbose?: boolean; plain?: boolean; resume?: WorkerResume },
+      ) => {
         invocation = { kind: "run", stem, ...flags }
       },
     )
@@ -1147,12 +1163,13 @@ Examples (from either checkout):
     .argument("<stem>", "the active ready plan to implement")
     .argument("[scope]", "one step or an inclusive increasing step range")
     .option("-v, --verbose", "show tool calls as well as assistant text")
+    .option(...plainOption)
     .addOption(resumeOption())
     .action(
       (
         stem: string,
         scope: string | undefined,
-        flags: { verbose?: boolean; resume?: WorkerResume },
+        flags: { verbose?: boolean; plain?: boolean; resume?: WorkerResume },
       ) => {
         invocation = { kind: "implement", stem, scope, ...flags }
       },
@@ -1268,8 +1285,13 @@ Examples (from either checkout):
     .argument("<source>")
     .argument("[n]")
     .option(...verbose)
+    .option(...plainOption)
     .action(
-      (source: string, n: string | undefined, flags: { verbose?: boolean }) => {
+      (
+        source: string,
+        n: string | undefined,
+        flags: { verbose?: boolean; plain?: boolean },
+      ) => {
         const selector = splitSelector(source)
         if (selector !== undefined) {
           const count = n === undefined ? 1 : positiveInteger(n, "file count")
@@ -1298,10 +1320,15 @@ Examples (from either checkout):
       ).argParser((value) => optionEntries(value, "--models", "Designer")),
     )
     .option(...verbose)
+    .option(...plainOption)
     .action(
       (
         source: string,
-        flags: { verbose?: boolean; models?: AuditorEntry<SplitOption>[] },
+        flags: {
+          verbose?: boolean
+          plain?: boolean
+          models?: AuditorEntry<SplitOption>[]
+        },
       ) => {
         invocation = {
           kind: "split",
@@ -1321,11 +1348,16 @@ Examples (from either checkout):
       ).argParser((value) => optionEntry(value, "--model", "Picker")),
     )
     .option(...verbose)
+    .option(...plainOption)
     .action(
       (
         source: string,
         designs: string[],
-        flags: { verbose?: boolean; model?: AuditorEntry<SplitOption> },
+        flags: {
+          verbose?: boolean
+          plain?: boolean
+          model?: AuditorEntry<SplitOption>
+        },
       ) => {
         invocation = {
           kind: "split",
@@ -1341,8 +1373,13 @@ Examples (from either checkout):
       .argument("<source>")
       .argument("<number>")
       .option(...verbose)
+      .option(...plainOption)
       .action(
-        (source: string, design: string, flags: { verbose?: boolean }) => {
+        (
+          source: string,
+          design: string,
+          flags: { verbose?: boolean; plain?: boolean },
+        ) => {
           invocation = {
             kind: "split",
             mode,
@@ -1401,11 +1438,12 @@ Examples (from either checkout):
       areaOption,
     )
     .option(...verbose)
+    .option(...plainOption)
     .action(
       (
         source: string,
         n: string | undefined,
-        flags: { area?: string; verbose?: boolean },
+        flags: { area?: string; verbose?: boolean; plain?: boolean },
       ) => {
         if (source === "next") {
           const count = n === undefined ? 1 : positiveInteger(n, "file count")
@@ -1415,6 +1453,7 @@ Examples (from either checkout):
             count,
             ...(flags.area === undefined ? {} : { area: flags.area }),
             ...(flags.verbose ? { verbose: true } : {}),
+            ...(flags.plain ? { plain: true } : {}),
           }
           return
         }
@@ -1431,6 +1470,7 @@ Examples (from either checkout):
           mode: "run",
           path: source,
           ...(flags.verbose ? { verbose: true } : {}),
+          ...(flags.plain ? { plain: true } : {}),
         }
       },
     )
@@ -1441,12 +1481,14 @@ Examples (from either checkout):
       seedNameOperand,
     )
     .option(...verbose)
-    .action((seed: string, flags: { verbose?: boolean }) => {
+    .option(...plainOption)
+    .action((seed: string, flags: { verbose?: boolean; plain?: boolean }) => {
       invocation = {
         kind: "file-audit",
         mode: "build",
         seed,
         ...(flags.verbose ? { verbose: true } : {}),
+        ...(flags.plain ? { plain: true } : {}),
       }
     })
   fileAuditForm("keep")
@@ -1564,10 +1606,11 @@ Examples (from either checkout):
       },
     )
     .option("-v, --verbose", "show tool calls as well as assistant text")
+    .option(...plainOption)
     .action(
       (
         stem: string | undefined,
-        flags: { aborted?: string; verbose?: boolean },
+        flags: { aborted?: string; verbose?: boolean; plain?: boolean },
       ) => {
         invocation = { kind: "close", stem, ...flags }
       },

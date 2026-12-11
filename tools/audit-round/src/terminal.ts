@@ -16,6 +16,21 @@ export type Terminal = {
   readonly clear: () => void
 }
 
+/**
+ * Attached terminal adapter for runs streaming to the standing local viewer:
+ * prints `milestone` writes unchanged and drops `detail` writes (including
+ * rendered Markdown), live status updates and clears.
+ */
+export function createAttachedTerminal(terminal: Terminal): Terminal {
+  return {
+    write(text, mode) {
+      if (terminalLineKind(mode) === "milestone") terminal.write(text, mode)
+    },
+    status() {},
+    clear() {},
+  }
+}
+
 function trimRenderedPadding(text: string): string {
   const lines = text.split("\n")
   const hasContent = (line: string) =>

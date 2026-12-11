@@ -48,6 +48,26 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["run", "example", "--no-watch"],
     ["-v", "round", "example"],
     ["-v", "run", "example"],
+    ["--plain", "round", "example"],
+    ["--plain", "run", "example"],
+    ["plan", "--plain"],
+    ["models", "--plain"],
+    ["replay", "--plain"],
+    ["settle", "--plain"],
+    ["ready", "--plain"],
+    ["ruling", "--plain"],
+    ["answer", "--plain", "answer.json"],
+    [
+      "disprove",
+      "example",
+      "example-plan-audit",
+      "1",
+      "1",
+      "reason",
+      "--plain",
+    ],
+    ["mark", "reopen", "--plain"],
+    ["episode", "--lines", "1-10", "--plain"],
     ["split", "unknown"],
     ["split", "run"],
     ["split", "design"],
@@ -67,6 +87,8 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["split", "pick", "next"],
     ["split", "-v", "print", "next"],
     ["split", "print", "next", "-v"],
+    ["split", "print", "next", "--plain"],
+    ["split", "--plain", "print", "next"],
     ["split", "print"],
     ["split", "print", "blocked"],
     ["split", "run", "next-retry", "1", "2"],
@@ -112,12 +134,15 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["file-audit", "keep", "create-result", " "],
     ["file-audit", "keep", "create-result", "gemini", "extra"],
     ["file-audit", "keep", "create-result", "gemini", "-v"],
+    ["file-audit", "keep", "create-result", "gemini", "--plain"],
     ["file-audit", "print", "--area", "pkg-domain"],
     ["file-audit", "print", "unknown"],
     ["file-audit", "print", "next", "0"],
     ["file-audit", "print", "next", "1", "2"],
     ["file-audit", "print", "next", "-v"],
+    ["file-audit", "print", "next", "--plain"],
     ["file-audit", "-v", "print"],
+    ["file-audit", "--plain", "print"],
   ])
     assert.equal(await runCommand(argv, f.runtime, f.options), 2)
   assert.match(f.errors.join("\n"), /Auditor entry 2 \(other\): expected/)
@@ -212,7 +237,11 @@ test("argument errors and help start no assistant processes", async (t) => {
     assert.ok(visible.includes(`Usage: ${forms.join("\n       ")}\n\n`))
   }
   const helpFor = (command: string) =>
-    visible.split(`Usage: audit-round ${command} `)[1].split("Usage:")[0]
+    (
+      visible
+        .split(new RegExp(`Usage: audit-round ${command}(?: |\\n)`))
+        .at(-1) ?? ""
+    ).split("Usage:")[0]
   assert.match(helpFor("round"), /\n {2}<step-scope>\n/)
   assert.doesNotMatch(helpFor("round"), /<commits>|plan@/)
   assert.match(helpFor("round-commits"), /\n {2}<commits>\n/)
@@ -254,6 +283,18 @@ test("argument errors and help start no assistant processes", async (t) => {
   ])
     assert.match(visible, new RegExp(`^\\s+${name}\\s`, "m"))
   assert.match(visible, /--aborted <reason>/)
+  for (const name of ["run", "round", "round-commits", "implement", "close"]) {
+    assert.match(helpFor(name), /--plain\s+keep full terminal output/)
+  }
+  assert.match(helpFor("file-audit run"), /--plain\s+keep full terminal output/)
+  assert.match(
+    helpFor("file-audit build"),
+    /--plain\s+keep full terminal output/,
+  )
+  assert.doesNotMatch(helpFor("file-audit keep"), /--plain/)
+  assert.doesNotMatch(helpFor("file-audit print"), /--plain/)
+  assert.doesNotMatch(helpFor("plan"), /--plain/)
+  assert.doesNotMatch(helpFor("models"), /--plain/)
   assert.match(
     helpFor("models"),
     /--winners\s+include the ruling and ruler winner tables/,

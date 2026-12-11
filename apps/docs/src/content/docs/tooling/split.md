@@ -17,8 +17,10 @@ that waits for a retry.
 | `pnpm audit-round split apply (<source> \| next \| next-retry) <number>` | Apply the source's saved design with that number without starting an assistant. |
 | `pnpm audit-round split print (next \| next-retry) [n]` | Print the `n` biggest due or waiting files with their line counts (default 1). A waiting file also shows its recorded result. Starts no session and writes nothing. |
 
-Add `-v` after the form name to see assistant tool calls, as in `split run -v <source>`. `split`
-alone or `split -h` lists every form with the source path, saved files, results and due rules.
+Add `-v` after the form name to see assistant tool calls, or `--plain` to keep full terminal
+output without attaching to the local viewer, as in `split run -v --plain <source>`. `print`
+takes neither option. `split` alone or `split -h` lists every form with the source path, saved
+files, results and due rules.
 `split run -h` prints the help for one form, says what a source is when the form takes one and
 points to `split -h` for the rest. A source belongs to a package under `apps/`, `packages/` or
 `tools/`.
@@ -181,10 +183,12 @@ you apply a design. Applying a no-split design records its `fine` or `blocked` f
 
 ## What a call prints
 
-A designer's and a picker's progress text prints as it arrives, under a stamp such as
-`[design 2] 01:39  split 01:39  run 01:43`. The three times are the session's, the split call's
-and the whole command's. Each piece of the runner's own work prints a start line and an end line
-with its time:
+A designer's and a picker's progress text prints as it arrives when running in plain terminal
+mode, under a stamp such as `[design 2] 01:39  split 01:39  run 01:43` (while attached to the
+local viewer, the terminal prints the viewer URL, opening box, phase starts/ends, runner steps
+and result lines and omits prose, models tables, `-v` tool lines and the live status bar). The
+three times are the session's, the split call's and the whole command's. Each piece of the
+runner's own work prints a start line and an end line with its time:
 
 ```text
 [try 4] starting

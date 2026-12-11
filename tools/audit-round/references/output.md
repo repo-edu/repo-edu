@@ -15,11 +15,11 @@ The runner documentation owns the neighbouring subjects: file names and round da
 - `output.ts` owns terminal presentation, incremental run recording and slot-level viewer event
   emission. It uses `round-paths.ts` for file names and round identity.
 - `run-clock.ts` owns what the time readings count.
-- `terminal.ts` renders assistant Markdown for the terminal and classifies writes as `milestone`
-  or `detail`.
-- `viewer-protocol.ts`, `viewer-host.ts` and `viewer-events.ts` own the typed hierarchical
-  run-event stream, run-switcher entry schemas, fixed viewer URL and cache-root/socket path
-  helpers.
+- `terminal.ts` renders assistant Markdown for the terminal, classifies writes as `milestone` or
+  `detail` and supplies the attached milestone-only terminal adapter (`createAttachedTerminal`).
+- `viewer-protocol.ts`, `viewer-host.ts`, `viewer-events.ts` and `viewer-client.ts` own the typed
+  hierarchical run-event stream, run-switcher entry schemas, fixed viewer URL, cache-root/socket
+  path helpers and best-effort one-way NDJSON Unix-socket client.
 - `model-change.ts` owns the non-blocking model and effort notice.
 - `run-files.ts` completes each required write before returning to its caller. No complete
   transcript accumulates in memory.
@@ -312,3 +312,28 @@ always `detail`.
 - `milestone` writes: everything else (the opening box, phase start blocks, closing stamps,
   `[<slot>] <status>` lines, runner step lines, `Warning:` lines, ruling notices, closing lines,
   direct-fix notices and runner messages).
+
+### Viewer attachment
+
+Long-running commands (`run`, `round`, `round-commits`, `implement`, `close`, `split` except
+`split print`, `file-audit run` and `file-audit build`) probe `<cacheRoot>/viewer.sock` at startup
+and attach unless `--plain` is passed. Quick read-only and chat-helper commands (`plan`, `models`,
+`replay`, `disprove`, `settle`, `ready`, `mark`, `episode`, `ruling`, `answer`, `split print`,
+`file-audit print` and `file-audit keep`) never attach and stay plain terminal.
+
+- **Best-effort one-way NDJSON (`viewer-client.ts`).** The CLI writes each event as one JSON line
+  to `<cacheRoot>/viewer.sock` and never reads from the socket. If no viewer listens (`ENOENT`,
+  `ECONNREFUSED` or probe timeout), the command runs with plain terminal output. If the viewer
+  stops, fails a socket write or falls behind the client buffer cap mid-run, the client detaches
+  cleanly without dropping or delaying execution or durable `.log`, `.md`, round-data or Git
+  writes. Normal exit and Ctrl-C emit `run-finished` and flush the socket within a bounded timeout;
+  `SIGKILL` closes the socket at OS exit without `run-finished`.
+- **Attached terminal output (`createAttachedTerminal`).** While attached, the CLI prints
+  `Viewer: http://127.0.0.1:4317/runs/<runId>` (reading `VIEWER_URL` from `viewer-protocol.ts`) as
+  its opening line, passes `milestone` writes unchanged (opening box with `Log:`/`Texts:`, phase
+  start blocks, closing stamps, `[<slot>] <status>` lines, runner step lines, warnings, ruling
+  notices, direct-fix notices, failure/`Session:`/`Rerun:` lines and closing summaries including
+  `Report: <path>`) and drops `detail` writes (models tables, session/model lines, pre-text stamps,
+  assistant Markdown prose, watch documents, diagnostics, `-v` tool lines and try-report Markdown),
+  live `status` updates and `clear`. Durable `.log` and `.md` writes stay unchanged. Passing
+  `--plain` or running when no viewer listens restores full plain terminal output.

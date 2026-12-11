@@ -30,6 +30,14 @@
 Help lists the commands a user runs. The hand-run watch calls `episode`, the ruling chat calls
 `ruling` and `answer`, and the reopen step calls `mark`, so help hides them.
 
+Long-running commands (`run`, `round`, `round-commits`, `implement`, `close`, `split` except
+`split print`, `file-audit run` and `file-audit build`) probe `<cacheRoot>/viewer.sock` at startup
+and attach when the standing viewer listens, switching the terminal to concise milestone output.
+Pass `--plain` on any of those commands to skip viewer attachment and keep full terminal output.
+Quick commands (`plan`, `models`, `replay`, `disprove`, `settle`, `ready`, `mark`, `episode`,
+`ruling`, `answer`, `split print`, `file-audit print` and `file-audit keep`) stay plain terminal
+and refuse `--plain`. See [Viewer attachment](output.md#viewer-attachment).
+
 ## Model settings
 
 Edit the gitignored `tools/audit-round/settings.json` for runs from either checkout. Changes
@@ -175,7 +183,7 @@ Both commands use the same round sequence.
 
 ## The run
 
-`run <stem> [-v] [--resume <step>:<session-id>]` takes an active plan from the
+`run <stem> [-v] [--plain] [--resume <step>:<session-id>]` takes an active plan from the
 stage its state calls for through its close. Invoking it is the user's settle, ready and close
 call, given in advance.
 
@@ -215,11 +223,11 @@ series, `settlePlan`, the series, `readyPlan`, the implementation, the range ser
   keeps a second copy of that state. In the audit range series it goes on at the range where the
   run stopped, under [Where a range list starts](targets-and-files.md#where-a-range-list-starts).
 
-The run takes `-v`, the implementation recovery option `--resume` and no round option, so every
-series it opens starts with the ordinary opener and runs the glance and the watch. A resumed
-session attaches only when the run starts in the implementation; a run starting in another stage
-says the session stays unused. A user who wants another opener, no watch or a read between stages
-runs the stage commands.
+The run takes `-v`, `--plain`, the implementation recovery option `--resume` and no round option,
+so every series it opens starts with the ordinary opener and runs the glance and the watch. A
+resumed session attaches only when the run starts in the implementation; a run starting in another
+stage says the session stays unused. A user who wants another opener, no watch or a read between
+stages runs the stage commands.
 
 ## settle
 
@@ -257,9 +265,9 @@ as `settle`. It reads settings but starts no assistant process or release lookup
 
 ## implement
 
-`implement <stem> [scope] [-v] [--resume <step>:<session-id>]` requires an active plan with an
-assigned `ready` marker, checked before assistant startup. `implement.ts` owns that gate, the
-optional step scope, the per-repo landed-share scan and the sequential worker loop.
+`implement <stem> [scope] [-v] [--plain] [--resume <step>:<session-id>]` requires an active plan
+with an assigned `ready` marker, checked before assistant startup. `implement.ts` owns that gate,
+the optional step scope, the per-repo landed-share scan and the sequential worker loop.
 
 - It parses the plan's implementation steps and scans each hosting repo's log independently. It
   reuses the per-repo progress reader of [Plan targets](targets-and-files.md#plan-targets) without
@@ -281,8 +289,8 @@ optional step scope, the per-repo landed-share scan and the sequential worker lo
 
 - A failed worker or missing landed share with a known session prints the entry that owned the
   worker, with `--resume <step>:<session-id>` naming the step and its session. That entry is
-  `pnpm audit-round implement <stem> [scope]` or `pnpm audit-round run <stem>`, with `-v`
-  when it was typed.
+  `pnpm audit-round implement <stem> [scope]` or `pnpm audit-round run <stem>`, with `-v` and
+  `--plain` when they were typed.
 - A failure without a session prints no runner command, and the ordinary rerun remains.
 - An unanswered ruling prints the worker's assistant recovery command instead: the user answers in
   that session and reruns the runner.
@@ -427,8 +435,8 @@ files, when there are any: a `split print next`, the message that no file is due
 that a `split run next` used the due list up. The line names `split print next-retry`.
 
 Each form's first word is a subcommand of `split`. Commander refuses any other first word as an
-unknown command. `-v` follows the form name and `print` takes no option. Only `split design`
-takes `--models` and only `split pick` takes `--model`. `split -h` lists
+unknown command. `-v` and `--plain` follow the form name and `print` takes no option. Only
+`split design` takes `--models` and only `split pick` takes `--model`. `split -h` lists
 every form with the source path, saved files, result words and due rules. A form's own `-h` prints
 only its forms, says what a source is when the form takes one and points to `split -h` for the
 rest. The `split pick` help also names the design filename its numbers come from. The form lines
@@ -598,11 +606,11 @@ the file it took and keeps its numbers and `--model`.
    Starts no assistant, runs no dependency-cruiser graph pass and writes or commits nothing.
 
 Each form's first word is a subcommand of `file-audit`. Commander refuses any other first word as
-an unknown command. `-v` follows `run` and `build`, `keep` and `print` take no `-v`, and
-`--area <area>` applies only to `run next` and `print next` (it is refused with a named `<source>`
-or bare `print`). `file-audit` alone or `file-audit -h` prints all six forms with the due rules,
-records and caveats; `file-audit run -h`, `file-audit build -h`, `file-audit keep -h` and
-`file-audit print -h` print only their own forms and point to `file-audit -h`.
+an unknown command. `-v` and `--plain` follow `run` and `build`, `keep` and `print` take neither,
+and `--area <area>` applies only to `run next` and `print next` (it is refused with a named
+`<source>` or bare `print`). `file-audit` alone or `file-audit -h` prints all six forms with the
+due rules, records and caveats; `file-audit run -h`, `file-audit build -h`, `file-audit keep -h`
+and `file-audit print -h` print only their own forms and point to `file-audit -h`.
 
 `file-audit-due.ts` builds the due list from the architecture check's source inventory
 (`readSourceInventory`), area reader (`loadAreaModel`, `compileAreaModel` and
@@ -634,11 +642,11 @@ including type-only imports), with line counts from `split-source.ts`:
 `file-audit-output.ts` owns the `file-audit run` stage, calling `runFileAudit` in `file-audit.ts`,
 printing the direct-fix notice and closing summary and reusing `command.ts`'s `RoundOutput`, ruling
 wait and evidence commit.
-Every stopped file round prints `Rerun: pnpm audit-round file-audit run <source>` (keeping `-v` when
-typed). `seed-try-output.ts` owns the `file-audit build` and `file-audit keep` stages, calling
-`runSeedTry` (`seed-try.ts`), `runSeedTryChain` (`seed-try-chain.ts`) and `keepSeedTry`
-(`seed-try-keep.ts`). Every stopped seed try prints
-`Rerun: pnpm audit-round file-audit build <seed>`.
+Every stopped file round prints `Rerun: pnpm audit-round file-audit run <source>` (keeping `-v`
+and `--plain` when typed). `seed-try-output.ts` owns the `file-audit build` and `file-audit keep`
+stages, calling `runSeedTry` (`seed-try.ts`), `runSeedTryChain` (`seed-try-chain.ts`) and
+`keepSeedTry` (`seed-try-keep.ts`). Every stopped seed try prints
+`Rerun: pnpm audit-round file-audit build <seed>` (keeping `-v` and `--plain` when typed).
 
 ## plan
 

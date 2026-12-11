@@ -123,6 +123,15 @@ On macOS, `main.ts` starts `caffeinate -i -w <runner pid>` before any command to
 unattended run awake after the display sleeps on battery. The hold ends when the runner exits.
 A failed start warns once and the command continues. Linux takes no hold.
 
+**Viewer attachment.** Long-running commands (`run`, `round`, `round-commits`, `implement`,
+`close`, `split` except `split print`, `file-audit run` and `file-audit build`) probe
+`<cacheRoot>/viewer.sock` at startup and attach unless `--plain` is passed. While attached, the
+CLI streams one-way NDJSON run events over the socket on a best-effort basis, prints the viewer
+URL opening line and keeps only milestone lines in the terminal. If no viewer listens, `--plain`
+is passed or the socket fails mid-run, execution and durable writes continue unaffected; an absent
+viewer or `--plain` keeps full plain terminal output. Quick commands stay plain terminal and
+refuse `--plain`. See [Viewer attachment](references/output.md#viewer-attachment).
+
 **Stopping.** Interrupt, hang-up and termination signals abort the run as `Interrupted`.
 `assistant-process.ts` cancels the child on those signals because a child sharing the terminal's
 process group can exit successfully on them. The round stops its phase process, confirms it
@@ -154,6 +163,6 @@ tests a change runs. The whole suite takes about two minutes. The package uses N
 through `tsx`. Round tests use controlled assistant functions; boundary tests use child processes
 and the recordings under `src/__tests__/fixtures`. Ordinary tests make no live model calls.
 
-Tests that wait on a ruling socket skip with a stated reason where a socket cannot listen, such as
-inside a chat sandbox. A refused listen would fail them or leave one waiting for a child that never
-listens.
+Tests that listen on a ruling or viewer socket skip with a stated reason where a socket cannot
+listen, such as inside a chat sandbox. A refused listen would fail them or leave one waiting for a
+child that never listens.
