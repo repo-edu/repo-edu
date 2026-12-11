@@ -169,8 +169,12 @@ order and includes the audit's tier. Each rebuttal finding follows panel order.
    no-plan finding. When every joined finding was dropped and they give mixed plan answers, `chosen`
    must name a dropped no-plan finding.
 
-The runner writes `5-merge.<tag>.md` and retains the numbered `groups` and merged `findings` in the
-merge entry.
+The runner orders shared entries (two or more distinct auditors) before each supplied auditor's
+solo entries, numbers them sequentially `1..N`, writes `5-merge.<tag>.md` under
+`## Shared findings` and one `## Findings from auditor <i> (<tag>)` heading per supplied report
+(with `Source finding: <n>` for single-finding entries and `Joined findings:`, `Chosen source:`
+and `Grouping reason:` for multi-finding entries) and retains the numbered `groups` and merged
+`findings` in the merge entry.
 
 ### Ruler report
 

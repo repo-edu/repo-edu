@@ -253,10 +253,34 @@ test("fileAuditMergeSchema carries no questions field and validates grouping inv
   assert.equal(valid.merge.findings[0]?.complexity, "low")
   assert.equal(valid.merge.findings[1]?.seed?.name, "roster-state-owner")
   assert.match(valid.text, /^# File-audit merge report/m)
+  assert.doesNotMatch(valid.text, /## Merged findings/)
   assert.match(valid.text, /### 1\. A: Shared guard bug/)
   assert.match(valid.text, /Needs a plan: mixed/)
   assert.match(valid.text, /Grouping reason: Both findings name roster\.ts:42/)
   assert.match(valid.text, /#### Seed/)
+  const sharedSection =
+    valid.text
+      .split("## Shared findings\n\n")[1]
+      ?.split("\n\n## Findings from auditor 1 (abh)")[0] ?? ""
+  assert.match(sharedSection, /### 1\. A: Shared guard bug/)
+  assert.match(sharedSection, /Joined findings:/)
+  assert.match(sharedSection, /Chosen source:/)
+  assert.match(
+    sharedSection,
+    /Grouping reason: Both findings name roster\.ts:42/,
+  )
+  const auditor1Section =
+    valid.text
+      .split("## Findings from auditor 1 (abh)\n\n")[1]
+      ?.split("\n\n## Findings from auditor 2 (gbh)")[0] ?? ""
+  assert.match(auditor1Section, /### 2\. A: Split roster state/)
+  assert.match(auditor1Section, /Source finding: 2/)
+  assert.doesNotMatch(auditor1Section, /Joined findings:/)
+  assert.doesNotMatch(auditor1Section, /Chosen source:/)
+  assert.match(
+    valid.text,
+    /## Findings from auditor 2 \(gbh\)\n\nNo findings from auditor 2 \(gbh\) alone\./,
+  )
 
   // Rejects choosing the plan-needing finding on mixed plan answers.
   assert.throws(
@@ -3740,4 +3764,162 @@ test("merged multi-auditor ruling wait carries the deduplicated union of non-emp
     slot2.settings.vetters.map((vetter) => vetter.assistant),
     ["claude", "codex"],
   )
+})
+
+test("fileAuditMergeReport orders shared findings before per-auditor sections, numbers sequentially and formats solo entries", () => {
+  const reports = [
+    {
+      auditor: 2,
+      tag: "otx",
+      findings: [
+        makeNoPlanFinding(1, "Solo auditor 2 fault", "A"),
+        makeNoPlanFinding(2, "Shared fault from 2", "B"),
+      ],
+    },
+    {
+      auditor: 1,
+      tag: "gbx",
+      findings: [
+        makeNoPlanFinding(1, "Shared fault from 1", "B"),
+        makeNoPlanFinding(2, "Solo auditor 1 fault", "A"),
+      ],
+    },
+  ]
+
+  const reordered = fileAuditMergeReport(source, reports, {
+    entries: [
+      {
+        sources: [{ auditor: 2, finding: 1 }],
+        chosen: { auditor: 2, finding: 1 },
+        tier: "A",
+        reason: null,
+      },
+      {
+        sources: [{ auditor: 1, finding: 2 }],
+        chosen: { auditor: 1, finding: 2 },
+        tier: "A",
+        reason: null,
+      },
+      {
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 2 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        tier: "B",
+        reason: "Both name roster.ts:10; read roster.ts:8-15.",
+      },
+    ],
+  })
+
+  assert.deepEqual(
+    reordered.merge.groups.map((group) => ({
+      number: group.number,
+      sources: group.sources,
+    })),
+    [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 2 },
+        ],
+      },
+      { number: 2, sources: [{ auditor: 1, finding: 2 }] },
+      { number: 3, sources: [{ auditor: 2, finding: 1 }] },
+    ],
+  )
+  assert.deepEqual(
+    reordered.merge.findings.map((finding) => ({
+      number: finding.number,
+      title: finding.title,
+    })),
+    [
+      { number: 1, title: "Shared fault from 1" },
+      { number: 2, title: "Solo auditor 1 fault" },
+      { number: 3, title: "Solo auditor 2 fault" },
+    ],
+  )
+
+  const sharedIndex = reordered.text.indexOf("## Shared findings")
+  const auditor1Index = reordered.text.indexOf(
+    "## Findings from auditor 1 (gbx)",
+  )
+  const auditor2Index = reordered.text.indexOf(
+    "## Findings from auditor 2 (otx)",
+  )
+  assert.ok(sharedIndex !== -1 && sharedIndex < auditor1Index)
+  assert.ok(auditor1Index < auditor2Index)
+
+  const sharedBody = reordered.text.slice(sharedIndex, auditor1Index)
+  const auditor1Body = reordered.text.slice(auditor1Index, auditor2Index)
+  const auditor2Body = reordered.text.slice(auditor2Index)
+  assert.match(sharedBody, /### 1\. B: Shared fault from 1/)
+  assert.match(sharedBody, /Joined findings:/)
+  assert.match(sharedBody, /Chosen source: auditor 1 \(gbx\) finding 1/)
+  assert.match(sharedBody, /Grouping reason: Both name roster\.ts:10/)
+  assert.match(auditor1Body, /### 2\. A: Solo auditor 1 fault/)
+  assert.match(auditor1Body, /Source finding: 2/)
+  assert.doesNotMatch(auditor1Body, /Joined findings:|Chosen source:/)
+  assert.match(auditor2Body, /### 3\. A: Solo auditor 2 fault/)
+  assert.match(auditor2Body, /Source finding: 1/)
+  assert.doesNotMatch(auditor2Body, /Joined findings:|Chosen source:/)
+
+  const noSharedSameAuditorReports = [
+    {
+      auditor: 1,
+      tag: "gbx",
+      findings: [
+        makeNoPlanFinding(1, "First form of solo fault", "B"),
+        makeNoPlanFinding(2, "Second form of solo fault", "B"),
+      ],
+    },
+    {
+      auditor: 2,
+      tag: "otx",
+      findings: [makeNoPlanFinding(1, "Auditor 2 solo fault", "A")],
+    },
+  ]
+
+  const noShared = fileAuditMergeReport(source, noSharedSameAuditorReports, {
+    entries: [
+      {
+        sources: [{ auditor: 2, finding: 1 }],
+        chosen: { auditor: 2, finding: 1 },
+        tier: "A",
+        reason: null,
+      },
+      {
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 1, finding: 2 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        tier: "B",
+        reason: "Both name roster.ts:20; read roster.ts:18-24.",
+      },
+    ],
+  })
+
+  assert.match(
+    noShared.text,
+    /## Shared findings\n\nNo shared findings\.\n\n## Findings from auditor 1 \(gbx\)/,
+  )
+  const sameAuditorBody =
+    noShared.text
+      .split("## Findings from auditor 1 (gbx)\n\n")[1]
+      ?.split("\n\n## Findings from auditor 2 (otx)")[0] ?? ""
+  assert.match(sameAuditorBody, /### 1\. B: First form of solo fault/)
+  assert.match(
+    sameAuditorBody,
+    /Joined findings: auditor 1 \(gbx\) finding 1 \(needs plan: no\), auditor 1 \(gbx\) finding 2 \(needs plan: no\)/,
+  )
+  assert.match(sameAuditorBody, /Chosen source: auditor 1 \(gbx\) finding 1/)
+  assert.match(sameAuditorBody, /Grouping reason: Both name roster\.ts:20/)
+  assert.doesNotMatch(sameAuditorBody, /Source finding:/)
+  const otherAuditorBody =
+    noShared.text.split("## Findings from auditor 2 (otx)\n\n")[1] ?? ""
+  assert.match(otherAuditorBody, /### 2\. A: Auditor 2 solo fault/)
+  assert.match(otherAuditorBody, /Source finding: 1/)
+  assert.doesNotMatch(otherAuditorBody, /Joined findings:|Chosen source:/)
 })

@@ -102,6 +102,98 @@ function findingTokens(finding: RoundFinding): readonly string[] {
   ]
 }
 
+type SourceFindingRecord = {
+  readonly auditor: number
+  readonly tag: string
+  readonly finding: RoundFinding
+}
+
+type ValidatedMergeEntry = {
+  readonly entry: FileAuditMergeAnswer["entries"][number]
+  readonly joined: readonly SourceFindingRecord[]
+  readonly chosen: SourceFindingRecord
+  readonly trimmedReason: string | null
+  readonly anyNeedsPlan: boolean
+  readonly anyNoPlan: boolean
+  readonly soloAuditor: number | null
+}
+
+function buildMergedFinding(
+  number: number,
+  tier: RoundFinding["tier"],
+  base: RoundFinding,
+): RoundFinding {
+  return {
+    number,
+    title: base.title,
+    tier,
+    reach: base.reach,
+    ...(base.rarity === undefined ? {} : { rarity: base.rarity }),
+    ...(base.harm === undefined ? {} : { harm: base.harm }),
+    ...(base.complexity === undefined ? {} : { complexity: base.complexity }),
+    ...(base.seed === undefined
+      ? {}
+      : {
+          seed: {
+            name: base.seed.name,
+            scope: base.seed.scope,
+            files: [...base.seed.files],
+          },
+        }),
+    growthPattern: base.growthPattern,
+    location: base.location,
+    reviews: [],
+    outcome: null,
+    finalTier: null,
+    finalReach: null,
+    ...(base.rarity === undefined ? {} : { finalRarity: null }),
+  }
+}
+
+function renderMergedEntry(
+  number: number,
+  mergedFinding: RoundFinding,
+  item: ValidatedMergeEntry,
+): string {
+  const planSummary =
+    item.anyNeedsPlan && item.anyNoPlan
+      ? "mixed (auditors disagreed; chosen correction needs no plan)"
+      : item.anyNeedsPlan
+        ? "yes"
+        : "no"
+  const attributionLines =
+    item.joined.length >= 2
+      ? [
+          `Joined findings: ${item.joined
+            .map(
+              ({ auditor, tag, finding }) =>
+                `auditor ${auditor} (${tag}) finding ${finding.number} (needs plan: ${finding.seed !== undefined ? "yes" : "no"})`,
+            )
+            .join(", ")}`,
+          `Chosen source: auditor ${item.chosen.auditor} (${item.chosen.tag}) finding ${item.chosen.finding.number}`,
+          item.trimmedReason === null
+            ? ""
+            : `Grouping reason: ${item.trimmedReason}`,
+        ]
+      : [`Source finding: ${item.chosen.finding.number}`]
+  const seedBlock =
+    mergedFinding.seed === undefined
+      ? ""
+      : [
+          "#### Seed",
+          `- Name: \`${mergedFinding.seed.name}\`\n- Scope: ${mergedFinding.seed.scope}\n- Files: ${mergedFinding.seed.files.map((file) => `\`${file}\``).join(", ")}`,
+        ].join("\n\n")
+  return [
+    `### ${number}. ${mergedFinding.tier}: ${mergedFinding.title}`,
+    findingTokens(mergedFinding).join(" "),
+    `Needs a plan: ${planSummary}`,
+    ...attributionLines,
+    seedBlock,
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+}
+
 /**
  * Validate a merge phase result against the supplied reviewed reports, build
  * its numbered merged groups and findings list, and render `5-merge.<tag>.md`.
@@ -111,15 +203,18 @@ export function fileAuditMergeReport(
   reports: readonly MergeReportInput[],
   answer: FileAuditMergeAnswer,
 ): { readonly text: string; readonly merge: MergeReading } {
-  const bySource = new Map<
-    string,
-    {
-      readonly auditor: number
-      readonly tag: string
-      readonly finding: RoundFinding
-    }
+  const bySource = new Map<string, SourceFindingRecord>()
+  const reportsByAuditor = new Map<
+    number,
+    { readonly auditor: number; readonly tag: string }
   >()
   for (const report of reports) {
+    if (!reportsByAuditor.has(report.auditor)) {
+      reportsByAuditor.set(report.auditor, {
+        auditor: report.auditor,
+        tag: report.tag,
+      })
+    }
     for (const finding of report.findings) {
       if (finding.number === null) continue
       const key = sourceKey({
@@ -138,23 +233,17 @@ export function fileAuditMergeReport(
     }
   }
   const seen = new Set<string>()
-  const groups: MergedGroup[] = []
-  const findings: RoundFinding[] = []
-  const sections: string[] = []
+  const validated: ValidatedMergeEntry[] = []
 
   answer.entries.forEach((entry, index) => {
-    const number = index + 1
-    const joined: {
-      readonly auditor: number
-      readonly tag: string
-      readonly finding: RoundFinding
-    }[] = []
+    const inputNumber = index + 1
+    const joined: SourceFindingRecord[] = []
     for (const member of entry.sources) {
       const key = sourceKey(member)
       const record = bySource.get(key)
       if (record === undefined)
         throw new Error(
-          `Merged entry ${number} names unknown source auditor ${member.auditor} finding ${member.finding}`,
+          `Merged entry ${inputNumber} names unknown source auditor ${member.auditor} finding ${member.finding}`,
         )
       if (seen.has(key))
         throw new Error(
@@ -166,22 +255,22 @@ export function fileAuditMergeReport(
     const chosenKey = sourceKey(entry.chosen)
     if (!entry.sources.some((member) => sourceKey(member) === chosenKey))
       throw new Error(
-        `Merged entry ${number} chosen source auditor ${entry.chosen.auditor} finding ${entry.chosen.finding} is not in its joined sources`,
+        `Merged entry ${inputNumber} chosen source auditor ${entry.chosen.auditor} finding ${entry.chosen.finding} is not in its joined sources`,
       )
     const chosen = bySource.get(chosenKey)
     if (chosen === undefined)
       throw new Error(
-        `Merged entry ${number} names unknown chosen source auditor ${entry.chosen.auditor} finding ${entry.chosen.finding}`,
+        `Merged entry ${inputNumber} names unknown chosen source auditor ${entry.chosen.auditor} finding ${entry.chosen.finding}`,
       )
     const trimmedReason = entry.reason?.trim() ?? null
     if (entry.sources.length >= 2) {
       if (trimmedReason === null || trimmedReason.length === 0)
         throw new Error(
-          `Merged entry ${number} joins ${entry.sources.length} findings and requires a grouping reason`,
+          `Merged entry ${inputNumber} joins ${entry.sources.length} findings and requires a grouping reason`,
         )
     } else if (entry.reason !== null) {
       throw new Error(
-        `Merged entry ${number} has one finding and must carry a null grouping reason`,
+        `Merged entry ${inputNumber} has one finding and must carry a null grouping reason`,
       )
     }
     const surviving = joined.filter(
@@ -189,7 +278,7 @@ export function fileAuditMergeReport(
     )
     if (surviving.length > 0 && reviewDisposition(chosen.finding) === "dropped")
       throw new Error(
-        `Merged entry ${number} chose dropped source auditor ${entry.chosen.auditor} finding ${entry.chosen.finding} while another joined finding survived`,
+        `Merged entry ${inputNumber} chose dropped source auditor ${entry.chosen.auditor} finding ${entry.chosen.finding} while another joined finding survived`,
       )
     const active = surviving.length > 0 ? surviving : joined
     const anyNeedsPlan = active.some(
@@ -198,79 +287,20 @@ export function fileAuditMergeReport(
     const anyNoPlan = active.some(({ finding }) => finding.seed === undefined)
     if (anyNeedsPlan && anyNoPlan && chosen.finding.seed !== undefined)
       throw new Error(
-        `Merged entry ${number} joins ${surviving.length > 0 ? "surviving " : ""}findings with different plan answers and must choose a finding that needs no plan`,
+        `Merged entry ${inputNumber} joins ${surviving.length > 0 ? "surviving " : ""}findings with different plan answers and must choose a finding that needs no plan`,
       )
 
-    groups.push({
-      number,
-      sources: entry.sources.map(({ auditor, finding }) => ({
-        auditor,
-        finding,
-      })),
-      chosen: { auditor: entry.chosen.auditor, finding: entry.chosen.finding },
-      ...(trimmedReason === null ? {} : { reason: trimmedReason }),
+    const distinctAuditors = new Set(joined.map(({ auditor }) => auditor))
+    const soloAuditor = distinctAuditors.size === 1 ? joined[0].auditor : null
+    validated.push({
+      entry,
+      joined,
+      chosen,
+      trimmedReason,
+      anyNeedsPlan,
+      anyNoPlan,
+      soloAuditor,
     })
-
-    const base = chosen.finding
-    const mergedFinding: RoundFinding = {
-      number,
-      title: base.title,
-      tier: entry.tier,
-      reach: base.reach,
-      ...(base.rarity === undefined ? {} : { rarity: base.rarity }),
-      ...(base.harm === undefined ? {} : { harm: base.harm }),
-      ...(base.complexity === undefined ? {} : { complexity: base.complexity }),
-      ...(base.seed === undefined
-        ? {}
-        : {
-            seed: {
-              name: base.seed.name,
-              scope: base.seed.scope,
-              files: [...base.seed.files],
-            },
-          }),
-      growthPattern: base.growthPattern,
-      location: base.location,
-      reviews: [],
-      outcome: null,
-      finalTier: null,
-      finalReach: null,
-      ...(base.rarity === undefined ? {} : { finalRarity: null }),
-    }
-    findings.push(mergedFinding)
-
-    const planSummary =
-      anyNeedsPlan && anyNoPlan
-        ? "mixed (auditors disagreed; chosen correction needs no plan)"
-        : anyNeedsPlan
-          ? "yes"
-          : "no"
-    const joinedList = joined
-      .map(
-        ({ auditor, tag, finding }) =>
-          `auditor ${auditor} (${tag}) finding ${finding.number} (needs plan: ${finding.seed !== undefined ? "yes" : "no"})`,
-      )
-      .join(", ")
-    const seedBlock =
-      mergedFinding.seed === undefined
-        ? ""
-        : [
-            "#### Seed",
-            `- Name: \`${mergedFinding.seed.name}\`\n- Scope: ${mergedFinding.seed.scope}\n- Files: ${mergedFinding.seed.files.map((file) => `\`${file}\``).join(", ")}`,
-          ].join("\n\n")
-    sections.push(
-      [
-        `### ${number}. ${mergedFinding.tier}: ${mergedFinding.title}`,
-        findingTokens(mergedFinding).join(" "),
-        `Needs a plan: ${planSummary}`,
-        `Joined findings: ${joinedList}`,
-        `Chosen source: auditor ${chosen.auditor} (${chosen.tag}) finding ${chosen.finding.number}`,
-        trimmedReason === null ? "" : `Grouping reason: ${trimmedReason}`,
-        seedBlock,
-      ]
-        .filter(Boolean)
-        .join("\n\n"),
-    )
   })
 
   if (seen.size !== bySource.size) {
@@ -283,11 +313,63 @@ export function fileAuditMergeReport(
     throw new Error(`Merge dropped report finding(s): ${missing.join(", ")}`)
   }
 
+  const orderedReports = [...reportsByAuditor.values()].toSorted(
+    (left, right) => left.auditor - right.auditor,
+  )
+  const sharedValidated = validated.filter((item) => item.soloAuditor === null)
+
+  const groups: MergedGroup[] = []
+  const findings: RoundFinding[] = []
+  const renderedSections: string[] = []
+  let nextNumber = 1
+
+  const emitSection = (
+    heading: string,
+    emptyText: string,
+    items: readonly ValidatedMergeEntry[],
+  ) => {
+    renderedSections.push(heading)
+    if (items.length === 0) {
+      renderedSections.push(emptyText)
+      return
+    }
+    for (const item of items) {
+      const number = nextNumber++
+      groups.push({
+        number,
+        sources: item.entry.sources.map(({ auditor, finding }) => ({
+          auditor,
+          finding,
+        })),
+        chosen: {
+          auditor: item.entry.chosen.auditor,
+          finding: item.entry.chosen.finding,
+        },
+        ...(item.trimmedReason === null ? {} : { reason: item.trimmedReason }),
+      })
+      const mergedFinding = buildMergedFinding(
+        number,
+        item.entry.tier,
+        item.chosen.finding,
+      )
+      findings.push(mergedFinding)
+      renderedSections.push(renderMergedEntry(number, mergedFinding, item))
+    }
+  }
+
+  emitSection("## Shared findings", "No shared findings.", sharedValidated)
+  for (const report of orderedReports) {
+    emitSection(
+      `## Findings from auditor ${report.auditor} (${report.tag})`,
+      `No findings from auditor ${report.auditor} (${report.tag}) alone.`,
+      validated.filter((item) => item.soloAuditor === report.auditor),
+    )
+  }
+
   const text = [
     "# File-audit merge report",
     `Source: ${source}`,
-    "## Merged findings",
-    ...sections,
+    ...renderedSections,
   ].join("\n\n")
 
   return { text, merge: { groups, findings } }
