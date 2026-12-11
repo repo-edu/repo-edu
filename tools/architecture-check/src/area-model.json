@@ -369,6 +369,12 @@
       "members": [{ "type": "pattern", "path": "^tools/audit-round/src/" }]
     },
     {
+      "id": "tool-audit-round-ui",
+      "name": "Audit round web viewer",
+      "kind": "partition",
+      "members": [{ "type": "pattern", "path": "^tools/audit-round-ui/src/" }]
+    },
+    {
       "id": "tool-dev-fixture",
       "name": "Dev fixture tool",
       "kind": "partition",

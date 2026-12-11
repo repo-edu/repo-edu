@@ -69,8 +69,16 @@ export function createPnpmTestArguments(
   testScriptOf = readTestScript,
 ) {
   if (argv.length === 0) {
-    // The audit runner targets macOS and Linux.
-    const filter = platform === "win32" ? ["--filter", "!@repo-edu/audit-round"] : []
+    // The audit runner and its web viewer target macOS and Linux.
+    const filter =
+      platform === "win32"
+        ? [
+            "--filter",
+            "!@repo-edu/audit-round",
+            "--filter",
+            "!@repo-edu/audit-round-ui",
+          ]
+        : []
     return ["-r", "--stream", "--if-present", ...filter, "run", "test"]
   }
 

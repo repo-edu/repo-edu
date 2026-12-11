@@ -6,10 +6,10 @@ description: Choose the planning, audit or maintenance command that fits the wor
 Use this guide to choose the planning, audit or maintenance command for the work in front of you.
 
 Runner commands beginning with `pnpm audit-round` work from either the Repo Edu or plan checkout.
-Long-running commands (`run`, `round`, `round-commits`, `implement`, `close`, `split` except
-`split print`, `file-audit run` and `file-audit build`) attach automatically to the local viewer
-when it is running, keeping terminal output to short milestones; pass `--plain` to keep full
-terminal output instead.
+Start the standing local web viewer with [`pnpm audit-round:ui`](/repo-edu/tooling/viewer/) so
+long-running commands (`run`, `round`, `round-commits`, `implement`, `close`, `split` except
+`split print`, `file-audit run` and `file-audit build`) attach automatically and keep terminal
+output to short milestones; pass `--plain` to keep full terminal output instead.
 For shared chat tools, type `/<name>` in Claude or Antigravity and `$<name>` in Codex.
 The `/refactor` command is specific to Claude.
 
@@ -69,6 +69,7 @@ The [glossary](/repo-edu/tooling/glossary/) defines every word of the rounds and
 
 | Your situation | What to run | What you see and decide |
 | --- | --- | --- |
+| I want to watch concurrent runs in one browser tab | [`pnpm audit-round:ui`](/repo-edu/tooling/viewer/) | One standing local viewer at `http://127.0.0.1:4317` that receives live streams from attached terminal runs |
 | The runner is waiting for a ruling | [`/ruling [stem]`](/repo-edu/tooling/answer-ruling/) in Claude or Antigravity, or `$ruling [stem]` in Codex | The chat explains what is open and sends your confirmed answer. The fix starts or the same session resumes |
 | A phase failed or I left without replying | [Follow the recovery](/repo-edu/tooling/recover-run/) printed by the runner | The rerun uses saved round results and their reports. A worker or close resumes its session. |
 

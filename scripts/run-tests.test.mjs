@@ -19,13 +19,15 @@ test("runs every workspace test on macOS and Linux", () => {
   }
 })
 
-test("the Windows workspace run excludes only the audit runner", () => {
+test("the Windows workspace run excludes the audit runner and its viewer", () => {
   assert.deepEqual(createPnpmTestArguments([], "win32"), [
     "-r",
     "--stream",
     "--if-present",
     "--filter",
     "!@repo-edu/audit-round",
+    "--filter",
+    "!@repo-edu/audit-round-ui",
     "run",
     "test",
   ])

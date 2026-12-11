@@ -1,0 +1,63 @@
+---
+title: pnpm audit-round:ui
+description: Run the standing local web viewer that watches concurrent audit-round runs in one browser tab
+---
+
+`pnpm audit-round:ui` runs one local web server at `http://127.0.0.1:4317` so you can watch
+concurrent `audit-round` runs from separate terminal tabs in one pinned browser tab or Dock app.
+
+| Fact | Detail |
+| --- | --- |
+| Runs in | A terminal at the Repo Edu or plan checkout root (macOS and Linux) |
+| Owners | `tools/audit-round-ui/CLAUDE.md`, `tools/audit-round-ui/src/server/` and `tools/audit-round/references/output.md` |
+
+## Usage
+
+```text
+pnpm audit-round:ui              start the standing local viewer at http://127.0.0.1:4317
+pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
+```
+
+## Behaviour
+
+1. **Single standing instance.** On startup, the command probes `<cacheRoot>/viewer.sock`. If a
+   viewer is already listening, it prints `http://127.0.0.1:4317` and exits `0` without rebuilding.
+   Otherwise it builds the React client into gitignored `tools/audit-round-ui/dist/client` via
+   Vite, binds `http://127.0.0.1:4317` and listens on `<cacheRoot>/viewer.sock` until stopped with
+   Ctrl-C.
+2. **Automatic CLI attachment.** Long-running commands (`run`, `round`, `round-commits`,
+   `implement`, `close`, `split` except `split print`, `file-audit run` and `file-audit build`)
+   probe `<cacheRoot>/viewer.sock` at startup and attach automatically unless `--plain` is passed.
+   Each attached terminal prints `Viewer: http://127.0.0.1:4317/runs/<runId>` and keeps terminal
+   output to milestone lines, warnings, ruling notices, direct-fix notices and closing summaries.
+   Quick commands stay plain terminal and never attach.
+3. **Watch only and fault isolation.** The viewer serves read-only `GET` routes and never stops or
+   changes a run. Stop a run with Ctrl-C in its own terminal tab. Closing or refreshing the browser
+   tab, or stopping the viewer server, never stops or fails a CLI run: the CLI detaches cleanly and
+   keeps writing all durable `.log`, `.md`, round-data and Git files. If a CLI process is killed
+   (`SIGKILL`) before sending `run-finished`, socket EOF marks that run `disconnected` in the
+   viewer.
+4. **Per-run logs and reload recovery.** The viewer appends each watched run's validated events to
+   one NDJSON log under `<cacheRoot>/viewer-runs/` and holds no pane state in server memory.
+   Opening or reloading a run replays its log through `GET /api/runs/<runId>/events` and then
+   follows live events. The server keeps the 20 newest finished-run logs, never deletes the log of
+   a live run and reads no `plan-evidence` file. Runs executed with `--plain` or while the viewer
+   was stopped stay in `plan-evidence` and do not appear in the viewer's list.
+
+## HTTP routes
+
+| Route | Purpose |
+| --- | --- |
+| `GET /` and `GET /runs/<runId>` | Serve the viewer web app and per-run deep links |
+| `GET /api/runs` | Return the current active and logged finished run summaries as JSON |
+| `GET /api/events` | Server-Sent Events stream updating the run switcher list |
+| `GET /api/runs/<runId>/events` | Server-Sent Events stream replaying one run's log and then forwarding live events |
+
+All non-`GET` requests receive `405 Method Not Allowed`.
+
+## Refuses when
+
+- Run on Windows (the viewer is a macOS and Linux developer tool).
+- Another program holds `127.0.0.1:4317` (exits with status `1` before creating `viewer.sock`, so
+  CLI runs keep plain terminal output).
+- Unexpected command-line arguments are passed (exits with status `2`).

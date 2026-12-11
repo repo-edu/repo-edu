@@ -143,6 +143,10 @@ export default defineConfig({
                   label: "Runner commands",
                   items: [
                     {
+                      label: "pnpm audit-round:ui",
+                      slug: "tooling/viewer",
+                    },
+                    {
                       label: "pnpm audit-round run <stem>",
                       slug: "tooling/full-plan-run",
                     },
