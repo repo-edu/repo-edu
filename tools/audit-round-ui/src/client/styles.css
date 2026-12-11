@@ -1,1 +1,252 @@
 @import "tailwindcss";
+
+@source ".";
+@source "../../../../packages/ui/src";
+
+:root {
+  color-scheme: light;
+  --radius: 0.375rem;
+  --background: #f6f7f9;
+  --foreground: #14181f;
+  --card: #ffffff;
+  --card-foreground: #14181f;
+  --popover: #ffffff;
+  --popover-foreground: #14181f;
+  --primary: #1d4ed8;
+  --primary-foreground: #ffffff;
+  --secondary: #eef1f5;
+  --secondary-foreground: #14181f;
+  --muted: #eceff4;
+  --muted-foreground: #525d6d;
+  --accent: #e2e8f0;
+  --accent-foreground: #0f172a;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --warning: #b45309;
+  --warning-foreground: #ffffff;
+  --warning-muted: #fef3c7;
+  --success: #15803d;
+  --success-foreground: #ffffff;
+  --border: #d5dce6;
+  --input: #ffffff;
+  --ring: #2563eb;
+  --selection: #dbeafe;
+  --code-bg: #f1f5f9;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --background: #0d1117;
+    --foreground: #e6edf3;
+    --card: #161b22;
+    --card-foreground: #e6edf3;
+    --popover: #161b22;
+    --popover-foreground: #e6edf3;
+    --primary: #58a6ff;
+    --primary-foreground: #0d1117;
+    --secondary: #21262d;
+    --secondary-foreground: #e6edf3;
+    --muted: #1c2128;
+    --muted-foreground: #8b949e;
+    --accent: #262c36;
+    --accent-foreground: #f0f6fc;
+    --destructive: #f85149;
+    --destructive-foreground: #ffffff;
+    --warning: #f59e0b;
+    --warning-foreground: #0d1117;
+    --warning-muted: #3b2606;
+    --success: #3fb950;
+    --success-foreground: #0d1117;
+    --border: #30363d;
+    --input: #0d1117;
+    --ring: #58a6ff;
+    --selection: rgba(56, 139, 253, 0.25);
+    --code-bg: #1c2128;
+  }
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-muted: var(--warning-muted);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-selection: var(--selection);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", "Courier New", monospace;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+      Helvetica, Arial, sans-serif;
+  }
+}
+
+/* Scoped Markdown typography for live prose, rulings and reports */
+.viewer-markdown {
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.viewer-markdown > :first-child {
+  margin-top: 0;
+}
+
+.viewer-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.viewer-markdown h1 {
+  font-size: 1.125rem;
+  font-weight: 700;
+  margin: 0.85rem 0 0.45rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.viewer-markdown h2 {
+  font-size: 0.975rem;
+  font-weight: 600;
+  margin: 0.8rem 0 0.4rem;
+}
+
+.viewer-markdown h3 {
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin: 0.65rem 0 0.3rem;
+}
+
+.viewer-markdown h4 {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  margin: 0.5rem 0 0.25rem;
+}
+
+.viewer-markdown p {
+  margin: 0.45rem 0;
+}
+
+.viewer-markdown ul {
+  list-style-type: disc;
+  padding-left: 1.35rem;
+  margin: 0.45rem 0;
+}
+
+.viewer-markdown ol {
+  list-style-type: decimal;
+  padding-left: 1.45rem;
+  margin: 0.45rem 0;
+}
+
+.viewer-markdown li {
+  margin: 0.2rem 0;
+}
+
+.viewer-markdown li > ul,
+.viewer-markdown li > ol {
+  margin: 0.15rem 0;
+}
+
+.viewer-markdown blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 0.75rem;
+  margin: 0.5rem 0;
+  color: var(--muted-foreground);
+}
+
+.viewer-markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  background-color: var(--code-bg);
+  padding: 0.1rem 0.3rem;
+  border-radius: 0.25rem;
+}
+
+.viewer-markdown pre {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  background-color: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  padding: 0.6rem 0.75rem;
+  margin: 0.5rem 0;
+  overflow-x: auto;
+}
+
+.viewer-markdown pre code {
+  background-color: transparent;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+}
+
+.viewer-markdown table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.75rem;
+}
+
+.viewer-markdown th,
+.viewer-markdown td {
+  border: 1px solid var(--border);
+  padding: 0.35rem 0.55rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.viewer-markdown th {
+  background-color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.viewer-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 0.75rem 0;
+}
+
+.viewer-markdown a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

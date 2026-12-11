@@ -1,0 +1,420 @@
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  cn,
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@repo-edu/ui"
+import {
+  AlertCircle,
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  Info,
+} from "@repo-edu/ui/components/icons"
+import { Fragment, useEffect, useReducer, useState } from "react"
+import {
+  SSE_EVENT_REPLAY_COMPLETE,
+  SSE_EVENT_RUN_END,
+  SSE_EVENT_VIEWER_EVENT,
+  type ViewerRunEntry,
+  viewerEventSchema,
+  viewerReplayCompleteSchema,
+  viewerRunEndSchema,
+  viewerRunEventsApiPath,
+} from "../api-protocol.js"
+import { formatDurationMs } from "./format.js"
+import { LaneColumn } from "./LaneColumn.js"
+import { MarkdownContent } from "./MarkdownContent.js"
+import { RulingBanner } from "./RulingBanner.js"
+import {
+  computeSlotElapsedMs,
+  createInitialRunState,
+  hasRunningSlots,
+  isWaitingRulingOnSlot,
+  runViewReducer,
+} from "./run-reducer.js"
+import { SlotPane } from "./SlotPane.js"
+import { StatusBadge } from "./StatusBadge.js"
+
+function isProminentNotice(text: string, level: string): boolean {
+  return (
+    level === "warning" ||
+    text.includes("Direct fix landed:") ||
+    text.startsWith("Seed try of ") ||
+    text.startsWith("Report: ")
+  )
+}
+
+type RunViewProps = {
+  readonly runId: string
+  readonly initialSummary: ViewerRunEntry | null
+  readonly now?: number
+}
+
+export function RunView({
+  runId,
+  initialSummary,
+  now: externalNow,
+}: RunViewProps) {
+  const [state, dispatch] = useReducer(
+    runViewReducer,
+    { runId, summary: initialSummary },
+    ({ runId: id, summary }) => createInitialRunState(id, summary),
+  )
+  const [localNow, setLocalNow] = useState(() => Date.now())
+  const [showAllRunNotices, setShowAllRunNotices] = useState(false)
+
+  useEffect(() => {
+    const source = new EventSource(viewerRunEventsApiPath(runId))
+    let closedByEnd = false
+
+    const onViewerEvent = (message: MessageEvent<string>) => {
+      try {
+        const parsed = viewerEventSchema.safeParse(JSON.parse(message.data))
+        if (!parsed.success) return
+        const parsedId =
+          typeof message.lastEventId === "string" &&
+          /^\d+$/.test(message.lastEventId)
+            ? Number.parseInt(message.lastEventId, 10)
+            : undefined
+        dispatch({
+          type: "viewer-event",
+          event: parsed.data,
+          eventIndex: parsedId,
+        })
+      } catch {
+        // Ignore malformed payloads on the stream.
+      }
+    }
+
+    const onReplayComplete = (message: MessageEvent<string>) => {
+      try {
+        const parsed = viewerReplayCompleteSchema.safeParse(
+          JSON.parse(message.data),
+        )
+        if (parsed.success) {
+          dispatch({ type: "replay-complete", run: parsed.data.run })
+        }
+      } catch {
+        // Ignore malformed payloads on the stream.
+      }
+    }
+
+    const onRunEnd = (message: MessageEvent<string>) => {
+      try {
+        const parsed = viewerRunEndSchema.safeParse(JSON.parse(message.data))
+        if (parsed.success) {
+          closedByEnd = true
+          dispatch({ type: "run-end", run: parsed.data.run })
+          source.close()
+        }
+      } catch {
+        // Ignore malformed payloads on the stream.
+      }
+    }
+
+    const onError = () => {
+      if (closedByEnd) return
+      if (source.readyState === EventSource.CLOSED) {
+        dispatch({
+          type: "stream-error",
+          message: "Run stream closed or run not found.",
+        })
+      }
+    }
+
+    source.addEventListener(
+      SSE_EVENT_VIEWER_EVENT,
+      onViewerEvent as EventListener,
+    )
+    source.addEventListener(
+      SSE_EVENT_REPLAY_COMPLETE,
+      onReplayComplete as EventListener,
+    )
+    source.addEventListener(SSE_EVENT_RUN_END, onRunEnd as EventListener)
+    source.addEventListener("error", onError)
+
+    return () => {
+      source.close()
+    }
+  }, [runId])
+
+  const shouldTick = externalNow === undefined && hasRunningSlots(state)
+  useEffect(() => {
+    if (!shouldTick) return
+    const timer = setInterval(() => {
+      setLocalNow(Date.now())
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [shouldTick])
+
+  const isMaximized = state.maximizedSlotId !== null
+  useEffect(() => {
+    if (!isMaximized) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        dispatch({ type: "clear-maximize" })
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [isMaximized])
+
+  const now = externalNow ?? localNow
+  const lanes = state.laneOrder
+    .map((id) => state.lanesById[id])
+    .filter((lane) => lane !== undefined)
+  const hasConverging = state.converging.roundIds.length > 0
+  const maximizedSlot =
+    state.maximizedSlotId !== null
+      ? state.slotsById[state.maximizedSlotId]
+      : undefined
+
+  const laneLabels: Record<string, string> = {}
+  for (const lane of lanes) {
+    laneLabels[lane.laneId] = lane.label
+  }
+
+  const globalElapsedMs =
+    state.startedAt === null
+      ? null
+      : state.status === "running" || state.status === "awaiting-ruling"
+        ? Math.max(0, now - state.startedAt)
+        : Math.max(0, (state.endedAt ?? state.startedAt) - state.startedAt)
+
+  const prominentNotices = state.runNotices.filter((notice) =>
+    isProminentNotice(notice.text, notice.level),
+  )
+  const routineNoticeCount = state.runNotices.length - prominentNotices.length
+
+  const renderLanes = () => {
+    if (lanes.length === 1) {
+      return (
+        <LaneColumn
+          state={state}
+          lane={lanes[0]}
+          now={now}
+          isMultiColumn={false}
+          dispatch={dispatch}
+        />
+      )
+    }
+    return (
+      <ResizablePanelGroup
+        key={`lanes:${lanes.map((lane) => lane.laneId).join("|")}`}
+        orientation="horizontal"
+        className="min-h-0 flex-1"
+      >
+        {lanes.map((lane, index) => (
+          <Fragment key={lane.laneId}>
+            {index > 0 && <ResizableHandle />}
+            <ResizablePanel
+              id={lane.laneId}
+              minSize="18%"
+              className="min-h-0 min-w-0"
+            >
+              <LaneColumn
+                state={state}
+                lane={lane}
+                now={now}
+                isMultiColumn
+                dispatch={dispatch}
+              />
+            </ResizablePanel>
+          </Fragment>
+        ))}
+      </ResizablePanelGroup>
+    )
+  }
+
+  return (
+    <main
+      aria-label={`Run ${state.title}`}
+      className="flex min-h-0 flex-1 flex-col overflow-hidden"
+    >
+      {/* Compact run metadata bar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-1.5 text-xs">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h1 className="truncate font-semibold text-foreground">
+            {state.title}
+          </h1>
+          <StatusBadge status={state.status} compact />
+          {state.target.length > 0 && (
+            <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+              {state.target}
+            </span>
+          )}
+          {!state.replayed && state.streamError === null && (
+            <span className="text-[11px] text-muted-foreground">
+              Replaying log…
+            </span>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-3 text-[11px] text-muted-foreground">
+          {state.command.length > 0 && (
+            <span
+              title={state.command}
+              className="hidden max-w-80 truncate font-mono lg:inline"
+            >
+              {state.command}
+            </span>
+          )}
+          {globalElapsedMs !== null && (
+            <span className="font-mono font-medium text-foreground">
+              {formatDurationMs(globalElapsedMs)}
+            </span>
+          )}
+          {routineNoticeCount > 0 && (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              aria-expanded={showAllRunNotices}
+              onClick={() => setShowAllRunNotices((current) => !current)}
+            >
+              {showAllRunNotices ? (
+                <ChevronDown className="size-3" />
+              ) : (
+                <ChevronRight className="size-3" />
+              )}
+              <span>Run log ({state.runNotices.length})</span>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Stream error notice */}
+      {state.streamError !== null && (
+        <div className="shrink-0 border-b px-3 py-2">
+          <Alert variant="destructive">
+            <AlertCircle className="size-4" />
+            <AlertTitle>Unable to load run</AlertTitle>
+            <AlertDescription>{state.streamError}</AlertDescription>
+          </Alert>
+        </div>
+      )}
+
+      {/* Waiting rulings banner */}
+      <RulingBanner
+        rulings={state.waitingRulings}
+        reportPathToSlot={state.reportPathToSlot}
+        slotsById={state.slotsById}
+        laneLabels={laneLabels}
+        onJumpToSlot={(locator) => dispatch({ type: "focus-slot", locator })}
+      />
+
+      {/* Run-level notices (warnings, direct-fix notices, closing summaries) */}
+      {(prominentNotices.length > 0 || showAllRunNotices) && (
+        <section
+          aria-label="Run notices"
+          className="flex max-h-44 shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-muted/20 px-3 py-2 text-xs"
+        >
+          {(showAllRunNotices ? state.runNotices : prominentNotices).map(
+            (notice) => (
+              <div
+                key={notice.id}
+                className={cn(
+                  "flex items-start gap-2 rounded border px-2.5 py-1.5 font-mono text-[11px]",
+                  notice.level === "warning" ||
+                    notice.text.includes("Direct fix landed:")
+                    ? "border-warning/40 bg-warning-muted/50 text-foreground"
+                    : "border-border bg-card text-foreground",
+                )}
+              >
+                {notice.level === "warning" ? (
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                ) : (
+                  <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                )}
+                <span className="whitespace-pre-wrap">{notice.text}</span>
+              </div>
+            ),
+          )}
+        </section>
+      )}
+
+      {/* Standalone reports without a slot (fallback) */}
+      {state.standaloneReports.length > 0 && (
+        <section
+          aria-label="Run reports"
+          className="flex max-h-60 shrink-0 flex-col gap-2 overflow-y-auto border-b bg-card px-3 py-2"
+        >
+          {state.standaloneReports.map((report) => (
+            <div key={report.id}>
+              <MarkdownContent content={report.content} />
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* Two-level resizable pane workspace or maximised slot */}
+      <div className="flex min-h-0 flex-1 flex-col">
+        {maximizedSlot !== undefined ? (
+          <SlotPane
+            slot={maximizedSlot}
+            elapsedMs={computeSlotElapsedMs(state, maximizedSlot, now)}
+            showTools={state.showToolsBySlot[maximizedSlot.slotId] ?? false}
+            autoFollow={state.autoFollowBySlot[maximizedSlot.slotId] ?? true}
+            isMaximized
+            isWaitingRuling={isWaitingRulingOnSlot(state, maximizedSlot)}
+            isFocused={state.focusedSlotId === maximizedSlot.slotId}
+            dispatch={dispatch}
+          />
+        ) : lanes.length > 0 && hasConverging ? (
+          <ResizablePanelGroup
+            key="lanes-and-converging"
+            orientation="vertical"
+            className="min-h-0 flex-1"
+          >
+            <ResizablePanel
+              id="level-1-lanes"
+              defaultSize="58%"
+              minSize="22%"
+              className="min-h-0 min-w-0"
+            >
+              {renderLanes()}
+            </ResizablePanel>
+            <ResizableHandle withHandle />
+            <ResizablePanel
+              id="converging-phases"
+              defaultSize="42%"
+              minSize="20%"
+              className="min-h-0 min-w-0"
+            >
+              <LaneColumn
+                state={state}
+                lane={null}
+                now={now}
+                isMultiColumn={false}
+                dispatch={dispatch}
+              />
+            </ResizablePanel>
+          </ResizablePanelGroup>
+        ) : lanes.length > 0 ? (
+          renderLanes()
+        ) : hasConverging ? (
+          <LaneColumn
+            state={state}
+            lane={null}
+            now={now}
+            isMultiColumn={false}
+            dispatch={dispatch}
+          />
+        ) : (
+          <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
+            {state.streamError !== null
+              ? "Select another run from the switcher above."
+              : state.replayed
+                ? "No phase panes were recorded for this run."
+                : "Connecting to run stream…"}
+          </div>
+        )}
+      </div>
+    </main>
+  )
+}

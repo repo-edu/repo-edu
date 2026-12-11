@@ -9,7 +9,7 @@ concurrent `audit-round` runs from separate terminal tabs in one pinned browser 
 | Fact | Detail |
 | --- | --- |
 | Runs in | A terminal at the Repo Edu or plan checkout root (macOS and Linux) |
-| Owners | `tools/audit-round-ui/CLAUDE.md`, `tools/audit-round-ui/src/server/` and `tools/audit-round/references/output.md` |
+| Owners | `tools/audit-round-ui/CLAUDE.md`, `tools/audit-round-ui/src/` and `tools/audit-round/references/output.md` |
 
 ## Usage
 
@@ -43,6 +43,34 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    follows live events. The server keeps the 20 newest finished-run logs, never deletes the log of
    a live run and reads no `plan-evidence` file. Runs executed with `--plain` or while the viewer
    was stopped stay in `plan-evidence` and do not appear in the viewer's list.
+
+## Panes and controls
+
+1. **Run switcher and per-run links.** The top bar lists active runs and recent finished runs the
+   viewer logged, with live status badges, wall-clock run duration and waiting-ruling badges. Each
+   entry links to `/runs/<runId>`, so clicking switches inside one tab and opening in a new window
+   lets you watch two runs side by side.
+2. **Level-1 lane columns.** Parallel level-1 branches (each seed-try coder's worktree and chain,
+   or each multi-auditor file-audit reader) render as side-by-side resizable columns. Single-lane
+   commands use one full-width column. Each sticky lane header shows the lane label, assistant,
+   model, effort, worktree path (when present), active phase, lane assistant clock (paused while
+   that lane waits for a ruling) and context and token totals.
+3. **Level-2 nested panes and round/phase strip.** Inside each column, a compact round and phase
+   history strip lets you inspect earlier builds, rounds or phases and return to live output with
+   **Follow latest**. Parallel sibling slots (`vet <tag>` or `design <n>`) render together inside
+   nested resizable panes. Each slot pane streams live GitHub Flavoured Markdown (including tables)
+   without holding concurrent prose back, scrolls independently and provides per-pane controls:
+   - **Tools** toggles structured tool invocations on or off live without choosing `-v` at startup.
+   - **Follow** pins scrolling to the bottom as output streams in and pauses when you scroll up.
+   - **Maximise** / **Restore** expands one pane across the whole workspace (`Escape` restores).
+4. **Converging phases.** When parallel lanes converge into `merge`, `fix` or `try-report`, a
+   resizable full-width pane opens below the lane columns to stream the merged phase and render its
+   final report.
+5. **Waiting-ruling alerts.** A waiting ruling highlights its run in the switcher, its lane header
+   and its pane, shows the open questions, fixer side, panel tags and rendered ruling document (when
+   one exists) and offers one-click copy buttons for `/ruling <target>` (Claude and Antigravity) and
+   `$ruling <target>` (Codex). Report paths written in the current run link straight to their pane;
+   reports carried over from an earlier stopped run stay plain text.
 
 ## HTTP routes
 

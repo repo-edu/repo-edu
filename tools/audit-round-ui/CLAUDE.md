@@ -39,8 +39,14 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   `dist/client`, reading workspace aliases from `tsconfig.base.json`.
 - `src/server/viewer-server.ts` and `src/main.ts`: server composition, CLI startup probe and signal
   shutdown.
-- `src/client/`: React 19 + Tailwind CSS v4 browser client. Must import only browser-safe modules
-  (`src/api-protocol.ts` and `@repo-edu/audit-round/viewer-protocol`).
+- `src/client/`: React 19 + Tailwind CSS v4 + `@repo-edu/ui` browser client. Must import only
+  browser-safe modules (`src/api-protocol.ts` and `@repo-edu/audit-round/viewer-protocol`). One pure
+  reducer (`run-reducer.ts`) builds all lane, round, slot, converging-phase and ruling state from
+  log replay followed by live SSE events; `format.ts` formats clocks, context/tokens and routes;
+  `App.tsx`, `RunSwitcher.tsx`, `RunView.tsx`, `LaneColumn.tsx`, `SlotPane.tsx`, `RulingBanner.tsx`,
+  `MarkdownContent.tsx` and `StatusBadge.tsx` render the run switcher, two-level resizable panes
+  (`react-resizable-panels` via `@repo-edu/ui`), live GFM Markdown (`react-markdown` +
+  `remark-gfm`), round/phase history strip, live tool toggles and waiting-ruling alerts.
 
 This package consumes only `@repo-edu/audit-round/viewer-protocol` and
 `@repo-edu/audit-round/viewer-host`. `tools/audit-round` must never import `tools/audit-round-ui`.
@@ -49,7 +55,8 @@ This package consumes only `@repo-edu/audit-round/viewer-protocol` and
 
 Verify under the root
 [Build and Development Commands](../../CLAUDE.md#build-and-development-commands). Run
-`pnpm test tools/audit-round-ui` for this package's Node test suite. Server tests pass `port: 0` to
+`pnpm test tools/audit-round-ui` for this package's Node test suite (covering server, reducer and
+`happy-dom` UI tests in `.test.ts` and `.test.tsx`). Server tests pass `port: 0` to
 `startViewerServer` and skip Unix-socket or loopback listens cleanly when a sandbox refuses them.
 The default Windows workspace test run excludes `!@repo-edu/audit-round-ui` in
 `scripts/run-tests.mjs`.

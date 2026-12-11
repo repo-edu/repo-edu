@@ -1,0 +1,303 @@
+import type {
+  RulingQuestion,
+  WaitingRuling,
+} from "@repo-edu/audit-round/viewer-protocol"
+import { Alert, AlertDescription, AlertTitle, Button } from "@repo-edu/ui"
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  FileText,
+  Link as LinkIcon,
+} from "@repo-edu/ui/components/icons"
+import { useEffect, useState } from "react"
+import { pathBasename, rulingCommand } from "./format.js"
+import { MarkdownContent } from "./MarkdownContent.js"
+import {
+  type ActiveRuling,
+  makeSlotId,
+  type SlotLocator,
+  type SlotState,
+} from "./run-reducer.js"
+
+function formatQuestionNeed(need: RulingQuestion["needs"]): string {
+  switch (need) {
+    case "winner":
+      return "needs winner"
+    case "choice":
+      return "needs choice"
+    case "winner-and-choice":
+      return "needs winner and choice"
+  }
+}
+
+function formatFixerSide(fixerSide: WaitingRuling["fixerSide"]): string | null {
+  if (fixerSide === null) return null
+  if (typeof fixerSide === "string") return fixerSide
+  return `vet ${fixerSide.vet}`
+}
+
+async function copyText(value: string): Promise<boolean> {
+  if (
+    typeof navigator !== "undefined" &&
+    navigator.clipboard !== undefined &&
+    typeof navigator.clipboard.writeText === "function"
+  ) {
+    try {
+      await navigator.clipboard.writeText(value)
+      return true
+    } catch {
+      return false
+    }
+  }
+  return false
+}
+
+type RulingBannerProps = {
+  readonly rulings: readonly ActiveRuling[]
+  readonly reportPathToSlot: Readonly<Record<string, SlotLocator>>
+  readonly slotsById: Readonly<Record<string, SlotState>>
+  readonly laneLabels: Readonly<Record<string, string>>
+  readonly onJumpToSlot: (locator: SlotLocator) => void
+}
+
+export function RulingBanner({
+  rulings,
+  reportPathToSlot,
+  slotsById,
+  laneLabels,
+  onJumpToSlot,
+}: RulingBannerProps) {
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [collapsedById, setCollapsedById] = useState<
+    Readonly<Record<string, boolean>>
+  >({})
+
+  useEffect(() => {
+    if (copiedKey === null) return
+    const timer = setTimeout(() => setCopiedKey(null), 1800)
+    return () => clearTimeout(timer)
+  }, [copiedKey])
+
+  if (rulings.length === 0) return null
+
+  const handleCopy = async (key: string, command: string) => {
+    await copyText(command)
+    setCopiedKey(key)
+  }
+
+  const toggleCollapsed = (id: string) => {
+    setCollapsedById((current) => ({
+      ...current,
+      [id]: !(current[id] ?? false),
+    }))
+  }
+
+  return (
+    <section
+      aria-label="Waiting rulings"
+      className="flex shrink-0 flex-col gap-2 border-b border-warning/40 bg-warning-muted/40 px-3 py-2"
+    >
+      {rulings.map((entry) => {
+        const { ruling } = entry
+        const slashCommand = rulingCommand("/", ruling.target)
+        const dollarCommand = rulingCommand("$", ruling.target)
+        const slashKey = `${entry.id}:slash`
+        const dollarKey = `${entry.id}:dollar`
+        const fixerSide = formatFixerSide(ruling.fixerSide)
+        const laneLabel =
+          entry.laneId !== null ? laneLabels[entry.laneId] : undefined
+        const waitingSlot =
+          entry.slotKey !== null
+            ? slotsById[makeSlotId(entry.roundId, entry.slotKey)]
+            : undefined
+        const collapsed = collapsedById[entry.id] ?? false
+
+        return (
+          <Alert
+            key={entry.id}
+            variant="warning"
+            data-ruling-target={ruling.target}
+            className="border-warning/50 bg-card text-foreground shadow-xs"
+          >
+            <AlertTriangle className="size-4 text-warning" />
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <AlertTitle className="mb-0 text-sm font-semibold text-foreground">
+                    Waiting for ruling: {ruling.title}
+                  </AlertTitle>
+                  <span className="rounded bg-warning-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-warning">
+                    {ruling.target}
+                  </span>
+                  {laneLabel !== undefined && (
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                      {laneLabel}
+                    </span>
+                  )}
+                  {fixerSide !== null && (
+                    <span className="text-[11px] text-muted-foreground">
+                      Fixer side: <strong>{fixerSide}</strong>
+                    </span>
+                  )}
+                  {ruling.panel.length > 0 && (
+                    <span className="text-[11px] text-muted-foreground">
+                      Panel:{" "}
+                      <span className="font-mono">
+                        {ruling.panel.join(", ")}
+                      </span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {waitingSlot !== undefined && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        onJumpToSlot({
+                          laneId: waitingSlot.laneId,
+                          roundId: waitingSlot.roundId,
+                          groupKey: waitingSlot.groupKey,
+                          slotKey: waitingSlot.slotKey,
+                          slotId: waitingSlot.slotId,
+                        })
+                      }
+                    >
+                      <LinkIcon className="size-3" />
+                      <span>Open {waitingSlot.slotKey}</span>
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => void handleCopy(slashKey, slashCommand)}
+                    title={`Copy ${slashCommand} for Claude or Antigravity`}
+                  >
+                    {copiedKey === slashKey ? (
+                      <Check className="size-3 text-success" />
+                    ) : (
+                      <Copy className="size-3" />
+                    )}
+                    <span className="font-mono">{slashCommand}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => void handleCopy(dollarKey, dollarCommand)}
+                    title={`Copy ${dollarCommand} for Codex`}
+                  >
+                    {copiedKey === dollarKey ? (
+                      <Check className="size-3 text-success" />
+                    ) : (
+                      <Copy className="size-3" />
+                    )}
+                    <span className="font-mono">{dollarCommand}</span>
+                  </Button>
+                </div>
+              </div>
+
+              <AlertDescription className="flex flex-col gap-2 text-xs text-foreground">
+                {ruling.questions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-medium text-muted-foreground">
+                      Open questions:
+                    </span>
+                    {ruling.questions.map((question) => (
+                      <span
+                        key={`${question.finding}:${question.needs}`}
+                        className="rounded border border-warning/40 bg-warning-muted/60 px-1.5 py-0.5 font-mono text-[11px]"
+                      >
+                        #{question.finding} (
+                        {formatQuestionNeed(question.needs)})
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {ruling.reports.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-medium text-muted-foreground">
+                      Reports:
+                    </span>
+                    {ruling.reports.map((reportPath) => {
+                      const locator = reportPathToSlot[reportPath]
+                      if (locator !== undefined) {
+                        return (
+                          <button
+                            key={reportPath}
+                            type="button"
+                            data-report-link={reportPath}
+                            title={`Open ${locator.slotKey} pane (${reportPath})`}
+                            onClick={() => onJumpToSlot(locator)}
+                            className="inline-flex items-center gap-1 rounded border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/20"
+                          >
+                            <LinkIcon className="size-3" />
+                            <span>{locator.slotKey}</span>
+                            <span className="font-mono text-[10px] opacity-80">
+                              ({pathBasename(reportPath)})
+                            </span>
+                          </button>
+                        )
+                      }
+                      return (
+                        <span
+                          key={reportPath}
+                          data-report-plain={reportPath}
+                          title={reportPath}
+                          className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
+                        >
+                          <FileText className="size-3" />
+                          <span>{reportPath}</span>
+                        </span>
+                      )
+                    })}
+                  </div>
+                )}
+
+                {entry.rulingText !== null && (
+                  <div className="rounded border border-border bg-background/70">
+                    <button
+                      type="button"
+                      onClick={() => toggleCollapsed(entry.id)}
+                      className="flex w-full items-center justify-between gap-2 border-b border-border/60 px-2.5 py-1 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                    >
+                      <span className="inline-flex items-center gap-1.5 truncate">
+                        {collapsed ? (
+                          <ChevronRight className="size-3.5 shrink-0" />
+                        ) : (
+                          <ChevronDown className="size-3.5 shrink-0" />
+                        )}
+                        <span>Ruling document</span>
+                        {ruling.ruling !== null && (
+                          <span
+                            title={ruling.ruling}
+                            className="truncate font-mono text-[10px] opacity-80"
+                          >
+                            {pathBasename(ruling.ruling)}
+                          </span>
+                        )}
+                      </span>
+                      <span>{collapsed ? "Show" : "Hide"}</span>
+                    </button>
+                    {!collapsed && (
+                      <div className="max-h-56 overflow-y-auto px-3 py-2">
+                        <MarkdownContent content={entry.rulingText} />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </AlertDescription>
+            </div>
+          </Alert>
+        )
+      })}
+    </section>
+  )
+}

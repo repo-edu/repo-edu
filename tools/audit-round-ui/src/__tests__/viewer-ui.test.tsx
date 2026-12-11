@@ -1,0 +1,880 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import type {
+  SlotClock,
+  ViewerEvent,
+  ViewerRunEntry,
+} from "@repo-edu/audit-round/viewer-protocol"
+import { Window } from "happy-dom"
+import React from "react"
+import {
+  SSE_EVENT_REPLAY_COMPLETE,
+  SSE_EVENT_RUN_END,
+  SSE_EVENT_RUNS,
+  SSE_EVENT_VIEWER_EVENT,
+} from "../api-protocol.js"
+
+type MockEventListener = (event: MessageEvent<string> | Event) => void
+
+class MockEventSource {
+  static readonly CONNECTING = 0
+  static readonly OPEN = 1
+  static readonly CLOSED = 2
+  static instances: MockEventSource[] = []
+
+  readonly CONNECTING = 0
+  readonly OPEN = 1
+  readonly CLOSED = 2
+  readonly url: string
+  readyState = MockEventSource.CONNECTING
+  closed = false
+  private readonly listeners = new Map<string, Set<MockEventListener>>()
+
+  constructor(url: string | URL) {
+    this.url = String(url)
+    MockEventSource.instances.push(this)
+  }
+
+  addEventListener(type: string, listener: MockEventListener): void {
+    let set = this.listeners.get(type)
+    if (set === undefined) {
+      set = new Set()
+      this.listeners.set(type, set)
+    }
+    set.add(listener)
+  }
+
+  removeEventListener(type: string, listener: MockEventListener): void {
+    this.listeners.get(type)?.delete(listener)
+  }
+
+  close(): void {
+    this.closed = true
+    this.readyState = MockEventSource.CLOSED
+  }
+
+  emitOpen(): void {
+    this.readyState = MockEventSource.OPEN
+    for (const listener of [...(this.listeners.get("open") ?? [])]) {
+      listener(new Event("open"))
+    }
+  }
+
+  emitMessage(type: string, payload: unknown, lastEventId = ""): void {
+    const event = {
+      type,
+      data: JSON.stringify(payload),
+      lastEventId,
+    } as MessageEvent<string>
+    for (const listener of [...(this.listeners.get(type) ?? [])]) {
+      listener(event)
+    }
+  }
+
+  emitClosedError(): void {
+    this.readyState = MockEventSource.CLOSED
+    for (const listener of [...(this.listeners.get("error") ?? [])]) {
+      listener(new Event("error"))
+    }
+  }
+}
+
+function clock(slotMs: number, spanLabel = "round"): SlotClock {
+  return { slotMs, spanLabel, spanMs: slotMs, runMs: slotMs }
+}
+
+async function mountViewer(
+  t: { after: (fn: () => Promise<void> | void) => void },
+  initialPath = "/",
+) {
+  MockEventSource.instances = []
+  const copied: string[] = []
+  const window = new Window({ url: `http://127.0.0.1:4317${initialPath}` })
+
+  // ResizeObserver stub for react-resizable-panels under happy-dom.
+  class MockResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+
+  Object.defineProperty(window.navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (text: string) => {
+        copied.push(text)
+      },
+    },
+  })
+
+  const globals: Record<string, unknown> = {
+    window,
+    document: window.document,
+    navigator: window.navigator,
+    Element: window.Element,
+    HTMLElement: window.HTMLElement,
+    HTMLAnchorElement: window.HTMLAnchorElement,
+    HTMLButtonElement: window.HTMLButtonElement,
+    DocumentFragment: window.DocumentFragment,
+    DOMRect: window.DOMRect,
+    Node: window.Node,
+    MutationObserver: window.MutationObserver,
+    ResizeObserver: MockResizeObserver,
+    CustomEvent: window.CustomEvent,
+    Event: window.Event,
+    KeyboardEvent: window.KeyboardEvent,
+    MouseEvent: window.MouseEvent,
+    NodeFilter: window.NodeFilter,
+    EventSource: MockEventSource,
+    getComputedStyle: window.getComputedStyle.bind(window),
+    requestAnimationFrame: (callback: FrameRequestCallback) =>
+      setTimeout(() => callback(Date.now()), 0),
+    cancelAnimationFrame: (id: number) => clearTimeout(id),
+    IS_REACT_ACT_ENVIRONMENT: true,
+  }
+  Object.defineProperty(window, "ResizeObserver", {
+    configurable: true,
+    value: MockResizeObserver,
+  })
+  Object.defineProperty(window, "EventSource", {
+    configurable: true,
+    value: MockEventSource,
+  })
+
+  const descriptors = Object.getOwnPropertyDescriptors(globalThis)
+  for (const [key, value] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, key, {
+      configurable: true,
+      writable: true,
+      value,
+    })
+  }
+
+  const { createRoot } = await import("react-dom/client")
+  const { App } = await import("../client/App.js")
+
+  const container = window.document.createElement("div")
+  window.document.body.appendChild(container)
+  const root = createRoot(container as unknown as HTMLElement)
+
+  t.after(async () => {
+    await React.act(async () => {
+      root.unmount()
+    })
+    await window.happyDOM.close()
+    for (const key of Object.keys(globals)) {
+      const descriptor = descriptors[key]
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  })
+
+  await React.act(async () => {
+    root.render(<App />)
+  })
+
+  return {
+    window,
+    container,
+    copied,
+    latestSource(urlPrefix: string): MockEventSource {
+      const matches = MockEventSource.instances.filter((instance) =>
+        instance.url.startsWith(urlPrefix),
+      )
+      const latest = matches.at(-1)
+      assert.ok(latest, `Expected EventSource for ${urlPrefix}`)
+      return latest
+    },
+  }
+}
+
+test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, round/phase history, live tool toggle, maximise and converging try-report", async (t) => {
+  const { window, container, latestSource } = await mountViewer(t, "/")
+  const t0 = 1_700_000_000_000
+
+  const seedRun: ViewerRunEntry = {
+    runId: "seed-1",
+    command: "pnpm audit-round file-audit build fix-lock",
+    commandKind: "file-audit-build",
+    target: "fix-lock",
+    title: "Seed try of fix-lock",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const olderRun: ViewerRunEntry = {
+    runId: "older-2",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Planning round of demo",
+    status: "finished",
+    startedAt: t0 - 120_000,
+    endedAt: t0 - 60_000,
+    waitingRulings: [],
+  }
+
+  const globalStream = latestSource("/api/events")
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [seedRun, olderRun] })
+  })
+
+  // Switcher renders both active and recent runs and auto-selects the first run.
+  assert.match(container.textContent ?? "", /Connected/)
+  assert.match(container.textContent ?? "", /Active/)
+  assert.match(container.textContent ?? "", /Recent/)
+  assert.ok(container.querySelector('[data-run-id="seed-1"]'))
+  assert.ok(container.querySelector('[data-run-id="older-2"]'))
+
+  const runStream = latestSource("/api/runs/seed-1/events")
+  const seedEvents: ViewerEvent[] = [
+    {
+      runId: "seed-1",
+      timestamp: t0,
+      type: "run-started",
+      command: seedRun.command,
+      commandKind: seedRun.commandKind,
+      target: seedRun.target,
+      title: seedRun.title,
+    },
+    {
+      runId: "seed-1",
+      timestamp: t0 + 100,
+      type: "lane-updated",
+      laneId: "chain-1",
+      kind: "chain",
+      index: 1,
+      label: "Coder 1: claude claude-opus-4-6 high",
+      assistant: "claude",
+      model: "claude-opus-4-6",
+      effort: "high",
+      worktreePath: "/tmp/repo-edu-try-fix-lock-1",
+      status: "in-progress",
+    },
+    {
+      runId: "seed-1",
+      timestamp: t0 + 100,
+      type: "lane-updated",
+      laneId: "chain-2",
+      kind: "chain",
+      index: 2,
+      label: "Coder 2: codex gpt-5.4 high",
+      assistant: "codex",
+      model: "gpt-5.4",
+      effort: "high",
+      worktreePath: "/tmp/repo-edu-try-fix-lock-2",
+      status: "in-progress",
+    },
+    {
+      runId: "seed-1",
+      timestamp: t0 + 500,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "build-1-1",
+      name: "Seed build",
+      title: "Seed build 1",
+      target: "try-fix-lock-1",
+      spanLabel: "build 1",
+      openingNote: null,
+      logPath: "/tmp/build-1.log",
+      markdownPath: "/tmp/build-1.md",
+      phases: [],
+    },
+    {
+      runId: "seed-1",
+      timestamp: t0 + 600,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "build-1-1",
+      slotKey: "implement 1",
+      phase: "implement",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "build 1"),
+    },
+    {
+      runId: "seed-1",
+      timestamp: t0 + 1_200,
+      type: "text",
+      laneId: "chain-1",
+      roundId: "build-1-1",
+      slotKey: "implement 1",
+      text: "Earlier build prose on coder 1.",
+      clock: clock(600, "build 1"),
+    },
+    {
+      runId: "seed-1",
+      timestamp: t0 + 1_500,
+      type: "slot-finished",
+      laneId: "chain-1",
+      roundId: "build-1-1",
+      slotKey: "implement 1",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(900, "build 1"),
+    },
+    // Chain 1 round 1 opens two live parallel vetters.
+    {
+      runId: "seed-1",
+      timestamp: t0 + 2_000,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-2",
+      name: "Round",
+      title: "Chain 1 round 1",
+      target: "try-fix-lock-1",
+      spanLabel: "chain 1",
+      openingNote: null,
+      logPath: "/tmp/chain-1-r1.log",
+      markdownPath: "/tmp/chain-1-r1.md",
+      phases: [],
+    },
+    {
+      runId: "seed-1",
+      timestamp: t0 + 2_100,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-2",
+      slotKey: "vet abx",
+      phase: "vet",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high" },
+      mode: "fresh",
+      reportPath: "/tmp/vet-abx.md",
+      clock: clock(0, "chain 1"),
+    },
+    {
+      runId: "seed-1",
+      timestamp: t0 + 2_100,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-2",
+      slotKey: "vet gbx",
+      phase: "vet",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh" },
+      mode: "fresh",
+      reportPath: "/tmp/vet-gbx.md",
+      clock: clock(0, "chain 1"),
+    },
+    {
+      runId: "seed-1",
+      timestamp: t0 + 2_500,
+      type: "tool",
+      laneId: "chain-1",
+      roundId: "chain-1-round-2",
+      slotKey: "vet abx",
+      invocation: "git diff HEAD~1 -- src/lock.ts",
+      stepMs: 400,
+      context: { tokens: 24_000, window: 200_000 },
+      contextDelta: 2_400,
+      clock: clock(400, "chain 1"),
+    },
+    {
+      runId: "seed-1",
+      timestamp: t0 + 3_000,
+      type: "text",
+      laneId: "chain-1",
+      roundId: "chain-1-round-2",
+      slotKey: "vet abx",
+      text: "| Finding | Verdict |\n| --- | --- |\n| 1 | accept |",
+      clock: clock(900, "chain 1"),
+    },
+    {
+      runId: "seed-1",
+      timestamp: t0 + 3_100,
+      type: "text",
+      laneId: "chain-1",
+      roundId: "chain-1-round-2",
+      slotKey: "vet gbx",
+      text: "Vetter gbx streaming concurrently.",
+      clock: clock(1_000, "chain 1"),
+    },
+    // Coder 2 lane runs implement 2 concurrently.
+    {
+      runId: "seed-1",
+      timestamp: t0 + 2_200,
+      type: "round-started",
+      laneId: "chain-2",
+      roundId: "build-2-3",
+      name: "Seed build",
+      title: "Seed build 2",
+      target: "try-fix-lock-2",
+      spanLabel: "build 2",
+      openingNote: null,
+      logPath: "/tmp/build-2.log",
+      markdownPath: "/tmp/build-2.md",
+      phases: [],
+    },
+    {
+      runId: "seed-1",
+      timestamp: t0 + 2_300,
+      type: "slot-started",
+      laneId: "chain-2",
+      roundId: "build-2-3",
+      slotKey: "implement 2",
+      phase: "implement",
+      assistant: "codex",
+      selection: { model: "gpt-5.4", effort: "high" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "build 2"),
+    },
+    {
+      runId: "seed-1",
+      timestamp: t0 + 2_800,
+      type: "text",
+      laneId: "chain-2",
+      roundId: "build-2-3",
+      slotKey: "implement 2",
+      text: "Coder 2 working in its own column.",
+      clock: clock(500, "build 2"),
+    },
+  ]
+
+  await React.act(async () => {
+    for (const [index, event] of seedEvents.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: seedRun })
+  })
+
+  // Both coder lane columns and both parallel vetters inside chain-1 render simultaneously.
+  const lane1 = container.querySelector('[data-lane-id="chain-1"]')
+  const lane2 = container.querySelector('[data-lane-id="chain-2"]')
+  assert.ok(lane1 && lane2)
+  assert.match(lane1.textContent ?? "", /repo-edu-try-fix-lock-1/)
+  assert.match(lane2.textContent ?? "", /repo-edu-try-fix-lock-2/)
+  assert.ok(lane1.querySelector('[data-slot-key="vet abx"]'))
+  assert.ok(lane1.querySelector('[data-slot-key="vet gbx"]'))
+  assert.match(lane1.textContent ?? "", /Vetter gbx streaming concurrently\./)
+
+  // GFM table rendered inside vet abx without raw HTML injection.
+  const vetAbxPane = lane1.querySelector('[data-slot-key="vet abx"]')
+  assert.ok(vetAbxPane)
+  assert.ok(vetAbxPane.querySelector("table"))
+  assert.match(vetAbxPane.textContent ?? "", /accept/)
+
+  // Tool call hidden by default and toggled live on vet abx only.
+  assert.doesNotMatch(
+    vetAbxPane.textContent ?? "",
+    /git diff HEAD~1 -- src\/lock\.ts/,
+  )
+  const toggleToolsBtn = vetAbxPane.querySelector(
+    'button[aria-label="Show tool calls for vet abx"]',
+  )
+  assert.ok(toggleToolsBtn)
+  await React.act(async () => {
+    toggleToolsBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.match(vetAbxPane.textContent ?? "", /git diff HEAD~1 -- src\/lock\.ts/)
+  await React.act(async () => {
+    toggleToolsBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.doesNotMatch(
+    vetAbxPane.textContent ?? "",
+    /git diff HEAD~1 -- src\/lock\.ts/,
+  )
+
+  // Round/phase history strip lets user inspect earlier build 1 and snap back via Follow latest.
+  const build1Button = [...lane1.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "build 1",
+  )
+  assert.ok(build1Button, "expected build 1 button in lane 1 history strip")
+  await React.act(async () => {
+    build1Button.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.match(lane1.textContent ?? "", /Earlier build prose on coder 1\./)
+  const followLatestBtn = [...lane1.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "Follow latest",
+  )
+  assert.ok(followLatestBtn)
+  await React.act(async () => {
+    followLatestBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.ok(lane1.querySelector('[data-slot-key="vet abx"]'))
+
+  // Maximise expands a single pane full-bleed and Escape restores the split layout.
+  const maxBtn = container.querySelector(
+    'button[aria-label="Maximise vet abx pane"]',
+  )
+  assert.ok(maxBtn)
+  await React.act(async () => {
+    maxBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(container.querySelector('[data-lane-id="chain-2"]'), null)
+  assert.ok(
+    container.querySelector('button[aria-label="Restore vet abx pane"]'),
+  )
+  await React.act(async () => {
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }))
+  })
+  assert.ok(container.querySelector('[data-lane-id="chain-2"]'))
+
+  // Converging try-report opens its full-width section with the rendered report table.
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "seed-1",
+        timestamp: t0 + 5_000,
+        type: "slot-started",
+        laneId: null,
+        roundId: "try-report-4",
+        slotKey: "try-report",
+        phase: "try-report",
+        assistant: "claude",
+        selection: { model: "claude-opus-4-6", effort: "high" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0, "report"),
+      } satisfies ViewerEvent,
+      "16",
+    )
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "seed-1",
+        timestamp: t0 + 5_200,
+        type: "report",
+        laneId: null,
+        roundId: "try-report-4",
+        slotKey: "try-report",
+        kind: "try-report",
+        path: "/tmp/try/report.md",
+        content: "# Seed try report\n\nComparison summary ready.",
+      } satisfies ViewerEvent,
+      "17",
+    )
+  })
+  const converging = container.querySelector('[data-lane-id="__converging__"]')
+  assert.ok(converging)
+  assert.match(converging.textContent ?? "", /Comparison summary ready\./)
+
+  // Clicking another run in the switcher updates the browser URL and opens its stream.
+  const olderLink = container.querySelector('a[data-run-id="older-2"]')
+  assert.ok(olderLink)
+  await React.act(async () => {
+    olderLink.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true, cancelable: true }),
+    )
+  })
+  assert.equal(window.location.pathname, "/runs/older-2")
+  assert.ok(latestSource("/api/runs/older-2/events"))
+})
+
+test("highlights waiting rulings, links matched report paths, leaves earlier-run reports plain, copies commands and clears on answer", async (t) => {
+  const { window, container, copied, latestSource } = await mountViewer(
+    t,
+    "/runs/fa-1",
+  )
+  const t0 = 1_700_000_200_000
+
+  const faRun: ViewerRunEntry = {
+    runId: "fa-1",
+    command: "pnpm audit-round file-audit run src/app.ts",
+    commandKind: "file-audit-run",
+    target: "src/app.ts",
+    title: "File audit of src/app.ts",
+    status: "awaiting-ruling",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [
+      {
+        target: "file-app.ts-12345",
+        title: "File audit of src/app.ts (round 1)",
+        laneId: null,
+        roundId: "round-1",
+        slotKey: null,
+      },
+    ],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/fa-1/events")
+
+  const events: ViewerEvent[] = [
+    {
+      runId: "fa-1",
+      timestamp: t0,
+      type: "run-started",
+      command: faRun.command,
+      commandKind: faRun.commandKind,
+      target: faRun.target,
+      title: faRun.title,
+    },
+    {
+      runId: "fa-1",
+      timestamp: t0 + 50,
+      type: "lane-updated",
+      laneId: "auditor-1",
+      kind: "auditor",
+      index: 1,
+      label: "Auditor 1: claude",
+      assistant: "claude",
+      model: "claude-opus-4-6",
+      effort: "high",
+      worktreePath: null,
+      status: "finished",
+    },
+    {
+      runId: "fa-1",
+      timestamp: t0 + 100,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "audit 1",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high" },
+      mode: "fresh",
+      reportPath: "/evidence/audit-1.md",
+      clock: clock(0),
+    },
+    {
+      runId: "fa-1",
+      timestamp: t0 + 200,
+      type: "text",
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "audit 1",
+      text: "Audit 1 finding body.",
+      clock: clock(100),
+    },
+    {
+      runId: "fa-1",
+      timestamp: t0 + 300,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "rebut 1",
+      phase: "rebut",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high" },
+      mode: "fresh",
+      reportPath: "/evidence/rebut-1.md",
+      clock: clock(0),
+    },
+    {
+      runId: "fa-1",
+      timestamp: t0 + 400,
+      type: "text",
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "rebut 1",
+      text: "Rebuttal 1 body.",
+      clock: clock(100),
+    },
+    {
+      runId: "fa-1",
+      timestamp: t0 + 500,
+      type: "ruling-requested",
+      laneId: null,
+      roundId: "round-1",
+      slotKey: null,
+      ruling: {
+        target: "file-app.ts-12345",
+        title: "File audit of src/app.ts (round 1)",
+        ruling: "/evidence/fix-ruling.md",
+        reports: ["/evidence/audit-1.md", "/evidence/earlier-run-vet.md"],
+        fixerSide: { vet: "gbx" },
+        questions: [
+          { finding: 2, needs: "winner" },
+          { finding: 4, needs: "choice" },
+        ],
+        panel: ["abx", "gbx"],
+      },
+      rulingText: "## Open ruling\n\nChoose whether to keep guard.",
+    },
+  ]
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [faRun] })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: faRun })
+  })
+
+  // Switcher highlights the waiting run.
+  const switcherTab = container.querySelector('[data-run-id="fa-1"]')
+  assert.equal(switcherTab?.getAttribute("data-awaiting-ruling"), "true")
+
+  // Ruling banner displays questions, fixer side, ruling Markdown, linked report and plain earlier-run report.
+  const banner = container.querySelector(
+    '[data-ruling-target="file-app.ts-12345"]',
+  )
+  assert.ok(banner)
+  assert.match(banner.textContent ?? "", /#2 \(needs winner\)/)
+  assert.match(banner.textContent ?? "", /#4 \(needs choice\)/)
+  assert.match(banner.textContent ?? "", /vet gbx/)
+  assert.match(banner.textContent ?? "", /Choose whether to keep guard\./)
+
+  const reportLink = banner.querySelector(
+    'button[data-report-link="/evidence/audit-1.md"]',
+  )
+  const plainReport = banner.querySelector(
+    'span[data-report-plain="/evidence/earlier-run-vet.md"]',
+  )
+  assert.ok(reportLink, "matched report path must render as a button link")
+  assert.ok(plainReport, "unmatched report path must render as plain text")
+
+  // Clicking the report link switches auditor-1 from rebut 1 straight to audit 1 and focuses it.
+  assert.match(container.textContent ?? "", /Rebuttal 1 body\./)
+  await React.act(async () => {
+    reportLink.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  const audit1Pane = container.querySelector('[data-slot-key="audit 1"]')
+  assert.ok(audit1Pane)
+  assert.equal(audit1Pane.getAttribute("data-focused"), "true")
+  assert.match(audit1Pane.textContent ?? "", /Audit 1 finding body\./)
+
+  // One-click copy buttons copy both `/ruling` and `$ruling` commands.
+  const slashBtn = [...banner.querySelectorAll("button")].find((btn) =>
+    btn.textContent?.includes("/ruling file-app.ts-12345"),
+  )
+  const dollarBtn = [...banner.querySelectorAll("button")].find((btn) =>
+    btn.textContent?.includes("$ruling file-app.ts-12345"),
+  )
+  assert.ok(slashBtn && dollarBtn)
+  await React.act(async () => {
+    slashBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+    dollarBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.deepEqual(copied, [
+    "/ruling file-app.ts-12345",
+    "$ruling file-app.ts-12345",
+  ])
+
+  // Answering the ruling clears the banner and records the answer notice.
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "fa-1",
+        timestamp: t0 + 900,
+        type: "ruling-answered",
+        laneId: null,
+        roundId: "round-1",
+        target: "file-app.ts-12345",
+        answered: true,
+        summary: "Keep the guard.",
+      } satisfies ViewerEvent,
+      "7",
+    )
+  })
+  assert.equal(
+    container.querySelector('[data-ruling-target="file-app.ts-12345"]'),
+    null,
+  )
+})
+
+test("replays a disconnected run from SSE events and closes EventSource cleanly on run-end", async (t) => {
+  const { container, latestSource } = await mountViewer(t, "/runs/killed-1")
+  const t0 = 1_700_000_300_000
+
+  const disconnectedRun: ViewerRunEntry = {
+    runId: "killed-1",
+    command: "pnpm audit-round round plan-x",
+    commandKind: "round",
+    target: "plan-x",
+    title: "Planning round of plan-x",
+    status: "disconnected",
+    startedAt: t0,
+    endedAt: t0 + 8_000,
+    waitingRulings: [],
+  }
+
+  const runStream = latestSource("/api/runs/killed-1/events")
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "killed-1",
+        timestamp: t0,
+        type: "run-started",
+        command: disconnectedRun.command,
+        commandKind: disconnectedRun.commandKind,
+        target: disconnectedRun.target,
+        title: disconnectedRun.title,
+      } satisfies ViewerEvent,
+      "0",
+    )
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "killed-1",
+        timestamp: t0 + 100,
+        type: "lane-updated",
+        laneId: "default",
+        kind: "default",
+        index: 1,
+        label: "plan-x",
+        assistant: null,
+        model: null,
+        effort: null,
+        worktreePath: null,
+        status: "in-progress",
+      } satisfies ViewerEvent,
+      "1",
+    )
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "killed-1",
+        timestamp: t0 + 500,
+        type: "slot-started",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: "audit",
+        phase: "audit",
+        assistant: "codex",
+        selection: { model: "gpt-5.4", effort: "xhigh" },
+        mode: "fresh",
+        reportPath: "/evidence/audit.md",
+        clock: clock(0),
+      } satisfies ViewerEvent,
+      "2",
+    )
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "killed-1",
+        timestamp: t0 + 4_000,
+        type: "text",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: "audit",
+        text: "Partial audit prose before SIGKILL.",
+        clock: clock(3_500),
+      } satisfies ViewerEvent,
+      "3",
+    )
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: disconnectedRun })
+    runStream.emitMessage(SSE_EVENT_RUN_END, { run: disconnectedRun })
+  })
+
+  assert.equal(runStream.closed, true)
+  assert.match(
+    container.textContent ?? "",
+    /Partial audit prose before SIGKILL\./,
+  )
+  const auditPane = container.querySelector('[data-slot-key="audit"]')
+  assert.ok(auditPane)
+  assert.ok(auditPane.querySelector('[data-status="disconnected"]'))
+})

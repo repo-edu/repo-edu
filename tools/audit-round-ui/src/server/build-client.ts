@@ -62,6 +62,7 @@ export function createClientViteConfig(
     build: {
       outDir,
       emptyOutDir: true,
+      chunkSizeWarningLimit: 1024,
       rollupOptions: {
         input: resolve(packageRoot, "index.html"),
       },

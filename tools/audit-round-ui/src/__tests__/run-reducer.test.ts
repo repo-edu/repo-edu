@@ -1,0 +1,672 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import type {
+  SlotClock,
+  ViewerEvent,
+  ViewerRunEntry,
+} from "@repo-edu/audit-round/viewer-protocol"
+import {
+  formatContext,
+  formatContextDelta,
+  formatDurationMs,
+  formatElapsedMs,
+  formatTokenTotals,
+  parseRunRoute,
+  pathBasename,
+  rulingCommand,
+  runRoutePath,
+} from "../client/format.js"
+import {
+  CONVERGING_CONTAINER_KEY,
+  computeActivePhaseLabel,
+  computeContainerTokenTotals,
+  computeLaneClockMs,
+  computeSlotElapsedMs,
+  createInitialRunState,
+  hasRunningSlots,
+  isRulingPausedForLane,
+  isWaitingRulingOnSlot,
+  makeSlotId,
+  phaseGroupLabel,
+  resolveVisibleSelection,
+  runViewReducer,
+} from "../client/run-reducer.js"
+
+function clock(
+  slotMs: number,
+  spanMs = slotMs,
+  runMs = spanMs,
+  spanLabel = "round",
+): SlotClock {
+  return { slotMs, spanLabel, spanMs, runMs }
+}
+
+test("format helpers and route parsing match viewer display rules", () => {
+  assert.equal(formatElapsedMs(0), "00:00")
+  assert.equal(formatElapsedMs(65_900), "01:05")
+  assert.equal(formatElapsedMs(3_665_000), "61:05")
+
+  assert.equal(formatDurationMs(42_000), "42 s")
+  assert.equal(formatDurationMs(510_000), "8:30 min")
+  assert.equal(formatDurationMs(4_320_000), "1:12 h")
+
+  assert.equal(formatContext(null), null)
+  assert.equal(formatContext({ tokens: 42_000, window: 200_000 }), "42k (21%)")
+  assert.equal(formatContext({ tokens: 42_000, window: null }), "42k")
+
+  assert.equal(formatContextDelta(null), null)
+  assert.equal(formatContextDelta(20), null)
+  assert.equal(formatContextDelta(4_200), "+4.2k")
+  assert.equal(formatContextDelta(-1_500), "-1.5k")
+
+  assert.equal(
+    formatTokenTotals([
+      { model: "a", input: 10_000, cached: 3_000, output: 1_200 },
+      { model: "b", input: 2_300, cached: 1_000, output: 800 },
+    ]),
+    "in 12.3k · cached 4.0k · out 2.0k",
+  )
+
+  assert.equal(rulingCommand("/", "try-foo-2"), "/ruling try-foo-2")
+  assert.equal(rulingCommand("$", "try-foo-2"), "$ruling try-foo-2")
+  assert.equal(pathBasename("/tmp/a/b/report.md"), "report.md")
+  assert.equal(parseRunRoute("/"), null)
+  assert.equal(parseRunRoute("/runs/run%201"), "run 1")
+  assert.equal(parseRunRoute("/runs/%E0%A4%A"), null)
+  assert.equal(runRoutePath("run 1"), "/runs/run%201")
+})
+
+test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling clock pause, resumed slots and converging try-report", () => {
+  const t0 = 1_700_000_000_000
+  const events: ViewerEvent[] = [
+    {
+      runId: "seed-run",
+      timestamp: t0,
+      type: "run-started",
+      command: "pnpm audit-round file-audit build fix-bug",
+      commandKind: "file-audit-build",
+      target: "fix-bug",
+      title: "Seed try of fix-bug",
+    },
+    {
+      runId: "seed-run",
+      timestamp: t0 + 100,
+      type: "lane-updated",
+      laneId: "chain-1",
+      kind: "chain",
+      index: 1,
+      label: "Coder 1: claude claude-opus-4-6 high",
+      assistant: "claude",
+      model: "claude-opus-4-6",
+      effort: "high",
+      worktreePath: "/tmp/repo-edu-try-1",
+      status: "in-progress",
+    },
+    {
+      runId: "seed-run",
+      timestamp: t0 + 100,
+      type: "lane-updated",
+      laneId: "chain-2",
+      kind: "chain",
+      index: 2,
+      label: "Coder 2: codex gpt-5.4 high",
+      assistant: "codex",
+      model: "gpt-5.4",
+      effort: "high",
+      worktreePath: "/tmp/repo-edu-try-2",
+      status: "in-progress",
+    },
+    // Build 1 and Build 2 start in parallel.
+    {
+      runId: "seed-run",
+      timestamp: t0 + 1_000,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "build-1-1",
+      name: "Seed build",
+      title: "Seed build 1",
+      target: "try-fix-bug-1",
+      spanLabel: "build 1",
+      openingNote: null,
+      logPath: "/tmp/build-1.log",
+      markdownPath: "/tmp/build-1.md",
+      phases: [],
+    },
+    {
+      runId: "seed-run",
+      timestamp: t0 + 1_000,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "build-1-1",
+      slotKey: "implement 1",
+      phase: "implement",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, 0, 0, "build 1"),
+    },
+    {
+      runId: "seed-run",
+      timestamp: t0 + 5_000,
+      type: "tokens",
+      laneId: "chain-1",
+      roundId: "build-1-1",
+      slotKey: "implement 1",
+      models: [
+        {
+          model: "claude-opus-4-6",
+          input: 10_000,
+          cached: 2_000,
+          output: 1_000,
+        },
+      ],
+      clock: clock(4_000, 4_000, 4_000, "build 1"),
+    },
+    {
+      runId: "seed-run",
+      timestamp: t0 + 6_000,
+      type: "slot-finished",
+      laneId: "chain-1",
+      roundId: "build-1-1",
+      slotKey: "implement 1",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [
+        {
+          model: "claude-opus-4-6",
+          input: 12_000,
+          cached: 2_500,
+          output: 1_500,
+        },
+      ],
+      clock: clock(5_000, 5_000, 5_000, "build 1"),
+    },
+    // Chain 1 opens round 1 with two parallel vetters.
+    {
+      runId: "seed-run",
+      timestamp: t0 + 7_000,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-2",
+      name: "Round",
+      title: "Seed try chain 1: round 1",
+      target: "try-fix-bug-1",
+      spanLabel: "chain 1",
+      openingNote: null,
+      logPath: "/tmp/chain-1-r1.log",
+      markdownPath: "/tmp/chain-1-r1.md",
+      phases: [],
+    },
+    {
+      runId: "seed-run",
+      timestamp: t0 + 8_000,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-2",
+      slotKey: "vet abx",
+      phase: "vet",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high" },
+      mode: "fresh",
+      reportPath: "/tmp/vet-abx.md",
+      clock: clock(0, 1_000, 1_000, "chain 1"),
+    },
+    {
+      runId: "seed-run",
+      timestamp: t0 + 8_000,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-2",
+      slotKey: "vet gbx",
+      phase: "vet",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh" },
+      mode: "fresh",
+      reportPath: "/tmp/vet-gbx.md",
+      clock: clock(0, 1_000, 1_000, "chain 1"),
+    },
+    {
+      runId: "seed-run",
+      timestamp: t0 + 9_000,
+      type: "text",
+      laneId: "chain-1",
+      roundId: "chain-1-round-2",
+      slotKey: "vet abx",
+      text: "Accepting finding 1.",
+      clock: clock(1_000, 2_000, 2_000, "chain 1"),
+    },
+    // Build 2 starts and pauses for a ruling while chain-1 vetters keep running.
+    {
+      runId: "seed-run",
+      timestamp: t0 + 2_000,
+      type: "round-started",
+      laneId: "chain-2",
+      roundId: "build-2-3",
+      name: "Seed build",
+      title: "Seed build 2",
+      target: "try-fix-bug-2",
+      spanLabel: "build 2",
+      openingNote: null,
+      logPath: "/tmp/build-2.log",
+      markdownPath: "/tmp/build-2.md",
+      phases: [],
+    },
+    {
+      runId: "seed-run",
+      timestamp: t0 + 2_000,
+      type: "slot-started",
+      laneId: "chain-2",
+      roundId: "build-2-3",
+      slotKey: "implement 2",
+      phase: "implement",
+      assistant: "codex",
+      selection: { model: "gpt-5.4", effort: "high" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, 0, 0, "build 2"),
+    },
+    {
+      runId: "seed-run",
+      timestamp: t0 + 4_000,
+      type: "text",
+      laneId: "chain-2",
+      roundId: "build-2-3",
+      slotKey: "implement 2",
+      text: "Before ruling prose.",
+      clock: clock(2_000, 2_000, 2_000, "build 2"),
+    },
+    {
+      runId: "seed-run",
+      timestamp: t0 + 5_000,
+      type: "slot-finished",
+      laneId: "chain-2",
+      roundId: "build-2-3",
+      slotKey: "implement 2",
+      status: "needs-ruling",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(3_000, 3_000, 3_000, "build 2"),
+    },
+    {
+      runId: "seed-run",
+      timestamp: t0 + 5_500,
+      type: "ruling-requested",
+      laneId: "chain-2",
+      roundId: "build-2-3",
+      slotKey: "implement 2",
+      ruling: {
+        target: "try-fix-bug-2",
+        title: "Seed build 2",
+        ruling: "/tmp/build-2-ruling.md",
+        reports: [],
+        fixerSide: null,
+        questions: [],
+        panel: [],
+      },
+      rulingText: "# Build ruling\n\nPick option A or B.",
+    },
+  ]
+
+  let state = createInitialRunState("seed-run")
+  for (const [index, event] of events.entries()) {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: index,
+    })
+  }
+
+  assert.deepEqual(state.laneOrder, ["chain-1", "chain-2"])
+  assert.equal(state.status, "awaiting-ruling")
+  assert.equal(state.waitingRulings.length, 1)
+  assert.equal(hasRunningSlots(state), true)
+
+  // Chain 1 shows both vetters in one phase group and its clock keeps ticking while chain 2 is paused.
+  const chain1 = state.lanesById["chain-1"]
+  const chain2 = state.lanesById["chain-2"]
+  const visible1 = resolveVisibleSelection(state, chain1.container)
+  assert.ok(visible1)
+  assert.equal(visible1.roundId, "chain-1-round-2")
+  assert.equal(visible1.group.groupKey, "vet")
+  assert.equal(phaseGroupLabel(visible1.group, state.slotsById), "vet (2)")
+  assert.equal(visible1.group.slotIds.length, 2)
+  assert.equal(computeActivePhaseLabel(state, chain1.container), "vet (2)")
+
+  assert.equal(isRulingPausedForLane(state, "chain-1"), false)
+  assert.equal(isRulingPausedForLane(state, "chain-2"), true)
+  const vetAbx = state.slotsById[makeSlotId("chain-1-round-2", "vet abx")]
+  const impl2 = state.slotsById[makeSlotId("build-2-3", "implement 2")]
+  assert.equal(isWaitingRulingOnSlot(state, impl2), true)
+  assert.equal(isWaitingRulingOnSlot(state, vetAbx), false)
+
+  // At t0 + 14_000: vetAbx last updated at t0 + 9_000 (slotMs=1000) -> 6000ms live; impl2 frozen at 3000ms.
+  assert.equal(computeSlotElapsedMs(state, vetAbx, t0 + 14_000), 6_000)
+  assert.equal(computeSlotElapsedMs(state, impl2, t0 + 14_000), 3_000)
+  assert.equal(
+    computeLaneClockMs(state, chain1.container, "chain-1", t0 + 14_000),
+    7_000,
+  )
+  assert.equal(
+    computeLaneClockMs(state, chain2.container, "chain-2", t0 + 14_000),
+    3_000,
+  )
+
+  // Answering the ruling and resuming implement 2 preserves prior items and inserts a resumed divider.
+  state = runViewReducer(state, {
+    type: "viewer-event",
+    eventIndex: events.length,
+    event: {
+      runId: "seed-run",
+      timestamp: t0 + 15_000,
+      type: "ruling-answered",
+      laneId: "chain-2",
+      roundId: "build-2-3",
+      target: "try-fix-bug-2",
+      answered: true,
+      summary: "Use option A.",
+    },
+  })
+  assert.equal(state.waitingRulings.length, 0)
+  assert.equal(state.status, "running")
+  assert.equal(state.lanesById["chain-2"].status, "in-progress")
+  assert.match(
+    state.lanesById["chain-2"].container.notices[0]?.text ?? "",
+    /Use option A\./,
+  )
+
+  state = runViewReducer(state, {
+    type: "viewer-event",
+    eventIndex: events.length + 1,
+    event: {
+      runId: "seed-run",
+      timestamp: t0 + 16_000,
+      type: "slot-started",
+      laneId: "chain-2",
+      roundId: "build-2-3",
+      slotKey: "implement 2",
+      phase: "implement",
+      assistant: "codex",
+      selection: { model: "gpt-5.4", effort: "high" },
+      mode: "resumed",
+      reportPath: null,
+      clock: clock(3_000, 3_000, 3_000, "build 2"),
+    },
+  })
+  const resumedImpl2 = state.slotsById[makeSlotId("build-2-3", "implement 2")]
+  assert.equal(resumedImpl2.status, "running")
+  assert.equal(resumedImpl2.mode, "resumed")
+  assert.deepEqual(
+    resumedImpl2.items.map((item) => item.kind),
+    ["text", "resumed"],
+  )
+
+  // Converging try-report opens the converging container with its rendered report item.
+  state = runViewReducer(state, {
+    type: "viewer-event",
+    eventIndex: events.length + 2,
+    event: {
+      runId: "seed-run",
+      timestamp: t0 + 20_000,
+      type: "slot-started",
+      laneId: null,
+      roundId: "try-report-4",
+      slotKey: "try-report",
+      phase: "try-report",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, 0, 0, "report"),
+    },
+  })
+  state = runViewReducer(state, {
+    type: "viewer-event",
+    eventIndex: events.length + 3,
+    event: {
+      runId: "seed-run",
+      timestamp: t0 + 22_000,
+      type: "report",
+      laneId: null,
+      roundId: "try-report-4",
+      slotKey: "try-report",
+      kind: "try-report",
+      path: "/tmp/report.md",
+      content:
+        "# Seed try report\n\n| Build | Status |\n| --- | --- |\n| 1 | ok |",
+    },
+  })
+
+  const convergingVisible = resolveVisibleSelection(state, state.converging)
+  assert.ok(convergingVisible)
+  assert.equal(convergingVisible.roundId, "try-report-4")
+  const tryReportSlot =
+    state.slotsById[makeSlotId("try-report-4", "try-report")]
+  assert.equal(tryReportSlot.items.length, 1)
+  assert.equal(tryReportSlot.items[0]?.kind, "report")
+
+  // Lane token aggregation counts latest slot totals once without double counting earlier updates.
+  assert.deepEqual(computeContainerTokenTotals(state, "chain-1"), [
+    {
+      model: "claude-opus-4-6",
+      input: 12_000,
+      cached: 2_500,
+      output: 1_500,
+    },
+  ])
+})
+
+test("reducer maps multi-auditor report paths, delays converging pane until merge starts, deduplicates replayed events and handles disconnect", () => {
+  const t0 = 1_700_000_100_000
+  let state = createInitialRunState("file-run")
+
+  const feed = (event: ViewerEvent, eventIndex: number) => {
+    state = runViewReducer(state, { type: "viewer-event", event, eventIndex })
+  }
+
+  feed(
+    {
+      runId: "file-run",
+      timestamp: t0,
+      type: "run-started",
+      command: "pnpm audit-round file-audit run src/foo.ts",
+      commandKind: "file-audit-run",
+      target: "src/foo.ts",
+      title: "File audit of src/foo.ts",
+    },
+    0,
+  )
+  feed(
+    {
+      runId: "file-run",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "auditor-1",
+      kind: "auditor",
+      index: 1,
+      label: "Auditor 1: claude",
+      assistant: "claude",
+      model: "claude-opus-4-6",
+      effort: "high",
+      worktreePath: null,
+      status: "in-progress",
+    },
+    1,
+  )
+  feed(
+    {
+      runId: "file-run",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "auditor-2",
+      kind: "auditor",
+      index: 2,
+      label: "Auditor 2: gemini",
+      assistant: "gemini",
+      model: "gemini-4-neon",
+      effort: "xhigh",
+      worktreePath: null,
+      status: "in-progress",
+    },
+    2,
+  )
+  // Multi-auditor round-started emits laneId=null; converging container stays empty until merge starts.
+  feed(
+    {
+      runId: "file-run",
+      timestamp: t0 + 20,
+      type: "round-started",
+      laneId: null,
+      roundId: "round-1",
+      name: "Round",
+      title: "File audit of src/foo.ts (round 1)",
+      target: "src/foo.ts",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/fa.log",
+      markdownPath: "/tmp/fa.md",
+      phases: [],
+    },
+    3,
+  )
+  assert.equal(state.converging.roundIds.length, 0)
+
+  feed(
+    {
+      runId: "file-run",
+      timestamp: t0 + 30,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "audit 1",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high" },
+      mode: "fresh",
+      reportPath: "/evidence/audit-1.md",
+      clock: clock(0),
+    },
+    4,
+  )
+  feed(
+    {
+      runId: "file-run",
+      timestamp: t0 + 40,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "rebut 1",
+      phase: "rebut",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high" },
+      mode: "fresh",
+      reportPath: "/evidence/rebut-1.md",
+      clock: clock(0, 10, 10),
+    },
+    5,
+  )
+  feed(
+    {
+      runId: "file-run",
+      timestamp: t0 + 50,
+      type: "slot-started",
+      laneId: null,
+      roundId: "round-1",
+      slotKey: "merge",
+      phase: "merge",
+      assistant: "codex",
+      selection: { model: "gpt-5.4", effort: "high" },
+      mode: "fresh",
+      reportPath: "/evidence/merge.md",
+      clock: clock(0, 20, 20),
+    },
+    6,
+  )
+
+  // Duplicate event index on reconnect is ignored cleanly.
+  feed(
+    {
+      runId: "file-run",
+      timestamp: t0 + 55,
+      type: "text",
+      laneId: null,
+      roundId: "round-1",
+      slotKey: "merge",
+      text: "duplicate should be ignored",
+      clock: clock(5, 25, 25),
+    },
+    6,
+  )
+  assert.equal(state.slotsById[makeSlotId("round-1", "merge")].items.length, 0)
+
+  // Report path index maps audit 1 and merge, while unknown earlier-run path is absent.
+  const audit1Locator = state.reportPathToSlot["/evidence/audit-1.md"]
+  assert.ok(audit1Locator)
+  assert.equal(audit1Locator.laneId, "auditor-1")
+  assert.equal(audit1Locator.slotKey, "audit 1")
+  assert.equal(state.reportPathToSlot["/evidence/earlier-run.md"], undefined)
+  assert.equal(state.converging.roundIds.length, 1)
+
+  // Focus slot pins auditor-1 to audit 1 and clears unrelated maximization.
+  state = runViewReducer(state, {
+    type: "toggle-maximize",
+    slotId: makeSlotId("round-1", "merge"),
+  })
+  assert.equal(state.maximizedSlotId, makeSlotId("round-1", "merge"))
+  state = runViewReducer(state, { type: "focus-slot", locator: audit1Locator })
+  assert.equal(state.maximizedSlotId, null)
+  assert.equal(state.focusedSlotId, audit1Locator.slotId)
+  const visibleAuditor1 = resolveVisibleSelection(
+    state,
+    state.lanesById["auditor-1"].container,
+  )
+  assert.equal(visibleAuditor1?.group.groupKey, "audit 1")
+  assert.equal(visibleAuditor1?.isPinned, true)
+  assert.equal(visibleAuditor1?.hasNewer, true)
+
+  // Follow latest returns auditor-1 to rebut 1.
+  state = runViewReducer(state, {
+    type: "follow-latest",
+    containerKey: "auditor-1",
+  })
+  const unpinnedAuditor1 = resolveVisibleSelection(
+    state,
+    state.lanesById["auditor-1"].container,
+  )
+  assert.equal(unpinnedAuditor1?.group.groupKey, "rebut 1")
+  assert.equal(unpinnedAuditor1?.isPinned, false)
+
+  // Selecting converging container phase works with CONVERGING_CONTAINER_KEY.
+  state = runViewReducer(state, {
+    type: "select-phase",
+    containerKey: CONVERGING_CONTAINER_KEY,
+    roundId: "round-1",
+    groupKey: "merge",
+  })
+  assert.equal(
+    resolveVisibleSelection(state, state.converging)?.group.groupKey,
+    "merge",
+  )
+
+  // Disconnection via run-end freezes still-running slots and marks them disconnected.
+  const disconnectedSummary: ViewerRunEntry = {
+    runId: "file-run",
+    command: "pnpm audit-round file-audit run src/foo.ts",
+    commandKind: "file-audit-run",
+    target: "src/foo.ts",
+    title: "File audit of src/foo.ts",
+    status: "disconnected",
+    startedAt: t0,
+    endedAt: t0 + 90,
+    waitingRulings: [],
+  }
+  state = runViewReducer(state, { type: "run-end", run: disconnectedSummary })
+  assert.equal(state.status, "disconnected")
+  assert.equal(hasRunningSlots(state), false)
+  assert.equal(
+    state.slotsById[makeSlotId("round-1", "merge")].status,
+    "disconnected",
+  )
+})
