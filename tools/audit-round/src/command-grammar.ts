@@ -1217,6 +1217,10 @@ Examples (from either checkout):
       "include runs starting at local midnight on the most recent matching date or later",
       (value) => modelsFromDate(value, started),
     )
+    .option(
+      "--all-efforts",
+      "include all reasoning efforts instead of keeping only xhigh",
+    )
     .option("--winners", "include the ruling and ruler winner tables")
     .option(
       "--all",

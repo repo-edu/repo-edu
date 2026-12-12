@@ -6,6 +6,7 @@ import type { LogCommit } from "./episode-log.js"
 import { errorMessage } from "./feedback.js"
 import { readImplementationLogs } from "./implementation-progress.js"
 import {
+  effortIncluded,
   type ModelIdentity,
   modelKey,
   modelRoundComplete,
@@ -316,6 +317,7 @@ export async function coderRows(
   records: readonly RoundRecord[],
   rulings: readonly DisprovedEvidence[],
   from: Date | undefined,
+  allEfforts: boolean,
 ): Promise<Map<string, CoderRow>> {
   const logs = await readImplementationLogs(context)
   const repoEduHistory = historyCommits("repo-edu", logs["repo-edu"])
@@ -401,6 +403,12 @@ export async function coderRows(
       }
     if (actual.size === 0) continue
     const admission = planAdmission(plan, actual, history)
+    if (
+      ![...actual.values()].some((identity) =>
+        effortIncluded(identity, allEfforts),
+      )
+    )
+      continue
     const stepCount =
       typeof plan.listedSteps === "string" ? 0 : plan.listedSteps.length
     for (const identity of actual.values()) {

@@ -5,6 +5,7 @@ import { errorMessage } from "./feedback.js"
 import { type CoderRow, coderRows } from "./model-evidence-coders.js"
 import {
   auditorKey,
+  effortIncluded,
   type FindingCounts,
   type ModelIdentity,
   modelRoundComplete,
@@ -57,6 +58,11 @@ export type VetterTimeRow = {
   ownMilliseconds: number
   panelRuns: number
   panelMilliseconds: number
+}
+
+export type ModelEvidenceOptions = {
+  readonly from?: Date
+  readonly allEfforts?: boolean
 }
 
 export type ModelEvidence = {
@@ -166,16 +172,19 @@ function roundRecords(
     )
 }
 
-/** Count each model's rounds once and pool the recorded vetter runs in those rounds. */
+/** Count each model's rounds once and pool the included vetter runs in those rounds. */
 function vetterTimes(
   records: readonly RoundRecord[],
+  allEfforts: boolean,
 ): ModelEvidence["vetterTimes"] {
   const rows = {
     planning: new Map<string, VetterTimeRow>(),
     implementation: new Map<string, VetterTimeRow>(),
   }
   for (const { data, workClass } of records) {
-    const panel = data.phases.filter((phase) => phase.phase === "vet")
+    const panel = data.phases.filter(
+      (phase) => phase.phase === "vet" && effortIncluded(phase, allEfforts),
+    )
     const panelMilliseconds = panel.reduce(
       (sum, vet) => sum + vet.milliseconds,
       0,
@@ -253,10 +262,11 @@ function auditorRows(
 /** Load the retained round data once, then join the two commit histories. */
 export async function readModelEvidence(
   context: ExecutionContext,
-  from?: Date,
+  options: ModelEvidenceOptions = {},
 ): Promise<ModelEvidence> {
+  const { from, allEfforts = false } = options
   const files = await readRoundFiles(context)
-  const included =
+  const dateIncluded =
     from === undefined
       ? undefined
       : new Set<RoundData>(
@@ -266,7 +276,23 @@ export async function readModelEvidence(
             ),
           ),
         )
-  const { byFinding, entries } = readLaterRulings(files, included)
+  const included = allEfforts
+    ? dateIncluded
+    : new Set<RoundData>(
+        files.flatMap((file) =>
+          file.data.rounds.filter(
+            (round) =>
+              (dateIncluded === undefined || dateIncluded.has(round)) &&
+              effortIncluded(round.auditor, false),
+          ),
+        ),
+      )
+  const { byFinding, entries } = readLaterRulings(
+    files,
+    dateIncluded,
+    included,
+    allEfforts,
+  )
   const allRecords = roundRecords(files, byFinding)
   const records =
     included === undefined
@@ -275,9 +301,9 @@ export async function readModelEvidence(
   const winners = ruledFindings(records, byFinding)
   return {
     auditors: auditorRows(allRecords, entries, included),
-    coders: await coderRows(context, allRecords, entries, from),
-    vetPairs: vetPairSamples(records, byFinding),
-    vetterTimes: vetterTimes(records),
+    coders: await coderRows(context, allRecords, entries, from, allEfforts),
+    vetPairs: vetPairSamples(records, byFinding, allEfforts),
+    vetterTimes: vetterTimes(records, allEfforts),
     rulings: winners.user,
     rulerWinners: winners.ruler,
     disproved: entries,

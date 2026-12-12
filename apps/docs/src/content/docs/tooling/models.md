@@ -17,19 +17,43 @@ in `tools/audit-round/settings.json`.
 ## Usage
 
 ```text
-pnpm audit-round models              print auditor, vetter and coder results and later rulings
-pnpm audit-round models --from 20-12 include runs starting on or after the most recent 20 December
-pnpm audit-round models --winners    also print the ruling and ruler winner tables
-pnpm audit-round models --all        include the winner tables, C vetters by auditor and judge,
-                                     per-plan round data and excluded plans
-pnpm audit-round models -h | --help  show the command's help
+pnpm audit-round models                print xhigh auditor, vetter and coder results and later rulings
+pnpm audit-round models --all-efforts  include all reasoning efforts instead of keeping only xhigh
+pnpm audit-round models --from 20-12   include runs starting on or after the most recent 20 December
+pnpm audit-round models --winners      also print the ruling and ruler winner tables
+pnpm audit-round models --all          include the winner tables, C vetters by auditor and judge,
+                                       per-plan round data and excluded plans
+pnpm audit-round models -h | --help    show the command's help
 ```
 
 ## Behaviour
 
+By default, `pnpm audit-round models` keeps only `xhigh` effort models and prints
+`Showing xhigh effort models only (pass --all-efforts to include all efforts).` below the heading
+(after any `--from` line). Pass `--all-efforts` to include every recorded effort and omit that
+notice. `--all` adds optional detail sections without turning off the effort filter, so
+`pnpm audit-round models --all` stays `xhigh`-only unless you also pass `--all-efforts`.
+
+Without `--all-efforts`:
+
+- Audit-derived sections (auditors, vetter pairs, vetters by auditor, vetter times, winner tables
+  and attached later rulings) read rounds whose auditor ran at `xhigh`. An `xhigh` auditor still
+  keeps its rounds that a non-`xhigh` vetter reviewed, and opener counts still check each plan's
+  actual first complete round in that class.
+- Vetter pairs, vetters by auditor and vetter times exclude non-`xhigh` vetter runs from rows and
+  panel averages. Winner tables and attached later rulings of an included round still list every
+  vetter on that round's panel.
+- Coders keep `xhigh` coders and retain all complete implementation audits of their plans (and
+  attached later rulings on those audits) regardless of auditor effort. Pure non-`xhigh` plans
+  leave both `Coders` and `Excluded plans`, while a mixed excluded plan involving an `xhigh` coder
+  keeps all its recorded models in `Excluded plans`.
+- Detached and implementation later rulings stay in `Later rulings` without `--from` when their
+  named auditor or coder ran at `xhigh`.
+
 `--from DD-MM` counts back to the latest matching day, including today, and starts at local
-midnight. The report shows the year it selected. You can combine the date with `--winners` or
-`--all`. A ruling follows the start of its round. Rulings without a known round are omitted.
+midnight. The report shows the year it selected. You can combine the date with `--all-efforts`,
+`--winners` or `--all`. A ruling follows the start of its round. Rulings without a known round are
+omitted.
 Coder results compare whole implementations, so a plan needs its ready marker and all its
 implementation rounds within the period.
 
@@ -123,7 +147,7 @@ followed by excluded plans. Each auditor section prints its main table, then a s
    the row.
 4. **Vetter times** show one row per model and effort in each class. After the round count comes
    the average number of vetters who ran in those rounds. The time columns compare the vetter's
-   own average minutes with the average of every recorded vet run in those rounds, including its
+   own average minutes with the average of every included vetter run in those rounds, including its
    own. A solo round counts as one participant. A stopped round counts if it recorded vet time.
 5. **Each coder table** sorts by its range's kept findings per step, fewest first, then by time. It
    shows plans, steps, kept findings, kept per step and time per step. Each coder section gives its

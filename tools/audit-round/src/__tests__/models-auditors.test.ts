@@ -8,6 +8,7 @@ import {
   compareAuditorPlans,
   hasUnevenOpeners,
 } from "../model-comparison.js"
+import { readModelEvidence } from "../model-evidence.js"
 import { modelsReport } from "../models.js"
 import { writeDisprovedFinding, writeRoundData } from "../round-data-files.js"
 import type { RoundFinding } from "../round-data-findings.js"
@@ -101,9 +102,9 @@ test("auditor tables compare the same plans and sort by the per-round gap", asyn
       "",
       "| Model | Plans | Own findings in rounds | Own per round | Others on same plans | Others per round | Minutes per round | Wrong claims |",
       "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-      "| audit-strong low | 1 | 10 in 5 | 2.00 | 5 in 10 | 0.50 | 2.0 | 0% |",
-      "| audit-middle low | 1 | 5 in 5 | 1.00 | 10 in 10 | 1.00 | 1.0 | 0% |",
-      "| audit-weak low | 1 | 0 in 5 | 0.00 | 15 in 10 | 1.50 | 3.0 | 0% |",
+      "| audit-strong xhigh | 1 | 10 in 5 | 2.00 | 5 in 10 | 0.50 | 2.0 | 0% |",
+      "| audit-middle xhigh | 1 | 5 in 5 | 1.00 | 10 in 10 | 1.00 | 1.0 | 0% |",
+      "| audit-weak xhigh | 1 | 0 in 5 | 0.00 | 15 in 10 | 1.50 | 3.0 | 0% |",
     ].join("\n"),
   )
   const implementation = implementationAuditors(report, "A/B")
@@ -200,16 +201,16 @@ test("same-plan gap sorting does not reward a model for auditing harder plans", 
   const report = await modelsReport(f.runtime, testSettings)
   const planning = planningAuditors(report, "A/B")
   assert.ok(
-    planning.indexOf("| easy-model low |") <
-      planning.indexOf("| hard-model low |"),
+    planning.indexOf("| easy-model xhigh |") <
+      planning.indexOf("| hard-model xhigh |"),
   )
   assert.match(
     planning,
-    /\| easy-model low \| 5 \| 5 in 25 \| 0\.20 \| 0 in 5 \| 0\.00/,
+    /\| easy-model xhigh \| 5 \| 5 in 25 \| 0\.20 \| 0 in 5 \| 0\.00/,
   )
   assert.match(
     planning,
-    /\| hard-model low \| 5 \| 10 in 5 \| 2\.00 \| 15 in 5 \| 3\.00/,
+    /\| hard-model xhigh \| 5 \| 10 in 5 \| 2\.00 \| 15 in 5 \| 3\.00/,
   )
 })
 test("auditor classes print no evaluation and move models below the floor to a second table", async (t) => {
@@ -285,16 +286,16 @@ test("auditor classes print no evaluation and move models below the floor to a s
     planning,
     [
       ...header,
-      "| main-strong low | 5 | 10 in 5 | 2.00 | 36 in 9 | 4.00 | 1.0 | 0% |",
-      "| main-weak low | 5 | 0 in 5 | 0.00 | 46 in 9 | 5.11 | 1.0 | 0% |",
+      "| main-strong xhigh | 5 | 10 in 5 | 2.00 | 36 in 9 | 4.00 | 1.0 | 0% |",
+      "| main-weak xhigh | 5 | 0 in 5 | 0.00 | 46 in 9 | 5.11 | 1.0 | 0% |",
       "",
       "Fewer than 5 shared plans:",
       "",
       ...header,
-      "| thin-top low | 4 | 36 in 4 | 9.00 | 8 in 8 | 1.00 | 1.0 | 0% |",
-      "| solo low | 0 | 0 in 0 | — | 0 in 0 | — | 1.0 | 0% |",
+      "| thin-top xhigh | 4 | 36 in 4 | 9.00 | 8 in 8 | 1.00 | 1.0 | 0% |",
+      "| solo xhigh | 0 | 0 in 0 | — | 0 in 0 | — | 1.0 | 0% |",
       "",
-      "Not in the current `planningAudit.auditors` list, opened an uneven share: `main-strong low` 5 of 5.",
+      "Not in the current `planningAudit.auditors` list, opened an uneven share: `main-strong xhigh` 5 of 5.",
     ].join("\n"),
   )
   const implementation = implementationAuditors(report, "A/B")
@@ -302,8 +303,8 @@ test("auditor classes print no evaluation and move models below the floor to a s
     implementation,
     [
       ...header,
-      "| impl-strong low | 5 | 5 in 5 | 1.00 | 0 in 5 | 0.00 | 1.0 | 0% |",
-      "| impl-weak low | 5 | 0 in 5 | 0.00 | 5 in 5 | 1.00 | 1.0 | 0% |",
+      "| impl-strong xhigh | 5 | 5 in 5 | 1.00 | 0 in 5 | 0.00 | 1.0 | 0% |",
+      "| impl-weak xhigh | 5 | 0 in 5 | 0.00 | 5 in 5 | 1.00 | 1.0 | 0% |",
     ].join("\n"),
   )
 })
@@ -415,28 +416,28 @@ test("planning opener notes frame both tables, separate current and unlisted aud
     ...testSettings,
     planningAudit: {
       ...testSettings.planningAudit,
-      auditors: [{ assistant: "claude", model: "listed", effort: "low" }],
+      auditors: [{ assistant: "claude", model: "listed", effort: "xhigh" }],
     },
   })
   const planning = planningAuditors(report, "A/B")
   const unlistedLine =
-    "Not in the current `planningAudit.auditors` list, opened an uneven share: `old-one low` 0 of 6; `old-two low` 0 of 6."
+    "Not in the current `planningAudit.auditors` list, opened an uneven share: `old-one xhigh` 0 of 6; `old-two xhigh` 0 of 6."
   const mainTable = planning.indexOf("| Model |")
   const caption = planning.indexOf("Fewer than 5 shared plans:")
   assert.ok(
-    planning.startsWith("- `listed low` opened 6 of 6 plans.\n\n| Model |"),
+    planning.startsWith("- `listed xhigh` opened 6 of 6 plans.\n\n| Model |"),
   )
   assert.ok(mainTable < caption)
   assert.ok(caption < planning.indexOf(unlistedLine))
   assert.ok(planning.endsWith(unlistedLine))
   assert.match(
     planning,
-    /Not in the current `planningAudit\.auditors` list, opened an uneven share: `old-one low` 0 of 6; `old-two low` 0 of 6\./,
+    /Not in the current `planningAudit\.auditors` list, opened an uneven share: `old-one xhigh` 0 of 6; `old-two xhigh` 0 of 6\./,
   )
   // Openers count plans, not findings, so the C section prints the same lines.
   const cPlanning = planningAuditors(report, "C")
   assert.ok(
-    cPlanning.startsWith("- `listed low` opened 6 of 6 plans.\n\n| Model |"),
+    cPlanning.startsWith("- `listed xhigh` opened 6 of 6 plans.\n\n| Model |"),
   )
   assert.ok(cPlanning.endsWith(unlistedLine))
   const implementation = implementationAuditors(report, "A/B")
@@ -543,22 +544,22 @@ test("all complete rounds count, a model without shared plans moves to the secon
   writeDisprovedFinding(path, {
     date: "2026-11-02",
     reason: "No retained round held this finding.",
-    auditor: { model: "audit-strong", effort: "low" },
+    auditor: { model: "audit-strong", effort: "xhigh" },
   })
 
   const report = await modelsReport(f.runtime, testSettings)
   assert.match(
     report,
-    /\| audit-strong low \| 5 \| 5 in 5 \| 1\.00 \| 0 in 5 \| 0\.00 \| 1\.0 \| 44% \|/,
+    /\| audit-strong xhigh \| 5 \| 5 in 5 \| 1\.00 \| 0 in 5 \| 0\.00 \| 1\.0 \| 44% \|/,
   )
   assert.match(
     report,
-    /Fewer than 5 shared plans:\n\n\| Model [^\n]+\n\| --- [^\n]+\n\| audit-thin low \| 0 \| 0 in 0 \| — \| 0 in 0 \| — \| 1\.0 \| 0% \|/,
+    /Fewer than 5 shared plans:\n\n\| Model [^\n]+\n\| --- [^\n]+\n\| audit-thin xhigh \| 0 \| 0 in 0 \| — \| 0 in 0 \| — \| 1\.0 \| 0% \|/,
   )
   assert.doesNotMatch(report, /finds (more|fewer) than|more shared plan/)
   assert.match(report, /## Later rulings/)
   assert.match(report, /#4 later disproved claim/)
-  assert.match(report, /vetter vet-model low \(accept\)/)
+  assert.match(report, /vetter vet-model xhigh \(accept\)/)
   assert.match(report, /The retained claim did not hold\./)
   assert.match(report, /no retained round data holds this finding/)
   assert.match(report, /No retained round held this finding\./)
@@ -675,14 +676,14 @@ test("--all prints measured rows that rebuild the per-round figures and wrong-cl
   writeDisprovedFinding(join(f.roundRoot, "gamma-plan-rounds.json"), {
     date: "2026-11-02",
     reason: "The detached claim did not hold.",
-    auditor: { model: "model-a", effort: "low" },
+    auditor: { model: "model-a", effort: "xhigh" },
   })
 
   const context = f.runtime
   const report = await modelsReport(context, testSettings, { all: true })
   assert.match(
     report,
-    /\| model-a low \| 2 \| 2 in 3 \| 0\.67 \| 4 in 3 \| 1\.33 \| 2\.0 \| 67% \|/,
+    /\| model-a xhigh \| 2 \| 2 in 3 \| 0\.67 \| 4 in 3 \| 1\.33 \| 2\.0 \| 67% \|/,
   )
   assert.equal(
     report
@@ -691,16 +692,16 @@ test("--all prints measured rows that rebuild the per-round figures and wrong-cl
     [
       "| Plan | Model | Rounds | A/B kept | Dropped | Downgraded | Disproved | Minutes per round |",
       "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
-      "| beta | model-a low | 1 | 0 | 0 | 0 | 0 | 2.0 |",
-      "|  | model-b low | 2 | 4 | 0 | 0 | 0 | 4.0 |",
-      "| alpha | model-a low | 2 | 2 | 1 | 1 | 1 | 2.0 |",
-      "|  | model-b low | 1 | 0 | 0 | 0 | 0 | 4.0 |",
-      "| gamma | model-a low | 0 | 0 | 0 | 0 | 1 | — |",
+      "| beta | model-a xhigh | 1 | 0 | 0 | 0 | 0 | 2.0 |",
+      "|  | model-b xhigh | 2 | 4 | 0 | 0 | 0 | 4.0 |",
+      "| alpha | model-a xhigh | 2 | 2 | 1 | 1 | 1 | 2.0 |",
+      "|  | model-b xhigh | 1 | 0 | 0 | 0 | 0 | 4.0 |",
+      "| gamma | model-a xhigh | 0 | 0 | 0 | 0 | 1 | — |",
     ].join("\n"),
   )
   assert.match(
     planningAuditors(report, "C"),
-    /\| model-a low \| 2 \| 0 in 3 \| 0\.00 \| 0 in 3 \| 0\.00 \| 2\.0 \| 0% \|/,
+    /\| model-a xhigh \| 2 \| 0 in 3 \| 0\.00 \| 0 in 3 \| 0\.00 \| 2\.0 \| 0% \|/,
   )
   assert.equal(
     report
@@ -709,10 +710,10 @@ test("--all prints measured rows that rebuild the per-round figures and wrong-cl
     [
       "| Plan | Model | Rounds | C kept | Dropped | Downgraded | Disproved | Minutes per round |",
       "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
-      "| beta | model-a low | 1 | 0 | 0 | 0 | 0 | 2.0 |",
-      "|  | model-b low | 2 | 0 | 0 | 0 | 0 | 4.0 |",
-      "| alpha | model-a low | 2 | 0 | 0 | 0 | 0 | 2.0 |",
-      "|  | model-b low | 1 | 0 | 0 | 0 | 0 | 4.0 |",
+      "| beta | model-a xhigh | 1 | 0 | 0 | 0 | 0 | 2.0 |",
+      "|  | model-b xhigh | 2 | 0 | 0 | 0 | 0 | 4.0 |",
+      "| alpha | model-a xhigh | 2 | 0 | 0 | 0 | 0 | 2.0 |",
+      "|  | model-b xhigh | 1 | 0 | 0 | 0 | 0 | 4.0 |",
     ].join("\n"),
   )
   assert.match(
@@ -734,4 +735,152 @@ test("--all prints measured rows that rebuild the per-round figures and wrong-cl
 
   const shortReport = await modelsReport(context, testSettings)
   assert.doesNotMatch(shortReport, /rounds by plan/)
+})
+
+test("effort filtering removes non-xhigh auditors from rows and same-plan pools while keeping actual opener tracking and high-vetted xhigh rounds", async (t) => {
+  const f = await modelFixture(t)
+  const auditCommit = await commit(
+    f.root,
+    "effort/impl-audit-1 obx clean: fixture audit",
+    "coder-alpha xhigh",
+  )
+  const commits = [{ repository: "repo-edu" as const, sha: auditCommit }]
+  const addRound = (
+    stem: string,
+    roundNumber: number,
+    started: string,
+    assistant: Assistant,
+    model: string,
+    effort: string | null,
+    kept: number,
+    vetEffort = "xhigh",
+  ) =>
+    writeRoundData(join(f.roundRoot, `${stem}-plan-rounds.json`), {
+      ...round(
+        `${stem}-plan-audit`,
+        roundNumber,
+        started,
+        { assistant, ...selection(model, effort), chosenBy: "settings" },
+        settings,
+        [
+          phase("audit", assistant, model, 60_000, effort ?? "xhigh"),
+          phase("vet", "codex", "vet-check", 60_000, vetEffort),
+        ],
+        commits,
+        findings(kept, `${model} claim`),
+      ),
+      phase: "detailing",
+      settling: "",
+    })
+
+  // Plan 1: opened by a high auditor, then audited by two xhigh auditors (one vetted at high).
+  addRound(
+    "shared",
+    1,
+    "2026-10-01T10:00:00.000Z",
+    "claude",
+    "audit-high",
+    "high",
+    5,
+  )
+  addRound(
+    "shared",
+    2,
+    "2026-10-01T11:00:00.000Z",
+    "claude",
+    "audit-x1",
+    "xhigh",
+    2,
+    "high",
+  )
+  addRound(
+    "shared",
+    3,
+    "2026-10-01T12:00:00.000Z",
+    "codex",
+    "audit-x2",
+    "xhigh",
+    1,
+  )
+
+  // Plan 2: shared only by audit-x1 (xhigh) and non-xhigh auditors (high + null effort).
+  addRound(
+    "mixed-only",
+    1,
+    "2026-10-02T10:00:00.000Z",
+    "claude",
+    "audit-x1",
+    "xhigh",
+    4,
+  )
+  addRound(
+    "mixed-only",
+    2,
+    "2026-10-02T11:00:00.000Z",
+    "claude",
+    "audit-high",
+    "high",
+    3,
+  )
+  addRound(
+    "mixed-only",
+    3,
+    "2026-10-02T12:00:00.000Z",
+    "codex",
+    "audit-null",
+    null,
+    2,
+  )
+
+  const defaultEvidence = await readModelEvidence(f.runtime)
+  assert.deepEqual([...defaultEvidence.auditors.keys()].sort(), [
+    JSON.stringify(["audit-x1", "xhigh"]),
+    JSON.stringify(["audit-x2", "xhigh"]),
+  ])
+  const x1Samples =
+    defaultEvidence.auditors.get(JSON.stringify(["audit-x1", "xhigh"]))
+      ?.samples ?? []
+  assert.equal(x1Samples.length, 2)
+  assert.equal(
+    x1Samples.find((sample) => sample.plan === "shared")?.first,
+    false,
+  )
+  assert.equal(
+    x1Samples.find((sample) => sample.plan === "mixed-only")?.first,
+    true,
+  )
+
+  const defaultReport = await modelsReport(f.runtime, testSettings, {
+    all: true,
+  })
+  const defaultPlanning = planningAuditors(defaultReport, "A/B")
+  assert.match(
+    defaultPlanning,
+    /\| audit-x1 xhigh \| 1 \| 2 in 1 \| 2\.00 \| 1 in 1 \| 1\.00 \| 1\.0 \| 0% \|/,
+  )
+  assert.match(
+    defaultPlanning,
+    /\| audit-x2 xhigh \| 1 \| 1 in 1 \| 1\.00 \| 2 in 1 \| 2\.00 \| 1\.0 \| 0% \|/,
+  )
+  assert.doesNotMatch(defaultReport, /audit-high high|audit-null/)
+
+  const allReport = await modelsReport(f.runtime, testSettings, {
+    all: true,
+    allEfforts: true,
+  })
+  const allPlanning = planningAuditors(allReport, "A/B")
+  assert.match(
+    allPlanning,
+    /\| audit-x1 xhigh \| 2 \| 6 in 2 \| 3\.00 \| 11 in 4 \| 2\.75 \| 1\.0 \| 0% \|/,
+  )
+  assert.match(allPlanning, /\| audit-high high \| 2 \|/)
+  assert.match(allPlanning, /\| audit-null effort unavailable \| 1 \|/)
+
+  const allEvidence = await readModelEvidence(f.runtime, { allEfforts: true })
+  assert.equal(
+    allEvidence.auditors
+      .get(JSON.stringify(["audit-high", "high"]))
+      ?.samples.find((sample) => sample.plan === "shared")?.first,
+    true,
+  )
 })

@@ -160,7 +160,9 @@ test("vetter-pair tables count each class's shared findings per tier range, rule
     judgedRepos: ["repo-edu"],
   })
 
-  const report = await modelsReport(f.runtime, testSettings)
+  const report = await modelsReport(f.runtime, testSettings, {
+    allEfforts: true,
+  })
   assert.equal(
     report
       .split("## Planning vetter pairs, A/B findings\n\n")[1]
@@ -168,29 +170,29 @@ test("vetter-pair tables count each class's shared findings per tier range, rule
     [
       "| Vetter 1 | Vetter 2 | Shared A/B findings | Ruled splits | Split: vetter 1 right | Split: vetter 2 right | Split: both right | Split: neither right |",
       "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
-      "| vet-alpha low | vet-beta low | 9 | 6 | 4 | 1 | 0 | 1 |",
-      "| vet-alpha low | vet-gamma medium | 9 | 5 | 4 | 0 | 1 | 0 |",
-      "| vet-beta low | vet-gamma medium | 9 | 5 | 2 | 1 | 0 | 2 |",
+      "| vet-alpha xhigh | vet-beta xhigh | 9 | 6 | 4 | 1 | 0 | 1 |",
+      "| vet-alpha xhigh | vet-gamma medium | 9 | 5 | 4 | 0 | 1 | 0 |",
+      "| vet-beta xhigh | vet-gamma medium | 9 | 5 | 2 | 1 | 0 | 2 |",
       "",
       "## Planning vetter pairs, C findings",
       "",
       "| Vetter 1 | Vetter 2 | Shared C findings | Ruled splits | Split: vetter 1 right | Split: vetter 2 right | Split: both right | Split: neither right |",
       "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
-      "| vet-alpha low | vet-beta low | 1 | 1 | 0 | 1 | 0 | 0 |",
-      "| vet-alpha low | vet-gamma medium | 1 | 1 | 0 | 1 | 0 | 0 |",
-      "| vet-beta low | vet-gamma medium | 1 | 0 | 0 | 0 | 0 | 0 |",
+      "| vet-alpha xhigh | vet-beta xhigh | 1 | 1 | 0 | 1 | 0 | 0 |",
+      "| vet-alpha xhigh | vet-gamma medium | 1 | 1 | 0 | 1 | 0 | 0 |",
+      "| vet-beta xhigh | vet-gamma medium | 1 | 0 | 0 | 0 | 0 | 0 |",
       "",
       "## Implementation vetter pairs, A/B findings",
       "",
       "| Vetter 1 | Vetter 2 | Shared A/B findings | Ruled splits | Split: vetter 1 right | Split: vetter 2 right | Split: both right | Split: neither right |",
       "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
-      "| vet-alpha low | vet-beta low | 1 | 1 | 0 | 1 | 0 | 0 |",
+      "| vet-alpha xhigh | vet-beta xhigh | 1 | 1 | 0 | 1 | 0 | 0 |",
       "",
       "## Implementation vetter pairs, C findings",
       "",
       "| Vetter 1 | Vetter 2 | Shared C findings | Ruled splits | Split: vetter 1 right | Split: vetter 2 right | Split: both right | Split: neither right |",
       "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
-      "| vet-alpha low | vet-beta low | 3 | 1 | 1 | 0 | 0 | 0 |",
+      "| vet-alpha xhigh | vet-beta xhigh | 3 | 1 | 1 | 0 | 0 | 0 |",
     ].join("\n"),
   )
 })
@@ -235,7 +237,7 @@ test("vetters by auditor compare the vetter on the auditor's exact model with ea
     chosenBy: "settings",
   })
   const audit = (vet: RoundData["phases"][number]) =>
-    phase("audit", vet.assistant, vet.model, 60000, vet.effort ?? "low")
+    phase("audit", vet.assistant, vet.model, 60000, vet.effort ?? "xhigh")
   const reason = "fixture ruling"
   const byRuler = (
     entry: RoundFinding,
@@ -391,21 +393,21 @@ test("vetters by auditor compare the vetter on the auditor's exact model with ea
     "## Planning vetter pairs, A/B findings",
     "",
     ...pairHead("A/B"),
-    "| vet-alpha low | vet-beta low | 3 | 2 | 1 | 0 | 0 | 1 |",
-    "| vet-alpha low | vet-gamma medium | 3 | 1 | 0 | 1 | 0 | 0 |",
-    "| vet-beta low | vet-gamma medium | 2 | 1 | 0 | 1 | 0 | 0 |",
+    "| vet-alpha xhigh | vet-beta xhigh | 3 | 2 | 1 | 0 | 0 | 1 |",
+    "| vet-alpha xhigh | vet-gamma medium | 3 | 1 | 0 | 1 | 0 | 0 |",
+    "| vet-beta xhigh | vet-gamma medium | 2 | 1 | 0 | 1 | 0 | 0 |",
     "",
     "## Planning vetter pairs, C findings",
     "",
     ...pairHead("C"),
-    "| vet-alpha low | vet-beta low | 3 | 3 | 1 | 2 | 0 | 0 |",
-    "| vet-alpha low | vet-gamma medium | 2 | 2 | 1 | 1 | 0 | 0 |",
-    "| vet-beta low | vet-gamma medium | 2 | 0 | 0 | 0 | 0 | 0 |",
+    "| vet-alpha xhigh | vet-beta xhigh | 3 | 3 | 1 | 2 | 0 | 0 |",
+    "| vet-alpha xhigh | vet-gamma medium | 2 | 2 | 1 | 1 | 0 | 0 |",
+    "| vet-beta xhigh | vet-gamma medium | 2 | 0 | 0 | 0 | 0 | 0 |",
     "",
     "## Implementation vetter pairs, A/B findings",
     "",
     ...pairHead("A/B"),
-    "| vet-alpha low | vet-beta low | 1 | 1 | 1 | 0 | 0 | 0 |",
+    "| vet-alpha xhigh | vet-beta xhigh | 1 | 1 | 1 | 0 | 0 | 0 |",
     "",
     "## Implementation vetter pairs, C findings",
     "",
@@ -415,21 +417,21 @@ test("vetters by auditor compare the vetter on the auditor's exact model with ea
     "## Planning vetters by auditor, A/B findings",
     "",
     ...byAuditorHead,
-    "| vet-alpha low | vet-beta low | 2 | 1 | 2 | 1 | 1 | 0 | 0 | 0 |",
-    "| vet-alpha low | vet-gamma medium | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |",
-    "| vet-beta low | vet-alpha low | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 1 |",
+    "| vet-alpha xhigh | vet-beta xhigh | 2 | 1 | 2 | 1 | 1 | 0 | 0 | 0 |",
+    "| vet-alpha xhigh | vet-gamma medium | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |",
+    "| vet-beta xhigh | vet-alpha xhigh | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 1 |",
     "",
     "## Planning vetters by auditor, C findings",
     "",
     ...byAuditorHead,
-    "| vet-alpha low | vet-beta low | 2 | 1 | 1 | 2 | 1 | 1 | 0 | 0 |",
-    "| vet-alpha low | vet-gamma medium | 2 | 1 | 1 | 2 | 1 | 1 | 0 | 0 |",
-    "| vet-beta low | vet-alpha low | 1 | 1 | 0 | 1 | 1 | 0 | 0 | 0 |",
+    "| vet-alpha xhigh | vet-beta xhigh | 2 | 1 | 1 | 2 | 1 | 1 | 0 | 0 |",
+    "| vet-alpha xhigh | vet-gamma medium | 2 | 1 | 1 | 2 | 1 | 1 | 0 | 0 |",
+    "| vet-beta xhigh | vet-alpha xhigh | 1 | 1 | 0 | 1 | 1 | 0 | 0 | 0 |",
     "",
     "## Implementation vetters by auditor, A/B findings",
     "",
     ...byAuditorHead,
-    "| vet-alpha low | vet-beta low | 1 | 1 | 0 | 1 | 1 | 0 | 0 | 0 |",
+    "| vet-alpha xhigh | vet-beta xhigh | 1 | 1 | 0 | 1 | 1 | 0 | 0 | 0 |",
     "",
     "## Implementation vetters by auditor, C findings",
     "",
@@ -439,11 +441,11 @@ test("vetters by auditor compare the vetter on the auditor's exact model with ea
     "## Planning vetters by auditor and judge, C findings",
     "",
     ...byJudgeHead,
-    "| vet-alpha low | vet-beta low | ruler rule-model xhigh | 1 | 0 | 1 | 0 | 0 |",
-    "| vet-alpha low | vet-beta low | user | 1 | 1 | 0 | 0 | 0 |",
-    "| vet-alpha low | vet-gamma medium | ruler rule-model xhigh | 1 | 0 | 1 | 0 | 0 |",
-    "| vet-alpha low | vet-gamma medium | user | 1 | 1 | 0 | 0 | 0 |",
-    "| vet-beta low | vet-alpha low | ruler not recorded | 1 | 1 | 0 | 0 | 0 |",
+    "| vet-alpha xhigh | vet-beta xhigh | ruler rule-model xhigh | 1 | 0 | 1 | 0 | 0 |",
+    "| vet-alpha xhigh | vet-beta xhigh | user | 1 | 1 | 0 | 0 | 0 |",
+    "| vet-alpha xhigh | vet-gamma medium | ruler rule-model xhigh | 1 | 0 | 1 | 0 | 0 |",
+    "| vet-alpha xhigh | vet-gamma medium | user | 1 | 1 | 0 | 0 | 0 |",
+    "| vet-beta xhigh | vet-alpha xhigh | ruler not recorded | 1 | 1 | 0 | 0 | 0 |",
     "",
     "## Implementation vetters by auditor and judge, C findings",
     "",
@@ -456,13 +458,16 @@ test("vetters by auditor compare the vetter on the auditor's exact model with ea
       .split(/\n\nA vetter is a model and an effort\.[^\n]*\n\n/)
 
   const [defaultPairs, defaultByAuditor] = section(
-    await modelsReport(f.runtime, testSettings),
+    await modelsReport(f.runtime, testSettings, { allEfforts: true }),
   )
   assert.equal(defaultPairs.split(/^[^\n]*\n\n/)[1], pairs.join("\n"))
   assert.equal(defaultByAuditor, byAuditor.join("\n"))
 
   const [allPairs, allByAuditor] = section(
-    await modelsReport(f.runtime, testSettings, { all: true }),
+    await modelsReport(f.runtime, testSettings, {
+      all: true,
+      allEfforts: true,
+    }),
   )
   assert.equal(allPairs, defaultPairs)
   assert.equal(allByAuditor, [...byAuditor, "", ...byJudge].join("\n"))
@@ -518,7 +523,9 @@ test("vetter times count actual participants and pool runs only in each vetter's
     judgedRepos: ["repo-edu"],
   })
 
-  const report = await modelsReport(f.runtime, testSettings)
+  const report = await modelsReport(f.runtime, testSettings, {
+    allEfforts: true,
+  })
   const table = (title: string) =>
     report.split(`## ${title} vetter times\n\n`)[1].split("\n\n")[0].split("\n")
   const header = [
@@ -527,13 +534,162 @@ test("vetter times count actual participants and pool runs only in each vetter's
   ]
   assert.deepEqual(table("Planning"), [
     ...header,
-    "| vet-alpha low | 2 | 2.5 | 4.0 | 5.0 |",
-    "| vet-beta low | 2 | 2.5 | 4.5 | 5.0 |",
+    "| vet-alpha xhigh | 2 | 2.5 | 4.0 | 5.0 |",
+    "| vet-beta xhigh | 2 | 2.5 | 4.5 | 5.0 |",
     "| vet-gamma medium | 2 | 2.0 | 5.0 | 5.8 |",
   ])
   assert.deepEqual(table("Implementation"), [
     ...header,
-    "| vet-alpha low | 1 | 3.0 | 4.0 | 2.7 |",
-    "| vet-beta low | 1 | 3.0 | 0.0 | 2.7 |",
+    "| vet-alpha xhigh | 1 | 3.0 | 4.0 | 2.7 |",
+    "| vet-beta xhigh | 1 | 3.0 | 0.0 | 2.7 |",
   ])
+})
+
+test("effort filtering excludes high-audited rounds and non-xhigh vetters from vetter pairs, vetters by auditor and vetter time panel averages", async (t) => {
+  const f = await modelFixture(t)
+  const vetX1 = phase("vet", "claude", "vet-x1", 240_000, "xhigh", "atx")
+  const vetX2 = phase("vet", "codex", "vet-x2", 360_000, "xhigh", "obx")
+  const vetHigh = phase("vet", "claude", "vet-high", 60_000, "high", "ath")
+  const planPath = join(f.roundRoot, "effort-vet-plan-rounds.json")
+  const writePlanRound = (
+    roundNumber: number,
+    auditorEffort: "xhigh" | "high",
+    vets: RoundData["phases"],
+    roundFindings: RoundFinding[],
+  ) =>
+    writeRoundData(planPath, {
+      ...round(
+        "effort-vet-plan-audit",
+        roundNumber,
+        `2026-10-0${roundNumber}T10:00:00.000Z`,
+        {
+          assistant: "claude",
+          ...selection("vet-x1", auditorEffort),
+          chosenBy: "settings",
+        },
+        panelSettings(vets),
+        [phase("audit", "claude", "vet-x1", 60_000, auditorEffort), ...vets],
+        [],
+        roundFindings,
+      ),
+      phase: "detailing",
+      settling: "",
+    })
+
+  // Round 1: xhigh auditor with two xhigh vetters and one faster high vetter.
+  writePlanRound(
+    1,
+    "xhigh",
+    [vetX1, vetX2, vetHigh],
+    [
+      ruledFinding(
+        1,
+        "mixed panel finding",
+        "B",
+        [review("atx", "accept"), review("obx", "drop"), review("ath", "drop")],
+        { winner: ["atx"], reason: "xhigh accept held." },
+      ),
+    ],
+  )
+  // Round 2: xhigh auditor with one xhigh vetter and one high vetter (no xhigh pair).
+  writePlanRound(
+    2,
+    "xhigh",
+    [{ ...vetX1, milliseconds: 180_000 }, vetHigh],
+    [
+      ruledFinding(
+        1,
+        "single xhigh vet finding",
+        "B",
+        [review("atx", "accept"), review("ath", "drop")],
+        { winner: ["atx"], reason: "xhigh accept held." },
+      ),
+    ],
+  )
+  // Round 3: high auditor with two xhigh vetters (excluded by auditor effort).
+  writePlanRound(
+    3,
+    "high",
+    [
+      { ...vetX1, milliseconds: 120_000 },
+      { ...vetX2, milliseconds: 120_000 },
+    ],
+    [
+      ruledFinding(
+        1,
+        "high-audited finding",
+        "B",
+        [review("atx", "drop"), review("obx", "accept")],
+        { winner: ["obx"], reason: "obx held." },
+      ),
+    ],
+  )
+
+  const defaultReport = await modelsReport(f.runtime, testSettings)
+  assert.match(
+    defaultReport,
+    /The last column averages every included vetter run in those rounds, including the vetter's own\./,
+  )
+  assert.equal(
+    defaultReport
+      .split("## Planning vetter pairs, A/B findings\n\n")[1]
+      .split("\n\n## Planning vetter pairs, C findings")[0],
+    [
+      "| Vetter 1 | Vetter 2 | Shared A/B findings | Ruled splits | Split: vetter 1 right | Split: vetter 2 right | Split: both right | Split: neither right |",
+      "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| vet-x1 xhigh | vet-x2 xhigh | 1 | 1 | 1 | 0 | 0 | 0 |",
+    ].join("\n"),
+  )
+  assert.equal(
+    defaultReport
+      .split("## Planning vetters by auditor, A/B findings\n\n")[1]
+      .split("\n\n## Planning vetters by auditor, C findings")[0],
+    [
+      "| Auditor as vetter | Other vetter | Shared findings | Challenges by auditor as vetter | Challenges by other vetter | Ruled splits | Auditor as vetter only right | Other only right | Both right | Neither right |",
+      "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| vet-x1 xhigh | vet-x2 xhigh | 1 | 0 | 1 | 1 | 1 | 0 | 0 | 0 |",
+    ].join("\n"),
+  )
+  assert.deepEqual(
+    defaultReport
+      .split("## Planning vetter times\n\n")[1]
+      .split("\n\n")[0]
+      .split("\n"),
+    [
+      "| Vetter | Rounds | Average number of vetters in those rounds | Own average (min) | All vetters in those rounds (min) |",
+      "| --- | ---: | ---: | ---: | ---: |",
+      "| vet-x1 xhigh | 2 | 1.5 | 3.5 | 4.3 |",
+      "| vet-x2 xhigh | 1 | 2.0 | 6.0 | 5.0 |",
+    ],
+  )
+  assert.doesNotMatch(defaultReport, /vet-high high/)
+
+  const allReport = await modelsReport(f.runtime, testSettings, {
+    allEfforts: true,
+  })
+  assert.equal(
+    allReport
+      .split("## Planning vetter pairs, A/B findings\n\n")[1]
+      .split("\n\n## Planning vetter pairs, C findings")[0],
+    [
+      "| Vetter 1 | Vetter 2 | Shared A/B findings | Ruled splits | Split: vetter 1 right | Split: vetter 2 right | Split: both right | Split: neither right |",
+      "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| vet-high high | vet-x1 xhigh | 2 | 2 | 0 | 2 | 0 | 0 |",
+      "| vet-high high | vet-x2 xhigh | 1 | 0 | 0 | 0 | 0 | 0 |",
+      "| vet-x1 xhigh | vet-x2 xhigh | 2 | 2 | 1 | 1 | 0 | 0 |",
+    ].join("\n"),
+  )
+  assert.deepEqual(
+    allReport
+      .split("## Planning vetter times\n\n")[1]
+      .split("\n\n")[0]
+      .split("\n"),
+    [
+      "| Vetter | Rounds | Average number of vetters in those rounds | Own average (min) | All vetters in those rounds (min) |",
+      "| --- | ---: | ---: | ---: | ---: |",
+      "| vet-high high | 2 | 2.5 | 1.0 | 3.0 |",
+      "| vet-x1 xhigh | 3 | 2.3 | 3.0 | 2.7 |",
+      "| vet-x2 xhigh | 2 | 2.5 | 4.0 | 3.0 |",
+    ],
+  )
 })

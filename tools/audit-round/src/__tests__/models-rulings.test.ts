@@ -31,8 +31,8 @@ test("disproved rulings separate finding and vet sides with one numbering sequen
   const f = await modelFixture(t)
   const audit = await commit(
     f.root,
-    "evidence/impl-audit-1 obl clean: fixture audit",
-    "coder-alpha low",
+    "evidence/impl-audit-1 obx clean: fixture audit",
+    "coder-alpha xhigh",
   )
   const path = join(f.roundRoot, "evidence-plan-rounds.json")
   const commits = [{ repository: "repo-edu" as const, sha: audit }]
@@ -90,7 +90,7 @@ test("disproved rulings separate finding and vet sides with one numbering sequen
   writeDisprovedFinding(path, {
     date: "2026-11-03",
     reason: "It predates the data! No retained round holds it.",
-    auditor: { model: "audit-alpha", effort: "low" },
+    auditor: { model: "audit-alpha", effort: "xhigh" },
   })
   writeDisprovedFinding(path, {
     date: "2026-11-04",
@@ -124,10 +124,10 @@ test("disproved rulings separate finding and vet sides with one numbering sequen
       "",
       "| # | Date | Plan and round | Finding | Tier | Wrong | Right | Reason |",
       "| ---: | --- | --- | --- | --- | --- | --- | --- |",
-      "| 1 | 2026-11-03 | evidence; no retained round data holds this finding | — | — | auditor audit-alpha low | — | It predates the data! |",
-      "| 2 | 2026-11-02 | evidence; audit-alpha-plan-audit round 1 | #2 audit-alpha claim 2 | B | auditor audit-alpha low; vetter vet-model low (accept) | — | The vet accepted a stale reading |",
-      "| 3 | 2026-11-01 | evidence; audit-alpha-plan-audit round 1 | #1 audit-alpha claim 1 | B | auditor audit-alpha low; vetter vet-model low (accept) | — | The claim misread the guard. |",
-      "| 4 | 2026-11-04 | evidence; audit-beta-plan-audit round 1 | #2 audit-beta claim 2 | B | auditor audit-beta low; vetter vet-model low (accept) | — | Version 1.2 \\| the guard? |",
+      "| 1 | 2026-11-03 | evidence; no retained round data holds this finding | — | — | auditor audit-alpha xhigh | — | It predates the data! |",
+      "| 2 | 2026-11-02 | evidence; audit-alpha-plan-audit round 1 | #2 audit-alpha claim 2 | B | auditor audit-alpha xhigh; vetter vet-model xhigh (accept) | — | The vet accepted a stale reading |",
+      "| 3 | 2026-11-01 | evidence; audit-alpha-plan-audit round 1 | #1 audit-alpha claim 1 | B | auditor audit-alpha xhigh; vetter vet-model xhigh (accept) | — | The claim misread the guard. |",
+      "| 4 | 2026-11-04 | evidence; audit-beta-plan-audit round 1 | #2 audit-beta claim 2 | B | auditor audit-beta xhigh; vetter vet-model xhigh (accept) | — | Version 1.2 \\| the guard? |",
       "",
       "1. It predates the data! No retained round holds it.",
       "2. The vet accepted a stale reading",
@@ -138,8 +138,8 @@ test("disproved rulings separate finding and vet sides with one numbering sequen
       "",
       "| # | Date | Plan and round | Finding | Tier | Wrong | Right | Reason |",
       "| ---: | --- | --- | --- | --- | --- | --- | --- |",
-      "| 5 | 2026-11-06 | evidence; audit-alpha-plan-audit round 1 | #3 audit-alpha claim 3 | B | vetter vet-model low (drop) | auditor audit-alpha low | The dropped alpha finding was right. |",
-      "| 6 | 2026-11-05 | evidence; audit-beta-plan-audit round 1 | #1 audit-beta claim 1 | B | vetter vet-model low (drop) | auditor audit-beta low | The dropped beta finding was right. |",
+      "| 5 | 2026-11-06 | evidence; audit-alpha-plan-audit round 1 | #3 audit-alpha claim 3 | B | vetter vet-model xhigh (drop) | auditor audit-alpha xhigh | The dropped alpha finding was right. |",
+      "| 6 | 2026-11-05 | evidence; audit-beta-plan-audit round 1 | #1 audit-beta claim 1 | B | vetter vet-model xhigh (drop) | auditor audit-beta xhigh | The dropped beta finding was right. |",
       "",
       "5. The dropped alpha finding was right.",
       "6. The dropped beta finding was right. Its defect still reproduces.",
@@ -184,11 +184,13 @@ test("implementation findings have their own numbered table without attributing 
       tier,
       reason,
     })
-  const evidence = await readModelEvidence(f.runtime)
+  const evidence = await readModelEvidence(f.runtime, { allEfforts: true })
   assert.equal(evidence.auditors.size, 1)
   assert.equal(evidence.coders.size, 0)
   assert.deepEqual(evidence.vetPairs, [])
-  const report = await modelsReport(f.runtime, testSettings)
+  const report = await modelsReport(f.runtime, testSettings, {
+    allEfforts: true,
+  })
   assert.equal(
     report.split("### Implementation findings\n\n")[1],
     [
@@ -204,18 +206,18 @@ test("implementation findings have their own numbered table without attributing 
       "",
     ].join("\n"),
   )
-  const filtered = await readModelEvidence(
-    f.runtime,
-    new Date("2026-11-01T00:00:00Z"),
-  )
+  const filtered = await readModelEvidence(f.runtime, {
+    from: new Date("2026-11-01T00:00:00Z"),
+    allEfforts: true,
+  })
   assert.deepEqual(filtered.disproved, [])
 })
 test("restoring a unanimously accepted finding leaves the Wrong column empty", async (t) => {
   const f = await modelFixture(t)
   const audit = await commit(
     f.root,
-    "evidence/impl-audit-1 obl clean: fixture audit",
-    "coder-alpha low",
+    "evidence/impl-audit-1 obx clean: fixture audit",
+    "coder-alpha xhigh",
   )
   const path = join(f.roundRoot, "evidence-plan-rounds.json")
   writeRoundData(path, {
@@ -256,7 +258,7 @@ test("restoring a unanimously accepted finding leaves the Wrong column empty", a
       "",
       "| # | Date | Plan and round | Finding | Tier | Wrong | Right | Reason |",
       "| ---: | --- | --- | --- | --- | --- | --- | --- |",
-      "| 1 | 2026-11-01 | evidence; audit-alpha-plan-audit round 1 | #1 accepted claim | B | — | auditor audit-alpha low; vetter vet-model low (accept) | The finding stood as written. |",
+      "| 1 | 2026-11-01 | evidence; audit-alpha-plan-audit round 1 | #1 accepted claim | B | — | auditor audit-alpha xhigh; vetter vet-model xhigh (accept) | The finding stood as written. |",
       "",
       "1. The finding stood as written.",
       "",
@@ -267,8 +269,8 @@ test("a disproved row names every vetter of the round on its side with its verdi
   const f = await modelFixture(t)
   const audit = await commit(
     f.root,
-    "evidence/impl-audit-1 obl clean: fixture audit",
-    "coder-alpha low",
+    "evidence/impl-audit-1 obx clean: fixture audit",
+    "coder-alpha xhigh",
   )
   const path = join(f.roundRoot, "evidence-plan-rounds.json")
   writeRoundData(path, {
@@ -284,8 +286,8 @@ test("a disproved row names every vetter of the round on its side with its verdi
       settings,
       [
         phase("audit", "claude", "audit-alpha", 60000),
-        phase("vet", "claude", "vet-alpha", 60000, "low", "atl"),
-        phase("vet", "codex", "vet-model", 60000, "low", "obl"),
+        phase("vet", "claude", "vet-alpha", 60000, "xhigh", "atl"),
+        phase("vet", "codex", "vet-model", 60000, "xhigh", "obl"),
       ],
       [{ repository: "repo-edu", sha: audit }],
       [
@@ -314,7 +316,7 @@ test("a disproved row names every vetter of the round on its side with its verdi
   const report = await modelsReport(f.runtime, testSettings)
   assert.match(
     report,
-    /\| #1 dropped claim \| B \| vetter vet-alpha low \(drop\) \| auditor audit-alpha low; vetter vet-model low \(accept\) \| The dropped finding was right\. \|/,
+    /\| #1 dropped claim \| B \| vetter vet-alpha xhigh \(drop\) \| auditor audit-alpha xhigh; vetter vet-model xhigh \(accept\) \| The dropped finding was right\. \|/,
   )
 })
 test("a ruling against a ruler's winner prints in the ruler table of its work class", async (t) => {
@@ -378,8 +380,8 @@ test("a ruling against a ruler's winner prints in the ruler table of its work cl
       "",
       "| # | Date | Plan and round | Finding | Tier | Wrong | Right | Reason |",
       "| ---: | --- | --- | --- | --- | --- | --- | --- |",
-      "| 1 | 2026-11-04 | ruled; ruled-impl-audit-01..01 round 1 | #4 claim 4 | C | auditor audit-beta low; vetter vet-beta low (revise) | ruler rule-model xhigh (named neither) | Ruling 4. |",
-      "| 2 | 2026-11-03 | ruled; ruled-impl-audit-01..01 round 1 | #3 claim 3 | C | auditor audit-beta low; vetter vet-alpha low (accept) | vetter vet-beta low (drop); ruler rule-model xhigh (named vet-beta low) | Ruling 3. |",
+      "| 1 | 2026-11-04 | ruled; ruled-impl-audit-01..01 round 1 | #4 claim 4 | C | auditor audit-beta xhigh; vetter vet-beta xhigh (revise) | ruler rule-model xhigh (named neither) | Ruling 4. |",
+      "| 2 | 2026-11-03 | ruled; ruled-impl-audit-01..01 round 1 | #3 claim 3 | C | auditor audit-beta xhigh; vetter vet-alpha xhigh (accept) | vetter vet-beta xhigh (drop); ruler rule-model xhigh (named vet-beta xhigh) | Ruling 3. |",
       "",
       "1. Ruling 4.",
       "2. Ruling 3.",
@@ -388,8 +390,8 @@ test("a ruling against a ruler's winner prints in the ruler table of its work cl
       "",
       "| # | Date | Plan and round | Finding | Tier | Wrong | Right | Reason |",
       "| ---: | --- | --- | --- | --- | --- | --- | --- |",
-      "| 3 | 2026-11-02 | ruled; ruled-impl-audit-01..01 round 1 | #2 claim 2 | C | auditor audit-beta low; vetter vet-alpha low (accept); ruler rule-model xhigh (named report) | vetter vet-beta low (drop) | Ruling 2. |",
-      "| 4 | 2026-11-01 | ruled; ruled-impl-audit-01..01 round 1 | #1 claim 1 | C | vetter vet-beta low (drop); ruler rule-model xhigh (named vet-beta low) | auditor audit-beta low; vetter vet-alpha low (accept) | Ruling 1. |",
+      "| 3 | 2026-11-02 | ruled; ruled-impl-audit-01..01 round 1 | #2 claim 2 | C | auditor audit-beta xhigh; vetter vet-alpha xhigh (accept); ruler rule-model xhigh (named report) | vetter vet-beta xhigh (drop) | Ruling 2. |",
+      "| 4 | 2026-11-01 | ruled; ruled-impl-audit-01..01 round 1 | #1 claim 1 | C | vetter vet-beta xhigh (drop); ruler rule-model xhigh (named vet-beta xhigh) | auditor audit-beta xhigh; vetter vet-alpha xhigh (accept) | Ruling 1. |",
       "",
       "3. Ruling 2.",
       "4. Ruling 1.",
@@ -566,9 +568,9 @@ test("ruling and ruler winner tables show changed winners and keep the round's r
     [
       "| # | Plan and round | Finding | Tier | Auditor | Vetters | Winners | Reason |",
       "| ---: | --- | --- | --- | --- | --- | --- | --- |",
-      "| 1 | ruled; ruled-plan-audit round 2 | #1 ruled split | A | audit-alpha low | vet-beta low: drop; vet-alpha low: accept | auditor audit-alpha low; vetter vet-alpha low | The finding stood as written. |",
-      "| 2 | ruled; ruled-plan-audit round 2 | #3 two corrections | B | audit-alpha low | vet-beta low: drop; vet-alpha low: revise | **Disproved** vetter vet-alpha low; vetter vet-beta low **Winning** vetter vet-alpha low | Both corrections hold. |",
-      "| 3 | ruled; ruled-plan-audit round 1 | #1 old contest | B | audit-alpha low | vet-beta low: drop | vetter vet-beta low | The vet was right. |",
+      "| 1 | ruled; ruled-plan-audit round 2 | #1 ruled split | A | audit-alpha xhigh | vet-beta xhigh: drop; vet-alpha xhigh: accept | auditor audit-alpha xhigh; vetter vet-alpha xhigh | The finding stood as written. |",
+      "| 2 | ruled; ruled-plan-audit round 2 | #3 two corrections | B | audit-alpha xhigh | vet-beta xhigh: drop; vet-alpha xhigh: revise | **Disproved** vetter vet-alpha xhigh; vetter vet-beta xhigh **Winning** vetter vet-alpha xhigh | Both corrections hold. |",
+      "| 3 | ruled; ruled-plan-audit round 1 | #1 old contest | B | audit-alpha xhigh | vet-beta xhigh: drop | vetter vet-beta xhigh | The vet was right. |",
       "",
       "1. The finding stood as written.",
       "2. Both corrections hold.",
@@ -578,7 +580,7 @@ test("ruling and ruler winner tables show changed winners and keep the round's r
       "",
       "| # | Plan and round | Finding | Tier | Auditor | Vetters | Winners | Reason |",
       "| ---: | --- | --- | --- | --- | --- | --- | --- |",
-      "| 1 | ruled; ruled-impl-audit-01..01 round 1 | #2 ruled contest | B | audit-beta low | vet-beta low: drop; vet-alpha low: drop | **Disproved** none **Winning** vetter vet-alpha low; vetter vet-beta low | Neither side held; a third correction landed. |",
+      "| 1 | ruled; ruled-impl-audit-01..01 round 1 | #2 ruled contest | B | audit-beta xhigh | vet-beta xhigh: drop; vet-alpha xhigh: drop | **Disproved** none **Winning** vetter vet-alpha xhigh; vetter vet-beta xhigh | Neither side held; a third correction landed. |",
       "",
       "1. Neither side held; a third correction landed.",
       "",
@@ -586,7 +588,7 @@ test("ruling and ruler winner tables show changed winners and keep the round's r
       "",
       "| # | Plan and round | Finding | Tier | Auditor | Vetters | Ruler | Winners | Reason |",
       "| ---: | --- | --- | --- | --- | --- | --- | --- | --- |",
-      "| 1 | ruled; ruled-plan-audit round 2 | #4 plan wording | C | audit-alpha low | vet-beta low: revise; vet-alpha low: accept | plan-ruler high | **Disproved** auditor audit-alpha low; vetter vet-alpha low **Winning** none | The plan uses both terms. |",
+      "| 1 | ruled; ruled-plan-audit round 2 | #4 plan wording | C | audit-alpha xhigh | vet-beta xhigh: revise; vet-alpha xhigh: accept | plan-ruler high | **Disproved** auditor audit-alpha xhigh; vetter vet-alpha xhigh **Winning** none | The plan uses both terms. |",
       "",
       "1. The plan uses both terms.",
       "",
@@ -594,7 +596,7 @@ test("ruling and ruler winner tables show changed winners and keep the round's r
       "",
       "| # | Plan and round | Finding | Tier | Auditor | Vetters | Ruler | Winners | Reason |",
       "| ---: | --- | --- | --- | --- | --- | --- | --- | --- |",
-      "| 1 | ruled; ruled-impl-audit-01..01 round 1 | #1 ruled C split | C | audit-beta low | vet-beta low: drop; vet-alpha low: accept | rule-model xhigh | auditor audit-beta low; vetter vet-alpha low | The ruler opened the cited test. |",
+      "| 1 | ruled; ruled-impl-audit-01..01 round 1 | #1 ruled C split | C | audit-beta xhigh | vet-beta xhigh: drop; vet-alpha xhigh: accept | rule-model xhigh | auditor audit-beta xhigh; vetter vet-alpha xhigh | The ruler opened the cited test. |",
       "",
       "1. The ruler opened the cited test. It covers the case.",
     ].join("\n"),
@@ -653,7 +655,10 @@ test("a winner that names one vetter also proves right each vetter with the same
     settling: "",
   })
 
-  const report = await modelsReport(f.runtime, testSettings, { winners: true })
+  const report = await modelsReport(f.runtime, testSettings, {
+    winners: true,
+    allEfforts: true,
+  })
   assert.equal(
     report
       .split("## Planning ruling winners\n\n")[1]
@@ -661,10 +666,10 @@ test("a winner that names one vetter also proves right each vetter with the same
     [
       "| # | Plan and round | Finding | Tier | Auditor | Vetters | Winners | Reason |",
       "| ---: | --- | --- | --- | --- | --- | --- | --- |",
-      "| 1 | same; same-plan-audit round 1 | #1 named accept | B | audit-alpha low | vet-alpha low: accept; vet-beta low: revise; vet-gamma medium: accept | auditor audit-alpha low; vetter vet-alpha low; vetter vet-gamma medium | fixture ruling |",
-      "| 2 | same; same-plan-audit round 1 | #2 named drop | B | audit-alpha low | vet-alpha low: accept; vet-beta low: drop; vet-gamma medium: drop | vetter vet-beta low; vetter vet-gamma medium | fixture ruling |",
-      "| 3 | same; same-plan-audit round 1 | #3 named revision | B | audit-alpha low | vet-alpha low: revise; vet-beta low: revise; vet-gamma medium: accept | vetter vet-beta low | fixture ruling |",
-      "| 4 | same; same-plan-audit round 1 | #4 named referral | B | audit-alpha low | vet-alpha low: needs-user-ruling; vet-beta low: needs-user-ruling; vet-gamma medium: drop | vetter vet-alpha low; vetter vet-beta low | fixture ruling |",
+      "| 1 | same; same-plan-audit round 1 | #1 named accept | B | audit-alpha xhigh | vet-alpha xhigh: accept; vet-beta xhigh: revise; vet-gamma medium: accept | auditor audit-alpha xhigh; vetter vet-alpha xhigh; vetter vet-gamma medium | fixture ruling |",
+      "| 2 | same; same-plan-audit round 1 | #2 named drop | B | audit-alpha xhigh | vet-alpha xhigh: accept; vet-beta xhigh: drop; vet-gamma medium: drop | vetter vet-beta xhigh; vetter vet-gamma medium | fixture ruling |",
+      "| 3 | same; same-plan-audit round 1 | #3 named revision | B | audit-alpha xhigh | vet-alpha xhigh: revise; vet-beta xhigh: revise; vet-gamma medium: accept | vetter vet-beta xhigh | fixture ruling |",
+      "| 4 | same; same-plan-audit round 1 | #4 named referral | B | audit-alpha xhigh | vet-alpha xhigh: needs-user-ruling; vet-beta xhigh: needs-user-ruling; vet-gamma medium: drop | vetter vet-alpha xhigh; vetter vet-beta xhigh | fixture ruling |",
       "",
       "1. fixture ruling",
       "2. fixture ruling",
@@ -679,9 +684,9 @@ test("a winner that names one vetter also proves right each vetter with the same
     [
       "| Vetter 1 | Vetter 2 | Shared A/B findings | Ruled splits | Split: vetter 1 right | Split: vetter 2 right | Split: both right | Split: neither right |",
       "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
-      "| vet-alpha low | vet-beta low | 4 | 2 | 1 | 1 | 0 | 0 |",
-      "| vet-alpha low | vet-gamma medium | 4 | 3 | 1 | 1 | 0 | 1 |",
-      "| vet-beta low | vet-gamma medium | 4 | 3 | 2 | 1 | 0 | 0 |",
+      "| vet-alpha xhigh | vet-beta xhigh | 4 | 2 | 1 | 1 | 0 | 0 |",
+      "| vet-alpha xhigh | vet-gamma medium | 4 | 3 | 1 | 1 | 0 | 1 |",
+      "| vet-beta xhigh | vet-gamma medium | 4 | 3 | 2 | 1 | 0 | 0 |",
     ].join("\n"),
   )
 })
@@ -691,37 +696,37 @@ test("vet rulings restore dropped and downgraded findings for auditor and coder 
   await commit(
     f.planRoot,
     `${stem}/ready: declare the plan ready for implementation`,
-    "Coder: codex coder-alpha low",
+    "Coder: codex coder-alpha xhigh",
     "2026-10-01T10:00:00Z",
   )
   await commit(
     f.root,
-    `${stem}/impl-1 obl feat(audit-round): fixture Repo Edu share`,
-    "coder-alpha low",
+    `${stem}/impl-1 obx feat(audit-round): fixture Repo Edu share`,
+    "coder-alpha xhigh",
     "2026-10-01T10:10:00Z",
   )
   await commit(
     f.planRoot,
-    `${stem}/impl-1 obl docs(audit-round): fixture plan share`,
-    "coder-alpha low",
+    `${stem}/impl-1 obx docs(audit-round): fixture plan share`,
+    "coder-alpha xhigh",
     "2026-10-01T10:20:00Z",
   )
   await commit(
     f.root,
-    `${stem}/impl-2 obl feat(audit-round): fixture second step`,
-    "coder-alpha low",
+    `${stem}/impl-2 obx feat(audit-round): fixture second step`,
+    "coder-alpha xhigh",
     "2026-10-01T10:50:00Z",
   )
   const audit = await commit(
     f.root,
-    `${stem}/impl-audit-1-2 obl clean: record the whole-plan audit`,
-    "coder-alpha low",
+    `${stem}/impl-audit-1-2 obx clean: record the whole-plan audit`,
+    "coder-alpha xhigh",
     "2026-10-01T11:00:00Z",
   )
   await commit(
     f.planRoot,
-    `${stem}/closed obl: close the fixture plan`,
-    "coder-alpha low",
+    `${stem}/closed obx: close the fixture plan`,
+    "coder-alpha xhigh",
     "2026-10-01T11:10:00Z",
   )
   const archive = await archivePlan(f.planRoot, stem, ["both", "repo-edu"])
@@ -827,14 +832,16 @@ test("vet rulings restore dropped and downgraded findings for auditor and coder 
 
   const evidence = await readModelEvidence(f.runtime)
   const row = evidence.coders.get(
-    modelKey({ assistant: "codex", model: "coder-alpha", effort: "low" }),
+    modelKey({ assistant: "codex", model: "coder-alpha", effort: "xhigh" }),
   )
   assert.ok(row)
   assert.deepEqual(row.samples, [
     { stem, steps: 2, kept: { "A/B": 2, C: 1 }, minutes: 30 },
   ])
 
-  const auditor = evidence.auditors.get(JSON.stringify(["audit-alpha", "low"]))
+  const auditor = evidence.auditors.get(
+    JSON.stringify(["audit-alpha", "xhigh"]),
+  )
   assert.ok(auditor)
   assert.deepEqual(auditor.samples[0]?.counts, {
     "A/B": { kept: 2, dropped: 0, downgraded: 0, disproved: 1 },
@@ -856,27 +863,27 @@ test("vet rulings restore dropped and downgraded findings for auditor and coder 
   const report = await modelsReport(f.runtime, testSettings, { all: true })
   assert.match(
     coderSection(report, "A/B"),
-    /\| coder-alpha low \| 1 \| 2 \| 2 \| 1\.00 \| 30\.0 \|/,
+    /\| coder-alpha xhigh \| 1 \| 2 \| 2 \| 1\.00 \| 30\.0 \|/,
   )
   assert.match(
     coderSection(report, "C"),
-    /\| coder-alpha low \| 1 \| 2 \| 1 \| 0\.50 \| 30\.0 \|/,
+    /\| coder-alpha xhigh \| 1 \| 2 \| 1 \| 0\.50 \| 30\.0 \|/,
   )
   assert.match(
     implementationAuditors(report, "A/B"),
-    /\| audit-alpha low \| 0 \| 0 in 0 \| — \| 0 in 0 \| — \| 1\.0 \| 33% \|/,
+    /\| audit-alpha xhigh \| 0 \| 0 in 0 \| — \| 0 in 0 \| — \| 1\.0 \| 33% \|/,
   )
   assert.match(
     implementationAuditors(report, "C"),
-    /\| audit-alpha low \| 0 \| 0 in 0 \| — \| 0 in 0 \| — \| 1\.0 \| 75% \|/,
+    /\| audit-alpha xhigh \| 0 \| 0 in 0 \| — \| 0 in 0 \| — \| 1\.0 \| 75% \|/,
   )
   assert.match(
     report,
-    /## Implementation rounds by plan, A\/B findings\n\n.*\n.*\n\| commit-span \| audit-alpha low \| 1 \| 2 \| 0 \| 0 \| 1 \| 1\.0 \|/,
+    /## Implementation rounds by plan, A\/B findings\n\n.*\n.*\n\| commit-span \| audit-alpha xhigh \| 1 \| 2 \| 0 \| 0 \| 1 \| 1\.0 \|/,
   )
   assert.match(
     report,
-    /## Implementation rounds by plan, C findings\n\n.*\n.*\n\| commit-span \| audit-alpha low \| 1 \| 1 \| 1 \| 1 \| 1 \| 1\.0 \|/,
+    /## Implementation rounds by plan, C findings\n\n.*\n.*\n\| commit-span \| audit-alpha xhigh \| 1 \| 1 \| 1 \| 1 \| 1 \| 1\.0 \|/,
   )
   assert.match(report, /The implementation claim was wrong\./)
 })
@@ -886,18 +893,18 @@ test("one winning revision supplies the grade for auditor and coder counts and t
   const target = "revised-impl-audit-01..01"
   await commit(
     f.root,
-    "revised/impl-1 obl feat(audit-round): fixture step",
-    "coder-alpha low\nImplementation took 1 min.",
+    "revised/impl-1 obx feat(audit-round): fixture step",
+    "coder-alpha xhigh\nImplementation took 1 min.",
   )
   const audit = await commit(
     f.root,
-    "revised/impl-audit-1 obl clean: fixture audit",
-    "coder-alpha low",
+    "revised/impl-audit-1 obx clean: fixture audit",
+    "coder-alpha xhigh",
   )
   await commit(
     f.planRoot,
-    "revised/closed obl: close the fixture plan",
-    "coder-alpha low",
+    "revised/closed obx: close the fixture plan",
+    "coder-alpha xhigh",
   )
   const archive = await archivePlan(f.planRoot, stem, ["repo-edu"])
   const path = join(archive, "revised-impl-rounds.json")
@@ -942,14 +949,14 @@ test("one winning revision supplies the grade for auditor and coder counts and t
     writeDisprovedFinding(path, { ...entry, revision })
     const evidence = await readModelEvidence(f.runtime)
     const auditor = evidence.auditors.get(
-      JSON.stringify(["audit-alpha", "low"]),
+      JSON.stringify(["audit-alpha", "xhigh"]),
     )
     assert.deepEqual(auditor?.samples[0]?.counts, {
       "A/B": { kept, downgraded: 1 - kept, dropped: 0, disproved: 0 },
       C: { kept: 0, downgraded: 0, dropped: 0, disproved: 0 },
     })
     const coder = evidence.coders.get(
-      modelKey({ assistant: "codex", model: "coder-alpha", effort: "low" }),
+      modelKey({ assistant: "codex", model: "coder-alpha", effort: "xhigh" }),
     )
     assert.deepEqual(coder?.samples[0]?.kept, { "A/B": kept, C: 0 })
     assert.equal(evidence.vetPairs.length, 1)
@@ -1031,10 +1038,10 @@ test("a later ruling that names vetters credits them as a round's winner list an
     reason: "Both corrections held.",
   })
 
-  const evidence = await readModelEvidence(f.runtime)
+  const evidence = await readModelEvidence(f.runtime, { allEfforts: true })
   // The round kept finding 1 at C and landed finding 2 at C, below its A/B range.
   assert.deepEqual(
-    evidence.auditors.get(JSON.stringify(["audit-alpha", "low"]))?.samples[0]
+    evidence.auditors.get(JSON.stringify(["audit-alpha", "xhigh"]))?.samples[0]
       ?.counts,
     {
       "A/B": { kept: 0, downgraded: 1, dropped: 0, disproved: 0 },
@@ -1042,7 +1049,10 @@ test("a later ruling that names vetters credits them as a round's winner list an
     },
   )
 
-  const report = await modelsReport(f.runtime, testSettings, { winners: true })
+  const report = await modelsReport(f.runtime, testSettings, {
+    winners: true,
+    allEfforts: true,
+  })
   assert.equal(
     report
       .split("## Planning vetter pairs, A/B findings\n\n")[1]
@@ -1050,19 +1060,19 @@ test("a later ruling that names vetters credits them as a round's winner list an
     [
       "| Vetter 1 | Vetter 2 | Shared A/B findings | Ruled splits | Split: vetter 1 right | Split: vetter 2 right | Split: both right | Split: neither right |",
       "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
-      "| vet-alpha low | vet-beta low | 2 | 2 | 0 | 0 | 2 | 0 |",
-      "| vet-alpha low | vet-gamma medium | 2 | 1 | 1 | 0 | 0 | 0 |",
-      "| vet-beta low | vet-gamma medium | 2 | 2 | 1 | 0 | 1 | 0 |",
+      "| vet-alpha xhigh | vet-beta xhigh | 2 | 2 | 0 | 0 | 2 | 0 |",
+      "| vet-alpha xhigh | vet-gamma medium | 2 | 1 | 1 | 0 | 0 | 0 |",
+      "| vet-beta xhigh | vet-gamma medium | 2 | 2 | 1 | 0 | 1 | 0 |",
     ].join("\n"),
   )
   assert.ok(
     report.includes(
-      "**Disproved** auditor audit-alpha low; vetter vet-alpha low; vetter vet-gamma medium **Winning** auditor audit-alpha low; vetter vet-alpha low; vetter vet-beta low; vetter vet-gamma medium",
+      "**Disproved** auditor audit-alpha xhigh; vetter vet-alpha xhigh; vetter vet-gamma medium **Winning** auditor audit-alpha xhigh; vetter vet-alpha xhigh; vetter vet-beta xhigh; vetter vet-gamma medium",
     ),
   )
   assert.ok(
     report.includes(
-      "**Disproved** vetter vet-alpha low **Winning** vetter vet-alpha low; vetter vet-beta low",
+      "**Disproved** vetter vet-alpha xhigh **Winning** vetter vet-alpha xhigh; vetter vet-beta xhigh",
     ),
   )
   assert.equal(
@@ -1072,7 +1082,7 @@ test("a later ruling that names vetters credits them as a round's winner list an
       "",
       "| # | Date | Plan and round | Finding | Tier | Wrong | Right | Reason |",
       "| ---: | --- | --- | --- | --- | --- | --- | --- |",
-      "| 1 | 2026-11-03 | both; both-plan-audit round 1 | #2 revise and drop | B | auditor audit-alpha low; vetter vet-gamma medium (needs-user-ruling) | vetter vet-alpha low (revise); vetter vet-beta low (drop) | Both corrections held. |",
+      "| 1 | 2026-11-03 | both; both-plan-audit round 1 | #2 revise and drop | B | auditor audit-alpha xhigh; vetter vet-gamma medium (needs-user-ruling) | vetter vet-alpha xhigh (revise); vetter vet-beta xhigh (drop) | Both corrections held. |",
       "",
       "1. Both corrections held.",
       "",
@@ -1080,10 +1090,199 @@ test("a later ruling that names vetters credits them as a round's winner list an
       "",
       "| # | Date | Plan and round | Finding | Tier | Wrong | Right | Reason |",
       "| ---: | --- | --- | --- | --- | --- | --- | --- |",
-      "| 2 | 2026-11-03 | both; both-plan-audit round 1 | #1 two grades | C | — | auditor audit-alpha low; vetter vet-alpha low (accept); vetter vet-beta low (revise); vetter vet-gamma medium (accept) | Two doctrine texts gave two grades. |",
+      "| 2 | 2026-11-03 | both; both-plan-audit round 1 | #1 two grades | C | — | auditor audit-alpha xhigh; vetter vet-alpha xhigh (accept); vetter vet-beta xhigh (revise); vetter vet-gamma medium (accept) | Two doctrine texts gave two grades. |",
       "",
       "2. Two doctrine texts gave two grades.",
       "",
     ].join("\n"),
   )
+})
+
+test("effort filtering excludes high-audited rounds from winner tables and attached rulings while keeping all panel vetters on included rounds", async (t) => {
+  const f = await modelFixture(t)
+  const vetX = phase("vet", "claude", "vet-xhigh", 60_000, "xhigh", "atx")
+  const vetH = phase("vet", "codex", "vet-high", 60_000, "high", "obh")
+  const planPath = join(f.roundRoot, "winners-plan-rounds.json")
+  writeRoundData(planPath, {
+    ...round(
+      "winners-plan-audit",
+      1,
+      "2026-10-01T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-xhigh", "xhigh"),
+        chosenBy: "settings",
+      },
+      panelSettings([vetX, vetH]),
+      [
+        phase("audit", "claude", "audit-xhigh", 60_000, "xhigh"),
+        vetX,
+        vetH,
+        phase("rule", "claude", "rule-xhigh", 60_000, "xhigh"),
+      ],
+      [],
+      [
+        ruledFinding(
+          1,
+          "xhigh user split",
+          "B",
+          [review("atx", "accept"), review("obh", "drop")],
+          { winner: ["obh"], reason: "High vetter caught the bug." },
+        ),
+        {
+          ...ruledFinding(2, "xhigh ruler split", "C", [
+            review("atx", "accept"),
+            review("obh", "drop"),
+          ]),
+          ruling: {
+            winner: ["atx"],
+            reason: "Ruler kept xhigh claim.",
+            namedBy: "ruler",
+          },
+        },
+      ],
+    ),
+    phase: "detailing",
+    settling: "",
+  })
+  writeRoundData(planPath, {
+    ...round(
+      "winners-plan-audit",
+      2,
+      "2026-10-02T10:00:00.000Z",
+      {
+        assistant: "codex",
+        ...selection("audit-high", "high"),
+        chosenBy: "settings",
+      },
+      panelSettings([vetX]),
+      [
+        phase("audit", "codex", "audit-high", 60_000, "high"),
+        vetX,
+        phase("rule", "claude", "rule-xhigh", 60_000, "xhigh"),
+      ],
+      [],
+      [
+        ruledFinding(
+          1,
+          "high user split",
+          "B",
+          [review("atx", "drop", { answer: "contest" })],
+          { winner: ["atx"], reason: "High audit claim dropped." },
+        ),
+        {
+          ...ruledFinding(2, "high ruler split", "C", [
+            review("atx", "drop", { answer: "contest" }),
+          ]),
+          ruling: {
+            winner: "report",
+            reason: "Ruler kept high claim.",
+            namedBy: "ruler",
+          },
+        },
+      ],
+    ),
+    phase: "detailing",
+    settling: "",
+  })
+  writeDisprovedFinding(planPath, {
+    date: "2026-11-01",
+    target: "winners-plan-audit",
+    round: 1,
+    finding: 1,
+    reason: "Attached xhigh ruling.",
+  })
+  writeDisprovedFinding(planPath, {
+    date: "2026-11-02",
+    target: "winners-plan-audit",
+    round: 2,
+    finding: 1,
+    reason: "Attached high ruling.",
+  })
+
+  const defaultReport = await modelsReport(f.runtime, testSettings, {
+    winners: true,
+  })
+  assert.match(defaultReport, /#1 xhigh user split/)
+  assert.match(defaultReport, /#2 xhigh ruler split/)
+  // Included xhigh-audited round still lists its high panel vetter so winners stay intelligible.
+  assert.match(
+    defaultReport,
+    /vet-xhigh xhigh: accept; vet-high high: drop \| vetter vet-high high/,
+  )
+  assert.match(defaultReport, /Attached xhigh ruling\./)
+  assert.match(defaultReport, /vetter vet-high high \(drop\)/)
+  assert.doesNotMatch(
+    defaultReport,
+    /\bhigh user split|\bhigh ruler split|Attached high ruling/,
+  )
+
+  const allReport = await modelsReport(f.runtime, testSettings, {
+    winners: true,
+    allEfforts: true,
+  })
+  assert.match(allReport, /#1 xhigh user split/)
+  assert.match(allReport, /#1 high user split/)
+  assert.match(allReport, /#2 high ruler split/)
+  assert.match(allReport, /Attached high ruling\./)
+})
+
+test("effort filtering keeps xhigh detached and implementation later rulings without --from and drops non-xhigh ones", async (t) => {
+  const f = await modelFixture(t)
+  const planPath = join(f.roundRoot, "undated-plan-rounds.json")
+  writeDisprovedFinding(planPath, {
+    date: "2026-11-01",
+    auditor: { model: "detached-xhigh", effort: "xhigh" },
+    reason: "Detached xhigh finding.",
+  })
+  writeDisprovedFinding(planPath, {
+    date: "2026-11-02",
+    auditor: { model: "detached-high", effort: "high" },
+    reason: "Detached high finding.",
+  })
+  const implPath = join(f.roundRoot, "undated-impl-rounds.json")
+  writeDisprovedFinding(implPath, {
+    date: "2026-11-03",
+    coder: { model: "coder-xhigh", effort: "xhigh" },
+    tier: "B",
+    reason: "Implementation xhigh fault.",
+  })
+  writeDisprovedFinding(implPath, {
+    date: "2026-11-04",
+    coder: { model: "coder-high", effort: "high" },
+    tier: "A",
+    reason: "Implementation high fault.",
+  })
+
+  const defaultEvidence = await readModelEvidence(f.runtime)
+  assert.deepEqual(
+    [...defaultEvidence.auditors.keys()],
+    [JSON.stringify(["detached-xhigh", "xhigh"])],
+  )
+  assert.deepEqual(
+    defaultEvidence.disproved.map((entry) => entry.reason).sort(),
+    ["Detached xhigh finding.", "Implementation xhigh fault."],
+  )
+
+  const defaultReport = await modelsReport(f.runtime, testSettings)
+  assert.match(defaultReport, /Detached xhigh finding\./)
+  assert.match(defaultReport, /Implementation xhigh fault\./)
+  assert.doesNotMatch(
+    defaultReport,
+    /detached-high|Detached high finding|coder-high|Implementation high fault/,
+  )
+
+  const allEvidence = await readModelEvidence(f.runtime, { allEfforts: true })
+  assert.equal(allEvidence.disproved.length, 4)
+
+  const fromDefault = await readModelEvidence(f.runtime, {
+    from: new Date("2026-11-01T00:00:00Z"),
+  })
+  assert.deepEqual(fromDefault.disproved, [])
+
+  const fromAll = await readModelEvidence(f.runtime, {
+    from: new Date("2026-11-01T00:00:00Z"),
+    allEfforts: true,
+  })
+  assert.deepEqual(fromAll.disproved, [])
 })

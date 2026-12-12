@@ -45,6 +45,7 @@ export type ModelsReportOptions = {
   readonly from?: Date
   readonly winners?: boolean
   readonly all?: boolean
+  readonly allEfforts?: boolean
 }
 
 /** Render the model comparisons and the requested detail tables from retained records. */
@@ -53,7 +54,10 @@ export async function modelsReport(
   settings: RoundSettings,
   options: ModelsReportOptions = {},
 ): Promise<string> {
-  const evidence = await readModelEvidence(context, options.from)
+  const evidence = await readModelEvidence(context, {
+    from: options.from,
+    allEfforts: options.allEfforts,
+  })
   const planning = classRows(evidence.auditors, "planning")
   const implementation = classRows(evidence.auditors, "implementation")
   const coders = admittedCoders(evidence.coders)
@@ -63,6 +67,12 @@ export async function modelsReport(
     ...(options.from
       ? [
           `Runs from ${format(options.from, "dd-MM-yyyy")} (local midnight).`,
+          "",
+        ]
+      : []),
+    ...(!options.allEfforts
+      ? [
+          "Showing xhigh effort models only (pass --all-efforts to include all efforts).",
           "",
         ]
       : []),
@@ -106,7 +116,7 @@ export async function modelsReport(
     "",
     ...vetterTimeSection(evidence.vetterTimes.implementation, "implementation"),
     "",
-    "Each row covers the rounds in which that vetter ran. The last column averages every recorded vetter run in those rounds, including the vetter's own.",
+    "Each row covers the rounds in which that vetter ran. The last column averages every included vetter run in those rounds, including the vetter's own.",
     "",
     ...rangeSections("Coders", (range) => [
       ...coderReading(coders, settings, range),

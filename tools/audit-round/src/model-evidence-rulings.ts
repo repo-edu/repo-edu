@@ -1,5 +1,6 @@
 import {
   auditorKey,
+  effortIncluded,
   type ModelIdentity,
   modelText,
   type RoundFileRecord,
@@ -308,7 +309,9 @@ function laterRulingParties(
 
 export function readLaterRulings(
   files: readonly RoundFileRecord[],
+  dateIncluded: ReadonlySet<RoundData> | undefined,
   included: ReadonlySet<RoundData> | undefined,
+  allEfforts: boolean,
 ) {
   const byFinding = new Map<
     RoundFinding,
@@ -318,7 +321,11 @@ export function readLaterRulings(
     .flatMap((file) =>
       file.data.disproved.flatMap<DisprovedEvidence>((entry) => {
         if ("coder" in entry) {
-          if (included !== undefined) return []
+          if (
+            dateIncluded !== undefined ||
+            !effortIncluded(entry.coder, allEfforts)
+          )
+            return []
           return {
             kind: "implementation",
             stem: file.stem,
@@ -330,7 +337,11 @@ export function readLaterRulings(
           }
         }
         if ("auditor" in entry) {
-          if (included !== undefined) return []
+          if (
+            dateIncluded !== undefined ||
+            !effortIncluded(entry.auditor, allEfforts)
+          )
+            return []
           const auditor = { assistant: null, ...entry.auditor }
           return {
             kind: "detached",
@@ -356,7 +367,7 @@ export function readLaterRulings(
           throw new Error(
             `Later ruling on ${entry.target} round ${entry.round} finding ${entry.finding} has no retained finding in ${file.file}`,
           )
-        if (included !== undefined && !included.has(round)) return []
+        if (dateIncluded !== undefined && !dateIncluded.has(round)) return []
         const auditor = selectionIdentity(
           round.auditor.assistant,
           round.auditor,
@@ -369,6 +380,7 @@ export function readLaterRulings(
           finding,
         )
         byFinding.set(finding, { ...later, laterWinners })
+        if (included !== undefined && !included.has(round)) return []
         return {
           kind: "attached",
           stem: file.stem,
@@ -506,6 +518,7 @@ function pairEnding(firstRight: boolean, secondRight: boolean): PairEnding {
 export function vetPairSamples(
   records: readonly RoundRecord[],
   rulings: ReadonlyMap<RoundFinding, LaterRuling>,
+  allEfforts: boolean,
 ): VetPairSample[] {
   return records.flatMap((record) => {
     const auditor = selectionIdentity(
@@ -516,7 +529,9 @@ export function vetPairSamples(
     return record.data.findings.flatMap((finding) => {
       const grade = highestGrade(finding)
       const ruling = latestRuling(finding, rulings.get(finding), ruler)
-      const judged = judgedVets(record.data, finding)
+      const judged = judgedVets(record.data, finding).filter((vet) =>
+        effortIncluded(vet.identity, allEfforts),
+      )
       return judged.flatMap((left, index) =>
         judged.slice(index + 1).map((right): VetPairSample => {
           const [first, second] =

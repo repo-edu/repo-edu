@@ -42,6 +42,13 @@ export function auditorKey(
   return JSON.stringify([identity.model, identity.effort])
 }
 
+export function effortIncluded(
+  identity: Pick<ModelIdentity, "effort">,
+  allEfforts: boolean,
+): boolean {
+  return allEfforts || identity.effort === "xhigh"
+}
+
 export function modelText(identity: ModelIdentity): string {
   return `${identity.model} ${identity.effort ?? "effort unavailable"}`
 }

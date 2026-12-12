@@ -30,25 +30,25 @@ test("implementation findings count only against the named coder in admitted pla
   await commit(
     f.planRoot,
     `${stem}/ready: ready`,
-    "Coder: codex coder-alpha low",
+    "Coder: codex coder-alpha xhigh",
     "2026-11-01T08:00:00Z",
   )
   await commit(
     f.root,
-    `${stem}/impl-1 obl feat(audit-round): fixture step`,
-    "coder-alpha low\nImplementation took 10 min.",
+    `${stem}/impl-1 obx feat(audit-round): fixture step`,
+    "coder-alpha xhigh\nImplementation took 10 min.",
     "2026-11-01T09:00:00Z",
   )
   const audit = await commit(
     f.root,
-    `${stem}/impl-audit-1 obl clean: whole-plan audit`,
-    "coder-alpha low",
+    `${stem}/impl-audit-1 obx clean: whole-plan audit`,
+    "coder-alpha xhigh",
     "2026-11-01T10:00:00Z",
   )
   await commit(
     f.planRoot,
-    `${stem}/closed obl: close the plan`,
-    "coder-alpha low",
+    `${stem}/closed obx: close the plan`,
+    "coder-alpha xhigh",
     "2026-11-01T11:00:00Z",
   )
   const archive = await archivePlan(f.planRoot, stem, ["repo-edu"])
@@ -72,11 +72,11 @@ test("implementation findings count only against the named coder in admitted pla
     judgedRepos: ["repo-edu"],
   })
   for (const [model, effort, tier] of [
-    ["coder-alpha", "low", "A"],
-    ["coder-alpha", "low", "C"],
-    ["coder-alpha", "low", "D"],
+    ["coder-alpha", "xhigh", "A"],
+    ["coder-alpha", "xhigh", "C"],
+    ["coder-alpha", "xhigh", "D"],
     ["coder-alpha", "high", "A"],
-    ["coder-beta", "low", "A"],
+    ["coder-beta", "xhigh", "A"],
   ] as const)
     writeDisprovedFinding(path, {
       date: "2026-11-26",
@@ -86,14 +86,14 @@ test("implementation findings count only against the named coder in admitted pla
     })
   writeDisprovedFinding(join(f.roundRoot, "other-impl-rounds.json"), {
     date: "2026-11-26",
-    coder: { model: "coder-alpha", effort: "low" },
+    coder: { model: "coder-alpha", effort: "xhigh" },
     tier: "A",
     reason: "Another plan failed.",
   })
   const identity = {
     assistant: "codex" as const,
     model: "coder-alpha",
-    effort: "low",
+    effort: "xhigh",
   }
   const evidence = await readModelEvidence(f.runtime)
   assert.deepEqual(evidence.coders.get(modelKey(identity))?.samples, [
@@ -104,12 +104,22 @@ test("implementation findings count only against the named coder in admitted pla
       minutes: 10,
     },
   ])
-  const auditor = evidence.auditors.get(JSON.stringify(["audit-alpha", "low"]))
-  assert.equal(auditor?.samples[0]?.counts["A/B"].kept, 0)
-  const filtered = await readModelEvidence(
-    f.runtime,
-    new Date("2026-11-01T00:00:00Z"),
+  const allEvidence = await readModelEvidence(f.runtime, { allEfforts: true })
+  assert.deepEqual(allEvidence.coders.get(modelKey(identity))?.samples, [
+    {
+      stem,
+      steps: 1,
+      kept: { "A/B": 1, C: 1 },
+      minutes: 10,
+    },
+  ])
+  const auditor = evidence.auditors.get(
+    JSON.stringify(["audit-alpha", "xhigh"]),
   )
+  assert.equal(auditor?.samples[0]?.counts["A/B"].kept, 0)
+  const filtered = await readModelEvidence(f.runtime, {
+    from: new Date("2026-11-01T00:00:00Z"),
+  })
   assert.deepEqual(filtered.coders.get(modelKey(identity))?.samples[0]?.kept, {
     "A/B": 0,
     C: 0,
@@ -120,13 +130,13 @@ test("a closed plan whose archive holds no plan file names the missing plan", as
   const stem = "lost-plan"
   const audit = await commit(
     f.root,
-    `${stem}/impl-audit-1 obl clean: record the whole-plan audit`,
-    "coder-alpha low",
+    `${stem}/impl-audit-1 obx clean: record the whole-plan audit`,
+    "coder-alpha xhigh",
   )
   await commit(
     f.planRoot,
-    `${stem}/closed obl: close the fixture plan`,
-    "coder-alpha low",
+    `${stem}/closed obx: close the fixture plan`,
+    "coder-alpha xhigh",
   )
   const archive = join(f.planRoot, "archive", stem)
   await mkdir(archive, { recursive: true })
@@ -150,7 +160,7 @@ test("a closed plan whose archive holds no plan file names the missing plan", as
 
   const evidence = await readModelEvidence(f.runtime)
   const row = evidence.coders.get(
-    modelKey({ assistant: "codex", model: "coder-alpha", effort: "low" }),
+    modelKey({ assistant: "codex", model: "coder-alpha", effort: "xhigh" }),
   )
   assert.ok(row)
   assert.equal(row.excluded.get(stem), "archived plan unavailable")
@@ -160,13 +170,13 @@ test("an archived plan written before the step grammar is unreadable, not missin
   const stem = "old-plan"
   const audit = await commit(
     f.root,
-    `${stem}/impl-audit-1 obl clean: record the whole-plan audit`,
-    "coder-alpha low",
+    `${stem}/impl-audit-1 obx clean: record the whole-plan audit`,
+    "coder-alpha xhigh",
   )
   await commit(
     f.planRoot,
-    `${stem}/closed obl: close the fixture plan`,
-    "coder-alpha low",
+    `${stem}/closed obx: close the fixture plan`,
+    "coder-alpha xhigh",
   )
   const archive = join(f.planRoot, "archive", stem)
   await mkdir(archive, { recursive: true })
@@ -194,7 +204,7 @@ test("an archived plan written before the step grammar is unreadable, not missin
 
   const evidence = await readModelEvidence(f.runtime)
   const row = evidence.coders.get(
-    modelKey({ assistant: "codex", model: "coder-alpha", effort: "low" }),
+    modelKey({ assistant: "codex", model: "coder-alpha", effort: "xhigh" }),
   )
   assert.ok(row)
   assert.equal(row.excluded.get(stem), "archived step list unreadable")
@@ -204,19 +214,19 @@ test("a closed plan without implementation round data names the missing evidence
   const stem = "no-round-data"
   await commit(
     f.root,
-    `${stem}/impl-1 obl feat(audit-round): fixture step`,
-    "coder-alpha low\nImplementation took 5 min.",
+    `${stem}/impl-1 obx feat(audit-round): fixture step`,
+    "coder-alpha xhigh\nImplementation took 5 min.",
   )
   await commit(
     f.planRoot,
-    `${stem}/closed obl: close the fixture plan`,
-    "coder-alpha low",
+    `${stem}/closed obx: close the fixture plan`,
+    "coder-alpha xhigh",
   )
   await archivePlan(f.planRoot, stem, ["repo-edu"])
 
   const evidence = await readModelEvidence(f.runtime)
   const row = evidence.coders.get(
-    modelKey({ assistant: "codex", model: "coder-alpha", effort: "low" }),
+    modelKey({ assistant: "codex", model: "coder-alpha", effort: "xhigh" }),
   )
   assert.ok(row)
   assert.equal(row.excluded.get(stem), "no implementation round data")
@@ -226,18 +236,18 @@ test("a plan whose step time cannot be read is excluded from coder evidence", as
   const stem = "untimed"
   await commit(
     f.root,
-    `${stem}/impl-1 obl feat(audit-round): fixture step`,
-    "coder-alpha low",
+    `${stem}/impl-1 obx feat(audit-round): fixture step`,
+    "coder-alpha xhigh",
   )
   const audit = await commit(
     f.root,
-    `${stem}/impl-audit-1 obl clean: record the whole-plan audit`,
-    "coder-alpha low",
+    `${stem}/impl-audit-1 obx clean: record the whole-plan audit`,
+    "coder-alpha xhigh",
   )
   await commit(
     f.planRoot,
-    `${stem}/closed obl: close the fixture plan`,
-    "coder-alpha low",
+    `${stem}/closed obx: close the fixture plan`,
+    "coder-alpha xhigh",
   )
   const archive = await archivePlan(f.planRoot, stem, ["repo-edu"])
   writeRoundData(join(archive, `${stem}-impl-rounds.json`), {
@@ -260,7 +270,7 @@ test("a plan whose step time cannot be read is excluded from coder evidence", as
 
   const evidence = await readModelEvidence(f.runtime)
   const row = evidence.coders.get(
-    modelKey({ assistant: "codex", model: "coder-alpha", effort: "low" }),
+    modelKey({ assistant: "codex", model: "coder-alpha", effort: "xhigh" }),
   )
   assert.ok(row)
   assert.deepEqual(row.samples, [])
@@ -340,7 +350,7 @@ test("coder admission matches the ready assignment on assistant and effort, not 
     "2026-10-03",
   )
 
-  const evidence = await readModelEvidence(f.runtime)
+  const evidence = await readModelEvidence(f.runtime, { allEfforts: true })
   assert.deepEqual(
     evidence.coders
       .get(
@@ -380,8 +390,8 @@ test("an active plan remains excluded without a step count", async (t) => {
   const f = await modelFixture(t)
   const audit = await commit(
     f.root,
-    "active/impl-audit-1 obl clean: record the current audit",
-    "coder-alpha low",
+    "active/impl-audit-1 obx clean: record the current audit",
+    "coder-alpha xhigh",
   )
   writeRoundData(join(f.roundRoot, "active-impl-rounds.json"), {
     ...round(
@@ -403,7 +413,7 @@ test("an active plan remains excluded without a step count", async (t) => {
 
   const evidence = await readModelEvidence(f.runtime)
   const row = evidence.coders.get(
-    modelKey({ assistant: "codex", model: "coder-alpha", effort: "low" }),
+    modelKey({ assistant: "codex", model: "coder-alpha", effort: "xhigh" }),
   )
   assert.ok(row)
   assert.equal(row.excluded.get("active"), "not closed")
@@ -423,24 +433,24 @@ test("coder spread and worst plan do not block an otherwise clear lead, and each
     await commit(
       f.planRoot,
       `${stem}/ready: declare the plan ready for implementation`,
-      `Coder: codex ${model} low`,
+      `Coder: codex ${model} xhigh`,
     )
     for (let step = 1; step <= stepCount; step += 1)
       await commit(
         f.root,
-        `${stem}/impl-${step} obl feat(audit-round): fixture step`,
-        `${model} low\nImplementation took ${minutesPerStep} min.`,
+        `${stem}/impl-${step} obx feat(audit-round): fixture step`,
+        `${model} xhigh\nImplementation took ${minutesPerStep} min.`,
       )
     const scope = stepCount === 1 ? "1" : `1-${stepCount}`
     const audit = await commit(
       f.root,
-      `${stem}/impl-audit-${scope} obl clean: record the whole-plan audit`,
-      `${model} low`,
+      `${stem}/impl-audit-${scope} obx clean: record the whole-plan audit`,
+      `${model} xhigh`,
     )
     await commit(
       f.planRoot,
-      `${stem}/closed obl: close the fixture plan`,
-      `${model} low`,
+      `${stem}/closed obx: close the fixture plan`,
+      `${model} xhigh`,
     )
     const archive = await archivePlan(
       f.planRoot,
@@ -486,18 +496,21 @@ test("coder spread and worst plan do not block an otherwise clear lead, and each
   const report = await modelsReport(f.runtime, {
     ...testSettings,
     coders: [
-      { assistant: "codex", model: "coder-alpha", effort: "low" },
-      { assistant: "codex", model: "coder-beta", effort: "low" },
+      { assistant: "codex", model: "coder-alpha", effort: "xhigh" },
+      { assistant: "codex", model: "coder-beta", effort: "xhigh" },
     ],
   })
   assert.doesNotMatch(report, /spread|worst plan|reliability blocks/)
   const serious = coderSection(report, "A/B")
-  assert.match(serious, /\| coder-alpha low \| 3 \| 4 \| 1 \| 0\.17 \| 2\.5 \|/)
-  assert.match(serious, /records clearly support running coder-alpha low/)
+  assert.match(
+    serious,
+    /\| coder-alpha xhigh \| 3 \| 4 \| 1 \| 0\.17 \| 2\.5 \|/,
+  )
+  assert.match(serious, /records clearly support running coder-alpha xhigh/)
   const cFindings = coderSection(report, "C")
   assert.match(
     cFindings,
-    /\| coder-alpha low \| 3 \| 4 \| 2 \| 0\.67 \| 2\.5 \|/,
+    /\| coder-alpha xhigh \| 3 \| 4 \| 2 \| 0\.67 \| 2\.5 \|/,
   )
   assert.match(cFindings, /The records do not separate one coder clearly\./)
 })
@@ -511,34 +524,34 @@ test("coder admission needs every archived plan share and a current whole-plan a
   const coder = {
     assistant: "codex" as const,
     model: "coder-alpha",
-    effort: "low",
+    effort: "xhigh",
   }
   const addReady = (stem: string, at: string) =>
     commit(
       planRoot,
       `${stem}/ready: declare the plan ready for implementation`,
-      "Coder: codex coder-alpha low",
+      "Coder: codex coder-alpha xhigh",
       at,
     )
   const addStep = (stem: string, stepNumber: number, at: string) =>
     commit(
       planRoot,
-      `${stem}/impl-${stepNumber} obl docs(audit-round): fixture step`,
-      "coder-alpha low\nImplementation took 10 min.",
+      `${stem}/impl-${stepNumber} obx docs(audit-round): fixture step`,
+      "coder-alpha xhigh\nImplementation took 10 min.",
       at,
     )
   const addAudit = (stem: string, scope: string, at: string) =>
     commit(
       planRoot,
-      `${stem}/impl-audit-${scope} obl clean: record the audit`,
-      "coder-alpha low",
+      `${stem}/impl-audit-${scope} obx clean: record the audit`,
+      "coder-alpha xhigh",
       at,
     )
   const addClose = (stem: string, at: string) =>
     commit(
       planRoot,
-      `${stem}/closed obl: close the fixture plan`,
-      "coder-alpha low",
+      `${stem}/closed obx: close the fixture plan`,
+      "coder-alpha xhigh",
       at,
     )
   const writeImplementationRound = async (
@@ -675,5 +688,230 @@ test("coder admission needs every archived plan share and a current whole-plan a
   assert.equal(
     row.excluded.get("stale"),
     "no complete whole-plan audit after the final step",
+  )
+})
+
+test("effort filtering keeps high implementation audits and their later rulings for xhigh-coded plans", async (t) => {
+  const f = await modelFixture(t)
+  const stem = "high-audited"
+  await commit(
+    f.planRoot,
+    `${stem}/ready: declare the plan ready for implementation`,
+    "Coder: codex coder-xhigh xhigh",
+    "2026-10-05T08:00:00Z",
+  )
+  await commit(
+    f.root,
+    `${stem}/impl-1 obx feat(audit-round): fixture step`,
+    "coder-xhigh xhigh\nImplementation took 12 min.",
+    "2026-10-05T09:00:00Z",
+  )
+  const audit = await commit(
+    f.root,
+    `${stem}/impl-audit-1 obh clean: whole-plan high audit`,
+    "audit-high high",
+    "2026-10-05T10:00:00Z",
+  )
+  await commit(
+    f.planRoot,
+    `${stem}/closed obx: close the fixture plan`,
+    "coder-xhigh xhigh",
+    "2026-10-05T11:00:00Z",
+  )
+  const archive = await archivePlan(f.planRoot, stem, ["repo-edu"])
+  const path = join(archive, `${stem}-impl-rounds.json`)
+  writeRoundData(path, {
+    ...round(
+      `${stem}-impl-audit-01..01`,
+      1,
+      "2026-10-05T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-high", "high"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("audit", "claude", "audit-high", 60_000, "high")],
+      [{ repository: "repo-edu", sha: audit }],
+      [
+        { ...finding("kept high claim"), number: 1 },
+        { ...finding("disproved high claim"), number: 2 },
+        {
+          ...finding("restored high claim"),
+          number: 3,
+          reviews: [{ vet: "aul", verdict: "drop", answer: "agree" }],
+          outcome: "dropped",
+        },
+      ],
+    ),
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+  })
+  writeDisprovedFinding(path, {
+    date: "2026-11-01",
+    target: `${stem}-impl-audit-01..01`,
+    round: 1,
+    finding: 2,
+    reason: "Finding 2 did not hold.",
+  })
+  writeDisprovedFinding(path, {
+    date: "2026-11-02",
+    target: `${stem}-impl-audit-01..01`,
+    round: 1,
+    finding: 3,
+    side: "vet",
+    reason: "Finding 3 stood as written.",
+  })
+
+  const coderKey = modelKey({
+    assistant: "codex",
+    model: "coder-xhigh",
+    effort: "xhigh",
+  })
+  for (const options of [
+    undefined,
+    { from: new Date("2026-10-01T00:00:00Z") },
+  ]) {
+    const evidence = await readModelEvidence(f.runtime, options)
+    assert.deepEqual(evidence.coders.get(coderKey)?.samples, [
+      { stem, steps: 1, kept: { "A/B": 2, C: 0 }, minutes: 12 },
+    ])
+    assert.equal(evidence.auditors.size, 0)
+    assert.deepEqual(evidence.disproved, [])
+  }
+
+  const defaultReport = await modelsReport(f.runtime, testSettings, {
+    all: true,
+  })
+  assert.match(
+    coderSection(defaultReport, "A/B"),
+    /\| coder-xhigh xhigh \| 1 \| 1 \| 2 \| 2\.00 \| 12\.0 \|/,
+  )
+  assert.doesNotMatch(defaultReport, /audit-high high|Finding 2 did not hold/)
+
+  const allReport = await modelsReport(f.runtime, testSettings, {
+    all: true,
+    allEfforts: true,
+  })
+  assert.match(
+    coderSection(allReport, "A/B"),
+    /\| coder-xhigh xhigh \| 1 \| 1 \| 2 \| 2\.00 \| 12\.0 \|/,
+  )
+  assert.match(allReport, /audit-high high/)
+  assert.match(allReport, /Finding 2 did not hold\./)
+  assert.match(allReport, /Finding 3 stood as written\./)
+})
+
+test("effort filtering drops pure non-xhigh plans while keeping mixed xhigh+high plans in Excluded plans", async (t) => {
+  const f = await modelFixture(t)
+  const addClosedPlan = async (
+    stem: string,
+    stepEffort: "xhigh" | "high",
+    stepTag: string,
+    fixEffort?: "high",
+  ) => {
+    const coderModel = stepEffort === "xhigh" ? "coder-xhigh" : "coder-high"
+    await commit(
+      f.planRoot,
+      `${stem}/ready: ready`,
+      `Coder: codex ${coderModel} ${stepEffort}`,
+      "2026-10-01T08:00:00Z",
+    )
+    await commit(
+      f.root,
+      `${stem}/impl-1 ${stepTag} feat(audit-round): fixture step`,
+      `${coderModel} ${stepEffort}\nImplementation took 10 min.`,
+      "2026-10-01T09:00:00Z",
+    )
+    const audit = await commit(
+      f.root,
+      `${stem}/impl-audit-1 obx clean: whole-plan audit`,
+      `${coderModel} ${stepEffort}`,
+      "2026-10-01T10:00:00Z",
+    )
+    await commit(
+      f.planRoot,
+      `${stem}/closed ${stepTag}: close`,
+      `${coderModel} ${stepEffort}`,
+      "2026-10-01T11:00:00Z",
+    )
+    const archive = await archivePlan(f.planRoot, stem, ["repo-edu"])
+    writeRoundData(join(archive, `${stem}-impl-rounds.json`), {
+      ...round(
+        `${stem}-impl-audit-01..01`,
+        1,
+        "2026-10-01T10:00:00.000Z",
+        {
+          assistant: "claude",
+          ...selection("audit-alpha"),
+          chosenBy: "settings",
+        },
+        settings,
+        [
+          phase("audit", "claude", "audit-alpha", 60_000),
+          ...(fixEffort === undefined
+            ? []
+            : [phase("fix", "codex", coderModel, 60_000, fixEffort)]),
+        ],
+        [{ repository: "repo-edu", sha: audit }],
+      ),
+      scope: "1",
+      judgedRepos: ["repo-edu"],
+    })
+  }
+
+  await addClosedPlan("pure-high", "high", "obh")
+  await addClosedPlan("mixed-efforts", "xhigh", "obx", "high")
+  const openAudit = await commit(
+    f.root,
+    "pure-high-open/impl-audit-1 obh clean: open audit",
+    "coder-high high",
+  )
+  writeRoundData(join(f.roundRoot, "pure-high-open-impl-rounds.json"), {
+    ...round(
+      "pure-high-open-impl-audit-01..01",
+      1,
+      "2026-10-02T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-alpha"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("fix", "codex", "coder-high", 60_000, "high")],
+      [{ repository: "repo-edu", sha: openAudit }],
+    ),
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+  })
+
+  const defaultReport = await modelsReport(f.runtime, testSettings, {
+    all: true,
+  })
+  assert.match(
+    coderSection(defaultReport, "A/B"),
+    /No coder records are available\./,
+  )
+  const defaultExcluded = defaultReport.split("## Excluded plans\n\n")[1]
+  assert.match(defaultExcluded, /### Mixed model records/)
+  assert.match(
+    defaultExcluded,
+    /- mixed-efforts: coder-xhigh high, coder-xhigh xhigh/,
+  )
+  assert.doesNotMatch(defaultExcluded, /pure-high|coder-high/)
+
+  const allReport = await modelsReport(f.runtime, testSettings, {
+    all: true,
+    allEfforts: true,
+  })
+  assert.match(
+    coderSection(allReport, "A/B"),
+    /\| coder-high high \| 1 \| 1 \| 1 \| 1\.00 \| 10\.0 \|/,
+  )
+  const allExcluded = allReport.split("## Excluded plans\n\n")[1]
+  assert.match(allExcluded, /- pure-high-open: coder-high high/)
+  assert.match(
+    allExcluded,
+    /- mixed-efforts: coder-xhigh high, coder-xhigh xhigh/,
   )
 })

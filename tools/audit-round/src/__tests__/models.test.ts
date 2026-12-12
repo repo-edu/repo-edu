@@ -93,7 +93,7 @@ test("--from counts back to local midnight and follows the round start for later
   }
   writeDisprovedFinding(file, {
     date: "2026-11-24",
-    auditor: { model: "undated", effort: "low" },
+    auditor: { model: "undated", effort: "xhigh" },
     reason: "Detached ruling.",
   })
   const visible: string[] = []
@@ -135,7 +135,9 @@ test("--from counts back to local midnight and follows the round start for later
     assert.match(errors.at(-1) ?? "", /DD-MM/)
   }
 
-  const evidence = await readModelEvidence(f.runtime, new Date(midnight))
+  const evidence = await readModelEvidence(f.runtime, {
+    from: new Date(midnight),
+  })
   const samples = [...evidence.auditors.values()].flatMap((row) => row.samples)
   assert.equal(samples.length, 2)
   assert.ok(samples.every((sample) => !sample.first))
@@ -191,7 +193,7 @@ test("models groups every recorded model, counts rebuttal cost, admits settings 
       [
         phase("audit", "codex", "audit-alpha", 60_000),
         phase("rebut", "codex", "audit-alpha", 120_000),
-        phase("fix", "codex", "coder-beta", 60_000),
+        phase("fix", "codex", "coder-beta", 60_000, "low"),
       ],
       commits,
     ),
@@ -357,7 +359,11 @@ test("models groups every recorded model, counts rebuttal cost, admits settings 
     },
     emergency: (text) => errors.push(text),
   } satisfies Parameters<typeof runCommand>[2]
-  const code = await runCommand(["models", "--all"], f.runtime, commandOptions)
+  const code = await runCommand(
+    ["models", "--all", "--all-efforts"],
+    f.runtime,
+    commandOptions,
+  )
   assert.equal(code, 0, errors.join("\n"))
   assert.equal(visible.length, 1)
   assert.equal(visible[0].format, "markdown")
@@ -374,24 +380,24 @@ test("models groups every recorded model, counts rebuttal cost, admits settings 
   assert.deepEqual(output.match(winnerHeadings), expectedWinnerHeadings)
   assert.match(output, /## Planning auditors/)
   assert.match(output, /## Implementation auditors/)
-  assert.match(output, /audit-alpha low/)
-  assert.match(output, /audit-claude low/)
-  assert.match(output, /audit-third low/)
+  assert.match(output, /audit-alpha xhigh/)
+  assert.match(output, /audit-claude xhigh/)
+  assert.match(output, /audit-third xhigh/)
   const thinImplementation = implementationAuditors(output, "A/B").split(
     "Fewer than 5 shared plans:\n\n",
   )[1]
   assert.match(
     thinImplementation,
-    /\| audit-alpha low \| 0 \| 0 in 0 \| — \| 0 in 0 \| — \| 3\.0 \| 0% \|/,
+    /\| audit-alpha xhigh \| 0 \| 0 in 0 \| — \| 0 in 0 \| — \| 3\.0 \| 0% \|/,
   )
   assert.equal(
-    thinImplementation.match(/\| audit-admission low \|/g)?.length,
+    thinImplementation.match(/\| audit-admission xhigh \|/g)?.length,
     1,
   )
   assert.doesNotMatch(output, /more shared plan/)
   assert.match(
     output,
-    /\| audit-third low \| 1 \| 1 in 1 \| 1\.00 \| 1 in 1 \| 1\.00 \| 1\.0 \| 0% \|/,
+    /\| audit-third xhigh \| 1 \| 1 in 1 \| 1\.00 \| 1 in 1 \| 1\.00 \| 1\.0 \| 0% \|/,
   )
   assert.match(output, /## Coders/)
   assert.match(output, /\| coder-alpha low \| 1 \| 1 \| 1 \| 1\.00 \| 10\.0 \|/)
@@ -442,10 +448,14 @@ test("models groups every recorded model, counts rebuttal cost, admits settings 
   )
   visible.length = 0
   assert.equal(
-    await runCommand(["models", "--from", "04-10", "--all"], f.runtime, {
-      ...commandOptions,
-      now: () => new Date(2026, 9, 6).getTime(),
-    }),
+    await runCommand(
+      ["models", "--from", "04-10", "--all", "--all-efforts"],
+      f.runtime,
+      {
+        ...commandOptions,
+        now: () => new Date(2026, 9, 6).getTime(),
+      },
+    ),
     0,
   )
   assert.match(
@@ -460,4 +470,152 @@ test("models groups every recorded model, counts rebuttal cost, admits settings 
     visible[0].text,
     /audit-alpha|audit-claude|audit-third|coder-beta/,
   )
+})
+
+test("models keeps xhigh models by default with a header notice and treats --all and --all-efforts independently", async (t) => {
+  const f = await modelFixture(t)
+  const auditCommit = await commit(
+    f.root,
+    "example/impl-audit-1 obx clean: fixture audit",
+    "coder-xhigh xhigh",
+    "2026-10-02T10:00:00Z",
+  )
+  const commits = [{ repository: "repo-edu" as const, sha: auditCommit }]
+  const planFile = join(f.roundRoot, "example-plan-rounds.json")
+  writeRoundData(planFile, {
+    ...round(
+      "example-plan-audit",
+      1,
+      "2026-10-02T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-xhigh", "xhigh"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("audit", "claude", "audit-xhigh", 60_000, "xhigh")],
+      commits,
+    ),
+    phase: "detailing",
+    settling: "",
+  })
+  writeRoundData(planFile, {
+    ...round(
+      "example-plan-audit",
+      2,
+      "2026-10-02T11:00:00.000Z",
+      {
+        assistant: "codex",
+        ...selection("audit-high", "high"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("audit", "codex", "audit-high", 60_000, "high")],
+      commits,
+    ),
+    phase: "detailing",
+    settling: "",
+  })
+  writeRoundData(join(f.roundRoot, "high-only-impl-rounds.json"), {
+    ...round(
+      "high-only-impl-audit-01..01",
+      1,
+      "2026-10-02T12:00:00.000Z",
+      {
+        assistant: "codex",
+        ...selection("audit-high", "high"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("fix", "codex", "coder-high", 60_000, "high")],
+      commits,
+    ),
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+  })
+
+  const visible: string[] = []
+  const errors: string[] = []
+  const options = {
+    repoEduRoot: f.root,
+    settings: testSettings,
+    now: () => new Date(2026, 9, 10, 12).getTime(),
+    terminal: {
+      write: (text) => visible.push(text),
+      status: () => {},
+      clear: () => {},
+    },
+    emergency: (text) => errors.push(text),
+  } satisfies Parameters<typeof runCommand>[2]
+  const run = async (argv: string[]) => {
+    assert.equal(
+      await runCommand(argv, f.runtime, options),
+      0,
+      errors.join("\n"),
+    )
+    return visible.pop() ?? ""
+  }
+
+  const notice =
+    "Showing xhigh effort models only (pass --all-efforts to include all efforts)."
+
+  const defaultOut = await run(["models"])
+  assert.ok(
+    defaultOut.startsWith(
+      `# Model read-out\n\n${notice}\n\n## Planning auditors`,
+    ),
+  )
+  assert.match(defaultOut, /audit-xhigh xhigh/)
+  assert.doesNotMatch(defaultOut, /audit-high high|coder-high high/)
+  assert.doesNotMatch(
+    defaultOut,
+    /## Planning rounds by plan|## Excluded plans/,
+  )
+
+  const fromDefault = await run(["models", "--from", "01-10"])
+  assert.ok(
+    fromDefault.startsWith(
+      `# Model read-out\n\nRuns from 01-10-2026 (local midnight).\n\n${notice}\n\n## Planning auditors`,
+    ),
+  )
+
+  const allOnly = await run(["models", "--all"])
+  assert.ok(
+    allOnly.startsWith(`# Model read-out\n\n${notice}\n\n## Planning auditors`),
+  )
+  assert.match(allOnly, /## Planning rounds by plan/)
+  assert.match(allOnly, /## Excluded plans\n\nNo plans are excluded\./)
+  assert.match(allOnly, /audit-xhigh xhigh/)
+  assert.doesNotMatch(allOnly, /audit-high high|coder-high high/)
+
+  const allEffortsOnly = await run(["models", "--all-efforts"])
+  assert.ok(
+    allEffortsOnly.startsWith("# Model read-out\n\n## Planning auditors"),
+  )
+  assert.doesNotMatch(allEffortsOnly, /Showing xhigh effort models only/)
+  assert.match(allEffortsOnly, /audit-xhigh xhigh/)
+  assert.match(allEffortsOnly, /audit-high high/)
+  assert.doesNotMatch(
+    allEffortsOnly,
+    /## Planning rounds by plan|## Excluded plans|## Planning ruling winners/,
+  )
+
+  const fromAllEfforts = await run([
+    "models",
+    "--from",
+    "01-10",
+    "--all-efforts",
+  ])
+  assert.ok(
+    fromAllEfforts.startsWith(
+      "# Model read-out\n\nRuns from 01-10-2026 (local midnight).\n\n## Planning auditors",
+    ),
+  )
+  assert.doesNotMatch(fromAllEfforts, /Showing xhigh effort models only/)
+
+  const allAndAllEfforts = await run(["models", "--all", "--all-efforts"])
+  assert.doesNotMatch(allAndAllEfforts, /Showing xhigh effort models only/)
+  assert.match(allAndAllEfforts, /## Planning rounds by plan/)
+  assert.match(allAndAllEfforts, /audit-high high/)
+  assert.match(allAndAllEfforts, /high-only: coder-high high/)
 })

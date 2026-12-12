@@ -11,6 +11,31 @@ its retained data and `coders` before assistant startup or release resolution. I
 Markdown, starts no assistant and writes no round file or round data. Like other commands that read
 settings, it creates a missing `settings.json` from the defaults.
 
+By default, the command excludes non-`xhigh` effort models from analysis and output and prints
+`Showing xhigh effort models only (pass --all-efforts to include all efforts).` below
+`# Model read-out` (after any `--from` line). Pass `--all-efforts` to include every recorded
+effort and omit that notice; `--all-efforts` combines freely with `--from`, `--winners` and
+`--all`, while `--all` keeps its meaning of adding detail sections without disabling the effort
+filter.
+
+Under the default `xhigh`-only filter:
+
+- Audit-derived sections (auditors, vetter pairs, vetters by auditor, vetter times, winner tables
+  and attached later rulings) read rounds whose auditor ran at `xhigh`. An `xhigh` auditor round
+  reviewed by a non-`xhigh` vetter stays included, and opener counts still check each plan's actual
+  first complete round in that class.
+- Vetter pairs, vetters by auditor and vetter times also exclude non-`xhigh` vetter runs from both
+  rows and panel averages. Winner tables and attached later rulings of an included round still list
+  every vetter of that round, whatever its effort, so stored winners and reasons never point at a
+  missing party.
+- Coders keep `xhigh` coders and retain all complete implementation audits of their plans
+  (including attached later rulings on non-`xhigh` audits) regardless of auditor effort. Pure
+  non-`xhigh` plans leave both `Coders` and `Excluded plans`, while a mixed excluded plan involving
+  an `xhigh` coder keeps all its recorded models in `Excluded plans` so `mixed model records` stays
+  checkable.
+- Detached and implementation later rulings stay in `Later rulings` without `--from` only when
+  their named auditor or coder ran at `xhigh`.
+
 `--from DD-MM` includes rounds whose recorded start is at or after local midnight on the most
 recent occurrence of that day and month, including today. The report prints the resolved date.
 A continued round keeps its original start. A later ruling follows its round into the report.
@@ -168,11 +193,11 @@ A/B sections get no such table, because the user is their only judge.
 Each class has one timing table across all finding tiers. Each row covers the rounds in which
 the model and effort have a recorded vet phase, including solo and stopped rounds.
 
-- The average number of vetters is the total number of recorded vet runs in those rounds divided
+- The average number of vetters is the total number of included vet runs in those rounds divided
   by the round count.
 - The own average is the model and effort's total vet minutes divided by its recorded vet runs.
-- The all-vetters average is the total vet minutes of everyone in those rounds divided by their
-  total vet runs. This includes the row's own vetter.
+- The all-vetters average is the total vet minutes of every included vetter run in those rounds
+  divided by their total runs. This includes the row's own vetter.
 
 ## Rounds by plan
 

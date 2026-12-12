@@ -8,7 +8,7 @@ import type { Assistant } from "../selection.js"
 import { commitFixture } from "./git-fixture.js"
 import { fixture } from "./helpers.js"
 
-export const selection = (model: string, effort: string | null = "low") => ({
+export const selection = (model: string, effort: string | null = "xhigh") => ({
   model,
   effort,
 })
@@ -23,7 +23,7 @@ export const phase = (
   assistant: Assistant,
   model: string,
   milliseconds: number,
-  effort = "low",
+  effort = "xhigh",
   tag = fixtureVetTag,
 ): RoundData["phases"][number] => ({
   ...(phaseName === "vet" ? { phase: phaseName, tag } : { phase: phaseName }),
@@ -191,8 +191,8 @@ export const review = (
   ...extra,
 })
 export const panelVets = {
-  alpha: phase("vet", "claude", "vet-alpha", 60000, "low", "atl"),
-  beta: phase("vet", "codex", "vet-beta", 60000, "low", "obl"),
+  alpha: phase("vet", "claude", "vet-alpha", 60000, "xhigh", "atl"),
+  beta: phase("vet", "codex", "vet-beta", 60000, "xhigh", "obl"),
   gamma: phase("vet", "claude", "vet-gamma", 60000, "medium", "abm"),
 }
 export const panelSettings = (
