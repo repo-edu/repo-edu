@@ -118,12 +118,13 @@ test("split help and runner usage name all seven split forms and explain due rul
     pickHelp,
   )
 
+  const beforeRootHelp = f.visible.length
   assert.equal(
     await runCommand(["--help"], f.runtime, f.options),
     0,
     f.errors.join("\n"),
   )
-  const rootHelp = f.visible.at(-1) ?? ""
+  const rootHelp = f.visible.slice(beforeRootHelp).join("\n")
   for (const form of [
     "split run [options] <source>",
     "split run [options] (next | next-retry) [n]",
