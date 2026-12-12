@@ -2120,3 +2120,215 @@ test("labels round history pills from runner labels across build+chain, continue
   // Lane 3 has only one round with phase groups (plus one empty round), so no round pill strip renders.
   assert.deepEqual(roundStripLabels("chain-3"), [])
 })
+
+test("keeps manual phase selection across round switches, falls back when absent and resets on Follow latest", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/sticky-ui",
+  )
+  const t0 = 1_700_001_000_000
+
+  const liveRun: ViewerRunEntry = {
+    runId: "sticky-ui",
+    command: "pnpm audit-round file-audit build fix-lock",
+    commandKind: "file-audit-build",
+    target: "fix-lock",
+    title: "Seed try of fix-lock",
+    status: "finished",
+    startedAt: t0,
+    endedAt: t0 + 5_000,
+    waitingRulings: [],
+  }
+
+  const events: ViewerEvent[] = [
+    {
+      runId: "sticky-ui",
+      timestamp: t0,
+      type: "run-started",
+      command: liveRun.command,
+      commandKind: liveRun.commandKind,
+      target: liveRun.target,
+      title: liveRun.title,
+    },
+    {
+      runId: "sticky-ui",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "chain-1",
+      kind: "chain",
+      index: 1,
+      label: "Coder 1: gemini",
+      assistant: "gemini",
+      model: "gemini-4-neon",
+      effort: "xhigh",
+      worktreePath: "/tmp/try-1",
+      status: "finished",
+    },
+  ]
+
+  const addRound = (
+    roundId: string,
+    label: string,
+    offset: number,
+    slots: ReadonlyArray<{
+      readonly slotKey: string
+      readonly phase: "implement" | "audit" | "vet" | "rebut" | "fix"
+      readonly prose: string
+    }>,
+  ) => {
+    events.push({
+      runId: "sticky-ui",
+      timestamp: t0 + offset,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId,
+      name: "Round",
+      title: `Round ${label}`,
+      label,
+      target: "fix-lock",
+      spanLabel: "chain 1",
+      openingNote: null,
+      logPath: `/tmp/${roundId}.log`,
+      markdownPath: `/tmp/${roundId}.md`,
+      phases: [],
+    })
+    for (const [idx, slot] of slots.entries()) {
+      const slotStart = offset + 20 + idx * 40
+      events.push(
+        {
+          runId: "sticky-ui",
+          timestamp: t0 + slotStart,
+          type: "slot-started",
+          laneId: "chain-1",
+          roundId,
+          slotKey: slot.slotKey,
+          phase: slot.phase,
+          assistant: "gemini",
+          selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+          mode: "fresh",
+          reportPath: null,
+          clock: clock(0, "chain 1"),
+        },
+        {
+          runId: "sticky-ui",
+          timestamp: t0 + slotStart + 10,
+          type: "text",
+          laneId: "chain-1",
+          roundId,
+          slotKey: slot.slotKey,
+          text: slot.prose,
+          clock: clock(10, "chain 1"),
+        },
+        {
+          runId: "sticky-ui",
+          timestamp: t0 + slotStart + 20,
+          type: "slot-finished",
+          laneId: "chain-1",
+          roundId,
+          slotKey: slot.slotKey,
+          status: "finished",
+          reason: null,
+          outcome: null,
+          tokens: [],
+          clock: clock(20, "chain 1"),
+        },
+      )
+    }
+  }
+
+  addRound("build-1", "build 1", 100, [
+    {
+      slotKey: "implement 1",
+      phase: "implement",
+      prose: "Build 1 implement prose.",
+    },
+  ])
+  addRound("round-1", "R1", 300, [
+    { slotKey: "audit", phase: "audit", prose: "R1 audit prose." },
+    { slotKey: "vet gbx", phase: "vet", prose: "R1 vet prose." },
+    { slotKey: "rebut", phase: "rebut", prose: "R1 rebut prose." },
+    { slotKey: "fix", phase: "fix", prose: "R1 fix prose." },
+  ])
+  // R2 omits rebut.
+  addRound("round-2", "R2", 700, [
+    { slotKey: "audit", phase: "audit", prose: "R2 audit prose." },
+    { slotKey: "vet gbx", phase: "vet", prose: "R2 vet prose." },
+    { slotKey: "fix", phase: "fix", prose: "R2 fix prose." },
+  ])
+  addRound("round-3", "R3", 1_100, [
+    { slotKey: "audit", phase: "audit", prose: "R3 audit prose." },
+    { slotKey: "vet gbx", phase: "vet", prose: "R3 vet prose." },
+    { slotKey: "rebut", phase: "rebut", prose: "R3 rebut prose." },
+    { slotKey: "fix", phase: "fix", prose: "R3 fix prose." },
+  ])
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/sticky-ui/events")
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+    runStream.emitMessage(SSE_EVENT_RUN_END, { run: liveRun })
+  })
+
+  const clickRound = async (label: string) => {
+    const button = [
+      ...container.querySelectorAll("nav div.border-r button"),
+    ].find((btn) => btn.textContent?.trim() === label)
+    assert.ok(button, `expected round pill ${label}`)
+    await React.act(async () => {
+      button.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+    })
+  }
+
+  const clickPhase = async (roundId: string, groupKey: string) => {
+    const button = container.querySelector(
+      `button[data-phase-pill="${roundId}::${groupKey}"]`,
+    )
+    assert.ok(button, `expected phase pill ${roundId}::${groupKey}`)
+    await React.act(async () => {
+      button.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+    })
+  }
+
+  // Initial view shows R3's fix; clicking R1 with no prior manual phase selection shows R1's fix.
+  assert.match(container.textContent ?? "", /R3 fix prose\./)
+  await clickRound("R1")
+  assert.match(container.textContent ?? "", /R1 fix prose\./)
+
+  // Selecting audit on R1 keeps audit selected across R2 and R3.
+  await clickPhase("round-1", "audit")
+  assert.match(container.textContent ?? "", /R1 audit prose\./)
+  await clickRound("R2")
+  assert.match(container.textContent ?? "", /R2 audit prose\./)
+  await clickRound("R3")
+  assert.match(container.textContent ?? "", /R3 audit prose\./)
+
+  // Selecting rebut on R3 falls back on R2 (fix) and build 1 (implement 1), then restores rebut on R1.
+  await clickPhase("round-3", "rebut")
+  assert.match(container.textContent ?? "", /R3 rebut prose\./)
+  await clickRound("R2")
+  assert.match(container.textContent ?? "", /R2 fix prose\./)
+  await clickRound("build 1")
+  assert.match(container.textContent ?? "", /Build 1 implement prose\./)
+  await clickRound("R1")
+  assert.match(container.textContent ?? "", /R1 rebut prose\./)
+
+  // Follow latest returns to R3 fix and clears the manual phase selection.
+  const followLatestBtn = [...container.querySelectorAll("nav button")].find(
+    (btn) => btn.textContent?.trim() === "Follow latest",
+  )
+  assert.ok(followLatestBtn)
+  await React.act(async () => {
+    followLatestBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.match(container.textContent ?? "", /R3 fix prose\./)
+
+  await clickRound("R1")
+  assert.match(container.textContent ?? "", /R1 fix prose\./)
+})

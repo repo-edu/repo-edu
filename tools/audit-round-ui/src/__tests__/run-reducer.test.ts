@@ -1362,3 +1362,369 @@ test("phaseGroupLabel formats capability tags on audit and vet phases and preser
     ["audit", "vet (2)"],
   )
 })
+
+test("select-round preserves manual phase selection across rounds with missing-phase fallback and resets on follow-latest or live advance", () => {
+  const t0 = 1_700_000_600_000
+  let state = createInitialRunState("sticky-phase-run")
+  let eventIndex = 0
+  const feed = (event: ViewerEvent) => {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: eventIndex++,
+    })
+  }
+
+  const addRound = (roundId: string, label: string, offset: number) => {
+    feed({
+      runId: "sticky-phase-run",
+      timestamp: t0 + offset,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId,
+      name: "Round",
+      title: `Round ${label}`,
+      label,
+      target: "demo",
+      spanLabel: "chain 1",
+      openingNote: null,
+      logPath: `/tmp/${roundId}.log`,
+      markdownPath: `/tmp/${roundId}.md`,
+      phases: [],
+    })
+  }
+
+  const addSlot = (params: {
+    readonly roundId: string
+    readonly slotKey: string
+    readonly phase: "implement" | "audit" | "vet" | "rebut" | "fix" | "watch"
+    readonly offset: number
+    readonly finished?: boolean
+    readonly reportPath?: string | null
+    readonly tag?: string
+  }) => {
+    feed({
+      runId: "sticky-phase-run",
+      timestamp: t0 + params.offset,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: params.roundId,
+      slotKey: params.slotKey,
+      phase: params.phase,
+      assistant: "gemini",
+      selection: {
+        model: "gemini-4-neon",
+        effort: "xhigh",
+        tag: params.tag ?? "gbx",
+      },
+      mode: "fresh",
+      reportPath: params.reportPath ?? null,
+      clock: clock(0),
+    })
+    if (params.finished !== false) {
+      feed({
+        runId: "sticky-phase-run",
+        timestamp: t0 + params.offset + 50,
+        type: "slot-finished",
+        laneId: "chain-1",
+        roundId: params.roundId,
+        slotKey: params.slotKey,
+        status: "finished",
+        reason: null,
+        outcome: null,
+        tokens: [],
+        clock: clock(50),
+      })
+    }
+  }
+
+  feed({
+    runId: "sticky-phase-run",
+    timestamp: t0,
+    type: "run-started",
+    command: "pnpm audit-round file-audit build demo",
+    commandKind: "file-audit-build",
+    target: "demo",
+    title: "Seed try of demo",
+  })
+  feed({
+    runId: "sticky-phase-run",
+    timestamp: t0 + 10,
+    type: "lane-updated",
+    laneId: "chain-1",
+    kind: "chain",
+    index: 1,
+    label: "Coder 1: gemini",
+    assistant: "gemini",
+    model: "gemini-4-neon",
+    effort: "xhigh",
+    worktreePath: "/tmp/try-1",
+    status: "in-progress",
+  })
+
+  addRound("build-1-1", "build 1", 100)
+  addSlot({
+    roundId: "build-1-1",
+    slotKey: "implement 1",
+    phase: "implement",
+    offset: 110,
+  })
+
+  addRound("round-1", "R1", 200)
+  addSlot({
+    roundId: "round-1",
+    slotKey: "audit",
+    phase: "audit",
+    offset: 210,
+    reportPath: "/evidence/r1-audit.md",
+  })
+  addSlot({
+    roundId: "round-1",
+    slotKey: "vet gbx",
+    phase: "vet",
+    offset: 310,
+    reportPath: "/evidence/r1-vet-gbx.md",
+  })
+  addSlot({
+    roundId: "round-1",
+    slotKey: "rebut",
+    phase: "rebut",
+    offset: 410,
+    reportPath: "/evidence/r1-rebut.md",
+  })
+  addSlot({
+    roundId: "round-1",
+    slotKey: "fix",
+    phase: "fix",
+    offset: 510,
+  })
+  addSlot({
+    roundId: "round-1",
+    slotKey: "watch",
+    phase: "watch",
+    offset: 610,
+  })
+
+  // R2 omits rebut and ends on fix.
+  addRound("round-2", "R2", 700)
+  addSlot({
+    roundId: "round-2",
+    slotKey: "audit",
+    phase: "audit",
+    offset: 710,
+    reportPath: "/evidence/r2-audit.md",
+  })
+  addSlot({
+    roundId: "round-2",
+    slotKey: "vet gbx",
+    phase: "vet",
+    offset: 810,
+  })
+  addSlot({
+    roundId: "round-2",
+    slotKey: "fix",
+    phase: "fix",
+    offset: 910,
+  })
+
+  const visible = () =>
+    resolveVisibleSelection(state, state.lanesById["chain-1"].container)
+
+  // With no manual phase selection, select-round opens the target round's last phase.
+  state = runViewReducer(state, {
+    type: "select-round",
+    containerKey: "chain-1",
+    roundId: "round-1",
+  })
+  assert.equal(visible()?.roundId, "round-1")
+  assert.equal(visible()?.group.groupKey, "watch")
+  assert.equal(visible()?.isPinned, true)
+
+  // Selecting the current latest phase (`fix` on R2) stays unpinned yet keeps `fix` when switching to R1 (whose last phase is `watch`).
+  state = runViewReducer(state, {
+    type: "select-phase",
+    containerKey: "chain-1",
+    roundId: "round-2",
+    groupKey: "fix",
+  })
+  assert.equal(visible()?.roundId, "round-2")
+  assert.equal(visible()?.group.groupKey, "fix")
+  assert.equal(visible()?.isPinned, false)
+
+  state = runViewReducer(state, {
+    type: "select-round",
+    containerKey: "chain-1",
+    roundId: "round-1",
+  })
+  assert.equal(visible()?.roundId, "round-1")
+  assert.equal(visible()?.group.groupKey, "fix")
+  assert.equal(visible()?.isPinned, true)
+  assert.equal(visible()?.hasNewer, true)
+
+  // Selecting `audit` on R1 keeps `audit` when switching to R2.
+  state = runViewReducer(state, {
+    type: "select-phase",
+    containerKey: "chain-1",
+    roundId: "round-1",
+    groupKey: "audit",
+  })
+  state = runViewReducer(state, {
+    type: "select-round",
+    containerKey: "chain-1",
+    roundId: "round-2",
+  })
+  assert.equal(visible()?.roundId, "round-2")
+  assert.equal(visible()?.group.groupKey, "audit")
+  assert.equal(visible()?.isPinned, true)
+
+  // Selecting `rebut` on R1 falls back to R2's last phase (`fix`, unpinned because it is latest) and build 1's `implement 1`, then restores `rebut` on R1.
+  state = runViewReducer(state, {
+    type: "select-phase",
+    containerKey: "chain-1",
+    roundId: "round-1",
+    groupKey: "rebut",
+  })
+  state = runViewReducer(state, {
+    type: "select-round",
+    containerKey: "chain-1",
+    roundId: "round-2",
+  })
+  assert.equal(visible()?.roundId, "round-2")
+  assert.equal(visible()?.group.groupKey, "fix")
+  assert.equal(visible()?.isPinned, false)
+
+  state = runViewReducer(state, {
+    type: "select-round",
+    containerKey: "chain-1",
+    roundId: "build-1-1",
+  })
+  assert.equal(visible()?.roundId, "build-1-1")
+  assert.equal(visible()?.group.groupKey, "implement 1")
+  assert.equal(visible()?.isPinned, true)
+
+  state = runViewReducer(state, {
+    type: "select-round",
+    containerKey: "chain-1",
+    roundId: "round-1",
+  })
+  assert.equal(visible()?.roundId, "round-1")
+  assert.equal(visible()?.group.groupKey, "rebut")
+  assert.equal(visible()?.isPinned, true)
+
+  // When R3 starts `vet`, selecting latest `vet` keeps preference across sibling vetter arrivals, and auto-advancing to `rebut` clears it.
+  addRound("round-3", "R3", 1_000)
+  addSlot({
+    roundId: "round-3",
+    slotKey: "audit",
+    phase: "audit",
+    offset: 1_010,
+    reportPath: "/evidence/r3-audit.md",
+  })
+  addSlot({
+    roundId: "round-3",
+    slotKey: "vet abx",
+    phase: "vet",
+    offset: 1_110,
+    finished: false,
+    tag: "abx",
+  })
+  // Container stays pinned to R1 `rebut` while new events arrive.
+  assert.equal(visible()?.roundId, "round-1")
+  assert.equal(visible()?.group.groupKey, "rebut")
+
+  state = runViewReducer(state, {
+    type: "select-phase",
+    containerKey: "chain-1",
+    roundId: "round-3",
+    groupKey: "vet",
+  })
+  assert.equal(visible()?.roundId, "round-3")
+  assert.equal(visible()?.group.groupKey, "vet")
+  assert.equal(visible()?.isPinned, false)
+
+  // Adding sibling vetter `vet gbx` keeps `vet` as preferredGroupKey.
+  addSlot({
+    roundId: "round-3",
+    slotKey: "vet gbx",
+    phase: "vet",
+    offset: 1_120,
+    finished: false,
+    tag: "gbx",
+  })
+  state = runViewReducer(state, {
+    type: "select-round",
+    containerKey: "chain-1",
+    roundId: "round-1",
+  })
+  assert.equal(visible()?.roundId, "round-1")
+  assert.equal(visible()?.group.groupKey, "vet")
+
+  // Return to R3 `vet` (unpinned) and advance live to `rebut`: preferredGroupKey clears so switching to R1 lands on R1's last phase (`watch`).
+  state = runViewReducer(state, {
+    type: "select-round",
+    containerKey: "chain-1",
+    roundId: "round-3",
+  })
+  assert.equal(visible()?.roundId, "round-3")
+  assert.equal(visible()?.group.groupKey, "vet")
+  assert.equal(visible()?.isPinned, false)
+
+  addSlot({
+    roundId: "round-3",
+    slotKey: "rebut",
+    phase: "rebut",
+    offset: 1_210,
+    finished: false,
+  })
+  assert.equal(visible()?.roundId, "round-3")
+  assert.equal(visible()?.group.groupKey, "rebut")
+  assert.equal(visible()?.isPinned, false)
+
+  state = runViewReducer(state, {
+    type: "select-round",
+    containerKey: "chain-1",
+    roundId: "round-1",
+  })
+  assert.equal(visible()?.roundId, "round-1")
+  assert.equal(visible()?.group.groupKey, "watch")
+
+  // `follow-latest` clears both pin and preferredGroupKey.
+  state = runViewReducer(state, {
+    type: "select-phase",
+    containerKey: "chain-1",
+    roundId: "round-1",
+    groupKey: "audit",
+  })
+  state = runViewReducer(state, {
+    type: "follow-latest",
+    containerKey: "chain-1",
+  })
+  assert.equal(visible()?.roundId, "round-3")
+  assert.equal(visible()?.group.groupKey, "rebut")
+  assert.equal(visible()?.isPinned, false)
+
+  state = runViewReducer(state, {
+    type: "select-round",
+    containerKey: "chain-1",
+    roundId: "round-1",
+  })
+  assert.equal(visible()?.roundId, "round-1")
+  assert.equal(visible()?.group.groupKey, "watch")
+
+  // `focus-slot` records the focused phase group so a subsequent `select-round` keeps it.
+  const r1AuditLocator = state.reportPathToSlot["/evidence/r1-audit.md"]
+  assert.ok(r1AuditLocator)
+  state = runViewReducer(state, { type: "focus-slot", locator: r1AuditLocator })
+  assert.equal(visible()?.roundId, "round-1")
+  assert.equal(visible()?.group.groupKey, "audit")
+
+  state = runViewReducer(state, {
+    type: "select-round",
+    containerKey: "chain-1",
+    roundId: "round-3",
+  })
+  assert.equal(visible()?.roundId, "round-3")
+  assert.equal(visible()?.group.groupKey, "audit")
+  assert.equal(visible()?.isPinned, true)
+  assert.equal(visible()?.hasNewer, true)
+})

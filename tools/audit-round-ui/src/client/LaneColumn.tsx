@@ -142,14 +142,10 @@ export function LaneColumn({
   )
 
   const handleSelectRound = (roundId: string) => {
-    const groups = container.phaseGroupsByRound[roundId] ?? []
-    const targetGroup = groups[groups.length - 1]
-    if (targetGroup === undefined) return
     dispatch({
-      type: "select-phase",
+      type: "select-round",
       containerKey,
       roundId,
-      groupKey: targetGroup.groupKey,
     })
   }
 

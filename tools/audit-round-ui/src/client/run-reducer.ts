@@ -141,10 +141,8 @@ export type ContainerClockReading = {
 }
 
 export type ContainerSelection = {
-  readonly pinned: {
-    readonly roundId: string
-    readonly groupKey: string
-  } | null
+  readonly roundId: string | null
+  readonly preferredGroupKey: string | null
 }
 
 export type ContainerState = {
@@ -237,6 +235,11 @@ export type RunViewAction =
       readonly message: string
     }
   | {
+      readonly type: "select-round"
+      readonly containerKey: string
+      readonly roundId: string
+    }
+  | {
       readonly type: "select-phase"
       readonly containerKey: string
       readonly roundId: string
@@ -322,7 +325,7 @@ function emptyContainer(): ContainerState {
     notices: [],
     lastClock: null,
     latestContext: null,
-    selection: { pinned: null },
+    selection: { roundId: null, preferredGroupKey: null },
   }
 }
 
@@ -488,8 +491,15 @@ function addSlotToContainer(
     (group) => group.groupKey === groupKey,
   )
   let nextGroups: readonly PhaseGroup[]
+  let nextSelection = withRound.selection
   if (groupIndex === -1) {
     nextGroups = [...existingGroups, { groupKey, phase, slotIds: [slotId] }]
+    if (
+      withRound.selection.roundId === null &&
+      withRound.selection.preferredGroupKey !== null
+    ) {
+      nextSelection = { roundId: null, preferredGroupKey: null }
+    }
   } else {
     const group = existingGroups[groupIndex]
     if (group.slotIds.includes(slotId)) {
@@ -508,6 +518,7 @@ function addSlotToContainer(
       ...withRound.phaseGroupsByRound,
       [roundId]: nextGroups,
     },
+    selection: nextSelection,
   }
 }
 
@@ -1175,6 +1186,20 @@ function applyViewerEvent(
   }
 }
 
+function resolveRoundGroup(
+  groups: readonly PhaseGroup[],
+  preferredGroupKey: string | null,
+): PhaseGroup | undefined {
+  if (groups.length === 0) return undefined
+  if (preferredGroupKey !== null) {
+    const preferred = groups.find(
+      (group) => group.groupKey === preferredGroupKey,
+    )
+    if (preferred !== undefined) return preferred
+  }
+  return groups[groups.length - 1]
+}
+
 function selectContainerPhase(
   state: RunViewState,
   laneId: string | null,
@@ -1190,7 +1215,35 @@ function selectContainerPhase(
     return {
       ...container,
       selection: {
-        pinned: isLatest ? null : { roundId, groupKey },
+        roundId: isLatest ? null : roundId,
+        preferredGroupKey: groupKey,
+      },
+    }
+  })
+}
+
+function selectContainerRound(
+  state: RunViewState,
+  laneId: string | null,
+  roundId: string,
+): RunViewState {
+  return updateContainer(state, laneId, (container) => {
+    const groups = container.phaseGroupsByRound[roundId] ?? []
+    const targetGroup = resolveRoundGroup(
+      groups,
+      container.selection.preferredGroupKey,
+    )
+    if (targetGroup === undefined) return container
+    const latest = findLatestSelection(state, container)
+    const isLatest =
+      latest !== null &&
+      latest.roundId === roundId &&
+      latest.group.groupKey === targetGroup.groupKey
+    return {
+      ...container,
+      selection: {
+        roundId: isLatest ? null : roundId,
+        preferredGroupKey: container.selection.preferredGroupKey,
       },
     }
   })
@@ -1253,6 +1306,14 @@ export function runViewReducer(
         streamError: action.message,
       }
 
+    case "select-round": {
+      const laneId =
+        action.containerKey === CONVERGING_CONTAINER_KEY
+          ? null
+          : action.containerKey
+      return selectContainerRound(state, laneId, action.roundId)
+    }
+
     case "select-phase": {
       const laneId =
         action.containerKey === CONVERGING_CONTAINER_KEY
@@ -1273,7 +1334,7 @@ export function runViewReducer(
           : action.containerKey
       return updateContainer(state, laneId, (container) => ({
         ...container,
-        selection: { pinned: null },
+        selection: { roundId: null, preferredGroupKey: null },
       }))
     }
 
@@ -1362,17 +1423,17 @@ export function resolveVisibleSelection(
   container: ContainerState,
 ): VisiblePhaseSelection | null {
   const latest = findLatestSelection(state, container)
-  const { pinned } = container.selection
-  if (pinned !== null) {
-    const groups = container.phaseGroupsByRound[pinned.roundId] ?? []
-    const matched = groups.find((group) => group.groupKey === pinned.groupKey)
+  const { roundId, preferredGroupKey } = container.selection
+  if (roundId !== null) {
+    const groups = container.phaseGroupsByRound[roundId] ?? []
+    const matched = resolveRoundGroup(groups, preferredGroupKey)
     if (matched !== undefined) {
       const hasNewer =
         latest !== null &&
-        (latest.roundId !== pinned.roundId ||
-          latest.group.groupKey !== pinned.groupKey)
+        (latest.roundId !== roundId ||
+          latest.group.groupKey !== matched.groupKey)
       return {
-        roundId: pinned.roundId,
+        roundId,
         group: matched,
         isPinned: true,
         hasNewer,
