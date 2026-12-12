@@ -393,21 +393,12 @@ export const useExaminationStore = create<
         )
         for (const previousEntry of session.archiveEntries) {
           if (availableEntryKeys.has(previousEntry.key)) continue
-          const currentEntry = entriesByKey.get(previousEntry.key) ?? null
-          if (currentEntry !== null && currentEntry.status !== "loading") {
-            entriesByKey.delete(previousEntry.key)
-          }
+          entriesByKey.delete(previousEntry.key)
         }
         if (payload.exactEntry === null) {
-          const currentEntry = entriesByKey.get(payload.entryKey) ?? null
-          if (currentEntry !== null && currentEntry.status !== "loading") {
-            entriesByKey.delete(payload.entryKey)
-          }
+          entriesByKey.delete(payload.entryKey)
         } else {
-          const currentEntry = entriesByKey.get(payload.entryKey) ?? null
-          if (currentEntry?.status !== "loading") {
-            entriesByKey.set(payload.entryKey, payload.exactEntry)
-          }
+          entriesByKey.set(payload.entryKey, payload.exactEntry)
         }
 
         const lookupMetadata: ExaminationLookupMetadata = {
@@ -516,7 +507,7 @@ export const useExaminationStore = create<
         const entriesByKey = new Map(state.entriesByKey)
         const sourceSessions = new Map(state.sourceSessions)
         entriesByKey.set(
-          payload.entryKey,
+          payload.sourceSessionKey,
           createLoadingEntry({
             seedQuestions: payload.seedQuestions,
             sourceReferences: payload.sourceReferences,
@@ -525,9 +516,8 @@ export const useExaminationStore = create<
         )
         sourceSessions.set(payload.sourceSessionKey, {
           ...session,
-          display: { kind: "loading", entryKey: payload.entryKey },
+          display: { kind: "loading", entryKey: payload.sourceSessionKey },
           pendingGenerationRequestId: requestId,
-          pendingGenerationEntryKey: payload.entryKey,
         })
         return { entriesByKey, sourceSessions }
       })
@@ -562,7 +552,6 @@ export const useExaminationStore = create<
           ...session,
           display: { kind: "error", entryKey: key },
           pendingGenerationRequestId: null,
-          pendingGenerationEntryKey: null,
         })
         return { entriesByKey, sourceSessions }
       }),

@@ -106,7 +106,6 @@ export function completeGenerationSession(
             payload.archiveEntry,
           ]),
     pendingGenerationRequestId: null,
-    pendingGenerationEntryKey: null,
   }
 }
 
@@ -131,45 +130,38 @@ export function applyGenerationCompletionToCurrentState(
   state: ExaminationState,
   payload: LoadedArchiveResultPayload,
 ): Partial<ExaminationState> | ExaminationState {
+  const session = state.sourceSessions.get(payload.sourceSessionKey)
+  if (
+    session === undefined ||
+    session.pendingGenerationRequestId !== payload.requestId
+  ) {
+    return state
+  }
   const entriesByKey = new Map(state.entriesByKey)
   const sourceSessions = new Map(state.sourceSessions)
   const sourceSummaries = new Map(state.sourceSummaries)
-  if (payload.loadingKey !== null && payload.loadingKey !== payload.resultKey) {
-    entriesByKey.delete(payload.loadingKey)
-  }
+  entriesByKey.delete(payload.sourceSessionKey)
   entriesByKey.set(payload.resultKey, payload.entry)
 
-  if (
-    payload.sourceSessionKey !== undefined &&
-    payload.requestId !== undefined
-  ) {
-    const session = state.sourceSessions.get(payload.sourceSessionKey)
-    if (
-      session === undefined ||
-      session.pendingGenerationRequestId !== payload.requestId
-    ) {
-      return state
+  const supersededKeys =
+    payload.archiveEntry === undefined
+      ? new Set<string>()
+      : supersededAvailableArchiveEntryKeys(session.archiveEntries, [
+          payload.archiveEntry,
+        ])
+  for (const key of supersededKeys) {
+    if (key !== payload.resultKey) {
+      entriesByKey.delete(key)
     }
-    const supersededKeys =
-      payload.archiveEntry === undefined
-        ? new Set<string>()
-        : supersededAvailableArchiveEntryKeys(session.archiveEntries, [
-            payload.archiveEntry,
-          ])
-    for (const key of supersededKeys) {
-      if (key !== payload.loadingKey && key !== payload.resultKey) {
-        entriesByKey.delete(key)
-      }
-    }
-    const completedSession = completeGenerationSession(session, payload)
-    sourceSessions.set(payload.sourceSessionKey, completedSession)
-    const summary = sourceSummaries.get(payload.sourceSummaryKey ?? "")
-    if (summary !== undefined) {
-      sourceSummaries.set(
-        summary.sourceSummaryKey,
-        updateSummaryForGeneration(summary, completedSession, payload.entry),
-      )
-    }
+  }
+  const completedSession = completeGenerationSession(session, payload)
+  sourceSessions.set(payload.sourceSessionKey, completedSession)
+  const summary = sourceSummaries.get(payload.sourceSummaryKey ?? "")
+  if (summary !== undefined) {
+    sourceSummaries.set(
+      summary.sourceSummaryKey,
+      updateSummaryForGeneration(summary, completedSession, payload.entry),
+    )
   }
   return { entriesByKey, sourceSessions, sourceSummaries }
 }

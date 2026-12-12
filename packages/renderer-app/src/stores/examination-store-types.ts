@@ -77,7 +77,6 @@ export type ExaminationSession = {
   lookupMetadata: ExaminationLookupMetadata | null
   pendingLookupRequestId: string | null
   pendingGenerationRequestId: string | null
-  pendingGenerationEntryKey: string | null
 }
 
 export type ExaminationSourceSummary = {
@@ -120,9 +119,8 @@ export type ActivateSourceSummaryInput = {
 
 export type LoadedArchiveResultPayload = {
   sourceSummaryKey?: string
-  sourceSessionKey?: string
-  requestId?: string
-  loadingKey: string | null
+  sourceSessionKey: string
+  requestId: string
   resultKey: string
   archiveEntry?: AvailableArchiveEntry
   entry: ExaminationEntry
@@ -227,7 +225,6 @@ export type ExaminationActions = {
   failSourceSummaryLookup: (sourceSummaryKey: string, requestId: string) => void
   startGenerationSession: (payload: {
     sourceSessionKey: string
-    entryKey: string
     seedQuestions: ExaminationQuestion[]
     sourceReferences: ExaminationSourceReference[]
     requestedQuestionCount: number

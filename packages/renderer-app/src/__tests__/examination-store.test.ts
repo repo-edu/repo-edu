@@ -168,27 +168,29 @@ describe("examination store", () => {
     assert.equal(updated?.generationProgressLabel, "Receiving model response.")
   })
 
-  it("migrates any loading key to the result archive key on success", () => {
+  it("migrates the session loading key to the result archive key on success", () => {
     const store = activateSession()
     const started = store.startGenerationSession({
       sourceSessionKey,
-      entryKey: "session-1",
       seedQuestions: [],
       sourceReferences: [],
       requestedQuestionCount: 4,
     })
     if (started === null) throw new Error("Generation did not start.")
+    assert.equal(
+      useExaminationStore.getState().entriesByKey.get(sourceSessionKey)?.status,
+      "loading",
+    )
 
     store.applyLoadedArchiveResult({
       sourceSessionKey,
       requestId: started.requestId,
-      loadingKey: "session-1",
       resultKey: "archive-1",
       entry: entry("loaded"),
     })
 
     const state = useExaminationStore.getState()
-    assert.equal(state.entriesByKey.has("session-1"), false)
+    assert.equal(state.entriesByKey.has(sourceSessionKey), false)
     assert.equal(state.entriesByKey.get("archive-1")?.status, "loaded")
   })
 
@@ -221,7 +223,6 @@ describe("examination store", () => {
 
     const started = store.startGenerationSession({
       sourceSessionKey,
-      entryKey: "session-1",
       seedQuestions: loadedEntry(4, "2026-01-01T00:00:00.000Z").questions,
       sourceReferences: [],
       requestedQuestionCount: 8,
@@ -232,7 +233,6 @@ describe("examination store", () => {
       sourceSummaryKey: "summary-1",
       sourceSessionKey,
       requestId: started.requestId,
-      loadingKey: "session-1",
       resultKey: eightQuestionKey,
       entry: loadedEntry(8, "2026-01-03T00:00:00.000Z"),
       archiveEntry: availableArchiveEntry(
@@ -290,7 +290,6 @@ describe("examination store", () => {
 
     const started = store.startGenerationSession({
       sourceSessionKey,
-      entryKey: "session-1",
       seedQuestions: [],
       sourceReferences: [],
       requestedQuestionCount: 6,
@@ -300,7 +299,6 @@ describe("examination store", () => {
       sourceSummaryKey: "summary-1",
       sourceSessionKey,
       requestId: started.requestId,
-      loadingKey: "session-1",
       resultKey: oneQuestionKey,
       entry: loadedEntry(1, "2026-01-03T00:00:00.000Z"),
       archiveEntry: availableArchiveEntry(
@@ -335,7 +333,6 @@ describe("examination store", () => {
     })
     const startedSingle = store.startGenerationSession({
       sourceSessionKey,
-      entryKey: "session-2",
       seedQuestions: [],
       sourceReferences: [],
       requestedQuestionCount: 6,
@@ -345,7 +342,6 @@ describe("examination store", () => {
       sourceSummaryKey: "summary-1",
       sourceSessionKey,
       requestId: startedSingle.requestId,
-      loadingKey: "session-2",
       resultKey: oneQuestionKey,
       entry: loadedEntry(1, "2026-01-04T00:00:00.000Z"),
       archiveEntry: availableArchiveEntry(
@@ -368,7 +364,6 @@ describe("examination store", () => {
     const store = activateSession()
     const started = store.startGenerationSession({
       sourceSessionKey,
-      entryKey: "session-1",
       seedQuestions: [],
       sourceReferences: [],
       requestedQuestionCount: 4,
@@ -384,7 +379,6 @@ describe("examination store", () => {
       sourceSummaryKey: "summary-1",
       sourceSessionKey,
       requestId: started.requestId,
-      loadingKey: "session-1",
       resultKey: "archive-1",
       entry: entry("loaded"),
     })
@@ -460,14 +454,12 @@ describe("examination store", () => {
     const store = activateSession()
     const stale = store.startGenerationSession({
       sourceSessionKey,
-      entryKey: "session-1",
       seedQuestions: [],
       sourceReferences: [],
       requestedQuestionCount: 4,
     })
     const current = store.startGenerationSession({
       sourceSessionKey,
-      entryKey: "session-2",
       seedQuestions: [],
       sourceReferences: [],
       requestedQuestionCount: 4,
@@ -479,7 +471,6 @@ describe("examination store", () => {
       sourceSummaryKey: "summary-1",
       sourceSessionKey,
       requestId: stale.requestId,
-      loadingKey: "session-1",
       resultKey: "archive-stale",
       entry: entry("loaded"),
     })
@@ -487,9 +478,10 @@ describe("examination store", () => {
     const state = useExaminationStore.getState()
     const session = state.sourceSessions.get(sourceSessionKey)
     assert.equal(state.entriesByKey.has("archive-stale"), false)
+    assert.equal(state.entriesByKey.get(sourceSessionKey)?.status, "loading")
     assert.deepEqual(session?.display, {
       kind: "loading",
-      entryKey: "session-2",
+      entryKey: sourceSessionKey,
     })
     assert.equal(session?.pendingGenerationRequestId, current.requestId)
   })

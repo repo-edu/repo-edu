@@ -129,7 +129,6 @@ export async function generateExaminationQuestions(
       { tone: "warning" },
     )
   }
-  const loadingKey = sourceSessionKey
   const workflowInput: ExaminationGenerateQuestionsInput = {
     personId: selectedSubject.id,
     contentScopeId:
@@ -148,7 +147,6 @@ export async function generateExaminationQuestions(
   }
   const started = useExaminationStore.getState().startGenerationSession({
     sourceSessionKey,
-    entryKey: loadingKey,
     seedQuestions: generationPlan.seedQuestions,
     sourceReferences: generationPlan.sourceReferences,
     requestedQuestionCount: generationPlan.targetQuestionCount,
@@ -164,7 +162,7 @@ export async function generateExaminationQuestions(
           useExaminationStore
             .getState()
             .applyGenerationProgress(
-              loadingKey,
+              sourceSessionKey,
               progress.label,
               sourceSessionKey,
               started.requestId,
@@ -182,7 +180,7 @@ export async function generateExaminationQuestions(
             useExaminationStore
               .getState()
               .applyStreamProgress(
-                loadingKey,
+                sourceSessionKey,
                 output,
                 sourceSessionKey,
                 started.requestId,
@@ -190,7 +188,7 @@ export async function generateExaminationQuestions(
             return
           }
           useExaminationStore.getState().applyPartialQuestions(
-            loadingKey,
+            sourceSessionKey,
             {
               questions: output.questions,
               sourceReferences: output.sourceReferences,
@@ -207,7 +205,6 @@ export async function generateExaminationQuestions(
       sourceSummaryKey,
       sourceSessionKey,
       requestId: started.requestId,
-      loadingKey,
       resultKey: archiveKey,
       entry: loadedEntry,
       archiveEntry: {
@@ -223,7 +220,7 @@ export async function generateExaminationQuestions(
     useExaminationStore
       .getState()
       .applyGenerationError(
-        loadingKey,
+        sourceSessionKey,
         message,
         sourceSessionKey,
         started.requestId,

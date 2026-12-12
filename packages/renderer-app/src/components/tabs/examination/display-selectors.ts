@@ -32,7 +32,7 @@ export function selectExaminationDisplay(params: {
   entriesByKey: ReadonlyMap<string, ExaminationEntry>
   archiveEntries: readonly AvailableArchiveEntry[]
   blocker: string | null
-  liveSelection?: ExaminationLiveSelection
+  liveSelection: ExaminationLiveSelection
 }): ExaminationDisplaySelection {
   const entryKey =
     params.displayedState.kind === "idle"
@@ -85,13 +85,12 @@ function resolveRegenerateBlocker(params: {
   archiveEntry: AvailableArchiveEntry | null
   blocker: string | null
   isLoading: boolean
-  liveSelection?: ExaminationLiveSelection
+  liveSelection: ExaminationLiveSelection
 }): string | null {
   if (
     params.isLoading ||
     params.blocker !== null ||
-    params.displayEntry?.status !== "loaded" ||
-    params.liveSelection === undefined
+    params.displayEntry?.status !== "loaded"
   ) {
     return null
   }

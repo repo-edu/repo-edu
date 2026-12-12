@@ -50,7 +50,6 @@ export function createSession(input: ActivateSourceInput): ExaminationSession {
     lookupMetadata: null,
     pendingLookupRequestId: null,
     pendingGenerationRequestId: null,
-    pendingGenerationEntryKey: null,
   }
 }
 

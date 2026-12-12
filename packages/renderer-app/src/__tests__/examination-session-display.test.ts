@@ -71,7 +71,6 @@ describe("examination session display state", () => {
     const store = activateSession()
     store.startGenerationSession({
       sourceSessionKey,
-      entryKey: "session-1",
       seedQuestions: [],
       sourceReferences: [],
       requestedQuestionCount: 4,
@@ -96,7 +95,7 @@ describe("examination session display state", () => {
         ?.display,
       {
         kind: "loading",
-        entryKey: "session-1",
+        entryKey: sourceSessionKey,
       },
     )
   })
@@ -205,6 +204,11 @@ describe("examination session display state", () => {
       entriesByKey: new Map(),
       archiveEntries: session.archiveEntries,
       blocker: null,
+      liveSelection: {
+        modelCode: session.preferences.modelCode,
+        effort: session.preferences.effort,
+        connections: [{ provider: "claude" }],
+      },
     })
 
     assert.equal(display.archiveEntry, selected)
@@ -215,7 +219,6 @@ describe("examination session display state", () => {
     const store = activateSession()
     const generation = store.startGenerationSession({
       sourceSessionKey,
-      entryKey: "session-1",
       seedQuestions: [],
       sourceReferences: [],
       requestedQuestionCount: 4,
@@ -225,7 +228,6 @@ describe("examination session display state", () => {
     store.applyLoadedArchiveResult({
       sourceSessionKey,
       requestId: generation.requestId,
-      loadingKey: "session-1",
       resultKey: "archive-fresh",
       entry: fresh.entry,
       archiveEntry: fresh,
@@ -309,7 +311,6 @@ describe("examination session display state", () => {
     )
     store.startGenerationSession({
       sourceSessionKey,
-      entryKey: "session-1",
       seedQuestions: [],
       sourceReferences: [],
       requestedQuestionCount: 4,
@@ -334,7 +335,7 @@ describe("examination session display state", () => {
       .sourceSessions.get(sourceSessionKey)
     assert.deepEqual(session?.display, {
       kind: "loading",
-      entryKey: "session-1",
+      entryKey: sourceSessionKey,
     })
     assert.equal(session?.pinnedEntryKey, null)
     assert.deepEqual(session?.archiveEntries, [])
