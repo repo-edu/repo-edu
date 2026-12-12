@@ -120,17 +120,19 @@ rules.
 1. **Automatic series**, without `--auditor`. Planning targets and plan-only commit targets use
    `planningAudit.auditors`. Implementation targets and any commit target with a Repo Edu group use
    `implementationAudit.auditors`. The `--first` selection opens; it must name an auditor from the
-   target work class's list. Without it, the retained round data opens on a listed auditor without a
-   current read when another has one, so a rerun continues where the series stood; otherwise the
-   configured default auditor opens, and a `random` default picks it again for each scope. After
-   each round that is not red, the runner applies three rules. A read is current only after the
-   latest settle, reopen, plan step, plan edit outside a round or audit with a real bug. Each listed
-   auditor needs its own current read, so two models or efforts of one assistant are two readers.
-   Once every listed auditor has a current read, widening follows the retained settling
-   recommendation, detailing answers ready before the ready marker and every other series answers
-   stop. Otherwise the next round goes to the listed auditor without a current read that read the
-   scope least recently. `maximumAutomaticRounds` in the settings caps the series, counting its
-   first round.
+   target work class's list. Without it, the retained round data stays on a listed auditor whose
+   newest settled read after the last scope change found a real bug, or opens on a listed auditor
+   without a current read when another has one, so a rerun continues where the series stood;
+   otherwise the configured default auditor opens, and a `random` default picks it again for each
+   scope. After each round that is not red, the runner applies three rules. A listed auditor's read
+   is current only after the latest init, settle, reopen, plan step or plan edit outside a round,
+   and after that auditor's own latest real-bug fix on the scope (so a real bug leaves other listed
+   auditors current). Each listed auditor needs its own current read, so two models or efforts of
+   one assistant are two readers. Once every listed auditor has a current read, widening follows the
+   retained settling recommendation, detailing answers ready before the ready marker and every
+   other series answers stop. Otherwise the runner stays on the current round's listed auditor when
+   it found a real bug, or picks the listed auditor without a current read that read the scope least
+   recently. `maximumAutomaticRounds` in the settings caps the series, counting its first round.
 2. **Scope list.** Each scope runs its own automatic series in list order, and `--first` opens every
    scope. A runner stop or the maximum ends only that scope.
 3. **Manual series**, with `--auditor`. The entries run left to right on the same target. The ones

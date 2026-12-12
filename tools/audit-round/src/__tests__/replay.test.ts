@@ -309,36 +309,43 @@ test("commit-series replay dates a real bug from its landed record", async (t) =
   const file = join(f.runtime.roundRoot, "commit-abcdef-rounds.json")
   writeRoundData(
     file,
-    commitRound(
-      claude,
-      1,
-      "2026-11-09T10:00:00Z",
-      { answer: codex, reason: "Stored continuation" },
-      { commit: recordSha, tier: "B" },
-    ),
-  )
-  writeRoundData(
-    file,
-    commitRound(codex, 2, "2026-11-09T10:15:00Z", {
+    commitRound(codex, 1, "2026-11-09T09:30:00Z", {
       answer: claude,
       reason: "Stored continuation",
     }),
   )
   writeRoundData(
     file,
-    commitRound(claude, 3, "2026-11-09T11:00:00Z", {
-      answer: codex,
+    commitRound(
+      claude,
+      2,
+      "2026-11-09T10:00:00Z",
+      { answer: claude, reason: "Stored continuation" },
+      { commit: recordSha, tier: "B" },
+    ),
+  )
+  writeRoundData(
+    file,
+    commitRound(claude, 3, "2026-11-09T10:15:00Z", {
+      answer: claude,
       reason: "Stored continuation",
+    }),
+  )
+  writeRoundData(
+    file,
+    commitRound(claude, 4, "2026-11-09T11:00:00Z", {
+      answer: "stop",
+      reason: "Stored ending",
     }),
   )
 
   assert.deepEqual(
     (await replayRows(f.runtime)).map((row) => row.computed),
-    [codex, claude, codex],
+    [claude, claude, claude, "stop"],
   )
 })
 
-test("replay keeps real-bug events from other round kinds", async (t) => {
+test("replay ignores real-bug events from other round kinds", async (t) => {
   const f = await fixture(t)
   const initial = await commitFixture(
     f.runtime.planRoot,
@@ -385,7 +392,7 @@ test("replay keeps real-bug events from other round kinds", async (t) => {
     rows.map((row) => ({ round: row.round, computed: row.computed })),
     [
       { round: 1, computed: codex },
-      { round: 2, computed: claude },
+      { round: 2, computed: "stop" },
     ],
   )
 })

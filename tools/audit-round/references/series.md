@@ -45,12 +45,15 @@ The series reads the target's auditor list (`planningAudit.auditors`,
 **Opening.** The `--first` selection runs first. Without it, `openingAuditor` applies rule 3 to the
 target's retained data:
 
-- When the data holds a current read of the target by one listed auditor and none by another, the
-  series opens on a listed auditor without one. A rerun after a failed round therefore continues
-  where the series stood.
-- With no current read at all, or one for every listed auditor, the configured default opens,
-  because the rules give that round no reader and the user asked for one. `defaultAuditor` under
-  [Model settings](commands.md#model-settings) names that default.
+- When the newest settled read of the target after the last shared scope-changing event belongs to a
+  listed auditor that found a real bug, the series stays on that auditor.
+- Otherwise, when the data holds a current read of the target by one listed auditor and none by
+  another, the series opens on a listed auditor without one. A rerun after a failed round therefore
+  continues where the series stood.
+- Otherwise (with no current read and no settled real-bug reader after the last shared
+  scope-changing event, or with a current read for every listed auditor), the configured default
+  opens, because the rules give that round no reader and the user asked for one. `defaultAuditor`
+  under [Model settings](commands.md#model-settings) names that default.
 
 **Decision.** After each round that is not red and did not change the plan's phase, the runner
 applies the three fixed rules in `judge.ts`, which the plan repo's `STOP-CONDITIONS.md` states. A
@@ -58,15 +61,17 @@ round that changes the plan's phase finishes without a series answer. `judge.ts`
 evidence for the decision:
 
 - A plan target supplies all of the stem's planning and implementation round data plus its episode
-  commits. A commit target supplies only its round data.
+  commits, while reads and real-bug events count only on the current target. A commit target
+  supplies only its round data.
 - A read is settled when its findings have outcomes and it has a landed record, except that a
   finished or current commit round needs none, because a commit round whose every accepted finding
   needs a listed-file change lands nothing. The current `in-progress` entry is eligible.
-- The glossary's **Current read** and **Real bug** entries name the events that make earlier reads
-  stale. Reads that started after the latest event are current.
-- A hand-run audit represented only by Git still contributes its event.
+- Shared scope-changing events (init, settle, reopen, plan step and off-round plan edit) make every
+  listed auditor's earlier read stale. A retained audit with a real bug makes only its own auditor's
+  read on that target stale (leaving other listed auditors' reads current); hand-run audits do not
+  invalidate reads.
 - A retained real-bug round takes its event time from its latest landed record commit, so an
-  overlapping audit that started before the fix is not current.
+  overlapping audit by that auditor that started before the fix is not current.
 - A read belongs to the listed auditor whose selection its audit launched on, as the round data
   records it, because an assistant may report another model or effort than it was asked for.
 
@@ -75,8 +80,9 @@ The answer follows from that evidence:
 - When every listed auditor has a current read, widening follows the current round's retained
   settling recommendation, detailing answers ready before the ready marker and every other series
   answers stop.
-- Otherwise the runner selects the listed auditor without a current read that read the scope least
-  recently. List order breaks a never-read tie, so the auditor of this round goes last.
+- Otherwise, if the current round's listed auditor found a real bug and still lacks a current read,
+  rule 3 stays on that auditor; otherwise the runner selects the listed auditor without a current
+  read that read the scope least recently, with list order breaking a never-read tie.
 - The reason names the chosen auditor's last read of the target and the latest event, or says that
   the auditor has no read. The bare conclusion left the reader to work out which event made a read
   stale.

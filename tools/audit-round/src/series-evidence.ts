@@ -1,7 +1,6 @@
 import type { ExecutionContext } from "./context.js"
 import { episodeMembers } from "./episode.js"
 import { type LogCommit, readCommitTimes, readLog } from "./episode-log.js"
-import { readFindings } from "./findings.js"
 import type { FileAuditRoundData, RoundData } from "./round-data.js"
 import {
   type PlanRoundData,
@@ -31,7 +30,6 @@ export type SeriesCommit = {
   readonly role: string | null
   readonly files: readonly string[]
   readonly renames: readonly { readonly from: string; readonly to: string }[]
-  readonly acceptedTiers: readonly ("A" | "B" | "C" | "D")[]
   /** Whether the commit changes the series' plan file. */
   readonly changesDocument: boolean
   /** Whether the commit's form names the series' plan stem. */
@@ -52,20 +50,6 @@ export type SeriesEvidence = {
 
 export type SeriesEvidenceInput = ExecutionContext & {
   readonly target: SeriesTarget
-}
-
-function acceptedTiers(
-  body: string,
-  repository: Repository,
-  role: string | null,
-): SeriesCommit["acceptedTiers"] {
-  try {
-    return readFindings(body, repository, role).map(
-      (finding) => finding.tier.toUpperCase() as "A" | "B" | "C" | "D",
-    )
-  } catch {
-    return []
-  }
 }
 
 export function roundCommitKey(repository: Repository, sha: string): string {
@@ -155,7 +139,6 @@ export function planSeriesEvidence(input: {
             role,
             files: commit.files,
             renames: commit.renames,
-            acceptedTiers: acceptedTiers(commit.body, repository, role),
             changesDocument:
               repository === "plan" &&
               commit.files.some(

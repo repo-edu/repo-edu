@@ -841,9 +841,9 @@ const auditorSelectionHelp = `Auditor selection (--auditor <selections>):
   list in settings.json.
   Without --auditor, the runner starts an automatic series.
   A --first <selection> opens it when supplied and must resolve to a listed
-  auditor. Otherwise, a listed auditor without a current read opens when another
-  has one. Otherwise, the configured default opens. --first cannot be combined
-  with --auditor.
+  auditor. Otherwise, rule 3 stays on a listed bug-finder or opens on a listed
+  auditor without a current read when another has one. Otherwise, the
+  configured default opens. --first cannot be combined with --auditor.
   Settings file: tools/audit-round/settings.json in the Repo Edu checkout.`
 
 /** Resolve a yearless local date backwards, including 29 February across non-leap years. */
@@ -913,9 +913,9 @@ implementation, the audit range series and the close. Invoking it is your settle
 ready and close call. Any other ending stops the run with the stage's own lines,
 and the same command continues from where the plan stands. Once the full step
 range's newest series has ended on stop and no plan commit has changed a
-file since, the run goes straight to the close. Each series opens with a listed
-auditor without a current read when another has one, or the configured default.
-It runs the glance and the watch.
+file since, the run goes straight to the close. Each series opens on a listed
+bug-finder or an unread listed auditor when another has a current read, or the
+configured default. It runs the glance and the watch.
 A failed implementation worker prints this command with --resume, which resumes
 that worker's session on its step before the run continues.`,
     )
@@ -985,17 +985,19 @@ ${auditorSelectionHelp}
 Round sequence:
 
   Automatic series (without --auditor):
-    - A --first selection opens the series when supplied. Otherwise, a listed
-      auditor without a current read opens when another has one. Otherwise,
+    - A --first selection opens the series when supplied. Otherwise, rule 3 stays
+      on a listed auditor whose newest settled read found a real bug, or opens on
+      a listed auditor without a current read when another has one. Otherwise,
       the configured default opens. A random default picks that opener from the
       target work class's auditor list in each scope's series.
-    - After each non-red round, the runner applies fixed rules. A read is current
-      when it started after the latest real-bug audit, lifecycle change, plan
-      step or outside plan edit. When every listed auditor has a current read,
-      widening settles or stops from its settling line, detailing answers
-      ready before its marker and every other case stops. Otherwise the runner
-      chooses the listed auditor without a current read that read least
-      recently.
+    - After each non-red round, the runner applies fixed rules. A listed
+      auditor's read is current when it started after the latest init, settle,
+      reopen, plan step or outside plan edit, and after that auditor's own
+      latest real-bug fix on the scope. When every listed auditor has a current
+      read, widening settles or stops from its settling line, detailing answers
+      ready before its marker and every other case stops. Otherwise rule 3 stays
+      on the current round's listed auditor when it found a real bug, or chooses
+      the listed auditor without a current read that read least recently.
     - No queue file is written.
     - settings.json sets the maximum round count, including the first round.
     - A plan phase change ends the series.

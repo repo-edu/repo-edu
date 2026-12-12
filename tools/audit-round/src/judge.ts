@@ -8,7 +8,6 @@ import {
   timestamp,
 } from "./series-evidence.js"
 import type { Auditor } from "./settings.js"
-import { planForm } from "./subject.js"
 
 type CurrentRound = Pick<SeriesRoundData, "target" | "round">
 
@@ -56,7 +55,6 @@ function realBugEvent(
   evidence: SeriesEvidence,
   entry: SeriesRoundData,
   tier: "A" | "B",
-  target: string,
 ): ScopeEvent {
   const newest = entry.commits
     .flatMap((commit) => {
@@ -70,13 +68,9 @@ function realBugEvent(
     throw new Error(
       `Real-bug round ${entry.target} ${entry.round} has no landed commit time`,
     )
-  const round =
-    entry.target === target
-      ? `round ${entry.round}`
-      : `${entry.target} round ${entry.round}`
   return {
     time: Math.max(newest.time, timestamp(entry.started)),
-    text: `${round}'s accepted ${tier} landed as ${shortSha(newest.sha)}`,
+    text: `round ${entry.round}'s accepted ${tier} landed as ${shortSha(newest.sha)}`,
   }
 }
 
@@ -92,38 +86,24 @@ function reopens(commit: SeriesCommit): boolean {
   return commit.renames.some(({ to }) => to.endsWith("-widen.md"))
 }
 
-function initialPlanningPhase(commit: SeriesCommit): "widening" | "detailing" {
-  const stem = planForm(commit.subject)?.stem
-  return commit.files.some(
-    (file) => file.split("/").at(-1) === `${stem}-widen.md`,
-  )
-    ? "widening"
-    : "detailing"
-}
-
 /**
- * Events represented only by Git still invalidate older reads. Round-owned
- * audit commits are excluded because retained data dates them from the latest
- * landed record.
+ * Shared events from Git that invalidate every listed auditor's earlier reads.
+ * Round-owned commits and outside audits do not enter here.
  */
 function commitEvents(evidence: SeriesEvidence): ScopeEvent[] {
-  let planningPhase: "widening" | "detailing" = "widening"
   const events: ScopeEvent[] = []
   for (const commit of evidence.commits) {
     const time = timestamp(commit.committed)
     const sha = shortSha(commit.sha)
     if (commit.ownStem && commit.role === "settle") {
-      planningPhase = "detailing"
       events.push({ time, text: `the settle ${sha} landed` })
       continue
     }
     if (commit.ownStem && commit.role === "init") {
-      planningPhase = initialPlanningPhase(commit)
       events.push({ time, text: `the init ${sha} landed` })
       continue
     }
     if (commit.ownStem && reopens(commit)) {
-      planningPhase = "widening"
       events.push({ time, text: `the reopen ${sha} landed` })
       continue
     }
@@ -135,23 +115,6 @@ function commitEvents(evidence: SeriesEvidence): ScopeEvent[] {
       continue
     }
     const recorded = evidence.roundCommits.has(commit.sha)
-    // Only a widening round's real bug stops at A; every other audit's B is one.
-    const bTier =
-      commit.role?.startsWith("impl-audit-") === true ||
-      planningPhase === "detailing"
-    if (
-      !recorded &&
-      commit.ownStem &&
-      isAuditRole(commit.role) &&
-      (commit.acceptedTiers.includes("A") ||
-        (bTier && commit.acceptedTiers.includes("B")))
-    ) {
-      events.push({
-        time,
-        text: `the audit ${sha} landed an accepted ${commit.acceptedTiers.includes("A") ? "A" : "B"}`,
-      })
-      continue
-    }
     if (!recorded && !isAuditRole(commit.role) && commit.changesDocument)
       events.push({ time, text: `the plan edit ${sha} landed` })
   }
@@ -203,20 +166,38 @@ function lastReadBy(
     )[0]
 }
 
+type MissingAuditor = {
+  readonly auditor: Auditor
+  readonly latestEvent: ScopeEvent | undefined
+}
+
 /**
- * Rule 3's choice among the listed auditors without a current read: the one that
- * read the scope least recently, with list order breaking a never-read tie.
+ * Keep the round's listed auditor when it found a real bug and still lacks a
+ * current read after its fix landed.
+ */
+function stayingBugFinder(
+  missing: readonly MissingAuditor[],
+  entry: SeriesRoundData | undefined,
+): MissingAuditor | undefined {
+  if (entry === undefined || realBugTier(entry) === null) return undefined
+  return missing.find((item) => readBy(entry, item.auditor))
+}
+
+/**
+ * Rule 3's fallback among the remaining listed auditors without a current
+ * read: the one that read the scope least recently, with list order breaking a
+ * never-read tie.
  */
 function leastRecentEntry(
-  missing: readonly Auditor[],
+  missing: readonly MissingAuditor[],
   entries: readonly SeriesRoundData[],
-): Auditor {
+): MissingAuditor {
   const latest = (candidate: Auditor): number => {
     const read = lastReadBy(entries, candidate)
     return read === undefined ? -Infinity : timestamp(read.started)
   }
   const selected = missing.toSorted(
-    (first, second) => latest(first) - latest(second),
+    (first, second) => latest(first.auditor) - latest(second.auditor),
   )[0]
   if (selected === undefined)
     throw new Error("The series rules found no listed auditor without a read")
@@ -226,7 +207,7 @@ function leastRecentEntry(
 /**
  * Rule 3's reason names what the chosen auditor's read lacks: either the
  * auditor has no read of the target, or its last read started before the
- * newest event, which the reason names.
+ * newest event that made it stale, which the reason names.
  */
 function rule3Reason(
   answer: Auditor,
@@ -244,8 +225,9 @@ function rule3Reason(
 }
 
 /**
- * Rule 1 over one target: its settled reads, the newest event that changed the
- * scope and the listed auditors with no read that started after that event.
+ * Rule 1 over one target: each listed auditor's read is current when it started
+ * after the latest shared scope event and after that auditor's own latest
+ * real-bug fix on the target.
  */
 function currentReads(
   evidence: SeriesEvidence,
@@ -254,58 +236,91 @@ function currentReads(
   current?: CurrentRound,
 ): {
   readonly entries: readonly SeriesRoundData[]
-  readonly missing: readonly Auditor[]
-  readonly latestEvent: ScopeEvent | undefined
+  readonly missing: readonly MissingAuditor[]
+  readonly sharedLatest: ScopeEvent | undefined
 } {
   if (pool.length === 0)
     throw new Error("The automatic series auditor list is empty")
-  // A real bug on any of the stem's targets is an event; reads belong to this one.
-  const settledEntries = evidence.roundData.rounds.filter((entry) =>
-    settled(entry, current),
+  const entries = evidence.roundData.rounds.filter(
+    (entry) => settled(entry, current) && entry.target === target,
   )
-  const entries = settledEntries.filter((entry) => entry.target === target)
-  const latestEvent = [
-    ...commitEvents(evidence),
-    ...settledEntries.flatMap((entry) => {
-      const tier = realBugTier(entry)
-      return tier === null ? [] : [realBugEvent(evidence, entry, tier, target)]
-    }),
-  ].toSorted((first, second) => second.time - first.time)[0]
-  const reads = entries.filter(
-    (entry) =>
-      latestEvent === undefined || timestamp(entry.started) > latestEvent.time,
-  )
-  return {
-    entries,
-    missing: pool.filter(
-      (auditor) => !reads.some((entry) => readBy(entry, auditor)),
-    ),
-    latestEvent,
+  const sharedLatest = commitEvents(evidence).toSorted(
+    (first, second) => second.time - first.time,
+  )[0]
+  const latestEventFor = (auditor: Auditor): ScopeEvent | undefined => {
+    const ownBugs = entries
+      .filter((entry) => readBy(entry, auditor))
+      .flatMap((entry) => {
+        const tier = realBugTier(entry)
+        return tier === null ? [] : [realBugEvent(evidence, entry, tier)]
+      })
+    return [
+      ...(sharedLatest === undefined ? [] : [sharedLatest]),
+      ...ownBugs,
+    ].toSorted((first, second) => second.time - first.time)[0]
   }
+  const missing: MissingAuditor[] = []
+  for (const auditor of pool) {
+    const latestEvent = latestEventFor(auditor)
+    const hasCurrentRead = entries.some(
+      (entry) =>
+        readBy(entry, auditor) &&
+        (latestEvent === undefined ||
+          timestamp(entry.started) > latestEvent.time),
+    )
+    if (!hasCurrentRead) missing.push({ auditor, latestEvent })
+  }
+  return { entries, missing, sharedLatest }
 }
 
 /**
- * Rule 3 at a series' opening. When the retained data holds a current read by
- * one listed auditor and none by another, the series continues where it stood
- * and opens on a listed auditor without one. With no current read at all, or
- * one for every listed auditor, the configured default opens instead, because the rules give
- * that round no reader and the user asked for one.
+ * Rule 3 at a series' opening. Stays on a listed auditor whose newest settled
+ * read after the last shared scope event found a real bug; otherwise opens on
+ * a listed auditor without a current read when another has one. With no
+ * current read at all, or one for every listed auditor, the configured default
+ * opens instead, because the rules give that round no reader and the user
+ * asked for one.
  */
 export function openingAuditor(
   evidence: SeriesEvidence,
   target: string,
   pool: readonly Auditor[],
 ): { readonly answer: Auditor; readonly reason: string } | null {
-  const { entries, missing, latestEvent } = currentReads(evidence, target, pool)
-  if (missing.length === 0 || missing.length === pool.length) return null
-  const answer = leastRecentEntry(missing, entries)
-  return { answer, reason: rule3Reason(answer, entries, latestEvent) }
+  const { entries, missing, sharedLatest } = currentReads(
+    evidence,
+    target,
+    pool,
+  )
+  if (missing.length === 0) return null
+  const newestAfterShared = entries
+    .filter(
+      (entry) =>
+        sharedLatest === undefined ||
+        timestamp(entry.started) > sharedLatest.time,
+    )
+    .toSorted(
+      (first, second) => timestamp(second.started) - timestamp(first.started),
+    )[0]
+  const staying = stayingBugFinder(missing, newestAfterShared)
+  if (staying !== undefined)
+    return {
+      answer: staying.auditor,
+      reason: rule3Reason(staying.auditor, entries, staying.latestEvent),
+    }
+  if (missing.length === pool.length) return null
+  const chosen = leastRecentEntry(missing, entries)
+  return {
+    answer: chosen.auditor,
+    reason: rule3Reason(chosen.auditor, entries, chosen.latestEvent),
+  }
 }
 
 /**
- * Apply the three automatic-series rules. A read is current only when it
- * started after the newest event that changed its scope. Every listed auditor
- * must have one current read before the phase can end.
+ * Apply the three automatic-series rules. A listed auditor's read is current
+ * only when it started after the latest shared scope event and after that
+ * auditor's own latest real-bug fix on the target. Every listed auditor must
+ * have one current read before the phase can end; on a real bug, Rule 3 stays
+ * on that auditor until it has a read with no real bug.
  */
 export function decideSeries(
   evidence: SeriesEvidence,
@@ -313,7 +328,7 @@ export function decideSeries(
   pool: readonly Auditor[],
 ): SeriesAnswer {
   const current = currentRoundEntry(evidence.roundData.rounds, currentRound)
-  const { entries, missing, latestEvent } = currentReads(
+  const { entries, missing } = currentReads(
     evidence,
     current.target,
     pool,
@@ -344,8 +359,12 @@ export function decideSeries(
     }
   }
 
-  const answer = leastRecentEntry(missing, entries)
-  return { answer, reason: rule3Reason(answer, entries, latestEvent) }
+  const chosen =
+    stayingBugFinder(missing, current) ?? leastRecentEntry(missing, entries)
+  return {
+    answer: chosen.auditor,
+    reason: rule3Reason(chosen.auditor, entries, chosen.latestEvent),
+  }
 }
 
 /** One listed auditor as terminal messages and retained answers spell it. */

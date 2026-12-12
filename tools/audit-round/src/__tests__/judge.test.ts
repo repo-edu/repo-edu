@@ -112,7 +112,6 @@ function commit(
     role: "plan-audit",
     files: ["active/example.md"],
     renames: [],
-    acceptedTiers: [],
     changesDocument: true,
     ownStem: true,
     ...overrides,
@@ -148,23 +147,76 @@ function current(entry: SeriesRoundData) {
   return { target: entry.target, round: entry.round }
 }
 
-test("a real bug makes every earlier read stale and switches assistants", () => {
-  const codex = planningRound(sol, 1, "2026-11-08T10:00:00Z", {
+test("a real bug stays on the bug-finder without making another current read stale", () => {
+  const codexBug = planningRound(sol, 1, "2026-11-08T10:00:00Z", {
     tier: "B",
   })
-  assert.deepEqual(decideSeries(evidence([codex]), current(codex), pool), {
-    answer: opus,
-    reason:
-      "Rule 3: claude claude-opus-5-5 xhigh has no read of this scope yet.",
-  })
-
-  const claude = planningRound(opus, 2, "2026-11-08T11:00:00Z")
   assert.deepEqual(
-    decideSeries(evidence([codex, claude]), current(claude), pool),
+    decideSeries(evidence([codexBug]), current(codexBug), pool),
     {
       answer: sol,
       reason:
         "Rule 3: codex gpt-5.6-sol xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again.",
+    },
+  )
+
+  const codexClean = planningRound(sol, 2, "2026-11-08T11:00:00Z")
+  assert.deepEqual(
+    decideSeries(evidence([codexBug, codexClean]), current(codexClean), pool),
+    {
+      answer: opus,
+      reason:
+        "Rule 3: claude claude-opus-5-5 xhigh has no read of this scope yet.",
+    },
+  )
+
+  // Once claude has read with no real bug, a real bug from codex leaves claude current.
+  const claudeFirst = planningRound(opus, 1, "2026-11-08T10:00:00Z", {
+    tier: "C",
+  })
+  const codexSecondBug = planningRound(sol, 2, "2026-11-08T11:00:00Z", {
+    tier: "B",
+  })
+  assert.deepEqual(
+    decideSeries(
+      evidence([claudeFirst, codexSecondBug]),
+      current(codexSecondBug),
+      pool,
+    ),
+    {
+      answer: sol,
+      reason:
+        "Rule 3: codex gpt-5.6-sol xhigh last read in round 2, before round 2's accepted B landed as 222222, so it reads again.",
+    },
+  )
+  const codexThirdClean = planningRound(sol, 3, "2026-11-08T12:00:00Z")
+  assert.deepEqual(
+    decideSeries(
+      evidence([claudeFirst, codexSecondBug, codexThirdClean]),
+      current(codexThirdClean),
+      pool,
+    ),
+    {
+      answer: "ready",
+      reason:
+        "Rule 2: every listed auditor has a current read; the detailing plan is ready.",
+    },
+  )
+
+  // An auditor's own real bug makes its own earlier clean read stale.
+  const claudeSecondBug = planningRound(opus, 2, "2026-11-08T11:00:00Z", {
+    tier: "B",
+  })
+  assert.deepEqual(
+    decideSeries(
+      evidence([claudeFirst, claudeSecondBug]),
+      current(claudeSecondBug),
+      pool,
+    ),
+    {
+      answer: opus,
+      reason:
+        "Rule 3: claude claude-opus-5-5 xhigh last read in round 2, before round 2's accepted B landed as 222222, so it reads again.",
     },
   )
 })
@@ -274,53 +326,21 @@ test("implementation stops after both assistants have current reads", () => {
   )
 })
 
-test("a hand-run A audit in the commit list invalidates older reads", () => {
+test("hand-run audit commits do not invalidate existing reads", () => {
   const claude = planningRound(opus, 1, "2026-11-08T09:00:00Z")
   const codex = planningRound(sol, 2, "2026-11-08T11:00:00Z")
   const handRun = commit({
     committed: "2026-11-08T10:00:00Z",
     sha: "b".repeat(40),
-    acceptedTiers: ["A"],
   })
-  assert.deepEqual(
-    decideSeries(evidence([claude, codex], [handRun]), current(codex), pool),
-    {
-      answer: opus,
-      reason:
-        "Rule 3: claude claude-opus-5-5 xhigh last read in round 1, before the audit bbbbbb landed an accepted A, so it reads again.",
-    },
+  assert.equal(
+    decideSeries(evidence([claude, codex], [handRun]), current(codex), pool)
+      .answer,
+    "ready",
   )
 })
 
-test("a bare init makes a hand-run B audit invalidate older reads", () => {
-  const claude = planningRound(opus, 1, "2026-11-08T09:30:00Z")
-  const codex = planningRound(sol, 2, "2026-11-08T11:00:00Z")
-  const init = commit({
-    committed: "2026-11-08T09:00:00Z",
-    role: "init",
-    files: ["example.md"],
-    acceptedTiers: [],
-  })
-  const handRun = commit({
-    committed: "2026-11-08T10:00:00Z",
-    sha: "b".repeat(40),
-    acceptedTiers: ["B"],
-  })
-  assert.deepEqual(
-    decideSeries(
-      evidence([claude, codex], [init, handRun]),
-      current(codex),
-      pool,
-    ),
-    {
-      answer: opus,
-      reason:
-        "Rule 3: claude claude-opus-5-5 xhigh last read in round 1, before the audit bbbbbb landed an accepted B, so it reads again.",
-    },
-  )
-})
-
-test("real bugs on every retained target invalidate older reads", () => {
+test("real bugs on other retained targets do not invalidate reads on this target", () => {
   const claude = implementationRound(opus, 1, "2026-11-08T09:00:00Z")
   const codex = implementationRound(sol, 2, "2026-11-08T11:00:00Z")
   const planningBug = planningRound(sol, 3, "2026-11-08T10:00:00Z", {
@@ -333,36 +353,48 @@ test("real bugs on every retained target invalidate older reads", () => {
   }
 
   for (const bug of [planningBug, otherScopeBug])
-    assert.deepEqual(
-      decideSeries(evidence([claude, bug, codex]), current(codex), pool),
-      {
-        answer: opus,
-        reason: `Rule 3: claude claude-opus-5-5 xhigh last read in round 1, before ${bug.target} round 3's accepted B landed as 333333, so it reads again.`,
-      },
+    assert.equal(
+      decideSeries(evidence([claude, bug, codex]), current(codex), pool).answer,
+      "stop",
     )
 })
 
 test("a real bug becomes an event when its latest record lands", () => {
   const bug = implementationRound(opus, 1, "2026-11-08T10:00:00Z", "B")
-  const overlapping = implementationRound(sol, 2, "2026-11-08T10:15:00Z")
-  const latest = implementationRound(opus, 3, "2026-11-08T11:00:00Z")
+  const overlappingSelf = implementationRound(opus, 2, "2026-11-08T10:15:00Z")
+  const overlappingOther = implementationRound(sol, 3, "2026-11-08T10:20:00Z")
+  const latest = implementationRound(opus, 4, "2026-11-08T11:00:00Z")
   const commitTimes = new Map([
     [`plan@${"1".repeat(40)}`, Date.parse("2026-11-08T10:30:00Z")],
     [`plan@${"2".repeat(40)}`, Date.parse("2026-11-08T10:45:00Z")],
-    [`plan@${"3".repeat(40)}`, Date.parse("2026-11-08T11:15:00Z")],
+    [`plan@${"3".repeat(40)}`, Date.parse("2026-11-08T10:50:00Z")],
+    [`plan@${"4".repeat(40)}`, Date.parse("2026-11-08T11:15:00Z")],
   ])
 
   assert.deepEqual(
     decideSeries(
-      evidence([bug, overlapping, latest], [], commitTimes),
-      current(latest),
+      evidence([bug, overlappingSelf, overlappingOther], [], commitTimes),
+      current(overlappingOther),
       pool,
     ),
     {
-      answer: sol,
+      answer: opus,
       reason:
-        "Rule 3: codex gpt-5.6-sol xhigh last read in round 2, before round 1's accepted B landed as 111111, so it reads again.",
+        "Rule 3: claude claude-opus-5-5 xhigh last read in round 2, before round 1's accepted B landed as 111111, so it reads again.",
     },
+  )
+
+  assert.equal(
+    decideSeries(
+      evidence(
+        [bug, overlappingSelf, overlappingOther, latest],
+        [],
+        commitTimes,
+      ),
+      current(latest),
+      pool,
+    ).answer,
+    "stop",
   )
 })
 
@@ -431,25 +463,43 @@ test("each listed model of one assistant needs its own current read", () => {
   )
 })
 
-test("two models of one assistant choose the least recently read entry", () => {
+test("two models of one assistant stay on a real bug and otherwise pick the least recent read", () => {
   const recent = planningRound(fable, 1, "2026-11-08T10:00:00Z", {
     tier: "B",
   })
   assert.deepEqual(
     decideSeries(evidence([recent]), current(recent), [fable, opus]).answer,
-    opus,
+    fable,
   )
 
-  const neither = planningRound(sol, 2, "2026-11-08T11:00:00Z", {
+  const first = planningRound(fable, 1, "2026-11-08T10:00:00Z", {
+    tier: "C",
+  })
+  const second = planningRound(opus, 2, "2026-11-08T11:00:00Z", {
+    tier: "C",
+  })
+  const settle = commit({
+    committed: "2026-11-08T11:30:00Z",
+    role: "settle",
+  })
+  assert.deepEqual(
+    decideSeries(evidence([first, second], [settle]), current(second), [
+      fable,
+      opus,
+    ]).answer,
+    fable,
+  )
+
+  const unlisted = planningRound(sol, 2, "2026-11-08T11:00:00Z", {
     tier: "B",
   })
   assert.deepEqual(
-    decideSeries(evidence([neither]), current(neither), [fable, opus]).answer,
+    decideSeries(evidence([unlisted]), current(unlisted), [fable, opus]).answer,
     fable,
   )
 })
 
-test("a series opens on the listed auditor without a current read when another has one", () => {
+test("a series opens on a listed bug-finder or a listed auditor without a current read", () => {
   const claude = implementationRound(opus, 1, "2026-11-08T10:00:00Z", "C")
   const failed: SeriesRoundData = {
     ...implementationRound(sol, 2, "2026-11-08T11:00:00Z", "C"),
@@ -462,13 +512,21 @@ test("a series opens on the listed auditor without a current read when another h
     reason: "Rule 3: codex gpt-5.6-sol xhigh has no read of this scope yet.",
   })
 
+  // A settled real-bug round keeps the opening on that bug-finder even before any other auditor reads.
+  const claudeBug = implementationRound(opus, 1, "2026-11-08T10:00:00Z", "B")
+  assert.deepEqual(openingAuditor(evidence([claudeBug]), target, pool), {
+    answer: opus,
+    reason:
+      "Rule 3: claude claude-opus-5-5 xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again.",
+  })
+
   // No settled read, or one for every assistant, leaves the opener to the settings.
   assert.equal(openingAuditor(evidence([]), target, pool), null)
   assert.equal(openingAuditor(evidence([failed]), target, pool), null)
   const codex = implementationRound(sol, 3, "2026-11-08T12:00:00Z")
   assert.equal(openingAuditor(evidence([claude, codex]), target, pool), null)
 
-  // A later step makes the one read stale, so no assistant has one.
+  // A later shared event makes reads stale, so no auditor stays and the default opens.
   const step = commit({
     committed: "2026-11-08T10:30:00Z",
     repository: "repo-edu",
@@ -479,6 +537,10 @@ test("a series opens on the listed auditor without a current read when another h
     changesDocument: false,
   })
   assert.equal(openingAuditor(evidence([claude], [step]), target, pool), null)
+  assert.equal(
+    openingAuditor(evidence([claudeBug], [step]), target, pool),
+    null,
+  )
 
   // Another scope's read is not a read of this target.
   const otherScope: SeriesRoundData = {

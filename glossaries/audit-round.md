@@ -170,10 +170,11 @@ The runner writes the four round reports from phase results.
   on re-audit), and its `commit-` label of initial short IDs names its files and
   commits.
 - **Current read**: a listed auditor's audit started after the latest
-  scope-changing event (settle, reopen, plan step, off-round plan edit or audit
-  with a real bug).
-- **Real bug**: an accepted finding grave enough to make earlier reads stale: A
-  in widening; A or B in detailing, implementation or commit series.
+  scope-changing event (init, settle, reopen, plan step or off-round plan edit)
+  and after that auditor's own latest real-bug fix on the target.
+- **Real bug**: an accepted finding grave enough to keep its auditor reading
+  again: A in widening; A or B in detailing, implementation or commit series. It
+  does not make other listed auditors' reads stale.
 - **Read floor**: the point where every listed auditor has a current read and an
   automatic series ends with its series answer.
 - **Series answer**: the runner's post-round decision with reason (settle,
