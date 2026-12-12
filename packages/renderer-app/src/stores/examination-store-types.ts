@@ -54,7 +54,6 @@ export type ExaminationLivePreferences = {
 }
 
 export type ExaminationSession = {
-  sourceSessionKey: string
   subjectId: string
   preferences: ExaminationLivePreferences
   showAnswers: boolean
@@ -113,7 +112,6 @@ export type ExaminationState = {
   questionCount: number
   showAnswers: boolean
   activeSourceSessionKey: string | null
-  activeSourceSummaryKey: string | null
   sourceSessions: Map<string, ExaminationSession>
   sourceSummaries: Map<string, ExaminationSourceSummary>
   entriesByKey: Map<string, ExaminationEntry>

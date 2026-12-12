@@ -15,7 +15,7 @@ export function toAvailableArchiveEntry(
   }
 }
 
-export function toExaminationEntry(
+function toExaminationEntry(
   result: ExaminationGenerateQuestionsResult,
 ): ExaminationEntry {
   return {
@@ -34,30 +34,4 @@ export function toExaminationEntry(
     generationProgressLabel: null,
     streamedResponseCharacterCount: 0,
   }
-}
-
-export function mergeAvailableArchiveEntries(
-  current: readonly AvailableArchiveEntry[],
-  incoming: readonly AvailableArchiveEntry[],
-): AvailableArchiveEntry[] {
-  const byKey = new Map<string, AvailableArchiveEntry>()
-  for (const entry of current) {
-    byKey.set(entry.key, entry)
-  }
-  for (const entry of incoming) {
-    byKey.set(entry.key, entry)
-  }
-  return [...byKey.values()].sort(compareAvailableArchiveEntries)
-}
-
-function compareAvailableArchiveEntries(
-  a: AvailableArchiveEntry,
-  b: AvailableArchiveEntry,
-): number {
-  const aTime =
-    a.entry.generatedAt === null ? 0 : Date.parse(a.entry.generatedAt)
-  const bTime =
-    b.entry.generatedAt === null ? 0 : Date.parse(b.entry.generatedAt)
-  if (aTime !== bTime) return bTime - aTime
-  return a.questionCount - b.questionCount
 }

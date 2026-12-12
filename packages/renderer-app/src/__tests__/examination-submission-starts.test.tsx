@@ -205,7 +205,6 @@ it("Load and Generate own submission preparation, cached returns and cancellatio
         return {
           requestedKey: result.key,
           availableSets: [result],
-          sourceReferences: [],
         } as never
       }
       if (id === "examination.lookupQuestionSummaries")

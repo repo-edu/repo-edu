@@ -20,7 +20,6 @@ export type ExaminationDisplaySelection = {
   displayEntry: ExaminationEntry | null
   isLoading: boolean
   hasDisplayResults: boolean
-  hasPartialQuestions: boolean
   canRegenerate: boolean
   regenerateBlocker: string | null
   canToggleAnswers: boolean
@@ -68,7 +67,6 @@ export function selectExaminationDisplay(params: {
     displayEntry,
     isLoading,
     hasDisplayResults,
-    hasPartialQuestions,
     canRegenerate:
       !isLoading &&
       displayEntry?.status === "loaded" &&

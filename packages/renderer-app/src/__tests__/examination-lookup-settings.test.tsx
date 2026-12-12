@@ -130,7 +130,6 @@ it("starts no lookup for input or connection edits while Settings is open", {
           generationContextFingerprint: "c".repeat(64),
         },
         availableSets: [],
-        sourceReferences: [],
       } satisfies ExaminationLookupQuestionsResult
     }),
   })

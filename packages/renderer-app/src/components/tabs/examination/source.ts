@@ -73,21 +73,6 @@ export type SourceIdentity =
   | RepositoryAnalysisSourceIdentity
   | SubmissionSourceIdentity
 
-export function sourceCarrierKey(source: ExaminationSource): string {
-  if (source.kind === "repository-analysis") {
-    return JSON.stringify([
-      "repository-analysis",
-      source.selectedRepoPath,
-      source.commitOid,
-    ])
-  }
-  return JSON.stringify([
-    "submission",
-    source.folderPath,
-    source.contentScopeId,
-  ])
-}
-
 export function sourceSubjects(source: ExaminationSource): SourceSubject[] {
   return source.kind === "repository-analysis"
     ? source.subjects

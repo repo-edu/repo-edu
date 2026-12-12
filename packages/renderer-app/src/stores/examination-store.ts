@@ -103,7 +103,6 @@ export const useExaminationStore = create<
 
       return {
         activeSourceSessionKey: input.sourceSessionKey,
-        activeSourceSummaryKey: input.sourceSummaryKey,
         questionCount: session.preferences.questionCount,
         showAnswers: session.showAnswers,
         sourceSummaries,
@@ -159,7 +158,6 @@ export const useExaminationStore = create<
               },
         )
         return {
-          activeSourceSummaryKey: input.sourceSummaryKey,
           sourceSummaries,
         }
       }),

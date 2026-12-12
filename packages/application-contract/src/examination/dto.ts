@@ -151,7 +151,6 @@ export type ExaminationArchivedQuestionSet = ExaminationGenerateQuestionsResult
 
 export type ExaminationLookupQuestionsResult = {
   requestedKey: ExaminationArchiveKey
-  sourceReferences: ExaminationSourceReference[]
   availableSets: ExaminationArchivedQuestionSet[]
 }
 

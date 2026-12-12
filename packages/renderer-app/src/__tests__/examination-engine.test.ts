@@ -378,7 +378,6 @@ describe("examination engine", () => {
       lookup.resolve({
         requestedKey: archived.key,
         availableSets: [archived],
-        sourceReferences: archived.sourceReferences,
       })
       await publication
       await controller.waitForIdle()
@@ -452,7 +451,6 @@ describe("examination engine", () => {
         return {
           requestedKey: questionSet(4).key,
           availableSets: [],
-          sourceReferences: [],
         } satisfies ExaminationLookupQuestionsResult
       assert.equal(id, "examination.generateQuestions")
       throw new Error("")
@@ -480,7 +478,6 @@ describe("examination engine", () => {
         return {
           requestedKey: archived.key,
           availableSets: [archived],
-          sourceReferences: archived.sourceReferences,
         } satisfies ExaminationLookupQuestionsResult
       }
       if (id === "examination.lookupQuestionSummaries") return { summaries: [] }
@@ -531,7 +528,6 @@ describe("examination engine", () => {
         return {
           requestedKey: { ...saved.key, questionCount: requestedCount },
           availableSets: [saved],
-          sourceReferences: saved.sourceReferences,
         } satisfies ExaminationLookupQuestionsResult
       }
       if (id === "examination.lookupQuestionSummaries") return { summaries: [] }
@@ -583,7 +579,6 @@ describe("examination engine", () => {
               questionCount: requestedCount,
             },
             availableSets: [codexSaved, claudeSaved],
-            sourceReferences: claudeSaved.sourceReferences,
           } satisfies ExaminationLookupQuestionsResult
         }
         if (id === "examination.lookupQuestionSummaries")
@@ -642,7 +637,6 @@ describe("examination engine", () => {
         return {
           requestedKey: { ...olderFour.key, questionCount: requestedCount },
           availableSets: [newerEight, olderFour],
-          sourceReferences: olderFour.sourceReferences,
         } satisfies ExaminationLookupQuestionsResult
       }
       if (id === "examination.lookupQuestionSummaries") return { summaries: [] }
@@ -695,7 +689,6 @@ describe("examination engine", () => {
           return {
             requestedKey: codexSet.key,
             availableSets: [codexSet, claudeSet],
-            sourceReferences: codexSet.sourceReferences,
           } satisfies ExaminationLookupQuestionsResult
         }
         if (id === "examination.lookupQuestionSummaries")
@@ -812,7 +805,6 @@ describe("examination engine", () => {
             return {
               requestedKey: liveSet.key,
               availableSets: [liveSet, uncataloguedSet, mismatchedEffortSet],
-              sourceReferences: liveSet.sourceReferences,
             } satisfies ExaminationLookupQuestionsResult
           }
           if (id === "examination.lookupQuestionSummaries")

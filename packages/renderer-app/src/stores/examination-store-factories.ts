@@ -17,7 +17,6 @@ export function createInitialState(): ExaminationState {
     questionCount: 4,
     showAnswers: true,
     activeSourceSessionKey: null,
-    activeSourceSummaryKey: null,
     sourceSessions: new Map(),
     sourceSummaries: new Map(),
     entriesByKey: new Map(),
@@ -35,7 +34,6 @@ export function createSession(input: ActivateSourceInput): ExaminationSession {
     effort: input.defaultPreferences.effort,
   }
   return {
-    sourceSessionKey: input.sourceSessionKey,
     subjectId: input.subjectId,
     preferences,
     showAnswers: true,

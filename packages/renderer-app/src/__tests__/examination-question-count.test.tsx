@@ -134,7 +134,6 @@ it("changes question counts freely and looks up only on Load questions", {
           generationContextFingerprint: "c".repeat(64),
         },
         availableSets: [],
-        sourceReferences: [],
       } satisfies ExaminationLookupQuestionsResult
     }),
   })

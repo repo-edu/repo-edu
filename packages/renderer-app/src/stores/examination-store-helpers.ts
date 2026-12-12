@@ -133,7 +133,6 @@ export function removeMatchingSourceState(
   | "sourceSummaries"
   | "entriesByKey"
   | "activeSourceSessionKey"
-  | "activeSourceSummaryKey"
 > {
   // Removing a source drops its state. Host work belongs to the reservation
   // that started it, which the owner stops when a new reservation enters.
@@ -165,11 +164,6 @@ export function removeMatchingSourceState(
       !sourceSessions.has(state.activeSourceSessionKey)
         ? null
         : state.activeSourceSessionKey,
-    activeSourceSummaryKey:
-      state.activeSourceSummaryKey !== null &&
-      !sourceSummaries.has(state.activeSourceSummaryKey)
-        ? null
-        : state.activeSourceSummaryKey,
   }
 }
 

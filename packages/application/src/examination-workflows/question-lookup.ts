@@ -91,7 +91,6 @@ export function createLookupQuestionHandlers(
         })
       return {
         requestedKey: archiveKey,
-        sourceReferences: prepared.sourceReferences,
         availableSets,
       }
     },

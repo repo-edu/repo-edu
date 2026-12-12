@@ -3,12 +3,11 @@ import {
   type ExaminationGenerateOutput,
   type ExaminationGenerateQuestionsInput,
   type MilestoneProgress,
-  serializeExaminationArchiveStorageKey,
 } from "@repo-edu/application-contract"
 import type { SessionOperationScope } from "../../../session/session-operations.js"
 import { useExaminationStore } from "../../../stores/examination-store.js"
 import { getErrorMessage } from "../../../utils/error-message.js"
-import { toExaminationEntry } from "./archive-entries.js"
+import { toAvailableArchiveEntry } from "./archive-entries.js"
 import { selectExaminationDisplay } from "./display-selectors.js"
 import {
   type AddToast,
@@ -190,19 +189,11 @@ export async function generateExaminationQuestions(
         },
       },
     )
-    const archiveKey = serializeExaminationArchiveStorageKey(result.key)
-    const loadedEntry = toExaminationEntry(result)
     useExaminationStore.getState().applyLoadedArchiveResult({
       sourceSummaryKey,
       sourceSessionKey,
       requestId: started.requestId,
-      archiveEntry: {
-        key: archiveKey,
-        questionCount: result.archivedProvenance.questionCount,
-        model: result.archivedProvenance.model,
-        effort: result.archivedProvenance.effort,
-        entry: loadedEntry,
-      },
+      archiveEntry: toAvailableArchiveEntry(result),
     })
   } catch (error) {
     const message = getErrorMessage(error)

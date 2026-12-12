@@ -46,8 +46,8 @@ validation for:
   `delivery: ["desktop"]`, `progress: "granular"`, cooperative cancellation.
 - examination workflow entries: `examination.generateQuestions` (LLM-generated oral exam questions
   per repository author from blame-attributed code), `examination.lookupQuestions` (read-only
-  archive lookup returning the requested key and available archived sets for the same generation
-  context, with no separate exact set), plus `examination.archive.export|import` (versioned archive
+  archive lookup returning the requested key and available archived sets for the same excerpts,
+  with no separate exact set), plus `examination.archive.export|import` (versioned archive
   bundle — `EXAMINATION_ARCHIVE_BUNDLE_FORMAT` / `EXAMINATION_ARCHIVE_BUNDLE_VERSION`,
   `ExaminationArchiveBundle`, drift-aware re-import). All use `delivery: ["desktop"]`.
 

@@ -122,7 +122,7 @@ beforeEach(() => {
 })
 
 describe("course removal lifecycle", () => {
-  it("removes sessions, summaries and loading or error entries for the deleted course while keeping other courses and active kept keys", () => {
+  it("removes sessions, summaries and loading or error entries for the deleted course while keeping other courses and the active session key", () => {
     const store = useExaminationStore.getState()
     const repoA = scopedKeys({ kind: "course", courseId: "course-a" }, "repo")
     const subA = scopedKeys(
@@ -205,10 +205,9 @@ describe("course removal lifecycle", () => {
     assert.equal(state.entriesByKey.get(subB.sourceSessionKey)?.status, "error")
 
     assert.equal(state.activeSourceSessionKey, subB.sourceSessionKey)
-    assert.equal(state.activeSourceSummaryKey, subB.sourceSummaryKey)
   })
 
-  it("clears activeSourceSessionKey and activeSourceSummaryKey when they point at the deleted course", () => {
+  it("clears activeSourceSessionKey when it points at the deleted course", () => {
     const repoA = scopedKeys({ kind: "course", courseId: "course-a" }, "repo")
     const repoB = scopedKeys({ kind: "course", courseId: "course-b" }, "repo")
 
@@ -218,16 +217,11 @@ describe("course removal lifecycle", () => {
       useExaminationStore.getState().activeSourceSessionKey,
       repoA.sourceSessionKey,
     )
-    assert.equal(
-      useExaminationStore.getState().activeSourceSummaryKey,
-      repoA.sourceSummaryKey,
-    )
 
     publishCourseRemoval("course-a")
 
     const state = useExaminationStore.getState()
     assert.equal(state.activeSourceSessionKey, null)
-    assert.equal(state.activeSourceSummaryKey, null)
     assert.equal(state.sourceSessions.has(repoA.sourceSessionKey), false)
     assert.equal(state.sourceSummaries.has(repoA.sourceSummaryKey), false)
     assert.equal(state.sourceSessions.has(repoB.sourceSessionKey), true)
