@@ -81,8 +81,12 @@ record and never create a citation-only Repo Edu record. Plan deferrals close
 only from plan commits. Direct clean completion adds untiered citations when no
 fix runs.
 
-Format only fixed files, typecheck and run `pnpm test <package path>` for each workspace package
-whose source changed (docs-only runs no suite). Any failing test in a touched package blocks the
+Format only fixed files, typecheck and run the test files that cover the changed behaviour for each
+workspace package whose source changed (docs-only runs no test). Run `pnpm test <package path>` for
+that package when the fix cannot name those test files. Also run `pnpm test <package path>` for any
+package where the fix changes a file under a `__tests__` folder that is not itself a test file,
+because other test files read it. Case:
+[`fix-helper-suite`](../../../../../plan/CASES.md#fix-helper-suite). Any failing test blocks the
 record. A failure the fix believes unrelated becomes a finding in its own right. Run validation
 tools only when the fix concerns their rule, and plan-repo Markdown formatting only on changed files
 (replacing the root `pnpm fix`/`pnpm check`/`pnpm test` default). Run writing commands only when no
