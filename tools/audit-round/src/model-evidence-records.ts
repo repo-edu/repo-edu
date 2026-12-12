@@ -42,11 +42,19 @@ export function auditorKey(
   return JSON.stringify([identity.model, identity.effort])
 }
 
-export function effortIncluded(
-  identity: Pick<ModelIdentity, "effort">,
-  allEfforts: boolean,
+export type ModelFilter = {
+  readonly allModels: boolean
+  readonly excludedModels: ReadonlySet<string>
+}
+
+export function modelIncluded(
+  identity: Pick<ModelIdentity, "model" | "effort">,
+  filter: ModelFilter,
 ): boolean {
-  return allEfforts || identity.effort === "xhigh"
+  return (
+    filter.allModels ||
+    (identity.effort === "xhigh" && !filter.excludedModels.has(identity.model))
+  )
 }
 
 export function modelText(identity: ModelIdentity): string {

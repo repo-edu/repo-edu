@@ -5,9 +5,10 @@ import { errorMessage } from "./feedback.js"
 import { type CoderRow, coderRows } from "./model-evidence-coders.js"
 import {
   auditorKey,
-  effortIncluded,
   type FindingCounts,
+  type ModelFilter,
   type ModelIdentity,
+  modelIncluded,
   modelRoundComplete,
   type RoundFileRecord,
   type RoundRecord,
@@ -62,7 +63,8 @@ export type VetterTimeRow = {
 
 export type ModelEvidenceOptions = {
   readonly from?: Date
-  readonly allEfforts?: boolean
+  readonly allModels?: boolean
+  readonly excludedModels?: readonly string[]
 }
 
 export type ModelEvidence = {
@@ -175,7 +177,7 @@ function roundRecords(
 /** Count each model's rounds once and pool the included vetter runs in those rounds. */
 function vetterTimes(
   records: readonly RoundRecord[],
-  allEfforts: boolean,
+  filter: ModelFilter,
 ): ModelEvidence["vetterTimes"] {
   const rows = {
     planning: new Map<string, VetterTimeRow>(),
@@ -183,7 +185,7 @@ function vetterTimes(
   }
   for (const { data, workClass } of records) {
     const panel = data.phases.filter(
-      (phase) => phase.phase === "vet" && effortIncluded(phase, allEfforts),
+      (phase) => phase.phase === "vet" && modelIncluded(phase, filter),
     )
     const panelMilliseconds = panel.reduce(
       (sum, vet) => sum + vet.milliseconds,
@@ -264,7 +266,11 @@ export async function readModelEvidence(
   context: ExecutionContext,
   options: ModelEvidenceOptions = {},
 ): Promise<ModelEvidence> {
-  const { from, allEfforts = false } = options
+  const { from, allModels = false, excludedModels = [] } = options
+  const filter: ModelFilter = {
+    allModels,
+    excludedModels: new Set(excludedModels),
+  }
   const files = await readRoundFiles(context)
   const dateIncluded =
     from === undefined
@@ -276,14 +282,14 @@ export async function readModelEvidence(
             ),
           ),
         )
-  const included = allEfforts
+  const included = allModels
     ? dateIncluded
     : new Set<RoundData>(
         files.flatMap((file) =>
           file.data.rounds.filter(
             (round) =>
               (dateIncluded === undefined || dateIncluded.has(round)) &&
-              effortIncluded(round.auditor, false),
+              modelIncluded(round.auditor, filter),
           ),
         ),
       )
@@ -291,7 +297,7 @@ export async function readModelEvidence(
     files,
     dateIncluded,
     included,
-    allEfforts,
+    filter,
   )
   const allRecords = roundRecords(files, byFinding)
   const records =
@@ -301,9 +307,9 @@ export async function readModelEvidence(
   const winners = ruledFindings(records, byFinding)
   return {
     auditors: auditorRows(allRecords, entries, included),
-    coders: await coderRows(context, allRecords, entries, from, allEfforts),
-    vetPairs: vetPairSamples(records, byFinding, allEfforts),
-    vetterTimes: vetterTimes(records, allEfforts),
+    coders: await coderRows(context, allRecords, entries, from, filter),
+    vetPairs: vetPairSamples(records, byFinding, filter),
+    vetterTimes: vetterTimes(records, filter),
     rulings: winners.user,
     rulerWinners: winners.ruler,
     disproved: entries,

@@ -47,8 +47,8 @@ The file presents `defaultAuditor` and `defaults` first, then the plan's stages 
 `auditors`, `vetters`, `ruler`, the planning-only `fixer` and `watch`. The `split` settings
 select designers and a picker and set the due-file thresholds, and `fileAudit` selects the
 file-audit auditors, vetters and merger plus its nested `seedTry` block for seed-try coders,
-auditors and vetters. `implementationSelfVetExclusions`, `maximumAutomaticRounds` and
-`strengthModels` come last. Field order does not affect loading.
+auditors and vetters. `implementationSelfVetExclusions`, `modelReadOutExclusions`,
+`maximumAutomaticRounds` and `strengthModels` come last. Field order does not affect loading.
 
 **Defaults and overrides.** `defaults` gives an explicit model and effort for Claude, Codex and
 Gemini. The tracked Gemini default is `gemini-4-neon` at `xhigh`.
@@ -134,11 +134,15 @@ ready assignment. The implementation audit level has no fixer field.
   key carries an omitted-field default: a settings file missing either key fails validation.
 - `implementationSelfVetExclusions` is a required list of assistant names (`claude`, `codex` or
   `gemini`; tracked default `[]`) placed directly after `fileAudit` and before
-  `maximumAutomaticRounds`. When an excluded assistant audits any implementation workflow
+  `modelReadOutExclusions`. When an excluded assistant audits any implementation workflow
   (`implementationAudit`, `fileAudit` or `fileAudit.seedTry`), the runner removes every vetter of
   that assistant from that report's panel, whatever its model or effort; `planningAudit` is
   unchanged. If filtering leaves zero vetters for a round or file-round slot, the runner refuses
   the round before claiming it or starting any session.
+- `modelReadOutExclusions` is a required list of model names (tracked default `[]`) placed
+  directly after `implementationSelfVetExclusions` and before `maximumAutomaticRounds`. Listed
+  models leave `pnpm audit-round models` by default alongside non-`xhigh` efforts under
+  [Model read-out](model-read-out.md#the-command) until `--all-models` is passed.
 - `maximumAutomaticRounds` caps an active plan or commit target's automatic series, counting
   the first round. File targets run one round and no automatic series.
 

@@ -308,7 +308,7 @@ test("argument errors and help start no assistant processes", async (t) => {
   assert.doesNotMatch(helpFor("models"), /--plain/)
   assert.match(
     helpFor("models"),
-    /--all-efforts\s+include all reasoning efforts instead of keeping only xhigh/,
+    /--all-models\s+include excluded models and all reasoning efforts instead of keeping\s+only xhigh/,
   )
   assert.match(
     helpFor("models"),

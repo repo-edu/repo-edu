@@ -11,30 +11,33 @@ its retained data and `coders` before assistant startup or release resolution. I
 Markdown, starts no assistant and writes no round file or round data. Like other commands that read
 settings, it creates a missing `settings.json` from the defaults.
 
-By default, the command compares `xhigh` effort models and prints
-`Comparing xhigh effort models (pass --all-efforts to include all efforts).` below
-`# Model read-out` (after any `--from` line). Pass `--all-efforts` to include every recorded
-effort and omit that notice. `--all-efforts` combines freely with `--from`, `--winners` and
-`--all`. `--all` keeps its meaning of adding detail sections without disabling the effort filter.
+By default, the command compares `xhigh` effort models outside `modelReadOutExclusions` and prints
+`Comparing xhigh effort models (pass --all-models to include all models and efforts).` (or
+`Comparing xhigh effort models, excluding <models> (pass --all-models to include all models and efforts).`
+when `modelReadOutExclusions` names one or more models) below `# Model read-out` (after any `--from`
+line). Pass `--all-models` to include every excluded model and recorded effort and omit that notice.
+`--all-models` combines freely with `--from`, `--winners` and `--all`. `--all` keeps its meaning of
+adding detail sections without disabling the model and effort filter.
 
-Under the default `xhigh`-only filter:
+Under the default filter:
 
 - Audit-derived sections (auditors, vetter pairs, vetters by auditor, vetter times, winner tables
-  and attached later rulings) read rounds whose auditor ran at `xhigh`. An `xhigh` auditor round
-  reviewed by a non-`xhigh` vetter stays included, and opener counts still check each plan's actual
-  first complete round in that class.
-- Vetter pairs, vetters by auditor and vetter times also exclude non-`xhigh` vetter runs from both
-  rows and panel averages. For an included round, winner rows still list the full panel, whatever
-  each vetter's effort. Attached later-ruling rows still list every party the ruling judged right
-  or wrong, whatever their effort. This keeps stored winners and reasons pointing at visible
-  parties.
-- Coders keep `xhigh` coders and retain all complete implementation audits of their plans
-  (including attached later rulings on non-`xhigh` audits) regardless of auditor effort. Pure
-  non-`xhigh` plans leave both `Coders` and `Excluded plans`, while a mixed excluded plan involving
-  an `xhigh` coder keeps all its recorded models in `Excluded plans` so `mixed model records` stays
-  checkable.
+  and attached later rulings) read rounds whose auditor ran at `xhigh` and is not in
+  `modelReadOutExclusions`. An included `xhigh` auditor round reviewed by a non-`xhigh` or excluded
+  vetter stays included, and opener counts still check each plan's actual first complete round in
+  that class.
+- Vetter pairs, vetters by auditor and vetter times also exclude non-`xhigh` and
+  `modelReadOutExclusions` vetter runs from both rows and panel averages. For an included round,
+  winner rows still list the full panel, whatever each vetter's model or effort. Attached
+  later-ruling rows still list every party the ruling judged right or wrong, whatever its model or
+  effort. This keeps stored winners and reasons pointing at visible parties.
+- Coders keep `xhigh` coders outside `modelReadOutExclusions` and retain all complete
+  implementation audits of their plans (including attached later rulings on those audits)
+  regardless of auditor model or effort. Pure excluded or non-`xhigh` plans leave both `Coders`
+  and `Excluded plans`, while a mixed excluded plan involving an included `xhigh` coder keeps all
+  its recorded models in `Excluded plans` so `mixed model records` stays checkable.
 - Detached and implementation later rulings stay in `Later rulings` without `--from` only when
-  their named auditor or coder ran at `xhigh`.
+  their named auditor or coder ran at `xhigh` and is not in `modelReadOutExclusions`.
 
 `--from DD-MM` includes rounds whose recorded start is at or after local midnight on the most
 recent occurrence of that day and month, including today. The report prints the resolved date.

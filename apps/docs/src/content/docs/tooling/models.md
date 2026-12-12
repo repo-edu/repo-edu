@@ -17,42 +17,47 @@ in `tools/audit-round/settings.json`.
 ## Usage
 
 ```text
-pnpm audit-round models                print xhigh auditor, vetter and coder results and later rulings
-pnpm audit-round models --all-efforts  include all reasoning efforts instead of keeping only xhigh
-pnpm audit-round models --from 20-12   include runs starting on or after the most recent 20 December
-pnpm audit-round models --winners      also print the ruling and ruler winner tables
-pnpm audit-round models --all          include the winner tables, C vetters by auditor and judge,
-                                       per-plan round data and excluded plans
-pnpm audit-round models -h | --help    show the command's help
+pnpm audit-round models               print non-excluded xhigh auditor, vetter and coder results and later rulings
+pnpm audit-round models --all-models  include excluded models and all reasoning efforts instead of keeping only xhigh
+pnpm audit-round models --from 20-12  include runs starting on or after the most recent 20 December
+pnpm audit-round models --winners     also print the ruling and ruler winner tables
+pnpm audit-round models --all         include the winner tables, C vetters by auditor and judge,
+                                      per-plan round data and excluded plans
+pnpm audit-round models -h | --help   show the command's help
 ```
 
 ## Behaviour
 
-By default, `pnpm audit-round models` compares `xhigh` effort models and prints
-`Comparing xhigh effort models (pass --all-efforts to include all efforts).` below the heading
-(after any `--from` line). Pass `--all-efforts` to include every recorded effort and omit that
-notice. `--all` adds optional detail sections without turning off the effort filter, so
-`pnpm audit-round models --all` keeps the default effort filter unless you also pass
-`--all-efforts`.
+By default, `pnpm audit-round models` compares `xhigh` effort models not listed in
+`modelReadOutExclusions` and prints
+`Comparing xhigh effort models (pass --all-models to include all models and efforts).` (or
+`Comparing xhigh effort models, excluding <models> (pass --all-models to include all models and efforts).`
+when `modelReadOutExclusions` names one or more models) below the heading (after any `--from` line).
+Pass `--all-models` to include every excluded model and recorded effort and omit that notice.
+`--all` adds optional detail sections without turning off the model and effort filter, so
+`pnpm audit-round models --all` keeps the default filter unless you also pass `--all-models`.
 
-Without `--all-efforts`:
+Without `--all-models`:
 
 - Audit-derived sections (auditors, vetter pairs, vetters by auditor, vetter times, winner tables
-  and attached later rulings) read rounds whose auditor ran at `xhigh`. An `xhigh` auditor still
-  keeps its rounds that a non-`xhigh` vetter reviewed, and opener counts still check each plan's
-  actual first complete round in that class.
-- Vetter pairs, vetters by auditor and vetter times exclude non-`xhigh` vetter runs from rows and
-  panel averages. For an included round, winner rows still list the full panel, and attached
-  later-ruling rows still list every party the ruling judged right or wrong, whatever their effort.
-- Coders keep `xhigh` coders and retain all complete implementation audits of their plans (and
-  attached later rulings on those audits) regardless of auditor effort. Pure non-`xhigh` plans
-  leave both `Coders` and `Excluded plans`, while a mixed excluded plan involving an `xhigh` coder
-  keeps all its recorded models in `Excluded plans`.
+  and attached later rulings) read rounds whose auditor ran at `xhigh` and is not in
+  `modelReadOutExclusions`. An included `xhigh` auditor still keeps its rounds that a non-`xhigh`
+  or excluded vetter reviewed, and opener counts still check each plan's actual first complete round
+  in that class.
+- Vetter pairs, vetters by auditor and vetter times exclude non-`xhigh` and
+  `modelReadOutExclusions` vetter runs from rows and panel averages. For an included round, winner
+  rows still list the full panel, and attached later-ruling rows still list every party the ruling
+  judged right or wrong, whatever its model or effort.
+- Coders keep `xhigh` coders not listed in `modelReadOutExclusions` and retain all complete
+  implementation audits of their plans (and attached later rulings on those audits) regardless of
+  auditor model or effort. Pure excluded or non-`xhigh` plans leave both `Coders` and `Excluded
+  plans`, while a mixed excluded plan involving an included `xhigh` coder keeps all its recorded
+  models in `Excluded plans`.
 - Detached and implementation later rulings stay in `Later rulings` without `--from` when their
-  named auditor or coder ran at `xhigh`.
+  named auditor or coder ran at `xhigh` and is not in `modelReadOutExclusions`.
 
 `--from DD-MM` counts back to the latest matching day, including today, and starts at local
-midnight. The report shows the year it selected. You can combine the date with `--all-efforts`,
+midnight. The report shows the year it selected. You can combine the date with `--all-models`,
 `--winners` or `--all`. A ruling follows the start of its round. Rulings without a known round are
 omitted.
 Coder results compare whole implementations, so a plan needs its ready marker and all its

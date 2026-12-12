@@ -152,6 +152,11 @@ export const settingsSchema = z
      * leaving `planningAudit` unchanged.
      */
     implementationSelfVetExclusions: z.array(assistant),
+    /**
+     * Models excluded from `pnpm audit-round models` by default alongside
+     * non-`xhigh` efforts. Pass `--all-models` to include them.
+     */
+    modelReadOutExclusions: z.array(model),
     maximumAutomaticRounds: z.number().int().positive(),
     strengthModels: z.record(assistant, strengths),
   })

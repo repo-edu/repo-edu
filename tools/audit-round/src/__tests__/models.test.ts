@@ -360,7 +360,7 @@ test("models groups every recorded model, counts rebuttal cost, admits settings 
     emergency: (text) => errors.push(text),
   } satisfies Parameters<typeof runCommand>[2]
   const code = await runCommand(
-    ["models", "--all", "--all-efforts"],
+    ["models", "--all", "--all-models"],
     f.runtime,
     commandOptions,
   )
@@ -449,7 +449,7 @@ test("models groups every recorded model, counts rebuttal cost, admits settings 
   visible.length = 0
   assert.equal(
     await runCommand(
-      ["models", "--from", "04-10", "--all", "--all-efforts"],
+      ["models", "--from", "04-10", "--all", "--all-models"],
       f.runtime,
       {
         ...commandOptions,
@@ -472,7 +472,7 @@ test("models groups every recorded model, counts rebuttal cost, admits settings 
   )
 })
 
-test("models keeps xhigh models by default with a header notice and treats --all and --all-efforts independently", async (t) => {
+test("models keeps xhigh models by default with a header notice and treats --all and --all-models independently", async (t) => {
   const f = await modelFixture(t)
   const auditCommit = await commit(
     f.root,
@@ -557,7 +557,7 @@ test("models keeps xhigh models by default with a header notice and treats --all
   }
 
   const notice =
-    "Comparing xhigh effort models (pass --all-efforts to include all efforts)."
+    "Comparing xhigh effort models (pass --all-models to include all models and efforts)."
 
   const defaultOut = await run(["models"])
   assert.ok(
@@ -588,34 +588,73 @@ test("models keeps xhigh models by default with a header notice and treats --all
   assert.match(allOnly, /audit-xhigh xhigh/)
   assert.doesNotMatch(allOnly, /audit-high high|coder-high high/)
 
-  const allEffortsOnly = await run(["models", "--all-efforts"])
+  const allModelsOnly = await run(["models", "--all-models"])
   assert.ok(
-    allEffortsOnly.startsWith("# Model read-out\n\n## Planning auditors"),
+    allModelsOnly.startsWith("# Model read-out\n\n## Planning auditors"),
   )
-  assert.doesNotMatch(allEffortsOnly, /Comparing xhigh effort models/)
-  assert.match(allEffortsOnly, /audit-xhigh xhigh/)
-  assert.match(allEffortsOnly, /audit-high high/)
+  assert.doesNotMatch(allModelsOnly, /Comparing xhigh effort models/)
+  assert.match(allModelsOnly, /audit-xhigh xhigh/)
+  assert.match(allModelsOnly, /audit-high high/)
   assert.doesNotMatch(
-    allEffortsOnly,
+    allModelsOnly,
     /## Planning rounds by plan|## Excluded plans|## Planning ruling winners/,
   )
 
-  const fromAllEfforts = await run([
-    "models",
-    "--from",
-    "01-10",
-    "--all-efforts",
-  ])
+  const fromAllModels = await run(["models", "--from", "01-10", "--all-models"])
   assert.ok(
-    fromAllEfforts.startsWith(
+    fromAllModels.startsWith(
       "# Model read-out\n\nRuns from 01-10-2026 (local midnight).\n\n## Planning auditors",
     ),
   )
-  assert.doesNotMatch(fromAllEfforts, /Comparing xhigh effort models/)
+  assert.doesNotMatch(fromAllModels, /Comparing xhigh effort models/)
 
-  const allAndAllEfforts = await run(["models", "--all", "--all-efforts"])
-  assert.doesNotMatch(allAndAllEfforts, /Comparing xhigh effort models/)
-  assert.match(allAndAllEfforts, /## Planning rounds by plan/)
-  assert.match(allAndAllEfforts, /audit-high high/)
-  assert.match(allAndAllEfforts, /high-only: coder-high high/)
+  const allAndAllModels = await run(["models", "--all", "--all-models"])
+  assert.doesNotMatch(allAndAllModels, /Comparing xhigh effort models/)
+  assert.match(allAndAllModels, /## Planning rounds by plan/)
+  assert.match(allAndAllModels, /audit-high high/)
+  assert.match(allAndAllModels, /high-only: coder-high high/)
+
+  const noticeFor = async (
+    excluded: readonly string[],
+    argv: string[] = ["models"],
+  ) => {
+    assert.equal(
+      await runCommand(argv, f.runtime, {
+        ...options,
+        settings: { ...testSettings, modelReadOutExclusions: [...excluded] },
+      }),
+      0,
+      errors.join("\n"),
+    )
+    return visible.pop() ?? ""
+  }
+
+  assert.ok(
+    (await noticeFor(["gpt-5.6-sol"])).startsWith(
+      "# Model read-out\n\nComparing xhigh effort models, excluding gpt-5.6-sol (pass --all-models to include all models and efforts).\n\n## Planning auditors",
+    ),
+  )
+  assert.ok(
+    (
+      await noticeFor(["gpt-5.6-sol", "gpt-6.2-sol"], ["models", "--all"])
+    ).startsWith(
+      "# Model read-out\n\nComparing xhigh effort models, excluding gpt-5.6-sol and gpt-6.2-sol (pass --all-models to include all models and efforts).\n\n## Planning auditors",
+    ),
+  )
+  assert.ok(
+    (
+      await noticeFor([
+        "gpt-5.6-sol",
+        "gpt-6.2-sol",
+        "audit-xhigh",
+        "gpt-5.6-sol",
+      ])
+    ).startsWith(
+      "# Model read-out\n\nComparing xhigh effort models, excluding gpt-5.6-sol, gpt-6.2-sol and audit-xhigh (pass --all-models to include all models and efforts).\n\n## Planning auditors",
+    ),
+  )
+  assert.doesNotMatch(
+    await noticeFor(["gpt-5.6-sol", "gpt-6.2-sol"], ["models", "--all-models"]),
+    /Comparing xhigh effort models/,
+  )
 })

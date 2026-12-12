@@ -866,7 +866,7 @@ test("effort filtering removes non-xhigh auditors from rows and same-plan pools 
 
   const allReport = await modelsReport(f.runtime, testSettings, {
     all: true,
-    allEfforts: true,
+    allModels: true,
   })
   const allPlanning = planningAuditors(allReport, "A/B")
   assert.match(
@@ -876,11 +876,129 @@ test("effort filtering removes non-xhigh auditors from rows and same-plan pools 
   assert.match(allPlanning, /\| audit-high high \| 2 \|/)
   assert.match(allPlanning, /\| audit-null effort unavailable \| 1 \|/)
 
-  const allEvidence = await readModelEvidence(f.runtime, { allEfforts: true })
+  const allEvidence = await readModelEvidence(f.runtime, { allModels: true })
   assert.equal(
     allEvidence.auditors
       .get(JSON.stringify(["audit-high", "high"]))
       ?.samples.find((sample) => sample.plan === "shared")?.first,
     true,
   )
+})
+
+test("modelReadOutExclusions removes excluded xhigh auditors while keeping actual opener tracking and restoring them under --all-models", async (t) => {
+  const f = await modelFixture(t)
+  const auditCommit = await commit(
+    f.root,
+    "excluded/impl-audit-1 obx clean: fixture audit",
+    "coder-alpha xhigh",
+  )
+  const commits = [{ repository: "repo-edu" as const, sha: auditCommit }]
+  const addRound = (
+    stem: string,
+    roundNumber: number,
+    started: string,
+    assistant: Assistant,
+    model: string,
+    kept: number,
+  ) =>
+    writeRoundData(join(f.roundRoot, `${stem}-plan-rounds.json`), {
+      ...round(
+        `${stem}-plan-audit`,
+        roundNumber,
+        started,
+        { assistant, ...selection(model, "xhigh"), chosenBy: "settings" },
+        settings,
+        [
+          phase("audit", assistant, model, 60_000, "xhigh"),
+          phase("vet", "codex", "vet-check", 60_000, "xhigh"),
+        ],
+        commits,
+        findings(kept, `${model} claim`),
+      ),
+      phase: "detailing",
+      settling: "",
+    })
+
+  addRound(
+    "shared",
+    1,
+    "2026-10-01T10:00:00.000Z",
+    "codex",
+    "audit-excluded",
+    5,
+  )
+  addRound("shared", 2, "2026-10-01T11:00:00.000Z", "claude", "audit-x1", 2)
+  addRound("shared", 3, "2026-10-01T12:00:00.000Z", "codex", "audit-x2", 1)
+  addRound(
+    "excluded-only",
+    1,
+    "2026-10-02T10:00:00.000Z",
+    "claude",
+    "audit-x1",
+    4,
+  )
+  addRound(
+    "excluded-only",
+    2,
+    "2026-10-02T11:00:00.000Z",
+    "codex",
+    "audit-excluded",
+    3,
+  )
+
+  const defaultEvidence = await readModelEvidence(f.runtime, {
+    excludedModels: ["audit-excluded"],
+  })
+  assert.deepEqual([...defaultEvidence.auditors.keys()].sort(), [
+    JSON.stringify(["audit-x1", "xhigh"]),
+    JSON.stringify(["audit-x2", "xhigh"]),
+  ])
+  const x1Samples =
+    defaultEvidence.auditors.get(JSON.stringify(["audit-x1", "xhigh"]))
+      ?.samples ?? []
+  assert.equal(
+    x1Samples.find((sample) => sample.plan === "shared")?.first,
+    false,
+  )
+  assert.equal(
+    x1Samples.find((sample) => sample.plan === "excluded-only")?.first,
+    true,
+  )
+
+  const excludedSettings = {
+    ...testSettings,
+    modelReadOutExclusions: ["audit-excluded"],
+  }
+  const defaultReport = await modelsReport(f.runtime, excludedSettings, {
+    all: true,
+  })
+  assert.match(
+    defaultReport,
+    /Comparing xhigh effort models, excluding audit-excluded \(pass --all-models to include all models and efforts\)\./,
+  )
+  const defaultPlanning = planningAuditors(defaultReport, "A/B")
+  assert.match(
+    defaultPlanning,
+    /\| audit-x1 xhigh \| 1 \| 2 in 1 \| 2\.00 \| 1 in 1 \| 1\.00 \| 1\.0 \| 0% \|/,
+  )
+  assert.match(
+    defaultPlanning,
+    /\| audit-x2 xhigh \| 1 \| 1 in 1 \| 1\.00 \| 2 in 1 \| 2\.00 \| 1\.0 \| 0% \|/,
+  )
+  assert.doesNotMatch(
+    defaultReport.split("## Planning auditors")[1],
+    /audit-excluded/,
+  )
+
+  const allReport = await modelsReport(f.runtime, excludedSettings, {
+    all: true,
+    allModels: true,
+  })
+  assert.doesNotMatch(allReport, /Comparing xhigh effort models/)
+  const allPlanning = planningAuditors(allReport, "A/B")
+  assert.match(
+    allPlanning,
+    /\| audit-excluded xhigh \| 2 \| 8 in 2 \| 4\.00 \| 7 in 3 \| 2\.33 \| 1\.0 \| 0% \|/,
+  )
+  assert.match(allPlanning, /\| audit-x1 xhigh \| 2 \| 6 in 2 \|/)
 })

@@ -1,7 +1,8 @@
 import {
   auditorKey,
-  effortIncluded,
+  type ModelFilter,
   type ModelIdentity,
+  modelIncluded,
   modelText,
   type RoundFileRecord,
   type RoundRecord,
@@ -311,7 +312,7 @@ export function readLaterRulings(
   files: readonly RoundFileRecord[],
   dateIncluded: ReadonlySet<RoundData> | undefined,
   included: ReadonlySet<RoundData> | undefined,
-  allEfforts: boolean,
+  filter: ModelFilter,
 ) {
   const byFinding = new Map<
     RoundFinding,
@@ -321,10 +322,7 @@ export function readLaterRulings(
     .flatMap((file) =>
       file.data.disproved.flatMap<DisprovedEvidence>((entry) => {
         if ("coder" in entry) {
-          if (
-            dateIncluded !== undefined ||
-            !effortIncluded(entry.coder, allEfforts)
-          )
+          if (dateIncluded !== undefined || !modelIncluded(entry.coder, filter))
             return []
           return {
             kind: "implementation",
@@ -339,7 +337,7 @@ export function readLaterRulings(
         if ("auditor" in entry) {
           if (
             dateIncluded !== undefined ||
-            !effortIncluded(entry.auditor, allEfforts)
+            !modelIncluded(entry.auditor, filter)
           )
             return []
           const auditor = { assistant: null, ...entry.auditor }
@@ -518,7 +516,7 @@ function pairEnding(firstRight: boolean, secondRight: boolean): PairEnding {
 export function vetPairSamples(
   records: readonly RoundRecord[],
   rulings: ReadonlyMap<RoundFinding, LaterRuling>,
-  allEfforts: boolean,
+  filter: ModelFilter,
 ): VetPairSample[] {
   return records.flatMap((record) => {
     const auditor = selectionIdentity(
@@ -530,7 +528,7 @@ export function vetPairSamples(
       const grade = highestGrade(finding)
       const ruling = latestRuling(finding, rulings.get(finding), ruler)
       const judged = judgedVets(record.data, finding).filter((vet) =>
-        effortIncluded(vet.identity, allEfforts),
+        modelIncluded(vet.identity, filter),
       )
       return judged.flatMap((left, index) =>
         judged.slice(index + 1).map((right): VetPairSample => {

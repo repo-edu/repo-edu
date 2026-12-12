@@ -166,6 +166,7 @@
     }
   },
   "implementationSelfVetExclusions": [],
+  "modelReadOutExclusions": [],
   "maximumAutomaticRounds": 10,
   "strengthModels": {
     "claude": {

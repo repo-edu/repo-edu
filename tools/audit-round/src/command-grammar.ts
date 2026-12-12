@@ -1218,8 +1218,8 @@ Examples (from either checkout):
       (value) => modelsFromDate(value, started),
     )
     .option(
-      "--all-efforts",
-      "include all reasoning efforts instead of keeping only xhigh",
+      "--all-models",
+      "include excluded models and all reasoning efforts instead of keeping only xhigh",
     )
     .option("--winners", "include the ruling and ruler winner tables")
     .option(

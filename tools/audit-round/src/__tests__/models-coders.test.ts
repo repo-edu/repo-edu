@@ -104,7 +104,7 @@ test("implementation findings count only against the named coder in admitted pla
       minutes: 10,
     },
   ])
-  const allEvidence = await readModelEvidence(f.runtime, { allEfforts: true })
+  const allEvidence = await readModelEvidence(f.runtime, { allModels: true })
   assert.deepEqual(allEvidence.coders.get(modelKey(identity))?.samples, [
     {
       stem,
@@ -350,7 +350,7 @@ test("coder admission matches the ready assignment on assistant and effort, not 
     "2026-10-03",
   )
 
-  const evidence = await readModelEvidence(f.runtime, { allEfforts: true })
+  const evidence = await readModelEvidence(f.runtime, { allModels: true })
   assert.deepEqual(
     evidence.coders
       .get(
@@ -796,7 +796,7 @@ test("effort filtering keeps high implementation audits and their later rulings 
 
   const allReport = await modelsReport(f.runtime, testSettings, {
     all: true,
-    allEfforts: true,
+    allModels: true,
   })
   assert.match(
     coderSection(allReport, "A/B"),
@@ -911,7 +911,7 @@ test("effort filtering drops pure non-xhigh plans while keeping mixed xhigh+high
 
   const allReport = await modelsReport(f.runtime, testSettings, {
     all: true,
-    allEfforts: true,
+    allModels: true,
   })
   assert.match(
     coderSection(allReport, "A/B"),
@@ -922,5 +922,167 @@ test("effort filtering drops pure non-xhigh plans while keeping mixed xhigh+high
   assert.match(
     allExcluded,
     /- mixed-efforts: coder-xhigh high, coder-xhigh xhigh/,
+  )
+})
+
+test("modelReadOutExclusions drops pure excluded coders while keeping mixed plans in Excluded plans and keeping excluded-audited findings on included coders", async (t) => {
+  const f = await modelFixture(t)
+  const addClosedPlan = async (
+    stem: string,
+    stepModel: string,
+    auditorModel: string,
+    roundFindings: RoundFinding[],
+    fixModel?: string,
+  ) => {
+    await commit(
+      f.planRoot,
+      `${stem}/ready: ready`,
+      `Coder: codex ${stepModel} xhigh`,
+      "2026-10-01T08:00:00Z",
+    )
+    await commit(
+      f.root,
+      `${stem}/impl-1 obx feat(audit-round): fixture step`,
+      `${stepModel} xhigh\nImplementation took 10 min.`,
+      "2026-10-01T09:00:00Z",
+    )
+    const audit = await commit(
+      f.root,
+      `${stem}/impl-audit-1 obx clean: whole-plan audit`,
+      `${auditorModel} xhigh`,
+      "2026-10-01T10:00:00Z",
+    )
+    await commit(
+      f.planRoot,
+      `${stem}/closed obx: close`,
+      `${stepModel} xhigh`,
+      "2026-10-01T11:00:00Z",
+    )
+    const archive = await archivePlan(f.planRoot, stem, ["repo-edu"])
+    const path = join(archive, `${stem}-impl-rounds.json`)
+    writeRoundData(path, {
+      ...round(
+        `${stem}-impl-audit-01..01`,
+        1,
+        "2026-10-01T10:00:00.000Z",
+        {
+          assistant: "claude",
+          ...selection(auditorModel, "xhigh"),
+          chosenBy: "settings",
+        },
+        settings,
+        [
+          phase("audit", "claude", auditorModel, 60_000, "xhigh"),
+          ...(fixModel === undefined
+            ? []
+            : [phase("fix", "codex", fixModel, 60_000, "xhigh")]),
+        ],
+        [{ repository: "repo-edu", sha: audit }],
+        roundFindings,
+      ),
+      scope: "1",
+      judgedRepos: ["repo-edu"],
+    })
+    return path
+  }
+
+  await addClosedPlan("pure-excluded", "coder-excluded", "audit-alpha", [])
+  await addClosedPlan(
+    "mixed-excluded",
+    "coder-xhigh",
+    "audit-alpha",
+    [],
+    "coder-excluded",
+  )
+  const includedPath = await addClosedPlan(
+    "included-audited-by-excluded",
+    "coder-xhigh",
+    "audit-excluded",
+    [
+      { ...finding("kept claim"), number: 1 },
+      {
+        ...finding("restored claim"),
+        number: 2,
+        tier: "C",
+        reviews: [{ vet: "aul", verdict: "drop", answer: "agree" }],
+        outcome: "dropped",
+      },
+    ],
+  )
+  writeDisprovedFinding(includedPath, {
+    date: "2026-11-02",
+    target: "included-audited-by-excluded-impl-audit-01..01",
+    round: 1,
+    finding: 2,
+    side: "vet",
+    reason: "Excluded auditor C claim stood.",
+  })
+
+  const openAudit = await commit(
+    f.root,
+    "excluded-open/impl-audit-1 obx clean: open audit",
+    "coder-excluded xhigh",
+  )
+  writeRoundData(join(f.roundRoot, "excluded-open-impl-rounds.json"), {
+    ...round(
+      "excluded-open-impl-audit-01..01",
+      1,
+      "2026-10-02T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-alpha", "xhigh"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("fix", "codex", "coder-excluded", 60_000, "xhigh")],
+      [{ repository: "repo-edu", sha: openAudit }],
+    ),
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+  })
+
+  const excludedSettings = {
+    ...testSettings,
+    modelReadOutExclusions: ["coder-excluded", "audit-excluded"],
+  }
+  const defaultReport = await modelsReport(f.runtime, excludedSettings, {
+    all: true,
+  })
+  assert.match(
+    coderSection(defaultReport, "A/B"),
+    /\| coder-xhigh xhigh \| 1 \| 1 \| 1 \| 1\.00 \| 10\.0 \|/,
+  )
+  assert.match(
+    coderSection(defaultReport, "C"),
+    /\| coder-xhigh xhigh \| 1 \| 1 \| 1 \| 1\.00 \| 10\.0 \|/,
+  )
+  assert.doesNotMatch(
+    coderSection(defaultReport, "A/B"),
+    /coder-excluded xhigh/,
+  )
+  assert.doesNotMatch(
+    defaultReport.split("## Planning auditors")[1],
+    /audit-excluded xhigh|Excluded auditor C claim stood\./,
+  )
+  const defaultExcluded = defaultReport.split("## Excluded plans\n\n")[1]
+  assert.match(
+    defaultExcluded,
+    /- mixed-excluded: coder-excluded xhigh, coder-xhigh xhigh/,
+  )
+  assert.doesNotMatch(defaultExcluded, /pure-excluded|excluded-open/)
+
+  const allReport = await modelsReport(f.runtime, excludedSettings, {
+    all: true,
+    allModels: true,
+  })
+  assert.match(
+    coderSection(allReport, "A/B"),
+    /\| coder-excluded xhigh \| 1 \| 1 \| 0 \| 0\.00 \| 10\.0 \|/,
+  )
+  assert.match(allReport, /audit-excluded xhigh/)
+  assert.match(allReport, /Excluded auditor C claim stood\./)
+  assert.match(
+    allReport.split("## Excluded plans\n\n")[1],
+    /- excluded-open: coder-excluded xhigh/,
   )
 })

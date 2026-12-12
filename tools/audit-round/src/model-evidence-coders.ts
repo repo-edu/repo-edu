@@ -6,8 +6,9 @@ import type { LogCommit } from "./episode-log.js"
 import { errorMessage } from "./feedback.js"
 import { readImplementationLogs } from "./implementation-progress.js"
 import {
-  effortIncluded,
+  type ModelFilter,
   type ModelIdentity,
+  modelIncluded,
   modelKey,
   modelRoundComplete,
   type RoundRecord,
@@ -317,7 +318,7 @@ export async function coderRows(
   records: readonly RoundRecord[],
   rulings: readonly DisprovedEvidence[],
   from: Date | undefined,
-  allEfforts: boolean,
+  filter: ModelFilter,
 ): Promise<Map<string, CoderRow>> {
   const logs = await readImplementationLogs(context)
   const repoEduHistory = historyCommits("repo-edu", logs["repo-edu"])
@@ -404,9 +405,7 @@ export async function coderRows(
     if (actual.size === 0) continue
     const admission = planAdmission(plan, actual, history)
     if (
-      ![...actual.values()].some((identity) =>
-        effortIncluded(identity, allEfforts),
-      )
+      ![...actual.values()].some((identity) => modelIncluded(identity, filter))
     )
       continue
     const stepCount =

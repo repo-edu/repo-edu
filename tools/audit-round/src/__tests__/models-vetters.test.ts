@@ -161,7 +161,7 @@ test("vetter-pair tables count each class's shared findings per tier range, rule
   })
 
   const report = await modelsReport(f.runtime, testSettings, {
-    allEfforts: true,
+    allModels: true,
   })
   assert.equal(
     report
@@ -458,7 +458,7 @@ test("vetters by auditor compare the vetter on the auditor's exact model with ea
       .split(/\n\nA vetter is a model and an effort\.[^\n]*\n\n/)
 
   const [defaultPairs, defaultByAuditor] = section(
-    await modelsReport(f.runtime, testSettings, { allEfforts: true }),
+    await modelsReport(f.runtime, testSettings, { allModels: true }),
   )
   assert.equal(defaultPairs.split(/^[^\n]*\n\n/)[1], pairs.join("\n"))
   assert.equal(defaultByAuditor, byAuditor.join("\n"))
@@ -466,7 +466,7 @@ test("vetters by auditor compare the vetter on the auditor's exact model with ea
   const [allPairs, allByAuditor] = section(
     await modelsReport(f.runtime, testSettings, {
       all: true,
-      allEfforts: true,
+      allModels: true,
     }),
   )
   assert.equal(allPairs, defaultPairs)
@@ -524,7 +524,7 @@ test("vetter times count actual participants and pool runs only in each vetter's
   })
 
   const report = await modelsReport(f.runtime, testSettings, {
-    allEfforts: true,
+    allModels: true,
   })
   const table = (title: string) =>
     report.split(`## ${title} vetter times\n\n`)[1].split("\n\n")[0].split("\n")
@@ -665,7 +665,7 @@ test("effort filtering excludes high-audited rounds and non-xhigh vetters from v
   assert.doesNotMatch(defaultReport, /vet-high high/)
 
   const allReport = await modelsReport(f.runtime, testSettings, {
-    allEfforts: true,
+    allModels: true,
   })
   assert.equal(
     allReport
@@ -688,6 +688,158 @@ test("effort filtering excludes high-audited rounds and non-xhigh vetters from v
       "| Vetter | Rounds | Average number of vetters in those rounds | Own average (min) | All vetters in those rounds (min) |",
       "| --- | ---: | ---: | ---: | ---: |",
       "| vet-high high | 2 | 2.5 | 1.0 | 3.0 |",
+      "| vet-x1 xhigh | 3 | 2.3 | 3.0 | 2.7 |",
+      "| vet-x2 xhigh | 2 | 2.5 | 4.0 | 3.0 |",
+    ],
+  )
+})
+
+test("modelReadOutExclusions drops excluded xhigh vetters and rounds audited by excluded xhigh auditors from vetter pairs, vetters by auditor and panel averages", async (t) => {
+  const f = await modelFixture(t)
+  const vetX1 = phase("vet", "claude", "vet-x1", 240_000, "xhigh", "atx")
+  const vetX2 = phase("vet", "codex", "vet-x2", 360_000, "xhigh", "obx")
+  const vetExcluded = phase(
+    "vet",
+    "codex",
+    "vet-excluded",
+    60_000,
+    "xhigh",
+    "otx",
+  )
+  const planPath = join(f.roundRoot, "excluded-vet-plan-rounds.json")
+  const writePlanRound = (
+    roundNumber: number,
+    auditorAssistant: "claude" | "codex",
+    auditorModel: string,
+    vets: RoundData["phases"],
+    roundFindings: RoundFinding[],
+  ) =>
+    writeRoundData(planPath, {
+      ...round(
+        "excluded-vet-plan-audit",
+        roundNumber,
+        `2026-10-0${roundNumber}T10:00:00.000Z`,
+        {
+          assistant: auditorAssistant,
+          ...selection(auditorModel, "xhigh"),
+          chosenBy: "settings",
+        },
+        panelSettings(vets),
+        [
+          phase("audit", auditorAssistant, auditorModel, 60_000, "xhigh"),
+          ...vets,
+        ],
+        [],
+        roundFindings,
+      ),
+      phase: "detailing",
+      settling: "",
+    })
+
+  writePlanRound(
+    1,
+    "claude",
+    "vet-x1",
+    [vetX1, vetX2, vetExcluded],
+    [
+      ruledFinding(
+        1,
+        "mixed panel finding",
+        "B",
+        [review("atx", "accept"), review("obx", "drop"), review("otx", "drop")],
+        { winner: ["atx"], reason: "vet-x1 accept held." },
+      ),
+    ],
+  )
+  writePlanRound(
+    2,
+    "claude",
+    "vet-x1",
+    [{ ...vetX1, milliseconds: 180_000 }, vetExcluded],
+    [
+      ruledFinding(
+        1,
+        "paired with excluded vet",
+        "B",
+        [review("atx", "accept"), review("otx", "drop")],
+        { winner: ["atx"], reason: "vet-x1 accept held." },
+      ),
+    ],
+  )
+  writePlanRound(
+    3,
+    "codex",
+    "audit-excluded",
+    [
+      { ...vetX1, milliseconds: 120_000 },
+      { ...vetX2, milliseconds: 120_000 },
+    ],
+    [
+      ruledFinding(
+        1,
+        "excluded-audited finding",
+        "B",
+        [review("atx", "drop"), review("obx", "accept")],
+        { winner: ["obx"], reason: "obx held." },
+      ),
+    ],
+  )
+
+  const excludedSettings = {
+    ...testSettings,
+    modelReadOutExclusions: ["vet-excluded", "audit-excluded"],
+  }
+  const defaultReport = await modelsReport(f.runtime, excludedSettings)
+  assert.equal(
+    defaultReport
+      .split("## Planning vetter pairs, A/B findings\n\n")[1]
+      .split("\n\n## Planning vetter pairs, C findings")[0],
+    [
+      "| Vetter 1 | Vetter 2 | Shared A/B findings | Ruled splits | Split: vetter 1 right | Split: vetter 2 right | Split: both right | Split: neither right |",
+      "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| vet-x1 xhigh | vet-x2 xhigh | 1 | 1 | 1 | 0 | 0 | 0 |",
+    ].join("\n"),
+  )
+  assert.equal(
+    defaultReport
+      .split("## Planning vetters by auditor, A/B findings\n\n")[1]
+      .split("\n\n## Planning vetters by auditor, C findings")[0],
+    [
+      "| Auditor as vetter | Other vetter | Shared findings | Challenges by auditor as vetter | Challenges by other vetter | Ruled splits | Auditor as vetter only right | Other only right | Both right | Neither right |",
+      "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| vet-x1 xhigh | vet-x2 xhigh | 1 | 0 | 1 | 1 | 1 | 0 | 0 | 0 |",
+    ].join("\n"),
+  )
+  assert.deepEqual(
+    defaultReport
+      .split("## Planning vetter times\n\n")[1]
+      .split("\n\n")[0]
+      .split("\n"),
+    [
+      "| Vetter | Rounds | Average number of vetters in those rounds | Own average (min) | All vetters in those rounds (min) |",
+      "| --- | ---: | ---: | ---: | ---: |",
+      "| vet-x1 xhigh | 2 | 1.5 | 3.5 | 4.3 |",
+      "| vet-x2 xhigh | 1 | 2.0 | 6.0 | 5.0 |",
+    ],
+  )
+  assert.doesNotMatch(
+    defaultReport.split("## Planning auditors")[1],
+    /vet-excluded|audit-excluded/,
+  )
+
+  const allReport = await modelsReport(f.runtime, excludedSettings, {
+    allModels: true,
+  })
+  assert.match(allReport, /\| vet-excluded xhigh \| vet-x1 xhigh \| 2 \|/)
+  assert.deepEqual(
+    allReport
+      .split("## Planning vetter times\n\n")[1]
+      .split("\n\n")[0]
+      .split("\n"),
+    [
+      "| Vetter | Rounds | Average number of vetters in those rounds | Own average (min) | All vetters in those rounds (min) |",
+      "| --- | ---: | ---: | ---: | ---: |",
+      "| vet-excluded xhigh | 2 | 2.5 | 1.0 | 3.0 |",
       "| vet-x1 xhigh | 3 | 2.3 | 3.0 | 2.7 |",
       "| vet-x2 xhigh | 2 | 2.5 | 4.0 | 3.0 |",
     ],

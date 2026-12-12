@@ -41,11 +41,22 @@ function rangeSections(
   ])
 }
 
+function filterNotice(excludedModels: readonly string[]): string {
+  const unique = [...new Set(excludedModels)]
+  if (unique.length === 0)
+    return "Comparing xhigh effort models (pass --all-models to include all models and efforts)."
+  const list =
+    unique.length === 1
+      ? unique[0]
+      : `${unique.slice(0, -1).join(", ")} and ${unique.at(-1)}`
+  return `Comparing xhigh effort models, excluding ${list} (pass --all-models to include all models and efforts).`
+}
+
 export type ModelsReportOptions = {
   readonly from?: Date
   readonly winners?: boolean
   readonly all?: boolean
-  readonly allEfforts?: boolean
+  readonly allModels?: boolean
 }
 
 /** Render the model comparisons and the requested detail tables from retained records. */
@@ -56,7 +67,8 @@ export async function modelsReport(
 ): Promise<string> {
   const evidence = await readModelEvidence(context, {
     from: options.from,
-    allEfforts: options.allEfforts,
+    allModels: options.allModels,
+    excludedModels: settings.modelReadOutExclusions,
   })
   const planning = classRows(evidence.auditors, "planning")
   const implementation = classRows(evidence.auditors, "implementation")
@@ -70,11 +82,8 @@ export async function modelsReport(
           "",
         ]
       : []),
-    ...(!options.allEfforts
-      ? [
-          "Comparing xhigh effort models (pass --all-efforts to include all efforts).",
-          "",
-        ]
+    ...(!options.allModels
+      ? [filterNotice(settings.modelReadOutExclusions), ""]
       : []),
     ...rangeSections("Planning auditors", (range) =>
       auditorSection(planning, "planning", settings, range),

@@ -184,12 +184,12 @@ test("implementation findings have their own numbered table without attributing 
       tier,
       reason,
     })
-  const evidence = await readModelEvidence(f.runtime, { allEfforts: true })
+  const evidence = await readModelEvidence(f.runtime, { allModels: true })
   assert.equal(evidence.auditors.size, 1)
   assert.equal(evidence.coders.size, 0)
   assert.deepEqual(evidence.vetPairs, [])
   const report = await modelsReport(f.runtime, testSettings, {
-    allEfforts: true,
+    allModels: true,
   })
   assert.equal(
     report.split("### Implementation findings\n\n")[1],
@@ -208,7 +208,7 @@ test("implementation findings have their own numbered table without attributing 
   )
   const filtered = await readModelEvidence(f.runtime, {
     from: new Date("2026-11-01T00:00:00Z"),
-    allEfforts: true,
+    allModels: true,
   })
   assert.deepEqual(filtered.disproved, [])
 })
@@ -657,7 +657,7 @@ test("a winner that names one vetter also proves right each vetter with the same
 
   const report = await modelsReport(f.runtime, testSettings, {
     winners: true,
-    allEfforts: true,
+    allModels: true,
   })
   assert.equal(
     report
@@ -1038,7 +1038,7 @@ test("a later ruling that names vetters credits them as a round's winner list an
     reason: "Both corrections held.",
   })
 
-  const evidence = await readModelEvidence(f.runtime, { allEfforts: true })
+  const evidence = await readModelEvidence(f.runtime, { allModels: true })
   // The round kept finding 1 at C and landed finding 2 at C, below its A/B range.
   assert.deepEqual(
     evidence.auditors.get(JSON.stringify(["audit-alpha", "xhigh"]))?.samples[0]
@@ -1051,7 +1051,7 @@ test("a later ruling that names vetters credits them as a round's winner list an
 
   const report = await modelsReport(f.runtime, testSettings, {
     winners: true,
-    allEfforts: true,
+    allModels: true,
   })
   assert.equal(
     report
@@ -1219,7 +1219,7 @@ test("effort filtering excludes high-audited rounds from winner tables and attac
 
   const allReport = await modelsReport(f.runtime, testSettings, {
     winners: true,
-    allEfforts: true,
+    allModels: true,
   })
   assert.match(allReport, /#1 xhigh user split/)
   assert.match(allReport, /#1 high user split/)
@@ -1272,7 +1272,7 @@ test("effort filtering keeps xhigh detached and implementation later rulings wit
     /detached-high|Detached high finding|coder-high|Implementation high fault/,
   )
 
-  const allEvidence = await readModelEvidence(f.runtime, { allEfforts: true })
+  const allEvidence = await readModelEvidence(f.runtime, { allModels: true })
   assert.equal(allEvidence.disproved.length, 4)
 
   const fromDefault = await readModelEvidence(f.runtime, {
@@ -1282,7 +1282,160 @@ test("effort filtering keeps xhigh detached and implementation later rulings wit
 
   const fromAll = await readModelEvidence(f.runtime, {
     from: new Date("2026-11-01T00:00:00Z"),
-    allEfforts: true,
+    allModels: true,
   })
   assert.deepEqual(fromAll.disproved, [])
+})
+
+test("modelReadOutExclusions excludes named xhigh winners and later rulings while keeping excluded panel vetters on included rounds", async (t) => {
+  const f = await modelFixture(t)
+  const vetX = phase("vet", "claude", "vet-xhigh", 60_000, "xhigh", "atx")
+  const vetEx = phase("vet", "codex", "vet-excluded", 60_000, "xhigh", "otx")
+  const planPath = join(f.roundRoot, "excluded-winners-plan-rounds.json")
+  writeRoundData(planPath, {
+    ...round(
+      "excluded-winners-plan-audit",
+      1,
+      "2026-10-01T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-xhigh", "xhigh"),
+        chosenBy: "settings",
+      },
+      panelSettings([vetX, vetEx]),
+      [
+        phase("audit", "claude", "audit-xhigh", 60_000, "xhigh"),
+        vetX,
+        vetEx,
+        phase("rule", "claude", "rule-xhigh", 60_000, "xhigh"),
+      ],
+      [],
+      [
+        ruledFinding(
+          1,
+          "included user split",
+          "B",
+          [review("atx", "accept"), review("otx", "drop")],
+          { winner: ["otx"], reason: "Excluded vetter caught the bug." },
+        ),
+        {
+          ...ruledFinding(2, "included ruler split", "C", [
+            review("atx", "accept"),
+            review("otx", "drop"),
+          ]),
+          ruling: {
+            winner: ["atx"],
+            reason: "Ruler kept included claim.",
+            namedBy: "ruler",
+          },
+        },
+      ],
+    ),
+    phase: "detailing",
+    settling: "",
+  })
+  writeRoundData(planPath, {
+    ...round(
+      "excluded-winners-plan-audit",
+      2,
+      "2026-10-02T10:00:00.000Z",
+      {
+        assistant: "codex",
+        ...selection("audit-excluded", "xhigh"),
+        chosenBy: "settings",
+      },
+      panelSettings([vetX]),
+      [
+        phase("audit", "codex", "audit-excluded", 60_000, "xhigh"),
+        vetX,
+        phase("rule", "claude", "rule-xhigh", 60_000, "xhigh"),
+      ],
+      [],
+      [
+        ruledFinding(
+          1,
+          "excluded user split",
+          "B",
+          [review("atx", "drop", { answer: "contest" })],
+          { winner: ["atx"], reason: "Excluded audit claim dropped." },
+        ),
+      ],
+    ),
+    phase: "detailing",
+    settling: "",
+  })
+  writeDisprovedFinding(planPath, {
+    date: "2026-11-01",
+    target: "excluded-winners-plan-audit",
+    round: 1,
+    finding: 1,
+    reason: "Attached included ruling.",
+  })
+  writeDisprovedFinding(planPath, {
+    date: "2026-11-02",
+    target: "excluded-winners-plan-audit",
+    round: 2,
+    finding: 1,
+    reason: "Attached excluded ruling.",
+  })
+  writeDisprovedFinding(planPath, {
+    date: "2026-11-03",
+    auditor: { model: "detached-xhigh", effort: "xhigh" },
+    reason: "Detached included finding.",
+  })
+  writeDisprovedFinding(planPath, {
+    date: "2026-11-04",
+    auditor: { model: "detached-excluded", effort: "xhigh" },
+    reason: "Detached excluded finding.",
+  })
+  const implPath = join(f.roundRoot, "excluded-winners-impl-rounds.json")
+  writeDisprovedFinding(implPath, {
+    date: "2026-11-05",
+    coder: { model: "coder-xhigh", effort: "xhigh" },
+    tier: "B",
+    reason: "Implementation included fault.",
+  })
+  writeDisprovedFinding(implPath, {
+    date: "2026-11-06",
+    coder: { model: "coder-excluded", effort: "xhigh" },
+    tier: "A",
+    reason: "Implementation excluded fault.",
+  })
+
+  const excludedSettings = {
+    ...testSettings,
+    modelReadOutExclusions: [
+      "audit-excluded",
+      "vet-excluded",
+      "detached-excluded",
+      "coder-excluded",
+    ],
+  }
+  const defaultReport = await modelsReport(f.runtime, excludedSettings, {
+    winners: true,
+  })
+  assert.match(defaultReport, /#1 included user split/)
+  assert.match(defaultReport, /#2 included ruler split/)
+  // Included round retains its excluded vetter in winner and attached later-ruling rows.
+  assert.match(
+    defaultReport,
+    /vet-xhigh xhigh: accept; vet-excluded xhigh: drop \| vetter vet-excluded xhigh/,
+  )
+  assert.match(defaultReport, /Attached included ruling\./)
+  assert.match(defaultReport, /vetter vet-excluded xhigh \(drop\)/)
+  assert.match(defaultReport, /Detached included finding\./)
+  assert.match(defaultReport, /Implementation included fault\./)
+  assert.doesNotMatch(
+    defaultReport.split("## Planning auditors")[1],
+    /excluded user split|Attached excluded ruling|Detached excluded finding|Implementation excluded fault/,
+  )
+
+  const allReport = await modelsReport(f.runtime, excludedSettings, {
+    winners: true,
+    allModels: true,
+  })
+  assert.match(allReport, /excluded user split/)
+  assert.match(allReport, /Attached excluded ruling\./)
+  assert.match(allReport, /Detached excluded finding\./)
+  assert.match(allReport, /Implementation excluded fault\./)
 })

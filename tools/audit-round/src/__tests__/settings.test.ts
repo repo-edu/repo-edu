@@ -663,7 +663,7 @@ test("implementationSelfVetExclusions defaults to empty after fileAudit, accepts
     defaultKeys.indexOf("fileAudit") + 1,
   )
   assert.equal(
-    defaultKeys.indexOf("maximumAutomaticRounds"),
+    defaultKeys.indexOf("modelReadOutExclusions"),
     defaultKeys.indexOf("implementationSelfVetExclusions") + 1,
   )
   assert.deepEqual(defaultSettings.implementationSelfVetExclusions, [])
@@ -694,6 +694,44 @@ test("implementationSelfVetExclusions defaults to empty after fileAudit, accepts
       settingsSchema.safeParse({
         ...settings,
         implementationSelfVetExclusions: bad,
+      }).success,
+      false,
+    )
+  }
+})
+
+test("modelReadOutExclusions defaults to empty before maximumAutomaticRounds, accepts model lists and rejects missing or invalid entries", () => {
+  const defaultKeys = Object.keys(defaults)
+  assert.equal(
+    defaultKeys.indexOf("modelReadOutExclusions"),
+    defaultKeys.indexOf("implementationSelfVetExclusions") + 1,
+  )
+  assert.equal(
+    defaultKeys.indexOf("maximumAutomaticRounds"),
+    defaultKeys.indexOf("modelReadOutExclusions") + 1,
+  )
+  assert.deepEqual(defaultSettings.modelReadOutExclusions, [])
+
+  for (const modelReadOutExclusions of [
+    [],
+    ["gpt-5.6-sol"],
+    ["gpt-5.6-sol", "gpt-6.2-sol"],
+  ]) {
+    const parsed = settingsSchema.parse({
+      ...settings,
+      modelReadOutExclusions,
+    })
+    assert.deepEqual(parsed.modelReadOutExclusions, modelReadOutExclusions)
+  }
+
+  const { modelReadOutExclusions: _omitted, ...withoutExclusions } = settings
+  assert.equal(settingsSchema.safeParse(withoutExclusions).success, false)
+
+  for (const bad of [[""], ["bad model"], "gpt-5.6-sol", [null]]) {
+    assert.equal(
+      settingsSchema.safeParse({
+        ...settings,
+        modelReadOutExclusions: bad,
       }).success,
       false,
     )
