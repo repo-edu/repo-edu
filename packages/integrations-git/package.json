@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@gitbeaker/rest": "^43.8.0",
+    "@gitbeaker/rest": "^44.0.0",
     "@octokit/rest": "^22.0.1",
     "@repo-edu/domain": "workspace:*",
     "@repo-edu/host-runtime-contract": "workspace:*",
