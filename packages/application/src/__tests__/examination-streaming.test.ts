@@ -704,7 +704,6 @@ describe("examination.generateQuestions streaming", () => {
     const lookup = await handlers["examination.lookupQuestions"](
       lookupInput(input),
     )
-    assert.equal(lookup.exact, null)
     assert.equal(lookup.availableSets.length, 0)
   })
 

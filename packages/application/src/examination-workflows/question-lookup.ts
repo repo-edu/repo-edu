@@ -67,11 +67,6 @@ export function createLookupQuestionHandlers(
         label: "Checking archived questions.",
       })
 
-      const exact = ports.archive.get(archiveKey)
-      const exactAdmission =
-        exact === undefined
-          ? null
-          : admitRecordForCurrentContext(exact, prepared.privacyContext)
       const availableSets = ports.archive
         .listForExcerpts({
           personId: archiveKey.personId,
@@ -94,18 +89,9 @@ export function createLookupQuestionHandlers(
             }),
           ]
         })
-      if (exactAdmission?.ok) emitPrivacyWarnings(exactAdmission.warnings)
       return {
         requestedKey: archiveKey,
         sourceReferences: prepared.sourceReferences,
-        exact:
-          exact === undefined || exactAdmission === null || !exactAdmission.ok
-            ? null
-            : toResult(exact, {
-                fromArchive: true,
-                sourceReferences: prepared.sourceReferences,
-                requestedQuestionCount: input.questionCount,
-              }),
         availableSets,
       }
     },

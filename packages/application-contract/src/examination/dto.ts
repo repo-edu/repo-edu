@@ -152,7 +152,6 @@ export type ExaminationArchivedQuestionSet = ExaminationGenerateQuestionsResult
 export type ExaminationLookupQuestionsResult = {
   requestedKey: ExaminationArchiveKey
   sourceReferences: ExaminationSourceReference[]
-  exact: ExaminationGenerateQuestionsResult | null
   availableSets: ExaminationArchivedQuestionSet[]
 }
 

@@ -90,22 +90,20 @@ function resolveRegenerateBlocker(params: {
   if (
     params.isLoading ||
     params.blocker !== null ||
+    params.archiveEntry === null ||
     params.displayEntry?.status !== "loaded"
   ) {
     return null
   }
-  const displayedModel =
-    params.displayEntry.archivedModel ?? params.archiveEntry?.model ?? null
-  const displayedEffort =
-    params.displayEntry.archivedEffort ?? params.archiveEntry?.effort ?? null
+  const displayedModel = params.archiveEntry.model
+  const displayedEffort = params.archiveEntry.effort
   if (
     displayedModel === params.liveSelection.modelCode &&
     displayedEffort === params.liveSelection.effort
   ) {
     return null
   }
-  const displayedSpec =
-    displayedModel === null ? null : (getSpecByCode(displayedModel) ?? null)
+  const displayedSpec = getSpecByCode(displayedModel) ?? null
   if (displayedSpec === null || displayedSpec.effort !== displayedEffort) {
     return "The selected model does not match this archived set."
   }

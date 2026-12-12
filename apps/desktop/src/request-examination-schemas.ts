@@ -75,7 +75,6 @@ export const examinationResultSchema = z.strictObject({
 export const examinationLookupSchema = z.strictObject({
   requestedKey: key,
   sourceReferences: references,
-  exact: examinationResultSchema.nullable(),
   availableSets: z.array(examinationResultSchema),
 })
 export const examinationSummariesSchema = z.strictObject({

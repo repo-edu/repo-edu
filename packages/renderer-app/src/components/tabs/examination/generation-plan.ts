@@ -57,18 +57,16 @@ function selectSeedEntry(params: {
   effort: LlmEffort
   regenerate: boolean
 }): ExaminationEntry | null {
-  const entry = params.display.displayEntry
-  if (params.regenerate || entry?.status !== "loaded") return null
-  if (entry.archivedModel === params.modelCode) {
-    return entry.archivedEffort === params.effort ? entry : null
-  }
-  if (entry.archivedModel !== null || entry.archivedEffort !== null) {
+  const { archiveEntry, displayEntry } = params.display
+  if (
+    params.regenerate ||
+    archiveEntry === null ||
+    displayEntry?.status !== "loaded"
+  ) {
     return null
   }
-  const archiveEntry = params.display.archiveEntry
-  if (archiveEntry === null) return null
   return archiveEntry.model === params.modelCode &&
     archiveEntry.effort === params.effort
-    ? entry
+    ? displayEntry
     : null
 }

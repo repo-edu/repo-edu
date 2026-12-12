@@ -2,10 +2,7 @@ import type {
   ExaminationQuestion,
   ExaminationSourceReference,
 } from "@repo-edu/application-contract"
-import {
-  clampQuestionCount,
-  withPreferences,
-} from "./examination-store-helpers.js"
+import { clampQuestionCount } from "./examination-store-helpers.js"
 import type {
   ActivateSourceInput,
   ActivateSourceSummaryInput,
@@ -17,7 +14,6 @@ import type {
 
 export function createInitialState(): ExaminationState {
   return {
-    selectedPersonId: null,
     questionCount: 4,
     showAnswers: true,
     activeSourceSessionKey: null,
@@ -40,7 +36,7 @@ export function createSession(input: ActivateSourceInput): ExaminationSession {
   }
   return {
     sourceSessionKey: input.sourceSessionKey,
-    sourceIdentity: withPreferences(input.sourceIdentity, preferences),
+    subjectId: input.subjectId,
     preferences,
     showAnswers: true,
     display: { kind: "idle" },
@@ -59,7 +55,6 @@ export function createSummary(
     subjectIds: input.subjectIds,
     selectedSubjectId: input.selectedSubjectId,
     generatedQuestionCountBySubjectId: new Map(),
-    archiveRevision: 0,
     pendingRequestId: null,
   }
 }
@@ -72,14 +67,9 @@ export function createLoadingEntry(params: {
   return {
     status: "loading",
     questions: params.seedQuestions,
-    usage: null,
     errorMessage: null,
     generatedAt: null,
-    fromArchive: false,
     sourceReferences: params.sourceReferences,
-    archivedQuestionCount: null,
-    archivedModel: null,
-    archivedEffort: null,
     partialQuestionCount: {
       requested: params.requestedQuestionCount,
       accepted: params.seedQuestions.length,
@@ -93,14 +83,9 @@ export function createErrorEntry(message: string): ExaminationEntry {
   return {
     status: "error",
     questions: [],
-    usage: null,
     errorMessage: message,
     generatedAt: null,
-    fromArchive: false,
     sourceReferences: [],
-    archivedQuestionCount: null,
-    archivedModel: null,
-    archivedEffort: null,
     partialQuestionCount: null,
     generationProgressLabel: null,
     streamedResponseCharacterCount: 0,

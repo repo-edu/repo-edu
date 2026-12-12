@@ -107,12 +107,6 @@ function analysisSourceKeyParts(
   return ["submission", analysisSourceKey.path, analysisSourceKey.courseId]
 }
 
-export function analysisSourceKeyScopeId(
-  analysisSourceKey: AnalysisSourceKey | null,
-): string {
-  return JSON.stringify(analysisSourceKeyParts(analysisSourceKey))
-}
-
 function withAnalysisSourceScope(
   parts: unknown[],
   analysisSourceKey?: AnalysisSourceKey | null,

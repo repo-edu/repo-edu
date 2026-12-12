@@ -6,6 +6,7 @@ import {
   EXAMINATION_QUESTION_COUNT_MAX,
   EXAMINATION_QUESTION_COUNT_MIN,
   type ExaminationArchiveRecord,
+  serializeExaminationArchiveStorageKey,
 } from "@repo-edu/application-contract"
 import type {
   FileSystemPort,
@@ -479,7 +480,17 @@ describe("examination.generateQuestions archive behavior", () => {
     assert.equal(result.key.questionCount, 1)
     assert.equal(result.archivedProvenance.questionCount, 1)
     assert.match(warnings[0] ?? "", /Provider returned 1 of 2 requested/)
-    assert.equal(lookup.exact, null)
+    const requestedKey = serializeExaminationArchiveStorageKey(
+      lookup.requestedKey,
+    )
+    assert.equal(
+      lookup.availableSets.some(
+        (set) =>
+          serializeExaminationArchiveStorageKey(set.key) === requestedKey,
+      ),
+      false,
+    )
+    assert.equal(lookup.availableSets.length, 1)
     assert.equal(lookup.availableSets[0]?.key.questionCount, 1)
   })
 
@@ -597,7 +608,6 @@ describe("examination.generateQuestions archive behavior", () => {
       },
     })
 
-    assert.equal(staleLookup.exact, null)
     assert.equal(staleLookup.availableSets.length, 0)
   })
 
@@ -638,7 +648,6 @@ describe("examination.generateQuestions archive behavior", () => {
       baseLookupInput(),
     )
 
-    assert.equal(lookup.exact, null)
     assert.equal(lookup.availableSets.length, 0)
   })
 

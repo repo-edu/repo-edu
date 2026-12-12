@@ -2,29 +2,19 @@ import type {
   ExaminationQuestion,
   ExaminationSourceReference,
   ExaminationStreamProgress,
-  ExaminationUsage,
 } from "@repo-edu/application-contract"
 import type { LlmProviderKind } from "@repo-edu/domain/connection"
 import type { LlmEffort } from "@repo-edu/integrations-llm-contract"
-import type {
-  SourceIdentity,
-  SubmissionExaminationSource,
-} from "../components/tabs/examination/source.js"
-import type { AnalysisSourceKey } from "../session/analysis-source-key.js"
+import type { SubmissionExaminationSource } from "../components/tabs/examination/source.js"
 
-export type ExaminationEntryStatus = "idle" | "loading" | "loaded" | "error"
+export type ExaminationEntryStatus = "loading" | "loaded" | "error"
 
 export type ExaminationEntry = {
   status: ExaminationEntryStatus
   questions: ExaminationQuestion[]
-  usage: ExaminationUsage | null
   errorMessage: string | null
   generatedAt: string | null
-  fromArchive: boolean
   sourceReferences: ExaminationSourceReference[]
-  archivedQuestionCount: number | null
-  archivedModel: string | null
-  archivedEffort: LlmEffort | null
   partialQuestionCount: {
     requested: number
     accepted: number
@@ -65,7 +55,7 @@ export type ExaminationLivePreferences = {
 
 export type ExaminationSession = {
   sourceSessionKey: string
-  sourceIdentity: SourceIdentity
+  subjectId: string
   preferences: ExaminationLivePreferences
   showAnswers: boolean
   display: ExaminationDisplayedEntryState
@@ -80,7 +70,6 @@ export type ExaminationSourceSummary = {
   subjectIds: string[]
   selectedSubjectId: string | null
   generatedQuestionCountBySubjectId: Map<string, number>
-  archiveRevision: number
   pendingRequestId: string | null
 }
 
@@ -96,7 +85,7 @@ export type ExaminationPreferencePersistenceEffect = {
 export type ActivateSourceInput = {
   sourceSummaryKey: string
   sourceSessionKey: string
-  sourceIdentity: SourceIdentity
+  subjectId: string
   subjectIds: string[]
   selectedSubjectId: string
   defaultPreferences: {
@@ -121,7 +110,6 @@ export type LoadedArchiveResultPayload = {
 }
 
 export type ExaminationState = {
-  selectedPersonId: string | null
   questionCount: number
   showAnswers: boolean
   activeSourceSessionKey: string | null
@@ -166,7 +154,6 @@ export type ExaminationActions = {
     sourceSummaryKey: string,
     subjectId: string,
   ) => void
-  setSelectedPersonId: (personId: string | null) => void
   setQuestionCount: (count: number) => void
   setSessionQuestionCount: (sourceSessionKey: string, count: number) => void
   setSessionConnection: (
@@ -246,18 +233,6 @@ export type ExaminationActions = {
     progress: ExaminationStreamProgress,
   ) => void
   archiveCatalogChanged: () => number
-  invalidateRepositoryAnalysisSource: (
-    repoPath: string | null,
-    analysisSourceKey?: AnalysisSourceKey | null,
-  ) => void
-  invalidateSubmissionSource: (
-    folderPath: string,
-    analysisSourceKey?: AnalysisSourceKey | null,
-  ) => void
-  invalidateAnalysisSource: (
-    analysisSourceKey: AnalysisSourceKey | null,
-  ) => void
   invalidateCourseAnalysisSources: (courseId: string) => void
-  resetRepositoryAnalysis: () => void
   reset: () => void
 }

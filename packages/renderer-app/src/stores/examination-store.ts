@@ -4,12 +4,7 @@ import {
   mergeAvailableArchiveEntries,
   sortAvailableArchiveEntries,
 } from "./examination-archive-entries.js"
-import {
-  examinationKeyMatchesCourseScope,
-  examinationKeyMatchesSourceScope,
-  repositoryAnalysisSummaryMatchesRepoPath,
-  submissionSummaryMatchesFolderPath,
-} from "./examination-key-scope.js"
+import { examinationKeyMatchesCourseScope } from "./examination-key-scope.js"
 import {
   createErrorEntry,
   createInitialState,
@@ -25,7 +20,6 @@ import {
   nextLookupDisplay,
   removeMatchingSourceState,
   resolveSelectedSubjectId,
-  withPreferences,
 } from "./examination-store-helpers.js"
 import type {
   ActivateSourceInput,
@@ -91,6 +85,7 @@ export const useExaminationStore = create<
           : useRequestPreferences
             ? {
                 ...currentSession,
+                subjectId: input.subjectId,
                 preferences: {
                   ...input.defaultPreferences,
                   questionCount: clampQuestionCount(
@@ -98,19 +93,17 @@ export const useExaminationStore = create<
                   ),
                 },
               }
-            : currentSession
-      sourceSessions.set(input.sourceSessionKey, {
-        ...session,
-        sourceIdentity: withPreferences(
-          input.sourceIdentity,
-          session.preferences,
-        ),
-      })
+            : currentSession.subjectId === input.subjectId
+              ? currentSession
+              : {
+                  ...currentSession,
+                  subjectId: input.subjectId,
+                }
+      sourceSessions.set(input.sourceSessionKey, session)
 
       return {
         activeSourceSessionKey: input.sourceSessionKey,
         activeSourceSummaryKey: input.sourceSummaryKey,
-        selectedPersonId: selectedSubjectId,
         questionCount: session.preferences.questionCount,
         showAnswers: session.showAnswers,
         sourceSummaries,
@@ -167,7 +160,6 @@ export const useExaminationStore = create<
         )
         return {
           activeSourceSummaryKey: input.sourceSummaryKey,
-          selectedPersonId: selectedSubjectId,
           sourceSummaries,
         }
       }),
@@ -186,13 +178,8 @@ export const useExaminationStore = create<
           ...current,
           selectedSubjectId: subjectId,
         })
-        return {
-          sourceSummaries,
-          selectedPersonId: subjectId,
-        }
+        return { sourceSummaries }
       }),
-
-    setSelectedPersonId: (selectedPersonId) => set({ selectedPersonId }),
 
     setQuestionCount: (questionCount) =>
       set({ questionCount: clampQuestionCount(questionCount) }),
@@ -438,7 +425,6 @@ export const useExaminationStore = create<
         sourceSummaries.set(payload.sourceSummaryKey, {
           ...summary,
           generatedQuestionCountBySubjectId: new Map(payload.counts),
-          archiveRevision: payload.archiveRevision,
           pendingRequestId: null,
         })
         return { sourceSummaries }
@@ -487,11 +473,7 @@ export const useExaminationStore = create<
     },
 
     applyLoadedArchiveResult: (payload) =>
-      set((state) => {
-        const next = applyGenerationCompletionToCurrentState(state, payload)
-        if (next === state) return state
-        return next
-      }),
+      set((state) => applyGenerationCompletionToCurrentState(state, payload)),
 
     applyGenerationError: (sourceSessionKey, requestId, message) =>
       set((state) => {
@@ -564,7 +546,6 @@ export const useExaminationStore = create<
         for (const [key, summary] of state.sourceSummaries) {
           sourceSummaries.set(key, {
             ...summary,
-            archiveRevision: -1,
             pendingRequestId: null,
           })
         }
@@ -577,49 +558,6 @@ export const useExaminationStore = create<
       return nextRevision
     },
 
-    invalidateRepositoryAnalysisSource: (repoPath, analysisSourceKey) =>
-      set((state) =>
-        removeMatchingSourceState(
-          state,
-          (key, session) =>
-            session.sourceIdentity.kind === "repository-analysis" &&
-            examinationKeyMatchesSourceScope(key, analysisSourceKey) &&
-            (repoPath === null || session.sourceIdentity.repoPath === repoPath),
-          (key) =>
-            repositoryAnalysisSummaryMatchesRepoPath(
-              key,
-              repoPath,
-              analysisSourceKey,
-            ),
-        ),
-      ),
-
-    invalidateSubmissionSource: (folderPath, analysisSourceKey) =>
-      set((state) =>
-        removeMatchingSourceState(
-          state,
-          (key, session) =>
-            session.sourceIdentity.kind === "submission" &&
-            examinationKeyMatchesSourceScope(key, analysisSourceKey) &&
-            session.sourceIdentity.folderPath === folderPath,
-          (key) =>
-            submissionSummaryMatchesFolderPath(
-              key,
-              folderPath,
-              analysisSourceKey,
-            ),
-        ),
-      ),
-
-    invalidateAnalysisSource: (analysisSourceKey) =>
-      set((state) =>
-        removeMatchingSourceState(
-          state,
-          (key) => examinationKeyMatchesSourceScope(key, analysisSourceKey),
-          (key) => examinationKeyMatchesSourceScope(key, analysisSourceKey),
-        ),
-      ),
-
     invalidateCourseAnalysisSources: (courseId) =>
       set((state) =>
         removeMatchingSourceState(
@@ -628,9 +566,6 @@ export const useExaminationStore = create<
           (key) => examinationKeyMatchesCourseScope(key, courseId),
         ),
       ),
-
-    resetRepositoryAnalysis: () =>
-      get().invalidateRepositoryAnalysisSource(null),
 
     reset: () => {
       set(createInitialState())

@@ -2,11 +2,8 @@ import {
   EXAMINATION_QUESTION_COUNT_MAX,
   EXAMINATION_QUESTION_COUNT_MIN,
 } from "@repo-edu/application-contract"
-import type { SourceIdentity } from "../components/tabs/examination/source.js"
 import { mergeSupersedingAvailableArchiveEntries } from "./examination-archive-entries.js"
 import type {
-  ExaminationEntry,
-  ExaminationLivePreferences,
   ExaminationSession,
   ExaminationSourceSummary,
   ExaminationState,
@@ -23,18 +20,6 @@ export function resolveSelectedSubjectId(params: {
   }
   if (params.subjectIds.includes(params.fallback)) return params.fallback
   return params.subjectIds[0] ?? params.fallback
-}
-
-export function withPreferences(
-  identity: SourceIdentity,
-  preferences: ExaminationLivePreferences,
-): SourceIdentity {
-  return {
-    ...identity,
-    questionCount: preferences.questionCount,
-    model: preferences.modelCode ?? identity.model,
-    effort: preferences.effort ?? identity.effort,
-  }
 }
 
 export function nextLookupDisplay(
@@ -98,14 +83,13 @@ export function completeGenerationSession(
 export function updateSummaryForGeneration(
   summary: ExaminationSourceSummary,
   session: ExaminationSession,
-  entry: ExaminationEntry,
 ): ExaminationSourceSummary {
   const counts = new Map(summary.generatedQuestionCountBySubjectId)
   const largestArchivedCount = session.archiveEntries.reduce(
     (max, archiveEntry) => Math.max(max, archiveEntry.questionCount),
-    entry.archivedQuestionCount ?? 0,
+    0,
   )
-  counts.set(session.sourceIdentity.subjectId, largestArchivedCount)
+  counts.set(session.subjectId, largestArchivedCount)
   return {
     ...summary,
     generatedQuestionCountBySubjectId: counts,
@@ -133,11 +117,7 @@ export function applyGenerationCompletionToCurrentState(
   if (summary !== undefined) {
     sourceSummaries.set(
       summary.sourceSummaryKey,
-      updateSummaryForGeneration(
-        summary,
-        completedSession,
-        payload.archiveEntry.entry,
-      ),
+      updateSummaryForGeneration(summary, completedSession),
     )
   }
   return { entriesByKey, sourceSessions, sourceSummaries }

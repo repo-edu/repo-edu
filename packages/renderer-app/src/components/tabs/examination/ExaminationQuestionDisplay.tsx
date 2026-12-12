@@ -72,7 +72,7 @@ export function ExaminationQuestionDisplay({
             />
           ) : null}
         </div>
-      ) : entry === null || entry.status === "idle" ? (
+      ) : entry === null ? (
         <EmptyState message={emptyMessage} />
       ) : display.isLoading && entry !== null ? (
         <StreamingGenerationDetail

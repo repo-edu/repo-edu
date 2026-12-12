@@ -252,7 +252,7 @@ export async function prepareExaminationLookupContext(
     useExaminationStore.getState().activateSourceForRequest({
       sourceSummaryKey: summaryKey,
       sourceSessionKey: sessionKey,
-      sourceIdentity: identity,
+      subjectId: identity.subjectId,
       subjectIds: sourceSubjects(preparedSource).map((item) => item.id),
       selectedSubjectId: subject.id,
       defaultPreferences: {

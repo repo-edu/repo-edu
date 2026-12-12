@@ -21,14 +21,9 @@ export function toExaminationEntry(
   return {
     status: "loaded",
     questions: result.questions,
-    usage: result.usage,
     errorMessage: null,
     generatedAt: new Date(result.archivedProvenance.createdAtMs).toISOString(),
-    fromArchive: result.fromArchive,
     sourceReferences: result.sourceReferences,
-    archivedQuestionCount: result.archivedProvenance.questionCount,
-    archivedModel: result.archivedProvenance.model,
-    archivedEffort: result.archivedProvenance.effort,
     partialQuestionCount:
       result.requestedQuestionCount > result.archivedProvenance.questionCount
         ? {

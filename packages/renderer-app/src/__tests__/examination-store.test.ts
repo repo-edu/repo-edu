@@ -29,14 +29,9 @@ function loadedEntry(
       answer: `A${index + 1}.`,
       anchor: { sourceId: "E1", lineRange: { start: 1, end: 2 } },
     })),
-    usage: null,
     errorMessage: null,
     generatedAt,
-    fromArchive: false,
     sourceReferences: [],
-    archivedQuestionCount: questionCount,
-    archivedModel: identity.model,
-    archivedEffort: identity.effort,
     partialQuestionCount: null,
     generationProgressLabel: null,
     streamedResponseCharacterCount: 0,
@@ -485,7 +480,7 @@ function activateSession() {
   store.activateSource({
     sourceSummaryKey: "summary-1",
     sourceSessionKey,
-    sourceIdentity: identity,
+    subjectId: identity.subjectId,
     subjectIds: ["p_1"],
     selectedSubjectId: "p_1",
     defaultPreferences: {

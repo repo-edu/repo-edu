@@ -129,7 +129,6 @@ it("starts no lookup for input or connection edits while Settings is open", {
           providerPayloadFingerprint: "b".repeat(64),
           generationContextFingerprint: "c".repeat(64),
         },
-        exact: null,
         availableSets: [],
         sourceReferences: [],
       } satisfies ExaminationLookupQuestionsResult

@@ -278,23 +278,24 @@ export function useExaminationEngine({
     if (
       sourceSummaryKey === null ||
       sourceSessionKey === null ||
-      sourceIdentity === null ||
       selectedSubject === null ||
-      defaultSubjectId === null
+      defaultSubjectId === null ||
+      selectedModelCode === null ||
+      selectedModelSpec === null
     ) {
       return
     }
     useExaminationStore.getState().activateSource({
       sourceSummaryKey,
       sourceSessionKey,
-      sourceIdentity,
+      subjectId: selectedSubject.id,
       subjectIds: sourceSubjectIds,
       selectedSubjectId: selectedSubject.id,
       defaultPreferences: {
         questionCount,
         activeConnectionId: activeConnection?.id ?? null,
         modelCode: selectedModelCode,
-        effort: selectedModelSpec?.effort ?? null,
+        effort: selectedModelSpec.effort,
       },
     })
   }, [
@@ -304,7 +305,6 @@ export function useExaminationEngine({
     selectedModelCode,
     selectedModelSpec,
     selectedSubject,
-    sourceIdentity,
     sourceSessionKey,
     sourceSubjectIds,
     sourceSummaryKey,

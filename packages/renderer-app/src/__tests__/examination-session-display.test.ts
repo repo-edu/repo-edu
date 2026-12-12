@@ -51,14 +51,9 @@ function archiveEntry(params: {
           anchor: { sourceId: null, lineRange: null },
         },
       ],
-      usage: null,
       errorMessage: null,
       generatedAt: "2026-05-27T00:00:00.000Z",
-      fromArchive: true,
       sourceReferences: [],
-      archivedQuestionCount: questionCount,
-      archivedModel: model,
-      archivedEffort: "medium",
       partialQuestionCount: null,
       generationProgressLabel: null,
       streamedResponseCharacterCount: 0,
@@ -142,7 +137,7 @@ describe("examination session display state", () => {
     store.activateSource({
       sourceSummaryKey,
       sourceSessionKey: changedKey,
-      sourceIdentity: changedIdentity,
+      subjectId: changedIdentity.subjectId,
       subjectIds: ["p_1", "p_2"],
       selectedSubjectId: "p_2",
       defaultPreferences: {
@@ -324,7 +319,7 @@ function activateSession() {
   store.activateSource({
     sourceSummaryKey,
     sourceSessionKey,
-    sourceIdentity: courseIdentity,
+    subjectId: courseIdentity.subjectId,
     subjectIds: ["p_1"],
     selectedSubjectId: "p_1",
     defaultPreferences: {

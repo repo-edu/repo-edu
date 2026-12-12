@@ -133,7 +133,6 @@ it("changes question counts freely and looks up only on Load questions", {
           providerPayloadFingerprint: "b".repeat(64),
           generationContextFingerprint: "c".repeat(64),
         },
-        exact: null,
         availableSets: [],
         sourceReferences: [],
       } satisfies ExaminationLookupQuestionsResult

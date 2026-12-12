@@ -13,11 +13,10 @@ import { Window } from "happy-dom"
 import React from "react"
 import { jsx } from "react/jsx-runtime"
 import { renderToStaticMarkup } from "react-dom/server"
-import { toAvailableArchiveEntry } from "../components/tabs/examination/archive-entries.js"
 import { ExaminationControlsCard } from "../components/tabs/examination/ExaminationControlsCard.js"
+import { applyLookupPublication } from "../components/tabs/examination/examination-lookup-body.js"
 import { SubjectList } from "../components/tabs/examination/SubjectList.js"
 import {
-  buildArchiveKeyIdentityKey,
   buildSourceSessionKey,
   buildSourceSummaryKey,
   buildSubmissionSourceIdentity,
@@ -165,7 +164,7 @@ async function harness(
   useExaminationStore.getState().activateSource({
     sourceSessionKey,
     sourceSummaryKey,
-    sourceIdentity: identity,
+    subjectId: identity.subjectId,
     subjectIds: [source.subject.id],
     selectedSubjectId: source.subject.id,
     defaultPreferences: {
@@ -362,16 +361,14 @@ describe("examination engine", () => {
               examinationModelsByProvider: {},
             },
           })
-          assert.ok(result.exact)
-          const entry = toAvailableArchiveEntry(result.exact)
           scope.publish(() =>
-            useExaminationStore.getState().applyLookupResult({
+            applyLookupPublication(
+              result,
               sourceSessionKey,
-              ...started,
-              archiveKeyIdentityKey: buildArchiveKeyIdentityKey(identity, null),
-              entryKey: entry.key,
-              archiveEntries: [entry],
-            }),
+              identity,
+              null,
+              started,
+            ),
           )
         },
       )
@@ -380,7 +377,6 @@ describe("examination engine", () => {
       assert.equal(inputs.length, 0)
       lookup.resolve({
         requestedKey: archived.key,
-        exact: archived,
         availableSets: [archived],
         sourceReferences: archived.sourceReferences,
       })
@@ -455,7 +451,6 @@ describe("examination engine", () => {
       if (id === "examination.lookupQuestions")
         return {
           requestedKey: questionSet(4).key,
-          exact: null,
           availableSets: [],
           sourceReferences: [],
         } satisfies ExaminationLookupQuestionsResult
@@ -484,7 +479,6 @@ describe("examination engine", () => {
       if (id === "examination.lookupQuestions") {
         return {
           requestedKey: archived.key,
-          exact: archived,
           availableSets: [archived],
           sourceReferences: archived.sourceReferences,
         } satisfies ExaminationLookupQuestionsResult
@@ -536,7 +530,6 @@ describe("examination engine", () => {
           .questionCount
         return {
           requestedKey: { ...saved.key, questionCount: requestedCount },
-          exact: requestedCount === 4 ? saved : null,
           availableSets: [saved],
           sourceReferences: saved.sourceReferences,
         } satisfies ExaminationLookupQuestionsResult
@@ -589,7 +582,6 @@ describe("examination engine", () => {
               ...claudeSaved.key,
               questionCount: requestedCount,
             },
-            exact: requestedCount === 4 ? claudeSaved : null,
             availableSets: [codexSaved, claudeSaved],
             sourceReferences: claudeSaved.sourceReferences,
           } satisfies ExaminationLookupQuestionsResult
@@ -649,7 +641,6 @@ describe("examination engine", () => {
           .questionCount
         return {
           requestedKey: { ...olderFour.key, questionCount: requestedCount },
-          exact: requestedCount === 4 ? olderFour : null,
           availableSets: [newerEight, olderFour],
           sourceReferences: olderFour.sourceReferences,
         } satisfies ExaminationLookupQuestionsResult
@@ -703,7 +694,6 @@ describe("examination engine", () => {
         if (id === "examination.lookupQuestions") {
           return {
             requestedKey: codexSet.key,
-            exact: codexSet,
             availableSets: [codexSet, claudeSet],
             sourceReferences: codexSet.sourceReferences,
           } satisfies ExaminationLookupQuestionsResult
@@ -821,7 +811,6 @@ describe("examination engine", () => {
           if (id === "examination.lookupQuestions") {
             return {
               requestedKey: liveSet.key,
-              exact: liveSet,
               availableSets: [liveSet, uncataloguedSet, mismatchedEffortSet],
               sourceReferences: liveSet.sourceReferences,
             } satisfies ExaminationLookupQuestionsResult

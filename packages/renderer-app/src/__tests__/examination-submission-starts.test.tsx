@@ -204,7 +204,6 @@ it("Load and Generate own submission preparation, cached returns and cancellatio
         const result = resultFor(lookup.questionCount, lookup.contentScopeId)
         return {
           requestedKey: result.key,
-          exact: result,
           availableSets: [result],
           sourceReferences: [],
         } as never

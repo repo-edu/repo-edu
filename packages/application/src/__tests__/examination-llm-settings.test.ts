@@ -5,7 +5,10 @@ import type {
   ExaminationLlmSettings,
   ExaminationLookupQuestionsInput,
 } from "@repo-edu/application-contract"
-import { CommandOutcomeError } from "@repo-edu/application-contract"
+import {
+  CommandOutcomeError,
+  serializeExaminationArchiveStorageKey,
+} from "@repo-edu/application-contract"
 import type {
   FileSystemPort,
   LlmPort,
@@ -370,7 +373,16 @@ describe("examination workflow — LLM settings resolution", () => {
       }),
     )
 
-    assert.equal(lookup.exact, null)
+    const requestedKey = serializeExaminationArchiveStorageKey(
+      lookup.requestedKey,
+    )
+    assert.equal(
+      lookup.availableSets.some(
+        (set) =>
+          serializeExaminationArchiveStorageKey(set.key) === requestedKey,
+      ),
+      false,
+    )
     assert.equal(lookup.availableSets.length, 1)
     assert.equal(lookup.availableSets[0]?.archivedProvenance.model, "22")
   })
