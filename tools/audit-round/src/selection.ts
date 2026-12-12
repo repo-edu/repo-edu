@@ -165,3 +165,23 @@ export function selectionTag(
   const strength = modelStrength(assistant, model, config)
   return `${assistantLetters[assistant]}${strength === null ? "u" : strengthLetters[strength]}${effortLetters[effort]}`
 }
+
+/**
+ * The capability tag a reported selection reads as, or null when the
+ * assistant reported no supported effort.
+ */
+export function reportedSelectionTag(
+  assistant: Assistant,
+  selection: { readonly model: string; readonly effort: string | null },
+  config: Pick<RoundSettings, "strengthModels">,
+): string | null {
+  return selection.effort !== null &&
+    efforts.includes(selection.effort as Effort)
+    ? selectionTag(
+        assistant,
+        selection.model,
+        selection.effort as Effort,
+        config,
+      )
+    : null
+}

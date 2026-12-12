@@ -58,7 +58,11 @@ import {
 } from "./ruling-wait.js"
 import type { RunClock, RunMark } from "./run-clock.js"
 import { openRunFiles, type RunFiles, type RunPaths } from "./run-files.js"
-import type { Assistant } from "./selection.js"
+import {
+  type Assistant,
+  reportedSelectionTag,
+  selectionTag,
+} from "./selection.js"
 import type { Auditor, RoundSettings } from "./settings.js"
 import type { Terminal, TerminalLineKind } from "./terminal.js"
 import {
@@ -69,6 +73,7 @@ import {
 import {
   DEFAULT_LANE_ID,
   type SlotClock,
+  type ViewerModelSelection,
   type ViewerReportKind,
 } from "./viewer-protocol.js"
 
@@ -613,10 +618,7 @@ export class RoundOutput<R extends Run = Run> {
       | {
           readonly type: "model"
           readonly assistant: Assistant
-          readonly selection: {
-            readonly model: string
-            readonly effort: string | null
-          }
+          readonly selection: ViewerModelSelection
         }
       | { readonly type: "context"; readonly context: Context }
       | {
@@ -764,7 +766,15 @@ export class RoundOutput<R extends Run = Run> {
         slotKey: key,
         phase: input.phase,
         assistant: input.assistant,
-        selection: initialSelection,
+        selection: {
+          ...initialSelection,
+          tag: selectionTag(
+            input.assistant,
+            initialSelection.model,
+            initialSelection.effort,
+            this.run.settings,
+          ),
+        },
         mode,
         reportPath: slotReportPath(input),
         clock: this.slotClock(started),
@@ -840,7 +850,14 @@ export class RoundOutput<R extends Run = Run> {
         this.emitSlot(slot, {
           type: "model",
           assistant: active.input.assistant,
-          selection: feedback.selection,
+          selection: {
+            ...feedback.selection,
+            tag: reportedSelectionTag(
+              active.input.assistant,
+              feedback.selection,
+              this.run.settings,
+            ),
+          },
         })
         const notice = modelChangeNotice(
           this.run.previousModels,

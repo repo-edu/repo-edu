@@ -141,7 +141,7 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
       slotKey: "implement 1",
       phase: "implement",
       assistant: "claude",
-      selection: { model: "claude-opus-4-6", effort: "high" },
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
       mode: "fresh",
       reportPath: null,
       clock: clock(0, 0, 0, "build 1"),
@@ -209,7 +209,7 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
       slotKey: "vet abx",
       phase: "vet",
       assistant: "claude",
-      selection: { model: "claude-opus-4-6", effort: "high" },
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abx" },
       mode: "fresh",
       reportPath: "/tmp/vet-abx.md",
       clock: clock(0, 1_000, 1_000, "chain 1"),
@@ -223,7 +223,7 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
       slotKey: "vet gbx",
       phase: "vet",
       assistant: "gemini",
-      selection: { model: "gemini-4-neon", effort: "xhigh" },
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
       mode: "fresh",
       reportPath: "/tmp/vet-gbx.md",
       clock: clock(0, 1_000, 1_000, "chain 1"),
@@ -264,7 +264,7 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
       slotKey: "implement 2",
       phase: "implement",
       assistant: "codex",
-      selection: { model: "gpt-5.4", effort: "high" },
+      selection: { model: "gpt-5.4", effort: "high", tag: "obh" },
       mode: "fresh",
       reportPath: null,
       clock: clock(0, 0, 0, "build 2"),
@@ -334,9 +334,15 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
   assert.ok(visible1)
   assert.equal(visible1.roundId, "chain-1-round-2")
   assert.equal(visible1.group.groupKey, "vet")
-  assert.equal(phaseGroupLabel(visible1.group, state.slotsById), "vet (2)")
+  assert.equal(
+    phaseGroupLabel(visible1.group, state.slotsById),
+    "vet (abx gbx)",
+  )
   assert.equal(visible1.group.slotIds.length, 2)
-  assert.equal(computeActivePhaseLabel(state, chain1.container), "vet (2)")
+  assert.equal(
+    computeActivePhaseLabel(state, chain1.container),
+    "vet (abx gbx)",
+  )
 
   assert.equal(isRulingPausedForLane(state, "chain-1"), false)
   assert.equal(isRulingPausedForLane(state, "chain-2"), true)
@@ -392,7 +398,7 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
       slotKey: "implement 2",
       phase: "implement",
       assistant: "codex",
-      selection: { model: "gpt-5.4", effort: "high" },
+      selection: { model: "gpt-5.4", effort: "high", tag: "obh" },
       mode: "resumed",
       reportPath: null,
       clock: clock(3_000, 3_000, 3_000, "build 2"),
@@ -419,7 +425,7 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
       slotKey: "try-report",
       phase: "try-report",
       assistant: "claude",
-      selection: { model: "claude-opus-4-6", effort: "high" },
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
       mode: "fresh",
       reportPath: null,
       clock: clock(0, 0, 0, "report"),
@@ -547,7 +553,7 @@ test("reducer maps multi-auditor report paths, delays converging pane until merg
       slotKey: "audit 1",
       phase: "audit",
       assistant: "claude",
-      selection: { model: "claude-opus-4-6", effort: "high" },
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
       mode: "fresh",
       reportPath: "/evidence/audit-1.md",
       clock: clock(0),
@@ -564,7 +570,7 @@ test("reducer maps multi-auditor report paths, delays converging pane until merg
       slotKey: "rebut 1",
       phase: "rebut",
       assistant: "claude",
-      selection: { model: "claude-opus-4-6", effort: "high" },
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
       mode: "fresh",
       reportPath: "/evidence/rebut-1.md",
       clock: clock(0, 10, 10),
@@ -581,7 +587,7 @@ test("reducer maps multi-auditor report paths, delays converging pane until merg
       slotKey: "merge",
       phase: "merge",
       assistant: "codex",
-      selection: { model: "gpt-5.4", effort: "high" },
+      selection: { model: "gpt-5.4", effort: "high", tag: "obh" },
       mode: "fresh",
       reportPath: "/evidence/merge.md",
       clock: clock(0, 20, 20),
@@ -695,7 +701,7 @@ test("reducer updates slot fields, items and container clock across all slot eve
       slotKey: "audit",
       phase: "audit",
       assistant: "claude",
-      selection: { model: "claude-opus-4-6", effort: "high" },
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
       mode: "fresh",
       reportPath: null,
       clock: clock(0),
@@ -718,7 +724,7 @@ test("reducer updates slot fields, items and container clock across all slot eve
       roundId: "round-1",
       slotKey: "audit",
       assistant: "claude",
-      selection: { model: "claude-opus-5", effort: "xhigh" },
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
       clock: clock(200),
     },
     {
@@ -791,7 +797,11 @@ test("reducer updates slot fields, items and container clock across all slot eve
   const slot = state.slotsById[makeSlotId("round-1", "audit")]
   assert.equal(state.roundsById["round-1"].label, "round-1")
   assert.equal(slot.sessionId, "sess-1")
-  assert.deepEqual(slot.selection, { model: "claude-opus-5", effort: "xhigh" })
+  assert.deepEqual(slot.selection, {
+    model: "claude-opus-5",
+    effort: "xhigh",
+    tag: "abx",
+  })
   assert.deepEqual(slot.context, { tokens: 30_000, window: 200_000 })
   assert.deepEqual(slot.peakContext, { tokens: 50_000, window: 200_000 })
   assert.equal(slot.compactionCount, 1)
@@ -845,7 +855,7 @@ test("pre-fix ruling with null slotKey pauses the lane clock without marking fin
       slotKey: "audit",
       phase: "audit",
       assistant: "gemini",
-      selection: { model: "gemini-4-neon", effort: "xhigh" },
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
       mode: "fresh",
       reportPath: "/evidence/audit.md",
       clock: clock(0),
@@ -872,7 +882,7 @@ test("pre-fix ruling with null slotKey pauses the lane clock without marking fin
       slotKey: "rebut",
       phase: "rebut",
       assistant: "gemini",
-      selection: { model: "gemini-4-neon", effort: "xhigh" },
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
       mode: "fresh",
       reportPath: "/evidence/rebut.md",
       clock: clock(0, 2_100, 2_100),
@@ -965,7 +975,7 @@ test("focus-slot follows later phases when targeting the latest phase and pins w
     slotKey: "audit",
     phase: "audit",
     assistant: "gemini",
-    selection: { model: "gemini-4-neon", effort: "xhigh" },
+    selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
     mode: "fresh",
     reportPath: "/evidence/audit.md",
     clock: clock(0),
@@ -992,7 +1002,7 @@ test("focus-slot follows later phases when targeting the latest phase and pins w
     slotKey: "rebut",
     phase: "rebut",
     assistant: "gemini",
-    selection: { model: "gemini-4-neon", effort: "xhigh" },
+    selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
     mode: "fresh",
     reportPath: "/evidence/rebut.md",
     clock: clock(0, 500, 500),
@@ -1032,7 +1042,7 @@ test("focus-slot follows later phases when targeting the latest phase and pins w
     slotKey: "fix",
     phase: "fix",
     assistant: "gemini",
-    selection: { model: "gemini-4-neon", effort: "xhigh" },
+    selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
     mode: "fresh",
     reportPath: null,
     clock: clock(0, 1_100, 1_100),
@@ -1078,7 +1088,7 @@ test("focus-slot follows later phases when targeting the latest phase and pins w
     slotKey: "watch",
     phase: "watch",
     assistant: "claude",
-    selection: { model: "claude-opus-5-5", effort: "xhigh" },
+    selection: { model: "claude-opus-5-5", effort: "xhigh", tag: "abx" },
     mode: "fresh",
     reportPath: null,
     clock: clock(0, 1_500, 1_500),
@@ -1090,4 +1100,265 @@ test("focus-slot follows later phases when targeting the latest phase and pins w
   assert.equal(stillPinnedAudit?.group.groupKey, "audit")
   assert.equal(stillPinnedAudit?.isPinned, true)
   assert.equal(stillPinnedAudit?.hasNewer, true)
+})
+
+test("phaseGroupLabel formats capability tags on audit and vet phases and preserves tags on partial model updates", () => {
+  const t0 = 1_700_000_500_000
+  let state = createInitialRunState("phase-label-run")
+  let eventIndex = 0
+  const feed = (event: ViewerEvent) => {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: eventIndex++,
+    })
+  }
+
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0,
+    type: "run-started",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Audit round of demo",
+  })
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 100,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "audit",
+    phase: "audit",
+    assistant: "claude",
+    selection: { model: "opus", effort: "high", tag: "abh" },
+    mode: "fresh",
+    reportPath: "/evidence/audit.md",
+    clock: clock(0),
+  })
+  assert.equal(
+    computeActivePhaseLabel(state, state.lanesById.default.container),
+    "audit (abh)",
+  )
+
+  // A runtime model event updates the tag, and a later model event with tag: null keeps it.
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 150,
+    type: "model",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "audit",
+    assistant: "claude",
+    selection: { model: "claude-opus-5-5", effort: "xhigh", tag: "abx" },
+    clock: clock(50),
+  })
+  assert.equal(
+    computeActivePhaseLabel(state, state.lanesById.default.container),
+    "audit (abx)",
+  )
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 180,
+    type: "model",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "audit",
+    assistant: "claude",
+    selection: { model: "claude-opus-5-5", effort: null, tag: null },
+    clock: clock(80),
+  })
+  assert.equal(
+    computeActivePhaseLabel(state, state.lanesById.default.container),
+    "audit (abx)",
+  )
+
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 200,
+    type: "slot-finished",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "audit",
+    status: "finished",
+    reason: null,
+    outcome: null,
+    tokens: [],
+    clock: clock(100),
+  })
+
+  // Single vet slot formats as `vet (<tag>)`, then two vet slots format as `vet (<tag1> <tag2>)`.
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 300,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "vet gbx",
+    phase: "vet",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+    mode: "fresh",
+    reportPath: "/evidence/vet-gbx.md",
+    clock: clock(0),
+  })
+  assert.equal(
+    computeActivePhaseLabel(state, state.lanesById.default.container),
+    "vet (gbx)",
+  )
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 310,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "vet otx",
+    phase: "vet",
+    assistant: "codex",
+    selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+    mode: "fresh",
+    reportPath: "/evidence/vet-otx.md",
+    clock: clock(0),
+  })
+  assert.equal(
+    computeActivePhaseLabel(state, state.lanesById.default.container),
+    "vet (gbx otx)",
+  )
+
+  // Other phases keep their plain labels, and multi-auditor audit keeps its index.
+  for (const entry of [
+    {
+      roundId: "round-1",
+      slotKey: "rebut",
+      phase: "rebut" as const,
+      laneId: "default" as string | null,
+      tag: "abx",
+    },
+    {
+      roundId: "round-1",
+      slotKey: "fix",
+      phase: "fix" as const,
+      laneId: "default" as string | null,
+      tag: "gbx",
+    },
+    {
+      roundId: "round-1",
+      slotKey: "watch",
+      phase: "watch" as const,
+      laneId: "default" as string | null,
+      tag: "abx",
+    },
+    {
+      roundId: "round-1",
+      slotKey: "implement 1",
+      phase: "implement" as const,
+      laneId: "default" as string | null,
+      tag: "gbx",
+    },
+    {
+      roundId: "round-2",
+      slotKey: "audit 1",
+      phase: "audit" as const,
+      laneId: "auditor-1" as string | null,
+      tag: "abx",
+    },
+    {
+      roundId: "round-2",
+      slotKey: "merge",
+      phase: "merge" as const,
+      laneId: null,
+      tag: "abx",
+    },
+  ]) {
+    feed({
+      runId: "phase-label-run",
+      timestamp: t0 + 400,
+      type: "slot-started",
+      laneId: entry.laneId,
+      roundId: entry.roundId,
+      slotKey: entry.slotKey,
+      phase: entry.phase,
+      assistant: "claude",
+      selection: { model: "claude-opus-5-5", effort: "xhigh", tag: entry.tag },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+  }
+
+  const defaultGroups =
+    state.lanesById.default.container.phaseGroupsByRound["round-1"]
+  assert.deepEqual(
+    defaultGroups.map((group) => phaseGroupLabel(group, state.slotsById)),
+    ["audit (abx)", "vet (gbx otx)", "rebut", "fix", "watch", "implement 1"],
+  )
+  assert.deepEqual(
+    state.lanesById["auditor-1"].container.phaseGroupsByRound["round-2"].map(
+      (group) => phaseGroupLabel(group, state.slotsById),
+    ),
+    ["audit 1 (abx)"],
+  )
+  assert.deepEqual(
+    state.converging.phaseGroupsByRound["round-2"].map((group) =>
+      phaseGroupLabel(group, state.slotsById),
+    ),
+    ["merge"],
+  )
+
+  // Missing tags fall back to plain audit slotKey and `vet (<count>)` / single `slotKey`.
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 500,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-3",
+    slotKey: "audit",
+    phase: "audit",
+    assistant: null,
+    selection: null,
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 510,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-3",
+    slotKey: "vet gbx",
+    phase: "vet",
+    assistant: null,
+    selection: null,
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  assert.deepEqual(
+    state.lanesById.default.container.phaseGroupsByRound["round-3"].map(
+      (group) => phaseGroupLabel(group, state.slotsById),
+    ),
+    ["audit", "vet gbx"],
+  )
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 520,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-3",
+    slotKey: "vet otx",
+    phase: "vet",
+    assistant: "codex",
+    selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  assert.deepEqual(
+    state.lanesById.default.container.phaseGroupsByRound["round-3"].map(
+      (group) => phaseGroupLabel(group, state.slotsById),
+    ),
+    ["audit", "vet (2)"],
+  )
 })

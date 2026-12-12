@@ -289,7 +289,19 @@ export function phaseGroupLabel(
   group: PhaseGroup,
   slotsById: Readonly<Record<string, SlotState>>,
 ): string {
+  if (group.phase === "audit") {
+    const first = slotsById[group.slotIds[0]]
+    const base = first?.slotKey ?? group.groupKey
+    const tag = first?.selection?.tag ?? null
+    return tag === null ? base : `${base} (${tag})`
+  }
   if (group.phase === "vet") {
+    const tags = group.slotIds
+      .map((id) => slotsById[id]?.selection?.tag ?? null)
+      .filter((tag): tag is string => tag !== null)
+    if (tags.length === group.slotIds.length && tags.length > 0) {
+      return `vet (${tags.join(" ")})`
+    }
     if (group.slotIds.length > 1) return `vet (${group.slotIds.length})`
     const only = slotsById[group.slotIds[0]]
     return only?.slotKey ?? "vet"
@@ -847,9 +859,12 @@ function applyViewerEvent(
 
     case "model":
       return applySlotEvent(state, event, {
-        patch: () => ({
+        patch: (slot) => ({
           assistant: event.assistant,
-          selection: event.selection,
+          selection: {
+            ...event.selection,
+            tag: event.selection.tag ?? slot.selection?.tag ?? null,
+          },
         }),
       })
 

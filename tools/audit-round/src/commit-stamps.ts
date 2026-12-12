@@ -1,12 +1,6 @@
-import type { ModelSelection } from "./feedback.js"
 import { type RanPhase, type RunEntry, slotKey } from "./output-format.js"
 import { recorded } from "./phase.js"
-import {
-  type Assistant,
-  type Effort,
-  efforts,
-  selectionTag,
-} from "./selection.js"
+import { reportedSelectionTag } from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 
 const recordedOrder = {
@@ -80,21 +74,6 @@ export function reviewTimeLine(ran: Iterable<RanPhase>): string | null {
 }
 
 /**
- * The tag a reported selection reads as. An assistant may report an effort outside
- * the four the tag can spell, which is the one case with nothing to write;
- * the commit body carries the exact model either way.
- */
-function reportedTag(
-  assistant: Assistant,
-  { model, effort }: ModelSelection,
-  settings: RoundSettings,
-): string | null {
-  return effort !== null && efforts.includes(effort as Effort)
-    ? selectionTag(assistant, model, effort as Effort, settings)
-    : null
-}
-
-/**
  * What a round stamps into a commit its fix lands: the body's phase lines with
  * their time line, the credited subject mark (the audit's tag on an ordinary
  * round, the sole non-empty report's audit tag or the merger's tag after a
@@ -125,7 +104,7 @@ export function commitStamps(
       commitPhaseLines(ran.values()),
       ...(time === null ? [] : [time]),
     ].join("\n"),
-    auditor: reportedTag(credited.assistant, run.selection, settings),
+    auditor: reportedSelectionTag(credited.assistant, run.selection, settings),
     series,
   }
 }

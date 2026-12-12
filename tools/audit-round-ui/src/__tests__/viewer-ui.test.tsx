@@ -297,7 +297,7 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
       slotKey: "implement 1",
       phase: "implement",
       assistant: "claude",
-      selection: { model: "claude-opus-4-6", effort: "high" },
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
       mode: "fresh",
       reportPath: null,
       clock: clock(0, "build 1"),
@@ -351,7 +351,7 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
       slotKey: "vet abx",
       phase: "vet",
       assistant: "claude",
-      selection: { model: "claude-opus-4-6", effort: "high" },
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abx" },
       mode: "fresh",
       reportPath: "/tmp/vet-abx.md",
       clock: clock(0, "chain 1"),
@@ -365,7 +365,7 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
       slotKey: "vet gbx",
       phase: "vet",
       assistant: "gemini",
-      selection: { model: "gemini-4-neon", effort: "xhigh" },
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
       mode: "fresh",
       reportPath: "/tmp/vet-gbx.md",
       clock: clock(0, "chain 1"),
@@ -429,7 +429,7 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
       slotKey: "implement 2",
       phase: "implement",
       assistant: "codex",
-      selection: { model: "gpt-5.4", effort: "high" },
+      selection: { model: "gpt-5.4", effort: "high", tag: "obh" },
       mode: "fresh",
       reportPath: null,
       clock: clock(0, "build 2"),
@@ -495,6 +495,12 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   )
 
   // Round/phase history strip labels chain round 1 as R1 after build 1 and lets user inspect build 1 and snap back via Follow latest.
+  assert.equal(
+    lane1
+      .querySelector('button[data-phase-pill="chain-1-round-2::vet"]')
+      ?.textContent?.trim(),
+    "vet (abx gbx)",
+  )
   const lane1RoundButtons = [...lane1.querySelectorAll("nav button")].map(
     (btn) => btn.textContent?.trim(),
   )
@@ -552,7 +558,7 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
         slotKey: "try-report",
         phase: "try-report",
         assistant: "claude",
-        selection: { model: "claude-opus-4-6", effort: "high" },
+        selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
         mode: "fresh",
         reportPath: null,
         clock: clock(0, "report"),
@@ -654,7 +660,7 @@ test("highlights waiting rulings, links matched report paths, leaves earlier-run
       slotKey: "audit 1",
       phase: "audit",
       assistant: "claude",
-      selection: { model: "claude-opus-4-6", effort: "high" },
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
       mode: "fresh",
       reportPath: "/evidence/audit-1.md",
       clock: clock(0),
@@ -678,7 +684,7 @@ test("highlights waiting rulings, links matched report paths, leaves earlier-run
       slotKey: "rebut 1",
       phase: "rebut",
       assistant: "claude",
-      selection: { model: "claude-opus-4-6", effort: "high" },
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
       mode: "fresh",
       reportPath: "/evidence/rebut-1.md",
       clock: clock(0),
@@ -747,6 +753,19 @@ test("highlights waiting rulings, links matched report paths, leaves earlier-run
   )
   assert.ok(reportLink, "matched report path must render as a button link")
   assert.ok(plainReport, "unmatched report path must render as plain text")
+
+  assert.equal(
+    container
+      .querySelector('button[data-phase-pill="round-1::audit 1"]')
+      ?.textContent?.trim(),
+    "audit 1 (abh)",
+  )
+  assert.equal(
+    container
+      .querySelector('button[data-phase-pill="round-1::rebut 1"]')
+      ?.textContent?.trim(),
+    "rebut 1",
+  )
 
   // Clicking the report link switches auditor-1 from rebut 1 straight to audit 1 and focuses it.
   assert.match(container.textContent ?? "", /Rebuttal 1 body\./)
@@ -859,7 +878,7 @@ test("replays a disconnected run from SSE events and closes EventSource cleanly 
         slotKey: "audit",
         phase: "audit",
         assistant: "codex",
-        selection: { model: "gpt-5.4", effort: "xhigh" },
+        selection: { model: "gpt-5.4", effort: "xhigh", tag: "obx" },
         mode: "fresh",
         reportPath: "/evidence/audit.md",
         clock: clock(0),
@@ -1288,7 +1307,7 @@ test("keeps finished slots finished and focusable during a pre-fix ruling with n
       slotKey: "audit",
       phase: "audit",
       assistant: "gemini",
-      selection: { model: "gemini-4-neon", effort: "xhigh" },
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
       mode: "fresh",
       reportPath: "/evidence/audit.md",
       clock: clock(0),
@@ -1325,7 +1344,7 @@ test("keeps finished slots finished and focusable during a pre-fix ruling with n
       slotKey: "rebut",
       phase: "rebut",
       assistant: "gemini",
-      selection: { model: "gemini-4-neon", effort: "xhigh" },
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
       mode: "fresh",
       reportPath: "/evidence/rebut.md",
       clock: clock(0),
@@ -1389,6 +1408,19 @@ test("keeps finished slots finished and focusable during a pre-fix ruling with n
   assert.equal(
     lane.querySelector("[data-status]")?.getAttribute("data-status"),
     "awaiting-ruling",
+  )
+
+  assert.equal(
+    lane
+      .querySelector('button[data-phase-pill="round-1::audit"]')
+      ?.textContent?.trim(),
+    "audit (gbx)",
+  )
+  assert.equal(
+    lane
+      .querySelector('button[data-phase-pill="round-1::rebut"]')
+      ?.textContent?.trim(),
+    "rebut",
   )
 
   const auditPillDot = lane.querySelector(
@@ -1486,7 +1518,7 @@ test("resets single-slot scroll position across equal-count phase switches and s
       slotKey: "audit",
       phase: "audit",
       assistant: "gemini",
-      selection: { model: "gemini-4-neon", effort: "xhigh" },
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
       mode: "fresh",
       reportPath: "/evidence/audit.md",
       clock: clock(0),
@@ -1523,7 +1555,7 @@ test("resets single-slot scroll position across equal-count phase switches and s
       slotKey: "rebut",
       phase: "rebut",
       assistant: "gemini",
-      selection: { model: "gemini-4-neon", effort: "xhigh" },
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
       mode: "fresh",
       reportPath: "/evidence/rebut.md",
       clock: clock(0),
@@ -1638,7 +1670,7 @@ test("resets single-slot scroll position across equal-count phase switches and s
         slotKey: "fix",
         phase: "fix",
         assistant: "gemini",
-        selection: { model: "gemini-4-neon", effort: "xhigh" },
+        selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
         mode: "fresh",
         reportPath: null,
         clock: clock(0),
@@ -1702,7 +1734,7 @@ test("resets single-slot scroll position across equal-count phase switches and s
         slotKey: "rule",
         phase: "rule",
         assistant: "claude",
-        selection: { model: "claude-opus-5-5", effort: "xhigh" },
+        selection: { model: "claude-opus-5-5", effort: "xhigh", tag: "abx" },
         mode: "fresh",
         reportPath: null,
         clock: clock(0),
@@ -1840,7 +1872,7 @@ test("labels round history pills from runner labels across build+chain, continue
       slotKey: "implement 1",
       phase: "implement",
       assistant: "claude",
-      selection: { model: "claude-opus-4-6", effort: "high" },
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
       mode: "fresh",
       reportPath: null,
       clock: clock(0, "build 1"),
@@ -1884,7 +1916,7 @@ test("labels round history pills from runner labels across build+chain, continue
       slotKey: "audit",
       phase: "audit",
       assistant: "claude",
-      selection: { model: "claude-opus-4-6", effort: "high" },
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
       mode: "fresh",
       reportPath: "/tmp/c1-r1-audit.md",
       clock: clock(0, "chain 1"),
@@ -1932,7 +1964,7 @@ test("labels round history pills from runner labels across build+chain, continue
       slotKey: "fix",
       phase: "fix",
       assistant: "codex",
-      selection: { model: "gpt-5.4", effort: "high" },
+      selection: { model: "gpt-5.4", effort: "high", tag: "obh" },
       mode: "fresh",
       reportPath: null,
       clock: clock(0, "chain 2"),
@@ -1985,7 +2017,7 @@ test("labels round history pills from runner labels across build+chain, continue
       slotKey: "audit",
       phase: "audit",
       assistant: "claude",
-      selection: { model: "claude-opus-4-6", effort: "high" },
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
       mode: "fresh",
       reportPath: "/tmp/c2-r3-audit.md",
       clock: clock(0, "chain 2"),
@@ -2026,7 +2058,7 @@ test("labels round history pills from runner labels across build+chain, continue
       slotKey: "audit",
       phase: "audit",
       assistant: "claude",
-      selection: { model: "claude-opus-4-6", effort: "high" },
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
       mode: "fresh",
       reportPath: "/tmp/c3-r2-audit.md",
       clock: clock(0, "chain 3"),

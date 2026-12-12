@@ -57,9 +57,11 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    that lane waits for a ruling) and context and token totals.
 3. **Level-2 nested panes and round/phase strip.** Inside each column, a compact round and phase
    history strip lets you inspect earlier builds, rounds or phases and return to live output with
-   **Follow latest**. Parallel sibling slots (`vet <tag>` or `design <n>`) render together inside
-   nested resizable panes. Each slot pane streams live GitHub Flavoured Markdown (including tables)
-   without holding concurrent prose back, scrolls independently and provides per-pane controls:
+   **Follow latest**. In the strip, `audit` and `vet` labels display their capability tags in
+   parentheses (for example `audit (abx)` and `vet (gbx otx)`). Parallel sibling slots (`vet <tag>`
+   or `design <n>`) render together inside nested resizable panes. Each slot pane streams live
+   GitHub Flavoured Markdown (including tables) without holding concurrent prose back, scrolls
+   independently and provides per-pane controls:
    - **Tools** toggles structured tool invocations on or off live without choosing `-v` at startup.
    - **Follow** pins scrolling to the bottom as output streams in and pauses when you scroll up.
    - **Maximise** / **Restore** expands one pane across the whole workspace (`Escape` restores).

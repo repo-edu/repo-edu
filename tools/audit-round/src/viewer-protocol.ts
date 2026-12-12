@@ -39,6 +39,7 @@ export type ViewerPhase = z.infer<typeof viewerPhaseSchema>
 export const viewerModelSelectionSchema = z.strictObject({
   model: z.string().min(1),
   effort: z.string().min(1).nullable(),
+  tag: capabilityTagSchema.nullable(),
 })
 export type ViewerModelSelection = z.infer<typeof viewerModelSelectionSchema>
 

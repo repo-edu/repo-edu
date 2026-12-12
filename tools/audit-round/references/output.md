@@ -316,6 +316,9 @@ Key emission rules:
   `command.ts` or a stage output.
 - **Report paths on `slot-started`.** `audit`, `vet`, `rebut`, `rule` and `merge` slots carry the
   output report path built by **Phase routing**, matching the paths listed in `ruling-requested`.
+- **Capability tags on `slot-started` and `model`.** Each AI slot carries its three-letter
+  capability `tag` inside `selection` (`null` when a runtime `model` event reports an unsupported
+  effort; runner `step` slots emit `selection: null`).
 - **Slot clocks.** Every slot event carries `{ slotMs, spanLabel, spanMs, runMs }` in milliseconds
   from the emitting output's `RunClock` (excluding ruling waits).
 - **Rulings.** `beginRuling` emits `ruling-requested` with `WaitingRuling` and the ruling file's

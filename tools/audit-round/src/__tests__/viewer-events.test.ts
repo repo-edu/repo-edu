@@ -208,6 +208,11 @@ test("RoundOutput classifies terminal line kinds, streams unheld vet text and un
     (event) => event.type === "slot-started" && event.phase === "vet",
   )
   assert.ok(vetStartEvent && vetStartEvent.type === "slot-started")
+  assert.deepEqual(vetStartEvent.selection, {
+    model: "claude-opus-5",
+    effort: "high",
+    tag: "abh",
+  })
   assert.equal(vetStartEvent.reportPath, run.documents.vets[0])
   assert.equal(vetStartEvent.clock.slotMs, 0)
   assert.equal(vetStartEvent.clock.spanMs, 5_000)
@@ -218,6 +223,16 @@ test("RoundOutput classifies terminal line kinds, streams unheld vet text and un
   await vetRecorder.observe({
     type: "model",
     selection: { model: "claude-opus-5", effort: "high" },
+  })
+  const vetModelEvent = events.find(
+    (event) =>
+      event.type === "model" && event.slotKey === vetStartEvent.slotKey,
+  )
+  assert.ok(vetModelEvent && vetModelEvent.type === "model")
+  assert.deepEqual(vetModelEvent.selection, {
+    model: "claude-opus-5",
+    effort: "high",
+    tag: "abh",
   })
   await vetRecorder.observe({
     type: "context",
@@ -342,6 +357,12 @@ test("RoundOutput classifies terminal line kinds, streams unheld vet text and un
     },
     (value) => value,
   )
+  const stepStartEvent = events.find(
+    (event) => event.type === "slot-started" && event.slotKey === "pnpm check",
+  )
+  assert.ok(stepStartEvent && stepStartEvent.type === "slot-started")
+  assert.equal(stepStartEvent.selection, null)
+
   const stepFinished = events.find(
     (event) => event.type === "slot-finished" && event.slotKey === "pnpm check",
   )
@@ -360,6 +381,77 @@ test("RoundOutput classifies terminal line kinds, streams unheld vet text and un
   assert.ok(watchReport && watchReport.type === "report")
   assert.equal(watchReport.path, "/evidence/watch.md")
   assert.equal(watchReport.content, "# Watch\n\nGreen.")
+})
+
+test("RoundOutput emits capability tags on audit slot-started and model feedback events", async (t) => {
+  const f = await fixture(t)
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 20_000 })
+  const { events, sink } = validatedCollector()
+  const emitter = new ViewerRunEmitter("run-tags", Date.now, sink)
+  const run = await roundRun(
+    { ...testSetup(f.root), plan: "example.md", scope: "1" },
+    Date.now(),
+    releases,
+  )
+  const output = new RoundOutput(run, {
+    clock: new RunClock(Date.now),
+    viewer: emitter,
+    terminal: {
+      write() {},
+      status() {},
+      clear() {},
+    },
+  })
+  t.after(() => output.close())
+
+  const auditRecorder = await output.phase.start(
+    {
+      phase: "audit",
+      assistant: "codex",
+      model: pinned("codex"),
+      ...testContext(f.root),
+      reportScope: { target: "example", planPhase: null, heads: [] },
+      arguments: [run.documents.report, "example.md", "1"],
+      sessionId: null,
+    },
+    "audit prompt",
+  )
+  await auditRecorder.observe({
+    type: "model",
+    selection: { model: "gpt-6-astra", effort: "xhigh" },
+  })
+  await auditRecorder.observe({
+    type: "model",
+    selection: { model: "gpt-6-astra", effort: null },
+  })
+  await auditRecorder.finish({
+    status: "finished",
+    sessionId: "audit-sess",
+  })
+  auditRecorder.release()
+
+  const auditStart = events.find(
+    (event) => event.type === "slot-started" && event.phase === "audit",
+  )
+  assert.ok(auditStart && auditStart.type === "slot-started")
+  assert.deepEqual(auditStart.selection, {
+    model: "gpt-5.6-sol",
+    effort: "high",
+    tag: "obh",
+  })
+
+  const modelEvents = events.filter((event) => event.type === "model")
+  assert.equal(modelEvents.length, 2)
+  assert.deepEqual(modelEvents[0]?.selection, {
+    model: "gpt-6-astra",
+    effort: "xhigh",
+    tag: "otx",
+  })
+  assert.deepEqual(modelEvents[1]?.selection, {
+    model: "gpt-6-astra",
+    effort: null,
+    tag: null,
+  })
 })
 
 test("parallel seed-try emits lane, build, chain, vetter, ruling, notice and try-report events", async (t) => {
