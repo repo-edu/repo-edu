@@ -553,7 +553,7 @@ export function useExaminationEngine({
 
   const selectArchiveEntry = useCallback(
     (archiveEntry: AvailableArchiveEntry) => {
-      if (sourceSessionKey === null || sourceIdentity === null) return
+      if (sourceSessionKey === null) return
       const spec = getSpecByCode(archiveEntry.model)
       if (spec === undefined) return
       const matchingConnection =
@@ -564,26 +564,17 @@ export function useExaminationEngine({
             ) ?? null)
       const activeConnectionId = matchingConnection?.id ?? null
       runPreferenceEffects(
-        useExaminationStore.getState().selectArchiveEntry(
-          sourceSessionKey,
-          {
-            ...sourceIdentity,
-            questionCount: archiveEntry.questionCount,
-            model: archiveEntry.model,
-            effort: archiveEntry.effort,
-          },
-          archiveEntry,
-          activeConnectionId,
-          spec.provider,
-        ),
+        useExaminationStore
+          .getState()
+          .selectArchiveEntry(
+            sourceSessionKey,
+            archiveEntry,
+            activeConnectionId,
+            spec.provider,
+          ),
       )
     },
-    [
-      activeConnection,
-      preferenceSnapshot.connections,
-      sourceIdentity,
-      sourceSessionKey,
-    ],
+    [activeConnection, preferenceSnapshot.connections, sourceSessionKey],
   )
 
   const generateForSelected = useMemo(

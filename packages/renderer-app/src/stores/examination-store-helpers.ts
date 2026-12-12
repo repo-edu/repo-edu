@@ -46,13 +46,8 @@ export function nextLookupDisplay(
   exactEntry: ExaminationEntry | null,
   availableEntryKeys: ReadonlySet<string>,
 ): ExaminationSession {
-  const pinnedEntryKey =
-    session.pinnedEntryKey !== null &&
-    availableEntryKeys.has(session.pinnedEntryKey)
-      ? session.pinnedEntryKey
-      : null
   if (session.display.kind === "loading") {
-    return { ...session, pinnedEntryKey }
+    return session
   }
   if (
     session.display.kind === "archived" &&
@@ -60,11 +55,10 @@ export function nextLookupDisplay(
       session.display.source === "just-generated")
   ) {
     if (availableEntryKeys.has(session.display.entryKey)) {
-      return { ...session, pinnedEntryKey }
+      return session
     }
     return {
       ...session,
-      pinnedEntryKey,
       display:
         exactEntry === null
           ? { kind: "idle" }
@@ -76,13 +70,12 @@ export function nextLookupDisplay(
       session.display.kind === "archived" &&
       session.display.source === "lookup"
     ) {
-      return { ...session, pinnedEntryKey, display: { kind: "idle" } }
+      return { ...session, display: { kind: "idle" } }
     }
-    return { ...session, pinnedEntryKey }
+    return session
   }
   return {
     ...session,
-    pinnedEntryKey,
     display: { kind: "archived", entryKey, source: "lookup" },
   }
 }
@@ -98,7 +91,6 @@ export function completeGenerationSession(
       entryKey: payload.resultKey,
       source: "just-generated",
     },
-    pinnedEntryKey: payload.resultKey,
     archiveEntries:
       payload.archiveEntry === undefined
         ? session.archiveEntries

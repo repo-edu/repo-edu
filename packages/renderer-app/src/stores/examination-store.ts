@@ -110,10 +110,6 @@ export const useExaminationStore = create<
           input.sourceIdentity,
           session.preferences,
         ),
-        archiveKeyIdentity: withPreferences(
-          input.sourceIdentity,
-          session.preferences,
-        ),
       })
 
       return {
@@ -216,10 +212,6 @@ export const useExaminationStore = create<
         sourceSessions.set(sourceSessionKey, {
           ...session,
           preferences,
-          archiveKeyIdentity: withPreferences(
-            session.archiveKeyIdentity,
-            preferences,
-          ),
         })
         return {
           sourceSessions,
@@ -250,10 +242,6 @@ export const useExaminationStore = create<
         sourceSessions.set(sourceSessionKey, {
           ...session,
           preferences,
-          archiveKeyIdentity: withPreferences(
-            session.archiveKeyIdentity,
-            preferences,
-          ),
         })
         return { sourceSessions }
       })
@@ -273,10 +261,6 @@ export const useExaminationStore = create<
         sourceSessions.set(sourceSessionKey, {
           ...session,
           preferences,
-          archiveKeyIdentity: withPreferences(
-            session.archiveKeyIdentity,
-            preferences,
-          ),
         })
         return { sourceSessions }
       })
@@ -308,7 +292,6 @@ export const useExaminationStore = create<
 
     selectArchiveEntry: (
       sourceSessionKey,
-      archiveIdentity,
       archiveEntry,
       activeConnectionId,
       provider,
@@ -325,14 +308,12 @@ export const useExaminationStore = create<
         const sourceSessions = new Map(state.sourceSessions)
         sourceSessions.set(sourceSessionKey, {
           ...session,
-          archiveKeyIdentity: archiveIdentity,
           preferences,
           display: {
             kind: "archived",
             entryKey: archiveEntry.key,
             source: "pinned",
           },
-          pinnedEntryKey: archiveEntry.key,
           archiveEntries: mergeAvailableArchiveEntries(session.archiveEntries, [
             archiveEntry,
           ]),
@@ -419,7 +400,6 @@ export const useExaminationStore = create<
             payload.resolvedIdentity,
             session.preferences,
           ),
-          archiveKeyIdentity: payload.resolvedIdentity,
           archiveEntries,
           lookupMetadata,
           pendingLookupRequestId: null,

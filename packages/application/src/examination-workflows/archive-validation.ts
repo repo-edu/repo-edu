@@ -163,8 +163,8 @@ function validateProvenance(
   if (
     typeof questionCount !== "number" ||
     typeof createdAtMs !== "number" ||
-    typeof redactionPolicyVersion !== "number" ||
-    typeof promptTemplateVersion !== "number"
+    !isNonNegativeSafeInteger(redactionPolicyVersion) ||
+    !isNonNegativeSafeInteger(promptTemplateVersion)
   ) {
     return null
   }
@@ -234,11 +234,13 @@ function validateUsage(
     authMode,
   } = raw
   if (
-    typeof inputTokens !== "number" ||
-    typeof cachedInputTokens !== "number" ||
-    typeof outputTokens !== "number" ||
-    typeof reasoningOutputTokens !== "number" ||
-    typeof wallMs !== "number"
+    !isNonNegativeSafeInteger(inputTokens) ||
+    !isNonNegativeSafeInteger(cachedInputTokens) ||
+    !isNonNegativeSafeInteger(outputTokens) ||
+    !isNonNegativeSafeInteger(reasoningOutputTokens) ||
+    typeof wallMs !== "number" ||
+    !Number.isFinite(wallMs) ||
+    wallMs < 0
   ) {
     return { ok: false }
   }
@@ -301,6 +303,10 @@ export function parseBundleRecords(raw: unknown): {
 
 function describeKey(key: ExaminationArchiveKey): string {
   return `person=${key.personId} scope=${key.contentScopeId.slice(0, 8)} q=${key.questionCount}`
+}
+
+function isNonNegativeSafeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

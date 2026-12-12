@@ -103,13 +103,7 @@ describe("examination session display state", () => {
   it("preserves pins across lookup misses for the same identity", () => {
     const store = activateSession()
     const selected = archiveEntry({ key: "archive-selected" })
-    store.selectArchiveEntry(
-      sourceSessionKey,
-      courseIdentity,
-      selected,
-      "llm-1",
-      "claude",
-    )
+    store.selectArchiveEntry(sourceSessionKey, selected, "llm-1", "claude")
     const lookup = store.startLookup(sourceSessionKey)
     if (lookup === null) throw new Error("Lookup did not start.")
 
@@ -140,7 +134,6 @@ describe("examination session display state", () => {
     const store = activateSession()
     store.selectArchiveEntry(
       sourceSessionKey,
-      courseIdentity,
       archiveEntry({ key: "archive-selected" }),
       "llm-1",
       "claude",
@@ -165,7 +158,6 @@ describe("examination session display state", () => {
       .getState()
       .sourceSessions.get(changedKey)
     assert.deepEqual(changed?.display, { kind: "idle" })
-    assert.equal(changed?.pinnedEntryKey, null)
     assert.deepEqual(changed?.archiveEntries, [])
   })
 
@@ -176,18 +168,7 @@ describe("examination session display state", () => {
       questionCount: 6,
       model: "33",
     })
-    const selectedIdentity = {
-      ...courseIdentity,
-      questionCount: 6,
-      model: "33",
-    } satisfies SourceIdentity
-    store.selectArchiveEntry(
-      sourceSessionKey,
-      selectedIdentity,
-      selected,
-      "llm-1",
-      "claude",
-    )
+    store.selectArchiveEntry(sourceSessionKey, selected, "llm-1", "claude")
     store.setSessionModel(
       sourceSessionKey,
       "claude",
@@ -266,13 +247,7 @@ describe("examination session display state", () => {
       questionCount: 8,
     })
     store.setEntry(removed.key, removed.entry)
-    store.selectArchiveEntry(
-      sourceSessionKey,
-      courseIdentity,
-      removed,
-      "llm-1",
-      "claude",
-    )
+    store.selectArchiveEntry(sourceSessionKey, removed, "llm-1", "claude")
     const lookup = store.startLookup(sourceSessionKey)
     if (lookup === null) throw new Error("Lookup did not start.")
 
@@ -295,20 +270,13 @@ describe("examination session display state", () => {
       [replacement.key],
     )
     assert.deepEqual(session?.display, { kind: "idle" })
-    assert.equal(session?.pinnedEntryKey, null)
     assert.equal(state.entriesByKey.has(removed.key), false)
   })
 
-  it("clears a removed pinned key on lookup without interrupting an active loading display", () => {
+  it("clears removed archive entries on lookup without interrupting an active loading display", () => {
     const store = activateSession()
     const removed = archiveEntry({ key: "archive-removed", questionCount: 4 })
-    store.selectArchiveEntry(
-      sourceSessionKey,
-      courseIdentity,
-      removed,
-      "llm-1",
-      "claude",
-    )
+    store.selectArchiveEntry(sourceSessionKey, removed, "llm-1", "claude")
     store.startGenerationSession({
       sourceSessionKey,
       seedQuestions: [],
@@ -337,7 +305,6 @@ describe("examination session display state", () => {
       kind: "loading",
       entryKey: sourceSessionKey,
     })
-    assert.equal(session?.pinnedEntryKey, null)
     assert.deepEqual(session?.archiveEntries, [])
   })
 })

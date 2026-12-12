@@ -5,6 +5,7 @@ import {
   CommandOutcomeError,
   EXAMINATION_ARCHIVE_BUNDLE_VERSION,
   EXAMINATION_QUESTION_COUNT_MAX,
+  type ExaminationArchiveRecord,
   serializeExaminationArchiveStorageKey,
 } from "@repo-edu/application-contract"
 import type {
@@ -378,6 +379,169 @@ describe("examination archive adapter", () => {
     })
     assert.equal(outOfRangeDateSummary.rejected, 2)
     assert.equal(outOfRangeDateSummary.inserted, 1)
+  })
+
+  it("validates usage and version numbers across storage validation, importBundle and put", () => {
+    const unsafeInteger = Number.MAX_SAFE_INTEGER + 1
+    const rawBaseUsage = baseRecord.provenance.usage
+    if (rawBaseUsage === null) throw new Error("Expected base usage fixture.")
+    const baseUsage = rawBaseUsage
+
+    function recordWithUsage(overrides: {
+      inputTokens?: number
+      cachedInputTokens?: number
+      outputTokens?: number
+      reasoningOutputTokens?: number
+      wallMs?: number
+    }): ExaminationArchiveRecord {
+      return {
+        ...baseRecord,
+        provenance: {
+          ...baseRecord.provenance,
+          usage: {
+            ...baseUsage,
+            inputTokens: overrides.inputTokens ?? baseUsage.inputTokens,
+            cachedInputTokens:
+              overrides.cachedInputTokens ?? baseUsage.cachedInputTokens,
+            outputTokens: overrides.outputTokens ?? baseUsage.outputTokens,
+            reasoningOutputTokens:
+              overrides.reasoningOutputTokens ??
+              baseUsage.reasoningOutputTokens,
+            wallMs: overrides.wallMs ?? baseUsage.wallMs,
+          },
+        },
+      }
+    }
+
+    function recordWithVersions(overrides: {
+      redactionPolicyVersion?: number
+      promptTemplateVersion?: number
+    }): ExaminationArchiveRecord {
+      const redactionPolicyVersion =
+        overrides.redactionPolicyVersion ??
+        baseRecord.provenance.redactionPolicyVersion
+      const promptTemplateVersion =
+        overrides.promptTemplateVersion ??
+        baseRecord.provenance.promptTemplateVersion
+      return {
+        ...baseRecord,
+        key: {
+          ...baseRecord.key,
+          generationContextFingerprint:
+            buildExaminationGenerationContextFingerprint({
+              model: baseRecord.provenance.model,
+              effort: baseRecord.provenance.effort,
+              promptTemplateVersion,
+              redactionPolicyVersion,
+            }),
+        },
+        provenance: {
+          ...baseRecord.provenance,
+          redactionPolicyVersion,
+          promptTemplateVersion,
+        },
+      }
+    }
+
+    const validFractionalWallMs = recordWithUsage({ wallMs: 12.5 })
+    const validEntry = {
+      storageKey: serializeExaminationArchiveStorageKey(
+        validFractionalWallMs.key,
+      ),
+      createdAtMs: validFractionalWallMs.provenance.createdAtMs,
+      payloadJson: JSON.stringify(validFractionalWallMs),
+    }
+    validateExaminationArchiveStorage({ exportAll: () => [validEntry] })
+
+    const validPutArchive = createInMemoryExaminationArchive()
+    validPutArchive.put(validFractionalWallMs)
+    assert.deepEqual(
+      validPutArchive.get(validFractionalWallMs.key),
+      validFractionalWallMs,
+    )
+
+    const validImportArchive = createInMemoryExaminationArchive()
+    const validImportSummary = validImportArchive.importBundle(
+      currentBundle([validFractionalWallMs]),
+    )
+    assert.equal(validImportSummary.inserted, 1)
+    assert.equal(validImportSummary.rejected, 0)
+    assert.deepEqual(
+      validImportArchive.get(validFractionalWallMs.key),
+      validFractionalWallMs,
+    )
+
+    const invalidJsonSafeRecords: ExaminationArchiveRecord[] = [
+      recordWithUsage({ inputTokens: -1 }),
+      recordWithUsage({ inputTokens: 1.5 }),
+      recordWithUsage({ inputTokens: unsafeInteger }),
+      recordWithUsage({ cachedInputTokens: -1 }),
+      recordWithUsage({ cachedInputTokens: 0.5 }),
+      recordWithUsage({ cachedInputTokens: unsafeInteger }),
+      recordWithUsage({ outputTokens: -1 }),
+      recordWithUsage({ outputTokens: 2.25 }),
+      recordWithUsage({ outputTokens: unsafeInteger }),
+      recordWithUsage({ reasoningOutputTokens: -1 }),
+      recordWithUsage({ reasoningOutputTokens: 3.75 }),
+      recordWithUsage({ reasoningOutputTokens: unsafeInteger }),
+      recordWithUsage({ wallMs: -1 }),
+      recordWithUsage({ wallMs: -0.5 }),
+      recordWithVersions({ redactionPolicyVersion: -1 }),
+      recordWithVersions({ redactionPolicyVersion: 1.5 }),
+      recordWithVersions({ redactionPolicyVersion: unsafeInteger }),
+      recordWithVersions({ promptTemplateVersion: -1 }),
+      recordWithVersions({ promptTemplateVersion: 2.5 }),
+      recordWithVersions({ promptTemplateVersion: unsafeInteger }),
+    ]
+
+    for (const invalidRecord of invalidJsonSafeRecords) {
+      const entry = {
+        storageKey: serializeExaminationArchiveStorageKey(invalidRecord.key),
+        createdAtMs: invalidRecord.provenance.createdAtMs,
+        payloadJson: JSON.stringify(invalidRecord),
+      }
+      assert.throws(
+        () => validateExaminationArchiveStorage({ exportAll: () => [entry] }),
+        /Invalid examination data/,
+      )
+    }
+
+    const nonFiniteWallMsRecords: ExaminationArchiveRecord[] = [
+      recordWithUsage({ wallMs: Number.NaN }),
+      recordWithUsage({ wallMs: Number.POSITIVE_INFINITY }),
+      recordWithUsage({ wallMs: Number.NEGATIVE_INFINITY }),
+    ]
+
+    const allInvalidRecords = [
+      ...invalidJsonSafeRecords,
+      ...nonFiniteWallMsRecords,
+    ]
+
+    for (const invalidRecord of allInvalidRecords) {
+      const importArchive = createInMemoryExaminationArchive()
+      const summary = importArchive.importBundle(currentBundle([invalidRecord]))
+      assert.equal(summary.inserted, 0)
+      assert.equal(summary.rejected, 1)
+      assert.match(summary.rejections[0] ?? "", /record failed validation/)
+
+      let writes = 0
+      const putArchive = createExaminationArchive({
+        get: () => undefined,
+        put() {
+          writes += 1
+        },
+        remove() {},
+        exportAll: () => [],
+        importAll: () => {
+          throw new Error("importAll is not used here.")
+        },
+      })
+      assert.throws(
+        () => putArchive.put(invalidRecord),
+        /Invalid examination data/,
+      )
+      assert.equal(writes, 0)
+    }
   })
 })
 

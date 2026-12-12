@@ -88,7 +88,14 @@ export function createExaminationArchive(
       return records.sort(compareRecordsNewestFirst)
     },
     put(record) {
-      storage.put(toStoredEntry(record))
+      const storageKey = serializeExaminationArchiveStorageKey(record.key)
+      const validated = validateRecord(record, storageKey)
+      if (validated === null) {
+        throw new Error(
+          `Invalid examination data for archive entry ${storageKey}.`,
+        )
+      }
+      storage.put(toStoredEntry(validated))
     },
     remove(key) {
       storage.remove(serializeExaminationArchiveStorageKey(key))

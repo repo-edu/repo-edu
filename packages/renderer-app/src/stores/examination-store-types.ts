@@ -68,11 +68,9 @@ export type ExaminationLivePreferences = {
 export type ExaminationSession = {
   sourceSessionKey: string
   sourceIdentity: SourceIdentity
-  archiveKeyIdentity: SourceIdentity
   preferences: ExaminationLivePreferences
   showAnswers: boolean
   display: ExaminationDisplayedEntryState
-  pinnedEntryKey: string | null
   archiveEntries: AvailableArchiveEntry[]
   lookupMetadata: ExaminationLookupMetadata | null
   pendingLookupRequestId: string | null
@@ -191,7 +189,6 @@ export type ExaminationActions = {
   setSessionShowAnswers: (sourceSessionKey: string, show: boolean) => void
   selectArchiveEntry: (
     sourceSessionKey: string,
-    archiveIdentity: SourceIdentity,
     archiveEntry: AvailableArchiveEntry,
     activeConnectionId: string | null,
     provider: LlmProviderKind,

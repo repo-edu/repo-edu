@@ -41,11 +41,9 @@ export function createSession(input: ActivateSourceInput): ExaminationSession {
   return {
     sourceSessionKey: input.sourceSessionKey,
     sourceIdentity: withPreferences(input.sourceIdentity, preferences),
-    archiveKeyIdentity: withPreferences(input.sourceIdentity, preferences),
     preferences,
     showAnswers: true,
     display: { kind: "idle" },
-    pinnedEntryKey: null,
     archiveEntries: [],
     lookupMetadata: null,
     pendingLookupRequestId: null,
