@@ -739,6 +739,7 @@ test("effort filtering keeps high implementation audits and their later rulings 
         {
           ...finding("restored high claim"),
           number: 3,
+          tier: "C",
           reviews: [{ vet: "aul", verdict: "drop", answer: "agree" }],
           outcome: "dropped",
         },
@@ -774,7 +775,7 @@ test("effort filtering keeps high implementation audits and their later rulings 
   ]) {
     const evidence = await readModelEvidence(f.runtime, options)
     assert.deepEqual(evidence.coders.get(coderKey)?.samples, [
-      { stem, steps: 1, kept: { "A/B": 2, C: 0 }, minutes: 12 },
+      { stem, steps: 1, kept: { "A/B": 1, C: 1 }, minutes: 12 },
     ])
     assert.equal(evidence.auditors.size, 0)
     assert.deepEqual(evidence.disproved, [])
@@ -785,7 +786,11 @@ test("effort filtering keeps high implementation audits and their later rulings 
   })
   assert.match(
     coderSection(defaultReport, "A/B"),
-    /\| coder-xhigh xhigh \| 1 \| 1 \| 2 \| 2\.00 \| 12\.0 \|/,
+    /\| coder-xhigh xhigh \| 1 \| 1 \| 1 \| 1\.00 \| 12\.0 \|/,
+  )
+  assert.match(
+    coderSection(defaultReport, "C"),
+    /\| coder-xhigh xhigh \| 1 \| 1 \| 1 \| 1\.00 \| 12\.0 \|/,
   )
   assert.doesNotMatch(defaultReport, /audit-high high|Finding 2 did not hold/)
 
@@ -795,7 +800,11 @@ test("effort filtering keeps high implementation audits and their later rulings 
   })
   assert.match(
     coderSection(allReport, "A/B"),
-    /\| coder-xhigh xhigh \| 1 \| 1 \| 2 \| 2\.00 \| 12\.0 \|/,
+    /\| coder-xhigh xhigh \| 1 \| 1 \| 1 \| 1\.00 \| 12\.0 \|/,
+  )
+  assert.match(
+    coderSection(allReport, "C"),
+    /\| coder-xhigh xhigh \| 1 \| 1 \| 1 \| 1\.00 \| 12\.0 \|/,
   )
   assert.match(allReport, /audit-high high/)
   assert.match(allReport, /Finding 2 did not hold\./)

@@ -557,7 +557,7 @@ test("models keeps xhigh models by default with a header notice and treats --all
   }
 
   const notice =
-    "Showing xhigh effort models only (pass --all-efforts to include all efforts)."
+    "Comparing xhigh effort models (pass --all-efforts to include all efforts)."
 
   const defaultOut = await run(["models"])
   assert.ok(
@@ -592,7 +592,7 @@ test("models keeps xhigh models by default with a header notice and treats --all
   assert.ok(
     allEffortsOnly.startsWith("# Model read-out\n\n## Planning auditors"),
   )
-  assert.doesNotMatch(allEffortsOnly, /Showing xhigh effort models only/)
+  assert.doesNotMatch(allEffortsOnly, /Comparing xhigh effort models/)
   assert.match(allEffortsOnly, /audit-xhigh xhigh/)
   assert.match(allEffortsOnly, /audit-high high/)
   assert.doesNotMatch(
@@ -611,10 +611,10 @@ test("models keeps xhigh models by default with a header notice and treats --all
       "# Model read-out\n\nRuns from 01-10-2026 (local midnight).\n\n## Planning auditors",
     ),
   )
-  assert.doesNotMatch(fromAllEfforts, /Showing xhigh effort models only/)
+  assert.doesNotMatch(fromAllEfforts, /Comparing xhigh effort models/)
 
   const allAndAllEfforts = await run(["models", "--all", "--all-efforts"])
-  assert.doesNotMatch(allAndAllEfforts, /Showing xhigh effort models only/)
+  assert.doesNotMatch(allAndAllEfforts, /Comparing xhigh effort models/)
   assert.match(allAndAllEfforts, /## Planning rounds by plan/)
   assert.match(allAndAllEfforts, /audit-high high/)
   assert.match(allAndAllEfforts, /high-only: coder-high high/)

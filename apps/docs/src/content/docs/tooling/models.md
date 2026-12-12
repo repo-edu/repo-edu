@@ -28,11 +28,12 @@ pnpm audit-round models -h | --help    show the command's help
 
 ## Behaviour
 
-By default, `pnpm audit-round models` keeps only `xhigh` effort models and prints
-`Showing xhigh effort models only (pass --all-efforts to include all efforts).` below the heading
+By default, `pnpm audit-round models` compares `xhigh` effort models and prints
+`Comparing xhigh effort models (pass --all-efforts to include all efforts).` below the heading
 (after any `--from` line). Pass `--all-efforts` to include every recorded effort and omit that
 notice. `--all` adds optional detail sections without turning off the effort filter, so
-`pnpm audit-round models --all` stays `xhigh`-only unless you also pass `--all-efforts`.
+`pnpm audit-round models --all` keeps the default effort filter unless you also pass
+`--all-efforts`.
 
 Without `--all-efforts`:
 
@@ -41,8 +42,8 @@ Without `--all-efforts`:
   keeps its rounds that a non-`xhigh` vetter reviewed, and opener counts still check each plan's
   actual first complete round in that class.
 - Vetter pairs, vetters by auditor and vetter times exclude non-`xhigh` vetter runs from rows and
-  panel averages. Winner tables and attached later rulings of an included round still list every
-  vetter on that round's panel.
+  panel averages. For an included round, winner rows still list the full panel, and attached
+  later-ruling rows still list every party the ruling judged right or wrong, whatever their effort.
 - Coders keep `xhigh` coders and retain all complete implementation audits of their plans (and
   attached later rulings on those audits) regardless of auditor effort. Pure non-`xhigh` plans
   leave both `Coders` and `Excluded plans`, while a mixed excluded plan involving an `xhigh` coder

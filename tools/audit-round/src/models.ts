@@ -72,7 +72,7 @@ export async function modelsReport(
       : []),
     ...(!options.allEfforts
       ? [
-          "Showing xhigh effort models only (pass --all-efforts to include all efforts).",
+          "Comparing xhigh effort models (pass --all-efforts to include all efforts).",
           "",
         ]
       : []),

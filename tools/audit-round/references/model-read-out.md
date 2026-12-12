@@ -11,12 +11,11 @@ its retained data and `coders` before assistant startup or release resolution. I
 Markdown, starts no assistant and writes no round file or round data. Like other commands that read
 settings, it creates a missing `settings.json` from the defaults.
 
-By default, the command excludes non-`xhigh` effort models from analysis and output and prints
-`Showing xhigh effort models only (pass --all-efforts to include all efforts).` below
+By default, the command compares `xhigh` effort models and prints
+`Comparing xhigh effort models (pass --all-efforts to include all efforts).` below
 `# Model read-out` (after any `--from` line). Pass `--all-efforts` to include every recorded
-effort and omit that notice; `--all-efforts` combines freely with `--from`, `--winners` and
-`--all`, while `--all` keeps its meaning of adding detail sections without disabling the effort
-filter.
+effort and omit that notice. `--all-efforts` combines freely with `--from`, `--winners` and
+`--all`. `--all` keeps its meaning of adding detail sections without disabling the effort filter.
 
 Under the default `xhigh`-only filter:
 
@@ -25,9 +24,10 @@ Under the default `xhigh`-only filter:
   reviewed by a non-`xhigh` vetter stays included, and opener counts still check each plan's actual
   first complete round in that class.
 - Vetter pairs, vetters by auditor and vetter times also exclude non-`xhigh` vetter runs from both
-  rows and panel averages. Winner tables and attached later rulings of an included round still list
-  every vetter of that round, whatever its effort, so stored winners and reasons never point at a
-  missing party.
+  rows and panel averages. For an included round, winner rows still list the full panel, whatever
+  each vetter's effort. Attached later-ruling rows still list every party the ruling judged right
+  or wrong, whatever their effort. This keeps stored winners and reasons pointing at visible
+  parties.
 - Coders keep `xhigh` coders and retain all complete implementation audits of their plans
   (including attached later rulings on non-`xhigh` audits) regardless of auditor effort. Pure
   non-`xhigh` plans leave both `Coders` and `Excluded plans`, while a mixed excluded plan involving
