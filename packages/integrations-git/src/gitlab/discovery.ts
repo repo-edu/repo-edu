@@ -92,7 +92,9 @@ export function createGitLabDiscovery(http: HttpPort): DiscoveryCapability {
         if (userId !== null) {
           appendProjects(
             repositories,
-            await api.Users.allProjects(userId, { perPage: 100 }),
+            await api.Users.allProjects<false, "offset">(userId, {
+              perPage: 100,
+            }),
             request.namespace,
             request.includeArchived,
             matches,

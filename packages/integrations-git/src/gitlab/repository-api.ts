@@ -66,6 +66,13 @@ export async function resolveProjectId(
   return id
 }
 
+type RepositoryTreeQuery = {
+  ref?: string
+  path?: string
+  pagination?: "keyset"
+  perPage?: number | string
+}
+
 /** Whether a plain file sits at `path` on the branch. GitLab's file reply has
  * no file mode, so the entry is read from its folder's listing. A missing path
  * or folder reads as absent. A folder, symbolic link or submodule fails the
@@ -78,14 +85,22 @@ export async function plainFileExistsInBranch(
   branchName: string,
 ): Promise<boolean> {
   const slash = path.lastIndexOf("/")
+  // Gitbeaker v44 types keyset pagination with required `orderBy` and `sort`,
+  // which GitLab's `/repository/tree` endpoint neither accepts nor uses.
+  const query: RepositoryTreeQuery = {
+    ref: branchName,
+    ...(slash === -1 ? {} : { path: path.slice(0, slash) }),
+    pagination: "keyset",
+    perPage: 100,
+  }
   let entries: unknown
   try {
-    entries = await api.Repositories.allRepositoryTrees(projectId, {
-      ref: branchName,
-      ...(slash === -1 ? {} : { path: path.slice(0, slash) }),
-      pagination: "keyset",
-      perPage: 100,
-    })
+    entries = await api.Repositories.allRepositoryTrees(
+      projectId,
+      query as NonNullable<
+        Parameters<Gitlab["Repositories"]["allRepositoryTrees"]>[1]
+      >,
+    )
   } catch (error) {
     if (!isGitReply(error, 404)) throw error
     return false
