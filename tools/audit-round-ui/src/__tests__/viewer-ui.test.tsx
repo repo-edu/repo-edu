@@ -517,6 +517,12 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
     )
   })
   assert.match(lane1.textContent ?? "", /Earlier build prose on coder 1\./)
+  assert.equal(
+    lane1
+      .querySelector('button[data-phase-pill="build-1-1::implement 1"]')
+      ?.textContent?.trim(),
+    "implement 1 (abh)",
+  )
   const followLatestBtn = [...lane1.querySelectorAll("button")].find(
     (btn) => btn.textContent?.trim() === "Follow latest",
   )
@@ -583,6 +589,12 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   })
   const converging = container.querySelector('[data-lane-id="__converging__"]')
   assert.ok(converging)
+  assert.equal(
+    converging
+      .querySelector('button[data-phase-pill="try-report-4::try-report"]')
+      ?.textContent?.trim(),
+    "try-report (abh)",
+  )
   assert.match(converging.textContent ?? "", /Comparison summary ready\./)
 
   // Clicking another run in the switcher updates the browser URL and opens its stream.
@@ -764,7 +776,7 @@ test("highlights waiting rulings, links matched report paths, leaves earlier-run
     container
       .querySelector('button[data-phase-pill="round-1::rebut 1"]')
       ?.textContent?.trim(),
-    "rebut 1",
+    "rebut 1 (abh)",
   )
 
   // Clicking the report link switches auditor-1 from rebut 1 straight to audit 1 and focuses it.
@@ -1420,7 +1432,7 @@ test("keeps finished slots finished and focusable during a pre-fix ruling with n
     lane
       .querySelector('button[data-phase-pill="round-1::rebut"]')
       ?.textContent?.trim(),
-    "rebut",
+    "rebut (gbx)",
   )
 
   const auditPillDot = lane.querySelector(

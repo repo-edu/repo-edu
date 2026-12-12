@@ -1102,7 +1102,7 @@ test("focus-slot follows later phases when targeting the latest phase and pins w
   assert.equal(stillPinnedAudit?.hasNewer, true)
 })
 
-test("phaseGroupLabel formats capability tags on audit and vet phases and preserves tags on partial model updates", () => {
+test("phaseGroupLabel formats capability tags on all AI phases, preserves tags on partial model updates and leaves runner steps plain", () => {
   const t0 = 1_700_000_500_000
   let state = createInitialRunState("phase-label-run")
   let eventIndex = 0
@@ -1226,7 +1226,7 @@ test("phaseGroupLabel formats capability tags on audit and vet phases and preser
     "vet (gbx otx)",
   )
 
-  // Other phases keep their plain labels, and multi-auditor audit keeps its index.
+  // All remaining AI phases format capability tags too, and multi-auditor slots keep their index.
   for (const entry of [
     {
       roundId: "round-1",
@@ -1234,6 +1234,13 @@ test("phaseGroupLabel formats capability tags on audit and vet phases and preser
       phase: "rebut" as const,
       laneId: "default" as string | null,
       tag: "abx",
+    },
+    {
+      roundId: "round-1",
+      slotKey: "rule",
+      phase: "rule" as const,
+      laneId: "default" as string | null,
+      tag: "otx",
     },
     {
       roundId: "round-1",
@@ -1257,6 +1264,20 @@ test("phaseGroupLabel formats capability tags on audit and vet phases and preser
       tag: "gbx",
     },
     {
+      roundId: "round-1",
+      slotKey: "pick",
+      phase: "pick" as const,
+      laneId: "default" as string | null,
+      tag: "abx",
+    },
+    {
+      roundId: "round-1",
+      slotKey: "close",
+      phase: "close" as const,
+      laneId: "default" as string | null,
+      tag: "gbx",
+    },
+    {
       roundId: "round-2",
       slotKey: "audit 1",
       phase: "audit" as const,
@@ -1269,6 +1290,13 @@ test("phaseGroupLabel formats capability tags on audit and vet phases and preser
       phase: "merge" as const,
       laneId: null,
       tag: "abx",
+    },
+    {
+      roundId: "round-2",
+      slotKey: "try-report",
+      phase: "try-report" as const,
+      laneId: null,
+      tag: "otx",
     },
   ]) {
     feed({
@@ -1291,7 +1319,17 @@ test("phaseGroupLabel formats capability tags on audit and vet phases and preser
     state.lanesById.default.container.phaseGroupsByRound["round-1"]
   assert.deepEqual(
     defaultGroups.map((group) => phaseGroupLabel(group, state.slotsById)),
-    ["audit (abx)", "vet (gbx otx)", "rebut", "fix", "watch", "implement 1"],
+    [
+      "audit (abx)",
+      "vet (gbx otx)",
+      "rebut (abx)",
+      "rule (otx)",
+      "fix (gbx)",
+      "watch (abx)",
+      "implement 1 (gbx)",
+      "pick (abx)",
+      "close (gbx)",
+    ],
   )
   assert.deepEqual(
     state.lanesById["auditor-1"].container.phaseGroupsByRound["round-2"].map(
@@ -1303,10 +1341,48 @@ test("phaseGroupLabel formats capability tags on audit and vet phases and preser
     state.converging.phaseGroupsByRound["round-2"].map((group) =>
       phaseGroupLabel(group, state.slotsById),
     ),
-    ["merge"],
+    ["merge (abx)", "try-report (otx)"],
   )
 
-  // Missing tags fall back to plain audit slotKey and `vet (<count>)` / single `slotKey`.
+  // Tagged design slots format as `design (<tag>)` and `design (<tag1> <tag2>)`.
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 450,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-4",
+    slotKey: "design 1",
+    phase: "design",
+    assistant: "claude",
+    selection: { model: "claude-opus-5-5", effort: "xhigh", tag: "abx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  assert.equal(
+    computeActivePhaseLabel(state, state.lanesById.default.container),
+    "design (abx)",
+  )
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 460,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-4",
+    slotKey: "design 2",
+    phase: "design",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  assert.equal(
+    computeActivePhaseLabel(state, state.lanesById.default.container),
+    "design (abx gbx)",
+  )
+
+  // Missing tags fall back to plain slotKey or `<phase> (<count>)`, and runner steps stay plain.
   feed({
     runId: "phase-label-run",
     timestamp: t0 + 500,
@@ -1335,11 +1411,53 @@ test("phaseGroupLabel formats capability tags on audit and vet phases and preser
     reportPath: null,
     clock: clock(0),
   })
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 515,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-3",
+    slotKey: "fix",
+    phase: "fix",
+    assistant: null,
+    selection: null,
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 517,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-3",
+    slotKey: "design 1",
+    phase: "design",
+    assistant: null,
+    selection: null,
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 518,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-3",
+    slotKey: "pnpm check",
+    phase: "step",
+    assistant: null,
+    selection: null,
+    mode: null,
+    reportPath: null,
+    clock: clock(0),
+  })
   assert.deepEqual(
     state.lanesById.default.container.phaseGroupsByRound["round-3"].map(
       (group) => phaseGroupLabel(group, state.slotsById),
     ),
-    ["audit", "vet gbx"],
+    ["audit", "vet gbx", "fix", "design 1", "pnpm check"],
   )
   feed({
     runId: "phase-label-run",
@@ -1355,11 +1473,25 @@ test("phaseGroupLabel formats capability tags on audit and vet phases and preser
     reportPath: null,
     clock: clock(0),
   })
+  feed({
+    runId: "phase-label-run",
+    timestamp: t0 + 525,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-3",
+    slotKey: "design 2",
+    phase: "design",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
   assert.deepEqual(
     state.lanesById.default.container.phaseGroupsByRound["round-3"].map(
       (group) => phaseGroupLabel(group, state.slotsById),
     ),
-    ["audit", "vet (2)"],
+    ["audit", "vet (2)", "fix", "design (2)", "pnpm check"],
   )
 })
 

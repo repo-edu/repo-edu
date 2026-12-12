@@ -59,11 +59,11 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    history strip lets you inspect earlier builds, rounds or phases and return to live output with
    **Follow latest**. Manually selecting a phase keeps that phase selected when switching between
    rounds, falling back to a round's last phase when absent and resetting on **Follow latest** or
-   live auto-advance. In the strip, `audit` and `vet` labels display their capability tags in
-   parentheses (for example `audit (abx)` and `vet (gbx otx)`). Parallel sibling slots (`vet <tag>`
-   or `design <n>`) render together inside nested resizable panes. Each slot pane streams live
-   GitHub Flavoured Markdown (including tables) without holding concurrent prose back, scrolls
-   independently and provides per-pane controls:
+   live auto-advance. In the strip, AI phase labels display their capability tags in parentheses
+   (for example `audit (abx)`, `vet (gbx otx)`, `implement (gbx)` and `fix (otx)`), while runner
+   steps stay plain. Parallel sibling slots (`vet <tag>` or `design <n>`) render together inside
+   nested resizable panes. Each slot pane streams live GitHub Flavoured Markdown (including tables)
+   without holding concurrent prose back, scrolls independently and provides per-pane controls:
    - **Tools** toggles structured tool invocations on or off live without choosing `-v` at startup.
    - **Follow** pins scrolling to the bottom as output streams in and pauses when you scroll up.
    - **Maximise** / **Restore** expands one pane across the whole workspace (`Escape` restores).
