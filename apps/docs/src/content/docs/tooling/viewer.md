@@ -73,8 +73,11 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
 5. **Waiting-ruling alerts.** A waiting ruling highlights its run in the switcher, its lane header
    and its pane, shows the open questions, fixer side, panel tags and rendered ruling document (when
    one exists) and offers one-click copy buttons for `/ruling <target>` (Claude and Antigravity) and
-   `$ruling <target>` (Codex). Report paths written in the current run link straight to their pane;
-   reports carried over from an earlier stopped run stay plain text.
+   `$ruling <target>` (Codex). When a waiting ruling shows a ruling document, it opens in a
+   resizable top pane (`65%` by default) above the workspace panes, collapses to a compact strip
+   when hidden or absent and provides a **Maximise** / **Restore** toggle (`Escape` restores) to
+   read the ruling document in full. Report paths written in the current run link straight to their
+   pane; reports carried over from an earlier stopped run stay plain text.
 
 ## HTTP routes
 

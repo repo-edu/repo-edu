@@ -2344,3 +2344,301 @@ test("keeps manual phase selection across round switches, falls back when absent
   await clickRound("R1")
   assert.match(container.textContent ?? "", /R1 fix prose\./)
 })
+
+test("renders open ruling documents in a resizable split, supports Hide/Show and Maximise/Restore transitions, and keeps pre-fix rulings compact", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/ruling-pane-1",
+  )
+  const t0 = 1_700_001_100_000
+
+  const waitingRun: ViewerRunEntry = {
+    runId: "ruling-pane-1",
+    command: "pnpm audit-round implement demo",
+    commandKind: "implement",
+    target: "demo",
+    title: "Implementation of demo, step 1",
+    status: "awaiting-ruling",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [
+      {
+        target: "demo",
+        title: "Implementation of demo, step 1",
+        laneId: "default",
+        roundId: "step-1",
+        slotKey: "implement",
+      },
+    ],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/ruling-pane-1/events")
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [waitingRun] })
+    const initialEvents: ViewerEvent[] = [
+      {
+        runId: "ruling-pane-1",
+        timestamp: t0,
+        type: "run-started",
+        command: waitingRun.command,
+        commandKind: waitingRun.commandKind,
+        target: waitingRun.target,
+        title: waitingRun.title,
+      },
+      {
+        runId: "ruling-pane-1",
+        timestamp: t0 + 50,
+        type: "lane-updated",
+        laneId: "default",
+        kind: "default",
+        index: 1,
+        label: "demo",
+        assistant: null,
+        model: null,
+        effort: null,
+        worktreePath: null,
+        status: "in-progress",
+      },
+      {
+        runId: "ruling-pane-1",
+        timestamp: t0 + 100,
+        type: "slot-started",
+        laneId: "default",
+        roundId: "step-1",
+        slotKey: "implement",
+        phase: "implement",
+        assistant: "gemini",
+        selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0),
+      },
+      {
+        runId: "ruling-pane-1",
+        timestamp: t0 + 200,
+        type: "text",
+        laneId: "default",
+        roundId: "step-1",
+        slotKey: "implement",
+        text: "Wrote the ruling requesting authorisation.",
+        clock: clock(100),
+      },
+      {
+        runId: "ruling-pane-1",
+        timestamp: t0 + 300,
+        type: "slot-finished",
+        laneId: "default",
+        roundId: "step-1",
+        slotKey: "implement",
+        status: "needs-ruling",
+        reason: null,
+        outcome: null,
+        tokens: [],
+        clock: clock(200),
+      },
+      {
+        runId: "ruling-pane-1",
+        timestamp: t0 + 400,
+        type: "ruling-requested",
+        laneId: "default",
+        roundId: "step-1",
+        slotKey: "implement",
+        ruling: {
+          target: "demo",
+          title: "Implementation of demo, step 1",
+          ruling: "/evidence/demo-impl-01-ruling.gbx.md",
+          reports: [],
+          fixerSide: null,
+          questions: [],
+          panel: [],
+        },
+        rulingText: "## Recommendation\n\nOption 1: apply the clean fix first.",
+      },
+    ]
+    for (const [index, event] of initialEvents.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: waitingRun })
+  })
+
+  const rulingSection = () =>
+    container.querySelector('section[aria-label="Waiting rulings"]')
+
+  const clickRulingButton = async (label: string) => {
+    const section = rulingSection()
+    assert.ok(section, `expected waiting rulings section for ${label}`)
+    const button = [...section.querySelectorAll("button")].find((btn) => {
+      const text = btn.textContent?.trim() ?? ""
+      return (
+        text === label ||
+        (text.includes("Ruling document") && text.endsWith(label))
+      )
+    })
+    assert.ok(button, `expected button ${label}`)
+    await React.act(async () => {
+      button.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+    })
+  }
+
+  // 1. Open ruling document beside a lane renders split layout with separator and no max-h-56 cap.
+  assert.equal(rulingSection()?.getAttribute("data-ruling-layout"), "split")
+  assert.ok(container.querySelector('[role="separator"]'))
+  assert.equal(rulingSection()?.querySelector(".max-h-56"), null)
+  assert.match(
+    rulingSection()?.textContent ?? "",
+    /Option 1: apply the clean fix first\./,
+  )
+  assert.ok(container.querySelector('[data-lane-id="default"]'))
+
+  // 2. Clicking Hide collapses to compact without separator; clicking Show restores split.
+  await clickRulingButton("Hide")
+  assert.equal(rulingSection()?.getAttribute("data-ruling-layout"), "compact")
+  assert.equal(container.querySelector('[role="separator"]'), null)
+  assert.doesNotMatch(
+    rulingSection()?.textContent ?? "",
+    /Option 1: apply the clean fix first\./,
+  )
+
+  await clickRulingButton("Show")
+  assert.equal(rulingSection()?.getAttribute("data-ruling-layout"), "split")
+  assert.ok(container.querySelector('[role="separator"]'))
+  assert.match(
+    rulingSection()?.textContent ?? "",
+    /Option 1: apply the clean fix first\./,
+  )
+
+  // 3. Maximise expands the ruling across the workspace, omits Hide and hides the lane; Escape restores split.
+  const maxRulingBtn = container.querySelector(
+    'button[aria-label="Maximise ruling demo"]',
+  )
+  assert.ok(maxRulingBtn)
+  await React.act(async () => {
+    maxRulingBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.equal(rulingSection()?.getAttribute("data-ruling-layout"), "maximized")
+  assert.equal(container.querySelector('[data-lane-id="default"]'), null)
+  assert.equal(container.querySelector('[role="separator"]'), null)
+  assert.ok(container.querySelector('button[aria-label="Restore ruling demo"]'))
+  assert.equal(
+    [...(rulingSection()?.querySelectorAll("button") ?? [])].some((btn) =>
+      btn.textContent?.includes("Hide"),
+    ),
+    false,
+  )
+
+  await React.act(async () => {
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }))
+  })
+  assert.equal(rulingSection()?.getAttribute("data-ruling-layout"), "split")
+  assert.ok(container.querySelector('[data-lane-id="default"]'))
+
+  // 4. Clicking Maximise while the document is hidden automatically displays the document in maximized mode.
+  await clickRulingButton("Hide")
+  assert.equal(rulingSection()?.getAttribute("data-ruling-layout"), "compact")
+  const maxWhileHiddenBtn = container.querySelector(
+    'button[aria-label="Maximise ruling demo"]',
+  )
+  assert.ok(maxWhileHiddenBtn)
+  await React.act(async () => {
+    maxWhileHiddenBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.equal(rulingSection()?.getAttribute("data-ruling-layout"), "maximized")
+  assert.match(
+    rulingSection()?.textContent ?? "",
+    /Option 1: apply the clean fix first\./,
+  )
+
+  // 5. Clicking Open implement inside a maximised ruling exits maximisation and focuses the slot.
+  await clickRulingButton("Open implement")
+  assert.equal(rulingSection()?.getAttribute("data-ruling-layout"), "split")
+  const implPane = container.querySelector('[data-slot-key="implement"]')
+  assert.ok(implPane)
+  assert.equal(implPane.getAttribute("data-focused"), "true")
+
+  // 6. Maximising a slot hides the waiting-ruling banner until Restore / Escape.
+  const maxSlotBtn = container.querySelector(
+    'button[aria-label="Maximise implement pane"]',
+  )
+  assert.ok(maxSlotBtn)
+  await React.act(async () => {
+    maxSlotBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(rulingSection(), null)
+  const restoreSlotBtn = container.querySelector(
+    'button[aria-label="Restore implement pane"]',
+  )
+  assert.ok(restoreSlotBtn)
+  await React.act(async () => {
+    restoreSlotBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.equal(rulingSection()?.getAttribute("data-ruling-layout"), "split")
+
+  // 7. Answering a maximised ruling removes the banner and restores the workspace panes.
+  const maxAgainBtn = container.querySelector(
+    'button[aria-label="Maximise ruling demo"]',
+  )
+  assert.ok(maxAgainBtn)
+  await React.act(async () => {
+    maxAgainBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(rulingSection()?.getAttribute("data-ruling-layout"), "maximized")
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "ruling-pane-1",
+        timestamp: t0 + 500,
+        type: "ruling-answered",
+        laneId: "default",
+        roundId: "step-1",
+        target: "demo",
+        answered: true,
+        summary: "Option 1.",
+      } satisfies ViewerEvent,
+      "6",
+    )
+  })
+  assert.equal(rulingSection(), null)
+  assert.ok(container.querySelector('[data-lane-id="default"]'))
+
+  // 8. A pre-fix ruling with rulingText: null renders in compact mode with no ruling Maximise button.
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "ruling-pane-1",
+        timestamp: t0 + 600,
+        type: "ruling-requested",
+        laneId: "default",
+        roundId: "round-2",
+        slotKey: null,
+        ruling: {
+          target: "demo",
+          title: "Round 2 of demo",
+          ruling: null,
+          reports: [],
+          fixerSide: null,
+          questions: [{ finding: 1, needs: "winner" }],
+          panel: ["abx", "otx"],
+        },
+        rulingText: null,
+      } satisfies ViewerEvent,
+      "7",
+    )
+  })
+  assert.equal(rulingSection()?.getAttribute("data-ruling-layout"), "compact")
+  assert.equal(container.querySelector('[role="separator"]'), null)
+  assert.equal(
+    container.querySelector('button[aria-label="Maximise ruling demo"]'),
+    null,
+  )
+})

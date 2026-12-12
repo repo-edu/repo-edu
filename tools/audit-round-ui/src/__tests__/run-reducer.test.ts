@@ -23,6 +23,7 @@ import {
   computeLaneClockMs,
   computeSlotElapsedMs,
   createInitialRunState,
+  hasExpandedRulingDocument,
   isRulingPausedForLane,
   isWaitingRulingOnSlot,
   makeSlotId,
@@ -621,12 +622,15 @@ test("reducer maps multi-auditor report paths, delays converging pane until merg
 
   // Focus slot pins auditor-1 to audit 1 and clears unrelated maximization.
   state = runViewReducer(state, {
-    type: "toggle-maximize",
+    type: "toggle-maximize-slot",
     slotId: makeSlotId("round-1", "merge"),
   })
-  assert.equal(state.maximizedSlotId, makeSlotId("round-1", "merge"))
+  assert.deepEqual(state.maximizedPane, {
+    kind: "slot",
+    slotId: makeSlotId("round-1", "merge"),
+  })
   state = runViewReducer(state, { type: "focus-slot", locator: audit1Locator })
-  assert.equal(state.maximizedSlotId, null)
+  assert.equal(state.maximizedPane, null)
   assert.equal(state.focusedSlotId, audit1Locator.slotId)
   const visibleAuditor1 = resolveVisibleSelection(
     state,
@@ -1859,4 +1863,290 @@ test("select-round preserves manual phase selection across rounds with missing-p
   assert.equal(visible()?.group.groupKey, "audit")
   assert.equal(visible()?.isPinned, true)
   assert.equal(visible()?.hasNewer, true)
+})
+
+test("manages ruling document visibility and unified slot/ruling maximisation transitions", () => {
+  const t0 = 1_700_000_700_000
+  let state = createInitialRunState("ruling-max-run")
+  let eventIndex = 0
+  const feed = (event: ViewerEvent) => {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: eventIndex++,
+    })
+  }
+
+  assert.equal(hasExpandedRulingDocument(state), false)
+
+  feed({
+    runId: "ruling-max-run",
+    timestamp: t0,
+    type: "run-started",
+    command: "pnpm audit-round file-audit build demo",
+    commandKind: "file-audit-build",
+    target: "demo",
+    title: "Seed try of demo",
+  })
+  feed({
+    runId: "ruling-max-run",
+    timestamp: t0 + 10,
+    type: "slot-started",
+    laneId: "chain-1",
+    roundId: "build-1",
+    slotKey: "implement 1",
+    phase: "implement",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+    mode: "fresh",
+    reportPath: "/evidence/impl-1.md",
+    clock: clock(0, 0, 0, "build 1"),
+  })
+  feed({
+    runId: "ruling-max-run",
+    timestamp: t0 + 20,
+    type: "slot-started",
+    laneId: "chain-2",
+    roundId: "build-2",
+    slotKey: "implement 2",
+    phase: "implement",
+    assistant: "codex",
+    selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+    mode: "fresh",
+    reportPath: "/evidence/impl-2.md",
+    clock: clock(0, 0, 0, "build 2"),
+  })
+
+  // Pre-fix ruling with null rulingText cannot be expanded or maximised.
+  feed({
+    runId: "ruling-max-run",
+    timestamp: t0 + 30,
+    type: "ruling-requested",
+    laneId: "chain-1",
+    roundId: "build-1",
+    slotKey: "implement 1",
+    ruling: {
+      target: "try-demo-1",
+      title: "Seed build 1",
+      ruling: null,
+      reports: [],
+      fixerSide: null,
+      questions: [{ finding: 1, needs: "winner" }],
+      panel: ["abx"],
+    },
+    rulingText: null,
+  })
+  const ruling1Id = "try-demo-1::build-1"
+  assert.equal(state.waitingRulings[0]?.documentHidden, false)
+  assert.equal(hasExpandedRulingDocument(state), false)
+
+  state = runViewReducer(state, {
+    type: "toggle-maximize-ruling",
+    rulingId: ruling1Id,
+  })
+  assert.equal(state.maximizedPane, null)
+  state = runViewReducer(state, {
+    type: "toggle-ruling-document",
+    rulingId: ruling1Id,
+  })
+  assert.equal(state.waitingRulings[0]?.documentHidden, false)
+
+  // Ruling with a document starts expanded (`documentHidden: false`).
+  feed({
+    runId: "ruling-max-run",
+    timestamp: t0 + 40,
+    type: "ruling-requested",
+    laneId: "chain-2",
+    roundId: "build-2",
+    slotKey: "implement 2",
+    ruling: {
+      target: "try-demo-2",
+      title: "Seed build 2",
+      ruling: "/evidence/ruling-2.md",
+      reports: ["/evidence/impl-2.md"],
+      fixerSide: null,
+      questions: [],
+      panel: [],
+    },
+    rulingText: "# Ruling 2\n\nPick option A or B.",
+  })
+  const ruling2Id = "try-demo-2::build-2"
+  assert.equal(state.waitingRulings[1]?.documentHidden, false)
+  assert.equal(hasExpandedRulingDocument(state), true)
+
+  // Hiding the document clears expanded state; maximising while hidden un-hides it.
+  state = runViewReducer(state, {
+    type: "toggle-ruling-document",
+    rulingId: ruling2Id,
+  })
+  assert.equal(state.waitingRulings[1]?.documentHidden, true)
+  assert.equal(hasExpandedRulingDocument(state), false)
+
+  state = runViewReducer(state, {
+    type: "toggle-maximize-ruling",
+    rulingId: ruling2Id,
+  })
+  assert.deepEqual(state.maximizedPane, { kind: "ruling", rulingId: ruling2Id })
+  assert.equal(state.waitingRulings[1]?.documentHidden, false)
+  assert.equal(hasExpandedRulingDocument(state), true)
+
+  // Hiding the document of a maximised ruling exits maximisation.
+  state = runViewReducer(state, {
+    type: "toggle-ruling-document",
+    rulingId: ruling2Id,
+  })
+  assert.equal(state.waitingRulings[1]?.documentHidden, true)
+  assert.equal(state.maximizedPane, null)
+
+  // Re-requesting the same ruling resets `documentHidden` to false.
+  feed({
+    runId: "ruling-max-run",
+    timestamp: t0 + 50,
+    type: "ruling-requested",
+    laneId: "chain-2",
+    roundId: "build-2",
+    slotKey: "implement 2",
+    ruling: {
+      target: "try-demo-2",
+      title: "Seed build 2",
+      ruling: "/evidence/ruling-2.md",
+      reports: ["/evidence/impl-2.md"],
+      fixerSide: null,
+      questions: [],
+      panel: [],
+    },
+    rulingText: "# Ruling 2\n\nUpdated options.",
+  })
+  assert.equal(state.waitingRulings[1]?.documentHidden, false)
+
+  // Toggling maximise twice on the same ruling restores it, and `clear-maximize` clears either kind.
+  state = runViewReducer(state, {
+    type: "toggle-maximize-ruling",
+    rulingId: ruling2Id,
+  })
+  assert.deepEqual(state.maximizedPane, { kind: "ruling", rulingId: ruling2Id })
+  state = runViewReducer(state, {
+    type: "toggle-maximize-ruling",
+    rulingId: ruling2Id,
+  })
+  assert.equal(state.maximizedPane, null)
+
+  // Swapping between ruling and slot maximisation and exiting via `clear-maximize` or `focus-slot`.
+  const impl1Id = makeSlotId("build-1", "implement 1")
+  const impl2Locator = state.reportPathToSlot["/evidence/impl-2.md"]
+  assert.ok(impl2Locator)
+
+  state = runViewReducer(state, {
+    type: "toggle-maximize-ruling",
+    rulingId: ruling2Id,
+  })
+  state = runViewReducer(state, {
+    type: "toggle-maximize-slot",
+    slotId: impl1Id,
+  })
+  assert.deepEqual(state.maximizedPane, { kind: "slot", slotId: impl1Id })
+
+  state = runViewReducer(state, { type: "clear-maximize" })
+  assert.equal(state.maximizedPane, null)
+
+  state = runViewReducer(state, {
+    type: "toggle-maximize-ruling",
+    rulingId: ruling2Id,
+  })
+  state = runViewReducer(state, { type: "focus-slot", locator: impl2Locator })
+  assert.equal(state.maximizedPane, null)
+  assert.equal(state.focusedSlotId, impl2Locator.slotId)
+
+  // Focusing the currently maximised slot preserves its maximisation, while answering an unrelated ruling leaves maximisation intact.
+  state = runViewReducer(state, {
+    type: "toggle-maximize-slot",
+    slotId: impl2Locator.slotId,
+  })
+  state = runViewReducer(state, { type: "focus-slot", locator: impl2Locator })
+  assert.deepEqual(state.maximizedPane, {
+    kind: "slot",
+    slotId: impl2Locator.slotId,
+  })
+
+  // Answering the maximised ruling clears `maximizedPane`, whereas answering another ruling keeps it.
+  state = runViewReducer(state, {
+    type: "toggle-maximize-ruling",
+    rulingId: ruling2Id,
+  })
+  feed({
+    runId: "ruling-max-run",
+    timestamp: t0 + 60,
+    type: "ruling-answered",
+    laneId: "chain-1",
+    roundId: "build-1",
+    target: "try-demo-1",
+    answered: true,
+    summary: "Picked winner.",
+  })
+  assert.deepEqual(state.maximizedPane, { kind: "ruling", rulingId: ruling2Id })
+
+  feed({
+    runId: "ruling-max-run",
+    timestamp: t0 + 70,
+    type: "ruling-answered",
+    laneId: "chain-2",
+    roundId: "build-2",
+    target: "try-demo-2",
+    answered: true,
+    summary: "Option A.",
+  })
+  assert.equal(state.maximizedPane, null)
+
+  // `run-finished` and `run-end` clear a maximised ruling while preserving a maximised slot.
+  feed({
+    runId: "ruling-max-run",
+    timestamp: t0 + 80,
+    type: "ruling-requested",
+    laneId: "chain-2",
+    roundId: "build-2",
+    slotKey: "implement 2",
+    ruling: {
+      target: "try-demo-2",
+      title: "Seed build 2",
+      ruling: "/evidence/ruling-2.md",
+      reports: [],
+      fixerSide: null,
+      questions: [],
+      panel: [],
+    },
+    rulingText: "# Final ruling",
+  })
+  state = runViewReducer(state, {
+    type: "toggle-maximize-ruling",
+    rulingId: ruling2Id,
+  })
+  feed({
+    runId: "ruling-max-run",
+    timestamp: t0 + 90,
+    type: "run-finished",
+    status: "interrupted",
+    exitCode: 0,
+    elapsedMs: 90,
+  })
+  assert.equal(state.maximizedPane, null)
+
+  state = runViewReducer(state, {
+    type: "toggle-maximize-slot",
+    slotId: impl1Id,
+  })
+  state = runViewReducer(state, {
+    type: "run-end",
+    run: {
+      runId: "ruling-max-run",
+      command: "pnpm audit-round file-audit build demo",
+      commandKind: "file-audit-build",
+      target: "demo",
+      title: "Seed try of demo",
+      status: "interrupted",
+      startedAt: t0,
+      endedAt: t0 + 100,
+      waitingRulings: [],
+    },
+  })
+  assert.deepEqual(state.maximizedPane, { kind: "slot", slotId: impl1Id })
 })

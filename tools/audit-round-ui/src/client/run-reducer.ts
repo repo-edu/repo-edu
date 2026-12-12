@@ -174,8 +174,13 @@ export type ActiveRuling = {
   readonly slotKey: string | null
   readonly ruling: WaitingRuling
   readonly rulingText: string | null
+  readonly documentHidden: boolean
   readonly requestedAt: number
 }
+
+export type MaximizedPane =
+  | { readonly kind: "slot"; readonly slotId: string }
+  | { readonly kind: "ruling"; readonly rulingId: string }
 
 export type SlotLocator = {
   readonly laneId: string | null
@@ -212,7 +217,7 @@ export type RunViewState = {
   readonly standaloneReports: readonly StandaloneReportItem[]
   readonly showToolsBySlot: Readonly<Record<string, boolean>>
   readonly autoFollowBySlot: Readonly<Record<string, boolean>>
-  readonly maximizedSlotId: string | null
+  readonly maximizedPane: MaximizedPane | null
   readonly focusedSlotId: string | null
 }
 
@@ -259,8 +264,16 @@ export type RunViewAction =
       readonly enabled: boolean
     }
   | {
-      readonly type: "toggle-maximize"
+      readonly type: "toggle-maximize-slot"
       readonly slotId: string
+    }
+  | {
+      readonly type: "toggle-maximize-ruling"
+      readonly rulingId: string
+    }
+  | {
+      readonly type: "toggle-ruling-document"
+      readonly rulingId: string
     }
   | {
       readonly type: "clear-maximize"
@@ -352,7 +365,7 @@ export function createInitialRunState(
     standaloneReports: [],
     showToolsBySlot: {},
     autoFollowBySlot: {},
-    maximizedSlotId: null,
+    maximizedPane: null,
     focusedSlotId: null,
   }
 }
@@ -676,6 +689,17 @@ export function isTerminalRunStatus(status: ViewerRunStatus): boolean {
     status === "interrupted" ||
     status === "disconnected"
   )
+}
+
+function reconcileMaximizedPane(
+  maximizedPane: MaximizedPane | null,
+  waitingRulings: readonly ActiveRuling[],
+): MaximizedPane | null {
+  if (maximizedPane?.kind !== "ruling") return maximizedPane
+  const stillVisible = waitingRulings.some(
+    (entry) => entry.id === maximizedPane.rulingId && entry.rulingText !== null,
+  )
+  return stillVisible ? maximizedPane : null
 }
 
 function finalizeOpenSlots(
@@ -1060,6 +1084,7 @@ function applyViewerEvent(
         slotKey: event.slotKey,
         ruling: event.ruling,
         rulingText: event.rulingText,
+        documentHidden: false,
         requestedAt: event.timestamp,
       }
       const nextWaiting = [
@@ -1090,6 +1115,7 @@ function applyViewerEvent(
         status: "awaiting-ruling",
         waitingRulings: nextWaiting,
         lanesById: nextLanesById,
+        maximizedPane: reconcileMaximizedPane(state.maximizedPane, nextWaiting),
       }
     }
 
@@ -1115,6 +1141,7 @@ function applyViewerEvent(
         ...state,
         status: nextStatus,
         waitingRulings: nextWaiting,
+        maximizedPane: reconcileMaximizedPane(state.maximizedPane, nextWaiting),
       }
       if (
         event.laneId !== null &&
@@ -1173,6 +1200,7 @@ function applyViewerEvent(
         exitCode: event.exitCode,
         elapsedMs: event.elapsedMs,
         waitingRulings: [],
+        maximizedPane: reconcileMaximizedPane(state.maximizedPane, []),
         slotsById: finalizeOpenSlots(state.slotsById, event.status),
       }
   }
@@ -1274,6 +1302,9 @@ export function runViewReducer(
         status: terminal ? run.status : state.status,
         endedAt: terminal ? (run.endedAt ?? state.endedAt) : state.endedAt,
         waitingRulings: terminal ? [] : state.waitingRulings,
+        maximizedPane: terminal
+          ? reconcileMaximizedPane(state.maximizedPane, [])
+          : state.maximizedPane,
         slotsById: terminal
           ? finalizeOpenSlots(state.slotsById, run.status)
           : state.slotsById,
@@ -1288,6 +1319,7 @@ export function runViewReducer(
         status: run.status,
         endedAt: run.endedAt ?? state.endedAt,
         waitingRulings: [],
+        maximizedPane: reconcileMaximizedPane(state.maximizedPane, []),
         slotsById: finalizeOpenSlots(state.slotsById, run.status),
       }
     }
@@ -1350,17 +1382,66 @@ export function runViewReducer(
         },
       }
 
-    case "toggle-maximize":
+    case "toggle-maximize-slot":
       return {
         ...state,
-        maximizedSlotId:
-          state.maximizedSlotId === action.slotId ? null : action.slotId,
+        maximizedPane:
+          state.maximizedPane?.kind === "slot" &&
+          state.maximizedPane.slotId === action.slotId
+            ? null
+            : { kind: "slot", slotId: action.slotId },
       }
 
+    case "toggle-maximize-ruling": {
+      if (
+        state.maximizedPane?.kind === "ruling" &&
+        state.maximizedPane.rulingId === action.rulingId
+      ) {
+        return { ...state, maximizedPane: null }
+      }
+      const target = state.waitingRulings.find(
+        (entry) => entry.id === action.rulingId,
+      )
+      if (target === undefined || target.rulingText === null) return state
+      return {
+        ...state,
+        waitingRulings: target.documentHidden
+          ? state.waitingRulings.map((entry) =>
+              entry.id === action.rulingId
+                ? { ...entry, documentHidden: false }
+                : entry,
+            )
+          : state.waitingRulings,
+        maximizedPane: { kind: "ruling", rulingId: action.rulingId },
+      }
+    }
+
+    case "toggle-ruling-document": {
+      const target = state.waitingRulings.find(
+        (entry) => entry.id === action.rulingId,
+      )
+      if (target === undefined || target.rulingText === null) return state
+      const nextHidden = !target.documentHidden
+      return {
+        ...state,
+        waitingRulings: state.waitingRulings.map((entry) =>
+          entry.id === action.rulingId
+            ? { ...entry, documentHidden: nextHidden }
+            : entry,
+        ),
+        maximizedPane:
+          nextHidden &&
+          state.maximizedPane?.kind === "ruling" &&
+          state.maximizedPane.rulingId === action.rulingId
+            ? null
+            : state.maximizedPane,
+      }
+    }
+
     case "clear-maximize":
-      return state.maximizedSlotId === null
+      return state.maximizedPane === null
         ? state
-        : { ...state, maximizedSlotId: null }
+        : { ...state, maximizedPane: null }
 
     case "focus-slot": {
       const { locator } = action
@@ -1373,11 +1454,11 @@ export function runViewReducer(
       return {
         ...next,
         focusedSlotId: locator.slotId,
-        maximizedSlotId:
-          next.maximizedSlotId !== null &&
-          next.maximizedSlotId !== locator.slotId
-            ? null
-            : next.maximizedSlotId,
+        maximizedPane:
+          next.maximizedPane?.kind === "slot" &&
+          next.maximizedPane.slotId === locator.slotId
+            ? next.maximizedPane
+            : null,
       }
     }
   }
@@ -1439,6 +1520,13 @@ export function resolveVisibleSelection(
     isPinned: false,
     hasNewer: false,
   }
+}
+
+/** Whether any waiting ruling currently has an expanded ruling document. */
+export function hasExpandedRulingDocument(state: RunViewState): boolean {
+  return state.waitingRulings.some(
+    (entry) => entry.rulingText !== null && !entry.documentHidden,
+  )
 }
 
 /** Whether a waiting ruling currently pauses the clock for `laneId`. */

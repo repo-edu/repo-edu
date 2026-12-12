@@ -308,7 +308,7 @@ export function SlotPane({
                 : `Maximise ${slot.slotKey} pane`
             }
             onClick={() =>
-              dispatch({ type: "toggle-maximize", slotId: slot.slotId })
+              dispatch({ type: "toggle-maximize-slot", slotId: slot.slotId })
             }
           >
             {isMaximized ? (

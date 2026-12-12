@@ -33,6 +33,7 @@ import { RulingBanner } from "./RulingBanner.js"
 import {
   computeSlotElapsedMs,
   createInitialRunState,
+  hasExpandedRulingDocument,
   isWaitingRulingOnSlot,
   runViewReducer,
 } from "./run-reducer.js"
@@ -137,7 +138,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     }
   }, [runId])
 
-  const isMaximized = state.maximizedSlotId !== null
+  const isMaximized = state.maximizedPane !== null
   useEffect(() => {
     if (!isMaximized) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -153,10 +154,22 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     .map((id) => state.lanesById[id])
     .filter((lane) => lane !== undefined)
   const hasConverging = state.converging.roundIds.length > 0
+  const hasWorkspace = lanes.length > 0 || hasConverging
+  const expandedRuling = hasExpandedRulingDocument(state)
+  const { maximizedPane } = state
   const maximizedSlot =
-    state.maximizedSlotId !== null
-      ? state.slotsById[state.maximizedSlotId]
+    maximizedPane?.kind === "slot"
+      ? state.slotsById[maximizedPane.slotId]
       : undefined
+  const maximizedRuling =
+    maximizedPane?.kind === "ruling"
+      ? state.waitingRulings.find(
+          (entry) =>
+            entry.id === maximizedPane.rulingId && entry.rulingText !== null,
+        )
+      : undefined
+  const hasMaximizedView =
+    maximizedSlot !== undefined || maximizedRuling !== undefined
 
   const laneLabels: Record<string, string> = {}
   for (const lane of lanes) {
@@ -212,6 +225,65 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
           </Fragment>
         ))}
       </ResizablePanelGroup>
+    )
+  }
+
+  const renderWorkspace = () => {
+    if (lanes.length > 0 && hasConverging) {
+      return (
+        <ResizablePanelGroup
+          key="lanes-and-converging"
+          orientation="vertical"
+          className="min-h-0 flex-1"
+        >
+          <ResizablePanel
+            id="level-1-lanes"
+            defaultSize="58%"
+            minSize="22%"
+            className="min-h-0 min-w-0"
+          >
+            {renderLanes()}
+          </ResizablePanel>
+          <ResizableHandle withHandle />
+          <ResizablePanel
+            id="converging-phases"
+            defaultSize="42%"
+            minSize="20%"
+            className="min-h-0 min-w-0"
+          >
+            <LaneColumn
+              state={state}
+              lane={null}
+              now={now}
+              isMultiColumn={false}
+              dispatch={dispatch}
+            />
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      )
+    }
+    if (lanes.length > 0) {
+      return renderLanes()
+    }
+    if (hasConverging) {
+      return (
+        <LaneColumn
+          state={state}
+          lane={null}
+          now={now}
+          isMultiColumn={false}
+          dispatch={dispatch}
+        />
+      )
+    }
+    return (
+      <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
+        {state.streamError !== null
+          ? "Select another run from the switcher above."
+          : state.replayed
+            ? "No phase panes were recorded for this run."
+            : "Connecting to run stream…"}
+      </div>
     )
   }
 
@@ -283,47 +355,39 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         </div>
       )}
 
-      {/* Waiting rulings banner */}
-      <RulingBanner
-        rulings={state.waitingRulings}
-        reportPathToSlot={state.reportPathToSlot}
-        slotsById={state.slotsById}
-        laneLabels={laneLabels}
-        onJumpToSlot={(locator) => dispatch({ type: "focus-slot", locator })}
-      />
-
       {/* Run-level notices (warnings, direct-fix notices, closing summaries) */}
-      {(prominentNotices.length > 0 || showAllRunNotices) && (
-        <section
-          aria-label="Run notices"
-          className="flex max-h-44 shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-muted/20 px-3 py-2 text-xs"
-        >
-          {(showAllRunNotices ? state.runNotices : prominentNotices).map(
-            (notice) => (
-              <div
-                key={notice.id}
-                className={cn(
-                  "flex items-start gap-2 rounded border px-2.5 py-1.5 font-mono text-[11px]",
-                  notice.level === "warning" ||
-                    notice.text.includes("Direct fix landed:")
-                    ? "border-warning/40 bg-warning-muted/50 text-foreground"
-                    : "border-border bg-card text-foreground",
-                )}
-              >
-                {notice.level === "warning" ? (
-                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
-                ) : (
-                  <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
-                )}
-                <span className="whitespace-pre-wrap">{notice.text}</span>
-              </div>
-            ),
-          )}
-        </section>
-      )}
+      {!hasMaximizedView &&
+        (prominentNotices.length > 0 || showAllRunNotices) && (
+          <section
+            aria-label="Run notices"
+            className="flex max-h-44 shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-muted/20 px-3 py-2 text-xs"
+          >
+            {(showAllRunNotices ? state.runNotices : prominentNotices).map(
+              (notice) => (
+                <div
+                  key={notice.id}
+                  className={cn(
+                    "flex items-start gap-2 rounded border px-2.5 py-1.5 font-mono text-[11px]",
+                    notice.level === "warning" ||
+                      notice.text.includes("Direct fix landed:")
+                      ? "border-warning/40 bg-warning-muted/50 text-foreground"
+                      : "border-border bg-card text-foreground",
+                  )}
+                >
+                  {notice.level === "warning" ? (
+                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                  ) : (
+                    <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                  )}
+                  <span className="whitespace-pre-wrap">{notice.text}</span>
+                </div>
+              ),
+            )}
+          </section>
+        )}
 
       {/* Standalone reports without a slot (fallback) */}
-      {state.standaloneReports.length > 0 && (
+      {!hasMaximizedView && state.standaloneReports.length > 0 && (
         <section
           aria-label="Run reports"
           className="flex max-h-60 shrink-0 flex-col gap-2 overflow-y-auto border-b bg-card px-3 py-2"
@@ -336,9 +400,19 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         </section>
       )}
 
-      {/* Two-level resizable pane workspace or maximised slot */}
+      {/* Waiting rulings and two-level resizable pane workspace or maximised pane */}
       <div className="flex min-h-0 flex-1 flex-col">
-        {maximizedSlot !== undefined ? (
+        {maximizedRuling !== undefined ? (
+          <RulingBanner
+            rulings={[maximizedRuling]}
+            reportPathToSlot={state.reportPathToSlot}
+            slotsById={state.slotsById}
+            laneLabels={laneLabels}
+            maximizedRulingId={maximizedRuling.id}
+            fillHeight
+            dispatch={dispatch}
+          />
+        ) : maximizedSlot !== undefined ? (
           <SlotPane
             slot={maximizedSlot}
             elapsedMs={computeSlotElapsedMs(state, maximizedSlot, now)}
@@ -349,54 +423,63 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             isFocused={state.focusedSlotId === maximizedSlot.slotId}
             dispatch={dispatch}
           />
-        ) : lanes.length > 0 && hasConverging ? (
+        ) : state.waitingRulings.length > 0 &&
+          expandedRuling &&
+          hasWorkspace ? (
           <ResizablePanelGroup
-            key="lanes-and-converging"
+            key="rulings-and-workspace"
             orientation="vertical"
             className="min-h-0 flex-1"
           >
             <ResizablePanel
-              id="level-1-lanes"
-              defaultSize="58%"
-              minSize="22%"
-              className="min-h-0 min-w-0"
+              id="waiting-rulings"
+              defaultSize="65%"
+              minSize="18%"
+              className="flex min-h-0 min-w-0 flex-col"
             >
-              {renderLanes()}
-            </ResizablePanel>
-            <ResizableHandle withHandle />
-            <ResizablePanel
-              id="converging-phases"
-              defaultSize="42%"
-              minSize="20%"
-              className="min-h-0 min-w-0"
-            >
-              <LaneColumn
-                state={state}
-                lane={null}
-                now={now}
-                isMultiColumn={false}
+              <RulingBanner
+                rulings={state.waitingRulings}
+                reportPathToSlot={state.reportPathToSlot}
+                slotsById={state.slotsById}
+                laneLabels={laneLabels}
+                maximizedRulingId={null}
+                fillHeight
                 dispatch={dispatch}
               />
             </ResizablePanel>
+            <ResizableHandle withHandle />
+            <ResizablePanel
+              id="run-workspace"
+              defaultSize="35%"
+              minSize="15%"
+              className="flex min-h-0 min-w-0 flex-col"
+            >
+              {renderWorkspace()}
+            </ResizablePanel>
           </ResizablePanelGroup>
-        ) : lanes.length > 0 ? (
-          renderLanes()
-        ) : hasConverging ? (
-          <LaneColumn
-            state={state}
-            lane={null}
-            now={now}
-            isMultiColumn={false}
+        ) : state.waitingRulings.length > 0 && expandedRuling ? (
+          <RulingBanner
+            rulings={state.waitingRulings}
+            reportPathToSlot={state.reportPathToSlot}
+            slotsById={state.slotsById}
+            laneLabels={laneLabels}
+            maximizedRulingId={null}
+            fillHeight
             dispatch={dispatch}
           />
         ) : (
-          <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
-            {state.streamError !== null
-              ? "Select another run from the switcher above."
-              : state.replayed
-                ? "No phase panes were recorded for this run."
-                : "Connecting to run stream…"}
-          </div>
+          <>
+            <RulingBanner
+              rulings={state.waitingRulings}
+              reportPathToSlot={state.reportPathToSlot}
+              slotsById={state.slotsById}
+              laneLabels={laneLabels}
+              maximizedRulingId={null}
+              fillHeight={false}
+              dispatch={dispatch}
+            />
+            {renderWorkspace()}
+          </>
         )}
       </div>
     </main>

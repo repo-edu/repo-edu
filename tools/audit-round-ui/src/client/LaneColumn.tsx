@@ -151,6 +151,9 @@ export function LaneColumn({
 
   const nestedOrientation = isMultiColumn ? "vertical" : "horizontal"
 
+  const maximizedSlotId =
+    state.maximizedPane?.kind === "slot" ? state.maximizedPane.slotId : null
+
   return (
     <div
       data-lane-id={containerKey}
@@ -379,7 +382,7 @@ export function LaneColumn({
             elapsedMs={computeSlotElapsedMs(state, visibleSlots[0], now)}
             showTools={state.showToolsBySlot[visibleSlots[0].slotId] ?? false}
             autoFollow={state.autoFollowBySlot[visibleSlots[0].slotId] ?? true}
-            isMaximized={state.maximizedSlotId === visibleSlots[0].slotId}
+            isMaximized={maximizedSlotId === visibleSlots[0].slotId}
             isWaitingRuling={isWaitingRulingOnSlot(state, visibleSlots[0])}
             isFocused={state.focusedSlotId === visibleSlots[0].slotId}
             dispatch={dispatch}
@@ -403,7 +406,7 @@ export function LaneColumn({
                     elapsedMs={computeSlotElapsedMs(state, slot, now)}
                     showTools={state.showToolsBySlot[slot.slotId] ?? false}
                     autoFollow={state.autoFollowBySlot[slot.slotId] ?? true}
-                    isMaximized={state.maximizedSlotId === slot.slotId}
+                    isMaximized={maximizedSlotId === slot.slotId}
                     isWaitingRuling={isWaitingRulingOnSlot(state, slot)}
                     isFocused={state.focusedSlotId === slot.slotId}
                     dispatch={dispatch}

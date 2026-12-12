@@ -2,22 +2,25 @@ import type {
   RulingQuestion,
   WaitingRuling,
 } from "@repo-edu/audit-round/viewer-protocol"
-import { Alert, AlertDescription, AlertTitle, Button } from "@repo-edu/ui"
+import { Alert, AlertDescription, AlertTitle, Button, cn } from "@repo-edu/ui"
 import {
   AlertTriangle,
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Copy,
   FileText,
   Link as LinkIcon,
 } from "@repo-edu/ui/components/icons"
-import { useEffect, useState } from "react"
+import { type Dispatch, useEffect, useState } from "react"
 import { pathBasename, rulingCommand } from "./format.js"
 import { MarkdownContent } from "./MarkdownContent.js"
 import {
   type ActiveRuling,
   makeSlotId,
+  type RunViewAction,
   type SlotLocator,
   type SlotState,
 } from "./run-reducer.js"
@@ -60,7 +63,9 @@ type RulingBannerProps = {
   readonly reportPathToSlot: Readonly<Record<string, SlotLocator>>
   readonly slotsById: Readonly<Record<string, SlotState>>
   readonly laneLabels: Readonly<Record<string, string>>
-  readonly onJumpToSlot: (locator: SlotLocator) => void
+  readonly maximizedRulingId: string | null
+  readonly fillHeight: boolean
+  readonly dispatch: Dispatch<RunViewAction>
 }
 
 export function RulingBanner({
@@ -68,12 +73,11 @@ export function RulingBanner({
   reportPathToSlot,
   slotsById,
   laneLabels,
-  onJumpToSlot,
+  maximizedRulingId,
+  fillHeight,
+  dispatch,
 }: RulingBannerProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
-  const [collapsedById, setCollapsedById] = useState<
-    Readonly<Record<string, boolean>>
-  >({})
 
   useEffect(() => {
     if (copiedKey === null) return
@@ -89,17 +93,22 @@ export function RulingBanner({
     }
   }
 
-  const toggleCollapsed = (id: string) => {
-    setCollapsedById((current) => ({
-      ...current,
-      [id]: !(current[id] ?? false),
-    }))
-  }
+  const layoutMode =
+    maximizedRulingId !== null ? "maximized" : fillHeight ? "split" : "compact"
+  const singleFilled = fillHeight && rulings.length === 1
 
   return (
     <section
       aria-label="Waiting rulings"
-      className="flex shrink-0 flex-col gap-2 border-b border-warning/40 bg-warning-muted/40 px-3 py-2"
+      data-ruling-layout={layoutMode}
+      className={cn(
+        "flex flex-col gap-2 bg-warning-muted/40 px-3 py-2",
+        singleFilled
+          ? "h-full min-h-0 flex-1"
+          : fillHeight
+            ? "h-full min-h-0 flex-1 overflow-y-auto"
+            : "shrink-0 border-b border-warning/40",
+      )}
     >
       {rulings.map((entry) => {
         const { ruling } = entry
@@ -114,18 +123,28 @@ export function RulingBanner({
           entry.slotKey !== null
             ? slotsById[makeSlotId(entry.roundId, entry.slotKey)]
             : undefined
-        const collapsed = collapsedById[entry.id] ?? false
+        const isEntryMaximized = maximizedRulingId === entry.id
+        const collapsed = entry.documentHidden && !isEntryMaximized
 
         return (
           <Alert
             key={entry.id}
             variant="warning"
             data-ruling-target={ruling.target}
-            className="border-warning/50 bg-card text-foreground shadow-xs"
+            className={cn(
+              "border-warning/50 bg-card text-foreground shadow-xs",
+              singleFilled && "flex min-h-0 flex-1 flex-col",
+              fillHeight && !singleFilled && "shrink-0",
+            )}
           >
             <AlertTriangle className="size-4 text-warning" />
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              className={cn(
+                "flex flex-col gap-2",
+                singleFilled && "min-h-0 flex-1",
+              )}
+            >
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <AlertTitle className="mb-0 text-sm font-semibold text-foreground">
                     Waiting for ruling: {ruling.title}
@@ -160,12 +179,15 @@ export function RulingBanner({
                       size="xs"
                       variant="outline"
                       onClick={() =>
-                        onJumpToSlot({
-                          laneId: waitingSlot.laneId,
-                          roundId: waitingSlot.roundId,
-                          groupKey: waitingSlot.groupKey,
-                          slotKey: waitingSlot.slotKey,
-                          slotId: waitingSlot.slotId,
+                        dispatch({
+                          type: "focus-slot",
+                          locator: {
+                            laneId: waitingSlot.laneId,
+                            roundId: waitingSlot.roundId,
+                            groupKey: waitingSlot.groupKey,
+                            slotKey: waitingSlot.slotKey,
+                            slotId: waitingSlot.slotId,
+                          },
                         })
                       }
                     >
@@ -201,12 +223,48 @@ export function RulingBanner({
                     )}
                     <span className="font-mono">{dollarCommand}</span>
                   </Button>
+                  {entry.rulingText !== null && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      aria-pressed={isEntryMaximized}
+                      aria-label={
+                        isEntryMaximized
+                          ? `Restore ruling ${ruling.target}`
+                          : `Maximise ruling ${ruling.target}`
+                      }
+                      onClick={() =>
+                        dispatch({
+                          type: "toggle-maximize-ruling",
+                          rulingId: entry.id,
+                        })
+                      }
+                    >
+                      {isEntryMaximized ? (
+                        <>
+                          <ChevronsDownUp className="size-3" />
+                          <span>Restore</span>
+                        </>
+                      ) : (
+                        <>
+                          <ChevronsUpDown className="size-3" />
+                          <span>Maximise</span>
+                        </>
+                      )}
+                    </Button>
+                  )}
                 </div>
               </div>
 
-              <AlertDescription className="flex flex-col gap-2 text-xs text-foreground">
+              <AlertDescription
+                className={cn(
+                  "flex flex-col gap-2 text-xs text-foreground",
+                  singleFilled && "min-h-0 flex-1",
+                )}
+              >
                 {ruling.questions.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                     <span className="font-medium text-muted-foreground">
                       Open questions:
                     </span>
@@ -223,7 +281,7 @@ export function RulingBanner({
                 )}
 
                 {ruling.reports.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                     <span className="font-medium text-muted-foreground">
                       Reports:
                     </span>
@@ -236,7 +294,9 @@ export function RulingBanner({
                             type="button"
                             data-report-link={reportPath}
                             title={`Open ${locator.slotKey} pane (${reportPath})`}
-                            onClick={() => onJumpToSlot(locator)}
+                            onClick={() =>
+                              dispatch({ type: "focus-slot", locator })
+                            }
                             className="inline-flex items-center gap-1 rounded border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/20"
                           >
                             <LinkIcon className="size-3" />
@@ -263,32 +323,64 @@ export function RulingBanner({
                 )}
 
                 {entry.rulingText !== null && (
-                  <div className="rounded border border-border bg-background/70">
-                    <button
-                      type="button"
-                      onClick={() => toggleCollapsed(entry.id)}
-                      className="flex w-full items-center justify-between gap-2 border-b border-border/60 px-2.5 py-1 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground"
-                    >
-                      <span className="inline-flex items-center gap-1.5 truncate">
-                        {collapsed ? (
-                          <ChevronRight className="size-3.5 shrink-0" />
-                        ) : (
-                          <ChevronDown className="size-3.5 shrink-0" />
-                        )}
-                        <span>Ruling document</span>
-                        {ruling.ruling !== null && (
-                          <span
-                            title={ruling.ruling}
-                            className="truncate font-mono text-[10px] opacity-80"
-                          >
-                            {pathBasename(ruling.ruling)}
-                          </span>
-                        )}
-                      </span>
-                      <span>{collapsed ? "Show" : "Hide"}</span>
-                    </button>
+                  <div
+                    className={cn(
+                      "rounded border border-border bg-background/70",
+                      singleFilled && "flex min-h-0 flex-1 flex-col",
+                    )}
+                  >
+                    {isEntryMaximized ? (
+                      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                        <span className="inline-flex items-center gap-1.5 truncate">
+                          <FileText className="size-3.5 shrink-0" />
+                          <span>Ruling document</span>
+                          {ruling.ruling !== null && (
+                            <span
+                              title={ruling.ruling}
+                              className="truncate font-mono text-[10px] opacity-80"
+                            >
+                              {pathBasename(ruling.ruling)}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          dispatch({
+                            type: "toggle-ruling-document",
+                            rulingId: entry.id,
+                          })
+                        }
+                        className="flex w-full shrink-0 items-center justify-between gap-2 border-b border-border/60 px-2.5 py-1 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                      >
+                        <span className="inline-flex items-center gap-1.5 truncate">
+                          {collapsed ? (
+                            <ChevronRight className="size-3.5 shrink-0" />
+                          ) : (
+                            <ChevronDown className="size-3.5 shrink-0" />
+                          )}
+                          <span>Ruling document</span>
+                          {ruling.ruling !== null && (
+                            <span
+                              title={ruling.ruling}
+                              className="truncate font-mono text-[10px] opacity-80"
+                            >
+                              {pathBasename(ruling.ruling)}
+                            </span>
+                          )}
+                        </span>
+                        <span>{collapsed ? "Show" : "Hide"}</span>
+                      </button>
+                    )}
                     {!collapsed && (
-                      <div className="max-h-56 overflow-y-auto px-3 py-2">
+                      <div
+                        className={cn(
+                          "px-3 py-2",
+                          singleFilled && "min-h-0 flex-1 overflow-y-auto",
+                        )}
+                      >
                         <MarkdownContent content={entry.rulingText} />
                       </div>
                     )}
