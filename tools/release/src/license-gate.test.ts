@@ -131,7 +131,7 @@ describe("ripgrep notice evidence", () => {
         )?.[1],
         codex.version,
       )
-      assert.match(manifest, /notice text from committed ripgrep 15\.2\.0/)
+      assert.match(manifest, /notice text from committed ripgrep 16\.0\.0/)
       assert.match(manifest, /This project is dual-licensed/)
       assert.match(manifest, /The MIT License \(MIT\)/)
       assert.match(

@@ -18,7 +18,7 @@ import type { NoticeEntry, ReachedPackage, ReleasePlatform } from "./types.js"
 
 const releaseGateDirectory = dirname(fileURLToPath(import.meta.url))
 const execFileAsync = promisify(execFile)
-const ripgrepNoticeVersion = "15.2.0"
+const ripgrepNoticeVersion = "16.0.0"
 const ripgrepNoticeFiles = [
   "COPYING.txt",
   "LICENSE-MIT.txt",
