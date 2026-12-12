@@ -228,14 +228,17 @@ tag (`gbx`, `abx` or a partial tag), configured model, resolved release, full co
 
 ## Reading seeds and counts
 
-`pnpm audit-round file-audit print` reads `../plan-evidence/file-audits/records.json` and all
-stored `../plan-evidence/file-audits/tries/*/try.json` records without starting assistants or
-running the import graph. It prints:
+`pnpm audit-round file-audit print` reads `../plan-evidence/file-audits/records.json`, each
+seed-bearing source's `<file-label>-rounds.json` and all stored
+`../plan-evidence/file-audits/tries/*/try.json` records without starting assistants or running the
+import graph. It prints:
 
 1. **Seeds:** every stored seed once, sorted by tier and rarity, with its name, tier, rarity (and
    harm when non-ordinary), state (`not tried`, `tried with no chain kept` or
-   `fixed by a kept build`), scope and every file it names, so you can pass over rare ones, try a
-   seed or open a plan from seeds that share an owner.
+   `fixed by a kept build`), finding title (when recorded in the source's round data), scope, every
+   file it names, its round-files folder path and its contributing report pointers (merge, audit,
+   vet and rebuttal filenames with finding numbers), so you can pass over rare ones, try a seed,
+   open its reports directly or open a plan from seeds that share an owner.
 2. **Per primary area:** counts of files read, sound files, findings fixed and seeds per primary
    area so you can see where to zoom in with `--area`. A seed counts once for every distinct primary
    area its files name, even if that area has zero read files yet. Kept builds stay in the file's

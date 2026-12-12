@@ -24,7 +24,11 @@ import {
   writeFileAuditRecord,
 } from "../file-audit-records.js"
 import { fileAuditFolder, fileAuditLabel } from "../file-target.js"
-import { roundDataFilename, writeRoundData } from "../round-data-files.js"
+import {
+  roundDataFilename,
+  writeFileAuditRoundEntries,
+  writeRoundData,
+} from "../round-data-files.js"
 import { type SeedTryRecord, writeSeedTryRecord } from "../seed-try-records.js"
 import { fixtureRepository } from "./git-fixture.js"
 
@@ -717,6 +721,12 @@ test("formatFileAuditSummary lists seeds once, counts cross-area seeds per prima
   const withTries = await readFileAuditSummary(context)
   assert.ok(
     withTries.includes(
+      `- Round files: \`${fileAuditFolder(context.evidenceRoot, alphaOne)}\``,
+    ),
+    withTries,
+  )
+  assert.ok(
+    withTries.includes(
       "- State: fixed by a kept build (chain 1: gemini gemini-4-neon xhigh, 1 commit)",
     ),
     withTries,
@@ -933,4 +943,526 @@ test("formatFileAuditSummary matches stored tries by both seed name and source f
     ),
     summary,
   )
+})
+
+test("readFileAuditSummary shows finding titles, round folder paths and report pointers from finished rounds", async (t) => {
+  const alphaOne = "packages/alpha/src/one.ts"
+  const betaOne = "packages/beta/src/one.ts"
+  const gammaOne = "packages/gamma/src/one.ts"
+  const context = await dueFixture(t, {
+    [alphaOne]: "export const a1 = 1\n",
+    [betaOne]: "export const b1 = 1\n",
+    [gammaOne]: "export const g1 = 1\n",
+  })
+
+  const sha = "a".repeat(40)
+  const alphaLabel = fileAuditLabel(alphaOne)
+  const betaLabel = fileAuditLabel(betaOne)
+  const claude = {
+    assistant: "claude" as const,
+    model: "claude-opus-5-5",
+    effort: "xhigh" as const,
+  }
+  const gemini = {
+    assistant: "gemini" as const,
+    model: "gemini-4-neon",
+    effort: "xhigh" as const,
+  }
+  const codex = {
+    assistant: "codex" as const,
+    model: "gpt-6.2-astra",
+    effort: "xhigh" as const,
+  }
+  const alphaLocation = {
+    kind: "repo-edu" as const,
+    area: "pkg-alpha",
+    covers: [],
+  }
+  const betaLocation = {
+    kind: "repo-edu" as const,
+    area: "pkg-beta",
+    covers: [],
+  }
+  const seatOf = (entry: {
+    readonly model: string
+    readonly effort: "xhigh"
+  }) => ({
+    model: entry.model,
+    effort: entry.effort,
+  })
+
+  await writeFileAuditRecord(context.evidenceRoot, alphaOne, {
+    result: "findings",
+    head: sha,
+    lines: 40,
+    fixedFindings: 0,
+    commits: [],
+    seeds: [
+      {
+        name: "alpha-shared-seed",
+        scope: "Shared state between alpha modules.",
+        files: [alphaOne],
+        tier: "A",
+        rarity: "ordinary",
+      },
+      {
+        name: "alpha-solo-seed",
+        scope: "Connection handling in alpha.",
+        files: [alphaOne],
+        tier: "B",
+        rarity: "rare",
+        harm: "low",
+      },
+    ],
+    auditors: [
+      {
+        ...gemini,
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 1, B: 0, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        comparison: {
+          alone: 0,
+          shared: 1,
+          missed: 1,
+          planDisagreements: {
+            planTakenSeed: 0,
+            planTakenFix: 0,
+            noPlanTakenFix: 0,
+            noPlanTakenSeed: 0,
+          },
+        },
+        milliseconds: 60_000,
+      },
+      {
+        ...codex,
+        reported: 2,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 1, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        comparison: {
+          alone: 1,
+          shared: 1,
+          missed: 0,
+          planDisagreements: {
+            planTakenSeed: 0,
+            planTakenFix: 0,
+            noPlanTakenFix: 0,
+            noPlanTakenSeed: 0,
+          },
+        },
+        milliseconds: 60_000,
+      },
+    ],
+  })
+
+  await writeFileAuditRoundEntries(
+    join(
+      fileAuditFolder(context.evidenceRoot, alphaOne),
+      roundDataFilename(alphaLabel, "file"),
+    ),
+    [
+      {
+        target: alphaLabel,
+        round: 1,
+        tag: "gbx",
+        started: "2026-12-10T17:24:55.948Z",
+        status: "finished",
+        settings: { vetters: [codex, claude], fix: gemini },
+        auditor: { ...gemini, chosenBy: "settings", seat: seatOf(gemini) },
+        phases: [],
+        reports: {
+          audit: true,
+          vets: ["otx", "abx"],
+          rebut: true,
+          rule: false,
+        },
+        commits: [],
+        findings: [
+          {
+            number: 1,
+            title: "Shared state ownership breaks across tabs",
+            tier: "A",
+            reach: "end-user",
+            rarity: "ordinary",
+            seed: {
+              name: "alpha-shared-seed",
+              scope: "Shared state between alpha modules.",
+              files: [alphaOne],
+            },
+            growthPattern: "none",
+            location: alphaLocation,
+            reviews: [
+              { vet: "otx", verdict: "accept", answer: null },
+              { vet: "abx", verdict: "accept", answer: null },
+            ],
+            outcome: null,
+            finalTier: null,
+            finalReach: null,
+            finalRarity: null,
+          },
+        ],
+        judge: null,
+        source: alphaOne,
+        judgedRepos: ["repo-edu"],
+        auditorIndex: 1,
+        knownSeeds: [],
+      },
+      {
+        target: alphaLabel,
+        round: 1,
+        tag: "otx",
+        started: "2026-12-10T17:24:55.948Z",
+        status: "finished",
+        settings: { vetters: [gemini, claude], fix: gemini },
+        auditor: { ...codex, chosenBy: "settings", seat: seatOf(codex) },
+        phases: [],
+        reports: {
+          audit: true,
+          vets: ["gbx", "abx"],
+          rebut: true,
+          rule: false,
+        },
+        commits: [],
+        findings: [
+          {
+            number: 1,
+            title: "B — Connection loss hides loaded questions",
+            tier: "B",
+            reach: "end-user",
+            rarity: "rare",
+            harm: "low",
+            seed: {
+              name: "alpha-solo-seed",
+              scope: "Connection handling in alpha.",
+              files: [alphaOne],
+            },
+            growthPattern: "none",
+            location: alphaLocation,
+            reviews: [
+              { vet: "gbx", verdict: "revise", answer: "agree" },
+              { vet: "abx", verdict: "accept", answer: null },
+            ],
+            outcome: null,
+            finalTier: null,
+            finalReach: null,
+            finalRarity: null,
+          },
+          {
+            number: 2,
+            title: "A — Shared state across alpha",
+            tier: "A",
+            reach: "end-user",
+            rarity: "ordinary",
+            seed: {
+              name: "alpha-shared-seed",
+              scope: "Shared state between alpha modules.",
+              files: [alphaOne],
+            },
+            growthPattern: "none",
+            location: alphaLocation,
+            reviews: [
+              { vet: "gbx", verdict: "accept", answer: null },
+              { vet: "abx", verdict: "accept", answer: null },
+            ],
+            outcome: null,
+            finalTier: null,
+            finalReach: null,
+            finalRarity: null,
+          },
+        ],
+        judge: null,
+        source: alphaOne,
+        judgedRepos: ["repo-edu"],
+        auditorIndex: 2,
+        knownSeeds: [],
+      },
+      {
+        entryKind: "merge",
+        target: alphaLabel,
+        round: 1,
+        tag: "abx",
+        started: "2026-12-10T17:24:55.948Z",
+        status: "finished",
+        source: alphaOne,
+        judgedRepos: ["repo-edu"],
+        settings: { merger: claude, fix: gemini },
+        merger: claude,
+        phases: [],
+        reports: { merge: true },
+        groups: [
+          {
+            number: 1,
+            sources: [
+              { auditor: 1, finding: 1 },
+              { auditor: 2, finding: 2 },
+            ],
+            chosen: { auditor: 1, finding: 1 },
+            reason: "Both findings name the same shared alpha state.",
+          },
+          {
+            number: 2,
+            sources: [{ auditor: 2, finding: 1 }],
+            chosen: { auditor: 2, finding: 1 },
+          },
+        ],
+        findings: [
+          {
+            number: 1,
+            title: "Shared state ownership breaks across tabs",
+            tier: "A",
+            reach: "end-user",
+            rarity: "ordinary",
+            seed: {
+              name: "alpha-shared-seed",
+              scope: "Shared state between alpha modules.",
+              files: [alphaOne],
+            },
+            growthPattern: "none",
+            location: alphaLocation,
+            reviews: [],
+            outcome: "seed",
+            finalTier: null,
+            finalReach: null,
+            finalRarity: null,
+          },
+          {
+            number: 2,
+            title: "B — Connection loss hides loaded questions",
+            tier: "B",
+            reach: "end-user",
+            rarity: "rare",
+            harm: "low",
+            seed: {
+              name: "alpha-solo-seed",
+              scope: "Connection handling in alpha.",
+              files: [alphaOne],
+            },
+            growthPattern: "none",
+            location: alphaLocation,
+            reviews: [],
+            outcome: "seed",
+            finalTier: null,
+            finalReach: null,
+            finalRarity: null,
+          },
+        ],
+        commits: [],
+        judge: null,
+      },
+    ],
+  )
+
+  await writeFileAuditRecord(context.evidenceRoot, betaOne, {
+    result: "findings",
+    head: sha,
+    lines: 25,
+    fixedFindings: 0,
+    commits: [],
+    seeds: [
+      {
+        name: "beta-single-seed",
+        scope: "Summary count in beta.",
+        files: [betaOne],
+        tier: "B",
+        rarity: "ordinary",
+      },
+    ],
+    auditors: [
+      {
+        ...claude,
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 60_000,
+      },
+    ],
+  })
+
+  const betaRoundPath = join(
+    fileAuditFolder(context.evidenceRoot, betaOne),
+    roundDataFilename(betaLabel, "file"),
+  )
+  writeRoundData(betaRoundPath, {
+    target: betaLabel,
+    round: 1,
+    tag: "abx",
+    started: "2026-12-10T17:24:55.948Z",
+    status: "finished",
+    settings: { vetters: [gemini], fix: gemini },
+    auditor: { ...claude, chosenBy: "settings", seat: seatOf(claude) },
+    phases: [],
+    reports: { audit: true, vets: ["gbx"], rebut: true, rule: false },
+    commits: [],
+    findings: [
+      {
+        number: 1,
+        title: "A shorter replacement keeps stale count",
+        tier: "B",
+        reach: "end-user",
+        rarity: "ordinary",
+        seed: {
+          name: "beta-single-seed",
+          scope: "Summary count in beta.",
+          files: [betaOne],
+        },
+        growthPattern: "none",
+        location: betaLocation,
+        reviews: [{ vet: "gbx", verdict: "revise", answer: "agree" }],
+        outcome: "seed",
+        finalTier: null,
+        finalReach: null,
+        finalRarity: null,
+      },
+    ],
+    judge: null,
+    source: betaOne,
+    judgedRepos: ["repo-edu"],
+    knownSeeds: [],
+  })
+  // Newer stopped re-read must not shadow the finished round behind records.json.
+  writeRoundData(betaRoundPath, {
+    target: betaLabel,
+    round: 2,
+    tag: "gbx",
+    started: "2026-12-11T10:00:00.000Z",
+    status: "failed",
+    settings: { vetters: [claude], fix: gemini },
+    auditor: { ...gemini, chosenBy: "settings", seat: seatOf(gemini) },
+    phases: [],
+    commits: [],
+    findings: [],
+    judge: null,
+    source: betaOne,
+    judgedRepos: ["repo-edu"],
+    knownSeeds: [],
+  })
+
+  await writeFileAuditRecord(context.evidenceRoot, gammaOne, {
+    result: "findings",
+    head: sha,
+    lines: 18,
+    fixedFindings: 0,
+    commits: [],
+    seeds: [
+      {
+        name: "gamma-missing-rounds",
+        scope: "Missing round data fallback.",
+        files: [gammaOne],
+        tier: "B",
+        rarity: "very-rare",
+        harm: "medium",
+      },
+    ],
+    auditors: [
+      {
+        ...claude,
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 60_000,
+      },
+    ],
+  })
+
+  const summary = await readFileAuditSummary(context)
+  const blockBetween = (startHeading: string, endHeading: string) => {
+    const start = summary.indexOf(startHeading)
+    const end = summary.indexOf(endHeading, start)
+    assert.ok(start !== -1 && end > start, summary)
+    return summary.slice(start, end)
+  }
+
+  const sharedBlock = blockBetween(
+    "1. **alpha-shared-seed**",
+    "2. **beta-single-seed**",
+  )
+  assert.ok(
+    sharedBlock.includes(
+      "   - Finding: Shared state ownership breaks across tabs",
+    ),
+    sharedBlock,
+  )
+  assert.ok(
+    sharedBlock.includes(
+      `   - Round files: \`${fileAuditFolder(context.evidenceRoot, alphaOne)}\` (round 1)`,
+    ),
+    sharedBlock,
+  )
+  assert.ok(
+    sharedBlock.includes(
+      `     - Merge #1: \`${alphaLabel}-01-5-merge.abx.md\``,
+    ),
+    sharedBlock,
+  )
+  assert.ok(
+    sharedBlock.includes(
+      `     - Audit 1 #1: \`${alphaLabel}-01-2-audit-1.gbx.md\` (vets: \`${alphaLabel}-01-3-vet-1.otx.md\`, \`${alphaLabel}-01-3-vet-1.abx.md\`)`,
+    ),
+    sharedBlock,
+  )
+  assert.ok(
+    sharedBlock.includes(
+      `     - Audit 2 #2: \`${alphaLabel}-01-2-audit-2.otx.md\` (vets: \`${alphaLabel}-01-3-vet-2.gbx.md\`, \`${alphaLabel}-01-3-vet-2.abx.md\`)`,
+    ),
+    sharedBlock,
+  )
+  assert.ok(!sharedBlock.includes("rebut:"), sharedBlock)
+
+  const betaBlock = blockBetween(
+    "2. **beta-single-seed**",
+    "3. **alpha-solo-seed**",
+  )
+  assert.ok(
+    betaBlock.includes("   - Finding: A shorter replacement keeps stale count"),
+    betaBlock,
+  )
+  assert.ok(
+    betaBlock.includes(
+      `   - Round files: \`${fileAuditFolder(context.evidenceRoot, betaOne)}\` (round 1)`,
+    ),
+    betaBlock,
+  )
+  assert.ok(
+    betaBlock.includes(
+      `     - Audit #1: \`${betaLabel}-01-2-audit.abx.md\` (vet: \`${betaLabel}-01-3-vet.gbx.md\`; rebut: \`${betaLabel}-01-4-rebut.abx.md\`)`,
+    ),
+    betaBlock,
+  )
+  assert.ok(!betaBlock.includes("(round 2)"), betaBlock)
+
+  const soloBlock = blockBetween(
+    "3. **alpha-solo-seed**",
+    "4. **gamma-missing-rounds**",
+  )
+  assert.ok(
+    soloBlock.includes("   - Finding: Connection loss hides loaded questions"),
+    soloBlock,
+  )
+  assert.ok(
+    soloBlock.includes(`     - Merge #2: \`${alphaLabel}-01-5-merge.abx.md\``),
+    soloBlock,
+  )
+  assert.ok(
+    soloBlock.includes(
+      `     - Audit 2 #1: \`${alphaLabel}-01-2-audit-2.otx.md\` (vets: \`${alphaLabel}-01-3-vet-2.gbx.md\`, \`${alphaLabel}-01-3-vet-2.abx.md\`; rebut: \`${alphaLabel}-01-4-rebut-2.otx.md\`)`,
+    ),
+    soloBlock,
+  )
+  assert.ok(!soloBlock.includes("Audit 1"), soloBlock)
+
+  const gammaBlock = blockBetween(
+    "4. **gamma-missing-rounds**",
+    "## Per primary area",
+  )
+  assert.ok(
+    gammaBlock.includes(
+      `   - Round files: \`${fileAuditFolder(context.evidenceRoot, gammaOne)}\``,
+    ),
+    gammaBlock,
+  )
+  assert.ok(!gammaBlock.includes("- Finding:"), gammaBlock)
+  assert.ok(!gammaBlock.includes("(round"), gammaBlock)
 })

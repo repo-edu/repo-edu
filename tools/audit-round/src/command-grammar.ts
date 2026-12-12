@@ -666,11 +666,12 @@ report that none are due. Starts no session and writes nothing.`,
   {
     name: "print",
     operands: "",
-    text: `List every stored seed once with its tier, rarity, state, files, name
-and scope, followed by counts per primary area, a closing total of files
-read, sound files, findings fixed and open/fixed seeds, one table per
-auditor with a two-auditor missed-faults estimate, each try's report and
-one table per coder over all tries. Starts no session and writes nothing.`,
+    text: `List every stored seed once with its tier, rarity, state, name, finding
+title, scope, files and round files, followed by counts per primary
+area, a closing total of files read, sound files, findings fixed and
+open/fixed seeds, one table per auditor with a two-auditor
+missed-faults estimate, each try's report and one table per coder over
+all tries. Starts no session and writes nothing.`,
   },
 ]
 

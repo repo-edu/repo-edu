@@ -582,7 +582,9 @@ the file it took and keeps its numbers and `--model`.
    nothing.
 6. `file-audit print` lists every stored seed once (sorted by tier, rarity and name, showing its
    tier, rarity, harm when non-ordinary, state — `not tried`, `tried with no chain kept` or
-   `fixed by a kept build` — name, scope and every file in `files`), followed by a per-primary-area
+   `fixed by a kept build` — name, finding title when recorded in the source's round data, scope,
+   every file in `files`, its round-files folder path and its contributing report filenames and
+   finding numbers), followed by a per-primary-area
    table (`Read`, `Sound`, `Fixed` and `Seeds`), a closing total naming open seeds beside seeds
    fixed by a kept build, a per-auditor table over all recorded files under `## Per auditor` (one
    row per auditor sorted by label with audits, compared audits in the `Compared` column for

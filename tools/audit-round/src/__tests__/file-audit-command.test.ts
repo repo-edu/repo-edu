@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
 import { readFileAuditRecords } from "../file-audit-records.js"
-import { fileAuditLabel } from "../file-target.js"
+import { fileAuditFolder, fileAuditLabel } from "../file-target.js"
 import { readFileAuditRoundData } from "../round-data-files.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import {
@@ -355,6 +355,20 @@ test("file-audit run refuses uncommitted file, prints no notice for a sound run,
     printed,
   )
   assert.ok(printed.includes("- State: not tried"), printed)
+  assert.ok(printed.includes("- Finding: Entry owns duplicate state"), printed)
+  assert.ok(
+    printed.includes(
+      `- Round files: \`${fileAuditFolder(f.evidenceRoot, target)}\` (round 2)`,
+    ),
+    printed,
+  )
+  const targetLabel = fileAuditLabel(target)
+  assert.ok(
+    printed.includes(
+      `- Audit #1: \`${targetLabel}-02-2-audit.abh.md\` (vet: \`${targetLabel}-02-3-vet.abh.md\`)`,
+    ),
+    printed,
+  )
   assert.ok(printed.includes("| `pkg-alpha` | 1 | 0 | 0 | 1 |"), printed)
   assert.ok(
     printed.includes(
