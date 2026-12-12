@@ -3,10 +3,7 @@ import {
   EXAMINATION_QUESTION_COUNT_MIN,
 } from "@repo-edu/application-contract"
 import type { SourceIdentity } from "../components/tabs/examination/source.js"
-import {
-  mergeSupersedingAvailableArchiveEntries,
-  supersededAvailableArchiveEntryKeys,
-} from "./examination-archive-entries.js"
+import { mergeSupersedingAvailableArchiveEntries } from "./examination-archive-entries.js"
 import type {
   ExaminationEntry,
   ExaminationLivePreferences,
@@ -43,12 +40,12 @@ export function withPreferences(
 export function nextLookupDisplay(
   session: ExaminationSession,
   entryKey: string,
-  exactEntry: ExaminationEntry | null,
   availableEntryKeys: ReadonlySet<string>,
 ): ExaminationSession {
   if (session.display.kind === "loading") {
     return session
   }
+  const hasExactEntry = availableEntryKeys.has(entryKey)
   if (
     session.display.kind === "archived" &&
     (session.display.source === "pinned" ||
@@ -59,13 +56,12 @@ export function nextLookupDisplay(
     }
     return {
       ...session,
-      display:
-        exactEntry === null
-          ? { kind: "idle" }
-          : { kind: "archived", entryKey, source: "lookup" },
+      display: hasExactEntry
+        ? { kind: "archived", entryKey, source: "lookup" }
+        : { kind: "idle" },
     }
   }
-  if (exactEntry === null) {
+  if (!hasExactEntry) {
     if (
       session.display.kind === "archived" &&
       session.display.source === "lookup"
@@ -88,15 +84,13 @@ export function completeGenerationSession(
     ...session,
     display: {
       kind: "archived",
-      entryKey: payload.resultKey,
+      entryKey: payload.archiveEntry.key,
       source: "just-generated",
     },
-    archiveEntries:
-      payload.archiveEntry === undefined
-        ? session.archiveEntries
-        : mergeSupersedingAvailableArchiveEntries(session.archiveEntries, [
-            payload.archiveEntry,
-          ]),
+    archiveEntries: mergeSupersedingAvailableArchiveEntries(
+      session.archiveEntries,
+      [payload.archiveEntry],
+    ),
     pendingGenerationRequestId: null,
   }
 }
@@ -133,26 +127,17 @@ export function applyGenerationCompletionToCurrentState(
   const sourceSessions = new Map(state.sourceSessions)
   const sourceSummaries = new Map(state.sourceSummaries)
   entriesByKey.delete(payload.sourceSessionKey)
-  entriesByKey.set(payload.resultKey, payload.entry)
-
-  const supersededKeys =
-    payload.archiveEntry === undefined
-      ? new Set<string>()
-      : supersededAvailableArchiveEntryKeys(session.archiveEntries, [
-          payload.archiveEntry,
-        ])
-  for (const key of supersededKeys) {
-    if (key !== payload.resultKey) {
-      entriesByKey.delete(key)
-    }
-  }
   const completedSession = completeGenerationSession(session, payload)
   sourceSessions.set(payload.sourceSessionKey, completedSession)
-  const summary = sourceSummaries.get(payload.sourceSummaryKey ?? "")
+  const summary = sourceSummaries.get(payload.sourceSummaryKey)
   if (summary !== undefined) {
     sourceSummaries.set(
       summary.sourceSummaryKey,
-      updateSummaryForGeneration(summary, completedSession, payload.entry),
+      updateSummaryForGeneration(
+        summary,
+        completedSession,
+        payload.archiveEntry.entry,
+      ),
     )
   }
   return { entriesByKey, sourceSessions, sourceSummaries }

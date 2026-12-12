@@ -163,9 +163,8 @@ export async function generateExaminationQuestions(
             .getState()
             .applyGenerationProgress(
               sourceSessionKey,
-              progress.label,
-              sourceSessionKey,
               started.requestId,
+              progress.label,
             )
         },
         onOutput: (output: ExaminationGenerateOutput) => {
@@ -179,23 +178,15 @@ export async function generateExaminationQuestions(
           if (output.kind === "stream-progress") {
             useExaminationStore
               .getState()
-              .applyStreamProgress(
-                sourceSessionKey,
-                output,
-                sourceSessionKey,
-                started.requestId,
-              )
+              .applyStreamProgress(sourceSessionKey, started.requestId, output)
             return
           }
-          useExaminationStore.getState().applyPartialQuestions(
-            sourceSessionKey,
-            {
+          useExaminationStore
+            .getState()
+            .applyPartialQuestions(sourceSessionKey, started.requestId, {
               questions: output.questions,
               sourceReferences: output.sourceReferences,
-            },
-            sourceSessionKey,
-            started.requestId,
-          )
+            })
         },
       },
     )
@@ -205,8 +196,6 @@ export async function generateExaminationQuestions(
       sourceSummaryKey,
       sourceSessionKey,
       requestId: started.requestId,
-      resultKey: archiveKey,
-      entry: loadedEntry,
       archiveEntry: {
         key: archiveKey,
         questionCount: result.archivedProvenance.questionCount,
@@ -219,11 +208,6 @@ export async function generateExaminationQuestions(
     const message = getErrorMessage(error)
     useExaminationStore
       .getState()
-      .applyGenerationError(
-        sourceSessionKey,
-        message,
-        sourceSessionKey,
-        started.requestId,
-      )
+      .applyGenerationError(sourceSessionKey, started.requestId, message)
   }
 }

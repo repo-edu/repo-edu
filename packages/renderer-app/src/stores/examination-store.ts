@@ -44,23 +44,18 @@ export const useExaminationStore = create<
   ExaminationState & ExaminationActions
 >((set, get) => {
   const updateLoadingEntry = (
-    key: string,
+    sourceSessionKey: string,
+    requestId: string,
     update: (entry: ExaminationEntry) => ExaminationEntry,
-    sourceSessionKey?: string,
-    requestId?: string,
   ): void => {
     set((state) => {
-      if (
-        sourceSessionKey !== undefined &&
-        requestId !== undefined &&
-        !acceptGenerationEvent(state, sourceSessionKey, requestId)
-      ) {
+      if (!acceptGenerationEvent(state, sourceSessionKey, requestId)) {
         return state
       }
-      const current = state.entriesByKey.get(key)
+      const current = state.entriesByKey.get(sourceSessionKey)
       if (current?.status !== "loading") return state
       const next = new Map(state.entriesByKey)
-      next.set(key, update(current))
+      next.set(sourceSessionKey, update(current))
       return { entriesByKey: next }
     })
   }
@@ -365,23 +360,12 @@ export const useExaminationStore = create<
           return state
         }
         const sourceSessions = new Map(state.sourceSessions)
-        const entriesByKey = new Map(state.entriesByKey)
         const archiveEntries = sortAvailableArchiveEntries(
           payload.archiveEntries,
         )
         const availableEntryKeys = new Set(
           archiveEntries.map((entry) => entry.key),
         )
-        for (const previousEntry of session.archiveEntries) {
-          if (availableEntryKeys.has(previousEntry.key)) continue
-          entriesByKey.delete(previousEntry.key)
-        }
-        if (payload.exactEntry === null) {
-          entriesByKey.delete(payload.entryKey)
-        } else {
-          entriesByKey.set(payload.entryKey, payload.exactEntry)
-        }
-
         const lookupMetadata: ExaminationLookupMetadata = {
           requestId: payload.requestId,
           archiveRevision: payload.archiveRevision,
@@ -390,12 +374,7 @@ export const useExaminationStore = create<
         }
 
         sourceSessions.set(payload.sourceSessionKey, {
-          ...nextLookupDisplay(
-            session,
-            payload.entryKey,
-            payload.exactEntry,
-            availableEntryKeys,
-          ),
+          ...nextLookupDisplay(session, payload.entryKey, availableEntryKeys),
           sourceIdentity: withPreferences(
             payload.resolvedIdentity,
             session.preferences,
@@ -404,7 +383,7 @@ export const useExaminationStore = create<
           lookupMetadata,
           pendingLookupRequestId: null,
         })
-        return { sourceSessions, entriesByKey }
+        return { sourceSessions }
       }),
 
     failLookup: (sourceSessionKey, requestId) =>
@@ -511,95 +490,60 @@ export const useExaminationStore = create<
         return next
       }),
 
-    applyGenerationError: (key, message, sourceSessionKey, requestId) =>
+    applyGenerationError: (sourceSessionKey, requestId, message) =>
       set((state) => {
+        const session = state.sourceSessions.get(sourceSessionKey)
         if (
-          sourceSessionKey !== undefined &&
-          requestId !== undefined &&
-          !acceptGenerationEvent(state, sourceSessionKey, requestId)
+          session === undefined ||
+          session.pendingGenerationRequestId !== requestId
         ) {
           return state
         }
         const entriesByKey = new Map(state.entriesByKey)
-        entriesByKey.set(key, createErrorEntry(message))
-        if (sourceSessionKey === undefined || requestId === undefined) {
-          return { entriesByKey }
-        }
-        const session = state.sourceSessions.get(sourceSessionKey)
-        if (session === undefined) return { entriesByKey }
+        entriesByKey.set(sourceSessionKey, createErrorEntry(message))
         const sourceSessions = new Map(state.sourceSessions)
         sourceSessions.set(sourceSessionKey, {
           ...session,
-          display: { kind: "error", entryKey: key },
+          display: { kind: "error", entryKey: sourceSessionKey },
           pendingGenerationRequestId: null,
         })
         return { entriesByKey, sourceSessions }
       }),
 
-    setEntry: (key, entry) =>
-      set((state) => {
-        const next = new Map(state.entriesByKey)
-        next.set(key, entry)
-        return { entriesByKey: next }
-      }),
+    applyPartialQuestions: (sourceSessionKey, requestId, payload) =>
+      updateLoadingEntry(sourceSessionKey, requestId, (current) => ({
+        ...current,
+        questions: payload.questions,
+        sourceReferences: payload.sourceReferences,
+        partialQuestionCount:
+          current.partialQuestionCount === null
+            ? null
+            : {
+                ...current.partialQuestionCount,
+                accepted: payload.questions.length,
+              },
+      })),
 
-    applyPartialQuestions: (key, payload, sourceSessionKey, requestId) =>
-      updateLoadingEntry(
-        key,
-        (current) => ({
+    applyGenerationProgress: (sourceSessionKey, requestId, label) =>
+      updateLoadingEntry(sourceSessionKey, requestId, (current) => ({
+        ...current,
+        generationProgressLabel: label,
+      })),
+
+    applyStreamProgress: (sourceSessionKey, requestId, progress) =>
+      updateLoadingEntry(sourceSessionKey, requestId, (current) => {
+        if (
+          progress.streamedCharacterCount <
+          current.streamedResponseCharacterCount
+        ) {
+          return current
+        }
+        return {
           ...current,
-          questions: payload.questions,
-          sourceReferences: payload.sourceReferences,
-          partialQuestionCount:
-            current.partialQuestionCount === null
-              ? null
-              : {
-                  ...current.partialQuestionCount,
-                  accepted: payload.questions.length,
-                },
-        }),
-        sourceSessionKey,
-        requestId,
-      ),
-
-    applyGenerationProgress: (key, label, sourceSessionKey, requestId) =>
-      updateLoadingEntry(
-        key,
-        (current) => ({
-          ...current,
-          generationProgressLabel: label,
-        }),
-        sourceSessionKey,
-        requestId,
-      ),
-
-    applyStreamProgress: (key, progress, sourceSessionKey, requestId) =>
-      updateLoadingEntry(
-        key,
-        (current) => {
-          if (
-            progress.streamedCharacterCount <
-            current.streamedResponseCharacterCount
-          ) {
-            return current
-          }
-          return {
-            ...current,
-            generationProgressLabel:
-              progress.activityLabel ?? current.generationProgressLabel,
-            streamedResponseCharacterCount: progress.streamedCharacterCount,
-          }
-        },
-        sourceSessionKey,
-        requestId,
-      ),
-
-    clearEntry: (key) =>
-      set((state) => {
-        if (!state.entriesByKey.has(key)) return state
-        const next = new Map(state.entriesByKey)
-        next.delete(key)
-        return { entriesByKey: next }
+          generationProgressLabel:
+            progress.activityLabel ?? current.generationProgressLabel,
+          streamedResponseCharacterCount: progress.streamedCharacterCount,
+        }
       }),
 
     archiveCatalogChanged: () => {

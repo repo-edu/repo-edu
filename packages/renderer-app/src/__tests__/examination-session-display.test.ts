@@ -86,7 +86,6 @@ describe("examination session display state", () => {
       requestedIdentity: courseIdentity,
       resolvedIdentity: courseIdentity,
       entryKey: "archive-1",
-      exactEntry: archiveEntry({ key: "archive-1" }).entry,
       archiveEntries: [archiveEntry({ key: "archive-1" })],
     })
 
@@ -115,7 +114,6 @@ describe("examination session display state", () => {
       requestedIdentity: courseIdentity,
       resolvedIdentity: courseIdentity,
       entryKey: "archive-requested",
-      exactEntry: null,
       archiveEntries: [selected],
     })
 
@@ -207,10 +205,9 @@ describe("examination session display state", () => {
     if (generation === null) throw new Error("Generation did not start.")
     const fresh = archiveEntry({ key: "archive-fresh" })
     store.applyLoadedArchiveResult({
+      sourceSummaryKey,
       sourceSessionKey,
       requestId: generation.requestId,
-      resultKey: "archive-fresh",
-      entry: fresh.entry,
       archiveEntry: fresh,
     })
     const lookup = store.startLookup(sourceSessionKey)
@@ -224,7 +221,6 @@ describe("examination session display state", () => {
       requestedIdentity: courseIdentity,
       resolvedIdentity: courseIdentity,
       entryKey: "archive-old",
-      exactEntry: archiveEntry({ key: "archive-old" }).entry,
       archiveEntries: [fresh, archiveEntry({ key: "archive-old" })],
     })
 
@@ -246,7 +242,6 @@ describe("examination session display state", () => {
       key: "archive-replacement",
       questionCount: 8,
     })
-    store.setEntry(removed.key, removed.entry)
     store.selectArchiveEntry(sourceSessionKey, removed, "llm-1", "claude")
     const lookup = store.startLookup(sourceSessionKey)
     if (lookup === null) throw new Error("Lookup did not start.")
@@ -259,18 +254,30 @@ describe("examination session display state", () => {
       requestedIdentity: courseIdentity,
       resolvedIdentity: courseIdentity,
       entryKey: "archive-requested",
-      exactEntry: null,
       archiveEntries: [replacement],
     })
 
     const state = useExaminationStore.getState()
     const session = state.sourceSessions.get(sourceSessionKey)
+    if (session === undefined) throw new Error("Session was not activated.")
     assert.deepEqual(
-      session?.archiveEntries.map((entry) => entry.key),
+      session.archiveEntries.map((entry) => entry.key),
       [replacement.key],
     )
-    assert.deepEqual(session?.display, { kind: "idle" })
-    assert.equal(state.entriesByKey.has(removed.key), false)
+    assert.deepEqual(session.display, { kind: "idle" })
+    const display = selectExaminationDisplay({
+      displayedState: session.display,
+      entriesByKey: state.entriesByKey,
+      archiveEntries: session.archiveEntries,
+      blocker: null,
+      liveSelection: {
+        modelCode: session.preferences.modelCode,
+        effort: session.preferences.effort,
+        connections: [{ provider: "claude" }],
+      },
+    })
+    assert.equal(display.archiveEntry, null)
+    assert.equal(display.displayEntry, null)
   })
 
   it("clears removed archive entries on lookup without interrupting an active loading display", () => {
@@ -294,7 +301,6 @@ describe("examination session display state", () => {
       requestedIdentity: courseIdentity,
       resolvedIdentity: courseIdentity,
       entryKey: "archive-requested",
-      exactEntry: null,
       archiveEntries: [],
     })
 

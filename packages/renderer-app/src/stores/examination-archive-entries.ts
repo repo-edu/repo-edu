@@ -30,7 +30,7 @@ export function mergeSupersedingAvailableArchiveEntries(
   )
 }
 
-export function supersededAvailableArchiveEntryKeys(
+function supersededAvailableArchiveEntryKeys(
   current: readonly AvailableArchiveEntry[],
   incoming: readonly AvailableArchiveEntry[],
 ): Set<string> {

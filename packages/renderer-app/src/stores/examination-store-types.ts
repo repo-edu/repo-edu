@@ -116,12 +116,10 @@ export type ActivateSourceSummaryInput = {
 }
 
 export type LoadedArchiveResultPayload = {
-  sourceSummaryKey?: string
+  sourceSummaryKey: string
   sourceSessionKey: string
   requestId: string
-  resultKey: string
-  archiveEntry?: AvailableArchiveEntry
-  entry: ExaminationEntry
+  archiveEntry: AvailableArchiveEntry
 }
 
 export type ExaminationState = {
@@ -205,7 +203,6 @@ export type ExaminationActions = {
     requestedIdentity: SourceIdentity
     resolvedIdentity: SourceIdentity
     entryKey: string
-    exactEntry: ExaminationEntry | null
     archiveEntries: AvailableArchiveEntry[]
   }) => void
   failLookup: (sourceSessionKey: string, requestId: string) => void
@@ -228,34 +225,28 @@ export type ExaminationActions = {
   }) => { requestId: string } | null
   applyLoadedArchiveResult: (payload: LoadedArchiveResultPayload) => void
   applyGenerationError: (
-    key: string,
+    sourceSessionKey: string,
+    requestId: string,
     message: string,
-    sourceSessionKey?: string,
-    requestId?: string,
   ) => void
-  setEntry: (key: string, entry: ExaminationEntry) => void
   applyPartialQuestions: (
-    key: string,
+    sourceSessionKey: string,
+    requestId: string,
     payload: {
       questions: ExaminationQuestion[]
       sourceReferences: ExaminationSourceReference[]
     },
-    sourceSessionKey?: string,
-    requestId?: string,
   ) => void
   applyGenerationProgress: (
-    key: string,
+    sourceSessionKey: string,
+    requestId: string,
     label: string,
-    sourceSessionKey?: string,
-    requestId?: string,
   ) => void
   applyStreamProgress: (
-    key: string,
+    sourceSessionKey: string,
+    requestId: string,
     progress: ExaminationStreamProgress,
-    sourceSessionKey?: string,
-    requestId?: string,
   ) => void
-  clearEntry: (key: string) => void
   archiveCatalogChanged: () => number
   invalidateRepositoryAnalysisSource: (
     repoPath: string | null,

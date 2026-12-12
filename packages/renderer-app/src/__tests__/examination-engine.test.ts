@@ -370,7 +370,6 @@ describe("examination engine", () => {
               requestedIdentity: identity,
               resolvedIdentity: identity,
               entryKey: entry.key,
-              exactEntry: entry.entry,
               archiveEntries: [entry],
             }),
           )
@@ -398,16 +397,20 @@ describe("examination engine", () => {
         action === "regenerate" ? true : undefined,
       )
       const state = useExaminationStore.getState()
+      const session = state.sourceSessions.get(sourceSessionKey)
+      const generatedKey = serializeExaminationArchiveStorageKey(generated.key)
+      assert.deepEqual(session?.display, {
+        kind: "archived",
+        entryKey: generatedKey,
+        source: "just-generated",
+      })
       assert.deepEqual(
-        state.entriesByKey.get(
-          serializeExaminationArchiveStorageKey(generated.key),
-        )?.questions,
+        session?.archiveEntries.find(
+          (candidate) => candidate.key === generatedKey,
+        )?.entry.questions,
         generated.questions,
       )
-      assert.equal(
-        state.sourceSessions.get(sourceSessionKey)?.pendingGenerationRequestId,
-        null,
-      )
+      assert.equal(session?.pendingGenerationRequestId, null)
     })
   }
 
@@ -508,7 +511,7 @@ describe("examination engine", () => {
     assert.equal(failedView.showArchiveSelector, true)
     assert.equal(failedView.archiveEntries.length, 1)
     assert.deepEqual(
-      useExaminationStore.getState().entriesByKey.get(archiveKey)?.questions,
+      failedView.archiveEntries[0]?.entry.questions,
       archived.questions,
     )
 

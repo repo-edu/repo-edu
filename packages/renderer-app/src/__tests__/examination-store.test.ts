@@ -18,40 +18,28 @@ import {
   sourceSessionKey,
 } from "./examination-store.test-support.js"
 
-function entry(status: ExaminationEntry["status"]): ExaminationEntry {
-  return {
-    status,
-    questions: [],
-    usage: null,
-    errorMessage: null,
-    generatedAt: null,
-    fromArchive: false,
-    sourceReferences: [],
-    archivedQuestionCount: status === "loaded" ? 1 : null,
-    archivedModel: null,
-    archivedEffort: null,
-    partialQuestionCount:
-      status === "loading" ? { requested: 2, accepted: 0 } : null,
-    generationProgressLabel: null,
-    streamedResponseCharacterCount: 0,
-  }
-}
-
 function loadedEntry(
   questionCount: number,
   generatedAt: string,
 ): ExaminationEntry {
   return {
-    ...entry("loaded"),
+    status: "loaded",
     questions: Array.from({ length: questionCount }, (_, index) => ({
       question: `Q${index + 1}?`,
       answer: `A${index + 1}.`,
       anchor: { sourceId: "E1", lineRange: { start: 1, end: 2 } },
     })),
+    usage: null,
+    errorMessage: null,
     generatedAt,
+    fromArchive: false,
+    sourceReferences: [],
     archivedQuestionCount: questionCount,
     archivedModel: identity.model,
     archivedEffort: identity.effort,
+    partialQuestionCount: null,
+    generationProgressLabel: null,
+    streamedResponseCharacterCount: 0,
   }
 }
 
@@ -99,10 +87,16 @@ describe("examination store", () => {
   })
 
   it("replaces partial questions and source references on loading entries", () => {
-    const store = useExaminationStore.getState()
-    store.setEntry("entry", entry("loading"))
+    const store = activateSession()
+    const started = store.startGenerationSession({
+      sourceSessionKey,
+      seedQuestions: [],
+      sourceReferences: [],
+      requestedQuestionCount: 2,
+    })
+    if (started === null) throw new Error("Generation did not start.")
 
-    store.applyPartialQuestions("entry", {
+    store.applyPartialQuestions(sourceSessionKey, started.requestId, {
       questions: [
         {
           question: "Q1?",
@@ -120,7 +114,9 @@ describe("examination store", () => {
       ],
     })
 
-    const updated = useExaminationStore.getState().entriesByKey.get("entry")
+    const updated = useExaminationStore
+      .getState()
+      .entriesByKey.get(sourceSessionKey)
     assert.equal(updated?.status, "loading")
     assert.equal(updated.questions.length, 1)
     assert.equal(
@@ -130,45 +126,33 @@ describe("examination store", () => {
     assert.equal(updated.partialQuestionCount?.accepted, 1)
   })
 
-  it("ignores partial question updates for loaded entries", () => {
-    const store = useExaminationStore.getState()
-    store.setEntry("entry", entry("loaded"))
-
-    store.applyPartialQuestions("entry", {
-      questions: [
-        {
-          question: "Q1?",
-          answer: "A1.",
-          anchor: { sourceId: null, lineRange: null },
-        },
-      ],
-      sourceReferences: [],
-    })
-
-    const updated = useExaminationStore.getState().entriesByKey.get("entry")
-    assert.equal(updated?.status, "loaded")
-    assert.equal(updated.questions.length, 0)
-  })
-
   it("keeps streamed response progress monotonic on loading entries", () => {
-    const store = useExaminationStore.getState()
-    store.setEntry("entry", entry("loading"))
+    const store = activateSession()
+    const started = store.startGenerationSession({
+      sourceSessionKey,
+      seedQuestions: [],
+      sourceReferences: [],
+      requestedQuestionCount: 2,
+    })
+    if (started === null) throw new Error("Generation did not start.")
 
-    store.applyStreamProgress("entry", {
+    store.applyStreamProgress(sourceSessionKey, started.requestId, {
       streamedCharacterCount: 12,
       activityLabel: "Receiving model response.",
     })
-    store.applyStreamProgress("entry", {
+    store.applyStreamProgress(sourceSessionKey, started.requestId, {
       streamedCharacterCount: 8,
       activityLabel: "Older activity.",
     })
 
-    const updated = useExaminationStore.getState().entriesByKey.get("entry")
+    const updated = useExaminationStore
+      .getState()
+      .entriesByKey.get(sourceSessionKey)
     assert.equal(updated?.streamedResponseCharacterCount, 12)
     assert.equal(updated?.generationProgressLabel, "Receiving model response.")
   })
 
-  it("migrates the session loading key to the result archive key on success", () => {
+  it("clears the session loading entry and shows the archived result on success", () => {
     const store = activateSession()
     const started = store.startGenerationSession({
       sourceSessionKey,
@@ -183,15 +167,29 @@ describe("examination store", () => {
     )
 
     store.applyLoadedArchiveResult({
+      sourceSummaryKey: "summary-1",
       sourceSessionKey,
       requestId: started.requestId,
-      resultKey: "archive-1",
-      entry: entry("loaded"),
+      archiveEntry: availableArchiveEntry(
+        "archive-1",
+        4,
+        "2026-01-01T00:00:00.000Z",
+      ),
     })
 
     const state = useExaminationStore.getState()
+    const session = state.sourceSessions.get(sourceSessionKey)
     assert.equal(state.entriesByKey.has(sourceSessionKey), false)
-    assert.equal(state.entriesByKey.get("archive-1")?.status, "loaded")
+    assert.equal(state.entriesByKey.has("archive-1"), false)
+    assert.deepEqual(session?.display, {
+      kind: "archived",
+      entryKey: "archive-1",
+      source: "just-generated",
+    })
+    assert.deepEqual(
+      session?.archiveEntries.map((archiveEntry) => archiveEntry.key),
+      ["archive-1"],
+    )
   })
 
   it("removes superseded archive chips after extending a generated set", () => {
@@ -210,7 +208,6 @@ describe("examination store", () => {
       requestedIdentity: identity,
       resolvedIdentity: identity,
       entryKey: fourQuestionKey,
-      exactEntry: loadedEntry(4, "2026-01-01T00:00:00.000Z"),
       archiveEntries: [
         availableArchiveEntry(fourQuestionKey, 4, "2026-01-01T00:00:00.000Z"),
         availableArchiveEntry(
@@ -233,8 +230,6 @@ describe("examination store", () => {
       sourceSummaryKey: "summary-1",
       sourceSessionKey,
       requestId: started.requestId,
-      resultKey: eightQuestionKey,
-      entry: loadedEntry(8, "2026-01-03T00:00:00.000Z"),
       archiveEntry: availableArchiveEntry(
         eightQuestionKey,
         8,
@@ -248,8 +243,13 @@ describe("examination store", () => {
       session?.archiveEntries.map((archiveEntry) => archiveEntry.key),
       [eightQuestionKey, alternateContextKey],
     )
-    assert.equal(state.entriesByKey.has(fourQuestionKey), false)
-    assert.equal(state.entriesByKey.get(eightQuestionKey)?.status, "loaded")
+    assert.equal(state.entriesByKey.has(sourceSessionKey), false)
+    assert.deepEqual(session?.display, {
+      kind: "archived",
+      entryKey: eightQuestionKey,
+      source: "just-generated",
+    })
+    assert.equal(session?.archiveEntries[0]?.entry.status, "loaded")
   })
 
   it("recomputes the author question count when a shorter replacement supersedes a longer set", () => {
@@ -277,7 +277,6 @@ describe("examination store", () => {
       requestedIdentity: identity,
       resolvedIdentity: identity,
       entryKey: sixQuestionKey,
-      exactEntry: loadedEntry(6, "2026-01-01T00:00:00.000Z"),
       archiveEntries: [
         availableArchiveEntry(sixQuestionKey, 6, "2026-01-01T00:00:00.000Z"),
         availableArchiveEntry(
@@ -299,8 +298,6 @@ describe("examination store", () => {
       sourceSummaryKey: "summary-1",
       sourceSessionKey,
       requestId: started.requestId,
-      resultKey: oneQuestionKey,
-      entry: loadedEntry(1, "2026-01-03T00:00:00.000Z"),
       archiveEntry: availableArchiveEntry(
         oneQuestionKey,
         1,
@@ -326,7 +323,6 @@ describe("examination store", () => {
       requestedIdentity: identity,
       resolvedIdentity: identity,
       entryKey: sixQuestionKey,
-      exactEntry: loadedEntry(6, "2026-01-01T00:00:00.000Z"),
       archiveEntries: [
         availableArchiveEntry(sixQuestionKey, 6, "2026-01-01T00:00:00.000Z"),
       ],
@@ -342,8 +338,6 @@ describe("examination store", () => {
       sourceSummaryKey: "summary-1",
       sourceSessionKey,
       requestId: startedSingle.requestId,
-      resultKey: oneQuestionKey,
-      entry: loadedEntry(1, "2026-01-04T00:00:00.000Z"),
       archiveEntry: availableArchiveEntry(
         oneQuestionKey,
         1,
@@ -379,8 +373,11 @@ describe("examination store", () => {
       sourceSummaryKey: "summary-1",
       sourceSessionKey,
       requestId: started.requestId,
-      resultKey: "archive-1",
-      entry: entry("loaded"),
+      archiveEntry: availableArchiveEntry(
+        "archive-1",
+        1,
+        "2026-01-01T00:00:00.000Z",
+      ),
     })
 
     const summaries = useExaminationStore.getState().sourceSummaries
@@ -430,8 +427,9 @@ describe("examination store", () => {
       requestedIdentity: identity,
       resolvedIdentity: identity,
       entryKey: "archive-stale",
-      exactEntry: entry("loaded"),
-      archiveEntries: [],
+      archiveEntries: [
+        availableArchiveEntry("archive-stale", 4, "2026-01-01T00:00:00.000Z"),
+      ],
     })
     store.applySourceSummaryLookupResult({
       sourceSummaryKey: "summary-1",
@@ -445,7 +443,7 @@ describe("examination store", () => {
     const summary = state.sourceSummaries.get("summary-1")
     assert.equal(session?.pendingLookupRequestId, currentLookup.requestId)
     assert.deepEqual(session?.display, { kind: "idle" })
-    assert.equal(state.entriesByKey.has("archive-stale"), false)
+    assert.deepEqual(session?.archiveEntries, [])
     assert.equal(summary?.pendingRequestId, currentSummary.requestId)
     assert.equal(summary?.generatedQuestionCountBySubjectId.has("p_1"), false)
   })
@@ -471,13 +469,16 @@ describe("examination store", () => {
       sourceSummaryKey: "summary-1",
       sourceSessionKey,
       requestId: stale.requestId,
-      resultKey: "archive-stale",
-      entry: entry("loaded"),
+      archiveEntry: availableArchiveEntry(
+        "archive-stale",
+        4,
+        "2026-01-01T00:00:00.000Z",
+      ),
     })
 
     const state = useExaminationStore.getState()
     const session = state.sourceSessions.get(sourceSessionKey)
-    assert.equal(state.entriesByKey.has("archive-stale"), false)
+    assert.deepEqual(session?.archiveEntries, [])
     assert.equal(state.entriesByKey.get(sourceSessionKey)?.status, "loading")
     assert.deepEqual(session?.display, {
       kind: "loading",

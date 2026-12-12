@@ -10,10 +10,7 @@ import type { analysisSourceKeyFromSurface } from "../../../session/analysis-sou
 import type { SessionOperationScope } from "../../../session/session-operations.js"
 import { useExaminationStore } from "../../../stores/examination-store.js"
 import type { useToastStore } from "../../../stores/toast-store.js"
-import {
-  toAvailableArchiveEntry,
-  toExaminationEntry,
-} from "./archive-entries.js"
+import { toAvailableArchiveEntry } from "./archive-entries.js"
 import {
   buildArchiveKeyIdentityKey,
   buildSourceIdentity,
@@ -182,7 +179,6 @@ export function applyLookupPublication(
     requestedIdentity: sourceIdentity,
     resolvedIdentity,
     entryKey,
-    exactEntry: result.exact === null ? null : toExaminationEntry(result.exact),
     archiveEntries: result.availableSets.map((questionSet) =>
       toAvailableArchiveEntry(questionSet),
     ),

@@ -52,7 +52,7 @@ export function selectExaminationDisplay(params: {
   const displayEntry =
     hasPartialQuestions && entry !== null
       ? entry
-      : (archiveEntry?.entry ?? (entry?.status === "loaded" ? entry : null))
+      : (archiveEntry?.entry ?? null)
   const hasDisplayResults =
     displayEntry !== null && displayEntry.questions.length > 0
   const regenerateBlocker = resolveRegenerateBlocker({
