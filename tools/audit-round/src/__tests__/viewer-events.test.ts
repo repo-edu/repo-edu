@@ -147,6 +147,72 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
       elapsedMs: 1000,
     }),
   )
+
+  const legacySlotStarted = viewerEventSchema.parse({
+    type: "slot-started",
+    runId: "run-1",
+    timestamp: 1000,
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "vet gbx",
+    phase: "vet",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "xhigh" },
+    mode: "fresh",
+    reportPath: "/evidence/vet.md",
+    clock: { slotMs: 0, spanLabel: "round", spanMs: 0, runMs: 0 },
+  })
+  assert.equal(legacySlotStarted.type, "slot-started")
+  assert.deepEqual(
+    legacySlotStarted.type === "slot-started"
+      ? legacySlotStarted.selection
+      : null,
+    { model: "gemini-4-neon", effort: "xhigh", tag: null },
+  )
+
+  const legacyModel = viewerEventSchema.parse({
+    type: "model",
+    runId: "run-1",
+    timestamp: 1100,
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "vet gbx",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "xhigh" },
+    clock: { slotMs: 100, spanLabel: "round", spanMs: 100, runMs: 100 },
+  })
+  assert.equal(legacyModel.type, "model")
+  assert.deepEqual(
+    legacyModel.type === "model" ? legacyModel.selection : null,
+    { model: "gemini-4-neon", effort: "xhigh", tag: null },
+  )
+
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      type: "model",
+      runId: "run-1",
+      timestamp: 1100,
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "vet gbx",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "bad" },
+      clock: { slotMs: 100, spanLabel: "round", spanMs: 100, runMs: 100 },
+    }),
+  )
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      type: "model",
+      runId: "run-1",
+      timestamp: 1100,
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "vet gbx",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", extra: 1 },
+      clock: { slotMs: 100, spanLabel: "round", spanMs: 100, runMs: 100 },
+    }),
+  )
 })
 
 test("RoundOutput classifies terminal line kinds, streams unheld vet text and unconditional tools, tracks RunClock readings and emits supplied ruling text", async (t) => {
