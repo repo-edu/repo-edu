@@ -46,10 +46,11 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
 
 ## Panes and controls
 
-1. **Run switcher and per-run links.** The top bar lists active runs and recent finished runs the
-   viewer logged, with live status badges, wall-clock run duration and waiting-ruling badges. Each
-   entry links to `/runs/<runId>`, so clicking switches inside one tab and opening in a new window
-   lets you watch two runs side by side.
+1. **Run switcher and per-run links.** The top bar lists active runs as tabs with live status
+   badges, wall-clock run duration and waiting-ruling badges, and groups recent finished runs into a
+   vertical **History** menu so the top bar stays on one line. Each active tab and history entry
+   links to `/runs/<runId>`, so clicking switches inside one tab and opening in a new window lets
+   you watch two runs side by side.
 2. **Level-1 lane columns.** Parallel level-1 branches (each seed-try coder's worktree and chain,
    or each multi-auditor file-audit reader) render as side-by-side resizable columns. Single-lane
    commands use one full-width column. Each sticky lane header shows the lane label, assistant,

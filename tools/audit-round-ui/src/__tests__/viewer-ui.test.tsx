@@ -129,6 +129,8 @@ async function mountViewer(
     Event: window.Event,
     KeyboardEvent: window.KeyboardEvent,
     MouseEvent: window.MouseEvent,
+    PointerEvent: window.PointerEvent,
+    SVGElement: window.SVGElement,
     NodeFilter: window.NodeFilter,
     EventSource: MockEventSource,
     getComputedStyle: window.getComputedStyle.bind(window),
@@ -226,12 +228,12 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
     globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [seedRun, olderRun] })
   })
 
-  // Switcher renders both active and recent runs and auto-selects the first run.
+  // Switcher renders active runs inline and collapses finished runs behind History (1).
   assert.match(container.textContent ?? "", /Connected/)
   assert.match(container.textContent ?? "", /Active/)
-  assert.match(container.textContent ?? "", /Recent/)
+  assert.match(container.textContent ?? "", /History \(1\)/)
   assert.ok(container.querySelector('[data-run-id="seed-1"]'))
-  assert.ok(container.querySelector('[data-run-id="older-2"]'))
+  assert.equal(container.querySelector('[data-run-id="older-2"]'), null)
 
   const runStream = latestSource("/api/runs/seed-1/events")
   const seedEvents: ViewerEvent[] = [
@@ -597,8 +599,22 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   )
   assert.match(converging.textContent ?? "", /Comparison summary ready\./)
 
-  // Clicking another run in the switcher updates the browser URL and opens its stream.
-  const olderLink = container.querySelector('a[data-run-id="older-2"]')
+  // Opening History and clicking a finished run updates the browser URL, opens its stream and closes the menu.
+  const historyTrigger = container.querySelector(
+    'button[data-history-trigger="true"]',
+  )
+  assert.ok(historyTrigger)
+  await React.act(async () => {
+    historyTrigger.dispatchEvent(
+      new window.PointerEvent("pointerdown", {
+        button: 0,
+        ctrlKey: false,
+        bubbles: true,
+      }),
+    )
+  })
+  assert.match(window.document.body.textContent ?? "", /Recent runs/)
+  const olderLink = window.document.querySelector('a[data-run-id="older-2"]')
   assert.ok(olderLink)
   await React.act(async () => {
     olderLink.dispatchEvent(
@@ -607,6 +623,8 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   })
   assert.equal(window.location.pathname, "/runs/older-2")
   assert.ok(latestSource("/api/runs/older-2/events"))
+  assert.equal(window.document.querySelector('a[data-run-id="older-2"]'), null)
+  assert.equal(historyTrigger.getAttribute("data-history-selected"), "true")
 })
 
 test("highlights waiting rulings, links matched report paths, leaves earlier-run reports plain, copies commands and clears on answer", async (t) => {
@@ -2640,5 +2658,238 @@ test("renders open ruling documents in a resizable split, supports Hide/Show and
   assert.equal(
     container.querySelector('button[aria-label="Maximise ruling demo"]'),
     null,
+  )
+})
+
+test("renders 20 finished runs inside the History popover, preserves modifier clicks and keeps maximised panes open on Escape", async (t) => {
+  const { window, container, latestSource } = await mountViewer(t, "/")
+  const t0 = 1_700_001_200_000
+  const statuses: ViewerRunEntry["status"][] = [
+    "finished",
+    "failed",
+    "interrupted",
+    "disconnected",
+  ]
+
+  const finishedRuns: ViewerRunEntry[] = Array.from(
+    { length: 20 },
+    (_, index) => {
+      const n = index + 1
+      const status = statuses[index % statuses.length]
+      return {
+        runId: `hist-${n}`,
+        command: `pnpm audit-round file-audit run src/file-${n}.ts`,
+        commandKind: "file-audit-run",
+        target: `packages/renderer-app/src/components/long-path/file-${n}.ts`,
+        title: `File audit of file-${n}.ts`,
+        status,
+        startedAt: t0 - n * 60_000,
+        endedAt: t0 - n * 60_000 + (n + 5) * 1_000,
+        waitingRulings: [],
+      }
+    },
+  )
+
+  const globalStream = latestSource("/api/events")
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: finishedRuns })
+  })
+
+  // Finished runs stay out of the top header bar and mark the History trigger selected.
+  assert.equal(container.querySelectorAll("header [data-run-id]").length, 0)
+  const historyTrigger = container.querySelector(
+    'button[data-history-trigger="true"]',
+  )
+  assert.ok(historyTrigger)
+  assert.match(historyTrigger.textContent ?? "", /History \(20\)/)
+  assert.equal(historyTrigger.getAttribute("data-history-selected"), "true")
+
+  const openHistory = async () => {
+    await React.act(async () => {
+      historyTrigger.dispatchEvent(
+        new window.PointerEvent("pointerdown", {
+          button: 0,
+          ctrlKey: false,
+          bubbles: true,
+        }),
+      )
+    })
+  }
+
+  await openHistory()
+
+  const menuLinks = [
+    ...window.document.querySelectorAll('a[data-run-id^="hist-"]'),
+  ]
+  assert.equal(menuLinks.length, 20)
+  assert.equal(menuLinks[0]?.getAttribute("data-run-id"), "hist-1")
+  assert.equal(menuLinks[0]?.getAttribute("aria-current"), "page")
+  assert.match(
+    menuLinks[0]?.textContent ?? "",
+    /packages\/renderer-app\/src\/components\/long-path\/file-1\.ts/,
+  )
+  assert.match(
+    menuLinks[0]?.textContent ?? "",
+    /pnpm audit-round file-audit run src\/file-1\.ts/,
+  )
+  assert.match(menuLinks[0]?.textContent ?? "", /finished/)
+  assert.match(menuLinks[0]?.textContent ?? "", /6 s/)
+  assert.equal(menuLinks[1]?.getAttribute("aria-current"), null)
+
+  // Modifier click leaves default link navigation intact and keeps the current route.
+  const secondLink = menuLinks[1]
+  assert.ok(secondLink)
+  const openedUrls: string[] = []
+  const originalOpen = window.open
+  window.open = ((url?: string | URL) => {
+    openedUrls.push(String(url ?? ""))
+    return null
+  }) as typeof window.open
+  let modifierClickEvent!: InstanceType<typeof window.MouseEvent>
+  try {
+    await React.act(async () => {
+      modifierClickEvent = new window.MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        metaKey: true,
+      })
+      secondLink.dispatchEvent(modifierClickEvent)
+    })
+  } finally {
+    window.open = originalOpen
+  }
+  assert.equal(modifierClickEvent.defaultPrevented, false)
+  assert.equal(openedUrls.length, 1)
+  assert.match(openedUrls[0], /\/runs\/hist-2$/)
+  assert.equal(window.location.pathname, "/")
+  assert.equal(
+    MockEventSource.instances.some((source) =>
+      source.url.startsWith("/api/runs/hist-2/events"),
+    ),
+    false,
+  )
+
+  // Plain left-click switches to hist-2, opens its stream and closes the popover.
+  await openHistory()
+  const plainTarget = window.document.querySelector('a[data-run-id="hist-2"]')
+  assert.ok(plainTarget)
+  await React.act(async () => {
+    plainTarget.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true, cancelable: true }),
+    )
+  })
+  assert.equal(window.location.pathname, "/runs/hist-2")
+  assert.equal(window.document.querySelector('a[data-run-id="hist-2"]'), null)
+
+  const hist2Stream = latestSource("/api/runs/hist-2/events")
+  await React.act(async () => {
+    const events: ViewerEvent[] = [
+      {
+        runId: "hist-2",
+        timestamp: t0 - 120_000,
+        type: "run-started",
+        command: finishedRuns[1].command,
+        commandKind: finishedRuns[1].commandKind,
+        target: finishedRuns[1].target,
+        title: finishedRuns[1].title,
+      },
+      {
+        runId: "hist-2",
+        timestamp: t0 - 119_900,
+        type: "lane-updated",
+        laneId: "default",
+        kind: "default",
+        index: 1,
+        label: "file-2",
+        assistant: "claude",
+        model: "claude-opus-4-6",
+        effort: "high",
+        worktreePath: null,
+        status: "finished",
+      },
+      {
+        runId: "hist-2",
+        timestamp: t0 - 119_800,
+        type: "slot-started",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: "audit 1",
+        phase: "audit",
+        assistant: "claude",
+        selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0),
+      },
+      {
+        runId: "hist-2",
+        timestamp: t0 - 119_700,
+        type: "text",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: "audit 1",
+        text: "Audit prose for file-2.",
+        clock: clock(100),
+      },
+      {
+        runId: "hist-2",
+        timestamp: t0 - 119_600,
+        type: "slot-finished",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: "audit 1",
+        status: "finished",
+        reason: null,
+        outcome: null,
+        tokens: [],
+        clock: clock(200),
+      },
+    ]
+    for (const [index, event] of events.entries()) {
+      hist2Stream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    hist2Stream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: finishedRuns[1] })
+  })
+
+  // Maximise the slot pane, open History and press Escape: closes popover while keeping the pane maximised.
+  const maxBtn = container.querySelector(
+    'button[aria-label="Maximise audit 1 pane"]',
+  )
+  assert.ok(maxBtn)
+  await React.act(async () => {
+    maxBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.ok(
+    container.querySelector('button[aria-label="Restore audit 1 pane"]'),
+  )
+
+  await openHistory()
+  assert.ok(window.document.querySelector('a[data-run-id="hist-1"]'))
+
+  await React.act(async () => {
+    window.document.dispatchEvent(
+      new window.KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+  })
+  assert.equal(window.document.querySelector('a[data-run-id="hist-1"]'), null)
+  assert.ok(
+    container.querySelector('button[aria-label="Restore audit 1 pane"]'),
+  )
+
+  // Second Escape restores the maximised pane.
+  await React.act(async () => {
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }))
+  })
+  assert.equal(
+    container.querySelector('button[aria-label="Restore audit 1 pane"]'),
+    null,
+  )
+  assert.ok(
+    container.querySelector('button[aria-label="Maximise audit 1 pane"]'),
   )
 })
