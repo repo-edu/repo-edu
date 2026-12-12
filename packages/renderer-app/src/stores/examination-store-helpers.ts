@@ -151,14 +151,24 @@ export function removeMatchingSourceState(
   ExaminationState,
   | "sourceSessions"
   | "sourceSummaries"
+  | "entriesByKey"
   | "activeSourceSessionKey"
   | "activeSourceSummaryKey"
 > {
   // Removing a source drops its state. Host work belongs to the reservation
   // that started it, which the owner stops when a new reservation enters.
   const sourceSessions = new Map(state.sourceSessions)
+  let entriesByKey = state.entriesByKey
   for (const [key, session] of sourceSessions) {
-    if (matchesSession(key, session)) sourceSessions.delete(key)
+    if (matchesSession(key, session)) {
+      sourceSessions.delete(key)
+      if (entriesByKey.has(key)) {
+        if (entriesByKey === state.entriesByKey) {
+          entriesByKey = new Map(state.entriesByKey)
+        }
+        entriesByKey.delete(key)
+      }
+    }
   }
 
   const sourceSummaries = new Map(state.sourceSummaries)
@@ -169,6 +179,7 @@ export function removeMatchingSourceState(
   return {
     sourceSessions,
     sourceSummaries,
+    entriesByKey,
     activeSourceSessionKey:
       state.activeSourceSessionKey !== null &&
       !sourceSessions.has(state.activeSourceSessionKey)

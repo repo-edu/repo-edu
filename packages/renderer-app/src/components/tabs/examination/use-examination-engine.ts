@@ -555,23 +555,23 @@ export function useExaminationEngine({
     (archiveEntry: AvailableArchiveEntry) => {
       if (sourceSessionKey === null) return
       const spec = getSpecByCode(archiveEntry.model)
-      if (spec === undefined) return
-      const matchingConnection =
-        activeConnection?.provider === spec.provider
-          ? activeConnection
-          : (preferenceSnapshot.connections.find(
-              (connection) => connection.provider === spec.provider,
-            ) ?? null)
-      const activeConnectionId = matchingConnection?.id ?? null
+      const llmSelection =
+        spec !== undefined && spec.effort === archiveEntry.effort
+          ? {
+              activeConnectionId:
+                (activeConnection?.provider === spec.provider
+                  ? activeConnection
+                  : (preferenceSnapshot.connections.find(
+                      (connection) => connection.provider === spec.provider,
+                    ) ?? null)
+                )?.id ?? null,
+              provider: spec.provider,
+            }
+          : null
       runPreferenceEffects(
         useExaminationStore
           .getState()
-          .selectArchiveEntry(
-            sourceSessionKey,
-            archiveEntry,
-            activeConnectionId,
-            spec.provider,
-          ),
+          .selectArchiveEntry(sourceSessionKey, archiveEntry, llmSelection),
       )
     },
     [activeConnection, preferenceSnapshot.connections, sourceSessionKey],

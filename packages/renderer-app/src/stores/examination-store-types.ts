@@ -52,10 +52,8 @@ export type ExaminationDisplayedEntryState =
   | { kind: "error"; entryKey: string }
 
 export type ExaminationLookupMetadata = {
-  requestId: string
   archiveRevision: number
   archiveKeyIdentityKey: string
-  entryKey: string
 }
 
 export type ExaminationLivePreferences = {
@@ -188,8 +186,10 @@ export type ExaminationActions = {
   selectArchiveEntry: (
     sourceSessionKey: string,
     archiveEntry: AvailableArchiveEntry,
-    activeConnectionId: string | null,
-    provider: LlmProviderKind,
+    llmSelection: {
+      activeConnectionId: string | null
+      provider: LlmProviderKind
+    } | null,
   ) => ExaminationPreferencePersistenceEffect[]
   startLookup: (sourceSessionKey: string) => {
     requestId: string
@@ -200,8 +200,6 @@ export type ExaminationActions = {
     requestId: string
     archiveRevision: number
     archiveKeyIdentityKey: string
-    requestedIdentity: SourceIdentity
-    resolvedIdentity: SourceIdentity
     entryKey: string
     archiveEntries: AvailableArchiveEntry[]
   }) => void

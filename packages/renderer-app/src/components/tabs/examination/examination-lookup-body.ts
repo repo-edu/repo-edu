@@ -161,13 +161,6 @@ export function applyLookupPublication(
   >,
 ): void {
   const entryKey = serializeExaminationArchiveStorageKey(result.requestedKey)
-  const resolvedIdentity =
-    sourceIdentity.kind === "repository-analysis"
-      ? {
-          ...sourceIdentity,
-          excerptScopeId: result.requestedKey.providerPayloadFingerprint,
-        }
-      : sourceIdentity
   useExaminationStore.getState().applyLookupResult({
     sourceSessionKey,
     requestId: started.requestId,
@@ -176,8 +169,6 @@ export function applyLookupPublication(
       sourceIdentity,
       analysisSourceKey,
     ),
-    requestedIdentity: sourceIdentity,
-    resolvedIdentity,
     entryKey,
     archiveEntries: result.availableSets.map((questionSet) =>
       toAvailableArchiveEntry(questionSet),

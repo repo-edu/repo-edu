@@ -205,8 +205,6 @@ describe("examination store", () => {
       requestId: lookup.requestId,
       archiveRevision: lookup.archiveRevision,
       archiveKeyIdentityKey: buildArchiveKeyIdentityKey(identity),
-      requestedIdentity: identity,
-      resolvedIdentity: identity,
       entryKey: fourQuestionKey,
       archiveEntries: [
         availableArchiveEntry(fourQuestionKey, 4, "2026-01-01T00:00:00.000Z"),
@@ -274,8 +272,6 @@ describe("examination store", () => {
       requestId: lookup.requestId,
       archiveRevision: lookup.archiveRevision,
       archiveKeyIdentityKey: buildArchiveKeyIdentityKey(identity),
-      requestedIdentity: identity,
-      resolvedIdentity: identity,
       entryKey: sixQuestionKey,
       archiveEntries: [
         availableArchiveEntry(sixQuestionKey, 6, "2026-01-01T00:00:00.000Z"),
@@ -320,8 +316,6 @@ describe("examination store", () => {
       requestId: lookupSingle.requestId,
       archiveRevision: lookupSingle.archiveRevision,
       archiveKeyIdentityKey: buildArchiveKeyIdentityKey(identity),
-      requestedIdentity: identity,
-      resolvedIdentity: identity,
       entryKey: sixQuestionKey,
       archiveEntries: [
         availableArchiveEntry(sixQuestionKey, 6, "2026-01-01T00:00:00.000Z"),
@@ -424,8 +418,6 @@ describe("examination store", () => {
       requestId: staleLookup.requestId,
       archiveRevision: staleLookup.archiveRevision,
       archiveKeyIdentityKey: buildArchiveKeyIdentityKey(identity),
-      requestedIdentity: identity,
-      resolvedIdentity: identity,
       entryKey: "archive-stale",
       archiveEntries: [
         availableArchiveEntry("archive-stale", 4, "2026-01-01T00:00:00.000Z"),

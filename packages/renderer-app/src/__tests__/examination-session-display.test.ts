@@ -83,8 +83,6 @@ describe("examination session display state", () => {
       requestId: lookup.requestId,
       archiveRevision: lookup.archiveRevision,
       archiveKeyIdentityKey: buildArchiveKeyIdentityKey(courseIdentity),
-      requestedIdentity: courseIdentity,
-      resolvedIdentity: courseIdentity,
       entryKey: "archive-1",
       archiveEntries: [archiveEntry({ key: "archive-1" })],
     })
@@ -102,7 +100,10 @@ describe("examination session display state", () => {
   it("preserves pins across lookup misses for the same identity", () => {
     const store = activateSession()
     const selected = archiveEntry({ key: "archive-selected" })
-    store.selectArchiveEntry(sourceSessionKey, selected, "llm-1", "claude")
+    store.selectArchiveEntry(sourceSessionKey, selected, {
+      activeConnectionId: "llm-1",
+      provider: "claude",
+    })
     const lookup = store.startLookup(sourceSessionKey)
     if (lookup === null) throw new Error("Lookup did not start.")
 
@@ -111,8 +112,6 @@ describe("examination session display state", () => {
       requestId: lookup.requestId,
       archiveRevision: lookup.archiveRevision,
       archiveKeyIdentityKey: buildArchiveKeyIdentityKey(courseIdentity),
-      requestedIdentity: courseIdentity,
-      resolvedIdentity: courseIdentity,
       entryKey: "archive-requested",
       archiveEntries: [selected],
     })
@@ -133,8 +132,10 @@ describe("examination session display state", () => {
     store.selectArchiveEntry(
       sourceSessionKey,
       archiveEntry({ key: "archive-selected" }),
-      "llm-1",
-      "claude",
+      {
+        activeConnectionId: "llm-1",
+        provider: "claude",
+      },
     )
     const changedIdentity = { ...courseIdentity, subjectId: "p_2" }
     const changedKey = buildSourceSessionKey(changedIdentity)
@@ -166,7 +167,10 @@ describe("examination session display state", () => {
       questionCount: 6,
       model: "33",
     })
-    store.selectArchiveEntry(sourceSessionKey, selected, "llm-1", "claude")
+    store.selectArchiveEntry(sourceSessionKey, selected, {
+      activeConnectionId: "llm-1",
+      provider: "claude",
+    })
     store.setSessionModel(
       sourceSessionKey,
       "claude",
@@ -218,8 +222,6 @@ describe("examination session display state", () => {
       requestId: lookup.requestId,
       archiveRevision: lookup.archiveRevision,
       archiveKeyIdentityKey: buildArchiveKeyIdentityKey(courseIdentity),
-      requestedIdentity: courseIdentity,
-      resolvedIdentity: courseIdentity,
       entryKey: "archive-old",
       archiveEntries: [fresh, archiveEntry({ key: "archive-old" })],
     })
@@ -242,7 +244,10 @@ describe("examination session display state", () => {
       key: "archive-replacement",
       questionCount: 8,
     })
-    store.selectArchiveEntry(sourceSessionKey, removed, "llm-1", "claude")
+    store.selectArchiveEntry(sourceSessionKey, removed, {
+      activeConnectionId: "llm-1",
+      provider: "claude",
+    })
     const lookup = store.startLookup(sourceSessionKey)
     if (lookup === null) throw new Error("Lookup did not start.")
 
@@ -251,8 +256,6 @@ describe("examination session display state", () => {
       requestId: lookup.requestId,
       archiveRevision: lookup.archiveRevision,
       archiveKeyIdentityKey: buildArchiveKeyIdentityKey(courseIdentity),
-      requestedIdentity: courseIdentity,
-      resolvedIdentity: courseIdentity,
       entryKey: "archive-requested",
       archiveEntries: [replacement],
     })
@@ -283,7 +286,10 @@ describe("examination session display state", () => {
   it("clears removed archive entries on lookup without interrupting an active loading display", () => {
     const store = activateSession()
     const removed = archiveEntry({ key: "archive-removed", questionCount: 4 })
-    store.selectArchiveEntry(sourceSessionKey, removed, "llm-1", "claude")
+    store.selectArchiveEntry(sourceSessionKey, removed, {
+      activeConnectionId: "llm-1",
+      provider: "claude",
+    })
     store.startGenerationSession({
       sourceSessionKey,
       seedQuestions: [],
@@ -298,8 +304,6 @@ describe("examination session display state", () => {
       requestId: lookup.requestId,
       archiveRevision: lookup.archiveRevision,
       archiveKeyIdentityKey: buildArchiveKeyIdentityKey(courseIdentity),
-      requestedIdentity: courseIdentity,
-      resolvedIdentity: courseIdentity,
       entryKey: "archive-requested",
       archiveEntries: [],
     })

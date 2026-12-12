@@ -237,6 +237,7 @@ async function mountEngine(
     llmConfig !== undefined ? llmConfig.activeLlmConnectionId : "claude"
   const examinationModelsByProvider =
     llmConfig?.examinationModelsByProvider ?? { claude: "22" }
+  const savedSettingsCalls: string[] = []
   const controller = startController({
     workflowClient: workflowClient(async (id, input) => {
       if (id === "course.list") return []
@@ -252,6 +253,7 @@ async function mountEngine(
         id === "settings.savePreferences" ||
         id === "settings.saveCredentials"
       ) {
+        savedSettingsCalls.push(id)
         return undefined
       }
       return run(id, input)
@@ -313,7 +315,7 @@ async function mountEngine(
       await controller.waitForIdle()
     })
   }
-  return { controller, getView, actCommand }
+  return { controller, getView, actCommand, savedSettingsCalls }
 }
 
 beforeEach(() => {
@@ -367,8 +369,6 @@ describe("examination engine", () => {
               sourceSessionKey,
               ...started,
               archiveKeyIdentityKey: buildArchiveKeyIdentityKey(identity, null),
-              requestedIdentity: identity,
-              resolvedIdentity: identity,
               entryKey: entry.key,
               archiveEntries: [entry],
             }),
@@ -784,6 +784,174 @@ describe("examination engine", () => {
       switchedView.display.regenerateBlocker,
       "Select Codex gpt-5.4 (medium) to regenerate this set.",
     )
+    await actCommand((view) => view.commands.regenerate())
+    assert.equal(generateCalls, 0)
+  })
+
+  it("pins uncatalogued and effort-mismatched archived sets, adopts their count and leaves model settings unchanged", async (t) => {
+    const liveSet = questionSet(4, {
+      model: "22",
+      effort: "medium",
+      generationContextFingerprint: "c".repeat(64),
+      prefix: "Live",
+    })
+    const uncataloguedSet = questionSet(8, {
+      model: "retired-model",
+      effort: "high",
+      generationContextFingerprint: "d".repeat(64),
+      prefix: "Retired",
+    })
+    const mismatchedEffortSet = questionSet(6, {
+      model: "c542",
+      effort: "high",
+      generationContextFingerprint: "e".repeat(64),
+      prefix: "Mismatched",
+    })
+    const uncataloguedKey = serializeExaminationArchiveStorageKey(
+      uncataloguedSet.key,
+    )
+    const mismatchedKey = serializeExaminationArchiveStorageKey(
+      mismatchedEffortSet.key,
+    )
+    let generateCalls = 0
+    const { controller, getView, actCommand, savedSettingsCalls } =
+      await mountEngine(
+        t,
+        async (id) => {
+          if (id === "examination.lookupQuestions") {
+            return {
+              requestedKey: liveSet.key,
+              exact: liveSet,
+              availableSets: [liveSet, uncataloguedSet, mismatchedEffortSet],
+              sourceReferences: liveSet.sourceReferences,
+            } satisfies ExaminationLookupQuestionsResult
+          }
+          if (id === "examination.lookupQuestionSummaries")
+            return { summaries: [] }
+          generateCalls++
+          return liveSet
+        },
+        {
+          llmConnections: [
+            {
+              id: "claude",
+              name: "Claude",
+              provider: "claude",
+              authMode: "subscription",
+              apiKey: "",
+            },
+            {
+              id: "codex",
+              name: "Codex",
+              provider: "codex",
+              authMode: "subscription",
+              apiKey: "",
+            },
+          ],
+          activeLlmConnectionId: "claude",
+          examinationModelsByProvider: { claude: "22", codex: "c542" },
+        },
+      )
+
+    await actCommand((view) => view.commands.loadQuestions())
+    assert.equal(getView().questionCount, 4)
+
+    const uncataloguedChip = getView().archiveEntries.find(
+      (entry) => entry.key === uncataloguedKey,
+    )
+    assert.ok(uncataloguedChip)
+    await actCommand((view) =>
+      view.commands.selectArchiveEntry(uncataloguedChip),
+    )
+
+    const uncataloguedView = getView()
+    assert.equal(uncataloguedView.display.archiveEntry?.key, uncataloguedKey)
+    assert.deepEqual(
+      uncataloguedView.display.displayEntry?.questions,
+      uncataloguedSet.questions,
+    )
+    assert.equal(uncataloguedView.display.canToggleAnswers, true)
+    assert.equal(uncataloguedView.display.canCopyMarkdown, true)
+    assert.equal(uncataloguedView.display.canRegenerate, false)
+    assert.equal(
+      uncataloguedView.display.regenerateBlocker,
+      "The selected model does not match this archived set.",
+    )
+    assert.equal(uncataloguedView.questionCount, 8)
+    assert.equal(useExaminationStore.getState().questionCount, 8)
+    assert.equal(
+      useExaminationStore.getState().sourceSessions.get(sourceSessionKey)
+        ?.preferences.questionCount,
+      8,
+    )
+    assert.equal(uncataloguedView.activeConnection?.id, "claude")
+    assert.equal(uncataloguedView.selectedModelCode, "22")
+    assert.deepEqual(
+      useExaminationStore.getState().sourceSessions.get(sourceSessionKey)
+        ?.preferences,
+      {
+        questionCount: 8,
+        activeConnectionId: "claude",
+        modelCode: "22",
+        effort: "medium",
+      },
+    )
+    assert.equal(
+      controller.getSnapshot().settings.credentials.activeLlmConnectionId,
+      "claude",
+    )
+    assert.deepEqual(
+      controller.getSnapshot().settings.preferences.examinationModelsByProvider,
+      { claude: "22", codex: "c542" },
+    )
+    assert.deepEqual(savedSettingsCalls, [])
+
+    await actCommand((view) => view.commands.regenerate())
+    assert.equal(generateCalls, 0)
+
+    const mismatchedChip = getView().archiveEntries.find(
+      (entry) => entry.key === mismatchedKey,
+    )
+    assert.ok(mismatchedChip)
+    await actCommand((view) => view.commands.selectArchiveEntry(mismatchedChip))
+
+    const mismatchedView = getView()
+    assert.equal(mismatchedView.display.archiveEntry?.key, mismatchedKey)
+    assert.deepEqual(
+      mismatchedView.display.displayEntry?.questions,
+      mismatchedEffortSet.questions,
+    )
+    assert.equal(mismatchedView.display.canToggleAnswers, true)
+    assert.equal(mismatchedView.display.canCopyMarkdown, true)
+    assert.equal(mismatchedView.display.canRegenerate, false)
+    assert.equal(
+      mismatchedView.display.regenerateBlocker,
+      "The selected model does not match this archived set.",
+    )
+    assert.equal(mismatchedView.questionCount, 6)
+    assert.equal(useExaminationStore.getState().questionCount, 6)
+    assert.equal(mismatchedView.activeConnection?.id, "claude")
+    assert.equal(mismatchedView.selectedModelCode, "22")
+    assert.deepEqual(
+      useExaminationStore.getState().sourceSessions.get(sourceSessionKey)
+        ?.preferences,
+      {
+        questionCount: 6,
+        activeConnectionId: "claude",
+        modelCode: "22",
+        effort: "medium",
+      },
+    )
+    assert.equal(
+      controller.getSnapshot().settings.credentials.activeLlmConnectionId,
+      "claude",
+    )
+    assert.deepEqual(
+      controller.getSnapshot().settings.preferences.examinationModelsByProvider,
+      { claude: "22", codex: "c542" },
+    )
+    assert.deepEqual(savedSettingsCalls, [])
+
     await actCommand((view) => view.commands.regenerate())
     assert.equal(generateCalls, 0)
   })

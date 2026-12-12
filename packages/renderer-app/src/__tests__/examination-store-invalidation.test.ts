@@ -202,6 +202,120 @@ describe("examination store source invalidation", () => {
     assert.equal(state.sourceSummaries.has(submissionBSummaryKey), true)
     assert.equal(state.activeSourceSessionKey, submissionBSessionKey)
   })
+
+  it("clears loading and error entries from entriesByKey for invalidated sources while keeping other sources", () => {
+    const store = useExaminationStore.getState()
+    const courseAKey: AnalysisSourceKey = {
+      kind: "course",
+      courseId: "course-a",
+    }
+    const courseBKey: AnalysisSourceKey = {
+      kind: "course",
+      courseId: "course-b",
+    }
+    const repositoryASessionKey = buildSourceSessionKey(identity, courseAKey)
+    const repositoryBSessionKey = buildSourceSessionKey(identity, courseBKey)
+    const submissionASessionKey = buildSourceSessionKey(
+      submissionIdentity,
+      courseAKey,
+    )
+    const submissionBSessionKey = buildSourceSessionKey(
+      submissionIdentity,
+      courseBKey,
+    )
+    const activate = (
+      sourceSummaryKey: string,
+      sourceSessionKey: string,
+      sourceIdentity: SourceIdentity,
+    ) =>
+      store.activateSource({
+        sourceSummaryKey,
+        sourceSessionKey,
+        sourceIdentity,
+        subjectIds: [sourceIdentity.subjectId],
+        selectedSubjectId: sourceIdentity.subjectId,
+        defaultPreferences: {
+          questionCount: 4,
+          activeConnectionId: "llm-1",
+          modelCode: "22",
+          effort: "medium",
+        },
+      })
+    activate(
+      scopedRepositorySummaryKey("/repo", courseAKey),
+      repositoryASessionKey,
+      identity,
+    )
+    activate(
+      scopedSubmissionSummaryKey("/submission", courseAKey),
+      submissionASessionKey,
+      submissionIdentity,
+    )
+    activate(
+      scopedRepositorySummaryKey("/repo", courseBKey),
+      repositoryBSessionKey,
+      identity,
+    )
+    activate(
+      scopedSubmissionSummaryKey("/submission", courseBKey),
+      submissionBSessionKey,
+      submissionIdentity,
+    )
+
+    const repoAGeneration = store.startGenerationSession({
+      sourceSessionKey: repositoryASessionKey,
+      seedQuestions: [],
+      sourceReferences: [],
+      requestedQuestionCount: 4,
+    })
+    const submissionAGeneration = store.startGenerationSession({
+      sourceSessionKey: submissionASessionKey,
+      seedQuestions: [],
+      sourceReferences: [],
+      requestedQuestionCount: 4,
+    })
+    const repoBGeneration = store.startGenerationSession({
+      sourceSessionKey: repositoryBSessionKey,
+      seedQuestions: [],
+      sourceReferences: [],
+      requestedQuestionCount: 4,
+    })
+    const submissionBGeneration = store.startGenerationSession({
+      sourceSessionKey: submissionBSessionKey,
+      seedQuestions: [],
+      sourceReferences: [],
+      requestedQuestionCount: 4,
+    })
+    if (
+      repoAGeneration === null ||
+      submissionAGeneration === null ||
+      repoBGeneration === null ||
+      submissionBGeneration === null
+    ) {
+      throw new Error("Generation did not start.")
+    }
+    store.applyGenerationError(
+      submissionASessionKey,
+      submissionAGeneration.requestId,
+      "Course A error",
+    )
+    store.applyGenerationError(
+      submissionBSessionKey,
+      submissionBGeneration.requestId,
+      "Course B error",
+    )
+
+    store.invalidateAnalysisSource(courseAKey)
+
+    const state = useExaminationStore.getState()
+    assert.equal(state.entriesByKey.has(repositoryASessionKey), false)
+    assert.equal(state.entriesByKey.has(submissionASessionKey), false)
+    assert.equal(
+      state.entriesByKey.get(repositoryBSessionKey)?.status,
+      "loading",
+    )
+    assert.equal(state.entriesByKey.get(submissionBSessionKey)?.status, "error")
+  })
 })
 
 function repositorySummaryKey(repoPath: string): string {

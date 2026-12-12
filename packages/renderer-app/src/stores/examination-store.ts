@@ -285,21 +285,23 @@ export const useExaminationStore = create<
       })
     },
 
-    selectArchiveEntry: (
-      sourceSessionKey,
-      archiveEntry,
-      activeConnectionId,
-      provider,
-    ) => {
+    selectArchiveEntry: (sourceSessionKey, archiveEntry, llmSelection) => {
       set((state) => {
         const session = state.sourceSessions.get(sourceSessionKey)
         if (session === undefined) return state
-        const preferences: ExaminationLivePreferences = {
-          questionCount: archiveEntry.questionCount,
-          activeConnectionId,
-          modelCode: archiveEntry.model,
-          effort: archiveEntry.effort,
-        }
+        const questionCount = clampQuestionCount(archiveEntry.questionCount)
+        const preferences: ExaminationLivePreferences =
+          llmSelection === null
+            ? {
+                ...session.preferences,
+                questionCount,
+              }
+            : {
+                questionCount,
+                activeConnectionId: llmSelection.activeConnectionId,
+                modelCode: archiveEntry.model,
+                effort: archiveEntry.effort,
+              }
         const sourceSessions = new Map(state.sourceSessions)
         sourceSessions.set(sourceSessionKey, {
           ...session,
@@ -318,15 +320,22 @@ export const useExaminationStore = create<
           sourceSessions,
           questionCount:
             state.activeSourceSessionKey === sourceSessionKey
-              ? archiveEntry.questionCount
+              ? questionCount
               : state.questionCount,
         }
       })
+      if (llmSelection === null) return []
       return [
-        { kind: "persist-preferences", activeConnectionId },
         {
           kind: "persist-preferences",
-          providerModel: { provider, modelCode: archiveEntry.model },
+          activeConnectionId: llmSelection.activeConnectionId,
+        },
+        {
+          kind: "persist-preferences",
+          providerModel: {
+            provider: llmSelection.provider,
+            modelCode: archiveEntry.model,
+          },
         },
       ]
     },
@@ -367,18 +376,12 @@ export const useExaminationStore = create<
           archiveEntries.map((entry) => entry.key),
         )
         const lookupMetadata: ExaminationLookupMetadata = {
-          requestId: payload.requestId,
           archiveRevision: payload.archiveRevision,
           archiveKeyIdentityKey: payload.archiveKeyIdentityKey,
-          entryKey: payload.entryKey,
         }
 
         sourceSessions.set(payload.sourceSessionKey, {
           ...nextLookupDisplay(session, payload.entryKey, availableEntryKeys),
-          sourceIdentity: withPreferences(
-            payload.resolvedIdentity,
-            session.preferences,
-          ),
           archiveEntries,
           lookupMetadata,
           pendingLookupRequestId: null,
