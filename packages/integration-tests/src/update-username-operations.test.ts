@@ -30,6 +30,41 @@ function presentUsername(
   )
 }
 
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds))
+}
+
+/** GitHub content reads can lag briefly behind branch writes, so poll until
+ * the expected state settles or the retry window expires. */
+async function expectRepositoryFile(
+  harness: GitProviderHarness,
+  provider: GitConnectionDraft["provider"],
+  organization: string,
+  repositoryName: string,
+  branchName: string,
+  path: string,
+  expected: string | null,
+): Promise<void> {
+  const maxAttempts = provider === "github" ? 20 : 1
+  const retryDelayMs = 500
+  let actual: string | null = null
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    actual = await harness.readRepositoryFile(
+      organization,
+      repositoryName,
+      branchName,
+      path,
+    )
+    if (actual === expected) {
+      return
+    }
+    if (attempt < maxAttempts) {
+      await wait(retryDelayMs)
+    }
+  }
+  assert.equal(actual, expected)
+}
+
 for (const fixture of runFixtures()) {
   const { harness } = fixture
   describe(`Update and username import provider operations (${harness.label})`, () => {
@@ -141,31 +176,31 @@ for (const fixture of runFixtures()) {
       }
 
       await client.createBranch(draft, branchRequest)
-      assert.equal(
-        await harness.readRepositoryFile(
-          organization,
-          repositoryName,
-          branchName,
-          "README.md",
-        ),
+      await expectRepositoryFile(
+        harness,
+        draft.provider,
+        organization,
+        repositoryName,
+        branchName,
+        "README.md",
         readme,
       )
-      assert.equal(
-        await harness.readRepositoryFile(
-          organization,
-          repositoryName,
-          branchName,
-          "feedback/summary.txt",
-        ),
+      await expectRepositoryFile(
+        harness,
+        draft.provider,
+        organization,
+        repositoryName,
+        branchName,
+        "feedback/summary.txt",
         summary,
       )
-      assert.equal(
-        await harness.readRepositoryFile(
-          organization,
-          repositoryName,
-          branchName,
-          "obsolete.txt",
-        ),
+      await expectRepositoryFile(
+        harness,
+        draft.provider,
+        organization,
+        repositoryName,
+        branchName,
+        "obsolete.txt",
         null,
       )
 
@@ -187,31 +222,31 @@ for (const fixture of runFixtures()) {
           },
         ],
       })
-      assert.equal(
-        await harness.readRepositoryFile(
-          organization,
-          repositoryName,
-          branchName,
-          "README.md",
-        ),
+      await expectRepositoryFile(
+        harness,
+        draft.provider,
+        organization,
+        repositoryName,
+        branchName,
+        "README.md",
         null,
       )
-      assert.equal(
-        await harness.readRepositoryFile(
-          organization,
-          repositoryName,
-          branchName,
-          "feedback/summary.txt",
-        ),
+      await expectRepositoryFile(
+        harness,
+        draft.provider,
+        organization,
+        repositoryName,
+        branchName,
+        "feedback/summary.txt",
         null,
       )
-      assert.equal(
-        await harness.readRepositoryFile(
-          organization,
-          repositoryName,
-          branchName,
-          renamedSummaryPath,
-        ),
+      await expectRepositoryFile(
+        harness,
+        draft.provider,
+        organization,
+        repositoryName,
+        branchName,
+        renamedSummaryPath,
         summary,
       )
 
