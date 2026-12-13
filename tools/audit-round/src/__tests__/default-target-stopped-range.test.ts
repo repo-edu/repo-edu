@@ -9,6 +9,7 @@ import type {
 } from "../round-data.js"
 import {
   roundDataFilename,
+  type SingleRoundData,
   writeRoundData,
   writeRoundEntries,
 } from "../round-data-files.js"
@@ -21,7 +22,7 @@ function rangeRound(
   round: number,
   started: number,
   status: ImplementationRoundData["status"],
-): ImplementationRoundData {
+): SingleRoundData<ImplementationRoundData> {
   const target = {
     "1-2": "example-impl-audit-01..02",
     "3": "example-impl-audit-03..03",
@@ -68,7 +69,7 @@ test("an implemented plan's name goes on at the range where its run stopped", as
       ),
       "",
     )
-  const keep = async (round: ImplementationRoundData) => {
+  const keep = async (round: SingleRoundData<ImplementationRoundData>) => {
     await claim(round.target, round.round)
     writeRoundData(data, round)
   }

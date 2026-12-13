@@ -13,6 +13,7 @@ import {
   type PlanningMergeRoundData,
   type PlanningRoundData,
   planningRoundFileSchema,
+  type RoundEntry,
   stoppedEarly,
 } from "../round-data.js"
 import {
@@ -25,6 +26,8 @@ import {
   resolveStoredRoundFinding,
   roundDataFilename,
   roundDataFiles,
+  type SingleRoundData,
+  type StoredRoundKind,
   selectLaterRulingTargets,
   writeDisprovedFinding,
   writeRoundData,
@@ -120,7 +123,7 @@ test("appending a round keeps an entry written before the rarity token", async (
     ],
   }
   await writeFile(path, JSON.stringify({ rounds: [old], disproved: [] }))
-  const current: ImplementationRoundData = {
+  const current: SingleRoundData<ImplementationRoundData> = {
     ...entry("example-impl-audit-01..01", 2),
     findings: [...reviewedRoundFindings([reportFinding(1, "Current finding")])],
   }
@@ -234,7 +237,7 @@ test("a plan's watch evidence reads both round kinds and their trajectory fields
     judgedRepos: _judgedRepos,
     ...common
   } = entry("example-plan-audit", 1, "finished")
-  const planning: PlanningRoundData = {
+  const planning: SingleRoundData<PlanningRoundData> = {
     ...common,
     phase: "detailing",
     settling: "",
@@ -254,7 +257,7 @@ test("a plan's watch evidence reads both round kinds and their trajectory fields
       },
     ],
   }
-  const implementation: ImplementationRoundData = {
+  const implementation: SingleRoundData<ImplementationRoundData> = {
     ...entry("example-impl-audit-01..01", 2, "failed"),
     phases: [
       {
@@ -1166,4 +1169,47 @@ test("readStoredRound returns grouped rounds and resolves merged finding numbers
     await readStoredRound(implPath, "example-impl-audit-01..01", 99),
     null,
   )
+})
+
+test("writeRoundData rejects indexed entries and groupRoundEntries rejects mismatched kinds", async (t) => {
+  const f = await fixture(t)
+  const implPath = join(f.runtime.roundRoot, "example-impl-rounds.json")
+  const indexedInProgress: ImplementationRoundData = {
+    ...entry("example-impl-audit-01..01", 1, "in-progress"),
+    auditorIndex: 1,
+  }
+  const indexedFinished: ImplementationRoundData = {
+    ...entry("example-impl-audit-01..01", 1, "finished"),
+    auditorIndex: 1,
+  }
+
+  assert.throws(
+    () => writeRoundData(implPath, indexedInProgress as never),
+    /Indexed round entry \(auditorIndex 1\) must be written with writeRoundEntries/,
+  )
+
+  writeRoundEntries(implPath, [indexedInProgress])
+  writeRoundEntries(implPath, [indexedFinished])
+  const stored = await readStoredRound(implPath, "example-impl-audit-01..01", 1)
+  assert.ok(stored !== null)
+  assert.equal(stored.status, "finished")
+  assert.equal(stored.lanes.length, 1)
+  assert.equal(stored.lanes[0]?.auditorIndex, 1)
+
+  // Compile-time checks: writeRoundData refuses indexed entries and groupRoundEntries pairs kind with entries.
+  void (() => {
+    // @ts-expect-error Indexed report entries must use writeRoundEntries.
+    writeRoundData(implPath, indexedInProgress)
+    writeRoundData(implPath, {
+      ...entry("example-impl-audit-01..01", 1),
+      // @ts-expect-error Inline indexed report entries must use writeRoundEntries.
+      auditorIndex: 1,
+    })
+    // @ts-expect-error groupRoundEntries requires entries matching the declared round kind.
+    groupRoundEntries("planning", [commitEntry("commit-abc123", 1)])
+    const kind: StoredRoundKind = "planning"
+    const entries: readonly RoundEntry[] = []
+    // @ts-expect-error groupRoundEntries has no broad unpaired overload.
+    groupRoundEntries(kind, entries)
+  })
 })

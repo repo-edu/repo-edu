@@ -4221,3 +4221,114 @@ test("lookupSeedForTry skips a newer failed-merge round and extracts the seed br
   const lookedUp = await lookupSeedForTry(evidenceRoot, "roster-owner")
   assert.match(lookedUp.brief, /Evidence from finished round 1\./)
 })
+
+test("continued multi-auditor file round refuses to replace saved commits when merge or vet report is missing, while rerunning when no fix landed", async (t) => {
+  const sharedFinding: ReportFinding = {
+    number: 1,
+    title: "Missing guard",
+    tier: "B",
+    reach: "end-user",
+    rarity: "ordinary",
+    complexity: "low",
+    growthPattern: "none",
+    location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+  }
+  const mergeEntries = [
+    {
+      sources: [
+        { auditor: 1, finding: 1 },
+        { auditor: 2, finding: 1 },
+      ],
+      chosen: { auditor: 1, finding: 1 },
+      tier: "B" as const,
+      reason: "Same cause at roster.ts:10.",
+    },
+  ]
+  const fixSha = "d".repeat(40)
+  const fixSubject = `${fileLabel}/file-audit abx growth-none !B1 fix(pkg-domain): guard roster`
+  const fixCommit = {
+    repository: "repo-edu" as const,
+    sha: fixSha,
+    subject: fixSubject,
+    message: `${fixSubject}\n\n- [B] [finding:1] [area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Missing guard: Add guard.`,
+  }
+
+  // Case 1: missing merge report after a fix commit landed refuses without overwriting saved round data.
+  const f1 = await multiFileFixture(t)
+  const run1 = await f1.runOnce({
+    audits: {
+      1: { findings: [sharedFinding] },
+      2: { findings: [sharedFinding] },
+    },
+    mergeEntries,
+    fixCommits: [fixCommit],
+    failFix: "Fix stopped after committing",
+  })
+  assert.equal(run1.outcome.status, "stopped")
+  const folder1 = fileAuditFolder(f1.context.evidenceRoot, source)
+  await unlink(join(folder1, `${fileLabel}-01-5-merge.abx.md`))
+  await assert.rejects(
+    () => f1.runOnce({}),
+    /saved merge report .*5-merge\.abx\.md is missing.*1 landed fix commit/,
+  )
+  const preserved1 = await readFileAuditRoundData(
+    f1.context.evidenceRoot,
+    source,
+  )
+  assert.equal(preserved1.length, 1)
+  assert.equal(preserved1[0]?.merge.kind, "finished")
+  assert.deepEqual(preserved1[0]?.landedCommits, [
+    { repository: "repo-edu", sha: fixSha },
+  ])
+
+  // Case 2: missing vet report after a fix commit landed refuses without rerunning vet or merge.
+  const f2 = await multiFileFixture(t)
+  const run2 = await f2.runOnce({
+    audits: {
+      1: { findings: [sharedFinding] },
+      2: { findings: [sharedFinding] },
+    },
+    mergeEntries,
+    fixCommits: [fixCommit],
+    failFix: "Fix stopped after committing",
+  })
+  assert.equal(run2.outcome.status, "stopped")
+  const folder2 = fileAuditFolder(f2.context.evidenceRoot, source)
+  await unlink(join(folder2, `${fileLabel}-01-3-vet-2.abh.md`))
+  await assert.rejects(
+    () => f2.runOnce({}),
+    /saved vet report .*3-vet-2\.abh\.md is missing.*1 landed fix commit/,
+  )
+  const preserved2 = await readFileAuditRoundData(
+    f2.context.evidenceRoot,
+    source,
+  )
+  assert.equal(preserved2.length, 1)
+  assert.equal(preserved2[0]?.merge.kind, "finished")
+  assert.deepEqual(preserved2[0]?.landedCommits, [
+    { repository: "repo-edu", sha: fixSha },
+  ])
+
+  // Case 3: missing merge report with no landed commits still reruns merge and finishes cleanly.
+  const f3 = await multiFileFixture(t)
+  const run3Start = await f3.runOnce({
+    audits: {
+      1: { findings: [sharedFinding] },
+      2: { findings: [sharedFinding] },
+    },
+    mergeEntries,
+    failFix: "Fix stopped before committing",
+  })
+  assert.equal(run3Start.outcome.status, "stopped")
+  const folder3 = fileAuditFolder(f3.context.evidenceRoot, source)
+  await unlink(join(folder3, `${fileLabel}-01-5-merge.abx.md`))
+  const run3Finish = await f3.runOnce({
+    mergeEntries,
+    fixCommits: [fixCommit],
+  })
+  assert.equal(run3Finish.outcome.status, "finished")
+  assert.deepEqual(
+    run3Finish.calls.map((call) => call.phase),
+    ["merge", "fix"],
+  )
+})

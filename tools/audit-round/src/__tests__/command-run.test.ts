@@ -11,6 +11,7 @@ import type {
 import {
   readPlanRoundData,
   roundDataFilename,
+  type SingleRoundData,
   writeRoundData,
   writeRoundEntries,
 } from "../round-data-files.js"
@@ -450,7 +451,7 @@ function fullRangeRound(
   started: number,
   answer: NonNullable<ImplementationRoundData["judge"]>["answer"],
   commits: ImplementationRoundData["commits"] = [],
-): ImplementationRoundData {
+): SingleRoundData<ImplementationRoundData> {
   return {
     target: "example-impl-audit-01..01",
     round,

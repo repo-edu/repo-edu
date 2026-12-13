@@ -10,7 +10,11 @@ import type {
   PlanningMergeRoundData,
   PlanningRoundData,
 } from "../round-data.js"
-import { writeRoundData, writeRoundEntries } from "../round-data-files.js"
+import {
+  type SingleRoundData,
+  writeRoundData,
+  writeRoundEntries,
+} from "../round-data-files.js"
 import type { Auditor } from "../settings.js"
 import { commitFixture } from "./git-fixture.js"
 import { fixture } from "./helpers.js"
@@ -39,7 +43,7 @@ function round(
   started: string,
   commit: string,
   answer: PlanningRoundData["judge"],
-): PlanningRoundData {
+): SingleRoundData<PlanningRoundData> {
   return {
     target: "example-plan-audit",
     round: number,
@@ -80,7 +84,7 @@ function commitRound(
     readonly commit?: string
     readonly tier?: "A" | "B" | "C" | "D"
   } = {},
-): CommitRoundData {
+): SingleRoundData<CommitRoundData> {
   const {
     phase: _phase,
     settling: _settling,
@@ -111,7 +115,7 @@ function implementationRound(
   started: string,
   commit: string,
   answer: ImplementationRoundData["judge"],
-): ImplementationRoundData {
+): SingleRoundData<ImplementationRoundData> {
   const {
     phase: _phase,
     settling: _settling,

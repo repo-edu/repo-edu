@@ -1,4 +1,5 @@
 import type { CommitRoundData, ImplementationRoundData } from "../round-data.js"
+import type { SingleRoundData } from "../round-data-files.js"
 import type { ReportFinding } from "../round-data-findings.js"
 
 export const settings: ImplementationRoundData["settings"] = {
@@ -35,7 +36,7 @@ export const entry = (
   target: string,
   round: number,
   status: ImplementationRoundData["status"] = "finished",
-): ImplementationRoundData => ({
+): SingleRoundData<ImplementationRoundData> => ({
   target,
   round,
   tag: "oth",
@@ -60,7 +61,7 @@ export const commitEntry = (
   target: string,
   round: number,
   status: CommitRoundData["status"] = "finished",
-): CommitRoundData => {
+): SingleRoundData<CommitRoundData> => {
   const { scope: _scope, ...common } = entry(target, round, status)
   const group = {
     repository: "repo-edu" as const,

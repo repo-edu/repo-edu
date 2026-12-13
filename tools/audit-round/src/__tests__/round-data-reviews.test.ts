@@ -6,7 +6,7 @@ import {
   type ImplementationRoundData,
   implementationRoundFileSchema,
 } from "../round-data.js"
-import { writeRoundData } from "../round-data-files.js"
+import { type SingleRoundData, writeRoundData } from "../round-data-files.js"
 import {
   findingSplit,
   type RoundFinding,
@@ -266,7 +266,7 @@ test("a single-vetter round rewritten to the panel form keeps every verdict, ans
       finalRarity: null,
     },
   ] satisfies RoundFinding[]
-  const round: ImplementationRoundData = {
+  const round: SingleRoundData<ImplementationRoundData> = {
     ...entry("example-impl-audit-01..01", 1),
     settings: {
       ...settings,

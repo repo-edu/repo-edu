@@ -9,7 +9,11 @@ import {
   implementationRoundFileSchema,
   planningRoundFileSchema,
 } from "../round-data.js"
-import { writeRoundData, writeRoundEntries } from "../round-data-files.js"
+import {
+  type SingleRoundData,
+  writeRoundData,
+  writeRoundEntries,
+} from "../round-data-files.js"
 import type { RoundFindingReview } from "../round-data-findings.js"
 import { runCommand } from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
@@ -20,7 +24,7 @@ function disproveRound(
   target = "example-impl-audit-01..01",
   roundNumber = 1,
   verdicts: readonly RoundFindingReview["verdict"][] = ["accept"],
-): ImplementationRoundData {
+): SingleRoundData<ImplementationRoundData> {
   const vets = ["abx", "atx"].slice(0, verdicts.length)
   return {
     target,

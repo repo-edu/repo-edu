@@ -17,6 +17,7 @@ import type {
 import {
   groupRoundEntries,
   roundDataFilename,
+  type SingleRoundData,
   writeRoundData,
   writeRoundEntries,
 } from "../round-data-files.js"
@@ -53,7 +54,7 @@ function round(
   phases: RoundData["phases"],
   target = "fixture-impl-audit-01..01",
   number = 1,
-): ImplementationRoundData {
+): SingleRoundData<ImplementationRoundData> {
   return {
     target,
     round: number,

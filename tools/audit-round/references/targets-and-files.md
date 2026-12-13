@@ -335,7 +335,8 @@ never edited by hand.
   `fix` and `judge` phases and leave commit `auditedCommitGroup[]` on report entries so `groups`
   holds only `MergedGroup[]`. `writeRoundEntries` atomically replaces all entries sharing
   `(target, round)` across all four round-data file kinds while preserving any `disproved` list on
-  plan and implementation files.
+  plan and implementation files; `writeRoundData` accepts only unindexed single-auditor report
+  entries and delegates to it.
 - Plan files also hold the user's later rulings in a `disproved` list. Series and file-audit files
   have none.
 - A round on an active plan updates its file in the round folder, and loop-close moves the files
@@ -513,7 +514,9 @@ Which saved results still count depends on the phase and the target.
   its full review; a failed merge (`round.merge.kind === "failed"`, `reports.merge === false`)
   reruns `Merge`. Unstored choices (including Kind 2 mixed plan answers and Kind 3 keep-vs-drop) are
   asked again, and any fix commits landed before the stop are restored from the merge entry (or sole
-  non-empty report entry).
+  non-empty report entry). When the stopped round already holds landed fix commits, continuation
+  refuses before replacing the saved round if a missing audit, vet, rebuttal or merge report or a
+  changed vet panel or auditor count prevents reusing the finding numbers those commits cite.
 
 ### Which phases run
 

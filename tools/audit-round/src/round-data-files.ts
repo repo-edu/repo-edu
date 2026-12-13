@@ -405,10 +405,6 @@ export function groupRoundEntries(
 export function groupRoundEntries(
   kind: StoredRoundKind,
   entries: readonly RoundEntry[],
-): StoredRound[]
-export function groupRoundEntries(
-  kind: StoredRoundKind,
-  entries: readonly RoundEntry[],
 ): StoredRound[] {
   const byRound = new Map<
     string,
@@ -718,44 +714,76 @@ export async function readStoredRound(
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null
     throw error
   }
-  const { kind, schema } = fileDescriptor(file)
-  const parsed = schema.parse(JSON.parse(source))
   return (
-    groupRoundEntries(kind, parsed.rounds).find(
-      (entry) => entry.target === target && entry.round === round,
-    ) ?? null
+    fileDescriptor(file)
+      .readGrouped(JSON.parse(source))
+      .find((entry) => entry.target === target && entry.round === round) ?? null
   )
+}
+
+type SchemaParser<T> = {
+  readonly parse: (value: unknown) => T
+}
+
+function makeFileDescriptor<
+  E extends RoundEntry,
+  F extends RoundDataFile & { readonly rounds: readonly E[] },
+>(
+  schema: SchemaParser<F>,
+  entrySchema: SchemaParser<E>,
+  withoutDisproved: boolean,
+  group: (entries: readonly E[]) => readonly StoredRound[],
+) {
+  return {
+    schema,
+    withoutDisproved,
+    readGrouped(raw: unknown): readonly StoredRound[] {
+      return group(schema.parse(raw).rounds)
+    },
+    parseEntries(entries: readonly unknown[]): {
+      readonly entries: readonly E[]
+      readonly validateGroup: () => void
+    } {
+      const checked = entries.map((entry) => entrySchema.parse(entry))
+      return {
+        entries: checked,
+        validateGroup: () => {
+          group(checked)
+        },
+      }
+    },
+  }
 }
 
 function fileDescriptor(path: string) {
   if (path.endsWith("-plan-rounds.json"))
-    return {
-      kind: "planning" as const,
-      schema: planningRoundFileSchema,
-      entrySchema: planningRoundEntrySchema,
-      withoutDisproved: false,
-    }
+    return makeFileDescriptor(
+      planningRoundFileSchema,
+      planningRoundEntrySchema,
+      false,
+      (entries) => groupRoundEntries("planning", entries),
+    )
   if (path.endsWith("-impl-rounds.json"))
-    return {
-      kind: "implementation" as const,
-      schema: implementationRoundFileSchema,
-      entrySchema: implementationRoundEntrySchema,
-      withoutDisproved: false,
-    }
+    return makeFileDescriptor(
+      implementationRoundFileSchema,
+      implementationRoundEntrySchema,
+      false,
+      (entries) => groupRoundEntries("implementation", entries),
+    )
   if (isCommitRoundFile(basename(path)))
-    return {
-      kind: "commit" as const,
-      schema: commitRoundFileSchema,
-      entrySchema: commitRoundEntrySchema,
-      withoutDisproved: true,
-    }
+    return makeFileDescriptor(
+      commitRoundFileSchema,
+      commitRoundEntrySchema,
+      true,
+      (entries) => groupRoundEntries("commit", entries),
+    )
   if (isFileAuditRoundFile(basename(path)))
-    return {
-      kind: "file" as const,
-      schema: fileAuditRoundFileSchema,
-      entrySchema: fileAuditRoundEntrySchema,
-      withoutDisproved: true,
-    }
+    return makeFileDescriptor(
+      fileAuditRoundFileSchema,
+      fileAuditRoundEntrySchema,
+      true,
+      (entries) => groupRoundEntries("file", entries),
+    )
   throw new Error(`Invalid round data path: ${path}`)
 }
 
@@ -772,47 +800,24 @@ function writeRoundDataFile(path: string, value: unknown): void {
   renameSync(temporary, path)
 }
 
-/** Replace or append one entry and atomically publish the complete collection. */
-export function writeRoundData(path: string, value: RoundData): void {
-  const schema = fileSchema(path)
+/** One unindexed report entry for a single-auditor round. Indexed entries use `writeRoundEntries`. */
+export type SingleRoundData<R extends RoundData = RoundData> =
+  R extends RoundData
+    ? Omit<R, "auditorIndex"> & { readonly auditorIndex?: never }
+    : never
+
+/**
+ * Replace or append one single-auditor round entry and atomically publish the
+ * complete collection. Indexed multi-auditor entries must use
+ * `writeRoundEntries`.
+ */
+export function writeRoundData(path: string, value: SingleRoundData): void {
   const data = roundDataSchema.parse(value)
-  const name = basename(path)
-  const withoutDisproved = isCommitRoundFile(name) || isFileAuditRoundFile(name)
-  const matches = path.endsWith("-plan-rounds.json")
-    ? "phase" in data
-    : path.endsWith("-impl-rounds.json")
-      ? "scope" in data
-      : isCommitRoundFile(name)
-        ? "originalGroups" in data
-        : "source" in data
-  if (!matches) throw new Error(`Round data kind does not match ${path}`)
-  let file: RoundDataFile = withoutDisproved
-    ? { rounds: [] }
-    : { rounds: [], disproved: [] }
-  try {
-    file = schema.parse(JSON.parse(readFileSync(path, "utf8")))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-  }
-  const entries: RoundEntry[] = [...file.rounds]
-  const index = entries.findIndex(
-    (entry) =>
-      !("entryKind" in entry) &&
-      (!("auditorIndex" in entry) || entry.auditorIndex === undefined) &&
-      entry.target === data.target &&
-      entry.round === data.round,
-  )
-  if (index === -1) entries.push(data)
-  else entries[index] = data
-  writeRoundDataFile(
-    path,
-    withoutDisproved
-      ? { rounds: entries }
-      : {
-          rounds: entries,
-          disproved: "disproved" in file ? file.disproved : [],
-        },
-  )
+  if (data.auditorIndex !== undefined)
+    throw new Error(
+      `Indexed round entry (auditorIndex ${data.auditorIndex}) must be written with writeRoundEntries`,
+    )
+  writeRoundEntries(path, [data])
 }
 
 /**
@@ -825,10 +830,10 @@ export function writeRoundEntries(
   path: string,
   roundEntries: readonly RoundEntry[],
 ): void {
-  const { kind, schema, entrySchema, withoutDisproved } = fileDescriptor(path)
+  const { schema, withoutDisproved, parseEntries } = fileDescriptor(path)
   if (roundEntries.length === 0)
     throw new Error("A round must write at least one entry")
-  const validated = roundEntries.map((entry) => entrySchema.parse(entry))
+  const { entries: validated, validateGroup } = parseEntries(roundEntries)
   const { target, round, status, started } = validated[0]
   if (
     validated.some((entry) => entry.target !== target || entry.round !== round)
@@ -844,7 +849,7 @@ export function writeRoundEntries(
     throw new Error(
       `Round entries for ${target} round ${round} must share one status and start time`,
     )
-  groupRoundEntries(kind, validated)
+  validateGroup()
   let existingFile: RoundDataFile = withoutDisproved
     ? { rounds: [] }
     : { rounds: [], disproved: [] }

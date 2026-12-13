@@ -245,6 +245,71 @@ function continuedMultiFileRound(
   return { stored, reports, ...(merge === undefined ? {} : { merge }) }
 }
 
+function formatCommitCount(count: number): string {
+  return `${count} landed fix ${count === 1 ? "commit" : "commits"}`
+}
+
+async function verifyKeptMergeForLandedCommits(
+  storedMerge: FileAuditMergeRoundData,
+  storedMergePath: string,
+  slots: readonly MultiFileAuditorSlot[],
+  storedReportCount: number,
+): Promise<void> {
+  const landed = formatCommitCount(storedMerge.commits.length)
+  if (storedMerge.reports.merge !== true) {
+    throw new Error(
+      `Cannot continue ${storedMerge.target} round ${storedMerge.round}: merge did not finish, while ${landed} cite its merged finding numbers`,
+    )
+  }
+  if (!(await pathIsFile(storedMergePath))) {
+    throw new Error(
+      `Cannot continue ${storedMerge.target} round ${storedMerge.round}: saved merge report ${storedMergePath} is missing, while ${landed} cite its merged finding numbers`,
+    )
+  }
+  if (slots.length !== storedReportCount) {
+    throw new Error(
+      `Cannot continue ${storedMerge.target} round ${storedMerge.round}: auditor count changed from ${storedReportCount} to ${slots.length}, while ${landed} cite its merged finding numbers`,
+    )
+  }
+  for (const slot of slots) {
+    const stored = slot.stored
+    if (stored === undefined || !slot.keptAudit) {
+      throw new Error(
+        `Cannot continue ${storedMerge.target} round ${storedMerge.round}: saved audit report ${slot.documents.report} is missing, while ${landed} cite its merged finding numbers`,
+      )
+    }
+    if (stored.findings.length === 0) continue
+    const keptVets = stored.reports?.vets ?? []
+    if (
+      keptVets.length !== slot.vets.length ||
+      slot.vets.some((vet) => !keptVets.includes(vet.tag))
+    ) {
+      throw new Error(
+        `Cannot continue ${storedMerge.target} round ${storedMerge.round}: auditor ${slot.auditorIndex}'s vet panel no longer matches its saved reviews, while ${landed} cite its merged finding numbers`,
+      )
+    }
+    for (const vet of slot.vets) {
+      if (!(await pathIsFile(vet.report))) {
+        throw new Error(
+          `Cannot continue ${storedMerge.target} round ${storedMerge.round}: saved vet report ${vet.report} is missing, while ${landed} cite its merged finding numbers`,
+        )
+      }
+    }
+    const needsRebut = stored.findings.some((finding) =>
+      finding.reviews.some((review) => review.verdict !== "accept"),
+    )
+    if (
+      needsRebut &&
+      (stored.reports?.rebut !== true ||
+        !(await pathIsFile(slot.documents.rebut)))
+    ) {
+      throw new Error(
+        `Cannot continue ${storedMerge.target} round ${storedMerge.round}: saved rebuttal report ${slot.documents.rebut} is missing, while ${landed} cite its merged finding numbers`,
+      )
+    }
+  }
+}
+
 /**
  * Describe a multi-auditor file round, continuing a stopped multi-auditor
  * round when at least one finished audit report exists on disk, or claiming a
@@ -299,6 +364,20 @@ export async function multiFileRoundRun(
           `${phaseFilename(nameStart, "audit", report.tag, report.auditorIndex)}.md`,
         )
         if (await pathIsFile(reportPath)) keptIndices.add(report.auditorIndex)
+      }
+      if (found.stored.landedCommits.length > 0) {
+        for (const report of found.reports) {
+          if (report.auditorIndex === undefined) continue
+          if (!keptIndices.has(report.auditorIndex)) {
+            const reportPath = join(
+              folder,
+              `${phaseFilename(nameStart, "audit", report.tag, report.auditorIndex)}.md`,
+            )
+            throw new Error(
+              `Cannot continue ${found.stored.target} round ${found.stored.round}: saved audit report ${reportPath} is missing, while ${formatCommitCount(found.stored.landedCommits.length)} cite this round's finding numbers`,
+            )
+          }
+        }
       }
       if (keptIndices.size > 0) {
         continued = {
@@ -485,6 +564,18 @@ export async function multiFileRoundRun(
   let storedMerge = continued?.merge
   let mergerRun = fileAuditMergerPhase(settings)
   let mergeTag = fileTag({ phase: "merge", ...mergerRun }, releases, settings)
+  if (storedMerge !== undefined && storedMerge.commits.length > 0) {
+    const storedMergePath = join(
+      folder,
+      `${phaseFilename(nameStart, "merge", storedMerge.tag)}.md`,
+    )
+    await verifyKeptMergeForLandedCommits(
+      storedMerge,
+      storedMergePath,
+      slots,
+      continued?.reports.length ?? 0,
+    )
+  }
   if (storedMerge?.reports.merge === true) {
     const storedMergePath = join(
       folder,
@@ -654,7 +745,9 @@ export async function runMultiFileRound(
       commits:
         overrides?.soleIndex === entry.slot.auditorIndex
           ? (overrides.soleCommits ?? [])
-          : [],
+          : overrides === undefined && entry.slot.keptAudit
+            ? (entry.slot.stored?.commits ?? [])
+            : [],
       ownsFix: overrides?.soleIndex === entry.slot.auditorIndex,
     }))
 
@@ -663,9 +756,18 @@ export async function runMultiFileRound(
       "status" in entry.result,
   )
   if (firstFailure !== undefined) {
+    const mergeCommits = input.storedMerge?.commits.length ?? 0
+    if (mergeCommits > 0) {
+      throw new Error(
+        `Cannot continue ${input.storedMerge?.target ?? input.source} round ${input.storedMerge?.round ?? 1}: a review phase failed, while ${formatCommitCount(mergeCommits)} cite its merged finding numbers`,
+      )
+    }
+    const preservedCommits = reviewed.flatMap((entry) =>
+      entry.slot.keptAudit ? (entry.slot.stored?.commits ?? []) : [],
+    )
     return {
       ...firstFailure.result,
-      commits: [],
+      commits: preservedCommits,
       multiFile: { reports: reportEntries(), merge: null },
     }
   }
@@ -678,6 +780,12 @@ export async function runMultiFileRound(
   const nonEmpty = okReports.filter(
     (entry) => entry.account.findings.length > 0,
   )
+  const storedMergeCommits = input.storedMerge?.commits ?? []
+  if (storedMergeCommits.length > 0 && nonEmpty.length < 2) {
+    throw new Error(
+      `Cannot continue ${input.storedMerge?.target ?? input.source} round ${input.storedMerge?.round ?? 1}: fewer than two reports hold findings, while ${formatCommitCount(storedMergeCommits.length)} cite its merged finding numbers`,
+    )
+  }
 
   if (nonEmpty.length === 0) {
     const reports = input.slots.map((slot) => slot.documents.report)
@@ -796,11 +904,27 @@ export async function runMultiFileRound(
   }
 
   // Two or more reports hold findings: run or reuse merge, ask derived questions once, then fix once.
+  const priorLaneCommits = input.slots.flatMap(
+    (slot) => slot.stored?.commits ?? [],
+  )
+  if (input.storedMerge === undefined && priorLaneCommits.length > 0) {
+    throw new Error(
+      `Cannot merge ${input.source}: ${formatCommitCount(priorLaneCommits.length)} already cite a single-report finding numbering`,
+    )
+  }
   const canReuseMerge =
     input.storedMerge !== undefined &&
     input.storedMerge.reports.merge === true &&
     nonEmpty.every((entry) => entry.result.keptReview) &&
     (await dependencies.fileExists(input.documents.merge))
+  if (!canReuseMerge && storedMergeCommits.length > 0) {
+    const mergeExists = await dependencies.fileExists(input.documents.merge)
+    throw new Error(
+      mergeExists
+        ? `Cannot rerun merge for ${input.storedMerge?.target ?? input.source} round ${input.storedMerge?.round ?? 1}: saved review reports were not all kept, while ${formatCommitCount(storedMergeCommits.length)} cite the previous merged finding numbers`
+        : `Cannot continue ${input.storedMerge?.target ?? input.source} round ${input.storedMerge?.round ?? 1}: saved merge report ${input.documents.merge} is missing, while ${formatCommitCount(storedMergeCommits.length)} cite its merged finding numbers`,
+    )
+  }
 
   let mergeReading: MergeReading
   if (canReuseMerge && input.storedMerge !== undefined) {
