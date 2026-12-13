@@ -15,6 +15,7 @@ by running the same stages the single runner commands run, in lifecycle order.
 
 ```text
 pnpm audit-round run <stem>                               run the plan from its current stage to close
+pnpm audit-round run <stem> --fast                        use one auditor and one eligible vetter per series
 pnpm audit-round run <stem> -v | --verbose                also show assistant tool calls
 pnpm audit-round run <stem> --plain                       keep full terminal output without attaching to the viewer
 pnpm audit-round run <stem> --resume <step>:<session-id>  resume the failed worker the runner printed
@@ -26,7 +27,9 @@ pnpm audit-round run tooling-help-pages
 pnpm audit-round run tooling-help-pages --resume 2:019a5d7d-example
 ```
 
-The stem is the plan filename without `.md` or `-widen`. The run takes no round option. When the
+The stem is the plan filename without `.md` or `-widen`. Add `--fast` for straightforward plans.
+Each series uses its first listed auditor and each round uses its first eligible vetter.
+Ready still assigns the next coder in rotation. On a normal run, when the
 retained data holds a listed bug-finder or a current read by one listed auditor and none by
 another, rule 3 continues on that auditor. With no current read and no bug-finder, or a current
 read from every listed auditor, the default auditor from `tools/audit-round/settings.json` opens it.
@@ -111,7 +114,8 @@ continues the run itself.
    [Answer a ruling](/repo-edu/tooling/answer-ruling/).
 2. **A phase or worker failed.** Fix any outside problem the failure names, then run the printed
    `Rerun:` command, which is `pnpm audit-round run <stem>`, or the printed `--resume` form of it
-   for a failed worker. The rerun can continue a stopped round from its saved results and reports.
+   for a failed worker. Both commands keep `--fast` if you used it. The rerun can continue a
+   stopped round from its saved results and reports.
    See [Recover a run](/repo-edu/tooling/recover-run/).
 3. **The watch grades the episode red.** Read the named `-watch.md` file and act on it before you
    rerun.

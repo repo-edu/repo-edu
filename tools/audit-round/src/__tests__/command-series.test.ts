@@ -2,13 +2,16 @@ import assert from "node:assert/strict"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
+import { replayRows } from "../replay.js"
+import { readPlanRoundData } from "../round-data-files.js"
 import {
   runCommand,
   singleAuditorSettings,
   splitAuditorSettings,
   testSettings,
 } from "./configured-runner.js"
-import { phaseStream } from "./helpers.js"
+import { commitFixture } from "./git-fixture.js"
+import { phaseStream, testContext } from "./helpers.js"
 import { auditFixture, roundFixture } from "./round-fixture.js"
 
 test("a ruling resumes the fix and the remaining auditor sequence without replaying internal prompts", async (t) => {
@@ -458,6 +461,148 @@ test("an automatic series follows the deterministic switch and stores its decisi
   await assert.rejects(
     readFile(join(f.roundRoot, "example-impl-audit-01..01-queue.md")),
     { code: "ENOENT" },
+  )
+})
+
+test("a fast implementation series uses each class's first selection and replays its stop", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    "c",
+    false,
+    "repo-edu",
+    false,
+    true,
+  )
+  await commitFixture(
+    f.repoRoot,
+    [
+      "example/impl-audit-1 oth c1: defer the plan decision",
+      "",
+      "- [C] [plan:../plan/example.md#decisions] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Plan decision: the plan needs a decision.",
+    ].join("\n"),
+  )
+  const settings = structuredClone(testSettings)
+  settings.defaultAuditor = "random"
+  settings.planningAudit.auditors.reverse()
+  settings.planningAudit.vetters = settings.implementationAudit.auditors
+  settings.implementationAudit.vetters = settings.planningAudit.auditors
+  // The chained planning read clears the deferral. The implementation read has a finding.
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...(f.phases.audit as object),
+        results: { claude: auditFixture() },
+      },
+    },
+  })
+  assert.equal(
+    await runCommand(
+      ["round", "example.md", "1", "--fast", "--no-watch"],
+      f.runtime,
+      {
+        ...f.options,
+        settings,
+        coin: () => assert.fail("A sole auditor needs no random draw"),
+      },
+    ),
+    0,
+    f.errors.join("\n"),
+  )
+
+  const data = await readPlanRoundData(f.roundRoot, "example")
+  assert.deepEqual(
+    data.planning?.map((round) => round.auditor.assistant),
+    ["claude"],
+  )
+  assert.deepEqual(
+    data.planning?.[0].settings.vetters.map((vet) => vet.assistant),
+    ["codex"],
+  )
+  assert.deepEqual(
+    data.implementation?.map((round) => round.pool),
+    [[settings.implementationAudit.auditors[0]]],
+  )
+  assert.deepEqual(
+    data.implementation?.[0].settings.vetters.map((vet) => vet.assistant),
+    ["claude"],
+  )
+  const reviews = (await f.prompts()).filter((call) =>
+    call.prompt.startsWith("Run the vet phase "),
+  )
+  assert.deepEqual(
+    reviews.map((call) => call.assistant),
+    ["claude"],
+  )
+  const replay = await replayRows(testContext(f.repoRoot))
+  assert.deepEqual(
+    replay.map((row) => [row.computed, row.matches]),
+    [["stop", true]],
+  )
+})
+
+test("a fast manual queue keeps a stopped round's auditor and selects its eligible vetter", async (t) => {
+  const f = await roundFixture(
+    t,
+    "claude",
+    "repo-edu",
+    false,
+    "c",
+    false,
+    "repo-edu",
+    false,
+    true,
+  )
+  const settings = structuredClone(testSettings)
+  settings.implementationSelfVetExclusions = ["claude", "codex"]
+  settings.implementationAudit.vetters = [
+    ...settings.implementationAudit.auditors.toReversed(),
+    { assistant: "gemini", ...settings.defaults.gemini },
+  ]
+  const options = { ...f.options, settings }
+  const command = [
+    "round",
+    "example.md",
+    "1",
+    "--fast",
+    "--no-watch",
+    "--auditor",
+  ]
+  await f.configure({
+    phases: {
+      ...f.phases,
+      vet: {
+        ...(f.phases.vet as object),
+        result: { status: "failed", reason: "Vetter stopped", report: null },
+      },
+    },
+  })
+  assert.equal(await runCommand([...command, "claude"], f.runtime, options), 1)
+  assert.match(
+    f.visible.join("\n"),
+    /^Rerun: pnpm audit-round round example\.md 1 --fast --auditor claude --no-watch$/m,
+  )
+  await f.configure({ phases: f.phases })
+  assert.equal(
+    await runCommand([...command, "codex"], f.runtime, options),
+    0,
+    f.errors.join("\n"),
+  )
+  const { implementation } = await readPlanRoundData(f.roundRoot, "example")
+  assert.deepEqual(
+    implementation?.map((round) => [
+      round.round,
+      round.status,
+      round.auditor.assistant,
+      round.settings.vetters.map((vet) => vet.assistant),
+    ]),
+    [
+      [1, "finished", "claude", ["codex"]],
+      [2, "finished", "codex", ["claude"]],
+    ],
   )
 })
 

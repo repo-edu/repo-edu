@@ -42,7 +42,8 @@ report kind is named in full; bare "report" means any kind.
   implementation audits, and never reads another vet report.
 - **Panel**: all vetters of the target's vetter list checking one audit report
   side by side, excluding the auditor's assistant on implementation workflows
-  when listed in the self-vet exclusion setting.
+  when listed in the self-vet exclusion setting. With `--fast`, only the first
+  eligible vetter checks the report.
 - **Rebuttal**: the phase answering every non-accept vet verdict, its session
   and its answers. It always runs as a fresh session on the auditor's model and
   effort, and is skipped when every vetter accepts every finding.
@@ -151,7 +152,8 @@ The runner writes the four round reports from phase results.
 - **Auditor list**: the ordered auditors of a target: a work class's audit level
   or the seed try's settings block (which an automatic series reads in turn), or
   the file audit's settings block (whose auditors read a file side by side in
-  one round).
+  one round). With `--fast`, an automatic series uses only the first entry
+  of its work class.
 - **Listed auditor**: one entry on the target's auditor list; on a series target
   each needs a current read before an automatic series ends, and in a file audit
   each reads the file side by side in the same round.

@@ -36,6 +36,10 @@ a list with no entries. [Selections](sessions.md#selections) says how an entry r
   alone.
 - `--auditor` accepts one selection or a sequence on the named plan scope or commit series.
   Repeated entries request separate rounds.
+- `--fast` uses only the first listed auditor in an automatic series. It conflicts with
+  `--first` because that series has only one opener. A manual `--auditor` queue keeps its
+  order. Both use the first eligible vetter in each round. The printed rerun command keeps
+  `--fast`. A continued round keeps its saved auditor and takes the panel from the current call.
 
 ### Automatic series
 
@@ -159,7 +163,8 @@ them:
 - The chained round receives only those deferrals. It runs before the implementation series
   decision, takes no implementation-series turn and does not count against that series' maximum.
 - The chain uses the entry that `defaultAuditor` selects from `planningAudit.auditors`, including
-  its model and effort.
+  its model and effort. With `--fast`, it takes the first planning auditor and first planning
+  vetter.
 - The chained round claims the next number for its own planning target, unless it continues a
   stopped chained round.
 - The implementation series ends when the chained round fails, awaits a ruling, changes the plan's

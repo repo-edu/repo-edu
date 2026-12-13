@@ -171,18 +171,19 @@ pnpm audit-round file-audit print
 ## round
 
 `round` audits a plan document or its steps. `round-commits` audits Git commits.
-Both commands use the same round sequence.
+Both commands accept `--fast` to use the first listed auditor in each automatic series and
+the first eligible vetter in each round.
 
 - [Plan targets](targets-and-files.md#plan-targets) and
   [Commit targets](targets-and-files.md#commit-targets) for what the target selects.
-- [Series](series.md#series) for `--auditor`, `--first` and the rounds that follow the
+- [Series](series.md#series) for `--fast`, `--auditor`, `--first` and the rounds that follow the
   first.
 - [Watch](watch.md#watch) for `--no-watch`.
 - [Stopped rounds](targets-and-files.md#stopped-rounds) for a rerun.
 
 ## The run
 
-`run <stem> [-v] [--plain] [--resume <step>:<session-id>]` takes an active plan from the
+`run <stem> [--fast] [-v] [--plain] [--resume <step>:<session-id>]` takes an active plan from the
 stage its state calls for through its close. Invoking it is the user's settle, ready and close
 call, given in advance.
 
@@ -222,8 +223,9 @@ series, `settlePlan`, the series, `readyPlan`, the implementation, the range ser
   keeps a second copy of that state. In the audit range series it goes on at the range where the
   run stopped, under [Where a range list starts](targets-and-files.md#where-a-range-list-starts).
 
-The run takes `-v`, `--plain`, the implementation recovery option `--resume` and no round option,
-so every series it opens starts with the ordinary opener and runs the glance and the watch. A
+With `--fast`, each series uses its first listed auditor and first eligible vetter, including
+chained planning rounds. Ready still rotates through the full coder list. Every series runs the
+glance and the watch as usual. The run also accepts `-v`, `--plain` and `--resume`. A
 resumed session attaches only when the run starts in the implementation; a run starting in another
 stage says the session stays unused. A user who wants another opener, no watch or a read between
 stages runs the stage commands.
@@ -289,7 +291,7 @@ the optional step scope, the per-repo landed-share scan and the sequential worke
 - A failed worker or missing landed share with a known session prints the entry that owned the
   worker, with `--resume <step>:<session-id>` naming the step and its session. That entry is
   `pnpm audit-round implement <stem> [scope]` or `pnpm audit-round run <stem>`, with `-v` and
-  `--plain` when they were typed.
+  `--plain` when they were typed. Recovery commands for `run` also keep `--fast` when supplied.
 - A failure without a session prints no runner command, and the ordinary rerun remains.
 - An unanswered ruling prints the worker's assistant recovery command instead: the user answers in
   that session and reruns the runner.

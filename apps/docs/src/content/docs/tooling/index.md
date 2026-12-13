@@ -45,6 +45,9 @@ The [glossary](/repo-edu/tooling/glossary/) defines every word of the rounds and
 
 ### Audits
 
+For straightforward work, add `--fast` to `run`, `round` or `round-commits`.
+Each automatic series uses one listed auditor. The first eligible vetter checks its findings.
+
 | Your situation | What to run | What you see and decide |
 | --- | --- | --- |
 | I want a plan checked and settled corrections applied | [`pnpm audit-round round <stem>`](/repo-edu/tooling/runner-round/) | Audit findings, an independent vet, any rebuttal and ruler, and the fix |

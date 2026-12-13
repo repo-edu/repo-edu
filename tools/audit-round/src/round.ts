@@ -35,6 +35,7 @@ export async function runRound(
     settings,
     input,
     targetAuditLevel(input),
+    input.fast,
   )
   const stored = input.stored
   if (stored !== undefined && settledAccount(stored)) {

@@ -186,6 +186,18 @@ test("each class's auditor list names whole selections and replaces the audit pi
     { assistant: "claude", model: "claude-opus-5-5", effort: "xhigh" },
   ]
   assert.equal(settingsSchema.safeParse(config).success, true)
+  assert.deepEqual(
+    targetAuditors({ roundKind: "planning", plan: "example.md" }, config, true),
+    [config.planningAudit.auditors[0]],
+  )
+  assert.deepEqual(
+    targetAuditors(
+      { roundKind: "implementation", plan: "example.md", scope: "1" },
+      config,
+      true,
+    ),
+    [config.implementationAudit.auditors[0]],
+  )
   // Full names resolve to themselves, so each entry runs as written.
   const releases = { claude: new Map(), codex: new Map(), gemini: new Map() }
   for (const auditor of config.implementationAudit.auditors) {
@@ -677,6 +689,20 @@ test("implementationSelfVetExclusions filters every model of an excluded assista
   }
 
   assert.equal(panelPhases("planning", "codex", config).length, 4)
+  for (const [level, expected] of [
+    ["planning", "codex"],
+    ["implementation", "claude"],
+  ] as const) {
+    const panel = panelPhases(level, "codex", config, true)
+    assert.deepEqual(
+      panel.map((vetter) => vetter.assistant),
+      [expected],
+    )
+    assert.deepEqual(
+      roundPhases("codex", noOverride, config, undefined, level, true).vet,
+      panel,
+    )
+  }
   assert.deepEqual(
     roundPhases(
       "codex",
@@ -720,4 +746,8 @@ test("implementationSelfVetExclusions filters every model of an excluded assista
     )
   }
   assert.equal(panelPhases("planning", "codex", soleCodexConfig).length, 1)
+  assert.throws(
+    () => panelPhases("implementation", "codex", soleCodexConfig, true),
+    /No vetters remain for implementation audits by codex/,
+  )
 })

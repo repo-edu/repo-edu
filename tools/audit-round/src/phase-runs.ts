@@ -140,14 +140,14 @@ export function splitRoles(
 export type AuditLevelKind = RoundKind | "file-audit" | "seed-try"
 
 /**
- * The panel that vets a round's audit report: every vetter of the target's
- * settings list, in list order, excluding the auditor's assistant across
- * implementation levels when listed in `implementationSelfVetExclusions`.
+ * Select the panel in settings order. Fast rounds take the first vetter
+ * eligible to review this auditor's report.
  */
 export function panelPhases(
   level: AuditLevelKind,
   auditor: Assistant,
   config: RoundSettings,
+  fast = false,
 ): readonly PhaseRun[] {
   const configured = auditRoles(level, config).vetters
   const vetters =
@@ -160,7 +160,8 @@ export function panelPhases(
       `No vetters remain for ${level} audits by ${auditor} after applying implementationSelfVetExclusions`,
     )
   const source = `audit-round ${level} vetters`
-  return vetters.map((vetter) => implementationPhase(vetter, source))
+  const selected = fast ? [vetters[0]] : vetters
+  return selected.map((vetter) => implementationPhase(vetter, source))
 }
 
 /**
@@ -244,8 +245,10 @@ export function targetAuditLevel(target: AuditTarget): AuditLevelKind {
 export function targetAuditors(
   target: AuditTarget,
   config: RoundSettings,
+  fast = false,
 ): readonly Auditor[] {
-  return auditRoles(targetAuditLevel(target), config).auditors
+  const auditors = auditRoles(targetAuditLevel(target), config).auditors
+  return fast ? [auditors[0]] : auditors
 }
 
 /**
@@ -360,11 +363,12 @@ export function roundPhases(
   config: RoundSettings,
   { fixer, fixerSource }: RoundFixer,
   level: AuditLevelKind,
+  fast = false,
 ): RoundPhases {
   const audit = auditPhase({ assistant: auditor, override }, config)
   return {
     audit,
-    vet: panelPhases(level, auditor, config),
+    vet: panelPhases(level, auditor, config, fast),
     // The rebuttal answers for the audit report on the same model and effort.
     rebut: audit,
     rule: level === "file-audit" ? null : rulerPhase(level, config),

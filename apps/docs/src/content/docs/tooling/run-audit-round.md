@@ -60,6 +60,10 @@ automatic-series rules. See [round and round-commits](/repo-edu/tooling/runner-r
 [`pnpm audit-round run <stem>`](/repo-edu/tooling/full-plan-run/) when the plan may also proceed
 through later lifecycle stages without a planned reading between them.
 
+For straightforward work, add `--fast` to any of these three commands. Each automatic series
+uses the first listed auditor for its work class. Each round with findings uses the first
+eligible vetter. The same auditor can read again when the series rules call for it.
+
 ## Targets
 
 ```text

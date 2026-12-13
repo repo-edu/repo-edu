@@ -24,10 +24,12 @@ which fixer.
   a seed-try chain or the work class's `vetters` list otherwise). Outside `planning`, when
   `implementationSelfVetExclusions` names the auditing assistant, it removes every vetter of that
   assistant while keeping panel order and throws before round startup if no vetter remains.
+  With `--fast`, it selects the first eligible vetter after this check.
 - `targetWorkClass` is the one owner of the target classification, as the glossary's
   **Work class** entry states it; file targets and seed-try chains classify as `implementation`.
 - `targetAuditLevel` and `targetAuditors` route a file target to `file-audit`, a seed-try chain to
-  `seed-try` and plan or ordinary commit targets to `auditRoles`.
+  `seed-try` and plan or ordinary commit targets to `auditRoles`. With `--fast`, `targetAuditors`
+  returns only the first auditor of the work class.
 - `auditRoles` is the one reader of each audit level: `planningAudit` for planning,
   `implementationAudit` for implementation, `fileAudit` (with no ruler) for a file target and
   `fileAudit.seedTry` auditors and vetters with `implementationAudit.ruler` for a seed-try chain.

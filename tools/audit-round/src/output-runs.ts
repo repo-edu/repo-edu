@@ -199,6 +199,7 @@ export async function roundRun(
     settings,
     setup,
     targetAuditLevel(setup),
+    setup.fast,
   )
   const folder = targetRoundFolder(setup)
   const entry = (phase: SinglePhase): RunEntry => {

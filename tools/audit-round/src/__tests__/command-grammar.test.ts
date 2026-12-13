@@ -27,6 +27,8 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["round", "example.md", "1", "--first", "codex,claude"],
     ["round", "example.md", "1", "--first", "other"],
     ["round", "example.md", "1", "--first", "codex", "--auditor", "claude"],
+    ["round", "example.md", "--fast", "--first", "codex"],
+    ["round-commits", "HEAD", "--first", "codex", "--fast"],
     ["round", "example.md", "--chain"],
     // A tag names its fields by letter, in order, and never asks for `u`.
     ["round", "example.md", "1", "--auditor", "claudex"],
@@ -50,6 +52,16 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["-v", "run", "example"],
     ["--plain", "round", "example"],
     ["--plain", "run", "example"],
+    ["--fast", "round", "example"],
+    ["--fast", "round-commits", "HEAD"],
+    ["--fast", "run", "example"],
+    ["implement", "example", "--fast"],
+    ["close", "example", "--fast"],
+    ["settle", "example", "--fast"],
+    ["ready", "example", "--fast"],
+    ["split", "run", "next", "--fast"],
+    ["file-audit", "run", "next", "--fast"],
+    ["models", "--fast"],
     ["plan", "--plain"],
     ["models", "--plain"],
     ["replay", "--plain"],
@@ -243,6 +255,11 @@ test("argument errors and help start no assistant processes", async (t) => {
         .at(-1) ?? ""
     ).split("Usage:")[0]
   assert.match(helpFor("round"), /\n {2}<step-scope>\n/)
+  for (const name of ["run", "round", "round-commits"])
+    assert.match(
+      helpFor(name).replace(/\s+/g, " "),
+      /--fast use only the first listed auditor and first eligible vetter/,
+    )
   assert.doesNotMatch(helpFor("round"), /<commits>|plan@/)
   assert.match(helpFor("round-commits"), /\n {2}<commits>\n/)
   assert.doesNotMatch(helpFor("round-commits"), /<step-scope>|<stem>/)

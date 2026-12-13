@@ -225,7 +225,8 @@ export const roundPhases = (
     settings,
   ),
   level: AuditLevelKind = "implementation",
-) => roundPhasesCore(auditor, override, settings, fixer, level)
+  fast = false,
+) => roundPhasesCore(auditor, override, settings, fixer, level, fast)
 
 export const modelStrength = (
   assistant: Assistant,

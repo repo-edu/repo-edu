@@ -21,6 +21,7 @@ pnpm audit-round round <stem> plan                     audit the plan document w
 pnpm audit-round round <stem> <step>|<first>-<last>    audit implemented steps
 pnpm audit-round round <stem> 2,3-5,6-7                one automatic series per scope, in order
 pnpm audit-round round <stem> --first <selection>      open the automatic series with this auditor
+pnpm audit-round round <stem> --fast                   use the first listed auditor and first eligible vetter
 pnpm audit-round round <stem> --auditor <list>         run a manual series in this auditor order
 pnpm audit-round round <stem> --no-watch               skip the trajectory glance and watch
 pnpm audit-round round <stem> --verbose                also show assistant tool calls
@@ -40,12 +41,11 @@ pnpm audit-round round-commits HEAD plan@HEAD
 pnpm audit-round round-commits HEAD-2..HEAD
 ```
 
-Both commands accept `--first`, `--auditor`, `-v` or `--verbose` and `--plain`. Select an auditor
-by name (`claude`, `codex` or `gemini`) or by tag. The vendor letters are `a`, `o` and `g`
-respectively.
-A tag can also specify the base or top model (`b` or `t`) and effort (`l`, `m`, `h` or `x`).
-Omitted fields use that assistant's defaults in `tools/audit-round/settings.json`. For example,
-`--auditor gbx` selects the Gemini base model at xhigh effort. A top-tier tag requires a
+Both commands accept `--fast`, `--first`, `--auditor`, `-v` or `--verbose` and `--plain`. Select an
+auditor by name (`claude`, `codex` or `gemini`) or by tag. The vendor letters are `a`, `o` and `g`
+respectively. A tag can also specify the base or top model (`b` or `t`) and effort (`l`, `m`, `h` or
+`x`). Omitted fields use that assistant's defaults in `tools/audit-round/settings.json`. For
+example, `--auditor gbx` selects the Gemini base model at xhigh effort. A top-tier tag requires a
 configured top model. The tracked Gemini settings specify only a base model, `gemini-4-neon`.
 Separate list entries with commas or spaces and quote a list that holds spaces.
 
@@ -75,10 +75,9 @@ The first line of every round names the target it resolved.
 ### Phases of a round
 
 1. **Audit.** The selected auditor reports findings.
-2. **Vet.** Every vetter in the target work class's `vetters` list in
-   `tools/audit-round/settings.json` checks the findings side by side; on implementation targets,
-   assistants listed in `implementationSelfVetExclusions` are removed from the panel when that
-   assistant audited, and an empty filtered panel stops the round before startup.
+2. **Vet.** The work class's vetters check the findings side by side. On implementation targets, the
+   runner removes the auditor's assistant when it appears in `implementationSelfVetExclusions`. An
+   empty panel stops the round before startup. With `--fast`, only the first eligible vetter runs.
 3. **Rebuttal.** A new session on the audit's model and effort answers every vetter's revisions,
    drops and ruling items for the audit report. It is skipped when every vetter accepts every
    finding.
@@ -119,7 +118,8 @@ rules.
 
 1. **Automatic series**, without `--auditor`. Planning targets and plan-only commit targets use
    `planningAudit.auditors`. Implementation targets and any commit target with a Repo Edu group use
-   `implementationAudit.auditors`. The `--first` selection opens; it must name an auditor from the
+   `implementationAudit.auditors`. With `--fast`, only the first entry counts. A chained planning
+   round uses the first planning auditor. The `--first` selection must name an auditor from the
    target work class's list. Without it, the retained round data stays on a listed auditor whose
    newest settled read after the last scope change found a real bug, or opens on a listed auditor
    without a current read when another has one, so a rerun continues where the series stood;
@@ -135,7 +135,8 @@ rules.
    recently. `maximumAutomaticRounds` in the settings caps the series, counting its first round.
 2. **Scope list.** Each scope runs its own automatic series in list order, and `--first` opens every
    scope. A runner stop or the maximum ends only that scope.
-3. **Manual series**, with `--auditor`. The entries run left to right on the same target. The ones
+3. **Manual series**, with `--auditor`. The entries run left to right on the same target, including
+   with `--fast`. The ones
    after the current round wait in `../plan-evidence/active/<target>-queue.md`, which each round
    prints. Edit it at any time to add, remove or reorder entries; the runner reads it between
    rounds, and an empty or deleted file ends the series after the current round. A clean audit
@@ -201,7 +202,7 @@ and any other with status 1.
    pending steps per repo and each missing or stale marker. Name a landed step scope instead.
 4. **The plan is archived, missing or given as a path.**
 5. **A commit reference names no commit, or a range is not an increasing ancestry range.**
-6. **Options conflict.** `--first` cannot join `--auditor`; the argument parser refuses that pair.
+6. **Options conflict.** The argument parser refuses `--first` beside `--auditor` or `--fast`.
    A scope list cannot run with `--auditor`, whose queue belongs to one scope.
 7. **`--first` names an unlisted auditor.** The message names what the selection resolved to and
    the target work class's listed auditors. Use `--auditor` for a round with an auditor outside the

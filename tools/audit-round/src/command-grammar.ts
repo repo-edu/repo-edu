@@ -27,6 +27,7 @@ import { VIEWER_URL } from "./viewer-protocol.js"
 export type SeriesOptions = {
   readonly auditor?: readonly AuditorEntry[]
   readonly first?: AuditorEntry
+  readonly fast?: boolean
   readonly watch: boolean
   readonly verbose?: boolean
   readonly plain?: boolean
@@ -165,6 +166,7 @@ export type Invocation =
   | {
       readonly kind: "run"
       readonly stem: string
+      readonly fast?: boolean
       readonly verbose?: boolean
       readonly plain?: boolean
       /** A failed worker's step and session, which this entry resumes. */
@@ -350,6 +352,11 @@ const resumeOption = () =>
 const plainOption = [
   "--plain",
   "keep full terminal output instead of attaching to the viewer (pnpm audit-round:ui)",
+] as const
+
+const fastOption = [
+  "--fast",
+  "use only the first listed auditor and first eligible vetter",
 ] as const
 
 /** The overview's closing block, the one place the help introduces the viewer. */
@@ -814,8 +821,9 @@ function withAuditorOptions(command: Command): Command {
             " Use --auditor for a list.",
           ),
         )
-        .conflicts("auditor"),
+        .conflicts(["auditor", "fast"]),
     )
+    .option(...fastOption)
     .option("-v, --verbose", "show tool calls as well as assistant text")
     .option(...plainOption)
 }
@@ -843,7 +851,9 @@ const auditorSelectionHelp = `Auditor selection (--auditor <selections>):
   A --first <selection> opens it when supplied and must resolve to a listed
   auditor. Otherwise, rule 3 stays on a listed bug-finder or opens on a listed
   auditor without a current read when another has one. Otherwise, the
-  configured default opens. --first cannot be combined with --auditor.
+  configured default opens. --first conflicts with --auditor and --fast.
+  With --fast, an automatic series reads only the first listed auditor.
+  A manual queue keeps its order. Both use the first eligible vetter per round.
   Settings file: tools/audit-round/settings.json in the Repo Edu checkout.`
 
 /** Resolve a yearless local date backwards, including 29 February across non-leap years. */
@@ -901,6 +911,7 @@ export function parseInvocation(
     .command("run")
     .description("Run an active plan from its current stage through its close.")
     .argument("<stem>", "the active plan to run")
+    .option(...fastOption)
     .option("-v, --verbose", "show tool calls as well as assistant text")
     .option(...plainOption)
     .addOption(resumeOption())
@@ -915,14 +926,15 @@ and the same command continues from where the plan stands. Once the full step
 range's newest series has ended on stop and no plan commit has changed a
 file since, the run goes straight to the close. Each series opens on a listed
 bug-finder or an unread listed auditor when another has a current read, or the
-configured default. It runs the glance and the watch.
+configured default. With --fast, each series uses its first listed auditor and
+first eligible vetter. It runs the glance and the watch.
 A failed implementation worker prints this command with --resume, which resumes
 that worker's session on its step before the run continues.`,
     )
     .action(
       (
         stem: string,
-        flags: { verbose?: boolean; plain?: boolean; resume?: WorkerResume },
+        flags: Omit<Extract<Invocation, { kind: "run" }>, "kind" | "stem">,
       ) => {
         invocation = { kind: "run", stem, ...flags }
       },

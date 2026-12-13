@@ -153,6 +153,7 @@ async function runSeriesDecision(
     settings,
     input,
     targetAuditLevel(input),
+    input.fast,
   )
   const {
     cwd,

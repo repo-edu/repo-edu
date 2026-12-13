@@ -435,6 +435,7 @@ function planRunCommand(run: Extract<Invocation, { kind: "run" }>): string[] {
     "audit-round",
     run.kind,
     run.stem,
+    ...(run.fast ? ["--fast"] : []),
     ...(run.verbose ? ["-v"] : []),
     ...(run.plain ? ["--plain"] : []),
   ]
@@ -1507,6 +1508,7 @@ export async function runCommand(
         "audit-round",
         invocation.kind,
         ...words,
+        ...(invocation.fast ? ["--fast"] : []),
         ...(invocation.auditor === undefined
           ? []
           : [
@@ -1541,13 +1543,15 @@ export async function runCommand(
         options.coin ?? ((count: number) => Math.floor(Math.random() * count))
       const cacheRoot = resolveCacheRoot(runtime, options.cacheRoot)
       const workClass = targetWorkClass(targets[0])
-      const classAuditors = targetAuditors(targets[0], settings)
+      const classAuditors = targetAuditors(targets[0], settings, series.fast)
       // A random default spreads first looks over every listed auditor without
       // binding any entry to the first position on every target.
       const settingsOpener = (auditors: readonly Auditor[]): AuditorSeat =>
         listedSeat(
           auditors[
-            settings.defaultAuditor === "random" ? coin(auditors.length) : 0
+            auditors.length > 1 && settings.defaultAuditor === "random"
+              ? coin(auditors.length)
+              : 0
           ],
         )
       const opened = first ?? series.first
@@ -1597,17 +1601,17 @@ export async function runCommand(
       ): Promise<DeferralChainOutcome> => {
         const { deferrals } = await deferralsInto(parent.plan, "plan")
         if (deferrals.length === 0) return "none"
-        const seat = settingsOpener(settings.planningAudit.auditors)
         const currentPlan = await resolvePlan(context, planStem(parent.plan))
+        const target = { roundKind: "planning" as const, plan: currentPlan }
+        const seat = settingsOpener(
+          targetAuditors(target, settings, series.fast),
+        )
         const planningSession = roundContext(context, "planning")
         const setup = {
           ...planningSession,
-          roundKind: "planning" as const,
-          plan: currentPlan,
-          ...(await fixerFor({
-            roundKind: "planning",
-            plan: currentPlan,
-          })),
+          ...target,
+          ...(await fixerFor(target)),
+          ...(series.fast ? { fast: true } : {}),
           auditor: seat.assistant,
           auditorSelectionSource: "settings" as const,
           override: seat.override,
@@ -1777,6 +1781,7 @@ export async function runCommand(
             ...seriesSession,
             ...target,
             ...(await fixerFor(target)),
+            ...(series.fast ? { fast: true } : {}),
             auditor: seat.assistant,
             auditorSelectionSource,
             override: seat.override,
@@ -2032,7 +2037,10 @@ export async function runCommand(
         say(
           `Run of ${stem} ended in the ${stage}${completed.length === 0 ? "" : ` after the ${completed.join(", ")}`}. Once that ending is handled, ${shellJoin(planRunCommand(run))} continues from where the plan stands. ${runTime()}`,
         )
-      const defaults: SeriesOptions = { watch: true }
+      const defaults: SeriesOptions = {
+        watch: true,
+        ...(run.fast ? { fast: true } : {}),
+      }
       // A worker's session belongs to the implementation the run starts in.
       if (run.resume !== undefined && run.stage !== "implement")
         await say(

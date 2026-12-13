@@ -5,7 +5,11 @@ import { type TestContext, test } from "node:test"
 import { execa } from "execa"
 import { lifecycleStage } from "../lifecycle-stage.js"
 import type { ImplementationRoundData } from "../round-data.js"
-import { roundDataFilename, writeRoundData } from "../round-data-files.js"
+import {
+  readPlanRoundData,
+  roundDataFilename,
+  writeRoundData,
+} from "../round-data-files.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
 import {
@@ -14,7 +18,7 @@ import {
   phaseStream,
   recordedTag,
 } from "./helpers.js"
-import { auditFixture, roundFixture } from "./round-fixture.js"
+import { auditFixture, fixtureFinding, roundFixture } from "./round-fixture.js"
 
 type Fixture = Awaited<ReturnType<typeof roundFixture>>
 
@@ -161,25 +165,29 @@ test("run marks a detailing plan ready, implements it, audits its ranges and clo
   )
 })
 
-test("a whole-life recovery resumes the failed worker and continues through markers, ranges and close", async (t) => {
+test("a fast plan run keeps its selections through widening, detailing, worker recovery and the audit ranges", async (t) => {
   const f = await roundFixture(
     t,
     "codex",
-    "plan",
+    "repo-edu",
     false,
-    null,
+    "c",
     false,
     "plan",
     true,
-    false,
+    true,
     false,
   )
-  await rm(join(f.activeRoot, "example-widen.md"))
-  await commitPlan(f, "example.md")
-  await commitFixture(
-    f.planRoot,
-    "example/ready: declare the plan ready for implementation\n\nCoder: codex gpt-5.6-sol xhigh",
-  )
+  await execa("git", ["rm", "active/example.md"], { cwd: f.planRoot })
+  await commitPlan(f, "example-widen.md")
+  const settings = structuredClone(testSettings)
+  settings.coders = runSettings.coders
+  settings.planningAudit.auditors.reverse()
+  settings.planningAudit.vetters = settings.implementationAudit.auditors
+  settings.implementationAudit.vetters = settings.implementationAudit.auditors
+  settings.implementationSelfVetExclusions = ["codex"]
+  const options = { ...f.options, settings }
+  const command = ["run", "example", "--fast"]
   const usage = {
     path: `${f.root}/rollout-implementation-session.jsonl`,
     text: await codexWorkerUsage(),
@@ -196,20 +204,33 @@ test("a whole-life recovery resumes the failed worker and continues through mark
     ),
     usage,
   }
-  await f.configure({ phases: f.phases })
-  assert.equal(
-    await runCommand(["run", "example"], f.runtime, {
-      ...f.options,
-      settings: runSettings,
-    }),
-    1,
-  )
+  const failedAudit = {
+    status: "failed",
+    reason: "Audit stopped",
+    report: null,
+  }
+  await configureRun(f, {
+    claude: [failedAudit, auditFixture()],
+    codex: auditFixture(),
+  })
+  assert.equal(await runCommand(command, f.runtime, options), 1)
   assert.match(
     f.visible.join("\n"),
-    /^Resume: pnpm audit-round run example --resume 1:implementation-session$/m,
+    /^Rerun: pnpm audit-round run example --fast$/m,
+  )
+  assert.equal(await runCommand(command, f.runtime, options), 1)
+  assert.match(
+    f.visible.join("\n"),
+    /^Resume: pnpm audit-round run example --fast --resume 1:implementation-session$/m,
   )
 
-  const implementation = auditFixture()
+  const implementation = auditFixture([
+    {
+      ...fixtureFinding,
+      tier: "C",
+      location: { kind: "repo-edu", area: "tool-audit-round", covers: [] },
+    },
+  ])
   f.phases.implement = {
     commits: [
       {
@@ -223,9 +244,9 @@ test("a whole-life recovery resumes the failed worker and continues through mark
   await configureRun(f, { codex: implementation, claude: implementation })
   assert.equal(
     await runCommand(
-      ["run", "example", "--resume", "1:implementation-session"],
+      [...command, "--resume", "1:implementation-session"],
       f.runtime,
-      { ...f.options, settings: runSettings },
+      options,
     ),
     0,
     [...f.errors, ...f.visible].join("\n"),
@@ -235,10 +256,35 @@ test("a whole-life recovery resumes the failed worker and continues through mark
     return phase === undefined ? [] : [{ phase, call }]
   })
   assert.deepEqual(
-    calls.map(({ phase }) => phase),
-    ["implement", "implement", "audit", "close"],
+    calls.map(({ phase, call }) => [phase, call.assistant]),
+    [
+      ["audit", "claude"],
+      ["audit", "claude"],
+      ["audit", "claude"],
+      ["implement", "codex"],
+      ["implement", "codex"],
+      ["audit", "codex"],
+      ["vet", "claude"],
+      ["fix", "codex"],
+      ["close", "codex"],
+    ],
   )
-  assert.ok(calls[1].call.args.includes("implementation-session"))
+  assert.ok(calls[4].call.args.includes("implementation-session"))
+  const archived = await readPlanRoundData(
+    join(f.planRoot, "archive/example"),
+    "example",
+  )
+  assert.deepEqual(
+    archived.planning?.map((round) => [
+      round.phase,
+      round.settings.vetters.map((vet) => vet.assistant),
+    ]),
+    [
+      ["widening", ["codex"]],
+      ["widening", ["codex"]],
+      ["detailing", ["codex"]],
+    ],
+  )
   const repoEduSubjects = (
     await execa("git", ["log", "--format=%s"], { cwd: f.repoRoot })
   ).stdout.split("\n")

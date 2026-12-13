@@ -39,6 +39,7 @@ export type PanelRun = {
 export type RoundSetup = RoundContext &
   RoundFixer & {
     readonly auditor: Assistant
+    readonly fast?: boolean
     /** The command route that supplied this round's auditor. */
     readonly auditorSelectionSource: AuditorSelectionSource
     /** What the command line asked of the auditor's phases; absent asks nothing. */
