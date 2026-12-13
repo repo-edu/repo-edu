@@ -13,16 +13,11 @@ import {
   Layers,
 } from "@repo-edu/ui/components/icons"
 import { type Dispatch, Fragment, useState } from "react"
-import {
-  formatContext,
-  formatElapsedMs,
-  formatTokenTotals,
-  pathBasename,
-} from "./format.js"
+import { formatContext, formatElapsedMs, pathBasename } from "./format.js"
 import {
   CONVERGING_CONTAINER_KEY,
+  type ContainerState,
   computeActivePhaseLabel,
-  computeContainerTokenTotals,
   computeLaneClockMs,
   computeSlotElapsedMs,
   isTerminalRunStatus,
@@ -34,6 +29,7 @@ import {
   type RunViewAction,
   type RunViewState,
   resolveVisibleSelection,
+  type SlotState,
 } from "./run-reducer.js"
 import { SlotPane } from "./SlotPane.js"
 import { type AnyViewerStatus, StatusBadge } from "./StatusBadge.js"
@@ -82,11 +78,33 @@ function laneDisplayStatus(
   return lane.status
 }
 
+type FoldedSinglePhase = {
+  readonly group: PhaseGroup
+  readonly slot: SlotState
+}
+
+function resolveFoldedSinglePhase(
+  state: RunViewState,
+  container: ContainerState,
+  roundId: string,
+): FoldedSinglePhase | null {
+  const round = state.roundsById[roundId]
+  if (round === undefined || round.phases.length !== 1) return null
+  const groups = container.phaseGroupsByRound[roundId]
+  if (groups === undefined || groups.length !== 1) return null
+  const group = groups[0]
+  if (group.slotIds.length !== 1) return null
+  const slot = state.slotsById[group.slotIds[0]]
+  if (slot === undefined) return null
+  return { group, slot }
+}
+
 type LaneColumnProps = {
   readonly state: RunViewState
   readonly lane: LaneState | null
   readonly now: number
   readonly isMultiColumn: boolean
+  readonly hideHeader?: boolean
   readonly dispatch: Dispatch<RunViewAction>
 }
 
@@ -95,6 +113,7 @@ export function LaneColumn({
   lane,
   now,
   isMultiColumn,
+  hideHeader = false,
   dispatch,
 }: LaneColumnProps) {
   const [showNotices, setShowNotices] = useState(false)
@@ -103,19 +122,23 @@ export function LaneColumn({
   const laneId = lane?.laneId ?? null
 
   const visible = resolveVisibleSelection(state, container)
-  const activePhase = computeActivePhaseLabel(state, container)
-  const laneClockMs = computeLaneClockMs(state, container, laneId, now)
-  const contextLabel = formatContext(container.latestContext)
-  const tokenSummary = formatTokenTotals(
-    computeContainerTokenTotals(state, laneId),
-  )
+  const activePhase =
+    !hideHeader && visible?.isPinned && visible.hasNewer
+      ? computeActivePhaseLabel(state, container)
+      : null
+  const laneClockMs = !hideHeader
+    ? computeLaneClockMs(state, container, laneId, now)
+    : null
+  const contextLabel = !hideHeader
+    ? formatContext(container.latestContext)
+    : null
   const laneHasWaitingRuling = state.waitingRulings.some(
     (entry) => entry.laneId === laneId,
   )
 
   const headerTitle = lane !== null ? lane.label : "Converging phases"
   const modelMeta =
-    lane !== null
+    !hideHeader && lane !== null
       ? [lane.assistant, lane.model, lane.effort]
           .filter((part): part is string => part !== null)
           .join(" ")
@@ -129,6 +152,11 @@ export function LaneColumn({
     visibleRoundId !== null
       ? (container.phaseGroupsByRound[visibleRoundId] ?? [])
       : []
+  const hasRoundStrip = visibleRoundIds.length > 1
+  const selectedFolded =
+    hasRoundStrip && visibleRoundId !== null
+      ? resolveFoldedSinglePhase(state, container, visibleRoundId) !== null
+      : false
   const visibleSlots =
     visible !== null
       ? visible.group.slotIds
@@ -164,84 +192,79 @@ export function LaneColumn({
       )}
     >
       {/* Sticky lane / converging header */}
-      <div
-        className={cn(
-          "flex shrink-0 flex-col gap-1 border-b px-3 py-2",
-          laneHasWaitingRuling ? "bg-warning-muted/40" : "bg-card",
-        )}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            {lane === null && (
-              <Layers className="size-3.5 shrink-0 text-primary" />
-            )}
-            <h2
-              title={headerTitle}
-              className="truncate text-xs font-semibold text-foreground"
-            >
-              {headerTitle}
-            </h2>
-            {lane !== null && (
-              <StatusBadge
-                status={
-                  laneHasWaitingRuling
-                    ? "awaiting-ruling"
-                    : laneDisplayStatus(lane, state.status)
-                }
-                compact
-              />
-            )}
-            {lane === null && laneHasWaitingRuling && (
-              <StatusBadge status="awaiting-ruling" compact />
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
-            {activePhase !== null && (
-              <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-foreground">
-                {activePhase}
-              </span>
-            )}
-            {laneClockMs !== null && (
-              <span
-                data-lane-clock={containerKey}
-                className="font-medium text-foreground"
-                title="Lane assistant clock"
+      {!hideHeader && (
+        <div
+          className={cn(
+            "flex shrink-0 flex-col gap-1 border-b px-3 py-2",
+            laneHasWaitingRuling ? "bg-warning-muted/40" : "bg-card",
+          )}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {lane === null && (
+                <Layers className="size-3.5 shrink-0 text-primary" />
+              )}
+              <h2
+                title={headerTitle}
+                className="truncate text-xs font-semibold text-foreground"
               >
-                {formatElapsedMs(laneClockMs)}
-              </span>
-            )}
-            {contextLabel !== null && <span>ctx {contextLabel}</span>}
-            {tokenSummary !== null && (
-              <span className="hidden 2xl:inline">{tokenSummary}</span>
-            )}
-          </div>
-        </div>
+                {headerTitle}
+              </h2>
+              {lane !== null && (
+                <StatusBadge
+                  status={
+                    laneHasWaitingRuling
+                      ? "awaiting-ruling"
+                      : laneDisplayStatus(lane, state.status)
+                  }
+                  compact
+                />
+              )}
+              {lane === null && laneHasWaitingRuling && (
+                <StatusBadge status="awaiting-ruling" compact />
+              )}
+            </div>
 
-        {(modelMeta.length > 0 ||
-          (lane !== null && lane.worktreePath !== null) ||
-          tokenSummary !== null) && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-            {modelMeta.length > 0 && (
-              <span className="font-mono">{modelMeta}</span>
-            )}
-            {lane?.worktreePath != null && (
-              <span
-                title={lane.worktreePath}
-                className="inline-flex max-w-full items-center gap-1 truncate font-mono"
-              >
-                <GitBranch className="size-3 shrink-0" />
-                <span className="truncate">
-                  {pathBasename(lane.worktreePath)}
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
+              {activePhase !== null && (
+                <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+                  {activePhase}
                 </span>
-              </span>
-            )}
-            {tokenSummary !== null && (
-              <span className="font-mono 2xl:hidden">{tokenSummary}</span>
-            )}
+              )}
+              {laneClockMs !== null && (
+                <span
+                  data-lane-clock={containerKey}
+                  className="font-medium text-foreground"
+                  title="Lane assistant clock"
+                >
+                  {formatElapsedMs(laneClockMs)}
+                </span>
+              )}
+              {contextLabel !== null && <span>ctx {contextLabel}</span>}
+            </div>
           </div>
-        )}
-      </div>
+
+          {(modelMeta.length > 0 ||
+            (lane !== null && lane.worktreePath !== null)) && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+              {modelMeta.length > 0 && (
+                <span className="font-mono">{modelMeta}</span>
+              )}
+              {lane?.worktreePath != null && (
+                <span
+                  title={lane.worktreePath}
+                  className="inline-flex max-w-full items-center gap-1 truncate font-mono"
+                >
+                  <GitBranch className="size-3 shrink-0" />
+                  <span className="truncate">
+                    {pathBasename(lane.worktreePath)}
+                  </span>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Compact round & phase history strip */}
       {(visibleRoundIds.length > 0 || container.notices.length > 0) && (
@@ -250,11 +273,23 @@ export function LaneColumn({
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-2.5 py-1"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-1">
-            {visibleRoundIds.length > 1 && (
-              <div className="mr-1 flex items-center gap-1 border-r border-border pr-2">
+            {hasRoundStrip && (
+              <div
+                className={cn(
+                  "flex items-center gap-1",
+                  !selectedFolded && "mr-1 border-r border-border pr-2",
+                )}
+              >
                 {visibleRoundIds.map((roundId) => {
                   const round = state.roundsById[roundId]
                   const selected = roundId === visibleRoundId
+                  const folded = resolveFoldedSinglePhase(
+                    state,
+                    container,
+                    roundId,
+                  )
+                  const label = roundPillLabel(round, roundId)
+                  const foldedTag = folded?.slot.selection?.tag ?? null
                   return (
                     <Button
                       key={roundId}
@@ -262,10 +297,32 @@ export function LaneColumn({
                       size="xs"
                       variant={selected ? "selection" : "ghost"}
                       aria-pressed={selected}
+                      data-phase-pill={
+                        folded !== null
+                          ? `${roundId}::${folded.group.groupKey}`
+                          : undefined
+                      }
                       title={round?.title ?? roundId}
                       onClick={() => handleSelectRound(roundId)}
                     >
-                      {roundPillLabel(round, roundId)}
+                      {folded !== null ? (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "size-1.5 rounded-full",
+                              phaseGroupDotClass(folded.group, state),
+                            )}
+                          />
+                          <span className="font-mono text-[11px]">
+                            {foldedTag === null
+                              ? label
+                              : `${label} (${foldedTag})`}
+                          </span>
+                        </>
+                      ) : (
+                        label
+                      )}
                     </Button>
                   )
                 })}
@@ -273,6 +330,7 @@ export function LaneColumn({
             )}
 
             {visibleRoundId !== null &&
+              !selectedFolded &&
               visibleGroups.map((group) => {
                 const selected = visible?.group.groupKey === group.groupKey
                 const label = phaseGroupLabel(group, state.slotsById)
@@ -385,6 +443,7 @@ export function LaneColumn({
             isMaximized={maximizedSlotId === visibleSlots[0].slotId}
             isWaitingRuling={isWaitingRulingOnSlot(state, visibleSlots[0])}
             isFocused={state.focusedSlotId === visibleSlots[0].slotId}
+            hideTitle
             dispatch={dispatch}
           />
         ) : (

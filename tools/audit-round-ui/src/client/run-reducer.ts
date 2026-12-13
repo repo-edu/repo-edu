@@ -13,7 +13,6 @@ import type {
   ViewerRunEntry,
   ViewerRunStatus,
   ViewerSlotStatus,
-  ViewerTokenUsage,
   WaitingRuling,
 } from "@repo-edu/audit-round/viewer-protocol"
 
@@ -86,7 +85,6 @@ export type SlotState = {
   readonly context: ViewerContext | null
   readonly peakContext: ViewerContext | null
   readonly compactionCount: number
-  readonly tokens: readonly ViewerTokenUsage[]
   readonly reason: string | null
   readonly outcome: string | null
   readonly items: readonly SlotItem[]
@@ -612,7 +610,6 @@ function ensureSlotForEvent(
     context: null,
     peakContext: null,
     compactionCount: 0,
-    tokens: [],
     reason: null,
     outcome: null,
     items: [],
@@ -834,7 +831,6 @@ function applyViewerEvent(
         context: existing?.context ?? null,
         peakContext: existing?.peakContext ?? null,
         compactionCount: existing?.compactionCount ?? 0,
-        tokens: existing?.tokens ?? [],
         reason: null,
         outcome: null,
         items: resumedItems,
@@ -905,9 +901,7 @@ function applyViewerEvent(
       })
 
     case "tokens":
-      return applySlotEvent(state, event, {
-        patch: () => ({ tokens: event.models }),
-      })
+      return applySlotEvent(state, event, {})
 
     case "compaction":
       return applySlotEvent(state, event, {
@@ -1184,11 +1178,10 @@ function applyViewerEvent(
 
     case "slot-finished":
       return applySlotEvent(state, event, {
-        patch: (slot) => ({
+        patch: () => ({
           status: event.status,
           reason: event.reason,
           outcome: event.outcome,
-          tokens: event.tokens.length > 0 ? event.tokens : slot.tokens,
         }),
       })
 
@@ -1591,38 +1584,6 @@ export function computeLaneClockMs(
     return lastClock.runMs
   }
   return lastClock.runMs + Math.max(0, now - lastClock.atTimestamp)
-}
-
-/** Sum the latest per-model token totals across every distinct slot in a lane or converging container. */
-export function computeContainerTokenTotals(
-  state: RunViewState,
-  laneId: string | null,
-): readonly ViewerTokenUsage[] {
-  const totalsByModel = new Map<
-    string,
-    { input: number; cached: number; output: number }
-  >()
-  for (const slot of Object.values(state.slotsById)) {
-    if (slot.laneId !== laneId) continue
-    for (const usage of slot.tokens) {
-      const current = totalsByModel.get(usage.model)
-      if (current === undefined) {
-        totalsByModel.set(usage.model, {
-          input: usage.input,
-          cached: usage.cached,
-          output: usage.output,
-        })
-      } else {
-        current.input += usage.input
-        current.cached += usage.cached
-        current.output += usage.output
-      }
-    }
-  }
-  return [...totalsByModel.entries()].map(([model, counts]) => ({
-    model,
-    ...counts,
-  }))
 }
 
 /** Current active phase label for a lane or converging container header. */

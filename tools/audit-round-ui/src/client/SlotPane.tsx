@@ -14,7 +14,6 @@ import {
   formatContext,
   formatContextDelta,
   formatElapsedMs,
-  formatTokenTotals,
   pathBasename,
 } from "./format.js"
 import { MarkdownContent } from "./MarkdownContent.js"
@@ -136,6 +135,7 @@ type SlotPaneProps = {
   readonly isMaximized: boolean
   readonly isWaitingRuling: boolean
   readonly isFocused: boolean
+  readonly hideTitle?: boolean
   readonly dispatch: Dispatch<RunViewAction>
 }
 
@@ -147,6 +147,7 @@ export function SlotPane({
   isMaximized,
   isWaitingRuling,
   isFocused,
+  hideTitle = false,
   dispatch,
 }: SlotPaneProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -180,7 +181,6 @@ export function SlotPane({
   }
 
   const contextLabel = formatContext(slot.context)
-  const tokenSummary = formatTokenTotals(slot.tokens)
   const modelLabel =
     slot.assistant !== null || slot.selection !== null
       ? [slot.assistant, slot.selection?.model, slot.selection?.effort]
@@ -208,9 +208,11 @@ export function SlotPane({
         )}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="font-mono text-xs font-semibold text-foreground">
-            {slot.slotKey}
-          </span>
+          {!hideTitle && (
+            <span className="font-mono text-xs font-semibold text-foreground">
+              {slot.slotKey}
+            </span>
+          )}
           <StatusBadge
             status={isWaitingRuling ? "needs-ruling" : slot.status}
             compact
@@ -246,14 +248,6 @@ export function SlotPane({
           {slot.compactionCount > 0 && (
             <span className="rounded bg-warning-muted px-1.5 py-0.5 text-[10px] font-semibold text-warning">
               compacted ×{slot.compactionCount}
-            </span>
-          )}
-          {tokenSummary !== null && (
-            <span
-              className="hidden font-mono text-[11px] text-muted-foreground xl:inline"
-              title="Session token totals"
-            >
-              {tokenSummary}
             </span>
           )}
         </div>

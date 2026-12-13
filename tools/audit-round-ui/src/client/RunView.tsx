@@ -26,14 +26,16 @@ import {
   viewerRunEndSchema,
   viewerRunEventsApiPath,
 } from "../api-protocol.js"
-import { formatDurationMs } from "./format.js"
+import { formatDurationMs, formatElapsedMs } from "./format.js"
 import { LaneColumn } from "./LaneColumn.js"
 import { MarkdownContent } from "./MarkdownContent.js"
 import { RulingBanner } from "./RulingBanner.js"
 import {
+  computeLaneClockMs,
   computeSlotElapsedMs,
   createInitialRunState,
   hasExpandedRulingDocument,
+  isRulingPausedForLane,
   isWaitingRulingOnSlot,
   runViewReducer,
 } from "./run-reducer.js"
@@ -155,6 +157,37 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     .filter((lane) => lane !== undefined)
   const hasConverging = state.converging.roundIds.length > 0
   const hasWorkspace = lanes.length > 0 || hasConverging
+  const singleDefaultLane =
+    !hasConverging && lanes.length === 1 && lanes[0].kind === "default"
+      ? lanes[0]
+      : null
+  const showTargetChip =
+    state.target.length > 0 && !state.title.includes(state.target)
+  const singleLaneHasWaitingRuling =
+    singleDefaultLane !== null &&
+    isRulingPausedForLane(state, singleDefaultLane.laneId)
+  const singleLaneModelMeta =
+    singleDefaultLane !== null
+      ? [
+          singleDefaultLane.assistant,
+          singleDefaultLane.model,
+          singleDefaultLane.effort,
+        ]
+          .filter((part): part is string => part !== null)
+          .join(" ")
+      : ""
+  const singleLaneClockMs =
+    singleDefaultLane !== null
+      ? computeLaneClockMs(
+          state,
+          singleDefaultLane.container,
+          singleDefaultLane.laneId,
+          now,
+        )
+      : null
+  const runBarStatus = singleLaneHasWaitingRuling
+    ? "awaiting-ruling"
+    : state.status
   const expandedRuling = hasExpandedRulingDocument(state)
   const { maximizedPane } = state
   const maximizedSlot =
@@ -196,6 +229,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
           lane={lanes[0]}
           now={now}
           isMultiColumn={false}
+          hideHeader={singleDefaultLane !== null}
           dispatch={dispatch}
         />
       )
@@ -293,15 +327,28 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
       className="flex min-h-0 flex-1 flex-col overflow-hidden"
     >
       {/* Compact run metadata bar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-1.5 text-xs">
+      <div
+        className={cn(
+          "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs",
+          singleLaneHasWaitingRuling ? "bg-warning-muted/40" : "bg-muted/30",
+        )}
+      >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h1 className="truncate font-semibold text-foreground">
+          <h1
+            title={state.command.length > 0 ? state.command : undefined}
+            className="truncate font-semibold text-foreground"
+          >
             {state.title}
           </h1>
-          <StatusBadge status={state.status} compact />
-          {state.target.length > 0 && (
+          <StatusBadge status={runBarStatus} compact />
+          {showTargetChip && (
             <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
               {state.target}
+            </span>
+          )}
+          {singleLaneModelMeta.length > 0 && (
+            <span className="font-mono text-[11px] text-muted-foreground">
+              {singleLaneModelMeta}
             </span>
           )}
           {!state.replayed && state.streamError === null && (
@@ -312,16 +359,20 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-3 text-[11px] text-muted-foreground">
-          {state.command.length > 0 && (
+          {singleDefaultLane !== null && singleLaneClockMs !== null && (
             <span
-              title={state.command}
-              className="hidden max-w-80 truncate font-mono lg:inline"
+              data-lane-clock={singleDefaultLane.laneId}
+              title="Assistant time"
+              className="font-mono font-medium text-foreground"
             >
-              {state.command}
+              ai {formatElapsedMs(singleLaneClockMs)}
             </span>
           )}
           {globalElapsedMs !== null && (
-            <span className="font-mono font-medium text-foreground">
+            <span
+              title="Wall-clock duration"
+              className="font-mono font-medium text-foreground"
+            >
               {formatDurationMs(globalElapsedMs)}
             </span>
           )}

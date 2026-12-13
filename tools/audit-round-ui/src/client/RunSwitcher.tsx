@@ -48,9 +48,6 @@ export function RunSwitcher({
   const [historyOpen, setHistoryOpen] = useState(false)
   const activeRuns = runs.filter(isActiveRun)
   const finishedRuns = runs.filter((run) => !isActiveRun(run))
-  const selectedFinishedRun = finishedRuns.find(
-    (run) => run.runId === selectedRunId,
-  )
 
   const handleLinkClick = (
     event: MouseEvent<HTMLAnchorElement>,
@@ -172,7 +169,9 @@ export function RunSwitcher({
           </span>
         </div>
 
-        <Separator orientation="vertical" className="h-4" />
+        {(runs.length === 0 || activeRuns.length > 0) && (
+          <Separator orientation="vertical" className="h-4" />
+        )}
 
         <nav
           aria-label="Watched runs"
@@ -182,77 +181,70 @@ export function RunSwitcher({
             <span className="text-xs text-muted-foreground">
               No runs attached yet
             </span>
-          ) : (
-            <>
-              {activeRuns.length > 0 && (
-                <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
-                  <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Active
-                  </span>
-                  {activeRuns.map(renderRunTab)}
-                </div>
-              )}
-              {activeRuns.length > 0 && finishedRuns.length > 0 && (
-                <Separator
-                  orientation="vertical"
-                  className="mx-1 h-4 shrink-0"
-                />
-              )}
-              {finishedRuns.length > 0 && (
-                <DropdownMenu
-                  modal={false}
-                  open={historyOpen && finishedRuns.length > 0}
-                  onOpenChange={setHistoryOpen}
-                >
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      data-history-trigger="true"
-                      data-history-selected={
-                        selectedFinishedRun !== undefined ? "true" : undefined
-                      }
-                      className={cn(
-                        "flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
-                        selectedFinishedRun !== undefined
-                          ? "border-primary bg-selection text-foreground shadow-xs"
-                          : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground",
-                      )}
-                    >
-                      <List className="size-3.5 shrink-0" />
-                      <span>History ({finishedRuns.length})</span>
-                      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="start"
-                    onEscapeKeyDown={(event) => event.stopPropagation()}
-                    className="w-[28rem] max-w-[calc(100vw-1.5rem)] p-0"
-                  >
-                    <div className="flex items-center justify-between border-b px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      <span>Recent runs</span>
-                      <span className="font-mono font-normal">
-                        {finishedRuns.length}
-                      </span>
-                    </div>
-                    <div className="max-h-[65vh] overflow-y-auto p-1">
-                      {finishedRuns.map(renderHistoryItem)}
-                    </div>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </>
-          )}
+          ) : activeRuns.length > 0 ? (
+            <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
+              <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Active
+              </span>
+              {activeRuns.map(renderRunTab)}
+            </div>
+          ) : null}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
-          <span
-            aria-hidden="true"
-            className={cn(
-              "size-2 rounded-full",
-              connected ? "bg-success" : "bg-warning animate-pulse",
-            )}
-          />
-          <span>{connected ? "Connected" : "Reconnecting…"}</span>
+        <div className="flex shrink-0 items-center gap-2">
+          {finishedRuns.length > 0 && (
+            <>
+              <DropdownMenu
+                modal={false}
+                open={historyOpen && finishedRuns.length > 0}
+                onOpenChange={setHistoryOpen}
+              >
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    data-history-trigger="true"
+                    className={cn(
+                      "flex shrink-0 items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs font-medium transition-colors",
+                      historyOpen
+                        ? "bg-accent text-foreground"
+                        : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                    )}
+                  >
+                    <List className="size-3.5 shrink-0" />
+                    <span>History ({finishedRuns.length})</span>
+                    <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  onEscapeKeyDown={(event) => event.stopPropagation()}
+                  className="w-[28rem] max-w-[calc(100vw-1.5rem)] p-0"
+                >
+                  <div className="flex items-center justify-between border-b px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <span>Recent runs</span>
+                    <span className="font-mono font-normal">
+                      {finishedRuns.length}
+                    </span>
+                  </div>
+                  <div className="max-h-[65vh] overflow-y-auto p-1">
+                    {finishedRuns.map(renderHistoryItem)}
+                  </div>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Separator orientation="vertical" className="h-4 shrink-0" />
+            </>
+          )}
+
+          <div className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-2 rounded-full",
+                connected ? "bg-success" : "bg-warning animate-pulse",
+              )}
+            />
+            <span>{connected ? "Connected" : "Reconnecting…"}</span>
+          </div>
         </div>
       </div>
     </header>

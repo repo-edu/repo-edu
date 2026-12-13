@@ -10,7 +10,7 @@ import {
   formatContextDelta,
   formatDurationMs,
   formatElapsedMs,
-  formatTokenTotals,
+  formatTokens,
   parseRunRoute,
   pathBasename,
   rulingCommand,
@@ -19,7 +19,6 @@ import {
 import {
   CONVERGING_CONTAINER_KEY,
   computeActivePhaseLabel,
-  computeContainerTokenTotals,
   computeLaneClockMs,
   computeSlotElapsedMs,
   createInitialRunState,
@@ -50,6 +49,9 @@ test("format helpers and route parsing match viewer display rules", () => {
   assert.equal(formatDurationMs(510_000), "8:30 min")
   assert.equal(formatDurationMs(4_320_000), "1:12 h")
 
+  assert.equal(formatTokens(42_000), "42k")
+  assert.equal(formatTokens(12_340, 1), "12.3k")
+
   assert.equal(formatContext(null), null)
   assert.equal(formatContext({ tokens: 42_000, window: 200_000 }), "42k (21%)")
   assert.equal(formatContext({ tokens: 42_000, window: null }), "42k")
@@ -58,14 +60,6 @@ test("format helpers and route parsing match viewer display rules", () => {
   assert.equal(formatContextDelta(20), null)
   assert.equal(formatContextDelta(4_200), "+4.2k")
   assert.equal(formatContextDelta(-1_500), "-1.5k")
-
-  assert.equal(
-    formatTokenTotals([
-      { model: "a", input: 10_000, cached: 3_000, output: 1_200 },
-      { model: "b", input: 2_300, cached: 1_000, output: 800 },
-    ]),
-    "in 12.3k · cached 4.0k · out 2.0k",
-  )
 
   assert.equal(rulingCommand("/", "try-foo-2"), "/ruling try-foo-2")
   assert.equal(rulingCommand("$", "try-foo-2"), "$ruling try-foo-2")
@@ -456,16 +450,6 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
     state.slotsById[makeSlotId("try-report-4", "try-report")]
   assert.equal(tryReportSlot.items.length, 1)
   assert.equal(tryReportSlot.items[0]?.kind, "report")
-
-  // Lane token aggregation counts latest slot totals once without double counting earlier updates.
-  assert.deepEqual(computeContainerTokenTotals(state, "chain-1"), [
-    {
-      model: "claude-opus-4-6",
-      input: 12_000,
-      cached: 2_500,
-      output: 1_500,
-    },
-  ])
 })
 
 test("reducer maps multi-auditor report paths, delays converging pane until merge starts, deduplicates replayed events and handles disconnect", () => {
@@ -2149,4 +2133,104 @@ test("manages ruling document visibility and unified slot/ruling maximisation tr
     },
   })
   assert.deepEqual(state.maximizedPane, { kind: "slot", slotId: impl1Id })
+})
+
+test("tokens events still advance slot and container clocks without storing per-slot token summaries", () => {
+  const t0 = 1_700_000_800_000
+  let state = createInitialRunState("tokens-clock-run")
+  let eventIndex = 0
+  const feed = (event: ViewerEvent) => {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: eventIndex++,
+    })
+  }
+
+  feed({
+    runId: "tokens-clock-run",
+    timestamp: t0,
+    type: "run-started",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Audit round of demo",
+  })
+  feed({
+    runId: "tokens-clock-run",
+    timestamp: t0 + 50,
+    type: "lane-updated",
+    laneId: "default",
+    kind: "default",
+    index: 1,
+    label: "demo",
+    assistant: null,
+    model: null,
+    effort: null,
+    worktreePath: null,
+    status: "in-progress",
+  })
+  feed({
+    runId: "tokens-clock-run",
+    timestamp: t0 + 100,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "audit",
+    phase: "audit",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0, 0, 0),
+  })
+  feed({
+    runId: "tokens-clock-run",
+    timestamp: t0 + 3_100,
+    type: "context",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "audit",
+    context: { tokens: 42_000, window: 200_000 },
+    clock: clock(3_000, 3_000, 3_000),
+  })
+  feed({
+    runId: "tokens-clock-run",
+    timestamp: t0 + 6_100,
+    type: "tokens",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "audit",
+    models: [
+      {
+        model: "gemini-4-neon",
+        input: 40_385_600,
+        cached: 37_731_900,
+        output: 288_600,
+      },
+    ],
+    clock: clock(6_000, 6_000, 6_000),
+  })
+
+  const slot = state.slotsById[makeSlotId("round-1", "audit")]
+  assert.ok(slot)
+  assert.equal("tokens" in slot, false)
+  assert.equal(slot.clock.slotMs, 6_000)
+  assert.equal(slot.lastClockAt, t0 + 6_100)
+  assert.deepEqual(slot.context, { tokens: 42_000, window: 200_000 })
+  assert.equal(state.lanesById.default.container.lastClock?.runMs, 6_000)
+  assert.equal(
+    state.lanesById.default.container.lastClock?.atTimestamp,
+    t0 + 6_100,
+  )
+  assert.equal(computeSlotElapsedMs(state, slot, t0 + 8_100), 8_000)
+  assert.equal(
+    computeLaneClockMs(
+      state,
+      state.lanesById.default.container,
+      "default",
+      t0 + 8_100,
+    ),
+    8_000,
+  )
 })

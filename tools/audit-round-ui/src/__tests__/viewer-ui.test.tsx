@@ -624,7 +624,9 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   assert.equal(window.location.pathname, "/runs/older-2")
   assert.ok(latestSource("/api/runs/older-2/events"))
   assert.equal(window.document.querySelector('a[data-run-id="older-2"]'), null)
-  assert.equal(historyTrigger.getAttribute("data-history-selected"), "true")
+  assert.equal(historyTrigger.getAttribute("data-history-selected"), null)
+  assert.equal(historyTrigger.className.includes("border-primary"), false)
+  assert.equal(historyTrigger.className.includes("bg-selection"), false)
 })
 
 test("highlights waiting rulings, links matched report paths, leaves earlier-run reports plain, copies commands and clears on answer", async (t) => {
@@ -938,9 +940,16 @@ test("replays a disconnected run from SSE events and closes EventSource cleanly 
     container.textContent ?? "",
     /Partial audit prose before SIGKILL\./,
   )
+  const runBar = container.querySelector("main > div")
+  assert.ok(runBar)
+  assert.ok(runBar.querySelector('[data-status="disconnected"]'))
+  assert.equal(
+    runBar.querySelector('[data-lane-clock="default"]')?.textContent?.trim(),
+    "ai 00:03",
+  )
   const defaultLane = container.querySelector('[data-lane-id="default"]')
   assert.ok(defaultLane)
-  assert.ok(defaultLane.querySelector('[data-status="disconnected"]'))
+  assert.equal(defaultLane.querySelector("h2"), null)
   const auditPane = container.querySelector('[data-slot-key="audit"]')
   assert.ok(auditPane)
   assert.ok(auditPane.querySelector('[data-status="disconnected"]'))
@@ -1431,14 +1440,19 @@ test("keeps finished slots finished and focusable during a pre-fix ruling with n
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: waitingRun })
   })
 
-  // The lane highlights as awaiting ruling while completed phase pills and panes stay finished.
-  const lane = container.querySelector('[data-lane-id="default"]')
-  assert.ok(lane)
-  assert.equal(lane.getAttribute("data-awaiting-ruling"), "true")
+  // The unified run bar and lane highlight as awaiting ruling while completed phase pills and panes stay finished.
+  const runBar = container.querySelector("main > div")
+  assert.ok(runBar)
+  assert.ok(runBar.className.includes("bg-warning-muted/40"))
   assert.equal(
-    lane.querySelector("[data-status]")?.getAttribute("data-status"),
+    runBar.querySelector("[data-status]")?.getAttribute("data-status"),
     "awaiting-ruling",
   )
+  const lane = container.querySelector('[data-lane-id="default"]')
+  assert.ok(lane)
+  assert.equal(lane.querySelector("h2"), null)
+  assert.equal(lane.getAttribute("data-awaiting-ruling"), "true")
+  assert.ok(lane.className.includes("ring-warning/60"))
 
   assert.equal(
     lane
@@ -2696,17 +2710,29 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
     globalStream.emitMessage(SSE_EVENT_RUNS, { runs: finishedRuns })
   })
 
-  // Finished runs stay out of the top header bar and mark the History trigger selected.
+  // Finished runs stay out of the top nav and place the muted History trigger in the right utility cluster.
   assert.equal(container.querySelectorAll("header [data-run-id]").length, 0)
+  const watchedNav = container.querySelector('nav[aria-label="Watched runs"]')
+  assert.ok(watchedNav)
+  assert.equal(watchedNav.textContent?.trim(), "")
+  assert.equal(
+    watchedNav.querySelector('button[data-history-trigger="true"]'),
+    null,
+  )
   const historyTrigger = container.querySelector(
     'button[data-history-trigger="true"]',
   )
   assert.ok(historyTrigger)
   assert.match(historyTrigger.textContent ?? "", /History \(20\)/)
-  assert.equal(historyTrigger.getAttribute("data-history-selected"), "true")
+  assert.equal(historyTrigger.getAttribute("data-history-selected"), null)
+  assert.ok(historyTrigger.className.includes("border-transparent"))
+  assert.ok(historyTrigger.className.includes("text-muted-foreground"))
+  assert.equal(historyTrigger.className.includes("border-primary"), false)
+  assert.equal(historyTrigger.className.includes("bg-selection"), false)
 
   const openHistory = async () => {
     await React.act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
       historyTrigger.dispatchEvent(
         new window.PointerEvent("pointerdown", {
           button: 0,
@@ -2718,6 +2744,11 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
   }
 
   await openHistory()
+
+  assert.ok(historyTrigger.className.includes("bg-accent"))
+  assert.ok(historyTrigger.className.includes("text-foreground"))
+  const menuContent = window.document.querySelector('[role="menu"]')
+  assert.equal(menuContent?.getAttribute("data-align"), "end")
 
   const menuLinks = [
     ...window.document.querySelectorAll('a[data-run-id^="hist-"]'),
@@ -3018,4 +3049,1193 @@ test("renders vet finding headings as h3 elements without folding into preceding
   const lists = vetPane.querySelectorAll(".viewer-markdown ol")
   assert.equal(lists.length, 1)
   assert.equal(lists[0].querySelectorAll("li").length, 4)
+})
+
+test("unifies single-lane headers, deduplicates target chips, restores headers when converging arrives and shows activePhase only when pinned", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/single-1",
+  )
+  const t0 = 1_700_002_000_000
+
+  const singleRun: ViewerRunEntry = {
+    runId: "single-1",
+    command: "pnpm audit-round run models-effort-filter",
+    commandKind: "run",
+    target: "models-effort-filter",
+    title: "Run of models-effort-filter",
+    status: "finished",
+    startedAt: t0,
+    endedAt: t0 + 12_000,
+    waitingRulings: [],
+  }
+  const distinctTargetRun: ViewerRunEntry = {
+    runId: "single-2",
+    command:
+      "pnpm audit-round file-audit run tools/audit-round-ui/src/viewer.ts",
+    commandKind: "file-audit-run",
+    target: "tools/audit-round-ui/src/viewer.ts",
+    title: "File audit of viewer.ts",
+    status: "finished",
+    startedAt: t0 - 30_000,
+    endedAt: t0 - 20_000,
+    waitingRulings: [],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/single-1/events")
+  const events: ViewerEvent[] = [
+    {
+      runId: "single-1",
+      timestamp: t0,
+      type: "run-started",
+      command: singleRun.command,
+      commandKind: singleRun.commandKind,
+      target: singleRun.target,
+      title: singleRun.title,
+    },
+    {
+      runId: "single-1",
+      timestamp: t0 + 50,
+      type: "lane-updated",
+      laneId: "default",
+      kind: "default",
+      index: 1,
+      label: "models-effort-filter",
+      assistant: "claude",
+      model: "claude-opus-4-6",
+      effort: "high",
+      worktreePath: null,
+      status: "finished",
+    },
+    {
+      runId: "single-1",
+      timestamp: t0 + 100,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "single-1",
+      timestamp: t0 + 4_100,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(4_000),
+    },
+    {
+      runId: "single-1",
+      timestamp: t0 + 4_200,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "fix",
+      phase: "fix",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "single-1",
+      timestamp: t0 + 6_200,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "fix",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(2_000),
+    },
+  ]
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, {
+      runs: [singleRun, distinctTargetRun],
+    })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: singleRun })
+  })
+
+  // Single default lane collapses its lane header into the unified run bar and deduplicates target + command.
+  const runBar = container.querySelector("main > div")
+  assert.ok(runBar)
+  const heading = runBar.querySelector("h1")
+  assert.equal(heading?.textContent, "Run of models-effort-filter")
+  assert.equal(
+    heading?.getAttribute("title"),
+    "pnpm audit-round run models-effort-filter",
+  )
+  assert.doesNotMatch(
+    runBar.textContent ?? "",
+    /pnpm audit-round run models-effort-filter/,
+  )
+  assert.equal(
+    (runBar.textContent ?? "").match(/models-effort-filter/g)?.length,
+    1,
+  )
+  assert.match(runBar.textContent ?? "", /claude claude-opus-4-6 high/)
+  const assistantClock = runBar.querySelector('[data-lane-clock="default"]')
+  assert.equal(assistantClock?.textContent?.trim(), "ai 00:02")
+  assert.equal(assistantClock?.getAttribute("title"), "Assistant time")
+  const wallClock = runBar.querySelector('[title="Wall-clock duration"]')
+  assert.equal(wallClock?.textContent?.trim(), "12 s")
+  assert.equal(container.querySelector('[data-lane-id="default"] h2'), null)
+
+  // When a converging phase arrives, both the lane header and converging header appear, and activePhase stays hidden until pinned.
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "single-1",
+        timestamp: t0 + 7_000,
+        type: "slot-started",
+        laneId: null,
+        roundId: "round-1",
+        slotKey: "merge",
+        phase: "merge",
+        assistant: "codex",
+        selection: { model: "gpt-5.4", effort: "high", tag: "obh" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0),
+      } satisfies ViewerEvent,
+      "6",
+    )
+  })
+  assert.equal(runBar.querySelector('[data-lane-clock="default"]'), null)
+  const laneHeader = container.querySelector('[data-lane-id="default"] > div')
+  assert.ok(laneHeader)
+  assert.ok(laneHeader.querySelector("h2"))
+  assert.ok(container.querySelector('[data-lane-id="__converging__"] h2'))
+  assert.doesNotMatch(laneHeader.textContent ?? "", /fix \(gbx\)/)
+
+  // Pinning the lane to an earlier phase (`audit`) reveals activePhase (`fix (gbx)`) in its visible header; Follow latest hides it again.
+  const auditPill = container.querySelector(
+    '[data-lane-id="default"] button[data-phase-pill="round-1::audit"]',
+  )
+  assert.ok(auditPill)
+  await React.act(async () => {
+    auditPill.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.match(laneHeader.textContent ?? "", /fix \(gbx\)/)
+
+  const followLatestBtn = [
+    ...container.querySelectorAll('[data-lane-id="default"] nav button'),
+  ].find((btn) => btn.textContent?.trim() === "Follow latest")
+  assert.ok(followLatestBtn)
+  await React.act(async () => {
+    followLatestBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.doesNotMatch(laneHeader.textContent ?? "", /fix \(gbx\)/)
+
+  // Switching to a run whose title does not include its target keeps the target chip visible.
+  const historyTrigger = container.querySelector(
+    'button[data-history-trigger="true"]',
+  )
+  assert.ok(historyTrigger)
+  await React.act(async () => {
+    historyTrigger.dispatchEvent(
+      new window.PointerEvent("pointerdown", {
+        button: 0,
+        ctrlKey: false,
+        bubbles: true,
+      }),
+    )
+  })
+  const distinctLink = window.document.querySelector(
+    'a[data-run-id="single-2"]',
+  )
+  assert.ok(distinctLink)
+  await React.act(async () => {
+    distinctLink.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true, cancelable: true }),
+    )
+  })
+  const run2Stream = latestSource("/api/runs/single-2/events")
+  await React.act(async () => {
+    run2Stream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "single-2",
+        timestamp: t0 - 30_000,
+        type: "run-started",
+        command: distinctTargetRun.command,
+        commandKind: distinctTargetRun.commandKind,
+        target: distinctTargetRun.target,
+        title: distinctTargetRun.title,
+      } satisfies ViewerEvent,
+      "0",
+    )
+    run2Stream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "single-2",
+        timestamp: t0 - 29_900,
+        type: "lane-updated",
+        laneId: "default",
+        kind: "default",
+        index: 1,
+        label: "viewer.ts",
+        assistant: null,
+        model: null,
+        effort: null,
+        worktreePath: null,
+        status: "finished",
+      } satisfies ViewerEvent,
+      "1",
+    )
+    run2Stream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, {
+      run: distinctTargetRun,
+    })
+  })
+  const run2Bar = container.querySelector("main > div")
+  assert.ok(run2Bar)
+  assert.match(
+    run2Bar.textContent ?? "",
+    /tools\/audit-round-ui\/src\/viewer\.ts/,
+  )
+  assert.equal(
+    run2Bar.querySelector("h1")?.getAttribute("title"),
+    distinctTargetRun.command,
+  )
+})
+
+test("folds single-phase rounds onto round buttons in multi-round strips while keeping multi-phase, parallel and single-round strips unfolded", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/fold-1",
+  )
+  const t0 = 1_700_002_100_000
+
+  const multiRoundRun: ViewerRunEntry = {
+    runId: "fold-1",
+    command: "pnpm audit-round run models-effort-filter",
+    commandKind: "run",
+    target: "models-effort-filter",
+    title: "Run of models-effort-filter",
+    status: "finished",
+    startedAt: t0,
+    endedAt: t0 + 10_000,
+    waitingRulings: [],
+  }
+  const singleRoundRun: ViewerRunEntry = {
+    runId: "fold-single",
+    command: "pnpm audit-round close models-effort-filter",
+    commandKind: "close",
+    target: "models-effort-filter",
+    title: "Close of models-effort-filter",
+    status: "finished",
+    startedAt: t0 - 20_000,
+    endedAt: t0 - 15_000,
+    waitingRulings: [],
+  }
+
+  const planned = (
+    phase: "audit" | "vet" | "fix" | "implement" | "close",
+    slotKey: string,
+  ) => ({
+    slotKey,
+    phase,
+    assistant: "gemini" as const,
+    model: "gemini-4-neon",
+    effort: "xhigh",
+    source: "settings",
+  })
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/fold-1/events")
+  const events: ViewerEvent[] = [
+    {
+      runId: "fold-1",
+      timestamp: t0,
+      type: "run-started",
+      command: multiRoundRun.command,
+      commandKind: multiRoundRun.commandKind,
+      target: multiRoundRun.target,
+      title: multiRoundRun.title,
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "default",
+      kind: "default",
+      index: 1,
+      label: "models-effort-filter",
+      assistant: null,
+      model: null,
+      effort: null,
+      worktreePath: null,
+      status: "finished",
+    },
+    // Multi-phase widening round W1 with audit + fix.
+    {
+      runId: "fold-1",
+      timestamp: t0 + 100,
+      type: "round-started",
+      laneId: "default",
+      roundId: "w1",
+      name: "Round",
+      title: "Widening round 1",
+      label: "W1",
+      target: "models-effort-filter",
+      spanLabel: "W1",
+      openingNote: null,
+      logPath: "/tmp/w1.log",
+      markdownPath: "/tmp/w1.md",
+      phases: [planned("audit", "audit"), planned("fix", "fix")],
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 110,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "w1",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 120,
+      type: "text",
+      laneId: "default",
+      roundId: "w1",
+      slotKey: "audit",
+      text: "W1 audit prose.",
+      clock: clock(10),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 130,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "w1",
+      slotKey: "audit",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(20),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 140,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "w1",
+      slotKey: "fix",
+      phase: "fix",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 150,
+      type: "text",
+      laneId: "default",
+      roundId: "w1",
+      slotKey: "fix",
+      text: "W1 fix prose.",
+      clock: clock(10),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 160,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "w1",
+      slotKey: "fix",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(20),
+    },
+    // Multi-phase detailing round D1 with audit + fix (verifies manual phase retention across folded rounds).
+    {
+      runId: "fold-1",
+      timestamp: t0 + 200,
+      type: "round-started",
+      laneId: "default",
+      roundId: "d1",
+      name: "Round",
+      title: "Detailing round 1",
+      label: "D1",
+      target: "models-effort-filter",
+      spanLabel: "D1",
+      openingNote: null,
+      logPath: "/tmp/d1.log",
+      markdownPath: "/tmp/d1.md",
+      phases: [planned("audit", "audit"), planned("fix", "fix")],
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 210,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "d1",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "codex",
+      selection: { model: "gpt-5.4", effort: "xhigh", tag: "obx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 220,
+      type: "text",
+      laneId: "default",
+      roundId: "d1",
+      slotKey: "audit",
+      text: "D1 audit prose.",
+      clock: clock(10),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 230,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "d1",
+      slotKey: "audit",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(20),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 240,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "d1",
+      slotKey: "fix",
+      phase: "fix",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 250,
+      type: "text",
+      laneId: "default",
+      roundId: "d1",
+      slotKey: "fix",
+      text: "D1 fix prose.",
+      clock: clock(10),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 260,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "d1",
+      slotKey: "fix",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(20),
+    },
+    // Single-phase plan step S1 (folds onto round button).
+    {
+      runId: "fold-1",
+      timestamp: t0 + 300,
+      type: "round-started",
+      laneId: "default",
+      roundId: "step-1",
+      name: "Implement",
+      title: "Step 1",
+      label: "S1",
+      target: "models-effort-filter",
+      spanLabel: "S1",
+      openingNote: null,
+      logPath: "/tmp/s1.log",
+      markdownPath: "/tmp/s1.md",
+      phases: [planned("implement", "implement")],
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 310,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "step-1",
+      slotKey: "implement",
+      phase: "implement",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 320,
+      type: "text",
+      laneId: "default",
+      roundId: "step-1",
+      slotKey: "implement",
+      text: "Step 1 implement prose.",
+      clock: clock(10),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 330,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "step-1",
+      slotKey: "implement",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(20),
+    },
+    // Untagged single-phase step S2 (folds without empty parentheses).
+    {
+      runId: "fold-1",
+      timestamp: t0 + 350,
+      type: "round-started",
+      laneId: "default",
+      roundId: "step-2",
+      name: "Implement",
+      title: "Step 2",
+      label: "S2",
+      target: "models-effort-filter",
+      spanLabel: "S2",
+      openingNote: null,
+      logPath: "/tmp/s2.log",
+      markdownPath: "/tmp/s2.md",
+      phases: [planned("implement", "implement")],
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 360,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "step-2",
+      slotKey: "implement",
+      phase: "implement",
+      assistant: null,
+      selection: null,
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 370,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "step-2",
+      slotKey: "implement",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10),
+    },
+    // Audit round R1 with 2 planned phases where only audit has started (must NOT fold).
+    {
+      runId: "fold-1",
+      timestamp: t0 + 400,
+      type: "round-started",
+      laneId: "default",
+      roundId: "r1",
+      name: "Round",
+      title: "Impl round 1",
+      label: "R1",
+      target: "models-effort-filter",
+      spanLabel: "R1",
+      openingNote: null,
+      logPath: "/tmp/r1.log",
+      markdownPath: "/tmp/r1.md",
+      phases: [planned("audit", "audit"), planned("vet", "vet abx")],
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 410,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "r1",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 420,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "r1",
+      slotKey: "audit",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10),
+    },
+    // Round with 1 planned phase but 2 parallel sibling slots (must NOT fold).
+    {
+      runId: "fold-1",
+      timestamp: t0 + 450,
+      type: "round-started",
+      laneId: "default",
+      roundId: "par-1",
+      name: "Round",
+      title: "Parallel vet round",
+      label: "P1",
+      target: "models-effort-filter",
+      spanLabel: "P1",
+      openingNote: null,
+      logPath: "/tmp/p1.log",
+      markdownPath: "/tmp/p1.md",
+      phases: [planned("vet", "vet abx")],
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 460,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "par-1",
+      slotKey: "vet abx",
+      phase: "vet",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 465,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "par-1",
+      slotKey: "vet gbx",
+      phase: "vet",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    // Single-phase close round (folds onto round button; selected by default as latest).
+    {
+      runId: "fold-1",
+      timestamp: t0 + 500,
+      type: "round-started",
+      laneId: "default",
+      roundId: "close-1",
+      name: "Close",
+      title: "Close",
+      label: "close",
+      target: "models-effort-filter",
+      spanLabel: "close",
+      openingNote: null,
+      logPath: "/tmp/close.log",
+      markdownPath: "/tmp/close.md",
+      phases: [planned("close", "close")],
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 510,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "close-1",
+      slotKey: "close",
+      phase: "close",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 520,
+      type: "text",
+      laneId: "default",
+      roundId: "close-1",
+      slotKey: "close",
+      text: "Close summary prose.",
+      clock: clock(10),
+    },
+    {
+      runId: "fold-1",
+      timestamp: t0 + 530,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "close-1",
+      slotKey: "close",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(20),
+    },
+  ]
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, {
+      runs: [multiRoundRun, singleRoundRun],
+    })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: multiRoundRun })
+  })
+
+  const lane = container.querySelector('[data-lane-id="default"]')
+  assert.ok(lane)
+  const nav = lane.querySelector("nav")
+  assert.ok(nav)
+
+  // Selected single-phase `close` folds onto its round button and omits the divider and separate phase button list.
+  assert.equal(nav.querySelector("div.border-r"), null)
+  const stripButtons = [...nav.querySelectorAll("button")].map((btn) =>
+    btn.textContent?.trim(),
+  )
+  assert.deepEqual(stripButtons, [
+    "W1",
+    "D1",
+    "S1 (gbx)",
+    "S2",
+    "R1",
+    "P1",
+    "close (gbx)",
+  ])
+  const closeBtn = nav.querySelector('button[data-phase-pill="close-1::close"]')
+  assert.ok(closeBtn)
+  assert.equal(closeBtn.getAttribute("aria-pressed"), "true")
+  assert.ok(closeBtn.querySelector("span")?.className.includes("bg-success"))
+  const s1Btn = nav.querySelector('button[data-phase-pill="step-1::implement"]')
+  assert.ok(s1Btn)
+  assert.equal(s1Btn.textContent?.trim(), "S1 (gbx)")
+  const s2Btn = nav.querySelector('button[data-phase-pill="step-2::implement"]')
+  assert.ok(s2Btn)
+  assert.equal(s2Btn.textContent?.trim(), "S2")
+
+  // Selecting folded S1 keeps divider and separate phase buttons omitted.
+  await React.act(async () => {
+    s1Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(nav.querySelector("div.border-r"), null)
+  assert.match(lane.textContent ?? "", /Step 1 implement prose\./)
+
+  // Selecting R1 (multi-phase planned, only audit started) keeps divider and separate audit pill.
+  const findNavBtn = (text: string) => {
+    const button = [...nav.querySelectorAll("button")].find(
+      (btn) => btn.textContent?.trim() === text,
+    )
+    assert.ok(button, `expected nav button ${text}`)
+    return button
+  }
+  await React.act(async () => {
+    findNavBtn("R1").dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.ok(nav.querySelector("div.border-r"))
+  assert.equal(
+    nav
+      .querySelector('button[data-phase-pill="r1::audit"]')
+      ?.textContent?.trim(),
+    "audit (abx)",
+  )
+
+  // Selecting P1 (parallel sibling vet slots) keeps divider and separate vet (abx gbx) pill.
+  await React.act(async () => {
+    findNavBtn("P1").dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.ok(nav.querySelector("div.border-r"))
+  assert.equal(
+    nav
+      .querySelector('button[data-phase-pill="par-1::vet"]')
+      ?.textContent?.trim(),
+    "vet (abx gbx)",
+  )
+
+  // Selecting audit on W1, visiting folded close (gbx) and then switching to D1 preserves manual audit selection.
+  await React.act(async () => {
+    findNavBtn("W1").dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  const w1Audit = nav.querySelector('button[data-phase-pill="w1::audit"]')
+  assert.ok(w1Audit)
+  await React.act(async () => {
+    w1Audit.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.match(lane.textContent ?? "", /W1 audit prose\./)
+
+  await React.act(async () => {
+    findNavBtn("close (gbx)").dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.match(lane.textContent ?? "", /Close summary prose\./)
+
+  await React.act(async () => {
+    findNavBtn("D1").dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.match(lane.textContent ?? "", /D1 audit prose\./)
+
+  // Single-round container with one planned phase keeps its separate phase button and renders no round strip.
+  const historyTrigger = container.querySelector(
+    'button[data-history-trigger="true"]',
+  )
+  assert.ok(historyTrigger)
+  await React.act(async () => {
+    historyTrigger.dispatchEvent(
+      new window.PointerEvent("pointerdown", {
+        button: 0,
+        ctrlKey: false,
+        bubbles: true,
+      }),
+    )
+  })
+  const singleLink = window.document.querySelector(
+    'a[data-run-id="fold-single"]',
+  )
+  assert.ok(singleLink)
+  await React.act(async () => {
+    singleLink.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true, cancelable: true }),
+    )
+  })
+  const singleStream = latestSource("/api/runs/fold-single/events")
+  await React.act(async () => {
+    const singleEvents: ViewerEvent[] = [
+      {
+        runId: "fold-single",
+        timestamp: t0 - 20_000,
+        type: "run-started",
+        command: singleRoundRun.command,
+        commandKind: singleRoundRun.commandKind,
+        target: singleRoundRun.target,
+        title: singleRoundRun.title,
+      },
+      {
+        runId: "fold-single",
+        timestamp: t0 - 19_900,
+        type: "lane-updated",
+        laneId: "default",
+        kind: "default",
+        index: 1,
+        label: "models-effort-filter",
+        assistant: null,
+        model: null,
+        effort: null,
+        worktreePath: null,
+        status: "finished",
+      },
+      {
+        runId: "fold-single",
+        timestamp: t0 - 19_800,
+        type: "round-started",
+        laneId: "default",
+        roundId: "close-only",
+        name: "Close",
+        title: "Close",
+        label: "close",
+        target: "models-effort-filter",
+        spanLabel: "close",
+        openingNote: null,
+        logPath: "/tmp/close-only.log",
+        markdownPath: "/tmp/close-only.md",
+        phases: [planned("close", "close")],
+      },
+      {
+        runId: "fold-single",
+        timestamp: t0 - 19_700,
+        type: "slot-started",
+        laneId: "default",
+        roundId: "close-only",
+        slotKey: "close",
+        phase: "close",
+        assistant: "gemini",
+        selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0),
+      },
+    ]
+    for (const [index, event] of singleEvents.entries()) {
+      singleStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    singleStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, {
+      run: singleRoundRun,
+    })
+  })
+  const singleNav = container.querySelector('[data-lane-id="default"] nav')
+  assert.ok(singleNav)
+  assert.equal(singleNav.querySelector("div.border-r"), null)
+  assert.equal(
+    singleNav
+      .querySelector('button[data-phase-pill="close-only::close"]')
+      ?.textContent?.trim(),
+    "close (gbx)",
+  )
+})
+
+test("omits slotKey on single unmaximised panes, keeps it on parallel and maximised panes and omits token totals while keeping ctx and compaction", async (t) => {
+  const t0 = 1_700_002_200_000
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: t0 + 500 })
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/slot-chrome-1",
+  )
+
+  const run: ViewerRunEntry = {
+    runId: "slot-chrome-1",
+    command: "pnpm audit-round file-audit run src/app.ts",
+    commandKind: "file-audit-run",
+    target: "src/app.ts",
+    title: "File audit of src/app.ts",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/slot-chrome-1/events")
+  const events: ViewerEvent[] = [
+    {
+      runId: "slot-chrome-1",
+      timestamp: t0,
+      type: "run-started",
+      command: run.command,
+      commandKind: run.commandKind,
+      target: run.target,
+      title: run.title,
+    },
+    // Auditor 1 has no modelMeta or worktreePath so removing token totals must also drop the second lane header row.
+    {
+      runId: "slot-chrome-1",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "auditor-1",
+      kind: "auditor",
+      index: 1,
+      label: "Auditor 1",
+      assistant: null,
+      model: null,
+      effort: null,
+      worktreePath: null,
+      status: "in-progress",
+    },
+    {
+      runId: "slot-chrome-1",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "auditor-2",
+      kind: "auditor",
+      index: 2,
+      label: "Auditor 2",
+      assistant: "gemini",
+      model: "gemini-4-neon",
+      effort: "xhigh",
+      worktreePath: null,
+      status: "in-progress",
+    },
+    // Auditor 1 single slot with context, compaction and tokens events.
+    {
+      runId: "slot-chrome-1",
+      timestamp: t0 + 100,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "audit 1",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "slot-chrome-1",
+      timestamp: t0 + 200,
+      type: "context",
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "audit 1",
+      context: { tokens: 42_000, window: 200_000 },
+      clock: clock(100),
+    },
+    {
+      runId: "slot-chrome-1",
+      timestamp: t0 + 250,
+      type: "compaction",
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "audit 1",
+      count: 2,
+      clock: clock(150),
+    },
+    {
+      runId: "slot-chrome-1",
+      timestamp: t0 + 500,
+      type: "tokens",
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "audit 1",
+      models: [
+        {
+          model: "claude-opus-4-6",
+          input: 40_385_600,
+          cached: 37_731_900,
+          output: 288_600,
+        },
+      ],
+      clock: clock(2_000),
+    },
+    // Auditor 2 parallel sibling vet slots.
+    {
+      runId: "slot-chrome-1",
+      timestamp: t0 + 400,
+      type: "slot-started",
+      laneId: "auditor-2",
+      roundId: "round-1",
+      slotKey: "vet abx",
+      phase: "vet",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "slot-chrome-1",
+      timestamp: t0 + 410,
+      type: "slot-started",
+      laneId: "auditor-2",
+      roundId: "round-1",
+      slotKey: "vet gbx",
+      phase: "vet",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+  ]
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [run] })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run })
+  })
+
+  // No in · cached · out token summary appears anywhere in the viewer, while ctx and compaction remain and lane 1 header has only one metadata row.
+  assert.doesNotMatch(container.textContent ?? "", /cached /)
+  assert.doesNotMatch(container.textContent ?? "", /40385\.6k/)
+
+  const lane1Header = container.querySelector(
+    '[data-lane-id="auditor-1"] > div',
+  )
+  assert.ok(lane1Header)
+  assert.equal(lane1Header.children.length, 1)
+  assert.match(lane1Header.textContent ?? "", /ctx 42k \(21%\)/)
+  assert.equal(
+    lane1Header
+      .querySelector('[data-lane-clock="auditor-1"]')
+      ?.textContent?.trim(),
+    "00:02",
+  )
+
+  // Single unmaximised slot omits its visible slotKey heading while preserving DOM attributes, ctx and compaction.
+  const audit1Section = container.querySelector(
+    'section[data-slot-key="audit 1"]',
+  )
+  assert.ok(audit1Section)
+  assert.equal(audit1Section.getAttribute("aria-label"), "Slot audit 1")
+  const audit1Header = audit1Section.querySelector("header")
+  assert.ok(audit1Header)
+  assert.doesNotMatch(audit1Header.textContent ?? "", /audit 1/)
+  assert.match(audit1Header.textContent ?? "", /ctx 42k \(21%\)/)
+  assert.match(audit1Header.textContent ?? "", /compacted ×2/)
+
+  // Parallel sibling panes keep their visible slotKey headings.
+  const vetAbxHeader = container.querySelector(
+    'section[data-slot-key="vet abx"] header',
+  )
+  const vetGbxHeader = container.querySelector(
+    'section[data-slot-key="vet gbx"] header',
+  )
+  assert.match(vetAbxHeader?.textContent ?? "", /vet abx/)
+  assert.match(vetGbxHeader?.textContent ?? "", /vet gbx/)
+
+  // Maximising the single slot restores its visible slotKey heading; restoring hides it again.
+  const maxBtn = audit1Section.querySelector(
+    'button[aria-label="Maximise audit 1 pane"]',
+  )
+  assert.ok(maxBtn)
+  await React.act(async () => {
+    maxBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  const maximizedHeader = container.querySelector(
+    'section[data-slot-key="audit 1"] header',
+  )
+  assert.match(maximizedHeader?.textContent ?? "", /audit 1/)
+
+  const restoreBtn = container.querySelector(
+    'button[aria-label="Restore audit 1 pane"]',
+  )
+  assert.ok(restoreBtn)
+  await React.act(async () => {
+    restoreBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  const restoredHeader = container.querySelector(
+    'section[data-slot-key="audit 1"] header',
+  )
+  assert.doesNotMatch(restoredHeader?.textContent ?? "", /audit 1/)
 })

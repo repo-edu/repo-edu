@@ -1,7 +1,4 @@
-import type {
-  ViewerContext,
-  ViewerTokenUsage,
-} from "@repo-edu/audit-round/viewer-protocol"
+import type { ViewerContext } from "@repo-edu/audit-round/viewer-protocol"
 
 /** Format elapsed milliseconds as `mm:ss`, with minutes counting past 60. */
 export function formatElapsedMs(milliseconds: number): string {
@@ -47,22 +44,6 @@ export function formatContextDelta(delta: number | null): string | null {
   const formatted = formatTokens(delta, 1)
   if (formatted === "0.0k") return null
   return delta > 0 ? `+${formatted}` : formatted
-}
-
-/** Aggregate per-model token totals into one compact summary line. */
-export function formatTokenTotals(
-  tokens: readonly ViewerTokenUsage[],
-): string | null {
-  if (tokens.length === 0) return null
-  let input = 0
-  let cached = 0
-  let output = 0
-  for (const usage of tokens) {
-    input += usage.input
-    cached += usage.cached
-    output += usage.output
-  }
-  return `in ${formatTokens(input, 1)} · cached ${formatTokens(cached, 1)} · out ${formatTokens(output, 1)}`
 }
 
 /** Build the chat command copied from a waiting ruling alert. */
