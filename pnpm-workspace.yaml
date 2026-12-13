@@ -41,6 +41,10 @@ packageExtensions:
     dependencies:
       '@emnapi/runtime': 1.11.3
 
+# Explicit 24-hour cutoff turns pnpm's minimumReleaseAgeStrict on, matching CI's
+# strict lockfile verification so Renovate never commits an immature fallback
+# without its workspace exclusion.
+minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
   - '@openai/codex@0.149.0-darwin-arm64 || 0.149.0-darwin-x64 || 0.149.0-linux-arm64 || 0.149.0-linux-x64 || 0.149.0-win32-arm64 || 0.149.0-win32-x64 || 0.149.0'
   - zod@4.6.2

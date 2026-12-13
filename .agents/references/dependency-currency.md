@@ -23,10 +23,11 @@ in lockstep.
 Renovate waits for new releases to mature so others encounter early bugs first.
 It raises security fixes immediately. Every Sunday it refreshes the lockfile to
 advance transitive packages within range. A refresh has no release date for
-Renovate to check, so its maturity window is off for that job. pnpm's default
-`minimumReleaseAge` still holds new transitive releases back. After CI passes on
-a `renovate/**` branch, the update fast-forwards onto `main`. CI failure opens
-a pull request.
+Renovate to check, so its maturity window is off for that job. Instead,
+`pnpm-workspace.yaml` sets `minimumReleaseAge: 1440` explicitly so pnpm enforces
+its 24-hour cutoff strictly during resolution, matching CI's lockfile check.
+After CI passes on a `renovate/**` branch, the update fast-forwards onto `main`.
+CI failure opens a pull request.
 
 Electron carries the runtime and stays outside the batch. Its patch and minor
 updates run weekly after a short maturity window. Major updates run monthly.
