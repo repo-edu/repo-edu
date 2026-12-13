@@ -175,7 +175,7 @@ async function stoppedRange(
     const target = targetLabel(range)
     const round = await newestRound(roots, target)
     const stored = implementation.find(
-      (entry) => entry.target === target && entry.round === round,
+      (candidate) => candidate.target === target && candidate.round === round,
     )
     if (stored === undefined || !stoppedEarly(stored)) continue
     const started = Date.parse(stored.started)

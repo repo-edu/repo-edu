@@ -335,26 +335,28 @@ export function roundDataFilename(
     : `${name}-${kind === "planning" ? "plan" : "impl"}-rounds.json`
 }
 export type PlanRoundData = {
-  readonly planning?: readonly PlanningRoundData[]
-  readonly implementation?: readonly ImplementationRoundData[]
+  readonly planning?: readonly StoredPlanningRound[]
+  readonly implementation?: readonly StoredImplementationRound[]
 }
 export type RetainedPlanRoundData =
   | {
       readonly file: string
       readonly stem: string
       readonly kind: "planning"
-      readonly rounds: readonly PlanningRoundData[]
+      readonly rounds: readonly StoredPlanningRound[]
+      readonly disproved: readonly DisprovedFinding[]
     }
   | {
       readonly file: string
       readonly stem: string
       readonly kind: "implementation"
-      readonly rounds: readonly ImplementationRoundData[]
+      readonly rounds: readonly StoredImplementationRound[]
+      readonly disproved: readonly DisprovedFinding[]
     }
 type RetainedCommitRoundData = {
   readonly file: string
   readonly label: string
-  readonly rounds: readonly CommitRoundData[]
+  readonly rounds: readonly StoredCommitRound[]
 }
 
 /** Find retained round data in the round folder and inside closed-plan archives. */
@@ -389,27 +391,23 @@ export async function readAllPlanRoundData(
       if (match === null)
         throw new Error(`Invalid plan round data path: ${file}`)
       const source = JSON.parse(await readFile(file, "utf8"))
-      if (match[2] === "plan")
+      if (match[2] === "plan") {
+        const parsed = planningRoundFileSchema.parse(source)
         return {
           file,
           stem: match[1],
           kind: "planning" as const,
-          rounds: planningRoundFileSchema
-            .parse(source)
-            .rounds.filter(
-              (entry): entry is PlanningRoundData => !("entryKind" in entry),
-            ),
+          rounds: groupRoundEntries("planning", parsed.rounds),
+          disproved: parsed.disproved,
         }
+      }
+      const parsed = implementationRoundFileSchema.parse(source)
       return {
         file,
         stem: match[1],
         kind: "implementation" as const,
-        rounds: implementationRoundFileSchema
-          .parse(source)
-          .rounds.filter(
-            (entry): entry is ImplementationRoundData =>
-              !("entryKind" in entry),
-          ),
+        rounds: groupRoundEntries("implementation", parsed.rounds),
+        disproved: parsed.disproved,
       }
     }),
   )
@@ -462,11 +460,10 @@ export async function readAllCommitRoundData(
       return {
         file,
         label,
-        rounds: commitRoundFileSchema
-          .parse(source)
-          .rounds.filter(
-            (entry): entry is CommitRoundData => !("entryKind" in entry),
-          ),
+        rounds: groupRoundEntries(
+          "commit",
+          commitRoundFileSchema.parse(source).rounds,
+        ),
       }
     }),
   )
@@ -483,11 +480,10 @@ export async function readPlanRoundData(
         join(roundDataRoot, roundDataFilename(stem, "planning")),
         "utf8",
       )
-      return planningRoundFileSchema
-        .parse(JSON.parse(source))
-        .rounds.filter(
-          (entry): entry is PlanningRoundData => !("entryKind" in entry),
-        )
+      return groupRoundEntries(
+        "planning",
+        planningRoundFileSchema.parse(JSON.parse(source)).rounds,
+      )
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
       throw error
@@ -499,11 +495,10 @@ export async function readPlanRoundData(
         join(roundDataRoot, roundDataFilename(stem, "implementation")),
         "utf8",
       )
-      return implementationRoundFileSchema
-        .parse(JSON.parse(source))
-        .rounds.filter(
-          (entry): entry is ImplementationRoundData => !("entryKind" in entry),
-        )
+      return groupRoundEntries(
+        "implementation",
+        implementationRoundFileSchema.parse(JSON.parse(source)).rounds,
+      )
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
       throw error
@@ -526,7 +521,7 @@ export async function readPlanRoundData(
 export async function readSeriesRoundData(
   roots: Pick<RoundDataRoots, "roundRoot">,
   label: string,
-): Promise<readonly CommitRoundData[]> {
+): Promise<readonly StoredCommitRound[]> {
   const path = join(roots.roundRoot, roundDataFilename(label, "series"))
   let source: string
   try {
@@ -535,9 +530,10 @@ export async function readSeriesRoundData(
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
     throw error
   }
-  return commitRoundFileSchema
-    .parse(JSON.parse(source))
-    .rounds.filter((entry): entry is CommitRoundData => !("entryKind" in entry))
+  return groupRoundEntries(
+    "commit",
+    commitRoundFileSchema.parse(JSON.parse(source)).rounds,
+  )
 }
 
 /**

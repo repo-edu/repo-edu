@@ -2,7 +2,7 @@ import { execa } from "execa"
 import { z } from "zod"
 import { isTestSourcePath } from "../../architecture-check/src/inventory.js"
 import { durationText } from "./output-readings.js"
-import type { CommitRoundData } from "./round-data.js"
+import type { StoredCommitRound } from "./round-data-files.js"
 import { repoRelativeFilePathSchema } from "./round-data-findings.js"
 import {
   type EvidenceBasis,
@@ -151,20 +151,20 @@ export async function countDiffLines(
 
 /** Count kept findings per tier for each finished round of a try chain in round order. */
 export function keptFindingsByRound(
-  rounds: readonly CommitRoundData[],
+  rounds: readonly StoredCommitRound[],
 ): readonly SeedTryRoundCounts[] {
   return rounds
-    .filter((entry) => entry.status === "finished")
+    .filter((round) => round.status === "finished")
     .toSorted((left, right) => left.round - right.round)
-    .map((entry) => {
+    .map((round) => {
       const kept = { A: 0, B: 0, C: 0, D: 0 }
-      for (const finding of entry.findings) {
+      for (const finding of round.effectiveFindings ?? []) {
         if (finding.outcome !== "kept" && finding.outcome !== "unmatched")
           continue
         const finalTier = finding.finalTier ?? finding.tier
         kept[finalTier] += 1
       }
-      return { round: entry.round, kept }
+      return { round: round.round, kept }
     })
 }
 
@@ -184,28 +184,28 @@ export function sumTierCounts(
 
 /** Extract every kept finding from finished rounds of a try chain in round order. */
 export function keptFindingsForReport(
-  rounds: readonly CommitRoundData[],
+  rounds: readonly StoredCommitRound[],
 ): readonly SeedTryReportFindingInput[] {
   const ordered = rounds
-    .filter((entry) => entry.status === "finished")
+    .filter((round) => round.status === "finished")
     .toSorted((left, right) => left.round - right.round)
   const items: SeedTryReportFindingInput[] = []
-  for (const entry of ordered) {
+  for (const round of ordered) {
     let unmatchedIndex = 0
-    for (const finding of entry.findings) {
+    for (const finding of round.effectiveFindings ?? []) {
       if (finding.outcome !== "kept" && finding.outcome !== "unmatched")
         continue
       const finalTier = finding.finalTier ?? finding.tier
       let id: string
       if (finding.number !== null) {
-        id = `r${entry.round}-f${finding.number}`
+        id = `r${round.round}-f${finding.number}`
       } else {
         unmatchedIndex += 1
-        id = `r${entry.round}-u${unmatchedIndex}`
+        id = `r${round.round}-u${unmatchedIndex}`
       }
       items.push({
         id,
-        round: entry.round,
+        round: round.round,
         number: finding.number,
         tier: finalTier,
         title: finding.title,
@@ -217,11 +217,11 @@ export function keptFindingsForReport(
 
 /** Sum recorded assistant milliseconds across all rounds of a try chain. */
 export function chainAssistantMilliseconds(
-  rounds: readonly CommitRoundData[],
+  rounds: readonly StoredCommitRound[],
 ): number {
   let total = 0
-  for (const entry of rounds) {
-    for (const phase of entry.phases) total += phase.milliseconds
+  for (const round of rounds) {
+    for (const phase of round.allPhases) total += phase.milliseconds
   }
   return total
 }

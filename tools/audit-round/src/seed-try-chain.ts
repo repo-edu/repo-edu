@@ -12,8 +12,11 @@ import type { ModelReleases } from "./feedback.js"
 import { auditorText, openingAuditor } from "./judge.js"
 import { type RoundFixer, roundFixer, targetAuditors } from "./phase-runs.js"
 import { auditorSetting } from "./queue.js"
-import type { CommitRoundData, LandedCommit } from "./round-data.js"
-import { readSeriesRoundData } from "./round-data-files.js"
+import type { LandedCommit } from "./round-data.js"
+import {
+  readSeriesRoundData,
+  type StoredCommitRound,
+} from "./round-data-files.js"
 import { commitTargetLabel } from "./round-paths.js"
 import type { RoundResult } from "./round-setup.js"
 import type { SeedTryLineCounts, SeedTrySeries } from "./seed-try-records.js"
@@ -67,7 +70,7 @@ export type SeedTryChainDependencies = {
   readonly readRounds?: (
     tryFolder: string,
     label: string,
-  ) => Promise<readonly CommitRoundData[]>
+  ) => Promise<readonly StoredCommitRound[]>
   /** Rebuild advancing commit groups from newly landed non-clean commits. */
   readonly advanceTarget?: (
     target: CommitTarget,
@@ -81,7 +84,7 @@ export type SeedTryChainDependencies = {
   /** Read unique ordered non-clean Repo Edu fix commits from retained rounds. */
   readonly fixCommitsFrom?: (
     copyRoot: string,
-    rounds: readonly CommitRoundData[],
+    rounds: readonly StoredCommitRound[],
   ) => Promise<readonly string[]>
   /** Count added source and test lines between `startCommit` and the chain's latest commit. */
   readonly countDiffLines?: (
@@ -116,7 +119,7 @@ async function readCommitSubject(cwd: string, sha: string): Promise<string> {
  */
 export async function seriesFixCommits(
   copyRoot: string,
-  rounds: readonly CommitRoundData[],
+  rounds: readonly StoredCommitRound[],
   readSubject: (
     cwd: string,
     sha: string,
@@ -124,8 +127,8 @@ export async function seriesFixCommits(
 ): Promise<readonly string[]> {
   const ordered = rounds
     .toSorted((left, right) => left.round - right.round)
-    .flatMap((entry) =>
-      entry.commits
+    .flatMap((round) =>
+      round.landedCommits
         .filter((commit) => commit.repository === "repo-edu")
         .map((commit) => commit.sha),
     )
@@ -217,7 +220,7 @@ export async function runSeedTryChain(
   }
 
   const snapshot = async (
-    rounds: readonly CommitRoundData[],
+    rounds: readonly StoredCommitRound[],
     state: Pick<SeedTrySeries, "status" | "ending" | "reason">,
   ): Promise<SeedTrySeries> => {
     const commits = [
@@ -233,7 +236,7 @@ export async function runSeedTryChain(
       ...state,
       label,
       commits,
-      rounds: rounds.filter((entry) => entry.status === "finished").length,
+      rounds: rounds.filter((round) => round.status === "finished").length,
       findingsByRound: [...keptFindingsByRound(rounds)],
       lines,
       milliseconds: chainAssistantMilliseconds(rounds),
@@ -241,7 +244,7 @@ export async function runSeedTryChain(
   }
 
   const finishSeries = async (
-    rounds: readonly CommitRoundData[],
+    rounds: readonly StoredCommitRound[],
     ending: "complete" | "limit",
     reason: string,
   ): Promise<SeedTrySeries> => {
@@ -261,12 +264,16 @@ export async function runSeedTryChain(
     .at(-1)
   if (
     latestInitial?.status === "finished" &&
-    latestInitial.judge?.answer === "stop"
+    latestInitial.answer?.judge.answer === "stop"
   ) {
-    return finishSeries(initialRounds, "complete", latestInitial.judge.reason)
+    return finishSeries(
+      initialRounds,
+      "complete",
+      latestInitial.answer.judge.reason,
+    )
   }
 
-  const retainedCommits = initialRounds.flatMap((round) => round.commits)
+  const retainedCommits = initialRounds.flatMap((round) => round.landedCommits)
   if (retainedCommits.length > 0)
     target = await advanceTarget(target, retainedCommits, input.copyContext)
 

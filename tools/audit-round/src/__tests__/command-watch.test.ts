@@ -112,7 +112,7 @@ test("a compacted watch publishes its final document and grade and records the c
   assert.deepEqual(record.heads, suppliedHeads)
   assert.notDeepEqual(record.heads, f.recordHeads)
   const { implementation } = await readPlanRoundData(f.roundRoot, "example")
-  const watchRun = implementation?.[0]?.phases.find(
+  const watchRun = implementation?.[0]?.allPhases.find(
     ({ phase }) => phase === "watch",
   )
   assert.equal(watchRun?.compactions, 1)

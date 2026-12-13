@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { groupRoundEntries } from "../round-data-files.js"
 import { testSettings } from "./configured-runner.js"
 import {
   arrange,
@@ -279,10 +280,10 @@ test("an automatic round publishes its settled entry before the series decision"
         return {
           roundData: {
             file: "example-impl-rounds.json",
-            rounds: [
+            rounds: groupRoundEntries("implementation", [
               implementationRead("codex", 1, "in-progress"),
               implementationRead("claude", 2),
-            ],
+            ]),
           },
           roundCommits: new Set(),
           roundCommitTimes: new Map(),

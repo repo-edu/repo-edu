@@ -1,19 +1,16 @@
 import type { ExecutionContext } from "./context.js"
 import { episodeMembers } from "./episode.js"
 import { type LogCommit, readCommitTimes, readLog } from "./episode-log.js"
-import type { FileAuditRoundData, RoundData } from "./round-data.js"
 import {
   type PlanRoundData,
   readPlanRoundData,
   readSeriesRoundData,
   roundDataFilename,
+  type StoredSeriesRound,
 } from "./round-data-files.js"
 import { targetLabel, targetRoundFolder } from "./round-paths.js"
 import { planForm, type Repository } from "./subject.js"
 import { planStem, type RoundKind, type SeriesTarget } from "./target.js"
-
-/** Round data kinds that participate in an automatic series (plan and commit targets). */
-export type SeriesRoundData = Exclude<RoundData, FileAuditRoundData>
 
 export function timestamp(value: string): number {
   const parsed = Date.parse(value)
@@ -39,7 +36,7 @@ export type SeriesCommit = {
 export type SeriesEvidence = {
   readonly roundData: {
     readonly file: string
-    readonly rounds: readonly SeriesRoundData[]
+    readonly rounds: readonly StoredSeriesRound[]
   }
   /** Commits recorded by every round kind, used to distinguish outside edits. */
   readonly roundCommits: ReadonlySet<string>
@@ -58,12 +55,12 @@ export function roundCommitKey(repository: Repository, sha: string): string {
 
 /** Keep commit times only for records named by retained rounds. */
 export function retainedRoundCommitTimes(
-  rounds: readonly RoundData[],
+  rounds: readonly StoredSeriesRound[],
   logs: Readonly<Record<Repository, readonly LogCommit[]>>,
 ): ReadonlyMap<string, number> {
   const retained = new Set(
     rounds.flatMap((round) =>
-      round.commits.map((commit) =>
+      round.landedCommits.map((commit) =>
         roundCommitKey(commit.repository, commit.sha),
       ),
     ),
@@ -83,13 +80,13 @@ export function retainedRoundCommitTimes(
 
 async function readRetainedRoundCommitTimes(
   input: ExecutionContext,
-  rounds: readonly RoundData[],
+  rounds: readonly StoredSeriesRound[],
 ): Promise<ReadonlyMap<string, number>> {
   const repositories = ["plan", "repo-edu"] as const
   const entries = await Promise.all(
     repositories.map(async (repository) => {
       const commits = rounds.flatMap((round) =>
-        round.commits
+        round.landedCommits
           .filter((commit) => commit.repository === repository)
           .map((commit) => commit.sha),
       )
@@ -115,7 +112,7 @@ export function planSeriesEvidence(input: {
   readonly logs: Readonly<Record<Repository, readonly LogCommit[]>>
 }): SeriesEvidence {
   const { roundData } = input
-  const allRounds = [
+  const allRounds: readonly StoredSeriesRound[] = [
     ...(roundData.planning ?? []),
     ...(roundData.implementation ?? []),
   ]
@@ -160,7 +157,9 @@ export function planSeriesEvidence(input: {
       rounds: allRounds,
     },
     roundCommits: new Set(
-      allRounds.flatMap((round) => round.commits.map((commit) => commit.sha)),
+      allRounds.flatMap((round) =>
+        round.landedCommits.map((commit) => commit.sha),
+      ),
     ),
     roundCommitTimes: retainedRoundCommitTimes(allRounds, input.logs),
     commits,

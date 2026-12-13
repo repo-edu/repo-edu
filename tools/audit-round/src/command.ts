@@ -1734,7 +1734,7 @@ export async function runCommand(
           try {
             retainedCommits = (
               await readSeriesRoundData(context, commitTargetLabel(target))
-            ).flatMap((round) => round.commits)
+            ).flatMap((round) => round.landedCommits)
           } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
           }

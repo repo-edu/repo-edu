@@ -2,18 +2,23 @@ import { dirname } from "node:path"
 import type { ExecutionContext } from "./context.js"
 import { readLog } from "./episode-log.js"
 import { auditorText, decideSeries } from "./judge.js"
-import type { SeriesDecision } from "./round-data.js"
+import type {
+  CommitRoundData,
+  ImplementationRoundData,
+  PlanningRoundData,
+  SeriesDecision,
+} from "./round-data.js"
 import {
   type RetainedPlanRoundData,
   readAllCommitRoundData,
   readAllPlanRoundData,
+  type StoredSeriesRound,
 } from "./round-data-files.js"
 import { seriesArchiveRoot } from "./round-paths.js"
 import {
   planSeriesEvidence,
   retainedRoundCommitTimes,
   type SeriesEvidence,
-  type SeriesRoundData,
 } from "./series-evidence.js"
 import type { Auditor } from "./settings.js"
 
@@ -97,48 +102,118 @@ function timestamp(value: string): number {
   return parsed
 }
 
-/** The legacy judge started after the earlier recorded phase durations. */
-function decisionTime(entry: SeriesRoundData): number {
-  const judgeAt = entry.phases.findIndex((phase) => phase.phase === "judge")
-  const earlier = judgeAt === -1 ? entry.phases : entry.phases.slice(0, judgeAt)
+/**
+ * The answer's own entry phases before `judge` bound the decision time without
+ * summing parallel lanes side by side, so a settle or ready marker landing
+ * right after the answer stays after the decision time.
+ */
+function decisionTime(
+  round: StoredSeriesRound,
+  answer: NonNullable<StoredSeriesRound["answer"]>,
+): number {
+  const { phases } = answer.entry
+  const judgeAt = phases.findIndex((phase) => phase.phase === "judge")
+  const earlier = judgeAt === -1 ? phases : phases.slice(0, judgeAt)
   return (
-    timestamp(entry.started) +
+    timestamp(round.started) +
     earlier.reduce((total, phase) => total + phase.milliseconds, 0)
   )
 }
 
-function replayCurrent(entry: SeriesRoundData): SeriesRoundData {
-  if (!("phase" in entry) || entry.phase !== "widening")
-    return { ...entry, status: "in-progress" }
-  if (/^(settle|keep open)\. \S.*$/.test(entry.settling))
-    return { ...entry, status: "in-progress" }
-  const key = `${entry.target}/${entry.round}`
+function markLanesInProgress<
+  R extends PlanningRoundData | ImplementationRoundData | CommitRoundData,
+>(lanes: readonly [R, ...R[]]): readonly [R, ...R[]] {
+  return lanes.map((lane) => ({ ...lane, status: "in-progress" as const })) as [
+    R,
+    ...R[],
+  ]
+}
+
+function markMergeInProgress<M extends StoredSeriesRound["merge"]>(
+  merge: M,
+): M {
+  return merge.kind === "none"
+    ? merge
+    : ({
+        ...merge,
+        entry: { ...merge.entry, status: "in-progress" as const },
+      } as M)
+}
+
+function replayCurrent(round: StoredSeriesRound): StoredSeriesRound {
+  if (round.kind === "implementation")
+    return {
+      ...round,
+      status: "in-progress",
+      lanes: markLanesInProgress(round.lanes),
+      merge: markMergeInProgress(round.merge),
+    }
+  if (round.kind === "commit")
+    return {
+      ...round,
+      status: "in-progress",
+      lanes: markLanesInProgress(round.lanes),
+      merge: markMergeInProgress(round.merge),
+    }
+  const lanes = markLanesInProgress(round.lanes)
+  const merge = markMergeInProgress(round.merge)
+  if (round.lanes[0].phase !== "widening")
+    return { ...round, status: "in-progress", lanes, merge }
+  const lines =
+    round.settlingLines.kind === "fix"
+      ? [round.settlingLines.line]
+      : round.settlingLines.lines
+  if (lines.every((line) => /^(settle|keep open)\. \S.*$/.test(line)))
+    return { ...round, status: "in-progress", lanes, merge }
+  const key = `${round.target}/${round.round}`
   if (!legacySettledRounds.has(key))
     throw new Error(`No replay reading exists for legacy settling value ${key}`)
+  const legacySettling =
+    "settle. The completed legacy round left no shape question open."
   return {
-    ...entry,
+    ...round,
     status: "in-progress",
-    settling: "settle. The completed legacy round left no shape question open.",
+    lanes: lanes.map((lane) => ({ ...lane, settling: legacySettling })) as [
+      PlanningRoundData,
+      ...PlanningRoundData[],
+    ],
+    merge:
+      merge.kind === "none"
+        ? merge
+        : {
+            ...merge,
+            entry: { ...merge.entry, settling: legacySettling },
+          },
+    settlingLines:
+      round.settlingLines.kind === "fix"
+        ? { kind: "fix", line: legacySettling }
+        : {
+            kind: "lanes",
+            lines: lanes.map(() => legacySettling) as [string, ...string[]],
+          },
   }
 }
 
 function historicalEvidence(
   evidence: SeriesEvidence,
-  entry: SeriesRoundData,
+  round: StoredSeriesRound,
+  answer: NonNullable<StoredSeriesRound["answer"]>,
 ): SeriesEvidence {
-  const current = replayCurrent(entry)
-  const currentCommits = new Set(entry.commits.map((commit) => commit.sha))
-  const before = decisionTime(entry)
+  const current = replayCurrent(round)
+  const currentCommits = new Set(
+    round.landedCommits.map((commit) => commit.sha),
+  )
+  const before = decisionTime(round, answer)
   return {
     roundData: {
       file: evidence.roundData.file,
       rounds: evidence.roundData.rounds
         .filter(
           (candidate) =>
-            timestamp(candidate.started) <= timestamp(entry.started),
+            timestamp(candidate.started) <= timestamp(round.started),
         )
         .map((candidate) =>
-          candidate.target === entry.target && candidate.round === entry.round
+          candidate.target === round.target && candidate.round === round.round
             ? current
             : candidate,
         ),
@@ -152,6 +227,25 @@ function historicalEvidence(
   }
 }
 
+function legacyLanes<
+  R extends PlanningRoundData | ImplementationRoundData | CommitRoundData,
+>(lanes: readonly [R, ...R[]]): readonly [R, ...R[]] {
+  return lanes.map((lane) => {
+    const entry = legacyPool.find(
+      (auditor) => auditor.assistant === lane.auditor.assistant,
+    )
+    return entry === undefined
+      ? lane
+      : {
+          ...lane,
+          auditor: {
+            ...lane.auditor,
+            seat: { model: entry.model, effort: entry.effort },
+          },
+        }
+  }) as [R, ...R[]]
+}
+
 /**
  * An answer without a stored auditor list ran when its rules counted reads per
  * assistant and its auditors rotated across models, so each round reads as its
@@ -163,18 +257,11 @@ function legacyReads(evidence: SeriesEvidence): SeriesEvidence {
     roundData: {
       ...evidence.roundData,
       rounds: evidence.roundData.rounds.map((round) => {
-        const entry = legacyPool.find(
-          (auditor) => auditor.assistant === round.auditor.assistant,
-        )
-        return entry === undefined
-          ? round
-          : {
-              ...round,
-              auditor: {
-                ...round.auditor,
-                seat: { model: entry.model, effort: entry.effort },
-              },
-            }
+        if (round.kind === "planning")
+          return { ...round, lanes: legacyLanes(round.lanes) }
+        if (round.kind === "implementation")
+          return { ...round, lanes: legacyLanes(round.lanes) }
+        return { ...round, lanes: legacyLanes(round.lanes) }
       }),
     },
   }
@@ -194,10 +281,11 @@ export function replayAnswersMatch(
     : computed.assistant === stored.assistant
 }
 
-function findings(entry: SeriesRoundData | undefined): string {
-  if (entry === undefined) return "no next round"
+function findings(round: StoredSeriesRound | undefined): string {
+  if (round === undefined) return "no next round"
+  if (round.effectiveFindings === null) return "unmerged"
   const counts = new Map<string, number>()
-  for (const finding of entry.findings)
+  for (const finding of round.effectiveFindings)
     if (finding.outcome === "kept" || finding.outcome === "unmatched") {
       const tier = finding.finalTier ?? finding.tier
       counts.set(tier, (counts.get(tier) ?? 0) + 1)
@@ -215,46 +303,47 @@ function answerText(answer: SeriesDecision): string {
   return typeof answer === "string" ? answer : auditorText(answer)
 }
 
-function phase(entry: SeriesRoundData): ReplayRow["phase"] {
-  if ("originalGroups" in entry) return "commit"
-  return "phase" in entry ? entry.phase : "implementation"
+function phase(round: StoredSeriesRound): ReplayRow["phase"] {
+  if (round.kind === "commit") return "commit"
+  if (round.kind === "planning") return round.lanes[0].phase
+  return "implementation"
 }
 
 function appendRows(
   rows: ReplayRow[],
   stem: string,
-  entries: readonly SeriesRoundData[],
+  rounds: readonly StoredSeriesRound[],
   evidence: SeriesEvidence,
 ): void {
-  const answered = entries.filter((entry) => entry.judge !== null)
-  for (const entry of answered) {
-    const historical = historicalEvidence(evidence, entry)
+  for (const round of rounds) {
+    const { answer } = round
+    if (answer === null) continue
+    const historical = historicalEvidence(evidence, round, answer)
     const computed = decideSeries(
-      entry.pool === undefined ? legacyReads(historical) : historical,
-      { target: entry.target, round: entry.round },
-      entry.pool ?? legacyPool,
+      answer.pool === undefined ? legacyReads(historical) : historical,
+      { target: round.target, round: round.round },
+      answer.pool ?? legacyPool,
     ).answer
-    const stored = entry.judge?.answer
-    if (stored === undefined) continue
-    const next = entries
+    const stored = answer.judge.answer
+    const next = rounds
       .filter(
         (candidate) =>
-          candidate.target === entry.target &&
-          timestamp(candidate.started) > timestamp(entry.started),
+          candidate.target === round.target &&
+          timestamp(candidate.started) > timestamp(round.started),
       )
       .toSorted(
         (first, second) => timestamp(first.started) - timestamp(second.started),
       )[0]
     rows.push({
       stem,
-      target: entry.target,
-      round: entry.round,
-      phase: phase(entry),
-      started: entry.started,
+      target: round.target,
+      round: round.round,
+      phase: phase(round),
+      started: round.started,
       computed,
       stored,
       nextFindings: findings(next),
-      matches: replayAnswersMatch(computed, stored, entry.pool !== undefined),
+      matches: replayAnswersMatch(computed, stored, answer.pool !== undefined),
     })
   }
 }

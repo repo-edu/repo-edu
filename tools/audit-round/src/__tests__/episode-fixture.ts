@@ -5,7 +5,7 @@ import type {
   PlanningRoundData,
   RoundData,
 } from "../round-data.js"
-import type { PlanRoundData } from "../round-data-files.js"
+import { groupRoundEntries, type PlanRoundData } from "../round-data-files.js"
 import type { RoundFinding } from "../round-data-findings.js"
 import type { Repository } from "../subject.js"
 
@@ -183,5 +183,8 @@ export function watchRoundDataFixture(): PlanRoundData {
     scope: "1",
     judgedRepos: ["repo-edu"],
   }
-  return { planning: [planning], implementation: [implementation] }
+  return {
+    planning: groupRoundEntries("planning", [planning]),
+    implementation: groupRoundEntries("implementation", [implementation]),
+  }
 }

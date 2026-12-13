@@ -20,11 +20,16 @@ import { roundRun } from "../output-runs.js"
 import type { PhaseInput, PhaseResult } from "../phase.js"
 import { replayRows } from "../replay.js"
 import { runRound } from "../round.js"
-import { readSeriesRoundData } from "../round-data-files.js"
+import type { CommitMergeRoundData, CommitRoundData } from "../round-data.js"
+import {
+  readSeriesRoundData,
+  roundDataFilename,
+  writeRoundEntries,
+} from "../round-data-files.js"
 import type { RoundDependencies } from "../round-dependencies.js"
 import { RunClock } from "../run-clock.js"
 import { ensureWorktreeCopy } from "../seed-try.js"
-import { runSeedTryChain } from "../seed-try-chain.js"
+import { runSeedTryChain, seriesFixCommits } from "../seed-try-chain.js"
 import { seedTryCopyPath, seedTryFolder } from "../seed-try-records.js"
 import { readSeriesEvidence } from "../series-evidence.js"
 import type { RoundSettings } from "../settings.js"
@@ -464,7 +469,7 @@ test("a try chain fixes a tier B finding in its copy using fileAudit.seedTry lis
   assert.equal(storedRounds.length, 2)
   assert.equal(storedRounds[0].status, "finished")
   assert.equal(storedRounds[1].status, "finished")
-  assert.equal(storedRounds[1].judge?.answer, "stop")
+  assert.equal(storedRounds[1].answer?.judge.answer, "stop")
 })
 
 test("a C-tier contest in a try chain uses implementationAudit.ruler", async (t) => {
@@ -1196,4 +1201,239 @@ test("a try chain keeps its handoff in active/ while running or stopped and move
     "in-flight handoff\n",
   )
   assert.deepEqual(await readdir(activeDir2), [])
+})
+
+test("seed-try chain counts grouped multi-lane rounds, deduplicates landedCommits and continues after failed merges", async (t) => {
+  const f = await chainFixture(t)
+  const label = `commit-${f.buildCommit.slice(0, 6)}`
+  const coder = f.settings.fileAudit.seedTry.coders[0]
+  const dataPath = join(f.tryFolder, roundDataFilename(label, "series"))
+
+  // Land one fix commit (C1) and one clean record (C2) in the copy.
+  await writeFile(
+    join(f.copyPath, seedSource),
+    "export function createRepos() { return { created: 1, failed: [], fixed: true } }\n",
+  )
+  await git(f.copyPath, ["add", seedSource])
+  await git(f.copyPath, [
+    "commit",
+    "-q",
+    "-m",
+    `${label}/commit-audit abh growth-none !B1 fix(pkg-application): merged fix`,
+  ])
+  const fixSha = await git(f.copyPath, ["rev-parse", "HEAD"])
+  await git(f.copyPath, [
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    `${label}/commit-audit abh clean: record audit with no findings`,
+  ])
+  const cleanSha = await git(f.copyPath, ["rev-parse", "HEAD"])
+
+  const commitGroup = {
+    repository: "repo-edu" as const,
+    commits: [f.buildCommit],
+    startingHead: f.buildCommit,
+  }
+  const finding = (number: number, outcome: "kept" | null) => ({
+    number,
+    title: `Merged fault ${number}`,
+    tier: "B" as const,
+    reach: "end-user" as const,
+    rarity: "ordinary" as const,
+    complexity: "none" as const,
+    growthPattern: "none",
+    location: {
+      kind: "repo-edu" as const,
+      area: "pkg-application",
+      covers: [],
+    },
+    reviews: [],
+    outcome,
+    finalTier: null,
+    finalReach: null,
+    finalRarity: null,
+  })
+  const phase = <P extends "audit" | "merge" | "fix">(
+    kind: P,
+    milliseconds: number,
+  ) => ({
+    phase: kind,
+    assistant: "claude" as const,
+    model: "claude-opus-5-5",
+    effort: "high",
+    milliseconds,
+    tokens: [],
+    peakContext: null,
+    compactions: 0,
+  })
+  const lane = (
+    round: number,
+    auditorIndex: number,
+    status: CommitRoundData["status"],
+    commits: CommitRoundData["commits"],
+    outcome: "kept" | null,
+    milliseconds: number,
+  ): CommitRoundData => ({
+    target: label,
+    round,
+    tag: auditorIndex === 1 ? "abh" : "gbh",
+    started: `2026-12-13T10:0${round}:00.000Z`,
+    status,
+    auditorIndex,
+    settings: {
+      vetters: [
+        { assistant: "claude", model: "claude-opus-5-5", effort: "high" },
+      ],
+      fix: { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+    },
+    auditor: {
+      assistant: auditorIndex === 1 ? "claude" : "gemini",
+      model: auditorIndex === 1 ? "claude-opus-5-5" : "gemini-4-neon",
+      effort: "high",
+      chosenBy: "settings",
+    },
+    phases: [phase("audit", milliseconds)],
+    commits,
+    findings: [finding(1, outcome)],
+    judge: null,
+    originalGroups: [commitGroup],
+    groups: [commitGroup],
+    judgedRepos: ["repo-edu"],
+  })
+  const merge = (
+    round: number,
+    status: CommitMergeRoundData["status"],
+    merged: boolean,
+    commits: CommitMergeRoundData["commits"],
+    judge: CommitMergeRoundData["judge"],
+  ): CommitMergeRoundData => ({
+    entryKind: "merge",
+    target: label,
+    round,
+    tag: "abh",
+    started: `2026-12-13T10:0${round}:00.000Z`,
+    status,
+    judgedRepos: ["repo-edu"],
+    settings: {
+      merger: { assistant: "claude", model: "claude-opus-5-5", effort: "high" },
+      fix: { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+    },
+    merger: { assistant: "claude", model: "claude-opus-5-5", effort: "high" },
+    phases: merged
+      ? [phase("merge", 5_000), phase("fix", 15_000)]
+      : [phase("merge", 4_000)],
+    reports: { merge: merged },
+    groups: merged
+      ? [
+          {
+            number: 1,
+            sources: [
+              { auditor: 1, finding: 1 },
+              { auditor: 2, finding: 1 },
+            ],
+            chosen: { auditor: 1, finding: 1 },
+            reason: "Same bug.",
+          },
+        ]
+      : [],
+    findings: merged ? [finding(1, "kept")] : [],
+    commits,
+    judge,
+  })
+
+  // Case 1: Pre-existing finished two-lane merged round whose stop answer sits on the merge entry.
+  const fixCommits = [
+    { repository: "repo-edu" as const, sha: fixSha },
+    { repository: "repo-edu" as const, sha: cleanSha },
+  ]
+  writeRoundEntries(dataPath, [
+    lane(1, 1, "finished", fixCommits, "kept", 20_000),
+    lane(1, 2, "finished", fixCommits, "kept", 30_000),
+    merge(1, "finished", true, fixCommits, {
+      answer: "stop",
+      reason: "Multi-lane reads converged.",
+    }),
+  ])
+
+  const stored = await readSeriesRoundData({ roundRoot: f.tryFolder }, label)
+  assert.deepEqual(await seriesFixCommits(f.copyPath, stored), [fixSha])
+
+  const alreadyStopped = await runSeedTryChain(
+    {
+      copyContext: f.copyContext,
+      tryFolder: f.tryFolder,
+      startCommit: f.startCommit,
+      buildCommit: f.buildCommit,
+      coder,
+      settings: f.settings,
+      releases,
+    },
+    {
+      runRound: async () => {
+        throw new Error("A finished multi-lane stop must not run another round")
+      },
+    },
+  )
+  assert.equal(alreadyStopped.status, "finished")
+  assert.equal(alreadyStopped.ending, "complete")
+  assert.equal(alreadyStopped.reason, "Multi-lane reads converged.")
+  assert.equal(alreadyStopped.rounds, 1)
+  assert.deepEqual(alreadyStopped.commits, [fixSha])
+  assert.deepEqual(alreadyStopped.findingsByRound, [
+    { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
+  ])
+  assert.equal(alreadyStopped.milliseconds, 70_000)
+
+  // Case 2: Pre-existing failed-merge two-lane round is not finished and continues into round 2.
+  writeRoundEntries(dataPath, [
+    lane(1, 1, "failed", [], null, 10_000),
+    lane(1, 2, "failed", [], null, 12_000),
+    merge(1, "failed", false, [], null),
+  ])
+  let roundCalls = 0
+  const continued = await runSeedTryChain(
+    {
+      copyContext: f.copyContext,
+      tryFolder: f.tryFolder,
+      startCommit: f.startCommit,
+      buildCommit: f.buildCommit,
+      coder,
+      settings: f.settings,
+      releases,
+    },
+    {
+      runRound: async () => {
+        roundCalls += 1
+        writeRoundEntries(dataPath, [
+          {
+            ...lane(2, 1, "finished", [], null, 8_000),
+            auditorIndex: undefined,
+            findings: [],
+            judge: { answer: "stop", reason: "Clean after retry." },
+          },
+        ])
+        return {
+          round: {
+            status: "finished",
+            report: join(f.tryFolder, "audit.md"),
+            cleanAudit: true,
+            decision: { answer: "stop", reason: "Clean after retry." },
+            watch: null,
+            deferralChain: "none",
+            commits: [],
+            account: { settling: "", judgedRepos: ["repo-edu"], findings: [] },
+          },
+        }
+      },
+    },
+  )
+  assert.equal(roundCalls, 1)
+  assert.equal(continued.status, "finished")
+  assert.equal(continued.rounds, 1)
+  assert.deepEqual(continued.findingsByRound, [
+    { round: 2, kept: { A: 0, B: 0, C: 0, D: 0 } },
+  ])
+  assert.equal(continued.milliseconds, 10_000 + 12_000 + 4_000 + 8_000)
 })

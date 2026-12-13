@@ -7,8 +7,10 @@ import {
   readImplementationLogs,
 } from "./implementation-progress.js"
 import { readPlanSteps } from "./plan-steps.js"
-import type { ImplementationRoundData } from "./round-data.js"
-import { readPlanRoundData } from "./round-data-files.js"
+import {
+  readPlanRoundData,
+  type StoredImplementationRound,
+} from "./round-data-files.js"
 import { planForm } from "./subject.js"
 import { parseStepScope, planPhase, planStem } from "./target.js"
 
@@ -61,21 +63,21 @@ function fullRangeSettled(
   logs: ImplementationLogs,
   topic: string,
   stepCount: number,
-  rounds: readonly ImplementationRoundData[],
+  rounds: readonly StoredImplementationRound[],
 ): boolean {
   const newest = rounds
     .filter((entry) => {
-      const scope = parseStepScope(entry.scope)
+      const scope = parseStepScope(entry.lanes[0].scope)
       return scope.ok && scope.first === 1 && scope.last === stepCount
     })
-    .reduce<ImplementationRoundData | undefined>(
+    .reduce<StoredImplementationRound | undefined>(
       (latest, entry) =>
         latest === undefined || entry.round > latest.round ? entry : latest,
       undefined,
     )
-  if (newest?.judge?.answer !== "stop") return false
+  if (newest?.answer?.judge.answer !== "stop") return false
   const started = Date.parse(newest.started)
-  const own = new Set(newest.commits.map((commit) => commit.sha))
+  const own = new Set(newest.landedCommits.map((commit) => commit.sha))
   return Object.values(logs).every((commits) =>
     commits.every(
       (commit) =>

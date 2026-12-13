@@ -6,7 +6,7 @@ import type { ExecutionContext } from "./context.js"
 import { errorMessage, type ModelReleases } from "./feedback.js"
 import { implementationIdentity } from "./implement-output.js"
 import type { PhaseResult, SeedBuildInput } from "./phase.js"
-import type { CommitRoundData } from "./round-data.js"
+import type { StoredCommitRound } from "./round-data-files.js"
 import {
   isContinuingSeedTry,
   type SeedTryChain,
@@ -271,7 +271,7 @@ export type SeedTryDependencies = {
   readonly readChainRounds: (
     tryFolder: string,
     label: string,
-  ) => Promise<readonly CommitRoundData[]>
+  ) => Promise<readonly StoredCommitRound[]>
   readonly checkFile: (file: string) => Promise<void>
   readonly openBuild: (request: OpenBuildRequest) => Promise<BuildSessionHandle>
   readonly runChain: (request: RunChainRequest) => Promise<SeedTrySeries>

@@ -2,6 +2,13 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { joinedEpisode } from "../episode.js"
 import { formatWatchEvidence } from "../episode-watch-evidence.js"
+import type {
+  ImplementationMergeRoundData,
+  ImplementationRoundData,
+  PlanningMergeRoundData,
+  PlanningRoundData,
+} from "../round-data.js"
+import { groupRoundEntries } from "../round-data-files.js"
 import {
   areas,
   bullet,
@@ -252,7 +259,7 @@ test("the watch view keeps dropped findings from finished rounds and all unfinis
       round: 3,
       commits: [{ repository: "repo-edu", sha: "aaaaaa" }],
       status: "finished",
-      findings: [planningSource.findings[0]],
+      findings: [planningSource.effectiveFindings?.[0]],
       phases: [
         { phase: "audit", compactions: 1 },
         { phase: "fix", compactions: 0 },
@@ -265,10 +272,311 @@ test("the watch view keeps dropped findings from finished rounds and all unfinis
       round: 4,
       commits: [{ repository: "repo-edu", sha: "bbbbbb" }],
       status: "failed",
-      findings: implementationSource.findings,
+      findings: implementationSource.lanes[0].findings,
       phases: [
         { phase: "audit", compactions: 1 },
         { phase: "fix", compactions: 0 },
+      ],
+    },
+  ])
+})
+
+test("the watch view emits one round per multi-lane round and surfaces report findings on failed merges", () => {
+  const base = watchRoundDataFixture()
+  const basePlan = base.planning?.[0]?.lanes[0]
+  const baseImpl = base.implementation?.[0]?.lanes[0]
+  assert.ok(basePlan)
+  assert.ok(baseImpl)
+
+  const planSha = "a".repeat(40)
+  const implSha = "b".repeat(40)
+  const cleanSha = "c".repeat(40)
+  const phaseMeasurement = <P extends "audit" | "merge" | "fix">(
+    phase: P,
+    compactions: number,
+  ) => ({
+    phase,
+    assistant: "claude" as const,
+    model: "claude-opus-5",
+    effort: "high",
+    milliseconds: 1_000,
+    tokens: [],
+    peakContext: null,
+    compactions,
+  })
+  const planFinding = (
+    number: number,
+    title: string,
+    outcome: "kept" | "dropped" | null,
+  ) => ({
+    ...basePlan.findings[0],
+    number,
+    title,
+    outcome,
+  })
+  const implFinding = (
+    number: number,
+    title: string,
+    outcome: "kept" | "dropped" | null,
+  ) => ({
+    ...baseImpl.findings[0],
+    number,
+    title,
+    outcome,
+  })
+
+  // Round 1 (planning): finished two-lane merged round with 1 dropped and 1 kept merged fault.
+  const planLane1: PlanningRoundData = {
+    ...basePlan,
+    round: 1,
+    auditorIndex: 1,
+    commits: [{ repository: "plan", sha: planSha }],
+    findings: [planFinding(1, "Lane 1 dropped", "dropped")],
+    phases: [phaseMeasurement("audit", 1)],
+    judge: null,
+  }
+  const planLane2: PlanningRoundData = {
+    ...basePlan,
+    round: 1,
+    tag: "abh",
+    auditorIndex: 2,
+    commits: [{ repository: "plan", sha: planSha }],
+    findings: [
+      planFinding(1, "Lane 2 duplicate of dropped", "dropped"),
+      planFinding(2, "Lane 2 kept", "kept"),
+    ],
+    phases: [phaseMeasurement("audit", 2)],
+    judge: null,
+  }
+  const mergedDropped = planFinding(1, "Merged dropped fault", "dropped")
+  const mergedKept = planFinding(2, "Merged kept fault", "kept")
+  const planMerge: PlanningMergeRoundData = {
+    entryKind: "merge",
+    target: basePlan.target,
+    round: 1,
+    tag: "abh",
+    started: basePlan.started,
+    status: "finished",
+    phase: "detailing",
+    settling: "",
+    settings: {
+      merger: { assistant: "claude", model: "claude-opus-5", effort: "high" },
+      fix: basePlan.settings.fix,
+    },
+    merger: { assistant: "claude", model: "claude-opus-5", effort: "high" },
+    phases: [phaseMeasurement("merge", 0), phaseMeasurement("fix", 3)],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Both lanes flagged the same dropped issue.",
+      },
+      {
+        number: 2,
+        sources: [{ auditor: 2, finding: 2 }],
+        chosen: { auditor: 2, finding: 2 },
+      },
+    ],
+    findings: [mergedDropped, mergedKept],
+    commits: [{ repository: "plan", sha: planSha }],
+    judge: { answer: "stop", reason: "Converged." },
+  }
+
+  // Round 2 (planning): clean two-lane finished round with no merge entry.
+  const cleanLane1: PlanningRoundData = {
+    ...basePlan,
+    round: 2,
+    auditorIndex: 1,
+    commits: [{ repository: "plan", sha: cleanSha }],
+    findings: [],
+    phases: [phaseMeasurement("audit", 0)],
+    judge: { answer: "ready", reason: "Clean." },
+  }
+  const cleanLane2: PlanningRoundData = {
+    ...basePlan,
+    round: 2,
+    tag: "abh",
+    auditorIndex: 2,
+    commits: [{ repository: "plan", sha: cleanSha }],
+    findings: [],
+    phases: [phaseMeasurement("audit", 1)],
+    judge: null,
+  }
+
+  // Round 3 (implementation): failed round after finished merge (surfaces merged findings).
+  const impl3Lane1: ImplementationRoundData = {
+    ...baseImpl,
+    round: 3,
+    status: "failed",
+    auditorIndex: 1,
+    commits: [{ repository: "repo-edu", sha: implSha }],
+    findings: [implFinding(1, "Impl 3 lane 1", null)],
+    phases: [phaseMeasurement("audit", 1)],
+    judge: null,
+  }
+  const impl3Lane2: ImplementationRoundData = {
+    ...baseImpl,
+    round: 3,
+    tag: "abh",
+    status: "failed",
+    auditorIndex: 2,
+    commits: [],
+    findings: [implFinding(1, "Impl 3 lane 2", null)],
+    phases: [phaseMeasurement("audit", 0)],
+    judge: null,
+  }
+  const impl3MergedFinding = implFinding(1, "Impl 3 merged fault", null)
+  const impl3Merge: ImplementationMergeRoundData = {
+    entryKind: "merge",
+    target: baseImpl.target,
+    round: 3,
+    tag: "abh",
+    started: baseImpl.started,
+    status: "failed",
+    scope: baseImpl.scope,
+    judgedRepos: baseImpl.judgedRepos,
+    settings: {
+      merger: { assistant: "claude", model: "claude-opus-5", effort: "high" },
+      fix: baseImpl.settings.fix,
+    },
+    merger: { assistant: "claude", model: "claude-opus-5", effort: "high" },
+    phases: [phaseMeasurement("merge", 1), phaseMeasurement("fix", 2)],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Same fault.",
+      },
+    ],
+    findings: [impl3MergedFinding],
+    commits: [{ repository: "repo-edu", sha: implSha }],
+    judge: null,
+  }
+
+  // Round 4 (implementation): failed merge (reports.merge === false, empty merge findings) must surface all lane findings.
+  const impl4Lane1Finding = implFinding(1, "Impl 4 lane 1 real finding", null)
+  const impl4Lane2Finding = implFinding(1, "Impl 4 lane 2 real finding", null)
+  const impl4Lane1: ImplementationRoundData = {
+    ...baseImpl,
+    round: 4,
+    status: "failed",
+    auditorIndex: 1,
+    commits: [],
+    findings: [impl4Lane1Finding],
+    phases: [phaseMeasurement("audit", 0)],
+    judge: null,
+  }
+  const impl4Lane2: ImplementationRoundData = {
+    ...baseImpl,
+    round: 4,
+    tag: "abh",
+    status: "failed",
+    auditorIndex: 2,
+    commits: [],
+    findings: [impl4Lane2Finding],
+    phases: [phaseMeasurement("audit", 1)],
+    judge: null,
+  }
+  const impl4FailedMerge: ImplementationMergeRoundData = {
+    ...impl3Merge,
+    round: 4,
+    phases: [phaseMeasurement("merge", 2)],
+    reports: { merge: false },
+    groups: [],
+    findings: [],
+    commits: [],
+  }
+
+  const evidence = JSON.parse(
+    formatWatchEvidence(
+      joinedEpisode(
+        {
+          "repo-edu": history(correction()),
+          plan: history(commit("other/init ath: other plan")),
+        },
+        "example",
+        areas,
+      ),
+      {
+        planning: groupRoundEntries("planning", [
+          planLane1,
+          planLane2,
+          planMerge,
+          cleanLane1,
+          cleanLane2,
+        ]),
+        implementation: groupRoundEntries("implementation", [
+          impl3Lane1,
+          impl3Lane2,
+          impl3Merge,
+          impl4Lane1,
+          impl4Lane2,
+          impl4FailedMerge,
+        ]),
+      },
+    ).evidence,
+  )
+
+  assert.deepEqual(evidence.roundData.planning, [
+    {
+      target: basePlan.target,
+      round: 1,
+      commits: [{ repository: "plan", sha: "aaaaaa" }],
+      status: "finished",
+      findings: [mergedDropped],
+      phases: [
+        { phase: "audit", compactions: 1 },
+        { phase: "audit", compactions: 2 },
+        { phase: "merge", compactions: 0 },
+        { phase: "fix", compactions: 3 },
+      ],
+    },
+    {
+      target: basePlan.target,
+      round: 2,
+      commits: [{ repository: "plan", sha: "cccccc" }],
+      status: "finished",
+      findings: [],
+      phases: [
+        { phase: "audit", compactions: 0 },
+        { phase: "audit", compactions: 1 },
+      ],
+    },
+  ])
+  assert.deepEqual(evidence.roundData.implementation, [
+    {
+      target: baseImpl.target,
+      round: 3,
+      commits: [{ repository: "repo-edu", sha: "bbbbbb" }],
+      status: "failed",
+      findings: [impl3MergedFinding],
+      phases: [
+        { phase: "audit", compactions: 1 },
+        { phase: "audit", compactions: 0 },
+        { phase: "merge", compactions: 1 },
+        { phase: "fix", compactions: 2 },
+      ],
+    },
+    {
+      target: baseImpl.target,
+      round: 4,
+      commits: [],
+      status: "failed",
+      findings: [impl4Lane1Finding, impl4Lane2Finding],
+      phases: [
+        { phase: "audit", compactions: 0 },
+        { phase: "audit", compactions: 1 },
+        { phase: "merge", compactions: 2 },
       ],
     },
   ])

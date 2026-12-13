@@ -515,19 +515,21 @@ test("a fast implementation series uses each class's first selection and replays
 
   const data = await readPlanRoundData(f.roundRoot, "example")
   assert.deepEqual(
-    data.planning?.map((round) => round.auditor.assistant),
+    data.planning?.map((round) => round.lanes[0].auditor.assistant),
     ["claude"],
   )
   assert.deepEqual(
-    data.planning?.[0].settings.vetters.map((vet) => vet.assistant),
+    data.planning?.[0].lanes[0].settings.vetters.map((vet) => vet.assistant),
     ["codex"],
   )
   assert.deepEqual(
-    data.implementation?.map((round) => round.pool),
+    data.implementation?.map((round) => round.answer?.pool),
     [[settings.implementationAudit.auditors[0]]],
   )
   assert.deepEqual(
-    data.implementation?.[0].settings.vetters.map((vet) => vet.assistant),
+    data.implementation?.[0].lanes[0].settings.vetters.map(
+      (vet) => vet.assistant,
+    ),
     ["claude"],
   )
   const reviews = (await f.prompts()).filter((call) =>
@@ -596,8 +598,8 @@ test("a fast manual queue keeps a stopped round's auditor and selects its eligib
     implementation?.map((round) => [
       round.round,
       round.status,
-      round.auditor.assistant,
-      round.settings.vetters.map((vet) => vet.assistant),
+      round.lanes[0].auditor.assistant,
+      round.lanes[0].settings.vetters.map((vet) => vet.assistant),
     ]),
     [
       [1, "finished", "claude", ["codex"]],

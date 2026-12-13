@@ -5,7 +5,8 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
 import { phaseResultContract } from "../phase-result-schema.js"
-import type { CommitRoundData } from "../round-data.js"
+import type { CommitMergeRoundData, CommitRoundData } from "../round-data.js"
+import { groupRoundEntries } from "../round-data-files.js"
 import type { SeedTryRecord } from "../seed-try-records.js"
 import {
   applySeedTryReport,
@@ -295,13 +296,14 @@ test("round extractors count kept findings per tier/round, list kept findings an
     },
   ]
 
-  const byRound = keptFindingsByRound(rounds)
+  const grouped = groupRoundEntries("commit", rounds)
+  const byRound = keptFindingsByRound(grouped)
   assert.deepEqual(byRound, [
     { round: 1, kept: { A: 0, B: 1, C: 1, D: 0 } },
     { round: 2, kept: { A: 0, B: 0, C: 0, D: 0 } },
   ])
   assert.deepEqual(sumTierCounts(byRound), { A: 0, B: 1, C: 1, D: 0 })
-  assert.deepEqual(keptFindingsForReport(rounds), [
+  assert.deepEqual(keptFindingsForReport(grouped), [
     {
       id: "r1-f1",
       round: 1,
@@ -317,7 +319,210 @@ test("round extractors count kept findings per tier/round, list kept findings an
       title: "Unnumbered cleanup",
     },
   ])
-  assert.equal(chainAssistantMilliseconds(rounds), 220_000)
+  assert.equal(chainAssistantMilliseconds(grouped), 220_000)
+})
+
+test("round extractors count merged faults once with single r<round>-f<number> IDs, sum allPhases and ignore failed merges", () => {
+  const baseRound = {
+    target: "commit-111111",
+    tag: "abx",
+    started: "2026-12-09T10:00:00.000Z",
+    settings: {
+      vetters: [
+        { assistant: "claude" as const, model: "opus", effort: "xhigh" },
+      ],
+      fix: {
+        assistant: "gemini" as const,
+        model: "gemini-4-neon",
+        effort: "xhigh",
+      },
+    },
+    auditor: {
+      assistant: "claude" as const,
+      model: "claude-opus-5-5",
+      effort: "xhigh",
+      chosenBy: "settings" as const,
+    },
+    originalGroups: [
+      {
+        repository: "repo-edu" as const,
+        commits: [sha1],
+        startingHead: sha1,
+      },
+    ],
+    groups: [
+      {
+        repository: "repo-edu" as const,
+        commits: [sha1],
+        startingHead: sha1,
+      },
+    ],
+    judgedRepos: ["repo-edu" as const],
+    commits: [],
+    judge: null,
+  }
+  const makeFinding = (
+    number: number | null,
+    title: string,
+    tier: "A" | "B" | "C" | "D",
+    outcome: "kept" | "dropped" | "unmatched" | null,
+    finalTier: "A" | "B" | "C" | "D" | null = null,
+  ) => ({
+    number,
+    title,
+    tier,
+    reach: "developer" as const,
+    rarity: "ordinary" as const,
+    complexity: "none" as const,
+    growthPattern: "none",
+    location: {
+      kind: "repo-edu" as const,
+      area: "pkg-application",
+      covers: [],
+    },
+    reviews: [],
+    outcome,
+    finalTier,
+    finalReach: null,
+    finalRarity: null,
+  })
+  const phase = <P extends "audit" | "merge" | "fix">(
+    kind: P,
+    milliseconds: number,
+  ) => ({
+    phase: kind,
+    assistant: "claude" as const,
+    model: "claude-opus-5-5",
+    effort: "xhigh",
+    milliseconds,
+    tokens: [],
+    peakContext: null,
+    compactions: 0,
+  })
+
+  const lane1: CommitRoundData = {
+    ...baseRound,
+    round: 1,
+    auditorIndex: 1,
+    status: "finished",
+    phases: [phase("audit", 40_000)],
+    findings: [makeFinding(1, "Lane 1 copy of shared bug", "A", "kept", "B")],
+  }
+  const lane2: CommitRoundData = {
+    ...baseRound,
+    round: 1,
+    tag: "gbx",
+    auditorIndex: 2,
+    status: "finished",
+    phases: [phase("audit", 60_000)],
+    findings: [
+      makeFinding(1, "Lane 2 copy of shared bug", "B", "kept"),
+      makeFinding(2, "Lane 2 dropped bug", "C", "dropped"),
+    ],
+  }
+  const merge1: CommitMergeRoundData = {
+    entryKind: "merge",
+    target: "commit-111111",
+    round: 1,
+    tag: "abx",
+    started: baseRound.started,
+    status: "finished",
+    judgedRepos: ["repo-edu"],
+    settings: {
+      merger: {
+        assistant: "claude",
+        model: "claude-opus-5-5",
+        effort: "xhigh",
+      },
+      fix: baseRound.settings.fix,
+    },
+    merger: { assistant: "claude", model: "claude-opus-5-5", effort: "xhigh" },
+    phases: [phase("merge", 10_000), phase("fix", 30_000)],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Both lanes flagged the same defect.",
+      },
+      {
+        number: 2,
+        sources: [{ auditor: 2, finding: 2 }],
+        chosen: { auditor: 2, finding: 2 },
+      },
+    ],
+    findings: [
+      makeFinding(1, "Merged shared bug", "A", "kept", "B"),
+      makeFinding(2, "Merged dropped bug", "C", "dropped"),
+      makeFinding(null, "Unnumbered fix cleanup", "C", "unmatched"),
+    ],
+    commits: [{ repository: "repo-edu", sha: sha2 }],
+    judge: { answer: "stop", reason: "Converged." },
+  }
+
+  // Round 2: failed merge (reports.merge === false, status: "failed", effectiveFindings: null).
+  const r2Lane1: CommitRoundData = {
+    ...baseRound,
+    round: 2,
+    auditorIndex: 1,
+    status: "failed",
+    phases: [phase("audit", 15_000)],
+    findings: [makeFinding(1, "Unmerged lane 1 finding", "A", null)],
+  }
+  const r2Lane2: CommitRoundData = {
+    ...baseRound,
+    round: 2,
+    tag: "gbx",
+    auditorIndex: 2,
+    status: "failed",
+    phases: [phase("audit", 20_000)],
+    findings: [makeFinding(1, "Unmerged lane 2 finding", "B", null)],
+  }
+  const r2FailedMerge: CommitMergeRoundData = {
+    ...merge1,
+    round: 2,
+    status: "failed",
+    phases: [phase("merge", 5_000)],
+    reports: { merge: false },
+    groups: [],
+    findings: [],
+    commits: [],
+    judge: null,
+  }
+
+  const grouped = groupRoundEntries("commit", [
+    lane1,
+    lane2,
+    merge1,
+    r2Lane1,
+    r2Lane2,
+    r2FailedMerge,
+  ])
+
+  assert.deepEqual(keptFindingsByRound(grouped), [
+    { round: 1, kept: { A: 0, B: 1, C: 1, D: 0 } },
+  ])
+  assert.deepEqual(keptFindingsForReport(grouped), [
+    {
+      id: "r1-f1",
+      round: 1,
+      number: 1,
+      tier: "B",
+      title: "Merged shared bug",
+    },
+    {
+      id: "r1-u1",
+      round: 1,
+      number: null,
+      tier: "C",
+      title: "Unnumbered fix cleanup",
+    },
+  ])
+  assert.equal(chainAssistantMilliseconds(grouped), 180_000)
 })
 
 test("seedTryReportSchema and phaseResultContract validate exact build/finding coverage and untested fixed parts", () => {

@@ -4,11 +4,15 @@ import { join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
 import { lifecycleStage } from "../lifecycle-stage.js"
-import type { ImplementationRoundData } from "../round-data.js"
+import type {
+  ImplementationMergeRoundData,
+  ImplementationRoundData,
+} from "../round-data.js"
 import {
   readPlanRoundData,
   roundDataFilename,
   writeRoundData,
+  writeRoundEntries,
 } from "../round-data-files.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
@@ -276,8 +280,8 @@ test("a fast plan run keeps its selections through widening, detailing, worker r
   )
   assert.deepEqual(
     archived.planning?.map((round) => [
-      round.phase,
-      round.settings.vetters.map((vet) => vet.assistant),
+      round.lanes[0].phase,
+      round.lanes[0].settings.vetters.map((vet) => vet.assistant),
     ]),
     [
       ["widening", ["codex"]],
@@ -574,4 +578,135 @@ test("run closes a plan whose full range has settled without another audit", asy
   const visible = f.visible.join("\n")
   assert.match(visible, /Run of example: starting the close\./)
   assert.match(visible, /Run of example finished: the plan is closed\./)
+})
+
+test("fullRangeSettled reads multi-lane merge answers, landed commits and rejects failed merges", async (t) => {
+  const f = await implementedFixture(t)
+  const context = {
+    repoEduRoot: f.repoRoot,
+    planRoot: f.planRoot,
+    activeRoot: f.activeRoot,
+    evidenceRoot: f.evidenceRoot,
+    roundRoot: f.roundRoot,
+  }
+  const plan = join(f.activeRoot, "example.md")
+  const minute = 60_000
+  const start = Date.now() + minute
+  const finding = {
+    number: 1,
+    title: "Multi-lane finding",
+    tier: "C" as const,
+    reach: "developer" as const,
+    rarity: "ordinary" as const,
+    complexity: "none" as const,
+    growthPattern: "none",
+    location: {
+      kind: "repo-edu" as const,
+      area: "tool-audit-round",
+      covers: [],
+    },
+    reviews: [],
+    outcome: "kept" as const,
+    finalTier: null,
+    finalReach: null,
+    finalRarity: null,
+  }
+  const baseLane = (
+    round: number,
+    at: number,
+    status: ImplementationRoundData["status"],
+    auditorIndex: number,
+    commits: ImplementationRoundData["commits"],
+    findings: ImplementationRoundData["findings"],
+    judge: ImplementationRoundData["judge"],
+  ): ImplementationRoundData => ({
+    ...fullRangeRound(round, at, "stop", commits),
+    status,
+    auditorIndex,
+    tag: auditorIndex === 1 ? "obx" : "abx",
+    findings,
+    judge,
+  })
+  const mergeEntry = (
+    round: number,
+    at: number,
+    status: ImplementationMergeRoundData["status"],
+    merged: boolean,
+    commits: ImplementationMergeRoundData["commits"],
+    judge: ImplementationMergeRoundData["judge"],
+  ): ImplementationMergeRoundData => ({
+    entryKind: "merge",
+    target: "example-impl-audit-01..01",
+    round,
+    tag: "abx",
+    started: new Date(at).toISOString(),
+    status,
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+    settings: {
+      merger: { assistant: "claude", model: "claude-opus-5", effort: "high" },
+      fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+    },
+    merger: { assistant: "claude", model: "claude-opus-5", effort: "high" },
+    phases: [],
+    reports: { merge: merged },
+    groups: merged
+      ? [
+          {
+            number: 1,
+            sources: [
+              { auditor: 1, finding: 1 },
+              { auditor: 2, finding: 1 },
+            ],
+            chosen: { auditor: 1, finding: 1 },
+            reason: "Same finding.",
+          },
+        ]
+      : [],
+    findings: merged ? [finding] : [],
+    commits,
+    judge,
+  })
+
+  // Round 1: failed merge holds no series answer and stays in ranges.
+  writeRoundEntries(f.roundData, [
+    baseLane(1, start, "failed", 1, [], [{ ...finding, outcome: null }], null),
+    baseLane(1, start, "failed", 2, [], [{ ...finding, outcome: null }], null),
+    mergeEntry(1, start, "failed", false, [], null),
+  ])
+  assert.equal(await lifecycleStage(context, plan), "ranges")
+
+  // Round 2: finished merge holds `stop` on the merge entry and excludes its own fix commit.
+  const fix = await fileCommit(
+    f.repoRoot,
+    "example/impl-audit-1 abh growth-none c1 fix(audit-round): merged fix",
+    start + 11 * minute,
+  )
+  const fixCommit = [{ repository: "repo-edu" as const, sha: fix }]
+  writeRoundEntries(f.roundData, [
+    baseLane(2, start + 10 * minute, "finished", 1, fixCommit, [finding], null),
+    baseLane(2, start + 10 * minute, "finished", 2, fixCommit, [finding], null),
+    mergeEntry(2, start + 10 * minute, "finished", true, fixCommit, {
+      answer: "stop",
+      reason: "Both lanes converged.",
+    }),
+  ])
+  assert.equal(await lifecycleStage(context, plan), "close")
+
+  // A later file-changing commit reopens ranges until a newer clean two-lane round stops.
+  await fileCommit(
+    f.repoRoot,
+    "example/impl-audit-1 abh growth-none c1 fix(audit-round): later fix",
+    start + 20 * minute,
+  )
+  assert.equal(await lifecycleStage(context, plan), "ranges")
+
+  writeRoundEntries(f.roundData, [
+    baseLane(3, start + 30 * minute, "finished", 1, [], [], {
+      answer: "stop",
+      reason: "Clean two-lane convergence.",
+    }),
+    baseLane(3, start + 30 * minute, "finished", 2, [], [], null),
+  ])
+  assert.equal(await lifecycleStage(context, plan), "close")
 })

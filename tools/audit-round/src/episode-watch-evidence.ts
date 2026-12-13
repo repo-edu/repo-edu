@@ -11,8 +11,13 @@ import {
   stemCommits,
 } from "./episode.js"
 import { readLog, shortSha } from "./episode-log.js"
-import type { RoundData } from "./round-data.js"
-import { type PlanRoundData, readPlanRoundData } from "./round-data-files.js"
+import {
+  type PlanRoundData,
+  readPlanRoundData,
+  type StoredImplementationRound,
+  type StoredPlanningRound,
+} from "./round-data-files.js"
+import type { RoundFinding } from "./round-data-findings.js"
 import type { Repository } from "./subject.js"
 import { planStem } from "./target.js"
 
@@ -127,20 +132,28 @@ function watchRepository(episode: Episode) {
   }
 }
 
-function watchRound(round: RoundData) {
+function watchRoundFindings(
+  round: StoredPlanningRound | StoredImplementationRound,
+): readonly RoundFinding[] {
+  if (round.status === "finished")
+    return (round.effectiveFindings ?? []).filter(
+      (finding) => finding.outcome === "dropped",
+    )
+  if (round.merge.kind === "finished") return round.merge.entry.findings
+  return round.lanes.flatMap((lane) => lane.findings)
+}
+
+function watchRound(round: StoredPlanningRound | StoredImplementationRound) {
   return {
     target: round.target,
     round: round.round,
-    commits: round.commits.map(({ repository, sha }) => ({
+    commits: round.landedCommits.map(({ repository, sha }) => ({
       repository,
       sha: shortSha(sha),
     })),
     status: round.status,
-    findings:
-      round.status === "finished"
-        ? round.findings.filter((finding) => finding.outcome === "dropped")
-        : round.findings,
-    phases: round.phases.map(({ phase, compactions }) => ({
+    findings: watchRoundFindings(round),
+    phases: round.allPhases.map(({ phase, compactions }) => ({
       phase,
       compactions,
     })),

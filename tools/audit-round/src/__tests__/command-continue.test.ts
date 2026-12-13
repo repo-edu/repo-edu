@@ -62,7 +62,9 @@ test("a fast rerun after the fix keeps both vetters and their measurements", asy
     (await readPlanRoundData(f.roundRoot, "example")).implementation
   const stopped = (await records())?.[0]
   assert.equal(stopped?.status, "failed")
-  const measurements = stopped.phases.filter((phase) => phase.phase === "vet")
+  const measurements = stopped.allPhases.filter(
+    (phase) => phase.phase === "vet",
+  )
   assert.equal(measurements.length, 2)
 
   assert.equal(
@@ -73,10 +75,13 @@ test("a fast rerun after the fix keeps both vetters and their measurements", asy
   const finished = await records()
   assert.equal(finished?.length, 1)
   assert.equal(finished[0].status, "finished")
-  assert.deepEqual(finished[0].findings, stopped.findings)
-  assert.deepEqual(finished[0].settings.vetters, stopped.settings.vetters)
+  assert.deepEqual(finished[0].effectiveFindings, stopped.effectiveFindings)
   assert.deepEqual(
-    finished[0].phases.filter((phase) => phase.phase === "vet"),
+    finished[0].lanes[0].settings.vetters,
+    stopped.lanes[0].settings.vetters,
+  )
+  assert.deepEqual(
+    finished[0].allPhases.filter((phase) => phase.phase === "vet"),
     measurements,
   )
 })

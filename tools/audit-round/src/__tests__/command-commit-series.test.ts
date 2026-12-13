@@ -1,8 +1,10 @@
 import assert from "node:assert/strict"
-import { readFile } from "node:fs/promises"
+import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
+import type { CommitMergeRoundData, CommitRoundData } from "../round-data.js"
+import { roundDataFilename, writeRoundEntries } from "../round-data-files.js"
 import { seriesArchiveFolder } from "../round-paths.js"
 import { runCommand, singleAuditorSettings } from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
@@ -266,4 +268,151 @@ test("a rerun starts with fixes retained by the same commit-series label", async
   ]
   assert.deepEqual(secondGroup.originalCommits, original)
   assert.deepEqual(secondGroup.commits, [...original, retainedFix.sha])
+})
+
+test("a commit series advances retainedCommits from landedCommits on a multi-lane round", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+  )
+  const original = (
+    await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })
+  ).stdout
+  const label = `commit-${original.slice(0, 6)}`
+  await commitFixture(
+    f.repoRoot,
+    `${label}/commit-audit abh growth-none c1 fix(audit-round): prior multi-lane fix`,
+  )
+  const retainedFix = (
+    await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })
+  ).stdout
+
+  const group = {
+    repository: "repo-edu" as const,
+    commits: [original],
+    startingHead: original,
+  }
+  const finding = {
+    number: 1,
+    title: "Prior finding",
+    tier: "C" as const,
+    reach: "developer" as const,
+    rarity: "ordinary" as const,
+    complexity: "none" as const,
+    growthPattern: "none",
+    location: {
+      kind: "repo-edu" as const,
+      area: "tool-audit-round",
+      covers: [],
+    },
+    reviews: [],
+    outcome: "kept" as const,
+    finalTier: null,
+    finalReach: null,
+    finalRarity: null,
+  }
+  const lane1: CommitRoundData = {
+    target: label,
+    round: 1,
+    tag: "obh",
+    started: "2026-12-13T10:00:00.000Z",
+    status: "finished",
+    auditorIndex: 1,
+    settings: {
+      vetters: [
+        { assistant: "claude", model: "claude-opus-5", effort: "high" },
+      ],
+      fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+    },
+    auditor: {
+      assistant: "codex",
+      model: "gpt-5.6-sol",
+      effort: "high",
+      chosenBy: "settings",
+    },
+    phases: [],
+    commits: [{ repository: "repo-edu", sha: retainedFix }],
+    findings: [finding],
+    judge: null,
+    originalGroups: [group],
+    groups: [group],
+    judgedRepos: ["repo-edu"],
+  }
+  const lane2: CommitRoundData = {
+    ...lane1,
+    tag: "abh",
+    auditorIndex: 2,
+    auditor: {
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "high",
+      chosenBy: "settings",
+    },
+  }
+  const merge: CommitMergeRoundData = {
+    entryKind: "merge",
+    target: label,
+    round: 1,
+    tag: "abh",
+    started: lane1.started,
+    status: "finished",
+    judgedRepos: ["repo-edu"],
+    settings: {
+      merger: { assistant: "claude", model: "claude-opus-5", effort: "high" },
+      fix: lane1.settings.fix,
+    },
+    merger: { assistant: "claude", model: "claude-opus-5", effort: "high" },
+    phases: [],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Same C issue.",
+      },
+    ],
+    findings: [finding],
+    commits: [{ repository: "repo-edu", sha: retainedFix }],
+    judge: { answer: "stop", reason: "Prior round converged." },
+  }
+  await writeFile(join(f.roundRoot, `${label}-01-0-claim.md`), "")
+  writeRoundEntries(join(f.roundRoot, roundDataFilename(label, "series")), [
+    lane1,
+    lane2,
+    merge,
+  ])
+
+  assert.equal(
+    await runCommand(["round-commits", original, "--no-watch"], f.runtime, {
+      ...f.options,
+      settings: singleAuditorSettings,
+    }),
+    0,
+    `${f.errors.join("\n")}\n${f.visible.join("\n")}`,
+  )
+
+  const audits = (await f.prompts()).filter((call) =>
+    call.prompt.startsWith("Run the audit phase "),
+  )
+  assert.equal(audits.length, 1)
+  const auditArgs = /^Phase arguments \(JSON array\): (.+)$/m.exec(
+    audits[0].prompt,
+  )
+  assert.ok(auditArgs)
+  const [, auditedGroup] = JSON.parse(auditArgs[1]) as [
+    string,
+    { commits: string[]; originalCommits: string[] },
+  ]
+  assert.deepEqual(auditedGroup.originalCommits, [original])
+  assert.deepEqual(auditedGroup.commits, [original, retainedFix])
 })

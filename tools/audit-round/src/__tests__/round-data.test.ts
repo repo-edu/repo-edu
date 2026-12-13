@@ -19,7 +19,9 @@ import {
   groupRoundEntries,
   parseRoundDataFile,
   readAllCommitRoundData,
+  readAllPlanRoundData,
   readPlanRoundData,
+  readSeriesRoundData,
   roundDataFilename,
   roundDataFiles,
   writeDisprovedFinding,
@@ -277,9 +279,12 @@ test("a plan's watch evidence reads both round kinds and their trajectory fields
   )
 
   const evidence = await readPlanRoundData(f.runtime.roundRoot, "example")
-  assert.equal(evidence.planning?.[0]?.findings[0]?.outcome, "dropped")
+  assert.equal(
+    evidence.planning?.[0]?.effectiveFindings?.[0]?.outcome,
+    "dropped",
+  )
   assert.equal(evidence.implementation?.[0]?.status, "failed")
-  assert.equal(evidence.implementation?.[0]?.phases[0]?.compactions, 1)
+  assert.equal(evidence.implementation?.[0]?.allPhases[0]?.compactions, 1)
 })
 
 test("planning round data rejects history without the required settling", async (t) => {
@@ -310,7 +315,9 @@ test("a plan's watch evidence omits a round kind whose file is absent", async (t
   )
 
   assert.deepEqual(await readPlanRoundData(f.runtime.roundRoot, "example"), {
-    implementation: [entry("example-impl-audit-01..01", 1)],
+    implementation: groupRoundEntries("implementation", [
+      entry("example-impl-audit-01..01", 1),
+    ]),
   })
 })
 
@@ -328,10 +335,14 @@ test("active and closed episodes read their own reused stem", async (t) => {
   )
 
   assert.deepEqual(await readPlanRoundData(f.runtime.roundRoot, "example"), {
-    implementation: [entry("example-impl-audit-01..01", 1)],
+    implementation: groupRoundEntries("implementation", [
+      entry("example-impl-audit-01..01", 1),
+    ]),
   })
   assert.deepEqual(await readPlanRoundData(archive, "example"), {
-    implementation: [entry("example-impl-audit-01..01", 2)],
+    implementation: groupRoundEntries("implementation", [
+      entry("example-impl-audit-01..01", 2),
+    ]),
   })
 })
 
@@ -384,6 +395,140 @@ test("commit series discovery reads live and archived records and ignores old sp
     () => writeDisprovedFinding(active, {} as never),
     /no disproved findings/,
   )
+})
+
+test("grouped readers return multi-lane rounds, failed merges and disproved lists across plan and commit files", async (t) => {
+  const f = await fixture(t)
+  const planPath = join(f.runtime.roundRoot, "example-plan-rounds.json")
+  const commitPath = join(f.runtime.roundRoot, "commit-abc123-rounds.json")
+  const {
+    scope: _s,
+    judgedRepos: _j,
+    ...planCommon
+  } = entry("example-plan-audit", 1)
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-opus-5",
+    effort: "xhigh",
+  }
+  const roundFinding = (number: number, tier: "B" | "C") => ({
+    ...reportFinding(number, tier),
+    reviews: [],
+    outcome: "kept" as const,
+    finalTier: null,
+    finalReach: null,
+    finalRarity: null,
+  })
+  const planLane1: PlanningRoundData = {
+    ...planCommon,
+    auditorIndex: 1,
+    phase: "detailing",
+    settling: "",
+    findings: [roundFinding(1, "B")],
+    judge: null,
+  }
+  const planLane2: PlanningRoundData = {
+    ...planCommon,
+    tag: "abx",
+    auditorIndex: 2,
+    phase: "detailing",
+    settling: "",
+    findings: [roundFinding(1, "C")],
+    judge: null,
+  }
+  const planMerge: PlanningMergeRoundData = {
+    entryKind: "merge",
+    target: "example-plan-audit",
+    round: 1,
+    tag: "abx",
+    started: planCommon.started,
+    status: "finished",
+    phase: "detailing",
+    settling: "",
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Same cause.",
+      },
+    ],
+    findings: [roundFinding(1, "B")],
+    commits: [],
+    judge: { answer: "ready", reason: "Converged." },
+  }
+  writeRoundEntries(planPath, [planLane2, planMerge, planLane1])
+  writeDisprovedFinding(planPath, {
+    date: "2026-12-13",
+    reason: "User overturned finding 1.",
+    target: "example-plan-audit",
+    round: 1,
+    finding: 1,
+  })
+
+  const planData = await readPlanRoundData(f.runtime.roundRoot, "example")
+  assert.equal(planData.planning?.length, 1)
+  assert.equal(planData.planning?.[0]?.merge.kind, "finished")
+  assert.deepEqual(
+    planData.planning?.[0]?.lanes.map((lane) => lane.auditorIndex),
+    [1, 2],
+  )
+  assert.equal(planData.planning?.[0]?.answer?.judge.answer, "ready")
+
+  const allPlans = await readAllPlanRoundData(f.runtime)
+  assert.equal(allPlans.length, 1)
+  assert.equal(allPlans[0]?.rounds.length, 1)
+  assert.equal(allPlans[0]?.disproved.length, 1)
+
+  const commitLane1: CommitRoundData = {
+    ...commitEntry("commit-abc123", 1, "failed"),
+    auditorIndex: 1,
+    findings: [roundFinding(1, "B")],
+  }
+  const commitLane2: CommitRoundData = {
+    ...commitEntry("commit-abc123", 1, "failed"),
+    tag: "abx",
+    auditorIndex: 2,
+    findings: [roundFinding(1, "C")],
+  }
+  const commitFailedMerge: CommitMergeRoundData = {
+    entryKind: "merge",
+    target: "commit-abc123",
+    round: 1,
+    tag: "abx",
+    started: commitLane1.started,
+    status: "failed",
+    judgedRepos: ["repo-edu"],
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [],
+    reports: { merge: false },
+    groups: [],
+    findings: [],
+    commits: [],
+    judge: null,
+  }
+  writeRoundEntries(commitPath, [commitLane1, commitLane2, commitFailedMerge])
+
+  const series = await readSeriesRoundData(f.runtime, "commit-abc123")
+  assert.equal(series.length, 1)
+  assert.equal(series[0]?.merge.kind, "failed")
+  assert.equal(series[0]?.effectiveFindings, null)
+
+  const allCommits = await readAllCommitRoundData(
+    f.runtime,
+    join(f.runtime.evidenceRoot, "commits"),
+  )
+  assert.equal(allCommits.length, 1)
+  assert.equal(allCommits[0]?.rounds.length, 1)
+  assert.equal(allCommits[0]?.rounds[0]?.merge.kind, "failed")
 })
 
 test("multi-entry schemas admit planning, implementation (with watch phase) and commit merge entries and keep commit groups on report entries only", () => {

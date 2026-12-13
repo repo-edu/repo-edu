@@ -7,9 +7,10 @@ import { formatReplay, replayAnswersMatch, replayRows } from "../replay.js"
 import type {
   CommitRoundData,
   ImplementationRoundData,
+  PlanningMergeRoundData,
   PlanningRoundData,
 } from "../round-data.js"
-import { writeRoundData } from "../round-data-files.js"
+import { writeRoundData, writeRoundEntries } from "../round-data-files.js"
 import type { Auditor } from "../settings.js"
 import { commitFixture } from "./git-fixture.js"
 import { fixture } from "./helpers.js"
@@ -393,6 +394,438 @@ test("replay ignores real-bug events from other round kinds", async (t) => {
     [
       { round: 1, computed: codex },
       { round: 2, computed: "stop" },
+    ],
+  )
+})
+
+test("replay keeps sibling lanes in historicalEvidence, counts merged faults once and prints unmerged for failed merges", async (t) => {
+  const f = await fixture(t)
+  const initial = await commitFixture(
+    f.runtime.planRoot,
+    "example/init abh: initialise fixture",
+    "2026-11-08T09:00:00Z",
+  )
+  await commitFixture(
+    f.runtime.repoEduRoot,
+    "fixture commit",
+    "2026-11-08T09:00:00Z",
+  )
+  const initSha = (
+    await execa("git", ["rev-parse", initial], { cwd: f.runtime.planRoot })
+  ).stdout
+  const fix1 = await commitFixture(
+    f.runtime.planRoot,
+    "example/plan-audit abh growth-none b1: merged fix",
+    "2026-11-09T10:05:00Z",
+  )
+  const fix1Sha = (
+    await execa("git", ["rev-parse", fix1], { cwd: f.runtime.planRoot })
+  ).stdout
+  const fix2 = await commitFixture(
+    f.runtime.planRoot,
+    "example/plan-audit abh growth-none c1: second merged fix",
+    "2026-11-09T11:05:00Z",
+  )
+  const fix2Sha = (
+    await execa("git", ["rev-parse", fix2], { cwd: f.runtime.planRoot })
+  ).stdout
+
+  const storedPool = [claude, codex]
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: claude.model,
+    effort: claude.effort,
+  }
+  const makeMerge = (
+    roundNumber: number,
+    started: string,
+    status: PlanningMergeRoundData["status"],
+    merged: boolean,
+    commits: PlanningMergeRoundData["commits"],
+    findings: PlanningMergeRoundData["findings"],
+    judge: PlanningMergeRoundData["judge"],
+  ): PlanningMergeRoundData => ({
+    entryKind: "merge",
+    target: "example-plan-audit",
+    round: roundNumber,
+    tag: "abh",
+    started,
+    status,
+    phase: "detailing",
+    settling: "",
+    settings: {
+      merger: mergerSelection,
+      fix: { assistant: "codex", model: "fixture", effort: "high" },
+    },
+    merger: mergerSelection,
+    phases: [
+      {
+        phase: "merge",
+        assistant: "claude",
+        model: claude.model,
+        effort: claude.effort,
+        milliseconds: 2_000,
+        tokens: [],
+        peakContext: null,
+        compactions: 0,
+      },
+    ],
+    reports: { merge: merged },
+    groups: merged
+      ? [
+          {
+            number: 1,
+            sources: [
+              { auditor: 1, finding: 1 },
+              { auditor: 2, finding: 1 },
+            ],
+            chosen: { auditor: 1, finding: 1 },
+            reason: "Both lanes reported the same issue.",
+          },
+        ]
+      : [],
+    findings,
+    commits,
+    ...(judge === null ? {} : { pool: storedPool }),
+    judge,
+  })
+
+  const planFile = join(f.runtime.roundRoot, "example-plan-rounds.json")
+
+  // Round 1: two-lane single-bug round (lane 1 claude clean, lane 2 codex C, no merge).
+  // Answer sits on lane 2 (ready); if historicalEvidence dropped sibling lane 1, replay would compute claude instead of ready.
+  writeRoundEntries(planFile, [
+    {
+      ...round(claude, 1, "2026-11-09T09:00:00Z", initSha, null),
+      auditorIndex: 1,
+      findings: [],
+    },
+    {
+      ...round(codex, 1, "2026-11-09T09:00:00Z", initSha, {
+        answer: "ready",
+        reason: "Both lanes read cleanly or with C only.",
+      }),
+      auditorIndex: 2,
+      pool: storedPool,
+      findings: [bugFinding("C")],
+    },
+  ])
+
+  // Round 2: two-lane merged round where both lanes found the same B fault joined into ONE merged B fault.
+  // Round 1's nextFindings must count that merged fault once ("B1", not "B2").
+  writeRoundEntries(planFile, [
+    {
+      ...round(claude, 2, "2026-11-09T10:00:00Z", fix1Sha, null),
+      auditorIndex: 1,
+      findings: [bugFinding("B")],
+    },
+    {
+      ...round(codex, 2, "2026-11-09T10:00:00Z", fix1Sha, null),
+      auditorIndex: 2,
+      findings: [bugFinding("B")],
+    },
+    makeMerge(
+      2,
+      "2026-11-09T10:00:00Z",
+      "finished",
+      true,
+      [{ repository: "plan", sha: fix1Sha }],
+      [bugFinding("B")],
+      { answer: claude, reason: "Claude found B and stays." },
+    ),
+  ])
+
+  // Round 3: two-lane merged C round followed by Round 4 failed merge -> Round 3 nextFindings must be "unmerged".
+  writeRoundEntries(planFile, [
+    {
+      ...round(claude, 3, "2026-11-09T11:00:00Z", fix2Sha, null),
+      auditorIndex: 1,
+      findings: [bugFinding("C")],
+    },
+    {
+      ...round(codex, 3, "2026-11-09T11:00:00Z", fix2Sha, null),
+      auditorIndex: 2,
+      findings: [bugFinding("C")],
+    },
+    makeMerge(
+      3,
+      "2026-11-09T11:00:00Z",
+      "finished",
+      true,
+      [{ repository: "plan", sha: fix2Sha }],
+      [bugFinding("C")],
+      { answer: "ready", reason: "Both lanes are current." },
+    ),
+  ])
+
+  // Round 4: failed merge (reports.merge === false, effectiveFindings === null, no judge).
+  writeRoundEntries(planFile, [
+    {
+      ...round(claude, 4, "2026-11-09T12:00:00Z", fix2Sha, null),
+      status: "failed",
+      auditorIndex: 1,
+      commits: [],
+      findings: [{ ...bugFinding("B"), outcome: null }],
+    },
+    {
+      ...round(codex, 4, "2026-11-09T12:00:00Z", fix2Sha, null),
+      status: "failed",
+      auditorIndex: 2,
+      commits: [],
+      findings: [{ ...bugFinding("B"), outcome: null }],
+    },
+    makeMerge(4, "2026-11-09T12:00:00Z", "failed", false, [], [], null),
+  ])
+
+  const rows = await replayRows(f.runtime)
+  assert.deepEqual(
+    rows.map((row) => ({
+      round: row.round,
+      computed: row.computed,
+      matches: row.matches,
+      nextFindings: row.nextFindings,
+    })),
+    [
+      { round: 1, computed: "ready", matches: true, nextFindings: "B1" },
+      { round: 2, computed: claude, matches: true, nextFindings: "C1" },
+      { round: 3, computed: "ready", matches: true, nextFindings: "unmerged" },
+    ],
+  )
+})
+
+test("replay matches a two-lane widening round answering settle when the settle marker lands one second later", async (t) => {
+  const f = await fixture(t)
+  const initial = await commitFixture(
+    f.runtime.planRoot,
+    "example/init abh: initialise widening fixture",
+    "2026-11-09T09:00:00Z",
+  )
+  await commitFixture(
+    f.runtime.repoEduRoot,
+    "fixture commit",
+    "2026-11-09T09:00:00Z",
+  )
+  const initSha = (
+    await execa("git", ["rev-parse", initial], { cwd: f.runtime.planRoot })
+  ).stdout
+  const storedPool = [claude, codex]
+
+  // Round 1: clean two-lane widening round started at 10:00:00Z.
+  // Lane 1 (answer entry) took 60s; Lane 2 ran in parallel and took 50s.
+  // The settle marker landed at 10:01:01Z (1 second after the answer).
+  // Summing allPhases (110s) would reach 10:01:50Z and pull the settle marker in as a false difference.
+  await commitFixture(
+    f.runtime.planRoot,
+    "example/settle: settle the plan's shape",
+    "2026-11-09T10:01:01Z",
+  )
+  const cleanRecord = await commitFixture(
+    f.runtime.planRoot,
+    "example/plan-audit abh clean: record audit with no findings",
+    "2026-11-09T10:01:00Z",
+  )
+  const cleanSha = (
+    await execa("git", ["rev-parse", cleanRecord], { cwd: f.runtime.planRoot })
+  ).stdout
+
+  const lane1: PlanningRoundData = {
+    ...round(claude, 1, "2026-11-09T10:00:00Z", cleanSha, {
+      answer: "settle",
+      reason: "Both lanes recommend settling.",
+    }),
+    auditorIndex: 1,
+    phase: "widening",
+    settling: "settle. Shape is clear.",
+    pool: storedPool,
+    phases: [
+      {
+        phase: "audit",
+        assistant: "claude",
+        model: claude.model,
+        effort: claude.effort,
+        milliseconds: 60_000,
+        tokens: [],
+        peakContext: null,
+        compactions: 0,
+      },
+    ],
+  }
+  const lane2: PlanningRoundData = {
+    ...round(codex, 1, "2026-11-09T10:00:00Z", cleanSha, null),
+    auditorIndex: 2,
+    phase: "widening",
+    settling: "settle. Shape is clear.",
+    phases: [
+      {
+        phase: "audit",
+        assistant: "codex",
+        model: codex.model,
+        effort: codex.effort,
+        milliseconds: 50_000,
+        tokens: [],
+        peakContext: null,
+        compactions: 0,
+      },
+    ],
+  }
+  writeRoundEntries(join(f.runtime.roundRoot, "example-plan-rounds.json"), [
+    lane1,
+    lane2,
+  ])
+
+  // Also test a merged two-lane widening round on a second plan whose settle marker lands
+  // 1 second after the parallel lanes + merge/fix completed (80s total wall time, 130s summed phases).
+  const otherInit = await commitFixture(
+    f.runtime.planRoot,
+    "second/init abh: initialise second widening fixture",
+    "2026-11-09T09:00:00Z",
+  )
+  assert.ok(otherInit)
+  const mergedFix = await commitFixture(
+    f.runtime.planRoot,
+    "second/plan-audit abh growth-none c1: merged widening fix",
+    "2026-11-09T10:01:20Z",
+  )
+  const mergedFixSha = (
+    await execa("git", ["rev-parse", mergedFix], { cwd: f.runtime.planRoot })
+  ).stdout
+  await commitFixture(
+    f.runtime.planRoot,
+    "second/settle: settle the plan's shape",
+    "2026-11-09T10:01:21Z",
+  )
+  const mergedLane1: PlanningRoundData = {
+    ...round(claude, 1, "2026-11-09T10:00:00Z", mergedFixSha, null),
+    target: "second-plan-audit",
+    auditorIndex: 1,
+    phase: "widening",
+    settling: "keep open. Before fix.",
+    findings: [bugFinding("C")],
+    phases: [
+      {
+        phase: "audit",
+        assistant: "claude",
+        model: claude.model,
+        effort: claude.effort,
+        milliseconds: 60_000,
+        tokens: [],
+        peakContext: null,
+        compactions: 0,
+      },
+    ],
+  }
+  const mergedLane2: PlanningRoundData = {
+    ...round(codex, 1, "2026-11-09T10:00:00Z", mergedFixSha, null),
+    target: "second-plan-audit",
+    auditorIndex: 2,
+    phase: "widening",
+    settling: "keep open. Before fix.",
+    findings: [bugFinding("C")],
+    phases: [
+      {
+        phase: "audit",
+        assistant: "codex",
+        model: codex.model,
+        effort: codex.effort,
+        milliseconds: 50_000,
+        tokens: [],
+        peakContext: null,
+        compactions: 0,
+      },
+    ],
+  }
+  const mergedEntry: PlanningMergeRoundData = {
+    entryKind: "merge",
+    target: "second-plan-audit",
+    round: 1,
+    tag: "abh",
+    started: "2026-11-09T10:00:00Z",
+    status: "finished",
+    phase: "widening",
+    settling: "settle. Shape is fixed after merge.",
+    settings: {
+      merger: {
+        assistant: "claude",
+        model: claude.model,
+        effort: claude.effort,
+      },
+      fix: { assistant: "codex", model: "fixture", effort: "high" },
+    },
+    merger: {
+      assistant: "claude",
+      model: claude.model,
+      effort: claude.effort,
+    },
+    phases: [
+      {
+        phase: "merge",
+        assistant: "claude",
+        model: claude.model,
+        effort: claude.effort,
+        milliseconds: 5_000,
+        tokens: [],
+        peakContext: null,
+        compactions: 0,
+      },
+      {
+        phase: "fix",
+        assistant: "codex",
+        model: "fixture",
+        effort: "high",
+        milliseconds: 15_000,
+        tokens: [],
+        peakContext: null,
+        compactions: 0,
+      },
+    ],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Same C issue.",
+      },
+    ],
+    findings: [bugFinding("C")],
+    commits: [{ repository: "plan", sha: mergedFixSha }],
+    pool: storedPool,
+    judge: { answer: "settle", reason: "Shape is fixed." },
+  }
+  writeRoundEntries(join(f.runtime.roundRoot, "second-plan-rounds.json"), [
+    mergedLane1,
+    mergedLane2,
+    mergedEntry,
+  ])
+  assert.ok(initSha)
+
+  const rows = await replayRows(f.runtime)
+  assert.deepEqual(
+    rows.map((row) => ({
+      target: row.target,
+      round: row.round,
+      phase: row.phase,
+      computed: row.computed,
+      matches: row.matches,
+    })),
+    [
+      {
+        target: "example-plan-audit",
+        round: 1,
+        phase: "widening",
+        computed: "settle",
+        matches: true,
+      },
+      {
+        target: "second-plan-audit",
+        round: 1,
+        phase: "widening",
+        computed: "settle",
+        matches: true,
+      },
     ],
   )
 })

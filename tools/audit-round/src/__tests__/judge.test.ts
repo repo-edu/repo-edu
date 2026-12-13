@@ -3,13 +3,14 @@ import { test } from "node:test"
 import { decideSeries, openingAuditor } from "../judge.js"
 import type {
   ImplementationRoundData,
+  PlanningMergeRoundData,
   PlanningRoundData,
 } from "../round-data.js"
-import type {
-  SeriesCommit,
-  SeriesEvidence,
-  SeriesRoundData,
-} from "../series-evidence.js"
+import {
+  groupRoundEntries,
+  type StoredSeriesRound,
+} from "../round-data-files.js"
+import type { SeriesCommit, SeriesEvidence } from "../series-evidence.js"
 import type { Auditor } from "../settings.js"
 
 const selection = { model: "fixture-model", effort: "low" }
@@ -60,7 +61,7 @@ function planningRound(
     readonly phase?: "widening" | "detailing"
     readonly tier?: "A" | "B" | "C" | "D"
     readonly settling?: string
-    readonly status?: SeriesRoundData["status"]
+    readonly status?: StoredSeriesRound["status"]
   } = {},
 ): PlanningRoundData {
   return {
@@ -118,32 +119,48 @@ function commit(
   }
 }
 
+function toStoredRound(
+  entry: StoredSeriesRound | PlanningRoundData | ImplementationRoundData,
+): StoredSeriesRound {
+  if ("lanes" in entry) return entry
+  if ("phase" in entry) return groupRoundEntries("planning", [entry])[0]
+  return groupRoundEntries("implementation", [entry])[0]
+}
+
 function evidence(
-  rounds: readonly SeriesRoundData[],
+  rawRounds: readonly (
+    | StoredSeriesRound
+    | PlanningRoundData
+    | ImplementationRoundData
+  )[],
   commits: readonly SeriesCommit[] = [],
-  commitTimes: ReadonlyMap<string, number> = new Map(
-    rounds.flatMap((round) =>
-      round.commits.map(
-        (entry) =>
-          [
-            `${entry.repository}@${entry.sha}`,
-            Date.parse(round.started),
-          ] as const,
-      ),
-    ),
-  ),
+  commitTimes?: ReadonlyMap<string, number>,
 ): SeriesEvidence {
+  const rounds = rawRounds.map(toStoredRound)
+  const times =
+    commitTimes ??
+    new Map(
+      rounds.flatMap((round) =>
+        round.landedCommits.map(
+          (entry) =>
+            [
+              `${entry.repository}@${entry.sha}`,
+              Date.parse(round.started),
+            ] as const,
+        ),
+      ),
+    )
   return {
     roundData: { file: "example-plan-rounds.json", rounds },
     roundCommits: new Set(
-      rounds.flatMap((round) => round.commits.map((entry) => entry.sha)),
+      rounds.flatMap((round) => round.landedCommits.map((entry) => entry.sha)),
     ),
-    roundCommitTimes: commitTimes,
+    roundCommitTimes: times,
     commits,
   }
 }
 
-function current(entry: SeriesRoundData) {
+function current(entry: Pick<StoredSeriesRound, "target" | "round">) {
   return { target: entry.target, round: entry.round }
 }
 
@@ -501,7 +518,7 @@ test("two models of one assistant stay on a real bug and otherwise pick the leas
 
 test("a series opens on a listed bug-finder or a listed auditor without a current read", () => {
   const claude = implementationRound(opus, 1, "2026-11-08T10:00:00Z", "C")
-  const failed: SeriesRoundData = {
+  const failed: ImplementationRoundData = {
     ...implementationRound(sol, 2, "2026-11-08T11:00:00Z", "C"),
     status: "failed",
     findings: [{ ...finding("C"), reviews: [], outcome: null }],
@@ -543,9 +560,249 @@ test("a series opens on a listed bug-finder or a listed auditor without a curren
   )
 
   // Another scope's read is not a read of this target.
-  const otherScope: SeriesRoundData = {
+  const otherScope: ImplementationRoundData = {
     ...implementationRound(opus, 1, "2026-11-08T10:00:00Z"),
     target: "example-impl-audit-03..03",
   }
   assert.equal(openingAuditor(evidence([otherScope]), target, pool), null)
+})
+
+test("multi-lane rounds settle each lane independently, read widening settlingLines and ignore failed merges", () => {
+  const mergerSelection = { assistant: "claude" as const, ...selection }
+  const makeMerge = (
+    lane: PlanningRoundData,
+    options: {
+      readonly merged: boolean
+      readonly settling?: string
+      readonly findings?: PlanningMergeRoundData["findings"]
+    },
+  ): PlanningMergeRoundData => ({
+    entryKind: "merge",
+    target: lane.target,
+    round: lane.round,
+    tag: "abh",
+    started: lane.started,
+    status: lane.status,
+    phase: lane.phase,
+    settling: options.settling ?? "",
+    settings: { merger: mergerSelection, fix: lane.settings.fix },
+    merger: mergerSelection,
+    phases: [],
+    reports: { merge: options.merged },
+    groups: options.merged
+      ? [
+          {
+            number: 1,
+            sources: [
+              { auditor: 1, finding: 1 },
+              { auditor: 2, finding: 1 },
+            ],
+            chosen: { auditor: 1, finding: 1 },
+            reason: "Same fault.",
+          },
+        ]
+      : [],
+    findings: options.findings ?? (options.merged ? [finding("C")] : []),
+    commits: lane.commits,
+    judge: null,
+  })
+
+  // Both listed auditors reading in one two-lane detailing round with C findings satisfies Rule 2.
+  const lane1C: PlanningRoundData = {
+    ...planningRound(opus, 1, "2026-11-08T10:00:00Z", { tier: "C" }),
+    auditorIndex: 1,
+  }
+  const lane2C: PlanningRoundData = {
+    ...planningRound(sol, 1, "2026-11-08T10:00:00Z", { tier: "C" }),
+    auditorIndex: 2,
+  }
+  const mergedC = groupRoundEntries("planning", [
+    lane1C,
+    lane2C,
+    makeMerge(lane1C, { merged: true }),
+  ])[0]
+  assert.equal(
+    decideSeries(evidence([mergedC]), current(mergedC), pool).answer,
+    "ready",
+  )
+
+  // Lane 1 clean + Lane 2 real bug B: lane 1 stays current, lane 2 stays the bug-finder
+  // in both decideSeries and openingAuditor even when a third auditor has never read.
+  const lane1Clean: PlanningRoundData = {
+    ...planningRound(opus, 1, "2026-11-08T10:00:00Z"),
+    auditorIndex: 1,
+  }
+  const lane2Bug: PlanningRoundData = {
+    ...planningRound(sol, 1, "2026-11-08T10:00:00Z", { tier: "B" }),
+    auditorIndex: 2,
+  }
+  const singleBugTwoLane = groupRoundEntries("planning", [
+    lane1Clean,
+    lane2Bug,
+  ])[0]
+  assert.deepEqual(
+    decideSeries(evidence([singleBugTwoLane]), current(singleBugTwoLane), [
+      fable,
+      opus,
+      sol,
+    ]),
+    {
+      answer: sol,
+      reason:
+        "Rule 3: codex gpt-5.6-sol xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again.",
+    },
+  )
+  assert.deepEqual(
+    openingAuditor(evidence([singleBugTwoLane]), singleBugTwoLane.target, [
+      fable,
+      opus,
+      sol,
+    ]),
+    {
+      answer: sol,
+      reason:
+        "Rule 3: codex gpt-5.6-sol xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again.",
+    },
+  )
+
+  // Widening: finished merge reads the merge entry's settling line.
+  const widenLane1: PlanningRoundData = {
+    ...planningRound(opus, 1, "2026-11-08T10:00:00Z", {
+      phase: "widening",
+      tier: "C",
+      settling: "keep open. Superseded by merge fix.",
+    }),
+    auditorIndex: 1,
+  }
+  const widenLane2: PlanningRoundData = {
+    ...planningRound(sol, 1, "2026-11-08T10:00:00Z", {
+      phase: "widening",
+      tier: "C",
+      settling: "keep open. Superseded by merge fix.",
+    }),
+    auditorIndex: 2,
+  }
+  const widenMergedSettle = groupRoundEntries("planning", [
+    widenLane1,
+    widenLane2,
+    makeMerge(widenLane1, {
+      merged: true,
+      settling: "settle. Shape is fixed.",
+    }),
+  ])[0]
+  assert.equal(
+    decideSeries(
+      evidence([widenMergedSettle]),
+      current(widenMergedSettle),
+      pool,
+    ).answer,
+    "settle",
+  )
+  const widenMergedKeepOpen = groupRoundEntries("planning", [
+    widenLane1,
+    widenLane2,
+    makeMerge(widenLane1, {
+      merged: true,
+      settling: "keep open. Decision 2 still needs evidence.",
+    }),
+  ])[0]
+  assert.deepEqual(
+    decideSeries(
+      evidence([widenMergedKeepOpen]),
+      current(widenMergedKeepOpen),
+      pool,
+    ),
+    {
+      answer: "stop",
+      reason:
+        "Rule 2: every listed auditor has a current read; keep open. Decision 2 still needs evidence.",
+    },
+  )
+
+  // Widening: clean two-lane round reads every lane's settling line.
+  const cleanWiden1: PlanningRoundData = {
+    ...planningRound(opus, 1, "2026-11-08T10:00:00Z", {
+      phase: "widening",
+      settling: "settle. Shape is fixed.",
+    }),
+    auditorIndex: 1,
+  }
+  const cleanWiden2Settle: PlanningRoundData = {
+    ...planningRound(sol, 1, "2026-11-08T10:00:00Z", {
+      phase: "widening",
+      settling: "settle. Shape is fixed.",
+    }),
+    auditorIndex: 2,
+  }
+  const cleanWiden2KeepOpen: PlanningRoundData = {
+    ...cleanWiden2Settle,
+    settling: "keep open. Decision 4 needs evidence.",
+  }
+  const cleanSettleRound = groupRoundEntries("planning", [
+    cleanWiden1,
+    cleanWiden2Settle,
+  ])[0]
+  assert.equal(
+    decideSeries(evidence([cleanSettleRound]), current(cleanSettleRound), pool)
+      .answer,
+    "settle",
+  )
+  const cleanKeepOpenRound = groupRoundEntries("planning", [
+    cleanWiden1,
+    cleanWiden2KeepOpen,
+  ])[0]
+  assert.deepEqual(
+    decideSeries(
+      evidence([cleanKeepOpenRound]),
+      current(cleanKeepOpenRound),
+      pool,
+    ),
+    {
+      answer: "stop",
+      reason:
+        "Rule 2: every listed auditor has a current read; keep open. Decision 4 needs evidence.",
+    },
+  )
+
+  // A failed merge round never counts as a settled read or real-bug event.
+  const opusClean = planningRound(opus, 1, "2026-11-08T10:00:00Z")
+  const failedMergeLane1: PlanningRoundData = {
+    ...planningRound(opus, 2, "2026-11-08T11:00:00Z", {
+      status: "failed",
+      tier: "B",
+    }),
+    auditorIndex: 1,
+  }
+  const failedMergeLane2: PlanningRoundData = {
+    ...planningRound(sol, 2, "2026-11-08T11:00:00Z", {
+      status: "failed",
+      tier: "B",
+    }),
+    auditorIndex: 2,
+  }
+  const failedMergeRound = groupRoundEntries("planning", [
+    failedMergeLane1,
+    failedMergeLane2,
+    makeMerge(failedMergeLane1, { merged: false, findings: [] }),
+  ])[0]
+  assert.deepEqual(
+    openingAuditor(
+      evidence([opusClean, failedMergeRound]),
+      opusClean.target,
+      pool,
+    ),
+    {
+      answer: sol,
+      reason: "Rule 3: codex gpt-5.6-sol xhigh has no read of this scope yet.",
+    },
+  )
+  const solClean = planningRound(sol, 3, "2026-11-08T12:00:00Z")
+  assert.equal(
+    decideSeries(
+      evidence([opusClean, failedMergeRound, solClean]),
+      current(solClean),
+      pool,
+    ).answer,
+    "ready",
+  )
 })

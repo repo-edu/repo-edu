@@ -1,17 +1,18 @@
 import { shortSha } from "./episode-log.js"
 import type { SeriesAnswer } from "./round-data.js"
+import type { StoredSeriesRound } from "./round-data-files.js"
 import {
   roundCommitKey,
   type SeriesCommit,
   type SeriesEvidence,
-  type SeriesRoundData,
   timestamp,
 } from "./series-evidence.js"
 import type { Auditor } from "./settings.js"
 
-type CurrentRound = Pick<SeriesRoundData, "target" | "round">
+type SeriesReportEntry = StoredSeriesRound["lanes"][number]
+type CurrentRound = Pick<StoredSeriesRound, "target" | "round">
 
-function settled(entry: SeriesRoundData, current?: CurrentRound): boolean {
+function settled(entry: SeriesReportEntry, current?: CurrentRound): boolean {
   const currentInProgress =
     entry.status === "in-progress" &&
     entry.target === current?.target &&
@@ -38,7 +39,7 @@ type ScopeEvent = { readonly time: number; readonly text: string }
  * The highest tier of a real bug this round found under its phase's settled
  * threshold.
  */
-function realBugTier(entry: SeriesRoundData): "A" | "B" | null {
+function realBugTier(entry: SeriesReportEntry): "A" | "B" | null {
   const tiers: readonly ("A" | "B")[] =
     "phase" in entry && entry.phase === "widening" ? ["A"] : ["A", "B"]
   const accepted = entry.findings
@@ -53,7 +54,7 @@ function realBugTier(entry: SeriesRoundData): "A" | "B" | null {
 /** A real-bug round is an event when its latest record lands. */
 function realBugEvent(
   evidence: SeriesEvidence,
-  entry: SeriesRoundData,
+  entry: SeriesReportEntry,
   tier: "A" | "B",
 ): ScopeEvent {
   const newest = entry.commits
@@ -121,31 +122,49 @@ function commitEvents(evidence: SeriesEvidence): ScopeEvent[] {
   return events
 }
 
-function currentRoundEntry(
-  rounds: readonly SeriesRoundData[],
+function currentRound(
+  rounds: readonly StoredSeriesRound[],
   current: CurrentRound,
-): SeriesRoundData {
-  const entry = rounds.find(
+): StoredSeriesRound {
+  const round = rounds.find(
     (candidate) =>
       candidate.target === current.target && candidate.round === current.round,
   )
-  if (entry === undefined)
+  if (round === undefined)
     throw new Error(
       `Series data has no current round ${current.target} ${current.round}`,
     )
-  return entry
+  return round
 }
 
-function wideningEnding(entry: SeriesRoundData): "settle" | "stop" {
-  if (!("phase" in entry) || entry.phase !== "widening") return "stop"
-  const match = /^(settle|keep open)\. \S.*$/.exec(entry.settling)
+function parseSettlingLine(line: string): "settle" | "keep open" {
+  const match = /^(settle|keep open)\. \S.*$/.exec(line)
   if (match === null)
     throw new Error("The current widening round has no parsed settling line")
-  return match[1] === "settle" ? "settle" : "stop"
+  return match[1] as "settle" | "keep open"
 }
 
-/** Whether a round launched its audit on this listed auditor's selection. */
-function readBy(entry: SeriesRoundData, auditor: Auditor): boolean {
+function wideningEnding(
+  round: StoredSeriesRound,
+):
+  | { readonly answer: "settle" }
+  | { readonly answer: "stop"; readonly keepOpen: string }
+  | null {
+  if (round.kind !== "planning" || round.lanes[0].phase !== "widening")
+    return null
+  const lines =
+    round.settlingLines.kind === "fix"
+      ? [round.settlingLines.line]
+      : round.settlingLines.lines
+  const keepOpenLines = lines.filter(
+    (line) => parseSettlingLine(line) === "keep open",
+  )
+  if (keepOpenLines.length === 0) return { answer: "settle" }
+  return { answer: "stop", keepOpen: keepOpenLines.join(" ") }
+}
+
+/** Whether a report lane launched its audit on this listed auditor's selection. */
+function readBy(entry: SeriesReportEntry, auditor: Auditor): boolean {
   const seat = entry.auditor.seat ?? entry.auditor
   return (
     entry.auditor.assistant === auditor.assistant &&
@@ -156,9 +175,9 @@ function readBy(entry: SeriesRoundData, auditor: Auditor): boolean {
 
 /** The listed auditor's newest settled read of the target, current or stale. */
 function lastReadBy(
-  entries: readonly SeriesRoundData[],
+  entries: readonly SeriesReportEntry[],
   auditor: Auditor,
-): SeriesRoundData | undefined {
+): SeriesReportEntry | undefined {
   return entries
     .filter((entry) => readBy(entry, auditor))
     .toSorted(
@@ -172,15 +191,19 @@ type MissingAuditor = {
 }
 
 /**
- * Keep the round's listed auditor when it found a real bug and still lacks a
- * current read after its fix landed.
+ * Keep a listed auditor from the round when it found a real bug and still lacks
+ * a current read after its fix landed.
  */
 function stayingBugFinder(
   missing: readonly MissingAuditor[],
-  entry: SeriesRoundData | undefined,
+  lanes: readonly SeriesReportEntry[],
 ): MissingAuditor | undefined {
-  if (entry === undefined || realBugTier(entry) === null) return undefined
-  return missing.find((item) => readBy(entry, item.auditor))
+  for (const lane of lanes) {
+    if (realBugTier(lane) === null) continue
+    const found = missing.find((item) => readBy(lane, item.auditor))
+    if (found !== undefined) return found
+  }
+  return undefined
 }
 
 /**
@@ -190,7 +213,7 @@ function stayingBugFinder(
  */
 function leastRecentEntry(
   missing: readonly MissingAuditor[],
-  entries: readonly SeriesRoundData[],
+  entries: readonly SeriesReportEntry[],
 ): MissingAuditor {
   const latest = (candidate: Auditor): number => {
     const read = lastReadBy(entries, candidate)
@@ -211,7 +234,7 @@ function leastRecentEntry(
  */
 function rule3Reason(
   answer: Auditor,
-  entries: readonly SeriesRoundData[],
+  entries: readonly SeriesReportEntry[],
   latestEvent: ScopeEvent | undefined,
 ): string {
   const last = lastReadBy(entries, answer)
@@ -222,6 +245,11 @@ function rule3Reason(
       `The series rules found no event after the read in round ${last.round}`,
     )
   return `Rule 3: ${auditorText(answer)} last read in round ${last.round}, before ${latestEvent.text}, so it reads again.`
+}
+
+type SettledRound = {
+  readonly started: string
+  readonly lanes: readonly SeriesReportEntry[]
 }
 
 /**
@@ -235,15 +263,22 @@ function currentReads(
   pool: readonly Auditor[],
   current?: CurrentRound,
 ): {
-  readonly entries: readonly SeriesRoundData[]
+  readonly rounds: readonly SettledRound[]
+  readonly entries: readonly SeriesReportEntry[]
   readonly missing: readonly MissingAuditor[]
   readonly sharedLatest: ScopeEvent | undefined
 } {
   if (pool.length === 0)
     throw new Error("The automatic series auditor list is empty")
-  const entries = evidence.roundData.rounds.filter(
-    (entry) => settled(entry, current) && entry.target === target,
-  )
+  const settledRounds: SettledRound[] = []
+  const entries: SeriesReportEntry[] = []
+  for (const round of evidence.roundData.rounds) {
+    if (round.target !== target || round.effectiveFindings === null) continue
+    const lanes = round.lanes.filter((lane) => settled(lane, current))
+    if (lanes.length === 0) continue
+    settledRounds.push({ started: round.started, lanes })
+    entries.push(...lanes)
+  }
   const sharedLatest = commitEvents(evidence).toSorted(
     (first, second) => second.time - first.time,
   )[0]
@@ -270,7 +305,7 @@ function currentReads(
     )
     if (!hasCurrentRead) missing.push({ auditor, latestEvent })
   }
-  return { entries, missing, sharedLatest }
+  return { rounds: settledRounds, entries, missing, sharedLatest }
 }
 
 /**
@@ -286,22 +321,25 @@ export function openingAuditor(
   target: string,
   pool: readonly Auditor[],
 ): { readonly answer: Auditor; readonly reason: string } | null {
-  const { entries, missing, sharedLatest } = currentReads(
+  const { rounds, entries, missing, sharedLatest } = currentReads(
     evidence,
     target,
     pool,
   )
   if (missing.length === 0) return null
-  const newestAfterShared = entries
+  const newestAfterShared = rounds
     .filter(
-      (entry) =>
+      (round) =>
         sharedLatest === undefined ||
-        timestamp(entry.started) > sharedLatest.time,
+        timestamp(round.started) > sharedLatest.time,
     )
     .toSorted(
       (first, second) => timestamp(second.started) - timestamp(first.started),
     )[0]
-  const staying = stayingBugFinder(missing, newestAfterShared)
+  const staying =
+    newestAfterShared === undefined
+      ? undefined
+      : stayingBugFinder(missing, newestAfterShared.lanes)
   if (staying !== undefined)
     return {
       answer: staying.auditor,
@@ -324,32 +362,33 @@ export function openingAuditor(
  */
 export function decideSeries(
   evidence: SeriesEvidence,
-  currentRound: CurrentRound,
+  targetRound: CurrentRound,
   pool: readonly Auditor[],
 ): SeriesAnswer {
-  const current = currentRoundEntry(evidence.roundData.rounds, currentRound)
+  const current = currentRound(evidence.roundData.rounds, targetRound)
   const { entries, missing } = currentReads(
     evidence,
     current.target,
     pool,
-    currentRound,
+    targetRound,
   )
   if (missing.length === 0) {
-    const answer = wideningEnding(current)
-    if (answer === "settle")
+    const widening = wideningEnding(current)
+    if (widening !== null) {
+      if (widening.answer === "settle")
+        return {
+          answer: "settle",
+          reason:
+            "Rule 2: every listed auditor has a current read, and the widening recommendation is settle.",
+        }
       return {
-        answer,
-        reason:
-          "Rule 2: every listed auditor has a current read, and the widening recommendation is settle.",
+        answer: "stop",
+        reason: `Rule 2: every listed auditor has a current read; ${widening.keepOpen}`,
       }
-    if ("phase" in current && current.phase === "widening")
-      return {
-        answer,
-        reason: `Rule 2: every listed auditor has a current read; ${current.settling}`,
-      }
+    }
     const readyOpen =
-      "phase" in current &&
-      current.phase === "detailing" &&
+      current.kind === "planning" &&
+      current.lanes[0].phase === "detailing" &&
       !evidence.commits.some(
         (commit) => commit.ownStem && commit.role === "ready",
       )
@@ -360,7 +399,10 @@ export function decideSeries(
   }
 
   const chosen =
-    stayingBugFinder(missing, current) ?? leastRecentEntry(missing, entries)
+    stayingBugFinder(
+      missing,
+      current.effectiveFindings === null ? [] : current.lanes,
+    ) ?? leastRecentEntry(missing, entries)
   return {
     answer: chosen.auditor,
     reason: rule3Reason(chosen.auditor, entries, chosen.latestEvent),
