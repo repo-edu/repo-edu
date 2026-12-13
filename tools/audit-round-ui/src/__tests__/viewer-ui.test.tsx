@@ -2893,3 +2893,129 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
     container.querySelector('button[aria-label="Maximise audit 1 pane"]'),
   )
 })
+
+test("renders vet finding headings as h3 elements without folding into preceding ordered lists", async (t) => {
+  const { container, latestSource } = await mountViewer(
+    t,
+    "/runs/vet-headings-1",
+  )
+  const t0 = 1_700_000_500_000
+
+  const run: ViewerRunEntry = {
+    runId: "vet-headings-1",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Round of demo",
+    status: "finished",
+    startedAt: t0,
+    endedAt: t0 + 1_000,
+    waitingRulings: [],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/vet-headings-1/events")
+
+  const events: ViewerEvent[] = [
+    {
+      runId: "vet-headings-1",
+      timestamp: t0,
+      type: "run-started",
+      command: run.command,
+      commandKind: run.commandKind,
+      target: run.target,
+      title: run.title,
+    },
+    {
+      runId: "vet-headings-1",
+      timestamp: t0 + 50,
+      type: "lane-updated",
+      laneId: "default",
+      kind: "default",
+      index: 1,
+      label: "demo",
+      assistant: "claude",
+      model: "claude-opus-4-6",
+      effort: "high",
+      worktreePath: null,
+      status: "finished",
+    },
+    {
+      runId: "vet-headings-1",
+      timestamp: t0 + 100,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "vet abx",
+      phase: "vet",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-6", effort: "high", tag: "abx" },
+      mode: "fresh",
+      reportPath: "/evidence/vet.md",
+      clock: clock(0),
+    },
+    {
+      runId: "vet-headings-1",
+      timestamp: t0 + 200,
+      type: "text",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "vet abx",
+      text: [
+        "### 1. [B] Accept",
+        "",
+        "Grounded.",
+        "",
+        "### 2. [C] Revise",
+        "",
+        "Revise the correction:",
+        "",
+        "1. First item.",
+        "2. Second item.",
+        "3. Third item.",
+        "4. Fourth item.",
+        "",
+        "### 3. [B] Accept",
+        "",
+        "Grounded after ordered list.",
+      ].join("\n"),
+      clock: clock(100),
+    },
+    {
+      runId: "vet-headings-1",
+      timestamp: t0 + 300,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "vet abx",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(200),
+    },
+  ]
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [run] })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run })
+  })
+
+  const vetPane = container.querySelector('[data-slot-key="vet abx"]')
+  assert.ok(vetPane)
+  const headings = [...vetPane.querySelectorAll(".viewer-markdown h3")].map(
+    (heading) => heading.textContent,
+  )
+  assert.deepEqual(headings, [
+    "1. [B] Accept",
+    "2. [C] Revise",
+    "3. [B] Accept",
+  ])
+  const lists = vetPane.querySelectorAll(".viewer-markdown ol")
+  assert.equal(lists.length, 1)
+  assert.equal(lists[0].querySelectorAll("li").length, 4)
+})

@@ -67,7 +67,7 @@ export function vetReport(
         verdict,
         ...(revisedTier === null ? {} : { revisedTier }),
       },
-      text: [`${number}. [${tier}] ${word}`, explanation.trim()]
+      text: [`### ${number}. [${tier}] ${word}`, explanation.trim()]
         .filter(Boolean)
         .join("\n\n"),
     }
@@ -134,7 +134,7 @@ export function rebuttalReport(
       return {
         reading: { number, tier, vet, answer },
         text: [
-          `${number}. [${tier}] [${vet}] ${rebuttalWords[answer]}`,
+          `### ${number}. [${tier}] [${vet}] ${rebuttalWords[answer]}`,
           explanation.trim(),
         ]
           .filter(Boolean)

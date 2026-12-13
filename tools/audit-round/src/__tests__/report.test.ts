@@ -226,7 +226,7 @@ test("vet and rebuttal use the runner's finding identities and panel", () => {
     findings,
     vet.parse({ headDrift: "", verdicts: { 2: revised } }),
   )
-  assert.equal(text, "2. [C] Revise to [B]\n\nThe reason.")
+  assert.equal(text, "### 2. [C] Revise to [B]\n\nThe reason.")
   assert.throws(() =>
     vet.parse({
       headDrift: "",
@@ -245,7 +245,7 @@ test("vet and rebuttal use the runner's finding identities and panel", () => {
     panel,
     rebut.parse({ answers: { 2: { obx: entry } } }),
   )
-  assert.equal(reply.text, "2. [C] [obx] Agree\n\nThe change holds.")
+  assert.equal(reply.text, "### 2. [C] [obx] Agree\n\nThe change holds.")
   assert.throws(() =>
     rebut.parse({ answers: { 2: { obx: entry, abx: entry } } }),
   )
