@@ -163,7 +163,7 @@ async function seedTryFixture(t: TestContext) {
     "export function createRepos() { return { created: 1 } }\n",
   )
 
-  await git(repoRoot, ["init", "--quiet"])
+  await fixtureRepository(repoRoot)
   await git(repoRoot, ["add", "--all"])
   await git(repoRoot, [
     "commit",

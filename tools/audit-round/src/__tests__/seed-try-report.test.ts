@@ -23,6 +23,7 @@ import {
   sumTierCounts,
 } from "../seed-try-report.js"
 import { pinned } from "./configured-runner.js"
+import { fixtureRepository } from "./git-fixture.js"
 import { testContext } from "./helpers.js"
 
 const sha1 = "1".repeat(40)
@@ -78,7 +79,7 @@ test("parseNumstatZ and countDiffLines split added source and test lines under r
     await mkdtemp(join(tmpdir(), "audit-round-diff-lines-")),
   )
   t.after(() => rm(root, { recursive: true, force: true }))
-  await git(root, ["init", "--quiet"])
+  await fixtureRepository(root)
   await mkdir(join(root, "packages/app/src/__tests__"), { recursive: true })
   await writeFile(
     join(root, "packages/app/src/handler.ts"),

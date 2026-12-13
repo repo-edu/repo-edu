@@ -27,6 +27,7 @@ import {
   seedTryRecordSchema,
   writeSeedTryRecord,
 } from "../seed-try-records.js"
+import { fixtureRepository } from "./git-fixture.js"
 
 const fileA = "packages/application/src/a.ts"
 const fileB = "packages/application/src/b.ts"
@@ -68,7 +69,7 @@ async function keepFixture(t: TestContext) {
   await writeFile(join(repoEduRoot, fileB), "export const b = 0\n")
   await writeFile(join(repoEduRoot, fileUnrelated), "export const u = 0\n")
 
-  await git(repoEduRoot, ["init", "--quiet"])
+  await fixtureRepository(repoEduRoot)
   await git(repoEduRoot, ["add", "--all"])
   await git(repoEduRoot, [
     "commit",

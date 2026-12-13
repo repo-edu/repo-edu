@@ -76,7 +76,7 @@ async function chainFixture(t: TestContext) {
     "export function createRepos() { return { created: 1 } }\n",
   )
 
-  await git(repoRoot, ["init", "--quiet"])
+  await fixtureRepository(repoRoot)
   await git(repoRoot, ["add", "--all"])
   await git(repoRoot, [
     "commit",
@@ -86,7 +86,7 @@ async function chainFixture(t: TestContext) {
   ])
   const startCommit = await git(repoRoot, ["rev-parse", "HEAD"])
 
-  await git(planRoot, ["init", "--quiet"])
+  await fixtureRepository(planRoot)
   await git(planRoot, ["add", "--all"])
   await git(planRoot, ["commit", "-q", "-m", "gbx docs(plan): init"])
 
