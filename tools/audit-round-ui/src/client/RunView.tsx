@@ -161,8 +161,9 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     !hasConverging && lanes.length === 1 && lanes[0].kind === "default"
       ? lanes[0]
       : null
+  const targetChipText = singleDefaultLane?.label ?? state.target
   const showTargetChip =
-    state.target.length > 0 && !state.title.includes(state.target)
+    targetChipText.length > 0 && !state.title.includes(targetChipText)
   const singleLaneHasWaitingRuling =
     singleDefaultLane !== null &&
     isRulingPausedForLane(state, singleDefaultLane.laneId)
@@ -329,36 +330,46 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
       {/* Compact run metadata bar */}
       <div
         className={cn(
-          "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs",
+          "flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs",
           singleLaneHasWaitingRuling ? "bg-warning-muted/40" : "bg-muted/30",
         )}
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <h1
             title={state.command.length > 0 ? state.command : undefined}
-            className="truncate font-semibold text-foreground"
+            className="min-w-0 truncate font-semibold text-foreground"
           >
             {state.title}
           </h1>
-          <StatusBadge status={runBarStatus} compact />
+          <StatusBadge
+            status={runBarStatus}
+            compact
+            className="whitespace-nowrap"
+          />
           {showTargetChip && (
-            <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-              {state.target}
+            <span
+              title={targetChipText}
+              className="min-w-0 truncate rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
+            >
+              {targetChipText}
             </span>
           )}
           {singleLaneModelMeta.length > 0 && (
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span
+              title={singleLaneModelMeta}
+              className="min-w-0 truncate font-mono text-[11px] text-muted-foreground"
+            >
               {singleLaneModelMeta}
             </span>
           )}
           {!state.replayed && state.streamError === null && (
-            <span className="text-[11px] text-muted-foreground">
+            <span className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground">
               Replaying log…
             </span>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-3 text-[11px] text-muted-foreground">
+        <div className="flex shrink-0 items-center gap-3 whitespace-nowrap text-[11px] text-muted-foreground">
           {singleDefaultLane !== null && singleLaneClockMs !== null && (
             <span
               data-lane-clock={singleDefaultLane.laneId}

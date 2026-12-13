@@ -272,11 +272,11 @@ export function LaneColumn({
           aria-label={`Round and phase history for ${headerTitle}`}
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-2.5 py-1"
         >
-          <div className="flex min-w-0 flex-wrap items-center gap-1">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
             {hasRoundStrip && (
               <div
                 className={cn(
-                  "flex items-center gap-1",
+                  "flex min-w-0 max-w-full items-center gap-1 overflow-x-auto",
                   !selectedFolded && "mr-1 border-r border-border pr-2",
                 )}
               >

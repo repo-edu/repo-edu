@@ -79,8 +79,8 @@ class MockEventSource {
   }
 }
 
-function clock(slotMs: number, spanLabel = "round"): SlotClock {
-  return { slotMs, spanLabel, spanMs: slotMs, runMs: slotMs }
+function clock(slotMs: number, spanLabel = "round", runMs = slotMs): SlotClock {
+  return { slotMs, spanLabel, spanMs: slotMs, runMs }
 }
 
 async function mountViewer(
@@ -288,7 +288,16 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
       openingNote: null,
       logPath: "/tmp/build-1.log",
       markdownPath: "/tmp/build-1.md",
-      phases: [],
+      phases: [
+        {
+          slotKey: "implement 1",
+          phase: "implement",
+          assistant: "claude",
+          model: "claude-opus-4-6",
+          effort: "high",
+          source: "audit-round seed-try coders",
+        },
+      ],
     },
     {
       runId: "seed-1",
@@ -420,7 +429,16 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
       openingNote: null,
       logPath: "/tmp/build-2.log",
       markdownPath: "/tmp/build-2.md",
-      phases: [],
+      phases: [
+        {
+          slotKey: "implement 2",
+          phase: "implement",
+          assistant: "codex",
+          model: "gpt-5.4",
+          effort: "high",
+          source: "audit-round seed-try coders",
+        },
+      ],
     },
     {
       runId: "seed-1",
@@ -506,24 +524,28 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   const lane1RoundButtons = [...lane1.querySelectorAll("nav button")].map(
     (btn) => btn.textContent?.trim(),
   )
-  assert.ok(lane1RoundButtons.includes("build 1"))
+  assert.ok(lane1RoundButtons.includes("build 1 (abh)"))
   assert.ok(lane1RoundButtons.includes("R1"))
   assert.ok(!lane1RoundButtons.includes("R2"))
-  const build1Button = [...lane1.querySelectorAll("button")].find(
-    (btn) => btn.textContent?.trim() === "build 1",
+  const build1Button = lane1.querySelector(
+    'button[data-phase-pill="build-1-1::implement 1"]',
   )
-  assert.ok(build1Button, "expected build 1 button in lane 1 history strip")
+  assert.ok(
+    build1Button,
+    "expected folded build 1 button in lane 1 history strip",
+  )
+  assert.equal(build1Button.textContent?.trim(), "build 1 (abh)")
   await React.act(async () => {
     build1Button.dispatchEvent(
       new window.MouseEvent("click", { bubbles: true }),
     )
   })
   assert.match(lane1.textContent ?? "", /Earlier build prose on coder 1\./)
+  assert.equal(lane1.querySelector("nav div.border-r"), null)
   assert.equal(
-    lane1
-      .querySelector('button[data-phase-pill="build-1-1::implement 1"]')
-      ?.textContent?.trim(),
-    "implement 1 (abh)",
+    lane1.querySelectorAll('button[data-phase-pill="build-1-1::implement 1"]')
+      .length,
+    1,
   )
   const followLatestBtn = [...lane1.querySelectorAll("button")].find(
     (btn) => btn.textContent?.trim() === "Follow latest",
@@ -1905,7 +1927,16 @@ test("labels round history pills from runner labels across build+chain, continue
       openingNote: null,
       logPath: "/tmp/b1.log",
       markdownPath: "/tmp/b1.md",
-      phases: [],
+      phases: [
+        {
+          slotKey: "implement 1",
+          phase: "implement",
+          assistant: "claude",
+          model: "claude-opus-4-6",
+          effort: "high",
+          source: "audit-round seed-try coders",
+        },
+      ],
     },
     {
       runId: "round-labels",
@@ -2144,8 +2175,8 @@ test("labels round history pills from runner labels across build+chain, continue
     )
   }
 
-  // Lane 1 shows build 1 and R1, omitting the empty round 2.
-  assert.deepEqual(roundStripLabels("chain-1"), ["build 1", "R1"])
+  // Lane 1 shows folded build 1 and R1, omitting the empty round 2.
+  assert.deepEqual(roundStripLabels("chain-1"), ["build 1 (abh)", "R1"])
 
   // Lane 2 shows R2 as its first visible round followed by R3, and switching to R2 displays round 2's fix prose.
   assert.deepEqual(roundStripLabels("chain-2"), ["R2", "R3"])
@@ -2234,7 +2265,14 @@ test("keeps manual phase selection across round switches, falls back when absent
       openingNote: null,
       logPath: `/tmp/${roundId}.log`,
       markdownPath: `/tmp/${roundId}.md`,
-      phases: [],
+      phases: slots.map((slot) => ({
+        slotKey: slot.slotKey,
+        phase: slot.phase,
+        assistant: "gemini" as const,
+        model: "gemini-4-neon",
+        effort: "xhigh",
+        source: "settings",
+      })),
     })
     for (const [idx, slot] of slots.entries()) {
       const slotStart = offset + 20 + idx * 40
@@ -2319,9 +2357,9 @@ test("keeps manual phase selection across round switches, falls back when absent
   })
 
   const clickRound = async (label: string) => {
-    const button = [
-      ...container.querySelectorAll("nav div.border-r button"),
-    ].find((btn) => btn.textContent?.trim() === label)
+    const button = [...container.querySelectorAll("nav button")].find(
+      (btn) => btn.textContent?.trim() === label,
+    )
     assert.ok(button, `expected round pill ${label}`)
     await React.act(async () => {
       button.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
@@ -2356,8 +2394,9 @@ test("keeps manual phase selection across round switches, falls back when absent
   assert.match(container.textContent ?? "", /R3 rebut prose\./)
   await clickRound("R2")
   assert.match(container.textContent ?? "", /R2 fix prose\./)
-  await clickRound("build 1")
+  await clickRound("build 1 (gbx)")
   assert.match(container.textContent ?? "", /Build 1 implement prose\./)
+  assert.equal(container.querySelector("nav div.border-r"), null)
   await clickRound("R1")
   assert.match(container.textContent ?? "", /R1 rebut prose\./)
 
@@ -3069,13 +3108,12 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
     endedAt: t0 + 12_000,
     waitingRulings: [],
   }
-  const distinctTargetRun: ViewerRunEntry = {
+  const runNextFileRun: ViewerRunEntry = {
     runId: "single-2",
-    command:
-      "pnpm audit-round file-audit run tools/audit-round-ui/src/viewer.ts",
+    command: "pnpm audit-round file-audit run next",
     commandKind: "file-audit-run",
-    target: "tools/audit-round-ui/src/viewer.ts",
-    title: "File audit of viewer.ts",
+    target: "next",
+    title: "File audit (next)",
     status: "finished",
     startedAt: t0 - 30_000,
     endedAt: t0 - 20_000,
@@ -3120,7 +3158,7 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
       selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
       mode: "fresh",
       reportPath: null,
-      clock: clock(0),
+      clock: clock(0, "round", 2_945_675),
     },
     {
       runId: "single-1",
@@ -3133,7 +3171,7 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
       reason: null,
       outcome: null,
       tokens: [],
-      clock: clock(4_000),
+      clock: clock(4_000, "round", 2_949_675),
     },
     {
       runId: "single-1",
@@ -3147,11 +3185,11 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
       selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
       mode: "fresh",
       reportPath: null,
-      clock: clock(0),
+      clock: clock(0, "round", 2_949_675),
     },
     {
       runId: "single-1",
-      timestamp: t0 + 6_200,
+      timestamp: t0 + 124_434,
       type: "slot-finished",
       laneId: "default",
       roundId: "round-1",
@@ -3160,14 +3198,14 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
       reason: null,
       outcome: null,
       tokens: [],
-      clock: clock(2_000),
+      clock: clock(120_234, "round", 3_069_909),
     },
   ]
 
   await React.act(async () => {
     globalStream.emitOpen()
     globalStream.emitMessage(SSE_EVENT_RUNS, {
-      runs: [singleRun, distinctTargetRun],
+      runs: [singleRun, runNextFileRun],
     })
     for (const [index, event] of events.entries()) {
       runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
@@ -3194,8 +3232,12 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
   )
   assert.match(runBar.textContent ?? "", /claude claude-opus-4-6 high/)
   const assistantClock = runBar.querySelector('[data-lane-clock="default"]')
-  assert.equal(assistantClock?.textContent?.trim(), "ai 00:02")
+  assert.equal(assistantClock?.textContent?.trim(), "ai 51:09")
   assert.equal(assistantClock?.getAttribute("title"), "Assistant time")
+  const slotClock = container.querySelector(
+    'section[data-slot-key="fix"] [data-slot-clock]',
+  )
+  assert.equal(slotClock?.textContent?.trim(), "02:00")
   const wallClock = runBar.querySelector('[title="Wall-clock duration"]')
   assert.equal(wallClock?.textContent?.trim(), "12 s")
   assert.equal(container.querySelector('[data-lane-id="default"] h2'), null)
@@ -3249,7 +3291,7 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
   })
   assert.doesNotMatch(laneHeader.textContent ?? "", /fix \(gbx\)/)
 
-  // Switching to a run whose title does not include its target keeps the target chip visible.
+  // Switching to a single-auditor `file-audit run next` run shows the selected file path once in the unified bar.
   const historyTrigger = container.querySelector(
     'button[data-history-trigger="true"]',
   )
@@ -3263,12 +3305,10 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
       }),
     )
   })
-  const distinctLink = window.document.querySelector(
-    'a[data-run-id="single-2"]',
-  )
-  assert.ok(distinctLink)
+  const runNextLink = window.document.querySelector('a[data-run-id="single-2"]')
+  assert.ok(runNextLink)
   await React.act(async () => {
-    distinctLink.dispatchEvent(
+    runNextLink.dispatchEvent(
       new window.MouseEvent("click", { bubbles: true, cancelable: true }),
     )
   })
@@ -3280,10 +3320,10 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
         runId: "single-2",
         timestamp: t0 - 30_000,
         type: "run-started",
-        command: distinctTargetRun.command,
-        commandKind: distinctTargetRun.commandKind,
-        target: distinctTargetRun.target,
-        title: distinctTargetRun.title,
+        command: runNextFileRun.command,
+        commandKind: runNextFileRun.commandKind,
+        target: runNextFileRun.target,
+        title: runNextFileRun.title,
       } satisfies ViewerEvent,
       "0",
     )
@@ -3296,29 +3336,33 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
         laneId: "default",
         kind: "default",
         index: 1,
-        label: "viewer.ts",
-        assistant: null,
-        model: null,
-        effort: null,
+        label: "tools/audit-round-ui/src/client/RunView.tsx",
+        assistant: "claude",
+        model: "claude-opus-4-6",
+        effort: "high",
         worktreePath: null,
         status: "finished",
       } satisfies ViewerEvent,
       "1",
     )
     run2Stream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, {
-      run: distinctTargetRun,
+      run: runNextFileRun,
     })
   })
   const run2Bar = container.querySelector("main > div")
   assert.ok(run2Bar)
-  assert.match(
-    run2Bar.textContent ?? "",
-    /tools\/audit-round-ui\/src\/viewer\.ts/,
-  )
+  assert.equal(run2Bar.querySelector("h1")?.textContent, "File audit (next)")
   assert.equal(
     run2Bar.querySelector("h1")?.getAttribute("title"),
-    distinctTargetRun.command,
+    runNextFileRun.command,
   )
+  assert.equal(
+    (run2Bar.textContent ?? "").match(
+      /tools\/audit-round-ui\/src\/client\/RunView\.tsx/g,
+    )?.length,
+    1,
+  )
+  assert.equal(container.querySelector('[data-lane-id="default"] h2'), null)
 })
 
 test("folds single-phase rounds onto round buttons in multi-round strips while keeping multi-phase, parallel and single-round strips unfolded", async (t) => {
@@ -4175,7 +4219,7 @@ test("omits slotKey on single unmaximised panes, keeps it on parallel and maximi
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run })
   })
 
-  // No in · cached · out token summary appears anywhere in the viewer, while ctx and compaction remain and lane 1 header has only one metadata row.
+  // No in · cached · out token summary appears anywhere in the viewer, while ctx, compaction and the lane clock remain.
   assert.doesNotMatch(container.textContent ?? "", /cached /)
   assert.doesNotMatch(container.textContent ?? "", /40385\.6k/)
 
@@ -4183,7 +4227,6 @@ test("omits slotKey on single unmaximised panes, keeps it on parallel and maximi
     '[data-lane-id="auditor-1"] > div',
   )
   assert.ok(lane1Header)
-  assert.equal(lane1Header.children.length, 1)
   assert.match(lane1Header.textContent ?? "", /ctx 42k \(21%\)/)
   assert.equal(
     lane1Header

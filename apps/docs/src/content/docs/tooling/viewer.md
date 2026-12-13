@@ -53,11 +53,11 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    `/runs/<runId>`, so clicking switches inside one tab and opening in a new window lets you watch
    two runs side by side.
 2. **Run bar and level-1 lane columns.** The run bar shows the run title (with the full CLI command
-   in a hover tooltip), status badge, target chip when the title does not already include the
-   target, wall-clock duration and **Run log** when routine notices exist. Single-lane `default`
-   commands without a converging section collapse the run bar and lane header into one unified bar
-   that also displays the lane assistant clock (paused while waiting for a ruling) and any model
-   metadata. Parallel level-1 branches (each seed-try coder's worktree and chain, or each
+   in a hover tooltip), status badge, target or single-lane label chip when the title does not
+   already include it, wall-clock duration and **Run log** when routine notices exist. Single-lane
+   `default` commands without a converging section collapse the run bar and lane header into one
+   unified bar that also displays the lane assistant clock (paused while waiting for a ruling) and
+   any model metadata. Parallel level-1 branches (each seed-try coder's worktree and chain, or each
    multi-auditor file-audit reader), single-coder seed tries and runs with a converging section
    render dedicated sticky lane headers showing the lane label, assistant, model, effort, worktree
    path (when present), lane assistant clock, context (`ctx`) reading and the active phase badge
