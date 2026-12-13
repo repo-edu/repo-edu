@@ -370,7 +370,7 @@ function roundNumbers(
 export async function roundIdentity(
   setup: NamingTarget,
   kept?: number,
-): Promise<{ nameStart: string; title: string }> {
+): Promise<{ nameStart: string; title: string; phaseRound: number }> {
   const target = await targetDescription(setup)
   const folder = targetRoundFolder(setup)
   const { round, marker } =
@@ -387,6 +387,7 @@ export async function roundIdentity(
   return {
     nameStart: `${target.label}-${String(round).padStart(2, "0")}`,
     title: `${target.title} (${roundNumbers(setup, round, marker)})`,
+    phaseRound: round - marker,
   }
 }
 

@@ -295,10 +295,12 @@ levels:
    file round or `"default"` on single-lane commands. Converging full-width phases (`merge`, a
    multi-auditor round's `fix` and `try-report`) emit with `laneId: null`.
 3. `round`: one opened `RoundOutput` (`round-started`) carrying its title, short strip `label`
-   (`R<n>` for planning, commit-series and single-file audit rounds, `<scope> R<n>` for scoped
-   implementation audits, `file <k> R<n>` for `file-audit run next`, `file <k>` for selector-driven
-   splits, `step <n>` for implementation steps, `close` for closes or the run's `span` label),
-   target, span label, log/transcript paths and planned phase selections.
+   (`widen R<n>` or `detail R<n>` counting from the latest settle or reopen marker for planning
+   rounds, `S<scope> defer` or `defer` for chained deferral planning rounds, `S<n>` for
+   implementation steps, `S<scope> R<n>` for scoped implementation audits, `R<n>` for
+   commit-series and single-file audit rounds, `file <k> R<n>` for `file-audit run next`, `file <k>`
+   for selector-driven splits, `close` for closes or the run's `span` label), target, span label,
+   log/transcript paths and planned phase selections.
 4. `slot`: individual phase invocations and runner steps (`slot-started`, `session`, `model`,
    `context`, `tokens`, `compaction`, `text`, `tool`, `diagnostic`, `slot-finished`).
 

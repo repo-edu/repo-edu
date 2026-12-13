@@ -252,7 +252,7 @@ test("RoundOutput classifies terminal line kinds, streams unheld vet text and un
   const roundStarted = events.find((event) => event.type === "round-started")
   assert.ok(roundStarted && roundStarted.type === "round-started")
   assert.equal(roundStarted.laneId, DEFAULT_LANE_ID)
-  assert.equal(roundStarted.label, "1 R1")
+  assert.equal(roundStarted.label, "S1 R1")
   assert.equal(roundStarted.spanLabel, "round")
   assert.ok(roundStarted.phases.length > 0)
 
@@ -1638,49 +1638,108 @@ test("round-started carries runner-supplied strip labels for planning, scoped im
   }
   const clock = new RunClock(Date.now)
 
-  // 1. Planning rounds keep bare `R<n>`, while scoped implementation rounds prefix their scope so ranges in one lane stay distinct.
-  const planRound1 = await roundRun(
-    { ...testSetup(f.root, "planning"), plan: "example.md" },
-    Date.now(),
-    releases,
-  )
-  new RoundOutput(planRound1, {
-    clock,
-    viewer: emitter,
-    terminal: silentTerminal,
-  }).close()
-  const scope1Round1 = await roundRun(
-    { ...testSetup(f.root), plan: "example.md", scope: "1-2" },
-    Date.now(),
-    releases,
-  )
-  new RoundOutput(scope1Round1, {
-    clock,
-    viewer: emitter,
-    terminal: silentTerminal,
-  }).close()
-  const scope1Round2 = await roundRun(
-    { ...testSetup(f.root), plan: "example.md", scope: "1-2" },
-    Date.now(),
-    releases,
-  )
-  new RoundOutput(scope1Round2, {
-    clock,
-    viewer: emitter,
-    terminal: silentTerminal,
-  }).close()
-  const scope2Round1 = await roundRun(
-    { ...testSetup(f.root), plan: "example.md", scope: "3-4" },
-    Date.now(),
-    releases,
-  )
-  new RoundOutput(scope2Round1, {
-    clock,
-    viewer: emitter,
-    terminal: silentTerminal,
-  }).close()
+  // 1. Planning rounds count from the latest marker with phase prefixes, chained deferral rounds use defer labels and scoped implementation rounds prefix their scope with S.
+  const planning = testSetup(f.root, "planning")
+  const deferral = {
+    deferringRepository: "repo-edu" as const,
+    sha: "d".repeat(40),
+    position: 1,
+    tier: "b" as const,
+    destination: "plan",
+    title: "Fixture deferral",
+  }
+  const emitRound = (run: ConstructorParameters<typeof RoundOutput>[0]) =>
+    new RoundOutput(run, {
+      clock,
+      viewer: emitter,
+      terminal: silentTerminal,
+    }).close()
 
-  // 2. Implementation step carries `step <n>`.
+  emitRound(
+    await roundRun(
+      { ...planning, plan: "example-widen.md" },
+      Date.now(),
+      releases,
+    ),
+  )
+  emitRound(
+    await roundRun(
+      { ...planning, plan: "example-widen.md" },
+      Date.now(),
+      releases,
+    ),
+  )
+  await writeFile(
+    join(planning.roundRoot, "example-plan-audit-03-0-settle.md"),
+    "",
+  )
+  emitRound(
+    await roundRun({ ...planning, plan: "example.md" }, Date.now(), releases),
+  )
+  emitRound(
+    await roundRun({ ...planning, plan: "example.md" }, Date.now(), releases),
+  )
+  emitRound(
+    await roundRun(
+      {
+        ...planning,
+        plan: "example.md",
+        deferrals: [deferral],
+        implementationSeriesScope: "2-4",
+      },
+      Date.now(),
+      releases,
+    ),
+  )
+  emitRound(
+    await roundRun(
+      { ...planning, plan: "example.md", deferrals: [deferral] },
+      Date.now(),
+      releases,
+    ),
+  )
+  await writeFile(
+    join(planning.roundRoot, "example-plan-audit-08-0-reopen.md"),
+    "",
+  )
+  emitRound(
+    await roundRun(
+      { ...planning, plan: "example-widen.md" },
+      Date.now(),
+      releases,
+    ),
+  )
+
+  emitRound(
+    await roundRun(
+      { ...testSetup(f.root), plan: "example.md", scope: "1" },
+      Date.now(),
+      releases,
+    ),
+  )
+  emitRound(
+    await roundRun(
+      { ...testSetup(f.root), plan: "example.md", scope: "1-2" },
+      Date.now(),
+      releases,
+    ),
+  )
+  emitRound(
+    await roundRun(
+      { ...testSetup(f.root), plan: "example.md", scope: "1-2" },
+      Date.now(),
+      releases,
+    ),
+  )
+  emitRound(
+    await roundRun(
+      { ...testSetup(f.root), plan: "example.md", scope: "3-4" },
+      Date.now(),
+      releases,
+    ),
+  )
+
+  // 2. Implementation step carries `S<n>`.
   const identity = implementationIdentity(
     testFixer.fixer,
     releases,
@@ -1696,11 +1755,7 @@ test("round-started carries runner-supplied strip labels for planning, scoped im
     identity,
     null,
   )
-  new RoundOutput(stepRun, {
-    clock,
-    viewer: emitter,
-    terminal: silentTerminal,
-  }).close()
+  emitRound(stepRun)
 
   // 3. Close run carries `close`.
   const close = await closeRun(
@@ -1709,41 +1764,38 @@ test("round-started carries runner-supplied strip labels for planning, scoped im
     Date.now(),
     releases,
   )
-  new RoundOutput(close, {
-    clock,
-    viewer: emitter,
-    terminal: silentTerminal,
-  }).close()
+  emitRound(close)
 
   // 4. A run without explicit label falls back to `span`, or `"round"` when neither is set.
-  new RoundOutput(
-    {
-      ...close,
-      label: undefined,
-      span: "build 1",
-      paths: { ...close.paths, log: join(f.root, "build-1.log") },
-    },
-    { clock, viewer: emitter, terminal: silentTerminal },
-  ).close()
-  new RoundOutput(
-    {
-      ...close,
-      label: undefined,
-      span: undefined,
-      paths: { ...close.paths, log: join(f.root, "fallback.log") },
-    },
-    { clock, viewer: emitter, terminal: silentTerminal },
-  ).close()
+  emitRound({
+    ...close,
+    label: undefined,
+    span: "build 1",
+    paths: { ...close.paths, log: join(f.root, "build-1.log") },
+  })
+  emitRound({
+    ...close,
+    label: undefined,
+    span: undefined,
+    paths: { ...close.paths, log: join(f.root, "fallback.log") },
+  })
 
   const labels = events
     .filter((event) => event.type === "round-started")
     .map((event) => event.label)
   assert.deepEqual(labels, [
-    "R1",
-    "1-2 R1",
-    "1-2 R2",
-    "3-4 R1",
-    "step 2",
+    "widen R1",
+    "widen R2",
+    "detail R1",
+    "detail R2",
+    "S2-4 defer",
+    "defer",
+    "widen R1",
+    "S1 R1",
+    "S1-2 R1",
+    "S1-2 R2",
+    "S3-4 R1",
+    "S2",
     "close",
     "build 1",
     "round",

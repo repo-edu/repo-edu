@@ -169,6 +169,26 @@ async function continuedRound(
   return { stored, setup }
 }
 
+/** Short label for the viewer's round strip. */
+function roundStripLabel(
+  setup: RoundSetup,
+  round: number,
+  phaseRound: number,
+  implementationSeriesScope: string | undefined,
+): string {
+  if ("scope" in setup) return `S${setup.scope} R${round}`
+  if ("plan" in setup) {
+    if (chainedCall(setup)) {
+      return implementationSeriesScope === undefined
+        ? "defer"
+        : `S${implementationSeriesScope} defer`
+    }
+    const phase = planPhase(setup.plan) === "widening" ? "widen" : "detail"
+    return `${phase} R${phaseRound}`
+  }
+  return `R${round}`
+}
+
 /**
  * Describe the round a call opens. A continued round keeps its number, files
  * and the selections fixed by the stored entry. Each other phase takes the
@@ -231,7 +251,10 @@ export async function roundRun(
       settled?.reports?.vets[index] ?? fileTag(vet, releases, settings)
     return { ...vet, tag }
   })
-  const { nameStart, title } = await roundIdentity(setup, stored?.round)
+  const { nameStart, title, phaseRound } = await roundIdentity(
+    setup,
+    stored?.round,
+  )
   const identity = roundDataIdentity(nameStart)
   const previousModels = await readPreviousRoundModels(setup)
   const named = (kind: FileKind, tag: string) =>
@@ -327,10 +350,12 @@ export async function roundRun(
       ruling: `${path("ruling", "fix")}.md`,
     },
     name: "Audit round",
-    label:
-      "scope" in setup
-        ? `${setup.scope} R${identity.round}`
-        : `R${identity.round}`,
+    label: roundStripLabel(
+      setup,
+      identity.round,
+      phaseRound,
+      call.implementationSeriesScope,
+    ),
     target: "plan" in setup ? planStem(setup.plan) : targetLabel(setup),
     ...("plan" in setup ? {} : { series: targetLabel(setup) }),
     title: stored === undefined ? title : `${title}, continued`,
