@@ -143,10 +143,17 @@ async function continuedRound(
   const label = targetLabel(call)
   const round = await newestRound(call, label)
   if (round === null) return null
-  const stored = await readStoredRound(data, label, round)
+  const grouped = await readStoredRound(data, label, round)
   if (
-    stored === null ||
-    !stoppedEarly(stored) ||
+    grouped === null ||
+    grouped.lanes.length !== 1 ||
+    grouped.merge.kind !== "none" ||
+    grouped.lanes[0].auditorIndex !== undefined
+  )
+    return null
+  const stored = grouped.lanes[0]
+  if (
+    !stoppedEarly(grouped) ||
     stored.reports?.audit !== true ||
     ("phase" in stored &&
       (!("plan" in call) || stored.phase !== planPhase(call.plan))) ||

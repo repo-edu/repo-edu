@@ -6,16 +6,17 @@ import type { LogCommit } from "./episode-log.js"
 import { errorMessage } from "./feedback.js"
 import { readImplementationLogs } from "./implementation-progress.js"
 import {
+  type CoderRoundRecord,
   type ModelFilter,
   type ModelIdentity,
   modelIncluded,
   modelKey,
   modelRoundComplete,
-  type RoundRecord,
 } from "./model-evidence-records.js"
 import type { DisprovedEvidence } from "./model-evidence-rulings.js"
 import { type PlanStep, readPlanSteps } from "./plan-steps.js"
-import type { RoundData } from "./round-data.js"
+import type { RoundPhaseEntry } from "./round-data.js"
+import type { StoredImplementationRound } from "./round-data-files.js"
 import { type TierRange, tierWithin } from "./round-data-findings.js"
 import { type Assistant, assistantForLetter } from "./selection.js"
 import { type Coder, parseCoderRecord } from "./settings.js"
@@ -60,7 +61,7 @@ type PlanEvidence = {
   closed: boolean
   listedSteps: readonly PlanStep[] | StepListGap
   readonly stepShares: Map<string, StepShare>
-  readonly rounds: RoundRecord[]
+  readonly rounds: CoderRoundRecord[]
 }
 
 function historyCommits(
@@ -118,12 +119,24 @@ function planEvidence(
   return created
 }
 
-function fixIdentity(phase: RoundData["phases"][number]): ModelIdentity {
+function fixIdentity(phase: RoundPhaseEntry): ModelIdentity {
   return {
     assistant: phase.assistant,
     model: phase.model,
     effort: phase.effort,
   }
+}
+
+/** A grouped implementation round supplies coder evidence only with settled effective findings. */
+function coderRoundComplete(round: StoredImplementationRound): boolean {
+  return (
+    round.effectiveFindings !== null &&
+    modelRoundComplete({
+      status: round.status,
+      commits: round.landedCommits,
+      findings: round.effectiveFindings,
+    })
+  )
 }
 
 function historyKey(repository: HistoryCommit["repository"], sha: string) {
@@ -215,11 +228,10 @@ function hasWholePlanAudit(
       ? audit.order < step.commit.order
       : Date.parse(audit.committedAt) > Date.parse(step.commit.committedAt)
   return plan.rounds.some(
-    (round) =>
-      modelRoundComplete(round.data) &&
-      "scope" in round.data &&
-      round.data.scope === scope &&
-      round.data.commits.some((commit) => {
+    ({ round }) =>
+      coderRoundComplete(round) &&
+      round.lanes[0].scope === scope &&
+      round.landedCommits.some((commit) => {
         const record = history.get(historyKey(commit.repository, commit.sha))
         const form = record === undefined ? null : planForm(record.subject)
         return (
@@ -315,7 +327,7 @@ function planAdmission(
 
 export async function coderRows(
   context: ExecutionContext,
-  records: readonly RoundRecord[],
+  records: readonly CoderRoundRecord[],
   rulings: readonly DisprovedEvidence[],
   from: Date | undefined,
   filter: ModelFilter,
@@ -331,8 +343,7 @@ export async function coderRows(
   )
   const plans = new Map<string, PlanEvidence>()
   for (const record of records)
-    if (record.workClass === "implementation")
-      planEvidence(record.stem, plans).rounds.push(record)
+    planEvidence(record.stem, plans).rounds.push(record)
   for (const commit of [...repoEduHistory, ...planHistory]) {
     const form = planForm(commit.subject)
     if (form === null) continue
@@ -364,7 +375,7 @@ export async function coderRows(
       (plan.readyCommit !== null &&
         Date.parse(plan.readyCommit.committedAt) >= from.getTime() &&
         plan.rounds.every(
-          (round) => Date.parse(round.data.started) >= from.getTime(),
+          ({ round }) => Date.parse(round.started) >= from.getTime(),
         )),
   )
   await Promise.all(
@@ -395,8 +406,8 @@ export async function coderRows(
     for (const [key, share] of plan.stepShares)
       if (expectedShares.has(key) && share.record !== null)
         actual.set(modelKey(share.record.identity), share.record.identity)
-    for (const round of plan.rounds)
-      for (const phase of round.data.phases.filter(
+    for (const { round } of plan.rounds)
+      for (const phase of round.allPhases.filter(
         (candidate) => candidate.phase === "fix",
       )) {
         const identity = fixIdentity(phase)
@@ -416,11 +427,14 @@ export async function coderRows(
         row.excluded.set(plan.stem, admission)
         continue
       }
-      const complete = plan.rounds.filter((round) =>
-        modelRoundComplete(round.data),
+      const complete = plan.rounds.filter(({ round }) =>
+        coderRoundComplete(round),
       )
       const kept = (range: TierRange) =>
-        complete.reduce((total, round) => total + round.counts[range].kept, 0) +
+        complete.reduce(
+          (total, record) => total + record.counts[range].kept,
+          0,
+        ) +
         rulings.filter(
           (entry) =>
             entry.kind === "implementation" &&
@@ -430,7 +444,7 @@ export async function coderRows(
             tierWithin(entry.tier, range),
         ).length
       const fixMinutes = plan.rounds
-        .flatMap((round) => round.data.phases)
+        .flatMap(({ round }) => round.allPhases)
         .filter((phase) => phase.phase === "fix")
         .reduce((total, phase) => total + phase.milliseconds / 60000, 0)
       row.samples.push({

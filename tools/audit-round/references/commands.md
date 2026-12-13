@@ -667,11 +667,15 @@ file. A commit series lives in the round folder or its own folder under `commits
 count once. Loose recovered files directly in `commits/` and seed-try chains under
 `file-audits/tries/` stay out. Replay starts no assistant and writes nothing.
 
-- It applies the automatic-series decision function of `judge.ts` to each stored answer.
-  `replay.ts` reads each answer stored without an auditor list as the assistant-keyed rules that
-  produced it.
-- It prints the computed answer, the stored answer, the next round's findings and whether the row
-  is in the fixed corpus.
+- It applies the automatic-series decision function of `judge.ts` to each grouped round holding a
+  stored series answer (`round.answer`), keeping every sibling lane in `historicalEvidence` and
+  computing the decision time from `round.answer.entry`'s phases before `judge` so parallel lanes do
+  not push the answer time past subsequent markers. `replay.ts` reads each answer stored without an
+  auditor list as the assistant-keyed rules that produced it.
+- It prints the computed answer, the stored answer, the next round's findings (counting
+  `next.effectiveFindings` so merged faults count once, or printing `unmerged` when
+  `effectiveFindings` is `null` such as after a failed merge) and whether the row is in the fixed
+  corpus.
 - Its ordinary totals cover every stored answer and count commit series as their own phase.
 - Its fixed Baseline totals use plan entries started before
   `2026-11-08T18:53:13Z`, with the historical auditor list fixed by the deterministic-judge plan.
@@ -682,17 +686,26 @@ count once. Loose recovered files directly in `commits/` and seed-try chains und
 data. It writes through the shared atomic writer, starts no assistant and reads no settings.
 
 - `disprove <stem> <target> <round> <finding> <reason>` finds the exact stored target and round
-  number in the plan's planning or implementation round data. Older target names still identify
-  their rounds. The command records the date and the user's full reason on the named finding.
-  A rerun replaces that entry. Without an option the ruling says the finding was wrong.
+  number in the plan's planning or implementation round data through `readStoredRound` and
+  `resolveStoredRoundFinding`. Older target names still identify their rounds. On a round with a
+  finished merge, `<finding>` names the merged finding number (matching the fix's commit record
+  bullets and the `models` ruling tables), and without `--revision` or `--vetters` the ruling
+  applies to every joined finding in that merged group. Rounds whose merge failed are refused
+  because no settled merged numbering exists. The command records the date and the user's full
+  reason on the named finding. A rerun replaces that entry. Without an option the ruling says the
+  finding was wrong.
 - Adding `--vet` records that the finding stood as written, even if every vetter accepted it.
 - Adding `--revision <tag>` credits the named vetter's revision. The command checks that the
-  vetter revised this finding.
+  vetter revised this finding (or at least one joined finding on a merged round). On a merged round,
+  the ruling applies only to joined findings holding that vetter's revision and joined findings
+  without one keep their stored result.
 - Adding `--vetters <tags>` credits the named vetters' verdicts, with the meaning of a round
   winner that lists those tags. Commas or spaces separate the tags. The command checks that each
-  vetter gave a verdict on this finding. The ruling names who was right, so the finding keeps the
-  outcome and final tier its round recorded. Two verdicts can both be right, for example when two
-  doctrine texts give different grades, and no other form can say so.
+  vetter gave a verdict on this finding (or at least one joined finding on a merged round). On a
+  merged round, the ruling applies only to joined findings holding a verdict from a named vetter and
+  joined findings without one keep their stored result. The ruling names who was right, so the
+  finding keeps the outcome and final tier its round recorded. Two verdicts can both be right, for
+  example when two doctrine texts give different grades, and no other form can say so.
 - Only one of `--vetters`, `--revision`, `--vet` and `--by` may be used.
 - `disprove <stem> <target> --by "<model> <effort>" <reason>` records a finding that retained
   round data does not hold, under the manually named auditor. It creates the round-kind file when

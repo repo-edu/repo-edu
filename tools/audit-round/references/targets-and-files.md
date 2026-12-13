@@ -316,10 +316,15 @@ A round's title opens with its kind and scope, such as `Plan audit of <plan>`,
 `round-data.ts` and `round-data-files.ts` own `<stem>-plan-rounds.json`, `<stem>-impl-rounds.json`,
 `<commit-label>-rounds.json` and `<file-label>-rounds.json`. They own the checked JSON schemas, the
 atomic single-entry (`writeRoundData`) and multi-entry (`writeRoundEntries`) writers, the writer for
-later rulings, the grouped-round boundary (`groupRoundEntries`), the read of one plan's existing
-round-kind files from one selected active or archive folder, the commit-series readers and the
-per-source grouped file-audit reader (`readFileAuditRoundData`, returning `StoredFileAuditRound[]`).
-These are machine artifacts and are never edited by hand.
+later rulings, the grouped-round boundary (`groupRoundEntries`), the merged-number finding lookup
+for later rulings (`resolveStoredRoundFinding` and `selectLaterRulingTargets`) and every round-data
+reader (`readPlanRoundData`, `readAllPlanRoundData`, `readSeriesRoundData`,
+`readAllCommitRoundData`, `readFileAuditRoundData` and `readStoredRound`). Every read export returns
+grouped `StoredRound` objects rather than raw flat entry lists, with ordered `lanes`, a tagged
+`merge` state (`none`, `failed` when `reports.merge === false` or `finished` when
+`reports.merge === true`) and whole-round derived views (`status`, `effectiveFindings`, `answer`,
+`landedCommits`, `allPhases` and planning `settlingLines`). These are machine artifacts and are
+never edited by hand.
 
 **Files.**
 
@@ -362,6 +367,20 @@ These are machine artifacts and are never edited by hand.
   chained;
 - for a plan-scoped implementation round, the deferral list into Repo Edu its audit received, an
   empty one included;
+- On a multi-lane plan, implementation or commit round, every report entry records the round's
+  landed `commits`; when a fix settles a merged list, it copies each merged entry's final `outcome`
+  and `finalTier` onto every joined report finding; and the round's one `judge`, `pool` and fix
+  `settling` line sit once on the fix-owning entry (the finished merge entry or sole lane holding
+  findings), or `judge` and `pool` sit once on the first lane on a clean round while each lane keeps
+  its own audit `settling` line. `groupRoundEntries` refuses rounds with zero report entries, more
+  than one merge entry, missing or duplicate `auditorIndex` across two or more lanes, more than one
+  non-null `judge`, or a finished merge with fewer than two lanes holding findings.
+- `effectiveFindings` returns `merge.entry.findings` for a finished merge, `null` for a failed merge
+  or an unmerged round with findings in two or more lanes, the sole non-empty lane's findings when
+  one lane holds findings and `[]` when every lane is empty. `status` and `started` read from
+  `lanes[0]` because `writeRoundEntries` writes one status and start time across every entry of a
+  round. `landedCommits` deduplicates commits across all entries in first-seen order and `allPhases`
+  flattens phase entries across all lanes and any merge entry.
 - for a file-audit report entry, its Repo Edu-relative `source` path, `judgedRepos`
   (`["repo-edu"]`), the stored seeds handed to its audit and vet (`knownSeeds`, an empty list
   included), an optional 1-based `auditorIndex` on multi-auditor rounds and `judge: null` (a file
@@ -371,10 +390,7 @@ These are machine artifacts and are never edited by hand.
   (`merge` and `fix`), `reports: { merge }`, the numbered `groups`, the settled merged `findings`
   and any landed `commits`, while each report entry retains its own unmerged `findings`, reviews
   and stored contest winners. `writeRoundEntries` publishes all entries of one multi-auditor round
-  atomically. `readFileAuditRoundData` groups entries by `(target, round)` into
-  `StoredFileAuditRound` objects with ordered `lanes`, a tagged `merge` state (`none`, `failed` or
-  `finished`) and whole-round derived views (`status`, `effectiveFindings`, `landedCommits` and
-  `allPhases`).
+  atomically.
 
 **A finding** holds one review per vetter of the panel: the vetter's tag, its verdict, its revised
 tier and the rebuttal's answer to it.
@@ -398,7 +414,10 @@ tier and the rebuttal's answer to it.
   left a choice open. The runner asks for open choices again on a rerun.
 
 **A later ruling** records its date and full reason in the `disproved` list. A detached entry
-names the auditor's model and effort. An attached entry names its target, round and finding.
+names the auditor's model and effort. An attached entry names its target, round and finding: the
+merged finding number when the round holds a finished merge, or the single non-empty lane's finding
+number when no merge ran. Rounds with a failed merge refuse later rulings because they have no
+settled merged numbering.
 An implementation finding names the coder's model and effort and its tier. It belongs only in
 implementation round data and names no retained audit finding.
 
@@ -435,7 +454,9 @@ A round stopped early when its round data entry says `failed`, `interrupted` or 
 The command that opens a round on a target continues the target's newest round when that round
 stopped early, stored an audit result, kept its audit report and is a
 chained round exactly when the call is one. `roundRun` in `output.ts` is the one owner of the rule,
-so `run`, `round`, a scope list and a chained round need no rule of their own.
+so `run`, `round`, a scope list and a chained round need no rule of their own. Standard `roundRun`
+reads through `readStoredRound` and continues single-lane rounds (`lanes.length === 1`,
+`merge.kind === "none"` and no `auditorIndex`).
 
 - A round without a stored audit result opens a new round. This includes rounds stopped in
   their audit and rounds kept before structured results. The current settings and any

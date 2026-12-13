@@ -1,9 +1,8 @@
 import assert from "node:assert/strict"
-import { readFile } from "node:fs/promises"
 import { basename } from "node:path"
 import { test } from "node:test"
 import { roundRun as buildRoundRun } from "../output-runs.js"
-import { parseRoundDataFile } from "../round-data-files.js"
+import { readStoredRound } from "../round-data-files.js"
 import { RunClock } from "../run-clock.js"
 import { settingsSchema } from "../settings.js"
 import {
@@ -192,8 +191,8 @@ test("elapsed readings count assistant work and never the user's own time", asyn
   assert.equal(stamp(), "\n[fix] 02:00  round 03:05  run 03:05")
   assert.ok(run.data)
   assert.equal(
-    parseRoundDataFile(run.data.path, await readFile(run.data.path, "utf8"))
-      .rounds[0]?.phases[0]?.milliseconds,
+    (await readStoredRound(run.data.path, run.data.target, run.data.round))
+      ?.allPhases[0]?.milliseconds,
     180_000,
   )
 })

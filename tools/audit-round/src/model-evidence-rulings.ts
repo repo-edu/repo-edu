@@ -11,6 +11,11 @@ import {
 } from "./model-evidence-records.js"
 import type { DisprovedFinding, RoundData } from "./round-data.js"
 import {
+  resolveStoredRoundFinding,
+  type StoredPlanRound,
+  selectLaterRulingTargets,
+} from "./round-data-files.js"
+import {
   findingRevision,
   highestGrade,
   type RoundFinding,
@@ -308,10 +313,51 @@ function laterRulingParties(
   }
 }
 
+/**
+ * Outcome and final tier applied to a finished merge entry's merged finding so
+ * coder counts read via `effectiveFindings` reflect the later ruling. When
+ * joined findings end with different final tiers, the merged finding takes the
+ * highest tier.
+ */
+function mergedLaterRuling(
+  entry: Extract<DisprovedFinding, { target: string }>,
+  merged: RoundFinding,
+  applied: readonly LaterRuling[],
+): LaterRuling {
+  if ("vetters" in entry)
+    return {
+      outcome: merged.outcome,
+      finalTier: merged.finalTier,
+      proof: applied[0].proof,
+      findingWrong: false,
+    }
+  if ("revision" in entry || entry.side === "vet") {
+    const tiers = applied
+      .map((item) => item.finalTier)
+      .filter((tier): tier is RoundFinding["tier"] => tier !== null)
+    const finalTier = tiers.reduce<RoundFinding["tier"] | null>(
+      (highest, tier) => (highest === null || tier < highest ? tier : highest),
+      null,
+    )
+    return {
+      outcome: "kept",
+      finalTier,
+      proof: applied[0].proof,
+      findingWrong: false,
+    }
+  }
+  return {
+    outcome: merged.outcome === "kept" ? "disproved" : merged.outcome,
+    finalTier: null,
+    proof: applied[0].proof,
+    findingWrong: true,
+  }
+}
+
 export function readLaterRulings(
   files: readonly RoundFileRecord[],
-  dateIncluded: ReadonlySet<RoundData> | undefined,
-  included: ReadonlySet<RoundData> | undefined,
+  dateIncluded: ReadonlySet<StoredPlanRound> | undefined,
+  includedLanes: ReadonlySet<RoundData> | undefined,
   filter: ModelFilter,
 ) {
   const byFinding = new Map<
@@ -320,7 +366,7 @@ export function readLaterRulings(
   >()
   const entries = files
     .flatMap((file) =>
-      file.data.disproved.flatMap<DisprovedEvidence>((entry) => {
+      file.disproved.flatMap<DisprovedEvidence>((entry) => {
         if ("coder" in entry) {
           if (dateIncluded !== undefined || !modelIncluded(entry.coder, filter))
             return []
@@ -353,46 +399,59 @@ export function readLaterRulings(
             right: [],
           }
         }
-        const round = (file.data.rounds as readonly RoundData[]).find(
+        const round = file.rounds.find(
           (candidate) =>
             candidate.target === entry.target &&
             candidate.round === entry.round,
         )
-        const finding = round?.findings.find(
-          (candidate) => candidate.number === entry.finding,
-        )
-        if (round === undefined || finding === undefined)
+        const resolved =
+          round === undefined
+            ? null
+            : resolveStoredRoundFinding(round, entry.finding)
+        if (round === undefined || resolved === null)
           throw new Error(
             `Later ruling on ${entry.target} round ${entry.round} finding ${entry.finding} has no retained finding in ${file.file}`,
           )
+        const matched = selectLaterRulingTargets(resolved, entry.finding, entry)
         if (dateIncluded !== undefined && !dateIncluded.has(round)) return []
-        const auditor = selectionIdentity(
-          round.auditor.assistant,
-          round.auditor,
-        )
-        const later = resolveLaterRuling(entry, finding)
-        const { laterWinners, ...parties } = laterRulingParties(
-          later,
-          auditor,
-          round,
-          finding,
-        )
-        byFinding.set(finding, { ...later, laterWinners })
-        if (included !== undefined && !included.has(round)) return []
-        return {
-          kind: "attached",
-          stem: file.stem,
-          workClass: file.workClass,
-          date: entry.date,
-          reason: entry.reason,
-          auditor,
-          ...parties,
-          target: entry.target,
-          round: entry.round,
-          finding: entry.finding,
-          title: finding.title,
-          tier: finding.tier,
+        const applied: LaterRuling[] = []
+        const rows: DisprovedEvidence[] = []
+        for (const { lane, finding } of matched) {
+          const auditor = selectionIdentity(
+            lane.auditor.assistant,
+            lane.auditor,
+          )
+          const later = resolveLaterRuling(entry, finding)
+          const { laterWinners, ...parties } = laterRulingParties(
+            later,
+            auditor,
+            lane,
+            finding,
+          )
+          byFinding.set(finding, { ...later, laterWinners })
+          applied.push(later)
+          if (includedLanes === undefined || includedLanes.has(lane))
+            rows.push({
+              kind: "attached",
+              stem: file.stem,
+              workClass: file.workClass,
+              date: entry.date,
+              reason: entry.reason,
+              auditor,
+              ...parties,
+              target: entry.target,
+              round: entry.round,
+              finding: entry.finding,
+              title: finding.title,
+              tier: finding.tier,
+            })
         }
+        if (resolved.merged !== null)
+          byFinding.set(resolved.merged, {
+            ...mergedLaterRuling(entry, resolved.merged, applied),
+            laterWinners: null,
+          })
+        return rows
       }),
     )
     .sort(
@@ -564,6 +623,30 @@ export function vetPairSamples(
 }
 
 /**
+ * The finding number shown in the ruling tables: the merged finding number on
+ * a round with a finished merge (matching what `disprove` reads), or the
+ * lane's own finding number otherwise.
+ */
+function displayedFindingNumber(
+  record: RoundRecord,
+  findingNumber: number,
+): number {
+  if (record.round.merge.kind !== "finished") return findingNumber
+  const auditor = record.data.auditorIndex ?? 1
+  const group = record.round.merge.entry.groups.find((candidate) =>
+    candidate.sources.some(
+      (source) =>
+        source.auditor === auditor && source.finding === findingNumber,
+    ),
+  )
+  if (group === undefined)
+    throw new Error(
+      `Ruled finding ${findingNumber} on auditor ${auditor} in ${record.data.target} round ${record.data.round} has no matching merge group`,
+    )
+  return group.number
+}
+
+/**
  * Every finding with a stored winner, newest round first and in finding order
  * within a round, split by who named the winner. The user's and the ruler's
  * stay apart, so the user can check the ruler's winners without them burying
@@ -578,34 +661,64 @@ export function ruledFindings(
 } {
   const user: RuledFinding[] = []
   const ruler: RulerWinner[] = []
+  const byRound = new Map<StoredPlanRound, RoundRecord[]>()
   for (const record of [...records].reverse()) {
-    const auditor = selectionIdentity(
-      record.data.auditor.assistant,
-      record.data.auditor,
-    )
-    for (const finding of record.data.findings) {
-      if (finding.ruling === undefined || finding.number === null) continue
-      const entry: RuledFinding = {
-        workClass: record.workClass,
-        stem: record.stem,
-        target: record.data.target,
-        round: record.data.round,
-        finding: finding.number,
-        title: finding.title,
-        tier: finding.tier,
-        auditor,
-        vets: roundVets(record.data, finding),
-        winners: rulingWinners(
+    let group = byRound.get(record.round)
+    if (group === undefined) {
+      group = []
+      byRound.set(record.round, group)
+    }
+    group.push(record)
+  }
+  for (const group of byRound.values()) {
+    const roundEntries: {
+      readonly namedBy: "user" | "ruler"
+      readonly entry: RuledFinding
+      readonly ruler: ModelIdentity | null
+      readonly auditorIndex: number
+    }[] = []
+    for (const record of [...group].reverse()) {
+      const auditor = selectionIdentity(
+        record.data.auditor.assistant,
+        record.data.auditor,
+      )
+      for (const finding of record.data.findings) {
+        if (finding.ruling === undefined || finding.number === null) continue
+        const entry: RuledFinding = {
+          workClass: record.workClass,
+          stem: record.stem,
+          target: record.data.target,
+          round: record.data.round,
+          finding: displayedFindingNumber(record, finding.number),
+          title: finding.title,
+          tier: finding.tier,
           auditor,
-          record.data,
-          finding,
-          finding.ruling.winner,
-        ),
-        laterWinners: rulings.get(finding)?.laterWinners ?? null,
-        reason: finding.ruling.reason,
+          vets: roundVets(record.data, finding),
+          winners: rulingWinners(
+            auditor,
+            record.data,
+            finding,
+            finding.ruling.winner,
+          ),
+          laterWinners: rulings.get(finding)?.laterWinners ?? null,
+          reason: finding.ruling.reason,
+        }
+        roundEntries.push({
+          namedBy: finding.ruling.namedBy,
+          entry,
+          ruler: roundRuler(record.data),
+          auditorIndex: record.data.auditorIndex ?? 1,
+        })
       }
-      if (finding.ruling.namedBy === "user") user.push(entry)
-      else ruler.push({ ...entry, ruler: roundRuler(record.data) })
+    }
+    roundEntries.sort(
+      (first, second) =>
+        first.entry.finding - second.entry.finding ||
+        first.auditorIndex - second.auditorIndex,
+    )
+    for (const item of roundEntries) {
+      if (item.namedBy === "user") user.push(item.entry)
+      else ruler.push({ ...item.entry, ruler: item.ruler })
     }
   }
   return { user, ruler }

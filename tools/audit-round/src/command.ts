@@ -106,10 +106,11 @@ import type { DisprovedFinding, LandedCommit } from "./round-data.js"
 import {
   readSeriesRoundData,
   readStoredRound,
+  resolveStoredRoundFinding,
   roundDataFilename,
+  selectLaterRulingTargets,
   writeDisprovedFinding,
 } from "./round-data-files.js"
-import { findingRevision, requireVerdicts } from "./round-data-findings.js"
 import type {
   DeferralChainOutcome,
   LandedRecord,
@@ -289,17 +290,12 @@ async function disprovePath(
     const path = join(directory, roundDataFilename(stem, kind))
     const round = await readStoredRound(path, target, finding.round)
     if (round === null) continue
-    const retained = round.findings.find(
-      (entry) => entry.number === finding.number,
-    )
-    if (retained === undefined)
+    const resolved = resolveStoredRoundFinding(round, finding.number)
+    if (resolved === null)
       throw new Error(
         `No finding ${finding.number} exists in ${target} round ${finding.round}.`,
       )
-    if ("revision" in finding.statement)
-      findingRevision(retained, finding.statement.revision)
-    if ("vetters" in finding.statement)
-      requireVerdicts(retained, finding.statement.vetters)
+    selectLaterRulingTargets(resolved, finding.number, finding.statement)
     return path
   }
   throw new Error(`No ${target} round ${finding.round} exists for ${stem}.`)

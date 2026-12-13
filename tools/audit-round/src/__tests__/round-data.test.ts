@@ -17,13 +17,15 @@ import {
 } from "../round-data.js"
 import {
   groupRoundEntries,
-  parseRoundDataFile,
   readAllCommitRoundData,
   readAllPlanRoundData,
   readPlanRoundData,
   readSeriesRoundData,
+  readStoredRound,
+  resolveStoredRoundFinding,
   roundDataFilename,
   roundDataFiles,
+  selectLaterRulingTargets,
   writeDisprovedFinding,
   writeRoundData,
   writeRoundEntries,
@@ -60,7 +62,9 @@ test("commit data replaces a target round in place and appends new identities", 
   writeRoundData(path, commitEntry("commit-abc123", 2))
   writeRoundData(path, commitEntry("commit-abc123", 1, "finished"))
 
-  const file = parseRoundDataFile(path, await readFile(path, "utf8"))
+  const file = commitRoundFileSchema.parse(
+    JSON.parse(await readFile(path, "utf8")),
+  )
   assert.deepEqual(
     file.rounds.map(({ round, status }) => ({ round, status })),
     [
@@ -79,8 +83,9 @@ test("per-plan data replaces a target round in place and appends new identities"
   writeRoundData(path, entry("example-impl-audit-01..01", 2))
   writeRoundData(path, entry("example-impl-audit-01..01", 1, "failed"))
 
-  const file = parseRoundDataFile(path, await readFile(path, "utf8"))
-  assert.ok("disproved" in file)
+  const file = implementationRoundFileSchema.parse(
+    JSON.parse(await readFile(path, "utf8")),
+  )
   assert.deepEqual(
     file.rounds.map(({ round, status }) => ({ round, status })),
     [
@@ -123,7 +128,9 @@ test("appending a round keeps an entry written before the rarity token", async (
   writeRoundData(path, current)
 
   assert.deepEqual(
-    parseRoundDataFile(path, await readFile(path, "utf8")).rounds,
+    implementationRoundFileSchema.parse(
+      JSON.parse(await readFile(path, "utf8")),
+    ).rounds,
     [old, current],
   )
 })
@@ -142,18 +149,16 @@ test("round data admits every end state", async (t) => {
     writeRoundData(path, entry(`example-impl-audit-${index + 1}`, 1, status))
   })
   assert.deepEqual(
-    parseRoundDataFile(path, await readFile(path, "utf8")).rounds.map(
-      (round) => round.status,
-    ),
+    implementationRoundFileSchema
+      .parse(JSON.parse(await readFile(path, "utf8")))
+      .rounds.map((round) => round.status),
     statuses,
   )
 })
 
-test("round data admits the series answer, resolved auditor list and model settings", async (t) => {
-  const f = await fixture(t)
-  const path = join(f.runtime.roundRoot, "example-impl-rounds.json")
+test("round data admits the series answer, resolved auditor list and model settings", () => {
   const parse = (round: unknown) =>
-    parseRoundDataFile(path, JSON.stringify({ rounds: [round], disproved: [] }))
+    implementationRoundFileSchema.parse({ rounds: [round], disproved: [] })
   const judged = {
     ...entry("example-impl-audit-01..01", 1),
     pool: [
@@ -193,17 +198,12 @@ test("round data admits the series answer, resolved auditor list and model setti
   )
 })
 
-test("round data names each vet phase entry by its tag and no other entry", async (t) => {
-  const f = await fixture(t)
-  const path = join(f.runtime.roundRoot, "example-impl-rounds.json")
+test("round data names each vet phase entry by its tag and no other entry", () => {
   const parse = (phases: unknown) =>
-    parseRoundDataFile(
-      path,
-      JSON.stringify({
-        rounds: [{ ...entry("example-impl-audit-01..01", 1), phases }],
-        disproved: [],
-      }),
-    )
+    implementationRoundFileSchema.parse({
+      rounds: [{ ...entry("example-impl-audit-01..01", 1), phases }],
+      disproved: [],
+    })
   const vet = {
     phase: "vet",
     tag: "abh",
@@ -287,23 +287,18 @@ test("a plan's watch evidence reads both round kinds and their trajectory fields
   assert.equal(evidence.implementation?.[0]?.allPhases[0]?.compactions, 1)
 })
 
-test("planning round data rejects history without the required settling", async (t) => {
-  const f = await fixture(t)
+test("planning round data rejects history without the required settling", () => {
   const {
     scope: _scope,
     judgedRepos: _judgedRepos,
     ...common
   } = entry("example-plan-audit", 1)
-  const path = join(f.runtime.roundRoot, "example-plan-rounds.json")
 
   assert.throws(() =>
-    parseRoundDataFile(
-      path,
-      JSON.stringify({
-        rounds: [{ ...common, phase: "widening" }],
-        disproved: [],
-      }),
-    ),
+    planningRoundFileSchema.parse({
+      rounds: [{ ...common, phase: "widening" }],
+      disproved: [],
+    }),
   )
 })
 
@@ -389,7 +384,9 @@ test("commit series discovery reads live and archived records and ignores old sp
     ["commit-abc123", "commit-def456"],
   )
   assert.deepEqual(await roundDataFiles(f.runtime), [])
-  const file = parseRoundDataFile(active, await readFile(active, "utf8"))
+  const file = commitRoundFileSchema.parse(
+    JSON.parse(await readFile(active, "utf8")),
+  )
   assert.equal("disproved" in file, false)
   assert.throws(
     () => writeDisprovedFinding(active, {} as never),
@@ -1009,4 +1006,164 @@ test("writeRoundEntries replaces one round's entries atomically across plan, imp
     /must share one status and start time/,
   )
   await assert.rejects(access(`${implPath}.tmp`), { code: "ENOENT" })
+})
+
+test("readStoredRound returns grouped rounds and resolves merged finding numbers while refusing failed merges", async (t) => {
+  const f = await fixture(t)
+  const implPath = join(f.runtime.roundRoot, "example-impl-rounds.json")
+  assert.equal(
+    await readStoredRound(implPath, "example-impl-audit-01..01", 1),
+    null,
+  )
+  const makeFinding = (
+    number: number,
+    reviews: ImplementationRoundData["findings"][number]["reviews"] = [],
+  ) => ({
+    ...reportFinding(number, `Finding ${number}`),
+    reviews,
+    outcome: "kept" as const,
+    finalTier: null,
+    finalReach: null,
+    finalRarity: null,
+  })
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-opus-5",
+    effort: "xhigh",
+  }
+  // Round 1: single-lane round.
+  writeRoundData(implPath, {
+    ...entry("example-impl-audit-01..01", 1),
+    findings: [
+      makeFinding(1, [{ vet: "abh", verdict: "revise", answer: "agree" }]),
+    ],
+  })
+  // Round 2: finished merge joining lane 1 #1 and lane 2 #1 into merged #1, plus solo lane 2 #2 into merged #2.
+  const lane1: ImplementationRoundData = {
+    ...entry("example-impl-audit-01..01", 2),
+    auditorIndex: 1,
+    findings: [
+      makeFinding(1, [
+        { vet: "abh", verdict: "revise", revisedTier: "C", answer: "agree" },
+      ]),
+    ],
+  }
+  const lane2: ImplementationRoundData = {
+    ...entry("example-impl-audit-01..01", 2),
+    tag: "abh",
+    auditorIndex: 2,
+    findings: [
+      makeFinding(1, [{ vet: "obx", verdict: "accept", answer: null }]),
+      makeFinding(2, [{ vet: "obx", verdict: "drop", answer: "agree" }]),
+    ],
+  }
+  const merge2: ImplementationMergeRoundData = {
+    entryKind: "merge",
+    target: "example-impl-audit-01..01",
+    round: 2,
+    tag: "abh",
+    started: lane1.started,
+    status: "finished",
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Shared fault.",
+      },
+      {
+        number: 2,
+        sources: [{ auditor: 2, finding: 2 }],
+        chosen: { auditor: 2, finding: 2 },
+      },
+    ],
+    findings: [makeFinding(1), makeFinding(2)],
+    commits: [],
+    judge: null,
+  }
+  writeRoundEntries(implPath, [lane1, lane2, merge2])
+  // Round 3: failed merge.
+  const failedMerge: ImplementationMergeRoundData = {
+    ...merge2,
+    round: 3,
+    status: "failed",
+    reports: { merge: false },
+    groups: [],
+    findings: [],
+  }
+  writeRoundEntries(implPath, [
+    { ...lane1, round: 3, status: "failed" },
+    { ...lane2, round: 3, status: "failed" },
+    failedMerge,
+  ])
+
+  const stored1 = await readStoredRound(
+    implPath,
+    "example-impl-audit-01..01",
+    1,
+  )
+  assert.ok(stored1 && stored1.merge.kind === "none")
+  const resolved1 = resolveStoredRoundFinding(stored1, 1)
+  assert.ok(resolved1)
+  assert.equal(resolved1.merged, null)
+  assert.equal(resolved1.targets.length, 1)
+  assert.equal(resolveStoredRoundFinding(stored1, 9), null)
+
+  const stored2 = await readStoredRound(
+    implPath,
+    "example-impl-audit-01..01",
+    2,
+  )
+  assert.ok(stored2 && stored2.merge.kind === "finished")
+  const resolved2 = resolveStoredRoundFinding(stored2, 1)
+  assert.ok(resolved2 && resolved2.merged !== null)
+  assert.equal(resolved2.targets.length, 2)
+  assert.equal(
+    selectLaterRulingTargets(resolved2, 1, { side: "finding" }).length,
+    2,
+  )
+  assert.equal(
+    selectLaterRulingTargets(resolved2, 1, { revision: "abh" }).length,
+    1,
+  )
+  assert.throws(
+    () => selectLaterRulingTargets(resolved2, 1, { revision: "obx" }),
+    /Vetter obx gave no revision on finding 1/,
+  )
+  assert.equal(
+    selectLaterRulingTargets(resolved2, 1, { vetters: ["abh"] }).length,
+    1,
+  )
+  assert.equal(
+    selectLaterRulingTargets(resolved2, 1, { vetters: ["abh", "obx"] }).length,
+    2,
+  )
+  assert.throws(
+    () => selectLaterRulingTargets(resolved2, 1, { vetters: ["abh", "gbx"] }),
+    /Vetter gbx gave no verdict on finding 1/,
+  )
+
+  const stored3 = await readStoredRound(
+    implPath,
+    "example-impl-audit-01..01",
+    3,
+  )
+  assert.ok(stored3 && stored3.merge.kind === "failed")
+  assert.throws(
+    () => resolveStoredRoundFinding(stored3, 1),
+    /merge failed without settled merged numbering/,
+  )
+  assert.equal(
+    await readStoredRound(implPath, "example-impl-audit-01..01", 99),
+    null,
+  )
 })

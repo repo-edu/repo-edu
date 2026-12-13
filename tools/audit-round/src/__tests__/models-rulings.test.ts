@@ -4,7 +4,15 @@ import { test } from "node:test"
 import { readModelEvidence } from "../model-evidence.js"
 import { modelKey } from "../model-evidence-records.js"
 import { modelsReport } from "../models.js"
-import { writeDisprovedFinding, writeRoundData } from "../round-data-files.js"
+import type {
+  PlanningMergeRoundData,
+  PlanningRoundData,
+} from "../round-data.js"
+import {
+  writeDisprovedFinding,
+  writeRoundData,
+  writeRoundEntries,
+} from "../round-data-files.js"
 import type { RoundFinding } from "../round-data-findings.js"
 import { testSettings } from "./configured-runner.js"
 import {
@@ -1438,4 +1446,313 @@ test("modelReadOutExclusions excludes named xhigh winners and later rulings whil
   assert.match(allReport, /Attached excluded ruling\./)
   assert.match(allReport, /Detached excluded finding\./)
   assert.match(allReport, /Implementation excluded fault\./)
+})
+
+test("ruling and ruler winner tables print merged numbers on merged rounds and apply later rulings across joined lanes", async (t) => {
+  const f = await modelFixture(t)
+  const { alpha, beta } = panelVets
+  const planPath = join(f.roundRoot, "merged-plan-rounds.json")
+  const target = "merged-plan-audit"
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-merger",
+    effort: "xhigh",
+  }
+  const lane1: PlanningRoundData = {
+    ...round(
+      target,
+      1,
+      "2026-10-05T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-alpha"),
+        chosenBy: "settings",
+      },
+      panelSettings([alpha, beta]),
+      [
+        phase("audit", "claude", "audit-alpha", 60_000),
+        alpha,
+        beta,
+        phase("rule", "claude", "rule-model", 60_000, "xhigh"),
+      ],
+      [{ repository: "plan", sha: "a".repeat(40) }],
+      [
+        // Lane 1 finding #1 maps to merged #2.
+        ruledFinding(
+          1,
+          "alpha user split",
+          "B",
+          [review("atl", "accept"), review("obl", "drop")],
+          { winner: ["obl"], reason: "User dropped alpha split." },
+        ),
+        // Lane 1 finding #2 joins Lane 2 finding #1 into merged #1.
+        {
+          ...ruledFinding(2, "alpha ruler split", "C", [
+            review("atl", "accept"),
+            review("obl", "drop"),
+          ]),
+          ruling: {
+            winner: "report",
+            reason: "Ruler kept alpha claim.",
+            namedBy: "ruler",
+          },
+        },
+      ],
+    ),
+    auditorIndex: 1,
+    phase: "detailing",
+    settling: "",
+  }
+  const lane2: PlanningRoundData = {
+    ...round(
+      target,
+      1,
+      "2026-10-05T10:00:00.000Z",
+      {
+        assistant: "codex",
+        ...selection("audit-beta"),
+        chosenBy: "settings",
+      },
+      panelSettings([alpha]),
+      [
+        phase("audit", "codex", "audit-beta", 60_000),
+        alpha,
+        phase("rule", "claude", "rule-model", 60_000, "xhigh"),
+      ],
+      [{ repository: "plan", sha: "a".repeat(40) }],
+      [
+        // Lane 2 finding #1 joins Lane 1 finding #2 into merged #1 (note: only vetter atl judged Lane 2).
+        {
+          ...ruledFinding(1, "beta ruler split", "C", [
+            review("atl", "drop", { answer: "contest" }),
+          ]),
+          ruling: {
+            winner: ["atl"],
+            reason: "Ruler dropped beta claim.",
+            namedBy: "ruler",
+          },
+        },
+      ],
+    ),
+    auditorIndex: 2,
+    phase: "detailing",
+    settling: "",
+  }
+  const finishedMerge: PlanningMergeRoundData = {
+    entryKind: "merge",
+    target,
+    round: 1,
+    tag: "abx",
+    started: "2026-10-05T10:00:00.000Z",
+    status: "finished",
+    phase: "detailing",
+    settling: "",
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [
+      {
+        phase: "merge",
+        assistant: "claude",
+        model: "claude-merger",
+        effort: "xhigh",
+        milliseconds: 60_000,
+        tokens: [],
+        peakContext: null,
+        compactions: 0,
+      },
+    ],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 2 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 2 },
+        reason: "Same C issue.",
+      },
+      {
+        number: 2,
+        sources: [{ auditor: 1, finding: 1 }],
+        chosen: { auditor: 1, finding: 1 },
+      },
+    ],
+    findings: [
+      { ...finding("alpha ruler split"), number: 1, tier: "C", reviews: [] },
+      { ...finding("alpha user split"), number: 2, tier: "B", reviews: [] },
+    ],
+    commits: [{ repository: "plan", sha: "a".repeat(40) }],
+    judge: null,
+  }
+  writeRoundEntries(planPath, [lane1, lane2, finishedMerge])
+
+  const before = await modelsReport(f.runtime, testSettings, { winners: true })
+  // Ruling winners prints merged #2 (not lane 1's #1).
+  assert.match(before, /\| #2 alpha user split \| B \| audit-alpha xhigh \|/)
+  // Ruler winners prints merged #1 for both joined findings (not lane 1's #2).
+  assert.match(before, /\| #1 alpha ruler split \| C \| audit-alpha xhigh \|/)
+  assert.match(before, /\| #1 beta ruler split \| C \| audit-beta xhigh \|/)
+
+  // A plain disprove on merged #1 applies to both joined lanes.
+  writeDisprovedFinding(planPath, {
+    date: "2026-11-10",
+    target,
+    round: 1,
+    finding: 1,
+    reason: "Merged #1 was wrong across both lanes.",
+  })
+  const afterPlain = await modelsReport(f.runtime, testSettings, {
+    winners: true,
+  })
+  assert.match(
+    afterPlain,
+    /\| #1 alpha ruler split \|.*\| \*\*Disproved\*\* auditor audit-alpha xhigh; vetter vet-alpha xhigh \*\*Winning\*\* vetter vet-beta xhigh \|/,
+  )
+  // Beta's ruler already dropped it (matching the plain disprove), so its Later rulings row credits ruler & vet-alpha.
+  assert.match(
+    afterPlain,
+    /\| #1 beta ruler split \| C \| auditor audit-beta xhigh \| vetter vet-alpha xhigh \(drop\); ruler rule-model xhigh \(named vet-alpha xhigh\) \|/,
+  )
+
+  // Replacing with --vetters obl targets only Lane 1 (which has vetter obl); Lane 2 keeps its stored result.
+  writeDisprovedFinding(planPath, {
+    date: "2026-11-11",
+    target,
+    round: 1,
+    finding: 1,
+    vetters: ["obl"],
+    reason: "Only vet-beta on lane 1 was right.",
+  })
+  const afterVetters = await readModelEvidence(f.runtime)
+  assert.equal(afterVetters.disproved.length, 1)
+  assert.equal(
+    afterVetters.disproved[0]?.kind === "attached" &&
+      afterVetters.disproved[0].auditor.model,
+    "audit-alpha",
+  )
+})
+
+test("failed merges in model-evidence are excluded from auditor samples, retain lane vetter times and refuse later rulings", async (t) => {
+  const f = await modelFixture(t)
+  const { alpha, beta } = panelVets
+  const planPath = join(f.roundRoot, "failed-merge-plan-rounds.json")
+  const target = "failed-merge-plan-audit"
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-merger",
+    effort: "xhigh",
+  }
+  const lane1: PlanningRoundData = {
+    ...round(
+      target,
+      1,
+      "2026-10-06T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-alpha"),
+        chosenBy: "settings",
+      },
+      panelSettings([alpha, beta]),
+      [phase("audit", "claude", "audit-alpha", 60_000), alpha, beta],
+      [],
+      [
+        {
+          ...ruledFinding(
+            1,
+            "lane 1 unmerged split",
+            "B",
+            [review("atl", "accept"), review("obl", "drop")],
+            { winner: ["obl"], reason: "User ruled lane 1." },
+          ),
+          outcome: null,
+        },
+      ],
+    ),
+    status: "failed",
+    auditorIndex: 1,
+    phase: "detailing",
+    settling: "",
+  }
+  const lane2: PlanningRoundData = {
+    ...round(
+      target,
+      1,
+      "2026-10-06T10:00:00.000Z",
+      {
+        assistant: "codex",
+        ...selection("audit-beta"),
+        chosenBy: "settings",
+      },
+      panelSettings([alpha]),
+      [phase("audit", "codex", "audit-beta", 60_000), alpha],
+      [],
+      [{ ...finding("lane 2 unmerged"), number: 1, outcome: null }],
+    ),
+    status: "failed",
+    auditorIndex: 2,
+    phase: "detailing",
+    settling: "",
+  }
+  const failedMerge: PlanningMergeRoundData = {
+    entryKind: "merge",
+    target,
+    round: 1,
+    tag: "abx",
+    started: "2026-10-06T10:00:00.000Z",
+    status: "failed",
+    phase: "detailing",
+    settling: "",
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [
+      {
+        phase: "merge",
+        assistant: "claude",
+        model: "claude-merger",
+        effort: "xhigh",
+        milliseconds: 60_000,
+        tokens: [],
+        peakContext: null,
+        compactions: 0,
+      },
+    ],
+    reports: { merge: false },
+    groups: [],
+    findings: [],
+    commits: [],
+    judge: null,
+  }
+  writeRoundEntries(planPath, [lane1, lane2, failedMerge])
+
+  const evidence = await readModelEvidence(f.runtime)
+  assert.deepEqual(
+    evidence.auditors.get(JSON.stringify(["audit-alpha", "xhigh"]))?.samples,
+    [],
+  )
+  assert.deepEqual(
+    evidence.auditors.get(JSON.stringify(["audit-beta", "xhigh"]))?.samples,
+    [],
+  )
+  assert.equal(
+    evidence.vetterTimes.planning.get(JSON.stringify(["vet-alpha", "xhigh"]))
+      ?.ownRuns,
+    2,
+  )
+  assert.equal(evidence.vetPairs.length, 1)
+  // Without a finished merge, ruling tables keep the lane's own finding number.
+  assert.equal(evidence.rulings[0]?.finding, 1)
+
+  // Adding a later ruling targeting a failed merge fails explicitly.
+  writeDisprovedFinding(planPath, {
+    date: "2026-11-12",
+    target,
+    round: 1,
+    finding: 1,
+    reason: "Should fail on failed merge.",
+  })
+  await assert.rejects(
+    readModelEvidence(f.runtime),
+    /merge failed without settled merged numbering/,
+  )
 })

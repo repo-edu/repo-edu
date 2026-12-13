@@ -5,7 +5,15 @@ import { test } from "node:test"
 import { readModelEvidence } from "../model-evidence.js"
 import { modelKey } from "../model-evidence-records.js"
 import { modelsReport } from "../models.js"
-import { writeDisprovedFinding, writeRoundData } from "../round-data-files.js"
+import type {
+  ImplementationMergeRoundData,
+  ImplementationRoundData,
+} from "../round-data.js"
+import {
+  writeDisprovedFinding,
+  writeRoundData,
+  writeRoundEntries,
+} from "../round-data-files.js"
 import type { RoundFinding } from "../round-data-findings.js"
 import { testSettings } from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
@@ -1084,5 +1092,393 @@ test("modelReadOutExclusions drops pure excluded coders while keeping mixed plan
   assert.match(
     allReport.split("## Excluded plans\n\n")[1],
     /- excluded-open: coder-excluded xhigh/,
+  )
+})
+
+test("coderRows counts merged faults once, reads fix time from allPhases, skips failed merges and reflects merged disprovals", async (t) => {
+  const f = await modelFixture(t)
+  const addMergedPlan = async (stem: string, includeFinishedMerge: boolean) => {
+    await commit(
+      f.planRoot,
+      `${stem}/ready: ready`,
+      "Coder: codex coder-alpha xhigh",
+      "2026-10-01T08:00:00Z",
+    )
+    await commit(
+      f.root,
+      `${stem}/impl-1 obx feat(audit-round): step 1`,
+      "coder-alpha xhigh\nImplementation took 10 min.",
+      "2026-10-01T09:00:00Z",
+    )
+    await commit(
+      f.root,
+      `${stem}/impl-2 obx feat(audit-round): step 2`,
+      "coder-alpha xhigh\nImplementation took 10 min.",
+      "2026-10-01T09:30:00Z",
+    )
+    const auditCommit = await commit(
+      f.root,
+      `${stem}/impl-audit-1-2 obx growth-none B2 fix(audit-round): whole-plan audit`,
+      "coder-alpha xhigh",
+      "2026-10-01T10:00:00Z",
+    )
+    await commit(
+      f.planRoot,
+      `${stem}/closed obx: close`,
+      "coder-alpha xhigh",
+      "2026-10-01T11:00:00Z",
+    )
+    const archive = await archivePlan(f.planRoot, stem, [
+      "repo-edu",
+      "repo-edu",
+    ])
+    const path = join(archive, `${stem}-impl-rounds.json`)
+    const target = `${stem}-impl-audit-01..02`
+    const mergerSelection = {
+      assistant: "claude" as const,
+      model: "claude-merger",
+      effort: "xhigh",
+    }
+    const baseLane1: ImplementationRoundData = {
+      ...round(
+        target,
+        1,
+        "2026-10-01T09:45:00.000Z",
+        {
+          assistant: "claude",
+          ...selection("audit-alpha"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "claude", "audit-alpha", 60_000)],
+        [],
+        [
+          {
+            ...finding("unmerged alpha finding"),
+            number: 1,
+            outcome: null,
+          },
+        ],
+      ),
+      status: "failed",
+      auditorIndex: 1,
+      scope: "1-2",
+      judgedRepos: ["repo-edu"],
+    }
+    const baseLane2: ImplementationRoundData = {
+      ...round(
+        target,
+        1,
+        "2026-10-01T09:45:00.000Z",
+        {
+          assistant: "codex",
+          ...selection("audit-beta"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "codex", "audit-beta", 60_000)],
+        [],
+        [
+          {
+            ...finding("unmerged beta finding"),
+            number: 1,
+            outcome: null,
+          },
+        ],
+      ),
+      status: "failed",
+      auditorIndex: 2,
+      scope: "1-2",
+      judgedRepos: ["repo-edu"],
+    }
+    const failedMerge: ImplementationMergeRoundData = {
+      entryKind: "merge",
+      target,
+      round: 1,
+      tag: "abx",
+      started: "2026-10-01T09:45:00.000Z",
+      status: "failed",
+      scope: "1-2",
+      judgedRepos: ["repo-edu"],
+      settings: { merger: mergerSelection, fix: settings.fix },
+      merger: mergerSelection,
+      phases: [
+        {
+          phase: "merge",
+          assistant: "claude",
+          model: "claude-merger",
+          effort: "xhigh",
+          milliseconds: 60_000,
+          tokens: [],
+          peakContext: null,
+          compactions: 0,
+        },
+      ],
+      reports: { merge: false },
+      groups: [],
+      findings: [],
+      commits: [],
+      judge: null,
+    }
+    writeRoundEntries(path, [baseLane1, baseLane2, failedMerge])
+    if (!includeFinishedMerge) return { path, target }
+
+    const lane1: ImplementationRoundData = {
+      ...round(
+        target,
+        2,
+        "2026-10-01T10:00:00.000Z",
+        {
+          assistant: "claude",
+          ...selection("audit-alpha"),
+          chosenBy: "settings",
+        },
+        {
+          ...settings,
+          vetters: [
+            { assistant: "claude", model: "vet-alpha", effort: "xhigh" },
+          ],
+        },
+        [
+          phase("audit", "claude", "audit-alpha", 60_000),
+          phase("vet", "claude", "vet-alpha", 60_000, "xhigh", "atl"),
+        ],
+        [{ repository: "repo-edu", sha: auditCommit }],
+        [
+          {
+            ...finding("shared fault alpha"),
+            number: 1,
+            tier: "B",
+            reviews: [
+              {
+                vet: "atl",
+                verdict: "revise",
+                revisedTier: "C",
+                answer: "agree",
+              },
+            ],
+            outcome: "kept",
+          },
+          {
+            ...finding("solo alpha fault"),
+            number: 2,
+            tier: "B",
+            reviews: [{ vet: "atl", verdict: "accept", answer: null }],
+            outcome: "kept",
+          },
+          {
+            ...finding("dropped shared fault alpha"),
+            number: 3,
+            tier: "B",
+            reviews: [{ vet: "atl", verdict: "drop", answer: "agree" }],
+            outcome: "dropped",
+          },
+        ],
+      ),
+      auditorIndex: 1,
+      scope: "1-2",
+      judgedRepos: ["repo-edu"],
+    }
+    const lane2: ImplementationRoundData = {
+      ...round(
+        target,
+        2,
+        "2026-10-01T10:00:00.000Z",
+        {
+          assistant: "codex",
+          ...selection("audit-beta"),
+          chosenBy: "settings",
+        },
+        {
+          ...settings,
+          vetters: [{ assistant: "codex", model: "vet-beta", effort: "xhigh" }],
+        },
+        [
+          phase("audit", "codex", "audit-beta", 60_000),
+          phase("vet", "codex", "vet-beta", 60_000, "xhigh", "obl"),
+        ],
+        [{ repository: "repo-edu", sha: auditCommit }],
+        [
+          {
+            ...finding("shared fault beta"),
+            number: 1,
+            tier: "C",
+            reviews: [{ vet: "obl", verdict: "accept", answer: null }],
+            outcome: "kept",
+          },
+          {
+            ...finding("dropped shared fault beta"),
+            number: 2,
+            tier: "C",
+            reviews: [{ vet: "obl", verdict: "drop", answer: "agree" }],
+            outcome: "dropped",
+          },
+        ],
+      ),
+      auditorIndex: 2,
+      scope: "1-2",
+      judgedRepos: ["repo-edu"],
+    }
+    const finishedMerge: ImplementationMergeRoundData = {
+      entryKind: "merge",
+      target,
+      round: 2,
+      tag: "abx",
+      started: "2026-10-01T10:00:00.000Z",
+      status: "finished",
+      scope: "1-2",
+      judgedRepos: ["repo-edu"],
+      settings: { merger: mergerSelection, fix: settings.fix },
+      merger: mergerSelection,
+      phases: [
+        {
+          phase: "merge",
+          assistant: "claude",
+          model: "claude-merger",
+          effort: "xhigh",
+          milliseconds: 60_000,
+          tokens: [],
+          peakContext: null,
+          compactions: 0,
+        },
+        {
+          phase: "fix",
+          assistant: "codex",
+          model: "coder-alpha",
+          effort: "xhigh",
+          milliseconds: 600_000,
+          tokens: [],
+          peakContext: null,
+          compactions: 0,
+        },
+      ],
+      reports: { merge: true },
+      groups: [
+        {
+          number: 1,
+          sources: [
+            { auditor: 1, finding: 1 },
+            { auditor: 2, finding: 1 },
+          ],
+          chosen: { auditor: 1, finding: 1 },
+          reason: "Both lanes report the same root cause.",
+        },
+        {
+          number: 2,
+          sources: [{ auditor: 1, finding: 2 }],
+          chosen: { auditor: 1, finding: 2 },
+        },
+        {
+          number: 3,
+          sources: [
+            { auditor: 1, finding: 3 },
+            { auditor: 2, finding: 2 },
+          ],
+          chosen: { auditor: 1, finding: 3 },
+          reason: "Both lanes raised the dropped check.",
+        },
+      ],
+      findings: [
+        { ...finding("shared fault alpha"), number: 1, tier: "B", reviews: [] },
+        { ...finding("solo alpha fault"), number: 2, tier: "B", reviews: [] },
+        {
+          ...finding("dropped shared fault alpha"),
+          number: 3,
+          tier: "B",
+          reviews: [],
+          outcome: "dropped",
+        },
+      ],
+      commits: [{ repository: "repo-edu", sha: auditCommit }],
+      judge: null,
+    }
+    writeRoundEntries(path, [lane1, lane2, finishedMerge])
+    return { path, target }
+  }
+
+  const { path, target } = await addMergedPlan("merged-coder", true)
+  await addMergedPlan("failed-only", false)
+
+  const coderKey = modelKey({
+    assistant: "codex",
+    model: "coder-alpha",
+    effort: "xhigh",
+  })
+  const before = await readModelEvidence(f.runtime)
+  const beforeCoder = before.coders.get(coderKey)
+  assert.ok(beforeCoder)
+  // Merged #1 counted once, solo #2 counted once -> 2 A/B kept (not 3). Fix time 10 min read from merge entry.
+  assert.deepEqual(beforeCoder.samples, [
+    { stem: "merged-coder", steps: 2, kept: { "A/B": 2, C: 0 }, minutes: 15 },
+  ])
+  // Failed-only plan has no complete whole-plan audit because its merge failed.
+  assert.equal(
+    beforeCoder.excluded.get("failed-only"),
+    "no complete whole-plan audit after the final step",
+  )
+  // Merge entries never enter auditor tables, and failed merges add no auditor sample.
+  assert.equal(
+    before.auditors.has(JSON.stringify(["claude-merger", "xhigh"])),
+    false,
+  )
+  assert.equal(
+    before.auditors.get(JSON.stringify(["audit-alpha", "xhigh"]))?.samples
+      .length,
+    1,
+  )
+  assert.equal(
+    before.auditors.get(JSON.stringify(["audit-beta", "xhigh"]))?.samples
+      .length,
+    1,
+  )
+
+  // Plain disprove on merged #2 drops it from coder counts and marks Lane 1 disproved.
+  writeDisprovedFinding(path, {
+    date: "2026-11-01",
+    target,
+    round: 2,
+    finding: 2,
+    reason: "Solo merged fault did not hold.",
+  })
+  // --revision atl downgrades merged #1 to C for coder and Lane 1, while Lane 2 keeps its stored C kept result.
+  writeDisprovedFinding(path, {
+    date: "2026-11-02",
+    target,
+    round: 2,
+    finding: 1,
+    revision: "atl",
+    reason: "The C revision was enough.",
+  })
+  // --vet restores dropped merged #3; joined lanes reported B and C so merged takes highest tier B.
+  writeDisprovedFinding(path, {
+    date: "2026-11-03",
+    target,
+    round: 2,
+    finding: 3,
+    side: "vet",
+    reason: "The dropped shared fault stood as written.",
+  })
+
+  const after = await readModelEvidence(f.runtime)
+  const afterCoder = after.coders.get(coderKey)
+  assert.deepEqual(afterCoder?.samples, [
+    { stem: "merged-coder", steps: 2, kept: { "A/B": 1, C: 0 }, minutes: 15 },
+  ])
+  assert.deepEqual(
+    after.auditors.get(JSON.stringify(["audit-alpha", "xhigh"]))?.samples[0]
+      ?.counts,
+    {
+      "A/B": { kept: 1, dropped: 0, downgraded: 1, disproved: 1 },
+      C: { kept: 0, dropped: 0, downgraded: 0, disproved: 0 },
+    },
+  )
+  // Lane 2 was untouched by --revision atl (kept its stored C) and restored by --vet on finding 2.
+  assert.deepEqual(
+    after.auditors.get(JSON.stringify(["audit-beta", "xhigh"]))?.samples[0]
+      ?.counts,
+    {
+      "A/B": { kept: 0, dropped: 0, downgraded: 0, disproved: 0 },
+      C: { kept: 2, dropped: 0, downgraded: 0, disproved: 0 },
+    },
   )
 })

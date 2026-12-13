@@ -2,8 +2,11 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
-import type { ImplementationRoundData } from "../round-data.js"
-import { parseRoundDataFile, writeRoundData } from "../round-data-files.js"
+import {
+  type ImplementationRoundData,
+  implementationRoundFileSchema,
+} from "../round-data.js"
+import { writeRoundData } from "../round-data-files.js"
 import {
   findingSplit,
   type RoundFinding,
@@ -39,7 +42,9 @@ test("round data stores a revised tier that differs from the audit report tier",
     findings: [...findings],
   })
 
-  const file = parseRoundDataFile(path, await readFile(path, "utf8"))
+  const file = implementationRoundFileSchema.parse(
+    JSON.parse(await readFile(path, "utf8")),
+  )
   assert.deepEqual(file.rounds[0]?.findings[0]?.reviews, [
     { vet: "abh", verdict: "revise", revisedTier: "C", answer: null },
   ])
@@ -82,8 +87,9 @@ test("round data stores a contested verdict's user winner and reason together", 
   for (const winner of ["report", "neither", ["abh"], ["abh", "oth"]]) {
     write(ruling(winner))
     assert.deepEqual(
-      parseRoundDataFile(path, await readFile(path, "utf8")).rounds[0]
-        ?.findings[0]?.ruling,
+      implementationRoundFileSchema.parse(
+        JSON.parse(await readFile(path, "utf8")),
+      ).rounds[0]?.findings[0]?.ruling,
       { winner, reason: "The vet applied the contract.", namedBy: "user" },
     )
   }
@@ -126,8 +132,9 @@ test("round data stores a ruling on a split the rebuttal agreed with", async (t)
     findings: [ruled],
   })
   assert.deepEqual(
-    parseRoundDataFile(path, await readFile(path, "utf8")).rounds[0]
-      ?.findings[0]?.ruling,
+    implementationRoundFileSchema.parse(
+      JSON.parse(await readFile(path, "utf8")),
+    ).rounds[0]?.findings[0]?.ruling,
     ruled.ruling,
   )
   // Two drops the rebuttal agreed with neither split nor contest.
@@ -281,7 +288,9 @@ test("a single-vetter round rewritten to the panel form keeps every verdict, ans
   writeRoundData(path, round)
 
   assert.deepEqual(
-    parseRoundDataFile(path, await readFile(path, "utf8")).rounds[0],
+    implementationRoundFileSchema.parse(
+      JSON.parse(await readFile(path, "utf8")),
+    ).rounds[0],
     round,
   )
 })

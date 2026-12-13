@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { readdir, readFile, stat } from "node:fs/promises"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, join, relative } from "node:path"
 import type { RoundDataRoots } from "./context.js"
+import { errorMessage } from "./feedback.js"
 import { fileAuditFolder, fileAuditLabel } from "./file-target.js"
 import {
   type CommitMergeRoundData,
@@ -110,12 +111,143 @@ export type StoredFileAuditRound = StoredRoundBase<
   null
 >
 
+export type StoredPlanRound = StoredPlanningRound | StoredImplementationRound
+
 export type StoredSeriesRound =
   | StoredPlanningRound
   | StoredImplementationRound
   | StoredCommitRound
 
 export type StoredRound = StoredSeriesRound | StoredFileAuditRound
+
+/** One report finding targeted by a finding number inside a grouped round. */
+export type StoredFindingTarget<R extends RoundData = RoundData> = {
+  readonly lane: R
+  readonly finding: RoundFinding
+}
+
+/** Report findings and optional merged finding resolved from a round's finding number. */
+export type ResolvedRoundFinding<R extends RoundData = RoundData> = {
+  readonly targets: readonly StoredFindingTarget<R>[]
+  readonly merged: RoundFinding | null
+}
+
+export type LaterRulingStatement =
+  | { readonly side?: "finding" | "vet" }
+  | { readonly revision: string }
+  | { readonly vetters: readonly string[] }
+
+/**
+ * Resolve one finding number across a grouped round: the merged finding and
+ * its joined report findings when `round.merge.kind === "finished"`, the
+ * single lane's finding when `round.merge.kind === "none"` and at most one
+ * lane holds findings, or null when no finding carries that number. Refuses
+ * failed merges and unmerged multi-lane rounds with findings in two or more
+ * lanes because neither has settled numbering.
+ */
+export function resolveStoredRoundFinding(
+  round: StoredPlanRound,
+  findingNumber: number,
+): ResolvedRoundFinding<PlanningRoundData | ImplementationRoundData> | null
+export function resolveStoredRoundFinding(
+  round: StoredRound,
+  findingNumber: number,
+): ResolvedRoundFinding<RoundData> | null
+export function resolveStoredRoundFinding(
+  round: StoredRound,
+  findingNumber: number,
+): ResolvedRoundFinding<RoundData> | null {
+  if (round.merge.kind === "failed")
+    throw new Error(
+      `Cannot resolve finding ${findingNumber} in ${round.target} round ${round.round}: merge failed without settled merged numbering.`,
+    )
+  if (round.merge.kind === "finished") {
+    const merged = round.merge.entry.findings.find(
+      (entry) => entry.number === findingNumber,
+    )
+    const group = round.merge.entry.groups.find(
+      (entry) => entry.number === findingNumber,
+    )
+    if (merged === undefined && group === undefined) return null
+    if (merged === undefined || group === undefined)
+      throw new Error(
+        `Merged finding ${findingNumber} in ${round.target} round ${round.round} is missing its merge group or finding record.`,
+      )
+    const targets = group.sources.map((source): StoredFindingTarget => {
+      const lane = round.lanes.find(
+        (candidate) => (candidate.auditorIndex ?? 1) === source.auditor,
+      )
+      if (lane === undefined)
+        throw new Error(
+          `Merge group ${findingNumber} in ${round.target} round ${round.round} references missing auditor ${source.auditor}.`,
+        )
+      const finding = lane.findings.find(
+        (candidate) => candidate.number === source.finding,
+      )
+      if (finding === undefined)
+        throw new Error(
+          `Merge group ${findingNumber} in ${round.target} round ${round.round} references missing finding ${source.finding} on auditor ${source.auditor}.`,
+        )
+      return { lane, finding }
+    })
+    return { targets, merged }
+  }
+  const nonEmptyLanes = round.lanes.filter((lane) => lane.findings.length > 0)
+  if (nonEmptyLanes.length >= 2)
+    throw new Error(
+      `Cannot resolve finding ${findingNumber} in ${round.target} round ${round.round}: multiple lanes hold findings without a finished merge.`,
+    )
+  const lane = nonEmptyLanes[0]
+  if (lane === undefined) return null
+  const finding = lane.findings.find(
+    (candidate) => candidate.number === findingNumber,
+  )
+  return finding === undefined
+    ? null
+    : { targets: [{ lane, finding }], merged: null }
+}
+
+/**
+ * Select the resolved report findings a later ruling applies to and check its
+ * named vetters. Without `--revision` or `--vetters`, every joined finding is
+ * targeted. With `--revision <tag>` or `--vetters <tags>`, only joined
+ * findings holding a matching verdict are targeted; every named tag must match
+ * at least one joined finding.
+ */
+export function selectLaterRulingTargets<R extends RoundData>(
+  resolved: ResolvedRoundFinding<R>,
+  findingNumber: number,
+  statement: LaterRulingStatement,
+): readonly StoredFindingTarget<R>[] {
+  if ("revision" in statement) {
+    const matched = resolved.targets.filter(({ finding }) =>
+      finding.reviews.some(
+        (review) =>
+          review.vet === statement.revision && review.verdict === "revise",
+      ),
+    )
+    if (matched.length === 0)
+      throw new Error(
+        `Vetter ${statement.revision} gave no revision on finding ${findingNumber}.`,
+      )
+    return matched
+  }
+  if ("vetters" in statement) {
+    for (const tag of statement.vetters)
+      if (
+        !resolved.targets.some(({ finding }) =>
+          finding.reviews.some((review) => review.vet === tag),
+        )
+      )
+        throw new Error(
+          `Vetter ${tag} gave no verdict on finding ${findingNumber}.`,
+        )
+    return resolved.targets.filter(({ finding }) =>
+      finding.reviews.some((review) => statement.vetters.includes(review.vet)),
+    )
+  }
+  return resolved.targets
+}
 
 function buildStoredRound<
   K extends StoredRoundKind,
@@ -386,28 +518,36 @@ export async function readAllPlanRoundData(
 ): Promise<readonly RetainedPlanRoundData[]> {
   return Promise.all(
     (await roundDataFiles(roots)).map(async (file) => {
-      const name = basename(file)
-      const match = /^(.+)-(plan|impl)-rounds\.json$/.exec(name)
-      if (match === null)
-        throw new Error(`Invalid plan round data path: ${file}`)
-      const source = JSON.parse(await readFile(file, "utf8"))
-      if (match[2] === "plan") {
-        const parsed = planningRoundFileSchema.parse(source)
+      const display = relative(roots.planRoot, file)
+      try {
+        const name = basename(file)
+        const match = /^(.+)-(plan|impl)-rounds\.json$/.exec(name)
+        if (match === null)
+          throw new Error(`Invalid plan round data path: ${file}`)
+        const source = JSON.parse(await readFile(file, "utf8"))
+        if (match[2] === "plan") {
+          const parsed = planningRoundFileSchema.parse(source)
+          return {
+            file,
+            stem: match[1],
+            kind: "planning" as const,
+            rounds: groupRoundEntries("planning", parsed.rounds),
+            disproved: parsed.disproved,
+          }
+        }
+        const parsed = implementationRoundFileSchema.parse(source)
         return {
           file,
           stem: match[1],
-          kind: "planning" as const,
-          rounds: groupRoundEntries("planning", parsed.rounds),
+          kind: "implementation" as const,
+          rounds: groupRoundEntries("implementation", parsed.rounds),
           disproved: parsed.disproved,
         }
-      }
-      const parsed = implementationRoundFileSchema.parse(source)
-      return {
-        file,
-        stem: match[1],
-        kind: "implementation" as const,
-        rounds: groupRoundEntries("implementation", parsed.rounds),
-        disproved: parsed.disproved,
+      } catch (error) {
+        throw new Error(
+          `Invalid round data in ${display}: ${errorMessage(error)}`,
+          { cause: error },
+        )
       }
     }),
   )
@@ -562,16 +702,15 @@ export async function readFileAuditRoundData(
 }
 
 /**
- * The stored entry of one single-entry round in its round data file, or null
- * when the file or the entry does not exist, as for a round whose runner was
- * killed. Multi-auditor file rounds store one entry per report plus an optional
- * merge entry and are read through `readFileAuditRoundData`.
+ * The grouped stored round for one `(target, round)` in its round-data file,
+ * or null when the file or the round does not exist, as for a round whose
+ * runner was killed.
  */
 export async function readStoredRound(
   file: string,
   target: string,
   round: number,
-): Promise<RoundData | null> {
+): Promise<StoredRound | null> {
   let source: string
   try {
     source = await readFile(file, "utf8")
@@ -579,13 +718,11 @@ export async function readStoredRound(
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null
     throw error
   }
+  const { kind, schema } = fileDescriptor(file)
+  const parsed = schema.parse(JSON.parse(source))
   return (
-    parseRoundDataFile(file, source).rounds.find(
-      (entry): entry is RoundData =>
-        !("entryKind" in entry) &&
-        (!("auditorIndex" in entry) || entry.auditorIndex === undefined) &&
-        entry.target === target &&
-        entry.round === round,
+    groupRoundEntries(kind, parsed.rounds).find(
+      (entry) => entry.target === target && entry.round === round,
     ) ?? null
   )
 }
@@ -624,14 +761,6 @@ function fileDescriptor(path: string) {
 
 function fileSchema(path: string) {
   return fileDescriptor(path).schema
-}
-
-/** Parse one round-kind file under the schema its name selects. */
-export function parseRoundDataFile(
-  path: string,
-  source: string,
-): RoundDataFile {
-  return fileSchema(path).parse(JSON.parse(source))
 }
 
 /** Atomically publish one complete, checked round-data file. */

@@ -1,4 +1,13 @@
-import type { PlanRoundDataFile, RoundData } from "./round-data.js"
+import type {
+  DisprovedFinding,
+  ImplementationRoundData,
+  PlanningRoundData,
+  RoundData,
+} from "./round-data.js"
+import type {
+  StoredImplementationRound,
+  StoredPlanRound,
+} from "./round-data-files.js"
 import type { RoundFinding, TierRange } from "./round-data-findings.js"
 import type { Assistant } from "./selection.js"
 
@@ -21,14 +30,25 @@ export type RoundFileRecord = {
   readonly file: string
   readonly stem: string
   readonly workClass: WorkClass
-  readonly data: PlanRoundDataFile
+  readonly rounds: readonly StoredPlanRound[]
+  readonly disproved: readonly DisprovedFinding[]
 }
 
+/** One report lane of a grouped plan or implementation round. */
 export type RoundRecord = {
   readonly file: string
   readonly stem: string
   readonly workClass: WorkClass
-  readonly data: RoundData
+  readonly round: StoredPlanRound
+  readonly data: PlanningRoundData | ImplementationRoundData
+  readonly counts: Record<TierRange, FindingCounts>
+}
+
+/** One grouped implementation round counted once for coder evidence. */
+export type CoderRoundRecord = {
+  readonly file: string
+  readonly stem: string
+  readonly round: StoredImplementationRound
   readonly counts: Record<TierRange, FindingCounts>
 }
 

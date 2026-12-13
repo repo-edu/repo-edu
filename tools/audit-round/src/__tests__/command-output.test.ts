@@ -1,8 +1,7 @@
 import assert from "node:assert/strict"
-import { readdir, readFile } from "node:fs/promises"
-import { join } from "node:path"
+import { readdir } from "node:fs/promises"
 import { test } from "node:test"
-import { parseRoundDataFile } from "../round-data-files.js"
+import { readPlanRoundData } from "../round-data-files.js"
 import { openRunFiles } from "../run-files.js"
 import { runCommand } from "./configured-runner.js"
 import { roundFixture } from "./round-fixture.js"
@@ -128,12 +127,12 @@ for (const target of ["log", "markdown"] as const) {
       name.endsWith("-impl-rounds.json"),
     )
     assert.ok(dataName)
-    const path = join(f.roundRoot, dataName)
-    const data = parseRoundDataFile(path, await readFile(path, "utf8"))
-      .rounds[0]
+    const stem = dataName.slice(0, -"-impl-rounds.json".length)
+    const data = (await readPlanRoundData(f.roundRoot, stem))
+      .implementation?.[0]
     assert.ok(data)
-    assert.deepEqual(data.commits, [])
-    assert.equal(data.phases.at(-1)?.phase, "audit")
+    assert.deepEqual(data.landedCommits, [])
+    assert.equal(data.allPhases.at(-1)?.phase, "audit")
     assert.ok(f.clears() > 0)
   })
 }

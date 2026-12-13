@@ -1,10 +1,9 @@
-import { readFile } from "node:fs/promises"
-import { basename, relative } from "node:path"
+import { relative } from "node:path"
 import type { ExecutionContext } from "./context.js"
-import { errorMessage } from "./feedback.js"
 import { type CoderRow, coderRows } from "./model-evidence-coders.js"
 import {
   auditorKey,
+  type CoderRoundRecord,
   type FindingCounts,
   type ModelFilter,
   type ModelIdentity,
@@ -26,7 +25,10 @@ import {
   vetPairSamples,
 } from "./model-evidence-rulings.js"
 import type { RoundData } from "./round-data.js"
-import { parseRoundDataFile, roundDataFiles } from "./round-data-files.js"
+import {
+  readAllPlanRoundData,
+  type StoredPlanRound,
+} from "./round-data-files.js"
 import {
   type RoundFinding,
   type TierRange,
@@ -109,42 +111,17 @@ function findingCounts(
   return counts
 }
 
-function roundDataStem(file: string): string {
-  const name = basename(file)
-  const match = /^(.+)-(?:plan|impl)-rounds\.json$/.exec(name)
-  if (match === null) throw new Error(`Invalid round data filename: ${name}`)
-  return match[1]
-}
-
-function roundWorkClass(file: string): WorkClass {
-  return file.endsWith("-plan-rounds.json") ? "planning" : "implementation"
-}
-
 async function readRoundFiles(
   context: ExecutionContext,
 ): Promise<RoundFileRecord[]> {
-  const files = await roundDataFiles(context)
-  return Promise.all(
-    files.map(async (file) => {
-      const display = relative(context.planRoot, file)
-      try {
-        const data = parseRoundDataFile(file, await readFile(file, "utf8"))
-        if (!("disproved" in data))
-          throw new Error(`Plan round data has no disproved list: ${display}`)
-        return {
-          file: display,
-          stem: roundDataStem(file),
-          workClass: roundWorkClass(file),
-          data,
-        }
-      } catch (error) {
-        throw new Error(
-          `Invalid round data in ${display}: ${errorMessage(error)}`,
-          { cause: error },
-        )
-      }
-    }),
-  )
+  const files = await readAllPlanRoundData(context)
+  return files.map((entry) => ({
+    file: relative(context.planRoot, entry.file),
+    stem: entry.stem,
+    workClass: entry.kind,
+    rounds: entry.rounds,
+    disproved: entry.disproved,
+  }))
 }
 
 function roundRecords(
@@ -153,25 +130,54 @@ function roundRecords(
 ): RoundRecord[] {
   return files
     .flatMap((file) =>
-      (file.data.rounds as readonly RoundData[]).map(
-        (data): RoundRecord => ({
-          file: file.file,
-          stem: file.stem,
-          workClass: file.workClass,
-          data,
-          counts: {
-            "A/B": findingCounts(data.findings, rulings, "A/B"),
-            C: findingCounts(data.findings, rulings, "C"),
-          },
-        }),
+      file.rounds.flatMap((round) =>
+        round.lanes.map(
+          (data): RoundRecord => ({
+            file: file.file,
+            stem: file.stem,
+            workClass: file.workClass,
+            round,
+            data,
+            counts: {
+              "A/B": findingCounts(data.findings, rulings, "A/B"),
+              C: findingCounts(data.findings, rulings, "C"),
+            },
+          }),
+        ),
       ),
     )
     .sort(
       (first, second) =>
         first.data.started.localeCompare(second.data.started) ||
         first.file.localeCompare(second.file) ||
-        first.data.round - second.data.round,
+        first.data.round - second.data.round ||
+        (first.data.auditorIndex ?? 1) - (second.data.auditorIndex ?? 1),
     )
+}
+
+function coderRoundRecords(
+  files: readonly RoundFileRecord[],
+  rulings: ReadonlyMap<RoundFinding, LaterRuling>,
+): CoderRoundRecord[] {
+  return files.flatMap((file) =>
+    file.rounds.flatMap((round): CoderRoundRecord[] => {
+      if (round.kind !== "implementation") return []
+      return [
+        {
+          file: file.file,
+          stem: file.stem,
+          round,
+          counts:
+            round.effectiveFindings === null
+              ? { "A/B": emptyFindingCounts(), C: emptyFindingCounts() }
+              : {
+                  "A/B": findingCounts(round.effectiveFindings, rulings, "A/B"),
+                  C: findingCounts(round.effectiveFindings, rulings, "C"),
+                },
+        },
+      ]
+    }),
+  )
 }
 
 /** Count each model's rounds once and pool the included vetter runs in those rounds. */
@@ -217,7 +223,7 @@ function auditorRows(
   included: ReadonlySet<RoundData> | undefined,
 ): Map<string, AuditorRow> {
   const rows = new Map<string, AuditorRow>()
-  const firstCompleteRounds = new Set<string>()
+  const firstCompleteRounds = new Map<string, StoredPlanRound>()
   const ensureRow = (identity: ModelIdentity) => {
     const key = auditorKey(identity)
     const row: AuditorRow = rows.get(key) ?? {
@@ -229,10 +235,12 @@ function auditorRows(
     return row
   }
   for (const record of records) {
-    const complete = modelRoundComplete(record.data)
+    const complete =
+      record.round.effectiveFindings !== null && modelRoundComplete(record.data)
     const planClass = `${record.workClass}:${record.stem}`
-    const first = !firstCompleteRounds.has(planClass)
-    if (complete) firstCompleteRounds.add(planClass)
+    if (complete && !firstCompleteRounds.has(planClass))
+      firstCompleteRounds.set(planClass, record.round)
+    const first = firstCompleteRounds.get(planClass) === record.round
     if (included !== undefined && !included.has(record.data)) continue
     const identity = selectionIdentity(
       record.data.auditor.assistant,
@@ -272,32 +280,35 @@ export async function readModelEvidence(
     excludedModels: new Set(excludedModels),
   }
   const files = await readRoundFiles(context)
-  const reportRounds = (file: RoundFileRecord): RoundData[] => {
-    const reports: RoundData[] = []
-    for (const round of file.data.rounds) {
-      if (!("entryKind" in round)) reports.push(round)
-    }
-    return reports
-  }
   const dateIncluded =
     from === undefined
       ? undefined
-      : new Set<RoundData>(
+      : new Set<StoredPlanRound>(
           files.flatMap((file) =>
-            reportRounds(file).filter(
+            file.rounds.filter(
               (round) => Date.parse(round.started) >= from.getTime(),
             ),
           ),
         )
   const included = allModels
-    ? dateIncluded
+    ? dateIncluded === undefined
+      ? undefined
+      : new Set<RoundData>(
+          files.flatMap((file) =>
+            file.rounds
+              .filter((round) => dateIncluded.has(round))
+              .flatMap<RoundData>((round) => round.lanes),
+          ),
+        )
     : new Set<RoundData>(
         files.flatMap((file) =>
-          reportRounds(file).filter(
-            (round) =>
-              (dateIncluded === undefined || dateIncluded.has(round)) &&
-              modelIncluded(round.auditor, filter),
-          ),
+          file.rounds
+            .filter(
+              (round) => dateIncluded === undefined || dateIncluded.has(round),
+            )
+            .flatMap((round) =>
+              round.lanes.filter((lane) => modelIncluded(lane.auditor, filter)),
+            ),
         ),
       )
   const { byFinding, entries } = readLaterRulings(
@@ -307,6 +318,7 @@ export async function readModelEvidence(
     filter,
   )
   const allRecords = roundRecords(files, byFinding)
+  const allCoderRecords = coderRoundRecords(files, byFinding)
   const records =
     included === undefined
       ? allRecords
@@ -314,7 +326,7 @@ export async function readModelEvidence(
   const winners = ruledFindings(records, byFinding)
   return {
     auditors: auditorRows(allRecords, entries, included),
-    coders: await coderRows(context, allRecords, entries, from, filter),
+    coders: await coderRows(context, allCoderRecords, entries, from, filter),
     vetPairs: vetPairSamples(records, byFinding, filter),
     vetterTimes: vetterTimes(records, filter),
     rulings: winners.user,

@@ -351,18 +351,6 @@ export function findingRevision(
   return revision
 }
 
-/** Check that each vetter an attached later ruling names judged the finding. */
-export function requireVerdicts(
-  finding: RoundFinding,
-  tags: readonly string[],
-): void {
-  for (const tag of tags)
-    if (!finding.reviews.some((review) => review.vet === tag))
-      throw new Error(
-        `Vetter ${tag} gave no verdict on finding ${finding.number}.`,
-      )
-}
-
 /** The finding groups in report order for every work class. */
 export const tierRanges = ["A/B", "C"] as const
 export type TierRange = (typeof tierRanges)[number]

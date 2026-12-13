@@ -1,10 +1,11 @@
-import { readFile } from "node:fs/promises"
-import { relative } from "node:path"
 import type { RoundDataRoots } from "./context.js"
-import { errorMessage, type ModelSelection } from "./feedback.js"
+import type { ModelSelection } from "./feedback.js"
 import type { Phase } from "./phase.js"
-import type { RoundData } from "./round-data.js"
-import { parseRoundDataFile, roundDataFiles } from "./round-data-files.js"
+import {
+  readAllPlanRoundData,
+  type StoredPlanRound,
+  type StoredRound,
+} from "./round-data-files.js"
 import type { Assistant } from "./selection.js"
 
 /** What one assistant was launched on and what it then reported running. */
@@ -30,11 +31,11 @@ function sameSelection(a: ModelSelection, b: ModelSelection): boolean {
  * reference.
  */
 export function previousRoundModels(
-  rounds: readonly Pick<RoundData, "started" | "phases">[],
+  rounds: readonly Pick<StoredRound, "started" | "allPhases">[],
 ): readonly ModelReference[] {
   const references: DatedModelReference[] = []
   for (const round of rounds) {
-    for (const phase of round.phases) {
+    for (const phase of round.allPhases) {
       const launched = phase.launched
       if (launched === undefined) continue
       const at = references.findIndex(
@@ -60,22 +61,10 @@ export function previousRoundModels(
 export async function readPreviousRoundModels(
   roots: RoundDataRoots,
 ): Promise<readonly ModelReference[]> {
-  const files = await roundDataFiles(roots)
-  const rounds = (
-    await Promise.all(
-      files.map(async (file) => {
-        try {
-          return parseRoundDataFile(file, await readFile(file, "utf8")).rounds
-        } catch (error) {
-          throw new Error(
-            `Invalid round data in ${relative(roots.planRoot, file)}: ${errorMessage(error)}`,
-            { cause: error },
-          )
-        }
-      }),
-    )
-  ).flat()
-  return previousRoundModels(rounds)
+  const files = await readAllPlanRoundData(roots)
+  return previousRoundModels(
+    files.flatMap<StoredPlanRound>((file) => file.rounds),
+  )
 }
 
 /**

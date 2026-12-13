@@ -68,13 +68,19 @@ time.
 ## Owners
 
 - `models.ts` owns the model read-out and its core and optional detail sections.
-- `model-evidence.ts` reads checked plan round data once, in the round folder and the closed-plan
-  archives, skipping commit-series and file-audit round data. It records each auditor sample's plan
-  and whether it is that class's first complete round on the plan. It builds one sample per pair of
-  panel vetters and shared finding, with its highest grade, the round's auditor, both verdicts and
-  the ending and judge of a ruled split. It totals vetter times and participant counts from the
-  recorded vet phases of each round. It collects the findings whose round stored a winner, split by
-  who named it. It then joins the step, ready and closed records from both Git histories.
+- `model-evidence.ts` reads checked grouped plan and implementation round data once through
+  `round-data-files.ts`, in the round folder and the closed-plan archives, skipping commit-series
+  and file-audit round data. Auditor rows, vetter pairs, vetter times and winner tables read
+  `round.lanes` and exclude merge entries; failed merges contribute no auditor sample while keeping
+  their lanes' recorded vet phases. Coder rows read whole grouped implementation rounds, counting
+  each kept fault once via `effectiveFindings`, skipping rounds with `effectiveFindings === null`
+  (such as failed merges) and reading `fix` phases from `allPhases`. It records each auditor
+  sample's plan and whether it is that class's first complete round on the plan. It builds one
+  sample per pair of panel vetters and shared finding, with its highest grade, the round's auditor,
+  both verdicts and the ending and judge of a ruled split. It totals vetter times and participant
+  counts from the recorded vet phases of each lane. It collects the findings whose round stored a
+  winner, split by who named it, printing the merged finding number on a round with a finished
+  merge. It then joins the step, ready and closed records from both Git histories.
 - `model-comparison.ts` owns the same-plan comparison, the floor, the opener bounds and the direct
   range comparisons that remain for coders.
 - `pager.ts` owns the [full-screen view](#full-screen-view).
@@ -106,6 +112,13 @@ section's range. A C finding raised to A or B stays kept in the C section. Later
   one. A B revised to C counts once as downgraded in A/B and adds no kept finding against the coder.
 - A ruling that names vetters leaves the finding in the count its round gave it. Such a ruling
   names who was right and no outcome or tier, as a round's winner does.
+- On a round with a finished merge, an attached later ruling targets the merged finding number:
+  every joined report finding without `--revision` or `--vetters`, or only joined findings holding a
+  matching verdict of a named vetter with `--revision` or `--vetters` (joined findings without one
+  keep their stored result). Its outcome and final tier also update the merged finding so coder
+  counts reflect it via `effectiveFindings`; when joined findings end with different final tiers,
+  the merged finding takes the highest tier. A later ruling attached to a failed merge fails
+  validation because no settled merged numbering exists.
 - A detached disproval has no recorded tier. Only the A/B auditor figures include it.
 
 ## Auditors
@@ -242,8 +255,10 @@ The comparison works as follows:
   `simple-statistics`.
 - Direct observed-range comparisons own the clear-cut recommendation. Every row that reaches its
   minimum of three plans enters it.
-- Each table shows plans, steps, kept findings of its range, kept per step and time per step. It
-  sorts by its range's accepted findings per step, fewest first, then by time.
+- Each table shows plans, steps, kept findings of its range (counting each merged fault once per
+  finished round via `effectiveFindings` and skipping rounds with `effectiveFindings === null`),
+  kept per step and time per step (reading `fix` phases from `allPhases`). It sorts by its range's
+  accepted findings per step, fewest first, then by time.
 - Later implementation findings add to the kept count of their stated range for the same plan,
   model and effort. They do not create a coder sample for a plan that fails admission and do not
   affect auditor or vetter counts. Like other rulings without a known round, they are omitted
@@ -257,8 +272,10 @@ section. Each section lists its newest round first and keeps findings in order w
 
 The ruling winners tables list every finding whose winner the user named in a round. Each row
 shows the plan and round, the finding and its tier, the auditor, the vetters, the winners and the
-reason. The `Vetters` column names each vetter of the round by its model and effort, with its
-verdict on the finding or `no verdict`.
+reason. On a round with a finished merge, the `Finding` column prints the merged finding number from
+`merge.entry.groups` (matching what `disprove` reads); rounds without a finished merge keep the
+lane's finding number. The `Vetters` column names each vetter of the round by its model and effort,
+with its verdict on the finding or `no verdict`.
 
 The `Winners` column names everyone the round's winner proved right. The stored winner word
 alone would hide some parties. For example, `report` also credits the vetters who accepted.

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
-import { readFile } from "node:fs/promises"
+import { writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import { test } from "node:test"
 import { RoundOutput } from "../output.js"
 import { pinnedSelection } from "../output-format.js"
 import { roundRun as buildRoundRun } from "../output-runs.js"
-import { parseRoundDataFile } from "../round-data-files.js"
+import type { ImplementationRoundData } from "../round-data.js"
+import { readStoredRound, writeRoundEntries } from "../round-data-files.js"
 import { RunClock } from "../run-clock.js"
 import { noOverride } from "../selection.js"
 import { settingsSchema } from "../settings.js"
@@ -72,11 +74,13 @@ test("round data attributes the auditor to the audit phase's reported model", as
   })
 
   assert.ok(run.data)
-  const [entry] = parseRoundDataFile(
+  const stored = await readStoredRound(
     run.data.path,
-    await readFile(run.data.path, "utf8"),
-  ).rounds
-  assert.ok(entry && !("entryKind" in entry))
+    run.data.target,
+    run.data.round,
+  )
+  assert.ok(stored)
+  const entry = stored.lanes[0]
   // The reported selection names the auditor; the stored selection keeps what it launched on.
   assert.deepEqual(entry.auditor, {
     assistant: "codex",
@@ -113,12 +117,13 @@ test("stopping between retained writes leaves the settled entry in progress", as
   output.close()
 
   assert.ok(run.data)
-  const [entry] = parseRoundDataFile(
+  const stored = await readStoredRound(
     run.data.path,
-    await readFile(run.data.path, "utf8"),
-  ).rounds
-  assert.equal(entry?.status, "in-progress")
-  assert.equal(entry?.judge, null)
+    run.data.target,
+    run.data.round,
+  )
+  assert.equal(stored?.status, "in-progress")
+  assert.equal(stored?.answer, null)
 })
 
 test("widening planning data retains the settling recommendation", async (t) => {
@@ -146,13 +151,14 @@ test("widening planning data retains the settling recommendation", async (t) => 
   output.close()
 
   assert.ok(run.data)
-  const [entry] = parseRoundDataFile(
+  const stored = await readStoredRound(
     run.data.path,
-    await readFile(run.data.path, "utf8"),
-  ).rounds
-  assert.ok(entry && "phase" in entry)
-  assert.equal(entry.phase, "widening")
-  assert.equal(entry.settling, settling)
+    run.data.target,
+    run.data.round,
+  )
+  assert.ok(stored && stored.kind === "planning")
+  assert.equal(stored.lanes[0].phase, "widening")
+  assert.deepEqual(stored.settlingLines, { kind: "lanes", lines: [settling] })
 })
 
 test("the final retained write stores the series answer and resolved auditor list", async (t) => {
@@ -195,17 +201,21 @@ test("the final retained write stores the series answer and resolved auditor lis
   })
 
   assert.ok(run.data)
-  const [entry] = parseRoundDataFile(
+  const stored = await readStoredRound(
     run.data.path,
-    await readFile(run.data.path, "utf8"),
-  ).rounds
-  assert.ok(entry && !("entryKind" in entry))
-  assert.equal(entry.status, "finished")
-  assert.deepEqual(entry.judge, {
+    run.data.target,
+    run.data.round,
+  )
+  assert.ok(stored && stored.kind === "implementation")
+  assert.equal(stored.status, "finished")
+  assert.deepEqual(stored.answer?.judge, {
     answer: { assistant: "claude", model: "opus", effort: "high" },
     reason: "Cross-check the retained result.",
   })
-  assert.deepEqual(entry.pool, testSettings.implementationAudit.auditors)
+  assert.deepEqual(
+    stored.answer?.pool,
+    testSettings.implementationAudit.auditors,
+  )
 })
 
 for (const [name, abortReason, status] of [
@@ -249,11 +259,12 @@ for (const [name, abortReason, status] of [
     )
 
     assert.ok(run.data)
-    const [entry] = parseRoundDataFile(
+    const stored = await readStoredRound(
       run.data.path,
-      await readFile(run.data.path, "utf8"),
-    ).rounds
-    assert.equal(entry?.status, status)
+      run.data.target,
+      run.data.round,
+    )
+    assert.equal(stored?.status, status)
   })
 }
 
@@ -364,11 +375,13 @@ for (const assistant of ["claude", "codex"] as const) {
     })
 
     assert.ok(run.data)
-    const data = parseRoundDataFile(
+    const stored = await readStoredRound(
       run.data.path,
-      await readFile(run.data.path, "utf8"),
-    ).rounds[0]
-    assert.ok(data && !("entryKind" in data))
+      run.data.target,
+      run.data.round,
+    )
+    assert.ok(stored)
+    const data = stored.lanes[0]
     assert.equal(data.target, "example-impl-audit-01..01")
     assert.equal(data.round, 1)
     assert.equal(data.started, "1970-01-01T00:00:10.000Z")
@@ -479,10 +492,9 @@ for (const assistant of ["claude", "codex"] as const) {
     })
 
     assert.ok(run.data)
-    const phase = parseRoundDataFile(
-      run.data.path,
-      await readFile(run.data.path, "utf8"),
-    ).rounds[0]?.phases[0]
+    const phase = (
+      await readStoredRound(run.data.path, run.data.target, run.data.round)
+    )?.allPhases[0]
     assert.deepEqual(phase?.peakContext, {
       tokens: 240000,
       window: assistant === "codex" ? 258400 : null,
@@ -617,11 +629,13 @@ test("two vetters' mixed events keep their own slots and records, each vetter's 
     account: { settling: "", judgedRepos: ["repo-edu"], findings: [] },
   })
   assert.ok(run.data)
-  const [entry] = parseRoundDataFile(
+  const stored = await readStoredRound(
     run.data.path,
-    await readFile(run.data.path, "utf8"),
-  ).rounds
-  assert.ok(entry && !("entryKind" in entry))
+    run.data.target,
+    run.data.round,
+  )
+  assert.ok(stored)
+  const entry = stored.lanes[0]
   // Each vetter keeps its own phase entry: its tag, model, time and tokens.
   assert.deepEqual(
     entry.phases.map((phase) =>
@@ -683,11 +697,13 @@ test("a clean commit audit records its complete commit scope", async (t) => {
   })
 
   assert.ok(run.data)
-  const [entry] = parseRoundDataFile(
+  const stored = await readStoredRound(
     run.data.path,
-    await readFile(run.data.path, "utf8"),
-  ).rounds
-  assert.ok(entry && "originalGroups" in entry)
+    run.data.target,
+    run.data.round,
+  )
+  assert.ok(stored && stored.kind === "commit")
+  const entry = stored.lanes[0]
   assert.deepEqual(entry.originalGroups, [
     { repository: "repo-edu", commits: [commit], startingHead },
   ])
@@ -702,4 +718,54 @@ test("a clean commit audit records its complete commit scope", async (t) => {
   ])
   assert.deepEqual(entry.judgedRepos, ["repo-edu"])
   assert.equal(entry.status, "finished")
+})
+
+test("standard roundRun does not continue a multi-lane stopped round", async (t) => {
+  const f = await fixture(t)
+  const setup = { ...testSetup(f.root), plan: "example.md", scope: "1" }
+  const dataPath = join(f.runtime.roundRoot, "example-impl-rounds.json")
+  const target = "example-impl-audit-01..01"
+  await writeFile(join(f.runtime.roundRoot, `${target}-01-0-claim.md`), "")
+  await writeFile(
+    join(f.runtime.roundRoot, `${target}-01-2-audit.obh.md`),
+    "# Audit\n",
+  )
+  const lane = (auditorIndex: number): ImplementationRoundData => ({
+    target,
+    round: 1,
+    tag: auditorIndex === 1 ? "obh" : "abh",
+    started: "2026-12-13T10:00:00.000Z",
+    status: "failed",
+    settings: {
+      vetters: [
+        { assistant: "claude", model: "claude-opus-5", effort: "high" },
+      ],
+      fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+    },
+    auditor: {
+      assistant: auditorIndex === 1 ? "codex" : "claude",
+      model: auditorIndex === 1 ? "gpt-5.6-sol" : "claude-opus-5",
+      effort: "high",
+      chosenBy: "settings",
+    },
+    phases: [],
+    reports: { audit: true, vets: [], rebut: false, rule: false },
+    commits: [],
+    findings: [],
+    auditorIndex,
+    judge: null,
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+  })
+  writeRoundEntries(dataPath, [lane(1), lane(2)])
+
+  const next = await buildRoundRun(
+    setup,
+    Date.now(),
+    releases,
+    testSettings,
+    "pnpm audit-round round example 1",
+  )
+  assert.equal(next.stored, undefined)
+  assert.equal(next.nameStart, `${target}-02`)
 })

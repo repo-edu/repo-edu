@@ -84,17 +84,22 @@ The read-out compares rather than ranks by taste:
    reports as on another model's.
 4. **Coders** are compared on closed plans whose archived step list the current grammar reads, whose
    every hosted share has a readable model record and whose whole-plan audit follows the final
-   share. A step record without active time falls back to the span from the ready marker or the
-   previous step to that step's later share commit. A plan whose step time cannot be read is
-   excluded.
+   share. On multi-auditor rounds, each merged fault counts once per finished round and rounds whose
+   merge failed are skipped. A step record without active time falls back to the span from the ready
+   marker or the previous step to that step's later share commit. A plan whose step time cannot be
+   read is excluded.
 5. **Later rulings** take precedence over the round when counting a finding or deciding which vetter
-   was right. A wrong finding adds nothing to the coder's kept count. A finding that stood as
-   written counts as kept at its reported tier. A winning revision supplies the final tier. For
-   example, a B revised to C counts once as downgraded in A/B and adds no kept finding against the
-   coder. A ruling that names several vetters changes only who was right, so the finding keeps the
-   count its round gave it. A later implementation finding adds to the named coder's count at your
-   stated tier when the plan qualifies for the coder comparison. It changes no auditor or vetter
-   count. See [`pnpm audit-round disprove`](/repo-edu/tooling/disprove/).
+   was right. On a merged round, an attached ruling targets the merged finding number: every joined
+   finding without `--revision` or `--vetters`, or only joined findings with a matching verdict of a
+   named vetter otherwise, and updates the merged finding too so coder counts reflect it (taking the
+   highest tier if joined findings end at different tiers). A wrong finding adds nothing to the
+   coder's kept count. A finding that stood as written counts as kept at its reported tier. A
+   winning revision supplies the final tier. For example, a B revised to C counts once as downgraded
+   in A/B and adds no kept finding against the coder. A ruling that names several vetters changes
+   only who was right, so the finding keeps the count its round gave it. A later implementation
+   finding adds to the named coder's count at your stated tier when the plan qualifies for the coder
+   comparison. It changes no auditor or vetter count. See
+   [`pnpm audit-round disprove`](/repo-edu/tooling/disprove/).
 
 In both planning and implementation, auditors, vetter pairs and vetters by auditor have one table
 for A and B findings and another for C findings only. Coders use the same two groups. Auditor and
@@ -161,7 +166,9 @@ followed by excluded plans. Each auditor section prints its main table, then a s
 6. **Ruling winners** list the winners you named in planning rounds, then in implementation rounds.
    Each table starts with the newest round and numbers its findings and reasons from 1. Each row
    shows the plan and round, the finding and its tier, the auditor, every vetter's verdict, the
-   winners and your reason. The `Winners` column names everyone your answer proved right, each by
+   winners and your reason. On a merged round, the ruling and ruler winner tables print the merged
+   finding number that [`pnpm audit-round disprove`](/repo-edu/tooling/disprove/) reads rather than
+   the lane's own number. The `Winners` column names everyone your answer proved right, each by
    its role and model. Choosing `report` credits the auditor and every vetter who accepted the
    finding. Naming a vetter credits that vetter and any who gave the same accept, drop or
    referral. Naming a vetter who accepted also credits the auditor.
@@ -171,8 +178,8 @@ followed by excluded plans. Each auditor section prints its main table, then a s
    with its first sentence in the row and the full text below. The later reason appears under
    **Later rulings**.
 7. **Ruler winners** list the planning ruler's decisions first, then the implementation ruler's.
-   The tables use the same form with a column for the ruler's model and effort. You can check
-   each winner and overturn it with
+   The tables use the same form (printing merged finding numbers on merged rounds) with a column for
+   the ruler's model and effort. You can check each winner and overturn it with
    [`pnpm audit-round disprove`](/repo-edu/tooling/disprove/).
 8. **Later rulings** print in up to seven numbered tables. A ruling that changes who the ruler
    credited prints under ruler winners for that work class. Otherwise a finding that stood as

@@ -3,10 +3,10 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 import {
-  parseRoundDataFile,
-  writeDisprovedFinding,
-  writeRoundData,
-} from "../round-data-files.js"
+  implementationRoundFileSchema,
+  planningRoundFileSchema,
+} from "../round-data.js"
+import { writeDisprovedFinding, writeRoundData } from "../round-data-files.js"
 import { fixture } from "./helpers.js"
 import { entry } from "./round-data-fixture.js"
 
@@ -27,8 +27,9 @@ test("round data stores attached and detached disproved findings beside rounds",
     auditor: { model: "gpt-5.6-sol", effort: "xhigh" },
   })
 
-  const file = parseRoundDataFile(path, await readFile(path, "utf8"))
-  assert.ok("disproved" in file)
+  const file = implementationRoundFileSchema.parse(
+    JSON.parse(await readFile(path, "utf8")),
+  )
   assert.equal(file.rounds.length, 1)
   assert.deepEqual(file.disproved, [
     {
@@ -62,8 +63,9 @@ test("implementation findings survive later round writes and belong only to impl
     reason: "An independent audit claim was wrong.",
     auditor: { model: "gpt-6.2-sol", effort: "xhigh" },
   })
-  const stored = parseRoundDataFile(path, await readFile(path, "utf8"))
-  assert.ok("disproved" in stored)
+  const stored = implementationRoundFileSchema.parse(
+    JSON.parse(await readFile(path, "utf8")),
+  )
   assert.equal(stored.rounds.length, 1)
   assert.deepEqual(stored.disproved[0], ruling)
   assert.equal(stored.disproved.length, 2)
@@ -128,8 +130,9 @@ test("a later ruling replaces any earlier statement on the same finding while de
     writeDisprovedFinding(path, { ...vetters, revision: "abx" }),
   )
 
-  const file = parseRoundDataFile(path, await readFile(path, "utf8"))
-  assert.ok("disproved" in file)
+  const file = implementationRoundFileSchema.parse(
+    JSON.parse(await readFile(path, "utf8")),
+  )
   assert.deepEqual(file.disproved, [
     {
       date: "2026-11-05",
@@ -154,14 +157,17 @@ test("a disproved finding can create an empty round-data file", async (t) => {
     auditor: { model: "gpt-5.6-sol", effort: "xhigh" },
   })
 
-  assert.deepEqual(parseRoundDataFile(path, await readFile(path, "utf8")), {
-    rounds: [],
-    disproved: [
-      {
-        date: "2026-11-05",
-        reason: "The finding predates retained round data.",
-        auditor: { model: "gpt-5.6-sol", effort: "xhigh" },
-      },
-    ],
-  })
+  assert.deepEqual(
+    planningRoundFileSchema.parse(JSON.parse(await readFile(path, "utf8"))),
+    {
+      rounds: [],
+      disproved: [
+        {
+          date: "2026-11-05",
+          reason: "The finding predates retained round data.",
+          auditor: { model: "gpt-5.6-sol", effort: "xhigh" },
+        },
+      ],
+    },
+  )
 })

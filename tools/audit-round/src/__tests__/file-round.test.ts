@@ -14,9 +14,9 @@ import {
 import { phaseWorkflow } from "../phase.js"
 import { phasePrompt } from "../phase-prompt.js"
 import { auditReport, auditSchema } from "../report.js"
+import { fileAuditRoundFileSchema } from "../round-data.js"
 import {
   groupRoundEntries,
-  parseRoundDataFile,
   readAllCommitRoundData,
   readFileAuditRoundData,
   roundDataFiles,
@@ -348,9 +348,8 @@ test("file round allocates files and round data in plan-evidence/file-audits/<so
     [],
   )
   const dataPath = run.data?.path as string
-  const parsedFile = parseRoundDataFile(
-    dataPath,
-    await readFile(dataPath, "utf8"),
+  const parsedFile = fileAuditRoundFileSchema.parse(
+    JSON.parse(await readFile(dataPath, "utf8")),
   )
   assert.equal("disproved" in parsedFile, false)
   assert.throws(

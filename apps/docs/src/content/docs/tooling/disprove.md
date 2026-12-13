@@ -38,9 +38,10 @@ pnpm audit-round disprove example example-plan-audit --by "gpt-5.6-sol high" "Th
 ```
 
 For a recorded finding, copy the target exactly as stored, including any older spelling.
-Take the round and finding numbers from the same record. For `--by`, use `<stem>-plan-audit`
-or `<stem>-impl-audit-<scope>`. The reason is the rest of the line. Quote it so the shell
-keeps it whole.
+Take the round and finding numbers from the same record (on a merged multi-auditor round, use the
+merged finding number from the fix's commit record bullets or the `models` ruling tables). For
+`--by`, use `<stem>-plan-audit` or `<stem>-impl-audit-<scope>`. The reason is the rest of the line.
+Quote it so the shell keeps it whole.
 With `--implementation`, use the implementation target and name the coder in `--by`.
 
 ## Behaviour
@@ -50,21 +51,28 @@ it uses the plan's file that contains the exact target and round number. It star
 assistant and reads no settings.
 
 1. **The attached finding form** checks that the round and finding exist, then records that the
-   finding was wrong. The model read-out stops counting it as kept for its auditor and coder. In
-   the vetter-pair and vetters-by-auditor tables it makes the vetters that dropped the finding
-   right, and it counts as your ruling in the tables by judge.
+   finding was wrong. On a merged round, the ruling applies to every joined finding in that merged
+   group and updates the merged finding too. The model read-out stops counting it as kept for its
+   auditor and coder. In the vetter-pair and vetters-by-auditor tables it makes the vetters that
+   dropped the finding right, and it counts as your ruling in the tables by judge.
 2. **The attached `--vet` form** records that the finding stood as written. You can restore a
-   finding even if every vetter accepted it. The finding counts as kept at its reported tier.
-   The auditor and all vetters who accepted it get credit.
+   finding even if every vetter accepted it. On a merged round, it applies to every joined finding
+   in that group and sets the merged finding's tier to the highest tier among them. The finding
+   counts as kept at its reported tier. The auditor and all vetters who accepted it get credit.
 3. **The attached `--revision <tag>` form** records that one vetter's correction was right.
-   Use the tag of a vetter who revised this finding. Only that vetter gets credit. The revision
-   supplies the final tier. If the vetter kept the reported tier, the finding keeps it too.
+   Use the tag of a vetter who revised this finding (on a merged round, at least one joined finding
+   in the group must hold a revision by `<tag>`, and joined findings without one keep their stored
+   result). Only that vetter gets credit. The revision supplies the final tier (or the highest tier
+   across matched joined findings on a merged round). If the vetter kept the reported tier, the
+   finding keeps it too.
 4. **The attached `--vetters <tags>` form** records that several vetters were right. Use it when
    two different verdicts both hold, for example when two doctrine texts give different grades.
-   Separate the tags with commas. It means the same as naming those vetters as the winner in a
-   round. Each named vetter gets credit, and so does every vetter that gave the same accept, drop
-   or referral. The auditor gets credit when a named vetter accepted. The finding keeps the
-   outcome and final tier its round recorded.
+   Separate the tags with commas. On a merged round, each named vetter must have judged at least one
+   joined finding in the group; the ruling applies only to joined findings with a verdict by a named
+   vetter, while joined findings without one keep their stored result. It means the same as naming
+   those vetters as the winner in a round. Each named vetter gets credit, and so does every vetter
+   that gave the same accept, drop or referral. The auditor gets credit when a named vetter
+   accepted. The finding keeps the outcome and final tier its round recorded.
 5. **One retained ruling per finding** means that any attached form replaces the earlier entry
    for the same target, round and finding.
 6. **The `--by` form** records the date, full reason and the named model and effort, for a finding
@@ -107,9 +115,11 @@ A refusal while looking up the plan, finding, revision or verdict exits with sta
 6. **The `--by` target has an unknown form.** Use one of the two forms under Usage.
 7. **The plan has no matching round or the round has no such finding.** Check the stored target
    and numbers. Use `--by` for a finding the round data never held.
-8. **The named vetter gave no revision on this finding.** Use the tag from the finding's
-   recorded reviews.
-9. **A vetter named in `--vetters` gave no verdict on this finding.** Use the tags from the
-   finding's recorded reviews.
-10. **`--implementation` lacks `--by`, has a tier outside A–D or names a planning target.**
+8. **The round's merge failed (or multiple lanes hold findings without a finished merge).** Without
+   a finished merge there is no settled merged numbering to target.
+9. **The named vetter gave no revision on this finding (or on any joined finding of a merged
+   group).** Use the tag from the finding's recorded reviews.
+10. **A vetter named in `--vetters` gave no verdict on this finding (or on any joined finding of a
+    merged group).** Use the tags from the finding's recorded reviews.
+11. **`--implementation` lacks `--by`, has a tier outside A–D or names a planning target.**
     It cannot accompany `--vet`, `--revision` or `--vetters`.
