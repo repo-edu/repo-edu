@@ -33,6 +33,14 @@ const ending = {
   reason,
   closingNote: z.string().describe("The phase's closing note in Markdown"),
 }
+const fixEnding = {
+  reason,
+  closingNote: z
+    .string()
+    .describe(
+      "The phase's closing note in Markdown. Put each finding outcome under a ### heading (for example ### 1. [B] Title) rather than a numbered list, and omit any Settling line because the runner appends it.",
+    ),
+}
 
 const settledSeed = z.strictObject({
   tier: findingTier.describe(
@@ -56,7 +64,7 @@ const fixSeedEntry = z.union([
 
 const fileFixSchema = z.strictObject({
   status,
-  ...ending,
+  ...fixEnding,
   settling: z.null().describe("Always null on a file target"),
   seeds: z
     .array(fixSeedEntry)
@@ -69,7 +77,7 @@ const fileFixSchema = z.strictObject({
 const schemas = {
   fix: z.strictObject({
     status,
-    ...ending,
+    ...fixEnding,
     settling: settlingAdvice.nullable().describe("The widening recommendation"),
   }),
   implement: z.strictObject({ status, ...ending }),

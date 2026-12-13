@@ -192,3 +192,53 @@ test("a document phase reads a blank reason as none", () => {
     /A failed phase needs a reason/,
   )
 })
+
+test("fix schemas carry closingNote heading and Settling guidance while implement and close keep the plain description", () => {
+  const base = {
+    ...testContext("/repo-edu", "implementation"),
+    assistant: "codex" as const,
+    model: pinned("codex"),
+    sessionId: null,
+  }
+  const closingDescription = (schemaText: string): string => {
+    const parsed = JSON.parse(schemaText) as {
+      properties: { closingNote: { description: string } }
+    }
+    return parsed.properties.closingNote.description
+  }
+
+  for (const fileAudit of [undefined, true] as const) {
+    const contract = phaseResultContract({
+      ...base,
+      phase: "fix",
+      ...(fileAudit ? { fileAudit } : {}),
+      arguments: ["audit.md", "vet.md"],
+      rulingFile: "/repo-edu/ruling.md",
+    })
+    const description = closingDescription(contract.schema)
+    assert.match(description, /### heading/)
+    assert.match(description, /Settling/)
+  }
+
+  for (const contract of [
+    phaseResultContract({
+      ...base,
+      phase: "implement",
+      arguments: ["plan.md", 1, ["repo-edu"], "gpt-5.4", "high"],
+      rulingFile: "/repo-edu/ruling.md",
+    }),
+    phaseResultContract({
+      ...testContext("/repo-edu", "planning"),
+      assistant: "codex" as const,
+      model: pinned("codex"),
+      sessionId: null,
+      phase: "close",
+      arguments: ["plan.md", "obx", "record.json", { deferrals: [] }],
+    }),
+  ]) {
+    assert.equal(
+      closingDescription(contract.schema),
+      "The phase's closing note in Markdown",
+    )
+  }
+})
