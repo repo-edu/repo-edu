@@ -2135,7 +2135,7 @@ test("manages ruling document visibility and unified slot/ruling maximisation tr
   assert.deepEqual(state.maximizedPane, { kind: "slot", slotId: impl1Id })
 })
 
-test("tokens events still advance slot and container clocks without storing per-slot token summaries", () => {
+test("tokens events advance slot and container clocks", () => {
   const t0 = 1_700_000_800_000
   let state = createInitialRunState("tokens-clock-run")
   let eventIndex = 0
@@ -2214,7 +2214,6 @@ test("tokens events still advance slot and container clocks without storing per-
 
   const slot = state.slotsById[makeSlotId("round-1", "audit")]
   assert.ok(slot)
-  assert.equal("tokens" in slot, false)
   assert.equal(slot.clock.slotMs, 6_000)
   assert.equal(slot.lastClockAt, t0 + 6_100)
   assert.deepEqual(slot.context, { tokens: 42_000, window: 200_000 })

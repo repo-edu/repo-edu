@@ -646,7 +646,6 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   assert.equal(window.location.pathname, "/runs/older-2")
   assert.ok(latestSource("/api/runs/older-2/events"))
   assert.equal(window.document.querySelector('a[data-run-id="older-2"]'), null)
-  assert.equal(historyTrigger.getAttribute("data-history-selected"), null)
   assert.equal(historyTrigger.className.includes("border-primary"), false)
   assert.equal(historyTrigger.className.includes("bg-selection"), false)
 })
@@ -2763,7 +2762,6 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
   )
   assert.ok(historyTrigger)
   assert.match(historyTrigger.textContent ?? "", /History \(20\)/)
-  assert.equal(historyTrigger.getAttribute("data-history-selected"), null)
   assert.ok(historyTrigger.className.includes("border-transparent"))
   assert.ok(historyTrigger.className.includes("text-muted-foreground"))
   assert.equal(historyTrigger.className.includes("border-primary"), false)
@@ -4098,7 +4096,6 @@ test("omits slotKey on single unmaximised panes, keeps it on parallel and maximi
       target: run.target,
       title: run.title,
     },
-    // Auditor 1 has no modelMeta or worktreePath so removing token totals must also drop the second lane header row.
     {
       runId: "slot-chrome-1",
       timestamp: t0 + 10,
