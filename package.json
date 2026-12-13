@@ -70,14 +70,14 @@
     },
     "devDependencies": {
         "@biomejs/biome": "2.6.9",
-        "@faker-js/faker": "^10.3.0",
+        "@faker-js/faker": "10.6.0",
         "@types/node": "26.6.11",
         "@typescript/native": "npm:typescript@7.0.2",
-        "bun": "^1.4.2",
-        "globby": "^16.1.1",
+        "bun": "1.4.5",
+        "globby": "16.2.4",
         "husky": "9.1.7",
         "rumdl": "0.3.10",
-        "tsx": "^4.21.0",
+        "tsx": "4.23.15",
         "typescript": "npm:@typescript/typescript6@6.0.2"
     }
 }

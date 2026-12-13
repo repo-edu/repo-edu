@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@gitbeaker/rest": "^43.8.0",
-    "@octokit/rest": "^22.0.1",
+    "@gitbeaker/rest": "43.8.0",
+    "@octokit/rest": "22.0.1",
     "@repo-edu/domain": "workspace:*",
     "@repo-edu/host-runtime-contract": "workspace:*",
     "@repo-edu/integrations-git-contract": "workspace:*",
-    "zod": "^4.5.4"
+    "zod": "4.6.7"
   },
   "exports": {
     ".": {

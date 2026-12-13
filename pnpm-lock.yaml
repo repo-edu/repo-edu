@@ -207,7 +207,7 @@ importers:
         specifier: 2.6.9
         version: 2.6.9
       '@faker-js/faker':
-        specifier: ^10.3.0
+        specifier: 10.6.0
         version: 10.6.0
       '@types/node':
         specifier: 26.6.11
@@ -216,10 +216,10 @@ importers:
         specifier: npm:typescript@7.0.2
         version: typescript@7.0.2
       bun:
-        specifier: ^1.4.2
+        specifier: 1.4.5
         version: 1.4.5
       globby:
-        specifier: ^16.1.1
+        specifier: 16.2.4
         version: 16.2.4
       husky:
         specifier: 9.1.7
@@ -228,7 +228,7 @@ importers:
         specifier: 0.3.10
         version: 0.3.10
       tsx:
-        specifier: ^4.21.0
+        specifier: 4.23.15
         version: 4.23.15
       typescript:
         specifier: npm:@typescript/typescript6@6.0.2
@@ -264,7 +264,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations-lms-contract
       commander:
-        specifier: ^15.0.0
+        specifier: 15.1.0
         version: 15.1.0
     devDependencies:
       '@repo-edu/test-fixtures':
@@ -313,84 +313,84 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
       '@trpc/client':
-        specifier: ^11.18.0
+        specifier: 11.36.5
         version: 11.36.5(@trpc/server@11.36.5(@types/ws@8.18.2)(@typescript/typescript6@6.0.2))(@typescript/typescript6@6.0.2)
       '@trpc/server':
-        specifier: ^11.18.0
+        specifier: 11.36.5
         version: 11.36.5(@types/ws@8.18.2)(@typescript/typescript6@6.0.2)
       electron-updater:
-        specifier: ^6.6.2
+        specifier: 6.8.11
         version: 6.8.11(supports-color@7.2.0)
       koffi:
         specifier: 'catalog:'
         version: 3.4.0
       react:
-        specifier: ^19.2.4
+        specifier: 19.3.1
         version: 19.3.1
       react-dom:
-        specifier: ^19.2.4
+        specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
       write-file-atomic:
         specifier: 'catalog:'
         version: 8.0.0
       zod:
-        specifier: ^4.5.4
+        specifier: 4.6.7
         version: 4.6.7
     devDependencies:
       '@playwright/test':
-        specifier: ^1.59.1
+        specifier: 1.65.2
         version: 1.65.2
       '@repo-edu/test-fixtures':
         specifier: workspace:*
         version: link:../../packages/test-fixtures
       '@tailwindcss/vite':
-        specifier: ^4.2.2
+        specifier: 4.3.5
         version: 4.3.5(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
       '@types/react':
-        specifier: ^19.2.14
+        specifier: 19.3.3
         version: 19.3.3
       '@types/react-dom':
-        specifier: ^19.2.3
+        specifier: 19.3.0
         version: 19.3.0(@types/react@19.3.3)
       electron:
-        specifier: ^45.0.0
+        specifier: 45.6.1
         version: 45.6.1(supports-color@7.2.0)
       electron-builder:
-        specifier: ^26.8.1
+        specifier: 26.18.0
         version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@7.2.0)
       electron-vite:
-        specifier: ^6.0.0
+        specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
       esbuild:
-        specifier: ^0.28.2
+        specifier: 0.28.2
         version: 0.28.2
       tailwindcss:
-        specifier: ^4.2.2
+        specifier: 4.3.5
         version: 4.3.5
 
   apps/docs:
     dependencies:
       '@astrojs/starlight':
-        specifier: ^0.43.0
+        specifier: 0.43.2
         version: 0.43.2(@typescript/typescript6@6.0.2)(astro@7.4.14(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(supports-color@7.2.0)
       astro:
-        specifier: ^7.4.7
+        specifier: 7.4.14
         version: 7.4.14(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       sharp:
-        specifier: ^0.35.0
+        specifier: 0.35.6
         version: 0.35.6(@types/node@26.6.11)
       starlight-sidebar-topics:
         specifier: 0.9.0
         version: 0.9.0(@astrojs/starlight@0.43.2(@typescript/typescript6@6.0.2)(astro@7.4.14(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(supports-color@7.2.0))(astro@7.4.14(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
     devDependencies:
       '@astrojs/check':
-        specifier: ^0.9.10
+        specifier: 0.9.12
         version: 0.9.12(@typescript/typescript6@6.0.2)(prettier@3.10.2)
 
   packages/application:
     dependencies:
       '@e965/xlsx':
-        specifier: ^0.20.3
+        specifier: 0.20.3
         version: 0.20.3
       '@repo-edu/application-contract':
         specifier: workspace:*
@@ -414,16 +414,16 @@ importers:
         specifier: workspace:*
         version: link:../integrations-lms-contract
       filenamify:
-        specifier: ^7.0.2
+        specifier: 7.0.3
         version: 7.0.3
       linkify-it:
-        specifier: ^6.1.0
+        specifier: 6.1.0
         version: 6.1.0
       papaparse:
-        specifier: ^5.5.3
+        specifier: 5.7.1
         version: 5.7.1
       partial-json:
-        specifier: ^0.1.7
+        specifier: 0.1.7
         version: 0.1.7
     devDependencies:
       '@repo-edu/test-fixtures':
@@ -433,7 +433,7 @@ importers:
         specifier: workspace:*
         version: link:../tree-sitter-grammar-assets
       '@types/papaparse':
-        specifier: ^5.5.2
+        specifier: 5.5.2
         version: 5.5.2
       web-tree-sitter:
         specifier: 0.27.2
@@ -442,7 +442,7 @@ importers:
   packages/application-contract:
     dependencies:
       '@noble/hashes':
-        specifier: ^2.2.0
+        specifier: 2.4.0
         version: 2.4.0
       '@repo-edu/domain':
         specifier: workspace:*
@@ -457,31 +457,31 @@ importers:
         specifier: workspace:*
         version: link:../integrations-lms-contract
       zod:
-        specifier: ^4.5.4
+        specifier: 4.6.7
         version: 4.6.7
 
   packages/claude-coder:
     dependencies:
       '@anthropic-ai/claude-agent-sdk':
-        specifier: ^0.3.161
+        specifier: 0.3.337
         version: 0.3.337(@anthropic-ai/sdk@1.17.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.6.7))(zod@4.6.7)
       '@anthropic-ai/sdk':
-        specifier: ^1.0.0
+        specifier: 1.17.0
         version: 1.17.0(zod@4.6.7)
       '@modelcontextprotocol/sdk':
-        specifier: ^1.29.0
+        specifier: 1.32.2
         version: 1.32.2(supports-color@7.2.0)(zod@4.6.7)
       '@repo-edu/integrations-llm-contract':
         specifier: workspace:*
         version: link:../integrations-llm-contract
       zod:
-        specifier: ^4.5.4
+        specifier: 4.6.7
         version: 4.6.7
 
   packages/domain:
     dependencies:
       '@noble/hashes':
-        specifier: ^2.2.0
+        specifier: 2.4.0
         version: 2.4.0
       outmatch:
         specifier: 1.0.0
@@ -496,7 +496,7 @@ importers:
         specifier: 0.27.2
         version: 0.27.2
       zod:
-        specifier: ^4.5.4
+        specifier: 4.6.7
         version: 4.6.7
 
   packages/fixture-engine:
@@ -588,16 +588,16 @@ importers:
         version: link:../test-fixtures
     devDependencies:
       tsx:
-        specifier: ^4.21.0
+        specifier: 4.23.15
         version: 4.23.15
 
   packages/integrations-git:
     dependencies:
       '@gitbeaker/rest':
-        specifier: ^43.8.0
+        specifier: 43.8.0
         version: 43.8.0
       '@octokit/rest':
-        specifier: ^22.0.1
+        specifier: 22.0.1
         version: 22.0.1
       '@repo-edu/domain':
         specifier: workspace:*
@@ -609,7 +609,7 @@ importers:
         specifier: workspace:*
         version: link:../integrations-git-contract
       zod:
-        specifier: ^4.5.4
+        specifier: 4.6.7
         version: 4.6.7
 
   packages/integrations-git-contract:
@@ -621,7 +621,7 @@ importers:
   packages/integrations-llm:
     dependencies:
       '@anthropic-ai/sdk':
-        specifier: ^1.0.0
+        specifier: 1.17.0
         version: 1.17.0(zod@4.6.7)
       '@openai/codex-sdk':
         specifier: 'catalog:'
@@ -666,13 +666,13 @@ importers:
   packages/renderer-app:
     dependencies:
       '@dnd-kit/core':
-        specifier: ^6.3.1
+        specifier: 6.3.1
         version: 6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@dnd-kit/sortable':
-        specifier: ^10.0.0
+        specifier: 10.0.0
         version: 10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       '@dnd-kit/utilities':
-        specifier: ^3.2.2
+        specifier: 3.2.2
         version: 3.2.2(react@19.3.1)
       '@repo-edu/application-contract':
         specifier: workspace:*
@@ -699,25 +699,25 @@ importers:
         specifier: workspace:*
         version: link:../ui
       '@shikijs/langs':
-        specifier: ^4.0.2
+        specifier: 4.6.0
         version: 4.6.0
       '@shikijs/themes':
-        specifier: ^4.0.2
+        specifier: 4.6.0
         version: 4.6.0
       '@tanstack/react-query':
-        specifier: ^5.101.0
+        specifier: 5.108.5
         version: 5.108.5(@types/react@19.3.3)(react@19.3.1)
       '@tanstack/react-table':
-        specifier: ^9.3.1
+        specifier: 9.3.1
         version: 9.3.1(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       d3-scale-chromatic:
-        specifier: ^3.1.0
+        specifier: 3.1.1
         version: 3.1.1
       immer:
-        specifier: ^11.1.4
+        specifier: 11.2.14
         version: 11.2.14
       nanoid:
-        specifier: ^6.0.0
+        specifier: 6.0.2
         version: 6.0.2
       react:
         specifier: ^18.3.1 || ^19.0.0
@@ -726,32 +726,32 @@ importers:
         specifier: ^18.3.1 || ^19.0.0
         version: 19.3.1(react@19.3.1)
       recharts:
-        specifier: ^3.8.1
+        specifier: 3.11.3
         version: 3.11.3(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1)
       shiki:
-        specifier: ^4.0.2
+        specifier: 4.6.0
         version: 4.6.0
       web-tree-sitter:
         specifier: 0.27.2
         version: 0.27.2
       zustand:
-        specifier: ^5.0.12
+        specifier: 5.1.0
         version: 5.1.0(@types/react@19.3.3)(immer@11.2.14)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
     devDependencies:
       '@types/d3-scale-chromatic':
-        specifier: ^3.1.0
+        specifier: 3.1.0
         version: 3.1.0
       '@types/react':
-        specifier: ^19.2.14
+        specifier: 19.3.3
         version: 19.3.3
       '@types/react-dom':
-        specifier: ^19.2.3
+        specifier: 19.3.0
         version: 19.3.0(@types/react@19.3.3)
       happy-dom:
-        specifier: ^21.0.0
+        specifier: 21.0.4
         version: 21.0.4
       tailwindcss:
-        specifier: ^4.2.2
+        specifier: 4.3.5
         version: 4.3.5
 
   packages/renderer-host-contract:
@@ -769,7 +769,7 @@ importers:
   packages/test-fixtures:
     dependencies:
       '@faker-js/faker':
-        specifier: ^10.3.0
+        specifier: 10.6.0
         version: 10.6.0
       '@repo-edu/domain':
         specifier: workspace:*
@@ -788,49 +788,49 @@ importers:
   packages/ui:
     dependencies:
       '@radix-ui/react-alert-dialog':
-        specifier: ^1.1.15
+        specifier: 1.2.2
         version: 1.2.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-checkbox':
-        specifier: ^1.3.3
+        specifier: 1.4.2
         version: 1.4.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-collapsible':
-        specifier: ^1.1.12
+        specifier: 1.2.2
         version: 1.2.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-dialog':
-        specifier: ^1.1.15
+        specifier: 1.3.2
         version: 1.3.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-dropdown-menu':
-        specifier: ^2.1.16
+        specifier: 2.2.2
         version: 2.2.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-label':
-        specifier: ^2.1.8
+        specifier: 2.1.18
         version: 2.1.18(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-radio-group':
-        specifier: ^1.3.8
+        specifier: 1.5.2
         version: 1.5.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-select':
-        specifier: ^2.2.6
+        specifier: 2.4.2
         version: 2.4.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-separator':
-        specifier: ^1.1.8
+        specifier: 1.2.1
         version: 1.2.1(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-slot':
-        specifier: ^1.2.4
+        specifier: 1.5.1
         version: 1.5.1(@types/react@19.3.3)(react@19.3.1)
       '@radix-ui/react-tabs':
-        specifier: ^1.1.13
+        specifier: 1.2.2
         version: 1.2.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-tooltip':
-        specifier: ^1.2.8
+        specifier: 1.4.2
         version: 1.4.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority:
-        specifier: ^0.7.1
+        specifier: 0.7.1
         version: 0.7.1
       clsx:
-        specifier: ^2.1.1
+        specifier: 2.1.1
         version: 2.1.1
       lucide-react:
-        specifier: ^1.0.1
+        specifier: 1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
       react:
         specifier: ^18.3.1 || ^19.0.0
@@ -839,17 +839,17 @@ importers:
         specifier: ^18.3.1 || ^19.0.0
         version: 19.3.1(react@19.3.1)
       react-resizable-panels:
-        specifier: ^4.7.5
+        specifier: 4.27.1
         version: 4.27.1(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       tailwind-merge:
-        specifier: ^3.5.0
+        specifier: 3.7.3
         version: 3.7.3
     devDependencies:
       '@types/react':
-        specifier: ^19.2.14
+        specifier: 19.3.3
         version: 19.3.3
       '@types/react-dom':
-        specifier: ^19.2.3
+        specifier: 19.3.0
         version: 19.3.0(@types/react@19.3.3)
 
   tools/architecture-check:
@@ -873,65 +873,65 @@ importers:
         specifier: 11.0.4
         version: 11.0.4
       zod:
-        specifier: ^4.5.4
+        specifier: 4.6.7
         version: 4.6.7
 
   tools/audit-round:
     dependencies:
       '@earendil-works/pi-tui':
-        specifier: ^1.0.0
+        specifier: 1.8.0
         version: 1.8.0
       commander:
-        specifier: ^15.0.0
+        specifier: 15.1.0
         version: 15.1.0
       date-fns:
-        specifier: ^4.4.0
+        specifier: 4.4.0
         version: 4.4.0
       execa:
-        specifier: ^10.0.1
+        specifier: 10.2.1
         version: 10.2.1
       jsonc-parser:
-        specifier: ^3.3.1
+        specifier: 3.3.1
         version: 3.3.1
       log-update:
-        specifier: ^8.0.0
+        specifier: 8.0.0
         version: 8.0.0
       mdast-util-from-markdown:
-        specifier: ^2.0.3
+        specifier: 2.1.0
         version: 2.1.0(supports-color@7.2.0)
       mdast-util-gfm-table:
-        specifier: ^2.0.1
+        specifier: 2.0.1
         version: 2.0.1(supports-color@7.2.0)
       micromark-extension-gfm-table:
-        specifier: ^2.1.2
+        specifier: 2.1.2
         version: 2.1.2
       proper-lockfile:
-        specifier: ^4.1.2
+        specifier: 4.1.2
         version: 4.1.2
       semver:
-        specifier: ^7.8.5
+        specifier: 7.8.6
         version: 7.8.6
       shellwords:
-        specifier: ^1.1.1
+        specifier: 1.1.1
         version: 1.1.1
       simple-statistics:
-        specifier: ^8.0.0
+        specifier: 8.0.0
         version: 8.0.0
       vfile:
-        specifier: ^6.0.3
+        specifier: 6.0.3
         version: 6.0.3
       vfile-matter:
-        specifier: ^5.0.1
+        specifier: 5.0.1
         version: 5.0.1
       zod:
-        specifier: ^4.6.2
+        specifier: 4.6.7
         version: 4.6.7
     devDependencies:
       '@types/proper-lockfile':
-        specifier: ^4.1.4
+        specifier: 4.1.4
         version: 4.1.4
       '@types/semver':
-        specifier: ^7.8.0
+        specifier: 7.8.0
         version: 7.8.0
 
   tools/audit-round-ui:
@@ -943,41 +943,41 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
       '@tailwindcss/vite':
-        specifier: ^4.3.5
+        specifier: 4.3.5
         version: 4.3.5(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
       '@vitejs/plugin-react':
-        specifier: ^6.3.1
+        specifier: 6.3.1
         version: 6.3.1(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
       react:
-        specifier: ^19.3.1
+        specifier: 19.3.1
         version: 19.3.1
       react-dom:
-        specifier: ^19.3.1
+        specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
       react-markdown:
-        specifier: ^10.1.0
+        specifier: 10.1.0
         version: 10.1.0(@types/react@19.3.3)(react@19.3.1)(supports-color@7.2.0)
       remark-gfm:
-        specifier: ^4.0.1
+        specifier: 4.0.1
         version: 4.0.1(supports-color@7.2.0)
       tailwindcss:
-        specifier: ^4.3.5
+        specifier: 4.3.5
         version: 4.3.5
       vite:
-        specifier: ^8.4.2
+        specifier: 8.4.2
         version: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       zod:
-        specifier: ^4.6.7
+        specifier: 4.6.7
         version: 4.6.7
     devDependencies:
       '@types/react':
-        specifier: ^19.3.3
+        specifier: 19.3.3
         version: 19.3.3
       '@types/react-dom':
-        specifier: ^19.3.0
+        specifier: 19.3.0
         version: 19.3.0(@types/react@19.3.3)
       happy-dom:
-        specifier: ^21.0.4
+        specifier: 21.0.4
         version: 21.0.4
 
   tools/dev-fixture:
@@ -992,7 +992,7 @@ importers:
   tools/file-sizes:
     dependencies:
       commander:
-        specifier: ^15.0.0
+        specifier: 15.1.0
         version: 15.1.0
 
   tools/fixture-cli:
@@ -1028,16 +1028,16 @@ importers:
   tools/statement-move:
     dependencies:
       commander:
-        specifier: ^15.0.0
+        specifier: 15.1.0
         version: 15.1.0
       zod:
-        specifier: ^4.6.7
+        specifier: 4.6.7
         version: 4.6.7
 
   tools/sweep:
     dependencies:
       commander:
-        specifier: ^15.0.0
+        specifier: 15.1.0
         version: 15.1.0
 
 packages:
@@ -10908,7 +10908,7 @@ snapshots:
       es6-error: 4.1.1
       matcher: 3.0.0
       roarr: 2.15.4
-      semver: 7.7.4
+      semver: 7.8.6
       serialize-error: 7.0.1
     optional: true
 
@@ -12015,11 +12015,11 @@ snapshots:
 
   node-abi@4.43.0:
     dependencies:
-      semver: 7.7.4
+      semver: 7.8.6
 
   node-api-version@0.2.1:
     dependencies:
-      semver: 7.7.4
+      semver: 7.8.6
 
   node-fetch-native@1.6.7: {}
 
@@ -12030,7 +12030,7 @@ snapshots:
       graceful-fs: 4.2.12
       nopt: 9.0.0
       proc-log: 6.1.0
-      semver: 7.7.4
+      semver: 7.8.6
       tar: 7.5.24
       tinyglobby: 0.2.17
       undici: 6.29.2

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@e965/xlsx": "^0.20.3",
+    "@e965/xlsx": "0.20.3",
     "@repo-edu/application-contract": "workspace:*",
     "@repo-edu/domain": "workspace:*",
     "@repo-edu/host-runtime-contract": "workspace:*",
@@ -11,10 +11,10 @@
     "@repo-edu/integrations-llm-catalog": "workspace:*",
     "@repo-edu/integrations-llm-contract": "workspace:*",
     "@repo-edu/integrations-lms-contract": "workspace:*",
-    "filenamify": "^7.0.2",
-    "linkify-it": "^6.1.0",
-    "papaparse": "^5.5.3",
-    "partial-json": "^0.1.7"
+    "filenamify": "7.0.3",
+    "linkify-it": "6.1.0",
+    "papaparse": "5.7.1",
+    "partial-json": "0.1.7"
   },
   "exports": {
     "./course-store": {
@@ -42,7 +42,7 @@
   "devDependencies": {
     "@repo-edu/test-fixtures": "workspace:*",
     "@repo-edu/tree-sitter-grammar-assets": "workspace:*",
-    "@types/papaparse": "^5.5.2",
+    "@types/papaparse": "5.5.2",
     "web-tree-sitter": "0.27.2"
   }
 }

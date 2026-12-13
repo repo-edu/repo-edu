@@ -3,13 +3,13 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@astrojs/starlight": "^0.43.0",
-    "astro": "^7.4.7",
-    "sharp": "^0.35.0",
+    "@astrojs/starlight": "0.43.2",
+    "astro": "7.4.14",
+    "sharp": "0.35.6",
     "starlight-sidebar-topics": "0.9.0"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.10"
+    "@astrojs/check": "0.9.12"
   },
   "scripts": {
     "dev": "astro dev --host --port 4321",

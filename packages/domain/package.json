@@ -101,11 +101,11 @@
     "test": "node --import tsx --test src/__tests__/*.test.ts src/__tests__/**/*.test.ts"
   },
   "dependencies": {
-    "@noble/hashes": "^2.2.0",
+    "@noble/hashes": "2.4.0",
     "outmatch": "1.0.0",
     "pathe": "2.0.3",
     "ufo": "1.6.4",
     "web-tree-sitter": "0.27.2",
-    "zod": "^4.5.4"
+    "zod": "4.6.7"
   }
 }

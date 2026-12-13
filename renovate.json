@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended"],
+  "extends": ["config:recommended", ":pinAllExceptPeerDependencies"],
   "timezone": "Europe/Amsterdam",
   "schedule": ["* 12-21 * * 6"],
   "dependencyDashboard": {
@@ -12,8 +12,11 @@
   "automerge": true,
   "automergeType": "branch",
   "automergeStrategy": "fast-forward",
-  "minimumReleaseAge": "3 days",
+  "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
+  "toolSettings": {
+    "pnpmMinimumReleaseAgeExcludeSecurityUpdates": true
+  },
   "lockFileMaintenance": {
     "enabled": true,
     "updateNotScheduled": true,
