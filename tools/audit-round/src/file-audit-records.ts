@@ -11,7 +11,7 @@ import {
   fileAuditAuditorCountsSchema,
   fileAuditPlanDisagreementsSchema,
   fileAuditTierCountsSchema,
-  latestFileAuditRoundEntries,
+  latestFileAuditRound,
   sumPlanDisagreements,
   sumTierCounts,
 } from "./file-audit-auditors.js"
@@ -21,11 +21,8 @@ import {
   harmSchema,
   raritySchema,
 } from "./finding-tokens.js"
-import {
-  type FileAuditRoundEntry,
-  type LandedCommit,
-  stoppedEarly,
-} from "./round-data.js"
+import { type LandedCommit, stoppedEarly } from "./round-data.js"
+import type { StoredFileAuditRound } from "./round-data-files.js"
 import {
   type KnownFileAuditSeed,
   knownFileAuditSeedSchema,
@@ -45,7 +42,7 @@ export {
   fileAuditTierCountsSchema,
   type KnownFileAuditSeed,
   knownFileAuditSeedSchema,
-  latestFileAuditRoundEntries,
+  latestFileAuditRound,
 }
 
 /** Results kept per read source file in `plan-evidence/file-audits/records.json`. */
@@ -242,13 +239,10 @@ export async function writeFileAuditRecord(
  * files.
  */
 export function hasStoppedFileAudit(
-  rounds: readonly FileAuditRoundEntry[],
+  rounds: readonly StoredFileAuditRound[],
 ): boolean {
-  if (rounds.length === 0) return false
-  const latestRound = Math.max(...rounds.map((entry) => entry.round))
-  return rounds
-    .filter((entry) => entry.round === latestRound)
-    .some((entry) => stoppedEarly(entry))
+  const latest = latestFileAuditRound(rounds)
+  return latest !== undefined && stoppedEarly(latest)
 }
 
 /** Extract every seed kept by one finished file-audit round, in finding order. */
@@ -289,7 +283,7 @@ export function buildFileAuditRecord(input: {
   readonly lines: number
   readonly commits: readonly LandedCommit[]
   readonly findings: readonly RoundFinding[]
-  readonly roundEntries: readonly FileAuditRoundEntry[]
+  readonly rounds: readonly StoredFileAuditRound[]
 }): FileAuditRecord {
   const commits = [
     ...new Set(
@@ -304,9 +298,11 @@ export function buildFileAuditRecord(input: {
       fixedCount += 1
   }
   const seeds = fileAuditRoundSeeds(input.findings)
-  const auditors = countFileAuditAuditors(
-    latestFileAuditRoundEntries(input.roundEntries),
-  )
+  const latest = latestFileAuditRound(input.rounds)
+  if (latest === undefined) {
+    throw new Error("Finished file-audit round has no round-data entries")
+  }
+  const auditors = countFileAuditAuditors(latest)
   return fileAuditRecordSchema.parse({
     result: fixedCount > 0 || seeds.length > 0 ? "findings" : "sound",
     head: input.head,

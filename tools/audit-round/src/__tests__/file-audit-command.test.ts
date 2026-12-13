@@ -462,7 +462,7 @@ test("file-audit run refuses uncommitted file, prints no notice for a sound run,
   )
   const rounds = await readFileAuditRoundData(f.evidenceRoot, target)
   assert.equal(rounds.length, 3)
-  assert.equal(rounds.at(-1)?.judge, null)
+  assert.equal(rounds.at(-1)?.answer, null)
 })
 
 test("file-audit run next repeats each landed direct-fix commit and audit command in its closing list", async (t) => {
@@ -850,16 +850,11 @@ test("file-audit run with two listed auditors runs audits side by side, merges, 
   assert.doesNotMatch(commitMessage, /\bmerge\b/)
 
   const stored = await readFileAuditRoundData(f.evidenceRoot, target)
-  assert.equal(stored.length, 3)
-  assert.ok(
-    stored[0] && !("entryKind" in stored[0]) && stored[0].auditorIndex === 1,
-  )
-  assert.ok(
-    stored[1] && !("entryKind" in stored[1]) && stored[1].auditorIndex === 2,
-  )
-  assert.ok(
-    stored[2] && "entryKind" in stored[2] && stored[2].entryKind === "merge",
-  )
+  assert.equal(stored.length, 1)
+  assert.equal(stored[0]?.lanes.length, 2)
+  assert.equal(stored[0]?.lanes[0].auditorIndex, 1)
+  assert.equal(stored[0]?.lanes[1]?.auditorIndex, 2)
+  assert.equal(stored[0]?.merge.kind, "finished")
   assert.equal(records[target]?.auditors.length, 2)
   assert.equal(records[target]?.auditors[0]?.comparison?.shared, 1)
   assert.equal(records[target]?.auditors[1]?.comparison?.shared, 1)

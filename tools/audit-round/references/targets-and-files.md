@@ -313,17 +313,24 @@ A round's title opens with its kind and scope, such as `Plan audit of <plan>`,
 
 ### Round data
 
-`round-data.ts` owns `<stem>-plan-rounds.json`, `<stem>-impl-rounds.json`,
-`<commit-label>-rounds.json` and `<file-label>-rounds.json`. It owns their checked JSON schemas,
-the atomic replace-or-append writer, the writer for later rulings, the read of one plan's existing
+`round-data.ts` and `round-data-files.ts` own `<stem>-plan-rounds.json`, `<stem>-impl-rounds.json`,
+`<commit-label>-rounds.json` and `<file-label>-rounds.json`. They own the checked JSON schemas, the
+atomic single-entry (`writeRoundData`) and multi-entry (`writeRoundEntries`) writers, the writer for
+later rulings, the grouped-round boundary (`groupRoundEntries`), the read of one plan's existing
 round-kind files from one selected active or archive folder, the commit-series readers and the
-per-source file-audit reader (`readFileAuditRoundData`). These are machine artifacts and are never
-edited by hand.
+per-source grouped file-audit reader (`readFileAuditRoundData`, returning `StoredFileAuditRound[]`).
+These are machine artifacts and are never edited by hand.
 
 **Files.**
 
-- Each file is a checked object whose `rounds` list holds one time-ordered entry per round, keyed
-  by target and round number.
+- Each file is a checked object whose `rounds` list holds time-ordered report entries (each with
+  optional 1-based `auditorIndex` on multi-auditor rounds) and optional merge entries
+  (`entryKind: "merge"`), keyed by target and round number. Planning and implementation merge
+  entries carry `merge`, `fix`, `watch` and `judge` phases; commit merge entries carry `merge`,
+  `fix` and `judge` phases and leave commit `auditedCommitGroup[]` on report entries so `groups`
+  holds only `MergedGroup[]`. `writeRoundEntries` atomically replaces all entries sharing
+  `(target, round)` across all four round-data file kinds while preserving any `disproved` list on
+  plan and implementation files.
 - Plan files also hold the user's later rulings in a `disproved` list. Series and file-audit files
   have none.
 - A round on an active plan updates its file in the round folder, and loop-close moves the files
@@ -363,8 +370,11 @@ edited by hand.
   round beside the per-report entries, holding `merger`, `settings: { merger, fix }`, `phases`
   (`merge` and `fix`), `reports: { merge }`, the numbered `groups`, the settled merged `findings`
   and any landed `commits`, while each report entry retains its own unmerged `findings`, reviews
-  and stored contest winners. `writeFileAuditRoundEntries` publishes all entries of one
-  multi-auditor round atomically.
+  and stored contest winners. `writeRoundEntries` publishes all entries of one multi-auditor round
+  atomically. `readFileAuditRoundData` groups entries by `(target, round)` into
+  `StoredFileAuditRound` objects with ordered `lanes`, a tagged `merge` state (`none`, `failed` or
+  `finished`) and whole-round derived views (`status`, `effectiveFindings`, `landedCommits` and
+  `allPhases`).
 
 **A finding** holds one review per vetter of the panel: the vetter's tag, its verdict, its revised
 tier and the rebuttal's answer to it.
@@ -473,13 +483,16 @@ Which saved results still count depends on the phase and the target.
   report judges it.
 - **Commits.** A commit round keeps the exact commits and references its kept audit report judged,
   because the call's target has moved on to the fixes landed since.
-- **Multi-auditor file rounds.** `multiFileRoundRun` continues a stopped multi-auditor file round
-  whenever at least one report entry saved its audit result and kept its indexed audit report on
-  disk. Each finished report keeps its audit, kept vet reports, kept rebuttal and stored user
-  contest winners; any auditor whose audit did not finish runs fresh. A kept `5-merge.<tag>.md`
-  and its merge entry are reused when every non-empty report kept its full review. Unstored choices
-  (including Kind 2 mixed plan answers and Kind 3 keep-vs-drop) are asked again, and any fix
-  commits landed before the stop are restored from the merge entry (or sole non-empty report entry).
+- **Multi-auditor file rounds.** `multiFileRoundRun` reads grouped `StoredFileAuditRound[]` and
+  continues a stopped multi-auditor file round (`stoppedEarly(round)`) whenever at least one report
+  entry saved its audit result and kept its indexed audit report on disk. Each finished report keeps
+  its audit, kept vet reports, kept rebuttal and stored user contest winners; any auditor whose
+  audit did not finish runs fresh. A kept `5-merge.<tag>.md` and its merge entry are reused only
+  when `round.merge.kind === "finished"` (`reports.merge === true`) and every non-empty report kept
+  its full review; a failed merge (`round.merge.kind === "failed"`, `reports.merge === false`)
+  reruns `Merge`. Unstored choices (including Kind 2 mixed plan answers and Kind 3 keep-vs-drop) are
+  asked again, and any fix commits landed before the stop are restored from the merge entry (or sole
+  non-empty report entry).
 
 ### Which phases run
 

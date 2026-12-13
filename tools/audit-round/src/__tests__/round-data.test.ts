@@ -2,11 +2,21 @@ import assert from "node:assert/strict"
 import { access, mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
-import type {
-  ImplementationRoundData,
-  PlanningRoundData,
+import {
+  type CommitMergeRoundData,
+  type CommitRoundData,
+  commitMergeRoundDataSchema,
+  commitRoundFileSchema,
+  type ImplementationMergeRoundData,
+  type ImplementationRoundData,
+  implementationRoundFileSchema,
+  type PlanningMergeRoundData,
+  type PlanningRoundData,
+  planningRoundFileSchema,
+  stoppedEarly,
 } from "../round-data.js"
 import {
+  groupRoundEntries,
   parseRoundDataFile,
   readAllCommitRoundData,
   readPlanRoundData,
@@ -14,6 +24,7 @@ import {
   roundDataFiles,
   writeDisprovedFinding,
   writeRoundData,
+  writeRoundEntries,
 } from "../round-data-files.js"
 import { reviewedRoundFindings } from "../round-data-findings.js"
 import { fixture } from "./helpers.js"
@@ -373,4 +384,484 @@ test("commit series discovery reads live and archived records and ignores old sp
     () => writeDisprovedFinding(active, {} as never),
     /no disproved findings/,
   )
+})
+
+test("multi-entry schemas admit planning, implementation (with watch phase) and commit merge entries and keep commit groups on report entries only", () => {
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-opus-5",
+    effort: "xhigh",
+  }
+  const mergeSettings = {
+    merger: mergerSelection,
+    fix: settings.fix,
+  }
+  const pool = [
+    {
+      assistant: "claude" as const,
+      model: "claude-opus-5",
+      effort: "xhigh" as const,
+    },
+    {
+      assistant: "codex" as const,
+      model: "gpt-6.1-sol",
+      effort: "high" as const,
+    },
+  ]
+  const stopAnswer = {
+    answer: "stop" as const,
+    reason:
+      "Rule 2: every listed auditor has a current read; the series stops.",
+  }
+  const finding = {
+    ...reviewedRoundFindings([reportFinding(1, "Shared defect")])[0],
+    outcome: "kept" as const,
+  }
+  const groups = [
+    {
+      number: 1,
+      sources: [
+        { auditor: 1, finding: 1 },
+        { auditor: 2, finding: 1 },
+      ],
+      chosen: { auditor: 1, finding: 1 },
+      reason: "Both lanes report the same defect.",
+    },
+  ]
+
+  // Multi-entry implementation round whose merge entry holds merge, fix, watch and judge phases.
+  const implLane1: ImplementationRoundData = {
+    ...entry("example-impl-audit-01..02", 1, "finished"),
+    auditorIndex: 1,
+    findings: [finding],
+  }
+  const implLane2: ImplementationRoundData = {
+    ...entry("example-impl-audit-01..02", 1, "finished"),
+    tag: "abh",
+    auditorIndex: 2,
+    findings: [finding],
+  }
+  const implMerge: ImplementationMergeRoundData = {
+    entryKind: "merge",
+    target: "example-impl-audit-01..02",
+    round: 1,
+    tag: "abx",
+    started: implLane1.started,
+    status: "finished",
+    scope: "1-2",
+    judgedRepos: ["repo-edu"],
+    settings: mergeSettings,
+    merger: mergerSelection,
+    phases: [
+      { phase: "merge", ...mergerSelection, ...measured },
+      { phase: "fix", ...settings.fix, ...measured },
+      { phase: "watch", ...mergerSelection, ...measured },
+      { phase: "judge", ...mergerSelection, ...measured },
+    ],
+    reports: { merge: true },
+    groups,
+    findings: [finding],
+    commits: [{ repository: "repo-edu", sha: "b".repeat(40) }],
+    pool,
+    judge: stopAnswer,
+  }
+  const parsedImpl = implementationRoundFileSchema.parse({
+    rounds: [implLane1, implLane2, implMerge],
+    disproved: [],
+  })
+  assert.equal(parsedImpl.rounds.length, 3)
+  const parsedImplMerge = parsedImpl.rounds[2]
+  assert.ok(parsedImplMerge && "entryKind" in parsedImplMerge)
+  assert.deepEqual(
+    parsedImplMerge.phases.map((phase) => phase.phase),
+    ["merge", "fix", "watch", "judge"],
+  )
+
+  // Multi-entry planning round with widening phase, settling and watch phase on merge entry.
+  const {
+    scope: _scope,
+    judgedRepos: _judgedRepos,
+    ...planBase
+  } = entry("example-plan-audit", 1, "finished")
+  const planLane1: PlanningRoundData = {
+    ...planBase,
+    auditorIndex: 1,
+    phase: "widening",
+    settling: "keep open. Needs shape fix.",
+    findings: [finding],
+  }
+  const planLane2: PlanningRoundData = {
+    ...planBase,
+    tag: "abh",
+    auditorIndex: 2,
+    phase: "widening",
+    settling: "settle. Shape holds.",
+    findings: [finding],
+  }
+  const planMerge: PlanningMergeRoundData = {
+    entryKind: "merge",
+    target: "example-plan-audit",
+    round: 1,
+    tag: "abx",
+    started: planLane1.started,
+    status: "finished",
+    phase: "widening",
+    settling: "settle. Merged fixes settled the shape.",
+    settings: mergeSettings,
+    merger: mergerSelection,
+    phases: [
+      { phase: "merge", ...mergerSelection, ...measured },
+      { phase: "fix", ...settings.fix, ...measured },
+      { phase: "watch", ...mergerSelection, ...measured },
+      { phase: "judge", ...mergerSelection, ...measured },
+    ],
+    reports: { merge: true },
+    groups,
+    findings: [finding],
+    commits: [{ repository: "plan", sha: "c".repeat(40) }],
+    pool,
+    judge: { answer: "settle", reason: "Rule 2: settle." },
+  }
+  const parsedPlan = planningRoundFileSchema.parse({
+    rounds: [planLane1, planLane2, planMerge],
+    disproved: [],
+  })
+  assert.equal(parsedPlan.rounds.length, 3)
+
+  // Multi-entry commit round: merge keeps MergedGroup[] in groups, omits commit groups, rejects watch phase.
+  const commitLane1: CommitRoundData = {
+    ...commitEntry("commit-abc123", 1, "finished"),
+    auditorIndex: 1,
+    findings: [finding],
+  }
+  const commitLane2: CommitRoundData = {
+    ...commitEntry("commit-abc123", 1, "finished"),
+    tag: "abh",
+    auditorIndex: 2,
+    findings: [finding],
+  }
+  const commitMerge: CommitMergeRoundData = {
+    entryKind: "merge",
+    target: "commit-abc123",
+    round: 1,
+    tag: "abx",
+    started: commitLane1.started,
+    status: "finished",
+    judgedRepos: ["repo-edu"],
+    settings: mergeSettings,
+    merger: mergerSelection,
+    phases: [
+      { phase: "merge", ...mergerSelection, ...measured },
+      { phase: "fix", ...settings.fix, ...measured },
+      { phase: "judge", ...mergerSelection, ...measured },
+    ],
+    reports: { merge: true },
+    groups,
+    findings: [finding],
+    commits: [{ repository: "repo-edu", sha: "d".repeat(40) }],
+    pool,
+    judge: stopAnswer,
+  }
+  const parsedCommit = commitRoundFileSchema.parse({
+    rounds: [commitLane1, commitLane2, commitMerge],
+  })
+  assert.equal(parsedCommit.rounds.length, 3)
+  assert.throws(() =>
+    commitMergeRoundDataSchema.parse({
+      ...commitMerge,
+      phases: [{ phase: "watch", ...mergerSelection, ...measured }],
+    }),
+  )
+  assert.throws(() =>
+    commitMergeRoundDataSchema.parse({
+      ...commitMerge,
+      originalGroups: commitLane1.originalGroups,
+    }),
+  )
+  assert.throws(() =>
+    commitMergeRoundDataSchema.parse({
+      ...commitMerge,
+      groups: commitLane1.groups,
+    }),
+  )
+})
+
+test("groupRoundEntries validates invariants and derives whole-round views without colliding field names", () => {
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-opus-5",
+    effort: "xhigh",
+  }
+  const mergeSettings = { merger: mergerSelection, fix: settings.fix }
+  const pool = [
+    {
+      assistant: "claude" as const,
+      model: "claude-opus-5",
+      effort: "xhigh" as const,
+    },
+  ]
+  const stopAnswer = {
+    answer: "stop" as const,
+    reason: "Rule 2: every listed auditor has a current read.",
+  }
+  const finding1 = {
+    ...reviewedRoundFindings([reportFinding(1, "Lane 1 defect")])[0],
+    outcome: "kept" as const,
+  }
+  const finding2 = {
+    ...reviewedRoundFindings([reportFinding(1, "Lane 2 defect")])[0],
+    outcome: "kept" as const,
+  }
+  const mergedFinding = {
+    ...reviewedRoundFindings([reportFinding(1, "Merged defect")])[0],
+    outcome: "kept" as const,
+  }
+  const {
+    scope: _scope,
+    judgedRepos: _judgedRepos,
+    ...planBase
+  } = entry("example-plan-audit", 1, "finished")
+  const commitA = { repository: "plan" as const, sha: "1".repeat(40) }
+  const commitB = { repository: "plan" as const, sha: "2".repeat(40) }
+  const auditPhase = {
+    phase: "audit" as const,
+    assistant: "codex" as const,
+    model: "gpt-6.1-sol",
+    effort: "high",
+    ...measured,
+  }
+  const mergePhase = {
+    phase: "merge" as const,
+    ...mergerSelection,
+    ...measured,
+  }
+
+  // Finished merge: lanes sort by auditorIndex, views derive from merge/lanes, no colliding keys.
+  const lane2: PlanningRoundData = {
+    ...planBase,
+    auditorIndex: 2,
+    tag: "abh",
+    phase: "widening",
+    settling: "keep open. Lane 2.",
+    commits: [commitA],
+    phases: [auditPhase],
+    findings: [finding2],
+  }
+  const lane1: PlanningRoundData = {
+    ...planBase,
+    auditorIndex: 1,
+    tag: "oth",
+    phase: "widening",
+    settling: "keep open. Lane 1.",
+    commits: [commitA, commitB],
+    phases: [auditPhase],
+    findings: [finding1],
+  }
+  const finishedMerge: PlanningMergeRoundData = {
+    entryKind: "merge",
+    target: "example-plan-audit",
+    round: 1,
+    tag: "abx",
+    started: lane1.started,
+    status: "finished",
+    phase: "widening",
+    settling: "settle. Fix settled.",
+    settings: mergeSettings,
+    merger: mergerSelection,
+    phases: [mergePhase],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Same cause.",
+      },
+    ],
+    findings: [mergedFinding],
+    commits: [commitB],
+    pool,
+    judge: stopAnswer,
+  }
+  const [groupedMerged] = groupRoundEntries("planning", [
+    lane2,
+    finishedMerge,
+    lane1,
+  ])
+  assert.ok(groupedMerged)
+  assert.equal(groupedMerged.kind, "planning")
+  assert.deepEqual(
+    groupedMerged.lanes.map((lane) => lane.auditorIndex),
+    [1, 2],
+  )
+  assert.equal(groupedMerged.merge.kind, "finished")
+  assert.deepEqual(groupedMerged.effectiveFindings, [mergedFinding])
+  assert.deepEqual(groupedMerged.answer, {
+    entry: finishedMerge,
+    pool,
+    judge: stopAnswer,
+  })
+  assert.deepEqual(groupedMerged.landedCommits, [commitA, commitB])
+  assert.equal(groupedMerged.allPhases.length, 3)
+  assert.deepEqual(groupedMerged.settlingLines, {
+    kind: "fix",
+    line: "settle. Fix settled.",
+  })
+  assert.equal(stoppedEarly(groupedMerged), false)
+  for (const forbidden of [
+    "findings",
+    "judge",
+    "phases",
+    "auditor",
+    "settling",
+    "commits",
+  ]) {
+    assert.equal(forbidden in groupedMerged, false, forbidden)
+  }
+
+  // Failed merge: effectiveFindings is null (never []), stoppedEarly reads status.
+  const failedMerge: PlanningMergeRoundData = {
+    ...finishedMerge,
+    status: "failed",
+    reports: { merge: false },
+    groups: [],
+    findings: [],
+    commits: [],
+    judge: null,
+  }
+  const [groupedFailed] = groupRoundEntries("planning", [
+    { ...lane1, status: "failed" },
+    { ...lane2, status: "failed" },
+    failedMerge,
+  ])
+  assert.ok(groupedFailed)
+  assert.equal(groupedFailed.merge.kind, "failed")
+  assert.equal(groupedFailed.effectiveFindings, null)
+  assert.equal(stoppedEarly(groupedFailed), true)
+
+  // No merge: 1 non-empty lane -> that lane's findings and fix settling; 0 non-empty -> [] and lane lines; 2+ -> null.
+  const [groupedOneNonEmpty] = groupRoundEntries("planning", [
+    { ...lane1, findings: [], settling: "settle. Lane 1." },
+    { ...lane2, findings: [finding2], settling: "settle. Sole fix." },
+  ])
+  assert.deepEqual(groupedOneNonEmpty?.effectiveFindings, [finding2])
+  assert.deepEqual(groupedOneNonEmpty?.settlingLines, {
+    kind: "fix",
+    line: "settle. Sole fix.",
+  })
+
+  const [groupedClean] = groupRoundEntries("planning", [
+    {
+      ...lane1,
+      findings: [],
+      settling: "settle. Lane 1.",
+      pool,
+      judge: stopAnswer,
+    },
+    { ...lane2, findings: [], settling: "keep open. Lane 2." },
+  ])
+  assert.deepEqual(groupedClean?.effectiveFindings, [])
+  assert.deepEqual(groupedClean?.settlingLines, {
+    kind: "lanes",
+    lines: ["settle. Lane 1.", "keep open. Lane 2."],
+  })
+  assert.equal(groupedClean?.answer?.entry, groupedClean?.lanes[0])
+
+  const [groupedUnmerged] = groupRoundEntries("planning", [lane1, lane2])
+  assert.equal(groupedUnmerged?.merge.kind, "none")
+  assert.equal(groupedUnmerged?.effectiveFindings, null)
+
+  // Invariant failure checks under quick-failure.
+  assert.throws(
+    () => groupRoundEntries("planning", [finishedMerge]),
+    /no report entries/,
+  )
+  assert.throws(
+    () =>
+      groupRoundEntries("planning", [lane1, lane2, finishedMerge, failedMerge]),
+    /more than one merge entry/,
+  )
+  assert.throws(
+    () =>
+      groupRoundEntries("planning", [
+        { ...lane1, auditorIndex: undefined },
+        lane2,
+      ]),
+    /lacks auditorIndex/,
+  )
+  assert.throws(
+    () => groupRoundEntries("planning", [lane1, { ...lane2, auditorIndex: 1 }]),
+    /duplicate auditorIndex/,
+  )
+  assert.throws(
+    () =>
+      groupRoundEntries("planning", [
+        { ...lane1, judge: stopAnswer },
+        { ...lane2, judge: stopAnswer },
+      ]),
+    /more than one entry with a series answer/,
+  )
+  assert.throws(
+    () =>
+      groupRoundEntries("planning", [
+        { ...lane1, findings: [] },
+        lane2,
+        finishedMerge,
+      ]),
+    /fewer than two lanes holding findings/,
+  )
+})
+
+test("writeRoundEntries replaces one round's entries atomically across plan, impl and commit files while preserving disproved", async (t) => {
+  const f = await fixture(t)
+  const implPath = join(f.runtime.roundRoot, "example-impl-rounds.json")
+  const ruling = {
+    date: "2026-12-13",
+    reason: "Confirmed false positive.",
+    target: "example-impl-audit-01..01",
+    round: 1,
+    finding: 1,
+  }
+  writeRoundData(implPath, entry("example-impl-audit-01..01", 1))
+  writeRoundData(implPath, entry("example-impl-audit-01..01", 2))
+  writeDisprovedFinding(implPath, ruling)
+
+  const lane1: ImplementationRoundData = {
+    ...entry("example-impl-audit-01..01", 1, "failed"),
+    auditorIndex: 1,
+  }
+  const lane2: ImplementationRoundData = {
+    ...entry("example-impl-audit-01..01", 1, "failed"),
+    tag: "abh",
+    auditorIndex: 2,
+  }
+  writeRoundEntries(implPath, [lane1, lane2])
+
+  const parsed = implementationRoundFileSchema.parse(
+    JSON.parse(await readFile(implPath, "utf8")),
+  )
+  assert.deepEqual(parsed.disproved, [ruling])
+  const grouped = groupRoundEntries("implementation", parsed.rounds)
+  assert.deepEqual(
+    grouped.map(({ round, status, lanes }) => ({
+      round,
+      status,
+      lanes: lanes.length,
+    })),
+    [
+      { round: 1, status: "failed", lanes: 2 },
+      { round: 2, status: "finished", lanes: 1 },
+    ],
+  )
+
+  // Rejects mismatched status/started across entries of one round.
+  assert.throws(
+    () =>
+      writeRoundEntries(implPath, [lane1, { ...lane2, status: "finished" }]),
+    /must share one status and start time/,
+  )
+  await assert.rejects(access(`${implPath}.tmp`), { code: "ENOENT" })
 })

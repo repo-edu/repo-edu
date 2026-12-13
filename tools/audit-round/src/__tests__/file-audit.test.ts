@@ -348,9 +348,11 @@ test("sound file ends after one audit with no series decision, no commit and no 
   )
   assert.equal(storedRounds.length, 1)
   const firstStored = storedRounds[0]
-  assert.ok(firstStored !== undefined && !("entryKind" in firstStored))
-  assert.equal(firstStored.judge, null)
-  assert.equal(firstStored.pool, undefined)
+  assert.ok(firstStored !== undefined)
+  assert.equal(firstStored.merge.kind, "none")
+  assert.equal(firstStored.answer, null)
+  assert.equal(firstStored.lanes[0].judge, null)
+  assert.equal(firstStored.lanes[0].pool, undefined)
   assert.deepEqual(await readFileAuditRecords(f.context.evidenceRoot), {
     [source]: outcome.record,
   })
@@ -684,11 +686,12 @@ test("a stopped file audit writes no record and continues its stopped round with
   const rounds = await readFileAuditRoundData(f.context.evidenceRoot, source)
   assert.equal(rounds.length, 1)
   const stored = rounds[0]
-  assert.ok(stored !== undefined && !("entryKind" in stored))
+  assert.ok(stored !== undefined)
   assert.equal(stored.round, 1)
   assert.equal(stored.status, "finished")
-  assert.deepEqual(stored.knownSeeds, [])
-  assert.equal(stored.findings[0]?.reviews[0]?.vet, vetTag)
+  assert.equal(stored.merge.kind, "none")
+  assert.deepEqual(stored.lanes[0].knownSeeds, [])
+  assert.equal(stored.lanes[0].findings[0]?.reviews[0]?.vet, vetTag)
 })
 
 test("continuing a vet-failed file round hands vet the stored knownSeeds rather than seeds added later", async (t) => {

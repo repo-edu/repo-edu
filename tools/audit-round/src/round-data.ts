@@ -128,6 +128,11 @@ const commonRoundData = z.strictObject({
     }),
   ),
   findings: z.array(roundFindingSchema),
+  /**
+   * One-based auditor position on a multi-auditor round.
+   * Omitted on single-auditor rounds.
+   */
+  auditorIndex: z.number().int().positive().optional(),
   /** New automatic rounds retain the resolved ordered auditor list used for this answer. */
   pool: z.array(seriesPoolEntry).min(1).optional(),
   /** Historical field name retained because replay reads the stored corpus. */
@@ -174,7 +179,7 @@ export const mergedFindingSourceSchema = z.strictObject({
 })
 export type MergedFindingSource = z.infer<typeof mergedFindingSourceSchema>
 
-/** One numbered fault in a file-audit merged list and the report findings it joins. */
+/** One numbered fault in a merged list and the report findings it joins. */
 export const mergedGroupSchema = z
   .strictObject({
     number: z.number().int().positive(),
@@ -214,15 +219,80 @@ export const fileAuditRoundDataSchema = commonRoundData.extend({
   source: z.string().min(1),
   judgedRepos: z.array(repository),
   /**
-   * One-based position in `fileAudit.auditors` on a multi-auditor file round.
-   * Omitted on single-auditor file rounds.
-   */
-  auditorIndex: z.number().int().positive().optional(),
-  /**
    * The stored seeds handed to this file round's audit and vet phases, an
    * empty list included, so a continued round passes the same list to vet.
    */
   knownSeeds: z.array(knownFileAuditSeedSchema).optional(),
+})
+
+const commonSeriesMergeRoundData = z.strictObject({
+  entryKind: z.literal("merge"),
+  target: z.string().min(1),
+  round: z.number().int().positive(),
+  tag: capabilityTag,
+  started: z.string().min(1),
+  status: roundStatus,
+  settings: z.strictObject({
+    merger: modelSelection.extend({ assistant }),
+    fix: modelSelection.extend({ assistant }),
+  }),
+  merger: modelSelection.extend({ assistant }),
+  reports: z.strictObject({
+    merge: z.boolean(),
+  }),
+  groups: z.array(mergedGroupSchema),
+  findings: z.array(roundFindingSchema),
+  commits: z.array(
+    z.strictObject({
+      repository,
+      sha: fullCommit,
+    }),
+  ),
+  /** New automatic rounds retain the resolved ordered auditor list used for this answer. */
+  pool: z.array(seriesPoolEntry).min(1).optional(),
+  /** Historical field name retained because replay reads the stored corpus. */
+  judge: seriesAnswerSchema,
+})
+
+const planMergePhaseEntry = z.strictObject({
+  phase: z.enum(["merge", "fix", "watch", "judge"]),
+  ...phaseMeasurement,
+})
+
+const commitMergePhaseEntry = z.strictObject({
+  phase: z.enum(["merge", "fix", "judge"]),
+  ...phaseMeasurement,
+})
+
+/**
+ * The extra round-data entry written when a multi-auditor planning round runs a
+ * merge phase.
+ */
+export const planningMergeRoundDataSchema = commonSeriesMergeRoundData.extend({
+  phase: z.enum(["widening", "detailing"]),
+  settling: z.string(),
+  phases: z.array(planMergePhaseEntry),
+})
+
+/**
+ * The extra round-data entry written when a multi-auditor implementation round
+ * runs a merge phase.
+ */
+export const implementationMergeRoundDataSchema =
+  commonSeriesMergeRoundData.extend({
+    scope: z.string().min(1),
+    judgedRepos: z.array(repository),
+    phases: z.array(planMergePhaseEntry),
+  })
+
+/**
+ * The extra round-data entry written when a multi-auditor commit round runs a
+ * merge phase. Commit `auditedCommitGroup[]` stays on each report entry so
+ * `groups` holds `MergedGroup[]` without colliding.
+ */
+export const commitMergeRoundDataSchema = commonSeriesMergeRoundData.extend({
+  judgedRepos: z.array(repository),
+  phases: z.array(commitMergePhaseEntry),
 })
 
 /**
@@ -264,6 +334,18 @@ export const fileAuditMergeRoundDataSchema = z.strictObject({
   judge: z.null(),
 })
 
+export const planningRoundEntrySchema = z.union([
+  planningRoundDataSchema,
+  planningMergeRoundDataSchema,
+])
+export const implementationRoundEntrySchema = z.union([
+  implementationRoundDataSchema,
+  implementationMergeRoundDataSchema,
+])
+export const commitRoundEntrySchema = z.union([
+  commitRoundDataSchema,
+  commitMergeRoundDataSchema,
+])
 export const fileAuditRoundEntrySchema = z.union([
   fileAuditRoundDataSchema,
   fileAuditMergeRoundDataSchema,
@@ -313,22 +395,25 @@ export const disprovedFindingSchema = z.union([
   implementationFindingSchema,
 ])
 export const planningRoundFileSchema = z.strictObject({
-  rounds: z.array(planningRoundDataSchema),
+  rounds: z.array(planningRoundEntrySchema),
   disproved: z.array(auditRulingSchema),
 })
 export const implementationRoundFileSchema = z.strictObject({
-  rounds: z.array(implementationRoundDataSchema),
+  rounds: z.array(implementationRoundEntrySchema),
   disproved: z.array(disprovedFindingSchema),
 })
 export const commitRoundFileSchema = z.strictObject({
-  rounds: z.array(commitRoundDataSchema),
+  rounds: z.array(commitRoundEntrySchema),
 })
 export const fileAuditRoundFileSchema = z.strictObject({
   rounds: z.array(fileAuditRoundEntrySchema),
 })
+export type RoundStatus = z.infer<typeof roundStatus>
+export type SeriesPoolEntry = z.infer<typeof seriesPoolEntry>
 export type SeriesAnswer = NonNullable<z.infer<typeof seriesAnswerSchema>>
 export type SeriesDecision = SeriesAnswer["answer"]
 export type RoundData = z.infer<typeof roundDataSchema>
+export type RoundPhaseEntry = RoundData["phases"][number]
 export type DisprovedFinding = z.infer<typeof disprovedFindingSchema>
 export type PlanRoundDataFile =
   | z.infer<typeof planningRoundFileSchema>
@@ -345,10 +430,32 @@ export type ImplementationRoundData = z.infer<
 >
 export type CommitRoundData = z.infer<typeof commitRoundDataSchema>
 export type FileAuditRoundData = z.infer<typeof fileAuditRoundDataSchema>
+export type PlanningMergeRoundData = z.infer<
+  typeof planningMergeRoundDataSchema
+>
+export type ImplementationMergeRoundData = z.infer<
+  typeof implementationMergeRoundDataSchema
+>
+export type CommitMergeRoundData = z.infer<typeof commitMergeRoundDataSchema>
 export type FileAuditMergeRoundData = z.infer<
   typeof fileAuditMergeRoundDataSchema
 >
+export type MergeRoundData =
+  | PlanningMergeRoundData
+  | ImplementationMergeRoundData
+  | CommitMergeRoundData
+  | FileAuditMergeRoundData
+export type PlanningRoundEntry = z.infer<typeof planningRoundEntrySchema>
+export type ImplementationRoundEntry = z.infer<
+  typeof implementationRoundEntrySchema
+>
+export type CommitRoundEntry = z.infer<typeof commitRoundEntrySchema>
 export type FileAuditRoundEntry = z.infer<typeof fileAuditRoundEntrySchema>
+export type RoundEntry =
+  | PlanningRoundEntry
+  | ImplementationRoundEntry
+  | CommitRoundEntry
+  | FileAuditRoundEntry
 export type ModelTokenUsage = z.infer<typeof tokenUsage>
 export type LandedCommit = RoundData["commits"][number]
 
@@ -371,9 +478,7 @@ export type RoundAccount = {
  * ruling. A rerun continues such a round, and a rerun of a plan's range list
  * goes on at the range that holds one.
  */
-export function stoppedEarly(
-  entry: Pick<RoundData | FileAuditMergeRoundData, "status">,
-): boolean {
+export function stoppedEarly(entry: { readonly status: RoundStatus }): boolean {
   return (
     entry.status === "failed" ||
     entry.status === "interrupted" ||

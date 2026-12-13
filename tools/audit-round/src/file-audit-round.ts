@@ -36,7 +36,6 @@ import {
 import {
   type FileAuditMergeRoundData,
   type FileAuditRoundData,
-  type FileAuditRoundEntry,
   type LandedCommit,
   type RoundAccount,
   roundDataIdentity,
@@ -45,6 +44,7 @@ import {
 import {
   readFileAuditRoundData,
   roundDataFilename,
+  type StoredFileAuditRound,
 } from "./round-data-files.js"
 import type { KnownFileAuditSeed, RoundFinding } from "./round-data-findings.js"
 import type { RoundDependencies } from "./round-dependencies.js"
@@ -145,20 +145,18 @@ export async function latestStoppedFileRoundKind(
   const label = fileAuditLabel(context.source)
   const round = await newestRound(context, label)
   if (round === null) return "none"
-  const entries = (
+  const stored = (
     await readFileAuditRoundData(context.evidenceRoot, context.source)
-  ).filter((entry) => entry.target === label && entry.round === round)
+  ).find((entry) => entry.target === label && entry.round === round)
   if (
-    entries.length === 0 ||
-    !entries.some(stoppedEarly) ||
-    !entries.some(
-      (entry) => !("entryKind" in entry) && entry.reports?.audit === true,
-    )
+    stored === undefined ||
+    !stoppedEarly(stored) ||
+    !stored.lanes.some((lane) => lane.reports?.audit === true)
   )
     return "none"
-  const isMulti = entries.some(
-    (entry) => "entryKind" in entry || entry.auditorIndex !== undefined,
-  )
+  const isMulti =
+    stored.merge.kind !== "none" ||
+    stored.lanes.some((lane) => lane.auditorIndex !== undefined)
   return isMulti ? "multi" : "single"
 }
 
@@ -219,38 +217,32 @@ function keptMergerRun(stored: FileAuditMergeRoundData): PhaseRun {
 }
 
 function continuedMultiFileRound(
-  entries: readonly FileAuditRoundEntry[],
+  rounds: readonly StoredFileAuditRound[],
   label: string,
   round: number,
   source: string,
 ): {
+  readonly stored: StoredFileAuditRound
   readonly reports: readonly FileAuditRoundData[]
   readonly merge?: FileAuditMergeRoundData
 } | null {
-  const matching = entries.filter(
+  const stored = rounds.find(
     (entry) => entry.target === label && entry.round === round,
   )
-  if (matching.length === 0 || !matching.some(stoppedEarly)) return null
-  const isMulti = matching.some(
-    (entry) => "entryKind" in entry || entry.auditorIndex !== undefined,
-  )
+  if (stored === undefined || !stoppedEarly(stored)) return null
+  const isMulti =
+    stored.merge.kind !== "none" ||
+    stored.lanes.some((lane) => lane.auditorIndex !== undefined)
   if (!isMulti) return null
-  const reports = matching
-    .filter(
-      (entry): entry is FileAuditRoundData =>
-        !("entryKind" in entry) &&
-        entry.auditorIndex !== undefined &&
-        entry.source === source,
-    )
-    .toSorted(
-      (left, right) => (left.auditorIndex ?? 0) - (right.auditorIndex ?? 0),
-    )
-  if (reports.length === 0) return null
-  const merge = matching.find(
-    (entry): entry is FileAuditMergeRoundData =>
-      "entryKind" in entry && entry.source === source,
+  const reports = stored.lanes.filter(
+    (lane) => lane.auditorIndex !== undefined && lane.source === source,
   )
-  return { reports, ...(merge === undefined ? {} : { merge }) }
+  if (reports.length === 0) return null
+  const merge =
+    stored.merge.kind !== "none" && stored.merge.entry.source === source
+      ? stored.merge.entry
+      : undefined
+  return { stored, reports, ...(merge === undefined ? {} : { merge }) }
 }
 
 /**
@@ -287,6 +279,7 @@ export async function multiFileRoundRun(
   const latest = await newestRound(call, label)
   let continued: {
     readonly round: number
+    readonly stored: StoredFileAuditRound
     readonly reports: readonly FileAuditRoundData[]
     readonly keptIndices: ReadonlySet<number>
     readonly merge?: FileAuditMergeRoundData
@@ -310,6 +303,7 @@ export async function multiFileRoundRun(
       if (keptIndices.size > 0) {
         continued = {
           round: latest,
+          stored: found.stored,
           reports: found.reports,
           keptIndices,
           ...(found.merge === undefined ? {} : { merge: found.merge }),
@@ -336,7 +330,8 @@ export async function multiFileRoundRun(
       report.auditorIndex !== undefined &&
       continued.keptIndices.has(report.auditorIndex),
   )
-  const startedIso = firstKept?.started ?? new Date(started).toISOString()
+  const startedIso =
+    continued?.stored.started ?? new Date(started).toISOString()
   const knownSeeds =
     firstKept?.knownSeeds !== undefined ? firstKept.knownSeeds : call.knownSeeds
 
@@ -556,7 +551,7 @@ export async function multiFileRoundRun(
       ? null
       : {
           round: continued.round,
-          status: firstKept?.status ?? continued.reports[0].status,
+          status: continued.stored.status,
           keptReports: continued.keptIndices.size,
           totalReports: slotCount,
         }

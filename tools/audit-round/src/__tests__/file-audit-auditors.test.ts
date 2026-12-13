@@ -8,13 +8,18 @@ import {
   estimateTwoAuditorMissed,
   type FileAuditAuditorCounts,
   formatFileAuditAuditorSection,
-  latestFileAuditRoundEntries,
+  latestFileAuditRound,
 } from "../file-audit-auditors.js"
 import { fileAuditLabel } from "../file-target.js"
 import type {
   FileAuditMergeRoundData,
   FileAuditRoundData,
+  FileAuditRoundEntry,
 } from "../round-data.js"
+import {
+  groupRoundEntries,
+  type StoredFileAuditRound,
+} from "../round-data-files.js"
 import type { RoundFinding } from "../round-data-findings.js"
 
 const source = "packages/domain/src/roster.ts"
@@ -161,6 +166,14 @@ function makeMergeEntry(overrides: {
   }
 }
 
+function groupedRound(
+  ...entries: readonly FileAuditRoundEntry[]
+): StoredFileAuditRound {
+  const rounds = groupRoundEntries("file", entries)
+  assert.equal(rounds.length, 1)
+  return rounds[0] as StoredFileAuditRound
+}
+
 test("countFileAuditAuditors counts single-auditor rounds without comparison and excludes unmatched fix bullets", () => {
   const entry = makeReportEntry({
     assistant: "claude",
@@ -180,7 +193,7 @@ test("countFileAuditAuditors counts single-auditor rounds without comparison and
     ],
   })
 
-  const counts = countFileAuditAuditors([entry])
+  const counts = countFileAuditAuditors(groupedRound(entry))
   assert.deepEqual(counts, [
     {
       assistant: "claude",
@@ -198,20 +211,22 @@ test("countFileAuditAuditors counts single-auditor rounds without comparison and
 
 test("countFileAuditAuditors counts multi-auditor rounds with all empty reports and with one non-empty report", () => {
   // All empty (sound) with two auditors: both record zero comparison counts and their audit durations.
-  const allEmpty = countFileAuditAuditors([
-    makeReportEntry({
-      auditorIndex: 1,
-      assistant: "claude",
-      auditMs: 180_000,
-      findings: [],
-    }),
-    makeReportEntry({
-      auditorIndex: 2,
-      assistant: "gemini",
-      auditMs: 120_000,
-      findings: [],
-    }),
-  ])
+  const allEmpty = countFileAuditAuditors(
+    groupedRound(
+      makeReportEntry({
+        auditorIndex: 1,
+        assistant: "claude",
+        auditMs: 180_000,
+        findings: [],
+      }),
+      makeReportEntry({
+        auditorIndex: 2,
+        assistant: "gemini",
+        auditMs: 120_000,
+        findings: [],
+      }),
+    ),
+  )
   assert.deepEqual(allEmpty, [
     {
       assistant: "claude",
@@ -249,29 +264,31 @@ test("countFileAuditAuditors counts multi-auditor rounds with all empty reports 
 
   // One non-empty report (1 kept fix, 1 kept seed, 1 dropped, 1 unmatched):
   // sole gets alone = 2; the empty auditor gets missed = 2 (dropped and unmatched do not count as missed).
-  const oneNonEmpty = countFileAuditAuditors([
-    makeReportEntry({
-      auditorIndex: 1,
-      assistant: "claude",
-      auditMs: 240_000,
-      findings: [],
-    }),
-    makeReportEntry({
-      auditorIndex: 2,
-      assistant: "gemini",
-      auditMs: 150_000,
-      findings: [
-        makeFinding(1, { tier: "B", outcome: "kept" }),
-        makeFinding(2, {
-          tier: "A",
-          outcome: "seed",
-          seedName: "only-gemini-seed",
-        }),
-        makeFinding(3, { tier: "B", outcome: "dropped" }),
-        makeFinding(null, { tier: "C", outcome: "unmatched" }),
-      ],
-    }),
-  ])
+  const oneNonEmpty = countFileAuditAuditors(
+    groupedRound(
+      makeReportEntry({
+        auditorIndex: 1,
+        assistant: "claude",
+        auditMs: 240_000,
+        findings: [],
+      }),
+      makeReportEntry({
+        auditorIndex: 2,
+        assistant: "gemini",
+        auditMs: 150_000,
+        findings: [
+          makeFinding(1, { tier: "B", outcome: "kept" }),
+          makeFinding(2, {
+            tier: "A",
+            outcome: "seed",
+            seedName: "only-gemini-seed",
+          }),
+          makeFinding(3, { tier: "B", outcome: "dropped" }),
+          makeFinding(null, { tier: "C", outcome: "unmatched" }),
+        ],
+      }),
+    ),
+  )
   assert.deepEqual(oneNonEmpty[0]?.comparison, {
     alone: 0,
     shared: 0,
@@ -386,16 +403,21 @@ test("countFileAuditAuditors counts merged faults, alone/shared/missed, dropped 
     ],
   })
 
-  // Also check latestFileAuditRoundEntries ignores earlier rounds when choosing the latest round.
+  // Also check latestFileAuditRound ignores earlier rounds when choosing the latest round.
   const olderRound = makeReportEntry({ round: 1, findings: [] })
-  const latest = latestFileAuditRoundEntries([
-    olderRound,
-    { ...report1, round: 2 },
-    { ...report2, round: 2 },
-    { ...report3, round: 2 },
-    { ...merge, round: 2 },
-  ])
-  assert.equal(latest.length, 4)
+  const latest = latestFileAuditRound(
+    groupRoundEntries("file", [
+      olderRound,
+      { ...report1, round: 2 },
+      { ...report2, round: 2 },
+      { ...report3, round: 2 },
+      { ...merge, round: 2 },
+    ]),
+  )
+  assert.ok(latest !== undefined)
+  assert.equal(latest.round, 2)
+  assert.equal(latest.lanes.length, 3)
+  assert.equal(latest.merge.kind, "finished")
 
   const counts = countFileAuditAuditors(latest)
   assert.deepEqual(counts, [
@@ -678,5 +700,30 @@ test("aggregateFileAuditAuditors, estimateTwoAuditorMissed and formatFileAuditAu
       "Estimated faults missed by both (claude claude-opus-5 xhigh and gemini gemini-4-neon xhigh, 2 shared files): 1.0 (12.0 estimated total vs 11 found: 8 by claude claude-opus-5 xhigh, 9 by gemini gemini-4-neon xhigh, 6 by both). Assumes independent misses; a floor if both models share misses.",
     ),
     rendered,
+  )
+})
+
+test("countFileAuditAuditors throws on a round with a failed merge entry", () => {
+  const failedMergeRound = groupedRound(
+    makeReportEntry({
+      auditorIndex: 1,
+      assistant: "claude",
+      findings: [makeFinding(1, { tier: "B" })],
+    }),
+    makeReportEntry({
+      auditorIndex: 2,
+      assistant: "gemini",
+      findings: [makeFinding(1, { tier: "A" })],
+    }),
+    {
+      ...makeMergeEntry({ groups: [], findings: [] }),
+      reports: { merge: false },
+    },
+  )
+  assert.equal(failedMergeRound.merge.kind, "failed")
+  assert.equal(failedMergeRound.effectiveFindings, null)
+  assert.throws(
+    () => countFileAuditAuditors(failedMergeRound),
+    /failed merge entry/,
   )
 })

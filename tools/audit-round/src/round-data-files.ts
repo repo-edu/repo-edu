@@ -4,23 +4,305 @@ import { basename, dirname, join } from "node:path"
 import type { RoundDataRoots } from "./context.js"
 import { fileAuditFolder, fileAuditLabel } from "./file-target.js"
 import {
+  type CommitMergeRoundData,
   type CommitRoundData,
+  type CommitRoundEntry,
+  commitRoundEntrySchema,
   commitRoundFileSchema,
   type DisprovedFinding,
   disprovedFindingSchema,
+  type FileAuditMergeRoundData,
+  type FileAuditRoundData,
   type FileAuditRoundEntry,
   fileAuditRoundEntrySchema,
   fileAuditRoundFileSchema,
+  type ImplementationMergeRoundData,
   type ImplementationRoundData,
+  type ImplementationRoundEntry,
+  implementationRoundEntrySchema,
   implementationRoundFileSchema,
+  type LandedCommit,
+  type MergeRoundData,
+  type PlanningMergeRoundData,
   type PlanningRoundData,
+  type PlanningRoundEntry,
   type PlanRoundDataFile,
+  planningRoundEntrySchema,
   planningRoundFileSchema,
   type RoundData,
   type RoundDataFile,
+  type RoundEntry,
+  type RoundPhaseEntry,
+  type RoundStatus,
   roundDataSchema,
+  type SeriesAnswer,
+  type SeriesPoolEntry,
 } from "./round-data.js"
+import type { RoundFinding } from "./round-data-findings.js"
 import type { RoundKind } from "./target.js"
+
+export type StoredRoundKind = "planning" | "implementation" | "commit" | "file"
+
+/** Merge state of a grouped round, separating failed merges from finished ones. */
+export type StoredRoundMerge<M extends MergeRoundData> =
+  | { readonly kind: "none" }
+  | { readonly kind: "failed"; readonly entry: M }
+  | { readonly kind: "finished"; readonly entry: M }
+
+/** Series answer held by the one entry in a grouped round that carries a non-null `judge`. */
+export type StoredRoundAnswer<E extends RoundEntry> = {
+  readonly entry: E
+  readonly pool: readonly SeriesPoolEntry[] | undefined
+  readonly judge: SeriesAnswer
+}
+
+/** Settling advice of a grouped planning round: from the fix-owning entry or every clean lane. */
+export type StoredSettlingLines =
+  | { readonly kind: "fix"; readonly line: string }
+  | { readonly kind: "lanes"; readonly lines: readonly [string, ...string[]] }
+
+type StoredRoundBase<
+  K extends StoredRoundKind,
+  R extends RoundData,
+  M extends MergeRoundData,
+  A,
+> = {
+  readonly kind: K
+  readonly target: string
+  readonly round: number
+  readonly started: string
+  readonly status: RoundStatus
+  readonly lanes: readonly [R, ...R[]]
+  readonly merge: StoredRoundMerge<M>
+  readonly effectiveFindings: readonly RoundFinding[] | null
+  readonly answer: A
+  readonly landedCommits: readonly LandedCommit[]
+  readonly allPhases: readonly RoundPhaseEntry[]
+}
+
+export type StoredPlanningRound = StoredRoundBase<
+  "planning",
+  PlanningRoundData,
+  PlanningMergeRoundData,
+  StoredRoundAnswer<PlanningRoundEntry> | null
+> & {
+  readonly settlingLines: StoredSettlingLines
+}
+
+export type StoredImplementationRound = StoredRoundBase<
+  "implementation",
+  ImplementationRoundData,
+  ImplementationMergeRoundData,
+  StoredRoundAnswer<ImplementationRoundEntry> | null
+>
+
+export type StoredCommitRound = StoredRoundBase<
+  "commit",
+  CommitRoundData,
+  CommitMergeRoundData,
+  StoredRoundAnswer<CommitRoundEntry> | null
+>
+
+export type StoredFileAuditRound = StoredRoundBase<
+  "file",
+  FileAuditRoundData,
+  FileAuditMergeRoundData,
+  null
+>
+
+export type StoredSeriesRound =
+  | StoredPlanningRound
+  | StoredImplementationRound
+  | StoredCommitRound
+
+export type StoredRound = StoredSeriesRound | StoredFileAuditRound
+
+function buildStoredRound<
+  K extends StoredRoundKind,
+  R extends RoundData,
+  M extends MergeRoundData,
+>(
+  kind: K,
+  target: string,
+  round: number,
+  entries: readonly (R | M)[],
+): StoredRoundBase<K, R, M, StoredRoundAnswer<R | M> | null> & {
+  readonly settlingLines?: StoredSettlingLines
+} {
+  const reportEntries: R[] = []
+  const mergeEntries: M[] = []
+  for (const entry of entries) {
+    if ("entryKind" in entry) mergeEntries.push(entry as M)
+    else reportEntries.push(entry as R)
+  }
+  if (reportEntries.length === 0)
+    throw new Error(`Round ${target} ${round} has no report entries`)
+  if (mergeEntries.length > 1)
+    throw new Error(`Round ${target} ${round} has more than one merge entry`)
+  if (reportEntries.length >= 2) {
+    const seenIndices = new Set<number>()
+    for (const entry of reportEntries) {
+      if (entry.auditorIndex === undefined)
+        throw new Error(
+          `Multi-lane round ${target} ${round} report entry lacks auditorIndex`,
+        )
+      if (seenIndices.has(entry.auditorIndex))
+        throw new Error(
+          `Multi-lane round ${target} ${round} has duplicate auditorIndex ${entry.auditorIndex}`,
+        )
+      seenIndices.add(entry.auditorIndex)
+    }
+  }
+  const lanes = reportEntries.toSorted(
+    (left, right) => (left.auditorIndex ?? 1) - (right.auditorIndex ?? 1),
+  ) as [R, ...R[]]
+  const mergeEntry = mergeEntries[0]
+  const merge: StoredRoundMerge<M> =
+    mergeEntry === undefined
+      ? { kind: "none" }
+      : mergeEntry.reports.merge
+        ? { kind: "finished", entry: mergeEntry }
+        : { kind: "failed", entry: mergeEntry }
+  const nonEmptyLanes = lanes.filter((lane) => lane.findings.length > 0)
+  if (merge.kind === "finished" && nonEmptyLanes.length < 2)
+    throw new Error(
+      `Round ${target} ${round} has a finished merge entry with fewer than two lanes holding findings`,
+    )
+  const orderedEntries: readonly (R | M)[] =
+    merge.kind === "none" ? lanes : [...lanes, merge.entry]
+  const answered = orderedEntries.filter((entry) => entry.judge !== null)
+  if (answered.length > 1)
+    throw new Error(
+      `Round ${target} ${round} has more than one entry with a series answer`,
+    )
+  if (kind === "file" && answered.length > 0)
+    throw new Error(
+      `File-audit round ${target} ${round} cannot carry a series answer`,
+    )
+  const answerEntry = answered[0]
+  const answer: StoredRoundAnswer<R | M> | null =
+    answerEntry === undefined
+      ? null
+      : {
+          entry: answerEntry,
+          pool: "pool" in answerEntry ? answerEntry.pool : undefined,
+          judge: answerEntry.judge as SeriesAnswer,
+        }
+  const effectiveFindings: readonly RoundFinding[] | null =
+    merge.kind === "finished"
+      ? merge.entry.findings
+      : merge.kind === "failed"
+        ? null
+        : nonEmptyLanes.length === 1
+          ? nonEmptyLanes[0].findings
+          : nonEmptyLanes.length === 0
+            ? []
+            : null
+  const seenCommits = new Set<string>()
+  const landedCommits: LandedCommit[] = []
+  for (const entry of orderedEntries) {
+    for (const commit of entry.commits) {
+      const key = `${commit.repository}:${commit.sha}`
+      if (seenCommits.has(key)) continue
+      seenCommits.add(key)
+      landedCommits.push(commit)
+    }
+  }
+  const allPhases: RoundPhaseEntry[] = orderedEntries.flatMap(
+    (entry) => entry.phases,
+  )
+  const base: StoredRoundBase<K, R, M, StoredRoundAnswer<R | M> | null> = {
+    kind,
+    target,
+    round,
+    started: lanes[0].started,
+    status: lanes[0].status,
+    lanes,
+    merge,
+    effectiveFindings,
+    answer,
+    landedCommits,
+    allPhases,
+  }
+  if (kind === "planning") {
+    const planningLanes = lanes as unknown as readonly [
+      PlanningRoundData,
+      ...PlanningRoundData[],
+    ]
+    const planningMerge =
+      merge as unknown as StoredRoundMerge<PlanningMergeRoundData>
+    const planningNonEmpty =
+      nonEmptyLanes as unknown as readonly PlanningRoundData[]
+    const settlingLines: StoredSettlingLines =
+      planningMerge.kind === "finished"
+        ? { kind: "fix", line: planningMerge.entry.settling }
+        : planningMerge.kind === "none" && planningNonEmpty.length === 1
+          ? { kind: "fix", line: planningNonEmpty[0].settling }
+          : {
+              kind: "lanes",
+              lines: planningLanes.map((lane) => lane.settling) as [
+                string,
+                ...string[],
+              ],
+            }
+    return { ...base, settlingLines }
+  }
+  return base
+}
+
+/**
+ * Group raw round-data entries by `(target, round)` into typed `StoredRound`
+ * objects with whole-round derived views and invariant checks.
+ */
+export function groupRoundEntries(
+  kind: "planning",
+  entries: readonly PlanningRoundEntry[],
+): StoredPlanningRound[]
+export function groupRoundEntries(
+  kind: "implementation",
+  entries: readonly ImplementationRoundEntry[],
+): StoredImplementationRound[]
+export function groupRoundEntries(
+  kind: "commit",
+  entries: readonly CommitRoundEntry[],
+): StoredCommitRound[]
+export function groupRoundEntries(
+  kind: "file",
+  entries: readonly FileAuditRoundEntry[],
+): StoredFileAuditRound[]
+export function groupRoundEntries(
+  kind: StoredRoundKind,
+  entries: readonly RoundEntry[],
+): StoredRound[]
+export function groupRoundEntries(
+  kind: StoredRoundKind,
+  entries: readonly RoundEntry[],
+): StoredRound[] {
+  const byRound = new Map<
+    string,
+    {
+      readonly target: string
+      readonly round: number
+      readonly entries: RoundEntry[]
+    }
+  >()
+  for (const entry of entries) {
+    const key = `${entry.target}\0${entry.round}`
+    let group = byRound.get(key)
+    if (group === undefined) {
+      group = { target: entry.target, round: entry.round, entries: [] }
+      byRound.set(key, group)
+    }
+    group.entries.push(entry)
+  }
+  const grouped: StoredRound[] = []
+  for (const { target, round, entries: groupEntries } of byRound.values()) {
+    grouped.push(
+      buildStoredRound(kind, target, round, groupEntries) as StoredRound,
+    )
+  }
+  return grouped
+}
 
 const roundDataFilenamePattern = /-(?:plan|impl)-rounds\.json$/
 
@@ -112,13 +394,22 @@ export async function readAllPlanRoundData(
           file,
           stem: match[1],
           kind: "planning" as const,
-          rounds: planningRoundFileSchema.parse(source).rounds,
+          rounds: planningRoundFileSchema
+            .parse(source)
+            .rounds.filter(
+              (entry): entry is PlanningRoundData => !("entryKind" in entry),
+            ),
         }
       return {
         file,
         stem: match[1],
         kind: "implementation" as const,
-        rounds: implementationRoundFileSchema.parse(source).rounds,
+        rounds: implementationRoundFileSchema
+          .parse(source)
+          .rounds.filter(
+            (entry): entry is ImplementationRoundData =>
+              !("entryKind" in entry),
+          ),
       }
     }),
   )
@@ -168,7 +459,15 @@ export async function readAllCommitRoundData(
       const name = basename(file)
       const label = name.slice(0, -"-rounds.json".length)
       const source = JSON.parse(await readFile(file, "utf8"))
-      return { file, label, rounds: commitRoundFileSchema.parse(source).rounds }
+      return {
+        file,
+        label,
+        rounds: commitRoundFileSchema
+          .parse(source)
+          .rounds.filter(
+            (entry): entry is CommitRoundData => !("entryKind" in entry),
+          ),
+      }
     }),
   )
 }
@@ -184,7 +483,11 @@ export async function readPlanRoundData(
         join(roundDataRoot, roundDataFilename(stem, "planning")),
         "utf8",
       )
-      return planningRoundFileSchema.parse(JSON.parse(source)).rounds
+      return planningRoundFileSchema
+        .parse(JSON.parse(source))
+        .rounds.filter(
+          (entry): entry is PlanningRoundData => !("entryKind" in entry),
+        )
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
       throw error
@@ -196,7 +499,11 @@ export async function readPlanRoundData(
         join(roundDataRoot, roundDataFilename(stem, "implementation")),
         "utf8",
       )
-      return implementationRoundFileSchema.parse(JSON.parse(source)).rounds
+      return implementationRoundFileSchema
+        .parse(JSON.parse(source))
+        .rounds.filter(
+          (entry): entry is ImplementationRoundData => !("entryKind" in entry),
+        )
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
       throw error
@@ -228,17 +535,19 @@ export async function readSeriesRoundData(
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
     throw error
   }
-  return commitRoundFileSchema.parse(JSON.parse(source)).rounds
+  return commitRoundFileSchema
+    .parse(JSON.parse(source))
+    .rounds.filter((entry): entry is CommitRoundData => !("entryKind" in entry))
 }
 
 /**
- * Read one source file's file-audit round data from its evidence folder,
- * or no rounds before its first file round has written it.
+ * Read one source file's grouped file-audit round data from its evidence
+ * folder, or no rounds before its first file round has written it.
  */
 export async function readFileAuditRoundData(
   evidenceRoot: string,
   source: string,
-): Promise<readonly FileAuditRoundEntry[]> {
+): Promise<readonly StoredFileAuditRound[]> {
   const path = join(
     fileAuditFolder(evidenceRoot, source),
     roundDataFilename(fileAuditLabel(source), "file"),
@@ -250,7 +559,10 @@ export async function readFileAuditRoundData(
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
     throw error
   }
-  return fileAuditRoundFileSchema.parse(JSON.parse(text)).rounds
+  return groupRoundEntries(
+    "file",
+    fileAuditRoundFileSchema.parse(JSON.parse(text)).rounds,
+  )
 }
 
 /**
@@ -282,12 +594,40 @@ export async function readStoredRound(
   )
 }
 
-function fileSchema(path: string) {
-  if (path.endsWith("-plan-rounds.json")) return planningRoundFileSchema
-  if (path.endsWith("-impl-rounds.json")) return implementationRoundFileSchema
-  if (isCommitRoundFile(basename(path))) return commitRoundFileSchema
-  if (isFileAuditRoundFile(basename(path))) return fileAuditRoundFileSchema
+function fileDescriptor(path: string) {
+  if (path.endsWith("-plan-rounds.json"))
+    return {
+      kind: "planning" as const,
+      schema: planningRoundFileSchema,
+      entrySchema: planningRoundEntrySchema,
+      withoutDisproved: false,
+    }
+  if (path.endsWith("-impl-rounds.json"))
+    return {
+      kind: "implementation" as const,
+      schema: implementationRoundFileSchema,
+      entrySchema: implementationRoundEntrySchema,
+      withoutDisproved: false,
+    }
+  if (isCommitRoundFile(basename(path)))
+    return {
+      kind: "commit" as const,
+      schema: commitRoundFileSchema,
+      entrySchema: commitRoundEntrySchema,
+      withoutDisproved: true,
+    }
+  if (isFileAuditRoundFile(basename(path)))
+    return {
+      kind: "file" as const,
+      schema: fileAuditRoundFileSchema,
+      entrySchema: fileAuditRoundEntrySchema,
+      withoutDisproved: true,
+    }
   throw new Error(`Invalid round data path: ${path}`)
+}
+
+function fileSchema(path: string) {
+  return fileDescriptor(path).schema
 }
 
 /** Parse one round-kind file under the schema its name selects. */
@@ -329,7 +669,7 @@ export function writeRoundData(path: string, value: RoundData): void {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
   }
-  const entries: (RoundData | FileAuditRoundEntry)[] = [...file.rounds]
+  const entries: RoundEntry[] = [...file.rounds]
   const index = entries.findIndex(
     (entry) =>
       !("entryKind" in entry) &&
@@ -351,40 +691,63 @@ export function writeRoundData(path: string, value: RoundData): void {
 }
 
 /**
- * Replace or append every entry belonging to one multi-auditor file round
- * (one per auditor report plus any merge entry) and atomically publish the
- * complete file-audit round-data collection.
+ * Replace or append every entry belonging to one round (one per auditor report
+ * plus any merge entry) across planning, implementation, commit and file-audit
+ * round files, preserving any `disproved` list on plan and implementation
+ * files, and atomically publish the complete collection.
  */
-export function writeFileAuditRoundEntries(
+export function writeRoundEntries(
   path: string,
-  roundEntries: readonly FileAuditRoundEntry[],
+  roundEntries: readonly RoundEntry[],
 ): void {
-  if (!isFileAuditRoundFile(basename(path)))
-    throw new Error(`Not a file-audit round data path: ${path}`)
+  const { kind, schema, entrySchema, withoutDisproved } = fileDescriptor(path)
   if (roundEntries.length === 0)
-    throw new Error("A file-audit round must write at least one entry")
-  const validated = roundEntries.map((entry) =>
-    fileAuditRoundEntrySchema.parse(entry),
-  )
-  const { target, round } = validated[0]
+    throw new Error("A round must write at least one entry")
+  const validated = roundEntries.map((entry) => entrySchema.parse(entry))
+  const { target, round, status, started } = validated[0]
   if (
     validated.some((entry) => entry.target !== target || entry.round !== round)
   )
     throw new Error(
-      `File-audit round entries must share one target and round (${target} round ${round})`,
+      `Round entries must share one target and round (${target} round ${round})`,
     )
-  let existing: readonly FileAuditRoundEntry[] = []
+  if (
+    validated.some(
+      (entry) => entry.status !== status || entry.started !== started,
+    )
+  )
+    throw new Error(
+      `Round entries for ${target} round ${round} must share one status and start time`,
+    )
+  groupRoundEntries(kind, validated)
+  let existingFile: RoundDataFile = withoutDisproved
+    ? { rounds: [] }
+    : { rounds: [], disproved: [] }
   try {
-    existing = fileAuditRoundFileSchema.parse(
-      JSON.parse(readFileSync(path, "utf8")),
-    ).rounds
+    existingFile = schema.parse(JSON.parse(readFileSync(path, "utf8")))
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
   }
+  const existing: readonly RoundEntry[] = existingFile.rounds
+  const firstIndex = existing.findIndex(
+    (entry) => entry.target === target && entry.round === round,
+  )
   const kept = existing.filter(
     (entry) => entry.target !== target || entry.round !== round,
   )
-  writeRoundDataFile(path, { rounds: [...kept, ...validated] })
+  const next =
+    firstIndex === -1
+      ? [...kept, ...validated]
+      : [...kept.slice(0, firstIndex), ...validated, ...kept.slice(firstIndex)]
+  writeRoundDataFile(
+    path,
+    withoutDisproved
+      ? { rounds: next }
+      : {
+          rounds: next,
+          disproved: "disproved" in existingFile ? existingFile.disproved : [],
+        },
+  )
 }
 
 /**

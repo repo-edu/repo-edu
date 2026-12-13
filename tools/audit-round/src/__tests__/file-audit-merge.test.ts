@@ -43,7 +43,7 @@ import type { PhaseInput } from "../phase.js"
 import { phaseResultContract } from "../phase-result-schema.js"
 import {
   readFileAuditRoundData,
-  writeFileAuditRoundEntries,
+  writeRoundEntries,
 } from "../round-data-files.js"
 import {
   type FixSeedEntry,
@@ -1222,7 +1222,7 @@ test("round paths, commit stamps and seed lookup support multi-auditor phase fil
     ],
   })
   const dataPath = join(folder, `${fileLabel}-rounds.json`)
-  writeFileAuditRoundEntries(dataPath, [
+  writeRoundEntries(dataPath, [
     {
       target: fileLabel,
       round: 1,
@@ -1514,7 +1514,7 @@ test("lookupSeedForTry omits rejected plan answers, complexity and corrections a
       },
     ],
   })
-  writeFileAuditRoundEntries(join(folder, `${fileLabel}-rounds.json`), [
+  writeRoundEntries(join(folder, `${fileLabel}-rounds.json`), [
     {
       target: fileLabel,
       round: 1,
@@ -1762,7 +1762,7 @@ test("lookupSeedForTry omits rejected plan answers, complexity and corrections a
       },
     ],
   })
-  writeFileAuditRoundEntries(join(peerFolder, `${peerLabel}-rounds.json`), [
+  writeRoundEntries(join(peerFolder, `${peerLabel}-rounds.json`), [
     {
       target: peerLabel,
       round: 1,
@@ -1861,6 +1861,7 @@ type ControlledMultiScenario = {
   readonly rulingAnswer?: (request: RulingRequest) => RulingInput | null
   readonly fixCommits?: readonly LandedRecord[]
   readonly fixSeeds?: readonly FixSeedEntry[]
+  readonly failMerge?: string
   readonly failFix?: string
   readonly synchronizeAudits?: boolean
   readonly requireCommittedFile?: (
@@ -2157,6 +2158,15 @@ async function multiFileFixture(t: TestContext) {
                     "merge prompt",
                   )
                   currentTime += 60_000
+                  if (scenario.failMerge !== undefined) {
+                    const failed = {
+                      status: "failed" as const,
+                      sessionId: "merge-session",
+                      reason: scenario.failMerge,
+                    }
+                    await recorder.finish(failed)
+                    return failed
+                  }
                   assert.ok(scenario.mergeEntries)
                   const { text, merge } = fileAuditMergeReport(
                     input.source,
@@ -2393,18 +2403,19 @@ test("two reports with one shared fault run side by side, merge, credit merger t
     `${fileLabel}-01-5-merge.abx.md`,
     `${fileLabel}-rounds.json`,
   ])
-  const entries = await readFileAuditRoundData(f.context.evidenceRoot, source)
-  assert.equal(entries.length, 3)
-  const report1 = entries[0]
-  const report2 = entries[1]
-  const mergeEntry = entries[2]
-  assert.ok(report1 && !("entryKind" in report1) && report1.auditorIndex === 1)
-  assert.ok(report2 && !("entryKind" in report2) && report2.auditorIndex === 2)
-  assert.ok(
-    mergeEntry && "entryKind" in mergeEntry && mergeEntry.entryKind === "merge",
-  )
+  const rounds = await readFileAuditRoundData(f.context.evidenceRoot, source)
+  assert.equal(rounds.length, 1)
+  const storedRound = rounds[0]
+  assert.ok(storedRound !== undefined)
+  assert.equal(storedRound.lanes.length, 2)
+  const [report1, report2] = storedRound.lanes
+  assert.equal(report1.auditorIndex, 1)
+  assert.equal(report2?.auditorIndex, 2)
+  assert.equal(storedRound.merge.kind, "finished")
+  if (storedRound.merge.kind !== "finished") return
+  const mergeEntry = storedRound.merge.entry
   assert.equal(report1.findings[0]?.outcome, null)
-  assert.equal(report2.findings[0]?.outcome, null)
+  assert.equal(report2?.findings[0]?.outcome, null)
   assert.deepEqual(
     mergeEntry.findings.map(({ number, outcome }) => ({ number, outcome })),
     [
@@ -2412,7 +2423,8 @@ test("two reports with one shared fault run side by side, merge, credit merger t
       { number: 2, outcome: "seed" },
     ],
   )
-  assert.deepEqual(mergeEntry.commits, [
+  assert.deepEqual(storedRound.effectiveFindings, mergeEntry.findings)
+  assert.deepEqual(storedRound.landedCommits, [
     { repository: "repo-edu", sha: fixSha },
   ])
 })
@@ -2613,13 +2625,15 @@ test("two plan answers, keep-vs-drop and a contest ask once after merge, store w
     ),
   )
 
-  const entries = await readFileAuditRoundData(f.context.evidenceRoot, source)
-  const r1 = entries[0]
-  const r2 = entries[1]
-  const m = entries[2]
-  assert.ok(r1 && !("entryKind" in r1))
-  assert.ok(r2 && !("entryKind" in r2))
-  assert.ok(m && "entryKind" in m)
+  const rounds = await readFileAuditRoundData(f.context.evidenceRoot, source)
+  assert.equal(rounds.length, 1)
+  const storedRound = rounds[0]
+  assert.ok(storedRound !== undefined)
+  const [r1, r2] = storedRound.lanes
+  assert.ok(r2 !== undefined)
+  assert.equal(storedRound.merge.kind, "finished")
+  if (storedRound.merge.kind !== "finished") return
+  const m = storedRound.merge.entry
   // Winner stored on report 1 finding 3 (disputed) and omitted on report 2 finding 3 (undisputed).
   assert.deepEqual(r1.findings[2]?.ruling, {
     winner: "report",
@@ -2955,11 +2969,12 @@ test("a contested merged entry with mixed plan answers or a referral requires bo
     ),
   )
 
-  const entries = await readFileAuditRoundData(f.context.evidenceRoot, source)
-  const r1 = entries[0]
-  const r2 = entries[1]
-  assert.ok(r1 && !("entryKind" in r1))
-  assert.ok(r2 && !("entryKind" in r2))
+  const rounds = await readFileAuditRoundData(f.context.evidenceRoot, source)
+  assert.equal(rounds.length, 1)
+  const storedRound = rounds[0]
+  assert.ok(storedRound !== undefined)
+  const [r1, r2] = storedRound.lanes
+  assert.ok(r2 !== undefined)
   assert.deepEqual(r1.findings[0]?.ruling, {
     winner: "report",
     reason: "Real mixed fault.",
@@ -3021,17 +3036,22 @@ test("one empty report skips merge, credits the sole non-empty auditor and lists
   assert.match(fixStamps?.phases ?? "", /^audit: gemini-4-neon high$/m)
   assert.match(fixStamps?.phases ?? "", /^fix: gpt-5\.6-sol high$/m)
 
-  const entries = await readFileAuditRoundData(f.context.evidenceRoot, source)
-  assert.equal(entries.length, 2)
-  assert.ok(entries.every((entry) => !("entryKind" in entry)))
-  const r1 = entries[0]
-  const r2 = entries[1]
-  assert.ok(r1 && !("entryKind" in r1) && r1.auditorIndex === 1)
-  assert.ok(r2 && !("entryKind" in r2) && r2.auditorIndex === 2)
+  const rounds = await readFileAuditRoundData(f.context.evidenceRoot, source)
+  assert.equal(rounds.length, 1)
+  const storedRound = rounds[0]
+  assert.ok(storedRound !== undefined)
+  assert.equal(storedRound.merge.kind, "none")
+  assert.equal(storedRound.lanes.length, 2)
+  const [r1, r2] = storedRound.lanes
+  assert.equal(r1.auditorIndex, 1)
+  assert.equal(r2?.auditorIndex, 2)
   assert.deepEqual(r1.findings, [])
-  assert.equal(r2.findings[0]?.outcome, "kept")
-  assert.deepEqual(r2.commits, [{ repository: "repo-edu", sha: fixSha }])
-  assert.ok(r2.phases.some((phase) => phase.phase === "fix"))
+  assert.equal(r2?.findings[0]?.outcome, "kept")
+  assert.deepEqual(storedRound.effectiveFindings, r2?.findings)
+  assert.deepEqual(storedRound.landedCommits, [
+    { repository: "repo-edu", sha: fixSha },
+  ])
+  assert.ok(r2?.phases.some((phase) => phase.phase === "fix"))
   assert.deepEqual(
     outcome.record.auditors.map(({ milliseconds: _ms, ...rest }) => rest),
     [
@@ -3138,11 +3158,13 @@ test("a list of one auditor keeps the single-entry round shape with no auditorIn
     calls.map((call) => call.phase),
     ["audit", "vet", "fix"],
   )
-  const entries = await readFileAuditRoundData(f.context.evidenceRoot, source)
-  assert.equal(entries.length, 1)
-  const only = entries[0]
-  assert.ok(only && !("entryKind" in only))
-  assert.equal(only.auditorIndex, undefined)
+  const rounds = await readFileAuditRoundData(f.context.evidenceRoot, source)
+  assert.equal(rounds.length, 1)
+  const onlyRound = rounds[0]
+  assert.ok(onlyRound !== undefined)
+  assert.equal(onlyRound.lanes.length, 1)
+  assert.equal(onlyRound.merge.kind, "none")
+  assert.equal(onlyRound.lanes[0].auditorIndex, undefined)
   const folder = fileAuditFolder(f.context.evidenceRoot, source)
   const files = (await readdir(folder)).sort()
   assert.ok(files.includes(`${fileLabel}-01-1-round.abh.md`))
@@ -3591,11 +3613,13 @@ test("multi-auditor file round filters each slot's panel independently, uses sol
       [2, "codex"],
     ],
   )
-  const entries = await readFileAuditRoundData(f.context.evidenceRoot, source)
-  assert.equal(entries.length, 2)
-  const [slot1, slot2] = entries
-  assert.ok(slot1 && !("entryKind" in slot1))
-  assert.ok(slot2 && !("entryKind" in slot2))
+  const rounds = await readFileAuditRoundData(f.context.evidenceRoot, source)
+  assert.equal(rounds.length, 1)
+  const storedRound = rounds[0]
+  assert.ok(storedRound !== undefined)
+  assert.equal(storedRound.lanes.length, 2)
+  const [slot1, slot2] = storedRound.lanes
+  assert.ok(slot2 !== undefined)
   assert.deepEqual(
     slot1.settings.vetters.map((vetter) => vetter.assistant),
     ["codex", "gemini"],
@@ -3751,11 +3775,14 @@ test("merged multi-auditor ruling wait carries the deduplicated union of non-emp
     ["claude", "codex"],
   )
   assert.equal(vetCalls.length, 4)
-  const entries = await readFileAuditRoundData(f.context.evidenceRoot, source)
-  assert.equal(entries.length, 3)
-  const [slot1, slot2] = entries
-  assert.ok(slot1 && !("entryKind" in slot1))
-  assert.ok(slot2 && !("entryKind" in slot2))
+  const rounds = await readFileAuditRoundData(f.context.evidenceRoot, source)
+  assert.equal(rounds.length, 1)
+  const storedRound = rounds[0]
+  assert.ok(storedRound !== undefined)
+  assert.equal(storedRound.lanes.length, 2)
+  assert.equal(storedRound.merge.kind, "finished")
+  const [slot1, slot2] = storedRound.lanes
+  assert.ok(slot2 !== undefined)
   assert.deepEqual(
     slot1.settings.vetters.map((vetter) => vetter.assistant),
     ["codex", "gemini"],
@@ -3922,4 +3949,275 @@ test("fileAuditMergeReport orders shared findings before per-auditor sections, n
   assert.match(otherAuditorBody, /### 2\. A: Auditor 2 solo fault/)
   assert.match(otherAuditorBody, /Source finding: 1/)
   assert.doesNotMatch(otherAuditorBody, /Joined findings:|Chosen source:/)
+})
+
+test("a failed merge is grouped as failed with null effectiveFindings, continues as multi-auditor and reruns merge", async (t) => {
+  const f = await multiFileFixture(t)
+  const fixSha = "c".repeat(40)
+  const fixSubject = `${fileLabel}/file-audit abx growth-none !B1 fix(pkg-domain): fix shared fault`
+  const finding1: ReportFinding = {
+    number: 1,
+    title: "Shared fault from auditor 1",
+    tier: "B",
+    reach: "end-user",
+    rarity: "ordinary",
+    complexity: "low",
+    growthPattern: "none",
+    location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+  }
+  const finding2: ReportFinding = {
+    number: 1,
+    title: "Shared fault from auditor 2",
+    tier: "B",
+    reach: "end-user",
+    rarity: "ordinary",
+    complexity: "low",
+    growthPattern: "none",
+    location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+  }
+
+  // Run 1: both reports finish audit and vet, then merge fails.
+  const run1 = await f.runOnce({
+    audits: {
+      1: { findings: [finding1] },
+      2: { findings: [finding2] },
+    },
+    failMerge: "Merge output failed validation",
+  })
+  assert.equal(run1.outcome.status, "stopped")
+  assert.equal(
+    await latestStoppedFileRoundKind({ ...f.context, ...fileTarget }),
+    "multi",
+  )
+
+  const afterFailure = await readFileAuditRoundData(
+    f.context.evidenceRoot,
+    source,
+  )
+  assert.equal(afterFailure.length, 1)
+  const failedRound = afterFailure[0]
+  assert.ok(failedRound !== undefined)
+  assert.equal(failedRound.status, "failed")
+  assert.equal(failedRound.lanes.length, 2)
+  assert.equal(failedRound.merge.kind, "failed")
+  if (failedRound.merge.kind !== "failed") return
+  assert.equal(failedRound.merge.entry.reports.merge, false)
+  assert.equal(failedRound.effectiveFindings, null)
+  assert.equal(hasStoppedFileAudit(afterFailure), true)
+
+  // Run 2: rerun preserves finished reports and reruns merge instead of reusing the failed merge entry.
+  const run2 = await f.runOnce({
+    mergeEntries: [
+      {
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        tier: "B",
+        reason: "Same fault in roster.ts.",
+      },
+    ],
+    fixCommits: [
+      {
+        repository: "repo-edu",
+        sha: fixSha,
+        subject: fixSubject,
+        message: `${fixSubject}\n\n- [B] [finding:1] [area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Shared fault from auditor 1: Fix it.`,
+      },
+    ],
+  })
+  assert.equal(run2.outcome.status, "finished")
+  assert.deepEqual(
+    run2.calls.map((call) => call.phase),
+    ["merge", "fix"],
+  )
+  const afterRecovery = await readFileAuditRoundData(
+    f.context.evidenceRoot,
+    source,
+  )
+  assert.equal(afterRecovery.length, 1)
+  const finishedRound = afterRecovery[0]
+  assert.ok(finishedRound !== undefined)
+  assert.equal(finishedRound.status, "finished")
+  assert.equal(finishedRound.merge.kind, "finished")
+  assert.equal(finishedRound.effectiveFindings?.length, 1)
+  assert.equal(finishedRound.effectiveFindings?.[0]?.outcome, "kept")
+  assert.equal(hasStoppedFileAudit(afterRecovery), false)
+})
+
+test("lookupSeedForTry skips a newer failed-merge round and extracts the seed brief from the finished round", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "audit-round-seed-failed-merge-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const evidenceRoot = join(root, "plan-evidence")
+  const folder = fileAuditFolder(evidenceRoot, source)
+  await mkdir(folder, { recursive: true })
+  const emptyCounts = { A: 0, B: 0, C: 0, D: 0 }
+  const roundSettings = {
+    vetters: [
+      { assistant: "claude" as const, model: "claude-opus-5", effort: "high" },
+    ],
+    fix: { assistant: "codex" as const, model: "gpt-5.6-sol", effort: "high" },
+  }
+  const claudeAuditor = {
+    assistant: "claude" as const,
+    model: "claude-opus-5",
+    effort: "high",
+    chosenBy: "settings" as const,
+  }
+  const geminiAuditor = {
+    assistant: "gemini" as const,
+    model: "gemini-4-neon",
+    effort: "high",
+    chosenBy: "settings" as const,
+  }
+
+  await writeFile(
+    join(folder, `${fileLabel}-01-2-audit-1.abh.md`),
+    [
+      "# File audit",
+      "",
+      "### 1. B: Split roster owner",
+      "",
+      "[area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary]",
+      "",
+      "Needs a plan: yes — two owners share roster state.",
+      "",
+      "Evidence from finished round 1.",
+    ].join("\n"),
+  )
+  await writeFileAuditRecord(evidenceRoot, source, {
+    result: "findings",
+    head: baseHead,
+    lines: 100,
+    fixedFindings: 0,
+    commits: [],
+    seeds: [
+      {
+        name: "roster-owner",
+        scope: "Roster ownership.",
+        files: [source],
+        tier: "B",
+        rarity: "ordinary",
+      },
+    ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 1,
+        keptFix: emptyCounts,
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: emptyCounts,
+        milliseconds: 60_000,
+      },
+    ],
+  })
+  const dataPath = join(folder, `${fileLabel}-rounds.json`)
+  writeRoundEntries(dataPath, [
+    {
+      target: fileLabel,
+      round: 1,
+      tag: "abh",
+      started: "2026-12-09T10:00:00.000Z",
+      status: "finished",
+      settings: roundSettings,
+      auditor: claudeAuditor,
+      phases: [],
+      reports: { audit: true, vets: ["abh"], rebut: false, rule: false },
+      commits: [],
+      findings: [
+        {
+          ...makeSeedFinding(1, "roster-owner", "Split roster owner"),
+          outcome: "seed",
+        },
+      ],
+      judge: null,
+      source,
+      judgedRepos: ["repo-edu"],
+      auditorIndex: 1,
+    },
+    {
+      target: fileLabel,
+      round: 1,
+      tag: "gbh",
+      started: "2026-12-09T10:00:00.000Z",
+      status: "finished",
+      settings: roundSettings,
+      auditor: geminiAuditor,
+      phases: [],
+      reports: { audit: true, vets: ["abh"], rebut: false, rule: false },
+      commits: [],
+      findings: [],
+      judge: null,
+      source,
+      judgedRepos: ["repo-edu"],
+      auditorIndex: 2,
+    },
+  ])
+  writeRoundEntries(dataPath, [
+    {
+      target: fileLabel,
+      round: 2,
+      tag: "abh",
+      started: "2026-12-09T11:00:00.000Z",
+      status: "finished",
+      settings: roundSettings,
+      auditor: claudeAuditor,
+      phases: [],
+      reports: { audit: true, vets: ["abh"], rebut: false, rule: false },
+      commits: [],
+      findings: [makeNoPlanFinding(1, "Unmerged fault")],
+      judge: null,
+      source,
+      judgedRepos: ["repo-edu"],
+      auditorIndex: 1,
+    },
+    {
+      target: fileLabel,
+      round: 2,
+      tag: "gbh",
+      started: "2026-12-09T11:00:00.000Z",
+      status: "finished",
+      settings: roundSettings,
+      auditor: geminiAuditor,
+      phases: [],
+      reports: { audit: true, vets: ["abh"], rebut: false, rule: false },
+      commits: [],
+      findings: [makeNoPlanFinding(1, "Unmerged fault 2")],
+      judge: null,
+      source,
+      judgedRepos: ["repo-edu"],
+      auditorIndex: 2,
+    },
+    {
+      entryKind: "merge",
+      target: fileLabel,
+      round: 2,
+      tag: "abx",
+      started: "2026-12-09T11:00:00.000Z",
+      status: "finished",
+      source,
+      judgedRepos: ["repo-edu"],
+      settings: {
+        merger: {
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "xhigh",
+        },
+        fix: roundSettings.fix,
+      },
+      merger: { assistant: "claude", model: "claude-opus-5", effort: "xhigh" },
+      phases: [],
+      reports: { merge: false },
+      groups: [],
+      findings: [],
+      commits: [],
+      judge: null,
+    },
+  ])
+
+  const lookedUp = await lookupSeedForTry(evidenceRoot, "roster-owner")
+  assert.match(lookedUp.brief, /Evidence from finished round 1\./)
 })

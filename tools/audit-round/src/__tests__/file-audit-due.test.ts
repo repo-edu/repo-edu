@@ -18,6 +18,7 @@ import {
   isReExportOnlySource,
   listDueFileAuditFiles,
   readFileAuditSummary,
+  selectDueFileAuditFiles,
 } from "../file-audit-due.js"
 import {
   type FileAuditRecords,
@@ -26,8 +27,8 @@ import {
 import { fileAuditFolder, fileAuditLabel } from "../file-target.js"
 import {
   roundDataFilename,
-  writeFileAuditRoundEntries,
   writeRoundData,
+  writeRoundEntries,
 } from "../round-data-files.js"
 import { type SeedTryRecord, writeSeedTryRecord } from "../seed-try-records.js"
 import { fixtureRepository } from "./git-fixture.js"
@@ -1056,7 +1057,7 @@ test("readFileAuditSummary shows finding titles, round folder paths and report p
     ],
   })
 
-  await writeFileAuditRoundEntries(
+  writeRoundEntries(
     join(
       fileAuditFolder(context.evidenceRoot, alphaOne),
       roundDataFilename(alphaLabel, "file"),
@@ -1465,4 +1466,266 @@ test("readFileAuditSummary shows finding titles, round folder paths and report p
   )
   assert.ok(!gammaBlock.includes("- Finding:"), gammaBlock)
   assert.ok(!gammaBlock.includes("(round"), gammaBlock)
+})
+
+test("readFileAuditSummary skips failed merges when resolving seed details and selectDueFileAuditFiles prioritizes failed-merge rounds", async (t) => {
+  const alphaOne = "packages/alpha/src/one.ts"
+  const betaOne = "packages/beta/src/one.ts"
+  const context = await dueFixture(t, {
+    [alphaOne]: "export const a = 1\n",
+    [betaOne]: "export const b = 1\n",
+  })
+  const alphaLabel = fileAuditLabel(alphaOne)
+  const betaLabel = fileAuditLabel(betaOne)
+  const claude = {
+    assistant: "claude" as const,
+    model: "claude-opus-5",
+    effort: "xhigh",
+  }
+  const gemini = {
+    assistant: "gemini" as const,
+    model: "gemini-4-neon",
+    effort: "xhigh",
+  }
+  const location = {
+    kind: "repo-edu" as const,
+    area: "pkg-alpha",
+    covers: [],
+  }
+
+  // Alpha finished round 1 with a single-auditor seed, then round 2 failed during merge.
+  await writeFileAuditRecord(context.evidenceRoot, alphaOne, {
+    result: "findings",
+    head: "a".repeat(40),
+    lines: 100,
+    fixedFindings: 0,
+    commits: [],
+    seeds: [
+      {
+        name: "alpha-seed",
+        scope: "Alpha ownership.",
+        files: [alphaOne],
+        tier: "B",
+        rarity: "ordinary",
+      },
+    ],
+    auditors: [
+      {
+        ...claude,
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 60_000,
+      },
+    ],
+  })
+  const alphaDataPath = join(
+    fileAuditFolder(context.evidenceRoot, alphaOne),
+    roundDataFilename(alphaLabel, "file"),
+  )
+  writeRoundEntries(alphaDataPath, [
+    {
+      target: alphaLabel,
+      round: 1,
+      tag: "abx",
+      started: "2026-12-10T10:00:00.000Z",
+      status: "finished",
+      settings: { vetters: [gemini], fix: claude },
+      auditor: { ...claude, chosenBy: "settings" },
+      phases: [],
+      reports: { audit: true, vets: ["gbx"], rebut: false, rule: false },
+      commits: [],
+      findings: [
+        {
+          number: 1,
+          title: "Alpha seed finding",
+          tier: "B",
+          reach: "end-user",
+          rarity: "ordinary",
+          seed: {
+            name: "alpha-seed",
+            scope: "Alpha ownership.",
+            files: [alphaOne],
+          },
+          growthPattern: "none",
+          location,
+          reviews: [{ vet: "gbx", verdict: "accept", answer: null }],
+          outcome: "seed",
+          finalTier: null,
+          finalReach: null,
+          finalRarity: null,
+        },
+      ],
+      judge: null,
+      source: alphaOne,
+      judgedRepos: ["repo-edu"],
+    },
+  ])
+  writeRoundEntries(alphaDataPath, [
+    {
+      target: alphaLabel,
+      round: 2,
+      tag: "abx",
+      started: "2026-12-10T11:00:00.000Z",
+      status: "failed",
+      settings: { vetters: [gemini], fix: claude },
+      auditor: { ...claude, chosenBy: "settings" },
+      phases: [],
+      reports: { audit: true, vets: ["gbx"], rebut: false, rule: false },
+      commits: [],
+      findings: [
+        {
+          number: 1,
+          title: "Unmerged finding 1",
+          tier: "B",
+          reach: "end-user",
+          rarity: "ordinary",
+          complexity: "low",
+          growthPattern: "none",
+          location,
+          reviews: [{ vet: "gbx", verdict: "accept", answer: null }],
+          outcome: null,
+          finalTier: null,
+          finalReach: null,
+          finalRarity: null,
+        },
+      ],
+      judge: null,
+      source: alphaOne,
+      judgedRepos: ["repo-edu"],
+      auditorIndex: 1,
+    },
+    {
+      target: alphaLabel,
+      round: 2,
+      tag: "gbx",
+      started: "2026-12-10T11:00:00.000Z",
+      status: "failed",
+      settings: { vetters: [claude], fix: claude },
+      auditor: { ...gemini, chosenBy: "settings" },
+      phases: [],
+      reports: { audit: true, vets: ["abx"], rebut: false, rule: false },
+      commits: [],
+      findings: [
+        {
+          number: 1,
+          title: "Unmerged finding 2",
+          tier: "B",
+          reach: "end-user",
+          rarity: "ordinary",
+          complexity: "low",
+          growthPattern: "none",
+          location,
+          reviews: [{ vet: "abx", verdict: "accept", answer: null }],
+          outcome: null,
+          finalTier: null,
+          finalReach: null,
+          finalRarity: null,
+        },
+      ],
+      judge: null,
+      source: alphaOne,
+      judgedRepos: ["repo-edu"],
+      auditorIndex: 2,
+    },
+    {
+      entryKind: "merge",
+      target: alphaLabel,
+      round: 2,
+      tag: "abx",
+      started: "2026-12-10T11:00:00.000Z",
+      status: "failed",
+      source: alphaOne,
+      judgedRepos: ["repo-edu"],
+      settings: { merger: claude, fix: claude },
+      merger: claude,
+      phases: [],
+      reports: { merge: false },
+      groups: [],
+      findings: [],
+      commits: [],
+      judge: null,
+    },
+  ])
+
+  const summary = await readFileAuditSummary(context)
+  assert.ok(summary.includes("   - Finding: Alpha seed finding"), summary)
+  assert.ok(summary.includes("(round 1)"), summary)
+  assert.ok(!summary.includes("Merge #"), summary)
+
+  // Beta has no record yet and round 1 ended with a failed merge: selectDueFileAuditFiles marks it continuing.
+  const betaDataPath = join(
+    fileAuditFolder(context.evidenceRoot, betaOne),
+    roundDataFilename(betaLabel, "file"),
+  )
+  writeRoundEntries(betaDataPath, [
+    {
+      target: betaLabel,
+      round: 1,
+      tag: "abx",
+      started: "2026-12-10T12:00:00.000Z",
+      status: "failed",
+      settings: { vetters: [gemini], fix: claude },
+      auditor: { ...claude, chosenBy: "settings" },
+      phases: [],
+      reports: { audit: true, vets: ["gbx"], rebut: false, rule: false },
+      commits: [],
+      findings: [],
+      judge: null,
+      source: betaOne,
+      judgedRepos: ["repo-edu"],
+      auditorIndex: 1,
+    },
+    {
+      target: betaLabel,
+      round: 1,
+      tag: "gbx",
+      started: "2026-12-10T12:00:00.000Z",
+      status: "failed",
+      settings: { vetters: [claude], fix: claude },
+      auditor: { ...gemini, chosenBy: "settings" },
+      phases: [],
+      reports: { audit: true, vets: ["abx"], rebut: false, rule: false },
+      commits: [],
+      findings: [],
+      judge: null,
+      source: betaOne,
+      judgedRepos: ["repo-edu"],
+      auditorIndex: 2,
+    },
+    {
+      entryKind: "merge",
+      target: betaLabel,
+      round: 1,
+      tag: "abx",
+      started: "2026-12-10T12:00:00.000Z",
+      status: "failed",
+      source: betaOne,
+      judgedRepos: ["repo-edu"],
+      settings: { merger: claude, fix: claude },
+      merger: claude,
+      phases: [],
+      reports: { merge: false },
+      groups: [],
+      findings: [],
+      commits: [],
+      judge: null,
+    },
+  ])
+  const due = await selectDueFileAuditFiles(
+    context.evidenceRoot,
+    [
+      {
+        path: betaOne,
+        primaryArea: "pkg-beta",
+        lines: 20,
+        coordinator: false,
+        place: 1,
+      },
+    ],
+    { depth: false },
+  )
+  assert.equal(due.length, 1)
+  assert.equal(due[0]?.continuing, true)
 })

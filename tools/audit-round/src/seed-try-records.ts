@@ -776,35 +776,28 @@ async function readSeedFindingMarkdown(
 ): Promise<string | null> {
   const rounds = await readFileAuditRoundData(evidenceRoot, source)
   const finished = rounds
-    .filter((entry) => entry.status === "finished")
-    .toSorted(
-      (left, right) =>
-        right.round - left.round ||
-        Number("entryKind" in right) - Number("entryKind" in left),
-    )
+    .filter((round) => round.status === "finished")
+    .toSorted((left, right) => right.round - left.round)
   const folder = fileAuditFolder(evidenceRoot, source)
-  for (const entry of finished) {
-    const finding = entry.findings.find(
-      (candidate) =>
-        candidate.outcome === "seed" &&
-        candidate.seed?.name === seedName &&
-        candidate.number !== null,
-    )
-    if (finding === undefined || finding.number === null) continue
-    const nameStart = `${fileAuditLabel(source)}-${String(entry.round).padStart(2, "0")}`
-    if ("entryKind" in entry) {
-      const group = entry.groups.find(
+  for (const round of finished) {
+    const nameStart = `${fileAuditLabel(source)}-${String(round.round).padStart(2, "0")}`
+    if (round.merge.kind === "finished") {
+      const mergeEntry = round.merge.entry
+      const finding = mergeEntry.findings.find(
+        (candidate) =>
+          candidate.outcome === "seed" &&
+          candidate.seed?.name === seedName &&
+          candidate.number !== null,
+      )
+      if (finding === undefined || finding.number === null) continue
+      const group = mergeEntry.groups.find(
         (candidate) => candidate.number === finding.number,
       )
       if (group !== undefined) {
         const reportsByAuditor = new Map<number, FileAuditRoundData>()
-        for (const candidate of rounds) {
-          if (
-            !("entryKind" in candidate) &&
-            candidate.round === entry.round &&
-            candidate.auditorIndex !== undefined
-          ) {
-            reportsByAuditor.set(candidate.auditorIndex, candidate)
+        for (const lane of round.lanes) {
+          if (lane.auditorIndex !== undefined) {
+            reportsByAuditor.set(lane.auditorIndex, lane)
           }
         }
         for (const candidate of mergedSeedSourceCandidates(
@@ -827,7 +820,7 @@ async function readSeedFindingMarkdown(
       }
       const mergePath = join(
         folder,
-        `${phaseFilename(nameStart, "merge", entry.tag)}.md`,
+        `${phaseFilename(nameStart, "merge", mergeEntry.tag)}.md`,
       )
       try {
         const report = await readFile(mergePath, "utf8")
@@ -838,19 +831,29 @@ async function readSeedFindingMarkdown(
       }
       continue
     }
-    const reportPath = join(
-      folder,
-      `${phaseFilename(nameStart, "audit", entry.tag, entry.auditorIndex)}.md`,
-    )
-    let report: string
-    try {
-      report = await readFile(reportPath, "utf8")
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue
-      throw error
+    if (round.merge.kind === "failed") continue
+    for (const lane of round.lanes) {
+      const finding = lane.findings.find(
+        (candidate) =>
+          candidate.outcome === "seed" &&
+          candidate.seed?.name === seedName &&
+          candidate.number !== null,
+      )
+      if (finding === undefined || finding.number === null) continue
+      const reportPath = join(
+        folder,
+        `${phaseFilename(nameStart, "audit", lane.tag, lane.auditorIndex)}.md`,
+      )
+      let report: string
+      try {
+        report = await readFile(reportPath, "utf8")
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") continue
+        throw error
+      }
+      const section = extractFindingSection(report, finding.number)
+      if (section !== null) return stripSeedBriefFields(section)
     }
-    const section = extractFindingSection(report, finding.number)
-    if (section !== null) return stripSeedBriefFields(section)
   }
   return null
 }

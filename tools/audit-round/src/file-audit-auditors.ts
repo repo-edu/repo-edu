@@ -1,9 +1,6 @@
 import { z } from "zod"
-import type {
-  FileAuditMergeRoundData,
-  FileAuditRoundData,
-  FileAuditRoundEntry,
-} from "./round-data.js"
+import type { FileAuditRoundData } from "./round-data.js"
+import type { StoredFileAuditRound } from "./round-data-files.js"
 import type { RoundFinding } from "./round-data-findings.js"
 import { assistants } from "./selection.js"
 
@@ -115,13 +112,15 @@ export function auditorIdentityLabel(
   return `${auditor.assistant} ${auditor.model} ${auditor.effort ?? "effort unavailable"}`
 }
 
-/** Select the entries belonging to the newest round in `<file-label>-rounds.json`. */
-export function latestFileAuditRoundEntries(
-  entries: readonly FileAuditRoundEntry[],
-): readonly FileAuditRoundEntry[] {
-  if (entries.length === 0) return []
-  const latestRound = Math.max(...entries.map((entry) => entry.round))
-  return entries.filter((entry) => entry.round === latestRound)
+/** Select the newest grouped round in `<file-label>-rounds.json`, or undefined when none exist. */
+export function latestFileAuditRound(
+  rounds: readonly StoredFileAuditRound[],
+): StoredFileAuditRound | undefined {
+  let latest: StoredFileAuditRound | undefined
+  for (const round of rounds) {
+    if (latest === undefined || round.round > latest.round) latest = round
+  }
+  return latest
 }
 
 function auditMilliseconds(entry: FileAuditRoundData): number {
@@ -183,48 +182,25 @@ function countSettledReportFindings(findings: readonly RoundFinding[]): {
 }
 
 /**
- * Count each auditor's results from one finished file-audit round's entries.
+ * Count each auditor's results from one finished grouped file-audit round.
  * Single-auditor rounds omit `comparison`; multi-auditor rounds compute alone,
  * shared, missed and plan-answer disagreements (whether merged or settled from
  * a sole non-empty report or all-empty reports).
  */
 export function countFileAuditAuditors(
-  roundEntries: readonly FileAuditRoundEntry[],
+  round: StoredFileAuditRound,
 ): readonly FileAuditAuditorCounts[] {
-  if (roundEntries.length === 0) {
-    throw new Error("Finished file-audit round has no round-data entries")
-  }
-  const roundNumber = roundEntries[0].round
-  if (roundEntries.some((entry) => entry.round !== roundNumber)) {
+  const roundNumber = round.round
+  if (round.merge.kind === "failed") {
     throw new Error(
-      `Expected entries from one file-audit round (${roundNumber})`,
+      `Finished file-audit round ${roundNumber} has a failed merge entry`,
     )
   }
 
-  const reportEntries: FileAuditRoundData[] = []
-  let mergeEntry: FileAuditMergeRoundData | undefined
-  for (const entry of roundEntries) {
-    if ("entryKind" in entry) {
-      if (mergeEntry !== undefined) {
-        throw new Error(
-          `File-audit round ${roundNumber} has more than one merge entry`,
-        )
-      }
-      mergeEntry = entry
-    } else {
-      reportEntries.push(entry)
-    }
-  }
-
-  if (reportEntries.length === 0) {
-    throw new Error(`File-audit round ${roundNumber} has no report entries`)
-  }
-  reportEntries.sort(
-    (left, right) => (left.auditorIndex ?? 1) - (right.auditorIndex ?? 1),
-  )
+  const reportEntries = round.lanes
 
   if (reportEntries.length === 1) {
-    if (mergeEntry !== undefined) {
+    if (round.merge.kind !== "none") {
       throw new Error(
         `Single-auditor file-audit round ${roundNumber} cannot have a merge entry`,
       )
@@ -262,7 +238,7 @@ export function countFileAuditAuditors(
   }
 
   // No merge ran: either all reports were empty (sound) or exactly one report held findings.
-  if (mergeEntry === undefined) {
+  if (round.merge.kind === "none") {
     const nonEmpty = reportEntries.filter((entry) =>
       entry.findings.some((finding) => finding.number !== null),
     )
@@ -331,7 +307,8 @@ export function countFileAuditAuditors(
     })
   }
 
-  // Merged multi-auditor round.
+  // Merged multi-auditor round (`round.merge.kind === "finished"`).
+  const mergeEntry = round.merge.entry
   type MutableAuditorBucket = {
     readonly entry: FileAuditRoundData
     readonly auditorIndex: number

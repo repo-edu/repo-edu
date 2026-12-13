@@ -42,10 +42,7 @@ import type {
   RoundData,
   SeriesAnswer,
 } from "./round-data.js"
-import {
-  writeFileAuditRoundEntries,
-  writeRoundData,
-} from "./round-data-files.js"
+import { writeRoundData, writeRoundEntries } from "./round-data-files.js"
 import type { KnownFileAuditSeed } from "./round-data-findings.js"
 import { documentTag } from "./round-paths.js"
 import type { MultiFileRoundState, RoundResult } from "./round-setup.js"
@@ -1406,7 +1403,7 @@ export class RoundOutput<R extends Run = Run> {
         judge: null,
       })
     }
-    writeFileAuditRoundEntries(config.path, entries)
+    writeRoundEntries(config.path, entries)
   }
 
   private writeRoundData(

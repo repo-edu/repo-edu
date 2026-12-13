@@ -272,12 +272,19 @@ export async function readModelEvidence(
     excludedModels: new Set(excludedModels),
   }
   const files = await readRoundFiles(context)
+  const reportRounds = (file: RoundFileRecord): RoundData[] => {
+    const reports: RoundData[] = []
+    for (const round of file.data.rounds) {
+      if (!("entryKind" in round)) reports.push(round)
+    }
+    return reports
+  }
   const dateIncluded =
     from === undefined
       ? undefined
       : new Set<RoundData>(
           files.flatMap((file) =>
-            file.data.rounds.filter(
+            reportRounds(file).filter(
               (round) => Date.parse(round.started) >= from.getTime(),
             ),
           ),
@@ -286,7 +293,7 @@ export async function readModelEvidence(
     ? dateIncluded
     : new Set<RoundData>(
         files.flatMap((file) =>
-          file.data.rounds.filter(
+          reportRounds(file).filter(
             (round) =>
               (dateIncluded === undefined || dateIncluded.has(round)) &&
               modelIncluded(round.auditor, filter),

@@ -20,7 +20,10 @@ import {
 } from "../../architecture-check/src/inventory.js"
 import { isProductionSource } from "../../architecture-check/src/runtime-source-closure.js"
 import type { ExecutionContext } from "./context.js"
-import { formatFileAuditAuditorSection } from "./file-audit-auditors.js"
+import {
+  formatFileAuditAuditorSection,
+  latestFileAuditRound,
+} from "./file-audit-auditors.js"
 import {
   type FileAuditRecords,
   hasStoppedFileAudit,
@@ -28,12 +31,11 @@ import {
   type StoredFileAuditSeed,
 } from "./file-audit-records.js"
 import { fileAuditFolder, fileAuditLabel } from "./file-target.js"
-import type {
-  FileAuditMergeRoundData,
-  FileAuditRoundData,
-  FileAuditRoundEntry,
-} from "./round-data.js"
-import { readFileAuditRoundData } from "./round-data-files.js"
+import type { FileAuditRoundData } from "./round-data.js"
+import {
+  readFileAuditRoundData,
+  type StoredFileAuditRound,
+} from "./round-data-files.js"
 import { phaseFilename } from "./round-paths.js"
 import {
   keptChainOf,
@@ -82,7 +84,7 @@ export type FileAuditDueDependencies = {
   readonly readRounds?: (
     evidenceRoot: string,
     source: string,
-  ) => Promise<readonly FileAuditRoundData[]>
+  ) => Promise<readonly StoredFileAuditRound[]>
   readonly readTries?: (
     evidenceRoot: string,
   ) => Promise<ReadonlyMap<string, SeedTryRecord>>
@@ -596,7 +598,7 @@ function seedStateText(tryRecord: SeedTryRecord | undefined): {
 
 export type FileAuditSummaryOptions = {
   readonly evidenceRoot?: string
-  readonly roundsBySource?: ReadonlyMap<string, readonly FileAuditRoundEntry[]>
+  readonly roundsBySource?: ReadonlyMap<string, readonly StoredFileAuditRound[]>
 }
 
 type SeedAuditReportRef = {
@@ -671,18 +673,16 @@ function resolveAuditReportRef(
 function resolveSeedRoundDetails(
   source: string,
   seedName: string,
-  rounds: readonly FileAuditRoundEntry[],
+  rounds: readonly StoredFileAuditRound[],
 ): SeedRoundDetails | undefined {
-  const finished = rounds.filter((entry) => entry.status === "finished")
-  if (finished.length === 0) return undefined
-  const latestRound = Math.max(...finished.map((entry) => entry.round))
-  const latest = finished.filter((entry) => entry.round === latestRound)
-  const nameStart = `${fileAuditLabel(source)}-${String(latestRound).padStart(2, "0")}`
-
-  const mergeEntry = latest.find(
-    (entry): entry is FileAuditMergeRoundData => "entryKind" in entry,
+  const latest = latestFileAuditRound(
+    rounds.filter((round) => round.status === "finished"),
   )
-  if (mergeEntry !== undefined) {
+  if (latest === undefined) return undefined
+  const nameStart = `${fileAuditLabel(source)}-${String(latest.round).padStart(2, "0")}`
+
+  if (latest.merge.kind === "finished") {
+    const mergeEntry = latest.merge.entry
     const finding = mergeEntry.findings.find(
       (candidate) =>
         candidate.outcome === "seed" &&
@@ -694,9 +694,9 @@ function resolveSeedRoundDetails(
       (candidate) => candidate.number === finding.number,
     )
     const reportsByAuditor = new Map<number, FileAuditRoundData>()
-    for (const entry of latest) {
-      if (!("entryKind" in entry) && entry.auditorIndex !== undefined) {
-        reportsByAuditor.set(entry.auditorIndex, entry)
+    for (const lane of latest.lanes) {
+      if (lane.auditorIndex !== undefined) {
+        reportsByAuditor.set(lane.auditorIndex, lane)
       }
     }
     const seen = new Set<string>()
@@ -712,23 +712,19 @@ function resolveSeedRoundDetails(
       )
     }
     return {
-      round: latestRound,
+      round: latest.round,
       title: cleanSeedFindingTitle(finding.title),
-      ...(mergeEntry.reports.merge
-        ? {
-            merge: {
-              finding: finding.number,
-              file: `${phaseFilename(nameStart, "merge", mergeEntry.tag)}.md`,
-            },
-          }
-        : {}),
+      merge: {
+        finding: finding.number,
+        file: `${phaseFilename(nameStart, "merge", mergeEntry.tag)}.md`,
+      },
       reports,
     }
   }
+  if (latest.merge.kind === "failed") return undefined
 
-  for (const entry of latest) {
-    if ("entryKind" in entry) continue
-    const finding = entry.findings.find(
+  for (const lane of latest.lanes) {
+    const finding = lane.findings.find(
       (candidate) =>
         candidate.outcome === "seed" &&
         candidate.seed?.name === seedName &&
@@ -736,9 +732,9 @@ function resolveSeedRoundDetails(
     )
     if (finding === undefined || finding.number === null) continue
     return {
-      round: latestRound,
+      round: latest.round,
       title: cleanSeedFindingTitle(finding.title),
-      reports: [resolveAuditReportRef(nameStart, entry, finding.number)],
+      reports: [resolveAuditReportRef(nameStart, lane, finding.number)],
     }
   }
   return undefined
@@ -925,13 +921,12 @@ export async function readFileAuditSummary(
   context: DueListContext,
   dependencies: Pick<
     FileAuditDueDependencies,
-    "readInventory" | "readAreaModel" | "readRecords" | "readTries"
-  > & {
-    readonly readRoundEntries?: (
-      evidenceRoot: string,
-      source: string,
-    ) => Promise<readonly FileAuditRoundEntry[]>
-  } = {},
+    | "readInventory"
+    | "readAreaModel"
+    | "readRecords"
+    | "readRounds"
+    | "readTries"
+  > = {},
 ): Promise<string> {
   const [records, tries] = await Promise.all([
     (dependencies.readRecords ?? readFileAuditRecords)(context.evidenceRoot),
@@ -942,16 +937,12 @@ export async function readFileAuditSummary(
   const seedSources = Object.entries(records)
     .filter(([, record]) => record.seeds.length > 0)
     .map(([source]) => source)
-  const readRoundEntries =
-    dependencies.readRoundEntries ?? readFileAuditRoundData
+  const readRounds = dependencies.readRounds ?? readFileAuditRoundData
   const roundsBySource = new Map(
     await Promise.all(
       seedSources.map(
         async (source) =>
-          [
-            source,
-            await readRoundEntries(context.evidenceRoot, source),
-          ] as const,
+          [source, await readRounds(context.evidenceRoot, source)] as const,
       ),
     ),
   )

@@ -14,7 +14,11 @@ import {
   writeFileAuditRecord,
 } from "../file-audit-records.js"
 import { fileAuditLabel, fileAuditRecordsPath } from "../file-target.js"
-import type { FileAuditRoundData } from "../round-data.js"
+import type {
+  FileAuditMergeRoundData,
+  FileAuditRoundData,
+} from "../round-data.js"
+import { groupRoundEntries } from "../round-data-files.js"
 
 const sourceA = "packages/domain/src/alpha.ts"
 const sourceB = "packages/domain/src/beta.ts"
@@ -284,24 +288,62 @@ test("file-audit records read empty before first write, sort keys, replace atomi
 
 test("hasStoppedFileAudit detects only when the newest round stopped early", () => {
   assert.equal(hasStoppedFileAudit([]), false)
-  assert.equal(hasStoppedFileAudit([sampleRound(sourceA, 1)]), false)
   assert.equal(
-    hasStoppedFileAudit([
-      sampleRound(sourceA, 1, { status: "failed" }),
-      sampleRound(sourceA, 2, { status: "finished" }),
-    ]),
+    hasStoppedFileAudit(groupRoundEntries("file", [sampleRound(sourceA, 1)])),
+    false,
+  )
+  assert.equal(
+    hasStoppedFileAudit(
+      groupRoundEntries("file", [
+        sampleRound(sourceA, 1, { status: "failed" }),
+        sampleRound(sourceA, 2, { status: "finished" }),
+      ]),
+    ),
     false,
   )
   for (const status of ["failed", "interrupted", "awaiting-ruling"] as const) {
     assert.equal(
-      hasStoppedFileAudit([
-        sampleRound(sourceA, 1, { status: "finished" }),
-        sampleRound(sourceA, 2, { status }),
-      ]),
+      hasStoppedFileAudit(
+        groupRoundEntries("file", [
+          sampleRound(sourceA, 1, { status: "finished" }),
+          sampleRound(sourceA, 2, { status }),
+        ]),
+      ),
       true,
       status,
     )
   }
+
+  // Multi-lane round whose merge failed (`reports.merge === false`) still counts as stopped.
+  const failedMerge: FileAuditMergeRoundData = {
+    entryKind: "merge",
+    target: fileAuditLabel(sourceA),
+    round: 2,
+    tag: "abx",
+    started: "2026-12-09T02:00:00.000Z",
+    status: "failed",
+    source: sourceA,
+    judgedRepos: ["repo-edu"],
+    settings: {
+      merger: { assistant: "claude", model: "claude-opus-5", effort: "xhigh" },
+      fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+    },
+    merger: { assistant: "claude", model: "claude-opus-5", effort: "xhigh" },
+    phases: [],
+    reports: { merge: false },
+    groups: [],
+    findings: [],
+    commits: [],
+    judge: null,
+  }
+  const failedMergeRounds = groupRoundEntries("file", [
+    sampleRound(sourceA, 1, { status: "finished" }),
+    sampleRound(sourceA, 2, { status: "failed", auditorIndex: 1 }),
+    sampleRound(sourceA, 2, { status: "failed", auditorIndex: 2 }),
+    failedMerge,
+  ])
+  assert.equal(failedMergeRounds[1]?.merge.kind, "failed")
+  assert.equal(hasStoppedFileAudit(failedMergeRounds), true)
 })
 
 test("buildFileAuditRecord builds a file record from one finished round's commits and findings", () => {
@@ -331,7 +373,7 @@ test("buildFileAuditRecord builds a file record from one finished round's commit
       lines: 80,
       commits: allDropped.commits,
       findings: allDropped.findings,
-      roundEntries: [allDropped],
+      rounds: groupRoundEntries("file", [allDropped]),
     }),
     {
       result: "sound",
@@ -418,7 +460,7 @@ test("buildFileAuditRecord builds a file record from one finished round's commit
       lines: 95,
       commits: mixed.commits,
       findings: mixed.findings,
-      roundEntries: [mixed],
+      rounds: groupRoundEntries("file", [mixed]),
     }),
     {
       result: "findings",

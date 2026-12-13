@@ -15,6 +15,7 @@ import { phaseWorkflow } from "../phase.js"
 import { phasePrompt } from "../phase-prompt.js"
 import { auditReport, auditSchema } from "../report.js"
 import {
+  groupRoundEntries,
   parseRoundDataFile,
   readAllCommitRoundData,
   readFileAuditRoundData,
@@ -335,10 +336,10 @@ test("file round allocates files and round data in plan-evidence/file-audits/<so
   assert.deepEqual(await readdir(f.roundRoot), [])
   const storedRounds = await readFileAuditRoundData(f.evidenceRoot, source)
   assert.equal(storedRounds.length, 1)
-  assert.equal(storedRounds[0].source, source)
-  assert.deepEqual(storedRounds[0].judgedRepos, ["repo-edu"])
-  assert.deepEqual(storedRounds[0].findings[0].seed, seedValue)
-  assert.equal(storedRounds[0].findings[0].complexity, undefined)
+  assert.equal(storedRounds[0]?.lanes[0].source, source)
+  assert.deepEqual(storedRounds[0]?.lanes[0].judgedRepos, ["repo-edu"])
+  assert.deepEqual(storedRounds[0]?.effectiveFindings?.[0]?.seed, seedValue)
+  assert.equal(storedRounds[0]?.effectiveFindings?.[0]?.complexity, undefined)
 
   // File-audit round data stays out of plan readers, commit readers and disprove.
   assert.deepEqual(await roundDataFiles(f.runtime), [])
@@ -635,7 +636,7 @@ test("controlled file round settles seeds from the fix result and settles a cite
     lines: 100,
     commits: [{ repository: "repo-edu", sha: appliedSeedCommit.sha }],
     findings: appliedSeedResult.account.findings,
-    roundEntries: [
+    rounds: groupRoundEntries("file", [
       {
         target: fileLabel,
         round: 1,
@@ -661,7 +662,7 @@ test("controlled file round settles seeds from the fix result and settles a cite
         source,
         judgedRepos: ["repo-edu"],
       },
-    ],
+    ]),
   })
   assert.equal(builtRecord.fixedFindings, 1)
   assert.deepEqual(builtRecord.seeds, [])
@@ -736,7 +737,7 @@ test("controlled file round settles seeds from the fix result and settles a cite
     lines: 100,
     commits: [],
     findings: promotedNoPlan.account.findings,
-    roundEntries: [
+    rounds: groupRoundEntries("file", [
       {
         target: fileLabel,
         round: 1,
@@ -762,7 +763,7 @@ test("controlled file round settles seeds from the fix result and settles a cite
         source,
         judgedRepos: ["repo-edu"],
       },
-    ],
+    ]),
   })
   assert.equal(promotedRecord.result, "findings")
   assert.equal(promotedRecord.fixedFindings, 0)
