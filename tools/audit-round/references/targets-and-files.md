@@ -459,10 +459,10 @@ Which saved results still count depends on the phase and the target.
 
 - **Auditor.** The kept audit report fixes the auditor, so the audit and the rebuttal run on the
   selection the stored audit launched on.
-- **Panel.** The panel is the current filtered panel for the auditor, after any
-  `implementationSelfVetExclusions` on implementation workflows. Only vetters on that panel keep
-  reports or run. A kept vet report counts for a panel vetter whose tag it carries and whose result
-  is stored. Other panel vetters run.
+- **Panel.** After the fix or clean completion, the round keeps its saved panel and measurements.
+  An unfinished review uses the [current panel](sessions.md#selections).
+  A vetter on that panel keeps its report when the tag matches and its result is stored.
+  The other vetters on the panel run.
 - **Other phases.** A saved rebuttal result counts when its report and the reviews it answers are
   kept. A saved ruler result also needs the ruler report under its current tag.
 - **Winners.** A saved winner counts while the reviews it judged still apply. The runner records

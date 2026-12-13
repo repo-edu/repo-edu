@@ -6,9 +6,9 @@ session. Read [`glossaries/audit-round.md`](../../../glossaries/audit-round.md) 
 
 ## Selections
 
-`phase.ts` owns who runs each phase of a round and on what. `settings.ts` loads and validates
-`settings.json` once at command entry, independently of the working directory, and that
-configuration is passed through routing, output naming and commit stamps.
+`phase-runs.ts` selects the assistant, model and effort for each round phase. `settings.ts` loads
+and validates `settings.json` once at command entry, independently of the working directory, and
+that configuration is passed through routing, output naming and commit stamps.
 [Model settings](commands.md#model-settings) describes the file's fields and which target takes
 which fixer.
 

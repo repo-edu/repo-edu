@@ -64,6 +64,7 @@ Each row names what set its model and effort:
 | `audit-round seed-try auditors` | The seed-try auditor running a seed-try report session |
 | `audit-round seed-try coders` | A coder in `fileAudit.seedTry.coders` building or fixing a seed try |
 | `audit-round <class> vetters` | A vetter (`planning`, `implementation`, `file-audit` or `seed-try`) |
+| `stored round panel` | The vetter selection saved before the round stopped |
 | `audit-round file-audit merger` | The merger in `fileAudit.merger` |
 | `audit-round <class> ruler` | The ruler |
 | `audit-round <class> watch` | The watch |

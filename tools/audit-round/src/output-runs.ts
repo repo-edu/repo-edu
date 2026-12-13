@@ -13,6 +13,7 @@ import {
 import type { RoundPhase } from "./phase.js"
 import {
   closePhase,
+  implementationPhase,
   type PhaseRun,
   type RoundPhases,
   roundPhases,
@@ -34,9 +35,13 @@ import {
   targetLabel,
   targetRoundFolder,
 } from "./round-paths.js"
-import { continuedSetup, type RoundSetup } from "./round-setup.js"
+import {
+  continuedSetup,
+  type RoundSetup,
+  settledAccount,
+} from "./round-setup.js"
 import { type Assistant, noOverride } from "./selection.js"
-import type { RoundSettings } from "./settings.js"
+import { coderSchema, type RoundSettings } from "./settings.js"
 import { isActivePlanPath, planPhase, planStem } from "./target.js"
 
 export type RoundDocuments = {
@@ -193,6 +198,7 @@ export async function roundRun(
   const setup = continued?.setup ?? call
   const correctionCount = setup.deferrals?.length
   const stored = continued?.stored
+  const settled = stored && settledAccount(stored) ? stored : undefined
   const phases = roundPhases(
     setup.auditor,
     setup.override ?? noOverride,
@@ -213,10 +219,17 @@ export async function roundRun(
   for (const phase of singlePhases) {
     if (phase !== "close" && phases[phase] !== null) tag(phase)
   }
-  // Each vetter's vet report and record are named by its own tag.
-  const vets = phases.vet.map((run) => {
+  // Saved report tags and panel settings both follow panel order.
+  const panel = settled
+    ? settled.settings.vetters.map((vetter) =>
+        implementationPhase(coderSchema.parse(vetter), "stored round panel"),
+      )
+    : phases.vet
+  const vets = panel.map((run, index) => {
     const vet = { phase: "vet", ...run } as const
-    return { ...vet, tag: fileTag(vet, releases, settings) }
+    const tag =
+      settled?.reports?.vets[index] ?? fileTag(vet, releases, settings)
+    return { ...vet, tag }
   })
   const { nameStart, title } = await roundIdentity(setup, stored?.round)
   const identity = roundDataIdentity(nameStart)
@@ -236,7 +249,7 @@ export async function roundRun(
           path: dataPath,
           ...identity,
           tag: auditTag,
-          settings: roundSettingsData(releases, phases),
+          settings: settled?.settings ?? roundSettingsData(releases, phases),
           auditor: stored?.auditor ?? {
             assistant: audit.assistant,
             ...resolvedRun(audit, releases),
@@ -299,7 +312,7 @@ export async function roundRun(
     entry("fix"),
     ...("plan" in setup && phases.watch !== null ? [entry("watch")] : []),
   ]
-  // A kept vet report counts only for a vetter of the current panel.
+  // Unfinished reviews keep only the measurements of the newly selected panel.
   const slots = new Set(
     runPhases.map((phase) => slotKey(phase.phase, phase.tag)),
   )

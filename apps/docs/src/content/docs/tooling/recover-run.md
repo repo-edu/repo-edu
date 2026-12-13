@@ -39,7 +39,8 @@ options. Four targets are spelled out instead:
 
 The rerun continues the round when the runner saved the audit result and its report still exists.
 The round keeps its number and adds to its transcript and log. A report phase runs in a new session
-if its saved result or report is missing. The runner uses the current filtered vetter panel for the
+if its saved result or report is missing. After the fix or clean completion, the round keeps its
+original panel and the time each vetter spent. An unfinished review uses the current panel for the
 auditor to decide which reviews and decisions still apply. On implementation workflows, that panel
 excludes the auditor's assistant when `implementationSelfVetExclusions` lists it. A phase still to
 run takes the current settings, so a vetter you switched after a usage limit runs on the new

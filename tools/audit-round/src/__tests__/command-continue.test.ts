@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
+import { readPlanRoundData } from "../round-data-files.js"
 import { documentTag, seriesArchiveFolder } from "../round-paths.js"
 import { runCommand, singleAuditorSettings } from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
@@ -16,6 +17,69 @@ const continuedRoundSettings = {
   ...singleAuditorSettings,
   maximumAutomaticRounds: 1,
 }
+
+test("a fast rerun after the fix keeps both vetters and their measurements", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    null,
+    true,
+    "repo-edu",
+    false,
+    true,
+  )
+  const settings = structuredClone(continuedRoundSettings)
+  settings.implementationAudit.vetters = [
+    { assistant: "claude", ...settings.defaults.claude },
+    { assistant: "codex", ...settings.defaults.codex },
+  ]
+  const options = { ...f.options, settings }
+  const command = ["round", "example.md", "1"]
+  const stream = await phaseStream(
+    "codex",
+    {
+      status: "failed",
+      reason: "Watch stopped",
+      result: null,
+    },
+    "watch-session",
+  )
+  await f.configure({
+    phases: {
+      ...f.phases,
+      watch: {
+        ...(f.phases.watch as object),
+        stream,
+        assistants: { codex: { stream } },
+      },
+    },
+  })
+  assert.equal(await runCommand(command, f.runtime, options), 1)
+  assert.match(f.visible.join("\n"), /\[watch\] failed: Watch stopped/)
+  const records = async () =>
+    (await readPlanRoundData(f.roundRoot, "example")).implementation
+  const stopped = (await records())?.[0]
+  assert.equal(stopped?.status, "failed")
+  const measurements = stopped.phases.filter((phase) => phase.phase === "vet")
+  assert.equal(measurements.length, 2)
+
+  assert.equal(
+    await runCommand([...command, "--fast", "--no-watch"], f.runtime, options),
+    0,
+    f.errors.join("\n"),
+  )
+  const finished = await records()
+  assert.equal(finished?.length, 1)
+  assert.equal(finished[0].status, "finished")
+  assert.deepEqual(finished[0].findings, stopped.findings)
+  assert.deepEqual(finished[0].settings.vetters, stopped.settings.vetters)
+  assert.deepEqual(
+    finished[0].phases.filter((phase) => phase.phase === "vet"),
+    measurements,
+  )
+})
 
 test("a rerun asks again for a stopped serious contest on its kept reports before a fresh fix", async (t) => {
   const f = await roundFixture(t, "codex", "repo-edu", true)

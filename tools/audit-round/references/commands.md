@@ -79,10 +79,9 @@ use `fileAudit`. A seed-try chain uses `fileAudit.seedTry.auditors` and
   opener from retained data. `first` chooses the first listed auditor. `random` picks one per
   scope's series so no auditor always takes the first look. Round data records the choice as
   settings-chosen.
-- `vetters` is a non-empty list of selections. All listed vetters check every report their list
-  covers side by side, including reports from their own model and effort, except where
-  `implementationSelfVetExclusions` removes the auditor's assistant on implementation workflows.
-  Tags must be distinct within a panel because they name the vet report files.
+- `vetters` lists the configured vetters in order and needs at least one entry. The runner chooses
+  the panel from this list using the [vetter selection rules](sessions.md#selections). Tags must be
+  distinct within a panel because they name the vet report files.
 - `ruler` selects who judges C or D contests and splits. `planningAudit` and `implementationAudit`
   each require a ruler and may share that selection with the auditor or a vetter. The tracked
   rulers use Claude's default selection.
