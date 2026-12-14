@@ -65,7 +65,8 @@ Each row names what set its model and effort:
 | `audit-round seed-try coders` | A coder in `fileAudit.seedTry.coders` building or fixing a seed try |
 | `audit-round <class> vetters` | A vetter (`planning`, `implementation`, `file-audit` or `seed-try`) |
 | `stored round panel` | The vetter selection saved before the round stopped |
-| `audit-round file-audit merger` | The merger in `fileAudit.merger` |
+| `stored round ruler` | The ruler selection saved before the round stopped |
+| `audit-round <class> merger` | The merger (`planning`, `implementation` or `file-audit`) |
 | `audit-round <class> ruler` | The ruler |
 | `audit-round <class> watch` | The watch |
 | `audit-round split designers` | A designer in the split settings |
@@ -79,8 +80,8 @@ The output holds its round mark. `start` returns a recorder for one assistant in
 name identifies its slot. In four concurrent cases the slot name also identifies the session.
 
 - `vet <tag>` uses the vetter's tag from its vet report's filename.
-- `audit <n>`, `vet <n> <tag>` and `rebut <n>` use the auditor's 1-based position in
-  `fileAudit.auditors` on a multi-auditor file round so parallel report pipelines hold their texts
+- `audit <n>`, `vet <n> <tag>`, `rebut <n>` and `rule <n>` use the auditor's 1-based position in
+  the round's auditor list on a multi-auditor round so parallel report pipelines hold their texts
   until each finishes and prefix their tool lines cleanly.
 - `design <n>` uses the designer's position in this call, starting at 1. Saved design numbers
   continue across calls.
@@ -292,8 +293,8 @@ levels:
    wall-clock timestamps.
 2. `lane`: level-1 parallel columns (`lane-updated`): coder worktree chains (`chain-1` ..
    `chain-n`) in a seed try, parallel auditors (`auditor-1` .. `auditor-n`) in a multi-auditor
-   file round or `"default"` on single-lane commands. Converging full-width phases (`merge`, a
-   multi-auditor round's `fix` and `try-report`) emit with `laneId: null`.
+   round or `"default"` on single-lane commands. Converging full-width phases (`merge`, a
+   multi-auditor round's `fix`, `watch` and `try-report`) emit with `laneId: null`.
 3. `round`: one opened `RoundOutput` (`round-started`) carrying its title, short strip `label`
    (`widen R<n>` or `detail R<n>` counting from the latest settle or reopen marker for planning
    rounds, `S<scope> defer` or `defer` for chained deferral planning rounds, `S<n>` for
@@ -308,8 +309,8 @@ Key emission rules:
 
 - **Unheld live prose and unconditional tool events.** `RoundOutput` emits `text` events
   immediately even for phases whose plain terminal and `.md` output stays buffered in `held`
-  (`vet` and multi-report `audit`/`vet`/`rebut`), and emits structured `tool` events regardless
-  of `-v`.
+  (`vet` and multi-report `audit`/`vet`/`rebut`/`rule`), and emits structured `tool` events
+  regardless of `-v`.
 - **Runner-written documents.** `report` events carry the Markdown of documents that send no
   `text` event: the watch document, split design and pick documents and the seed-try report. Their
   path field is a display label only.

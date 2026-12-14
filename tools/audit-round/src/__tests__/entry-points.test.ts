@@ -187,10 +187,11 @@ for (const working of ["repo-edu", "plan"] as const) {
         const { text: fileMergePrompt } = phasePrompt({
           ...context,
           phase: "merge",
+          fileAudit: true,
           assistant,
           model: pinned(assistant),
           sessionId: null,
-          source: "packages/domain/src/roster.ts",
+          target: "packages/domain/src/roster.ts",
           reports: [],
           arguments: ["packages/domain/src/roster.ts", [], "merge.md"],
         })
@@ -217,6 +218,49 @@ for (const working of ["repo-edu", "plan"] as const) {
             `file-audit-merge ${assistant} ${source}`,
           )
         }
+        const { text: roundMergePrompt } = phasePrompt({
+          ...context,
+          phase: "merge",
+          assistant,
+          model: pinned(assistant),
+          sessionId: null,
+          target: "example.md",
+          reports: [],
+          arguments: ["example.md", [], "merge.md"],
+        })
+        for (const source of [
+          join(
+            installationRoot,
+            ".agents/skills/audit/references/round-merge.md",
+          ),
+          join(installationRoot, ".agents/references/round-protocol.md"),
+          join(context.planRoot, "home/claude/commands/simple.md"),
+          join(installationRoot, "glossaries/audit-round.md"),
+        ]) {
+          assert.equal(
+            roundMergePrompt.split(`Source file: ${source}\n`).length,
+            2,
+            `round-merge ${assistant} ${source}`,
+          )
+        }
+        assert.ok(
+          !roundMergePrompt.includes(
+            join(
+              installationRoot,
+              ".agents/skills/audit/references/file-audit-merge.md",
+            ),
+          ),
+          `round-merge ${assistant} must not load file-audit-merge.md`,
+        )
+        assert.ok(
+          !roundMergePrompt.includes(
+            join(
+              installationRoot,
+              ".agents/skills/audit/references/file-audit.md",
+            ),
+          ),
+          `round-merge ${assistant} must not load file-audit.md`,
+        )
       }
     }
     if (working === "repo-edu") {

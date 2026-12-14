@@ -177,6 +177,11 @@ Before the fix starts, the runner asks the user every question the reviews leave
 1. winners of serious contests or splits
 2. choices on uncontested referrals or `For user's ruling` answers
 3. choices on ruler entries with an open choice
+4. on a merged round, choices where one report's review kept a fault and
+   another's dropped it (or, on a file round, where surviving joined findings
+   gave different plan answers). Only a user-named winner settles a
+   keep-and-drop disagreement; a lane ruler's winner does not, and the user's
+   choice decides the entry for the fix over that ruler winner.
 
 The ruling chat reads reports and sources and recommends under
 [Answering a ruling](../skills/fix/references/answer.md). A winner is `report`
@@ -193,13 +198,16 @@ does in the user's words, credits no reviewer and is not stored (a stopped round
 re-asks it). A winner may also carry a choice. Agreed revisions or drops ask
 nothing, and an overturned referral reaches the user only via its judge.
 
-The fix receives `contests` (each entry's `winner` and `reason` from ruler or
-user, with `source` when a merged entry carries per-finding winners) and
-`choices` (in the user's words) from its first call. Apply every winner (vetter
-tags apply those verdicts) and choice without re-deciding, never pick a side in
-a contest or split and never re-argue an agreed verdict. Every fix invocation is
-commit-blocked while any supplied contest lacks a winner, and reporting finished
-with an open contest fails the round.
+On a merged round, the fix works from the merge report's merged list using its
+merged entry numbers. The fix receives `contests` (each entry's `winner` and
+`reason` from ruler or user, with `source` when a merged entry carries
+per-finding winners and omitting any lane ruler's winner superseded by a user
+winner or keep-and-drop choice) and `choices` (in the user's words) from its
+first call. Apply every winner (vetter tags apply those verdicts) and choice
+without re-deciding, never pick a side in a contest or split and never re-argue
+an agreed verdict. Every fix invocation is commit-blocked while any supplied
+contest lacks a winner, and reporting finished with an open contest fails the
+round.
 
 When every verdict is `Accept` with no rebuttal, present findings as agreed by
 auditor and panel. The user rules by exception: a go accepts the outcome, and a

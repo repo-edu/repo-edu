@@ -87,6 +87,7 @@ export function phaseWorkflow(
   input: Pick<RoundContext, "cwd" | "repoEduRoot" | "planRoot"> & {
     phase: Phase
     reportScope?: Pick<AuditScope, "target" | "fileAudit">
+    fileAudit?: true
     seedBuild?: boolean
   },
 ): string {
@@ -98,7 +99,9 @@ export function phaseWorkflow(
   if (input.phase === "merge")
     return join(
       input.repoEduRoot,
-      ".agents/skills/audit/references/file-audit-merge.md",
+      input.fileAudit === true
+        ? ".agents/skills/audit/references/file-audit-merge.md"
+        : ".agents/skills/audit/references/round-merge.md",
     )
   if (input.phase === "audit" && input.reportScope?.fileAudit === true)
     return join(
@@ -221,7 +224,7 @@ type PhaseArguments = {
     readonly sessionId: null
   }
   audit: {
-    /** One-based position in `fileAudit.auditors` on a multi-auditor file round. */
+    /** One-based position in the round's auditor list on a multi-auditor round. */
     readonly reportIndex?: number
     readonly reportScope: AuditScope
     readonly arguments: readonly [
@@ -237,7 +240,7 @@ type PhaseArguments = {
     readonly sessionId: null
   }
   vet: {
-    /** One-based position in `fileAudit.auditors` on a multi-auditor file round. */
+    /** One-based position in the round's auditor list on a multi-auditor round. */
     readonly reportIndex?: number
     readonly findings: readonly FindingIdentity[]
     readonly arguments: readonly [
@@ -248,7 +251,7 @@ type PhaseArguments = {
     readonly sessionId: null
   }
   rebut: {
-    /** One-based position in `fileAudit.auditors` on a multi-auditor file round. */
+    /** One-based position in the round's auditor list on a multi-auditor round. */
     readonly reportIndex?: number
     readonly findings: readonly FindingIdentity[]
     readonly reviews: readonly PanelVet[]
@@ -261,10 +264,13 @@ type PhaseArguments = {
     readonly sessionId: null
   }
   merge: {
-    readonly source: string
+    /** Present and true on a standing-file audit round; omitted on plan and commit rounds. */
+    readonly fileAudit?: true
+    /** Source path relative to Repo Edu for a file target, or the audited target description otherwise. */
+    readonly target: string
     readonly reports: readonly MergeReportInput[]
     readonly arguments: readonly [
-      source: string,
+      target: string,
       reports: readonly MergeReportBundle[],
       mergeReport: string,
       ...seeds: SeedScope[],
@@ -272,6 +278,8 @@ type PhaseArguments = {
     readonly sessionId: null
   }
   rule: {
+    /** One-based position in the round's auditor list on a multi-auditor round. */
+    readonly reportIndex?: number
     /** Every vet report of the panel, in panel order, then the rebuttal report. */
     readonly arguments: readonly [
       report: string,

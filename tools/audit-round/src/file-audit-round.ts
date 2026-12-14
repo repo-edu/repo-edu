@@ -10,12 +10,9 @@ import {
   mergedRulingQuestions,
   openMergedContests,
 } from "./file-audit-merge.js"
-import {
-  type FileTarget,
-  fileAuditFolder,
-  fileAuditLabel,
-} from "./file-target.js"
+import type { FileTarget } from "./file-target.js"
 import { readPreviousRoundModels } from "./model-change.js"
+import type { OpenDeferral } from "./open-deferrals.js"
 import type { ContinuedSlot, MultiFileRoundDataConfig, Run } from "./output.js"
 import {
   capabilityTag,
@@ -24,38 +21,58 @@ import {
   type RunEntry,
   slotKey,
 } from "./output-format.js"
+import {
+  chainedCall,
+  chainedEntry,
+  roundDataPath,
+  roundStripLabel,
+} from "./output-runs.js"
 import type { Phase, SeedScope } from "./phase.js"
 import {
+  type AuditLevelKind,
   auditPhase,
-  fileAuditMergerPhase,
   implementationPhase,
+  mergerPhase,
   type PhaseRun,
   panelPhases,
   type RoundFixer,
+  rulerPhase,
+  targetAuditLevel,
+  watchPhase,
 } from "./phase-runs.js"
 import {
-  type FileAuditMergeRoundData,
-  type FileAuditRoundData,
+  type CompletionInput,
+  concludeClean,
+  concludeFixed,
+} from "./round-completion.js"
+import {
   type LandedCommit,
+  type MergeRoundData,
   type RoundAccount,
+  type RoundData,
   roundDataIdentity,
   stoppedEarly,
 } from "./round-data.js"
-import {
-  readFileAuditRoundData,
-  roundDataFilename,
-  type StoredFileAuditRound,
-} from "./round-data-files.js"
+import { readStoredRound, type StoredRound } from "./round-data-files.js"
 import type { KnownFileAuditSeed, RoundFinding } from "./round-data-findings.js"
+import { settleMergedLaneFindings } from "./round-data-settlement.js"
 import type { RoundDependencies } from "./round-dependencies.js"
-import { runFix, selectedFixerSide } from "./round-fix.js"
-import { newestRound, phaseFilename, roundIdentity } from "./round-paths.js"
+import { type FixTargetInput, runFix, selectedFixerSide } from "./round-fix.js"
+import {
+  newestRound,
+  phaseFilename,
+  roundIdentity,
+  stepScopeText,
+  targetLabel,
+  targetRoundFolder,
+} from "./round-paths.js"
 import { type Review, reportPhase, reviewRound } from "./round-review.js"
 import {
   contestScope,
   disputedFindings,
   openContests,
   recordWinners,
+  rulerFindings,
   rulingQuestions,
   seriousFindings,
 } from "./round-rulings.js"
@@ -66,6 +83,8 @@ import {
   type PanelRun,
   phaseContext,
   type RoundResult,
+  storedAccount,
+  type WatchTarget,
 } from "./round-setup.js"
 import {
   type Assistant,
@@ -74,27 +93,43 @@ import {
   listedSeat,
   noOverride,
 } from "./selection.js"
-import type { Auditor, RoundSettings } from "./settings.js"
-import type { RoundContext } from "./target.js"
+import { type Auditor, coderSchema, type RoundSettings } from "./settings.js"
+import type { Repository } from "./subject.js"
+import {
+  type AuditTarget,
+  planPhase,
+  planStem,
+  type RoundContext,
+  reportTarget,
+} from "./target.js"
 
-/** Setup for a multi-auditor file-audit round. */
+/** Setup for a multi-auditor round on a plan, commit or file target. */
 export type MultiFileRoundSetup = RoundContext &
-  FileTarget &
+  AuditTarget &
   RoundFixer & {
     readonly auditors: readonly Auditor[]
+    readonly fast?: boolean
+    /** The auditor list the runner routes between, present only for an automatic series. */
+    readonly pool?: readonly Auditor[]
+    /** The open deferrals this round must inspect and settle. */
+    readonly deferrals?: readonly OpenDeferral[]
+    /** Stored seeds handed to a file round's audit and vet phases. */
     readonly knownSeeds?: readonly KnownFileAuditSeed[]
+    /** The parent implementation scope when a chained deferral planning round runs. */
+    readonly implementationSeriesScope?: string
   }
 
-/** Phase document paths owned by one auditor position in a multi-auditor file round. */
+/** Phase document paths owned by one auditor position in a multi-auditor round. */
 export type MultiFileAuditorDocuments = {
   readonly auditorIndex: number
   readonly tag: string
   readonly report: string
   readonly vets: readonly string[]
   readonly rebut: string
+  readonly ruler: string | null
 }
 
-/** All phase document paths for a multi-auditor file round. */
+/** All phase document paths for a multi-auditor round. */
 export type MultiFileRoundDocuments = {
   readonly reports: readonly MultiFileAuditorDocuments[]
   readonly merge: string
@@ -109,20 +144,25 @@ export type MultiFileAuditorSlot = {
   readonly audit: PhaseRun
   readonly rebut: PhaseRun
   readonly vets: readonly PanelRun[]
+  readonly rule: PhaseRun | null
   readonly documents: MultiFileAuditorDocuments
-  readonly stored?: FileAuditRoundData
+  readonly stored?: RoundData
   readonly keptAudit: boolean
 }
 
 export type MultiFileRoundInput = RoundContext &
-  FileTarget &
+  AuditTarget &
   RoundFixer & {
     readonly slots: readonly MultiFileAuditorSlot[]
     readonly merger: PhaseRun
     readonly documents: MultiFileRoundDocuments
     readonly transcript: string
+    readonly watch?: WatchTarget | null
+    readonly pool?: readonly Auditor[]
+    readonly deferrals?: readonly OpenDeferral[]
     readonly knownSeeds?: readonly KnownFileAuditSeed[]
-    readonly storedMerge?: FileAuditMergeRoundData
+    readonly stored?: StoredRound
+    readonly storedMerge?: MergeRoundData
   }
 
 export type StoppedFileRoundKind = "none" | "single" | "multi"
@@ -135,6 +175,83 @@ async function pathIsFile(file: string): Promise<boolean> {
   }
 }
 
+function matchesRoundCall(
+  stored: StoredRound,
+  call: AuditTarget & { readonly deferrals?: readonly OpenDeferral[] },
+): boolean {
+  if ("source" in call) {
+    return (
+      stored.kind === "file" &&
+      stored.lanes.every((lane) => lane.source === call.source) &&
+      (stored.merge.kind === "none" ||
+        stored.merge.entry.source === call.source)
+    )
+  }
+  if ("groups" in call) return stored.kind === "commit"
+  if (call.roundKind === "planning") {
+    return (
+      stored.kind === "planning" &&
+      stored.lanes[0].phase === planPhase(call.plan) &&
+      chainedEntry(stored.lanes[0]) === chainedCall(call)
+    )
+  }
+  return (
+    stored.kind === "implementation" && stored.lanes[0].scope === call.scope
+  )
+}
+
+/**
+ * Whether a stopped multi-lane plan or commit round already completed its clean
+ * record or fix and only needs to finish its watch, deferral chain or series
+ * decision.
+ */
+export function settledMultiRound(stored: StoredRound): boolean {
+  if (stored.kind === "file") return false
+  if (stored.merge.kind === "failed" || stored.effectiveFindings === null)
+    return false
+  if (stored.effectiveFindings.length === 0) {
+    return (
+      stored.landedCommits.length > 0 &&
+      stored.lanes.every((lane) => lane.commits.length > 0)
+    )
+  }
+  if (stored.kind !== "commit" && stored.landedCommits.length === 0)
+    return false
+  return (
+    stored.effectiveFindings.every((finding) => finding.outcome !== null) &&
+    stored.lanes.every((lane) =>
+      lane.findings.every((finding) => finding.outcome !== null),
+    )
+  )
+}
+
+/**
+ * Inspect any target's newest round on disk to tell whether a stopped
+ * single-auditor round or a stopped multi-auditor round waits to continue.
+ */
+export async function latestStoppedRoundKind(
+  context: Pick<RoundContext, "activeRoot" | "evidenceRoot" | "roundRoot"> &
+    AuditTarget & { readonly deferrals?: readonly OpenDeferral[] },
+): Promise<StoppedFileRoundKind> {
+  const dataPath = roundDataPath(context)
+  if (dataPath === null) return "none"
+  const label = targetLabel(context)
+  const round = await newestRound(context, label)
+  if (round === null) return "none"
+  const stored = await readStoredRound(dataPath, label, round)
+  if (
+    stored === null ||
+    !stoppedEarly(stored) ||
+    !stored.lanes.some((lane) => lane.reports?.audit === true) ||
+    !matchesRoundCall(stored, context)
+  )
+    return "none"
+  const isMulti =
+    stored.merge.kind !== "none" ||
+    stored.lanes.some((lane) => lane.auditorIndex !== undefined)
+  return isMulti ? "multi" : "single"
+}
+
 /**
  * Inspect the source file's newest round on disk to tell whether a stopped
  * single-auditor round or a stopped multi-auditor round waits to continue.
@@ -142,22 +259,7 @@ async function pathIsFile(file: string): Promise<boolean> {
 export async function latestStoppedFileRoundKind(
   context: Pick<RoundContext, "evidenceRoot" | "roundRoot"> & FileTarget,
 ): Promise<StoppedFileRoundKind> {
-  const label = fileAuditLabel(context.source)
-  const round = await newestRound(context, label)
-  if (round === null) return "none"
-  const stored = (
-    await readFileAuditRoundData(context.evidenceRoot, context.source)
-  ).find((entry) => entry.target === label && entry.round === round)
-  if (
-    stored === undefined ||
-    !stoppedEarly(stored) ||
-    !stored.lanes.some((lane) => lane.reports?.audit === true)
-  )
-    return "none"
-  const isMulti =
-    stored.merge.kind !== "none" ||
-    stored.lanes.some((lane) => lane.auditorIndex !== undefined)
-  return isMulti ? "multi" : "single"
+  return latestStoppedRoundKind({ ...context, activeRoot: "" })
 }
 
 function resolvedRun(
@@ -176,9 +278,7 @@ function fileTag(
 }
 
 function restoredRanPhase(
-  phase:
-    | FileAuditRoundData["phases"][number]
-    | FileAuditMergeRoundData["phases"][number],
+  phase: RoundData["phases"][number] | MergeRoundData["phases"][number],
   tag?: string,
 ): RanPhase {
   return {
@@ -196,7 +296,10 @@ function restoredRanPhase(
   }
 }
 
-function keptMergerRun(stored: FileAuditMergeRoundData): PhaseRun {
+function keptMergerRun(
+  stored: MergeRoundData,
+  level: AuditLevelKind,
+): PhaseRun {
   const recorded = stored.phases.find((phase) => phase.phase === "merge")
   const selection = recorded?.launched ?? stored.merger
   if (
@@ -206,51 +309,44 @@ function keptMergerRun(stored: FileAuditMergeRoundData): PhaseRun {
     throw new Error(
       `The stopped round ${stored.target} ${stored.round} recorded no supported merge effort`,
     )
+  const source =
+    level === "file-audit"
+      ? "audit-round file-audit merger"
+      : level === "planning"
+        ? "audit-round planning merger"
+        : "audit-round implementation merger"
   return implementationPhase(
     {
       assistant: stored.merger.assistant,
       model: selection.model,
       effort: selection.effort as Effort,
     },
-    "audit-round file-audit merger",
+    source,
   )
-}
-
-function continuedMultiFileRound(
-  rounds: readonly StoredFileAuditRound[],
-  label: string,
-  round: number,
-  source: string,
-): {
-  readonly stored: StoredFileAuditRound
-  readonly reports: readonly FileAuditRoundData[]
-  readonly merge?: FileAuditMergeRoundData
-} | null {
-  const stored = rounds.find(
-    (entry) => entry.target === label && entry.round === round,
-  )
-  if (stored === undefined || !stoppedEarly(stored)) return null
-  const isMulti =
-    stored.merge.kind !== "none" ||
-    stored.lanes.some((lane) => lane.auditorIndex !== undefined)
-  if (!isMulti) return null
-  const reports = stored.lanes.filter(
-    (lane) => lane.auditorIndex !== undefined && lane.source === source,
-  )
-  if (reports.length === 0) return null
-  const merge =
-    stored.merge.kind !== "none" && stored.merge.entry.source === source
-      ? stored.merge.entry
-      : undefined
-  return { stored, reports, ...(merge === undefined ? {} : { merge }) }
 }
 
 function formatCommitCount(count: number): string {
   return `${count} landed fix ${count === 1 ? "commit" : "commits"}`
 }
 
+function roundJudgedRepos(
+  input: AuditTarget,
+  accounts: readonly RoundAccount[],
+): readonly Repository[] {
+  const seen = new Set<Repository>(
+    accounts.flatMap((account) => account.judgedRepos),
+  )
+  const ordered = (["plan", "repo-edu"] as const).filter((repository) =>
+    seen.has(repository),
+  )
+  if (ordered.length > 0) return ordered
+  return "plan" in input && input.roundKind === "planning"
+    ? ["plan"]
+    : ["repo-edu"]
+}
+
 async function verifyKeptMergeForLandedCommits(
-  storedMerge: FileAuditMergeRoundData,
+  storedMerge: MergeRoundData,
   storedMergePath: string,
   slots: readonly MultiFileAuditorSlot[],
   storedReportCount: number,
@@ -297,13 +393,25 @@ async function verifyKeptMergeForLandedCommits(
         `Cannot continue ${storedMerge.target} round ${storedMerge.round}: saved rebuttal report ${slot.documents.rebut} is missing, while ${landed} cite its merged finding numbers`,
       )
     }
+    const needsRule =
+      slot.rule !== null && rulerFindings(storedAccount(stored)).length > 0
+    if (
+      needsRule &&
+      (stored.reports?.rule !== true ||
+        slot.documents.ruler === null ||
+        !(await pathIsFile(slot.documents.ruler)))
+    ) {
+      throw new Error(
+        `Cannot continue ${storedMerge.target} round ${storedMerge.round}: saved ruler report ${slot.documents.ruler ?? "(none)"} is missing, while ${landed} cite its merged finding numbers`,
+      )
+    }
   }
 }
 
 /**
- * Describe a multi-auditor file round, continuing a stopped multi-auditor
- * round when at least one finished audit report exists on disk, or claiming a
- * new round otherwise.
+ * Describe a multi-auditor round on a plan, commit or file target, continuing
+ * a stopped multi-auditor round when at least one finished audit report exists
+ * on disk, or claiming a new round otherwise.
  */
 export async function multiFileRoundRun(
   call: MultiFileRoundSetup,
@@ -314,95 +422,149 @@ export async function multiFileRoundRun(
 ): Promise<
   Run & {
     readonly nameStart: string
+    readonly watch: string | null
     readonly documents: MultiFileRoundDocuments
     readonly slots: readonly MultiFileAuditorSlot[]
     readonly merger: PhaseRun
+    readonly setup: MultiFileRoundSetup
     readonly knownSeeds?: readonly KnownFileAuditSeed[]
-    readonly storedMerge?: FileAuditMergeRoundData
+    readonly stored?: StoredRound
+    readonly storedMerge?: MergeRoundData
     readonly continuedSummary: {
       readonly round: number
-      readonly status: FileAuditRoundData["status"]
+      readonly status: RoundData["status"]
       readonly keptReports: number
       readonly totalReports: number
     } | null
     readonly paths: { readonly claim: string | null; readonly markdown: string }
   }
 > {
-  const label = fileAuditLabel(call.source)
-  const folder = fileAuditFolder(call.evidenceRoot, call.source)
-  const dataPath = join(folder, roundDataFilename(label, "file"))
-  const latest = await newestRound(call, label)
+  const level = targetAuditLevel(call)
+  const label = targetLabel(call)
+  const folder = targetRoundFolder(call)
+  const dataPath = roundDataPath(call)
+  const latest = dataPath === null ? null : await newestRound(call, label)
   let continued: {
     readonly round: number
-    readonly stored: StoredFileAuditRound
-    readonly reports: readonly FileAuditRoundData[]
+    readonly stored: StoredRound
+    readonly reports: readonly RoundData[]
     readonly keptIndices: ReadonlySet<number>
-    readonly merge?: FileAuditMergeRoundData
+    readonly merge?: MergeRoundData
   } | null = null
 
-  if (latest !== null) {
-    const all = await readFileAuditRoundData(call.evidenceRoot, call.source)
-    const found = continuedMultiFileRound(all, label, latest, call.source)
-    if (found !== null) {
-      const { nameStart } = await roundIdentity(call, latest)
-      const keptIndices = new Set<number>()
-      for (const report of found.reports) {
-        if (report.reports?.audit !== true || report.auditorIndex === undefined)
-          continue
-        const reportPath = join(
-          folder,
-          `${phaseFilename(nameStart, "audit", report.tag, report.auditorIndex)}.md`,
-        )
-        if (await pathIsFile(reportPath)) keptIndices.add(report.auditorIndex)
-      }
-      if (found.stored.landedCommits.length > 0) {
-        for (const report of found.reports) {
-          if (report.auditorIndex === undefined) continue
-          if (!keptIndices.has(report.auditorIndex)) {
-            const reportPath = join(
-              folder,
-              `${phaseFilename(nameStart, "audit", report.tag, report.auditorIndex)}.md`,
-            )
-            throw new Error(
-              `Cannot continue ${found.stored.target} round ${found.stored.round}: saved audit report ${reportPath} is missing, while ${formatCommitCount(found.stored.landedCommits.length)} cite this round's finding numbers`,
-            )
+  if (dataPath !== null && latest !== null) {
+    const found = await readStoredRound(dataPath, label, latest)
+    if (
+      found !== null &&
+      stoppedEarly(found) &&
+      matchesRoundCall(found, call)
+    ) {
+      const isMulti =
+        found.merge.kind !== "none" ||
+        found.lanes.some((lane) => lane.auditorIndex !== undefined)
+      const reports = found.lanes.filter(
+        (lane) => lane.auditorIndex !== undefined,
+      )
+      if (isMulti && reports.length > 0) {
+        const { nameStart } = await roundIdentity(call, latest)
+        const keptIndices = new Set<number>()
+        for (const report of reports) {
+          if (
+            report.reports?.audit !== true ||
+            report.auditorIndex === undefined
+          )
+            continue
+          const reportPath = join(
+            folder,
+            `${phaseFilename(nameStart, "audit", report.tag, report.auditorIndex)}.md`,
+          )
+          if (await pathIsFile(reportPath)) keptIndices.add(report.auditorIndex)
+        }
+        if (found.landedCommits.length > 0) {
+          for (const report of reports) {
+            if (report.auditorIndex === undefined) continue
+            if (!keptIndices.has(report.auditorIndex)) {
+              const reportPath = join(
+                folder,
+                `${phaseFilename(nameStart, "audit", report.tag, report.auditorIndex)}.md`,
+              )
+              throw new Error(
+                `Cannot continue ${found.target} round ${found.round}: saved audit report ${reportPath} is missing, while ${formatCommitCount(found.landedCommits.length)} cite this round's finding numbers`,
+              )
+            }
           }
         }
-      }
-      if (keptIndices.size > 0) {
-        continued = {
-          round: latest,
-          stored: found.stored,
-          reports: found.reports,
-          keptIndices,
-          ...(found.merge === undefined ? {} : { merge: found.merge }),
+        if (keptIndices.size > 0) {
+          continued = {
+            round: latest,
+            stored: found,
+            reports,
+            keptIndices,
+            ...(found.merge.kind === "none"
+              ? {}
+              : { merge: found.merge.entry }),
+          }
         }
       }
     }
   }
-
-  const { nameStart, title } = await roundIdentity(call, continued?.round)
-  const previousModels = await readPreviousRoundModels(call)
-  const fixRun = implementationPhase(call.fixer, call.fixerSource)
-  const fixTag = fileTag({ phase: "fix", ...fixRun }, releases, settings)
-
-  const slotCount =
-    continued === null
-      ? call.auditors.length
-      : Math.max(
-          call.auditors.length,
-          ...continued.reports.map((report) => report.auditorIndex ?? 0),
-        )
 
   const firstKept = continued?.reports.find(
     (report) =>
       report.auditorIndex !== undefined &&
       continued.keptIndices.has(report.auditorIndex),
   )
+  const restored = firstKept === undefined ? null : continuedSetup(firstKept)
+  const restoredFields = {
+    ...(restored?.deferrals !== undefined
+      ? { deferrals: restored.deferrals }
+      : {}),
+    ...(restored?.knownSeeds !== undefined
+      ? { knownSeeds: restored.knownSeeds }
+      : {}),
+  }
+  const setup: MultiFileRoundSetup =
+    "groups" in call &&
+    restored?.originalGroups !== undefined &&
+    restored.groups !== undefined
+      ? {
+          ...call,
+          ...restoredFields,
+          originalGroups: restored.originalGroups,
+          groups: restored.groups,
+        }
+      : { ...call, ...restoredFields }
+
+  const settled =
+    continued !== null && settledMultiRound(continued.stored)
+      ? continued.stored
+      : undefined
+  const { nameStart, title, phaseRound } = await roundIdentity(
+    setup,
+    continued?.round,
+  )
+  const identity = roundDataIdentity(nameStart)
+  const previousModels = await readPreviousRoundModels(setup)
+  const fixRun = implementationPhase(setup.fixer, setup.fixerSource)
+  const fixTag = fileTag({ phase: "fix", ...fixRun }, releases, settings)
+  const defaultRulerRun =
+    level === "file-audit" ? null : rulerPhase(level, settings)
+  const watchRun =
+    level === "file-audit" || level === "seed-try" || !("plan" in setup)
+      ? null
+      : watchPhase(level, settings)
+
+  const slotCount =
+    continued === null
+      ? setup.auditors.length
+      : Math.max(
+          setup.auditors.length,
+          ...continued.reports.map((report) => report.auditorIndex ?? 0),
+        )
+
   const startedIso =
     continued?.stored.started ?? new Date(started).toISOString()
-  const knownSeeds =
-    firstKept?.knownSeeds !== undefined ? firstKept.knownSeeds : call.knownSeeds
+  const knownSeeds = setup.knownSeeds
 
   const slots: MultiFileAuditorSlot[] = []
   const runPhases: RunEntry[] = []
@@ -422,32 +584,40 @@ export async function multiFileRoundRun(
       continued?.keptIndices.has(index) === true && stored !== undefined
     let auditRun: PhaseRun
     if (keptAudit) {
-      const restored = continuedSetup(stored)
+      const restoredSlot = continuedSetup(stored)
       auditRun = auditPhase(
         {
-          assistant: restored.auditor,
-          override: restored.override ?? noOverride,
+          assistant: restoredSlot.auditor,
+          override: restoredSlot.override ?? noOverride,
         },
         settings,
       )
     } else {
-      const configured = call.auditors[index - 1]
+      const configured = setup.auditors[index - 1]
       if (configured !== undefined) {
         auditRun = auditPhase(listedSeat(configured), settings)
       } else if (stored !== undefined) {
-        const restored = continuedSetup(stored)
+        const restoredSlot = continuedSetup(stored)
         auditRun = auditPhase(
           {
-            assistant: restored.auditor,
-            override: restored.override ?? noOverride,
+            assistant: restoredSlot.auditor,
+            override: restoredSlot.override ?? noOverride,
           },
           settings,
         )
       } else {
-        throw new Error(`No auditor configured for file-audit slot ${index}`)
+        throw new Error(`No auditor configured for slot ${index}`)
       }
     }
-    const vetRuns = panelPhases("file-audit", auditRun.assistant, settings)
+    const vetRuns =
+      settled !== undefined && stored !== undefined
+        ? stored.settings.vetters.map((vetter) =>
+            implementationPhase(
+              coderSchema.parse(vetter),
+              "stored round panel",
+            ),
+          )
+        : panelPhases(level, auditRun.assistant, settings, setup.fast)
     const auditEntry: RunEntry = {
       phase: "audit",
       tag: String(index),
@@ -460,8 +630,10 @@ export async function multiFileRoundRun(
       folder,
       `${phaseFilename(nameStart, "audit", auditTag, index)}.md`,
     )
-    const vets: PanelRun[] = vetRuns.map((run) => {
-      const tag = fileTag({ phase: "vet", ...run }, releases, settings)
+    const vets: PanelRun[] = vetRuns.map((run, vetIndex) => {
+      const tag =
+        (settled !== undefined ? stored?.reports?.vets[vetIndex] : undefined) ??
+        fileTag({ phase: "vet", ...run }, releases, settings)
       return {
         run,
         tag,
@@ -475,12 +647,34 @@ export async function multiFileRoundRun(
       folder,
       `${phaseFilename(nameStart, "rebut", auditTag, index)}.md`,
     )
+    const slotRulerRun =
+      defaultRulerRun === null
+        ? null
+        : settled !== undefined && stored?.settings.ruler !== undefined
+          ? implementationPhase(
+              coderSchema.parse(stored.settings.ruler),
+              "stored round ruler",
+            )
+          : defaultRulerRun
+    const rulerPath =
+      slotRulerRun === null
+        ? null
+        : join(
+            folder,
+            `${phaseFilename(
+              nameStart,
+              "rule",
+              fileTag({ phase: "rule", ...slotRulerRun }, releases, settings),
+              index,
+            )}.md`,
+          )
     const documents: MultiFileAuditorDocuments = {
       auditorIndex: index,
       tag: auditTag,
       report: reportPath,
       vets: vets.map((vet) => vet.report),
       rebut: rebutPath,
+      ruler: rulerPath,
     }
 
     slots.push({
@@ -489,6 +683,7 @@ export async function multiFileRoundRun(
       audit: auditRun,
       rebut: auditRun,
       vets,
+      rule: slotRulerRun,
       documents,
       ...(stored === undefined ? {} : { stored }),
       keptAudit,
@@ -503,17 +698,31 @@ export async function multiFileRoundRun(
       })
     }
     runPhases.push({ phase: "rebut", tag: String(index), ...auditRun })
+    if (slotRulerRun !== null) {
+      runPhases.push({ phase: "rule", tag: String(index), ...slotRulerRun })
+    }
 
     reportConfigs.push({
       auditorIndex: index,
       tag: auditTag,
-      settings: {
-        vetters: vetRuns.map((vet) => ({
-          assistant: vet.assistant,
-          ...resolvedRun(vet, releases),
-        })),
-        fix: fixSettingsData,
-      },
+      settings:
+        settled !== undefined && stored !== undefined
+          ? stored.settings
+          : {
+              vetters: vetRuns.map((vet) => ({
+                assistant: vet.assistant,
+                ...resolvedRun(vet, releases),
+              })),
+              ...(slotRulerRun === null
+                ? {}
+                : {
+                    ruler: {
+                      assistant: slotRulerRun.assistant,
+                      ...resolvedRun(slotRulerRun, releases),
+                    },
+                  }),
+              fix: fixSettingsData,
+            },
       auditor: keptAudit
         ? stored.auditor
         : {
@@ -546,13 +755,28 @@ export async function multiFileRoundRun(
             key: slotKey("rebut", String(index)),
             phase: restoredRanPhase(recordedPhase, String(index)),
           })
+        } else if (recordedPhase.phase === "rule" && slotRulerRun !== null) {
+          continuedSlots.push({
+            key: slotKey("rule", String(index)),
+            phase: restoredRanPhase(recordedPhase, String(index)),
+          })
+        } else if (
+          settled !== undefined &&
+          continued?.merge === undefined &&
+          (recordedPhase.phase === "fix" ||
+            (recordedPhase.phase === "watch" && watchRun !== null))
+        ) {
+          continuedSlots.push({
+            key: slotKey(recordedPhase.phase),
+            phase: restoredRanPhase(recordedPhase),
+          })
         }
       }
     }
   }
 
   let storedMerge = continued?.merge
-  let mergerRun = fileAuditMergerPhase(settings)
+  let mergerRun = mergerPhase(level, settings)
   let mergeTag = fileTag({ phase: "merge", ...mergerRun }, releases, settings)
   if (storedMerge !== undefined && storedMerge.commits.length > 0) {
     const storedMergePath = join(
@@ -572,16 +796,20 @@ export async function multiFileRoundRun(
       `${phaseFilename(nameStart, "merge", storedMerge.tag)}.md`,
     )
     if (await pathIsFile(storedMergePath)) {
-      mergerRun = keptMergerRun(storedMerge)
+      mergerRun = keptMergerRun(storedMerge, level)
       mergeTag = storedMerge.tag
-      const mergePhase = storedMerge.phases.find(
-        (phase) => phase.phase === "merge",
-      )
-      if (mergePhase !== undefined) {
-        continuedSlots.push({
-          key: slotKey("merge"),
-          phase: restoredRanPhase(mergePhase),
-        })
+      for (const recordedPhase of storedMerge.phases) {
+        if (
+          recordedPhase.phase === "merge" ||
+          (settled !== undefined &&
+            (recordedPhase.phase === "fix" ||
+              (recordedPhase.phase === "watch" && watchRun !== null)))
+        ) {
+          continuedSlots.push({
+            key: slotKey(recordedPhase.phase),
+            phase: restoredRanPhase(recordedPhase),
+          })
+        }
       }
     } else {
       storedMerge = undefined
@@ -590,6 +818,20 @@ export async function multiFileRoundRun(
 
   runPhases.push({ phase: "merge", ...mergerRun })
   runPhases.push({ phase: "fix", ...fixRun })
+  const watchPath =
+    watchRun === null
+      ? null
+      : join(
+          folder,
+          `${phaseFilename(
+            nameStart,
+            "watch",
+            fileTag({ phase: "watch", ...watchRun }, releases, settings),
+          )}.md`,
+        )
+  if (watchRun !== null) {
+    runPhases.push({ phase: "watch", ...watchRun })
+  }
 
   const mergePath = join(
     folder,
@@ -601,31 +843,80 @@ export async function multiFileRoundRun(
   )
   const roundBase = join(folder, phaseFilename(nameStart, "round", null))
 
-  const multiFileData: MultiFileRoundDataConfig = {
-    path: dataPath,
-    ...roundDataIdentity(nameStart),
-    source: call.source,
-    started: startedIso,
-    ...(knownSeeds === undefined ? {} : { knownSeeds }),
-    reports: reportConfigs,
-    merge: {
-      tag: mergeTag,
-      settings: {
-        merger: {
-          assistant: mergerRun.assistant,
-          ...resolvedRun(mergerRun, releases),
-        },
-        fix: {
-          assistant: fixRun.assistant,
-          ...resolvedRun(fixRun, releases),
-        },
-      },
-      merger: {
-        assistant: mergerRun.assistant,
-        ...resolvedRun(mergerRun, releases),
-      },
-    },
+  const mergeConfig = {
+    tag: mergeTag,
+    settings:
+      settled !== undefined && storedMerge !== undefined
+        ? storedMerge.settings
+        : {
+            merger: {
+              assistant: mergerRun.assistant,
+              ...resolvedRun(mergerRun, releases),
+            },
+            fix: fixSettingsData,
+          },
+    merger:
+      settled !== undefined && storedMerge !== undefined
+        ? storedMerge.merger
+        : {
+            assistant: mergerRun.assistant,
+            ...resolvedRun(mergerRun, releases),
+          },
   }
+  const commonData =
+    dataPath === null
+      ? undefined
+      : {
+          path: dataPath,
+          ...identity,
+          started: startedIso,
+          ...(setup.pool === undefined ? {} : { pool: setup.pool }),
+          reports: reportConfigs,
+          merge: mergeConfig,
+        }
+  const multiFileData: MultiFileRoundDataConfig | undefined =
+    commonData === undefined
+      ? undefined
+      : "groups" in setup
+        ? {
+            ...commonData,
+            originalGroups: setup.originalGroups.map(
+              ({ repository, commits, startingHead }) => ({
+                repository,
+                commits,
+                startingHead,
+              }),
+            ),
+            groups: setup.groups.map(
+              ({ repository, commits, startingHead, references }) => ({
+                repository,
+                commits,
+                startingHead,
+                references,
+              }),
+            ),
+          }
+        : "source" in setup
+          ? {
+              ...commonData,
+              source: setup.source,
+              ...(knownSeeds === undefined ? {} : { knownSeeds }),
+            }
+          : setup.roundKind === "planning"
+            ? {
+                ...commonData,
+                phase: planPhase(setup.plan),
+                ...(setup.deferrals === undefined
+                  ? {}
+                  : { deferrals: setup.deferrals }),
+              }
+            : {
+                ...commonData,
+                scope: setup.scope,
+                ...(setup.deferrals === undefined
+                  ? {}
+                  : { deferrals: setup.deferrals }),
+              }
 
   const continuedSummary =
     continued === null
@@ -636,9 +927,11 @@ export async function multiFileRoundRun(
           keptReports: continued.keptIndices.size,
           totalReports: slotCount,
         }
+  const correctionCount = setup.deferrals?.length
 
   return {
     nameStart,
+    watch: watchPath,
     documents: {
       reports: slots.map((slot) => slot.documents),
       merge: mergePath,
@@ -647,14 +940,27 @@ export async function multiFileRoundRun(
     },
     slots,
     merger: mergerRun,
+    setup,
     ...(knownSeeds === undefined ? {} : { knownSeeds }),
+    ...(continued === null ? {} : { stored: continued.stored }),
     ...(storedMerge === undefined ? {} : { storedMerge }),
     continuedSummary,
     name: "Audit round",
-    label: `R${multiFileData.round}`,
-    target: label,
-    series: label,
+    label: roundStripLabel(
+      setup,
+      identity.round,
+      phaseRound,
+      setup.implementationSeriesScope,
+    ),
+    target: "plan" in setup ? planStem(setup.plan) : label,
+    ...("plan" in setup ? {} : { series: label }),
     title: continued === null ? title : `${title}, continued`,
+    ...(setup.implementationSeriesScope !== undefined &&
+    correctionCount !== undefined
+      ? {
+          openingNote: `The implementation audit series for ${stepScopeText(setup.implementationSeriesScope)} uses this round to review ${correctionCount} deferred plan correction${correctionCount === 1 ? "" : "s"}.`,
+        }
+      : {}),
     phases: runPhases,
     paths: {
       claim:
@@ -666,7 +972,7 @@ export async function multiFileRoundRun(
     previousModels,
     rerun,
     ...(continuedSlots.length === 0 ? {} : { continuedSlots }),
-    multiFileData,
+    ...(multiFileData === undefined ? {} : { multiFileData }),
     releases,
     settings,
     started,
@@ -674,25 +980,148 @@ export async function multiFileRoundRun(
 }
 
 /**
- * Execute a multi-auditor file round: run every listed auditor's audit, vet
- * and rebuttal side by side through `reviewRound`, merge when two or more
- * reports hold findings, ask every derived question in one wait and run one
- * fix through `runFix`.
+ * Execute a multi-auditor round on a plan, commit or file target: run every
+ * listed auditor's lane (`Audit -> Vet -> Rebut -> Rule`) side by side through
+ * `reviewRound`, merge when two or more reports hold findings, ask every
+ * derived question in one wait, run one fix through `runFix` and end plan and
+ * commit targets through `concludeClean` or `concludeFixed`.
  */
 export async function runMultiFileRound(
   input: MultiFileRoundInput,
   dependencies: RoundDependencies,
   releases: Record<Assistant, ModelReleases>,
+  settings: RoundSettings,
 ): Promise<RoundResult> {
   const context = phaseContext(input)
-  const fileContext = {
-    ...context,
-    roundKind: input.roundKind,
-    source: input.source,
-  }
+  const isFileAudit = "source" in input
+  const targetBase: RoundContext & AuditTarget = isFileAudit
+    ? { ...context, roundKind: "implementation", source: input.source }
+    : "groups" in input
+      ? {
+          ...context,
+          roundKind: input.roundKind,
+          originalGroups: input.originalGroups,
+          groups: input.groups,
+          ...(input.seedTry === undefined ? {} : { seedTry: input.seedTry }),
+        }
+      : input.roundKind === "planning"
+        ? { ...context, roundKind: "planning", plan: input.plan }
+        : {
+            ...context,
+            roundKind: "implementation",
+            plan: input.plan,
+            scope: input.scope,
+          }
   const fixRun = implementationPhase(input.fixer, input.fixerSource)
+  const completionInput = (report: string): CompletionInput => ({
+    ...targetBase,
+    report,
+    transcript: input.transcript,
+    watch: input.watch ?? null,
+    ...(input.pool === undefined ? {} : { pool: input.pool }),
+  })
+  const fixTargetInput: FixTargetInput = {
+    ...targetBase,
+    ...(input.deferrals === undefined ? {} : { deferrals: input.deferrals }),
+  }
+
+  // A continued plan or commit round whose clean record or fix already settled
+  // skips straight to the watch, deferral chain and series decision.
+  if (input.stored !== undefined && settledMultiRound(input.stored)) {
+    const stored = input.stored
+    if (stored.merge.kind === "finished") {
+      const mergeEntry = stored.merge.entry
+      const judgedRepos =
+        "judgedRepos" in mergeEntry
+          ? mergeEntry.judgedRepos
+          : (["plan"] as const)
+      const settling = "settling" in mergeEntry ? mergeEntry.settling : ""
+      const multiFile: MultiFileRoundState = {
+        reports: stored.lanes.map((lane) => ({
+          auditorIndex: lane.auditorIndex ?? 1,
+          tag: lane.tag,
+          account: storedAccount(lane),
+          commits: lane.commits,
+          ownsFix: false,
+        })),
+        merge: {
+          tag: mergeEntry.tag,
+          written: true,
+          groups: mergeEntry.groups,
+          findings: mergeEntry.findings,
+          commits: mergeEntry.commits,
+          judgedRepos,
+          ...("settling" in mergeEntry
+            ? { settling: mergeEntry.settling }
+            : {}),
+        },
+      }
+      return concludeFixed(
+        completionInput(input.documents.merge),
+        { audit: input.slots[0].audit, fix: fixRun },
+        mergeEntry.commits,
+        { settling, judgedRepos, findings: mergeEntry.findings },
+        dependencies,
+        settings,
+        multiFile,
+      )
+    }
+    if (
+      stored.effectiveFindings !== null &&
+      stored.effectiveFindings.length === 0
+    ) {
+      const multiFile: MultiFileRoundState = {
+        reports: stored.lanes.map((lane) => ({
+          auditorIndex: lane.auditorIndex ?? 1,
+          tag: lane.tag,
+          account: storedAccount(lane),
+          commits: lane.commits,
+          ownsFix: false,
+        })),
+        merge: null,
+      }
+      return concludeClean(
+        completionInput(input.slots[0].documents.report),
+        { audit: input.slots[0].audit },
+        stored.landedCommits,
+        storedAccount(stored.lanes[0]),
+        dependencies,
+        settings,
+        multiFile,
+      )
+    }
+    const soleLane = stored.lanes.find((lane) => lane.findings.length > 0)
+    if (soleLane === undefined)
+      throw new Error(
+        `Settled round ${stored.target} ${stored.round} has no non-empty lane`,
+      )
+    const soleSlot =
+      input.slots.find(
+        (slot) => slot.auditorIndex === (soleLane.auditorIndex ?? 1),
+      ) ?? input.slots[0]
+    const multiFile: MultiFileRoundState = {
+      reports: stored.lanes.map((lane) => ({
+        auditorIndex: lane.auditorIndex ?? 1,
+        tag: lane.tag,
+        account: storedAccount(lane),
+        commits: lane.commits,
+        ownsFix: lane === soleLane,
+      })),
+      merge: null,
+    }
+    return concludeFixed(
+      completionInput(soleSlot.documents.report),
+      { audit: soleSlot.audit, fix: fixRun },
+      soleLane.commits,
+      storedAccount(soleLane),
+      dependencies,
+      settings,
+      multiFile,
+    )
+  }
+
   const seedScope: readonly SeedScope[] =
-    input.knownSeeds !== undefined && input.knownSeeds.length > 0
+    isFileAudit && input.knownSeeds !== undefined && input.knownSeeds.length > 0
       ? [{ seeds: input.knownSeeds }]
       : []
 
@@ -700,14 +1129,17 @@ export async function runMultiFileRound(
     input.slots.map(async (slot) => {
       const result = await reviewRound(
         {
-          ...fileContext,
+          ...targetBase,
+          ...(input.deferrals === undefined
+            ? {}
+            : { deferrals: input.deferrals }),
           ...(input.knownSeeds === undefined
             ? {}
             : { knownSeeds: input.knownSeeds }),
           documents: {
             report: slot.documents.report,
             rebut: slot.documents.rebut,
-            ruler: null,
+            ruler: slot.documents.ruler,
           },
           // Pass stored data only when the audit report file survived on disk,
           // so a stopped slot whose report is missing runs fresh.
@@ -716,7 +1148,7 @@ export async function runMultiFileRound(
             : {}),
           reportIndex: slot.auditorIndex,
         },
-        { audit: slot.audit, rebut: slot.rebut, rule: null },
+        { audit: slot.audit, rebut: slot.rebut, rule: slot.rule },
         slot.vets,
         dependencies,
       )
@@ -727,17 +1159,20 @@ export async function runMultiFileRound(
   const reportEntries = (overrides?: {
     readonly soleIndex?: number
     readonly soleCommits?: readonly LandedCommit[]
+    readonly sharedCommits?: readonly LandedCommit[]
   }): MultiFileRoundState["reports"] =>
     reviewed.map((entry) => ({
       auditorIndex: entry.slot.auditorIndex,
       tag: entry.slot.tag,
       account: entry.account,
       commits:
-        overrides?.soleIndex === entry.slot.auditorIndex
-          ? (overrides.soleCommits ?? [])
-          : overrides === undefined && entry.slot.keptAudit
-            ? (entry.slot.stored?.commits ?? [])
-            : [],
+        overrides?.sharedCommits !== undefined
+          ? overrides.sharedCommits
+          : overrides?.soleIndex === entry.slot.auditorIndex
+            ? (overrides.soleCommits ?? [])
+            : overrides === undefined && entry.slot.keptAudit
+              ? (entry.slot.stored?.commits ?? [])
+              : [],
       ownsFix: overrides?.soleIndex === entry.slot.auditorIndex,
     }))
 
@@ -764,21 +1199,34 @@ export async function runMultiFileRound(
   const nonEmpty = okReports.filter(
     (entry) => entry.account.findings.length > 0,
   )
+  const judgedRepos = roundJudgedRepos(
+    input,
+    okReports.map((entry) => entry.account),
+  )
 
   if (nonEmpty.length === 0) {
     const reports = input.slots.map((slot) => slot.documents.report)
     const account: RoundAccount = {
-      settling: "",
-      judgedRepos: ["repo-edu"],
+      settling: okReports[0]?.account.settling ?? "",
+      judgedRepos,
       findings: [],
     }
+    dependencies.setCommitCredit?.(
+      slotKey("audit", String(input.slots[0].auditorIndex)),
+    )
+    let landedClean: readonly LandedCommit[]
     try {
-      await dependencies.completeClean({
-        ...fileContext,
-        report: reports[0],
-        reports,
-        judgedRepos: account.judgedRepos,
-      })
+      landedClean = (
+        await dependencies.completeClean({
+          ...targetBase,
+          report: reports[0],
+          reports,
+          judgedRepos,
+          ...(input.deferrals === undefined
+            ? {}
+            : { deferrals: input.deferrals }),
+        })
+      ).commits
     } catch (error) {
       return {
         status: "failed",
@@ -792,17 +1240,31 @@ export async function runMultiFileRound(
         multiFile: { reports: reportEntries(), merge: null },
       }
     }
-    return {
-      status: "finished",
-      report: reports[0],
-      cleanAudit: true,
-      decision: null,
-      watch: null,
-      deferralChain: "none",
-      commits: [],
-      account,
-      multiFile: { reports: reportEntries(), merge: null },
+    if (isFileAudit) {
+      return {
+        status: "finished",
+        report: reports[0],
+        cleanAudit: true,
+        decision: null,
+        watch: null,
+        deferralChain: "none",
+        commits: [],
+        account,
+        multiFile: { reports: reportEntries(), merge: null },
+      }
     }
+    return concludeClean(
+      completionInput(reports[0]),
+      { audit: input.slots[0].audit },
+      landedClean,
+      account,
+      dependencies,
+      settings,
+      {
+        reports: reportEntries({ sharedCommits: landedClean }),
+        merge: null,
+      },
+    )
   }
 
   if (nonEmpty.length === 1) {
@@ -814,7 +1276,7 @@ export async function runMultiFileRound(
     ]
     dependencies.setCommitCredit?.(slotKey("audit", String(soleIndex)))
     const fixed = await runFix(
-      input,
+      fixTargetInput,
       {
         fixRun,
         rulingFile: input.documents.ruling,
@@ -864,21 +1326,39 @@ export async function runMultiFileRound(
         },
       }
     }
-    sole.account = { ...sole.account, findings: fixed.findings }
-    return {
-      status: "finished",
-      report: sole.slot.documents.report,
-      cleanAudit: false,
-      decision: null,
-      watch: null,
-      deferralChain: "none",
-      commits: fixed.commits,
-      account: sole.account,
-      multiFile: {
-        reports: reportEntries({ soleIndex, soleCommits: fixed.commits }),
+    sole.account = {
+      ...sole.account,
+      ...(fixed.settling === null ? {} : { settling: fixed.settling }),
+      findings: fixed.findings,
+    }
+    if (isFileAudit) {
+      return {
+        status: "finished",
+        report: sole.slot.documents.report,
+        cleanAudit: false,
+        decision: null,
+        watch: null,
+        deferralChain: "none",
+        commits: fixed.commits,
+        account: sole.account,
+        multiFile: {
+          reports: reportEntries({ soleIndex, soleCommits: fixed.commits }),
+          merge: null,
+        },
+      }
+    }
+    return concludeFixed(
+      completionInput(sole.slot.documents.report),
+      { audit: sole.slot.audit, fix: fixRun },
+      fixed.commits,
+      sole.account,
+      dependencies,
+      settings,
+      {
+        reports: reportEntries({ soleIndex, sharedCommits: fixed.commits }),
         merge: null,
       },
-    }
+    )
   }
 
   // Two or more reports hold findings: run or reuse merge, ask derived questions once, then fix once.
@@ -887,7 +1367,7 @@ export async function runMultiFileRound(
   )
   if (input.storedMerge === undefined && priorLaneCommits.length > 0) {
     throw new Error(
-      `Cannot merge ${input.source}: ${formatCommitCount(priorLaneCommits.length)} already cite a single-report finding numbering`,
+      `Cannot merge ${reportTarget(input)}: ${formatCommitCount(priorLaneCommits.length)} already cite a single-report finding numbering`,
     )
   }
   const canReuseMerge =
@@ -912,20 +1392,30 @@ export async function runMultiFileRound(
         entry.account.reports?.rebut === true
           ? entry.slot.documents.rebut
           : null,
+      ...(isFileAudit
+        ? {}
+        : {
+            rule:
+              entry.account.reports?.rule === true
+                ? entry.slot.documents.ruler
+                : null,
+          }),
     }))
     const reportInputs: MergeReportInput[] = nonEmpty.map((entry) => ({
       auditor: entry.slot.auditorIndex,
       tag: entry.slot.tag,
       findings: entry.account.findings,
     }))
+    const mergeTarget = reportTarget(input)
     const merged = await reportPhase<"merge">(() =>
       dependencies.runPhase.merge({
         phase: "merge",
+        ...(isFileAudit ? { fileAudit: true as const } : {}),
         ...input.merger,
         ...context,
-        source: input.source,
+        target: mergeTarget,
         reports: reportInputs,
-        arguments: [input.source, bundles, input.documents.merge, ...seedScope],
+        arguments: [mergeTarget, bundles, input.documents.merge, ...seedScope],
         sessionId: null,
       }),
     )
@@ -936,7 +1426,7 @@ export async function runMultiFileRound(
         ...input.merger,
         ...context,
         commits: [],
-        account: { settling: "", judgedRepos: ["repo-edu"], findings: [] },
+        account: { settling: "", judgedRepos, findings: [] },
         multiFile: {
           reports: reportEntries(),
           merge: {
@@ -945,7 +1435,10 @@ export async function runMultiFileRound(
             groups: [],
             findings: [],
             commits: [],
-            judgedRepos: ["repo-edu"],
+            judgedRepos,
+            ...("plan" in input && input.roundKind === "planning"
+              ? { settling: "" }
+              : {}),
           },
         },
       }
@@ -965,21 +1458,24 @@ export async function runMultiFileRound(
   ]
   const mergeAccount = (
     findings: readonly RoundFinding[] = mergeReading.findings,
+    settling = "",
   ): RoundAccount => ({
-    settling: "",
-    judgedRepos: ["repo-edu"],
+    settling,
+    judgedRepos,
     findings,
   })
   const mergeState = (
     commits: readonly LandedCommit[],
     findings: readonly RoundFinding[] = mergeReading.findings,
+    settling?: string,
   ): NonNullable<MultiFileRoundState["merge"]> => ({
     tag: input.documents.mergeTag,
     written: true,
     groups: mergeReading.groups,
     findings,
     commits,
-    judgedRepos: ["repo-edu"],
+    judgedRepos,
+    ...(settling === undefined ? {} : { settling }),
   })
 
   const seenTags = new Set<string>()
@@ -994,7 +1490,7 @@ export async function runMultiFileRound(
 
   dependencies.setCommitCredit?.(slotKey("merge"))
   const fixed = await runFix(
-    input,
+    fixTargetInput,
     {
       fixRun,
       rulingFile: input.documents.ruling,
@@ -1058,18 +1554,50 @@ export async function runMultiFileRound(
       },
     }
   }
-  return {
-    status: "finished",
-    report: input.documents.merge,
-    cleanAudit: false,
-    decision: null,
-    watch: null,
-    deferralChain: "none",
-    commits: fixed.commits,
-    account: mergeAccount(fixed.findings),
-    multiFile: {
-      reports: reportEntries(),
-      merge: mergeState(fixed.commits, fixed.findings),
-    },
+  if (isFileAudit) {
+    return {
+      status: "finished",
+      report: input.documents.merge,
+      cleanAudit: false,
+      decision: null,
+      watch: null,
+      deferralChain: "none",
+      commits: fixed.commits,
+      account: mergeAccount(fixed.findings),
+      multiFile: {
+        reports: reportEntries(),
+        merge: mergeState(fixed.commits, fixed.findings),
+      },
+    }
   }
+  const settledByLane = settleMergedLaneFindings(
+    mergeReading.groups,
+    fixed.findings,
+    reportsByIndex,
+  )
+  for (const entry of nonEmpty) {
+    const settledFindings = settledByLane.get(entry.slot.auditorIndex)
+    if (settledFindings !== undefined) {
+      entry.account = { ...entry.account, findings: settledFindings }
+    }
+  }
+  const settling = fixed.settling ?? ""
+  return concludeFixed(
+    completionInput(input.documents.merge),
+    { audit: input.slots[0].audit, fix: fixRun },
+    fixed.commits,
+    mergeAccount(fixed.findings, settling),
+    dependencies,
+    settings,
+    {
+      reports: reportEntries({ sharedCommits: fixed.commits }),
+      merge: mergeState(
+        fixed.commits,
+        fixed.findings,
+        "plan" in input && input.roundKind === "planning"
+          ? settling
+          : undefined,
+      ),
+    },
+  )
 }

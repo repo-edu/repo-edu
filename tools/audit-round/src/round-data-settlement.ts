@@ -1,4 +1,5 @@
 import { type Finding, readFindings } from "./findings.js"
+import type { MergedGroup } from "./round-data.js"
 import type {
   FixSeedEntry,
   RoundFinding,
@@ -220,4 +221,76 @@ export function settleRoundFindings(
       .map(({ finding }) => finding)
       .filter((finding) => finding.number === null),
   ]
+}
+
+/**
+ * Copy each merged entry's settled outcome and final ratings onto every joined
+ * lane report finding, keeping `finalTier`, `finalReach` and `finalRarity`
+ * relative to each report finding's own ratings. Unmatched record bullets
+ * (`number === null`) stay on the merge entry only.
+ */
+export function settleMergedLaneFindings(
+  groups: readonly MergedGroup[],
+  settledMerged: readonly RoundFinding[],
+  reportsByIndex: ReadonlyMap<number, readonly RoundFinding[]>,
+): ReadonlyMap<number, readonly RoundFinding[]> {
+  const mergedByNumber = new Map<number, RoundFinding>()
+  for (const finding of settledMerged) {
+    if (finding.number !== null) mergedByNumber.set(finding.number, finding)
+  }
+  const settledBySource = new Map<string, RoundFinding>()
+  for (const group of groups) {
+    const merged = mergedByNumber.get(group.number)
+    if (merged === undefined)
+      throw new Error(
+        `Settled merged findings are missing merged entry ${group.number}`,
+      )
+    for (const source of group.sources) {
+      settledBySource.set(`${source.auditor}:${source.finding}`, merged)
+    }
+  }
+  const next = new Map<number, readonly RoundFinding[]>()
+  for (const [auditor, findings] of reportsByIndex) {
+    next.set(
+      auditor,
+      findings.map((finding): RoundFinding => {
+        if (finding.number === null) return finding
+        const merged = settledBySource.get(`${auditor}:${finding.number}`)
+        if (merged === undefined) return finding
+        if (merged.outcome === "kept" || merged.outcome === "seed") {
+          const acceptedTier = merged.finalTier ?? merged.tier
+          const acceptedReach = merged.finalReach ?? merged.reach
+          const acceptedRarity = merged.finalRarity ?? merged.rarity
+          const sameReachScale =
+            (finding.rarity !== undefined) === (merged.rarity !== undefined)
+          return {
+            ...finding,
+            outcome: merged.outcome,
+            finalTier: acceptedTier === finding.tier ? null : acceptedTier,
+            finalReach:
+              sameReachScale && acceptedReach !== finding.reach
+                ? acceptedReach
+                : null,
+            ...(finding.rarity === undefined
+              ? {}
+              : {
+                  finalRarity:
+                    acceptedRarity === undefined ||
+                    acceptedRarity === finding.rarity
+                      ? null
+                      : acceptedRarity,
+                }),
+          }
+        }
+        return {
+          ...finding,
+          outcome: merged.outcome,
+          finalTier: null,
+          finalReach: null,
+          ...(finding.rarity === undefined ? {} : { finalRarity: null }),
+        }
+      }),
+    )
+  }
+  return next
 }

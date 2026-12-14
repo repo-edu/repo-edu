@@ -9,7 +9,7 @@ import { type AuditTarget, planStem, type RoundContext } from "./target.js"
 export type CleanInput = RoundContext &
   AuditTarget & {
     readonly report: string
-    /** All audit reports retained when several auditors ran in one file round. */
+    /** All audit reports retained when several auditors ran in one round. */
     readonly reports?: readonly string[]
     readonly judgedRepos: readonly Repository[]
     /** The open deferrals this clean record must settle. */
@@ -34,12 +34,12 @@ export async function completeClean(
   input: CleanInput,
   stamps: CommitStamps,
 ): Promise<CleanCompletion> {
+  const reports = input.reports ?? [input.report]
+  const retained =
+    reports.length === 1
+      ? `Audit report retained: ${reports[0]}`
+      : `Audit reports retained: ${reports.join(", ")}`
   if ("source" in input) {
-    const reports = input.reports ?? [input.report]
-    const retained =
-      reports.length === 1
-        ? `Audit report retained: ${reports[0]}`
-        : `Audit reports retained: ${reports.join(", ")}`
     return {
       message: `Clean file audit completed with no commit. ${retained}`,
       commits: [],
@@ -67,7 +67,7 @@ export async function completeClean(
     .join("\n\n")
   const { sha } = await commitOnly({ cwd, subject, body, stamps })
   return {
-    message: `Clean audit recorded. Audit report retained: ${input.report}`,
+    message: `Clean audit recorded. ${retained}`,
     commits: [{ repository, sha }],
   }
 }

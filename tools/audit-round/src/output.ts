@@ -34,12 +34,19 @@ import {
 } from "./phase.js"
 import { recoveryCommand } from "./requests.js"
 import type {
+  CommitMergeRoundData,
+  CommitRoundData,
   FileAuditMergeRoundData,
   FileAuditRoundData,
-  FileAuditRoundEntry,
+  ImplementationMergeRoundData,
+  ImplementationRoundData,
+  MergeRoundData,
   ModelTokenUsage,
+  PlanningMergeRoundData,
+  PlanningRoundData,
   RoundAccount,
   RoundData,
+  RoundEntry,
   SeriesAnswer,
 } from "./round-data.js"
 import { writeRoundData, writeRoundEntries } from "./round-data-files.js"
@@ -101,14 +108,13 @@ export type OutputOptions = {
   readonly signal?: AbortSignal
 }
 
-/** Metadata needed to publish a multi-auditor file round's report and merge entries. */
+/** Metadata needed to publish a multi-auditor round's report and merge entries. */
 export type MultiFileRoundDataConfig = {
   readonly path: string
   readonly target: string
   readonly round: number
-  readonly source: string
   readonly started: string
-  readonly knownSeeds?: readonly KnownFileAuditSeed[]
+  readonly pool?: readonly Auditor[]
   readonly reports: readonly {
     readonly auditorIndex: number
     readonly tag: string
@@ -117,10 +123,29 @@ export type MultiFileRoundDataConfig = {
   }[]
   readonly merge: {
     readonly tag: string
-    readonly settings: FileAuditMergeRoundData["settings"]
-    readonly merger: FileAuditMergeRoundData["merger"]
+    readonly settings: MergeRoundData["settings"]
+    readonly merger: MergeRoundData["merger"]
   }
-}
+} & (
+  | {
+      readonly phase: "widening" | "detailing"
+      /** A chained round's deferral list, which marks it as chained. */
+      readonly deferrals?: readonly OpenDeferral[]
+    }
+  | {
+      readonly scope: string
+      /** The deferral list into Repo Edu its audit received. */
+      readonly deferrals?: readonly OpenDeferral[]
+    }
+  | {
+      readonly originalGroups: RoundDataCommitGroups
+      readonly groups: RoundDataCommitGroups
+    }
+  | {
+      readonly source: string
+      readonly knownSeeds?: readonly KnownFileAuditSeed[]
+    }
+)
 
 /** One restored phase slot for a continued multi-auditor file round. */
 export type ContinuedSlot = {
@@ -192,7 +217,7 @@ export type Run = {
         readonly knownSeeds?: readonly KnownFileAuditSeed[]
       }
   )
-  /** Present for multi-auditor file rounds, which write one entry per report plus an optional merge entry. */
+  /** Present for multi-auditor rounds, which write one entry per report plus an optional merge entry. */
   readonly multiFileData?: MultiFileRoundDataConfig
   /** The reading that dates the run files. */
   readonly started: number
@@ -206,17 +231,18 @@ type RoundDataCommitGroups = readonly {
   readonly references?: readonly [string, ...string[]]
 }[]
 
-/** Multi-auditor file rounds run each auditor's audit, vet and rebuttal side by side. */
+/** Multi-auditor rounds run each auditor's audit, vet, rebuttal and ruler side by side. */
 function multiReportPhase(
   input: AssistantTurnInput,
 ): input is Extract<
   AssistantTurnInput,
-  { readonly phase: "audit" | "vet" | "rebut" }
+  { readonly phase: "audit" | "vet" | "rebut" | "rule" }
 > & { readonly reportIndex: number } {
   return (
     (input.phase === "audit" ||
       input.phase === "vet" ||
-      input.phase === "rebut") &&
+      input.phase === "rebut" ||
+      input.phase === "rule") &&
     input.reportIndex !== undefined
   )
 }
@@ -710,7 +736,9 @@ export class RoundOutput<R extends Run = Run> {
           ? input.reportIndex !== undefined
             ? `${input.reportIndex} ${documentTag(input.arguments[1])}`
             : documentTag(input.arguments[1])
-          : (input.phase === "audit" || input.phase === "rebut") &&
+          : (input.phase === "audit" ||
+                input.phase === "rebut" ||
+                input.phase === "rule") &&
               input.reportIndex !== undefined
             ? String(input.reportIndex)
             : undefined
@@ -1138,7 +1166,16 @@ export class RoundOutput<R extends Run = Run> {
   writeSettledRound(
     commits: readonly RoundData["commits"][number][],
     account: RoundAccount,
+    multiFile?: MultiFileRoundState,
   ): void {
+    if (this.run.multiFileData !== undefined) {
+      if (multiFile === undefined)
+        throw new Error(
+          "A multi-auditor round settled without its multi-report account",
+        )
+      this.writeMultiFileRoundData("in-progress", multiFile, null)
+      return
+    }
     this.writeRoundData("in-progress", commits, account, null)
   }
 
@@ -1172,9 +1209,13 @@ export class RoundOutput<R extends Run = Run> {
     if (this.run.multiFileData !== undefined) {
       if (!("multiFile" in result) || result.multiFile === undefined)
         throw new Error(
-          "A multi-auditor file round ended without its multi-report account",
+          "A multi-auditor round ended without its multi-report account",
         )
-      this.writeMultiFileRoundData(roundStatus, result.multiFile)
+      this.writeMultiFileRoundData(
+        roundStatus,
+        result.multiFile,
+        result.status === "finished" ? result.decision : null,
+      )
     }
     this.release()
     for (const { slot, wasOpen, stamp } of unfinished) {
@@ -1300,24 +1341,37 @@ export class RoundOutput<R extends Run = Run> {
   private writeMultiFileRoundData(
     status: RoundData["status"],
     multiFile: MultiFileRoundState,
+    decision: SeriesAnswer | null,
   ): void {
     const config = this.run.multiFileData
     if (config === undefined) return
-    const entries: FileAuditRoundEntry[] = []
+    const isFile = "source" in config
+    const mergeOwnsAnswer =
+      !isFile && multiFile.merge !== null && multiFile.merge.written
+    const soleFixIndex =
+      isFile || mergeOwnsAnswer
+        ? null
+        : (multiFile.reports.find((report) => report.ownsFix)?.auditorIndex ??
+          null)
+    const firstReportIndex = multiFile.reports[0]?.auditorIndex ?? null
+    const answerLaneIndex =
+      isFile || mergeOwnsAnswer ? null : (soleFixIndex ?? firstReportIndex)
+    const entries: RoundEntry[] = []
     for (const report of multiFile.reports) {
       const reportConfig = config.reports.find(
         (candidate) => candidate.auditorIndex === report.auditorIndex,
       )
       if (reportConfig === undefined)
         throw new Error(
-          `Multi-auditor file round has no config for auditor ${report.auditorIndex}`,
+          `Multi-auditor round has no config for auditor ${report.auditorIndex}`,
         )
       const auditKey = slotKey("audit", String(report.auditorIndex))
       const vetPrefix = `vet ${report.auditorIndex} `
       const rebutKey = slotKey("rebut", String(report.auditorIndex))
+      const ruleKey = slotKey("rule", String(report.auditorIndex))
       const auditor = this.ran.get(auditKey)?.selection ?? reportConfig.auditor
-      const phases: FileAuditRoundData["phases"] = [...this.ran].flatMap(
-        ([key, ran]): FileAuditRoundData["phases"] => {
+      const phases: RoundData["phases"] = [...this.ran].flatMap(
+        ([key, ran]): RoundData["phases"] => {
           if (ran.spent === null) return []
           if (key === auditKey)
             return [{ phase: "audit", ...this.phaseMeasurement(key, ran) }]
@@ -1331,12 +1385,17 @@ export class RoundOutput<R extends Run = Run> {
             ]
           if (key === rebutKey)
             return [{ phase: "rebut", ...this.phaseMeasurement(key, ran) }]
+          if (key === ruleKey)
+            return [{ phase: "rule", ...this.phaseMeasurement(key, ran) }]
           if (multiFile.merge === null && report.ownsFix && key === "fix")
             return [{ phase: "fix", ...this.phaseMeasurement(key, ran) }]
+          if (multiFile.merge === null && report.ownsFix && key === "watch")
+            return [{ phase: "watch", ...this.phaseMeasurement(key, ran) }]
           return []
         },
       )
-      entries.push({
+      const ownsAnswer = !isFile && report.auditorIndex === answerLaneIndex
+      const common = {
         target: config.target,
         round: config.round,
         tag: report.tag,
@@ -1359,49 +1418,174 @@ export class RoundOutput<R extends Run = Run> {
             }),
         commits: [...report.commits],
         findings: [...report.account.findings],
-        judge: null,
-        source: config.source,
-        judgedRepos: [...report.account.judgedRepos],
         auditorIndex: report.auditorIndex,
-        ...(config.knownSeeds === undefined
-          ? {}
-          : { knownSeeds: [...config.knownSeeds] }),
-      })
+        ...(ownsAnswer && config.pool !== undefined
+          ? { pool: [...config.pool] }
+          : {}),
+        judge: ownsAnswer ? decision : null,
+      }
+      if ("phase" in config) {
+        const entry: PlanningRoundData = {
+          ...common,
+          phase: config.phase,
+          settling: report.account.settling,
+          ...(config.deferrals === undefined
+            ? {}
+            : { deferrals: [...config.deferrals] }),
+        }
+        entries.push(entry)
+      } else if ("scope" in config) {
+        const entry: ImplementationRoundData = {
+          ...common,
+          scope: config.scope,
+          judgedRepos: [...report.account.judgedRepos],
+          ...(config.deferrals === undefined
+            ? {}
+            : { deferrals: [...config.deferrals] }),
+        }
+        entries.push(entry)
+      } else if ("source" in config) {
+        const entry: FileAuditRoundData = {
+          ...common,
+          source: config.source,
+          judgedRepos: [...report.account.judgedRepos],
+          ...(config.knownSeeds === undefined
+            ? {}
+            : { knownSeeds: [...config.knownSeeds] }),
+        }
+        entries.push(entry)
+      } else {
+        const entry: CommitRoundData = {
+          ...common,
+          originalGroups: config.originalGroups.map(
+            ({ repository, commits, startingHead }) => ({
+              repository,
+              commits: [...commits],
+              startingHead,
+            }),
+          ),
+          groups: config.groups.map((group) => ({
+            repository: group.repository,
+            commits: [...group.commits],
+            startingHead: group.startingHead,
+            ...(group.references === undefined
+              ? {}
+              : { references: [...group.references] }),
+          })),
+          judgedRepos: [...report.account.judgedRepos],
+        }
+        entries.push(entry)
+      }
     }
     if (multiFile.merge !== null) {
       const merger = this.ran.get("merge")?.selection ?? config.merge.merger
-      const mergePhases: FileAuditMergeRoundData["phases"] = [
-        ...this.ran,
-      ].flatMap(([key, ran]): FileAuditMergeRoundData["phases"] => {
-        if (ran.spent === null) return []
-        if (key === "merge")
-          return [{ phase: "merge", ...this.phaseMeasurement(key, ran) }]
-        if (key === "fix")
-          return [{ phase: "fix", ...this.phaseMeasurement(key, ran) }]
-        return []
-      })
-      entries.push({
-        entryKind: "merge",
+      const commonMerge = {
+        entryKind: "merge" as const,
         target: config.target,
         round: config.round,
         tag: multiFile.merge.tag,
         started: config.started,
         status,
-        source: config.source,
-        judgedRepos: [...multiFile.merge.judgedRepos],
         settings: config.merge.settings,
         merger: {
           ...config.merge.merger,
           model: merger.model,
           effort: merger.effort,
         },
-        phases: mergePhases,
         reports: { merge: multiFile.merge.written },
         groups: [...multiFile.merge.groups],
         findings: [...multiFile.merge.findings],
         commits: [...multiFile.merge.commits],
-        judge: null,
-      })
+      }
+      if ("phase" in config) {
+        const mergePhases: PlanningMergeRoundData["phases"] = [
+          ...this.ran,
+        ].flatMap(([key, ran]): PlanningMergeRoundData["phases"] => {
+          if (ran.spent === null) return []
+          if (key === "merge")
+            return [{ phase: "merge", ...this.phaseMeasurement(key, ran) }]
+          if (key === "fix")
+            return [{ phase: "fix", ...this.phaseMeasurement(key, ran) }]
+          if (key === "watch")
+            return [{ phase: "watch", ...this.phaseMeasurement(key, ran) }]
+          return []
+        })
+        const entry: PlanningMergeRoundData = {
+          ...commonMerge,
+          phase: config.phase,
+          settling: multiFile.merge.settling ?? "",
+          phases: mergePhases,
+          ...(mergeOwnsAnswer && config.pool !== undefined
+            ? { pool: [...config.pool] }
+            : {}),
+          judge: mergeOwnsAnswer ? decision : null,
+        }
+        entries.push(entry)
+      } else if ("scope" in config) {
+        const mergePhases: ImplementationMergeRoundData["phases"] = [
+          ...this.ran,
+        ].flatMap(([key, ran]): ImplementationMergeRoundData["phases"] => {
+          if (ran.spent === null) return []
+          if (key === "merge")
+            return [{ phase: "merge", ...this.phaseMeasurement(key, ran) }]
+          if (key === "fix")
+            return [{ phase: "fix", ...this.phaseMeasurement(key, ran) }]
+          if (key === "watch")
+            return [{ phase: "watch", ...this.phaseMeasurement(key, ran) }]
+          return []
+        })
+        const entry: ImplementationMergeRoundData = {
+          ...commonMerge,
+          scope: config.scope,
+          judgedRepos: [...multiFile.merge.judgedRepos],
+          phases: mergePhases,
+          ...(mergeOwnsAnswer && config.pool !== undefined
+            ? { pool: [...config.pool] }
+            : {}),
+          judge: mergeOwnsAnswer ? decision : null,
+        }
+        entries.push(entry)
+      } else if ("source" in config) {
+        const mergePhases: FileAuditMergeRoundData["phases"] = [
+          ...this.ran,
+        ].flatMap(([key, ran]): FileAuditMergeRoundData["phases"] => {
+          if (ran.spent === null) return []
+          if (key === "merge")
+            return [{ phase: "merge", ...this.phaseMeasurement(key, ran) }]
+          if (key === "fix")
+            return [{ phase: "fix", ...this.phaseMeasurement(key, ran) }]
+          return []
+        })
+        const entry: FileAuditMergeRoundData = {
+          ...commonMerge,
+          source: config.source,
+          judgedRepos: [...multiFile.merge.judgedRepos],
+          phases: mergePhases,
+          judge: null,
+        }
+        entries.push(entry)
+      } else {
+        const mergePhases: CommitMergeRoundData["phases"] = [
+          ...this.ran,
+        ].flatMap(([key, ran]): CommitMergeRoundData["phases"] => {
+          if (ran.spent === null) return []
+          if (key === "merge")
+            return [{ phase: "merge", ...this.phaseMeasurement(key, ran) }]
+          if (key === "fix")
+            return [{ phase: "fix", ...this.phaseMeasurement(key, ran) }]
+          return []
+        })
+        const entry: CommitMergeRoundData = {
+          ...commonMerge,
+          judgedRepos: [...multiFile.merge.judgedRepos],
+          phases: mergePhases,
+          ...(mergeOwnsAnswer && config.pool !== undefined
+            ? { pool: [...config.pool] }
+            : {}),
+          judge: mergeOwnsAnswer ? decision : null,
+        }
+        entries.push(entry)
+      }
     }
     writeRoundEntries(config.path, entries)
   }

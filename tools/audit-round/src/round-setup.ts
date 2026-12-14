@@ -185,7 +185,7 @@ export type RoundFailure = PhaseFailure &
     readonly phase: Phase | "ruling-input" | "complete"
   }
 
-/** State returned by a multi-auditor file round so output publishes all round entries atomically. */
+/** State returned by a multi-auditor round so output publishes all round entries atomically. */
 export type MultiFileRoundState = {
   readonly reports: readonly {
     readonly auditorIndex: number
@@ -203,6 +203,8 @@ export type MultiFileRoundState = {
     readonly findings: readonly RoundFinding[]
     readonly commits: readonly LandedCommit[]
     readonly judgedRepos: readonly Repository[]
+    /** The fix's settling advice on a planning merge entry; omitted on other kinds. */
+    readonly settling?: string
   } | null
 }
 

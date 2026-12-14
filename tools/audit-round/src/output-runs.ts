@@ -1,8 +1,9 @@
 import { stat } from "node:fs/promises"
 import { basename, join } from "node:path"
-import type { RoundDataRoots } from "./context.js"
+import type { ExecutionContext, RoundDataRoots } from "./context.js"
 import type { ModelReleases } from "./feedback.js"
 import { readPreviousRoundModels } from "./model-change.js"
+import type { OpenDeferral } from "./open-deferrals.js"
 import type { Run } from "./output.js"
 import {
   capabilityTag,
@@ -42,7 +43,12 @@ import {
 } from "./round-setup.js"
 import { type Assistant, noOverride } from "./selection.js"
 import { coderSchema, type RoundSettings } from "./settings.js"
-import { isActivePlanPath, planPhase, planStem } from "./target.js"
+import {
+  type AuditTarget,
+  isActivePlanPath,
+  planPhase,
+  planStem,
+} from "./target.js"
 
 export type RoundDocuments = {
   readonly report: string
@@ -96,7 +102,10 @@ function fileTag(
 }
 
 /** Where a round's entry is stored; a plan outside the active folder keeps none. */
-function roundDataPath(setup: RoundSetup): string | null {
+export function roundDataPath(
+  setup: Pick<ExecutionContext, "activeRoot" | "evidenceRoot" | "roundRoot"> &
+    AuditTarget,
+): string | null {
   if ("groups" in setup)
     return join(
       targetRoundFolder(setup),
@@ -121,10 +130,12 @@ function roundDataPath(setup: RoundSetup): string | null {
  * because an implementation round also receives and stores the deferrals into
  * Repo Edu.
  */
-function chainedCall(setup: RoundSetup): boolean {
+export function chainedCall(
+  setup: AuditTarget & { readonly deferrals?: readonly OpenDeferral[] },
+): boolean {
   return setup.roundKind === "planning" && setup.deferrals !== undefined
 }
-function chainedEntry(stored: RoundData): boolean {
+export function chainedEntry(stored: RoundData): boolean {
   return "phase" in stored && stored.deferrals !== undefined
 }
 
@@ -177,8 +188,8 @@ async function continuedRound(
 }
 
 /** Short label for the viewer's round strip. */
-function roundStripLabel(
-  setup: RoundSetup,
+export function roundStripLabel(
+  setup: AuditTarget & { readonly deferrals?: readonly OpenDeferral[] },
   round: number,
   phaseRound: number,
   implementationSeriesScope: string | undefined,

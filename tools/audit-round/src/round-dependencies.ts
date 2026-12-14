@@ -10,6 +10,7 @@ import type { GlanceDecision, GlanceInput, WatchGrade } from "./glance.js"
 import type { PhaseInput, PhaseResult, RoundPhase } from "./phase.js"
 import type { PlanStep } from "./plan-steps.js"
 import type { LandedCommit, RoundAccount } from "./round-data.js"
+import type { MultiFileRoundState } from "./round-setup.js"
 import type { RulingInput, RulingQuestion } from "./ruling-wait.js"
 import type { SeriesEvidence, SeriesEvidenceInput } from "./series-evidence.js"
 import type { AuditTarget } from "./target.js"
@@ -98,6 +99,7 @@ export type RoundDependencies = {
   readonly writeSettledRound: (
     commits: readonly LandedCommit[],
     account: RoundAccount,
+    multiFile?: MultiFileRoundState,
   ) => void
   /** Select which slot key's reported tag credits landed fix commits (defaults to `"audit"`). */
   readonly setCommitCredit?: (key: string) => void

@@ -196,7 +196,7 @@ export type ReviewInput = RoundContext &
     readonly knownSeeds?: readonly KnownFileAuditSeed[]
     readonly documents: ReviewDocuments
     readonly stored?: RoundData
-    /** One-based position in `fileAudit.auditors` on a multi-auditor file round. */
+    /** One-based position in the round's auditor list on a multi-auditor round. */
     readonly reportIndex?: number
   }
 
@@ -394,6 +394,7 @@ export async function reviewRound(
       const ruled = await reportPhase<"rule">(() =>
         dependencies.runPhase.rule({
           phase: "rule",
+          ...reportSlot,
           ...rulerRun,
           ...context,
           arguments: [report, ...twins, ruler, { findings: given }],

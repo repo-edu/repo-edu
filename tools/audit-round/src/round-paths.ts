@@ -60,7 +60,8 @@ export function phaseFilename(
     reportIndex !== undefined &&
     kind !== "audit" &&
     kind !== "vet" &&
-    kind !== "rebut"
+    kind !== "rebut" &&
+    kind !== "rule"
   )
     throw new Error(`Phase ${kind} carries no report index`)
   if (tag === null && kind !== "round")
@@ -92,7 +93,8 @@ function readPhaseFilename(name: string): {
     (reportIndex !== null &&
       kind !== "audit" &&
       kind !== "vet" &&
-      kind !== "rebut")
+      kind !== "rebut" &&
+      kind !== "rule")
   )
     return null
   return {
@@ -140,12 +142,7 @@ export function planRoundFile(stem: string, name: string): boolean {
   const target = `${prefix}-(?:${planTargetRole.planning}|${planTargetRole.implementation}-\\d{2,}\\.\\.\\d{2,})`
   const phase = readPhaseFilename(name)
   if (phase !== null)
-    return (
-      phase.tag !== null &&
-      phase.reportIndex === null &&
-      phase.kind !== "merge" &&
-      new RegExp(`^${target}-\\d{2,}$`).test(phase.nameStart)
-    )
+    return new RegExp(`^${target}-\\d{2,}$`).test(phase.nameStart)
   return new RegExp(
     `^(?:${[
       `${target}-\\d{2,}-0-(?:claim|settle|reopen)\\.md`,
@@ -166,12 +163,7 @@ export function seriesFile(label: string, name: string): boolean {
   const prefix = escapedPattern(label)
   const phase = readPhaseFilename(name)
   if (phase !== null)
-    return (
-      phase.tag !== null &&
-      phase.reportIndex === null &&
-      phase.kind !== "merge" &&
-      new RegExp(`^${prefix}-\\d{2,}$`).test(phase.nameStart)
-    )
+    return new RegExp(`^${prefix}-\\d{2,}$`).test(phase.nameStart)
   return new RegExp(
     `^${prefix}-(?:\\d{2,}-0-claim|queue|handoff\\.[0-9a-f]{6,})\\.md$`,
   ).test(name)

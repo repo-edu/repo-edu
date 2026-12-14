@@ -154,12 +154,13 @@ test("fileAuditMergeSchema carries no questions field and validates grouping inv
   const contract = phaseResultContract({
     ...testContext("/tmp/repo-edu", "implementation"),
     phase: "merge",
+    fileAudit: true,
     assistant: "claude",
     model: {
       model: { value: "opus", source: "audit-round file-audit merger" },
       effort: { value: "high", source: "audit-round file-audit merger" },
     },
-    source,
+    target: source,
     reports: [
       {
         auditor: 1,
@@ -1113,21 +1114,38 @@ test("round paths, commit stamps and seed lookup support multi-auditor phase fil
     phaseFilename(nameStart, "merge", "abx"),
     `${nameStart}-5-merge.abx`,
   )
+  assert.equal(
+    phaseFilename(nameStart, "rule", "abx", 1),
+    `${nameStart}-6-rule-1.abx`,
+  )
   assert.equal(documentTag(`${nameStart}-3-vet-2.abh.md`), "abh")
   assert.equal(documentTag(`${nameStart}-5-merge.abx.md`), "abx")
+  assert.equal(documentTag(`${nameStart}-6-rule-1.abx.md`), "abx")
   assert.equal(transcriptNameStart(`${nameStart}-1-round.md`), nameStart)
-  // Plan and series matchers never treat indexed or merge files as plan/series files.
+  // Plan and series matchers match multi-lane indexed, tagless round and merge files.
+  assert.equal(
+    planRoundFile("example", "example-plan-audit-01-1-round.md"),
+    true,
+  )
   assert.equal(
     planRoundFile("example", "example-plan-audit-01-5-merge.abx.md"),
-    false,
+    true,
   )
   assert.equal(
     planRoundFile("example", "example-plan-audit-01-2-audit-1.abh.md"),
-    false,
+    true,
+  )
+  assert.equal(
+    planRoundFile("example", "example-plan-audit-01-6-rule-1.abx.md"),
+    true,
   )
   assert.equal(
     seriesFile("commit-aaaaaa", "commit-aaaaaa-01-5-merge.abx.md"),
-    false,
+    true,
+  )
+  assert.equal(
+    seriesFile("commit-aaaaaa", "commit-aaaaaa-01-6-rule-2.abx.md"),
+    true,
   )
 
   // Commit stamps credit merger tag after merge, list both audits without duplicates, and exclude merge from record and time.
@@ -2337,9 +2355,10 @@ async function multiFileFixture(t: TestContext) {
                   }
                   assert.ok(scenario.mergeEntries)
                   const { text, merge } = fileAuditMergeReport(
-                    input.source,
+                    input.target,
                     input.reports,
                     { entries: scenario.mergeEntries },
+                    input.fileAudit === true,
                   )
                   await writeFile(input.arguments[2], `${text}\n`)
                   const done = {
@@ -2376,6 +2395,7 @@ async function multiFileFixture(t: TestContext) {
               },
             },
             releases,
+            settings,
           )
           output.finish(result)
           output.close()

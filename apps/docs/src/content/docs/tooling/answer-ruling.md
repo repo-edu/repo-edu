@@ -36,13 +36,14 @@ An audit round asks you once, after its reviews and before its fix starts:
 3. **An open choice from the ruler.** The ruler names the winner of the same disputes on a C or D
    finding. When the winning side leaves a real choice, the ruler states it and you give your
    choice.
-4. **A disagreement on a merged file audit.** On a file audit with a merge, the wait comes after the
-   merge. Besides the questions above, it asks for your choice when one fault has two different plan
-   answers or when one report's review kept a fault and another report's review dropped it. When the
-   disputed findings of one merged entry had different vet panels, the wait asks one winner per
-   disputed finding against its own panel while keeping any choice on the merged entry; when they
-   shared one panel, it asks one winner for the entry. See
-   [pnpm audit-round file-audit](/repo-edu/tooling/file-audit/).
+4. **A disagreement on a merged round.** On a multi-auditor round with a merge, the wait comes
+   after the merge. Besides the questions above, it asks for your choice when one report's review
+   kept a fault and another report's review dropped it (only a user-named winner settles that
+   disagreement; a lane ruler's winner does not, and your choice decides the entry for the fix) or,
+   on a file audit, when one fault has two different plan answers. When the disputed findings of
+   one merged entry had different vet panels, the wait asks one winner per disputed finding against
+   its own panel while keeping any choice on the merged entry; when they shared one panel, it asks
+   one winner for the entry. See [pnpm audit-round file-audit](/repo-edu/tooling/file-audit/).
 
 A fix or an implementation worker writes a ruling only for a decision it meets in its own work: a
 real product or cost choice that remains after the plan, code, boundaries and earlier decisions
@@ -68,9 +69,9 @@ wait ends. On Linux the terminal notice asks for your answer.
 1. **What is open.** The chat asks the waiting run through the hidden `pnpm audit-round ruling`
    command. When several runs wait, it asks you which one.
 2. **What it reads.** It reads any ruling and, for each open finding, its part of the round's audit
-   report, vet reports, rebuttal report and any ruler report. For an entry of a merged file-audit
-   list, it also reads the merge report and every report finding (with its reviews) that the entry
-   joins. It answers your questions from those files and the sources they cite.
+   report, vet reports, rebuttal report and any ruler report. For an entry of a merged list, it
+   also reads the merge report and every report finding (with its reviews and any ruler report)
+   that the entry joins. It answers your questions from those files and the sources they cite.
 3. **Its own reading.** Before its first message the chat lists the points an open item rests on,
    opens every source behind them itself and builds its own full record. The first message opens
    with one line for each open item. It gives the chat's recommendation and, on a ruling, says

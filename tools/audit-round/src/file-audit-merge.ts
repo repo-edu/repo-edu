@@ -8,7 +8,7 @@ import type { RulingQuestion } from "./ruling-wait.js"
 
 /** One reviewed audit report handed to the merge phase via its phase arguments. */
 export type MergeReportBundle = {
-  /** One-based position of the auditor in `fileAudit.auditors`. */
+  /** One-based position of the auditor in the round's auditor list. */
   readonly auditor: number
   /** The auditor's capability tag. */
   readonly tag: string
@@ -18,6 +18,8 @@ export type MergeReportBundle = {
   readonly vets: readonly string[]
   /** Path of the report's rebuttal report (`4-rebut-<i>.<tag>.md`), or null when skipped. */
   readonly rebut: string | null
+  /** Path of the report's ruler report (`6-rule-<i>.<tag>.md`), or null when skipped; omitted on file rounds. */
+  readonly rule?: string | null
 }
 
 /** One reviewed audit report with its structured findings, for schema validation and rendering. */
@@ -44,36 +46,45 @@ const mergedSource = z.strictObject({
     .describe("Finding number in that auditor's report"),
 })
 
-const mergedEntry = z.strictObject({
-  sources: z
-    .array(mergedSource)
-    .min(1)
-    .describe(
-      "Every report finding joined into this fault, from the supplied reports",
+function mergedEntrySchema(fileAudit: boolean) {
+  return z.strictObject({
+    sources: z
+      .array(mergedSource)
+      .min(1)
+      .describe(
+        "Every report finding joined into this fault, from the supplied reports",
+      ),
+    chosen: mergedSource.describe(
+      fileAudit
+        ? "The joined report finding whose wording and correction or seed fields this entry takes; choose a finding not dropped by its review when any joined finding survived"
+        : "The joined report finding whose wording and correction this entry takes; choose a finding not dropped by its review or ruler when any joined finding survived",
     ),
-  chosen: mergedSource.describe(
-    "The joined report finding whose wording and correction or seed fields this entry takes; choose a finding not dropped by its review when any joined finding survived",
-  ),
-  tier: findingTier.describe(
-    "Highest implementation tier (A highest, D lowest) left on the fault by a report's review",
-  ),
-  reason: z
-    .string()
-    .nullable()
-    .describe(
-      "One or two sentences naming the file:line places, what was read in the code and what was inferred when joining two or more findings; null for a single-finding entry",
+    tier: findingTier.describe(
+      fileAudit
+        ? "Highest implementation tier (A highest, D lowest) left on the fault by a report's review"
+        : "Highest tier on the round's own scale (A highest, D lowest) left on the fault by a report's review or ruler",
     ),
-})
+    reason: z
+      .string()
+      .nullable()
+      .describe(
+        fileAudit
+          ? "One or two sentences naming the file:line places, what was read in the code and what was inferred when joining two or more findings; null for a single-finding entry"
+          : "One or two sentences naming the places each joined finding gives, what was read in the audited material and what was inferred when joining two or more findings; null for a single-finding entry",
+      ),
+  })
+}
 
 /**
- * Schema for the file-audit merge phase's structured result. Holds no list of
- * user questions: the runner derives every question from the merge's groups
- * and each joined finding's stored reviews and plan answer.
+ * Schema for the merge phase's structured result. Holds no list of user
+ * questions: the runner derives every question from the merge's groups and
+ * each joined finding's stored reviews, ruler outcomes and (on file rounds)
+ * plan answer.
  */
-export function fileAuditMergeSchema() {
+export function fileAuditMergeSchema(fileAudit = true) {
   return z.strictObject({
     entries: z
-      .array(mergedEntry)
+      .array(mergedEntrySchema(fileAudit))
       .min(1)
       .describe(
         "Every fault across the supplied reports, in order, dropping no finding",
@@ -154,6 +165,7 @@ function renderMergedEntry(
   number: number,
   mergedFinding: RoundFinding,
   item: ValidatedMergeEntry,
+  fileAudit: boolean,
 ): string {
   const planSummary =
     item.anyNeedsPlan && item.anyNoPlan
@@ -165,9 +177,10 @@ function renderMergedEntry(
     item.joined.length >= 2
       ? [
           `Joined findings: ${item.joined
-            .map(
-              ({ auditor, tag, finding }) =>
-                `auditor ${auditor} (${tag}) finding ${finding.number} (needs plan: ${finding.seed !== undefined ? "yes" : "no"})`,
+            .map(({ auditor, tag, finding }) =>
+              fileAudit
+                ? `auditor ${auditor} (${tag}) finding ${finding.number} (needs plan: ${finding.seed !== undefined ? "yes" : "no"})`
+                : `auditor ${auditor} (${tag}) finding ${finding.number}`,
             )
             .join(", ")}`,
           `Chosen source: auditor ${item.chosen.auditor} (${item.chosen.tag}) finding ${item.chosen.finding.number}`,
@@ -177,7 +190,7 @@ function renderMergedEntry(
         ]
       : [`Source finding: ${item.chosen.finding.number}`]
   const seedBlock =
-    mergedFinding.seed === undefined
+    !fileAudit || mergedFinding.seed === undefined
       ? ""
       : [
           "#### Seed",
@@ -186,7 +199,7 @@ function renderMergedEntry(
   return [
     `### ${number}. ${mergedFinding.tier}: ${mergedFinding.title}`,
     findingTokens(mergedFinding).join(" "),
-    `Needs a plan: ${planSummary}`,
+    fileAudit ? `Needs a plan: ${planSummary}` : "",
     ...attributionLines,
     seedBlock,
   ]
@@ -199,9 +212,10 @@ function renderMergedEntry(
  * its numbered merged groups and findings list, and render `5-merge.<tag>.md`.
  */
 export function fileAuditMergeReport(
-  source: string,
+  target: string,
   reports: readonly MergeReportInput[],
   answer: FileAuditMergeAnswer,
+  fileAudit = true,
 ): { readonly text: string; readonly merge: MergeReading } {
   const bySource = new Map<string, SourceFindingRecord>()
   const reportsByAuditor = new Map<
@@ -285,7 +299,12 @@ export function fileAuditMergeReport(
       ({ finding }) => finding.seed !== undefined,
     )
     const anyNoPlan = active.some(({ finding }) => finding.seed === undefined)
-    if (anyNeedsPlan && anyNoPlan && chosen.finding.seed !== undefined)
+    if (
+      fileAudit &&
+      anyNeedsPlan &&
+      anyNoPlan &&
+      chosen.finding.seed !== undefined
+    )
       throw new Error(
         `Merged entry ${inputNumber} joins ${surviving.length > 0 ? "surviving " : ""}findings with different plan answers and must choose a finding that needs no plan`,
       )
@@ -353,7 +372,9 @@ export function fileAuditMergeReport(
         item.chosen.finding,
       )
       findings.push(mergedFinding)
-      renderedSections.push(renderMergedEntry(number, mergedFinding, item))
+      renderedSections.push(
+        renderMergedEntry(number, mergedFinding, item, fileAudit),
+      )
     }
   }
 
@@ -367,8 +388,8 @@ export function fileAuditMergeReport(
   }
 
   const text = [
-    "# File-audit merge report",
-    `Source: ${source}`,
+    fileAudit ? "# File-audit merge report" : "# Round merge report",
+    fileAudit ? `Source: ${target}` : `Target: ${target}`,
     ...renderedSections,
   ].join("\n\n")
 
@@ -384,9 +405,9 @@ export type FindingDisposition = "kept" | "dropped" | "open"
 export function reviewDisposition(finding: RoundFinding): FindingDisposition {
   if (finding.reviews.length === 0) return "kept"
   if (finding.ruling !== undefined) {
-    const { winner } = finding.ruling
+    const { winner, withChoice } = finding.ruling
     if (winner === "report") return "kept"
-    if (winner === "neither") return "dropped"
+    if (winner === "neither") return withChoice === true ? "open" : "dropped"
     const winning = finding.reviews.filter((review) =>
       winner.includes(review.vet),
     )
@@ -459,7 +480,12 @@ function sameRuling(
   second: RoundFinding["ruling"],
 ): boolean {
   if (first === undefined || second === undefined) return first === second
-  if (first.reason !== second.reason) return false
+  if (
+    first.reason !== second.reason ||
+    first.namedBy !== second.namedBy ||
+    first.withChoice !== second.withChoice
+  )
+    return false
   if (typeof first.winner === "string" || typeof second.winner === "string")
     return first.winner === second.winner
   return (
@@ -475,13 +501,15 @@ function sameRuling(
  *    - When the entry's disputed findings had different vet panels, ask one
  *      `winner` question per open disputed finding with its `source` and own
  *      `panel`, plus a separate `choice` question on the merged entry if it
- *      also has a referral, two plan answers among surviving joined findings
- *      or a stored `withChoice`.
+ *      also has a referral, two plan answers among surviving joined findings,
+ *      a stored `withChoice` or a keep-and-drop disagreement not settled by
+ *      the user.
  *    - When every disputed finding of the entry had the same vet panel, ask
  *      one `winner` (or `winner-and-choice`) question for the entry, carrying
  *      its own `panel` whenever that panel differs from `roundPanel`.
  * 2. Referral, stored `withChoice`, two plan answers among surviving joined
- *    findings or one report's review keeping while another dropped -> needs
+ *    findings or one report's review keeping while another dropped (settled
+ *    only by a user-named winner, never a lane ruler's winner) -> needs
  *    `"choice"`.
  */
 export function mergedRulingQuestions(
@@ -507,6 +535,17 @@ export function mergedRulingQuestions(
     const hasWithChoice = joined.some(
       (finding) => finding.ruling?.withChoice === true,
     )
+    const userSettledWithoutChoice = joined.some(
+      (finding) =>
+        finding.ruling?.namedBy === "user" &&
+        finding.ruling.withChoice !== true,
+    )
+    const hasKeepAndDrop =
+      !userSettledWithoutChoice &&
+      dispositions.includes("kept") &&
+      dispositions.includes("dropped")
+    const needsChoice =
+      hasWithChoice || hasReferral || hasMixedPlanAnswers || hasKeepAndDrop
     const disputed = pairs.filter(({ finding }) => findingDisputed(finding))
     const openDisputed = disputed.filter(
       ({ finding }) => finding.ruling === undefined,
@@ -526,16 +565,13 @@ export function mergedRulingQuestions(
             ...(panel.length > 0 ? { panel } : {}),
           })
         }
-        if (hasWithChoice || hasReferral || hasMixedPlanAnswers) {
+        if (needsChoice) {
           questions.push({ finding: group.number, needs: "choice" })
         }
       } else {
         questions.push({
           finding: group.number,
-          needs:
-            hasWithChoice || hasReferral || hasMixedPlanAnswers
-              ? "winner-and-choice"
-              : "winner",
+          needs: needsChoice ? "winner-and-choice" : "winner",
           ...(firstPanel.length > 0 && !samePanel(firstPanel, roundPanel)
             ? { panel: firstPanel }
             : {}),
@@ -543,15 +579,7 @@ export function mergedRulingQuestions(
       }
       continue
     }
-    const userSettledWithoutChoice = joined.some(
-      (finding) =>
-        finding.ruling !== undefined && finding.ruling.withChoice !== true,
-    )
-    const hasKeepAndDrop =
-      !userSettledWithoutChoice &&
-      dispositions.includes("kept") &&
-      dispositions.includes("dropped")
-    if (hasWithChoice || hasReferral || hasMixedPlanAnswers || hasKeepAndDrop) {
+    if (needsChoice) {
       questions.push({ finding: group.number, needs: "choice" })
     }
   }
@@ -676,7 +704,9 @@ export function applyMergedWinners(
  * numbers for every merged entry whose joined findings hold a contest or split.
  * When a merged entry's disputed findings had different panels (or carry
  * different stored rulings), emit one entry per disputed source finding with
- * its `source` so the fix receives every winner and reason.
+ * its `source` so the fix receives every winner and reason. When the user's
+ * keep-and-drop choice or user-named winner settles the entry, omit any lane
+ * ruler's winner so the user's decision governs the fix.
  */
 export function mergedContestScope(
   groups: readonly MergedGroup[],
@@ -690,9 +720,29 @@ export function mergedContestScope(
   }[] = []
   for (const group of groups) {
     const joined = resolveGroupFindings(group, reportsByIndex)
+    const dispositions = joined.map(reviewDisposition)
+    const hasUserWinner = joined.some(
+      (finding) => finding.ruling?.namedBy === "user",
+    )
+    const userSettledWithoutChoice = joined.some(
+      (finding) =>
+        finding.ruling?.namedBy === "user" &&
+        finding.ruling.withChoice !== true,
+    )
+    const hasKeepAndDrop =
+      !userSettledWithoutChoice &&
+      dispositions.includes("kept") &&
+      dispositions.includes("dropped")
     const disputed = group.sources
       .map((source, index) => ({ source, finding: joined[index] }))
-      .filter(({ finding }) => findingDisputed(finding))
+      .filter(
+        ({ finding }) =>
+          findingDisputed(finding) &&
+          !(
+            (hasKeepAndDrop || hasUserWinner) &&
+            finding.ruling?.namedBy === "ruler"
+          ),
+      )
     if (disputed.length === 0) continue
     const firstPanel = findingPanel(disputed[0].finding)
     const firstRuling = disputed[0].finding.ruling

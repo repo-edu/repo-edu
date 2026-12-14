@@ -434,12 +434,14 @@ export async function fileAuditStage(
                 ...(run.knownSeeds === undefined
                   ? {}
                   : { knownSeeds: run.knownSeeds }),
+                ...(run.stored === undefined ? {} : { stored: run.stored }),
                 ...(run.storedMerge === undefined
                   ? {}
                   : { storedMerge: run.storedMerge }),
               },
               options.dependenciesFor(active, session),
               releases,
+              settings,
             )
             options.onResult(round)
             active.finish(round, runtime.signal)

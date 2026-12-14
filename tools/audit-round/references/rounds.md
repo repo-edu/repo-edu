@@ -36,39 +36,51 @@ supply those operations explicitly. A returned phase failure stops the sequence.
 invocation also stops it without retrying. The invocation owner must release its resources before
 rejecting.
 
-### Multi-auditor file rounds
+### Multi-auditor rounds
 
-When `fileAudit.auditors` lists two or more entries (or when continuing a stopped multi-auditor
-file round), `file-audit-round.ts` coordinates the round:
+`file-audit-round.ts` coordinates multi-auditor rounds across plan, commit and file targets (used on
+file audits when `fileAudit.auditors` lists two or more entries, or when continuing a stopped
+multi-auditor round):
 
-1. **Parallel audits and reviews.** Every listed auditor runs its own audit, parallel vet panel and
-   optional rebuttal side by side, identified by its 1-based position in `fileAudit.auditors`. An
-   empty audit ends only its own report. If any report's audit, vet or rebuttal fails, the round
-   stops after saving every report that finished so a rerun keeps finished reports.
-2. **All empty.** When every report holds zero findings, the round finishes sound without a merge,
-   fix or Repo Edu commit.
+1. **Parallel lanes.** Every listed auditor runs its own audit, parallel vet panel, optional
+   rebuttal and (on plan and commit targets) optional ruler side by side, identified by its 1-based
+   position in the round's auditor list. An empty audit ends only its own lane. If any lane fails,
+   the round stops after saving every report that finished so a rerun keeps finished reports.
+2. **All empty.** When every report holds zero findings, the round skips merge and fix. A file
+   target finishes sound with no Repo Edu commit. Plan and commit targets land one clean record
+   carrying the first listed auditor's tag and naming every audit in its commit model record, record
+   that commit on every lane entry and finish through `concludeClean`.
 3. **One non-empty report.** When only one report holds findings, no merge runs. The round asks any
    open questions from that report, credits that auditor's reported tag on any fix commit (while
-   still listing every audit in the commit model record) and fixes directly from that report.
+   still listing every audit in the commit model record) and fixes directly from that report. Plan
+   and commit targets record the landed commits on every lane entry and finish through
+   `concludeFixed`.
 4. **Two or more non-empty reports (merge).** The runner runs one fresh read-only `merge` session on
-   `fileAudit.merger` under `.agents/skills/audit/references/file-audit-merge.md`, which reads the
-   shared merge rules in `.agents/skills/audit/references/round-merge.md`. The merge joins
-   findings naming the same cause in code into one numbered list, dropping nothing and naming no
-   questions.
+   the target audit level's `merger` (`mergerPhase`):
+   `.agents/skills/audit/references/round-merge.md` on plan and commit targets, or
+   `.agents/skills/audit/references/file-audit-merge.md` (which reads `round-merge.md`) on file
+   targets. The merge joins findings naming the same cause into one numbered list, dropping nothing
+   and naming no questions.
 5. **Single post-merge wait.** `mergedRulingQuestions` derives every question by rule from the
-   merge's groups and each joined finding's stored reviews and plan answer: open contests, splits
-   and referrals (Kind 1); two different plan answers on surviving joined findings of one fault
-   (Kind 2, a choice); and one report's review keeping while another's dropped (Kind 3, a choice).
-   When every disputed finding of a merged entry had the same vet panel, the wait asks one winner
-   for the entry against that panel and stores it against each open disputed joined finding; when
-   the disputed findings of one merged entry had different vet panels, the wait asks one winner per
-   disputed finding (carrying `source` and that finding's `panel`) and stores each answer only on
-   its own finding, while keeping any choice on the merged entry without `source`. Choices pass to
-   the fix in the user's words without being stored.
+   merge's groups and each joined finding's stored reviews, ruler winners and (on file rounds) plan
+   answer: open contests, splits and referrals (Kind 1); two different plan answers on surviving
+   joined findings of one fault on a file round (Kind 2, a choice); and one report's review keeping
+   while another's dropped (Kind 3, a choice). Only a winner the user named settles a keep-and-drop
+   disagreement; a lane ruler's winner does not, and the user's choice decides the entry for the fix
+   over that ruler winner (`mergedContestScope` omits any lane ruler's winner superseded by a
+   keep-and-drop choice or a user winner). When every disputed finding of a merged entry had the
+   same vet panel, the wait asks one winner for the entry against that panel and stores it against
+   each open disputed joined finding; when the disputed findings of one merged entry had different
+   vet panels, the wait asks one winner per disputed finding (carrying `source` and that finding's
+   `panel`) and stores each answer only on its own finding, while keeping any choice on the merged
+   entry without `source`. Choices pass to the fix in the user's words without being stored.
 6. **One fix.** The fix receives the merge report first, followed by each non-empty report with its
-   vet and rebuttal reports, plus the merged contest and choice objects. Its `[finding:<n>]` commit
-   bullets and returned `seeds` use merged entry numbers. Any landed Repo Edu commit carries the
-   merger's tag and names every audit that ran in its commit model record (leaving `merge` out).
+   vet, rebuttal and ruler reports, plus the merged contest and choice objects. Its `[finding:<n>]`
+   commit bullets and (on file targets) returned `seeds` use merged entry numbers. Any landed commit
+   carries the merger's tag and names every audit that ran in its commit model record (leaving
+   `merge` and `rule` out). On plan and commit targets, `settleMergedLaneFindings` copies each
+   merged entry's outcome and relative final ratings onto every joined lane finding, every lane
+   records the landed commits and the round finishes through `concludeFixed`.
 
 When `fileAudit.auditors` has one entry and no stopped multi-auditor round waits to continue, the
 file audit runs through the ordinary single-report `round.ts` coordinator with no merge.
@@ -80,9 +92,10 @@ watch. An automatic series still applies its decision rules to a clean round.
 
 - Plan and commit targets land one empty clean record in the sole judged repo, or in Repo Edu when
   both repos were judged. The record uses the audit report's judged-repos opening and the audit's
-  actual model record and capability tag. `git commit --only --allow-empty` preserves staged work
-  while using the normal hooks and signing settings. Full commit IDs identify any deferrals that
-  the clean record closes.
+  actual model record and capability tag (or, on a clean multi-lane round where every report is
+  empty, the first listed auditor's tag and every audit in the model record).
+  `git commit --only --allow-empty` preserves staged work while using the normal hooks and signing
+  settings. Full commit IDs identify any deferrals that the clean record closes.
 - A plan target's record opens with its stem. A commit target's record opens with its series label
   and the `commit-audit` role, as the [hook](commit-hooks.md#the-hooks-rule) would open it.
 - A file target lands no commit in Repo Edu when its audit reports no findings. Its audit report
@@ -169,12 +182,14 @@ order and includes the audit's tier. Each rebuttal finding follows panel order.
    finding.
 4. Every group joining two or more findings has a non-empty `reason`, and every single-finding entry
    has `reason: null`.
-5. When a group's surviving findings give mixed plan answers, `chosen` must name a surviving
-   no-plan finding. When every joined finding was dropped and they give mixed plan answers, `chosen`
-   must name a dropped no-plan finding.
+5. On a file round, when a group's surviving findings give mixed plan answers, `chosen` must name a
+   surviving no-plan finding. When every joined finding was dropped and they give mixed plan
+   answers, `chosen` must name a dropped no-plan finding.
 
 The runner orders shared entries (two or more distinct auditors) before each supplied auditor's
-solo entries, numbers them sequentially `1..N`, writes `5-merge.<tag>.md` under
+solo entries, numbers them sequentially `1..N`, writes `5-merge.<tag>.md` (`# Round merge report`
+with `Target:` on plan and commit rounds, or `# File-audit merge report` with `Source:` and plan
+answers on file rounds) under
 `## Shared findings` and one `## Findings from auditor <i> (<tag>)` heading per supplied report
 (with `Source finding: <n>` for single-finding entries and `Joined findings:`, `Chosen source:`
 and `Grouping reason:` for multi-finding entries) and retains the numbered `groups` and merged
@@ -227,14 +242,16 @@ a merge (one question per merged entry when its disputed findings share one vet 
 `winner` question per open disputed finding carrying `source` and that finding's `panel` plus any
 merged-entry `choice` question when they had different vet panels):
 
-- A serious contest or split without a stored winner needs a winner. On a merged file round, it also
-  needs a choice when the entry has an undisputed referral or two different plan answers among its
-  surviving joined findings.
+- A serious contest or split without a stored winner needs a winner. On a merged round, it also
+  needs a choice when the entry has an undisputed referral, a keep-and-drop disagreement not
+  settled by the user or (on a file round) two different plan answers among its surviving joined
+  findings.
 - A referral that no review disputes needs a choice. `referredFindings` finds them. A referral the
   rebuttal disputes is a contest instead, and a revise or drop all sides agree on needs nothing.
 - An open choice in the ruler report needs a choice.
-- On a merged file round, a fault whose surviving joined findings gave two different plan answers
-  (Kind 2) or that one report's review kept while another's dropped (Kind 3) needs a choice.
+- On a merged round, a fault that one report's review kept while another's dropped (Kind 3, where
+  only a user-named winner settles it and a lane ruler's winner does not) or, on a file round,
+  whose surviving joined findings gave two different plan answers (Kind 2) needs a choice.
 - A stored winner the user gave with a choice needs that choice again, because the choice is not
   stored. The winner stands and is not asked again.
 

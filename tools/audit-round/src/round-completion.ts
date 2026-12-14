@@ -2,12 +2,7 @@ import { errorMessage } from "./feedback.js"
 import type { FileTarget } from "./file-target.js"
 import type { WatchGrade } from "./glance.js"
 import { decideSeries } from "./judge.js"
-import {
-  type RoundPhases,
-  roundPhases,
-  targetAuditLevel,
-  watchPhase,
-} from "./phase-runs.js"
+import { type PhaseRun, type RoundPhases, watchPhase } from "./phase-runs.js"
 import {
   type LandedCommit,
   type RoundAccount,
@@ -21,14 +16,28 @@ import type {
 import { transcriptNameStart } from "./round-paths.js"
 import {
   type FailedRound,
+  type MultiFileRoundState,
   phaseContext,
   type RoundFailure,
-  type RoundInput,
   type RoundResult,
+  type WatchTarget,
 } from "./round-setup.js"
-import { noOverride } from "./selection.js"
 import type { Auditor, RoundSettings } from "./settings.js"
-import { planPhase, planStem, type RoundContext } from "./target.js"
+import {
+  type AuditTarget,
+  planPhase,
+  planStem,
+  type RoundContext,
+} from "./target.js"
+
+/** Inputs shared by single- and multi-auditor round completion (`concludeClean` / `concludeFixed`). */
+export type CompletionInput = RoundContext &
+  AuditTarget & {
+    readonly report: string
+    readonly transcript: string
+    readonly watch: WatchTarget | null
+    readonly pool?: readonly Auditor[]
+  }
 
 /**
  * The watch that follows a round. It reads the Git record and retained round
@@ -48,10 +57,10 @@ import { planPhase, planStem, type RoundContext } from "./target.js"
  * The grade is null when the watch was not due or was not asked for.
  */
 async function runWatch(
-  input: RoundContext &
-    Pick<RoundInput, "watch"> & {
-      readonly plan: string
-    },
+  input: RoundContext & {
+    readonly watch: WatchTarget | null
+    readonly plan: string
+  },
   dependencies: Pick<
     RoundDependencies,
     | "runPhase"
@@ -142,37 +151,12 @@ async function runWatch(
 
 /** Apply the runner's deterministic rules after an automatic-series round. */
 async function runSeriesDecision(
-  input: Exclude<RoundInput, FileTarget>,
+  input: Exclude<CompletionInput, FileTarget>,
+  auditRun: PhaseRun,
   pool: readonly Auditor[],
   dependencies: Pick<RoundDependencies, "seriesEvidence">,
-  settings: RoundSettings,
 ): Promise<RoundFailure | { readonly answer: SeriesAnswer }> {
-  const phases = roundPhases(
-    input.auditor,
-    input.override ?? noOverride,
-    settings,
-    input,
-    targetAuditLevel(input),
-    input.fast,
-  )
-  const {
-    cwd,
-    repoEduRoot,
-    planRoot,
-    activeRoot,
-    evidenceRoot,
-    roundRoot,
-    roundKind,
-  } = input
-  const context = {
-    cwd,
-    repoEduRoot,
-    planRoot,
-    activeRoot,
-    evidenceRoot,
-    roundRoot,
-    roundKind,
-  }
+  const context = phaseContext(input)
   try {
     const currentRound = roundDataIdentity(
       transcriptNameStart(input.transcript),
@@ -187,7 +171,7 @@ async function runSeriesDecision(
       status: "failed",
       sessionId: null,
       phase: "complete",
-      ...phases.audit,
+      ...auditRun,
       ...context,
       reason: errorMessage(error),
     }
@@ -195,7 +179,7 @@ async function runSeriesDecision(
 }
 
 async function runDeferralChain(
-  input: RoundInput,
+  input: CompletionInput,
   dependencies: Pick<RoundDependencies, "chainDeferrals">,
 ): Promise<DeferralChainOutcome> {
   if (
@@ -213,32 +197,35 @@ async function runDeferralChain(
  * series rules.
  */
 export async function concludeClean(
-  input: RoundInput,
-  phases: RoundPhases,
+  input: CompletionInput,
+  phases: Pick<RoundPhases, "audit">,
   commits: readonly LandedCommit[],
   account: RoundAccount,
   dependencies: RoundDependencies,
-  settings: RoundSettings,
+  _settings: RoundSettings,
+  multiFile?: MultiFileRoundState,
 ): Promise<RoundResult> {
+  const multi = multiFile === undefined ? {} : { multiFile }
   try {
-    dependencies.writeSettledRound(commits, account)
+    dependencies.writeSettledRound(commits, account, multiFile)
     const deferralChain = await runDeferralChain(input, dependencies)
     const decided =
       input.pool !== undefined &&
       !("source" in input) &&
       (deferralChain === "none" || deferralChain === "finished")
-        ? await runSeriesDecision(input, input.pool, dependencies, settings)
+        ? await runSeriesDecision(input, phases.audit, input.pool, dependencies)
         : { answer: null }
-    if ("status" in decided) return { ...decided, commits, account }
+    if ("status" in decided) return { ...decided, commits, account, ...multi }
     return {
       status: "finished",
-      report: input.documents.report,
+      report: input.report,
       cleanAudit: true,
       decision: decided.answer,
       watch: null,
       deferralChain,
       commits,
       account,
+      ...multi,
     }
   } catch (error) {
     return {
@@ -250,6 +237,7 @@ export async function concludeClean(
       reason: errorMessage(error),
       commits,
       account,
+      ...multi,
     }
   }
 }
@@ -260,14 +248,16 @@ export async function concludeClean(
  * and apply the series rules unless the fix changed the plan's phase.
  */
 export async function concludeFixed(
-  input: RoundInput,
-  phases: RoundPhases,
+  input: CompletionInput,
+  phases: Pick<RoundPhases, "audit" | "fix">,
   commits: readonly LandedCommit[],
   account: RoundAccount,
   dependencies: RoundDependencies,
   settings: RoundSettings,
+  multiFile?: MultiFileRoundState,
 ): Promise<RoundResult> {
   const context = phaseContext(input)
+  const multi = multiFile === undefined ? {} : { multiFile }
   const failed = (error: unknown): FailedRound => ({
     status: "failed",
     sessionId: null,
@@ -277,9 +267,10 @@ export async function concludeFixed(
     reason: errorMessage(error),
     commits,
     account,
+    ...multi,
   })
   try {
-    dependencies.writeSettledRound(commits, account)
+    dependencies.writeSettledRound(commits, account, multiFile)
   } catch (error) {
     return failed(error)
   }
@@ -295,7 +286,7 @@ export async function concludeFixed(
     "plan" in input
       ? await runWatch(input, dependencies, settings)
       : { grade: null }
-  if ("status" in watched) return { ...watched, commits, account }
+  if ("status" in watched) return { ...watched, commits, account, ...multi }
   const seriesMayContinue =
     "groups" in input ||
     ("plan" in input &&
@@ -315,17 +306,18 @@ export async function concludeFixed(
     !("source" in input) &&
     seriesMayContinue &&
     (deferralChain === "none" || deferralChain === "finished")
-      ? await runSeriesDecision(input, input.pool, dependencies, settings)
+      ? await runSeriesDecision(input, phases.audit, input.pool, dependencies)
       : { answer: null }
-  if ("status" in decided) return { ...decided, commits, account }
+  if ("status" in decided) return { ...decided, commits, account, ...multi }
   return {
     status: "finished",
-    report: input.documents.report,
+    report: input.report,
     cleanAudit: false,
     decision: decided.answer,
     watch: watched.grade,
     deferralChain,
     commits,
     account,
+    ...multi,
   }
 }

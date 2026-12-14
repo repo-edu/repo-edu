@@ -46,7 +46,7 @@ settle and reopen markers, the handoff and the queue carry no tag.
 | `-2-audit.<tag>.md` | Audit report and its target, judged repositories and audited heads |
 | `-3-vet.<tag>.md` | Vet report: one vetter's verdicts on every finding; a round keeps one per vetter of its panel |
 | `-4-rebut.<tag>.md` | Rebuttal report: the rebuttal's answers to each vetter's revisions, drops and referrals, each naming its vetter |
-| `-5-merge.<tag>.md` | File-audit merge report: one numbered list joining findings across two or more file-audit reports |
+| `-5-merge.<tag>.md` | Merge report: one numbered list joining findings across two or more audit reports |
 | `-6-rule.<tag>.md` | Ruler report: the ruler's winner and reason for each contest or split on a C or D finding, and the sources it opened |
 | `-7-ruling.<tag>.md` | The fix's current open decision |
 | `-9-watch.<tag>.md` | The episode's admitted green, amber or red trajectory judgement |

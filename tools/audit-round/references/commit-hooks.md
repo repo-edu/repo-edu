@@ -56,9 +56,9 @@ subject. It then stamps and refuses as follows.
 Stamps the runner supplies:
 
 - It replaces an audit record's auditor tag with `COMMIT_AUDITOR` when the runner supplies it. A
-  commit audit's or file audit's record is an audit record like a plan's. On a multi-auditor file
-  round, `COMMIT_AUDITOR` carries the merger's tag after a merge, or the sole non-empty auditor's
-  tag when no merge ran.
+  commit audit's or file audit's record is an audit record like a plan's. On a multi-auditor round,
+  `COMMIT_AUDITOR` carries the merger's tag after a merge, the sole non-empty auditor's tag when
+  one report held findings or the first listed auditor's tag on a clean multi-lane round.
 - It replaces the body's opening phase lines and time line with `COMMIT_PHASES` when a round
   supplies it, so a second stamp repeats neither. It requires a model line otherwise.
 - It opens the subject with `<label>/commit-audit` for a commit round's `commit-` label or
@@ -74,8 +74,8 @@ Stamps the runner supplies:
   A clean round that skipped the vet and the rebuttal therefore stamps neither into its record, and
   a round whose vetters accepted every finding stamps no rebuttal.
 - Commit stamps use the phase selections the output recorded (naming every audit that ran on a
-  multi-auditor file round) and add a time line for every audit, vetter and rebuttal that finished.
-  The commit-record set is the four recorded phases and leaves the merge and ruler out, because the
+  multi-auditor round) and add a time line for every audit, vetter and rebuttal that finished. The
+  commit-record set is the four recorded phases and leaves the merge and ruler out, because the
   subject grammar's model record names those four alone.
 
 Refusals:

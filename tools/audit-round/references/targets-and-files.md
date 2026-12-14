@@ -161,7 +161,7 @@ time.
 | 2 | audit | Audit report |
 | 3 | vet | Vet report, one per vetter of the panel |
 | 4 | rebut | Rebuttal report |
-| 5 | merge | File-audit merge report (when two or more reports hold findings) |
+| 5 | merge | Merge report (when two or more reports hold findings) |
 | 6 | rule | Ruler report |
 | 7 | ruling | Ruling |
 | 8 | glance | Reserved, no report |
@@ -201,10 +201,18 @@ Skipped phases leave gaps.
 - The runner resolves every file-writing phase's tag before opening output.
 
 **One plan's files.** `planRoundFile` says whether a file in the round folder belongs to one plan: a
-claim, marker, phase file or queue of its plan or implementation audits, a step transcript, log or
-ruling, a close log, a handoff or a yield report. Each form is read whole past the stem, never as a
-bare `<stem>-` prefix, so a plan whose stem extends this one never matches. The plan's round data is
-not among them, because the close archives it beside the plan.
+claim, marker, phase file (including multi-lane tagless transcripts and logs, indexed audit, vet,
+rebuttal and ruler reports and merge reports) or queue of its plan or implementation audits, a step
+transcript, log or ruling, a close log, a handoff or a yield report. Each form is read whole past
+the stem, never as a bare `<stem>-` prefix, so a plan whose stem extends this one never matches.
+The plan's round data is not among them, because the close archives it beside the plan.
+
+**Multi-auditor rounds.** On any multi-auditor round (plan, commit or file), the shared transcript
+and log omit the tag (`-1-round.md` and `-1-round.log`), each auditor's report files carry its
+1-based position in the round's auditor list (`-2-audit-<i>.<tag>.md`, `-3-vet-<i>.<vetTag>.md`,
+`-4-rebut-<i>.<tag>.md` and, on plan and commit rounds, `-6-rule-<i>.<rulerTag>.md`), an optional
+merge writes `-5-merge.<mergeTag>.md`, any fix ruling writes `-7-ruling.<fixTag>.md` and any plan
+watch writes `-9-watch.<watchTag>.md`.
 
 **File audits.** Each source file's file-round files and round data live directly in
 `plan-evidence/file-audits/<source path>/`, which `fileAuditFolder` names, never in the round
@@ -511,18 +519,22 @@ Which saved results still count depends on the phase and the target.
   report judges it.
 - **Commits.** A commit round keeps the exact commits and references its kept audit report judged,
   because the call's target has moved on to the fixes landed since.
-- **Multi-auditor file rounds.** `multiFileRoundRun` reads grouped `StoredFileAuditRound[]` and
-  continues a stopped multi-auditor file round (`stoppedEarly(round)`) whenever at least one report
-  entry saved its audit result and kept its indexed audit report on disk. Each finished report keeps
-  its audit, kept vet reports, kept rebuttal and stored user contest winners; any auditor whose
-  audit did not finish runs fresh. A kept `5-merge.<tag>.md` and its merge entry are reused only
-  when `round.merge.kind === "finished"` (`reports.merge === true`) and every non-empty report kept
-  its full review; a failed merge (`round.merge.kind === "failed"`, `reports.merge === false`)
-  reruns `Merge`. Unstored choices (including Kind 2 mixed plan answers and Kind 3 keep-vs-drop) are
-  asked again, and any fix commits landed before the stop are restored from the merge entry (or sole
-  non-empty report entry). When the stopped round already holds landed fix commits, continuation
-  refuses before replacing the saved round if a missing audit, vet, rebuttal or merge report or a
-  changed vet panel or auditor count prevents reusing the finding numbers those commits cite.
+- **Multi-auditor rounds.** `multiFileRoundRun` reads through `readStoredRound` and continues a
+  stopped multi-auditor round (`stoppedEarly(round)`) across plan, commit and file targets whenever
+  at least one report entry saved its audit result and kept its indexed audit report on disk (and
+  its planning phase or chained kind still matches). Each finished lane keeps its audit, kept vet
+  reports, kept rebuttal, kept ruler report and stored winners; any lane whose audit did not finish
+  runs fresh. A kept `5-merge.<tag>.md` and its merge entry are reused only when
+  `round.merge.kind === "finished"` (`reports.merge === true`) and every non-empty report kept its
+  full review; a failed merge (`round.merge.kind === "failed"`, `reports.merge === false`) reruns
+  `Merge`. Unstored choices (including mixed plan answers and keep-vs-drop) are asked again, and
+  any fix commits landed before the stop are restored from the merge entry (or sole non-empty
+  report entry). When the stopped round already holds landed fix commits, continuation refuses
+  before replacing the saved round if a missing audit, vet, rebuttal, ruler or merge report or a
+  changed vet panel or auditor count prevents reusing the finding numbers those commits cite. When
+  a stopped plan or commit round already settled its clean record or fix (`settledMultiRound`),
+  continuation preserves its saved panel, ruler, merger and measurements and resumes directly at
+  `concludeClean` or `concludeFixed`.
 
 ### Which phases run
 

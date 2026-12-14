@@ -32,13 +32,15 @@ which fixer.
   returns only the first auditor of the work class.
 - `auditRoles` is the one reader of each audit level: `planningAudit` for planning,
   `implementationAudit` for implementation, `fileAudit` (with no ruler) for a file target and
-  `fileAudit.seedTry` auditors and vetters with `implementationAudit.ruler` for a seed-try chain.
+  `fileAudit.seedTry` auditors and vetters with `implementationAudit.ruler` and
+  `implementationAudit.merger` for a seed-try chain.
 - `roundFixer` is the one owner of who fixes a round. `command.ts` reads a ready assignment only
   for an implementation plan target and passes it in. Seed-try chains use their own coder from
   `fileAudit.seedTry.coders`. File targets and ordinary Repo Edu commit targets use the first coder
   of `coders`.
-- `fileAuditMergerPhase` selects `fileAudit.merger` for the merge phase of a multi-auditor file
-  round.
+- `mergerPhase` selects the target audit level's `merger` (`planningAudit.merger`,
+  `implementationAudit.merger` or `fileAudit.merger`; seed-try chains borrow
+  `implementationAudit.merger`) for the merge phase of a multi-auditor round.
 - `seedTryReportPhase` selects `fileAudit.seedTry.auditors[0]` for a try's single read-only report
   session.
 - `rulerPhase` names the ruler on the work class's `ruler` selection, and `watchPhase` the watch
@@ -72,9 +74,9 @@ folder. It also defines the private inputs and results for assistant invocations
 workflow selector.
 
 - The workflow of audit, vet, rebuttal, ruler and fix follows the round's kind, except that a file
-  round's audit loads Repo Edu's `.agents/skills/audit/references/file-audit.md` and its merge
-  loads `.agents/skills/audit/references/file-audit-merge.md`, which reads the shared merge rules in
-  `.agents/skills/audit/references/round-merge.md`.
+  round's audit loads Repo Edu's `.agents/skills/audit/references/file-audit.md`. A merge loads
+  `.agents/skills/audit/references/file-audit-merge.md` (which reads `round-merge.md`) on file
+  rounds and `.agents/skills/audit/references/round-merge.md` on plan and commit rounds.
 - The watch uses Repo Edu's workflow, implement uses Repo Edu's worker-only workflow (with
   `.agents/skills/implement/references/seed-build.md` for a seed-try build) and the seed-try
   report session loads `tools/audit-round/references/seed-try-report.md` outside `.agents/skills/`.

@@ -915,8 +915,8 @@ export async function runCommand(
         { ...runtime, cwd: phaseContext.cwd, commit: active.commitStamps },
         active.phase,
       ),
-      writeSettledRound: (commits, account) =>
-        active.writeSettledRound(commits, account),
+      writeSettledRound: (commits, account, multiFile) =>
+        active.writeSettledRound(commits, account, multiFile),
       setCommitCredit: (key) => active.setCommitCredit(key),
       requestRuling: (request) =>
         awaitRuling(active, {

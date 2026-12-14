@@ -3,7 +3,7 @@ import { test } from "node:test"
 import type { CommitGroup, CommitTarget } from "../commit-target.js"
 import {
   auditRoles,
-  fileAuditMergerPhase,
+  mergerPhase,
   panelPhases,
   rulerPhase,
   seedTryReportPhase,
@@ -439,17 +439,58 @@ test("a seed-try commit target routes auditors, vetters and report session throu
     auditors: config.fileAudit.seedTry.auditors,
     vetters: config.fileAudit.seedTry.vetters,
     ruler: config.implementationAudit.ruler,
+    merger: config.implementationAudit.merger,
   })
   assert.deepEqual(auditRoles("file-audit", config), {
     auditors: config.fileAudit.auditors,
     vetters: config.fileAudit.vetters,
     ruler: null,
+    merger: config.fileAudit.merger,
   })
-  assert.deepEqual(fileAuditMergerPhase(config), {
+  assert.deepEqual(mergerPhase("file-audit", config), {
     assistant: "claude",
     model: {
       model: { value: "file-merger", source: "audit-round file-audit merger" },
       effort: { value: "high", source: "audit-round file-audit merger" },
+    },
+  })
+  assert.deepEqual(mergerPhase("planning", config), {
+    assistant: config.planningAudit.merger.assistant,
+    model: {
+      model: {
+        value: config.planningAudit.merger.model,
+        source: "audit-round planning merger",
+      },
+      effort: {
+        value: config.planningAudit.merger.effort,
+        source: "audit-round planning merger",
+      },
+    },
+  })
+  assert.deepEqual(mergerPhase("implementation", config), {
+    assistant: config.implementationAudit.merger.assistant,
+    model: {
+      model: {
+        value: config.implementationAudit.merger.model,
+        source: "audit-round implementation merger",
+      },
+      effort: {
+        value: config.implementationAudit.merger.effort,
+        source: "audit-round implementation merger",
+      },
+    },
+  })
+  assert.deepEqual(mergerPhase("seed-try", config), {
+    assistant: config.implementationAudit.merger.assistant,
+    model: {
+      model: {
+        value: config.implementationAudit.merger.model,
+        source: "audit-round implementation merger",
+      },
+      effort: {
+        value: config.implementationAudit.merger.effort,
+        source: "audit-round implementation merger",
+      },
     },
   })
   assert.deepEqual(

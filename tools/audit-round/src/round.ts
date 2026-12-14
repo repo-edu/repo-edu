@@ -40,9 +40,10 @@ export async function runRound(
   const stored = input.stored
   if (stored !== undefined && settledAccount(stored)) {
     const account = storedAccount(stored)
+    const completion = { ...input, report: input.documents.report }
     return stored.findings.length === 0
       ? concludeClean(
-          input,
+          completion,
           phases,
           stored.commits,
           account,
@@ -50,7 +51,7 @@ export async function runRound(
           settings,
         )
       : concludeFixed(
-          input,
+          completion,
           phases,
           stored.commits,
           account,
@@ -94,7 +95,7 @@ export async function runRound(
       }
     }
     return concludeClean(
-      input,
+      { ...input, report },
       phases,
       landedClean,
       account,

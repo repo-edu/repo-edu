@@ -165,14 +165,21 @@ export function panelPhases(
 }
 
 /**
- * The merge phase joins two or more reviewed file-audit reports into one
- * numbered list on `fileAudit.merger`.
+ * The merge phase joins two or more reviewed reports into one numbered list on
+ * the target audit level's `merger` selection. A seed-try chain borrows
+ * `implementationAudit.merger`.
  */
-export function fileAuditMergerPhase(config: RoundSettings): PhaseRun {
-  return implementationPhase(
-    config.fileAudit.merger,
-    "audit-round file-audit merger",
-  )
+export function mergerPhase(
+  level: AuditLevelKind,
+  config: RoundSettings,
+): PhaseRun {
+  const source =
+    level === "file-audit"
+      ? "audit-round file-audit merger"
+      : level === "planning"
+        ? "audit-round planning merger"
+        : "audit-round implementation merger"
+  return implementationPhase(auditRoles(level, config).merger, source)
 }
 
 /**
@@ -265,6 +272,7 @@ export type AuditRoles = {
   readonly auditors: readonly Auditor[]
   readonly vetters: RoundSettings["implementationAudit"]["vetters"]
   readonly ruler: RoundSettings["implementationAudit"]["ruler"] | null
+  readonly merger: RoundSettings["implementationAudit"]["merger"]
 }
 
 type AuditRolesWithRuler = AuditRoles & {
@@ -272,10 +280,11 @@ type AuditRolesWithRuler = AuditRoles & {
 }
 
 /**
- * The single owner of each audit level's auditor list, vetter panel and ruler.
- * Planning and implementation read their own blocks; a file audit reads
+ * The single owner of each audit level's auditor list, vetter panel, ruler and
+ * merger. Planning and implementation read their own blocks; a file audit reads
  * `fileAudit` with no ruler; a seed-try chain reads `fileAudit.seedTry` for
- * auditors and vetters and `implementationAudit.ruler` for C and D contests.
+ * auditors and vetters and borrows `implementationAudit.ruler` and
+ * `implementationAudit.merger`.
  */
 export function auditRoles(
   level: RoundKind | "seed-try",
@@ -294,12 +303,14 @@ export function auditRoles(
       auditors: config.fileAudit.auditors,
       vetters: config.fileAudit.vetters,
       ruler: null,
+      merger: config.fileAudit.merger,
     }
   if (level === "seed-try")
     return {
       auditors: config.fileAudit.seedTry.auditors,
       vetters: config.fileAudit.seedTry.vetters,
       ruler: config.implementationAudit.ruler,
+      merger: config.implementationAudit.merger,
     }
   return config[auditLevels[level]]
 }

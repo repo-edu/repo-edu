@@ -188,6 +188,10 @@ The runner writes the four round reports from phase results.
   `awaiting-ruling`. When it is the target's newest round and its audit result
   and audit report still exist, it can continue with the same number and files.
 - **Chain**: one succession of rounds and handoffs along one branch of history.
+- **Parallel round**: one audit round in which two or more auditors read the
+  same head side by side in independent lanes (`Audit -> Vet -> Rebut -> Rule`),
+  followed by an optional merge when two or more reports hold findings, one
+  combined ruling wait and one fix.
 
 ## Plans and steps
 
@@ -270,25 +274,30 @@ The runner writes the four round reports from phase results.
   the runner writes the file's record.
 - **File round**: the single audit round of a file audit, using the file audit's
   workflow, merge workflow, settings block and seed rules.
-- **Merge**: the fresh read-only phase in a file round, run after each report's
-  vet and rebuttal when two or more audit reports hold a finding, that groups
-  findings naming the same cause in the code into one numbered list with a
-  reason per multi-finding group, dropping nothing, writing no correction and
-  deciding no contest or plan answer.
-- **Merger**: the selection in the file audit's settings block and the fresh
-  read-only session running the merge phase; its capability tag credits a fix
-  commit landed after a merge.
+- **Merge**: the fresh read-only phase in a multi-auditor round (planning,
+  implementation, commit or file), run after each report's review and optional
+  ruler when two or more audit reports hold a finding, that groups findings
+  naming the same cause into one numbered list with a reason per multi-finding
+  group, dropping nothing, writing no correction and deciding no contest, split,
+  referral or plan answer.
+- **Merger**: the selection in the target audit level's settings block
+  (`planningAudit.merger`, `implementationAudit.merger` or `fileAudit.merger`;
+  seed-try chains borrow `implementationAudit.merger`) and the fresh read-only
+  session running the merge phase; its capability tag credits a fix commit
+  landed after a merge.
 - **Merge report**: the runner-written document from the merge phase's result,
   giving each merged entry, the report findings it joins and the reason why each
   multi-finding group is one fault.
 - **Merged list**: the single numbered list of faults built by the merge phase
-  from all audit reports of a file round, whose merged entry numbers are used by
-  the ruling wait, the fix's commit record bullets and the returned seeds.
+  from all non-empty audit reports of a multi-auditor round, whose merged entry
+  numbers are used by the ruling wait, the fix's commit record bullets and (on a
+  file round) the returned seeds.
 - **Merged entry**: one numbered fault in a merged list, joining one or more
-  report findings of the same cause in the code.
-- **Merge entry**: the extra round-data entry in a multi-report file round that
-  holds the merge phase, the merged list, the fix phase and any fix commits,
-  while each auditor's report keeps its own single-report round entry.
+  report findings of the same cause.
+- **Merge entry**: the extra round-data entry in a multi-auditor round that
+  holds the merge phase, the merged list, the fix phase, any landed fix commits
+  and (on plan targets) any watch phase and series answer, while each auditor's
+  report keeps its own single-report round entry.
 - **Direct fix**: a fix commit landed by a file audit (changing code without a
   plan and without an automatic commit audit), which the runner highlights in
   its own notice with the command to audit that commit.
@@ -358,10 +367,12 @@ The runner writes the four round reports from phase results.
 
 ## Viewer and terminal output
 
-- **Lane**: one top-level parallel column in a watched run. In a seed try each
-  coder's build and chain has a lane. In a multi-auditor file round each auditor
-  has a lane. Single-lane commands use one full-width lane. Converging phases
-  (merge, fix and try report) span the run rather than belonging to one lane.
+- **Lane**: one top-level parallel column in a watched run, or one auditor's
+  independent `Audit -> Vet -> Rebut -> Rule` pipeline in a parallel round. In a
+  seed try each coder's build and chain has a lane. In a multi-auditor round
+  each auditor has a lane. Single-lane commands use one full-width lane.
+  Converging phases (merge, fix, watch and try report) span the run rather than
+  belonging to one lane.
 - **Terminal line kind**: the split of every runner terminal write into a
   **milestone** or a **detail**. A **milestone** is a short progress or action
   line kept while attached to the viewer: opening boxes, phase start blocks,

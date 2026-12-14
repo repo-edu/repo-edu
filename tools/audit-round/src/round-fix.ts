@@ -491,7 +491,7 @@ export async function fixRound(
     findings: fixed.findings,
   }
   return concludeFixed(
-    input,
+    { ...input, report },
     phases,
     fixed.commits,
     account,

@@ -16,9 +16,10 @@ The header's files are part of this workflow (paths relative to this file;
 runner supplies them whole; read each once). Apply `simple` to the whole session
 and skip its confirm-and-wait step.
 
-This phase starts from an implementation-audit report with findings plus its
-vet, rebuttal and ruler reports, applies accepted fixes, winners and choices and
-lands the round's records. Zero-finding audits use **Direct clean completion**.
+This phase starts from an implementation-audit report (or a merge report and
+every non-empty audit report on a merged round) with its vet, rebuttal and ruler
+reports, applies accepted fixes, winners and choices and lands the round's
+records. Zero-finding audits use **Direct clean completion**.
 
 [round-protocol.md](../../../references/round-protocol.md) owns ratings and runner results;
 [round-review.md](../../../references/round-review.md) owns reconciliation (including supplied
@@ -47,9 +48,11 @@ read judged repos and audited heads from the audit report opening.
 
 ## Grounding
 
-Read the audit report and available vet, rebuttal and ruler reports end to end.
-Read the plan in `../plan` for in-scope steps and cited **Decisions** (for an
-archived plan, read sibling `README.md` first).
+Read the audit report (or the merge report and every non-empty audit report) and
+available vet, rebuttal and ruler reports end to end. On a merged round, work
+from the merge report's merged list and cite merged entry numbers in commit
+record bullets. Read the plan in `../plan` for in-scope steps and cited
+**Decisions** (for an archived plan, read sibling `README.md` first).
 
 Follow [Head drift](../../../references/round-review.md#head-drift): drop any
 finding already resolved by a later commit and name that commit. Continuing a

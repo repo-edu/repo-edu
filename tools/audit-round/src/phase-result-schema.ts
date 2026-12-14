@@ -301,12 +301,13 @@ export function phaseResultContract(input: PhaseInput): ResultContract {
     case "merge":
       return reportContract(
         input.arguments[2],
-        fileAuditMergeSchema(),
+        fileAuditMergeSchema(input.fileAudit === true),
         (answer) => {
           const { text, merge } = fileAuditMergeReport(
-            input.source,
+            input.target,
             input.reports,
             answer,
+            input.fileAudit === true,
           )
           return { text, details: { merge } }
         },
