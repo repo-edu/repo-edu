@@ -190,7 +190,7 @@ export function pairedAuditorSection(
 ): string[] {
   const classRounds = rounds.filter((round) => round.workClass === workClass)
   if (classRounds.length === 0)
-    return [`No parallel ${workClass} rounds are recorded.`]
+    return [`No ${workClass} rounds qualify for this paired comparison.`]
   const rows = pairedAuditorReadings(classRounds, range)
   const table = [
     "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",

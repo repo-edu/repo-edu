@@ -451,19 +451,25 @@ test("vetters by auditor compare the vetter on the auditor's exact model with ea
     "",
     "No implementation C finding judged by a vetter on its auditor's model and effort beside another vetter holds a ruled split.",
   ]
-  const section = (report: string) =>
-    report
-      .split("\n\nPaired tables count only")[1]
-      .split("\n\nAuditor as vetter ran on")[0]
-      .split(/\n\nA vetter is a model and an effort\.[^\n]*\n\n/)
+  const pairsHeading = "## Planning vetter pairs, A/B findings"
+  const byAuditorHeading = "## Planning vetters by auditor, A/B findings"
+  const vetterSections = (report: string) => {
+    const pairsSection = `${pairsHeading}${
+      report.split(pairsHeading)[1].split("\n\nA vetter is")[0]
+    }`
+    const byAuditorSection = `${byAuditorHeading}${
+      report.split(byAuditorHeading)[1].split("\n\nAuditor as vetter ran on")[0]
+    }`
+    return [pairsSection, byAuditorSection] as const
+  }
 
-  const [defaultPairs, defaultByAuditor] = section(
+  const [defaultPairs, defaultByAuditor] = vetterSections(
     await modelsReport(f.runtime, testSettings, { allModels: true }),
   )
-  assert.equal(defaultPairs.split(/^[^\n]*\n\n/)[1], pairs.join("\n"))
+  assert.equal(defaultPairs, pairs.join("\n"))
   assert.equal(defaultByAuditor, byAuditor.join("\n"))
 
-  const [allPairs, allByAuditor] = section(
+  const [allPairs, allByAuditor] = vetterSections(
     await modelsReport(f.runtime, testSettings, {
       all: true,
       allModels: true,

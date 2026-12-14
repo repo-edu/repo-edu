@@ -74,14 +74,10 @@ export function compareAuditorPlans(
     ownRounds += own.length
     otherFindings += others.reduce((total, sample) => total + sample.yield, 0)
     otherRounds += others.length
-    const ownOpened = own.some((sample) => sample.first)
-    const otherOpeners = otherGroups.filter((group) =>
-      group.some((sample) => sample.first),
-    ).length
-    if ((ownOpened ? 1 : 0) + otherOpeners === 1) {
-      if (ownOpened) openedPlans += 1
+    const opened = own.some((sample) => sample.first)
+    if (opened) openedPlans += 1
+    if (opened || others.some((sample) => sample.first))
       evenOpenedPlans += 1 / (otherGroups.length + 1)
-    }
   }
 
   return {

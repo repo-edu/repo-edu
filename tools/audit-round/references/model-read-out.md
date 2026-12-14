@@ -88,9 +88,8 @@ time.
   the findings whose round stored a winner, split by who named it, printing the merged finding
   number on a round with a finished merge. It then joins the step, ready and closed records from
   both Git histories.
-- `model-comparison.ts` owns the same-plan comparison (counting a plan's opener only when a single
-  auditor opened it), the floor, the opener bounds and the direct range comparisons that remain for
-  coders.
+- `model-comparison.ts` owns the same-plan comparison, the floor, the opener bounds and the direct
+  range comparisons that remain for coders.
 - `pager.ts` owns the [full-screen view](#full-screen-view).
 - `pinned-headings.ts` owns which lines stay at the top of that view and where a scroll step ends,
   under [Pinned headings](#pinned-headings).
@@ -161,18 +160,20 @@ starts the automatic series). Other auditors share one line below the last table
 
 ## Paired auditors
 
-Planning and implementation paired auditors stand apart from the sequential tables above because
-rounds that ran one auditor at a time read different material.
+Planning and implementation paired auditors stand apart from the same-plan comparison above. The
+paired tables count only auditors who read the same material, whereas the same-plan comparison also
+includes rounds that read different heads.
 
 - Paired tables count only complete parallel plan and implementation rounds where two or more
   included lanes read the same head. When lanes record `auditedHeads`, every lane must hold the
   same heads. Older entries without `auditedHeads` count as before, and mismatched resumed rounds
-  still count in the ordinary per-auditor tables. Commit-series, seed-try chain and file-audit
+  still count in the same-plan comparison. Commit-series, seed-try chain and file-audit
   rounds stay out of `models`.
 - Each table prints one row per auditor (no table per pair of auditors) with `Rounds`, `Alone`,
   `Shared`, `Missed`, `Vet survival`, `Ruling wins` and `Minutes per round`.
 - `Alone`, `Shared` and `Missed` come from `countParallelRoundComparison` in
-  `file-audit-auditors.ts` for kept faults in the section's range after attached later rulings.
+  `file-audit-auditors.ts` for kept faults whose settled tier falls in the section's range after
+  attached later rulings.
 - `Vet survival` shows the auditor's reported findings of that range that stayed kept (not dropped,
   downgraded or disproved) as `kept/total (pct%)`, or `—` with no reported findings.
 - `Ruling wins` shows findings of that range with a round winner or attached later ruling that

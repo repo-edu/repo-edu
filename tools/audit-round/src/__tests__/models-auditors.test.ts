@@ -1019,34 +1019,6 @@ test("modelReadOutExclusions removes excluded xhigh auditors while keeping actua
   assert.match(allPlanning, /\| audit-x1 xhigh \| 2 \| 6 in 2 \|/)
 })
 
-test("compareAuditorPlans excludes plans with no single opener from opened counts and even share", () => {
-  const comparison = compareAuditorPlans(
-    [
-      planSample("solo-opened", 2, { first: true }),
-      planSample("parallel-no-flag", 1, { first: false }),
-      planSample("parallel-both-flagged", 1, { first: true }),
-    ],
-    [
-      [
-        planSample("solo-opened", 1, { first: false }),
-        planSample("parallel-no-flag", 1, { first: false }),
-        planSample("parallel-both-flagged", 1, { first: true }),
-      ],
-    ],
-  )
-  assert.deepEqual(comparison, {
-    plans: 3,
-    ownFindings: 4,
-    ownRounds: 3,
-    ownPerRound: 4 / 3,
-    otherFindings: 3,
-    otherRounds: 3,
-    otherPerRound: 1,
-    openedPlans: 1,
-    evenOpenedPlans: 0.5,
-  })
-})
-
 test("plans whose first complete planning round ran several lanes have no opener while single-lane first rounds still count", async (t) => {
   const f = await modelFixture(t)
   const auditCommit = await commit(
@@ -1315,7 +1287,7 @@ test("paired models tables separate parallel rounds from sequential rounds and r
   // - Merged #3 (B, kept): alone by audit-beta (#2, accepted)
   // - Merged #4 (B, dropped): alone by audit-beta (#3, ruled for dropping vetter -> loss, lowers vet survival)
   // - Merged #5 (C, kept): shared by audit-alpha (#3, ruler ruled for report -> win) and audit-beta (#4, accepted)
-  // - Merged #6 (B, downgraded to C): alone by audit-alpha (#4, not kept in A/B -> lowers A/B vet survival, no miss for beta)
+  // - Merged #6 (B, downgraded to C): alone by audit-alpha (#4, settled at C -> C Alone for alpha / C Missed for beta, lowers A/B vet survival)
   const planPath = join(f.roundRoot, "paired-plan-rounds.json")
   const planTarget = "paired-plan-audit"
   const planR1Lane1: PlanningRoundData = {
@@ -1681,17 +1653,18 @@ test("paired models tables separate parallel rounds from sequential rounds and r
       "Estimated faults missed by both (audit-alpha xhigh and audit-beta xhigh, 2 shared rounds): 2.0 (6.0 estimated total vs 4 found: 3 by audit-alpha xhigh, 2 by audit-beta xhigh, 1 by both). Assumes independent misses; a floor if both models share misses.",
     ].join("\n"),
   )
-  // C table: both tied at Alone 0, Shared 1, Missed 0 -> faster audit-beta (2.0 min) sorts ahead of audit-alpha (4.0 min).
-  // Lincoln-Petersen C: keptFirst=1, keptSecond=1, shared=1 => total=1.0, found=1, missedByBoth=0.0
+  // C table: alpha has Alone 1 (merged #6, downgraded B->C), Shared 1 (#5), Missed 0 -> net +0.5;
+  //   beta has Alone 0, Shared 1 (#5), Missed 1 (#6) -> net -0.5. Vet survival stays 1/1 (100%) on reported C findings.
+  // Lincoln-Petersen C: keptFirst=2, keptSecond=1, shared=1 => total=2.0, found=2, missedByBoth=0.0
   assert.equal(
     planningPairedAuditors(defaultReport, "C"),
     [
       "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
       "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-      "| audit-beta xhigh | 2 | 0 | 1 | 0 | 1/1 (100%) | — | 2.0 |",
-      "| audit-alpha xhigh | 2 | 0 | 1 | 0 | 1/1 (100%) | 1/1 (100%) | 4.0 |",
+      "| audit-alpha xhigh | 2 | 1 | 1 | 0 | 1/1 (100%) | 1/1 (100%) | 4.0 |",
+      "| audit-beta xhigh | 2 | 0 | 1 | 1 | 1/1 (100%) | — | 2.0 |",
       "",
-      "Estimated faults missed by both (audit-alpha xhigh and audit-beta xhigh, 2 shared rounds): 0.0 (1.0 estimated total vs 1 found: 1 by audit-alpha xhigh, 1 by audit-beta xhigh, 1 by both). Assumes independent misses; a floor if both models share misses.",
+      "Estimated faults missed by both (audit-alpha xhigh and audit-beta xhigh, 2 shared rounds): 0.0 (2.0 estimated total vs 2 found: 2 by audit-alpha xhigh, 1 by audit-beta xhigh, 1 by both). Assumes independent misses; a floor if both models share misses.",
     ].join("\n"),
   )
   // Implementation clean paired round: 0 shared -> no estimate line; faster audit-beta sorts first.
@@ -1770,12 +1743,186 @@ test("paired models tables separate parallel rounds from sequential rounds and r
   })
   assert.equal(
     planningPairedAuditors(filteredReport, "A/B"),
-    "No parallel planning rounds are recorded.",
+    "No planning rounds qualify for this paired comparison.",
   )
   assert.equal(
     implementationPairedAuditors(filteredReport, "A/B"),
-    "No parallel implementation rounds are recorded.",
+    "No implementation rounds qualify for this paired comparison.",
   )
+})
+
+test("paired tables count a B-to-C downgrade as one C catch on both no-merge and merged rounds", async (t) => {
+  const f = await modelFixture(t)
+  const auditCommit = await commit(
+    f.root,
+    "downgrade/impl-audit-1 obx clean: fixture audit",
+    "coder-alpha xhigh",
+  )
+  const commits = [{ repository: "repo-edu" as const, sha: auditCommit }]
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-merger",
+    effort: "xhigh",
+  }
+  const downgradedFinding: RoundFinding = {
+    ...finding("downgraded B fault"),
+    number: 1,
+    tier: "B",
+    reviews: [review("atl", "revise", { revisedTier: "C" })],
+    outcome: "kept",
+    finalTier: "C",
+  }
+
+  // No-merge parallel planning round: alpha reports the B->C fault, beta is empty.
+  const planPath = join(f.roundRoot, "downgrade-plan-rounds.json")
+  const planTarget = "downgrade-plan-audit"
+  writeRoundEntries(planPath, [
+    {
+      ...round(
+        planTarget,
+        1,
+        "2026-10-01T10:00:00.000Z",
+        {
+          assistant: "claude",
+          ...selection("audit-alpha"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "claude", "audit-alpha", 60_000)],
+        commits,
+        [downgradedFinding],
+      ),
+      auditorIndex: 1,
+      phase: "detailing",
+      settling: "",
+    },
+    {
+      ...round(
+        planTarget,
+        1,
+        "2026-10-01T10:00:00.000Z",
+        {
+          assistant: "codex",
+          ...selection("audit-beta"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "codex", "audit-beta", 120_000)],
+        commits,
+        [],
+      ),
+      auditorIndex: 2,
+      phase: "detailing",
+      settling: "",
+    },
+  ])
+
+  // Merged parallel implementation round: alpha reports the same B->C fault and beta reports an unrelated D finding.
+  const implPath = join(f.roundRoot, "downgrade-impl-rounds.json")
+  const implTarget = "downgrade-impl-audit-01..01"
+  const implLane1: ImplementationRoundData = {
+    ...round(
+      implTarget,
+      1,
+      "2026-10-02T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-alpha"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("audit", "claude", "audit-alpha", 60_000)],
+      commits,
+      [downgradedFinding],
+    ),
+    auditorIndex: 1,
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+  }
+  const implLane2: ImplementationRoundData = {
+    ...round(
+      implTarget,
+      1,
+      "2026-10-02T10:00:00.000Z",
+      {
+        assistant: "codex",
+        ...selection("audit-beta"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("audit", "codex", "audit-beta", 120_000)],
+      commits,
+      [{ ...finding("unrelated D wording"), number: 1, tier: "D" }],
+    ),
+    auditorIndex: 2,
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+  }
+  const implMerge: ImplementationMergeRoundData = {
+    entryKind: "merge",
+    target: implTarget,
+    round: 1,
+    tag: "abx",
+    started: "2026-10-02T10:00:00.000Z",
+    status: "finished",
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [{ auditor: 1, finding: 1 }],
+        chosen: { auditor: 1, finding: 1 },
+      },
+      {
+        number: 2,
+        sources: [{ auditor: 2, finding: 1 }],
+        chosen: { auditor: 2, finding: 1 },
+      },
+    ],
+    findings: [
+      {
+        ...finding("downgraded B fault"),
+        number: 1,
+        tier: "C",
+        reviews: [],
+        outcome: "kept",
+        finalTier: null,
+      },
+      {
+        ...finding("unrelated D wording"),
+        number: 2,
+        tier: "D",
+        reviews: [],
+        outcome: "kept",
+        finalTier: null,
+      },
+    ],
+    commits,
+    judge: null,
+  }
+  writeRoundEntries(implPath, [implLane1, implLane2, implMerge])
+
+  const report = await modelsReport(f.runtime, testSettings)
+  const expectedAB = [
+    "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    "| audit-alpha xhigh | 1 | 0 | 0 | 0 | 0/1 (0%) | — | 1.0 |",
+    "| audit-beta xhigh | 1 | 0 | 0 | 0 | — | — | 2.0 |",
+  ].join("\n")
+  const expectedC = [
+    "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    "| audit-alpha xhigh | 1 | 1 | 0 | 0 | — | — | 1.0 |",
+    "| audit-beta xhigh | 1 | 0 | 0 | 1 | — | — | 2.0 |",
+  ].join("\n")
+  assert.equal(planningPairedAuditors(report, "A/B"), expectedAB)
+  assert.equal(implementationPairedAuditors(report, "A/B"), expectedAB)
+  assert.equal(planningPairedAuditors(report, "C"), expectedC)
+  assert.equal(implementationPairedAuditors(report, "C"), expectedC)
 })
 
 test("paired tables exclude parallel rounds whose lanes hold differing or partial auditedHeads while keeping them in ordinary auditor tables", async (t) => {
@@ -1988,7 +2135,7 @@ test("paired tables exclude parallel rounds whose lanes hold differing or partia
   // Mismatched implementation round does not enter paired implementation tables.
   assert.equal(
     implementationPairedAuditors(report, "A/B"),
-    "No parallel implementation rounds are recorded.",
+    "No implementation rounds qualify for this paired comparison.",
   )
   // Ordinary per-auditor tables still count all 3 planning rounds and the implementation round.
   assert.match(

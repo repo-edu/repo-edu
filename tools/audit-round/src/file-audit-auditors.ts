@@ -154,22 +154,18 @@ function countSettledReportFindings(findings: readonly RoundFinding[]): {
   readonly keptFix: FileAuditTierCounts
   readonly keptSeed: FileAuditTierCounts
   readonly dropped: FileAuditTierCounts
-  readonly keptFaults: number
 } {
   const keptFix = mutableTierCounts()
   const keptSeed = mutableTierCounts()
   const dropped = mutableTierCounts()
   let reported = 0
-  let keptFaults = 0
   for (const finding of findings) {
     if (finding.number === null) continue
     reported += 1
     if (finding.outcome === "kept") {
       keptFix[finding.finalTier ?? finding.tier] += 1
-      keptFaults += 1
     } else if (finding.outcome === "seed") {
       keptSeed[finding.finalTier ?? finding.tier] += 1
-      keptFaults += 1
     } else if (finding.outcome === "dropped") {
       dropped[finding.tier] += 1
     } else {
@@ -178,7 +174,7 @@ function countSettledReportFindings(findings: readonly RoundFinding[]): {
       )
     }
   }
-  return { reported, keptFix, keptSeed, dropped, keptFaults }
+  return { reported, keptFix, keptSeed, dropped }
 }
 
 /** Paired catches and misses for one lane of a multi-auditor round. */
@@ -207,6 +203,141 @@ export type PairedMissedEstimate = {
   readonly found: number
   readonly estimatedTotal: number
   readonly estimatedMissedByBoth: number
+}
+
+type ResolvedMergedSource = {
+  readonly auditorIndex: number
+  readonly finding: RoundFinding
+}
+
+type ResolvedMergedGroup = {
+  readonly settled: RoundFinding
+  readonly sources: readonly ResolvedMergedSource[]
+}
+
+function resolveMergedGroups(
+  round: Pick<StoredRound, "round" | "lanes"> & {
+    readonly merge: Extract<StoredRound["merge"], { readonly kind: "finished" }>
+  },
+): readonly ResolvedMergedGroup[] {
+  const roundNumber = round.round
+  const reportFindingsByKey = new Map<string, RoundFinding>()
+  for (const entry of round.lanes) {
+    const auditorIndex = entry.auditorIndex ?? 1
+    for (const finding of entry.findings) {
+      if (finding.number === null) continue
+      const key = `${auditorIndex}:${finding.number}`
+      if (reportFindingsByKey.has(key)) {
+        throw new Error(
+          `Duplicate finding number ${finding.number} for auditor ${auditorIndex} in round ${roundNumber}`,
+        )
+      }
+      reportFindingsByKey.set(key, finding)
+    }
+  }
+
+  const mergedByNumber = new Map<number, RoundFinding>()
+  for (const finding of round.merge.entry.findings) {
+    if (finding.number === null) continue
+    mergedByNumber.set(finding.number, finding)
+  }
+
+  const seenSourceKeys = new Set<string>()
+  const resolved: ResolvedMergedGroup[] = []
+  for (const group of round.merge.entry.groups) {
+    const settled = mergedByNumber.get(group.number)
+    if (
+      settled === undefined ||
+      settled.outcome === null ||
+      settled.outcome === "unmatched"
+    ) {
+      throw new Error(
+        `Merged entry ${group.number} in round ${roundNumber} lacks a settled outcome`,
+      )
+    }
+    const sources: ResolvedMergedSource[] = []
+    for (const source of group.sources) {
+      const key = `${source.auditor}:${source.finding}`
+      if (seenSourceKeys.has(key)) {
+        throw new Error(
+          `Report finding ${key} appears in more than one merged group in round ${roundNumber}`,
+        )
+      }
+      const original = reportFindingsByKey.get(key)
+      if (original === undefined) {
+        throw new Error(
+          `Merged entry ${group.number} names unknown report finding ${key} in round ${roundNumber}`,
+        )
+      }
+      seenSourceKeys.add(key)
+      sources.push({ auditorIndex: source.auditor, finding: original })
+    }
+    resolved.push({ settled, sources })
+  }
+
+  if (seenSourceKeys.size !== reportFindingsByKey.size) {
+    throw new Error(
+      `Merged groups in round ${roundNumber} left report finding(s) unaccounted for`,
+    )
+  }
+
+  return resolved
+}
+
+function countMergedComparison(
+  activeLanes: readonly StoredRound["lanes"][number][],
+  resolvedGroups: readonly ResolvedMergedGroup[],
+  isKeptFault: (finding: RoundFinding) => boolean,
+): readonly ParallelLaneComparison[] {
+  const buckets = new Map<
+    number,
+    {
+      readonly auditorIndex: number
+      alone: number
+      shared: number
+      missed: number
+    }
+  >()
+  for (const entry of activeLanes) {
+    const auditorIndex = entry.auditorIndex ?? 1
+    buckets.set(auditorIndex, {
+      auditorIndex,
+      alone: 0,
+      shared: 0,
+      missed: 0,
+    })
+  }
+
+  for (const { settled, sources } of resolvedGroups) {
+    if (!isKeptFault(settled)) continue
+    const presentActive = new Set<number>()
+    for (const source of sources) {
+      if (buckets.has(source.auditorIndex))
+        presentActive.add(source.auditorIndex)
+    }
+    if (presentActive.size === 0) continue
+    for (const bucket of buckets.values()) {
+      if (presentActive.has(bucket.auditorIndex)) {
+        if (presentActive.size === 1) bucket.alone += 1
+        else bucket.shared += 1
+      } else {
+        bucket.missed += 1
+      }
+    }
+  }
+
+  return activeLanes.map((entry) => {
+    const auditorIndex = entry.auditorIndex ?? 1
+    const bucket = buckets.get(auditorIndex)
+    if (bucket === undefined) {
+      throw new Error(`Missing comparison bucket for auditor ${auditorIndex}`)
+    }
+    return bucket
+  })
+}
+
+function isFileAuditKeptFault(finding: RoundFinding): boolean {
+  return finding.outcome === "kept" || finding.outcome === "seed"
 }
 
 /**
@@ -246,20 +377,20 @@ export function countParallelRoundComparison(
     }
     if (nonEmpty.length === 0) {
       return activeLanes.map((entry) => ({
-        auditorIndex: entry.auditorIndex as number,
+        auditorIndex: entry.auditorIndex ?? 1,
         alone: 0,
         shared: 0,
         missed: 0,
       }))
     }
     const [sole] = nonEmpty
-    const soleIndex = sole.auditorIndex as number
+    const soleIndex = sole.auditorIndex ?? 1
     const soleIncluded = activeLanes.some(
-      (entry) => (entry.auditorIndex as number) === soleIndex,
+      (entry) => (entry.auditorIndex ?? 1) === soleIndex,
     )
     if (!soleIncluded) {
       return activeLanes.map((entry) => ({
-        auditorIndex: entry.auditorIndex as number,
+        auditorIndex: entry.auditorIndex ?? 1,
         alone: 0,
         shared: 0,
         missed: 0,
@@ -276,7 +407,7 @@ export function countParallelRoundComparison(
       if (options.isKeptFault(finding)) keptFaults += 1
     }
     return activeLanes.map((entry) => {
-      const auditorIndex = entry.auditorIndex as number
+      const auditorIndex = entry.auditorIndex ?? 1
       return auditorIndex === soleIndex
         ? { auditorIndex, alone: keptFaults, shared: 0, missed: 0 }
         : { auditorIndex, alone: 0, shared: 0, missed: keptFaults }
@@ -284,97 +415,12 @@ export function countParallelRoundComparison(
   }
 
   // Merged multi-auditor round (`round.merge.kind === "finished"`).
-  const mergeEntry = round.merge.entry
-  const reportFindingsByKey = new Map<string, RoundFinding>()
-  for (const entry of round.lanes) {
-    const auditorIndex = entry.auditorIndex as number
-    for (const finding of entry.findings) {
-      if (finding.number === null) continue
-      const key = `${auditorIndex}:${finding.number}`
-      if (reportFindingsByKey.has(key)) {
-        throw new Error(
-          `Duplicate finding number ${finding.number} for auditor ${auditorIndex} in round ${roundNumber}`,
-        )
-      }
-      reportFindingsByKey.set(key, finding)
-    }
-  }
-
-  const mergedByNumber = new Map<number, RoundFinding>()
-  for (const finding of mergeEntry.findings) {
-    if (finding.number === null) continue
-    mergedByNumber.set(finding.number, finding)
-  }
-
-  const buckets = new Map<
-    number,
-    {
-      readonly auditorIndex: number
-      alone: number
-      shared: number
-      missed: number
-    }
-  >()
-  for (const entry of activeLanes) {
-    const auditorIndex = entry.auditorIndex as number
-    buckets.set(auditorIndex, {
-      auditorIndex,
-      alone: 0,
-      shared: 0,
-      missed: 0,
-    })
-  }
-
-  const seenSourceKeys = new Set<string>()
-  for (const group of mergeEntry.groups) {
-    const settled = mergedByNumber.get(group.number)
-    if (
-      settled === undefined ||
-      settled.outcome === null ||
-      settled.outcome === "unmatched"
-    ) {
-      throw new Error(
-        `Merged entry ${group.number} in round ${roundNumber} lacks a settled outcome`,
-      )
-    }
-    const presentActive = new Set<number>()
-    for (const source of group.sources) {
-      const key = `${source.auditor}:${source.finding}`
-      if (seenSourceKeys.has(key)) {
-        throw new Error(
-          `Report finding ${key} appears in more than one merged group in round ${roundNumber}`,
-        )
-      }
-      if (!reportFindingsByKey.has(key)) {
-        throw new Error(
-          `Merged entry ${group.number} names unknown report finding ${key} in round ${roundNumber}`,
-        )
-      }
-      seenSourceKeys.add(key)
-      if (buckets.has(source.auditor)) presentActive.add(source.auditor)
-    }
-    if (options.isKeptFault(settled) && presentActive.size > 0) {
-      for (const bucket of buckets.values()) {
-        if (presentActive.has(bucket.auditorIndex)) {
-          if (presentActive.size === 1) bucket.alone += 1
-          else bucket.shared += 1
-        } else {
-          bucket.missed += 1
-        }
-      }
-    }
-  }
-
-  if (seenSourceKeys.size !== reportFindingsByKey.size) {
-    throw new Error(
-      `Merged groups in round ${roundNumber} left report finding(s) unaccounted for`,
-    )
-  }
-
-  return activeLanes.map(
-    (entry) =>
-      buckets.get(entry.auditorIndex as number) as ParallelLaneComparison,
-  )
+  const resolvedGroups = resolveMergedGroups({
+    round: round.round,
+    lanes: round.lanes,
+    merge: round.merge,
+  })
+  return countMergedComparison(activeLanes, resolvedGroups, options.isKeptFault)
 }
 
 /**
@@ -417,15 +463,13 @@ export function countFileAuditAuditors(
     ]
   }
 
-  const comparisonByIndex = new Map(
-    countParallelRoundComparison(round, {
-      isKeptFault: (finding) =>
-        finding.outcome === "kept" || finding.outcome === "seed",
-    }).map((entry) => [entry.auditorIndex, entry]),
-  )
-
   // No merge ran: either all reports were empty (sound) or exactly one report held findings.
   if (round.merge.kind === "none") {
+    const comparisonByIndex = new Map(
+      countParallelRoundComparison(round, {
+        isKeptFault: isFileAuditKeptFault,
+      }).map((entry) => [entry.auditorIndex, entry]),
+    )
     const nonEmpty = reportEntries.filter((entry) =>
       entry.findings.some((finding) => finding.number !== null),
     )
@@ -433,9 +477,11 @@ export function countFileAuditAuditors(
     const soleCounts =
       sole === undefined ? null : countSettledReportFindings(sole.findings)
     return reportEntries.map((entry) => {
-      const comp = comparisonByIndex.get(
-        entry.auditorIndex as number,
-      ) as ParallelLaneComparison
+      const auditorIndex = entry.auditorIndex ?? 1
+      const comp = comparisonByIndex.get(auditorIndex)
+      if (comp === undefined) {
+        throw new Error(`Missing comparison counts for auditor ${auditorIndex}`)
+      }
       if (entry === sole && soleCounts !== null) {
         return fileAuditAuditorCountsSchema.parse({
           assistant: entry.auditor.assistant,
@@ -474,7 +520,19 @@ export function countFileAuditAuditors(
   }
 
   // Merged multi-auditor round (`round.merge.kind === "finished"`).
-  const mergeEntry = round.merge.entry
+  const resolvedGroups = resolveMergedGroups({
+    round: round.round,
+    lanes: round.lanes,
+    merge: round.merge,
+  })
+  const comparisonByIndex = new Map(
+    countMergedComparison(
+      reportEntries,
+      resolvedGroups,
+      isFileAuditKeptFault,
+    ).map((entry) => [entry.auditorIndex, entry]),
+  )
+
   type MutableAuditorBucket = {
     readonly entry: FileAuditRoundData
     readonly auditorIndex: number
@@ -491,20 +549,12 @@ export function countFileAuditAuditors(
   }
 
   const buckets = new Map<number, MutableAuditorBucket>()
-  const reportFindingsByKey = new Map<string, RoundFinding>()
-
   for (const entry of reportEntries) {
-    const auditorIndex = entry.auditorIndex as number
-    let reported = 0
-    for (const finding of entry.findings) {
-      if (finding.number === null) continue
-      reported += 1
-      reportFindingsByKey.set(`${auditorIndex}:${finding.number}`, finding)
-    }
+    const auditorIndex = entry.auditorIndex ?? 1
     buckets.set(auditorIndex, {
       entry,
       auditorIndex,
-      reported,
+      reported: 0,
       keptFix: mutableTierCounts(),
       keptSeed: mutableTierCounts(),
       dropped: mutableTierCounts(),
@@ -512,21 +562,21 @@ export function countFileAuditAuditors(
     })
   }
 
-  const mergedByNumber = new Map<number, RoundFinding>()
-  for (const finding of mergeEntry.findings) {
-    if (finding.number === null) continue
-    mergedByNumber.set(finding.number, finding)
+  const requireBucket = (auditorIndex: number): MutableAuditorBucket => {
+    const bucket = buckets.get(auditorIndex)
+    if (bucket === undefined) {
+      throw new Error(`Missing auditor bucket for auditor ${auditorIndex}`)
+    }
+    return bucket
   }
 
-  for (const group of mergeEntry.groups) {
-    const settled = mergedByNumber.get(group.number) as RoundFinding
+  for (const { settled, sources } of resolvedGroups) {
     const settledTier = settled.finalTier ?? settled.tier
-
     const answersByAuditor = new Map<number, Set<boolean>>()
-    for (const source of group.sources) {
-      const key = `${source.auditor}:${source.finding}`
-      const original = reportFindingsByKey.get(key) as RoundFinding
-      const bucket = buckets.get(source.auditor) as MutableAuditorBucket
+
+    for (const { auditorIndex, finding: original } of sources) {
+      const bucket = requireBucket(auditorIndex)
+      bucket.reported += 1
 
       if (settled.outcome === "kept") {
         bucket.keptFix[settledTier] += 1
@@ -536,14 +586,14 @@ export function countFileAuditAuditors(
         bucket.dropped[original.tier] += 1
       }
 
-      const answers = answersByAuditor.get(source.auditor) ?? new Set<boolean>()
+      const answers = answersByAuditor.get(auditorIndex) ?? new Set<boolean>()
       answers.add(original.seed !== undefined)
-      answersByAuditor.set(source.auditor, answers)
+      answersByAuditor.set(auditorIndex, answers)
     }
 
-    if (settled.outcome === "kept" || settled.outcome === "seed") {
+    if (isFileAuditKeptFault(settled)) {
       for (const [auditorIndex, answers] of answersByAuditor) {
-        const bucket = buckets.get(auditorIndex) as MutableAuditorBucket
+        const bucket = requireBucket(auditorIndex)
         for (const needsPlan of answers) {
           const otherDisagreed = [...answersByAuditor.entries()].some(
             ([otherIndex, otherAnswers]) =>
@@ -565,9 +615,12 @@ export function countFileAuditAuditors(
   }
 
   return reportEntries.map((entry) => {
-    const auditorIndex = entry.auditorIndex as number
-    const bucket = buckets.get(auditorIndex) as MutableAuditorBucket
-    const comp = comparisonByIndex.get(auditorIndex) as ParallelLaneComparison
+    const auditorIndex = entry.auditorIndex ?? 1
+    const bucket = requireBucket(auditorIndex)
+    const comp = comparisonByIndex.get(auditorIndex)
+    if (comp === undefined) {
+      throw new Error(`Missing comparison counts for auditor ${auditorIndex}`)
+    }
     return fileAuditAuditorCountsSchema.parse({
       assistant: entry.auditor.assistant,
       model: entry.auditor.model,

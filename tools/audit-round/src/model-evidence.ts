@@ -135,6 +135,21 @@ function findingKeptInRange(
 }
 
 /**
+ * Whether one fault counts as kept in the section's range at its settled tier
+ * after any attached later ruling. Used for paired Alone, Shared and Missed
+ * counts so the no-merge and merged paths give the same answer.
+ */
+function faultSettledInRange(
+  finding: RoundFinding,
+  rulings: ReadonlyMap<RoundFinding, LaterRuling>,
+  range: TierRange,
+): boolean {
+  const result = rulings.get(finding) ?? finding
+  if (result.outcome !== "kept") return false
+  return tierWithin(result.finalTier ?? finding.tier, range)
+}
+
+/**
  * The outcomes of the findings the audit report graded within the range. A kept
  * finding counts as downgraded only when its final tier fell below the range.
  */
@@ -227,13 +242,14 @@ function pairedAuditorRounds(
         "A/B": new Map(
           countParallelRoundComparison(round, {
             isKeptFault: (finding) =>
-              findingKeptInRange(finding, rulings, "A/B"),
+              faultSettledInRange(finding, rulings, "A/B"),
             includedAuditorIndices: includedIndices,
           }).map((entry) => [entry.auditorIndex, entry]),
         ),
         C: new Map(
           countParallelRoundComparison(round, {
-            isKeptFault: (finding) => findingKeptInRange(finding, rulings, "C"),
+            isKeptFault: (finding) =>
+              faultSettledInRange(finding, rulings, "C"),
             includedAuditorIndices: includedIndices,
           }).map((entry) => [entry.auditorIndex, entry]),
         ),
