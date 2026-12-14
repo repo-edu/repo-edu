@@ -59,6 +59,7 @@ export type VetterTimeRow = {
   rounds: number
   ownRuns: number
   ownMilliseconds: number
+  panelVetters: number
   panelRuns: number
   panelMilliseconds: number
 }
@@ -180,7 +181,7 @@ function coderRoundRecords(
   )
 }
 
-/** Count each model's rounds once and pool the included vetter runs in those rounds. */
+/** Count each model's rounds and distinct participating vetters once while pooling all included vetter runs in those rounds. */
 function vetterTimes(
   records: readonly RoundRecord[],
   filter: ModelFilter,
@@ -203,18 +204,21 @@ function vetterTimes(
       (sum, vet) => sum + vet.milliseconds,
       0,
     )
-    for (const [key, runs] of Map.groupBy(panel, auditorKey)) {
+    const byVetter = Map.groupBy(panel, auditorKey)
+    for (const [key, runs] of byVetter) {
       const row = rows[workClass].get(key) ?? {
         identity: selectionIdentity(runs[0].assistant, runs[0]),
         rounds: 0,
         ownRuns: 0,
         ownMilliseconds: 0,
+        panelVetters: 0,
         panelRuns: 0,
         panelMilliseconds: 0,
       }
       row.rounds += 1
       row.ownRuns += runs.length
       for (const run of runs) row.ownMilliseconds += run.milliseconds
+      row.panelVetters += byVetter.size
       row.panelRuns += panel.length
       row.panelMilliseconds += panelMilliseconds
       rows[workClass].set(key, row)

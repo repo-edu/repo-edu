@@ -293,7 +293,7 @@ export function vetterTimeSection(
     "| Vetter | Rounds | Average number of vetters in those rounds | Own average (min) | All vetters in those rounds (min) |",
     "| --- | ---: | ---: | ---: | ---: |",
     ...sortedRows(rows).map(([, row]) => {
-      const panelSize = numberText(row.panelRuns / row.rounds)
+      const panelSize = numberText(row.panelVetters / row.rounds)
       const ownTime = numberText(row.ownMilliseconds / row.ownRuns / 60000)
       const panelTime = numberText(
         row.panelMilliseconds / row.panelRuns / 60000,

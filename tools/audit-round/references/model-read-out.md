@@ -210,8 +210,8 @@ A/B sections get no such table, because the user is their only judge.
 Each class has one timing table across all finding tiers. Each row covers the rounds in which
 the model and effort have a recorded vet phase, including solo and stopped rounds.
 
-- The average number of vetters is the total number of included vet runs in those rounds divided
-  by the round count.
+- The average number of vetters is the sum of distinct included vetters (by model and effort) in
+  each of those rounds divided by the round count.
 - The own average is the model and effort's total vet minutes divided by its recorded vet runs.
 - The all-vetters average is the total vet minutes of every included vetter run in those rounds
   divided by their total runs. This includes the row's own vetter.

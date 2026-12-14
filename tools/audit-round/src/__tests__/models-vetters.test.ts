@@ -540,8 +540,8 @@ test("vetter times count actual participants and pool runs only in each vetter's
   ])
   assert.deepEqual(table("Implementation"), [
     ...header,
-    "| vet-alpha xhigh | 1 | 3.0 | 4.0 | 2.7 |",
-    "| vet-beta xhigh | 1 | 3.0 | 0.0 | 2.7 |",
+    "| vet-alpha xhigh | 1 | 2.0 | 4.0 | 2.7 |",
+    "| vet-beta xhigh | 1 | 2.0 | 0.0 | 2.7 |",
   ])
 })
 

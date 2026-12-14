@@ -1746,13 +1746,28 @@ test("failed merges in model-evidence are excluded from auditor samples, retain 
   assert.equal(vetAlpha?.rounds, 1)
   assert.equal(vetAlpha?.ownRuns, 2)
   assert.equal(vetAlpha?.ownMilliseconds, 240_000)
+  assert.equal(vetAlpha?.panelVetters, 2)
   assert.equal(vetAlpha?.panelRuns, 3)
   assert.equal(vetAlpha?.panelMilliseconds, 300_000)
   assert.equal(vetBeta?.rounds, 1)
   assert.equal(vetBeta?.ownRuns, 1)
   assert.equal(vetBeta?.ownMilliseconds, 60_000)
+  assert.equal(vetBeta?.panelVetters, 2)
   assert.equal(vetBeta?.panelRuns, 3)
   assert.equal(vetBeta?.panelMilliseconds, 300_000)
+  const report = await modelsReport(f.runtime, testSettings)
+  assert.deepEqual(
+    report
+      .split("## Planning vetter times\n\n")[1]
+      .split("\n\n")[0]
+      .split("\n"),
+    [
+      "| Vetter | Rounds | Average number of vetters in those rounds | Own average (min) | All vetters in those rounds (min) |",
+      "| --- | ---: | ---: | ---: | ---: |",
+      "| vet-alpha xhigh | 1 | 2.0 | 2.0 | 1.7 |",
+      "| vet-beta xhigh | 1 | 2.0 | 1.0 | 1.7 |",
+    ],
+  )
   // Excluding lane 2's auditor keeps lane 2's vet run out of the pooled round.
   const filtered = await readModelEvidence(f.runtime, {
     excludedModels: ["audit-beta"],
@@ -1766,11 +1781,13 @@ test("failed merges in model-evidence are excluded from auditor samples, retain 
   assert.equal(filteredAlpha?.rounds, 1)
   assert.equal(filteredAlpha?.ownRuns, 1)
   assert.equal(filteredAlpha?.ownMilliseconds, 60_000)
+  assert.equal(filteredAlpha?.panelVetters, 2)
   assert.equal(filteredAlpha?.panelRuns, 2)
   assert.equal(filteredAlpha?.panelMilliseconds, 120_000)
   assert.equal(filteredBeta?.rounds, 1)
   assert.equal(filteredBeta?.ownRuns, 1)
   assert.equal(filteredBeta?.ownMilliseconds, 60_000)
+  assert.equal(filteredBeta?.panelVetters, 2)
   assert.equal(filteredBeta?.panelRuns, 2)
   assert.equal(filteredBeta?.panelMilliseconds, 120_000)
   assert.equal(evidence.vetPairs.length, 1)
