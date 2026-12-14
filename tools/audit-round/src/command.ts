@@ -50,11 +50,7 @@ import {
   readFileAuditSummary,
 } from "./file-audit-due.js"
 import { fileAuditStage } from "./file-audit-output.js"
-import {
-  latestStoppedRoundKind,
-  multiFileRoundRun,
-  runMultiFileRound,
-} from "./file-audit-round.js"
+import { prepareParallelRound, runMultiFileRound } from "./file-audit-round.js"
 import { requireCommittedFile } from "./file-target.js"
 import { commitOnly } from "./git-commit.js"
 import { runGlance, writeWatchRecord } from "./glance.js"
@@ -1740,60 +1736,45 @@ export async function runCommand(
             seriesSession.roundKind === "implementation" && "plan" in target
               ? (await deferralsInto(target.plan, "repo-edu")).deferrals
               : undefined
-          const stoppedKind = await latestStoppedRoundKind({
-            ...seriesSession,
-            ...target,
-            ...(repoEduDeferrals === undefined
-              ? {}
-              : { deferrals: repoEduDeferrals }),
-          })
+          const fixer = await fixerFor(target)
           const plannedAuditors = automatic ? (currentAuditors ?? []) : []
-          const useMulti =
-            stoppedKind === "multi" ||
-            (stoppedKind === "none" && plannedAuditors.length > 1)
+          const parallel = await prepareParallelRound(
+            {
+              ...seriesSession,
+              ...target,
+              ...fixer,
+              ...(series.fast ? { fast: true } : {}),
+              auditors: plannedAuditors,
+              ...(automatic ? { pool: poolAuditors } : {}),
+              ...(repoEduDeferrals === undefined
+                ? {}
+                : { deferrals: repoEduDeferrals }),
+            },
+            now,
+            releases,
+            settings,
+            rerunCommand(target),
+            {
+              continuedAuditors: "saved-only",
+              ...(automatic
+                ? {
+                    series: {
+                      completed,
+                      maximumAutomaticRounds: settings.maximumAutomaticRounds,
+                      decisionReason,
+                    },
+                  }
+                : {}),
+              watch: (file) => (series.watch ? { file, cacheRoot } : null),
+            },
+          )
           let active: RoundOutput
           let round: RoundResult
           let watchPath: string | null
           let ranSeat: AuditorSeat | null = null
-          if (useMulti) {
-            const run = await multiFileRoundRun(
-              {
-                ...seriesSession,
-                ...target,
-                ...(await fixerFor(target)),
-                ...(series.fast ? { fast: true } : {}),
-                auditors:
-                  stoppedKind === "multi"
-                    ? []
-                    : automatic
-                      ? plannedAuditors
-                      : [],
-                ...(automatic ? { pool: poolAuditors } : {}),
-                ...(repoEduDeferrals === undefined
-                  ? {}
-                  : { deferrals: repoEduDeferrals }),
-              },
-              now(),
-              releases,
-              settings,
-              rerunCommand(target),
-            )
-            const auditorsText = plannedAuditors
-              .map((auditor) =>
-                auditorText(
-                  auditorSetting(listedSeat(auditor), releases, settings),
-                ),
-              )
-              .join(", ")
-            const opening =
-              run.continuedSummary !== null
-                ? `Continuing round ${run.continuedSummary.round}, which ended ${run.continuedSummary.status}, with ${run.continuedSummary.keptReports} of ${run.continuedSummary.totalReports} kept audit ${run.continuedSummary.keptReports === 1 ? "report" : "reports"}.`
-                : automatic && decisionReason !== null
-                  ? completed === 0
-                    ? `Opening round: ${auditorsText}. ${decisionReason}`
-                    : `Next round: ${auditorsText}; ${settings.maximumAutomaticRounds - completed} rounds remain before the maximum. ${decisionReason}`
-                  : null
-            if (opening !== null) await writeRunNotice(opening)
+          if (parallel !== null) {
+            const { run, openingLine, runInput } = parallel
+            if (openingLine !== null) await writeRunNotice(openingLine)
             if (
               run.continuedSummary !== null &&
               queue !== null &&
@@ -1810,21 +1791,7 @@ export async function runCommand(
               )
             watchPath = run.watch
             round = await runMultiFileRound(
-              {
-                ...run.setup,
-                slots: run.slots,
-                merger: run.merger,
-                documents: run.documents,
-                transcript: run.paths.markdown,
-                watch:
-                  series.watch && run.watch !== null
-                    ? { file: run.watch, cacheRoot }
-                    : null,
-                ...(run.stored === undefined ? {} : { stored: run.stored }),
-                ...(run.storedMerge === undefined
-                  ? {}
-                  : { storedMerge: run.storedMerge }),
-              },
+              runInput,
               dependenciesFor(active, seriesSession, (parent) =>
                 runDeferralRound(parent, true),
               ),
@@ -1840,7 +1807,7 @@ export async function runCommand(
             const setup = {
               ...seriesSession,
               ...target,
-              ...(await fixerFor(target)),
+              ...fixer,
               ...(series.fast ? { fast: true } : {}),
               auditor: seat.assistant,
               auditorSelectionSource: automatic

@@ -364,7 +364,7 @@ export class RoundOutput<R extends Run = Run> {
   ) {
     this.clock = options.clock
     this.round = options.clock.mark()
-    this.auditorLanes = auditorLaneDescriptors(run)
+    this.auditorLanes = run.auditorLanes ?? []
     this.laneId =
       options.laneId !== undefined
         ? options.laneId
@@ -1843,15 +1843,4 @@ function changeSince(context: Context | null, baseline: number | null): string {
 function tokenSuffix(tokens: readonly ModelTokenUsage[]): string {
   const text = phaseTokenText(tokens)
   return text.length === 0 ? "" : `  tokens  ${text}`
-}
-
-function auditorLaneDescriptors(run: Run): readonly AuditorLaneDescriptor[] {
-  if (run.auditorLanes !== undefined) return run.auditorLanes
-  if (run.multiFileData === undefined) return []
-  return run.multiFileData.reports.map((report) => ({
-    auditorIndex: report.auditorIndex,
-    assistant: report.auditor.assistant,
-    model: report.auditor.model,
-    effort: report.auditor.effort,
-  }))
 }

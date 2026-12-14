@@ -473,12 +473,12 @@ A round stopped early when its round data entry says `failed`, `interrupted` or 
 
 The command that opens a round on a target continues the target's newest round when that round
 stopped early, stored an audit result, kept its audit report and is a chained round exactly when
-the call is one. `command.ts` (along with `file-audit-output.ts` and `seed-try-output.ts`) calls
-`latestStoppedRoundKind` in `file-audit-round.ts` to choose the route for a stopped round. Each
-route reads through `readStoredRound` and restores its own round: `roundRun` in `output-runs.ts`
-continues single-lane rounds (`lanes.length === 1`, `merge.kind === "none"` and no `auditorIndex`),
-including chained rounds, and `multiFileRoundRun` in `file-audit-round.ts` continues parallel
-rounds.
+the call is one. `command.ts`, `file-audit-output.ts` and `seed-try-output.ts` route through
+`prepareParallelRound` in `file-audit-round.ts` (which calls `latestStoppedRoundKind` and
+`selectRoundRoute`). Each route reads through `readStoredRound` and restores its own round:
+`roundRun` in `output-runs.ts` continues single-lane rounds (`lanes.length === 1`,
+`merge.kind === "none"` and no `auditorIndex`), including chained rounds, and `multiFileRoundRun`
+in `file-audit-round.ts` continues parallel rounds.
 
 - A round without a stored audit result opens a new round. This includes rounds stopped in
   their audit and rounds kept before structured results. The current settings and any

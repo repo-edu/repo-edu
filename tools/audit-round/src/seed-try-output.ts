@@ -5,11 +5,7 @@ import { join as shellJoin } from "shellwords"
 import { type AssistantRuntime, runAssistantPhase } from "./assistant.js"
 import { type ExecutionContext, executionContext } from "./context.js"
 import { type ModelReleases, observedOutput } from "./feedback.js"
-import {
-  latestStoppedRoundKind,
-  multiFileRoundRun,
-  runMultiFileRound,
-} from "./file-audit-round.js"
+import { prepareParallelRound, runMultiFileRound } from "./file-audit-round.js"
 import { auditorText } from "./judge.js"
 import { type OutputOptions, RoundOutput, type Run } from "./output.js"
 import { roundRun } from "./output-runs.js"
@@ -438,49 +434,40 @@ export async function seedTryBuildStage(
               viewer?.emitNotice(chainLane, null, null, "info", line)
             },
             runRound: async (roundCall) => {
-              const stoppedKind = await latestStoppedRoundKind({
-                ...chainSession,
-                ...roundCall.target,
-              })
-              const useMulti =
-                stoppedKind === "multi" ||
-                (stoppedKind === "none" && roundCall.auditors.length > 1)
-              if (useMulti) {
-                const baseRun = await multiFileRoundRun(
-                  {
-                    ...chainSession,
-                    ...roundCall.target,
-                    ...roundCall.fixer,
-                    auditors: stoppedKind === "multi" ? [] : roundCall.auditors,
-                    pool: roundCall.pool,
+              const parallel = await prepareParallelRound(
+                {
+                  ...chainSession,
+                  ...roundCall.target,
+                  ...roundCall.fixer,
+                  auditors: roundCall.auditors,
+                  pool: roundCall.pool,
+                },
+                now,
+                releases,
+                settings,
+                rerun,
+                {
+                  continuedAuditors: "saved-only",
+                  series: {
+                    completed: roundCall.completed,
+                    maximumAutomaticRounds: roundCall.maximumAutomaticRounds,
+                    decisionReason: roundCall.decisionReason,
                   },
-                  now(),
-                  releases,
-                  settings,
-                  rerun,
-                )
+                },
+              )
+              if (parallel !== null) {
                 const run = {
-                  ...baseRun,
+                  ...parallel.run,
                   target: seedTryRulingTarget(seed.name, chain.index),
                   span: `chain ${chain.index}`,
-                  title: withSeedTryChainTitle(baseRun.title, chain, total),
+                  title: withSeedTryChainTitle(
+                    parallel.run.title,
+                    chain,
+                    total,
+                  ),
                 }
-                const auditorsText = roundCall.auditors
-                  .map((auditor) =>
-                    auditorText(
-                      auditorSetting(listedSeat(auditor), releases, settings),
-                    ),
-                  )
-                  .join(", ")
-                const opening =
-                  run.continuedSummary !== null
-                    ? `${chainPrefix}: Continuing round ${run.continuedSummary.round}, which ended ${run.continuedSummary.status}, with ${run.continuedSummary.keptReports} of ${run.continuedSummary.totalReports} kept audit ${run.continuedSummary.keptReports === 1 ? "report" : "reports"}.`
-                    : roundCall.decisionReason !== null
-                      ? roundCall.completed === 0
-                        ? `${chainPrefix}: Opening round: ${auditorsText}. ${roundCall.decisionReason}`
-                        : `${chainPrefix}: Next round: ${auditorsText}; ${roundCall.maximumAutomaticRounds - roundCall.completed} rounds remain before the maximum. ${roundCall.decisionReason}`
-                      : null
-                if (opening !== null) {
+                if (parallel.openingLine !== null) {
+                  const opening = `${chainPrefix}: ${parallel.openingLine}`
                   options.terminal.write(opening)
                   viewer?.emitNotice(chainLane, null, null, "info", opening)
                 }
@@ -495,20 +482,7 @@ export async function seedTryBuildStage(
                 })
                 try {
                   const round = await runMultiFileRound(
-                    {
-                      ...run.setup,
-                      slots: run.slots,
-                      merger: run.merger,
-                      documents: run.documents,
-                      transcript: run.paths.markdown,
-                      watch: null,
-                      ...(run.stored === undefined
-                        ? {}
-                        : { stored: run.stored }),
-                      ...(run.storedMerge === undefined
-                        ? {}
-                        : { storedMerge: run.storedMerge }),
-                    },
+                    parallel.runInput,
                     options.dependenciesFor(active, chainSession),
                     releases,
                     settings,

@@ -19,11 +19,7 @@ import {
   type StoredFileAuditSeed,
   writeFileAuditRecord,
 } from "./file-audit-records.js"
-import {
-  latestStoppedFileRoundKind,
-  multiFileRoundRun,
-  runMultiFileRound,
-} from "./file-audit-round.js"
+import { prepareParallelRound, runMultiFileRound } from "./file-audit-round.js"
 import {
   type FileTarget,
   requireCommittedFile,
@@ -363,57 +359,26 @@ export async function fileAuditStage(
           (await execa("git", ["rev-parse", "HEAD"], { cwd })).stdout,
         countLines: countSourceLines,
         runRound: async (roundCall) => {
-          const stoppedKind = await latestStoppedFileRoundKind({
-            ...session,
-            ...roundCall.target,
-          })
-          const useMulti =
-            stoppedKind === "multi" ||
-            (stoppedKind === "none" && roundCall.auditors.length > 1)
-          if (useMulti) {
-            const baseRun = await multiFileRoundRun(
-              {
-                ...session,
-                ...roundCall.target,
-                ...roundCall.fixer,
-                auditors: roundCall.auditors,
-                knownSeeds: roundCall.knownSeeds,
-              },
-              options.now(),
-              releases,
-              settings,
-              rerun,
-            )
-            const run = withFileAuditRunPlace(baseRun, place)
-            if (run.continuedSummary !== null) {
-              const {
-                round: continuedNumber,
-                status,
-                keptReports,
-                totalReports,
-              } = run.continuedSummary
-              await say(
-                `Continuing round ${continuedNumber}, which ended ${status}, with ${keptReports} of ${totalReports} kept audit ${keptReports === 1 ? "report" : "reports"}.`,
-              )
-            }
+          const parallel = await prepareParallelRound(
+            {
+              ...session,
+              ...roundCall.target,
+              ...roundCall.fixer,
+              auditors: roundCall.auditors,
+              knownSeeds: roundCall.knownSeeds,
+            },
+            options.now,
+            releases,
+            settings,
+            rerun,
+            { continuedAuditors: "configured" },
+          )
+          if (parallel !== null) {
+            const run = withFileAuditRunPlace(parallel.run, place)
+            if (parallel.openingLine !== null) await say(parallel.openingLine)
             active = options.open(run)
             const round = await runMultiFileRound(
-              {
-                ...session,
-                ...roundCall.target,
-                ...roundCall.fixer,
-                slots: run.slots,
-                merger: run.merger,
-                documents: run.documents,
-                transcript: run.paths.markdown,
-                ...(run.knownSeeds === undefined
-                  ? {}
-                  : { knownSeeds: run.knownSeeds }),
-                ...(run.stored === undefined ? {} : { stored: run.stored }),
-                ...(run.storedMerge === undefined
-                  ? {}
-                  : { storedMerge: run.storedMerge }),
-              },
+              parallel.runInput,
               options.dependenciesFor(active, session),
               releases,
               settings,

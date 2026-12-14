@@ -1,19 +1,20 @@
-import type {
-  RoundPlannedPhase,
-  SlotClock,
-  ViewerAssistant,
-  ViewerContext,
-  ViewerEvent,
-  ViewerLaneKind,
-  ViewerLaneStatus,
-  ViewerModelSelection,
-  ViewerNoticeLevel,
-  ViewerPhase,
-  ViewerReportKind,
-  ViewerRunEntry,
-  ViewerRunStatus,
-  ViewerSlotStatus,
-  WaitingRuling,
+import {
+  defaultPhaseGroupKey,
+  type RoundPlannedPhase,
+  type SlotClock,
+  type ViewerAssistant,
+  type ViewerContext,
+  type ViewerEvent,
+  type ViewerLaneKind,
+  type ViewerLaneStatus,
+  type ViewerModelSelection,
+  type ViewerNoticeLevel,
+  type ViewerPhase,
+  type ViewerReportKind,
+  type ViewerRunEntry,
+  type ViewerRunStatus,
+  type ViewerSlotStatus,
+  type WaitingRuling,
 } from "@repo-edu/audit-round/viewer-protocol"
 
 /** Sentinel container key for full-width converging phases (`laneId === null`). */
@@ -297,11 +298,7 @@ export function phaseGroupKey(
   slotKey: string,
   explicitGroupKey?: string,
 ): string {
-  if (explicitGroupKey !== undefined) return explicitGroupKey
-  if (phase === "vet") return "vet"
-  if (phase === "design") return "design"
-  if (phase === "step") return `step:${slotKey}`
-  return slotKey
+  return explicitGroupKey ?? defaultPhaseGroupKey(phase, slotKey)
 }
 
 export function phaseGroupLabel(

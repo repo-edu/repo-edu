@@ -29,7 +29,7 @@ import {
 } from "../file-audit-records.js"
 import {
   latestStoppedFileRoundKind,
-  multiFileRoundRun,
+  prepareParallelRound,
   runMultiFileRound,
 } from "../file-audit-round.js"
 import {
@@ -2074,17 +2074,24 @@ async function multiFileFixture(t: TestContext) {
         readHead: async () => currentHead,
         countLines: async () => 120,
         runRound: async (call) => {
-          const stoppedKind = await latestStoppedFileRoundKind({
-            ...context,
-            ...call.target,
-          })
-          const useMulti =
-            stoppedKind === "multi" ||
-            (stoppedKind === "none" && call.auditors.length > 1)
           const started = currentTime
           currentTime += 60_000
+          const parallel = await prepareParallelRound(
+            {
+              ...context,
+              ...call.target,
+              ...call.fixer,
+              auditors: call.auditors,
+              knownSeeds: call.knownSeeds,
+            },
+            () => started,
+            releases,
+            settings,
+            `pnpm audit-round file-audit run ${source}`,
+            { continuedAuditors: "configured" },
+          )
 
-          if (!useMulti) {
+          if (parallel === null) {
             const seat = listedSeat(call.auditors[0])
             const run = await roundRunCore(
               {
@@ -2170,40 +2177,13 @@ async function multiFileFixture(t: TestContext) {
             return { round: result }
           }
 
-          const run = await multiFileRoundRun(
-            {
-              ...context,
-              ...call.target,
-              ...call.fixer,
-              auditors: call.auditors,
-              knownSeeds: call.knownSeeds,
-            },
-            started,
-            releases,
-            settings,
-            `pnpm audit-round file-audit run ${source}`,
-          )
-          const output = new RoundOutput(run, {
+          const output = new RoundOutput(parallel.run, {
             clock: new RunClock(() => currentTime),
             terminal: { write() {}, status() {}, clear() {} },
           })
           const base = controlledRound()
           const result = await runMultiFileRound(
-            {
-              ...context,
-              ...call.target,
-              ...call.fixer,
-              slots: run.slots,
-              merger: run.merger,
-              documents: run.documents,
-              transcript: run.paths.markdown,
-              ...(run.knownSeeds === undefined
-                ? {}
-                : { knownSeeds: run.knownSeeds }),
-              ...(run.storedMerge === undefined
-                ? {}
-                : { storedMerge: run.storedMerge }),
-            },
+            parallel.runInput,
             {
               ...base.dependencies,
               completeClean: async (cleanInput) => {

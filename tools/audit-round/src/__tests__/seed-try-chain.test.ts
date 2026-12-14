@@ -15,7 +15,7 @@ import { type TestContext, test } from "node:test"
 import { execa } from "execa"
 import { completeClean } from "../clean.js"
 import { type ExecutionContext, executionContext } from "../context.js"
-import { multiFileRoundRun, runMultiFileRound } from "../file-audit-round.js"
+import { prepareParallelRound, runMultiFileRound } from "../file-audit-round.js"
 import { RoundOutput } from "../output.js"
 import { roundRun } from "../output-runs.js"
 import type { PhaseInput, PhaseResult } from "../phase.js"
@@ -263,39 +263,29 @@ function controlledRoundRunner(input: {
       writeWatchRecord: async () => {},
       requestRuling: async () => null,
     })
-    if (roundCall.auditors.length > 1) {
-      const run = await multiFileRoundRun(
-        {
-          ...chainSession,
-          ...roundCall.target,
-          ...roundCall.fixer,
-          auditors: roundCall.auditors,
-          pool: roundCall.pool,
-        },
-        now(),
-        releases,
-        settings,
-        `pnpm audit-round file-audit build ${seedName}`,
-      )
-      const active = new RoundOutput(run, {
+    const parallel = await prepareParallelRound(
+      {
+        ...chainSession,
+        ...roundCall.target,
+        ...roundCall.fixer,
+        auditors: roundCall.auditors,
+        pool: roundCall.pool,
+      },
+      now,
+      releases,
+      settings,
+      `pnpm audit-round file-audit build ${seedName}`,
+      { continuedAuditors: "saved-only" },
+    )
+    if (parallel !== null) {
+      const active = new RoundOutput(parallel.run, {
         terminal: silentTerminal(),
         clock: new RunClock(now),
       })
       try {
         const round = await runMultiFileRound(
-          {
-            ...run.setup,
-            slots: run.slots,
-            merger: run.merger,
-            documents: run.documents,
-            transcript: run.paths.markdown,
-            watch: null,
-            ...(run.stored === undefined ? {} : { stored: run.stored }),
-            ...(run.storedMerge === undefined
-              ? {}
-              : { storedMerge: run.storedMerge }),
-          },
-          buildDependencies(active, run.series),
+          parallel.runInput,
+          buildDependencies(active, parallel.run.series),
           releases,
           settings,
         )

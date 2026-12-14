@@ -36,6 +36,22 @@ export const viewerPhaseSchema = z.enum([
 ])
 export type ViewerPhase = z.infer<typeof viewerPhaseSchema>
 
+/**
+ * Default Level-2 phase-group key shared by the runner and viewer when an
+ * event does not override grouping for a shared lane: parallel vetters share
+ * `"vet"`, designers share `"design"`, runner steps use `"step:<slotKey>"` and
+ * every other phase uses its slot key.
+ */
+export function defaultPhaseGroupKey(
+  phase: ViewerPhase,
+  slotKey: string,
+): string {
+  if (phase === "vet") return "vet"
+  if (phase === "design") return "design"
+  if (phase === "step") return `step:${slotKey}`
+  return slotKey
+}
+
 export const viewerModelSelectionSchema = z.strictObject({
   model: z.string().min(1),
   effort: z.string().min(1).nullable(),

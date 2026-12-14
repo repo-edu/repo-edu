@@ -11,6 +11,7 @@ import {
   openMergedContests,
 } from "./file-audit-merge.js"
 import type { FileTarget } from "./file-target.js"
+import { auditorText } from "./judge.js"
 import { readPreviousRoundModels } from "./model-change.js"
 import type { OpenDeferral } from "./open-deferrals.js"
 import type { ContinuedSlot, MultiFileRoundDataConfig, Run } from "./output.js"
@@ -41,6 +42,7 @@ import {
   targetAuditLevel,
   watchPhase,
 } from "./phase-runs.js"
+import { auditorSetting } from "./queue.js"
 import {
   type CompletionInput,
   concludeClean,
@@ -167,6 +169,76 @@ export type MultiFileRoundInput = RoundContext &
   }
 
 export type StoppedFileRoundKind = "none" | "single" | "multi"
+
+export type RoundRoute =
+  | { readonly mode: "single" }
+  | { readonly mode: "multi"; readonly auditors: readonly Auditor[] }
+
+export type MultiFileRoundRun = Run & {
+  readonly nameStart: string
+  readonly watch: string | null
+  readonly documents: MultiFileRoundDocuments
+  readonly slots: readonly MultiFileAuditorSlot[]
+  readonly merger: PhaseRun
+  readonly setup: MultiFileRoundSetup
+  readonly knownSeeds?: readonly KnownFileAuditSeed[]
+  readonly stored?: StoredRound
+  readonly storedMerge?: MergeRoundData
+  readonly continuedSummary: {
+    readonly round: number
+    readonly status: RoundData["status"]
+    readonly keptReports: number
+    readonly totalReports: number
+  } | null
+  readonly paths: { readonly claim: string | null; readonly markdown: string }
+}
+
+export type ParallelRoundRouting = {
+  /**
+   * Series callers pass `[]` when continuing a stopped parallel round so saved
+   * lanes stay fixed (`"saved-only"`); file audits pass their configured list
+   * (`"configured"`).
+   */
+  readonly continuedAuditors: "saved-only" | "configured"
+  /** Series state used for `Opening round: …` and `Next round: …`; omit for file audits and manual queues. */
+  readonly series?: {
+    readonly completed: number
+    readonly maximumAutomaticRounds: number
+    readonly decisionReason: string | null
+  }
+  /** Optional watch target builder when the run defines a watch file. */
+  readonly watch?: (watchPath: string) => WatchTarget | null
+}
+
+export type PreparedParallelRound = {
+  readonly run: MultiFileRoundRun
+  /** `Continuing round …`, `Opening round: …` or `Next round: …`, or null when none applies. */
+  readonly openingLine: string | null
+  readonly runInput: MultiFileRoundInput
+}
+
+/**
+ * Decide between a one-lane round and a parallel round from the newest stopped
+ * round's kind and the due auditors. For a continued parallel round, series
+ * callers pass `[]` (`"saved-only"`) and file audits pass their configured
+ * auditors (`"configured"`).
+ */
+export function selectRoundRoute(
+  stoppedKind: StoppedFileRoundKind,
+  dueAuditors: readonly Auditor[],
+  continuedAuditors: "saved-only" | "configured",
+): RoundRoute {
+  if (stoppedKind === "multi") {
+    return {
+      mode: "multi",
+      auditors: continuedAuditors === "configured" ? dueAuditors : [],
+    }
+  }
+  if (stoppedKind === "none" && dueAuditors.length > 1) {
+    return { mode: "multi", auditors: dueAuditors }
+  }
+  return { mode: "single" }
+}
 
 async function pathIsFile(file: string): Promise<boolean> {
   try {
@@ -437,26 +509,7 @@ export async function multiFileRoundRun(
   releases: Record<Assistant, ModelReleases>,
   settings: RoundSettings,
   rerun: string,
-): Promise<
-  Run & {
-    readonly nameStart: string
-    readonly watch: string | null
-    readonly documents: MultiFileRoundDocuments
-    readonly slots: readonly MultiFileAuditorSlot[]
-    readonly merger: PhaseRun
-    readonly setup: MultiFileRoundSetup
-    readonly knownSeeds?: readonly KnownFileAuditSeed[]
-    readonly stored?: StoredRound
-    readonly storedMerge?: MergeRoundData
-    readonly continuedSummary: {
-      readonly round: number
-      readonly status: RoundData["status"]
-      readonly keptReports: number
-      readonly totalReports: number
-    } | null
-    readonly paths: { readonly claim: string | null; readonly markdown: string }
-  }
-> {
+): Promise<MultiFileRoundRun> {
   const level = targetAuditLevel(call)
   const label = targetLabel(call)
   const folder = targetRoundFolder(call)
@@ -987,6 +1040,68 @@ export async function multiFileRoundRun(
     settings,
     started,
   }
+}
+
+/**
+ * Check whether a target should run through the parallel runner and, when it
+ * should, build the run, its opening notice line and its `runMultiFileRound`
+ * input from `run.setup`. Returns null when the round runs on one lane.
+ */
+export async function prepareParallelRound(
+  setup: MultiFileRoundSetup,
+  now: () => number,
+  releases: Record<Assistant, ModelReleases>,
+  settings: RoundSettings,
+  rerun: string,
+  routing: ParallelRoundRouting,
+): Promise<PreparedParallelRound | null> {
+  const stoppedKind = await latestStoppedRoundKind(setup)
+  const route = selectRoundRoute(
+    stoppedKind,
+    setup.auditors,
+    routing.continuedAuditors,
+  )
+  if (route.mode === "single") return null
+  const run = await multiFileRoundRun(
+    { ...setup, auditors: route.auditors },
+    now(),
+    releases,
+    settings,
+    rerun,
+  )
+  let openingLine: string | null = null
+  if (run.continuedSummary !== null) {
+    const { round, status, keptReports, totalReports } = run.continuedSummary
+    openingLine = `Continuing round ${round}, which ended ${status}, with ${keptReports} of ${totalReports} kept audit ${keptReports === 1 ? "report" : "reports"}.`
+  } else if (
+    routing.series !== undefined &&
+    routing.series.decisionReason !== null
+  ) {
+    const auditorsText = setup.auditors
+      .map((auditor) =>
+        auditorText(auditorSetting(listedSeat(auditor), releases, settings)),
+      )
+      .join(", ")
+    openingLine =
+      routing.series.completed === 0
+        ? `Opening round: ${auditorsText}. ${routing.series.decisionReason}`
+        : `Next round: ${auditorsText}; ${routing.series.maximumAutomaticRounds - routing.series.completed} rounds remain before the maximum. ${routing.series.decisionReason}`
+  }
+  const watch =
+    run.watch !== null && routing.watch !== undefined
+      ? routing.watch(run.watch)
+      : null
+  const runInput: MultiFileRoundInput = {
+    ...run.setup,
+    slots: run.slots,
+    merger: run.merger,
+    documents: run.documents,
+    transcript: run.paths.markdown,
+    watch,
+    ...(run.stored === undefined ? {} : { stored: run.stored }),
+    ...(run.storedMerge === undefined ? {} : { storedMerge: run.storedMerge }),
+  }
+  return { run, openingLine, runInput }
 }
 
 /**
