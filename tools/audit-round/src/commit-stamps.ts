@@ -104,7 +104,11 @@ export function commitStamps(
       commitPhaseLines(ran.values()),
       ...(time === null ? [] : [time]),
     ].join("\n"),
-    auditor: reportedSelectionTag(credited.assistant, run.selection, settings),
+    auditor: reportedSelectionTag(
+      run.assistant ?? credited.assistant,
+      run.selection,
+      settings,
+    ),
     series,
   }
 }

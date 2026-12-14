@@ -29,6 +29,9 @@ test("the round data retains review, rebuttal and settlement outcomes", async ()
   assert.deepEqual(result.account, {
     settling: "",
     judgedRepos: ["repo-edu"],
+    auditedHeads: [
+      { repository: "repo-edu", head: `before-${files.repoEduRoot}` },
+    ],
     reports: { audit: true, vets: [vetTag], rebut: true, rule: false },
     findings: [
       {

@@ -301,6 +301,7 @@ function restoredRanPhase(
   return {
     phase: phase.phase as Phase,
     ...(tag === undefined ? {} : { tag }),
+    assistant: phase.assistant,
     launched: phase.launched ?? {
       model: phase.model,
       effort: phase.effort,

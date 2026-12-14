@@ -255,15 +255,17 @@ export async function reviewRound(
       findings: reviewedRoundFindings(stored.findings),
     }
   } else {
+    let reportScope: AuditScope | undefined
     const audited = await reportPhase<"audit">(async () => {
       if ("source" in input)
         await dependencies.requireCommittedFile(input.repoEduRoot, input.source)
+      reportScope = await auditScope(input, dependencies)
       return dependencies.runPhase.audit({
         phase: "audit",
         ...reportSlot,
         ...phases.audit,
         ...context,
-        reportScope: await auditScope(input, dependencies),
+        reportScope,
         arguments:
           "groups" in input
             ? [report, ...commitAuditGroups(input)]
@@ -280,6 +282,9 @@ export async function reviewRound(
     account = {
       settling: audited.report.settling,
       judgedRepos: audited.report.judgedRepos,
+      ...(reportScope === undefined || reportScope.heads.length === 0
+        ? {}
+        : { auditedHeads: reportScope.heads }),
       findings: reviewedRoundFindings(audited.report.findings),
     }
   }

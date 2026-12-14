@@ -88,6 +88,8 @@ export type RanPhase = {
   readonly phase: Phase
   /** The vetter's tag, designer's 1-based position or seed-try build's 1-based coder position. */
   readonly tag?: string
+  /** The assistant that ran this phase; omitted only in hand-built test doubles. */
+  readonly assistant?: Assistant
   /** What the settings named for the phase; the round data keeps it. */
   readonly launched: ModelSelection
   readonly selection: ModelSelection

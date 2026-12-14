@@ -769,3 +769,238 @@ test("standard roundRun does not continue a multi-lane stopped round", async (t)
   assert.equal(next.stored, undefined)
   assert.equal(next.nameStart, `${target}-02`)
 })
+
+test("single-lane settled resume keeps saved phase assistants when settings change and records the new assistant if a phase runs again", async (t) => {
+  const f = await fixture(t)
+  const dataPath = join(f.runtime.roundRoot, "example-plan-rounds.json")
+  const target = "example-plan-audit"
+  const commitSha = "1".repeat(40)
+  await writeFile(join(f.runtime.roundRoot, `${target}-01-0-claim.md`), "")
+  await writeFile(
+    join(f.runtime.roundRoot, `${target}-01-2-audit.obh.md`),
+    "# Audit\n",
+  )
+  writeRoundEntries(dataPath, [
+    {
+      target,
+      round: 1,
+      tag: "obh",
+      started: "2026-12-13T10:00:00.000Z",
+      status: "failed",
+      phase: "detailing",
+      settling: "",
+      settings: {
+        vetters: [
+          { assistant: "claude", model: "claude-opus-5", effort: "high" },
+        ],
+        ruler: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+        fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+      },
+      auditor: {
+        assistant: "codex",
+        model: "gpt-5.6-sol",
+        effort: "high",
+        chosenBy: "settings",
+      },
+      phases: [
+        {
+          phase: "audit",
+          assistant: "codex",
+          model: "gpt-5.6-sol",
+          effort: "high",
+          milliseconds: 60_000,
+          tokens: [],
+          peakContext: null,
+          compactions: 0,
+        },
+        {
+          phase: "rule",
+          assistant: "codex",
+          model: "gpt-5.6-sol",
+          effort: "high",
+          milliseconds: 20_000,
+          tokens: [],
+          peakContext: null,
+          compactions: 0,
+        },
+        {
+          phase: "fix",
+          assistant: "codex",
+          model: "gpt-5.6-sol",
+          effort: "high",
+          milliseconds: 45_000,
+          tokens: [],
+          peakContext: null,
+          compactions: 0,
+        },
+        {
+          phase: "watch",
+          assistant: "codex",
+          model: "gpt-5.6-sol",
+          effort: "high",
+          milliseconds: 15_000,
+          tokens: [],
+          peakContext: null,
+          compactions: 0,
+        },
+      ],
+      reports: { audit: true, vets: ["abh"], rebut: true, rule: true },
+      commits: [{ repository: "plan", sha: commitSha }],
+      findings: [
+        {
+          number: 1,
+          title: "Saved finding",
+          tier: "C",
+          reach: "developer",
+          rarity: "ordinary",
+          complexity: "none",
+          growthPattern: "none",
+          location: {
+            kind: "planning",
+            field: "missing",
+            section: "decisions",
+          },
+          reviews: [{ vet: "abh", verdict: "accept", answer: null }],
+          outcome: "kept",
+          finalTier: null,
+          finalReach: null,
+          finalRarity: null,
+        },
+      ],
+      judge: null,
+    },
+  ])
+
+  const changedSettings = structuredClone(testSettings)
+  changedSettings.planningAudit.ruler = {
+    assistant: "claude",
+    model: "opus",
+    effort: "high",
+  }
+  changedSettings.planningAudit.fixer = {
+    assistant: "claude",
+    model: "opus",
+    effort: "high",
+  }
+  changedSettings.planningAudit.watch = {
+    assistant: "gemini",
+    model: "gemini-4-neon",
+    effort: "high",
+  }
+  const setup = {
+    ...testSetup(f.root, "planning"),
+    plan: "example.md",
+    fixer: changedSettings.planningAudit.fixer,
+  }
+
+  // Case 1: watch does not rerun -> restored rule, fix and watch all keep codex.
+  const reusedRun = await buildRoundRun(
+    setup,
+    Date.now(),
+    releases,
+    changedSettings,
+    "pnpm audit-round round example",
+  )
+  const reusedOutput = new RoundOutput(reusedRun, {
+    clock: new RunClock(Date.now),
+    terminal: { write: () => {}, status: () => {}, clear: () => {} },
+  })
+  assert.ok(reusedRun.stored)
+  reusedOutput.finish({
+    status: "finished",
+    report: reusedRun.documents.report,
+    cleanAudit: false,
+    decision: null,
+    watch: null,
+    deferralChain: "none",
+    commits: reusedRun.stored.commits,
+    account: {
+      settling: "",
+      judgedRepos: ["plan"],
+      findings: reusedRun.stored.findings,
+      reports: reusedRun.stored.reports,
+    },
+  })
+  reusedOutput.close()
+
+  const afterReused = await readStoredRound(dataPath, target, 1)
+  assert.ok(afterReused)
+  assert.deepEqual(
+    afterReused.allPhases.map(({ phase, assistant, model }) => ({
+      phase,
+      assistant,
+      model,
+    })),
+    [
+      { phase: "audit", assistant: "codex", model: "gpt-5.6-sol" },
+      { phase: "rule", assistant: "codex", model: "gpt-5.6-sol" },
+      { phase: "fix", assistant: "codex", model: "gpt-5.6-sol" },
+      { phase: "watch", assistant: "codex", model: "gpt-5.6-sol" },
+    ],
+  )
+
+  // Case 2: reset to failed and rerun watch on gemini -> watch records gemini while rule and fix keep codex.
+  writeRoundEntries(dataPath, [
+    { ...afterReused.lanes[0], status: "failed" as const },
+  ])
+  const rerunRun = await buildRoundRun(
+    setup,
+    Date.now(),
+    releases,
+    changedSettings,
+    "pnpm audit-round round example",
+  )
+  const rerunOutput = new RoundOutput(rerunRun, {
+    clock: new RunClock(Date.now),
+    terminal: { write: () => {}, status: () => {}, clear: () => {} },
+  })
+  t.after(() => rerunOutput.close())
+  await inTurn(rerunOutput).start(
+    {
+      ...setup,
+      phase: "watch",
+      assistant: "gemini",
+      model: pinned("gemini"),
+      arguments: [],
+      evidence: "{}",
+      sessionId: null,
+    },
+    "Run the watch",
+  )
+  await inTurn(rerunOutput).finish({
+    status: "finished",
+    sessionId: "watch-session",
+  })
+  assert.ok(rerunRun.stored)
+  rerunOutput.finish({
+    status: "finished",
+    report: rerunRun.documents.report,
+    cleanAudit: false,
+    decision: null,
+    watch: "green",
+    deferralChain: "none",
+    commits: rerunRun.stored.commits,
+    account: {
+      settling: "",
+      judgedRepos: ["plan"],
+      findings: rerunRun.stored.findings,
+      reports: rerunRun.stored.reports,
+    },
+  })
+
+  const afterRerun = await readStoredRound(dataPath, target, 1)
+  assert.ok(afterRerun)
+  assert.deepEqual(
+    afterRerun.allPhases.map(({ phase, assistant, model }) => ({
+      phase,
+      assistant,
+      model,
+    })),
+    [
+      { phase: "audit", assistant: "codex", model: "gpt-5.6-sol" },
+      { phase: "rule", assistant: "codex", model: "gpt-5.6-sol" },
+      { phase: "fix", assistant: "codex", model: "gpt-5.6-sol" },
+      { phase: "watch", assistant: "gemini", model: "gemini-4-neon" },
+    ],
+  )
+})

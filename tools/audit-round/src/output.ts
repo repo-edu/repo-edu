@@ -379,6 +379,7 @@ export class RoundOutput<R extends Run = Run> {
       this.ran.set(slotKey(phase.phase, tag), {
         phase: phase.phase,
         ...(tag === undefined ? {} : { tag }),
+        assistant: phase.assistant,
         launched: phase.launched ?? {
           model: phase.model,
           effort: phase.effort,
@@ -795,6 +796,7 @@ export class RoundOutput<R extends Run = Run> {
     this.ran.set(key, {
       phase: input.phase,
       ...(tag === undefined ? {} : { tag }),
+      assistant: input.assistant,
       launched: pinnedSelection(input.model),
       selection: initialSelection,
       spent: earlier?.spent ?? null,
@@ -1388,10 +1390,11 @@ export class RoundOutput<R extends Run = Run> {
     const entry = this.run.phases.find(
       (candidate) => slotKey(candidate.phase, candidate.tag) === key,
     )
-    if (entry === undefined)
+    const assistant = ran.assistant ?? entry?.assistant
+    if (assistant === undefined)
       throw new Error(`Run data has no ${key} phase owner`)
     return {
-      assistant: entry.assistant,
+      assistant,
       model: ran.selection.model,
       effort: ran.selection.effort,
       launched: ran.launched,
@@ -1489,11 +1492,20 @@ export class RoundOutput<R extends Run = Run> {
           : {}),
         judge: ownsAnswer ? storedDecision : null,
       }
+      const auditedHeads =
+        report.account.auditedHeads === undefined
+          ? {}
+          : {
+              auditedHeads: report.account.auditedHeads.map(
+                ({ repository, head }) => ({ repository, head }),
+              ),
+            }
       if ("phase" in config) {
         const entry: PlanningRoundData = {
           ...common,
           phase: config.phase,
           settling: report.account.settling,
+          ...auditedHeads,
           ...(config.deferrals === undefined
             ? {}
             : { deferrals: [...config.deferrals] }),
@@ -1504,6 +1516,7 @@ export class RoundOutput<R extends Run = Run> {
           ...common,
           scope: config.scope,
           judgedRepos: [...report.account.judgedRepos],
+          ...auditedHeads,
           ...(config.deferrals === undefined
             ? {}
             : { deferrals: [...config.deferrals] }),
@@ -1688,22 +1701,10 @@ export class RoundOutput<R extends Run = Run> {
           ran.spent === null
         )
           return []
-        const entry = this.run.phases.find(
-          (candidate) => slotKey(candidate.phase, candidate.tag) === key,
-        )
-        if (entry === undefined)
-          throw new Error(`Run data has no ${key} phase owner`)
         return [
           {
             ...(phase === "vet" ? { phase, tag: tag as string } : { phase }),
-            assistant: entry.assistant,
-            model: ran.selection.model,
-            effort: ran.selection.effort,
-            launched: ran.launched,
-            milliseconds: Math.round(ran.spent),
-            tokens: [...ran.tokens],
-            peakContext: ran.peakContext,
-            compactions: ran.compactions,
+            ...this.phaseMeasurement(key, ran),
           },
         ]
       }),
@@ -1718,6 +1719,13 @@ export class RoundOutput<R extends Run = Run> {
         ? {
             phase: data.phase,
             settling: account.settling,
+            ...(account.auditedHeads === undefined
+              ? {}
+              : {
+                  auditedHeads: account.auditedHeads.map(
+                    ({ repository, head }) => ({ repository, head }),
+                  ),
+                }),
             ...(data.deferrals === undefined
               ? {}
               : { deferrals: [...data.deferrals] }),
@@ -1726,6 +1734,13 @@ export class RoundOutput<R extends Run = Run> {
           ? {
               scope: data.scope,
               judgedRepos: [...account.judgedRepos],
+              ...(account.auditedHeads === undefined
+                ? {}
+                : {
+                    auditedHeads: account.auditedHeads.map(
+                      ({ repository, head }) => ({ repository, head }),
+                    ),
+                  }),
               ...(data.deferrals === undefined
                 ? {}
                 : { deferrals: [...data.deferrals] }),

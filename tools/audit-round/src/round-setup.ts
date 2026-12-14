@@ -176,6 +176,9 @@ export function storedAccount(stored: RoundData): RoundAccount {
   return {
     settling: "settling" in stored ? stored.settling : "",
     judgedRepos: "judgedRepos" in stored ? stored.judgedRepos : ["plan"],
+    ...("auditedHeads" in stored && stored.auditedHeads !== undefined
+      ? { auditedHeads: stored.auditedHeads }
+      : {}),
     findings: stored.findings,
     ...(stored.reports === undefined ? {} : { reports: stored.reports }),
   }

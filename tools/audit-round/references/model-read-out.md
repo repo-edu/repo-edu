@@ -165,8 +165,10 @@ Planning and implementation paired auditors stand apart from the sequential tabl
 rounds that ran one auditor at a time read different material.
 
 - Paired tables count only complete parallel plan and implementation rounds where two or more
-  included lanes read the same head. Commit-series, seed-try chain and file-audit rounds stay out of
-  `models`.
+  included lanes read the same head. When lanes record `auditedHeads`, every lane must hold the
+  same heads. Older entries without `auditedHeads` count as before, and mismatched resumed rounds
+  still count in the ordinary per-auditor tables. Commit-series, seed-try chain and file-audit
+  rounds stay out of `models`.
 - Each table prints one row per auditor (no table per pair of auditors) with `Rounds`, `Alone`,
   `Shared`, `Missed`, `Vet survival`, `Ruling wins` and `Minutes per round`.
 - `Alone`, `Shared` and `Missed` come from `countParallelRoundComparison` in

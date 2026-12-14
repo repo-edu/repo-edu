@@ -295,8 +295,9 @@ participate in numbered allocation. `newestRound` names the target's newest roun
 number a claim or phase file carries, because only that round may be continued. A marker file is
 no round.
 
-`roundRun` in `output.ts` gives every round its number and files, and a series and a chained round
-both call it.
+`roundRun` in `output-runs.ts` gives every single-auditor round its number and files, including
+chained rounds, and `multiFileRoundRun` in `file-audit-round.ts` gives every parallel round its
+number and files.
 
 - A new round validates all file-writing phase tags before `run-files.ts` exclusively creates the
   tagless claim, then opens the transcript and log. The claim remains after success or failure,
@@ -371,6 +372,9 @@ never edited by hand.
 - for a planning entry, the required `settling` field. It keeps the widening round's settling
   recommendation as it stands when the round ends. It comes from the fix result, or from the
   audit result on the direct clean route. Detailing entries use `""`;
+- for a planning or implementation report entry, the optional `auditedHeads` list holding the
+  repository heads that lane's audit read (matching the audit report's `Judged repos:` opening).
+  Older entries carry none;
 - for a commit entry, its original groups, advancing groups and judged repos. Each advancing group
   keeps the references the round carried so a continued round can reuse its exact scope;
 - for a chained planning round, the deferral list its audit judged, which marks the round as
@@ -468,11 +472,13 @@ A round stopped early when its round data entry says `failed`, `interrupted` or 
 ### Which round continues
 
 The command that opens a round on a target continues the target's newest round when that round
-stopped early, stored an audit result, kept its audit report and is a
-chained round exactly when the call is one. `roundRun` in `output.ts` is the one owner of the rule,
-so `run`, `round`, a scope list and a chained round need no rule of their own. Standard `roundRun`
-reads through `readStoredRound` and continues single-lane rounds (`lanes.length === 1`,
-`merge.kind === "none"` and no `auditorIndex`).
+stopped early, stored an audit result, kept its audit report and is a chained round exactly when
+the call is one. `command.ts` (along with `file-audit-output.ts` and `seed-try-output.ts`) calls
+`latestStoppedRoundKind` in `file-audit-round.ts` to choose the route for a stopped round. Each
+route reads through `readStoredRound` and restores its own round: `roundRun` in `output-runs.ts`
+continues single-lane rounds (`lanes.length === 1`, `merge.kind === "none"` and no `auditorIndex`),
+including chained rounds, and `multiFileRoundRun` in `file-audit-round.ts` continues parallel
+rounds.
 
 - A round without a stored audit result opens a new round. This includes rounds stopped in
   their audit and rounds kept before structured results. The current settings and any

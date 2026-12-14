@@ -1777,3 +1777,226 @@ test("paired models tables separate parallel rounds from sequential rounds and r
     "No parallel implementation rounds are recorded.",
   )
 })
+
+test("paired tables exclude parallel rounds whose lanes hold differing or partial auditedHeads while keeping them in ordinary auditor tables", async (t) => {
+  const f = await modelFixture(t)
+  const auditCommit = await commit(
+    f.root,
+    "heads/impl-audit-1 obx clean: fixture audit",
+    "coder-alpha xhigh",
+  )
+  const commits = [{ repository: "repo-edu" as const, sha: auditCommit }]
+  const headA = "a".repeat(40)
+  const headB = "b".repeat(40)
+  const repoHeadA = "c".repeat(40)
+  const repoHeadB = "d".repeat(40)
+
+  const planPath = join(f.roundRoot, "heads-plan-rounds.json")
+  const planTarget = "heads-plan-audit"
+  // Round 1: matching auditedHeads -> included in paired tables (alpha alone 1, beta missed 1).
+  writeRoundEntries(planPath, [
+    {
+      ...round(
+        planTarget,
+        1,
+        "2026-10-01T10:00:00.000Z",
+        {
+          assistant: "claude",
+          ...selection("audit-alpha"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "claude", "audit-alpha", 60_000)],
+        commits,
+        [{ ...finding("matching head fault"), number: 1, tier: "B" }],
+      ),
+      auditorIndex: 1,
+      phase: "detailing",
+      settling: "",
+      auditedHeads: [{ repository: "plan", head: headA }],
+    },
+    {
+      ...round(
+        planTarget,
+        1,
+        "2026-10-01T10:00:00.000Z",
+        {
+          assistant: "codex",
+          ...selection("audit-beta"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "codex", "audit-beta", 60_000)],
+        commits,
+        [],
+      ),
+      auditorIndex: 2,
+      phase: "detailing",
+      settling: "",
+      auditedHeads: [{ repository: "plan", head: headA }],
+    },
+  ])
+  // Round 2: mismatched auditedHeads (resumed after plan edit) -> excluded from paired tables, kept in ordinary tables.
+  writeRoundEntries(planPath, [
+    {
+      ...round(
+        planTarget,
+        2,
+        "2026-10-02T10:00:00.000Z",
+        {
+          assistant: "claude",
+          ...selection("audit-alpha"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "claude", "audit-alpha", 60_000)],
+        commits,
+        [],
+      ),
+      auditorIndex: 1,
+      phase: "detailing",
+      settling: "",
+      auditedHeads: [{ repository: "plan", head: headA }],
+    },
+    {
+      ...round(
+        planTarget,
+        2,
+        "2026-10-02T10:00:00.000Z",
+        {
+          assistant: "codex",
+          ...selection("audit-beta"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "codex", "audit-beta", 60_000)],
+        commits,
+        [{ ...finding("edited-plan fault"), number: 1, tier: "B" }],
+      ),
+      auditorIndex: 2,
+      phase: "detailing",
+      settling: "",
+      auditedHeads: [{ repository: "plan", head: headB }],
+    },
+  ])
+  // Round 3: partial auditedHeads (only one lane recorded heads) -> excluded from paired tables.
+  writeRoundEntries(planPath, [
+    {
+      ...round(
+        planTarget,
+        3,
+        "2026-10-03T10:00:00.000Z",
+        {
+          assistant: "claude",
+          ...selection("audit-alpha"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "claude", "audit-alpha", 60_000)],
+        commits,
+        [],
+      ),
+      auditorIndex: 1,
+      phase: "detailing",
+      settling: "",
+    },
+    {
+      ...round(
+        planTarget,
+        3,
+        "2026-10-03T10:00:00.000Z",
+        {
+          assistant: "codex",
+          ...selection("audit-beta"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "codex", "audit-beta", 60_000)],
+        commits,
+        [{ ...finding("partial-heads fault"), number: 1, tier: "B" }],
+      ),
+      auditorIndex: 2,
+      phase: "detailing",
+      settling: "",
+      auditedHeads: [{ repository: "plan", head: headB }],
+    },
+  ])
+
+  // Implementation round with mismatched repo-edu head across lanes -> excluded from paired tables.
+  const implPath = join(f.roundRoot, "heads-impl-rounds.json")
+  const implTarget = "heads-impl-audit-01..01"
+  writeRoundEntries(implPath, [
+    {
+      ...round(
+        implTarget,
+        1,
+        "2026-10-04T10:00:00.000Z",
+        {
+          assistant: "claude",
+          ...selection("audit-alpha"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "claude", "audit-alpha", 60_000)],
+        commits,
+        [],
+      ),
+      auditorIndex: 1,
+      scope: "1",
+      judgedRepos: ["plan", "repo-edu"],
+      auditedHeads: [
+        { repository: "plan", head: headA },
+        { repository: "repo-edu", head: repoHeadA },
+      ],
+    },
+    {
+      ...round(
+        implTarget,
+        1,
+        "2026-10-04T10:00:00.000Z",
+        {
+          assistant: "codex",
+          ...selection("audit-beta"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "codex", "audit-beta", 60_000)],
+        commits,
+        [{ ...finding("moved-repo-edu fault"), number: 1, tier: "B" }],
+      ),
+      auditorIndex: 2,
+      scope: "1",
+      judgedRepos: ["plan", "repo-edu"],
+      auditedHeads: [
+        { repository: "plan", head: headA },
+        { repository: "repo-edu", head: repoHeadB },
+      ],
+    },
+  ])
+
+  const report = await modelsReport(f.runtime, testSettings)
+  // Only planning round 1 enters the paired table (1 round, alpha 1 alone / 0 missed, beta 0 alone / 1 missed).
+  assert.equal(
+    planningPairedAuditors(report, "A/B"),
+    [
+      "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+      "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| audit-alpha xhigh | 1 | 1 | 0 | 0 | 1/1 (100%) | — | 1.0 |",
+      "| audit-beta xhigh | 1 | 0 | 0 | 1 | — | — | 1.0 |",
+    ].join("\n"),
+  )
+  // Mismatched implementation round does not enter paired implementation tables.
+  assert.equal(
+    implementationPairedAuditors(report, "A/B"),
+    "No parallel implementation rounds are recorded.",
+  )
+  // Ordinary per-auditor tables still count all 3 planning rounds and the implementation round.
+  assert.match(
+    planningAuditors(report, "A/B"),
+    /\| audit-beta xhigh \| 1 \| 2 in 3 \| 0\.67 \| 1 in 3 \| 0\.33 \|/,
+  )
+  assert.match(
+    implementationAuditors(report, "A/B"),
+    /\| audit-beta xhigh \| 1 \| 1 in 1 \| 1\.00 \| 0 in 1 \| 0\.00 \|/,
+  )
+})

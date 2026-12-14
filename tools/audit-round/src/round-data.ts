@@ -22,10 +22,15 @@ const tokenUsage = z.strictObject({
 const repository = z.enum(["repo-edu", "plan"])
 const effort = z.enum(["low", "medium", "high", "xhigh"])
 const fullCommit = z.string().regex(/^[0-9a-f]{40}$/i)
+const commitHead = z.string().regex(/^[0-9a-f]{6,40}$/i)
+const auditedHead = z.strictObject({
+  repository,
+  head: commitHead,
+})
 const commitGroup = z.strictObject({
   repository,
   commits: z.array(fullCommit).min(1),
-  startingHead: z.string().regex(/^[0-9a-f]{6,40}$/i),
+  startingHead: commitHead,
 })
 /**
  * A group the round audited keeps the references shown on the audit report's
@@ -160,6 +165,11 @@ export const planningRoundDataSchema = commonRoundData.extend({
   phase: z.enum(["widening", "detailing"]),
   settling: z.string(),
   /**
+   * The repository heads this lane's audit read, matching the audit report's
+   * `Judged repos:` opening. Older entries carry none.
+   */
+  auditedHeads: z.array(auditedHead).min(1).optional(),
+  /**
    * The open deferrals a chained round judged, which its fix receives when the
    * round continues. Only a chained round holds them.
    */
@@ -168,6 +178,11 @@ export const planningRoundDataSchema = commonRoundData.extend({
 export const implementationRoundDataSchema = commonRoundData.extend({
   scope: z.string().min(1),
   judgedRepos: z.array(repository),
+  /**
+   * The repository heads this lane's audit read, matching the audit report's
+   * `Judged repos:` opening. Older entries carry none.
+   */
+  auditedHeads: z.array(auditedHead).min(1).optional(),
   /**
    * The open deferrals into Repo Edu its audit received, an empty list
    * included, which its fix receives when the round continues.
@@ -474,6 +489,7 @@ export type RoundEntry =
   | CommitRoundEntry
   | FileAuditRoundEntry
 export type ModelTokenUsage = z.infer<typeof tokenUsage>
+export type AuditedHead = z.infer<typeof auditedHead>
 export type LandedCommit = RoundData["commits"][number]
 
 export type StoredReports = Readonly<{
@@ -486,6 +502,7 @@ export type StoredReports = Readonly<{
 export type RoundAccount = {
   readonly settling: string
   readonly judgedRepos: readonly Repository[]
+  readonly auditedHeads?: readonly AuditedHead[]
   readonly findings: readonly RoundFinding[]
   readonly reports?: StoredReports
 }
