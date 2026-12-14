@@ -12,6 +12,7 @@ import {
 import type { DisprovedFinding, RoundData } from "./round-data.js"
 import {
   resolveStoredRoundFinding,
+  type StoredFindingTarget,
   type StoredPlanRound,
   selectLaterRulingTargets,
 } from "./round-data-files.js"
@@ -317,24 +318,32 @@ function laterRulingParties(
  * Outcome and final tier applied to a finished merge entry's merged finding so
  * coder counts read via `effectiveFindings` reflect the later ruling. When
  * joined findings end with different final tiers, the merged finding takes the
- * highest tier.
+ * highest tier across every joined finding that ends as kept.
  */
 function mergedLaterRuling(
   entry: Extract<DisprovedFinding, { target: string }>,
   merged: RoundFinding,
-  applied: readonly LaterRuling[],
+  targets: readonly StoredFindingTarget[],
+  applied: ReadonlyMap<RoundFinding, LaterRuling>,
 ): LaterRuling {
+  const firstApplied = applied.values().next().value
+  if (firstApplied === undefined)
+    throw new Error(
+      `Later ruling on ${entry.target} round ${entry.round} finding ${entry.finding} matched no joined finding`,
+    )
   if ("vetters" in entry)
     return {
       outcome: merged.outcome,
       finalTier: merged.finalTier,
-      proof: applied[0].proof,
+      proof: firstApplied.proof,
       findingWrong: false,
     }
   if ("revision" in entry || entry.side === "vet") {
-    const tiers = applied
-      .map((item) => item.finalTier)
-      .filter((tier): tier is RoundFinding["tier"] => tier !== null)
+    const tiers = targets.flatMap(({ finding }) => {
+      const result = applied.get(finding) ?? finding
+      if (result.outcome !== "kept") return []
+      return [result.finalTier ?? finding.tier]
+    })
     const finalTier = tiers.reduce<RoundFinding["tier"] | null>(
       (highest, tier) => (highest === null || tier < highest ? tier : highest),
       null,
@@ -342,14 +351,14 @@ function mergedLaterRuling(
     return {
       outcome: "kept",
       finalTier,
-      proof: applied[0].proof,
+      proof: firstApplied.proof,
       findingWrong: false,
     }
   }
   return {
     outcome: merged.outcome === "kept" ? "disproved" : merged.outcome,
     finalTier: null,
-    proof: applied[0].proof,
+    proof: firstApplied.proof,
     findingWrong: true,
   }
 }
@@ -414,7 +423,7 @@ export function readLaterRulings(
           )
         const matched = selectLaterRulingTargets(resolved, entry.finding, entry)
         if (dateIncluded !== undefined && !dateIncluded.has(round)) return []
-        const applied: LaterRuling[] = []
+        const applied = new Map<RoundFinding, LaterRuling>()
         const rows: DisprovedEvidence[] = []
         for (const { lane, finding } of matched) {
           const auditor = selectionIdentity(
@@ -429,7 +438,7 @@ export function readLaterRulings(
             finding,
           )
           byFinding.set(finding, { ...later, laterWinners })
-          applied.push(later)
+          applied.set(finding, later)
           if (includedLanes === undefined || includedLanes.has(lane))
             rows.push({
               kind: "attached",
@@ -448,7 +457,12 @@ export function readLaterRulings(
         }
         if (resolved.merged !== null)
           byFinding.set(resolved.merged, {
-            ...mergedLaterRuling(entry, resolved.merged, applied),
+            ...mergedLaterRuling(
+              entry,
+              resolved.merged,
+              resolved.targets,
+              applied,
+            ),
             laterWinners: null,
           })
         return rows

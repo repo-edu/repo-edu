@@ -1482,3 +1482,283 @@ test("coderRows counts merged faults once, reads fix time from allPhases, skips 
     },
   )
 })
+
+test("a merged --revision keeps the highest final tier across every joined kept report for coder counts", async (t) => {
+  const f = await modelFixture(t)
+  const stem = "merged-revision-tier"
+  await commit(
+    f.planRoot,
+    `${stem}/ready: ready`,
+    "Coder: codex coder-alpha xhigh",
+    "2026-10-01T08:00:00Z",
+  )
+  await commit(
+    f.root,
+    `${stem}/impl-1 obx feat(audit-round): step 1`,
+    "coder-alpha xhigh\nImplementation took 10 min.",
+    "2026-10-01T09:00:00Z",
+  )
+  const auditCommit = await commit(
+    f.root,
+    `${stem}/impl-audit-1 obx growth-none B2 fix(audit-round): whole-plan audit`,
+    "coder-alpha xhigh",
+    "2026-10-01T10:00:00Z",
+  )
+  await commit(
+    f.planRoot,
+    `${stem}/closed obx: close`,
+    "coder-alpha xhigh",
+    "2026-10-01T11:00:00Z",
+  )
+  const archive = await archivePlan(f.planRoot, stem, ["repo-edu"])
+  const path = join(archive, `${stem}-impl-rounds.json`)
+  const target = `${stem}-impl-audit-01..01`
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-merger",
+    effort: "xhigh",
+  }
+  const lane1: ImplementationRoundData = {
+    ...round(
+      target,
+      1,
+      "2026-10-01T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-alpha"),
+        chosenBy: "settings",
+      },
+      {
+        ...settings,
+        vetters: [{ assistant: "claude", model: "vet-alpha", effort: "xhigh" }],
+      },
+      [
+        phase("audit", "claude", "audit-alpha", 60_000),
+        phase("vet", "claude", "vet-alpha", 60_000, "xhigh", "atl"),
+      ],
+      [{ repository: "repo-edu", sha: auditCommit }],
+      [
+        // Merged #1: revised to C on lane 1, kept B on lane 2 -> coder keeps 1 A/B fault.
+        {
+          ...finding("retained B lane 1"),
+          number: 1,
+          tier: "B",
+          reviews: [
+            {
+              vet: "atl",
+              verdict: "revise",
+              revisedTier: "C",
+              answer: "agree",
+            },
+          ],
+          outcome: "kept",
+        },
+        // Merged #2: revised to C on lane 1, dropped B on lane 2 -> dropped lane does not hold B.
+        {
+          ...finding("dropped B lane 1"),
+          number: 2,
+          tier: "B",
+          reviews: [
+            {
+              vet: "atl",
+              verdict: "revise",
+              revisedTier: "C",
+              answer: "agree",
+            },
+          ],
+          outcome: "dropped",
+        },
+        // Merged #3: revised to C on lane 1, kept B with stored finalTier C on lane 2 -> stays C.
+        {
+          ...finding("stored C lane 1"),
+          number: 3,
+          tier: "B",
+          reviews: [
+            {
+              vet: "atl",
+              verdict: "revise",
+              revisedTier: "C",
+              answer: "agree",
+            },
+          ],
+          outcome: "kept",
+          finalTier: "C",
+        },
+      ],
+    ),
+    auditorIndex: 1,
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+  }
+  const lane2: ImplementationRoundData = {
+    ...round(
+      target,
+      1,
+      "2026-10-01T10:00:00.000Z",
+      {
+        assistant: "codex",
+        ...selection("audit-beta"),
+        chosenBy: "settings",
+      },
+      {
+        ...settings,
+        vetters: [{ assistant: "codex", model: "vet-beta", effort: "xhigh" }],
+      },
+      [
+        phase("audit", "codex", "audit-beta", 60_000),
+        phase("vet", "codex", "vet-beta", 60_000, "xhigh", "obl"),
+      ],
+      [{ repository: "repo-edu", sha: auditCommit }],
+      [
+        {
+          ...finding("retained B lane 2"),
+          number: 1,
+          tier: "B",
+          reviews: [{ vet: "obl", verdict: "accept", answer: null }],
+          outcome: "kept",
+        },
+        {
+          ...finding("dropped B lane 2"),
+          number: 2,
+          tier: "B",
+          reviews: [{ vet: "obl", verdict: "drop", answer: "agree" }],
+          outcome: "dropped",
+        },
+        {
+          ...finding("stored C lane 2"),
+          number: 3,
+          tier: "B",
+          reviews: [{ vet: "obl", verdict: "accept", answer: null }],
+          outcome: "kept",
+          finalTier: "C",
+        },
+      ],
+    ),
+    auditorIndex: 2,
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+  }
+  const finishedMerge: ImplementationMergeRoundData = {
+    entryKind: "merge",
+    target,
+    round: 1,
+    tag: "abx",
+    started: "2026-10-01T10:00:00.000Z",
+    status: "finished",
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [
+      {
+        phase: "merge",
+        assistant: "claude",
+        model: "claude-merger",
+        effort: "xhigh",
+        milliseconds: 60_000,
+        tokens: [],
+        peakContext: null,
+        compactions: 0,
+      },
+      {
+        phase: "fix",
+        assistant: "codex",
+        model: "coder-alpha",
+        effort: "xhigh",
+        milliseconds: 300_000,
+        tokens: [],
+        peakContext: null,
+        compactions: 0,
+      },
+    ],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Both lanes report the kept B fault.",
+      },
+      {
+        number: 2,
+        sources: [
+          { auditor: 1, finding: 2 },
+          { auditor: 2, finding: 2 },
+        ],
+        chosen: { auditor: 1, finding: 2 },
+        reason: "Both lanes report the dropped B fault.",
+      },
+      {
+        number: 3,
+        sources: [
+          { auditor: 1, finding: 3 },
+          { auditor: 2, finding: 3 },
+        ],
+        chosen: { auditor: 1, finding: 3 },
+        reason: "Both lanes report the downgraded B fault.",
+      },
+    ],
+    findings: [
+      { ...finding("retained B lane 1"), number: 1, tier: "B", reviews: [] },
+      {
+        ...finding("dropped B lane 1"),
+        number: 2,
+        tier: "B",
+        reviews: [],
+        outcome: "dropped",
+      },
+      {
+        ...finding("stored C lane 1"),
+        number: 3,
+        tier: "B",
+        reviews: [],
+        outcome: "kept",
+        finalTier: "C",
+      },
+    ],
+    commits: [{ repository: "repo-edu", sha: auditCommit }],
+    judge: null,
+  }
+  writeRoundEntries(path, [lane1, lane2, finishedMerge])
+
+  for (const number of [1, 2, 3])
+    writeDisprovedFinding(path, {
+      date: `2026-11-0${number}`,
+      target,
+      round: 1,
+      finding: number,
+      revision: "atl",
+      reason: `Lane 1 revision on merged #${number} held.`,
+    })
+
+  const evidence = await readModelEvidence(f.runtime)
+  const coder = evidence.coders.get(
+    modelKey({
+      assistant: "codex",
+      model: "coder-alpha",
+      effort: "xhigh",
+    }),
+  )
+  assert.deepEqual(coder?.samples, [
+    { stem, steps: 1, kept: { "A/B": 1, C: 0 }, minutes: 15 },
+  ])
+  assert.deepEqual(
+    evidence.auditors.get(JSON.stringify(["audit-alpha", "xhigh"]))?.samples[0]
+      ?.counts,
+    {
+      "A/B": { kept: 0, dropped: 0, downgraded: 3, disproved: 0 },
+      C: { kept: 0, dropped: 0, downgraded: 0, disproved: 0 },
+    },
+  )
+  assert.deepEqual(
+    evidence.auditors.get(JSON.stringify(["audit-beta", "xhigh"]))?.samples[0]
+      ?.counts,
+    {
+      "A/B": { kept: 1, dropped: 1, downgraded: 1, disproved: 0 },
+      C: { kept: 0, dropped: 0, downgraded: 0, disproved: 0 },
+    },
+  )
+})

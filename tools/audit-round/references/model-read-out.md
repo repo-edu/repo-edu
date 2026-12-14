@@ -77,10 +77,11 @@ time.
   (such as failed merges) and reading `fix` phases from `allPhases`. It records each auditor
   sample's plan and whether it is that class's first complete round on the plan. It builds one
   sample per pair of panel vetters and shared finding, with its highest grade, the round's auditor,
-  both verdicts and the ending and judge of a ruled split. It totals vetter times and participant
-  counts from the recorded vet phases of each lane. It collects the findings whose round stored a
-  winner, split by who named it, printing the merged finding number on a round with a finished
-  merge. It then joins the step, ready and closed records from both Git histories.
+  both verdicts and the ending and judge of a ruled split. It pools the recorded vet phases of each
+  round's included lanes to total vetter times and participant counts once per round. It collects
+  the findings whose round stored a winner, split by who named it, printing the merged finding
+  number on a round with a finished merge. It then joins the step, ready and closed records from
+  both Git histories.
 - `model-comparison.ts` owns the same-plan comparison, the floor, the opener bounds and the direct
   range comparisons that remain for coders.
 - `pager.ts` owns the [full-screen view](#full-screen-view).
@@ -300,8 +301,12 @@ user can check a ruler's winner and overturn it with `disprove`.
 
 ## Later rulings
 
-Each later ruling prints once, in one of seven numbered tables. The first six are named by work
-class and by its subject, like the sections above it: `Planning auditor findings`,
+Later rulings print in up to seven numbered tables. An attached ruling prints one row for each
+report finding it applies to. On a round with a finished merge, each targeted joined report finding
+gets its own row with the merged number. That row goes in its own report's claim table and groups
+under that report's auditor, or under its ruler in a ruler table. A detached ruling and an
+implementation finding each print one row. The first six tables are named by work class and by
+subject, like the sections above them: `Planning auditor findings`,
 `Implementation auditor findings`, `Planning vetter verdicts`, `Implementation vetter verdicts`,
 `Planning ruler winners` and `Implementation ruler winners`. They print in that order, followed by
 `Implementation findings`. A table without rows is not printed.
@@ -346,8 +351,8 @@ These rules hold for ruling winners, ruler winners and later rulings.
 
 - Every table shows each reason's first sentence, because a full reason wraps the terminal table
   into an unreadable grid.
-- A numbered list of the full reasons follows each table. It is numbered across the section, so
-  each ruling keeps one number.
+- A numbered list of the full reasons follows each table. Numbers run across the section's tables
+  without restarting, so each row keeps its own number.
 
 ## Excluded plans
 

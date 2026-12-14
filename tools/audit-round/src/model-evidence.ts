@@ -189,9 +189,15 @@ function vetterTimes(
     planning: new Map<string, VetterTimeRow>(),
     implementation: new Map<string, VetterTimeRow>(),
   }
-  for (const { data, workClass } of records) {
-    const panel = data.phases.filter(
-      (phase) => phase.phase === "vet" && modelIncluded(phase, filter),
+  for (const roundLanes of Map.groupBy(
+    records,
+    (record) => record.round,
+  ).values()) {
+    const workClass = roundLanes[0].workClass
+    const panel = roundLanes.flatMap(({ data }) =>
+      data.phases.filter(
+        (phase) => phase.phase === "vet" && modelIncluded(phase, filter),
+      ),
     )
     const panelMilliseconds = panel.reduce(
       (sum, vet) => sum + vet.milliseconds,

@@ -62,9 +62,9 @@ assistant and reads no settings.
 3. **The attached `--revision <tag>` form** records that one vetter's correction was right.
    Use the tag of a vetter who revised this finding (on a merged round, at least one joined finding
    in the group must hold a revision by `<tag>`, and joined findings without one keep their stored
-   result). Only that vetter gets credit. The revision supplies the final tier (or the highest tier
-   across matched joined findings on a merged round). If the vetter kept the reported tier, the
-   finding keeps it too.
+   result). Only that vetter gets credit. The revision supplies the final tier. On a merged round,
+   the merged finding takes the highest final tier across every joined finding that ends as kept. If
+   the vetter kept the reported tier, the finding keeps it too.
 4. **The attached `--vetters <tags>` form** records that several vetters were right. Use it when
    two different verdicts both hold, for example when two doctrine texts give different grades.
    Separate the tags with commas. On a merged round, each named vetter must have judged at least one

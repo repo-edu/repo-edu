@@ -1685,7 +1685,10 @@ test("failed merges in model-evidence are excluded from auditor samples, retain 
         chosenBy: "settings",
       },
       panelSettings([alpha]),
-      [phase("audit", "codex", "audit-beta", 60_000), alpha],
+      [
+        phase("audit", "codex", "audit-beta", 60_000),
+        { ...alpha, milliseconds: 180_000 },
+      ],
       [],
       [{ ...finding("lane 2 unmerged"), number: 1, outcome: null }],
     ),
@@ -1734,11 +1737,42 @@ test("failed merges in model-evidence are excluded from auditor samples, retain 
     evidence.auditors.get(JSON.stringify(["audit-beta", "xhigh"]))?.samples,
     [],
   )
-  assert.equal(
-    evidence.vetterTimes.planning.get(JSON.stringify(["vet-alpha", "xhigh"]))
-      ?.ownRuns,
-    2,
+  const vetAlpha = evidence.vetterTimes.planning.get(
+    JSON.stringify(["vet-alpha", "xhigh"]),
   )
+  const vetBeta = evidence.vetterTimes.planning.get(
+    JSON.stringify(["vet-beta", "xhigh"]),
+  )
+  assert.equal(vetAlpha?.rounds, 1)
+  assert.equal(vetAlpha?.ownRuns, 2)
+  assert.equal(vetAlpha?.ownMilliseconds, 240_000)
+  assert.equal(vetAlpha?.panelRuns, 3)
+  assert.equal(vetAlpha?.panelMilliseconds, 300_000)
+  assert.equal(vetBeta?.rounds, 1)
+  assert.equal(vetBeta?.ownRuns, 1)
+  assert.equal(vetBeta?.ownMilliseconds, 60_000)
+  assert.equal(vetBeta?.panelRuns, 3)
+  assert.equal(vetBeta?.panelMilliseconds, 300_000)
+  // Excluding lane 2's auditor keeps lane 2's vet run out of the pooled round.
+  const filtered = await readModelEvidence(f.runtime, {
+    excludedModels: ["audit-beta"],
+  })
+  const filteredAlpha = filtered.vetterTimes.planning.get(
+    JSON.stringify(["vet-alpha", "xhigh"]),
+  )
+  const filteredBeta = filtered.vetterTimes.planning.get(
+    JSON.stringify(["vet-beta", "xhigh"]),
+  )
+  assert.equal(filteredAlpha?.rounds, 1)
+  assert.equal(filteredAlpha?.ownRuns, 1)
+  assert.equal(filteredAlpha?.ownMilliseconds, 60_000)
+  assert.equal(filteredAlpha?.panelRuns, 2)
+  assert.equal(filteredAlpha?.panelMilliseconds, 120_000)
+  assert.equal(filteredBeta?.rounds, 1)
+  assert.equal(filteredBeta?.ownRuns, 1)
+  assert.equal(filteredBeta?.ownMilliseconds, 60_000)
+  assert.equal(filteredBeta?.panelRuns, 2)
+  assert.equal(filteredBeta?.panelMilliseconds, 120_000)
   assert.equal(evidence.vetPairs.length, 1)
   // Without a finished merge, ruling tables keep the lane's own finding number.
   assert.equal(evidence.rulings[0]?.finding, 1)
