@@ -22,8 +22,8 @@ once and reused across platforms:
   a runner label and per-platform policy into `ci-platform.yml`. Each is also
   runnable on its own via `workflow_dispatch` for isolating a single platform.
 - `ci.yml` — the aggregate workflow that fans out across all five platform
-  wrappers and the live Git-provider workflow. It triggers on pushes to
-  `renovate/**`, on `workflow_dispatch`, and via `workflow_call`.
+  wrappers and the live Git-provider workflow. It triggers only on manual
+  `workflow_dispatch` and via `workflow_call` (releases).
 - `ci-git-integration.yml` runs Gitea and GitLab in pinned Docker containers
   on each run's own Linux runner. These jobs can run concurrently across
   branches. When GitHub is selected, a second job tests the same commit after
@@ -32,7 +32,7 @@ once and reused across platforms:
   code, its contracts, the live harness or the Node HTTP port changes.
 
 The GitHub part is deliberately rate-bound. The job tests GitHub on every
-`main` and release run. On a `renovate/**` push it tests GitHub only when the
+`main` and release run. On a `renovate/**` ref it tests GitHub only when the
 branch changes the declared version of `@octokit/rest` or `@gitbeaker/rest` in
 `packages/integrations-git/package.json`, because a run that leaves the Git
 client libraries alone would create content in the test organisation with
@@ -145,13 +145,13 @@ The `runtime_validation` input controls how the desktop launch check runs:
 
 ## Relationship to Renovate
 
-`ci.yml` triggers on pushes to `renovate/**`, which is what makes the dependency
-automation safe. Renovate opens an update on a `renovate/**` branch, CI runs the
-full matrix and the live Gitea and GitLab suite against it, with GitHub added
-when the branch changes a Git client library, and a green run
-fast-forwards onto `main` without a human in the loop. A PR surfaces only when
-CI fails. So a bad upstream release becomes a red branch, never a broken
-`main`.
+Renovate opens update pull requests on `renovate/**` branches without automatic
+rebasing, CI runs or merging (`automerge: false`, `rebaseWhen: "never"` and
+`updateNotScheduled: false`). When ready to land an update, tick the branch's
+rebase checkbox if `main` moved, dispatch `ci.yml` manually against that
+`renovate/**` branch and merge or fast-forward once green. `ci.yml` runs the
+full matrix and the live Gitea and GitLab suite, adding GitHub only when the
+branch changes a Git client library.
 
 Only the live GitHub test step receives the token and test organisation. A
 release runs both provider jobs through `ci.yml` and requires them to pass.

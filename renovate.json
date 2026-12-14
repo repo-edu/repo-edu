@@ -9,9 +9,9 @@
   "branchConcurrentLimit": 3,
   "prConcurrentLimit": 0,
   "prHourlyLimit": 0,
-  "automerge": true,
-  "automergeType": "branch",
-  "automergeStrategy": "fast-forward",
+  "automerge": false,
+  "rebaseWhen": "never",
+  "updateNotScheduled": false,
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
   "toolSettings": {
@@ -19,7 +19,6 @@
   },
   "lockFileMaintenance": {
     "enabled": true,
-    "updateNotScheduled": true,
     "schedule": ["* * * * 0"],
     "minimumReleaseAge": null
   },
@@ -50,7 +49,7 @@
       "groupName": "llm sdks"
     },
     {
-      "description": "Major bumps: wait 30 days for the release to mature so others hit the early bugs, then take the same automatic fast-forward",
+      "description": "Major bumps: wait 30 days for the release to mature so others hit the early bugs before opening a PR",
       "matchUpdateTypes": ["major"],
       "minimumReleaseAge": "30 days"
     },

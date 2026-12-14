@@ -52,13 +52,15 @@ jobs:
         run: pnpm test:integration:gitlab
 
       # Every GitHub run creates content in the test organisation. A Renovate
-      # push proves nothing there unless it changes a Git client library's
+      # branch proves nothing there unless it changes a Git client library's
       # declared version; main and release runs always test GitHub.
       - name: Decide whether GitHub runs
         id: github-run
+        env:
+          TARGET_REF: ${{ inputs.ref || github.ref }}
         run: |
-          case "${GITHUB_REF}" in
-            refs/heads/renovate/*)
+          case "${TARGET_REF}" in
+            renovate/*|refs/heads/renovate/*)
               git fetch --no-tags --depth=1 origin main
               if git diff origin/main HEAD -- packages/integrations-git/package.json \
                 | grep -E '^[-+] *"@(octokit|gitbeaker)/rest":'; then

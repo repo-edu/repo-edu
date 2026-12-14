@@ -10,38 +10,38 @@ Private workspace manifests pin direct dependencies to exact versions through
 in `renovate.json`. Renovate rules alone move direct dependencies, while Sunday
 lockfile maintenance advances transitive packages within range only.
 
-Renovate opens ordinary update branches on Saturday between 12:00 and 22:00
-Amsterdam time. A longer window let releases that matured during it open a second
-batch after the first had landed. An open branch still rebases and lands outside
-the window. At most three branches can be open, enough for the non-major batch
-and two other updates. Each branch reruns CI whenever `main` advances. Pull
-requests have no separate concurrency or hourly limit, so every failed branch
-becomes visible.
+Renovate opens ordinary update pull requests on Saturday between 12:00 and 22:00
+Amsterdam time. At most three branches can be open, enough for the non-major
+batch and two other updates. Pull requests have no separate concurrency or
+hourly limit. Automerge is disabled, `rebaseWhen` is `never` and
+`updateNotScheduled` is `false` (including for lockfile maintenance), so
+Renovate never rebases open branches when `main` advances, triggers no automatic
+CI runs and never merges on its own.
 
 One branch batches all minor, patch, pin and digest updates, including those for
-new dependencies. Renovate lands one branch per run. On a still `main` the batch
-needs only one CI run and one landing, though one failing update holds the batch.
-Each major update gets its own branch because it can break separately. Major
-updates of the peer-coupled Anthropic and MCP SDKs share a branch so they move
-in lockstep.
+new dependencies, so the batch needs one manual CI run and one landing, though
+one failing update holds the batch. Each major update gets its own branch
+because it can break separately. Major updates of the peer-coupled Anthropic and
+MCP SDKs share a branch so they move in lockstep.
 
 Routine non-major updates wait 7 days before adoption so others encounter early
 bugs first. Both `renovate.json` (`minimumReleaseAge`) and `pnpm-workspace.yaml`
 (`minimumReleaseAge: 10080`) enforce that 7-day cutoff strictly during
 resolution, lockfile refreshes and CI installs. Security fixes bypass
-Renovate's wait and run at any time. Enabling
+Renovate's wait and open at any time. Enabling
 `toolSettings.pnpmMinimumReleaseAgeExcludeSecurityUpdates` lets Renovate add
 each patched version to `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`
 so pnpm installs it immediately, and pnpm prunes stale exact entries once
-superseded. After CI passes on a `renovate/**` branch, the update fast-forwards
-onto `main`. CI failure opens a pull request.
+superseded. To land an open Renovate branch, tick its rebase checkbox if `main`
+moved, run `CI` manually against that branch in GitHub Actions and merge or
+fast-forward once green.
 
 Electron carries the runtime and stays outside the batch. Its patch and minor
-updates run weekly with a 2-day maturity window on Mondays. A bare `electron`
+updates open weekly with a 2-day maturity window on Mondays. A bare `electron`
 entry in `minimumReleaseAgeExclude` lets pnpm accept that shorter window, which
 remains isolated because `apps/desktop/package.json` pins `electron` exact.
-Major Electron updates run monthly after 7 days. CI must package and smoke-run
-the desktop app before these branches fast-forward.
+Major Electron updates open monthly after 7 days. Run `CI` so it packages and
+smoke-runs the desktop app before merging these branches.
 
 ## Changing dependencies
 
