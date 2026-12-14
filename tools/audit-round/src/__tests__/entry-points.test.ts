@@ -1,9 +1,11 @@
 import assert from "node:assert/strict"
 import { existsSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
+import { VFile } from "vfile"
+import { matter } from "vfile-matter"
 import { installationRoot } from "../context.js"
 import type { PhaseInput } from "../phase.js"
 import { phasePrompt } from "../phase-prompt.js"
@@ -40,7 +42,7 @@ test("watch evidence reaches the assistant but is omitted from the log prompt", 
 for (const working of ["repo-edu", "plan"] as const) {
   test(`published ${working} workflow headers supply every phase's current instructions`, {
     skip: checkoutRequirement,
-  }, () => {
+  }, async () => {
     const context = testContext(
       installationRoot,
       working === "plan" ? "planning" : "implementation",
@@ -182,7 +184,62 @@ for (const working of ["repo-edu", "plan"] as const) {
             "Seed (as given):\nName: create-result\nScope: Create result reporting",
           ),
         )
+        const { text: fileMergePrompt } = phasePrompt({
+          ...context,
+          phase: "merge",
+          assistant,
+          model: pinned(assistant),
+          sessionId: null,
+          source: "packages/domain/src/roster.ts",
+          reports: [],
+          arguments: ["packages/domain/src/roster.ts", [], "merge.md"],
+        })
+        for (const source of [
+          join(
+            installationRoot,
+            ".agents/skills/audit/references/file-audit-merge.md",
+          ),
+          join(
+            installationRoot,
+            ".agents/skills/audit/references/round-merge.md",
+          ),
+          join(
+            installationRoot,
+            ".agents/skills/audit/references/file-audit.md",
+          ),
+          join(installationRoot, ".agents/references/round-protocol.md"),
+          join(context.planRoot, "home/claude/commands/simple.md"),
+          join(installationRoot, "glossaries/audit-round.md"),
+        ]) {
+          assert.equal(
+            fileMergePrompt.split(`Source file: ${source}\n`).length,
+            2,
+            `file-audit-merge ${assistant} ${source}`,
+          )
+        }
       }
+    }
+    if (working === "repo-edu") {
+      const roundMergePath = join(
+        installationRoot,
+        ".agents/skills/audit/references/round-merge.md",
+      )
+      const file = new VFile({
+        path: roundMergePath,
+        value: await readFile(roundMergePath, "utf8"),
+      })
+      matter(file)
+      const reads = (file.data.matter as { reads?: unknown })?.reads
+      assert.ok(Array.isArray(reads) && reads.length > 0)
+      const resolved = reads.map((reference) =>
+        resolve(dirname(roundMergePath), String(reference)),
+      )
+      for (const path of resolved) assert.equal(existsSync(path), true, path)
+      assert.deepEqual(resolved, [
+        join(installationRoot, "glossaries/audit-round.md"),
+        join(context.planRoot, "home/claude/commands/simple.md"),
+        join(installationRoot, ".agents/references/round-protocol.md"),
+      ])
     }
   })
 

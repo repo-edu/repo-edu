@@ -43,17 +43,17 @@ in an editor. If the file is missing, the runner creates it as plain JSON from
 validation error and remains available for correction.
 
 The file presents `defaultAuditor` and `defaults` first, then the plan's stages in order:
-`planningAudit`, `coders`, `implementationAudit` and `close`. Each audit level lists
-`auditors`, `vetters`, `ruler`, the planning-only `fixer` and `watch`. The `split` settings
-select designers and a picker and set the due-file thresholds, and `fileAudit` selects the
-file-audit auditors, vetters and merger plus its nested `seedTry` block for seed-try coders,
-auditors and vetters. `implementationSelfVetExclusions`, `modelReadOutExclusions`,
-`maximumAutomaticRounds` and `strengthModels` come last. Field order does not affect loading.
+`planningAudit`, `coders`, `implementationAudit` and `close`. Each audit level lists `auditors`,
+`vetters`, `ruler`, `merger`, the planning-only `fixer` and `watch`. The `split` settings select
+designers and a picker and set the due-file thresholds, and `fileAudit` selects the file-audit
+auditors, vetters and merger plus its nested `seedTry` block for seed-try coders, auditors and
+vetters. `implementationSelfVetExclusions`, `modelReadOutExclusions`, `maximumAutomaticRounds` and
+`strengthModels` come last. Field order does not affect loading.
 
 **Defaults and overrides.** `defaults` gives an explicit model and effort for Claude, Codex and
 Gemini. The tracked Gemini default is `gemini-4-neon` at `xhigh`.
 Model and effort fields that accept `default` resolve independently at load time, including
-list entries, rulers, the planning fixer, watch writers and split roles. The auditor list,
+list entries, rulers, mergers, the planning fixer, watch writers and split roles. The auditor list,
 `models` read-out, fixes and ready markers therefore receive resolved selections. A ready
 marker retains its coder when defaults change. The runner gets its model selections from this file.
 
@@ -85,6 +85,9 @@ use `fileAudit`. A seed-try chain uses `fileAudit.seedTry.auditors` and
 - `ruler` selects who judges C or D contests and splits. `planningAudit` and `implementationAudit`
   each require a ruler and may share that selection with the auditor or a vetter. The tracked
   rulers use Claude's default selection.
+- `merger` selects the fresh read-only session that merges two or more non-empty audit reports into
+  one list. `planningAudit` and `implementationAudit` each require a merger selection; tracked
+  defaults use Claude's default selection.
 - `watch` selects the watch writer for the level, independently of the auditor.
 - `planningAudit.fixer` fixes every planning round, including one after ready or chained for a
   plan-bound deferral, and every plan-only commit audit. Planning fixes edit the plan and

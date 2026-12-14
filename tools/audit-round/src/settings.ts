@@ -80,6 +80,8 @@ export const settingsSchema = z
       vetters: z.array(assignedSelection).min(1),
       /** The one judge of every contest and split on a C or D planning finding. */
       ruler: assignedSelection,
+      /** The fresh session that merges two or more non-empty reports into one list. */
+      merger: assignedSelection,
       /** The one fixer of planning work. */
       fixer: assignedSelection,
       /** The one writer of the watch that follows a planning round. */
@@ -98,6 +100,8 @@ export const settingsSchema = z
       vetters: z.array(assignedSelection).min(1),
       /** The one judge of every contest and split on a C or D implementation finding. */
       ruler: assignedSelection,
+      /** The fresh session that merges two or more non-empty reports into one list. */
+      merger: assignedSelection,
       /** The one writer of the watch that follows an implementation round. */
       watch: assignedSelection,
     }),
@@ -169,6 +173,7 @@ export const settingsSchema = z
         auditors: settings.planningAudit.auditors.map(resolve),
         vetters: settings.planningAudit.vetters.map(resolve),
         ruler: resolve(settings.planningAudit.ruler),
+        merger: resolve(settings.planningAudit.merger),
         fixer: resolve(settings.planningAudit.fixer),
         watch: resolve(settings.planningAudit.watch),
       },
@@ -177,6 +182,7 @@ export const settingsSchema = z
         auditors: settings.implementationAudit.auditors.map(resolve),
         vetters: settings.implementationAudit.vetters.map(resolve),
         ruler: resolve(settings.implementationAudit.ruler),
+        merger: resolve(settings.implementationAudit.merger),
         watch: resolve(settings.implementationAudit.watch),
       },
       split: {

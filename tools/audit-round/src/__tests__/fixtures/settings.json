@@ -39,6 +39,11 @@
       "model": "default",
       "effort": "default"
     },
+    "merger": {
+      "assistant": "claude",
+      "model": "default",
+      "effort": "default"
+    },
     "fixer": {
       "assistant": "codex",
       "model": "default",
@@ -78,6 +83,11 @@
       }
     ],
     "ruler": {
+      "assistant": "claude",
+      "model": "default",
+      "effort": "default"
+    },
+    "merger": {
       "assistant": "claude",
       "model": "default",
       "effort": "default"

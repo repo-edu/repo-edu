@@ -75,7 +75,7 @@ the source paths specified relative to Repo Edu.
 | Audit | Audit report output, then the target described below |
 | Vet | Audit report input, this vetter's report output, then the stored-seeds object on a file round when stored seeds name the file. A vetter sees no other vet report |
 | Rebuttal | Audit report, all vet reports in panel order, rebuttal report output. Each answer names the finding number and vetter tag |
-| Merge | Source path relative to Repo Edu, non-empty reviewed report bundles (`auditor`, `tag`, `audit`, `vets`, `rebut`), merge report output (`5-merge.<tag>.md`), optional stored-seeds object. Loads `.agents/skills/audit/references/file-audit-merge.md`. Schema holds no user questions |
+| Merge | Source path relative to Repo Edu, non-empty reviewed report bundles (`auditor`, `tag`, `audit`, `vets`, `rebut`), merge report output (`5-merge.<tag>.md`), optional stored-seeds object. Loads `.agents/skills/audit/references/file-audit-merge.md` (which reads `round-merge.md`). Schema holds no user questions |
 | Rule | Audit report, all vet reports in panel order, rebuttal report, ruler report output, findings object. Each C or D contest or split carries its audit tier. The input supplies the panel separately |
 | Fix | Audit report (or merge report first followed by every non-empty audit report with its vet and rebuttal reports on a merged file round), all vet reports, rebuttal report if present, ruler report if present, then the applicable deferral, contest and choice objects described below |
 | Implement | Plan, one-based step number, remaining hosting repo shares, resolved model release, launched effort (for a seed build under `seed-build.md`: seed name, resolved model release, launched effort; prompt supplies the seed brief) |

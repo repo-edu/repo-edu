@@ -148,7 +148,7 @@ The runner writes the four round reports from phase results.
   audit's settings block, and a try chain takes its lists from the seed try's
   settings block).
 - **Audit level**: runner settings for one work class: auditor list, vetter
-  list, ruler, watch writer and (for planning) fixer.
+  list, ruler, merger, watch writer and (for planning) fixer.
 - **Auditor list**: the ordered auditors of a target: a work class's audit level
   or the seed try's settings block (which an automatic series reads in turn), or
   the file audit's settings block (whose auditors read a file side by side in

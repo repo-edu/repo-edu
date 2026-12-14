@@ -51,7 +51,8 @@ file round), `file-audit-round.ts` coordinates the round:
    open questions from that report, credits that auditor's reported tag on any fix commit (while
    still listing every audit in the commit model record) and fixes directly from that report.
 4. **Two or more non-empty reports (merge).** The runner runs one fresh read-only `merge` session on
-   `fileAudit.merger` under `.agents/skills/audit/references/file-audit-merge.md`. The merge joins
+   `fileAudit.merger` under `.agents/skills/audit/references/file-audit-merge.md`, which reads the
+   shared merge rules in `.agents/skills/audit/references/round-merge.md`. The merge joins
    findings naming the same cause in code into one numbered list, dropping nothing and naming no
    questions.
 5. **Single post-merge wait.** `mergedRulingQuestions` derives every question by rule from the

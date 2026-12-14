@@ -73,7 +73,8 @@ workflow selector.
 
 - The workflow of audit, vet, rebuttal, ruler and fix follows the round's kind, except that a file
   round's audit loads Repo Edu's `.agents/skills/audit/references/file-audit.md` and its merge
-  loads `.agents/skills/audit/references/file-audit-merge.md`.
+  loads `.agents/skills/audit/references/file-audit-merge.md`, which reads the shared merge rules in
+  `.agents/skills/audit/references/round-merge.md`.
 - The watch uses Repo Edu's workflow, implement uses Repo Edu's worker-only workflow (with
   `.agents/skills/implement/references/seed-build.md` for a seed-try build) and the seed-try
   report session loads `tools/audit-round/references/seed-try-report.md` outside `.agents/skills/`.

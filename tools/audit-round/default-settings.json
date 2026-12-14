@@ -44,6 +44,11 @@
             "model": "default",
             "effort": "default"
         },
+        "merger": {
+            "assistant": "claude",
+            "model": "default",
+            "effort": "default"
+        },
         "fixer": {
             "assistant": "gemini",
             "model": "default",
@@ -88,6 +93,11 @@
             }
         ],
         "ruler": {
+            "assistant": "claude",
+            "model": "default",
+            "effort": "default"
+        },
+        "merger": {
             "assistant": "claude",
             "model": "default",
             "effort": "default"

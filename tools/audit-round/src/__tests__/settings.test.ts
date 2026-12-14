@@ -186,6 +186,11 @@ test("list entries that say default read the assistant's defaults when the file 
       auditors: [{ assistant: "claude", model: "default", effort: "default" }],
       vetters: [{ assistant: "claude", model: "default", effort: "default" }],
       ruler: { assistant: "claude", model: "listed-ruler", effort: "default" },
+      merger: {
+        assistant: "claude",
+        model: "listed-planning-merger",
+        effort: "default",
+      },
       fixer: { assistant: "claude", model: "default", effort: "low" },
       watch: { assistant: "claude", model: "default", effort: "medium" },
     },
@@ -197,8 +202,32 @@ test("list entries that say default read the assistant's defaults when the file 
       ],
       vetters: [{ assistant: "codex", model: "default", effort: "low" }],
       ruler: { assistant: "codex", model: "default", effort: "xhigh" },
+      merger: { assistant: "codex", model: "default", effort: "high" },
       watch: { assistant: "codex", model: "listed-watch", effort: "default" },
     },
+  })
+  assert.deepEqual(Object.keys(defaults.planningAudit), [
+    "auditors",
+    "vetters",
+    "ruler",
+    "merger",
+    "fixer",
+    "watch",
+  ])
+  assert.deepEqual(Object.keys(defaults.implementationAudit), [
+    "auditors",
+    "vetters",
+    "ruler",
+    "merger",
+    "watch",
+  ])
+  assert.deepEqual(defaultSettings.planningAudit.merger, {
+    assistant: "claude",
+    ...defaultSettings.defaults.claude,
+  })
+  assert.deepEqual(defaultSettings.implementationAudit.merger, {
+    assistant: "claude",
+    ...defaultSettings.defaults.claude,
   })
   // Each work class's round runs its own level's ruler.
   assert.deepEqual(config.planningAudit.ruler, {
@@ -206,6 +235,18 @@ test("list entries that say default read the assistant's defaults when the file 
     model: "listed-ruler",
     effort: "xhigh",
   })
+  assert.deepEqual(config.planningAudit.merger, {
+    assistant: "claude",
+    model: "listed-planning-merger",
+    effort: "xhigh",
+  })
+  assert.deepEqual(config.implementationAudit.merger, {
+    assistant: "codex",
+    model: "codex-default",
+    effort: "high",
+  })
+  assert.ok(namedModels("claude", config).has("listed-planning-merger"))
+  assert.ok(namedModels("codex", config).has("codex-default"))
   assert.deepEqual(
     roundPhases("codex", noOverride, config, undefined, "implementation").rule,
     {
@@ -295,6 +336,8 @@ test("the planning fixer resolves its defaults and the old shape is refused", as
   assert.ok(namedModels("claude", config).has("claude-default"))
   const named = structuredClone(config)
   named.planningAudit.fixer.model = "planning-only"
+  named.planningAudit.merger.model = "planning-merger-only"
+  named.implementationAudit.merger.model = "implementation-merger-only"
   const planningAuditor = named.planningAudit.auditors.find(
     ({ assistant }) => assistant === "claude",
   )
@@ -307,6 +350,8 @@ test("the planning fixer resolves its defaults and the old shape is refused", as
   implementationAuditor.model = "implementation-auditor"
   named.coders[0].model = "implementation-coder"
   assert.ok(namedModels("claude", named).has("planning-only"))
+  assert.ok(namedModels("claude", named).has("planning-merger-only"))
+  assert.ok(namedModels("claude", named).has("implementation-merger-only"))
   assert.ok(namedModels("claude", named).has("planning-auditor"))
   assert.ok(namedModels("claude", named).has("implementation-auditor"))
   assert.ok(namedModels("codex", named).has("implementation-coder"))
@@ -419,6 +464,12 @@ test("settings reject null fields, unsupported effort, misspelt fields and indep
     const { ruler: __, ...withoutRuler } = settings[level]
     assert.equal(
       settingsSchema.safeParse({ ...settings, [level]: withoutRuler }).success,
+      false,
+    )
+    // A file written before the audit-level merger existed stops with the validation error.
+    const { merger: ___, ...withoutMerger } = settings[level]
+    assert.equal(
+      settingsSchema.safeParse({ ...settings, [level]: withoutMerger }).success,
       false,
     )
   }
