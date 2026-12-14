@@ -23,6 +23,7 @@ const repository = z.enum(["repo-edu", "plan"])
 const effort = z.enum(["low", "medium", "high", "xhigh"])
 const fullCommit = z.string().regex(/^[0-9a-f]{40}$/i)
 const commitHead = z.string().regex(/^[0-9a-f]{6,40}$/i)
+const contentHash = z.string().regex(/^[0-9a-f]{64}$/i)
 const auditedHead = z.strictObject({
   repository,
   head: commitHead,
@@ -170,6 +171,11 @@ export const planningRoundDataSchema = commonRoundData.extend({
    */
   auditedHeads: z.array(auditedHead).min(1).optional(),
   /**
+   * SHA-256 hex digest of the plan file text this lane's audit read. Older
+   * entries carry none.
+   */
+  planHash: contentHash.optional(),
+  /**
    * The open deferrals a chained round judged, which its fix receives when the
    * round continues. Only a chained round holds them.
    */
@@ -183,6 +189,11 @@ export const implementationRoundDataSchema = commonRoundData.extend({
    * `Judged repos:` opening. Older entries carry none.
    */
   auditedHeads: z.array(auditedHead).min(1).optional(),
+  /**
+   * SHA-256 hex digest of the plan file text this lane's audit read. Older
+   * entries carry none.
+   */
+  planHash: contentHash.optional(),
   /**
    * The open deferrals into Repo Edu its audit received, an empty list
    * included, which its fix receives when the round continues.
@@ -503,6 +514,7 @@ export type RoundAccount = {
   readonly settling: string
   readonly judgedRepos: readonly Repository[]
   readonly auditedHeads?: readonly AuditedHead[]
+  readonly planHash?: string
   readonly findings: readonly RoundFinding[]
   readonly reports?: StoredReports
 }

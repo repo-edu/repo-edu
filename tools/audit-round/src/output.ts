@@ -1531,12 +1531,17 @@ export class RoundOutput<R extends Run = Run> {
                 ({ repository, head }) => ({ repository, head }),
               ),
             }
+      const planHash =
+        report.account.planHash === undefined
+          ? {}
+          : { planHash: report.account.planHash }
       if ("phase" in config) {
         const entry: PlanningRoundData = {
           ...common,
           phase: config.phase,
           settling: report.account.settling,
           ...auditedHeads,
+          ...planHash,
           ...(config.deferrals === undefined
             ? {}
             : { deferrals: [...config.deferrals] }),
@@ -1548,6 +1553,7 @@ export class RoundOutput<R extends Run = Run> {
           scope: config.scope,
           judgedRepos: [...report.account.judgedRepos],
           ...auditedHeads,
+          ...planHash,
           ...(config.deferrals === undefined
             ? {}
             : { deferrals: [...config.deferrals] }),
@@ -1757,6 +1763,9 @@ export class RoundOutput<R extends Run = Run> {
                     ({ repository, head }) => ({ repository, head }),
                   ),
                 }),
+            ...(account.planHash === undefined
+              ? {}
+              : { planHash: account.planHash }),
             ...(data.deferrals === undefined
               ? {}
               : { deferrals: [...data.deferrals] }),
@@ -1772,6 +1781,9 @@ export class RoundOutput<R extends Run = Run> {
                       ({ repository, head }) => ({ repository, head }),
                     ),
                   }),
+              ...(account.planHash === undefined
+                ? {}
+                : { planHash: account.planHash }),
               ...(data.deferrals === undefined
                 ? {}
                 : { deferrals: [...data.deferrals] }),

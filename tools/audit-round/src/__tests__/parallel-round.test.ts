@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises"
+import { createHash } from "node:crypto"
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
@@ -2246,6 +2247,11 @@ test("resuming a parallel round after the plan head moves records per-lane audit
   assert.deepEqual(stored.lanes[1].auditedHeads, [
     { repository: "plan", head: head2 },
   ])
+  assert.equal(
+    stored.lanes[0].planHash,
+    createHash("sha256").update(plan).digest("hex"),
+  )
+  assert.equal(stored.lanes[1].planHash, stored.lanes[0].planHash)
 
   const evidenceAfterMismatch = await readModelEvidence(roots)
   // Mismatched heads keep the round out of paired tables while still counting in ordinary per-auditor tables.
@@ -2257,6 +2263,204 @@ test("resuming a parallel round after the plan head moves records per-lane audit
   const third = await runAttempt({ head: head2, failLane2: true })
   assert.equal(third.result.status, "failed")
   const fourth = await runAttempt({ head: head2 })
+  assert.equal(fourth.result.status, "finished")
+
+  const evidenceAfterMatch = await readModelEvidence(roots)
+  assert.equal(evidenceAfterMatch.pairedAuditors.length, 1)
+})
+
+test("resuming a Repo Edu-only parallel implementation round after the plan text changes records per-lane planHash and excludes the round from paired tables", async (t) => {
+  const f = await modelFixture(t)
+  const roots = f.runtime
+  const settings = parallelSettings()
+  settings.implementationAudit.auditors = [
+    { assistant: "claude", model: "opus", effort: "xhigh" },
+    { assistant: "gemini", model: "gemini-4-neon", effort: "xhigh" },
+  ]
+  const plan = join(roots.activeRoot, "example.md")
+  const planV1 = "# Example\nRequirement v1\n"
+  const planV2 = "# Example\nRequirement v2\n"
+  await writeFile(plan, planV1)
+  const context: RoundContext = {
+    ...roots,
+    roundKind: "implementation",
+    cwd: roots.repoEduRoot,
+  }
+  const repoHead = "3".repeat(40)
+  const fixSha = "b".repeat(40)
+  const fixRecord: LandedRecord = {
+    repository: "repo-edu",
+    sha: fixSha,
+    subject:
+      "example/impl-audit-1 gbx growth-none c1 fix(audit-round): fix lane 2 issue",
+    message:
+      "- [C] [finding:1] [area:tool-audit-round] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Lane 2 issue: apply fix.",
+  }
+  let currentTime = Date.parse("2026-12-14T16:30:00.000Z")
+  const hashFile = async (file: string) =>
+    createHash("sha256")
+      .update(await readFile(file))
+      .digest("hex")
+
+  const runAttempt = async (options: { readonly failLane2?: boolean } = {}) => {
+    const run = await multiFileRoundRun(
+      {
+        ...context,
+        roundKind: "implementation",
+        plan,
+        scope: "1",
+        fixer: settings.coders[0],
+        fixerSource: "plan ready assignment",
+        auditors: settings.implementationAudit.auditors,
+      },
+      currentTime,
+      releases,
+      settings,
+      "pnpm audit-round round example 1",
+    )
+    const output = new RoundOutput(run, {
+      clock: new RunClock(() => currentTime),
+      terminal: { write() {}, status() {}, clear() {} },
+    })
+    const base = controlledRound()
+    const result = await runMultiFileRound(
+      {
+        ...context,
+        ...run.setup,
+        slots: run.slots,
+        merger: run.merger,
+        documents: run.documents,
+        transcript: run.paths.markdown,
+        watch: null,
+        ...(run.stored === undefined ? {} : { stored: run.stored }),
+        ...(run.storedMerge === undefined
+          ? {}
+          : { storedMerge: run.storedMerge }),
+      },
+      {
+        ...base.dependencies,
+        readHead: async () => repoHead,
+        readSteps: async () => [{ number: 1, repositories: ["repo-edu"] }],
+        readPlanHash: hashFile,
+        resolvePlan: async () => plan,
+        fileExists: async (file) => {
+          try {
+            return (await stat(file)).isFile()
+          } catch {
+            return false
+          }
+        },
+        readRecords: async (root) =>
+          root === roots.repoEduRoot ? [fixRecord] : [],
+        setCommitCredit: (key) => output.setCommitCredit(key),
+        writeSettledRound: (commits, account, multiFile) =>
+          output.writeSettledRound(commits, account, multiFile),
+        runPhase: {
+          ...base.dependencies.runPhase,
+          async audit(input) {
+            const recorder = await output.phase.start(input, "audit prompt")
+            currentTime += 30_000
+            if (options.failLane2 && input.reportIndex === 2) {
+              const failed = {
+                status: "failed" as const,
+                sessionId: "audit-2",
+                reason: "Lane 2 failed",
+              }
+              await recorder.finish(failed)
+              return failed
+            }
+            await writeFile(input.arguments[0], "# Audit\n")
+            const done = {
+              status: "finished" as const,
+              sessionId: `audit-${input.reportIndex}`,
+              report: {
+                settling: "",
+                judgedRepos: ["repo-edu" as const],
+                findings:
+                  input.reportIndex === 2
+                    ? [makeImplFinding(1, "C", "Lane 2 issue", "developer")]
+                    : [],
+              },
+            }
+            await recorder.finish(done)
+            return done
+          },
+          async vet(input) {
+            const recorder = await output.phase.start(input, "vet prompt")
+            currentTime += 10_000
+            await writeFile(input.arguments[1], "# Vet\n")
+            const done = {
+              status: "finished" as const,
+              sessionId: `vet-${input.reportIndex}`,
+              reviews: input.findings.map(({ number, tier }) => ({
+                number,
+                tier,
+                verdict: "accept" as const,
+              })),
+            }
+            await recorder.finish(done)
+            return done
+          },
+          async fix(input) {
+            const recorder = await output.phase.start(input, "fix prompt")
+            currentTime += 20_000
+            const done = {
+              status: "finished" as const,
+              sessionId: "fix-1",
+              settling: null,
+            }
+            await recorder.finish(done)
+            return done
+          },
+        },
+      },
+      releases,
+      settings,
+    )
+    output.finish(result)
+    output.close()
+    return { run, result }
+  }
+
+  // Attempt 1: lane 1 audits planV1 cleanly on repoHead; lane 2 fails.
+  const first = await runAttempt({ failLane2: true })
+  assert.equal(first.result.status, "failed")
+
+  // Edit the plan during the stop while repoHead stays unchanged.
+  await writeFile(plan, planV2)
+
+  // Attempt 2: lane 1 keeps its report (planV1 hash); lane 2 audits planV2 on the same repoHead.
+  const second = await runAttempt()
+  assert.equal(second.result.status, "finished")
+  assert.equal(second.run.continuedSummary?.keptReports, 1)
+
+  const stored = (await readPlanRoundData(roots.roundRoot, "example"))
+    .implementation?.[0]
+  assert.ok(stored)
+  assert.deepEqual(stored.lanes[0].auditedHeads, [
+    { repository: "repo-edu", head: repoHead },
+  ])
+  assert.deepEqual(stored.lanes[1].auditedHeads, [
+    { repository: "repo-edu", head: repoHead },
+  ])
+  assert.equal(
+    stored.lanes[0].planHash,
+    createHash("sha256").update(planV1).digest("hex"),
+  )
+  assert.equal(
+    stored.lanes[1].planHash,
+    createHash("sha256").update(planV2).digest("hex"),
+  )
+
+  const evidenceAfterMismatch = await readModelEvidence(roots)
+  assert.equal(evidenceAfterMismatch.pairedAuditors.length, 0)
+  assert.equal(evidenceAfterMismatch.auditors.size, 2)
+
+  // Round 2: resumes with planV2 and repoHead unchanged -> enters paired tables.
+  currentTime += 600_000
+  const third = await runAttempt({ failLane2: true })
+  assert.equal(third.result.status, "failed")
+  const fourth = await runAttempt()
   assert.equal(fourth.result.status, "finished")
 
   const evidenceAfterMatch = await readModelEvidence(roots)

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
 import { test } from "node:test"
 import { groupRoundEntries } from "../round-data-files.js"
 import { testSettings } from "./configured-runner.js"
@@ -32,6 +33,7 @@ test("the round data retains review, rebuttal and settlement outcomes", async ()
     auditedHeads: [
       { repository: "repo-edu", head: `before-${files.repoEduRoot}` },
     ],
+    planHash: createHash("sha256").update("example.md").digest("hex"),
     reports: { audit: true, vets: [vetTag], rebut: true, rule: false },
     findings: [
       {

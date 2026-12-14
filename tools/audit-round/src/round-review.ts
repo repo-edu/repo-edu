@@ -256,10 +256,13 @@ export async function reviewRound(
     }
   } else {
     let reportScope: AuditScope | undefined
+    let planHash: string | undefined
     const audited = await reportPhase<"audit">(async () => {
       if ("source" in input)
         await dependencies.requireCommittedFile(input.repoEduRoot, input.source)
       reportScope = await auditScope(input, dependencies)
+      if ("plan" in input)
+        planHash = await dependencies.readPlanHash(input.plan)
       return dependencies.runPhase.audit({
         phase: "audit",
         ...reportSlot,
@@ -285,6 +288,7 @@ export async function reviewRound(
       ...(reportScope === undefined || reportScope.heads.length === 0
         ? {}
         : { auditedHeads: reportScope.heads }),
+      ...(planHash === undefined ? {} : { planHash }),
       findings: reviewedRoundFindings(audited.report.findings),
     }
   }

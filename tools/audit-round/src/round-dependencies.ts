@@ -45,6 +45,8 @@ export type RoundDependencies = {
   readonly completeClean: (input: CleanInput) => Promise<CleanCompletion>
   readonly readHead: (root: string) => Promise<string>
   readonly readSteps: (plan: string) => Promise<readonly PlanStep[]>
+  /** SHA-256 hex digest of the plan file text read before an audit starts. */
+  readonly readPlanHash: (plan: string) => Promise<string>
   /** Refuse a fresh file audit when the audited source file has uncommitted changes. */
   readonly requireCommittedFile: (
     repoEduRoot: string,

@@ -2180,6 +2180,7 @@ test("standard parallel plan round publishes per-lane review status immediately 
     completeClean: async () => ({ commits: [], message: "clean" }),
     readHead: async () => "aaaaaa",
     readSteps: async () => [],
+    readPlanHash: async () => "0".repeat(64),
     requireCommittedFile: async () => {},
     resolvePlan: async () => planPath,
     fileExists: async () => false,

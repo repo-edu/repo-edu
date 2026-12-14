@@ -577,6 +577,7 @@ for (const auditor of ["claude", "codex"] as const) {
 for (const [reader, phase, sessionId, called] of [
   ["readSteps", "audit", null, []],
   ["readHead", "audit", null, []],
+  ["readPlanHash", "audit", null, []],
   ["readRecords", "fix", "fix-session", ["audit", "vet", "rebut", "fix"]],
 ] as const) {
   test(`${reader} failure stops the round with the owning phase and recovery session`, async () => {

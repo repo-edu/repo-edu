@@ -120,24 +120,6 @@ function emptyFindingCounts(): FindingCounts {
 }
 
 /**
- * Whether one finding counts as kept within the section's range after any
- * attached later ruling. Matches `findingCounts`: a finding raised above its
- * reported tier stays kept, while one downgraded below its range does not.
- */
-function findingKeptInRange(
-  finding: RoundFinding,
-  reportedTier: RoundFinding["tier"],
-  rulings: ReadonlyMap<RoundFinding, LaterRuling>,
-  range: TierRange,
-): boolean {
-  if (!tierWithin(reportedTier, range)) return false
-  const result = rulings.get(finding) ?? finding
-  if (result.outcome !== "kept") return false
-  const finalTier = result.finalTier ?? finding.tier
-  return finalTier < reportedTier || tierWithin(finalTier, range)
-}
-
-/**
  * Whether one fault counts as kept in the section's range at its settled tier
  * after any attached later ruling. Used for paired Alone, Shared and Missed
  * counts so the no-merge and merged paths give the same answer.
@@ -174,7 +156,8 @@ function findingCounts(
       continue
     }
     if (result.outcome !== "kept") continue
-    if (findingKeptInRange(finding, reportedTier, rulings, range))
+    const finalTier = result.finalTier ?? finding.tier
+    if (finalTier < reportedTier || tierWithin(finalTier, range))
       counts.kept += 1
     else counts.downgraded += 1
   }
@@ -205,15 +188,29 @@ function auditedHeadsKey(heads: readonly AuditedHead[]): string {
     .join(",")
 }
 
-function sameAuditedHeads(lanes: StoredPlanRound["lanes"]): boolean {
-  if (lanes.every((lane) => lane.auditedHeads === undefined)) return true
-  const first = lanes[0].auditedHeads
+function sameOptionalKey<T>(
+  lanes: StoredPlanRound["lanes"],
+  read: (lane: StoredPlanRound["lanes"][number]) => T | undefined,
+  key: (value: T) => string,
+): boolean {
+  if (lanes.every((lane) => read(lane) === undefined)) return true
+  const first = read(lanes[0])
   if (first === undefined) return false
-  const expected = auditedHeadsKey(first)
-  return lanes.every(
-    (lane) =>
-      lane.auditedHeads !== undefined &&
-      auditedHeadsKey(lane.auditedHeads) === expected,
+  const expected = key(first)
+  return lanes.every((lane) => {
+    const value = read(lane)
+    return value !== undefined && key(value) === expected
+  })
+}
+
+function sameAuditedMaterial(lanes: StoredPlanRound["lanes"]): boolean {
+  return (
+    sameOptionalKey(lanes, (lane) => lane.auditedHeads, auditedHeadsKey) &&
+    sameOptionalKey(
+      lanes,
+      (lane) => lane.planHash,
+      (hash) => hash.toLowerCase(),
+    )
   )
 }
 
@@ -221,7 +218,7 @@ function pairedRoundComplete(round: StoredPlanRound): boolean {
   return (
     round.lanes.length >= 2 &&
     round.effectiveFindings !== null &&
-    sameAuditedHeads(round.lanes) &&
+    sameAuditedMaterial(round.lanes) &&
     round.lanes.every((lane) => modelRoundComplete(lane)) &&
     round.effectiveFindings.every((finding) => finding.outcome !== null)
   )

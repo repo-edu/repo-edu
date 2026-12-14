@@ -179,6 +179,9 @@ export function storedAccount(stored: RoundData): RoundAccount {
     ...("auditedHeads" in stored && stored.auditedHeads !== undefined
       ? { auditedHeads: stored.auditedHeads }
       : {}),
+    ...("planHash" in stored && stored.planHash !== undefined
+      ? { planHash: stored.planHash }
+      : {}),
     findings: stored.findings,
     ...(stored.reports === undefined ? {} : { reports: stored.reports }),
   }

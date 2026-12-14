@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
 import { join } from "node:path"
 import type { CleanInput } from "../clean.js"
 import type { CommitGroup } from "../commit-target.js"
@@ -344,6 +345,8 @@ export function controlledRound(
         number: index + 1,
         repositories: ["repo-edu"],
       })),
+    readPlanHash: async (plan) =>
+      createHash("sha256").update(plan).digest("hex"),
     requireCommittedFile: async () => {},
     readHead: async (root) => `before-${root}`,
     resolvePlan: async (roots, stem) => join(roots.activeRoot, `${stem}.md`),

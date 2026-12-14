@@ -77,8 +77,9 @@ The read-out compares rather than ranks by taste:
    with fewer than five shared plans in a class is printed in a second table below the main one.
 2. **Paired auditors** have separate planning and implementation tables apart from the same-plan
    comparison above. They count only complete parallel plan and implementation rounds where two or
-   more included auditors read the same head (commit-series, seed-try chain and file-audit rounds
-   stay out). Each table prints one row per auditor (no table per pair) with reads (`Reads`), solo
+   more included auditors read the same heads and plan text (commit-series, seed-try chain and
+   file-audit rounds stay out). Each table prints one row per auditor (no table per pair) with reads
+   (`Reads`), solo
    catches (`Alone`), shared catches (`Shared`), misses (`Missed`), vet survival, ruling wins and
    time per read, followed by the two-auditor Lincoln-Petersen estimate of faults missed by both
    (in `shared rounds`) when two distinct auditors shared at least one kept fault in that range.
@@ -155,7 +156,8 @@ followed by excluded plans. Each auditor section prints its main table, then a s
    decision, so you start the automatic series with the next command). Other models share one line
    below the last table.
 2. **Paired auditor tables** stand beside the same-plan comparison tables for complete parallel plan
-   and implementation rounds with two or more included lanes on the same head. Each table prints one
+   and implementation rounds with two or more included lanes on the same heads and plan text. Each
+   table prints one
    row per auditor sorted by net solo catches minus misses per paired read, then by audit plus
    rebuttal minutes per read. `Alone`, `Shared` and `Missed` count kept faults whose settled tier
    falls in the section's range after later rulings; `Vet survival` shows the fraction and

@@ -100,7 +100,7 @@ export async function modelsReport(
     ...rangeSections("Implementation paired auditors", (range) =>
       pairedAuditorSection(evidence.pairedAuditors, "implementation", range),
     ),
-    "Paired tables count only complete parallel rounds where two or more included auditors read the same head. Rows sort by net solo catches minus misses per paired read, then by time. Alone, Shared and Missed count kept faults whose settled tier falls in the section's range after later rulings. Vet survival counts the auditor's reported findings of that range that stayed kept (not dropped, downgraded or disproved). Ruling wins counts findings of that range with a round winner or attached later ruling that proved the auditor right. Auditor time includes audit and rebuttal only.",
+    "Paired tables count only complete parallel rounds where two or more included auditors read the same heads and plan text. Rows sort by net solo catches minus misses per paired read, then by time. Alone, Shared and Missed count kept faults whose settled tier falls in the section's range after later rulings. Vet survival counts the auditor's reported findings of that range that stayed kept (not dropped, downgraded or disproved). Ruling wins counts findings of that range with a round winner or attached later ruling that proved the auditor right. Auditor time includes audit and rebuttal only.",
     "",
     ...rangeSections("Planning vetter pairs", (range) =>
       vetPairSection(evidence.vetPairs, "planning", range),

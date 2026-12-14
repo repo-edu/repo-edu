@@ -218,6 +218,9 @@ function controlledRoundRunner(input: {
       },
       readHead: (cwd) => git(cwd, ["rev-parse", "HEAD"]),
       readSteps: async () => [],
+      readPlanHash: async () => {
+        throw new Error("Unexpected plan hash read in commit series")
+      },
       requireCommittedFile: async () => {},
       resolvePlan: async () => {
         throw new Error("Unexpected plan lookup in commit series")
