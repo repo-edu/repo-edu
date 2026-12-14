@@ -10,7 +10,17 @@ import {
 } from "../model-comparison.js"
 import { readModelEvidence } from "../model-evidence.js"
 import { modelsReport } from "../models.js"
-import { writeDisprovedFinding, writeRoundData } from "../round-data-files.js"
+import type {
+  ImplementationMergeRoundData,
+  ImplementationRoundData,
+  PlanningMergeRoundData,
+  PlanningRoundData,
+} from "../round-data.js"
+import {
+  writeDisprovedFinding,
+  writeRoundData,
+  writeRoundEntries,
+} from "../round-data-files.js"
 import type { RoundFinding } from "../round-data-findings.js"
 import type { Assistant } from "../selection.js"
 import { testSettings } from "./configured-runner.js"
@@ -20,10 +30,16 @@ import {
   findings,
   fixtureVetTag,
   implementationAuditors,
+  implementationPairedAuditors,
   modelFixture,
+  panelSettings,
+  panelVets,
   phase,
   planningAuditors,
+  planningPairedAuditors,
+  review,
   round,
+  ruledFinding,
   selection,
   settings,
 } from "./models-fixture.js"
@@ -1001,4 +1017,763 @@ test("modelReadOutExclusions removes excluded xhigh auditors while keeping actua
     /\| audit-excluded xhigh \| 2 \| 8 in 2 \| 4\.00 \| 7 in 3 \| 2\.33 \| 1\.0 \| 0% \|/,
   )
   assert.match(allPlanning, /\| audit-x1 xhigh \| 2 \| 6 in 2 \|/)
+})
+
+test("compareAuditorPlans excludes plans with no single opener from opened counts and even share", () => {
+  const comparison = compareAuditorPlans(
+    [
+      planSample("solo-opened", 2, { first: true }),
+      planSample("parallel-no-flag", 1, { first: false }),
+      planSample("parallel-both-flagged", 1, { first: true }),
+    ],
+    [
+      [
+        planSample("solo-opened", 1, { first: false }),
+        planSample("parallel-no-flag", 1, { first: false }),
+        planSample("parallel-both-flagged", 1, { first: true }),
+      ],
+    ],
+  )
+  assert.deepEqual(comparison, {
+    plans: 3,
+    ownFindings: 4,
+    ownRounds: 3,
+    ownPerRound: 4 / 3,
+    otherFindings: 3,
+    otherRounds: 3,
+    otherPerRound: 1,
+    openedPlans: 1,
+    evenOpenedPlans: 0.5,
+  })
+})
+
+test("plans whose first complete planning round ran several lanes have no opener while single-lane first rounds still count", async (t) => {
+  const f = await modelFixture(t)
+  const auditCommit = await commit(
+    f.root,
+    "opener/impl-audit-1 obx clean: fixture audit",
+    "coder-alpha xhigh",
+  )
+  const commits = [{ repository: "repo-edu" as const, sha: auditCommit }]
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-merger",
+    effort: "xhigh",
+  }
+
+  // Six plans whose first complete planning round ran two lanes side by side,
+  // followed by a single-lane follow-up round by audit-alpha.
+  // None of those six plans should mark an opener or trigger uneven opener notices.
+  for (let plan = 1; plan <= 6; plan += 1) {
+    const planPath = join(f.roundRoot, `parallel-${plan}-plan-rounds.json`)
+    const target = `parallel-${plan}-plan-audit`
+    const lane1: PlanningRoundData = {
+      ...round(
+        target,
+        1,
+        `2026-10-0${plan}T10:00:00.000Z`,
+        {
+          assistant: "claude",
+          ...selection("audit-alpha"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "claude", "audit-alpha", 60_000)],
+        commits,
+        [],
+      ),
+      auditorIndex: 1,
+      phase: "detailing",
+      settling: "",
+    }
+    const lane2: PlanningRoundData = {
+      ...round(
+        target,
+        1,
+        `2026-10-0${plan}T10:00:00.000Z`,
+        {
+          assistant: "codex",
+          ...selection("audit-beta"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "codex", "audit-beta", 60_000)],
+        commits,
+        [],
+      ),
+      auditorIndex: 2,
+      phase: "detailing",
+      settling: "",
+    }
+    writeRoundEntries(planPath, [lane1, lane2])
+    // A later single-lane round on the same plan must also stay `first: false`.
+    writeRoundData(planPath, {
+      ...round(
+        target,
+        2,
+        `2026-10-0${plan}T11:00:00.000Z`,
+        {
+          assistant: "claude",
+          ...selection("audit-alpha"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "claude", "audit-alpha", 60_000)],
+        commits,
+        [],
+      ),
+      phase: "detailing",
+      settling: "",
+    })
+  }
+
+  // One plan whose round 1 was a failed merge (incomplete) followed by a complete
+  // single-lane round 2 by audit-alpha (for example via a one-entry --auditor queue).
+  const singleAfterFailPath = join(
+    f.roundRoot,
+    "single-after-fail-plan-rounds.json",
+  )
+  const failTarget = "single-after-fail-plan-audit"
+  const failedLane1: PlanningRoundData = {
+    ...round(
+      failTarget,
+      1,
+      "2026-10-07T09:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-alpha"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("audit", "claude", "audit-alpha", 60_000)],
+      [],
+      [{ ...finding("unmerged alpha"), number: 1, outcome: null }],
+    ),
+    status: "failed",
+    auditorIndex: 1,
+    phase: "detailing",
+    settling: "",
+  }
+  const failedLane2: PlanningRoundData = {
+    ...round(
+      failTarget,
+      1,
+      "2026-10-07T09:00:00.000Z",
+      {
+        assistant: "codex",
+        ...selection("audit-beta"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("audit", "codex", "audit-beta", 60_000)],
+      [],
+      [{ ...finding("unmerged beta"), number: 1, outcome: null }],
+    ),
+    status: "failed",
+    auditorIndex: 2,
+    phase: "detailing",
+    settling: "",
+  }
+  const failedMerge: PlanningMergeRoundData = {
+    entryKind: "merge",
+    target: failTarget,
+    round: 1,
+    tag: "abx",
+    started: "2026-10-07T09:00:00.000Z",
+    status: "failed",
+    phase: "detailing",
+    settling: "",
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [],
+    reports: { merge: false },
+    groups: [],
+    findings: [],
+    commits: [],
+    judge: null,
+  }
+  writeRoundEntries(singleAfterFailPath, [
+    failedLane1,
+    failedLane2,
+    failedMerge,
+  ])
+  writeRoundData(singleAfterFailPath, {
+    ...round(
+      failTarget,
+      2,
+      "2026-10-07T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-alpha"),
+        chosenBy: "--auditor",
+      },
+      settings,
+      [phase("audit", "claude", "audit-alpha", 60_000)],
+      commits,
+      [],
+    ),
+    phase: "detailing",
+    settling: "",
+  })
+  writeRoundData(singleAfterFailPath, {
+    ...round(
+      failTarget,
+      3,
+      "2026-10-07T11:00:00.000Z",
+      {
+        assistant: "codex",
+        ...selection("audit-beta"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("audit", "codex", "audit-beta", 60_000)],
+      commits,
+      [],
+    ),
+    phase: "detailing",
+    settling: "",
+  })
+
+  const evidence = await readModelEvidence(f.runtime)
+  const alphaSamples =
+    evidence.auditors.get(JSON.stringify(["audit-alpha", "xhigh"]))?.samples ??
+    []
+  const betaSamples =
+    evidence.auditors.get(JSON.stringify(["audit-beta", "xhigh"]))?.samples ??
+    []
+  for (let plan = 1; plan <= 6; plan += 1) {
+    assert.ok(
+      alphaSamples
+        .filter((sample) => sample.plan === `parallel-${plan}`)
+        .every((sample) => !sample.first),
+    )
+    assert.ok(
+      betaSamples
+        .filter((sample) => sample.plan === `parallel-${plan}`)
+        .every((sample) => !sample.first),
+    )
+  }
+  assert.equal(
+    alphaSamples.find((sample) => sample.plan === "single-after-fail")?.first,
+    true,
+  )
+  assert.equal(
+    betaSamples.find((sample) => sample.plan === "single-after-fail")?.first,
+    false,
+  )
+
+  const report = await modelsReport(f.runtime, {
+    ...testSettings,
+    planningAudit: {
+      ...testSettings.planningAudit,
+      auditors: [
+        { assistant: "claude", model: "audit-alpha", effort: "xhigh" },
+        { assistant: "codex", model: "audit-beta", effort: "xhigh" },
+      ],
+    },
+  })
+  const planning = planningAuditors(report, "A/B")
+  // Only 1 of 7 shared plans had a single-lane opener (1 vs 0.5 even share),
+  // so no opener bullet or unlisted opener line appears.
+  assert.doesNotMatch(planning, /opened \d+ of|uneven share/)
+})
+
+test("paired models tables separate parallel rounds from sequential rounds and report catches, misses, vet survival, ruling wins and Lincoln-Petersen estimates", async (t) => {
+  const f = await modelFixture(t)
+  const { alpha, beta } = panelVets
+  const auditCommit = await commit(
+    f.root,
+    "paired/impl-audit-1 obx clean: fixture audit",
+    "coder-alpha xhigh",
+  )
+  const commits = [{ repository: "repo-edu" as const, sha: auditCommit }]
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-merger",
+    effort: "xhigh",
+  }
+
+  // Sequential single-lane planning round: must stay out of paired tables.
+  writeRoundData(join(f.roundRoot, "sequential-plan-rounds.json"), {
+    ...round(
+      "sequential-plan-audit",
+      1,
+      "2026-10-01T10:00:00.000Z",
+      { assistant: "claude", ...selection("audit-solo"), chosenBy: "settings" },
+      settings,
+      [phase("audit", "claude", "audit-solo", 60_000)],
+      commits,
+      findings(4, "sequential claim"),
+    ),
+    phase: "detailing",
+    settling: "",
+  })
+
+  // Planning parallel round 1 (merged):
+  // - Merged #1 (B, kept): shared by audit-alpha (#1, ruled for report -> win) and audit-beta (#1, accepted)
+  // - Merged #2 (B, kept): alone by audit-alpha (#2, accepted)
+  // - Merged #3 (B, kept): alone by audit-beta (#2, accepted)
+  // - Merged #4 (B, dropped): alone by audit-beta (#3, ruled for dropping vetter -> loss, lowers vet survival)
+  // - Merged #5 (C, kept): shared by audit-alpha (#3, ruler ruled for report -> win) and audit-beta (#4, accepted)
+  // - Merged #6 (B, downgraded to C): alone by audit-alpha (#4, not kept in A/B -> lowers A/B vet survival, no miss for beta)
+  const planPath = join(f.roundRoot, "paired-plan-rounds.json")
+  const planTarget = "paired-plan-audit"
+  const planR1Lane1: PlanningRoundData = {
+    ...round(
+      planTarget,
+      1,
+      "2026-10-02T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-alpha"),
+        chosenBy: "settings",
+      },
+      panelSettings([alpha, beta]),
+      [
+        phase("audit", "claude", "audit-alpha", 300_000),
+        phase("rebut", "claude", "audit-alpha", 60_000),
+        alpha,
+        beta,
+        phase("rule", "claude", "rule-model", 60_000),
+      ],
+      commits,
+      [
+        ruledFinding(
+          1,
+          "shared B fault alpha",
+          "B",
+          [review("atl", "accept"), review("obl", "drop")],
+          { winner: "report", reason: "Finding holds." },
+        ),
+        { ...finding("alpha alone B"), number: 2, tier: "B", outcome: "kept" },
+        {
+          ...ruledFinding(3, "shared C fault alpha", "C", [
+            review("atl", "accept"),
+            review("obl", "drop"),
+          ]),
+          ruling: {
+            winner: "report",
+            reason: "Ruler kept alpha C claim.",
+            namedBy: "ruler",
+          },
+        },
+        {
+          ...finding("alpha downgraded B"),
+          number: 4,
+          tier: "B",
+          outcome: "kept",
+          finalTier: "C",
+        },
+      ],
+    ),
+    auditorIndex: 1,
+    phase: "detailing",
+    settling: "",
+  }
+  const planR1Lane2: PlanningRoundData = {
+    ...round(
+      planTarget,
+      1,
+      "2026-10-02T10:00:00.000Z",
+      {
+        assistant: "codex",
+        ...selection("audit-beta"),
+        chosenBy: "settings",
+      },
+      panelSettings([alpha, beta]),
+      [phase("audit", "codex", "audit-beta", 180_000), alpha, beta],
+      commits,
+      [
+        { ...finding("shared B fault beta"), number: 1, tier: "B" },
+        { ...finding("beta alone B"), number: 2, tier: "B" },
+        {
+          ...ruledFinding(
+            3,
+            "beta dropped B",
+            "B",
+            [review("atl", "drop"), review("obl", "accept")],
+            { winner: ["atl"], reason: "Drop holds." },
+          ),
+          outcome: "dropped",
+        },
+        { ...finding("shared C fault beta"), number: 4, tier: "C" },
+      ],
+    ),
+    auditorIndex: 2,
+    phase: "detailing",
+    settling: "",
+  }
+  const planR1Merge: PlanningMergeRoundData = {
+    entryKind: "merge",
+    target: planTarget,
+    round: 1,
+    tag: "abx",
+    started: "2026-10-02T10:00:00.000Z",
+    status: "finished",
+    phase: "detailing",
+    settling: "",
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [
+      {
+        phase: "merge",
+        assistant: "claude",
+        model: "claude-merger",
+        effort: "xhigh",
+        milliseconds: 60_000,
+        tokens: [],
+        peakContext: null,
+        compactions: 0,
+      },
+    ],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Same B root cause.",
+      },
+      {
+        number: 2,
+        sources: [{ auditor: 1, finding: 2 }],
+        chosen: { auditor: 1, finding: 2 },
+      },
+      {
+        number: 3,
+        sources: [{ auditor: 2, finding: 2 }],
+        chosen: { auditor: 2, finding: 2 },
+      },
+      {
+        number: 4,
+        sources: [{ auditor: 2, finding: 3 }],
+        chosen: { auditor: 2, finding: 3 },
+      },
+      {
+        number: 5,
+        sources: [
+          { auditor: 1, finding: 3 },
+          { auditor: 2, finding: 4 },
+        ],
+        chosen: { auditor: 1, finding: 3 },
+        reason: "Same C issue.",
+      },
+      {
+        number: 6,
+        sources: [{ auditor: 1, finding: 4 }],
+        chosen: { auditor: 1, finding: 4 },
+      },
+    ],
+    findings: [
+      { ...finding("shared B fault alpha"), number: 1, tier: "B", reviews: [] },
+      { ...finding("alpha alone B"), number: 2, tier: "B", reviews: [] },
+      { ...finding("beta alone B"), number: 3, tier: "B", reviews: [] },
+      {
+        ...finding("beta dropped B"),
+        number: 4,
+        tier: "B",
+        reviews: [],
+        outcome: "dropped",
+      },
+      { ...finding("shared C fault alpha"), number: 5, tier: "C", reviews: [] },
+      {
+        ...finding("alpha downgraded B"),
+        number: 6,
+        tier: "B",
+        reviews: [],
+        outcome: "kept",
+        finalTier: "C",
+      },
+    ],
+    commits,
+    judge: null,
+  }
+  writeRoundEntries(planPath, [planR1Lane1, planR1Lane2, planR1Merge])
+
+  // Planning parallel round 2 (no merge: only audit-alpha found 1 kept B fault, audit-beta empty).
+  writeRoundEntries(planPath, [
+    {
+      ...round(
+        planTarget,
+        2,
+        "2026-10-03T10:00:00.000Z",
+        {
+          assistant: "claude",
+          ...selection("audit-alpha"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "claude", "audit-alpha", 120_000)],
+        commits,
+        [{ ...finding("alpha round 2 solo B"), number: 1, tier: "B" }],
+      ),
+      auditorIndex: 1,
+      phase: "detailing",
+      settling: "",
+    },
+    {
+      ...round(
+        planTarget,
+        2,
+        "2026-10-03T10:00:00.000Z",
+        {
+          assistant: "codex",
+          ...selection("audit-beta"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "codex", "audit-beta", 60_000)],
+        commits,
+        [],
+      ),
+      auditorIndex: 2,
+      phase: "detailing",
+      settling: "",
+    },
+  ])
+
+  // Planning parallel round 3 (mixed efforts: xhigh + high; excluded under default filter, included under --all-models).
+  writeRoundEntries(planPath, [
+    {
+      ...round(
+        planTarget,
+        3,
+        "2026-10-04T10:00:00.000Z",
+        {
+          assistant: "claude",
+          ...selection("audit-alpha", "xhigh"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "claude", "audit-alpha", 60_000, "xhigh")],
+        commits,
+        [{ ...finding("mixed effort solo"), number: 1, tier: "B" }],
+      ),
+      auditorIndex: 1,
+      phase: "detailing",
+      settling: "",
+    },
+    {
+      ...round(
+        planTarget,
+        3,
+        "2026-10-04T10:00:00.000Z",
+        {
+          assistant: "codex",
+          ...selection("audit-high", "high"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "codex", "audit-high", 60_000, "high")],
+        commits,
+        [],
+      ),
+      auditorIndex: 2,
+      phase: "detailing",
+      settling: "",
+    },
+  ])
+
+  // Implementation parallel round (all empty clean round -> counts as 1 paired round, 0/0/0, no estimate).
+  const implPath = join(f.roundRoot, "paired-impl-rounds.json")
+  const implTarget = "paired-impl-audit-01..01"
+  const implLane1: ImplementationRoundData = {
+    ...round(
+      implTarget,
+      1,
+      "2026-10-05T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-alpha"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("audit", "claude", "audit-alpha", 240_000)],
+      commits,
+      [],
+    ),
+    auditorIndex: 1,
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+  }
+  const implLane2: ImplementationRoundData = {
+    ...round(
+      implTarget,
+      1,
+      "2026-10-05T10:00:00.000Z",
+      {
+        assistant: "codex",
+        ...selection("audit-beta"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("audit", "codex", "audit-beta", 120_000)],
+      commits,
+      [],
+    ),
+    auditorIndex: 2,
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+  }
+  // Plus a failed merge implementation round 2 that must not enter paired tables.
+  const implFailedMerge: ImplementationMergeRoundData = {
+    entryKind: "merge",
+    target: implTarget,
+    round: 2,
+    tag: "abx",
+    started: "2026-10-05T11:00:00.000Z",
+    status: "failed",
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [],
+    reports: { merge: false },
+    groups: [],
+    findings: [],
+    commits: [],
+    judge: null,
+  }
+  writeRoundEntries(implPath, [implLane1, implLane2])
+  writeRoundEntries(implPath, [
+    {
+      ...implLane1,
+      round: 2,
+      started: "2026-10-05T11:00:00.000Z",
+      status: "failed",
+      commits: [],
+      findings: [{ ...finding("failed alpha"), number: 1, outcome: null }],
+    },
+    {
+      ...implLane2,
+      round: 2,
+      started: "2026-10-05T11:00:00.000Z",
+      status: "failed",
+      commits: [],
+      findings: [{ ...finding("failed beta"), number: 1, outcome: null }],
+    },
+    implFailedMerge,
+  ])
+
+  const defaultReport = await modelsReport(f.runtime, testSettings)
+  // audit-alpha A/B across 2 included paired rounds:
+  //   Alone 2 (r1 #2, r2 #1), Shared 1 (r1 #1), Missed 1 (r1 #3) -> net +1 / 2 = +0.5
+  //   Vet survival: 3 kept out of 4 reported A/B (r1 #1, #2, #4 downgraded; r2 #1) = 3/4 (75%)
+  //   Ruling wins: 1/1 (100%)
+  //   Minutes: (6 + 2) / 2 = 4.0
+  // audit-beta A/B across 2 included paired rounds:
+  //   Alone 1 (r1 #3), Shared 1 (r1 #1), Missed 2 -> net -1 / 2 = -0.5
+  //   Vet survival: 2 kept out of 3 reported A/B (r1 #1, #2; #3 dropped) = 2/3 (67%)
+  //   Ruling wins: 0/1 (0%)
+  //   Minutes: (3 + 1) / 2 = 2.0
+  // Lincoln-Petersen A/B: keptFirst=3, keptSecond=2, shared=1 => total=6.0, found=4, missedByBoth=2.0
+  assert.equal(
+    planningPairedAuditors(defaultReport, "A/B"),
+    [
+      "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+      "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| audit-alpha xhigh | 2 | 2 | 1 | 1 | 3/4 (75%) | 1/1 (100%) | 4.0 |",
+      "| audit-beta xhigh | 2 | 1 | 1 | 2 | 2/3 (67%) | 0/1 (0%) | 2.0 |",
+      "",
+      "Estimated faults missed by both (audit-alpha xhigh and audit-beta xhigh, 2 shared rounds): 2.0 (6.0 estimated total vs 4 found: 3 by audit-alpha xhigh, 2 by audit-beta xhigh, 1 by both). Assumes independent misses; a floor if both models share misses.",
+    ].join("\n"),
+  )
+  // C table: both tied at Alone 0, Shared 1, Missed 0 -> faster audit-beta (2.0 min) sorts ahead of audit-alpha (4.0 min).
+  // Lincoln-Petersen C: keptFirst=1, keptSecond=1, shared=1 => total=1.0, found=1, missedByBoth=0.0
+  assert.equal(
+    planningPairedAuditors(defaultReport, "C"),
+    [
+      "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+      "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| audit-beta xhigh | 2 | 0 | 1 | 0 | 1/1 (100%) | — | 2.0 |",
+      "| audit-alpha xhigh | 2 | 0 | 1 | 0 | 1/1 (100%) | 1/1 (100%) | 4.0 |",
+      "",
+      "Estimated faults missed by both (audit-alpha xhigh and audit-beta xhigh, 2 shared rounds): 0.0 (1.0 estimated total vs 1 found: 1 by audit-alpha xhigh, 1 by audit-beta xhigh, 1 by both). Assumes independent misses; a floor if both models share misses.",
+    ].join("\n"),
+  )
+  // Implementation clean paired round: 0 shared -> no estimate line; faster audit-beta sorts first.
+  assert.equal(
+    implementationPairedAuditors(defaultReport, "A/B"),
+    [
+      "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+      "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| audit-beta xhigh | 1 | 0 | 0 | 0 | — | — | 2.0 |",
+      "| audit-alpha xhigh | 1 | 0 | 0 | 0 | — | — | 4.0 |",
+    ].join("\n"),
+  )
+  // Sequential-only and filtered-out auditors stay out of default paired tables.
+  assert.doesNotMatch(
+    planningPairedAuditors(defaultReport, "A/B"),
+    /audit-solo|audit-high/,
+  )
+
+  // Under --all-models, round 3 (audit-alpha xhigh + audit-high high) enters the paired table.
+  const allModelsReport = await modelsReport(f.runtime, testSettings, {
+    allModels: true,
+  })
+  assert.match(
+    planningPairedAuditors(allModelsReport, "A/B"),
+    /\| audit-alpha xhigh \| 3 \| 3 \| 1 \| 1 \| 4\/5 \(80%\) \| 1\/1 \(100%\) \| 3\.0 \|/,
+  )
+  assert.match(
+    planningPairedAuditors(allModelsReport, "A/B"),
+    /\| audit-high high \| 1 \| 0 \| 0 \| 1 \| — \| — \| 1\.0 \|/,
+  )
+
+  // A later disprove on merged #1 (shared B fault) removes it from Shared, lowers Vet survival
+  // and flips audit-alpha's ruling win to a loss, dropping the Lincoln-Petersen estimate (shared = 0).
+  writeDisprovedFinding(planPath, {
+    date: "2026-11-10",
+    target: planTarget,
+    round: 1,
+    finding: 1,
+    reason: "Shared B fault did not hold.",
+  })
+  const afterDisprove = await modelsReport(f.runtime, testSettings)
+  assert.equal(
+    planningPairedAuditors(afterDisprove, "A/B"),
+    [
+      "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+      "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| audit-alpha xhigh | 2 | 2 | 0 | 1 | 2/4 (50%) | 0/1 (0%) | 4.0 |",
+      "| audit-beta xhigh | 2 | 1 | 0 | 2 | 1/3 (33%) | 0/2 (0%) | 2.0 |",
+    ].join("\n"),
+  )
+
+  // A later --vet ruling on merged #4 restores audit-beta's dropped solo B fault,
+  // turning its lost ruling into a win and adding 1 Alone for beta / 1 Missed for alpha.
+  writeDisprovedFinding(planPath, {
+    date: "2026-11-11",
+    target: planTarget,
+    round: 1,
+    finding: 4,
+    side: "vet",
+    reason: "Beta's dropped B finding stood as written.",
+  })
+  const afterVet = await modelsReport(f.runtime, testSettings)
+  assert.equal(
+    planningPairedAuditors(afterVet, "A/B"),
+    [
+      "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+      "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| audit-beta xhigh | 2 | 2 | 0 | 2 | 2/3 (67%) | 1/2 (50%) | 2.0 |",
+      "| audit-alpha xhigh | 2 | 2 | 0 | 2 | 2/4 (50%) | 0/1 (0%) | 4.0 |",
+    ].join("\n"),
+  )
+
+  // Date filtering excludes earlier paired rounds and shows the empty message when none remain.
+  const filteredReport = await modelsReport(f.runtime, testSettings, {
+    from: new Date("2026-10-06T00:00:00.000Z"),
+  })
+  assert.equal(
+    planningPairedAuditors(filteredReport, "A/B"),
+    "No parallel planning rounds are recorded.",
+  )
+  assert.equal(
+    implementationPairedAuditors(filteredReport, "A/B"),
+    "No parallel implementation rounds are recorded.",
+  )
 })

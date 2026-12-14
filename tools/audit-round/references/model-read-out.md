@@ -21,11 +21,12 @@ adding detail sections without disabling the model and effort filter.
 
 Under the default filter:
 
-- Audit-derived sections (auditors, vetter pairs, vetters by auditor, vetter times, winner tables
-  and attached later rulings) read rounds whose auditor ran at `xhigh` and is not in
+- Audit-derived sections (auditors, paired auditors, vetter pairs, vetters by auditor, vetter times,
+  winner tables and attached later rulings) read rounds whose auditor ran at `xhigh` and is not in
   `modelReadOutExclusions`. An included `xhigh` auditor round reviewed by a non-`xhigh` or excluded
-  vetter stays included, and opener counts still check each plan's actual first complete round in
-  that class.
+  vetter stays included, paired auditor tables require at least two included lanes on a parallel
+  round and opener counts still check each plan's actual first complete round in that class
+  (skipping plans whose first complete round ran two or more lanes).
 - Vetter pairs, vetters by auditor and vetter times also exclude non-`xhigh` and
   `modelReadOutExclusions` vetter runs from both rows and panel averages. For an included round,
   winner rows still list the full panel, whatever each vetter's model or effort. Attached
@@ -52,12 +53,13 @@ list. A plan without a ready marker has no recorded start for that whole sample.
 It prints the selected sections in this order.
 
 1. Planning auditors and implementation auditors.
-2. Planning and implementation vetter pairs, then planning and implementation vetters by auditor,
+2. Planning paired auditors and implementation paired auditors.
+3. Planning and implementation vetter pairs, then planning and implementation vetters by auditor,
    then vetter times for each class.
-3. Coders.
-4. Planning and implementation ruling winners, with `--winners` or `--all`.
-5. Planning and implementation ruler winners, with `--winners` or `--all`.
-6. Later rulings.
+4. Coders.
+5. Planning and implementation ruling winners, with `--winners` or `--all`.
+6. Planning and implementation ruler winners, with `--winners` or `--all`.
+7. Later rulings.
 
 Under `--all` it also prints the planning and implementation vetters by auditor and judge, after
 the vetters by auditor. At the end it prints the planning and implementation rounds by plan, once
@@ -72,26 +74,31 @@ time.
   `round-data-files.ts`, in the round folder and the closed-plan archives, skipping commit-series
   and file-audit round data. Auditor rows, vetter pairs, vetter times and winner tables read
   `round.lanes` and exclude merge entries; failed merges contribute no auditor sample while keeping
-  their lanes' recorded vet phases. Coder rows read whole grouped implementation rounds, counting
-  each kept fault once via `effectiveFindings`, skipping rounds with `effectiveFindings === null`
-  (such as failed merges) and reading `fix` phases from `allPhases`. It records each auditor
-  sample's plan and whether it is that class's first complete round on the plan. It builds one
+  their lanes' recorded vet phases. Paired auditor rounds read complete multi-lane rounds with two
+  or more included lanes, taking `Alone`, `Shared` and `Missed` from
+  `countParallelRoundComparison` in `file-audit-auditors.ts` and ruling win outcomes from
+  `auditorRulingOutcome` in `model-evidence-rulings.ts`. Coder rows read whole grouped
+  implementation rounds, counting each kept fault once via `effectiveFindings`, skipping rounds with
+  `effectiveFindings === null` (such as failed merges) and reading `fix` phases from `allPhases`. It
+  records each auditor sample's plan and marks `first` only when that round is the class's first
+  complete round on the plan and ran one lane. It builds one
   sample per pair of panel vetters and shared finding, with its highest grade, the round's auditor,
   both verdicts and the ending and judge of a ruled split. It pools the recorded vet phases of each
   round's included lanes to total vetter times and participant counts once per round. It collects
   the findings whose round stored a winner, split by who named it, printing the merged finding
   number on a round with a finished merge. It then joins the step, ready and closed records from
   both Git histories.
-- `model-comparison.ts` owns the same-plan comparison, the floor, the opener bounds and the direct
-  range comparisons that remain for coders.
+- `model-comparison.ts` owns the same-plan comparison (counting a plan's opener only when a single
+  auditor opened it), the floor, the opener bounds and the direct range comparisons that remain for
+  coders.
 - `pager.ts` owns the [full-screen view](#full-screen-view).
 - `pinned-headings.ts` owns which lines stay at the top of that view and where a scroll step ends,
   under [Pinned headings](#pinned-headings).
 
 ## Ranges
 
-Every auditor, vetter-pair, vetters-by-auditor and rounds-by-plan part prints twice in each work
-class. The one coder
+Every auditor, paired-auditor, vetter-pair, vetters-by-auditor and rounds-by-plan part prints twice
+in each work class. The one coder
 part prints twice without a work class. Each heading names the findings it counts. The first section
 counts A and B findings. The second counts C findings only, so models can be compared on C findings
 independently of their serious findings. `tierRanges` in `round-data.ts` lists the two groups.
@@ -144,9 +151,37 @@ Planning and implementation auditors have separate tables.
 
 Planning also reports an opener count for a row when the count differs from its even share by more
 than a tenth of the row's shared plans and by at least two. The count reads plans rather than
-findings, so both planning sections print the same opener lines. A current auditor, one that
-`planningAudit.auditors` can run, gets a correctable bullet above the main table. Other auditors
-share one line below the last table.
+findings, so both planning sections print the same opener lines. A plan whose first complete
+planning round ran two or more lanes has no opener and enters neither the opened count nor the even
+share. A first round with one lane still marks its opener, whether a one-entry `--auditor` queue or
+`--fast` started it. A current auditor, one that `planningAudit.auditors` can run, gets a
+correctable bullet above the main table, corrected by running a one-entry `--auditor` queue on the
+first round of a later plan (a manual queue applies no automatic decision, so the next command
+starts the automatic series). Other auditors share one line below the last table.
+
+## Paired auditors
+
+Planning and implementation paired auditors stand apart from the sequential tables above because
+rounds that ran one auditor at a time read different material.
+
+- Paired tables count only complete parallel plan and implementation rounds where two or more
+  included lanes read the same head. Commit-series, seed-try chain and file-audit rounds stay out of
+  `models`.
+- Each table prints one row per auditor (no table per pair of auditors) with `Rounds`, `Alone`,
+  `Shared`, `Missed`, `Vet survival`, `Ruling wins` and `Minutes per round`.
+- `Alone`, `Shared` and `Missed` come from `countParallelRoundComparison` in
+  `file-audit-auditors.ts` for kept faults in the section's range after attached later rulings.
+- `Vet survival` shows the auditor's reported findings of that range that stayed kept (not dropped,
+  downgraded or disproved) as `kept/total (pct%)`, or `—` with no reported findings.
+- `Ruling wins` shows findings of that range with a round winner or attached later ruling that
+  proved the auditor right as `wins/ruled (pct%)`, or `—` with no ruled findings.
+- `Minutes per round` is the mean audit and rebuttal time across the auditor's paired rounds.
+- Rows sort by net solo catches minus misses per paired round (`(Alone - Missed) / Rounds`), then by
+  time, with no evaluation or recommendation.
+- Below each paired table, `estimatePairedMissed` and `formatPairedMissedLine` in
+  `file-audit-auditors.ts` print the Lincoln-Petersen missed-by-both estimate for every pair of
+  distinct auditors that read side by side in two-auditor paired rounds and shared at least one kept
+  fault in that range.
 
 ## Vetter pairs
 

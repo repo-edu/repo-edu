@@ -453,7 +453,7 @@ test("vetters by auditor compare the vetter on the auditor's exact model with ea
   ]
   const section = (report: string) =>
     report
-      .split("\n\nAuditor rows sort by")[1]
+      .split("\n\nPaired tables count only")[1]
       .split("\n\nAuditor as vetter ran on")[0]
       .split(/\n\nA vetter is a model and an effort\.[^\n]*\n\n/)
 

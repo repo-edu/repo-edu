@@ -1,12 +1,21 @@
 import { mean } from "simple-statistics"
 import {
+  estimatePairedMissed,
+  formatPairedMissedLine,
+  type PairedRoundAuditorEntry,
+} from "./file-audit-auditors.js"
+import {
   type AuditorPlanComparison,
   type AuditorPlanSample,
   auditorFloor,
   compareAuditorPlans,
   hasUnevenOpeners,
 } from "./model-comparison.js"
-import type { AuditorRow, AuditorSample } from "./model-evidence.js"
+import type {
+  AuditorRow,
+  AuditorSample,
+  PairedAuditorRound,
+} from "./model-evidence.js"
 import {
   auditorKey,
   type FindingCounts,
@@ -114,6 +123,103 @@ function wrongClaims(counts: FindingCounts): string {
     counts.kept + counts.dropped + counts.downgraded + counts.disproved
   if (total === 0) return "0%"
   return `${Math.round(((counts.dropped + counts.downgraded + counts.disproved) / total) * 100)}%`
+}
+
+function ratioCell(part: number, total: number): string {
+  if (total === 0) return "—"
+  return `${part}/${total} (${Math.round((part / total) * 100)}%)`
+}
+
+type PairedAuditorReading = {
+  readonly identity: ModelIdentity
+  rounds: number
+  alone: number
+  shared: number
+  missed: number
+  counts: FindingCounts
+  ruled: number
+  rulingWins: number
+  minutes: number
+}
+
+function pairedAuditorReadings(
+  rounds: readonly PairedAuditorRound[],
+  range: TierRange,
+): PairedAuditorReading[] {
+  const byAuditor = new Map<string, PairedAuditorReading>()
+  for (const round of rounds) {
+    for (const lane of round.lanes) {
+      const key = auditorKey(lane.identity)
+      const row = byAuditor.get(key) ?? {
+        identity: lane.identity,
+        rounds: 0,
+        alone: 0,
+        shared: 0,
+        missed: 0,
+        counts: { kept: 0, dropped: 0, downgraded: 0, disproved: 0 },
+        ruled: 0,
+        rulingWins: 0,
+        minutes: 0,
+      }
+      byAuditor.set(key, row)
+      const rangeCounts = lane.ranges[range]
+      row.rounds += 1
+      row.alone += rangeCounts.alone
+      row.shared += rangeCounts.shared
+      row.missed += rangeCounts.missed
+      row.counts = addCounts(row.counts, rangeCounts.counts)
+      row.ruled += rangeCounts.ruled
+      row.rulingWins += rangeCounts.rulingWins
+      row.minutes += lane.minutes
+    }
+  }
+  return leaderFirst([...byAuditor.values()], (row) => [
+    (row.alone - row.missed) / row.rounds,
+    -(row.minutes / row.rounds),
+  ])
+}
+
+/**
+ * Paired parallel-round auditor table for one work class and tier range, with
+ * one row per auditor and the two-auditor missed-faults estimate below it.
+ */
+export function pairedAuditorSection(
+  rounds: readonly PairedAuditorRound[],
+  workClass: WorkClass,
+  range: TierRange,
+): string[] {
+  const classRounds = rounds.filter((round) => round.workClass === workClass)
+  if (classRounds.length === 0)
+    return [`No parallel ${workClass} rounds are recorded.`]
+  const rows = pairedAuditorReadings(classRounds, range)
+  const table = [
+    "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ...rows.map((row) => {
+      const totalClaims =
+        row.counts.kept +
+        row.counts.dropped +
+        row.counts.downgraded +
+        row.counts.disproved
+      return `| ${escapeCell(modelText(row.identity))} | ${row.rounds} | ${row.alone} | ${row.shared} | ${row.missed} | ${ratioCell(row.counts.kept, totalClaims)} | ${ratioCell(row.rulingWins, row.ruled)} | ${numberText(row.minutes / row.rounds)} |`
+    }),
+  ]
+  const pairInputs: PairedRoundAuditorEntry[][] = classRounds.map((round) =>
+    round.lanes.map((lane) => ({
+      auditor: modelText(lane.identity),
+      alone: lane.ranges[range].alone,
+      shared: lane.ranges[range].shared,
+    })),
+  )
+  const estimates = estimatePairedMissed(pairInputs)
+  if (estimates.length === 0) return table
+  return [
+    ...table,
+    ...estimates.flatMap((estimate) => [
+      "",
+      formatPairedMissedLine(estimate, "round", "rounds"),
+    ]),
+  ]
 }
 
 type AuditorReading = {

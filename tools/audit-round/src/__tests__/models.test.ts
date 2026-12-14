@@ -58,6 +58,7 @@ test("the model read-out ignores commit and file-audit round data and file-audit
 
   const evidence = await readModelEvidence(f.runtime)
   assert.equal(evidence.auditors.size, 0)
+  assert.deepEqual(evidence.pairedAuditors, [])
   assert.equal(evidence.coders.size, 0)
   assert.deepEqual(evidence.vetPairs, [])
   assert.deepEqual(evidence.disproved, [])

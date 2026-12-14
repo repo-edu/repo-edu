@@ -526,6 +526,20 @@ function winnerProof(
 }
 
 /**
+ * Whether the latest ruling on a finding (an attached later ruling or a stored
+ * round winner) proved the auditor right, or null when the finding has no
+ * ruling.
+ */
+export function auditorRulingOutcome(
+  finding: RoundFinding,
+  later: LaterRuling | undefined,
+): boolean | null {
+  if (later !== undefined) return later.proof.auditor
+  if (finding.ruling === undefined) return null
+  return winnerProof(finding.ruling.winner, finding.reviews).auditor
+}
+
+/**
  * Everyone the round's winner proved right, in the order auditor, vetters in
  * panel order. A vetter without a verdict on the finding took no part.
  */

@@ -160,6 +160,27 @@ export const implementationAuditors = (report: string, range: TierRange) =>
         ? "\n\n## Implementation auditors, C findings"
         : "\n\nAuditor rows sort by",
     )[0]
+/** The body of one planning paired auditor section, named by its tier range. */
+export const planningPairedAuditors = (report: string, range: TierRange) =>
+  report
+    .split(`## Planning paired auditors, ${range} findings\n\n`)[1]
+    .split(
+      range === "A/B"
+        ? "\n\n## Planning paired auditors, C findings"
+        : "\n\n## Implementation paired auditors",
+    )[0]
+/** The body of one implementation paired auditor section, named by its tier range. */
+export const implementationPairedAuditors = (
+  report: string,
+  range: TierRange,
+) =>
+  report
+    .split(`## Implementation paired auditors, ${range} findings\n\n`)[1]
+    .split(
+      range === "A/B"
+        ? "\n\n## Implementation paired auditors, C findings"
+        : "\n\nPaired tables count only",
+    )[0]
 /** The body of one coder section, named by its tier range. */
 export const coderSection = (report: string, range: TierRange) =>
   report

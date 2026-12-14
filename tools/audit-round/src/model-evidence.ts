@@ -1,5 +1,9 @@
 import { relative } from "node:path"
 import type { ExecutionContext } from "./context.js"
+import {
+  countParallelRoundComparison,
+  type ParallelLaneComparison,
+} from "./file-audit-auditors.js"
 import { type CoderRow, coderRows } from "./model-evidence-coders.js"
 import {
   auditorKey,
@@ -15,6 +19,7 @@ import {
   type WorkClass,
 } from "./model-evidence-records.js"
 import {
+  auditorRulingOutcome,
   type DisprovedEvidence,
   type LaterRuling,
   type RuledFinding,
@@ -54,6 +59,31 @@ export type AuditorRow = {
   readonly detachedDisproved: Record<WorkClass, string[]>
 }
 
+/** Per-range catches, misses, vet survival and ruling outcomes for one lane of a paired round. */
+export type PairedAuditorRangeCounts = {
+  readonly alone: number
+  readonly shared: number
+  readonly missed: number
+  readonly counts: FindingCounts
+  readonly ruled: number
+  readonly rulingWins: number
+}
+
+/** One included lane of a complete parallel plan or implementation round. */
+export type PairedAuditorLane = {
+  readonly identity: ModelIdentity
+  readonly minutes: number
+  readonly ranges: Record<TierRange, PairedAuditorRangeCounts>
+}
+
+/** One complete parallel plan or implementation round with two or more included lanes. */
+export type PairedAuditorRound = {
+  readonly plan: string
+  readonly workClass: WorkClass
+  readonly started: string
+  readonly lanes: readonly PairedAuditorLane[]
+}
+
 export type VetterTimeRow = {
   readonly identity: ModelIdentity
   rounds: number
@@ -72,6 +102,7 @@ export type ModelEvidenceOptions = {
 
 export type ModelEvidence = {
   readonly auditors: ReadonlyMap<string, AuditorRow>
+  readonly pairedAuditors: readonly PairedAuditorRound[]
   readonly coders: ReadonlyMap<string, CoderRow>
   readonly vetPairs: readonly VetPairSample[]
   readonly vetterTimes: Record<WorkClass, ReadonlyMap<string, VetterTimeRow>>
@@ -84,6 +115,23 @@ export type ModelEvidence = {
 
 function emptyFindingCounts(): FindingCounts {
   return { kept: 0, dropped: 0, downgraded: 0, disproved: 0 }
+}
+
+/**
+ * Whether one finding counts as kept within the section's range after any
+ * attached later ruling. Matches `findingCounts`: a finding raised above its
+ * reported tier stays kept, while one downgraded below its range does not.
+ */
+function findingKeptInRange(
+  finding: RoundFinding,
+  rulings: ReadonlyMap<RoundFinding, LaterRuling>,
+  range: TierRange,
+): boolean {
+  if (!tierWithin(finding.tier, range)) return false
+  const result = rulings.get(finding) ?? finding
+  if (result.outcome !== "kept") return false
+  const finalTier = result.finalTier ?? finding.tier
+  return finalTier < finding.tier || tierWithin(finalTier, range)
 }
 
 /**
@@ -104,12 +152,114 @@ function findingCounts(
       continue
     }
     if (result.outcome !== "kept") continue
-    const finalTier = result.finalTier ?? finding.tier
-    if (finalTier < finding.tier || tierWithin(finalTier, range))
-      counts.kept += 1
+    if (findingKeptInRange(finding, rulings, range)) counts.kept += 1
     else counts.downgraded += 1
   }
   return counts
+}
+
+function rulingCounts(
+  findings: readonly RoundFinding[],
+  rulings: ReadonlyMap<RoundFinding, LaterRuling>,
+  range: TierRange,
+): { readonly ruled: number; readonly rulingWins: number } {
+  let ruled = 0
+  let rulingWins = 0
+  for (const finding of findings) {
+    if (finding.number === null || !tierWithin(finding.tier, range)) continue
+    const won = auditorRulingOutcome(finding, rulings.get(finding))
+    if (won === null) continue
+    ruled += 1
+    if (won) rulingWins += 1
+  }
+  return { ruled, rulingWins }
+}
+
+function pairedRoundComplete(round: StoredPlanRound): boolean {
+  return (
+    round.lanes.length >= 2 &&
+    round.effectiveFindings !== null &&
+    round.lanes.every((lane) => modelRoundComplete(lane)) &&
+    round.effectiveFindings.every((finding) => finding.outcome !== null)
+  )
+}
+
+function pairedAuditorRounds(
+  files: readonly RoundFileRecord[],
+  rulings: ReadonlyMap<RoundFinding, LaterRuling>,
+  dateIncluded: ReadonlySet<StoredPlanRound> | undefined,
+  included: ReadonlySet<RoundData> | undefined,
+): PairedAuditorRound[] {
+  const paired: PairedAuditorRound[] = []
+  for (const file of files) {
+    for (const round of file.rounds) {
+      if (dateIncluded !== undefined && !dateIncluded.has(round)) continue
+      if (!pairedRoundComplete(round)) continue
+      const includedLanes =
+        included === undefined
+          ? round.lanes
+          : round.lanes.filter((lane) => included.has(lane))
+      if (includedLanes.length < 2) continue
+      const includedIndices = new Set(
+        includedLanes.map((lane) => lane.auditorIndex as number),
+      )
+      const comparisonsByRange = {
+        "A/B": new Map(
+          countParallelRoundComparison(round, {
+            isKeptFault: (finding) =>
+              findingKeptInRange(finding, rulings, "A/B"),
+            includedAuditorIndices: includedIndices,
+          }).map((entry) => [entry.auditorIndex, entry]),
+        ),
+        C: new Map(
+          countParallelRoundComparison(round, {
+            isKeptFault: (finding) => findingKeptInRange(finding, rulings, "C"),
+            includedAuditorIndices: includedIndices,
+          }).map((entry) => [entry.auditorIndex, entry]),
+        ),
+      }
+      paired.push({
+        plan: file.stem,
+        workClass: file.workClass,
+        started: round.started,
+        lanes: includedLanes.map((lane) => {
+          const auditorIndex = lane.auditorIndex as number
+          const abComp = comparisonsByRange["A/B"].get(
+            auditorIndex,
+          ) as ParallelLaneComparison
+          const cComp = comparisonsByRange.C.get(
+            auditorIndex,
+          ) as ParallelLaneComparison
+          const owned = lane.phases.filter(
+            (phase) => phase.phase === "audit" || phase.phase === "rebut",
+          )
+          return {
+            identity: selectionIdentity(lane.auditor.assistant, lane.auditor),
+            minutes:
+              owned.reduce((total, phase) => total + phase.milliseconds, 0) /
+              60_000,
+            ranges: {
+              "A/B": {
+                alone: abComp.alone,
+                shared: abComp.shared,
+                missed: abComp.missed,
+                counts: findingCounts(lane.findings, rulings, "A/B"),
+                ...rulingCounts(lane.findings, rulings, "A/B"),
+              },
+              C: {
+                alone: cComp.alone,
+                shared: cComp.shared,
+                missed: cComp.missed,
+                counts: findingCounts(lane.findings, rulings, "C"),
+                ...rulingCounts(lane.findings, rulings, "C"),
+              },
+            },
+          }
+        }),
+      })
+    }
+  }
+  return paired
 }
 
 async function readRoundFiles(
@@ -250,7 +400,9 @@ function auditorRows(
     const planClass = `${record.workClass}:${record.stem}`
     if (complete && !firstCompleteRounds.has(planClass))
       firstCompleteRounds.set(planClass, record.round)
-    const first = firstCompleteRounds.get(planClass) === record.round
+    const first =
+      firstCompleteRounds.get(planClass) === record.round &&
+      record.round.lanes.length === 1
     if (included !== undefined && !included.has(record.data)) continue
     const identity = selectionIdentity(
       record.data.auditor.assistant,
@@ -336,6 +488,12 @@ export async function readModelEvidence(
   const winners = ruledFindings(records, byFinding)
   return {
     auditors: auditorRows(allRecords, entries, included),
+    pairedAuditors: pairedAuditorRounds(
+      files,
+      byFinding,
+      dateIncluded,
+      included,
+    ),
     coders: await coderRows(context, allCoderRecords, entries, from, filter),
     vetPairs: vetPairSamples(records, byFinding, filter),
     vetterTimes: vetterTimes(records, filter),

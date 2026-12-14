@@ -3,11 +3,14 @@ import { test } from "node:test"
 import {
   aggregateFileAuditAuditors,
   countFileAuditAuditors,
+  countParallelRoundComparison,
   emptyPlanDisagreements,
   emptyTierCounts,
+  estimatePairedMissed,
   estimateTwoAuditorMissed,
   type FileAuditAuditorCounts,
   formatFileAuditAuditorSection,
+  formatPairedMissedLine,
   latestFileAuditRound,
 } from "../file-audit-auditors.js"
 import { fileAuditLabel } from "../file-target.js"
@@ -725,5 +728,88 @@ test("countFileAuditAuditors throws on a round with a failed merge entry", () =>
   assert.throws(
     () => countFileAuditAuditors(failedMergeRound),
     /failed merge entry/,
+  )
+})
+
+test("countParallelRoundComparison restricts paired catches and misses to included lanes and feeds estimatePairedMissed", () => {
+  const merged = groupedRound(
+    makeReportEntry({
+      auditorIndex: 1,
+      assistant: "claude",
+      findings: [
+        makeFinding(1, { tier: "B", outcome: "kept" }),
+        makeFinding(2, { tier: "B", outcome: "kept" }),
+      ],
+    }),
+    makeReportEntry({
+      auditorIndex: 2,
+      assistant: "gemini",
+      findings: [
+        makeFinding(1, { tier: "B", outcome: "kept" }),
+        makeFinding(2, { tier: "B", outcome: "kept" }),
+      ],
+    }),
+    makeReportEntry({
+      auditorIndex: 3,
+      assistant: "codex",
+      model: "gpt-5.6-sol",
+      effort: "high",
+      findings: [makeFinding(1, { tier: "B", outcome: "kept" })],
+    }),
+    makeMergeEntry({
+      groups: [
+        {
+          number: 1,
+          sources: [
+            { auditor: 1, finding: 1 },
+            { auditor: 2, finding: 1 },
+          ],
+          chosen: { auditor: 1, finding: 1 },
+          reason: "Shared between lanes 1 and 2.",
+        },
+        {
+          number: 2,
+          sources: [{ auditor: 1, finding: 2 }],
+          chosen: { auditor: 1, finding: 2 },
+        },
+        {
+          number: 3,
+          sources: [{ auditor: 2, finding: 2 }],
+          chosen: { auditor: 2, finding: 2 },
+        },
+        {
+          number: 4,
+          sources: [{ auditor: 3, finding: 1 }],
+          chosen: { auditor: 3, finding: 1 },
+        },
+      ],
+      findings: [
+        makeFinding(1, { tier: "B", outcome: "kept" }),
+        makeFinding(2, { tier: "B", outcome: "kept" }),
+        makeFinding(3, { tier: "B", outcome: "kept" }),
+        makeFinding(4, { tier: "B", outcome: "kept" }),
+      ],
+    }),
+  )
+
+  const restricted = countParallelRoundComparison(merged, {
+    isKeptFault: (finding) => finding.outcome === "kept",
+    includedAuditorIndices: new Set([1, 2]),
+  })
+  assert.deepEqual(restricted, [
+    { auditorIndex: 1, alone: 1, shared: 1, missed: 1 },
+    { auditorIndex: 2, alone: 1, shared: 1, missed: 1 },
+  ])
+
+  const estimates = estimatePairedMissed([
+    [
+      { auditor: "claude-opus-5 xhigh", alone: 1, shared: 1 },
+      { auditor: "gemini-4-neon xhigh", alone: 1, shared: 1 },
+    ],
+  ])
+  assert.equal(estimates.length, 1)
+  assert.equal(
+    formatPairedMissedLine(estimates[0], "round", "rounds"),
+    "Estimated faults missed by both (claude-opus-5 xhigh and gemini-4-neon xhigh, 1 shared round): 1.0 (4.0 estimated total vs 3 found: 2 by claude-opus-5 xhigh, 2 by gemini-4-neon xhigh, 1 by both). Assumes independent misses; a floor if both models share misses.",
   )
 })
