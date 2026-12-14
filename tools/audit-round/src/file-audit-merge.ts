@@ -399,7 +399,7 @@ export function fileAuditMergeReport(
 export type FindingDisposition = "kept" | "dropped" | "open"
 
 /**
- * How one report finding's review (and any stored user winner) settled it:
+ * How one report finding's review (and any stored winner) settled it:
  * kept, dropped or still open for the user.
  */
 export function reviewDisposition(finding: RoundFinding): FindingDisposition {
@@ -407,7 +407,7 @@ export function reviewDisposition(finding: RoundFinding): FindingDisposition {
   if (finding.ruling !== undefined) {
     const { winner, withChoice } = finding.ruling
     if (winner === "report") return "kept"
-    if (winner === "neither") return withChoice === true ? "open" : "dropped"
+    if (winner === "neither") return withChoice === true ? "open" : "kept"
     const winning = finding.reviews.filter((review) =>
       winner.includes(review.vet),
     )
@@ -711,23 +711,24 @@ export function mergedContestScope(
       !userSettledWithoutChoice &&
       dispositions.includes("kept") &&
       dispositions.includes("dropped")
-    const disputed = group.sources
+    const allDisputed = group.sources
       .map((source, index) => ({ source, finding: joined[index] }))
-      .filter(
-        ({ finding }) =>
-          findingDisputed(finding) &&
-          !(
-            (hasKeepAndDrop || hasUserWinner) &&
-            finding.ruling?.namedBy === "ruler"
-          ),
-      )
+      .filter(({ finding }) => findingDisputed(finding))
+    const disputed = allDisputed.filter(
+      ({ finding }) =>
+        !(
+          (hasKeepAndDrop || hasUserWinner) &&
+          finding.ruling?.namedBy === "ruler"
+        ),
+    )
     if (disputed.length === 0) continue
-    const firstPanel = findingPanel(disputed[0].finding)
+    const firstPanel = findingPanel(allDisputed[0].finding)
+    const differentPanels = allDisputed.some(
+      ({ finding }) => !samePanel(findingPanel(finding), firstPanel),
+    )
     const firstRuling = disputed[0].finding.ruling
     const singleEntry =
-      disputed.every(({ finding }) =>
-        samePanel(findingPanel(finding), firstPanel),
-      ) &&
+      !differentPanels &&
       disputed.every(({ finding }) => sameRuling(finding.ruling, firstRuling))
     if (singleEntry) {
       contests.push({

@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
-import { commitStamps } from "../commit-stamps.js"
 import type { CommitGroup, CommitTarget } from "../commit-target.js"
 import {
+  applyMergedWinners,
   type FileAuditMergeAnswer,
   fileAuditMergeReport,
   mergedContestScope,
@@ -19,7 +19,6 @@ import {
 } from "../file-audit-round.js"
 import { decideSeries } from "../judge.js"
 import { RoundOutput } from "../output.js"
-import type { RanPhase, RunEntry } from "../output-format.js"
 import { type PhaseInput, phaseWorkflow } from "../phase.js"
 import {
   type PlanRoundData,
@@ -146,81 +145,6 @@ function resolvedPool(auditors: readonly Auditor[]): readonly Auditor[] {
         : auditor.model,
   }))
 }
-
-test("commitStamps falls back to the first listed auditor on a clean multi-lane round and lists every audit", () => {
-  const config = parallelSettings()
-  const entries: readonly RunEntry[] = [
-    {
-      phase: "audit",
-      tag: "1",
-      assistant: "claude",
-      model: {
-        model: { value: "opus", source: "audit-round auditors" },
-        effort: { value: "high", source: "audit-round auditors" },
-      },
-    },
-    {
-      phase: "audit",
-      tag: "2",
-      assistant: "gemini",
-      model: {
-        model: { value: "gemini-4-neon", source: "audit-round auditors" },
-        effort: { value: "high", source: "audit-round auditors" },
-      },
-    },
-    {
-      phase: "merge",
-      assistant: "claude",
-      model: {
-        model: { value: "opus", source: "audit-round planning merger" },
-        effort: { value: "xhigh", source: "audit-round planning merger" },
-      },
-    },
-  ]
-  const ran = new Map<string, RanPhase>([
-    [
-      "audit 1",
-      {
-        phase: "audit",
-        tag: "1",
-        launched: { model: "opus", effort: "high" },
-        selection: { model: "claude-opus-5", effort: "high" },
-        spent: 60_000,
-        tokens: [],
-        peakContext: null,
-        compactions: 0,
-      },
-    ],
-    [
-      "audit 2",
-      {
-        phase: "audit",
-        tag: "2",
-        launched: { model: "gemini-4-neon", effort: "high" },
-        selection: { model: "gemini-4-neon", effort: "high" },
-        spent: 120_000,
-        tokens: [],
-        peakContext: null,
-        compactions: 0,
-      },
-    ],
-  ])
-
-  // Default creditKey `"audit"` resolves to the first listed auditor that ran (`audit 1`).
-  const cleanStamps = commitStamps(entries, ran, config, null)
-  assert.deepEqual(cleanStamps, {
-    auditor: "abh",
-    series: null,
-    phases: [
-      "audit: claude-opus-5 high",
-      "audit: gemini-4-neon high",
-      "Audit took 3 min.",
-    ].join("\n"),
-  })
-
-  // Explicit creditKey `"merge"` still returns undefined when merge has not run.
-  assert.equal(commitStamps(entries, ran, config, null, "merge"), undefined)
-})
 
 test("standard merge report omits file-audit plan answers and settleMergedLaneFindings encodes relative final ratings", () => {
   const lane1Findings: readonly RoundFinding[] = [
@@ -1464,6 +1388,318 @@ test("a fault dropped by one lane's ruler and kept by another lane's review asks
       },
     ],
   })
+
+  // When the two disputed findings had different panels, the user's winner keeps its `source`
+  // while lane 1's superseded ruler winner stays out.
+  const twoPanelOpen = new Map<number, readonly RoundFinding[]>([
+    [
+      1,
+      [
+        {
+          ...makeImplFinding(1, "C", "Disputed rule", "developer"),
+          reviews: [{ vet: "obh", verdict: "drop", answer: "contest" }],
+          ruling: {
+            winner: ["obh"],
+            reason: "Ruler dropped lane 1.",
+            namedBy: "ruler",
+          },
+          outcome: null,
+          finalTier: null,
+          finalReach: null,
+          finalRarity: null,
+        },
+      ],
+    ],
+    [
+      2,
+      [
+        {
+          ...makeImplFinding(1, "B", "Disputed rule", "developer"),
+          reviews: [{ vet: "abh", verdict: "drop", answer: "contest" }],
+          outcome: null,
+          finalTier: null,
+          finalReach: null,
+          finalRarity: null,
+        },
+      ],
+    ],
+  ])
+  assert.deepEqual(
+    mergedRulingQuestions(groups, twoPanelOpen, ["obh", "abh"]),
+    [
+      {
+        finding: 1,
+        source: { auditor: 2, finding: 1 },
+        needs: "winner",
+        panel: ["abh"],
+      },
+    ],
+  )
+  const twoPanelResolved = applyMergedWinners(groups, twoPanelOpen, [
+    {
+      finding: 1,
+      source: { auditor: 2, finding: 1 },
+      winner: "report",
+      reason: "User kept lane 2.",
+    },
+  ])
+  assert.deepEqual(
+    mergedRulingQuestions(groups, twoPanelResolved, ["obh", "abh"]),
+    [],
+  )
+  assert.deepEqual(mergedContestScope(groups, twoPanelResolved), {
+    contests: [
+      {
+        finding: 1,
+        source: { auditor: 2, finding: 1 },
+        winner: "report",
+        reason: "User kept lane 2.",
+      },
+    ],
+  })
+})
+
+test("a lane ruler's neither winner without an open choice counts as kept in merge and wait", async (t) => {
+  const roots = await createTempRoots(t)
+  const settings = parallelSettings()
+  const plan = join(roots.activeRoot, "example.md")
+  await writeFile(plan, "# Example\n")
+  const context: RoundContext = {
+    ...roots,
+    roundKind: "planning",
+    cwd: roots.planRoot,
+  }
+  const fixSha = "9".repeat(40)
+  const fixRecord: LandedRecord = {
+    repository: "plan",
+    sha: fixSha,
+    subject:
+      "example/plan-audit abx growth-none c1: apply third wording per ruler",
+    message:
+      "- C [finding:1] [field:missing] [section:decisions] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Disputed rule: apply third wording.",
+  }
+  let currentTime = Date.parse("2026-12-14T14:30:00.000Z")
+  const run = await multiFileRoundRun(
+    {
+      ...context,
+      roundKind: "planning",
+      plan,
+      fixer: settings.planningAudit.fixer,
+      fixerSource: "audit-round planning fixer",
+      auditors: settings.planningAudit.auditors,
+    },
+    currentTime,
+    releases,
+    settings,
+    "pnpm audit-round round example",
+  )
+  const output = new RoundOutput(run, {
+    clock: new RunClock(() => currentTime),
+    terminal: { write() {}, status() {}, clear() {} },
+  })
+  const base = controlledRound()
+  const rulingRequests: RulingRequest[] = []
+  let fixInput: PhaseInput<"fix"> | undefined
+
+  const result = await runMultiFileRound(
+    {
+      ...context,
+      roundKind: "planning",
+      plan,
+      fixer: settings.planningAudit.fixer,
+      fixerSource: "audit-round planning fixer",
+      slots: run.slots,
+      merger: run.merger,
+      documents: run.documents,
+      transcript: run.paths.markdown,
+      watch: null,
+    },
+    {
+      ...base.dependencies,
+      readHead: async () => "6".repeat(40),
+      resolvePlan: async () => plan,
+      readRecords: async (root) => (root === roots.planRoot ? [fixRecord] : []),
+      setCommitCredit: (key) => output.setCommitCredit(key),
+      writeSettledRound: (commits, account, multiFile) =>
+        output.writeSettledRound(commits, account, multiFile),
+      requestRuling: async (request): Promise<RulingInput> => {
+        rulingRequests.push(request)
+        throw new Error("Unexpected ruling wait")
+      },
+      runPhase: {
+        ...base.dependencies.runPhase,
+        async audit(input) {
+          const recorder = await output.phase.start(input, "audit prompt")
+          currentTime += 30_000
+          await writeFile(input.arguments[0], "# Audit\n")
+          const done = {
+            status: "finished" as const,
+            sessionId: `audit-${input.reportIndex}`,
+            report: {
+              settling: "",
+              judgedRepos: ["plan" as const],
+              findings: [makePlanFinding(1, "C", "Disputed rule")],
+            },
+          }
+          await recorder.finish(done)
+          return done
+        },
+        async vet(input) {
+          const recorder = await output.phase.start(input, "vet prompt")
+          currentTime += 20_000
+          await writeFile(input.arguments[1], "# Vet\n")
+          const done = {
+            status: "finished" as const,
+            sessionId: `vet-${input.reportIndex}`,
+            reviews: [
+              {
+                number: 1,
+                tier: "C" as const,
+                verdict:
+                  input.reportIndex === 1
+                    ? ("drop" as const)
+                    : ("accept" as const),
+              },
+            ],
+          }
+          await recorder.finish(done)
+          return done
+        },
+        async rebut(input) {
+          const recorder = await output.phase.start(input, "rebut prompt")
+          currentTime += 20_000
+          await writeFile(input.arguments.at(-1) as string, "# Rebut\n")
+          const done = {
+            status: "finished" as const,
+            sessionId: "rebut-1",
+            answers: [
+              {
+                number: 1,
+                tier: "C" as const,
+                vet: "abh",
+                answer: "contest" as const,
+              },
+            ],
+          }
+          await recorder.finish(done)
+          return done
+        },
+        async rule(input) {
+          const recorder = await output.phase.start(input, "rule prompt")
+          currentTime += 20_000
+          await writeFile(input.arguments.at(-2) as string, "# Rule\n")
+          const done = {
+            status: "finished" as const,
+            sessionId: "rule-1",
+            reading: {
+              sources: [plan],
+              winners: [
+                {
+                  number: 1,
+                  tier: "C" as const,
+                  winner: "neither" as const,
+                  reason: "Keep the rule and apply the third wording.",
+                  choice: null,
+                },
+              ],
+            },
+          }
+          await recorder.finish(done)
+          return done
+        },
+        async merge(input) {
+          const recorder = await output.phase.start(input, "merge prompt")
+          currentTime += 20_000
+          const sharedSources = [
+            { auditor: 1, finding: 1 },
+            { auditor: 2, finding: 1 },
+          ]
+          // Merge accepts either the other kept lane or the ruler's `neither` finding as chosen source.
+          fileAuditMergeReport(
+            input.target,
+            input.reports,
+            {
+              entries: [
+                {
+                  sources: sharedSources,
+                  chosen: { auditor: 2, finding: 1 },
+                  tier: "C",
+                  reason: "Both reports name the same rule gap in Decisions.",
+                },
+              ],
+            },
+            false,
+          )
+          const { text, merge } = fileAuditMergeReport(
+            input.target,
+            input.reports,
+            {
+              entries: [
+                {
+                  sources: sharedSources,
+                  chosen: { auditor: 1, finding: 1 },
+                  tier: "C",
+                  reason: "Both reports name the same rule gap in Decisions.",
+                },
+              ],
+            },
+            false,
+          )
+          await writeFile(input.arguments[2], `${text}\n`)
+          const done = {
+            status: "finished" as const,
+            sessionId: "merge-1",
+            merge,
+          }
+          await recorder.finish(done)
+          return done
+        },
+        async fix(input) {
+          fixInput = input
+          const recorder = await output.phase.start(input, "fix prompt")
+          currentTime += 30_000
+          const done = {
+            status: "finished" as const,
+            sessionId: "fix-1",
+            settling: null,
+          }
+          await recorder.finish(done)
+          return done
+        },
+      },
+    },
+    releases,
+    settings,
+  )
+  output.finish(result)
+  output.close()
+
+  assert.equal(result.status, "finished")
+  assert.equal(rulingRequests.length, 0)
+  assert.ok(fixInput)
+  const contestArg = fixInput.arguments.find(
+    (arg) => typeof arg === "object" && "contests" in arg,
+  )
+  const choiceArg = fixInput.arguments.find(
+    (arg) => typeof arg === "object" && "choices" in arg,
+  )
+  assert.deepEqual(contestArg, {
+    contests: [
+      {
+        finding: 1,
+        winner: "neither",
+        reason: "Keep the rule and apply the third wording.",
+      },
+    ],
+  })
+  assert.equal(choiceArg, undefined)
+
+  const stored = (await readPlanRoundData(roots.roundRoot, "example"))
+    .planning?.[0]
+  assert.ok(stored)
+  assert.equal(stored.merge.kind, "finished")
+  assert.equal(stored.lanes[0].findings[0]?.outcome, "kept")
+  assert.equal(stored.lanes[1].findings[0]?.outcome, "kept")
 })
 
 test("interrupted multi-lane resume recovers from lane failure, failed merge, landed commit fix failure and settled post-fix failure", async (t) => {

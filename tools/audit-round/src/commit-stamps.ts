@@ -75,11 +75,10 @@ export function reviewTimeLine(ran: Iterable<RanPhase>): string | null {
 
 /**
  * What a round stamps into a commit its fix or clean completion lands: the
- * body's phase lines with their time line, the credited subject mark (the
- * audit's tag on an ordinary round, the first listed auditor's tag on a clean
- * multi-lane round, the sole non-empty report's audit tag or the merger's tag
- * after a merge) and a commit or file round's label, null for a plan round. A
- * run without the credited phase stamps none of them.
+ * body's phase lines with their time line, the credited phase's subject mark
+ * (from `creditKey`, defaulting to the single-report `audit` slot) and a
+ * commit or file round's label, null for a plan round. A run without the
+ * credited phase stamps none of them.
  */
 export function commitStamps(
   entries: readonly RunEntry[],
@@ -94,23 +93,10 @@ export function commitStamps(
       readonly series: string | null
     }
   | undefined {
-  let credited = entries.find(
+  const credited = entries.find(
     (entry) => slotKey(entry.phase, entry.tag) === creditKey,
   )
-  let run = ran.get(creditKey)
-  if (
-    (credited === undefined || run === undefined) &&
-    creditKey === slotKey("audit")
-  ) {
-    credited = entries.find(
-      (entry) =>
-        entry.phase === "audit" && ran.has(slotKey(entry.phase, entry.tag)),
-    )
-    run =
-      credited === undefined
-        ? undefined
-        : ran.get(slotKey(credited.phase, credited.tag))
-  }
+  const run = ran.get(creditKey)
   if (credited === undefined || run === undefined) return undefined
   const time = reviewTimeLine(ran.values())
   return {
