@@ -39,6 +39,7 @@ jobs:
       ref: ${{ inputs.ref || github.ref }}
 
   macos-arm64:
+    if: github.event_name != 'push'
     uses: ./.github/workflows/ci-macos-arm64.yml
     with:
       ref: ${{ inputs.ref || github.ref }}
