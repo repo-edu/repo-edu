@@ -10,35 +10,45 @@ report and a durable outcome, with a second assistant checking the first before 
 | --- | --- |
 | Owners | `tools/audit-round/references/targets-and-files.md` owns target resolution, `tools/audit-round/references/rounds.md` owns the phase sequence, `tools/audit-round/references/series.md` owns the series decision and `tools/audit-round/references/output.md` owns what a round prints. The audit, vet, rebuttal, ruler and fix workflows under `.agents/skills/` own their phases |
 
-## Why a round has five phases
+## Why a round splits into phases
 
 One reading by one assistant can be wrong in a confident voice. The round therefore splits the
 work so no phase checks itself:
 
-1. **Audit.** One assistant reads the bounded target and returns any findings. The runner writes
-   the audit report and records a clean result when there are no findings.
-2. **Vet.** The runner [selects the panel](/repo-edu/tooling/runner-round/#phases-of-a-round)
-   from the configured vetters. Each selected vetter checks the findings independently in a fresh
-   session for authority, evidence and fit.
+1. **Audit.** Each due listed auditor reads the bounded target side by side (or one auditor runs on
+   a single-lane re-read, `--fast` or a manual `--auditor` queue) and returns any findings. The
+   runner writes each audit report. When every audit report is empty, the runner records a clean
+   result and skips the remaining phases.
+2. **Vet.** For each non-empty audit report, the runner
+   [selects the panel](/repo-edu/tooling/runner-round/#phases-of-a-round) from the configured
+   vetters. Each selected vetter checks the report's findings independently in a fresh session for
+   authority, evidence and fit.
    A reach, rarity or harm value that a vetter
    reads differently is an `Accept` with a note, and the audit report's value stands. It is a
    `Drop` only when it puts the finding in a cell that a round does not raise, and a `Revise` only
    when its rarity changes the correction. A dispute on such a `Drop` or `Revise` reaches the ruler
-   or you like any other. A clean audit report skips this phase.
-3. **Rebuttal.** A new session answers only revisions, drops and ruling items for the audit report,
-   on the same model and effort as the audit. One rebuttal answers every vetter. When every vetter
-   accepts every finding, this phase is skipped.
-4. **Ruler.** When the rebuttal contests a vetter's verdict, or two vetters give different verdicts,
-   on a finding whose highest grade from the audit report or any vetter is C or D, a new session
-   names the winner of each such dispute after opening every source it cites. Without such a
-   dispute, this phase is skipped.
-5. **Fix.** Before the fixer starts, the runner asks you once for every winner and choice the
+   or you like any other. An empty audit report skips this phase.
+3. **Rebuttal.** For each report with any non-accept verdict, a new session answers only revisions,
+   drops and ruling items for that audit report, on the same model and effort as the audit. One
+   rebuttal answers every vetter of that report. When every vetter accepts every finding, this
+   phase is skipped.
+4. **Ruler.** When a report's rebuttal contests a vetter's verdict, or two vetters give different
+   verdicts, on a finding whose highest grade from the audit report or any vetter is C or D, a new
+   session names the winner of each such dispute after opening every source it cites. Without such
+   a dispute, this phase is skipped.
+5. **Merge.** When two or more audit reports hold findings, one fresh read-only session joins
+   findings with the same cause into one numbered list, dropping nothing and naming no user
+   questions. When only one report holds findings, this phase is skipped.
+6. **Fix.** Before the fixer starts, the runner asks you once for every winner and choice the
    reviews leave to you. When the rebuttal contests a vetter's verdict, or two vetters give
    different verdicts, on a finding whose highest grade is A or B, you name whether the audit
    report, one or more vetters by their tags or neither is right, and the runner records your
-   one-line reason. You also give your choice on each referral no review disputes and each open
-   choice the ruler states. The fixer then reconciles the readings and applies the ruler's winners
-   and the winners and choices you gave. It applies the settled corrections and lands the records.
+   one-line reason. You also give your choice on each referral no review disputes, each open
+   choice the ruler states and, on a merged round, any fault kept by one report's review and
+   dropped by another's. The fixer then reconciles the readings (from the merged list when Merge
+   ran, or from the sole non-empty report) and applies the ruler's winners (unless superseded by
+   your winner or keep-and-drop choice) and the winners and choices you gave. It applies the
+   settled corrections and lands the records.
    It writes a ruling only for a decision it meets in its own work. The fix cannot commit until
    every required winner is recorded, and returning finished earlier fails the round. The audit
    target picks the fixer:
@@ -47,7 +57,7 @@ work so no phase checks itself:
    - An implementation round fixes on the plan's assigned coder.
    - A commit audit with Repo Edu commits fixes on the first listed coder.
 
-The audit, vet, rebuttal, merge and ruler are read-only. In an automatic series, due listed
+The audit, vet, rebuttal, ruler and merge phases are read-only. In an automatic series, due listed
 auditors run their audit, vet, rebuttal and ruler lanes side by side, with a merge joining findings
 when two or more reports hold any. The fix is the phase that receives authority to
 change the judged repositories. Where due, a watch then checks the episode's trajectory. In an

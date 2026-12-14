@@ -654,7 +654,7 @@ export async function multiFileRoundRun(
     const keptAudit =
       continued?.keptIndices.has(index) === true && stored !== undefined
     let auditRun: PhaseRun
-    if (keptAudit || stored !== undefined) {
+    if (keptAudit) {
       const restoredSlot = continuedSetup(stored)
       auditRun = auditPhase(
         {
@@ -667,6 +667,15 @@ export async function multiFileRoundRun(
       const configured = setup.auditors[index - 1]
       if (configured !== undefined) {
         auditRun = auditPhase(listedSeat(configured), settings)
+      } else if (stored !== undefined) {
+        const restoredSlot = continuedSetup(stored)
+        auditRun = auditPhase(
+          {
+            assistant: restoredSlot.auditor,
+            override: restoredSlot.override ?? noOverride,
+          },
+          settings,
+        )
       } else {
         throw new Error(`No auditor configured for slot ${index}`)
       }

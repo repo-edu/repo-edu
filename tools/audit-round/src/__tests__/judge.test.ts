@@ -949,3 +949,38 @@ test("multi-lane rounds settle each lane independently, read widening settlingLi
     "ready",
   )
 })
+
+test("an unmatched real-bug bullet in a single-report round leaves the auditor's read current", () => {
+  const unmatchedB = {
+    ...finding("B"),
+    number: null,
+    title: "Unnumbered B from another fix",
+    reviews: [],
+    outcome: "unmatched" as const,
+  }
+  const claudeRound: ImplementationRoundData = {
+    ...implementationRound(opus, 1, "2026-11-08T10:00:00Z", "C"),
+    findings: [finding("C"), unmatchedB],
+  }
+  assert.deepEqual(
+    openingAuditors(evidence([claudeRound]), claudeRound.target, pool),
+    {
+      answer: [sol],
+      reason: "Rule 3: codex gpt-5.6-sol xhigh has no read of this scope yet.",
+    },
+  )
+
+  const codexClean = implementationRound(sol, 2, "2026-11-08T11:00:00Z")
+  assert.deepEqual(
+    decideSeries(
+      evidence([claudeRound, codexClean]),
+      current(codexClean),
+      pool,
+    ),
+    {
+      answer: "stop",
+      reason:
+        "Rule 2: every listed auditor has a current read; the series stops.",
+    },
+  )
+})

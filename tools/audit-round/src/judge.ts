@@ -71,10 +71,7 @@ function realBugTier(
     })
   }
   const accepted = findings
-    .filter(
-      (finding) =>
-        finding.outcome === "kept" || finding.outcome === "unmatched",
-    )
+    .filter((finding) => finding.outcome === "kept")
     .map((finding) => finding.finalTier ?? finding.tier)
   return tiers.find((tier) => accepted.includes(tier)) ?? null
 }

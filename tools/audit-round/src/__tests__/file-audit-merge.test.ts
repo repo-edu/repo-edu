@@ -4719,3 +4719,89 @@ test("continued multi-auditor file round refuses to replace saved commits when m
     ["merge", "fix"],
   )
 })
+
+test("continuing a stopped file round uses updated settings for an unfinished auditor while keeping finished reports and saved-only lanes", async (t) => {
+  const f = await multiFileFixture(t)
+  const brokenSettings = multiAuditorSettings()
+  brokenSettings.fileAudit = {
+    ...brokenSettings.fileAudit,
+    auditors: [
+      { assistant: "claude", model: "opus", effort: "high" },
+      { assistant: "gemini", model: "gemini-unavailable", effort: "high" },
+    ],
+  }
+
+  // Run 1: slot 1 finishes cleanly; slot 2 fails on an unavailable model.
+  const run1 = await f.runOnce({
+    settings: brokenSettings,
+    audits: {
+      1: { findings: [] },
+      2: {
+        status: "failed",
+        reason: "Model gemini-unavailable is unavailable",
+      },
+    },
+  })
+  assert.equal(run1.outcome.status, "stopped")
+
+  // A saved-only caller (as automatic series use) keeps the stored selection for the unfinished lane.
+  const savedOnly = await prepareParallelRound(
+    {
+      ...f.context,
+      ...fileTarget,
+      fixer: brokenSettings.coders[0],
+      fixerSource: "audit-round coders",
+      auditors: brokenSettings.fileAudit.auditors,
+      knownSeeds: [],
+    },
+    () => Date.parse("2026-12-09T11:05:00.000Z"),
+    releases,
+    brokenSettings,
+    `pnpm audit-round file-audit run ${source}`,
+    { continuedAuditors: "saved-only" },
+  )
+  assert.ok(savedOnly !== null)
+  assert.equal(savedOnly.run.slots[0]?.keptAudit, true)
+  assert.equal(savedOnly.run.slots[1]?.keptAudit, false)
+  assert.equal(
+    savedOnly.run.slots[1]?.audit.model.model.value,
+    "gemini-unavailable",
+  )
+
+  // Run 2: developer corrects slot 2's model (and even changes slot 1 in settings).
+  // Slot 1 keeps its saved audit; slot 2 runs with the corrected model and finishes the round.
+  const fixedSettings = multiAuditorSettings()
+  fixedSettings.fileAudit = {
+    ...fixedSettings.fileAudit,
+    auditors: [
+      { assistant: "codex", model: "gpt-5.6-sol", effort: "xhigh" },
+      { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+    ],
+  }
+  const run2 = await f.runOnce({
+    settings: fixedSettings,
+    audits: {
+      2: { findings: [] },
+    },
+  })
+  assert.equal(run2.outcome.status, "finished")
+  assert.deepEqual(
+    run2.calls.map((call) => [
+      call.phase,
+      "reportIndex" in call ? call.reportIndex : undefined,
+      call.assistant,
+      call.model.model.value,
+    ]),
+    [["audit", 2, "gemini", "gemini-4-neon"]],
+  )
+
+  const rounds = await readFileAuditRoundData(f.context.evidenceRoot, source)
+  assert.equal(rounds.length, 1)
+  assert.equal(rounds[0]?.lanes[0]?.auditor.assistant, "claude")
+  assert.equal(rounds[0]?.lanes[1]?.auditor.assistant, "gemini")
+  assert.equal(rounds[0]?.lanes[1]?.auditor.model, "gemini-4-neon")
+  const records = await readFileAuditRecords(f.context.evidenceRoot)
+  assert.equal(records[source]?.result, "sound")
+  assert.equal(records[source]?.auditors[0]?.assistant, "claude")
+  assert.equal(records[source]?.auditors[1]?.model, "gemini-4-neon")
+})
