@@ -45,15 +45,15 @@ packageExtensions:
     dependencies:
       '@emnapi/runtime': 1.11.3
 
-# Explicit 7-day cutoff turns pnpm's minimumReleaseAgeStrict on, matching
-# renovate.json and CI's strict lockfile check.
-minimumReleaseAge: 10080
+# Explicit 5-day cutoff turns pnpm's minimumReleaseAgeStrict on while keeping a
+# 2-day buffer below renovate.json's 7-day window for lagging subpackages.
+minimumReleaseAge: 7200
 minimumReleaseAgeExclude:
   # apps/desktop/package.json pins electron exact so lockfile maintenance
   # cannot move it, and Renovate's Monday rule alone enforces its 2-day
   # Chromium window.
   - electron
-  # Currently locked packages published within 7 days; pnpm >12.28.0 prunes
+  # Currently locked packages published within 5 days; pnpm >12.28.0 prunes
   # exact exclusions automatically once superseded.
   - '@openai/codex-sdk@0.175.0'
   - '@openai/codex@0.175.0-darwin-arm64 || 0.175.0-darwin-x64 || 0.175.0-linux-arm64 || 0.175.0-linux-x64 || 0.175.0-win32-arm64 || 0.175.0-win32-x64 || 0.175.0'

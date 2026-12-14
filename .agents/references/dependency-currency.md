@@ -24,11 +24,12 @@ one failing update holds the batch. Each major update gets its own branch
 because it can break separately. Major updates of the peer-coupled Anthropic and
 MCP SDKs share a branch so they move in lockstep.
 
-Routine non-major updates wait 7 days before adoption so others encounter early
-bugs first. Both `renovate.json` (`minimumReleaseAge`) and `pnpm-workspace.yaml`
-(`minimumReleaseAge: 10080`) enforce that 7-day cutoff strictly during
-resolution, lockfile refreshes and CI installs. Security fixes bypass
-Renovate's wait and open at any time. Enabling
+Routine non-major updates wait 7 days in `renovate.json` (`minimumReleaseAge`)
+before adoption so others encounter early bugs first. `pnpm-workspace.yaml`
+enforces a strict 5-day floor (`minimumReleaseAge: 7200`) during resolution,
+lockfile refreshes and CI installs, leaving a 2-day buffer so lagging optional
+platform subpackages do not abort Renovate's lockfile refresh. Security fixes
+bypass Renovate's wait and open at any time. Enabling
 `toolSettings.pnpmMinimumReleaseAgeExcludeSecurityUpdates` lets Renovate add
 each patched version to `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`
 so pnpm installs it immediately, and pnpm prunes stale exact entries once
