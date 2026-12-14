@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
-import { readdir, readFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { basename, join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
 import { planRepositoryPrefix } from "../commit-target.js"
+import { writeRoundData } from "../round-data-files.js"
 import { runCommand, singleAuditorSettings } from "./configured-runner.js"
+import { watchRoundDataFixture } from "./episode-fixture.js"
 import { commitFixture, shortCommit } from "./git-fixture.js"
 import { roundFixture } from "./round-fixture.js"
 
@@ -340,4 +342,70 @@ test("a two-repo commit round passes parsed groups and joins their labels", asyn
       `commit-${f.heads["repo-edu"].slice(0, 6)}+${f.heads.plan.slice(0, 6)}-01-1-round.`,
     ),
   )
+})
+
+test("episode loads archived round data for closed plans and returns empty round data for non-plan topics", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "plan",
+    false,
+    null,
+    false,
+    "repo-edu",
+  )
+  const closedCommit = await commitFixture(
+    f.planRoot,
+    "closed-topic/closed oth: archive closed-topic",
+  )
+  const archiveFolder = join(f.planRoot, "archive", "closed-topic")
+  await mkdir(archiveFolder, { recursive: true })
+  await writeFile(join(archiveFolder, "plan.md"), "# Closed topic\n")
+  const basePlanRound = watchRoundDataFixture().planning?.[0]?.lanes[0]
+  assert.ok(basePlanRound)
+  const archivedRound = {
+    ...basePlanRound,
+    target: "closed-topic-plan-audit",
+    round: 2,
+    auditorIndex: undefined,
+  }
+  writeRoundData(
+    join(archiveFolder, "closed-topic-plan-rounds.json"),
+    archivedRound,
+  )
+
+  const readEpisode = async (target: string) => {
+    f.visible.length = 0
+    f.errors.length = 0
+    assert.equal(
+      await runCommand(
+        ["episode", target, "--lines", "1-10000"],
+        f.runtime,
+        f.options,
+      ),
+      0,
+      f.errors.join("\n"),
+    )
+    const [, ...lines] = f.visible.join("\n").split("\n")
+    return JSON.parse(lines.join("\n"))
+  }
+
+  for (const target of ["closed-topic", closedCommit]) {
+    const view = await readEpisode(target)
+    assert.equal(view.roundData.planning?.length, 1)
+    assert.equal(view.roundData.planning[0].target, "closed-topic-plan-audit")
+    assert.equal(view.roundData.planning[0].round, 2)
+    assert.deepEqual(
+      view.roundData.planning[0].findings.map(
+        (finding: { outcome: string; title: string }) => ({
+          outcome: finding.outcome,
+          title: finding.title,
+        }),
+      ),
+      [{ outcome: "dropped", title: "Dropped finding" }],
+    )
+  }
+
+  const nonPlan = await readEpisode("commit-abcdef")
+  assert.deepEqual(nonPlan.roundData, {})
 })

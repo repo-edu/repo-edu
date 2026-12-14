@@ -668,10 +668,11 @@ count once. Loose recovered files directly in `commits/` and seed-try chains und
 `file-audits/tries/` stay out. Replay starts no assistant and writes nothing.
 
 - It applies the automatic-series decision function of `judge.ts` to each grouped round holding a
-  stored series answer (`round.answer`), keeping every sibling lane in `historicalEvidence` and
-  computing the decision time from `round.answer.entry`'s phases before `judge` so parallel lanes do
-  not push the answer time past subsequent markers. `replay.ts` reads each answer stored without an
-  auditor list as the assistant-keyed rules that produced it.
+  stored series answer (`round.answer`), keeping every sibling lane in `historicalEvidence`. It
+  computes the decision time from `round.answer.entry`'s phases before `judge`, counting parallel
+  `vet` phases once at their longest duration so parallel lanes and parallel vetters do not push
+  the answer time past subsequent markers. `replay.ts` reads each answer stored without an auditor
+  list as the assistant-keyed rules that produced it.
 - It prints the computed answer, the stored answer, the next round's findings (counting
   `next.effectiveFindings` so merged faults count once, or printing `unmerged` when
   `effectiveFindings` is `null` such as after a failed merge) and whether the row is in the fixed

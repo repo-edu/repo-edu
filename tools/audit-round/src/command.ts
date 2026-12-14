@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { readFile, stat, writeFile } from "node:fs/promises"
-import { dirname, join, relative, resolve } from "node:path"
+import { join, relative, resolve } from "node:path"
 import { InvalidArgumentError } from "commander"
 import { format } from "date-fns"
 import { execa } from "execa"
@@ -104,6 +104,7 @@ import { recoveryCommand } from "./requests.js"
 import { runRound } from "./round.js"
 import type { DisprovedFinding, LandedCommit } from "./round-data.js"
 import {
+  planRoundDataFolder,
   readSeriesRoundData,
   readStoredRound,
   resolveStoredRoundFinding,
@@ -247,25 +248,14 @@ async function disproveFile(
   context: ExecutionContext,
   invocation: Extract<Invocation, { kind: "disprove" }>,
 ): Promise<DisproveFile> {
-  const active = await activePlan(context.activeRoot, invocation.stem)
-  let directory = context.roundRoot
-  let archived = false
-  if (active === null) {
-    const plans = await archivedPlans(context.planRoot, invocation.stem)
-    if (plans.length === 0)
-      throw new Error(
-        `No active or archived plan named ${invocation.stem} in plan checkout ${context.planRoot}.`,
-      )
-    if (plans.length > 1)
-      throw new Error(
-        `More than one archived plan is named ${invocation.stem}: ${plans.map((plan) => relative(context.planRoot, plan)).join(", ")}`,
-      )
-    directory = dirname(plans[0])
-    archived = true
-  }
+  const folder = await planRoundDataFolder(context, invocation.stem)
+  if (folder === null)
+    throw new Error(
+      `No active or archived plan named ${invocation.stem} in plan checkout ${context.planRoot}.`,
+    )
   return {
-    path: await disprovePath(directory, invocation),
-    archived,
+    path: await disprovePath(folder.directory, invocation),
+    archived: folder.archived,
   }
 }
 

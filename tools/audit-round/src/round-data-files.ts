@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { readdir, readFile, stat } from "node:fs/promises"
 import { basename, dirname, join, relative } from "node:path"
-import type { RoundDataRoots } from "./context.js"
+import type { ExecutionContext, RoundDataRoots } from "./context.js"
 import { errorMessage } from "./feedback.js"
 import { fileAuditFolder, fileAuditLabel } from "./file-target.js"
 import {
@@ -40,7 +40,7 @@ import {
   type SeriesPoolEntry,
 } from "./round-data.js"
 import type { RoundFinding } from "./round-data-findings.js"
-import type { RoundKind } from "./target.js"
+import { activePlan, archivedPlans, type RoundKind } from "./target.js"
 
 export type StoredRoundKind = "planning" | "implementation" | "commit" | "file"
 
@@ -603,6 +603,32 @@ export async function readAllCommitRoundData(
       }
     }),
   )
+}
+
+export type PlanRoundDataFolder = {
+  readonly directory: string
+  readonly archived: boolean
+}
+
+/**
+ * Locate the folder holding one plan's round data: the round folder for an
+ * active plan, the archived plan's folder when one archived plan has that
+ * stem, or null when no active or archived plan has that stem. Refuses when
+ * more than one archived plan shares the stem.
+ */
+export async function planRoundDataFolder(
+  roots: Pick<ExecutionContext, "activeRoot" | "planRoot" | "roundRoot">,
+  stem: string,
+): Promise<PlanRoundDataFolder | null> {
+  const active = await activePlan(roots.activeRoot, stem)
+  if (active !== null) return { directory: roots.roundRoot, archived: false }
+  const plans = await archivedPlans(roots.planRoot, stem)
+  if (plans.length === 0) return null
+  if (plans.length > 1)
+    throw new Error(
+      `More than one archived plan is named ${stem}: ${plans.map((plan) => relative(roots.planRoot, plan)).join(", ")}`,
+    )
+  return { directory: dirname(plans[0]), archived: true }
 }
 
 /** Read the two round-kind files for one plan from its selected episode folder. */

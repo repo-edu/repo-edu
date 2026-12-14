@@ -607,10 +607,12 @@ test("multi-lane rounds settle each lane independently, read widening settlingLi
     judge: null,
   })
 
-  // Both listed auditors reading in one two-lane detailing round with C findings satisfies Rule 2.
+  // Both listed auditors reading in one two-lane detailing round with accepted C findings satisfies Rule 2,
+  // including when a lane reported B that settled at C (`finalTier: "C"`).
   const lane1C: PlanningRoundData = {
-    ...planningRound(opus, 1, "2026-11-08T10:00:00Z", { tier: "C" }),
+    ...planningRound(opus, 1, "2026-11-08T10:00:00Z", { tier: "B" }),
     auditorIndex: 1,
+    findings: [{ ...finding("B"), finalTier: "C" }],
   }
   const lane2C: PlanningRoundData = {
     ...planningRound(sol, 1, "2026-11-08T10:00:00Z", { tier: "C" }),

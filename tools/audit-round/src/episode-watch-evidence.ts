@@ -13,6 +13,7 @@ import {
 import { readLog, shortSha } from "./episode-log.js"
 import {
   type PlanRoundData,
+  planRoundDataFolder,
   readPlanRoundData,
   type StoredImplementationRound,
   type StoredPlanningRound,
@@ -84,8 +85,11 @@ export async function readWatchEvidence(
       topic = planStem(input.target)
     }
   }
+  const folder = topic === null ? null : await planRoundDataFolder(input, topic)
   const roundData =
-    topic === null ? {} : await readPlanRoundData(input.roundRoot, topic)
+    topic === null || folder === null
+      ? {}
+      : await readPlanRoundData(folder.directory, topic)
   return formatWatchEvidence(
     joinedEpisode(logs, topic, loadAreaModel(input.repoEduRoot).areas, anchor),
     roundData,

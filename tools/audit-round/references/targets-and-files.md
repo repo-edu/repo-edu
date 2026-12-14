@@ -318,7 +318,7 @@ A round's title opens with its kind and scope, such as `Plan audit of <plan>`,
 atomic single-entry (`writeRoundData`) and multi-entry (`writeRoundEntries`) writers, the writer for
 later rulings, the grouped-round boundary (`groupRoundEntries`), the merged-number finding lookup
 for later rulings (`resolveStoredRoundFinding` and `selectLaterRulingTargets`) and every round-data
-reader (`readPlanRoundData`, `readAllPlanRoundData`, `readSeriesRoundData`,
+reader (`planRoundDataFolder`, `readPlanRoundData`, `readAllPlanRoundData`, `readSeriesRoundData`,
 `readAllCommitRoundData`, `readFileAuditRoundData` and `readStoredRound`). Every read export returns
 grouped `StoredRound` objects rather than raw flat entry lists, with ordered `lanes`, a tagged
 `merge` state (`none`, `failed` when `reports.merge === false` or `finished` when

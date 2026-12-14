@@ -103,8 +103,10 @@ evidence. No episode file is written.
 - Redesigns and widening renames mark their commits as possible new graded windows for the watch
   to judge.
 
-`readWatchEvidence` joins both histories with the plan's existing planning and implementation
-round data. `formatWatchEvidence` projects that into one indented view:
+`readWatchEvidence` selects the topic's round-data folder through `planRoundDataFolder` (the round
+folder for an active plan, the plan's archive folder once closed, or empty round data when no
+active or archived plan has that topic) and joins both histories with that plan's existing planning
+and implementation round data. `formatWatchEvidence` projects that into one indented view:
 
 - the repositories, their heads, anchors, episode-level counts and runs;
 - each commit's six-character SHA, date, written subject, window candidate, unreadable reason and

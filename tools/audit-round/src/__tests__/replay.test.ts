@@ -833,3 +833,180 @@ test("replay matches a two-lane widening round answering settle when the settle 
     ],
   )
 })
+
+test("replay counts parallel vet phases once at their longest duration on single- and multi-lane answering entries", async (t) => {
+  const f = await fixture(t)
+  await commitFixture(
+    f.runtime.repoEduRoot,
+    "fixture commit",
+    "2026-11-21T09:00:00Z",
+  )
+  const storedPool = [claude, codex]
+  const panelPhases: PlanningRoundData["phases"] = [
+    {
+      phase: "audit",
+      assistant: "codex",
+      model: codex.model,
+      effort: codex.effort,
+      milliseconds: 60_000,
+      tokens: [],
+      peakContext: null,
+      compactions: 0,
+    },
+    {
+      phase: "vet",
+      tag: "abh",
+      assistant: "claude",
+      model: claude.model,
+      effort: claude.effort,
+      milliseconds: 50_000,
+      tokens: [],
+      peakContext: null,
+      compactions: 0,
+    },
+    {
+      phase: "vet",
+      tag: "abx",
+      assistant: "claude",
+      model: claude.model,
+      effort: "xhigh",
+      milliseconds: 90_000,
+      tokens: [],
+      peakContext: null,
+      compactions: 0,
+    },
+    {
+      phase: "fix",
+      assistant: "codex",
+      model: "fixture",
+      effort: "high",
+      milliseconds: 30_000,
+      tokens: [],
+      peakContext: null,
+      compactions: 0,
+    },
+  ]
+
+  // Single-auditor widening panel round:
+  // Round 1 (claude) clean at 09:30:00Z; Round 2 (codex) starts at 10:00:00Z.
+  // Real elapsed time with parallel vets is 60s + max(50s, 90s) + 30s = 180s (10:03:00Z).
+  // Summing both vets would reach 230s (10:03:50Z) and pull in the 10:03:01Z settle marker.
+  await commitFixture(
+    f.runtime.planRoot,
+    "single/init abh: initialise single-lane panel fixture",
+    "2026-11-21T09:00:00Z",
+  )
+  const singleClean = await commitFixture(
+    f.runtime.planRoot,
+    "single/plan-audit abh clean: round 1 clean",
+    "2026-11-21T09:31:00Z",
+  )
+  const singleCleanSha = (
+    await execa("git", ["rev-parse", singleClean], { cwd: f.runtime.planRoot })
+  ).stdout
+  const singleFix = await commitFixture(
+    f.runtime.planRoot,
+    "single/plan-audit obh growth-none c1: round 2 fix",
+    "2026-11-21T10:03:00Z",
+  )
+  const singleFixSha = (
+    await execa("git", ["rev-parse", singleFix], { cwd: f.runtime.planRoot })
+  ).stdout
+  await commitFixture(
+    f.runtime.planRoot,
+    "single/settle: settle the plan's shape",
+    "2026-11-21T10:03:01Z",
+  )
+  const singleFile = join(f.runtime.roundRoot, "single-plan-rounds.json")
+  writeRoundData(singleFile, {
+    ...round(claude, 1, "2026-11-21T09:30:00Z", singleCleanSha, {
+      answer: codex,
+      reason: "Codex has no read yet.",
+    }),
+    target: "single-plan-audit",
+    phase: "widening",
+    settling: "settle. Shape is clear.",
+    pool: storedPool,
+  })
+  writeRoundData(singleFile, {
+    ...round(codex, 2, "2026-11-21T10:00:00Z", singleFixSha, {
+      answer: "settle",
+      reason: "Both listed auditors have current reads.",
+    }),
+    target: "single-plan-audit",
+    phase: "widening",
+    settling: "settle. Shape is fixed.",
+    pool: storedPool,
+    findings: [bugFinding("C")],
+    phases: panelPhases,
+  })
+
+  // Two-lane widening round with one empty lane and one reviewed lane holding the answer:
+  await commitFixture(
+    f.runtime.planRoot,
+    "pair/init abh: initialise two-lane panel fixture",
+    "2026-11-21T09:00:00Z",
+  )
+  const pairFix = await commitFixture(
+    f.runtime.planRoot,
+    "pair/plan-audit obh growth-none c1: reviewed lane fix",
+    "2026-11-21T10:03:00Z",
+  )
+  const pairFixSha = (
+    await execa("git", ["rev-parse", pairFix], { cwd: f.runtime.planRoot })
+  ).stdout
+  await commitFixture(
+    f.runtime.planRoot,
+    "pair/settle: settle the plan's shape",
+    "2026-11-21T10:03:01Z",
+  )
+  writeRoundEntries(join(f.runtime.roundRoot, "pair-plan-rounds.json"), [
+    {
+      ...round(claude, 1, "2026-11-21T10:00:00Z", pairFixSha, null),
+      target: "pair-plan-audit",
+      auditorIndex: 1,
+      phase: "widening",
+      settling: "settle. Shape is clear.",
+      findings: [],
+    },
+    {
+      ...round(codex, 1, "2026-11-21T10:00:00Z", pairFixSha, {
+        answer: "settle",
+        reason: "Both lanes have current reads.",
+      }),
+      target: "pair-plan-audit",
+      auditorIndex: 2,
+      phase: "widening",
+      settling: "settle. Shape is fixed.",
+      pool: storedPool,
+      findings: [bugFinding("C")],
+      phases: panelPhases,
+    },
+  ])
+
+  const rows = await replayRows(f.runtime)
+  assert.deepEqual(
+    rows
+      .filter((row) => row.stored === "settle")
+      .map((row) => ({
+        target: row.target,
+        round: row.round,
+        computed: row.computed,
+        matches: row.matches,
+      })),
+    [
+      {
+        target: "pair-plan-audit",
+        round: 1,
+        computed: "settle",
+        matches: true,
+      },
+      {
+        target: "single-plan-audit",
+        round: 2,
+        computed: "settle",
+        matches: true,
+      },
+    ],
+  )
+})

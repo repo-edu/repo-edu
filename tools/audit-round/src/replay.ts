@@ -104,8 +104,8 @@ function timestamp(value: string): number {
 
 /**
  * The answer's own entry phases before `judge` bound the decision time without
- * summing parallel lanes side by side, so a settle or ready marker landing
- * right after the answer stays after the decision time.
+ * summing parallel lanes or parallel vetters side by side, so a settle or
+ * ready marker landing right after the answer stays after the decision time.
  */
 function decisionTime(
   round: StoredSeriesRound,
@@ -114,10 +114,13 @@ function decisionTime(
   const { phases } = answer.entry
   const judgeAt = phases.findIndex((phase) => phase.phase === "judge")
   const earlier = judgeAt === -1 ? phases : phases.slice(0, judgeAt)
-  return (
-    timestamp(round.started) +
-    earlier.reduce((total, phase) => total + phase.milliseconds, 0)
-  )
+  let vetMax = 0
+  let serial = 0
+  for (const phase of earlier) {
+    if (phase.phase === "vet") vetMax = Math.max(vetMax, phase.milliseconds)
+    else serial += phase.milliseconds
+  }
+  return timestamp(round.started) + serial + vetMax
 }
 
 function markLanesInProgress<
