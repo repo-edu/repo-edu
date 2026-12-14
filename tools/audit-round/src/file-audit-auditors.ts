@@ -656,19 +656,6 @@ export type FileAuditAuditorAggregate = {
   readonly milliseconds: number
 }
 
-/** Lincoln-Petersen capture-recapture estimate over all 2-auditor records for one pair. */
-export type TwoAuditorMissedEstimate = {
-  readonly first: string
-  readonly second: string
-  readonly sharedFiles: number
-  readonly keptFirst: number
-  readonly keptSecond: number
-  readonly shared: number
-  readonly found: number
-  readonly estimatedTotal: number
-  readonly estimatedMissedByBoth: number
-}
-
 function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0
 }
@@ -854,7 +841,7 @@ export function formatPairedMissedLine(
  */
 export function estimateTwoAuditorMissed(
   records: Readonly<Record<string, FileAuditRecordWithAuditors>>,
-): readonly TwoAuditorMissedEstimate[] {
+): readonly PairedMissedEstimate[] {
   const rounds: PairedRoundAuditorEntry[][] = []
   for (const record of Object.values(records)) {
     if (record.auditors.length !== 2) continue
@@ -868,10 +855,7 @@ export function estimateTwoAuditorMissed(
       })),
     )
   }
-  return estimatePairedMissed(rounds).map(({ sharedUnits, ...rest }) => ({
-    ...rest,
-    sharedFiles: sharedUnits,
-  }))
+  return estimatePairedMissed(rounds)
 }
 
 function escapeCell(text: string): string {
@@ -930,13 +914,7 @@ export function formatFileAuditAuditorSection(
   if (estimates.length > 0) {
     lines.push("")
     for (const estimate of estimates) {
-      lines.push(
-        formatPairedMissedLine(
-          { ...estimate, sharedUnits: estimate.sharedFiles },
-          "file",
-          "files",
-        ),
-      )
+      lines.push(formatPairedMissedLine(estimate, "file", "files"))
     }
   }
 

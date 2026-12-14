@@ -100,7 +100,8 @@ Every auditor, paired-auditor, vetter-pair, vetters-by-auditor and rounds-by-pla
 in each work class. The one coder
 part prints twice without a work class. Each heading names the findings it counts. The first section
 counts A and B findings. The second counts C findings only, so models can be compared on C findings
-independently of their serious findings. `tierRanges` in `round-data.ts` lists the two groups.
+independently of their serious findings. `tierRanges` in `round-data-findings.ts` lists the two
+groups.
 
 ## Rows
 
@@ -108,10 +109,11 @@ An auditor gets a row in each class where it has a complete round. A coder gets 
 its plans is admitted. A model known only through excluded plans or the other class prints no zero
 row, because the excluded-plans section or the other table already names it.
 
-Auditor and coder counts use the tier the auditor reported. Kept, dropped, downgraded and disproved
-findings are exclusive counts. A downgrade is a kept finding whose final tier fell below the
-section's range. A C finding raised to A or B stays kept in the C section. Later rulings from
-`disprove` move findings between the counts:
+Auditor and coder counts use the tier the auditor reported (on a finished merge, coder counts use
+the highest reported tier across the merged group's linked report findings). Kept, dropped,
+downgraded and disproved findings are exclusive counts. A downgrade is a kept finding whose final
+tier fell below the section's range. A C finding raised to A or B stays kept in the C section. Later
+rulings from `disprove` move findings between the counts:
 
 - A wrong finding counts as disproved if the round kept it and as dropped if the round dropped it.
 - A finding that stood as written counts as kept at the reported tier.
@@ -134,19 +136,19 @@ Planning and implementation auditors have separate tables.
 
 - An auditor row compares only plans where another auditor has a complete round. A plan with one
   auditor enters neither side.
-- Each side's per-round figure divides its kept findings of the section's range by its rounds over
-  all those plans. The count cell beside the figure shows that division with both counts.
-  Averaging per plan first was rejected: a plan with one round would then weigh as much as a plan
-  with nine, and the figure could no longer be checked in its row.
-- Each table sorts by the gap between the two per-round figures, then by time.
+- Each side's per-read figure divides its kept findings of the section's range by its reads
+  (auditor lanes) over all those plans. The count cell beside the figure shows that division with
+  both counts. Averaging per plan first was rejected: a plan with one read would then weigh as much
+  as a plan with nine, and the figure could no longer be checked in its row.
+- Each table sorts by the gap between the two per-read figures, then by time.
 - A row with fewer than five shared plans is printed in a second table below the main one, so the
   main table's top row is the best of the models with enough plans.
 - No evaluation or recommendation is printed, because the sorted table and its time column already
   state the order.
-- Auditor cost is the mean audit and rebuttal time over every complete round in the class, not
-  only the shared plans.
+- Auditor cost is the mean audit and rebuttal time per read over every complete read in the class,
+  not only the shared plans.
 - Wrong claims is the dropped, downgraded and disproved findings as a percentage of all four
-  counts across every complete round in the class.
+  counts across every complete read in the class.
 
 Planning also reports an opener count for a row when the count differs from its even share by more
 than a tenth of the row's shared plans and by at least two. The count reads plans rather than
@@ -169,8 +171,8 @@ includes rounds that read different heads.
   same heads. Older entries without `auditedHeads` count as before, and mismatched resumed rounds
   still count in the same-plan comparison. Commit-series, seed-try chain and file-audit
   rounds stay out of `models`.
-- Each table prints one row per auditor (no table per pair of auditors) with `Rounds`, `Alone`,
-  `Shared`, `Missed`, `Vet survival`, `Ruling wins` and `Minutes per round`.
+- Each table prints one row per auditor (no table per pair of auditors) with `Reads`, `Alone`,
+  `Shared`, `Missed`, `Vet survival`, `Ruling wins` and `Minutes per read`.
 - `Alone`, `Shared` and `Missed` come from `countParallelRoundComparison` in
   `file-audit-auditors.ts` for kept faults whose settled tier falls in the section's range after
   attached later rulings.
@@ -178,21 +180,21 @@ includes rounds that read different heads.
   downgraded or disproved) as `kept/total (pct%)`, or `—` with no reported findings.
 - `Ruling wins` shows findings of that range with a round winner or attached later ruling that
   proved the auditor right as `wins/ruled (pct%)`, or `—` with no ruled findings.
-- `Minutes per round` is the mean audit and rebuttal time across the auditor's paired rounds.
-- Rows sort by net solo catches minus misses per paired round (`(Alone - Missed) / Rounds`), then by
+- `Minutes per read` is the mean audit and rebuttal time across the auditor's paired reads.
+- Rows sort by net solo catches minus misses per paired read (`(Alone - Missed) / Reads`), then by
   time, with no evaluation or recommendation.
 - Below each paired table, `estimatePairedMissed` and `formatPairedMissedLine` in
-  `file-audit-auditors.ts` print the Lincoln-Petersen missed-by-both estimate for every pair of
-  distinct auditors that read side by side in two-auditor paired rounds and shared at least one kept
-  fault in that range.
+  `file-audit-auditors.ts` print the Lincoln-Petersen missed-by-both estimate (in `shared rounds`)
+  for every pair of distinct auditors that read side by side in two-auditor paired rounds and shared
+  at least one kept fault in that range.
 
 ## Vetter pairs
 
 Planning and implementation each have a vetter-pair table. A vetter is a model and an effort.
 
 - A row is one pair of vetters that both judged a finding on one panel, where the finding's highest
-  grade, from the audit report or a vetter, is within the section's range. `round-data.ts` shares
-  that grade with the runner's winner rule.
+  grade, from the audit report or a vetter, is within the section's range. `highestGrade` in
+  `round-data-findings.ts` shares that grade with the runner's winner rule.
 - A round of one vetter supplies no pair.
 - The pair is ordered by model text, so two models keep one orientation across rounds.
 - A row counts the shared findings, the splits under `reviewsSplit` with a stored winner and each
@@ -213,8 +215,8 @@ The latest ruling decides the ending. A later ruling from `disprove` outranks th
   gave the same accept, drop or referral as a named vetter, because each of those verdicts states
   one position. A revision is the vetter's own correction, so only a named revision is right.
 
-`winnerProof` in `model-evidence.ts` owns the two round-winner rules. Without the same-verdict
-rule, a vetter that accepted beside a named accepting vetter counted as not right.
+`winnerProof` in `model-evidence-rulings.ts` owns the two round-winner rules. Without the
+same-verdict rule, a vetter that accepted beside a named accepting vetter counted as not right.
 
 ## Vetters by auditor
 
@@ -259,13 +261,13 @@ the model and effort have a recorded vet phase, including solo and stopped round
 Under `--all`, each class gains a measured-data table per range, with one row per plan and
 auditor. These tables precede the excluded plans.
 
-- The rows contain rounds, all four finding outcomes and mean minutes per round.
+- The rows contain reads, all four finding outcomes and mean minutes per read.
 - Plans run from the newest complete round of the class to the oldest, so the plans in work open
   the table. A plan's rows sort by model.
 - A plan with no complete round in the class comes last, by name, because its rounds predate the
   retained data.
-- In the A/B table, a detached disproved finding creates a zero-round row when its auditor has no
-  round on that plan.
+- In the A/B table, a detached disproved finding creates a zero-read row when its auditor has no
+  read on that plan.
 
 ## Coders
 

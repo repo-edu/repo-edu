@@ -116,7 +116,7 @@ test("auditor tables compare the same plans and sort by the per-round gap", asyn
     [
       "Fewer than 5 shared plans:",
       "",
-      "| Model | Plans | Own findings in rounds | Own per round | Others on same plans | Others per round | Minutes per round | Wrong claims |",
+      "| Model | Plans | Own findings in reads | Own per read | Others on same plans | Others per read | Minutes per read | Wrong claims |",
       "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
       "| audit-strong xhigh | 1 | 10 in 5 | 2.00 | 5 in 10 | 0.50 | 2.0 | 0% |",
       "| audit-middle xhigh | 1 | 5 in 5 | 1.00 | 10 in 10 | 1.00 | 1.0 | 0% |",
@@ -129,7 +129,7 @@ test("auditor tables compare the same plans and sort by the per-round gap", asyn
     [
       "No implementation auditor records are available.",
       "",
-      "| Model | Plans | Own findings in rounds | Own per round | Others on same plans | Others per round | Minutes per round | Wrong claims |",
+      "| Model | Plans | Own findings in reads | Own per read | Others on same plans | Others per read | Minutes per read | Wrong claims |",
       "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ].join("\n"),
   )
@@ -294,7 +294,7 @@ test("auditor classes print no evaluation and move models below the floor to a s
 
   const report = await modelsReport(f.runtime, testSettings)
   const header = [
-    "| Model | Plans | Own findings in rounds | Own per round | Others on same plans | Others per round | Minutes per round | Wrong claims |",
+    "| Model | Plans | Own findings in reads | Own per read | Others on same plans | Others per read | Minutes per read | Wrong claims |",
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
   ]
   const planning = planningAuditors(report, "A/B")
@@ -706,7 +706,7 @@ test("--all prints measured rows that rebuild the per-round figures and wrong-cl
       .split("## Planning rounds by plan, A/B findings\n\n")[1]
       .split("\n\n## Planning rounds by plan, C findings")[0],
     [
-      "| Plan | Model | Rounds | A/B kept | Dropped | Downgraded | Disproved | Minutes per round |",
+      "| Plan | Model | Reads | A/B kept | Dropped | Downgraded | Disproved | Minutes per read |",
       "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
       "| beta | model-a xhigh | 1 | 0 | 0 | 0 | 0 | 2.0 |",
       "|  | model-b xhigh | 2 | 4 | 0 | 0 | 0 | 4.0 |",
@@ -724,7 +724,7 @@ test("--all prints measured rows that rebuild the per-round figures and wrong-cl
       .split("## Planning rounds by plan, C findings\n\n")[1]
       .split("\n\n## Implementation rounds by plan")[0],
     [
-      "| Plan | Model | Rounds | C kept | Dropped | Downgraded | Disproved | Minutes per round |",
+      "| Plan | Model | Reads | C kept | Dropped | Downgraded | Disproved | Minutes per read |",
       "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
       "| beta | model-a xhigh | 1 | 0 | 0 | 0 | 0 | 2.0 |",
       "|  | model-b xhigh | 2 | 0 | 0 | 0 | 0 | 4.0 |",
@@ -734,11 +734,11 @@ test("--all prints measured rows that rebuild the per-round figures and wrong-cl
   )
   assert.match(
     report,
-    /## Implementation rounds by plan, A\/B findings\n\n\| Plan \| Model \| Rounds \| A\/B kept \|/,
+    /## Implementation rounds by plan, A\/B findings\n\n\| Plan \| Model \| Reads \| A\/B kept \|/,
   )
   assert.match(
     report,
-    /## Implementation rounds by plan, C findings\n\n\| Plan \| Model \| Rounds \| C kept \|/,
+    /## Implementation rounds by plan, C findings\n\n\| Plan \| Model \| Reads \| C kept \|/,
   )
   assert.ok(
     report.indexOf("## Planning rounds by plan") <
@@ -1645,7 +1645,7 @@ test("paired models tables separate parallel rounds from sequential rounds and r
   assert.equal(
     planningPairedAuditors(defaultReport, "A/B"),
     [
-      "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+      "| Model | Reads | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per read |",
       "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
       "| audit-alpha xhigh | 2 | 2 | 1 | 1 | 3/4 (75%) | 1/1 (100%) | 4.0 |",
       "| audit-beta xhigh | 2 | 1 | 1 | 2 | 2/3 (67%) | 0/1 (0%) | 2.0 |",
@@ -1659,7 +1659,7 @@ test("paired models tables separate parallel rounds from sequential rounds and r
   assert.equal(
     planningPairedAuditors(defaultReport, "C"),
     [
-      "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+      "| Model | Reads | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per read |",
       "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
       "| audit-alpha xhigh | 2 | 1 | 1 | 0 | 1/1 (100%) | 1/1 (100%) | 4.0 |",
       "| audit-beta xhigh | 2 | 0 | 1 | 1 | 1/1 (100%) | — | 2.0 |",
@@ -1671,7 +1671,7 @@ test("paired models tables separate parallel rounds from sequential rounds and r
   assert.equal(
     implementationPairedAuditors(defaultReport, "A/B"),
     [
-      "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+      "| Model | Reads | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per read |",
       "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
       "| audit-beta xhigh | 1 | 0 | 0 | 0 | — | — | 2.0 |",
       "| audit-alpha xhigh | 1 | 0 | 0 | 0 | — | — | 4.0 |",
@@ -1709,7 +1709,7 @@ test("paired models tables separate parallel rounds from sequential rounds and r
   assert.equal(
     planningPairedAuditors(afterDisprove, "A/B"),
     [
-      "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+      "| Model | Reads | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per read |",
       "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
       "| audit-alpha xhigh | 2 | 2 | 0 | 1 | 2/4 (50%) | 0/1 (0%) | 4.0 |",
       "| audit-beta xhigh | 2 | 1 | 0 | 2 | 1/3 (33%) | 0/2 (0%) | 2.0 |",
@@ -1730,7 +1730,7 @@ test("paired models tables separate parallel rounds from sequential rounds and r
   assert.equal(
     planningPairedAuditors(afterVet, "A/B"),
     [
-      "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+      "| Model | Reads | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per read |",
       "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
       "| audit-beta xhigh | 2 | 2 | 0 | 2 | 2/3 (67%) | 1/2 (50%) | 2.0 |",
       "| audit-alpha xhigh | 2 | 2 | 0 | 2 | 2/4 (50%) | 0/1 (0%) | 4.0 |",
@@ -1908,13 +1908,13 @@ test("paired tables count a B-to-C downgrade as one C catch on both no-merge and
 
   const report = await modelsReport(f.runtime, testSettings)
   const expectedAB = [
-    "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+    "| Model | Reads | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per read |",
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     "| audit-alpha xhigh | 1 | 0 | 0 | 0 | 0/1 (0%) | — | 1.0 |",
     "| audit-beta xhigh | 1 | 0 | 0 | 0 | — | — | 2.0 |",
   ].join("\n")
   const expectedC = [
-    "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+    "| Model | Reads | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per read |",
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     "| audit-alpha xhigh | 1 | 1 | 0 | 0 | — | — | 1.0 |",
     "| audit-beta xhigh | 1 | 0 | 0 | 1 | — | — | 2.0 |",
@@ -2126,7 +2126,7 @@ test("paired tables exclude parallel rounds whose lanes hold differing or partia
   assert.equal(
     planningPairedAuditors(report, "A/B"),
     [
-      "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+      "| Model | Reads | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per read |",
       "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
       "| audit-alpha xhigh | 1 | 1 | 0 | 0 | 1/1 (100%) | — | 1.0 |",
       "| audit-beta xhigh | 1 | 0 | 0 | 1 | — | — | 1.0 |",
@@ -2145,5 +2145,181 @@ test("paired tables exclude parallel rounds whose lanes hold differing or partia
   assert.match(
     implementationAuditors(report, "A/B"),
     /\| audit-beta xhigh \| 1 \| 1 in 1 \| 1\.00 \| 0 in 1 \| 0\.00 \|/,
+  )
+})
+
+test("all three auditor tables label duplicate-lane observations in reads while Lincoln-Petersen keeps shared rounds", async (t) => {
+  const f = await modelFixture(t)
+  const auditCommit = await commit(
+    f.root,
+    "dup-reads/impl-audit-1 obx clean: fixture audit",
+    "coder-alpha xhigh",
+  )
+  const commits = [{ repository: "repo-edu" as const, sha: auditCommit }]
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-merger",
+    effort: "xhigh",
+  }
+
+  // Plan 1: one parallel round where both lanes resolve to audit-same xhigh (2 reads from 1 round).
+  const dupPath = join(f.roundRoot, "dup-lane-plan-rounds.json")
+  const dupTarget = "dup-lane-plan-audit"
+  writeRoundEntries(dupPath, [
+    {
+      ...round(
+        dupTarget,
+        1,
+        "2026-10-01T10:00:00.000Z",
+        {
+          assistant: "claude",
+          ...selection("audit-same"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "claude", "audit-same", 60_000)],
+        commits,
+        [{ ...finding("lane one finding"), number: 1, tier: "B" }],
+      ),
+      auditorIndex: 1,
+      phase: "detailing",
+      settling: "",
+    },
+    {
+      ...round(
+        dupTarget,
+        1,
+        "2026-10-01T10:00:00.000Z",
+        {
+          assistant: "claude",
+          ...selection("audit-same"),
+          chosenBy: "settings",
+        },
+        settings,
+        [phase("audit", "claude", "audit-same", 180_000)],
+        commits,
+        [],
+      ),
+      auditorIndex: 2,
+      phase: "detailing",
+      settling: "",
+    },
+  ])
+
+  // Plan 2: distinct parallel round so audit-same and audit-other share a plan and a kept B fault.
+  const sharedPath = join(f.roundRoot, "shared-plan-rounds.json")
+  const sharedTarget = "shared-plan-audit"
+  const sharedLane1: PlanningRoundData = {
+    ...round(
+      sharedTarget,
+      1,
+      "2026-10-02T10:00:00.000Z",
+      {
+        assistant: "claude",
+        ...selection("audit-same"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("audit", "claude", "audit-same", 120_000)],
+      commits,
+      [{ ...finding("shared fault same"), number: 1, tier: "B" }],
+    ),
+    auditorIndex: 1,
+    phase: "detailing",
+    settling: "",
+  }
+  const sharedLane2: PlanningRoundData = {
+    ...round(
+      sharedTarget,
+      1,
+      "2026-10-02T10:00:00.000Z",
+      {
+        assistant: "codex",
+        ...selection("audit-other"),
+        chosenBy: "settings",
+      },
+      settings,
+      [phase("audit", "codex", "audit-other", 120_000)],
+      commits,
+      [{ ...finding("shared fault other"), number: 1, tier: "B" }],
+    ),
+    auditorIndex: 2,
+    phase: "detailing",
+    settling: "",
+  }
+  const sharedMerge: PlanningMergeRoundData = {
+    entryKind: "merge",
+    target: sharedTarget,
+    round: 1,
+    tag: "abx",
+    started: "2026-10-02T10:00:00.000Z",
+    status: "finished",
+    phase: "detailing",
+    settling: "",
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Both auditors caught the same fault.",
+      },
+    ],
+    findings: [
+      {
+        ...finding("shared fault same"),
+        number: 1,
+        tier: "B",
+        reviews: [],
+        outcome: "kept",
+        finalTier: null,
+      },
+    ],
+    commits,
+    judge: null,
+  }
+  writeRoundEntries(sharedPath, [sharedLane1, sharedLane2, sharedMerge])
+
+  const report = await modelsReport(f.runtime, testSettings, { all: true })
+  assert.equal(
+    planningPairedAuditors(report, "A/B"),
+    [
+      "| Model | Reads | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per read |",
+      "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| audit-other xhigh | 1 | 0 | 1 | 0 | 1/1 (100%) | — | 2.0 |",
+      "| audit-same xhigh | 3 | 1 | 1 | 1 | 2/2 (100%) | — | 2.0 |",
+      "",
+      "Estimated faults missed by both (audit-other xhigh and audit-same xhigh, 1 shared round): 0.0 (1.0 estimated total vs 1 found: 1 by audit-other xhigh, 1 by audit-same xhigh, 1 by both). Assumes independent misses; a floor if both models share misses.",
+    ].join("\n"),
+  )
+  assert.match(
+    planningAuditors(report, "A/B"),
+    /\| Model \| Plans \| Own findings in reads \| Own per read \| Others on same plans \| Others per read \| Minutes per read \| Wrong claims \|/,
+  )
+  assert.match(
+    report,
+    /Auditor rows sort by the gap between the two per-read figures, then by time\..*divides the kept findings by the reads in the count cell beside it/,
+  )
+  assert.match(
+    report,
+    /Rows sort by net solo catches minus misses per paired read, then by time\./,
+  )
+  assert.equal(
+    report
+      .split("## Planning rounds by plan, A/B findings\n\n")[1]
+      .split("\n\n## Planning rounds by plan, C findings")[0],
+    [
+      "| Plan | Model | Reads | A/B kept | Dropped | Downgraded | Disproved | Minutes per read |",
+      "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| shared | audit-other xhigh | 1 | 1 | 0 | 0 | 0 | 2.0 |",
+      "|  | audit-same xhigh | 1 | 1 | 0 | 0 | 0 | 2.0 |",
+      "| dup-lane | audit-same xhigh | 2 | 1 | 0 | 0 | 0 | 2.0 |",
+    ].join("\n"),
   )
 })

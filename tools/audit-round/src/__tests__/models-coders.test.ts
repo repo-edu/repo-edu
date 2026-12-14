@@ -1762,3 +1762,370 @@ test("a merged --revision keeps the highest final tier across every joined kept 
     },
   )
 })
+
+test("a B-to-C downgrade gives the same zero coder total on no-merge and merged rounds, and joined findings use the highest reported tier", async (t) => {
+  const f = await modelFixture(t)
+  const coderKey = modelKey({
+    assistant: "codex",
+    model: "coder-alpha",
+    effort: "xhigh",
+  })
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-merger",
+    effort: "xhigh",
+  }
+  const setupPlan = async (stem: string, date: string) => {
+    await commit(
+      f.planRoot,
+      `${stem}/ready: ready`,
+      "Coder: codex coder-alpha xhigh",
+      `${date}T08:00:00Z`,
+    )
+    await commit(
+      f.root,
+      `${stem}/impl-1 obx feat(audit-round): step 1`,
+      "coder-alpha xhigh\nImplementation took 10 min.",
+      `${date}T09:00:00Z`,
+    )
+    const auditCommit = await commit(
+      f.root,
+      `${stem}/impl-audit-1 obx growth-none c1 fix(audit-round): whole-plan audit`,
+      "coder-alpha xhigh",
+      `${date}T10:00:00Z`,
+    )
+    await commit(
+      f.planRoot,
+      `${stem}/closed obx: close`,
+      "coder-alpha xhigh",
+      `${date}T11:00:00Z`,
+    )
+    const archive = await archivePlan(f.planRoot, stem, ["repo-edu"])
+    return {
+      path: join(archive, `${stem}-impl-rounds.json`),
+      target: `${stem}-impl-audit-01..01`,
+      auditCommit,
+    }
+  }
+  const downgradedB: RoundFinding = {
+    ...finding("downgraded B fault"),
+    number: 1,
+    tier: "B",
+    reviews: [
+      {
+        vet: "atl",
+        verdict: "revise",
+        revisedTier: "C",
+        answer: "agree",
+      },
+    ],
+    outcome: "kept",
+    finalTier: "C",
+  }
+  const makeLane = (
+    target: string,
+    started: string,
+    auditorIndex: number,
+    assistant: "claude" | "codex",
+    model: string,
+    vetTag: string,
+    auditCommit: string,
+    laneFindings: RoundFinding[],
+  ): ImplementationRoundData => ({
+    ...round(
+      target,
+      1,
+      started,
+      { assistant, ...selection(model), chosenBy: "settings" },
+      {
+        ...settings,
+        vetters: [{ assistant, model: `vet-${auditorIndex}`, effort: "xhigh" }],
+      },
+      [
+        phase("audit", assistant, model, 60_000),
+        phase("vet", assistant, `vet-${auditorIndex}`, 60_000, "xhigh", vetTag),
+      ],
+      [{ repository: "repo-edu", sha: auditCommit }],
+      laneFindings,
+    ),
+    auditorIndex,
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+  })
+
+  // Plan 1: no-merge parallel round (Lane 1 reports B->C downgrade, Lane 2 is empty).
+  const noMerge = await setupPlan("downgrade-no-merge", "2026-10-01")
+  writeRoundEntries(noMerge.path, [
+    makeLane(
+      noMerge.target,
+      "2026-10-01T10:00:00.000Z",
+      1,
+      "claude",
+      "audit-alpha",
+      "atl",
+      noMerge.auditCommit,
+      [downgradedB],
+    ),
+    makeLane(
+      noMerge.target,
+      "2026-10-01T10:00:00.000Z",
+      2,
+      "codex",
+      "audit-beta",
+      "obl",
+      noMerge.auditCommit,
+      [],
+    ),
+  ])
+
+  // Plan 2: merged parallel round (Lane 1 reports the same B->C downgrade, Lane 2 reports an unrelated D).
+  // The merger stores tier "C" on merged #1 because review reduced it to C.
+  const merged = await setupPlan("downgrade-merged", "2026-10-02")
+  const mergedEntry: ImplementationMergeRoundData = {
+    entryKind: "merge",
+    target: merged.target,
+    round: 1,
+    tag: "abx",
+    started: "2026-10-02T10:00:00.000Z",
+    status: "finished",
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [{ auditor: 1, finding: 1 }],
+        chosen: { auditor: 1, finding: 1 },
+      },
+      {
+        number: 2,
+        sources: [{ auditor: 2, finding: 1 }],
+        chosen: { auditor: 2, finding: 1 },
+      },
+    ],
+    findings: [
+      {
+        ...finding("downgraded B fault"),
+        number: 1,
+        tier: "C",
+        reviews: [],
+        outcome: "kept",
+        finalTier: null,
+      },
+      {
+        ...finding("unrelated D wording"),
+        number: 2,
+        tier: "D",
+        reviews: [],
+        outcome: "kept",
+        finalTier: null,
+      },
+    ],
+    commits: [{ repository: "repo-edu", sha: merged.auditCommit }],
+    judge: null,
+  }
+  writeRoundEntries(merged.path, [
+    makeLane(
+      merged.target,
+      "2026-10-02T10:00:00.000Z",
+      1,
+      "claude",
+      "audit-alpha",
+      "atl",
+      merged.auditCommit,
+      [downgradedB],
+    ),
+    makeLane(
+      merged.target,
+      "2026-10-02T10:00:00.000Z",
+      2,
+      "codex",
+      "audit-beta",
+      "obl",
+      merged.auditCommit,
+      [{ ...finding("unrelated D wording"), number: 1, tier: "D" }],
+    ),
+    mergedEntry,
+  ])
+
+  // Plan 3: merged findings reported at different tiers use the highest reported tier.
+  const mixed = await setupPlan("merged-mixed-reported", "2026-10-03")
+  const mixedMerge: ImplementationMergeRoundData = {
+    entryKind: "merge",
+    target: mixed.target,
+    round: 1,
+    tag: "abx",
+    started: "2026-10-03T10:00:00.000Z",
+    status: "finished",
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [],
+    reports: { merge: true },
+    groups: [
+      // #1: Lane 1 reported B (revised to C), Lane 2 reported C (kept at C) -> highest reported B, settled C -> 0 kept.
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Both lanes found the same downgraded fault.",
+      },
+      // #2: Lane 1 reported C, Lane 2 reported B -> highest reported B, settled B -> 1 A/B kept.
+      {
+        number: 2,
+        sources: [
+          { auditor: 1, finding: 2 },
+          { auditor: 2, finding: 2 },
+        ],
+        chosen: { auditor: 2, finding: 2 },
+        reason: "Both lanes found the same B fault.",
+      },
+      // #3: Lane 1 alone reported C (raised to B by review) -> reported C, settled B -> 1 C kept.
+      {
+        number: 3,
+        sources: [{ auditor: 1, finding: 3 }],
+        chosen: { auditor: 1, finding: 3 },
+      },
+    ],
+    findings: [
+      {
+        ...finding("shared downgraded fault"),
+        number: 1,
+        tier: "C",
+        reviews: [],
+        outcome: "kept",
+        finalTier: null,
+      },
+      {
+        ...finding("shared mixed B fault"),
+        number: 2,
+        tier: "B",
+        reviews: [],
+        outcome: "kept",
+        finalTier: null,
+      },
+      {
+        ...finding("raised C fault"),
+        number: 3,
+        tier: "B",
+        reviews: [],
+        outcome: "kept",
+        finalTier: null,
+      },
+    ],
+    commits: [{ repository: "repo-edu", sha: mixed.auditCommit }],
+    judge: null,
+  }
+  writeRoundEntries(mixed.path, [
+    makeLane(
+      mixed.target,
+      "2026-10-03T10:00:00.000Z",
+      1,
+      "claude",
+      "audit-alpha",
+      "atl",
+      mixed.auditCommit,
+      [
+        downgradedB,
+        {
+          ...finding("shared mixed B fault"),
+          number: 2,
+          tier: "C",
+          reviews: [{ vet: "atl", verdict: "accept", answer: null }],
+          outcome: "kept",
+          finalTier: "B",
+        },
+        {
+          ...finding("raised C fault"),
+          number: 3,
+          tier: "C",
+          reviews: [
+            {
+              vet: "atl",
+              verdict: "revise",
+              revisedTier: "B",
+              answer: "agree",
+            },
+          ],
+          outcome: "kept",
+          finalTier: "B",
+        },
+      ],
+    ),
+    makeLane(
+      mixed.target,
+      "2026-10-03T10:00:00.000Z",
+      2,
+      "codex",
+      "audit-beta",
+      "obl",
+      mixed.auditCommit,
+      [
+        {
+          ...finding("shared downgraded fault"),
+          number: 1,
+          tier: "C",
+          reviews: [{ vet: "obl", verdict: "accept", answer: null }],
+          outcome: "kept",
+          finalTier: null,
+        },
+        {
+          ...finding("shared mixed B fault"),
+          number: 2,
+          tier: "B",
+          reviews: [{ vet: "obl", verdict: "accept", answer: null }],
+          outcome: "kept",
+          finalTier: null,
+        },
+      ],
+    ),
+    mixedMerge,
+  ])
+
+  const before = await readModelEvidence(f.runtime)
+  const samplesByStem = (
+    evidence: Awaited<ReturnType<typeof readModelEvidence>>,
+  ) =>
+    new Map(
+      (evidence.coders.get(coderKey)?.samples ?? []).map((sample) => [
+        sample.stem,
+        sample.kept,
+      ]),
+    )
+  const beforeKept = samplesByStem(before)
+  assert.deepEqual(beforeKept.get("downgrade-no-merge"), { "A/B": 0, C: 0 })
+  assert.deepEqual(beforeKept.get("downgrade-merged"), { "A/B": 0, C: 0 })
+  assert.deepEqual(beforeKept.get("merged-mixed-reported"), { "A/B": 1, C: 1 })
+
+  // A --vetters ruling on the merged B->C downgrade preserves its stored C settled tier (still 0 kept).
+  writeDisprovedFinding(merged.path, {
+    date: "2026-11-01",
+    target: merged.target,
+    round: 1,
+    finding: 1,
+    vetters: ["atl"],
+    reason: "The C revision verdict stood.",
+  })
+  // A --vet ruling on mixed #1 restores Lane 1 to B, turning the merged fault into 1 A/B kept.
+  writeDisprovedFinding(mixed.path, {
+    date: "2026-11-02",
+    target: mixed.target,
+    round: 1,
+    finding: 1,
+    side: "vet",
+    reason: "The original B finding stood as written.",
+  })
+
+  const after = await readModelEvidence(f.runtime)
+  const afterKept = samplesByStem(after)
+  assert.deepEqual(afterKept.get("downgrade-no-merge"), { "A/B": 0, C: 0 })
+  assert.deepEqual(afterKept.get("downgrade-merged"), { "A/B": 0, C: 0 })
+  assert.deepEqual(afterKept.get("merged-mixed-reported"), { "A/B": 2, C: 1 })
+})

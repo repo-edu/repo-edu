@@ -92,7 +92,7 @@ export async function modelsReport(
     ...rangeSections("Implementation auditors", (range) =>
       auditorSection(implementation, "implementation", settings, range),
     ),
-    `Auditor rows sort by the gap between the two per-round figures, then by time. A model with fewer than ${auditorFloor} shared plans in a section is printed in a second table below the main one. Each per-round figure divides the kept findings by the rounds in the count cell beside it, over all shared plans. The reported tier determines the section. A kept C finding counts as downgraded only if it ended at D. Wrong claims is the percentage of claims that were dropped, downgraded or later disproved across all complete rounds. The A/B figures also include later disprovals with no recorded tier. Auditor time includes audit and rebuttal only.`,
+    `Auditor rows sort by the gap between the two per-read figures, then by time. A model with fewer than ${auditorFloor} shared plans in a section is printed in a second table below the main one. Each per-read figure divides the kept findings by the reads in the count cell beside it, over all shared plans. The reported tier determines the section. A kept C finding counts as downgraded only if it ended at D. Wrong claims is the percentage of claims that were dropped, downgraded or later disproved across all complete reads. The A/B figures also include later disprovals with no recorded tier. Auditor time includes audit and rebuttal only.`,
     "",
     ...rangeSections("Planning paired auditors", (range) =>
       pairedAuditorSection(evidence.pairedAuditors, "planning", range),
@@ -100,7 +100,7 @@ export async function modelsReport(
     ...rangeSections("Implementation paired auditors", (range) =>
       pairedAuditorSection(evidence.pairedAuditors, "implementation", range),
     ),
-    "Paired tables count only complete parallel rounds where two or more included auditors read the same head. Rows sort by net solo catches minus misses per paired round, then by time. Alone, Shared and Missed count kept faults whose settled tier falls in the section's range after later rulings. Vet survival counts the auditor's reported findings of that range that stayed kept (not dropped, downgraded or disproved). Ruling wins counts findings of that range with a round winner or attached later ruling that proved the auditor right. Auditor time includes audit and rebuttal only.",
+    "Paired tables count only complete parallel rounds where two or more included auditors read the same head. Rows sort by net solo catches minus misses per paired read, then by time. Alone, Shared and Missed count kept faults whose settled tier falls in the section's range after later rulings. Vet survival counts the auditor's reported findings of that range that stayed kept (not dropped, downgraded or disproved). Ruling wins counts findings of that range with a round winner or attached later ruling that proved the auditor right. Auditor time includes audit and rebuttal only.",
     "",
     ...rangeSections("Planning vetter pairs", (range) =>
       vetPairSection(evidence.vetPairs, "planning", range),

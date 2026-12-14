@@ -32,6 +32,8 @@ import {
 import type { AuditedHead, RoundData } from "./round-data.js"
 import {
   readAllPlanRoundData,
+  resolveStoredRoundFinding,
+  type StoredImplementationRound,
   type StoredPlanRound,
 } from "./round-data-files.js"
 import {
@@ -124,14 +126,15 @@ function emptyFindingCounts(): FindingCounts {
  */
 function findingKeptInRange(
   finding: RoundFinding,
+  reportedTier: RoundFinding["tier"],
   rulings: ReadonlyMap<RoundFinding, LaterRuling>,
   range: TierRange,
 ): boolean {
-  if (!tierWithin(finding.tier, range)) return false
+  if (!tierWithin(reportedTier, range)) return false
   const result = rulings.get(finding) ?? finding
   if (result.outcome !== "kept") return false
   const finalTier = result.finalTier ?? finding.tier
-  return finalTier < finding.tier || tierWithin(finalTier, range)
+  return finalTier < reportedTier || tierWithin(finalTier, range)
 }
 
 /**
@@ -157,17 +160,22 @@ function findingCounts(
   findings: readonly RoundFinding[],
   rulings: ReadonlyMap<RoundFinding, LaterRuling>,
   range: TierRange,
+  reportedTierFor: (finding: RoundFinding) => RoundFinding["tier"] = (
+    finding,
+  ) => finding.tier,
 ): FindingCounts {
   const counts = { ...emptyFindingCounts() }
   for (const finding of findings) {
-    if (!tierWithin(finding.tier, range)) continue
+    const reportedTier = reportedTierFor(finding)
+    if (!tierWithin(reportedTier, range)) continue
     const result = rulings.get(finding) ?? finding
     if (result.outcome === "dropped" || result.outcome === "disproved") {
       counts[result.outcome] += 1
       continue
     }
     if (result.outcome !== "kept") continue
-    if (findingKeptInRange(finding, rulings, range)) counts.kept += 1
+    if (findingKeptInRange(finding, reportedTier, rulings, range))
+      counts.kept += 1
     else counts.downgraded += 1
   }
   return counts
@@ -342,6 +350,25 @@ function roundRecords(
     )
 }
 
+/**
+ * The reported tier for one finding of a coder round. On a finished merge,
+ * `merged.tier` holds the grade review left, so recover the highest reported
+ * tier across the group's linked report findings.
+ */
+function coderReportedTier(
+  round: StoredImplementationRound,
+  finding: RoundFinding,
+): RoundFinding["tier"] {
+  if (round.merge.kind !== "finished" || finding.number === null)
+    return finding.tier
+  const resolved = resolveStoredRoundFinding(round, finding.number)
+  if (resolved === null || resolved.targets.length === 0) return finding.tier
+  let highest = resolved.targets[0].finding.tier
+  for (const target of resolved.targets)
+    if (target.finding.tier < highest) highest = target.finding.tier
+  return highest
+}
+
 function coderRoundRecords(
   files: readonly RoundFileRecord[],
   rulings: ReadonlyMap<RoundFinding, LaterRuling>,
@@ -349,6 +376,8 @@ function coderRoundRecords(
   return files.flatMap((file) =>
     file.rounds.flatMap((round): CoderRoundRecord[] => {
       if (round.kind !== "implementation") return []
+      const reportedTier = (finding: RoundFinding) =>
+        coderReportedTier(round, finding)
       return [
         {
           file: file.file,
@@ -358,8 +387,18 @@ function coderRoundRecords(
             round.effectiveFindings === null
               ? { "A/B": emptyFindingCounts(), C: emptyFindingCounts() }
               : {
-                  "A/B": findingCounts(round.effectiveFindings, rulings, "A/B"),
-                  C: findingCounts(round.effectiveFindings, rulings, "C"),
+                  "A/B": findingCounts(
+                    round.effectiveFindings,
+                    rulings,
+                    "A/B",
+                    reportedTier,
+                  ),
+                  C: findingCounts(
+                    round.effectiveFindings,
+                    rulings,
+                    "C",
+                    reportedTier,
+                  ),
                 },
         },
       ]

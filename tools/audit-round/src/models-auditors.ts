@@ -132,7 +132,7 @@ function ratioCell(part: number, total: number): string {
 
 type PairedAuditorReading = {
   readonly identity: ModelIdentity
-  rounds: number
+  reads: number
   alone: number
   shared: number
   missed: number
@@ -152,7 +152,7 @@ function pairedAuditorReadings(
       const key = auditorKey(lane.identity)
       const row = byAuditor.get(key) ?? {
         identity: lane.identity,
-        rounds: 0,
+        reads: 0,
         alone: 0,
         shared: 0,
         missed: 0,
@@ -163,7 +163,7 @@ function pairedAuditorReadings(
       }
       byAuditor.set(key, row)
       const rangeCounts = lane.ranges[range]
-      row.rounds += 1
+      row.reads += 1
       row.alone += rangeCounts.alone
       row.shared += rangeCounts.shared
       row.missed += rangeCounts.missed
@@ -174,8 +174,8 @@ function pairedAuditorReadings(
     }
   }
   return leaderFirst([...byAuditor.values()], (row) => [
-    (row.alone - row.missed) / row.rounds,
-    -(row.minutes / row.rounds),
+    (row.alone - row.missed) / row.reads,
+    -(row.minutes / row.reads),
   ])
 }
 
@@ -193,7 +193,7 @@ export function pairedAuditorSection(
     return [`No ${workClass} rounds qualify for this paired comparison.`]
   const rows = pairedAuditorReadings(classRounds, range)
   const table = [
-    "| Model | Rounds | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per round |",
+    "| Model | Reads | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per read |",
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ...rows.map((row) => {
       const totalClaims =
@@ -201,7 +201,7 @@ export function pairedAuditorSection(
         row.counts.dropped +
         row.counts.downgraded +
         row.counts.disproved
-      return `| ${escapeCell(modelText(row.identity))} | ${row.rounds} | ${row.alone} | ${row.shared} | ${row.missed} | ${ratioCell(row.counts.kept, totalClaims)} | ${ratioCell(row.rulingWins, row.ruled)} | ${numberText(row.minutes / row.rounds)} |`
+      return `| ${escapeCell(modelText(row.identity))} | ${row.reads} | ${row.alone} | ${row.shared} | ${row.missed} | ${ratioCell(row.counts.kept, totalClaims)} | ${ratioCell(row.rulingWins, row.ruled)} | ${numberText(row.minutes / row.reads)} |`
     }),
   ]
   const pairInputs: PairedRoundAuditorEntry[][] = classRounds.map((round) =>
@@ -280,7 +280,7 @@ function listedOpenerBullets(
 
 function auditorTable(readings: readonly AuditorReading[]): string[] {
   return [
-    "| Model | Plans | Own findings in rounds | Own per round | Others on same plans | Others per round | Minutes per round | Wrong claims |",
+    "| Model | Plans | Own findings in reads | Own per read | Others on same plans | Others per read | Minutes per read | Wrong claims |",
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ...readings.map(
       (reading) =>
@@ -292,7 +292,7 @@ function auditorTable(readings: readonly AuditorReading[]): string[] {
 type AuditorPlanReading = {
   readonly plan: string
   readonly identity: ModelIdentity
-  rounds: number
+  reads: number
   counts: FindingCounts
   minutes: number
 }
@@ -315,7 +315,7 @@ export function auditorPlanReadings(
     const reading = readings.get(key) ?? {
       plan,
       identity,
-      rounds: 0,
+      reads: 0,
       counts: { kept: 0, dropped: 0, downgraded: 0, disproved: 0 },
       minutes: 0,
     }
@@ -326,7 +326,7 @@ export function auditorPlanReadings(
   for (const row of rows.values()) {
     for (const sample of auditorSamples(row, workClass)) {
       const reading = ensureReading(sample.plan, row.identity)
-      reading.rounds += 1
+      reading.reads += 1
       reading.counts = addCounts(reading.counts, sample.counts[range])
       reading.minutes += sample.minutes
       if ((newestRound.get(sample.plan) ?? "") < sample.started)
@@ -357,12 +357,12 @@ export function auditorPlanTable(
 ): string[] {
   let previousPlan: string | null = null
   return [
-    `| Plan | Model | Rounds | ${range} kept | Dropped | Downgraded | Disproved | Minutes per round |`,
+    `| Plan | Model | Reads | ${range} kept | Dropped | Downgraded | Disproved | Minutes per read |`,
     "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ...readings.map((reading) => {
       const plan = reading.plan === previousPlan ? "" : reading.plan
       previousPlan = reading.plan
-      return `| ${escapeCell(plan)} | ${escapeCell(modelText(reading.identity))} | ${reading.rounds} | ${reading.counts.kept} | ${reading.counts.dropped} | ${reading.counts.downgraded} | ${reading.counts.disproved} | ${reading.rounds === 0 ? "—" : numberText(reading.minutes / reading.rounds)} |`
+      return `| ${escapeCell(plan)} | ${escapeCell(modelText(reading.identity))} | ${reading.reads} | ${reading.counts.kept} | ${reading.counts.dropped} | ${reading.counts.downgraded} | ${reading.counts.disproved} | ${reading.reads === 0 ? "—" : numberText(reading.minutes / reading.reads)} |`
     }),
   ]
 }

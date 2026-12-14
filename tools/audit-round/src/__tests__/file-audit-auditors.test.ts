@@ -675,7 +675,7 @@ test("aggregateFileAuditAuditors, estimateTwoAuditorMissed and formatFileAuditAu
     {
       first: "claude claude-opus-5 xhigh",
       second: "gemini gemini-4-neon xhigh",
-      sharedFiles: 2,
+      sharedUnits: 2,
       keptFirst: 8,
       keptSecond: 9,
       shared: 6,
