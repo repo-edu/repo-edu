@@ -80,9 +80,7 @@ export type PairedAuditorLane = {
 
 /** One complete parallel plan or implementation round with two or more included lanes. */
 export type PairedAuditorRound = {
-  readonly plan: string
   readonly workClass: WorkClass
-  readonly started: string
   readonly lanes: readonly PairedAuditorLane[]
 }
 
@@ -260,9 +258,7 @@ function pairedAuditorRounds(
         ),
       }
       paired.push({
-        plan: file.stem,
         workClass: file.workClass,
-        started: round.started,
         lanes: includedLanes.map((lane) => {
           const auditorIndex = lane.auditorIndex as number
           const abComp = comparisonsByRange["A/B"].get(

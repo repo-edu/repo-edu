@@ -2,7 +2,11 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { TestContext } from "node:test"
 import { execa } from "execa"
-import type { RoundData } from "../round-data.js"
+import type {
+  ImplementationRoundData,
+  PlanningRoundData,
+  RoundData,
+} from "../round-data.js"
 import type { RoundFinding, TierRange } from "../round-data-findings.js"
 import type { Assistant } from "../selection.js"
 import { commitFixture } from "./git-fixture.js"
@@ -78,6 +82,95 @@ export const round = (
   findings,
   judge: null,
 })
+export type ParallelLane = {
+  readonly assistant: Assistant
+  readonly model: string
+  readonly effort?: string | null
+  readonly settings?: RoundData["settings"]
+  readonly milliseconds?: number
+  readonly phases?: RoundData["phases"]
+  readonly findings?: RoundFinding[]
+  readonly auditedHeads?: PlanningRoundData["auditedHeads"]
+  readonly planHash?: string
+}
+type ParallelRoundShared = {
+  readonly target: string
+  readonly round?: number
+  readonly started: string
+  readonly status?: RoundData["status"]
+  readonly settings?: RoundData["settings"]
+  readonly commits?: RoundData["commits"]
+  readonly auditedHeads?: PlanningRoundData["auditedHeads"]
+}
+export type PlanningParallelRound = ParallelRoundShared & {
+  readonly scope?: never
+  readonly phase?: PlanningRoundData["phase"]
+  readonly settling?: string
+}
+export type ImplementationParallelRound = ParallelRoundShared & {
+  readonly scope: string
+  readonly judgedRepos?: ImplementationRoundData["judgedRepos"]
+}
+/** Build the indexed lane entries of one parallel planning or implementation round. */
+export function parallelLanes(
+  shared: ImplementationParallelRound,
+  lanes: readonly ParallelLane[],
+): ImplementationRoundData[]
+export function parallelLanes(
+  shared: PlanningParallelRound,
+  lanes: readonly ParallelLane[],
+): PlanningRoundData[]
+export function parallelLanes(
+  shared: PlanningParallelRound | ImplementationParallelRound,
+  lanes: readonly ParallelLane[],
+): (PlanningRoundData | ImplementationRoundData)[] {
+  const base = (lane: ParallelLane, index: number) => {
+    const effort = lane.effort === undefined ? "xhigh" : lane.effort
+    const auditedHeads = lane.auditedHeads ?? shared.auditedHeads
+    return {
+      ...round(
+        shared.target,
+        shared.round ?? 1,
+        shared.started,
+        {
+          assistant: lane.assistant,
+          ...selection(lane.model, effort),
+          chosenBy: "settings",
+        },
+        lane.settings ?? shared.settings ?? settings,
+        lane.phases ?? [
+          phase(
+            "audit",
+            lane.assistant,
+            lane.model,
+            lane.milliseconds ?? 60_000,
+            effort ?? "xhigh",
+          ),
+        ],
+        shared.commits ?? [],
+        lane.findings ?? [],
+      ),
+      status: shared.status ?? "finished",
+      auditorIndex: index + 1,
+      ...(auditedHeads === undefined ? {} : { auditedHeads }),
+      ...(lane.planHash === undefined ? {} : { planHash: lane.planHash }),
+    }
+  }
+  if (shared.scope !== undefined) {
+    const judgedRepos: ImplementationRoundData["judgedRepos"] =
+      shared.judgedRepos ?? ["repo-edu"]
+    return lanes.map((lane, index) => ({
+      ...base(lane, index),
+      scope: shared.scope,
+      judgedRepos,
+    }))
+  }
+  return lanes.map((lane, index) => ({
+    ...base(lane, index),
+    phase: shared.phase ?? "detailing",
+    settling: shared.settling ?? "",
+  }))
+}
 export async function commit(
   cwd: string,
   subject: string,

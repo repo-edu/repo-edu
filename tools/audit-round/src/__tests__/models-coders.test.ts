@@ -5,10 +5,7 @@ import { test } from "node:test"
 import { readModelEvidence } from "../model-evidence.js"
 import { modelKey } from "../model-evidence-records.js"
 import { modelsReport } from "../models.js"
-import type {
-  ImplementationMergeRoundData,
-  ImplementationRoundData,
-} from "../round-data.js"
+import type { ImplementationMergeRoundData } from "../round-data.js"
 import {
   writeDisprovedFinding,
   writeRoundData,
@@ -25,6 +22,9 @@ import {
   finding,
   findings,
   modelFixture,
+  panelSettings,
+  panelVets,
+  parallelLanes,
   phase,
   round,
   type StepHost,
@@ -1139,58 +1139,6 @@ test("coderRows counts merged faults once, reads fix time from allPhases, skips 
       model: "claude-merger",
       effort: "xhigh",
     }
-    const baseLane1: ImplementationRoundData = {
-      ...round(
-        target,
-        1,
-        "2026-10-01T09:45:00.000Z",
-        {
-          assistant: "claude",
-          ...selection("audit-alpha"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "claude", "audit-alpha", 60_000)],
-        [],
-        [
-          {
-            ...finding("unmerged alpha finding"),
-            number: 1,
-            outcome: null,
-          },
-        ],
-      ),
-      status: "failed",
-      auditorIndex: 1,
-      scope: "1-2",
-      judgedRepos: ["repo-edu"],
-    }
-    const baseLane2: ImplementationRoundData = {
-      ...round(
-        target,
-        1,
-        "2026-10-01T09:45:00.000Z",
-        {
-          assistant: "codex",
-          ...selection("audit-beta"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "codex", "audit-beta", 60_000)],
-        [],
-        [
-          {
-            ...finding("unmerged beta finding"),
-            number: 1,
-            outcome: null,
-          },
-        ],
-      ),
-      status: "failed",
-      auditorIndex: 2,
-      scope: "1-2",
-      judgedRepos: ["repo-edu"],
-    }
     const failedMerge: ImplementationMergeRoundData = {
       entryKind: "merge",
       target,
@@ -1220,105 +1168,43 @@ test("coderRows counts merged faults once, reads fix time from allPhases, skips 
       commits: [],
       judge: null,
     }
-    writeRoundEntries(path, [baseLane1, baseLane2, failedMerge])
-    if (!includeFinishedMerge) return { path, target }
-
-    const lane1: ImplementationRoundData = {
-      ...round(
-        target,
-        2,
-        "2026-10-01T10:00:00.000Z",
+    writeRoundEntries(path, [
+      ...parallelLanes(
         {
-          assistant: "claude",
-          ...selection("audit-alpha"),
-          chosenBy: "settings",
+          target,
+          started: "2026-10-01T09:45:00.000Z",
+          status: "failed",
+          scope: "1-2",
         },
-        {
-          ...settings,
-          vetters: [
-            { assistant: "claude", model: "vet-alpha", effort: "xhigh" },
-          ],
-        },
-        [
-          phase("audit", "claude", "audit-alpha", 60_000),
-          phase("vet", "claude", "vet-alpha", 60_000, "xhigh", "atl"),
-        ],
-        [{ repository: "repo-edu", sha: auditCommit }],
         [
           {
-            ...finding("shared fault alpha"),
-            number: 1,
-            tier: "B",
-            reviews: [
+            assistant: "claude",
+            model: "audit-alpha",
+            findings: [
               {
-                vet: "atl",
-                verdict: "revise",
-                revisedTier: "C",
-                answer: "agree",
+                ...finding("unmerged alpha finding"),
+                number: 1,
+                outcome: null,
               },
             ],
-            outcome: "kept",
           },
           {
-            ...finding("solo alpha fault"),
-            number: 2,
-            tier: "B",
-            reviews: [{ vet: "atl", verdict: "accept", answer: null }],
-            outcome: "kept",
-          },
-          {
-            ...finding("dropped shared fault alpha"),
-            number: 3,
-            tier: "B",
-            reviews: [{ vet: "atl", verdict: "drop", answer: "agree" }],
-            outcome: "dropped",
+            assistant: "codex",
+            model: "audit-beta",
+            findings: [
+              {
+                ...finding("unmerged beta finding"),
+                number: 1,
+                outcome: null,
+              },
+            ],
           },
         ],
       ),
-      auditorIndex: 1,
-      scope: "1-2",
-      judgedRepos: ["repo-edu"],
-    }
-    const lane2: ImplementationRoundData = {
-      ...round(
-        target,
-        2,
-        "2026-10-01T10:00:00.000Z",
-        {
-          assistant: "codex",
-          ...selection("audit-beta"),
-          chosenBy: "settings",
-        },
-        {
-          ...settings,
-          vetters: [{ assistant: "codex", model: "vet-beta", effort: "xhigh" }],
-        },
-        [
-          phase("audit", "codex", "audit-beta", 60_000),
-          phase("vet", "codex", "vet-beta", 60_000, "xhigh", "obl"),
-        ],
-        [{ repository: "repo-edu", sha: auditCommit }],
-        [
-          {
-            ...finding("shared fault beta"),
-            number: 1,
-            tier: "C",
-            reviews: [{ vet: "obl", verdict: "accept", answer: null }],
-            outcome: "kept",
-          },
-          {
-            ...finding("dropped shared fault beta"),
-            number: 2,
-            tier: "C",
-            reviews: [{ vet: "obl", verdict: "drop", answer: "agree" }],
-            outcome: "dropped",
-          },
-        ],
-      ),
-      auditorIndex: 2,
-      scope: "1-2",
-      judgedRepos: ["repo-edu"],
-    }
+      failedMerge,
+    ])
+    if (!includeFinishedMerge) return { path, target }
+
     const finishedMerge: ImplementationMergeRoundData = {
       entryKind: "merge",
       target,
@@ -1392,7 +1278,84 @@ test("coderRows counts merged faults once, reads fix time from allPhases, skips 
       commits: [{ repository: "repo-edu", sha: auditCommit }],
       judge: null,
     }
-    writeRoundEntries(path, [lane1, lane2, finishedMerge])
+    writeRoundEntries(path, [
+      ...parallelLanes(
+        {
+          target,
+          round: 2,
+          started: "2026-10-01T10:00:00.000Z",
+          scope: "1-2",
+          commits: [{ repository: "repo-edu", sha: auditCommit }],
+        },
+        [
+          {
+            assistant: "claude",
+            model: "audit-alpha",
+            settings: panelSettings([panelVets.alpha]),
+            phases: [
+              phase("audit", "claude", "audit-alpha", 60_000),
+              panelVets.alpha,
+            ],
+            findings: [
+              {
+                ...finding("shared fault alpha"),
+                number: 1,
+                tier: "B",
+                reviews: [
+                  {
+                    vet: "atl",
+                    verdict: "revise",
+                    revisedTier: "C",
+                    answer: "agree",
+                  },
+                ],
+                outcome: "kept",
+              },
+              {
+                ...finding("solo alpha fault"),
+                number: 2,
+                tier: "B",
+                reviews: [{ vet: "atl", verdict: "accept", answer: null }],
+                outcome: "kept",
+              },
+              {
+                ...finding("dropped shared fault alpha"),
+                number: 3,
+                tier: "B",
+                reviews: [{ vet: "atl", verdict: "drop", answer: "agree" }],
+                outcome: "dropped",
+              },
+            ],
+          },
+          {
+            assistant: "codex",
+            model: "audit-beta",
+            settings: panelSettings([panelVets.beta]),
+            phases: [
+              phase("audit", "codex", "audit-beta", 60_000),
+              panelVets.beta,
+            ],
+            findings: [
+              {
+                ...finding("shared fault beta"),
+                number: 1,
+                tier: "C",
+                reviews: [{ vet: "obl", verdict: "accept", answer: null }],
+                outcome: "kept",
+              },
+              {
+                ...finding("dropped shared fault beta"),
+                number: 2,
+                tier: "C",
+                reviews: [{ vet: "obl", verdict: "drop", answer: "agree" }],
+                outcome: "dropped",
+              },
+            ],
+          },
+        ],
+      ),
+      finishedMerge,
+    ])
     return { path, target }
   }
 
@@ -1518,126 +1481,6 @@ test("a merged --revision keeps the highest final tier across every joined kept 
     model: "claude-merger",
     effort: "xhigh",
   }
-  const lane1: ImplementationRoundData = {
-    ...round(
-      target,
-      1,
-      "2026-10-01T10:00:00.000Z",
-      {
-        assistant: "claude",
-        ...selection("audit-alpha"),
-        chosenBy: "settings",
-      },
-      {
-        ...settings,
-        vetters: [{ assistant: "claude", model: "vet-alpha", effort: "xhigh" }],
-      },
-      [
-        phase("audit", "claude", "audit-alpha", 60_000),
-        phase("vet", "claude", "vet-alpha", 60_000, "xhigh", "atl"),
-      ],
-      [{ repository: "repo-edu", sha: auditCommit }],
-      [
-        // Merged #1: revised to C on lane 1, kept B on lane 2 -> coder keeps 1 A/B fault.
-        {
-          ...finding("retained B lane 1"),
-          number: 1,
-          tier: "B",
-          reviews: [
-            {
-              vet: "atl",
-              verdict: "revise",
-              revisedTier: "C",
-              answer: "agree",
-            },
-          ],
-          outcome: "kept",
-        },
-        // Merged #2: revised to C on lane 1, dropped B on lane 2 -> dropped lane does not hold B.
-        {
-          ...finding("dropped B lane 1"),
-          number: 2,
-          tier: "B",
-          reviews: [
-            {
-              vet: "atl",
-              verdict: "revise",
-              revisedTier: "C",
-              answer: "agree",
-            },
-          ],
-          outcome: "dropped",
-        },
-        // Merged #3: revised to C on lane 1, kept B with stored finalTier C on lane 2 -> stays C.
-        {
-          ...finding("stored C lane 1"),
-          number: 3,
-          tier: "B",
-          reviews: [
-            {
-              vet: "atl",
-              verdict: "revise",
-              revisedTier: "C",
-              answer: "agree",
-            },
-          ],
-          outcome: "kept",
-          finalTier: "C",
-        },
-      ],
-    ),
-    auditorIndex: 1,
-    scope: "1",
-    judgedRepos: ["repo-edu"],
-  }
-  const lane2: ImplementationRoundData = {
-    ...round(
-      target,
-      1,
-      "2026-10-01T10:00:00.000Z",
-      {
-        assistant: "codex",
-        ...selection("audit-beta"),
-        chosenBy: "settings",
-      },
-      {
-        ...settings,
-        vetters: [{ assistant: "codex", model: "vet-beta", effort: "xhigh" }],
-      },
-      [
-        phase("audit", "codex", "audit-beta", 60_000),
-        phase("vet", "codex", "vet-beta", 60_000, "xhigh", "obl"),
-      ],
-      [{ repository: "repo-edu", sha: auditCommit }],
-      [
-        {
-          ...finding("retained B lane 2"),
-          number: 1,
-          tier: "B",
-          reviews: [{ vet: "obl", verdict: "accept", answer: null }],
-          outcome: "kept",
-        },
-        {
-          ...finding("dropped B lane 2"),
-          number: 2,
-          tier: "B",
-          reviews: [{ vet: "obl", verdict: "drop", answer: "agree" }],
-          outcome: "dropped",
-        },
-        {
-          ...finding("stored C lane 2"),
-          number: 3,
-          tier: "B",
-          reviews: [{ vet: "obl", verdict: "accept", answer: null }],
-          outcome: "kept",
-          finalTier: "C",
-        },
-      ],
-    ),
-    auditorIndex: 2,
-    scope: "1",
-    judgedRepos: ["repo-edu"],
-  }
   const finishedMerge: ImplementationMergeRoundData = {
     entryKind: "merge",
     target,
@@ -1722,7 +1565,109 @@ test("a merged --revision keeps the highest final tier across every joined kept 
     commits: [{ repository: "repo-edu", sha: auditCommit }],
     judge: null,
   }
-  writeRoundEntries(path, [lane1, lane2, finishedMerge])
+  writeRoundEntries(path, [
+    ...parallelLanes(
+      {
+        target,
+        started: "2026-10-01T10:00:00.000Z",
+        scope: "1",
+        commits: [{ repository: "repo-edu", sha: auditCommit }],
+      },
+      [
+        {
+          assistant: "claude",
+          model: "audit-alpha",
+          settings: panelSettings([panelVets.alpha]),
+          phases: [
+            phase("audit", "claude", "audit-alpha", 60_000),
+            panelVets.alpha,
+          ],
+          findings: [
+            // Merged #1: revised to C on lane 1, kept B on lane 2 -> coder keeps 1 A/B fault.
+            {
+              ...finding("retained B lane 1"),
+              number: 1,
+              tier: "B",
+              reviews: [
+                {
+                  vet: "atl",
+                  verdict: "revise",
+                  revisedTier: "C",
+                  answer: "agree",
+                },
+              ],
+              outcome: "kept",
+            },
+            // Merged #2: revised to C on lane 1, dropped B on lane 2 -> dropped lane does not hold B.
+            {
+              ...finding("dropped B lane 1"),
+              number: 2,
+              tier: "B",
+              reviews: [
+                {
+                  vet: "atl",
+                  verdict: "revise",
+                  revisedTier: "C",
+                  answer: "agree",
+                },
+              ],
+              outcome: "dropped",
+            },
+            // Merged #3: revised to C on lane 1, kept B with stored finalTier C on lane 2 -> stays C.
+            {
+              ...finding("stored C lane 1"),
+              number: 3,
+              tier: "B",
+              reviews: [
+                {
+                  vet: "atl",
+                  verdict: "revise",
+                  revisedTier: "C",
+                  answer: "agree",
+                },
+              ],
+              outcome: "kept",
+              finalTier: "C",
+            },
+          ],
+        },
+        {
+          assistant: "codex",
+          model: "audit-beta",
+          settings: panelSettings([panelVets.beta]),
+          phases: [
+            phase("audit", "codex", "audit-beta", 60_000),
+            panelVets.beta,
+          ],
+          findings: [
+            {
+              ...finding("retained B lane 2"),
+              number: 1,
+              tier: "B",
+              reviews: [{ vet: "obl", verdict: "accept", answer: null }],
+              outcome: "kept",
+            },
+            {
+              ...finding("dropped B lane 2"),
+              number: 2,
+              tier: "B",
+              reviews: [{ vet: "obl", verdict: "drop", answer: "agree" }],
+              outcome: "dropped",
+            },
+            {
+              ...finding("stored C lane 2"),
+              number: 3,
+              tier: "B",
+              reviews: [{ vet: "obl", verdict: "accept", answer: null }],
+              outcome: "kept",
+              finalTier: "C",
+            },
+          ],
+        },
+      ],
+    ),
+    finishedMerge,
+  ])
 
   for (const number of [1, 2, 3])
     writeDisprovedFinding(path, {
@@ -1822,61 +1767,52 @@ test("a B-to-C downgrade gives the same zero coder total on no-merge and merged 
     outcome: "kept",
     finalTier: "C",
   }
-  const makeLane = (
+  const vet1 = phase("vet", "claude", "vet-1", 60_000, "xhigh", "atl")
+  const vet2 = phase("vet", "codex", "vet-2", 60_000, "xhigh", "obl")
+  const downgradeLanes = (
     target: string,
     started: string,
-    auditorIndex: number,
-    assistant: "claude" | "codex",
-    model: string,
-    vetTag: string,
     auditCommit: string,
-    laneFindings: RoundFinding[],
-  ): ImplementationRoundData => ({
-    ...round(
-      target,
-      1,
-      started,
-      { assistant, ...selection(model), chosenBy: "settings" },
+    alphaFindings: RoundFinding[],
+    betaFindings: RoundFinding[],
+  ) =>
+    parallelLanes(
       {
-        ...settings,
-        vetters: [{ assistant, model: `vet-${auditorIndex}`, effort: "xhigh" }],
+        target,
+        started,
+        scope: "1",
+        commits: [{ repository: "repo-edu", sha: auditCommit }],
       },
       [
-        phase("audit", assistant, model, 60_000),
-        phase("vet", assistant, `vet-${auditorIndex}`, 60_000, "xhigh", vetTag),
+        {
+          assistant: "claude",
+          model: "audit-alpha",
+          settings: panelSettings([vet1]),
+          phases: [phase("audit", "claude", "audit-alpha", 60_000), vet1],
+          findings: alphaFindings,
+        },
+        {
+          assistant: "codex",
+          model: "audit-beta",
+          settings: panelSettings([vet2]),
+          phases: [phase("audit", "codex", "audit-beta", 60_000), vet2],
+          findings: betaFindings,
+        },
       ],
-      [{ repository: "repo-edu", sha: auditCommit }],
-      laneFindings,
-    ),
-    auditorIndex,
-    scope: "1",
-    judgedRepos: ["repo-edu"],
-  })
+    )
 
   // Plan 1: no-merge parallel round (Lane 1 reports B->C downgrade, Lane 2 is empty).
   const noMerge = await setupPlan("downgrade-no-merge", "2026-10-01")
-  writeRoundEntries(noMerge.path, [
-    makeLane(
+  writeRoundEntries(
+    noMerge.path,
+    downgradeLanes(
       noMerge.target,
       "2026-10-01T10:00:00.000Z",
-      1,
-      "claude",
-      "audit-alpha",
-      "atl",
       noMerge.auditCommit,
       [downgradedB],
-    ),
-    makeLane(
-      noMerge.target,
-      "2026-10-01T10:00:00.000Z",
-      2,
-      "codex",
-      "audit-beta",
-      "obl",
-      noMerge.auditCommit,
       [],
     ),
-  ])
+  )
 
   // Plan 2: merged parallel round (Lane 1 reports the same B->C downgrade, Lane 2 reports an unrelated D).
   // The merger stores tier "C" on merged #1 because review reduced it to C.
@@ -1928,24 +1864,11 @@ test("a B-to-C downgrade gives the same zero coder total on no-merge and merged 
     judge: null,
   }
   writeRoundEntries(merged.path, [
-    makeLane(
+    ...downgradeLanes(
       merged.target,
       "2026-10-02T10:00:00.000Z",
-      1,
-      "claude",
-      "audit-alpha",
-      "atl",
       merged.auditCommit,
       [downgradedB],
-    ),
-    makeLane(
-      merged.target,
-      "2026-10-02T10:00:00.000Z",
-      2,
-      "codex",
-      "audit-beta",
-      "obl",
-      merged.auditCommit,
       [{ ...finding("unrelated D wording"), number: 1, tier: "D" }],
     ),
     mergedEntry,
@@ -2024,13 +1947,9 @@ test("a B-to-C downgrade gives the same zero coder total on no-merge and merged 
     judge: null,
   }
   writeRoundEntries(mixed.path, [
-    makeLane(
+    ...downgradeLanes(
       mixed.target,
       "2026-10-03T10:00:00.000Z",
-      1,
-      "claude",
-      "audit-alpha",
-      "atl",
       mixed.auditCommit,
       [
         downgradedB,
@@ -2058,15 +1977,6 @@ test("a B-to-C downgrade gives the same zero coder total on no-merge and merged 
           finalTier: "B",
         },
       ],
-    ),
-    makeLane(
-      mixed.target,
-      "2026-10-03T10:00:00.000Z",
-      2,
-      "codex",
-      "audit-beta",
-      "obl",
-      mixed.auditCommit,
       [
         {
           ...finding("shared downgraded fault"),

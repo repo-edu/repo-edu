@@ -12,9 +12,7 @@ import { readModelEvidence } from "../model-evidence.js"
 import { modelsReport } from "../models.js"
 import type {
   ImplementationMergeRoundData,
-  ImplementationRoundData,
   PlanningMergeRoundData,
-  PlanningRoundData,
 } from "../round-data.js"
 import {
   writeDisprovedFinding,
@@ -34,6 +32,7 @@ import {
   modelFixture,
   panelSettings,
   panelVets,
+  parallelLanes,
   phase,
   planningAuditors,
   planningPairedAuditors,
@@ -1043,45 +1042,16 @@ test("plans whose first complete planning round ran several lanes have no opener
   for (let plan = 1; plan <= 6; plan += 1) {
     const planPath = join(f.roundRoot, `parallel-${plan}-plan-rounds.json`)
     const target = `parallel-${plan}-plan-audit`
-    const lane1: PlanningRoundData = {
-      ...round(
-        target,
-        1,
-        `2026-10-0${plan}T10:00:00.000Z`,
-        {
-          assistant: "claude",
-          ...selection("audit-alpha"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "claude", "audit-alpha", 60_000)],
-        commits,
-        [],
+    writeRoundEntries(
+      planPath,
+      parallelLanes(
+        { target, started: `2026-10-0${plan}T10:00:00.000Z`, commits },
+        [
+          { assistant: "claude", model: "audit-alpha" },
+          { assistant: "codex", model: "audit-beta" },
+        ],
       ),
-      auditorIndex: 1,
-      phase: "detailing",
-      settling: "",
-    }
-    const lane2: PlanningRoundData = {
-      ...round(
-        target,
-        1,
-        `2026-10-0${plan}T10:00:00.000Z`,
-        {
-          assistant: "codex",
-          ...selection("audit-beta"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "codex", "audit-beta", 60_000)],
-        commits,
-        [],
-      ),
-      auditorIndex: 2,
-      phase: "detailing",
-      settling: "",
-    }
-    writeRoundEntries(planPath, [lane1, lane2])
+    )
     // A later single-lane round on the same plan must also stay `first: false`.
     writeRoundData(planPath, {
       ...round(
@@ -1110,46 +1080,6 @@ test("plans whose first complete planning round ran several lanes have no opener
     "single-after-fail-plan-rounds.json",
   )
   const failTarget = "single-after-fail-plan-audit"
-  const failedLane1: PlanningRoundData = {
-    ...round(
-      failTarget,
-      1,
-      "2026-10-07T09:00:00.000Z",
-      {
-        assistant: "claude",
-        ...selection("audit-alpha"),
-        chosenBy: "settings",
-      },
-      settings,
-      [phase("audit", "claude", "audit-alpha", 60_000)],
-      [],
-      [{ ...finding("unmerged alpha"), number: 1, outcome: null }],
-    ),
-    status: "failed",
-    auditorIndex: 1,
-    phase: "detailing",
-    settling: "",
-  }
-  const failedLane2: PlanningRoundData = {
-    ...round(
-      failTarget,
-      1,
-      "2026-10-07T09:00:00.000Z",
-      {
-        assistant: "codex",
-        ...selection("audit-beta"),
-        chosenBy: "settings",
-      },
-      settings,
-      [phase("audit", "codex", "audit-beta", 60_000)],
-      [],
-      [{ ...finding("unmerged beta"), number: 1, outcome: null }],
-    ),
-    status: "failed",
-    auditorIndex: 2,
-    phase: "detailing",
-    settling: "",
-  }
   const failedMerge: PlanningMergeRoundData = {
     entryKind: "merge",
     target: failTarget,
@@ -1169,8 +1099,27 @@ test("plans whose first complete planning round ran several lanes have no opener
     judge: null,
   }
   writeRoundEntries(singleAfterFailPath, [
-    failedLane1,
-    failedLane2,
+    ...parallelLanes(
+      {
+        target: failTarget,
+        started: "2026-10-07T09:00:00.000Z",
+        status: "failed",
+      },
+      [
+        {
+          assistant: "claude",
+          model: "audit-alpha",
+          findings: [
+            { ...finding("unmerged alpha"), number: 1, outcome: null },
+          ],
+        },
+        {
+          assistant: "codex",
+          model: "audit-beta",
+          findings: [{ ...finding("unmerged beta"), number: 1, outcome: null }],
+        },
+      ],
+    ),
     failedMerge,
   ])
   writeRoundData(singleAfterFailPath, {
@@ -1294,91 +1243,6 @@ test("paired models tables separate parallel rounds from sequential rounds and r
   // - Merged #6 (B, downgraded to C): alone by audit-alpha (#4, settled at C -> C Alone for alpha / C Missed for beta, lowers A/B vet survival)
   const planPath = join(f.roundRoot, "paired-plan-rounds.json")
   const planTarget = "paired-plan-audit"
-  const planR1Lane1: PlanningRoundData = {
-    ...round(
-      planTarget,
-      1,
-      "2026-10-02T10:00:00.000Z",
-      {
-        assistant: "claude",
-        ...selection("audit-alpha"),
-        chosenBy: "settings",
-      },
-      panelSettings([alpha, beta]),
-      [
-        phase("audit", "claude", "audit-alpha", 300_000),
-        phase("rebut", "claude", "audit-alpha", 60_000),
-        alpha,
-        beta,
-        phase("rule", "claude", "rule-model", 60_000),
-      ],
-      commits,
-      [
-        ruledFinding(
-          1,
-          "shared B fault alpha",
-          "B",
-          [review("atl", "accept"), review("obl", "drop")],
-          { winner: "report", reason: "Finding holds." },
-        ),
-        { ...finding("alpha alone B"), number: 2, tier: "B", outcome: "kept" },
-        {
-          ...ruledFinding(3, "shared C fault alpha", "C", [
-            review("atl", "accept"),
-            review("obl", "drop"),
-          ]),
-          ruling: {
-            winner: "report",
-            reason: "Ruler kept alpha C claim.",
-            namedBy: "ruler",
-          },
-        },
-        {
-          ...finding("alpha downgraded B"),
-          number: 4,
-          tier: "B",
-          outcome: "kept",
-          finalTier: "C",
-        },
-      ],
-    ),
-    auditorIndex: 1,
-    phase: "detailing",
-    settling: "",
-  }
-  const planR1Lane2: PlanningRoundData = {
-    ...round(
-      planTarget,
-      1,
-      "2026-10-02T10:00:00.000Z",
-      {
-        assistant: "codex",
-        ...selection("audit-beta"),
-        chosenBy: "settings",
-      },
-      panelSettings([alpha, beta]),
-      [phase("audit", "codex", "audit-beta", 180_000), alpha, beta],
-      commits,
-      [
-        { ...finding("shared B fault beta"), number: 1, tier: "B" },
-        { ...finding("beta alone B"), number: 2, tier: "B" },
-        {
-          ...ruledFinding(
-            3,
-            "beta dropped B",
-            "B",
-            [review("atl", "drop"), review("obl", "accept")],
-            { winner: ["atl"], reason: "Drop holds." },
-          ),
-          outcome: "dropped",
-        },
-        { ...finding("shared C fault beta"), number: 4, tier: "C" },
-      ],
-    ),
-    auditorIndex: 2,
-    phase: "detailing",
-    settling: "",
-  }
   const planR1Merge: PlanningMergeRoundData = {
     entryKind: "merge",
     target: planTarget,
@@ -1467,133 +1331,133 @@ test("paired models tables separate parallel rounds from sequential rounds and r
     commits,
     judge: null,
   }
-  writeRoundEntries(planPath, [planR1Lane1, planR1Lane2, planR1Merge])
+  writeRoundEntries(planPath, [
+    ...parallelLanes(
+      {
+        target: planTarget,
+        started: "2026-10-02T10:00:00.000Z",
+        settings: panelSettings([alpha, beta]),
+        commits,
+      },
+      [
+        {
+          assistant: "claude",
+          model: "audit-alpha",
+          phases: [
+            phase("audit", "claude", "audit-alpha", 300_000),
+            phase("rebut", "claude", "audit-alpha", 60_000),
+            alpha,
+            beta,
+            phase("rule", "claude", "rule-model", 60_000),
+          ],
+          findings: [
+            ruledFinding(
+              1,
+              "shared B fault alpha",
+              "B",
+              [review("atl", "accept"), review("obl", "drop")],
+              { winner: "report", reason: "Finding holds." },
+            ),
+            {
+              ...finding("alpha alone B"),
+              number: 2,
+              tier: "B",
+              outcome: "kept",
+            },
+            {
+              ...ruledFinding(3, "shared C fault alpha", "C", [
+                review("atl", "accept"),
+                review("obl", "drop"),
+              ]),
+              ruling: {
+                winner: "report",
+                reason: "Ruler kept alpha C claim.",
+                namedBy: "ruler",
+              },
+            },
+            {
+              ...finding("alpha downgraded B"),
+              number: 4,
+              tier: "B",
+              outcome: "kept",
+              finalTier: "C",
+            },
+          ],
+        },
+        {
+          assistant: "codex",
+          model: "audit-beta",
+          phases: [phase("audit", "codex", "audit-beta", 180_000), alpha, beta],
+          findings: [
+            { ...finding("shared B fault beta"), number: 1, tier: "B" },
+            { ...finding("beta alone B"), number: 2, tier: "B" },
+            {
+              ...ruledFinding(
+                3,
+                "beta dropped B",
+                "B",
+                [review("atl", "drop"), review("obl", "accept")],
+                { winner: ["atl"], reason: "Drop holds." },
+              ),
+              outcome: "dropped",
+            },
+            { ...finding("shared C fault beta"), number: 4, tier: "C" },
+          ],
+        },
+      ],
+    ),
+    planR1Merge,
+  ])
 
   // Planning parallel round 2 (no merge: only audit-alpha found 1 kept B fault, audit-beta empty).
-  writeRoundEntries(planPath, [
-    {
-      ...round(
-        planTarget,
-        2,
-        "2026-10-03T10:00:00.000Z",
+  writeRoundEntries(
+    planPath,
+    parallelLanes(
+      {
+        target: planTarget,
+        round: 2,
+        started: "2026-10-03T10:00:00.000Z",
+        commits,
+      },
+      [
         {
           assistant: "claude",
-          ...selection("audit-alpha"),
-          chosenBy: "settings",
+          model: "audit-alpha",
+          milliseconds: 120_000,
+          findings: [
+            { ...finding("alpha round 2 solo B"), number: 1, tier: "B" },
+          ],
         },
-        settings,
-        [phase("audit", "claude", "audit-alpha", 120_000)],
-        commits,
-        [{ ...finding("alpha round 2 solo B"), number: 1, tier: "B" }],
-      ),
-      auditorIndex: 1,
-      phase: "detailing",
-      settling: "",
-    },
-    {
-      ...round(
-        planTarget,
-        2,
-        "2026-10-03T10:00:00.000Z",
-        {
-          assistant: "codex",
-          ...selection("audit-beta"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "codex", "audit-beta", 60_000)],
-        commits,
-        [],
-      ),
-      auditorIndex: 2,
-      phase: "detailing",
-      settling: "",
-    },
-  ])
+        { assistant: "codex", model: "audit-beta" },
+      ],
+    ),
+  )
 
   // Planning parallel round 3 (mixed efforts: xhigh + high; excluded under default filter, included under --all-models).
-  writeRoundEntries(planPath, [
-    {
-      ...round(
-        planTarget,
-        3,
-        "2026-10-04T10:00:00.000Z",
+  writeRoundEntries(
+    planPath,
+    parallelLanes(
+      {
+        target: planTarget,
+        round: 3,
+        started: "2026-10-04T10:00:00.000Z",
+        commits,
+      },
+      [
         {
           assistant: "claude",
-          ...selection("audit-alpha", "xhigh"),
-          chosenBy: "settings",
+          model: "audit-alpha",
+          effort: "xhigh",
+          findings: [{ ...finding("mixed effort solo"), number: 1, tier: "B" }],
         },
-        settings,
-        [phase("audit", "claude", "audit-alpha", 60_000, "xhigh")],
-        commits,
-        [{ ...finding("mixed effort solo"), number: 1, tier: "B" }],
-      ),
-      auditorIndex: 1,
-      phase: "detailing",
-      settling: "",
-    },
-    {
-      ...round(
-        planTarget,
-        3,
-        "2026-10-04T10:00:00.000Z",
-        {
-          assistant: "codex",
-          ...selection("audit-high", "high"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "codex", "audit-high", 60_000, "high")],
-        commits,
-        [],
-      ),
-      auditorIndex: 2,
-      phase: "detailing",
-      settling: "",
-    },
-  ])
+        { assistant: "codex", model: "audit-high", effort: "high" },
+      ],
+    ),
+  )
 
   // Implementation parallel round (all empty clean round -> counts as 1 paired round, 0/0/0, no estimate).
   const implPath = join(f.roundRoot, "paired-impl-rounds.json")
   const implTarget = "paired-impl-audit-01..01"
-  const implLane1: ImplementationRoundData = {
-    ...round(
-      implTarget,
-      1,
-      "2026-10-05T10:00:00.000Z",
-      {
-        assistant: "claude",
-        ...selection("audit-alpha"),
-        chosenBy: "settings",
-      },
-      settings,
-      [phase("audit", "claude", "audit-alpha", 240_000)],
-      commits,
-      [],
-    ),
-    auditorIndex: 1,
-    scope: "1",
-    judgedRepos: ["repo-edu"],
-  }
-  const implLane2: ImplementationRoundData = {
-    ...round(
-      implTarget,
-      1,
-      "2026-10-05T10:00:00.000Z",
-      {
-        assistant: "codex",
-        ...selection("audit-beta"),
-        chosenBy: "settings",
-      },
-      settings,
-      [phase("audit", "codex", "audit-beta", 120_000)],
-      commits,
-      [],
-    ),
-    auditorIndex: 2,
-    scope: "1",
-    judgedRepos: ["repo-edu"],
-  }
   // Plus a failed merge implementation round 2 that must not enter paired tables.
   const implFailedMerge: ImplementationMergeRoundData = {
     entryKind: "merge",
@@ -1613,24 +1477,45 @@ test("paired models tables separate parallel rounds from sequential rounds and r
     commits: [],
     judge: null,
   }
-  writeRoundEntries(implPath, [implLane1, implLane2])
+  writeRoundEntries(
+    implPath,
+    parallelLanes(
+      {
+        target: implTarget,
+        started: "2026-10-05T10:00:00.000Z",
+        scope: "1",
+        commits,
+      },
+      [
+        { assistant: "claude", model: "audit-alpha", milliseconds: 240_000 },
+        { assistant: "codex", model: "audit-beta", milliseconds: 120_000 },
+      ],
+    ),
+  )
   writeRoundEntries(implPath, [
-    {
-      ...implLane1,
-      round: 2,
-      started: "2026-10-05T11:00:00.000Z",
-      status: "failed",
-      commits: [],
-      findings: [{ ...finding("failed alpha"), number: 1, outcome: null }],
-    },
-    {
-      ...implLane2,
-      round: 2,
-      started: "2026-10-05T11:00:00.000Z",
-      status: "failed",
-      commits: [],
-      findings: [{ ...finding("failed beta"), number: 1, outcome: null }],
-    },
+    ...parallelLanes(
+      {
+        target: implTarget,
+        round: 2,
+        started: "2026-10-05T11:00:00.000Z",
+        status: "failed",
+        scope: "1",
+      },
+      [
+        {
+          assistant: "claude",
+          model: "audit-alpha",
+          milliseconds: 240_000,
+          findings: [{ ...finding("failed alpha"), number: 1, outcome: null }],
+        },
+        {
+          assistant: "codex",
+          model: "audit-beta",
+          milliseconds: 120_000,
+          findings: [{ ...finding("failed beta"), number: 1, outcome: null }],
+        },
+      ],
+    ),
     implFailedMerge,
   ])
 
@@ -1775,88 +1660,24 @@ test("paired tables count a B-to-C downgrade as one C catch on both no-merge and
   // No-merge parallel planning round: alpha reports the B->C fault, beta is empty.
   const planPath = join(f.roundRoot, "downgrade-plan-rounds.json")
   const planTarget = "downgrade-plan-audit"
-  writeRoundEntries(planPath, [
-    {
-      ...round(
-        planTarget,
-        1,
-        "2026-10-01T10:00:00.000Z",
+  writeRoundEntries(
+    planPath,
+    parallelLanes(
+      { target: planTarget, started: "2026-10-01T10:00:00.000Z", commits },
+      [
         {
           assistant: "claude",
-          ...selection("audit-alpha"),
-          chosenBy: "settings",
+          model: "audit-alpha",
+          findings: [downgradedFinding],
         },
-        settings,
-        [phase("audit", "claude", "audit-alpha", 60_000)],
-        commits,
-        [downgradedFinding],
-      ),
-      auditorIndex: 1,
-      phase: "detailing",
-      settling: "",
-    },
-    {
-      ...round(
-        planTarget,
-        1,
-        "2026-10-01T10:00:00.000Z",
-        {
-          assistant: "codex",
-          ...selection("audit-beta"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "codex", "audit-beta", 120_000)],
-        commits,
-        [],
-      ),
-      auditorIndex: 2,
-      phase: "detailing",
-      settling: "",
-    },
-  ])
+        { assistant: "codex", model: "audit-beta", milliseconds: 120_000 },
+      ],
+    ),
+  )
 
   // Merged parallel implementation round: alpha reports the same B->C fault and beta reports an unrelated D finding.
   const implPath = join(f.roundRoot, "downgrade-impl-rounds.json")
   const implTarget = "downgrade-impl-audit-01..01"
-  const implLane1: ImplementationRoundData = {
-    ...round(
-      implTarget,
-      1,
-      "2026-10-02T10:00:00.000Z",
-      {
-        assistant: "claude",
-        ...selection("audit-alpha"),
-        chosenBy: "settings",
-      },
-      settings,
-      [phase("audit", "claude", "audit-alpha", 60_000)],
-      commits,
-      [downgradedFinding],
-    ),
-    auditorIndex: 1,
-    scope: "1",
-    judgedRepos: ["repo-edu"],
-  }
-  const implLane2: ImplementationRoundData = {
-    ...round(
-      implTarget,
-      1,
-      "2026-10-02T10:00:00.000Z",
-      {
-        assistant: "codex",
-        ...selection("audit-beta"),
-        chosenBy: "settings",
-      },
-      settings,
-      [phase("audit", "codex", "audit-beta", 120_000)],
-      commits,
-      [{ ...finding("unrelated D wording"), number: 1, tier: "D" }],
-    ),
-    auditorIndex: 2,
-    scope: "1",
-    judgedRepos: ["repo-edu"],
-  }
   const implMerge: ImplementationMergeRoundData = {
     entryKind: "merge",
     target: implTarget,
@@ -1903,7 +1724,32 @@ test("paired tables count a B-to-C downgrade as one C catch on both no-merge and
     commits,
     judge: null,
   }
-  writeRoundEntries(implPath, [implLane1, implLane2, implMerge])
+  writeRoundEntries(implPath, [
+    ...parallelLanes(
+      {
+        target: implTarget,
+        started: "2026-10-02T10:00:00.000Z",
+        scope: "1",
+        commits,
+      },
+      [
+        {
+          assistant: "claude",
+          model: "audit-alpha",
+          findings: [downgradedFinding],
+        },
+        {
+          assistant: "codex",
+          model: "audit-beta",
+          milliseconds: 120_000,
+          findings: [
+            { ...finding("unrelated D wording"), number: 1, tier: "D" },
+          ],
+        },
+      ],
+    ),
+    implMerge,
+  ])
 
   const report = await modelsReport(f.runtime, testSettings)
   const expectedAB = [
@@ -1938,185 +1784,112 @@ test("paired tables exclude parallel rounds whose lanes hold differing or partia
   const planPath = join(f.roundRoot, "heads-plan-rounds.json")
   const planTarget = "heads-plan-audit"
   // Round 1: matching auditedHeads -> included in paired tables (alpha alone 1, beta missed 1).
-  writeRoundEntries(planPath, [
-    {
-      ...round(
-        planTarget,
-        1,
-        "2026-10-01T10:00:00.000Z",
+  writeRoundEntries(
+    planPath,
+    parallelLanes(
+      {
+        target: planTarget,
+        started: "2026-10-01T10:00:00.000Z",
+        commits,
+        auditedHeads: [{ repository: "plan", head: headA }],
+      },
+      [
         {
           assistant: "claude",
-          ...selection("audit-alpha"),
-          chosenBy: "settings",
+          model: "audit-alpha",
+          findings: [
+            { ...finding("matching head fault"), number: 1, tier: "B" },
+          ],
         },
-        settings,
-        [phase("audit", "claude", "audit-alpha", 60_000)],
-        commits,
-        [{ ...finding("matching head fault"), number: 1, tier: "B" }],
-      ),
-      auditorIndex: 1,
-      phase: "detailing",
-      settling: "",
-      auditedHeads: [{ repository: "plan", head: headA }],
-    },
-    {
-      ...round(
-        planTarget,
-        1,
-        "2026-10-01T10:00:00.000Z",
-        {
-          assistant: "codex",
-          ...selection("audit-beta"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "codex", "audit-beta", 60_000)],
-        commits,
-        [],
-      ),
-      auditorIndex: 2,
-      phase: "detailing",
-      settling: "",
-      auditedHeads: [{ repository: "plan", head: headA }],
-    },
-  ])
+        { assistant: "codex", model: "audit-beta" },
+      ],
+    ),
+  )
   // Round 2: mismatched auditedHeads (resumed after plan edit) -> excluded from paired tables, kept in ordinary tables.
-  writeRoundEntries(planPath, [
-    {
-      ...round(
-        planTarget,
-        2,
-        "2026-10-02T10:00:00.000Z",
+  writeRoundEntries(
+    planPath,
+    parallelLanes(
+      {
+        target: planTarget,
+        round: 2,
+        started: "2026-10-02T10:00:00.000Z",
+        commits,
+      },
+      [
         {
           assistant: "claude",
-          ...selection("audit-alpha"),
-          chosenBy: "settings",
+          model: "audit-alpha",
+          auditedHeads: [{ repository: "plan", head: headA }],
         },
-        settings,
-        [phase("audit", "claude", "audit-alpha", 60_000)],
-        commits,
-        [],
-      ),
-      auditorIndex: 1,
-      phase: "detailing",
-      settling: "",
-      auditedHeads: [{ repository: "plan", head: headA }],
-    },
-    {
-      ...round(
-        planTarget,
-        2,
-        "2026-10-02T10:00:00.000Z",
         {
           assistant: "codex",
-          ...selection("audit-beta"),
-          chosenBy: "settings",
+          model: "audit-beta",
+          findings: [{ ...finding("edited-plan fault"), number: 1, tier: "B" }],
+          auditedHeads: [{ repository: "plan", head: headB }],
         },
-        settings,
-        [phase("audit", "codex", "audit-beta", 60_000)],
-        commits,
-        [{ ...finding("edited-plan fault"), number: 1, tier: "B" }],
-      ),
-      auditorIndex: 2,
-      phase: "detailing",
-      settling: "",
-      auditedHeads: [{ repository: "plan", head: headB }],
-    },
-  ])
+      ],
+    ),
+  )
   // Round 3: partial auditedHeads (only one lane recorded heads) -> excluded from paired tables.
-  writeRoundEntries(planPath, [
-    {
-      ...round(
-        planTarget,
-        3,
-        "2026-10-03T10:00:00.000Z",
-        {
-          assistant: "claude",
-          ...selection("audit-alpha"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "claude", "audit-alpha", 60_000)],
+  writeRoundEntries(
+    planPath,
+    parallelLanes(
+      {
+        target: planTarget,
+        round: 3,
+        started: "2026-10-03T10:00:00.000Z",
         commits,
-        [],
-      ),
-      auditorIndex: 1,
-      phase: "detailing",
-      settling: "",
-    },
-    {
-      ...round(
-        planTarget,
-        3,
-        "2026-10-03T10:00:00.000Z",
+      },
+      [
+        { assistant: "claude", model: "audit-alpha" },
         {
           assistant: "codex",
-          ...selection("audit-beta"),
-          chosenBy: "settings",
+          model: "audit-beta",
+          findings: [
+            { ...finding("partial-heads fault"), number: 1, tier: "B" },
+          ],
+          auditedHeads: [{ repository: "plan", head: headB }],
         },
-        settings,
-        [phase("audit", "codex", "audit-beta", 60_000)],
-        commits,
-        [{ ...finding("partial-heads fault"), number: 1, tier: "B" }],
-      ),
-      auditorIndex: 2,
-      phase: "detailing",
-      settling: "",
-      auditedHeads: [{ repository: "plan", head: headB }],
-    },
-  ])
+      ],
+    ),
+  )
 
   // Implementation round with mismatched repo-edu head across lanes -> excluded from paired tables.
   const implPath = join(f.roundRoot, "heads-impl-rounds.json")
   const implTarget = "heads-impl-audit-01..01"
-  writeRoundEntries(implPath, [
-    {
-      ...round(
-        implTarget,
-        1,
-        "2026-10-04T10:00:00.000Z",
+  writeRoundEntries(
+    implPath,
+    parallelLanes(
+      {
+        target: implTarget,
+        started: "2026-10-04T10:00:00.000Z",
+        scope: "1",
+        judgedRepos: ["plan", "repo-edu"],
+        commits,
+      },
+      [
         {
           assistant: "claude",
-          ...selection("audit-alpha"),
-          chosenBy: "settings",
+          model: "audit-alpha",
+          auditedHeads: [
+            { repository: "plan", head: headA },
+            { repository: "repo-edu", head: repoHeadA },
+          ],
         },
-        settings,
-        [phase("audit", "claude", "audit-alpha", 60_000)],
-        commits,
-        [],
-      ),
-      auditorIndex: 1,
-      scope: "1",
-      judgedRepos: ["plan", "repo-edu"],
-      auditedHeads: [
-        { repository: "plan", head: headA },
-        { repository: "repo-edu", head: repoHeadA },
-      ],
-    },
-    {
-      ...round(
-        implTarget,
-        1,
-        "2026-10-04T10:00:00.000Z",
         {
           assistant: "codex",
-          ...selection("audit-beta"),
-          chosenBy: "settings",
+          model: "audit-beta",
+          findings: [
+            { ...finding("moved-repo-edu fault"), number: 1, tier: "B" },
+          ],
+          auditedHeads: [
+            { repository: "plan", head: headA },
+            { repository: "repo-edu", head: repoHeadB },
+          ],
         },
-        settings,
-        [phase("audit", "codex", "audit-beta", 60_000)],
-        commits,
-        [{ ...finding("moved-repo-edu fault"), number: 1, tier: "B" }],
-      ),
-      auditorIndex: 2,
-      scope: "1",
-      judgedRepos: ["plan", "repo-edu"],
-      auditedHeads: [
-        { repository: "plan", head: headA },
-        { repository: "repo-edu", head: repoHeadB },
       ],
-    },
-  ])
+    ),
+  )
 
   const report = await modelsReport(f.runtime, testSettings)
   // Only planning round 1 enters the paired table (1 round, alpha 1 alone / 0 missed, beta 0 alone / 1 missed).
@@ -2161,230 +1934,128 @@ test("paired tables exclude parallel rounds whose lanes hold differing or partia
   const implPath = join(f.roundRoot, "hashes-impl-rounds.json")
   const implTarget = "hashes-impl-audit-01..01"
   // Implementation round 1: Repo Edu-only step with matching repo-edu head and matching planHash -> included.
-  writeRoundEntries(implPath, [
-    {
-      ...round(
-        implTarget,
-        1,
-        "2026-10-01T10:00:00.000Z",
+  writeRoundEntries(
+    implPath,
+    parallelLanes(
+      {
+        target: implTarget,
+        started: "2026-10-01T10:00:00.000Z",
+        scope: "1",
+        commits,
+        auditedHeads: [{ repository: "repo-edu", head: repoHead }],
+      },
+      [
         {
           assistant: "claude",
-          ...selection("audit-alpha"),
-          chosenBy: "settings",
+          model: "audit-alpha",
+          findings: [
+            { ...finding("matching plan hash fault"), number: 1, tier: "B" },
+          ],
+          planHash: hashA,
         },
-        settings,
-        [phase("audit", "claude", "audit-alpha", 60_000)],
-        commits,
-        [{ ...finding("matching plan hash fault"), number: 1, tier: "B" }],
-      ),
-      auditorIndex: 1,
-      scope: "1",
-      judgedRepos: ["repo-edu"],
-      auditedHeads: [{ repository: "repo-edu", head: repoHead }],
-      planHash: hashA,
-    },
-    {
-      ...round(
-        implTarget,
-        1,
-        "2026-10-01T10:00:00.000Z",
-        {
-          assistant: "codex",
-          ...selection("audit-beta"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "codex", "audit-beta", 60_000)],
-        commits,
-        [],
-      ),
-      auditorIndex: 2,
-      scope: "1",
-      judgedRepos: ["repo-edu"],
-      auditedHeads: [{ repository: "repo-edu", head: repoHead }],
-      planHash: hashAUpper,
-    },
-  ])
+        { assistant: "codex", model: "audit-beta", planHash: hashAUpper },
+      ],
+    ),
+  )
   // Implementation round 2: same repo-edu head, differing planHash (plan changed during stop) -> excluded.
-  writeRoundEntries(implPath, [
-    {
-      ...round(
-        implTarget,
-        2,
-        "2026-10-02T10:00:00.000Z",
-        {
-          assistant: "claude",
-          ...selection("audit-alpha"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "claude", "audit-alpha", 60_000)],
+  writeRoundEntries(
+    implPath,
+    parallelLanes(
+      {
+        target: implTarget,
+        round: 2,
+        started: "2026-10-02T10:00:00.000Z",
+        scope: "1",
         commits,
-        [],
-      ),
-      auditorIndex: 1,
-      scope: "1",
-      judgedRepos: ["repo-edu"],
-      auditedHeads: [{ repository: "repo-edu", head: repoHead }],
-      planHash: hashA,
-    },
-    {
-      ...round(
-        implTarget,
-        2,
-        "2026-10-02T10:00:00.000Z",
+        auditedHeads: [{ repository: "repo-edu", head: repoHead }],
+      },
+      [
+        { assistant: "claude", model: "audit-alpha", planHash: hashA },
         {
           assistant: "codex",
-          ...selection("audit-beta"),
-          chosenBy: "settings",
+          model: "audit-beta",
+          findings: [
+            { ...finding("changed-plan fault"), number: 1, tier: "B" },
+          ],
+          planHash: hashB,
         },
-        settings,
-        [phase("audit", "codex", "audit-beta", 60_000)],
-        commits,
-        [{ ...finding("changed-plan fault"), number: 1, tier: "B" }],
-      ),
-      auditorIndex: 2,
-      scope: "1",
-      judgedRepos: ["repo-edu"],
-      auditedHeads: [{ repository: "repo-edu", head: repoHead }],
-      planHash: hashB,
-    },
-  ])
+      ],
+    ),
+  )
   // Implementation round 3: partial planHash (only one lane recorded it) -> excluded.
-  writeRoundEntries(implPath, [
-    {
-      ...round(
-        implTarget,
-        3,
-        "2026-10-03T10:00:00.000Z",
-        {
-          assistant: "claude",
-          ...selection("audit-alpha"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "claude", "audit-alpha", 60_000)],
+  writeRoundEntries(
+    implPath,
+    parallelLanes(
+      {
+        target: implTarget,
+        round: 3,
+        started: "2026-10-03T10:00:00.000Z",
+        scope: "1",
         commits,
-        [],
-      ),
-      auditorIndex: 1,
-      scope: "1",
-      judgedRepos: ["repo-edu"],
-      auditedHeads: [{ repository: "repo-edu", head: repoHead }],
-    },
-    {
-      ...round(
-        implTarget,
-        3,
-        "2026-10-03T10:00:00.000Z",
+        auditedHeads: [{ repository: "repo-edu", head: repoHead }],
+      },
+      [
+        { assistant: "claude", model: "audit-alpha" },
         {
           assistant: "codex",
-          ...selection("audit-beta"),
-          chosenBy: "settings",
+          model: "audit-beta",
+          findings: [
+            { ...finding("partial-hash fault"), number: 1, tier: "B" },
+          ],
+          planHash: hashB,
         },
-        settings,
-        [phase("audit", "codex", "audit-beta", 60_000)],
-        commits,
-        [{ ...finding("partial-hash fault"), number: 1, tier: "B" }],
-      ),
-      auditorIndex: 2,
-      scope: "1",
-      judgedRepos: ["repo-edu"],
-      auditedHeads: [{ repository: "repo-edu", head: repoHead }],
-      planHash: hashB,
-    },
-  ])
+      ],
+    ),
+  )
 
   const planPath = join(f.roundRoot, "hashes-plan-rounds.json")
   const planTarget = "hashes-plan-audit"
   // Planning round 1: same plan head, differing planHash (uncommitted plan edit) -> excluded.
-  writeRoundEntries(planPath, [
-    {
-      ...round(
-        planTarget,
-        1,
-        "2026-10-04T10:00:00.000Z",
-        {
-          assistant: "claude",
-          ...selection("audit-alpha"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "claude", "audit-alpha", 60_000)],
+  writeRoundEntries(
+    planPath,
+    parallelLanes(
+      {
+        target: planTarget,
+        started: "2026-10-04T10:00:00.000Z",
         commits,
-        [],
-      ),
-      auditorIndex: 1,
-      phase: "detailing",
-      settling: "",
-      auditedHeads: [{ repository: "plan", head: planHead }],
-      planHash: hashA,
-    },
-    {
-      ...round(
-        planTarget,
-        1,
-        "2026-10-04T10:00:00.000Z",
+        auditedHeads: [{ repository: "plan", head: planHead }],
+      },
+      [
+        { assistant: "claude", model: "audit-alpha", planHash: hashA },
         {
           assistant: "codex",
-          ...selection("audit-beta"),
-          chosenBy: "settings",
+          model: "audit-beta",
+          findings: [
+            { ...finding("uncommitted-plan fault"), number: 1, tier: "B" },
+          ],
+          planHash: hashB,
         },
-        settings,
-        [phase("audit", "codex", "audit-beta", 60_000)],
-        commits,
-        [{ ...finding("uncommitted-plan fault"), number: 1, tier: "B" }],
-      ),
-      auditorIndex: 2,
-      phase: "detailing",
-      settling: "",
-      auditedHeads: [{ repository: "plan", head: planHead }],
-      planHash: hashB,
-    },
-  ])
+      ],
+    ),
+  )
   // Planning round 2: older entry without planHash on either lane -> included.
-  writeRoundEntries(planPath, [
-    {
-      ...round(
-        planTarget,
-        2,
-        "2026-10-05T10:00:00.000Z",
+  writeRoundEntries(
+    planPath,
+    parallelLanes(
+      {
+        target: planTarget,
+        round: 2,
+        started: "2026-10-05T10:00:00.000Z",
+        commits,
+        auditedHeads: [{ repository: "plan", head: planHead }],
+      },
+      [
         {
           assistant: "claude",
-          ...selection("audit-alpha"),
-          chosenBy: "settings",
+          model: "audit-alpha",
+          findings: [
+            { ...finding("legacy-entry fault"), number: 1, tier: "B" },
+          ],
         },
-        settings,
-        [phase("audit", "claude", "audit-alpha", 60_000)],
-        commits,
-        [{ ...finding("legacy-entry fault"), number: 1, tier: "B" }],
-      ),
-      auditorIndex: 1,
-      phase: "detailing",
-      settling: "",
-      auditedHeads: [{ repository: "plan", head: planHead }],
-    },
-    {
-      ...round(
-        planTarget,
-        2,
-        "2026-10-05T10:00:00.000Z",
-        {
-          assistant: "codex",
-          ...selection("audit-beta"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "codex", "audit-beta", 60_000)],
-        commits,
-        [],
-      ),
-      auditorIndex: 2,
-      phase: "detailing",
-      settling: "",
-      auditedHeads: [{ repository: "plan", head: planHead }],
-    },
-  ])
+        { assistant: "codex", model: "audit-beta" },
+      ],
+    ),
+  )
 
   const report = await modelsReport(f.runtime, testSettings)
   assert.equal(
@@ -2431,88 +2102,24 @@ test("all three auditor tables label duplicate-lane observations in reads while 
   // Plan 1: one parallel round where both lanes resolve to audit-same xhigh (2 reads from 1 round).
   const dupPath = join(f.roundRoot, "dup-lane-plan-rounds.json")
   const dupTarget = "dup-lane-plan-audit"
-  writeRoundEntries(dupPath, [
-    {
-      ...round(
-        dupTarget,
-        1,
-        "2026-10-01T10:00:00.000Z",
+  writeRoundEntries(
+    dupPath,
+    parallelLanes(
+      { target: dupTarget, started: "2026-10-01T10:00:00.000Z", commits },
+      [
         {
           assistant: "claude",
-          ...selection("audit-same"),
-          chosenBy: "settings",
+          model: "audit-same",
+          findings: [{ ...finding("lane one finding"), number: 1, tier: "B" }],
         },
-        settings,
-        [phase("audit", "claude", "audit-same", 60_000)],
-        commits,
-        [{ ...finding("lane one finding"), number: 1, tier: "B" }],
-      ),
-      auditorIndex: 1,
-      phase: "detailing",
-      settling: "",
-    },
-    {
-      ...round(
-        dupTarget,
-        1,
-        "2026-10-01T10:00:00.000Z",
-        {
-          assistant: "claude",
-          ...selection("audit-same"),
-          chosenBy: "settings",
-        },
-        settings,
-        [phase("audit", "claude", "audit-same", 180_000)],
-        commits,
-        [],
-      ),
-      auditorIndex: 2,
-      phase: "detailing",
-      settling: "",
-    },
-  ])
+        { assistant: "claude", model: "audit-same", milliseconds: 180_000 },
+      ],
+    ),
+  )
 
   // Plan 2: distinct parallel round so audit-same and audit-other share a plan and a kept B fault.
   const sharedPath = join(f.roundRoot, "shared-plan-rounds.json")
   const sharedTarget = "shared-plan-audit"
-  const sharedLane1: PlanningRoundData = {
-    ...round(
-      sharedTarget,
-      1,
-      "2026-10-02T10:00:00.000Z",
-      {
-        assistant: "claude",
-        ...selection("audit-same"),
-        chosenBy: "settings",
-      },
-      settings,
-      [phase("audit", "claude", "audit-same", 120_000)],
-      commits,
-      [{ ...finding("shared fault same"), number: 1, tier: "B" }],
-    ),
-    auditorIndex: 1,
-    phase: "detailing",
-    settling: "",
-  }
-  const sharedLane2: PlanningRoundData = {
-    ...round(
-      sharedTarget,
-      1,
-      "2026-10-02T10:00:00.000Z",
-      {
-        assistant: "codex",
-        ...selection("audit-other"),
-        chosenBy: "settings",
-      },
-      settings,
-      [phase("audit", "codex", "audit-other", 120_000)],
-      commits,
-      [{ ...finding("shared fault other"), number: 1, tier: "B" }],
-    ),
-    auditorIndex: 2,
-    phase: "detailing",
-    settling: "",
-  }
   const sharedMerge: PlanningMergeRoundData = {
     entryKind: "merge",
     target: sharedTarget,
@@ -2550,7 +2157,28 @@ test("all three auditor tables label duplicate-lane observations in reads while 
     commits,
     judge: null,
   }
-  writeRoundEntries(sharedPath, [sharedLane1, sharedLane2, sharedMerge])
+  writeRoundEntries(sharedPath, [
+    ...parallelLanes(
+      { target: sharedTarget, started: "2026-10-02T10:00:00.000Z", commits },
+      [
+        {
+          assistant: "claude",
+          model: "audit-same",
+          milliseconds: 120_000,
+          findings: [{ ...finding("shared fault same"), number: 1, tier: "B" }],
+        },
+        {
+          assistant: "codex",
+          model: "audit-other",
+          milliseconds: 120_000,
+          findings: [
+            { ...finding("shared fault other"), number: 1, tier: "B" },
+          ],
+        },
+      ],
+    ),
+    sharedMerge,
+  ])
 
   const report = await modelsReport(f.runtime, testSettings, { all: true })
   assert.equal(
