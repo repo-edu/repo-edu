@@ -369,13 +369,19 @@ never edited by hand.
 - for a plan-scoped implementation round, the deferral list into Repo Edu its audit received, an
   empty one included;
 - On a multi-lane plan, implementation or commit round, every report entry records the round's
-  landed `commits`; when a fix settles a merged list, it copies each merged entry's final `outcome`
-  and `finalTier` onto every joined report finding; and the round's one `judge`, `pool` and fix
-  `settling` line sit once on the fix-owning entry (the finished merge entry or sole lane holding
-  findings), or `judge` and `pool` sit once on the first lane on a clean round while each lane keeps
-  its own audit `settling` line. `groupRoundEntries` refuses rounds with zero report entries, more
-  than one merge entry, missing or duplicate `auditorIndex` across two or more lanes, more than one
-  non-null `judge`, or a finished merge with fewer than two lanes holding findings.
+  landed `commits`. The round's one `judge`, `pool` and fix `settling` line sit once on the
+  fix-owning entry (the finished merge entry or the sole lane holding findings). On a clean round,
+  `judge` and `pool` sit once on the first lane while each lane keeps its own audit `settling` line.
+  `groupRoundEntries` refuses rounds with zero report entries, more than one merge entry, missing or
+  duplicate `auditorIndex` across two or more lanes, more than one non-null `judge` or a finished
+  merge with fewer than two lanes holding findings. When a fix settles a merged list, it updates
+  every joined report finding with the accepted grade encoded against that finding's own `tier`:
+  1. Copy the merged `outcome`.
+  2. Take the accepted grade as `merged.finalTier ?? merged.tier`.
+  3. When `outcome` is `kept` or `seed`, store `finalTier` as `null` if the accepted grade equals
+     the report finding's own `tier`, and as the accepted grade otherwise.
+  4. For any other outcome, store `finalTier` as `null`, because only a `kept` or `seed` finding
+     records a final tier.
 - `effectiveFindings` returns `merge.entry.findings` for a finished merge, `null` for a failed merge
   or an unmerged round with findings in two or more lanes, the sole non-empty lane's findings when
   one lane holds findings and `[]` when every lane is empty. `status` and `started` read from

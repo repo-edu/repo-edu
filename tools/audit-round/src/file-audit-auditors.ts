@@ -221,22 +221,6 @@ export function countFileAuditAuditors(
     ]
   }
 
-  // Multi-auditor round: every report entry must carry a unique 1-based auditorIndex.
-  const seenIndices = new Set<number>()
-  for (const entry of reportEntries) {
-    if (entry.auditorIndex === undefined) {
-      throw new Error(
-        `Multi-auditor file-audit round ${roundNumber} report entry lacks auditorIndex`,
-      )
-    }
-    if (seenIndices.has(entry.auditorIndex)) {
-      throw new Error(
-        `Duplicate auditorIndex ${entry.auditorIndex} in file-audit round ${roundNumber}`,
-      )
-    }
-    seenIndices.add(entry.auditorIndex)
-  }
-
   // No merge ran: either all reports were empty (sound) or exactly one report held findings.
   if (round.merge.kind === "none") {
     const nonEmpty = reportEntries.filter((entry) =>
