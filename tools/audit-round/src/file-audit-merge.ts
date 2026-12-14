@@ -422,12 +422,64 @@ function resolveGroupFindings(
   })
 }
 
+function findingPanel(finding: RoundFinding): readonly string[] {
+  return finding.reviews.map((review) => review.vet)
+}
+
+function samePanel(
+  first: readonly string[],
+  second: readonly string[],
+): boolean {
+  const secondSet = new Set(second)
+  return (
+    new Set(first).size === secondSet.size &&
+    first.every((tag) => secondSet.has(tag))
+  )
+}
+
+function defaultRoundPanel(
+  reportsByIndex: ReadonlyMap<number, readonly RoundFinding[]>,
+): readonly string[] {
+  const seen = new Set<string>()
+  const panel: string[] = []
+  for (const findings of reportsByIndex.values()) {
+    for (const finding of findings) {
+      for (const review of finding.reviews) {
+        if (seen.has(review.vet)) continue
+        seen.add(review.vet)
+        panel.push(review.vet)
+      }
+    }
+  }
+  return panel
+}
+
+function sameRuling(
+  first: RoundFinding["ruling"],
+  second: RoundFinding["ruling"],
+): boolean {
+  if (first === undefined || second === undefined) return first === second
+  if (first.reason !== second.reason) return false
+  if (typeof first.winner === "string" || typeof second.winner === "string")
+    return first.winner === second.winner
+  return (
+    first.winner.length === second.winner.length &&
+    first.winner.every((tag, index) => tag === second.winner[index])
+  )
+}
+
 /**
- * Derive every question the user answers in one wait after the merge, at most
- * one per merged entry, in merged entry order:
- * 1. Open contest or split on any joined report finding -> needs `"winner"`, or
- *    `"winner-and-choice"` when the entry also has a referral or two plan
- *    answers among surviving joined findings.
+ * Derive every question the user answers in one wait after the merge, in
+ * merged entry order:
+ * 1. Open contest or split on joined report findings:
+ *    - When the entry's disputed findings had different vet panels, ask one
+ *      `winner` question per open disputed finding with its `source` and own
+ *      `panel`, plus a separate `choice` question on the merged entry if it
+ *      also has a referral, two plan answers among surviving joined findings
+ *      or a stored `withChoice`.
+ *    - When every disputed finding of the entry had the same vet panel, ask
+ *      one `winner` (or `winner-and-choice`) question for the entry, carrying
+ *      its own `panel` whenever that panel differs from `roundPanel`.
  * 2. Referral, stored `withChoice`, two plan answers among surviving joined
  *    findings or one report's review keeping while another dropped -> needs
  *    `"choice"`.
@@ -435,10 +487,15 @@ function resolveGroupFindings(
 export function mergedRulingQuestions(
   groups: readonly MergedGroup[],
   reportsByIndex: ReadonlyMap<number, readonly RoundFinding[]>,
+  roundPanel: readonly string[] = defaultRoundPanel(reportsByIndex),
 ): readonly RulingQuestion[] {
   const questions: RulingQuestion[] = []
   for (const group of groups) {
     const joined = resolveGroupFindings(group, reportsByIndex)
+    const pairs = group.sources.map((source, index) => ({
+      source,
+      finding: joined[index],
+    }))
     const dispositions = joined.map(reviewDisposition)
     const hasReferral = joined.some((finding) => findingReferred(finding))
     const surviving = joined.filter(
@@ -447,21 +504,45 @@ export function mergedRulingQuestions(
     const hasMixedPlanAnswers =
       surviving.some((finding) => finding.seed !== undefined) &&
       surviving.some((finding) => finding.seed === undefined)
-    if (
-      joined.some(
-        (finding) => findingDisputed(finding) && finding.ruling === undefined,
-      )
-    ) {
-      questions.push({
-        finding: group.number,
-        needs:
-          hasReferral || hasMixedPlanAnswers ? "winner-and-choice" : "winner",
-      })
-      continue
-    }
     const hasWithChoice = joined.some(
       (finding) => finding.ruling?.withChoice === true,
     )
+    const disputed = pairs.filter(({ finding }) => findingDisputed(finding))
+    const openDisputed = disputed.filter(
+      ({ finding }) => finding.ruling === undefined,
+    )
+    if (openDisputed.length > 0) {
+      const firstPanel = findingPanel(disputed[0].finding)
+      const differentPanels = disputed.some(
+        ({ finding }) => !samePanel(findingPanel(finding), firstPanel),
+      )
+      if (differentPanels) {
+        for (const { source, finding } of openDisputed) {
+          const panel = findingPanel(finding)
+          questions.push({
+            finding: group.number,
+            source,
+            needs: "winner",
+            ...(panel.length > 0 ? { panel } : {}),
+          })
+        }
+        if (hasWithChoice || hasReferral || hasMixedPlanAnswers) {
+          questions.push({ finding: group.number, needs: "choice" })
+        }
+      } else {
+        questions.push({
+          finding: group.number,
+          needs:
+            hasWithChoice || hasReferral || hasMixedPlanAnswers
+              ? "winner-and-choice"
+              : "winner",
+          ...(firstPanel.length > 0 && !samePanel(firstPanel, roundPanel)
+            ? { panel: firstPanel }
+            : {}),
+        })
+      }
+      continue
+    }
     const userSettledWithoutChoice = joined.some(
       (finding) =>
         finding.ruling !== undefined && finding.ruling.withChoice !== true,
@@ -478,23 +559,36 @@ export function mergedRulingQuestions(
 }
 
 /**
- * Store each user winner named on a merged entry against every disputed joined
- * finding's own finding number in its report entry (Decision 12 item 4).
+ * Store each user winner named on a merged entry against its own disputed
+ * finding (when `source` is present because panels differed) or against every
+ * open disputed joined finding sharing one panel.
  */
 export function applyMergedWinners(
   groups: readonly MergedGroup[],
   reportsByIndex: ReadonlyMap<number, readonly RoundFinding[]>,
   rulings: readonly {
     readonly finding: number
+    readonly source?: MergedFindingSource
     readonly winner: RulingWinner
     readonly reason: string
   }[],
   chosen: ReadonlySet<number> = new Set(),
 ): ReadonlyMap<number, readonly RoundFinding[]> {
   if (rulings.length === 0) return reportsByIndex
-  const byMergedNumber = new Map(
-    rulings.map((ruling) => [ruling.finding, ruling]),
-  )
+  const byMergedNumber = new Map<
+    number,
+    {
+      readonly finding: number
+      readonly source?: MergedFindingSource
+      readonly winner: RulingWinner
+      readonly reason: string
+    }[]
+  >()
+  for (const ruling of rulings) {
+    const list = byMergedNumber.get(ruling.finding)
+    if (list === undefined) byMergedNumber.set(ruling.finding, [ruling])
+    else list.push(ruling)
+  }
   const updates = new Map<
     string,
     {
@@ -505,18 +599,61 @@ export function applyMergedWinners(
     }
   >()
   for (const group of groups) {
-    const named = byMergedNumber.get(group.number)
-    if (named === undefined) continue
+    const namedList = byMergedNumber.get(group.number)
+    if (namedList === undefined) continue
     const joined = resolveGroupFindings(group, reportsByIndex)
-    group.sources.forEach((source, index) => {
-      if (!findingDisputed(joined[index])) return
-      updates.set(sourceKey(source), {
-        winner: named.winner,
-        reason: named.reason,
-        namedBy: "user",
-        ...(chosen.has(group.number) ? { withChoice: true as const } : {}),
-      })
-    })
+    const pairs = group.sources.map((source, index) => ({
+      source,
+      finding: joined[index],
+    }))
+    for (const named of namedList) {
+      if (named.source !== undefined) {
+        const key = sourceKey(named.source)
+        const target = pairs.find(({ source }) => sourceKey(source) === key)
+        if (target === undefined) {
+          throw new Error(
+            `Winner for merged entry ${group.number} names unknown source auditor ${named.source.auditor} finding ${named.source.finding}`,
+          )
+        }
+        if (!findingDisputed(target.finding)) {
+          throw new Error(
+            `Winner for merged entry ${group.number} names undisputed source auditor ${named.source.auditor} finding ${named.source.finding}`,
+          )
+        }
+        if (target.finding.ruling !== undefined) continue
+        updates.set(key, {
+          winner: named.winner,
+          reason: named.reason,
+          namedBy: "user",
+          ...(chosen.has(group.number) ? { withChoice: true as const } : {}),
+        })
+        continue
+      }
+      const openDisputed = pairs.filter(
+        ({ finding }) =>
+          findingDisputed(finding) && finding.ruling === undefined,
+      )
+      if (openDisputed.length >= 2) {
+        const firstPanel = findingPanel(openDisputed[0].finding)
+        if (
+          openDisputed.some(
+            ({ finding }) => !samePanel(findingPanel(finding), firstPanel),
+          )
+        ) {
+          throw new Error(
+            `Merged entry ${group.number} has disputed findings with different panels and requires one winner per disputed finding`,
+          )
+        }
+      }
+      for (const { source } of openDisputed) {
+        updates.set(sourceKey(source), {
+          winner: named.winner,
+          reason: named.reason,
+          namedBy: "user",
+          ...(chosen.has(group.number) ? { withChoice: true as const } : {}),
+        })
+      }
+    }
   }
   const next = new Map<number, readonly RoundFinding[]>()
   for (const [auditor, findings] of reportsByIndex) {
@@ -537,6 +674,9 @@ export function applyMergedWinners(
 /**
  * Build the `ContestScope` handed to the fix phase, keyed by merged entry
  * numbers for every merged entry whose joined findings hold a contest or split.
+ * When a merged entry's disputed findings had different panels (or carry
+ * different stored rulings), emit one entry per disputed source finding with
+ * its `source` so the fix receives every winner and reason.
  */
 export function mergedContestScope(
   groups: readonly MergedGroup[],
@@ -544,22 +684,41 @@ export function mergedContestScope(
 ): ContestScope | null {
   const contests: {
     readonly finding: number
+    readonly source?: MergedFindingSource
     readonly winner?: RulingWinner
     readonly reason?: string
   }[] = []
   for (const group of groups) {
-    const disputed = resolveGroupFindings(group, reportsByIndex).filter(
-      (finding) => findingDisputed(finding),
-    )
+    const joined = resolveGroupFindings(group, reportsByIndex)
+    const disputed = group.sources
+      .map((source, index) => ({ source, finding: joined[index] }))
+      .filter(({ finding }) => findingDisputed(finding))
     if (disputed.length === 0) continue
-    const settled = disputed.every((finding) => finding.ruling !== undefined)
-    const first = disputed[0].ruling
-    contests.push({
-      finding: group.number,
-      ...(settled && first !== undefined
-        ? { winner: first.winner, reason: first.reason }
-        : {}),
-    })
+    const firstPanel = findingPanel(disputed[0].finding)
+    const firstRuling = disputed[0].finding.ruling
+    const singleEntry =
+      disputed.every(({ finding }) =>
+        samePanel(findingPanel(finding), firstPanel),
+      ) &&
+      disputed.every(({ finding }) => sameRuling(finding.ruling, firstRuling))
+    if (singleEntry) {
+      contests.push({
+        finding: group.number,
+        ...(firstRuling !== undefined
+          ? { winner: firstRuling.winner, reason: firstRuling.reason }
+          : {}),
+      })
+    } else {
+      for (const { source, finding } of disputed) {
+        contests.push({
+          finding: group.number,
+          source,
+          ...(finding.ruling !== undefined
+            ? { winner: finding.ruling.winner, reason: finding.ruling.reason }
+            : {}),
+        })
+      }
+    }
   }
   return contests.length === 0 ? null : { contests }
 }

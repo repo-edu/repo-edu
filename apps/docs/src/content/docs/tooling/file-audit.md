@@ -54,10 +54,13 @@ or slot whose filtered panel would be empty.
 3. **Merge and one ruling wait.** When two or more reports hold findings, one fresh read-only
    `merge` session on `fileAudit.merger` joins findings naming the same cause in code into one
    numbered list without dropping any finding or deciding any contest. The runner derives every
-   open question from the merge's groups in one wait after the merge (at most one per fault): open
-   contests, splits and referrals; one fault with two different plan answers; and one fault that
-   one report's review kept while another's dropped. When only one report holds findings (or when
-   `fileAudit.auditors` lists one entry), no merge runs.
+   open question from the merge's groups in one wait after the merge: open contests, splits and
+   referrals; one fault with two different plan answers; and one fault that one report's review
+   kept while another's dropped. When the disputed findings of one fault had different vet panels,
+   the wait asks one winner per disputed finding against its own panel while keeping any choice on
+   the fault; when every disputed finding of a fault had the same panel, it asks one winner for the
+   fault against that panel. When only one report holds findings (or when `fileAudit.auditors`
+   lists one entry), no merge runs.
 4. **Fix or seed.** One fix runs on the merged list (using merged entry numbers in commit bullets
    and returned seeds) or on the sole non-empty report. It applies kept findings that need no plan
    and commits them in Repo Edu under `<file-label>/file-audit` with the merger's tag after a merge

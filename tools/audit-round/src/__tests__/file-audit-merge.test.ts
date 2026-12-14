@@ -926,6 +926,174 @@ test("mergedRulingQuestions asks for winner-and-choice when a contested entry al
   ])
 })
 
+test("mergedRulingQuestions asks one winner per disputed finding when panels differ and applyMergedWinners stores each on its own finding", () => {
+  const reportsByIndex = new Map<number, readonly RoundFinding[]>([
+    [
+      1,
+      [
+        // Entry 1: shared fault, both disputed with different panels (["obx"] vs ["abx"]) and mixed plan answers.
+        makeNoPlanFinding(1, "Shared disputed fault", "B", [
+          { vet: "obx", verdict: "revise", answer: "contest" },
+        ]),
+        // Entry 2: shared fault, only auditor 1 is disputed (panel ["obx"] differs from union ["obx", "abx"]).
+        makeNoPlanFinding(2, "One-side disputed fault", "B", [
+          { vet: "obx", verdict: "drop", answer: "contest" },
+        ]),
+      ],
+    ],
+    [
+      2,
+      [
+        makeSeedFinding(
+          1,
+          "shared-disputed-seed",
+          "Shared disputed fault",
+          "B",
+          [{ vet: "abx", verdict: "revise", answer: "contest" }],
+        ),
+        makeNoPlanFinding(2, "One-side disputed fault", "B", [
+          { vet: "abx", verdict: "accept", answer: null },
+        ]),
+      ],
+    ],
+  ])
+  const groups = [
+    {
+      number: 1,
+      sources: [
+        { auditor: 1, finding: 1 },
+        { auditor: 2, finding: 1 },
+      ],
+      chosen: { auditor: 1, finding: 1 },
+      reason: "Same cause 1.",
+    },
+    {
+      number: 2,
+      sources: [
+        { auditor: 1, finding: 2 },
+        { auditor: 2, finding: 2 },
+      ],
+      chosen: { auditor: 1, finding: 2 },
+      reason: "Same cause 2.",
+    },
+  ]
+
+  assert.deepEqual(
+    mergedRulingQuestions(groups, reportsByIndex, ["obx", "abx"]),
+    [
+      {
+        finding: 1,
+        source: { auditor: 1, finding: 1 },
+        needs: "winner",
+        panel: ["obx"],
+      },
+      {
+        finding: 1,
+        source: { auditor: 2, finding: 1 },
+        needs: "winner",
+        panel: ["abx"],
+      },
+      { finding: 1, needs: "choice" },
+      { finding: 2, needs: "winner", panel: ["obx"] },
+    ],
+  )
+  assert.deepEqual(openMergedContests(groups, reportsByIndex), [1, 2])
+  assert.deepEqual(mergedContestScope(groups, reportsByIndex), {
+    contests: [
+      { finding: 1, source: { auditor: 1, finding: 1 } },
+      { finding: 1, source: { auditor: 2, finding: 1 } },
+      { finding: 2 },
+    ],
+  })
+
+  // Refuses copying a single sourceless winner across disputed findings with different panels.
+  assert.throws(
+    () =>
+      applyMergedWinners(groups, reportsByIndex, [
+        {
+          finding: 1,
+          winner: ["obx"],
+          reason: "Should not copy across panels.",
+        },
+      ]),
+    /different panels/,
+  )
+
+  const afterWinners = applyMergedWinners(
+    groups,
+    reportsByIndex,
+    [
+      {
+        finding: 1,
+        source: { auditor: 1, finding: 1 },
+        winner: ["obx"],
+        reason: "Codex vetter right on report 1.",
+      },
+      {
+        finding: 1,
+        source: { auditor: 2, finding: 1 },
+        winner: ["abx"],
+        reason: "Claude vetter right on report 2.",
+      },
+      {
+        finding: 2,
+        winner: ["obx"],
+        reason: "Codex vetter drop stands.",
+      },
+    ],
+    new Set([1]),
+  )
+
+  assert.deepEqual(afterWinners.get(1)?.find((f) => f.number === 1)?.ruling, {
+    winner: ["obx"],
+    reason: "Codex vetter right on report 1.",
+    namedBy: "user",
+    withChoice: true,
+  })
+  assert.deepEqual(afterWinners.get(2)?.find((f) => f.number === 1)?.ruling, {
+    winner: ["abx"],
+    reason: "Claude vetter right on report 2.",
+    namedBy: "user",
+    withChoice: true,
+  })
+  assert.deepEqual(afterWinners.get(1)?.find((f) => f.number === 2)?.ruling, {
+    winner: ["obx"],
+    reason: "Codex vetter drop stands.",
+    namedBy: "user",
+  })
+  assert.equal(
+    afterWinners.get(2)?.find((f) => f.number === 2)?.ruling,
+    undefined,
+  )
+  assert.deepEqual(openMergedContests(groups, afterWinners), [])
+  assert.deepEqual(mergedContestScope(groups, afterWinners), {
+    contests: [
+      {
+        finding: 1,
+        source: { auditor: 1, finding: 1 },
+        winner: ["obx"],
+        reason: "Codex vetter right on report 1.",
+      },
+      {
+        finding: 1,
+        source: { auditor: 2, finding: 1 },
+        winner: ["abx"],
+        reason: "Claude vetter right on report 2.",
+      },
+      {
+        finding: 2,
+        winner: ["obx"],
+        reason: "Codex vetter drop stands.",
+      },
+    ],
+  })
+  // On continuation: stored per-finding winners are not re-asked, while entry 1's unstored choice is.
+  assert.deepEqual(
+    mergedRulingQuestions(groups, afterWinners, ["obx", "abx"]),
+    [{ finding: 1, needs: "choice" }],
+  )
+})
+
 test("round paths, commit stamps and seed lookup support multi-auditor phase files and merger credit", async (t) => {
   const nameStart = `${fileLabel}-01`
   assert.equal(phaseFilename(nameStart, "round", null), `${nameStart}-1-round`)
@@ -3717,6 +3885,10 @@ test("merged multi-auditor ruling wait carries the deduplicated union of non-emp
     rulingAnswer: (request) => {
       assert.deepEqual(request.panel, ["obh", "gbh", "abh"])
       assert.deepEqual(request.fixerSide, { vet: "abh" })
+      assert.deepEqual(request.questions, [
+        { finding: 1, needs: "winner", panel: ["obh", "gbh"] },
+        { finding: 2, needs: "winner", panel: ["abh", "obh"] },
+      ])
       const waiting: WaitingRuling = {
         target: fileLabel,
         title: `File audit of ${source} (round 1)`,
@@ -3726,6 +3898,18 @@ test("merged multi-auditor ruling wait carries the deduplicated union of non-emp
         questions: request.questions,
         panel: request.panel,
       }
+      // Cross-slot vetter tags are refused on each finding even though present in waiting.panel.
+      const rejected = admitAnswer(
+        waiting,
+        JSON.stringify({
+          rulings: [
+            { finding: 1, winner: ["abh"], reason: "Slot 2 vetter on slot 1." },
+            { finding: 2, winner: ["gbh"], reason: "Slot 1 vetter on slot 2." },
+          ],
+          reply: "",
+        }),
+      )
+      assert.ok("refusal" in rejected)
       const admitted = admitAnswer(
         waiting,
         JSON.stringify({
@@ -3791,6 +3975,222 @@ test("merged multi-auditor ruling wait carries the deduplicated union of non-emp
     slot2.settings.vetters.map((vetter) => vetter.assistant),
     ["claude", "codex"],
   )
+})
+
+test("file round asks one winner per disputed finding when a merged entry joins findings with disjoint vet panels", async (t) => {
+  const f = await multiFileFixture(t)
+  const disjointSettings = structuredClone(testSettings)
+  disjointSettings.coders = [
+    { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+  ]
+  disjointSettings.fileAudit = {
+    ...disjointSettings.fileAudit,
+    auditors: [
+      { assistant: "claude", model: "opus", effort: "high" },
+      { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+    ],
+    vetters: [
+      { assistant: "claude", model: "opus", effort: "high" },
+      { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+    ],
+    merger: { assistant: "claude", model: "opus", effort: "xhigh" },
+  }
+  disjointSettings.implementationSelfVetExclusions = ["claude", "codex"]
+
+  const fixSha = "c".repeat(40)
+  const fixSubject = `${fileLabel}/file-audit abx growth-none !B1 fix(pkg-domain): fix disjoint-panel merged contest`
+  let waitChecked = false
+  const { outcome, calls, rulingRequests } = await f.runOnce({
+    settings: disjointSettings,
+    audits: {
+      1: {
+        findings: [
+          {
+            number: 1,
+            title: "Shared disjoint-panel fault (Claude)",
+            tier: "B",
+            reach: "end-user",
+            rarity: "ordinary",
+            complexity: "low",
+            growthPattern: "none",
+            location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+          },
+        ],
+      },
+      2: {
+        findings: [
+          {
+            number: 1,
+            title: "Shared disjoint-panel fault (Codex)",
+            tier: "B",
+            reach: "end-user",
+            rarity: "ordinary",
+            complexity: "low",
+            growthPattern: "none",
+            location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+          },
+        ],
+      },
+    },
+    vets: {
+      1: [{ number: 1, tier: "B", verdict: "revise" }],
+      2: [{ number: 1, tier: "B", verdict: "revise" }],
+    },
+    rebuts: {
+      1: [{ number: 1, tier: "B", vet: "obh", answer: "contest" }],
+      2: [{ number: 1, tier: "B", vet: "abh", answer: "contest" }],
+    },
+    mergeEntries: [
+      {
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        tier: "B",
+        reason: "Both reports name the same missing check at roster.ts:12.",
+      },
+    ],
+    rulingAnswer: (request) => {
+      assert.deepEqual(request.panel, ["obh", "abh"])
+      assert.deepEqual(request.questions, [
+        {
+          finding: 1,
+          source: { auditor: 1, finding: 1 },
+          needs: "winner",
+          panel: ["obh"],
+        },
+        {
+          finding: 1,
+          source: { auditor: 2, finding: 1 },
+          needs: "winner",
+          panel: ["abh"],
+        },
+      ])
+      const waiting: WaitingRuling = {
+        target: fileLabel,
+        title: `File audit of ${source} (round 1)`,
+        ruling: request.document,
+        reports: request.reports,
+        fixerSide: request.fixerSide,
+        questions: request.questions,
+        panel: request.panel,
+      }
+      const notice = waitingRulingText(waiting)
+      assert.match(
+        notice,
+        /^Findings that need a winner: 1 \(auditor 1 finding 1\), 1 \(auditor 2 finding 1\)$/m,
+      )
+      assert.match(
+        notice,
+        /^Winner words per finding:\n {2}Finding 1 \(auditor 1 finding 1\): report, neither or one or more of the vetter tags obh\n {2}Finding 1 \(auditor 2 finding 1\): report, neither or one or more of the vetter tags abh$/m,
+      )
+      const form = answerFormText(waiting)
+      const exampleJson = form.split("\n").at(-1) ?? ""
+      assert.ok("answer" in admitAnswer(waiting, exampleJson))
+
+      // Cross-panel tags are refused on each finding even though both tags appear in request.panel.
+      const rejected = admitAnswer(
+        waiting,
+        JSON.stringify({
+          rulings: [
+            {
+              finding: 1,
+              source: { auditor: 1, finding: 1 },
+              winner: ["abh"],
+              reason: "Not on slot 1 panel.",
+            },
+            {
+              finding: 1,
+              source: { auditor: 2, finding: 1 },
+              winner: ["obh"],
+              reason: "Not on slot 2 panel.",
+            },
+          ],
+          reply: "",
+        }),
+      )
+      assert.ok("refusal" in rejected)
+
+      const admitted = admitAnswer(
+        waiting,
+        JSON.stringify({
+          rulings: [
+            {
+              finding: 1,
+              source: { auditor: 1, finding: 1 },
+              winner: ["obh"],
+              reason: "Slot 1 Codex vetter revision is right.",
+            },
+            {
+              finding: 1,
+              source: { auditor: 2, finding: 1 },
+              winner: ["abh"],
+              reason: "Slot 2 Claude vetter revision is right.",
+            },
+          ],
+          reply: "",
+        }),
+      )
+      assert.ok("answer" in admitted)
+      waitChecked = true
+      return admitted.answer
+    },
+    fixCommits: [
+      {
+        repository: "repo-edu",
+        sha: fixSha,
+        subject: fixSubject,
+        message: `${fixSubject}\n\n- [B] [finding:1] [area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Shared disjoint-panel fault: Apply revised fix.`,
+      },
+    ],
+  })
+
+  assert.equal(waitChecked, true)
+  assert.equal(outcome.status, "finished")
+  assert.equal(rulingRequests.length, 1)
+
+  const fixCall = calls.find(
+    (call): call is PhaseInput<"fix"> => call.phase === "fix",
+  )
+  assert.ok(fixCall !== undefined)
+  const contestArg = fixCall.arguments.find(
+    (arg) => typeof arg === "object" && arg !== null && "contests" in arg,
+  )
+  assert.deepEqual(contestArg, {
+    contests: [
+      {
+        finding: 1,
+        source: { auditor: 1, finding: 1 },
+        winner: ["obh"],
+        reason: "Slot 1 Codex vetter revision is right.",
+      },
+      {
+        finding: 1,
+        source: { auditor: 2, finding: 1 },
+        winner: ["abh"],
+        reason: "Slot 2 Claude vetter revision is right.",
+      },
+    ],
+  })
+
+  // Each lane entry stores only its own finding's panel winner — never the peer lane's vetter tag.
+  const rounds = await readFileAuditRoundData(f.context.evidenceRoot, source)
+  assert.equal(rounds.length, 1)
+  const storedRound = rounds[0]
+  assert.ok(storedRound !== undefined)
+  const [slot1, slot2] = storedRound.lanes
+  assert.ok(slot1 !== undefined && slot2 !== undefined)
+  assert.deepEqual(slot1.findings[0]?.ruling, {
+    winner: ["obh"],
+    reason: "Slot 1 Codex vetter revision is right.",
+    namedBy: "user",
+  })
+  assert.deepEqual(slot2.findings[0]?.ruling, {
+    winner: ["abh"],
+    reason: "Slot 2 Claude vetter revision is right.",
+    namedBy: "user",
+  })
 })
 
 test("fileAuditMergeReport orders shared findings before per-auditor sections, numbers sequentially and formats solo entries", () => {

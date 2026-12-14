@@ -37,9 +37,12 @@ An audit round asks you once, after its reviews and before its fix starts:
    finding. When the winning side leaves a real choice, the ruler states it and you give your
    choice.
 4. **A disagreement on a merged file audit.** On a file audit with a merge, the wait comes after the
-   merge, once per merged entry. Besides the questions above, it asks for your choice when one fault
-   has two different plan answers or when one report's review kept a fault and another report's
-   review dropped it. See [pnpm audit-round file-audit](/repo-edu/tooling/file-audit/).
+   merge. Besides the questions above, it asks for your choice when one fault has two different plan
+   answers or when one report's review kept a fault and another report's review dropped it. When the
+   disputed findings of one merged entry had different vet panels, the wait asks one winner per
+   disputed finding against its own panel while keeping any choice on the merged entry; when they
+   shared one panel, it asks one winner for the entry. See
+   [pnpm audit-round file-audit](/repo-edu/tooling/file-audit/).
 
 A fix or an implementation worker writes a ruling only for a decision it meets in its own work: a
 real product or cost choice that remains after the plan, code, boundaries and earlier decisions
@@ -47,7 +50,8 @@ have been checked.
 
 The terminal prints a notice. It names the round or step, the ruling file when there is one, the
 round's reports before a fix, the findings that need a winner or a choice, the winner words with the
-round's vetter tags and whose model runs the fix. It gives one command per app.
+round's vetter tags (or per finding when panels differ) and whose model runs the fix. It gives one
+command per app.
 
 ```text
 Claude: /ruling <target>

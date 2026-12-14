@@ -70,17 +70,49 @@ export const slotClockSchema = z.strictObject({
 })
 export type SlotClock = z.infer<typeof slotClockSchema>
 
+/** One report finding of a merged entry, keyed by 1-based auditor position. */
+export const rulingQuestionSourceSchema = z.strictObject({
+  auditor: z.number().int().positive(),
+  finding: z.number().int().positive(),
+})
+export type RulingQuestionSource = z.infer<typeof rulingQuestionSourceSchema>
+
 /**
  * What the user answers on one finding:
  * - `winner`: the winner of a serious contest or split.
  * - `choice`: what the fix does when the reviews or the ruler leave a choice.
  * - `winner-and-choice`: both, on a merged entry that has an open contest or
  *   split together with a referral or two plan answers.
+ *
+ * When a merged entry's disputed findings had different vet panels, each open
+ * disputed finding gets its own `winner` question carrying `source` and that
+ * finding's `panel` (any choice stays on the merged entry without `source`).
+ * When a merged entry's single-panel winner question still has a narrower panel
+ * than `WaitingRuling.panel`, it carries its own `panel` without `source`.
  */
-export const rulingQuestionSchema = z.strictObject({
-  finding: z.number().int().positive(),
-  needs: z.enum(["winner", "choice", "winner-and-choice"]),
-})
+export const rulingQuestionSchema = z
+  .strictObject({
+    finding: z.number().int().positive(),
+    needs: z.enum(["winner", "choice", "winner-and-choice"]),
+    source: rulingQuestionSourceSchema.optional(),
+    panel: z.array(capabilityTagSchema).min(1).readonly().optional(),
+  })
+  .superRefine((question, context) => {
+    if (question.source !== undefined && question.needs !== "winner") {
+      context.addIssue({
+        code: "custom",
+        message: "A source-specific question asks only for a winner",
+        path: ["source"],
+      })
+    }
+    if (question.panel !== undefined && question.needs === "choice") {
+      context.addIssue({
+        code: "custom",
+        message: "A choice-only question carries no vetter panel",
+        path: ["panel"],
+      })
+    }
+  })
 export type RulingQuestion = z.infer<typeof rulingQuestionSchema>
 
 /** What a waiting run asks, shared by the ruling socket, notice and viewer events. */
@@ -109,10 +141,11 @@ export const waitingRulingSchema = z.strictObject({
   /** The findings the user answers, each with what it needs. */
   questions: z.array(rulingQuestionSchema).readonly(),
   /**
-   * The panel tags a winner may name, carried once per waiting ruling. On a
-   * single-report round these are that report's panel tags; on a merged
-   * multi-auditor file round they are the deduplicated union of non-empty
-   * slots' panel tags. An implementation worker has none.
+   * The round-level panel tags a winner may name when a question carries no
+   * `panel` of its own. On a single-report round these are that report's panel
+   * tags; on a merged multi-auditor round they are the deduplicated union of
+   * non-empty slots' panel tags, while any winner question whose own panel
+   * differs carries its own `panel`. An implementation worker has none.
    */
   panel: z.array(capabilityTagSchema).readonly(),
 })

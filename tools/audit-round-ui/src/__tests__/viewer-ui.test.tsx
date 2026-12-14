@@ -4279,3 +4279,98 @@ test("omits slotKey on single unmaximised panes, keeps it on parallel and maximi
   )
   assert.doesNotMatch(restoredHeader?.textContent ?? "", /audit 1/)
 })
+
+test("RulingBanner renders per-finding source and panel badges when a merged entry splits across different panels", async (t) => {
+  const { container, latestSource } = await mountViewer(t, "/runs/fa-split-1")
+  const t0 = 1_700_000_000_000
+
+  const faRun: ViewerRunEntry = {
+    runId: "fa-split-1",
+    command: "audit-round file-audit run src/app.ts",
+    commandKind: "file-audit-run",
+    target: "file-app.ts-12345",
+    title: "File audit of src/app.ts",
+    status: "awaiting-ruling",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [
+      {
+        target: "file-app.ts-12345",
+        title: "File audit of src/app.ts (round 1)",
+        laneId: null,
+        roundId: "round-1",
+        slotKey: null,
+      },
+    ],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/fa-split-1/events")
+
+  const events: ViewerEvent[] = [
+    {
+      runId: "fa-split-1",
+      timestamp: t0,
+      type: "run-started",
+      command: faRun.command,
+      commandKind: faRun.commandKind,
+      target: faRun.target,
+      title: faRun.title,
+    },
+    {
+      runId: "fa-split-1",
+      timestamp: t0 + 100,
+      type: "ruling-requested",
+      laneId: null,
+      roundId: "round-1",
+      slotKey: null,
+      ruling: {
+        target: "file-app.ts-12345",
+        title: "File audit of src/app.ts (round 1)",
+        ruling: null,
+        reports: ["/evidence/merge.md"],
+        fixerSide: "neither",
+        questions: [
+          {
+            finding: 1,
+            source: { auditor: 1, finding: 2 },
+            needs: "winner",
+            panel: ["obx"],
+          },
+          {
+            finding: 1,
+            source: { auditor: 2, finding: 1 },
+            needs: "winner",
+            panel: ["abx"],
+          },
+          { finding: 1, needs: "choice" },
+        ],
+        panel: ["obx", "abx"],
+      },
+      rulingText: null,
+    },
+  ]
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [faRun] })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: faRun })
+  })
+
+  const banner = container.querySelector(
+    '[data-ruling-target="file-app.ts-12345"]',
+  )
+  assert.ok(banner)
+  assert.match(
+    banner.textContent ?? "",
+    /#1 \[auditor 1 #2\] \(needs winner; panel: obx\)/,
+  )
+  assert.match(
+    banner.textContent ?? "",
+    /#1 \[auditor 2 #1\] \(needs winner; panel: abx\)/,
+  )
+  assert.match(banner.textContent ?? "", /#1 \(needs choice\)/)
+})

@@ -3,14 +3,18 @@ import { errorMessage } from "./feedback.js"
 import { type RulingWinner, rulingWinnerSchema } from "./round-data-findings.js"
 import {
   type RulingQuestion,
+  type RulingQuestionSource,
   rulingQuestionSchema,
+  rulingQuestionSourceSchema,
   type WaitingRuling,
   waitingRulingSchema,
 } from "./viewer-protocol.js"
 
 export {
   type RulingQuestion,
+  type RulingQuestionSource,
   rulingQuestionSchema,
+  rulingQuestionSourceSchema,
   type WaitingRuling,
   waitingRulingSchema,
 }
@@ -27,6 +31,7 @@ const rulingAnswerSchema = z.strictObject({
   rulings: z.array(
     z.strictObject({
       finding: z.number().int().positive(),
+      source: rulingQuestionSourceSchema.optional(),
       winner: rulingWinnerSchema.optional(),
       reason: z.string().optional(),
       choice: z.string().optional(),
@@ -43,6 +48,7 @@ type RulingAnswer = z.infer<typeof rulingAnswerSchema>
 export type RulingInput = {
   readonly rulings: readonly {
     readonly finding: number
+    readonly source?: RulingQuestionSource
     readonly winner: RulingWinner
     readonly reason: string
   }[]
@@ -53,31 +59,63 @@ export type RulingInput = {
   readonly reply: string
 }
 
-/** The winner words of one waiting ruling, with its panel's own tags. */
+/** The winner words of one waiting ruling or question, with its panel's own tags. */
 function winnerWords(panel: readonly string[]): string {
   return `report, neither or one or more of the vetter tags ${panel.join(", ")}`
 }
 
-/** The findings of one waiting ruling that need a winner or a choice. */
+function questionKey(item: {
+  readonly finding: number
+  readonly source?: RulingQuestionSource
+}): string {
+  return item.source === undefined
+    ? String(item.finding)
+    : `${item.finding}:${item.source.auditor}:${item.source.finding}`
+}
+
+function questionRef(item: {
+  readonly finding: number
+  readonly source?: RulingQuestionSource
+}): string {
+  return item.source === undefined
+    ? String(item.finding)
+    : `${item.finding} (auditor ${item.source.auditor} finding ${item.source.finding})`
+}
+
+function questionLabel(item: {
+  readonly finding: number
+  readonly source?: RulingQuestionSource
+}): string {
+  return `Finding ${questionRef(item)}`
+}
+
+function questionPanel(
+  question: RulingQuestion,
+  roundPanel: readonly string[],
+): readonly string[] {
+  return question.panel ?? roundPanel
+}
+
+/** The questions of one waiting ruling that need a winner or a choice. */
 function asked(
   questions: readonly RulingQuestion[],
   part: "winner" | "choice",
-): readonly number[] {
-  return questions.flatMap((question) =>
-    question.needs === part || question.needs === "winner-and-choice"
-      ? [question.finding]
-      : [],
+): readonly RulingQuestion[] {
+  return questions.filter(
+    (question) =>
+      question.needs === part || question.needs === "winner-and-choice",
   )
 }
 
 /**
- * The one check for a complete answer. Every asked finding gets its answer: a
+ * The one check for a complete answer. Every asked question gets its answer: a
  * winner with a one-line reason (which a choice must join when the finding
  * needs both, or may join when the winning side leaves one open) or a choice
- * alone, which credits no side. A vetter tag must name a vetter of the round's
- * panel. The free reply is for the session that wrote the ruling: it is the
- * whole answer when the ruling asks about no finding, and it stays empty
- * before the fix, when no session would read it.
+ * alone, which credits no side. A vetter tag must name a vetter of that
+ * question's panel (or the round's panel when the question carries none). The
+ * free reply is for the session that wrote the ruling: it is the whole answer
+ * when the ruling asks about no finding, and it stays empty before the fix,
+ * when no session would read it.
  */
 function answerRefusals(
   waiting: Pick<WaitingRuling, "ruling" | "questions" | "panel">,
@@ -85,63 +123,92 @@ function answerRefusals(
 ): readonly string[] {
   const { questions, panel } = waiting
   const refusals: string[] = []
-  const answered = new Set<number>()
+  const byKey = new Map(
+    questions.map((question) => [questionKey(question), question]),
+  )
+  const separateChoiceFindings = new Set(
+    questions
+      .filter(
+        (question) =>
+          question.source === undefined && question.needs === "choice",
+      )
+      .map((question) => question.finding),
+  )
+  const answered = new Set<string>()
+  const choicesGiven = new Set<number>()
   for (const ruling of answer.rulings) {
-    const { finding } = ruling
-    const question = questions.find(
-      (candidate) => candidate.finding === finding,
-    )
+    const key = questionKey(ruling)
+    const label = questionLabel(ruling)
+    const question = byKey.get(key)
     if (question === undefined) {
-      refusals.push(`Finding ${finding} is not asked.`)
+      refusals.push(`${label} is not asked.`)
       continue
     }
-    if (answered.has(finding)) {
-      refusals.push(`Finding ${finding} is answered more than once.`)
+    if (answered.has(key)) {
+      refusals.push(`${label} is answered more than once.`)
       continue
     }
-    answered.add(finding)
-    if (ruling.choice !== undefined && ruling.choice.trim().length === 0)
-      refusals.push(`Finding ${finding} has an empty choice.`)
+    answered.add(key)
+    if (ruling.choice !== undefined) {
+      if (ruling.choice.trim().length === 0)
+        refusals.push(`${label} has an empty choice.`)
+      else if (
+        question.source !== undefined &&
+        separateChoiceFindings.has(ruling.finding)
+      )
+        refusals.push(
+          `${label} already asks for its choice separately; put the choice on finding ${ruling.finding} without a source.`,
+        )
+      else if (choicesGiven.has(ruling.finding))
+        refusals.push(`Finding ${ruling.finding} has more than one choice.`)
+      else choicesGiven.add(ruling.finding)
+    }
     if (question.needs === "choice") {
       if (ruling.winner !== undefined || ruling.reason !== undefined)
         refusals.push(
-          `Finding ${finding} needs a choice, which names no winner and takes no reason.`,
+          `${label} needs a choice, which names no winner and takes no reason.`,
         )
       else if (ruling.choice === undefined)
-        refusals.push(`Finding ${finding} needs a choice.`)
+        refusals.push(`${label} needs a choice.`)
       continue
     }
+    const allowedPanel = questionPanel(question, panel)
     if (ruling.winner === undefined) {
       refusals.push(
-        `Finding ${finding} needs a winner; use ${winnerWords(panel)}.`,
+        `${label} needs a winner; use ${winnerWords(allowedPanel)}.`,
       )
     } else {
       if (Array.isArray(ruling.winner))
         for (const tag of ruling.winner)
-          if (!panel.includes(tag))
+          if (!allowedPanel.includes(tag))
             refusals.push(
-              `Finding ${finding} names ${tag}, which is no vetter of this round; use ${winnerWords(panel)}.`,
+              `${label} names ${tag}, which is no vetter of ${
+                question.panel === undefined
+                  ? "this round"
+                  : "this finding's panel"
+              }; use ${winnerWords(allowedPanel)}.`,
             )
       const reason = ruling.reason?.trim() ?? ""
       if (reason.length === 0)
-        refusals.push(
-          `Finding ${finding} needs a one-line reason for its winner.`,
-        )
+        refusals.push(`${label} needs a one-line reason for its winner.`)
       else if (/[\r\n]/.test(reason))
-        refusals.push(`Finding ${finding} needs its reason on one line.`)
+        refusals.push(`${label} needs its reason on one line.`)
     }
     if (question.needs === "winner-and-choice" && ruling.choice === undefined)
-      refusals.push(`Finding ${finding} also needs a choice.`)
+      refusals.push(`${label} also needs a choice.`)
   }
-  for (const { finding, needs } of questions)
-    if (!answered.has(finding))
-      refusals.push(
-        needs === "winner"
-          ? `Finding ${finding} has no answer; use ${winnerWords(panel)}.`
-          : needs === "winner-and-choice"
-            ? `Finding ${finding} has no answer; use ${winnerWords(panel)} and give the user's choice.`
-            : `Finding ${finding} has no answer; give the user's choice.`,
-      )
+  for (const question of questions) {
+    if (answered.has(questionKey(question))) continue
+    const label = questionLabel(question)
+    const allowedPanel = questionPanel(question, panel)
+    refusals.push(
+      question.needs === "winner"
+        ? `${label} has no answer; use ${winnerWords(allowedPanel)}.`
+        : question.needs === "winner-and-choice"
+          ? `${label} has no answer; use ${winnerWords(allowedPanel)} and give the user's choice.`
+          : `${label} has no answer; give the user's choice.`,
+    )
+  }
   const replied = answer.reply.trim().length > 0
   if (!replied && questions.length === 0)
     refusals.push(
@@ -176,10 +243,18 @@ export function admitAnswer(
   if (refusals.length > 0) return { refusal: refusals.join("\n") }
   return {
     answer: {
-      rulings: parsed.data.rulings.flatMap(({ finding, winner, reason }) =>
-        winner === undefined
-          ? []
-          : [{ finding, winner, reason: (reason as string).trim() }],
+      rulings: parsed.data.rulings.flatMap(
+        ({ finding, source, winner, reason }) =>
+          winner === undefined
+            ? []
+            : [
+                {
+                  finding,
+                  ...(source === undefined ? {} : { source }),
+                  winner,
+                  reason: (reason as string).trim(),
+                },
+              ],
       ),
       choices: parsed.data.rulings.flatMap(({ finding, choice }) =>
         choice === undefined ? [] : [{ finding, choice: choice.trim() }],
@@ -189,8 +264,8 @@ export function admitAnswer(
   }
 }
 
-/** A list of finding numbers, or `none`. */
-function findingList(findings: readonly number[]): string {
+/** A list of finding references, or `none`. */
+function findingList(findings: readonly string[]): string {
   return findings.length === 0 ? "none" : findings.join(", ")
 }
 
@@ -209,6 +284,19 @@ export function waitingRulingText(ruling: WaitingRuling): string {
           }.`,
         ]
   const winners = asked(ruling.questions, "winner")
+  const choices = asked(ruling.questions, "choice")
+  const winnerLines =
+    winners.length === 0
+      ? []
+      : winners.some((question) => question.panel !== undefined)
+        ? [
+            "Winner words per finding:",
+            ...winners.map(
+              (question) =>
+                `  ${questionLabel(question)}: ${winnerWords(questionPanel(question, ruling.panel))}`,
+            ),
+          ]
+        : [`Winner words: ${winnerWords(ruling.panel)}`]
   return [
     `Your ruling is needed: ${ruling.title}`,
     `Target: ${ruling.target}`,
@@ -216,11 +304,9 @@ export function waitingRulingText(ruling: WaitingRuling): string {
     ...(ruling.reports.length === 0
       ? []
       : ["Round reports:", ...ruling.reports.map((report) => `  ${report}`)]),
-    `Findings that need a winner: ${findingList(winners)}`,
-    `Findings that need a choice: ${findingList(asked(ruling.questions, "choice"))}`,
-    ...(winners.length === 0
-      ? []
-      : [`Winner words: ${winnerWords(ruling.panel)}`]),
+    `Findings that need a winner: ${findingList(winners.map(questionRef))}`,
+    `Findings that need a choice: ${findingList(choices.map(questionRef))}`,
+    ...winnerLines,
     ...side,
   ].join("\n")
 }
@@ -228,10 +314,11 @@ export function waitingRulingText(ruling: WaitingRuling): string {
 /** How the chat answers, printed by `ruling` beside what is open. */
 export function answerFormText(ruling: WaitingRuling): string {
   const example = {
-    rulings: ruling.questions.map(({ finding, needs }) =>
+    rulings: ruling.questions.map(({ finding, needs, source }) =>
       needs === "winner"
         ? {
             finding,
+            ...(source === undefined ? {} : { source }),
             winner: "report",
             reason: "One line in the user's words.",
           }
@@ -249,10 +336,21 @@ export function answerFormText(ruling: WaitingRuling): string {
         ? ""
         : "The user's answer for the session that wrote the ruling.",
   }
+  const hasSource = ruling.questions.some(
+    (question) => question.source !== undefined,
+  )
+  const hasPerQuestionPanel = ruling.questions.some(
+    (question) => question.panel !== undefined,
+  )
+  const panelNote = hasSource
+    ? " Keep each source object as shown and use that finding's own winner words."
+    : hasPerQuestionPanel
+      ? " Use each finding's own winner words listed above."
+      : ""
   const words =
     ruling.questions.length === 0
       ? "This ruling asks about no finding, so its answer is the reply alone"
-      : `Give each finding that needs a winner one winner word and a one-line reason, with report and neither as strings and vetter tags as a list, as ${JSON.stringify(ruling.panel.slice(0, 1))}; add a choice when it also needs a choice or when the winning side leaves one open. Give each finding that needs only a choice the choice alone.${ruling.ruling === null ? " The reply stays empty" : ""}`
+      : `Give each finding that needs a winner one winner word and a one-line reason, with report and neither as strings and vetter tags as a list, as ${JSON.stringify(ruling.panel.slice(0, 1))}; add a choice when it also needs a choice or when the winning side leaves one open. Give each finding that needs only a choice the choice alone.${panelNote}${ruling.ruling === null ? " The reply stays empty" : ""}`
   return [
     `Answer with: pnpm audit-round answer ${ruling.target} <file>`,
     `The file holds one JSON document in this form. ${words}:`,
@@ -264,8 +362,8 @@ export function answerFormText(ruling: WaitingRuling): string {
 export function rulingAnswerText(answer: RulingInput): string {
   return [
     ...answer.rulings.map(
-      ({ finding, winner, reason }) =>
-        `Finding ${finding} winner: ${Array.isArray(winner) ? winner.join(", ") : winner}. ${reason}`,
+      ({ finding, source, winner, reason }) =>
+        `${questionLabel({ finding, source })} winner: ${Array.isArray(winner) ? winner.join(", ") : winner}. ${reason}`,
     ),
     ...answer.choices.map(
       ({ finding, choice }) => `Finding ${finding} choice: ${choice}`,

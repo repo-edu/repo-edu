@@ -990,6 +990,7 @@ export async function runMultiFileRound(
       seenTags.add(vet.tag)
       return true
     })
+  const mergedPanelTags = mergedPanel.map((vet) => vet.tag)
 
   dependencies.setCommitCredit?.(slotKey("merge"))
   const fixed = await runFix(
@@ -1004,9 +1005,13 @@ export async function runMultiFileRound(
         mergedPanel,
         releases,
       ),
-      panelTags: mergedPanel.map((vet) => vet.tag),
+      panelTags: mergedPanelTags,
       storedCommits: input.storedMerge?.commits ?? [],
-      questions: mergedRulingQuestions(mergeReading.groups, reportsByIndex),
+      questions: mergedRulingQuestions(
+        mergeReading.groups,
+        reportsByIndex,
+        mergedPanelTags,
+      ),
       applyAnswer: (rulings, chosen) => {
         reportsByIndex = applyMergedWinners(
           mergeReading.groups,

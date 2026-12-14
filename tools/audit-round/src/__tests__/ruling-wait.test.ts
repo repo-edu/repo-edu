@@ -9,6 +9,8 @@ import {
   admitAnswer,
   answerFormText,
   type RulingQuestion,
+  rulingAnswerText,
+  rulingQuestionSchema,
   waitingRulingText,
 } from "../ruling-wait.js"
 import { shortCacheRoot as cacheRoot, socketRequirement } from "./helpers.js"
@@ -438,3 +440,256 @@ for (const { name, questions, answer, refusal } of [
     assert.notEqual(await wait.answer, null)
   })
 }
+
+test("per-finding winner questions validate source and panel, print winner words per finding and enforce each finding's own panel", () => {
+  assert.ok(
+    rulingQuestionSchema.safeParse({
+      finding: 1,
+      source: { auditor: 1, finding: 2 },
+      needs: "winner",
+      panel: ["obx"],
+    }).success,
+  )
+  assert.equal(
+    rulingQuestionSchema.safeParse({
+      finding: 1,
+      source: { auditor: 1, finding: 2 },
+      needs: "winner-and-choice",
+      panel: ["obx"],
+    }).success,
+    false,
+  )
+  assert.equal(
+    rulingQuestionSchema.safeParse({
+      finding: 1,
+      needs: "choice",
+      panel: ["obx"],
+    }).success,
+    false,
+  )
+
+  const splitWaiting = {
+    ...waiting("example", [
+      {
+        finding: 1,
+        source: { auditor: 1, finding: 2 },
+        needs: "winner",
+        panel: ["obx"],
+      },
+      {
+        finding: 1,
+        source: { auditor: 2, finding: 1 },
+        needs: "winner",
+        panel: ["abx"],
+      },
+      { finding: 1, needs: "choice" },
+      { finding: 2, needs: "winner", panel: ["obx"] },
+    ]),
+    panel: ["obx", "abx"],
+  }
+
+  const notice = waitingRulingText(splitWaiting)
+  assert.match(
+    notice,
+    /^Findings that need a winner: 1 \(auditor 1 finding 2\), 1 \(auditor 2 finding 1\), 2$/m,
+  )
+  assert.match(notice, /^Findings that need a choice: 1$/m)
+  assert.match(
+    notice,
+    /^Winner words per finding:\n {2}Finding 1 \(auditor 1 finding 2\): report, neither or one or more of the vetter tags obx\n {2}Finding 1 \(auditor 2 finding 1\): report, neither or one or more of the vetter tags abx\n {2}Finding 2: report, neither or one or more of the vetter tags obx$/m,
+  )
+
+  const form = answerFormText(splitWaiting)
+  assert.match(
+    form,
+    /Keep each source object as shown and use that finding's own winner words\./,
+  )
+  const exampleJson = form.split("\n").at(-1) ?? ""
+  assert.ok("answer" in admitAnswer(splitWaiting, exampleJson))
+
+  // A tag from another slot's panel (even though present in waiting.panel) is refused on that finding.
+  const wrongPanel = admitAnswer(
+    splitWaiting,
+    JSON.stringify({
+      rulings: [
+        {
+          finding: 1,
+          source: { auditor: 1, finding: 2 },
+          winner: ["abx"],
+          reason: "Wrong slot's vetter.",
+        },
+        {
+          finding: 1,
+          source: { auditor: 2, finding: 1 },
+          winner: ["obx"],
+          reason: "Wrong slot's vetter.",
+        },
+        { finding: 1, choice: "Apply the direct fix." },
+        { finding: 2, winner: ["abx"], reason: "Wrong solo slot vetter." },
+      ],
+      reply: "",
+    }),
+  )
+  assert.deepEqual(wrongPanel, {
+    refusal: [
+      "Finding 1 (auditor 1 finding 2) names abx, which is no vetter of this finding's panel; use report, neither or one or more of the vetter tags obx.",
+      "Finding 1 (auditor 2 finding 1) names obx, which is no vetter of this finding's panel; use report, neither or one or more of the vetter tags abx.",
+      "Finding 2 names abx, which is no vetter of this finding's panel; use report, neither or one or more of the vetter tags obx.",
+    ].join("\n"),
+  })
+
+  // Putting a choice on a source entry when the merged entry already asks for its choice separately is refused.
+  const duplicateChoice = admitAnswer(
+    splitWaiting,
+    JSON.stringify({
+      rulings: [
+        {
+          finding: 1,
+          source: { auditor: 1, finding: 2 },
+          winner: ["obx"],
+          reason: "Vetter obx was right.",
+          choice: "Duplicate choice.",
+        },
+        {
+          finding: 1,
+          source: { auditor: 2, finding: 1 },
+          winner: ["abx"],
+          reason: "Vetter abx was right.",
+        },
+        { finding: 1, choice: "Apply the direct fix." },
+        { finding: 2, winner: ["obx"], reason: "Vetter obx was right." },
+      ],
+      reply: "",
+    }),
+  )
+  assert.deepEqual(duplicateChoice, {
+    refusal:
+      "Finding 1 (auditor 1 finding 2) already asks for its choice separately; put the choice on finding 1 without a source.",
+  })
+
+  // Valid per-finding winners with each finding's own panel tags are admitted with their source preserved.
+  const admitted = admitAnswer(
+    splitWaiting,
+    JSON.stringify({
+      rulings: [
+        {
+          finding: 1,
+          source: { auditor: 1, finding: 2 },
+          winner: ["obx"],
+          reason: "Codex vetter caught the bug.",
+        },
+        {
+          finding: 1,
+          source: { auditor: 2, finding: 1 },
+          winner: ["abx"],
+          reason: "Claude vetter caught the bug.",
+        },
+        { finding: 1, choice: "Apply the direct fix." },
+        { finding: 2, winner: ["obx"], reason: "Codex vetter stands." },
+      ],
+      reply: "",
+    }),
+  )
+  assert.ok("answer" in admitted)
+  assert.deepEqual(admitted.answer, {
+    rulings: [
+      {
+        finding: 1,
+        source: { auditor: 1, finding: 2 },
+        winner: ["obx"],
+        reason: "Codex vetter caught the bug.",
+      },
+      {
+        finding: 1,
+        source: { auditor: 2, finding: 1 },
+        winner: ["abx"],
+        reason: "Claude vetter caught the bug.",
+      },
+      {
+        finding: 2,
+        winner: ["obx"],
+        reason: "Codex vetter stands.",
+      },
+    ],
+    choices: [{ finding: 1, choice: "Apply the direct fix." }],
+    reply: "",
+  })
+  assert.equal(
+    rulingAnswerText(admitted.answer),
+    [
+      "Finding 1 (auditor 1 finding 2) winner: obx. Codex vetter caught the bug.",
+      "Finding 1 (auditor 2 finding 1) winner: abx. Claude vetter caught the bug.",
+      "Finding 2 winner: obx. Codex vetter stands.",
+      "Finding 1 choice: Apply the direct fix.",
+    ].join("\n"),
+  )
+
+  // When no separate choice question exists, one optional choice on a source entry is allowed, while two are refused.
+  const optionalChoiceWaiting = {
+    ...waiting("example", [
+      {
+        finding: 1,
+        source: { auditor: 1, finding: 1 },
+        needs: "winner",
+        panel: ["obx"],
+      },
+      {
+        finding: 1,
+        source: { auditor: 2, finding: 1 },
+        needs: "winner",
+        panel: ["abx"],
+      },
+    ]),
+    panel: ["obx", "abx"],
+  }
+  const oneChoice = admitAnswer(
+    optionalChoiceWaiting,
+    JSON.stringify({
+      rulings: [
+        {
+          finding: 1,
+          source: { auditor: 1, finding: 1 },
+          winner: ["obx"],
+          reason: "Vetter obx right.",
+          choice: "Store as a seed.",
+        },
+        {
+          finding: 1,
+          source: { auditor: 2, finding: 1 },
+          winner: "report",
+          reason: "Report 2 stands.",
+        },
+      ],
+      reply: "",
+    }),
+  )
+  assert.ok("answer" in oneChoice)
+  assert.deepEqual(oneChoice.answer.choices, [
+    { finding: 1, choice: "Store as a seed." },
+  ])
+  const twoChoices = admitAnswer(
+    optionalChoiceWaiting,
+    JSON.stringify({
+      rulings: [
+        {
+          finding: 1,
+          source: { auditor: 1, finding: 1 },
+          winner: ["obx"],
+          reason: "Vetter obx right.",
+          choice: "First choice.",
+        },
+        {
+          finding: 1,
+          source: { auditor: 2, finding: 1 },
+          winner: "report",
+          reason: "Report 2 stands.",
+          choice: "Second choice.",
+        },
+      ],
+      reply: "",
+    }),
+  )
+  assert.deepEqual(twoChoices, {
+    refusal: "Finding 1 has more than one choice.",
+  })
+})

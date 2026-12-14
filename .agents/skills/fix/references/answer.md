@@ -67,8 +67,8 @@ proposed record, and that yes grants no permission to run a command.
       and ruler report
    4. the findings that need a winner and the findings that need a choice
    5. whose model runs the fix, for an audit round
-   6. the winner words, with the tags of the round's vetters, and the answer
-      form
+   6. the winner words, with the tags of the round's vetters (or per finding
+      when panels differ on a merged round), and the answer form
 
    When several runs wait, it names their targets. Ask the user which one.
    When none waits, say so and stop.
@@ -78,8 +78,10 @@ proposed record, and that yes grants no permission to run a command.
    round report: the audit report's finding, each vet verdict, the rebuttal's
    answers and any ruler entry with its open choice. For an entry of a merged
    list, read the merge report and every report finding (with its reviews) that
-   the entry joins. An implementation worker's ruling has no finding; read the
-   plan step it names.
+   the entry joins. When a merged entry's disputed findings had different vet
+   panels, `ruling` asks one winner per disputed finding with its `source` and
+   own panel tags, plus any choice on the merged entry. An implementation
+   worker's ruling has no finding; read the plan step it names.
 
    Then follow the [Reading order](ruling.md#reading-order) for each open item
    and build your own evidence record. Take the points from the round's
@@ -180,8 +182,10 @@ proposed record, and that yes grants no permission to run a command.
    user's own words can say so. The record then holds that sentence unchanged,
    in the reason or the choice.
 
-   Use the winner words `ruling` printed, because the runner's one list owns
-   them. A winner may name one or more vetter tags, written as a list.
+   Use the winner words `ruling` printed (each finding's own winner words when
+   panels differ), because the runner's one list owns them. Keep any `source`
+   object from the answer form unchanged so each winner stores on its own
+   finding. A winner may name one or more vetter tags, written as a list.
 
    The reply is free text for the session that wrote a ruling. It holds the
    user's decision on a ruling that asks about no finding and anything else the

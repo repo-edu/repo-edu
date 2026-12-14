@@ -270,11 +270,22 @@ export function RulingBanner({
                     </span>
                     {ruling.questions.map((question) => (
                       <span
-                        key={`${question.finding}:${question.needs}`}
+                        key={
+                          question.source === undefined
+                            ? `${question.finding}:${question.needs}`
+                            : `${question.finding}:${question.source.auditor}:${question.source.finding}:${question.needs}`
+                        }
                         className="rounded border border-warning/40 bg-warning-muted/60 px-1.5 py-0.5 font-mono text-[11px]"
                       >
-                        #{question.finding} (
-                        {formatQuestionNeed(question.needs)})
+                        #{question.finding}
+                        {question.source === undefined
+                          ? ""
+                          : ` [auditor ${question.source.auditor} #${question.source.finding}]`}{" "}
+                        ({formatQuestionNeed(question.needs)}
+                        {question.panel === undefined
+                          ? ""
+                          : `; panel: ${question.panel.join(", ")}`}
+                        )
                       </span>
                     ))}
                   </div>

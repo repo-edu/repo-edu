@@ -83,11 +83,13 @@ function openContests(input: AssistantTurnInput): readonly number[] {
       argument !== null &&
       "contests" in argument,
   )
-  return (
-    scope?.contests
-      .filter((contest) => contest.winner === undefined)
-      .map((contest) => contest.finding) ?? []
-  )
+  return [
+    ...new Set(
+      scope?.contests
+        .filter((contest) => contest.winner === undefined)
+        .map((contest) => contest.finding) ?? [],
+    ),
+  ]
 }
 
 export function runAssistantPhase<P extends Phase>(

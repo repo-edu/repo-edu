@@ -183,17 +183,23 @@ The ruling chat reads reports and sources and recommends under
 (audit finding stands), one or more vetter tags (their verdicts apply) or
 `neither` (no side was right, such as a third correction), with a one-line
 reason stored on the finding. Non-panel tags are refused because a stored winner
-must name a verdict on the finding. A choice states what the fix does in the
-user's words, credits no reviewer and is not stored (a stopped round re-asks it).
-A winner may also carry a choice. Agreed revisions or drops ask nothing, and an
-overturned referral reaches the user only via its judge.
+must name a verdict on the finding. On a merged round, when the disputed
+findings of one merged entry had different vet panels, the wait asks one winner
+per disputed finding against its own panel (carrying its `source`) and stores
+each answer on that finding alone while keeping any choice on the merged entry;
+when every disputed finding of one merged entry had the same panel, the wait
+asks one winner for the entry against that panel. A choice states what the fix
+does in the user's words, credits no reviewer and is not stored (a stopped round
+re-asks it). A winner may also carry a choice. Agreed revisions or drops ask
+nothing, and an overturned referral reaches the user only via its judge.
 
 The fix receives `contests` (each entry's `winner` and `reason` from ruler or
-user) and `choices` (in the user's words) from its first call. Apply every
-winner (vetter tags apply those verdicts) and choice without re-deciding, never
-pick a side in a contest or split and never re-argue an agreed verdict. Every
-fix invocation is commit-blocked while any supplied contest lacks a winner, and
-reporting finished with an open contest fails the round.
+user, with `source` when a merged entry carries per-finding winners) and
+`choices` (in the user's words) from its first call. Apply every winner (vetter
+tags apply those verdicts) and choice without re-deciding, never pick a side in
+a contest or split and never re-argue an agreed verdict. Every fix invocation is
+commit-blocked while any supplied contest lacks a winner, and reporting finished
+with an open contest fails the round.
 
 When every verdict is `Accept` with no rebuttal, present findings as agreed by
 auditor and panel. The user rules by exception: a go accepts the outcome, and a

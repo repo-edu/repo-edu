@@ -56,12 +56,15 @@ file round), `file-audit-round.ts` coordinates the round:
    findings naming the same cause in code into one numbered list, dropping nothing and naming no
    questions.
 5. **Single post-merge wait.** `mergedRulingQuestions` derives every question by rule from the
-   merge's groups and each joined finding's stored reviews and plan answer, at most one per merged
-   entry: open contests, splits and referrals (Kind 1); two different plan answers on surviving
-   joined findings of one fault (Kind 2, a choice); and one report's review keeping while another's
-   dropped (Kind 3, a choice). The runner stores each contest winner against every disputed joined
-   finding's own number in its report entry, and passes choices to the fix in the user's words
-   without storing them.
+   merge's groups and each joined finding's stored reviews and plan answer: open contests, splits
+   and referrals (Kind 1); two different plan answers on surviving joined findings of one fault
+   (Kind 2, a choice); and one report's review keeping while another's dropped (Kind 3, a choice).
+   When every disputed finding of a merged entry had the same vet panel, the wait asks one winner
+   for the entry against that panel and stores it against each open disputed joined finding; when
+   the disputed findings of one merged entry had different vet panels, the wait asks one winner per
+   disputed finding (carrying `source` and that finding's `panel`) and stores each answer only on
+   its own finding, while keeping any choice on the merged entry without `source`. Choices pass to
+   the fix in the user's words without being stored.
 6. **One fix.** The fix receives the merge report first, followed by each non-empty report with its
    vet and rebuttal reports, plus the merged contest and choice objects. Its `[finding:<n>]` commit
    bullets and returned `seeds` use merged entry numbers. Any landed Repo Edu commit carries the
@@ -219,8 +222,10 @@ the ruler names with the ruler as the namer. A failed ruler fails the round befo
 
 The runner asks every question the reviews leave to the user before the fix starts, so the fix
 begins with each decision it needs. `rulingQuestions` lists them in finding order for single-report
-rounds, and `mergedRulingQuestions` in `file-audit-merge.ts` lists them in merged entry order
-(at most one question per merged entry) after a file-audit merge:
+rounds, and `mergedRulingQuestions` in `file-audit-merge.ts` lists them in merged entry order after
+a merge (one question per merged entry when its disputed findings share one vet panel, or one
+`winner` question per open disputed finding carrying `source` and that finding's `panel` plus any
+merged-entry `choice` question when they had different vet panels):
 
 - A serious contest or split without a stored winner needs a winner. On a merged file round, it also
   needs a choice when the entry has an undisputed referral or two different plan answers among its
@@ -284,16 +289,20 @@ requests: what is open, and the answer.
 **The answer.** One `zod` schema covers the waiting ruling and the answer document. The waiting
 ruling names the ruling file when a fix or worker wrote one, the round's reports and each finding
 that needs a winner, a choice or both. The winner words are `round-data.ts`'s list. The waiting
-ruling carries the panel tags once (the sole report's panel tags on a single-report round, or the
-deduplicated union of non-empty slots' panel tags on a merged multi-auditor file round), and the
-notice and `ruling` print them among the winner words. The module owns the one check for a complete
-answer:
+ruling carries the round-level panel tags once (the sole report's panel tags on a single-report
+round, or the deduplicated union of non-empty slots' panel tags on a merged round). Any winner
+question whose own panel differs from that union (and every per-finding `source` winner question
+when a merged entry's disputed findings had different panels) carries its own `panel` on the
+question; the notice and `ruling` then print winner words per finding instead of one shared line.
+The module owns the one check for a complete answer:
 
-- Each finding that needs a winner gets one with a one-line reason, and may add a choice.
-- Each finding that needs both a winner and a choice gets a winner, a one-line reason and a choice.
-- Each finding that needs only a choice gets a choice alone.
-- A winner's vetter tags name vetters of the round's panel.
-- The answer names only asked findings, each once.
+- Each question that needs a winner gets one with a one-line reason, and may add a choice unless
+  that merged entry already asks for its choice separately (at most one choice per finding).
+- Each question that needs both a winner and a choice gets a winner, a one-line reason and a choice.
+- Each question that needs only a choice gets a choice alone.
+- A winner's vetter tags name vetters of that question's own panel (or the round's panel when the
+  question carries none).
+- The answer names only asked questions (matching both `finding` and optional `source`), each once.
 - A ruling that asks about no finding, such as an implementation ruling, takes the reply as its
   answer.
 - Before the fix the reply stays empty, because no session reads it.

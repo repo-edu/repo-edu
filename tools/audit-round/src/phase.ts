@@ -173,6 +173,7 @@ export type CloseReview = DeferralScope & {
 export type ContestScope = {
   readonly contests: readonly {
     readonly finding: number
+    readonly source?: { readonly auditor: number; readonly finding: number }
     readonly winner?: RulingWinner
     readonly reason?: string
   }[]
