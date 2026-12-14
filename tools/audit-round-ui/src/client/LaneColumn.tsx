@@ -99,6 +99,49 @@ function resolveFoldedSinglePhase(
   return { group, slot }
 }
 
+type AuditorHeaderIdentity = {
+  readonly assistant: string | null
+  readonly model: string | null
+  readonly effort: string | null
+}
+
+function selectedRoundAuditor(
+  state: RunViewState,
+  container: ContainerState,
+  lane: LaneState,
+  roundId: string | null,
+): AuditorHeaderIdentity | null {
+  if (lane.kind !== "auditor" || roundId === null) return null
+  const groups = container.phaseGroupsByRound[roundId] ?? []
+  for (const group of groups) {
+    for (const slotId of group.slotIds) {
+      const slot = state.slotsById[slotId]
+      if (
+        slot?.phase === "audit" &&
+        (slot.assistant !== null || slot.selection !== null)
+      ) {
+        return {
+          assistant: slot.assistant,
+          model: slot.selection?.model ?? null,
+          effort: slot.selection?.effort ?? null,
+        }
+      }
+    }
+  }
+  const planned = state.roundsById[roundId]?.phases.find(
+    (phase) =>
+      phase.phase === "audit" && phase.slotKey === `audit ${lane.index}`,
+  )
+  if (planned !== undefined) {
+    return {
+      assistant: planned.assistant,
+      model: planned.model,
+      effort: planned.effort,
+    }
+  }
+  return null
+}
+
 type LaneColumnProps = {
   readonly state: RunViewState
   readonly lane: LaneState | null
@@ -136,18 +179,47 @@ export function LaneColumn({
     (entry) => entry.laneId === laneId,
   )
 
-  const headerTitle = lane !== null ? lane.label : "Converging phases"
-  const modelMeta =
-    !hideHeader && lane !== null
-      ? [lane.assistant, lane.model, lane.effort]
-          .filter((part): part is string => part !== null)
-          .join(" ")
-      : ""
-
   const visibleRoundIds = container.roundIds.filter(
     (roundId) => (container.phaseGroupsByRound[roundId]?.length ?? 0) > 0,
   )
   const visibleRoundId = visible?.roundId ?? null
+  const displayedAuditor =
+    lane !== null
+      ? selectedRoundAuditor(state, container, lane, visibleRoundId)
+      : null
+  const displayedAuditorMeta =
+    displayedAuditor !== null
+      ? [
+          displayedAuditor.assistant,
+          displayedAuditor.model,
+          displayedAuditor.effort,
+        ]
+          .filter((part): part is string => part !== null)
+          .join(" ")
+      : ""
+  const sameAuditorAsLane =
+    lane !== null &&
+    displayedAuditor !== null &&
+    lane.assistant === displayedAuditor.assistant &&
+    lane.model === displayedAuditor.model &&
+    lane.effort === displayedAuditor.effort
+
+  const headerTitle =
+    lane === null
+      ? "Converging phases"
+      : displayedAuditor !== null &&
+          !sameAuditorAsLane &&
+          displayedAuditorMeta.length > 0
+        ? `Auditor ${lane.index}: ${displayedAuditorMeta}`
+        : lane.label
+  const modelMeta =
+    !hideHeader && lane !== null
+      ? displayedAuditor !== null
+        ? displayedAuditorMeta
+        : [lane.assistant, lane.model, lane.effort]
+            .filter((part): part is string => part !== null)
+            .join(" ")
+      : ""
   const visibleGroups =
     visibleRoundId !== null
       ? (container.phaseGroupsByRound[visibleRoundId] ?? [])

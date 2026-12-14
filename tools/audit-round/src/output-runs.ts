@@ -200,8 +200,6 @@ export function auditorLanesFromReports(
     assistant: report.auditor.assistant,
     model: report.auditor.model,
     effort: report.auditor.effort,
-    vetCount: report.settings.vetters.length,
-    hasRuler: report.settings.ruler !== undefined,
   }))
 }
 

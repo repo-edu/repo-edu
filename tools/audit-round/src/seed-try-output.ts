@@ -496,14 +496,11 @@ export async function seedTryBuildStage(
                 try {
                   const round = await runMultiFileRound(
                     {
-                      ...chainSession,
-                      ...roundCall.target,
-                      ...roundCall.fixer,
+                      ...run.setup,
                       slots: run.slots,
                       merger: run.merger,
                       documents: run.documents,
                       transcript: run.paths.markdown,
-                      pool: roundCall.pool,
                       watch: null,
                       ...(run.stored === undefined
                         ? {}

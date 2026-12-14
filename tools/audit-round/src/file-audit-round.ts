@@ -1038,6 +1038,9 @@ export async function runMultiFileRound(
   // A continued plan or commit round whose clean record or fix already settled
   // skips straight to the watch, deferral chain and series decision.
   if (input.stored !== undefined && settledMultiRound(input.stored)) {
+    for (const slot of input.slots) {
+      dependencies.setAuditorLaneStatus?.(slot.auditorIndex, "finished")
+    }
     const stored = input.stored
     if (stored.merge.kind === "finished") {
       const mergeEntry = stored.merge.entry
@@ -1161,6 +1164,10 @@ export async function runMultiFileRound(
         { audit: slot.audit, rebut: slot.rebut, rule: slot.rule },
         slot.vets,
         dependencies,
+      )
+      dependencies.setAuditorLaneStatus?.(
+        slot.auditorIndex,
+        "status" in result ? "failed" : "finished",
       )
       return { slot, account: result.account, result }
     }),

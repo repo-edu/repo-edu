@@ -53,7 +53,6 @@ import type {
 import { writeRoundData, writeRoundEntries } from "./round-data-files.js"
 import type { KnownFileAuditSeed } from "./round-data-findings.js"
 import { documentTag } from "./round-paths.js"
-import { rulerFindings } from "./round-rulings.js"
 import type { MultiFileRoundState, RoundResult } from "./round-setup.js"
 import { rulingCommandsText } from "./ruling-dialog.js"
 import {
@@ -163,8 +162,6 @@ export type AuditorLaneDescriptor = {
   readonly assistant: Assistant
   readonly model: string
   readonly effort: string | null
-  readonly vetCount: number
-  readonly hasRuler: boolean
 }
 
 /** What one command run is called, which phases it runs and where it records. */
@@ -358,6 +355,8 @@ export class RoundOutput<R extends Run = Run> {
   private readonly ran = new Map<string, RanPhase>()
   /** Slot key whose reported tag credits landed fix commits (defaults to `"audit"`). */
   private commitCredit = slotKey("audit")
+  /** Published review outcomes for Level-1 auditor lanes so later shared phases never overwrite them. */
+  private readonly auditorLaneStatuses = new Map<number, ViewerLaneStatus>()
 
   constructor(
     private readonly run: R,
@@ -412,7 +411,9 @@ export class RoundOutput<R extends Run = Run> {
       this.say(
         `\n${runRule}\n${opening.join("\n")}\nLog: ${this.paths.log}${texts}`,
       )
-      this.emitAuditorLanes(() => "in-progress")
+      for (const lane of this.auditorLanes) {
+        this.emitAuditorLane(lane, "in-progress")
+      }
       this.emit({
         type: "round-started",
         laneId: this.laneId,
@@ -634,6 +635,23 @@ export class RoundOutput<R extends Run = Run> {
   /** Select which slot key's reported tag credits landed fix commits. */
   setCommitCredit(key: string): void {
     this.commitCredit = key
+  }
+
+  /** Publish one auditor lane's review outcome as soon as that lane finishes. */
+  setAuditorLaneStatus(
+    auditorIndex: number,
+    status: "finished" | "failed",
+  ): void {
+    const lane = this.auditorLanes.find(
+      (candidate) => candidate.auditorIndex === auditorIndex,
+    )
+    if (lane === undefined) return
+    const resolved: ViewerLaneStatus =
+      status === "failed" && isInterruptedSignal(this.options.signal)
+        ? "interrupted"
+        : status
+    this.auditorLaneStatuses.set(auditorIndex, resolved)
+    this.emitAuditorLane(lane, resolved)
   }
 
   /**
@@ -1303,41 +1321,54 @@ export class RoundOutput<R extends Run = Run> {
     // between rounds sit outside both boxes.
     this.say(runRule)
     if ("commits" in result) {
-      this.emitAuditorLanes((lane) => auditorLaneStatus(lane, result, signal))
+      const fallback: ViewerLaneStatus =
+        result.status === "finished" || result.status === "awaiting-ruling"
+          ? "finished"
+          : isInterruptedSignal(signal)
+            ? "interrupted"
+            : "failed"
+      for (const lane of this.auditorLanes) {
+        const settled = this.auditorLaneStatuses.get(lane.auditorIndex)
+        if (settled === "finished" || settled === "interrupted") continue
+        if (settled === "failed") {
+          if (isInterruptedSignal(signal)) {
+            this.auditorLaneStatuses.set(lane.auditorIndex, "interrupted")
+            this.emitAuditorLane(lane, "interrupted")
+          }
+          continue
+        }
+        this.auditorLaneStatuses.set(lane.auditorIndex, fallback)
+        this.emitAuditorLane(lane, fallback)
+      }
     }
   }
 
-  private emitAuditorLanes(
-    statusFor: (lane: AuditorLaneDescriptor) => ViewerLaneStatus,
+  private emitAuditorLane(
+    lane: AuditorLaneDescriptor,
+    status: ViewerLaneStatus,
   ): void {
-    if (
-      this.options.viewer === undefined ||
-      this.laneId !== null ||
-      this.auditorLanes.length === 0
-    ) {
+    if (this.options.viewer === undefined || this.laneId !== null) {
       return
     }
-    for (const lane of this.auditorLanes) {
-      const observed = this.ran.get(
-        slotKey("audit", String(lane.auditorIndex)),
-      )?.selection
-      const model = observed?.model ?? lane.model
-      const effort = observed !== undefined ? observed.effort : lane.effort
-      const label =
-        `Auditor ${lane.auditorIndex}: ${lane.assistant} ${model} ${effort ?? ""}`.trim()
-      this.emit({
-        type: "lane-updated",
-        laneId: auditorLaneId(lane.auditorIndex),
-        kind: "auditor",
-        index: lane.auditorIndex,
-        label,
-        assistant: lane.assistant,
-        model,
-        effort,
-        worktreePath: null,
-        status: statusFor(lane),
-      })
-    }
+    const observed = this.ran.get(
+      slotKey("audit", String(lane.auditorIndex)),
+    )?.selection
+    const model = observed?.model ?? lane.model
+    const effort = observed !== undefined ? observed.effort : lane.effort
+    const label =
+      `Auditor ${lane.auditorIndex}: ${lane.assistant} ${model} ${effort ?? ""}`.trim()
+    this.emit({
+      type: "lane-updated",
+      laneId: auditorLaneId(lane.auditorIndex),
+      kind: "auditor",
+      index: lane.auditorIndex,
+      label,
+      assistant: lane.assistant,
+      model,
+      effort,
+      worktreePath: null,
+      status,
+    })
   }
 
   /**
@@ -1822,53 +1853,5 @@ function auditorLaneDescriptors(run: Run): readonly AuditorLaneDescriptor[] {
     assistant: report.auditor.assistant,
     model: report.auditor.model,
     effort: report.auditor.effort,
-    vetCount: report.settings.vetters.length,
-    hasRuler: report.settings.ruler !== undefined,
   }))
-}
-
-function auditorLaneStatus(
-  lane: AuditorLaneDescriptor,
-  result: RoundResult,
-  signal?: AbortSignal,
-): ViewerLaneStatus {
-  if (result.status === "finished" || result.status === "awaiting-ruling") {
-    return "finished"
-  }
-  if (isInterruptedSignal(signal)) return "interrupted"
-  if (
-    result.phase === "merge" ||
-    result.phase === "fix" ||
-    result.phase === "ruling-input" ||
-    result.phase === "complete" ||
-    result.phase === "watch"
-  ) {
-    return "finished"
-  }
-  const report = result.multiFile?.reports.find(
-    (entry) => entry.auditorIndex === lane.auditorIndex,
-  )
-  if (report?.account.reports === undefined) return "failed"
-  if (
-    report.account.findings.length > 0 &&
-    report.account.reports.vets.length < lane.vetCount
-  ) {
-    return "failed"
-  }
-  if (
-    report.account.findings.some((finding) =>
-      finding.reviews.some((review) => review.verdict !== "accept"),
-    ) &&
-    !report.account.reports.rebut
-  ) {
-    return "failed"
-  }
-  if (
-    lane.hasRuler &&
-    rulerFindings(report.account).length > 0 &&
-    !report.account.reports.rule
-  ) {
-    return "failed"
-  }
-  return "finished"
 }

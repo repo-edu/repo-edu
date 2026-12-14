@@ -294,8 +294,9 @@ levels:
 2. `lane`: level-1 parallel columns (`lane-updated`): coder worktree chains (`chain-1` ..
    `chain-n`) in a seed try, parallel auditors (`auditor-1` .. `auditor-n`) in a multi-auditor
    round or `"default"` on single-lane commands. `RoundOutput` owns emitting `auditor-1` ..
-   `auditor-n` lane updates on open and `finish` whenever a multi-auditor round runs with
-   `laneId: null` (plan, commit and file targets), routing `audit <n>`, `vet <n> <tag>`,
+   `auditor-n` lane updates on open, as each auditor lane's review finishes and on `finish` for any
+   unsettled lane whenever a multi-auditor round runs with `laneId: null` (plan, commit and file
+   targets), routing `audit <n>`, `vet <n> <tag>`,
    `rebut <n>` and `rule <n>` to `auditor-<n>` while converging `merge`, `fix`, `watch` and ruling
    events emit on `laneId: null`. A multi-auditor round opened inside a named lane (such as a
    seed-try `chain-<i>`) keeps every phase of that round, including `merge`, `fix` and chain

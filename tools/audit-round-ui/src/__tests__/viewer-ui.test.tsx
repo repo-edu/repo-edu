@@ -4815,3 +4815,255 @@ test("renders standard parallel auditor-1..auditor-2 lanes with converging merge
   })
   assert.match(container.textContent ?? "", /Opening parallel round for demo\./)
 })
+
+test("auditor lane header shows the selected historical round's auditor after a later round changes auditor-1", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/run-history-auditor",
+  )
+  const t0 = 1_700_000_980_000
+  const runEntry: ViewerRunEntry = {
+    runId: "run-history-auditor",
+    command: "pnpm audit-round run demo",
+    commandKind: "run",
+    target: "demo",
+    title: "Run of demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/run-history-auditor/events")
+
+  const events: ViewerEvent[] = [
+    {
+      runId: "run-history-auditor",
+      timestamp: t0,
+      type: "run-started",
+      command: runEntry.command,
+      commandKind: runEntry.commandKind,
+      target: runEntry.target,
+      title: runEntry.title,
+    },
+    {
+      runId: "run-history-auditor",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "auditor-1",
+      kind: "auditor",
+      index: 1,
+      label: "Auditor 1: claude claude-opus-5 xhigh",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "xhigh",
+      worktreePath: null,
+      status: "finished",
+    },
+    {
+      runId: "run-history-auditor",
+      timestamp: t0 + 15,
+      type: "round-started",
+      laneId: null,
+      roundId: "r-plan",
+      name: "Audit round",
+      title: "Planning audit of demo",
+      label: "detail R1",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/evidence/r-plan.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      runId: "run-history-auditor",
+      timestamp: t0 + 20,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "r-plan",
+      slotKey: "audit 1",
+      phase: "audit",
+      phaseGroupKey: "audit 1",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: "/evidence/plan-audit-1.md",
+      clock: clock(0),
+    },
+    {
+      runId: "run-history-auditor",
+      timestamp: t0 + 30,
+      type: "text",
+      laneId: "auditor-1",
+      roundId: "r-plan",
+      slotKey: "audit 1",
+      text: "Claude planning audit prose.",
+      clock: clock(10),
+    },
+    {
+      runId: "run-history-auditor",
+      timestamp: t0 + 40,
+      type: "slot-finished",
+      laneId: "auditor-1",
+      roundId: "r-plan",
+      slotKey: "audit 1",
+      status: "finished",
+      reason: null,
+      outcome: "finished",
+      tokens: [],
+      clock: clock(20),
+    },
+    {
+      runId: "run-history-auditor",
+      timestamp: t0 + 50,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "r-plan",
+      slotKey: "vet 1 otx",
+      phase: "vet",
+      phaseGroupKey: "vet",
+      assistant: "codex",
+      selection: { model: "gpt-6-sol", effort: "xhigh", tag: "otx" },
+      mode: "fresh",
+      reportPath: "/evidence/plan-vet-1.md",
+      clock: clock(0),
+    },
+    {
+      runId: "run-history-auditor",
+      timestamp: t0 + 60,
+      type: "slot-finished",
+      laneId: "auditor-1",
+      roundId: "r-plan",
+      slotKey: "vet 1 otx",
+      status: "finished",
+      reason: null,
+      outcome: "finished",
+      tokens: [],
+      clock: clock(10),
+    },
+    // Later implementation round reuses auditor-1 with Gemini as auditor 1.
+    {
+      runId: "run-history-auditor",
+      timestamp: t0 + 100,
+      type: "lane-updated",
+      laneId: "auditor-1",
+      kind: "auditor",
+      index: 1,
+      label: "Auditor 1: gemini gemini-4-neon xhigh",
+      assistant: "gemini",
+      model: "gemini-4-neon",
+      effort: "xhigh",
+      worktreePath: null,
+      status: "in-progress",
+    },
+    {
+      runId: "run-history-auditor",
+      timestamp: t0 + 105,
+      type: "round-started",
+      laneId: null,
+      roundId: "r-impl",
+      name: "Audit round",
+      title: "Implementation audit of demo",
+      label: "S1 R1",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/evidence/r-impl.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      runId: "run-history-auditor",
+      timestamp: t0 + 110,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "r-impl",
+      slotKey: "audit 1",
+      phase: "audit",
+      phaseGroupKey: "audit 1",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: "/evidence/impl-audit-1.md",
+      clock: clock(0),
+    },
+    {
+      runId: "run-history-auditor",
+      timestamp: t0 + 120,
+      type: "text",
+      laneId: "auditor-1",
+      roundId: "r-impl",
+      slotKey: "audit 1",
+      text: "Gemini implementation audit prose.",
+      clock: clock(10),
+    },
+  ]
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [runEntry] })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: runEntry })
+  })
+
+  const laneHeader = () =>
+    container.querySelector('[data-lane-id="auditor-1"] > div')
+
+  // Live latest round displays Gemini in the lane header.
+  assert.equal(
+    laneHeader()?.querySelector("h2")?.textContent?.trim(),
+    "Auditor 1: gemini gemini-4-neon xhigh",
+  )
+  assert.match(laneHeader()?.textContent ?? "", /gemini gemini-4-neon xhigh/)
+
+  // Selecting the earlier planning round switches the lane header to Claude, even on its vet phase.
+  const planRoundBtn = [
+    ...container.querySelectorAll('[data-lane-id="auditor-1"] button'),
+  ].find((btn) => btn.textContent?.trim() === "detail R1")
+  assert.ok(planRoundBtn)
+  await React.act(async () => {
+    planRoundBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.equal(
+    laneHeader()?.querySelector("h2")?.textContent?.trim(),
+    "Auditor 1: claude claude-opus-5 xhigh",
+  )
+  assert.match(laneHeader()?.textContent ?? "", /claude claude-opus-5 xhigh/)
+  assert.doesNotMatch(laneHeader()?.textContent ?? "", /gemini-4-neon/)
+
+  // Selecting the audit phase of the earlier planning round keeps Claude in the lane header.
+  const planAuditBtn = container.querySelector(
+    'button[data-phase-pill="r-plan::audit 1"]',
+  )
+  assert.ok(planAuditBtn)
+  await React.act(async () => {
+    planAuditBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.equal(
+    laneHeader()?.querySelector("h2")?.textContent?.trim(),
+    "Auditor 1: claude claude-opus-5 xhigh",
+  )
+  assert.match(container.textContent ?? "", /Claude planning audit prose\./)
+
+  // Following latest restores Gemini in the lane header.
+  const followLatestBtn = [
+    ...container.querySelectorAll('[data-lane-id="auditor-1"] button'),
+  ].find((btn) => btn.textContent?.trim() === "Follow latest")
+  assert.ok(followLatestBtn)
+  await React.act(async () => {
+    followLatestBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.equal(
+    laneHeader()?.querySelector("h2")?.textContent?.trim(),
+    "Auditor 1: gemini gemini-4-neon xhigh",
+  )
+})

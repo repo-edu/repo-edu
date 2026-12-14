@@ -15,11 +15,7 @@ import { type TestContext, test } from "node:test"
 import { execa } from "execa"
 import { completeClean } from "../clean.js"
 import { type ExecutionContext, executionContext } from "../context.js"
-import {
-  latestStoppedRoundKind,
-  multiFileRoundRun,
-  runMultiFileRound,
-} from "../file-audit-round.js"
+import { multiFileRoundRun, runMultiFileRound } from "../file-audit-round.js"
 import { RoundOutput } from "../output.js"
 import { roundRun } from "../output-runs.js"
 import type { PhaseInput, PhaseResult } from "../phase.js"
@@ -203,13 +199,6 @@ function controlledRoundRunner(input: {
   return async (
     roundCall: Parameters<Parameters<typeof runSeedTryChain>[1]["runRound"]>[0],
   ) => {
-    const stoppedKind = await latestStoppedRoundKind({
-      ...chainSession,
-      ...roundCall.target,
-    })
-    const useMulti =
-      stoppedKind === "multi" ||
-      (stoppedKind === "none" && roundCall.auditors.length > 1)
     const buildDependencies = (
       active: RoundOutput,
       series: string | undefined,
@@ -274,7 +263,7 @@ function controlledRoundRunner(input: {
       writeWatchRecord: async () => {},
       requestRuling: async () => null,
     })
-    if (useMulti) {
+    if (roundCall.auditors.length > 1) {
       const run = await multiFileRoundRun(
         {
           ...chainSession,
@@ -295,14 +284,11 @@ function controlledRoundRunner(input: {
       try {
         const round = await runMultiFileRound(
           {
-            ...chainSession,
-            ...roundCall.target,
-            ...roundCall.fixer,
+            ...run.setup,
             slots: run.slots,
             merger: run.merger,
             documents: run.documents,
             transcript: run.paths.markdown,
-            pool: roundCall.pool,
             watch: null,
             ...(run.stored === undefined ? {} : { stored: run.stored }),
             ...(run.storedMerge === undefined
@@ -1503,281 +1489,6 @@ test("seed-try chain counts grouped multi-lane rounds, deduplicates landedCommit
     { round: 2, kept: { A: 0, B: 0, C: 0, D: 0 } },
   ])
   assert.equal(continued.milliseconds, 10_000 + 12_000 + 4_000 + 8_000)
-})
-
-test("a parallel seed-try chain runs fileAudit.seedTry.auditors side by side, borrows implementationAudit.merger and continues cleanly after a failed fix", async (t) => {
-  const f = await chainFixture(t)
-  const label = `commit-${f.buildCommit.slice(0, 6)}`
-  const coder = f.settings.fileAudit.seedTry.coders[0] // gemini
-  const parallelSettings: RoundSettings = {
-    ...f.settings,
-    implementationSelfVetExclusions: ["claude", "gemini"],
-    implementationAudit: {
-      ...f.settings.implementationAudit,
-      merger: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
-      ruler: { assistant: "claude", model: "opus", effort: "high" },
-    },
-    fileAudit: {
-      ...f.settings.fileAudit,
-      // Distinct from implementationAudit.merger to prove seed-try chains borrow implementationAudit.merger.
-      merger: { assistant: "claude", model: "opus", effort: "high" },
-      seedTry: {
-        ...f.settings.fileAudit.seedTry,
-        auditors: [
-          { assistant: "claude", model: "opus", effort: "high" },
-          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
-        ],
-        vetters: [
-          { assistant: "claude", model: "opus", effort: "high" },
-          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
-        ],
-      },
-    },
-  }
-
-  const seen: {
-    audits: PhaseInput<"audit">[]
-    vets: PhaseInput<"vet">[]
-    merges: PhaseInput<"merge">[]
-    fixes: PhaseInput<"fix">[]
-  } = { audits: [], vets: [], merges: [], fixes: [] }
-  let failFixOnce = true
-  let fixSha = ""
-  let clockOffsetMs = 10_000
-  const now = () => {
-    clockOffsetMs += 5_000
-    return Date.now() + clockOffsetMs
-  }
-
-  const makeRunner = () =>
-    controlledRoundRunner({
-      copyContext: f.copyContext,
-      settings: parallelSettings,
-      now,
-      runPhase: {
-        audit: async (input): Promise<PhaseResult<"audit">> => {
-          seen.audits.push(input)
-          await writeFile(input.arguments[0], `# Audit ${input.assistant}\n`)
-          if (seen.audits.length <= 2) {
-            return {
-              status: "finished",
-              sessionId: `audit-${input.reportIndex}`,
-              report: {
-                settling: "",
-                judgedRepos: ["repo-edu"],
-                findings: [
-                  {
-                    number: 1,
-                    title:
-                      input.reportIndex === 1
-                        ? "Create drops failed team details"
-                        : "Failed repositories omitted from create result",
-                    tier: "B",
-                    reach: "end-user",
-                    rarity: "ordinary",
-                    complexity: "low",
-                    growthPattern: "none",
-                    location: {
-                      kind: "repo-edu",
-                      area: "pkg-application",
-                      covers: [],
-                    },
-                  },
-                ],
-              },
-            }
-          }
-          return {
-            status: "finished",
-            sessionId: `audit-followup-${seen.audits.length}`,
-            report: { settling: "", judgedRepos: ["repo-edu"], findings: [] },
-          }
-        },
-        vet: async (input): Promise<PhaseResult<"vet">> => {
-          seen.vets.push(input)
-          await writeFile(input.arguments[1], `# Vet ${input.assistant}\n`)
-          return {
-            status: "finished",
-            sessionId: `vet-${seen.vets.length}`,
-            reviews: [{ number: 1, tier: "B", verdict: "accept" }],
-          }
-        },
-        rebut: async () => {
-          throw new Error("Accepted findings should skip rebuttal")
-        },
-        rule: async () => {
-          throw new Error("Uncontested findings should skip ruler")
-        },
-        merge: async (input): Promise<PhaseResult<"merge">> => {
-          seen.merges.push(input)
-          await writeFile(input.arguments[2], "# Merge\n")
-          return {
-            status: "finished",
-            sessionId: "merge-1",
-            merge: {
-              groups: [
-                {
-                  number: 1,
-                  sources: [
-                    { auditor: 1, finding: 1 },
-                    { auditor: 2, finding: 1 },
-                  ],
-                  chosen: { auditor: 1, finding: 1 },
-                  reason:
-                    "Both report the same missing failure list in createRepos.",
-                },
-              ],
-              findings: [
-                {
-                  number: 1,
-                  title: "Create drops failed team details",
-                  tier: "B",
-                  reach: "end-user",
-                  rarity: "ordinary",
-                  complexity: "low",
-                  growthPattern: "none",
-                  location: {
-                    kind: "repo-edu",
-                    area: "pkg-application",
-                    covers: [],
-                  },
-                  reviews: [],
-                  outcome: null,
-                  finalTier: null,
-                  finalReach: null,
-                  finalRarity: null,
-                },
-              ],
-            },
-          }
-        },
-        fix: async (input): Promise<PhaseResult<"fix">> => {
-          seen.fixes.push(input)
-          if (failFixOnce) {
-            failFixOnce = false
-            return {
-              status: "failed",
-              sessionId: "fix-failed",
-              reason: "Transient fix failure after merge.",
-            }
-          }
-          await writeFile(
-            join(input.cwd, seedSource),
-            "export function createRepos() { return { created: 1, failed: ['team-a'] } }\n",
-          )
-          await git(input.cwd, ["add", seedSource])
-          await git(input.cwd, [
-            "commit",
-            "-q",
-            "-m",
-            `${label}/commit-audit obh growth-low !B1 fix(pkg-application): preserve failed team details`,
-            "-m",
-            [
-              "audit, vet: claude-opus-5 high",
-              "audit, vet: gemini-4-neon high",
-              "fix: gemini-4-neon high",
-              "Audit and vet took 0 min.",
-              "",
-              "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Create drops failed team details: keep failed team names.",
-              "- Burden: adds one failure entry per rejected repository.",
-            ].join("\n"),
-          ])
-          fixSha = await git(input.cwd, ["rev-parse", "HEAD"])
-          return { status: "finished", sessionId: "fix-ok", settling: null }
-        },
-        watch: async () => {
-          throw new Error("Commit series must not run watch")
-        },
-        close: async () => {
-          throw new Error("Commit series must not run close")
-        },
-      },
-    })
-
-  // First invocation fails during fix after both audits, both excluded vet panels and the merge finished.
-  const stopped = await runSeedTryChain(
-    {
-      copyContext: f.copyContext,
-      tryFolder: f.tryFolder,
-      startCommit: f.startCommit,
-      buildCommit: f.buildCommit,
-      coder,
-      settings: parallelSettings,
-      releases,
-    },
-    { runRound: makeRunner() },
-  )
-  assert.equal(stopped.status, "failed")
-  assert.equal(seen.audits.length, 2)
-  assert.deepEqual(
-    seen.audits.map((call) => [call.reportIndex, call.assistant]),
-    [
-      [1, "claude"],
-      [2, "gemini"],
-    ],
-  )
-  // Self-vet exclusion applied per lane: claude vetted by gemini, gemini vetted by claude.
-  assert.deepEqual(
-    seen.vets
-      .map((call) => [call.reportIndex, call.assistant])
-      .toSorted((left, right) => Number(left[0]) - Number(right[0])),
-    [
-      [1, "gemini"],
-      [2, "claude"],
-    ],
-  )
-  // Merge borrowed implementationAudit.merger (codex), not fileAudit.merger (claude).
-  assert.equal(seen.merges.length, 1)
-  assert.equal(seen.merges[0].assistant, "codex")
-  assert.equal(
-    seen.merges[0].model.model.source,
-    "audit-round implementation merger",
-  )
-  assert.equal(seen.merges[0].fileAudit, undefined)
-  assert.equal(seen.fixes.length, 1)
-
-  // Second invocation reuses both kept audit reports and the merge report without re-running audit, vet or merge.
-  const finished = await runSeedTryChain(
-    {
-      copyContext: f.copyContext,
-      tryFolder: f.tryFolder,
-      startCommit: f.startCommit,
-      buildCommit: f.buildCommit,
-      coder,
-      settings: parallelSettings,
-      releases,
-    },
-    { runRound: makeRunner() },
-  )
-  assert.equal(finished.status, "finished")
-  assert.equal(finished.ending, "complete")
-  assert.deepEqual(finished.commits, [fixSha])
-  assert.equal(seen.merges.length, 1)
-  assert.equal(seen.vets.length, 2)
-  assert.equal(seen.fixes.length, 2)
-  // Two initial parallel audits + two clean parallel follow-up reads for both joined bug-finders.
-  assert.equal(seen.audits.length, 4)
-  assert.equal(finished.rounds, 2)
-  assert.deepEqual(finished.findingsByRound, [
-    { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
-    { round: 2, kept: { A: 0, B: 0, C: 0, D: 0 } },
-  ])
-
-  const storedRounds = await readSeriesRoundData(
-    { roundRoot: f.tryFolder },
-    label,
-  )
-  assert.equal(storedRounds.length, 2)
-  assert.equal(storedRounds[0].lanes.length, 2)
-  assert.equal(storedRounds[0].merge.kind, "finished")
-  assert.equal(storedRounds[0].merge.entry.merger.assistant, "codex")
-  assert.deepEqual(storedRounds[0].answer?.judge.answer, [
-    { assistant: "claude", model: "claude-opus-5", effort: "high" },
-    { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
-  ])
-  assert.equal(storedRounds[1].lanes.length, 2)
-  assert.equal(storedRounds[1].answer?.judge.answer, "stop")
-  assert.deepEqual(await readdir(join(f.evidenceRoot, "active")), [])
 })
 
 test("a parallel seed-try chain skips merge when only one auditor reports findings and re-reads only the bug finder", async (t) => {

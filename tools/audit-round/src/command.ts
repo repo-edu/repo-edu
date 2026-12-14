@@ -918,6 +918,8 @@ export async function runCommand(
       writeSettledRound: (commits, account, multiFile) =>
         active.writeSettledRound(commits, account, multiFile),
       setCommitCredit: (key) => active.setCommitCredit(key),
+      setAuditorLaneStatus: (auditorIndex, status) =>
+        active.setAuditorLaneStatus(auditorIndex, status),
       requestRuling: (request) =>
         awaitRuling(active, {
           ruling: request.document,

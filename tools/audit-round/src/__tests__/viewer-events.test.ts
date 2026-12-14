@@ -1314,13 +1314,30 @@ test("parallel multi-auditor file round emits auditor lanes, nested vetters, con
   assert.ok(multiRoundStarted && multiRoundStarted.type === "round-started")
   assert.equal(multiRoundStarted.label, "R1")
 
-  // Both auditor lanes emitted and finished.
+  // Both auditor lanes emitted and finished before shared merge starts.
   const laneEvents = events.filter((event) => event.type === "lane-updated")
+  const mergeStartIndex = events.findIndex(
+    (event) =>
+      event.type === "slot-started" &&
+      event.laneId === null &&
+      event.slotKey === "merge",
+  )
+  assert.ok(mergeStartIndex > 0)
   for (const laneId of ["auditor-1", "auditor-2"]) {
     const lane = laneEvents.filter((event) => event.laneId === laneId)
     assert.ok(lane.length >= 2)
     assert.equal(lane[0]?.kind, "auditor")
     assert.equal(lane.at(-1)?.status, "finished")
+    const finishedIndex = events.findIndex(
+      (event) =>
+        event.type === "lane-updated" &&
+        event.laneId === laneId &&
+        event.status === "finished",
+    )
+    assert.ok(
+      finishedIndex !== -1 && finishedIndex < mergeStartIndex,
+      `${laneId} must publish finished before merge starts`,
+    )
   }
 
   // Each auditor lane ran its audit, two parallel vetters and rebuttal; merge and fix converged on laneId=null.
@@ -2115,41 +2132,153 @@ test("thrown assistant phases emit slot-finished with the failure reason and kee
   assert.equal(interruptedSlots[0]?.reason, null)
 })
 
-test("standard parallel plan round emits generalised Level-1 auditor-1..auditor-n lanes, converging merge/fix and per-lane ruler failure status", async (t) => {
+test("standard parallel plan round publishes per-lane review status immediately and preserves finished lanes if shared merge is interrupted", async (t) => {
   const f = await fixture(t)
   const silentTerminal = { write() {}, status() {}, clear() {} }
   const planSetup = testSetup(f.root, "planning")
-  const planPath = join(planSetup.activeRoot, "example.md")
-  await mkdir(planSetup.activeRoot, { recursive: true })
-  await writeFile(planPath, "# Plan\n")
+  const makeMultiRun = async (name: string) => {
+    const planPath = join(planSetup.activeRoot, `${name}.md`)
+    await writeFile(planPath, "# Plan\n")
+    return {
+      planPath,
+      run: await multiFileRoundRun(
+        {
+          ...planSetup,
+          plan: planPath,
+          auditors: [
+            { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+            { assistant: "claude", model: "opus", effort: "high" },
+          ],
+          ...testFixer,
+        },
+        Date.now(),
+        releases,
+        testSettings,
+        `pnpm audit-round round ${name}`,
+      ),
+    }
+  }
 
-  const baseMultiRun = await multiFileRoundRun(
-    {
-      ...planSetup,
-      plan: planPath,
-      auditors: [
-        { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
-        { assistant: "claude", model: "opus", effort: "high" },
-      ],
-      ...testFixer,
+  const makeDependencies = (
+    output: RoundOutput,
+    planPath: string,
+    phases: {
+      readonly audit: Parameters<
+        typeof runMultiFileRound
+      >[1]["runPhase"]["audit"]
+      readonly vet: Parameters<typeof runMultiFileRound>[1]["runPhase"]["vet"]
+      readonly rebut: Parameters<
+        typeof runMultiFileRound
+      >[1]["runPhase"]["rebut"]
+      readonly rule: Parameters<typeof runMultiFileRound>[1]["runPhase"]["rule"]
+      readonly merge: Parameters<
+        typeof runMultiFileRound
+      >[1]["runPhase"]["merge"]
     },
-    Date.now(),
-    releases,
-    testSettings,
-    "pnpm audit-round round example",
-  )
+  ): Parameters<typeof runMultiFileRound>[1] => ({
+    checkFile: async () => {},
+    completeClean: async () => ({ commits: [], message: "clean" }),
+    readHead: async () => "aaaaaa",
+    readSteps: async () => [],
+    requireCommittedFile: async () => {},
+    resolvePlan: async () => planPath,
+    fileExists: async () => false,
+    archiveRoundData: async () => null,
+    moveRoundFiles: async () => ({ folder: "", names: [] }),
+    readRecords: async () => [],
+    readRecord: async () => {
+      throw new Error("Unexpected readRecord")
+    },
+    runPhase: {
+      audit: async (input) => {
+        const slot = await output.phase.start(input, "audit")
+        const result = await phases.audit(input)
+        await slot.finish(result)
+        slot.release()
+        return result
+      },
+      vet: async (input) => {
+        const slot = await output.phase.start(input, "vet")
+        const result = await phases.vet(input)
+        await slot.finish(result)
+        slot.release()
+        return result
+      },
+      rebut: async (input) => {
+        const slot = await output.phase.start(input, "rebut")
+        const result = await phases.rebut(input)
+        await slot.finish(result)
+        slot.release()
+        return result
+      },
+      rule: async (input) => {
+        const slot = await output.phase.start(input, "rule")
+        const result = await phases.rule(input)
+        await slot.finish(result)
+        slot.release()
+        return result
+      },
+      merge: async (input) => {
+        const slot = await output.phase.start(input, "merge")
+        const result = await phases.merge(input)
+        await slot.finish(result)
+        slot.release()
+        return result
+      },
+      fix: async () => {
+        throw new Error("Unexpected fix phase")
+      },
+      watch: async () => {
+        throw new Error("Unexpected watch phase")
+      },
+      close: async () => {
+        throw new Error("Unexpected close phase")
+      },
+    },
+    glance: async () => ({ due: false, text: "not due" }),
+    watchEvidence: async () => ({
+      evidence: "",
+      heads: { "repo-edu": "", plan: "" },
+    }),
+    seriesEvidence: async () => ({
+      roundData: { file: "", rounds: [] },
+      roundCommits: new Set(),
+      roundCommitTimes: new Map(),
+      commits: [],
+    }),
+    chainDeferrals: async () => "none",
+    writeSettledRound: (commits, account, multiFile) =>
+      output.writeSettledRound(commits, account, multiFile),
+    setCommitCredit: (key) => output.setCommitCredit(key),
+    setAuditorLaneStatus: (auditorIndex, status) =>
+      output.setAuditorLaneStatus(auditorIndex, status),
+    writeWatchDocument: async () => {},
+    writeWatchRecord: async () => {},
+    requestRuling: async () => null,
+  })
 
-  const { events, sink } = validatedCollector()
-  const emitter = new ViewerRunEmitter("std-parallel-run", Date.now, sink)
-  const output = new RoundOutput(baseMultiRun, {
+  await mkdir(planSetup.activeRoot, { recursive: true })
+
+  // Case 1: Lane 1 fails during its ruler while lane 2 finishes clean.
+  const { planPath: firstPlanPath, run: firstRun } =
+    await makeMultiRun("example-fail")
+  const firstCollector = validatedCollector()
+  const firstEmitter = new ViewerRunEmitter(
+    "std-parallel-run-1",
+    Date.now,
+    firstCollector.sink,
+  )
+  const firstOutput = new RoundOutput(firstRun, {
     clock: new RunClock(Date.now),
-    viewer: emitter,
+    viewer: firstEmitter,
     terminal: silentTerminal,
   })
-  t.after(() => output.close())
+  t.after(() => firstOutput.close())
 
   // Opening a multi-auditor RoundOutput without a fixed laneId emits Level-1 auditor-1..auditor-2 before round-started.
-  const openLanes = events.filter((event) => event.type === "lane-updated")
+  const openLanes = firstCollector.events.filter(
+    (event) => event.type === "lane-updated",
+  )
   assert.deepEqual(
     openLanes.map((event) => [event.laneId, event.kind, event.status]),
     [
@@ -2157,113 +2286,169 @@ test("standard parallel plan round emits generalised Level-1 auditor-1..auditor-
       ["auditor-2", "auditor", "in-progress"],
     ],
   )
-  const roundStartedIndex = events.findIndex(
+  const roundStartedIndex = firstCollector.events.findIndex(
     (event) => event.type === "round-started",
   )
   assert.ok(roundStartedIndex >= 2)
-  const roundStarted = events[roundStartedIndex]
+  const roundStarted = firstCollector.events[roundStartedIndex]
   assert.ok(roundStarted && roundStarted.type === "round-started")
   assert.equal(roundStarted.laneId, null)
 
-  // Starting parallel audit, vet, rebut and rule slots routes them to auditor-1 / auditor-2; merge and fix stay on laneId: null.
-  const audit1 = await output.phase.start(
+  const firstRound = await runMultiFileRound(
     {
-      phase: "audit",
-      reportIndex: 1,
-      assistant: "codex",
-      model: pinned("codex"),
-      ...planSetup,
-      reportScope: { target: "example", planPhase: "detailing", heads: [] },
-      arguments: [baseMultiRun.documents.reports[0].report, planPath],
-      sessionId: null,
+      ...firstRun.setup,
+      slots: firstRun.slots,
+      merger: firstRun.merger,
+      documents: firstRun.documents,
+      transcript: firstRun.paths.markdown,
+      watch: null,
     },
-    "audit 1",
-  )
-  await audit1.finish({ status: "finished", sessionId: "a1" })
-  audit1.release()
-
-  const rule1 = await output.phase.start(
-    {
-      phase: "rule",
-      reportIndex: 1,
-      assistant: "claude",
-      model: pinned("claude"),
-      ...planSetup,
-      arguments: [
-        baseMultiRun.documents.reports[0].report,
-        baseMultiRun.documents.reports[0].vets[0],
-        baseMultiRun.documents.reports[0].rebut,
-        baseMultiRun.documents.reports[0].ruler as string,
-        { findings: [{ finding: 1, tier: "C" }] },
-      ],
-      panel: ["abh"],
-      sessionId: null,
-    },
-    "rule 1",
-  )
-  await rule1.finish({
-    status: "failed",
-    sessionId: "r1",
-    reason: "Ruler timed out.",
-  })
-  rule1.release()
-
-  const mergeSlot = await output.phase.start(
-    {
-      phase: "merge",
-      assistant: "claude",
-      model: pinned("claude"),
-      ...planSetup,
-      target: "example",
-      reports: [],
-      arguments: ["example", [], baseMultiRun.documents.merge],
-      sessionId: null,
-    },
-    "merge",
-  )
-  await mergeSlot.finish({ status: "finished", sessionId: "m1" })
-  mergeSlot.release()
-
-  const slotStarts = events.filter((event) => event.type === "slot-started")
-  assert.deepEqual(
-    slotStarts.map((event) => [
-      event.laneId,
-      event.slotKey,
-      event.phaseGroupKey,
-    ]),
-    [
-      ["auditor-1", "audit 1", "audit 1"],
-      ["auditor-1", "rule 1", "rule 1"],
-      [null, "merge", "merge"],
-    ],
-  )
-
-  // Finishing with lane 1 missing its required ruler report marks auditor-1 failed and auditor-2 finished.
-  output.finish({
-    status: "failed",
-    phase: "rule",
-    sessionId: "r1",
-    reason: "Ruler timed out.",
-    assistant: "claude",
-    model: pinned("claude"),
-    ...planSetup,
-    commits: [],
-    account: { settling: "", judgedRepos: ["plan"], findings: [] },
-    multiFile: {
-      reports: [
-        {
-          auditorIndex: 1,
-          tag: "obh",
-          commits: [],
-          ownsFix: false,
-          account: {
+    makeDependencies(firstOutput, firstPlanPath, {
+      audit: async (input) => {
+        await writeFile(input.arguments[0], "# Audit\n")
+        return {
+          status: "finished",
+          sessionId: `a-${input.reportIndex}`,
+          report: {
             settling: "",
             judgedRepos: ["plan"],
-            reports: { audit: true, vets: ["abh"], rebut: true, rule: false },
+            findings:
+              input.reportIndex === 1
+                ? [
+                    {
+                      number: 1,
+                      title: "Contested C finding",
+                      tier: "C",
+                      reach: "developer",
+                      rarity: "ordinary",
+                      complexity: "none",
+                      growthPattern: "none",
+                      location: {
+                        kind: "planning",
+                        field: "missing",
+                        section: "decisions",
+                      },
+                    },
+                  ]
+                : [],
+          },
+        }
+      },
+      vet: async (input) => {
+        await writeFile(input.arguments[1], "# Vet\n")
+        return {
+          status: "finished",
+          sessionId: "v1",
+          reviews: [{ number: 1, tier: "C", verdict: "drop" }],
+        }
+      },
+      rebut: async (input) => {
+        await writeFile(
+          input.arguments[input.arguments.length - 1],
+          "# Rebut\n",
+        )
+        return {
+          status: "finished",
+          sessionId: "b1",
+          answers: [
+            {
+              number: 1,
+              tier: "C",
+              vet: firstRun.slots[0].vets[0].tag,
+              answer: "contest",
+            },
+          ],
+        }
+      },
+      rule: async () => ({
+        status: "failed",
+        sessionId: "r1",
+        reason: "Ruler timed out.",
+      }),
+      merge: async () => {
+        throw new Error("Failed lane must not enter merge")
+      },
+    }),
+    releases,
+    testSettings,
+  )
+  firstOutput.finish(firstRound)
+
+  const firstSlotStarts = firstCollector.events.filter(
+    (event) => event.type === "slot-started",
+  )
+  assert.ok(
+    firstSlotStarts.some(
+      (event) =>
+        event.laneId === "auditor-1" &&
+        event.slotKey === "audit 1" &&
+        event.phaseGroupKey === "audit 1",
+    ),
+  )
+  assert.ok(
+    firstSlotStarts.some(
+      (event) =>
+        event.laneId === "auditor-1" &&
+        event.slotKey === "rule 1" &&
+        event.phaseGroupKey === "rule 1",
+    ),
+  )
+  assert.ok(
+    firstSlotStarts.some(
+      (event) =>
+        event.laneId === "auditor-2" &&
+        event.slotKey === "audit 2" &&
+        event.phaseGroupKey === "audit 2",
+    ),
+  )
+  const firstFinalByLane = new Map(
+    firstCollector.events
+      .filter((event) => event.type === "lane-updated")
+      .map((event) => [event.laneId, event.status]),
+  )
+  assert.equal(firstFinalByLane.get("auditor-1"), "failed")
+  assert.equal(firstFinalByLane.get("auditor-2"), "finished")
+
+  // Case 2: Both lanes finish with findings before merge starts; interrupting merge keeps both auditor lanes finished.
+  const { planPath: secondPlanPath, run: secondRun } =
+    await makeMultiRun("example-interrupt")
+  const secondCollector = validatedCollector()
+  const secondEmitter = new ViewerRunEmitter(
+    "std-parallel-run-2",
+    Date.now,
+    secondCollector.sink,
+  )
+  const controller = new AbortController()
+  const secondOutput = new RoundOutput(secondRun, {
+    clock: new RunClock(Date.now),
+    viewer: secondEmitter,
+    terminal: silentTerminal,
+    signal: controller.signal,
+  })
+  t.after(() => secondOutput.close())
+
+  const secondRound = await runMultiFileRound(
+    {
+      ...secondRun.setup,
+      slots: secondRun.slots,
+      merger: secondRun.merger,
+      documents: secondRun.documents,
+      transcript: secondRun.paths.markdown,
+      watch: null,
+    },
+    makeDependencies(secondOutput, secondPlanPath, {
+      audit: async (input) => {
+        await writeFile(input.arguments[0], "# Audit\n")
+        return {
+          status: "finished",
+          sessionId: `a2-${input.reportIndex}`,
+          report: {
+            settling: "",
+            judgedRepos: ["plan"],
             findings: [
               {
                 number: 1,
-                title: "Contested C finding",
+                title: `Finding ${input.reportIndex}`,
                 tier: "C",
                 reach: "developer",
                 rarity: "ordinary",
@@ -2274,43 +2459,67 @@ test("standard parallel plan round emits generalised Level-1 auditor-1..auditor-
                   field: "missing",
                   section: "decisions",
                 },
-                reviews: [{ vet: "abh", verdict: "drop", answer: "contest" }],
-                outcome: null,
-                finalTier: null,
-                finalReach: null,
-                finalRarity: null,
               },
             ],
           },
-        },
-        {
-          auditorIndex: 2,
-          tag: "abh",
-          commits: [],
-          ownsFix: false,
-          account: {
-            settling: "",
-            judgedRepos: ["plan"],
-            reports: { audit: true, vets: [], rebut: false, rule: false },
-            findings: [],
-          },
-        },
-      ],
-      merge: null,
-    },
-  })
-
-  const finalLanes = events
-    .filter((event) => event.type === "lane-updated")
-    .slice(-2)
-  assert.deepEqual(
-    finalLanes.map((event) => [event.laneId, event.status]),
-    [
-      ["auditor-1", "failed"],
-      ["auditor-2", "finished"],
-    ],
+        }
+      },
+      vet: async (input) => {
+        await writeFile(input.arguments[1], "# Vet\n")
+        return {
+          status: "finished",
+          sessionId: "v2",
+          reviews: [{ number: 1, tier: "C", verdict: "accept" }],
+        }
+      },
+      rebut: async () => {
+        throw new Error("Accepted finding must skip rebuttal")
+      },
+      rule: async () => {
+        throw new Error("Accepted finding must skip ruler")
+      },
+      merge: async () => {
+        controller.abort(new Error(interruptedMessage))
+        return {
+          status: "failed",
+          sessionId: "m1",
+          reason: interruptedMessage,
+        }
+      },
+    }),
+    releases,
+    testSettings,
   )
-  assert.equal(typeof runMultiFileRound, "function")
+  secondOutput.finish(secondRound, controller.signal)
+
+  const mergeStartedAt = secondCollector.events.findIndex(
+    (event) =>
+      event.type === "slot-started" &&
+      event.laneId === null &&
+      event.slotKey === "merge",
+  )
+  assert.ok(mergeStartedAt > 0)
+  for (const laneId of ["auditor-1", "auditor-2"]) {
+    const laneUpdates = secondCollector.events
+      .map((event, index) => ({ event, index }))
+      .filter(
+        (
+          entry,
+        ): entry is {
+          event: Extract<ViewerEvent, { type: "lane-updated" }>
+          index: number
+        } =>
+          entry.event.type === "lane-updated" && entry.event.laneId === laneId,
+      )
+    assert.deepEqual(
+      laneUpdates.map((entry) => entry.event.status),
+      ["in-progress", "finished"],
+    )
+    assert.ok(
+      laneUpdates[1].index < mergeStartedAt,
+      `${laneId} must publish finished before merge starts`,
+    )
+  }
 })
 
 test("parallel seed-try emits Level-1 chain-1..chain-2 lanes with phaseGroupKey on parallel audit, vet, rebut and rule slots, chain-local merge/fix and full-width try-report", async (t) => {

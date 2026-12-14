@@ -1822,3 +1822,419 @@ test("file-audit build runs parallel auditors per chain, borrows implementationA
     startCommit,
   )
 })
+
+test("file-audit build resumes a parallel chain after a failed fix, honours self-vet exclusions and ignores newly added auditors on the saved round", async (t) => {
+  const { f, installed, runBuild } = await seedTryCliFixture(t)
+  const initialSettings: RoundSettings = {
+    ...testSettings,
+    implementationSelfVetExclusions: ["claude", "gemini"],
+    implementationAudit: {
+      ...testSettings.implementationAudit,
+      // Distinct from fileAudit.merger (claude) to prove chain merges borrow implementationAudit.merger.
+      merger: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+    },
+    fileAudit: {
+      ...testSettings.fileAudit,
+      merger: { assistant: "claude", model: "opus", effort: "high" },
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        auditors: [
+          { assistant: "claude", model: "opus", effort: "high" },
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        vetters: [
+          { assistant: "claude", model: "opus", effort: "high" },
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+      },
+    },
+  }
+  const grownSettings: RoundSettings = {
+    ...initialSettings,
+    fileAudit: {
+      ...initialSettings.fileAudit,
+      seedTry: {
+        ...initialSettings.fileAudit.seedTry,
+        auditors: [
+          ...initialSettings.fileAudit.seedTry.auditors,
+          { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+        ],
+      },
+    },
+  }
+  const bFinding = {
+    ...fixtureFinding,
+    location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+  }
+  const fixBody = [
+    "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: fix merged fault on retry.",
+    "- Burden: unchanged.",
+  ].join("\n")
+
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                roundStamp: false,
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): build fix in gemini copy",
+              },
+            ],
+            stream: await phaseStream("gemini", finishedPhase, "gemini-build"),
+          },
+        },
+      },
+      audit: {
+        usage: {
+          path: join(f.root, "rollout-audit-o.jsonl"),
+          text: await recorded("codex-rollout.jsonl"),
+        },
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "audit-c"),
+          },
+          gemini: {
+            stream: await phaseStream("gemini", auditFixture([]), "audit-g"),
+          },
+          codex: {
+            stream: await phaseStream("codex", auditFixture([]), "audit-o"),
+          },
+        },
+        results: {
+          claude: [auditFixture([bFinding]), auditFixture([])],
+          gemini: [
+            auditFixture([{ ...bFinding, title: "Duplicate fixture finding" }]),
+            auditFixture([]),
+          ],
+          codex: [auditFixture([])],
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", vetFixture("accept"), "vet-c"),
+          },
+          gemini: {
+            stream: await phaseStream("gemini", vetFixture("accept"), "vet-g"),
+          },
+        },
+        result: vetFixture("accept"),
+      },
+      merge: {
+        usage: {
+          path: join(f.root, "rollout-merge-codex.jsonl"),
+          text: await recorded("codex-rollout.jsonl"),
+        },
+        assistants: {
+          codex: {
+            stream: await phaseStream(
+              "codex",
+              {
+                status: "finished",
+                reason: null,
+                report: {
+                  entries: [
+                    {
+                      sources: [
+                        { auditor: 1, finding: 1 },
+                        { auditor: 2, finding: 1 },
+                      ],
+                      chosen: { auditor: 1, finding: 1 },
+                      tier: "B",
+                      reason: "Both point to the same create-handler defect.",
+                    },
+                  ],
+                },
+              },
+              "merge-codex",
+            ),
+          },
+        },
+      },
+      fix: {
+        assistants: {
+          gemini: {
+            turns: [
+              {
+                stream: await phaseStream(
+                  "gemini",
+                  {
+                    status: "failed",
+                    reason: "Transient fix failure after merge.",
+                    settling: null,
+                    closingNote: "Lost stream.",
+                  },
+                  "fix-fail-1",
+                ),
+              },
+              {
+                commits: [
+                  {
+                    subject:
+                      "obh growth-none b1 fix(pkg-application): fix merged fault on retry",
+                    body: fixBody,
+                  },
+                ],
+                stream: await phaseStream(
+                  "gemini",
+                  {
+                    status: "finished",
+                    reason: null,
+                    settling: null,
+                    closingNote: "Fixed merged finding.",
+                  },
+                  "fix-ok-2",
+                ),
+              },
+            ],
+          },
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1], { 1: ["r1-f1"] }),
+              "report-resume",
+            ),
+          },
+        },
+      },
+    },
+  })
+
+  let offsetMs = 10_000
+  const advancingNow = () => {
+    offsetMs += 5_000
+    return Date.now() + offsetMs
+  }
+
+  // Run 1 stops when fix fails after both audits, both self-vet-excluded vets and the codex merge succeeded.
+  assert.equal(
+    await runBuild([seedName], {
+      settings: initialSettings,
+      now: advancingNow,
+    }),
+    1,
+  )
+  const stopped = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(stopped?.status, "stopped")
+  assert.equal(stopped?.chains[0].series.status, "failed")
+  assert.match(
+    stopped?.chains[0].series.reason ?? "",
+    /Transient fix failure after merge/,
+  )
+  assert.equal(installed.length, 1)
+
+  // Run 2 grows fileAudit.seedTry.auditors: the resumed round keeps its saved two lanes and reuses kept audit, vet and merge reports.
+  assert.equal(
+    await runBuild([seedName], {
+      settings: grownSettings,
+      now: advancingNow,
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  assert.equal(installed.length, 1)
+  const finished = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(finished?.status, "finished")
+  assert.equal(finished?.chains[0].series.status, "finished")
+  assert.equal(finished?.chains[0].series.rounds, 2)
+  assert.deepEqual(finished?.chains[0].series.findingsByRound, [
+    { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
+    { round: 2, kept: { A: 0, B: 0, C: 0, D: 0 } },
+  ])
+
+  const prompts = await f.prompts()
+  const auditPrompts = prompts.filter((call) =>
+    call.prompt.startsWith("Run the audit phase "),
+  )
+  const round1Audits = auditPrompts.filter((call) =>
+    call.prompt.includes("-01-2-audit-"),
+  )
+  assert.deepEqual(round1Audits.map((call) => call.assistant).toSorted(), [
+    "claude",
+    "gemini",
+  ])
+  const vetPrompts = prompts.filter((call) =>
+    call.prompt.startsWith("Run the vet phase "),
+  )
+  assert.deepEqual(vetPrompts.map((call) => call.assistant).toSorted(), [
+    "claude",
+    "gemini",
+  ])
+  const mergePrompts = prompts.filter((call) =>
+    call.prompt.startsWith("Run the merge phase "),
+  )
+  assert.equal(mergePrompts.length, 1)
+  assert.equal(mergePrompts[0].assistant, "codex")
+  const fixPrompts = prompts.filter((call) =>
+    call.prompt.startsWith("Run the fix phase "),
+  )
+  assert.equal(fixPrompts.length, 2)
+
+  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+  const storedRounds = await readSeriesRoundData(
+    { roundRoot: tryDir },
+    finished?.chains[0].series.label as string,
+  )
+  assert.equal(storedRounds.length, 2)
+  assert.equal(storedRounds[0].lanes.length, 2)
+  assert.equal(storedRounds[0].merge.kind, "finished")
+  assert.equal(storedRounds[0].merge.entry.merger.assistant, "codex")
+  assert.equal(storedRounds[1].lanes.length, 3)
+  assert.equal(storedRounds[1].answer?.judge.answer, "stop")
+})
+
+test("file-audit build resumes a parallel round with one saved audit report using the saved startingHead", async (t) => {
+  const { f, runBuild } = await seedTryCliFixture(t)
+  const parallelSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        auditors: [
+          { assistant: "claude", model: "opus", effort: "high" },
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
+    },
+  }
+
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                roundStamp: false,
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): build fix in gemini copy",
+              },
+            ],
+            stream: await phaseStream("gemini", finishedPhase, "gemini-build"),
+          },
+        },
+      },
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "audit-c-1"),
+          },
+          gemini: {
+            turns: [
+              {
+                stream: await phaseStream(
+                  "gemini",
+                  {
+                    status: "failed",
+                    reason: "Transient auditor 2 failure.",
+                    report: null,
+                  },
+                  "audit-g-fail",
+                ),
+              },
+              {
+                stream: await phaseStream(
+                  "gemini",
+                  auditFixture([]),
+                  "audit-g-ok",
+                ),
+              },
+            ],
+          },
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1]),
+              "report-head",
+            ),
+          },
+        },
+      },
+    },
+  })
+
+  let offsetMs = 10_000
+  const advancingNow = () => {
+    offsetMs += 5_000
+    return Date.now() + offsetMs
+  }
+
+  // Run 1 saves auditor 1's report and stops when auditor 2 fails.
+  assert.equal(
+    await runBuild([seedName], {
+      settings: parallelSettings,
+      now: advancingNow,
+    }),
+    1,
+  )
+  const stopped = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(stopped?.status, "stopped")
+  assert.equal(stopped?.chains[0].series.status, "failed")
+  const buildCommit = stopped?.chains[0].build.commit
+  assert.ok(buildCommit)
+
+  // Advance the worktree copy's HEAD before retrying the stopped parallel round.
+  const copyDir = seedTryCopyPath(f.repoRoot, stopped.chains[0].copy)
+  await writeFile(join(copyDir, "extra-note.txt"), "extra commit\n")
+  const newerHead = await commitAll(
+    copyDir,
+    "gbh growth-none d1 chore(repo): advance copy head before retry",
+  )
+  assert.notEqual(newerHead, buildCommit)
+
+  // Run 2 reuses auditor 1 and gives auditor 2 the saved round's startingHead, not the copy's newer HEAD.
+  assert.equal(
+    await runBuild([seedName], {
+      settings: parallelSettings,
+      now: advancingNow,
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  const finished = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(finished?.status, "finished")
+
+  const auditPrompts = (await f.prompts()).filter((call) =>
+    call.prompt.startsWith("Run the audit phase "),
+  )
+  assert.equal(
+    auditPrompts.filter((call) => call.assistant === "claude").length,
+    1,
+  )
+  const geminiAudits = auditPrompts.filter(
+    (call) => call.assistant === "gemini",
+  )
+  assert.equal(geminiAudits.length, 2)
+  const resumedArgsMatch = /^Phase arguments \(JSON array\): (.+)$/m.exec(
+    geminiAudits[1].prompt,
+  )
+  assert.ok(resumedArgsMatch)
+  const resumedArgs = JSON.parse(resumedArgsMatch[1]) as [
+    string,
+    { readonly startingHead: string; readonly commits: readonly string[] },
+  ]
+  assert.equal(resumedArgs[1].startingHead, buildCommit.slice(0, 6))
+  assert.notEqual(resumedArgs[1].startingHead, newerHead.slice(0, 6))
+  assert.deepEqual(resumedArgs[1].commits, [buildCommit])
+})
