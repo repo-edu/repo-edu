@@ -587,9 +587,9 @@ export function mergedRulingQuestions(
 }
 
 /**
- * Store each user winner named on a merged entry against its own disputed
- * finding (when `source` is present because panels differed) or against every
- * open disputed joined finding sharing one panel.
+ * Store each admitted user winner directly: on its own finding when `source`
+ * is present, or on every open disputed finding of the merged entry when
+ * `source` is absent.
  */
 export function applyMergedWinners(
   groups: readonly MergedGroup[],
@@ -629,57 +629,34 @@ export function applyMergedWinners(
   for (const group of groups) {
     const namedList = byMergedNumber.get(group.number)
     if (namedList === undefined) continue
-    const joined = resolveGroupFindings(group, reportsByIndex)
-    const pairs = group.sources.map((source, index) => ({
-      source,
-      finding: joined[index],
-    }))
+    let pairs:
+      | readonly {
+          readonly source: MergedFindingSource
+          readonly finding: RoundFinding
+        }[]
+      | null = null
     for (const named of namedList) {
+      const ruling = {
+        winner: named.winner,
+        reason: named.reason,
+        namedBy: "user" as const,
+        ...(chosen.has(group.number) ? { withChoice: true as const } : {}),
+      }
       if (named.source !== undefined) {
-        const key = sourceKey(named.source)
-        const target = pairs.find(({ source }) => sourceKey(source) === key)
-        if (target === undefined) {
-          throw new Error(
-            `Winner for merged entry ${group.number} names unknown source auditor ${named.source.auditor} finding ${named.source.finding}`,
-          )
-        }
-        if (!findingDisputed(target.finding)) {
-          throw new Error(
-            `Winner for merged entry ${group.number} names undisputed source auditor ${named.source.auditor} finding ${named.source.finding}`,
-          )
-        }
-        if (target.finding.ruling !== undefined) continue
-        updates.set(key, {
-          winner: named.winner,
-          reason: named.reason,
-          namedBy: "user",
-          ...(chosen.has(group.number) ? { withChoice: true as const } : {}),
-        })
+        updates.set(sourceKey(named.source), ruling)
         continue
       }
-      const openDisputed = pairs.filter(
-        ({ finding }) =>
-          findingDisputed(finding) && finding.ruling === undefined,
-      )
-      if (openDisputed.length >= 2) {
-        const firstPanel = findingPanel(openDisputed[0].finding)
-        if (
-          openDisputed.some(
-            ({ finding }) => !samePanel(findingPanel(finding), firstPanel),
-          )
-        ) {
-          throw new Error(
-            `Merged entry ${group.number} has disputed findings with different panels and requires one winner per disputed finding`,
-          )
-        }
+      if (pairs === null) {
+        const joined = resolveGroupFindings(group, reportsByIndex)
+        pairs = group.sources.map((source, index) => ({
+          source,
+          finding: joined[index],
+        }))
       }
-      for (const { source } of openDisputed) {
-        updates.set(sourceKey(source), {
-          winner: named.winner,
-          reason: named.reason,
-          namedBy: "user",
-          ...(chosen.has(group.number) ? { withChoice: true as const } : {}),
-        })
+      for (const { source, finding } of pairs) {
+        if (findingDisputed(finding) && finding.ruling === undefined) {
+          updates.set(sourceKey(source), ruling)
+        }
       }
     }
   }
@@ -688,7 +665,8 @@ export function applyMergedWinners(
     next.set(
       auditor,
       findings.map((finding) => {
-        if (finding.number === null) return finding
+        if (finding.number === null || finding.ruling !== undefined)
+          return finding
         const ruling = updates.get(
           sourceKey({ auditor, finding: finding.number }),
         )

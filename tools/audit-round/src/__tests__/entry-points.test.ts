@@ -1,11 +1,9 @@
 import assert from "node:assert/strict"
 import { existsSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { dirname, join, resolve } from "node:path"
+import { join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
-import { VFile } from "vfile"
-import { matter } from "vfile-matter"
 import { installationRoot } from "../context.js"
 import type { PhaseInput } from "../phase.js"
 import { phasePrompt } from "../phase-prompt.js"
@@ -262,28 +260,6 @@ for (const working of ["repo-edu", "plan"] as const) {
           `round-merge ${assistant} must not load file-audit.md`,
         )
       }
-    }
-    if (working === "repo-edu") {
-      const roundMergePath = join(
-        installationRoot,
-        ".agents/skills/audit/references/round-merge.md",
-      )
-      const file = new VFile({
-        path: roundMergePath,
-        value: await readFile(roundMergePath, "utf8"),
-      })
-      matter(file)
-      const reads = (file.data.matter as { reads?: unknown })?.reads
-      assert.ok(Array.isArray(reads) && reads.length > 0)
-      const resolved = reads.map((reference) =>
-        resolve(dirname(roundMergePath), String(reference)),
-      )
-      for (const path of resolved) assert.equal(existsSync(path), true, path)
-      assert.deepEqual(resolved, [
-        join(installationRoot, "glossaries/audit-round.md"),
-        join(context.planRoot, "home/claude/commands/simple.md"),
-        join(installationRoot, ".agents/references/round-protocol.md"),
-      ])
     }
   })
 

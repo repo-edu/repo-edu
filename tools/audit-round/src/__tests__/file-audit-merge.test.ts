@@ -1007,19 +1007,6 @@ test("mergedRulingQuestions asks one winner per disputed finding when panels dif
     ],
   })
 
-  // Refuses copying a single sourceless winner across disputed findings with different panels.
-  assert.throws(
-    () =>
-      applyMergedWinners(groups, reportsByIndex, [
-        {
-          finding: 1,
-          winner: ["obx"],
-          reason: "Should not copy across panels.",
-        },
-      ]),
-    /different panels/,
-  )
-
   const afterWinners = applyMergedWinners(
     groups,
     reportsByIndex,

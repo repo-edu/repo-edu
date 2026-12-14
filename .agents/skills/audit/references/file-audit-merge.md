@@ -35,12 +35,10 @@ argument order.
 
 1. **Grouping places.** In each multi-finding group's reason under
    [round-merge.md](round-merge.md#grouping), name the `file:line` places each
-   joined finding gives and state what you read in the code and what you
-   inferred.
-2. **Correction or seed fields.** Take the entry's wording and its correction or
-   seed fields from one joined report's finding, as that report's review left
-   them, choosing from surviving findings when any survived. Write no new
-   finding, no new correction and no seed fields of your own.
+   joined finding gives.
+2. **Seed fields.** When the chosen finding under
+   [round-merge.md](round-merge.md#merged-entries) needs a plan, take its seed
+   fields as that report's review left them. Write no seed fields of your own.
 3. **Two plan answers.** When a group's surviving findings gave different plan
    answers, take the correction of a surviving finding that needs no plan, as
    its review left it. When every joined finding was dropped and they gave
