@@ -57,12 +57,14 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    already include it, wall-clock duration and **Run log** when routine notices exist. Single-lane
    `default` commands without a converging section collapse the run bar and lane header into one
    unified bar that also displays the lane assistant clock (paused while waiting for a ruling) and
-   any model metadata. Parallel level-1 branches (each seed-try coder's worktree and chain, or each
-   multi-auditor file-audit reader), single-coder seed tries and runs with a converging section
-   render dedicated sticky lane headers showing the lane label, assistant, model, effort, worktree
-   path (when present), lane assistant clock, context (`ctx`) reading and the active phase badge
-   only when pinned to an earlier round or phase. Headers omit cumulative `in · cached · out` token
-   totals while keeping context (`ctx`) and compaction badges.
+   any model metadata. Parallel level-1 branches (each seed-try coder's `chain-<n>` worktree and
+   chain, or each `auditor-<n>` lane of a parallel plan, commit or file round), single-coder seed
+   tries and runs with a converging section render dedicated sticky lane headers showing the lane
+   label, assistant, model, effort, worktree path (when present), lane assistant clock, context
+   (`ctx`) reading and the active phase badge only when pinned to an earlier round or phase. Empty
+   placeholder `default` lanes stay hidden once parallel lanes open while preserving their notices
+   in **Run log**. Headers omit cumulative `in · cached · out` token totals while keeping context
+   (`ctx`) and compaction badges.
 3. **Level-2 nested panes and round/phase strip.** Inside each column, a compact round and phase
    history strip lets you inspect earlier builds, rounds or phases and return to live output with
    **Follow latest**. Manually selecting a phase keeps that phase selected when switching between
@@ -72,18 +74,21 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    onto the round button and omit the divider and duplicate phase button while selected. Multi-phase
    rounds and single-round containers keep separate phase buttons with capability tags in
    parentheses (for example `audit (abx)`, `vet (gbx otx)`, `implement (gbx)` and `fix (otx)`),
-   while runner steps stay plain. Parallel sibling slots (`vet <tag>` or `design <n>`) render
-   together inside nested resizable panes and display their slot key in each slot header; a single
-   unmaximised slot pane omits the repeated slot key heading while keeping it when maximised. Each
-   slot pane streams live GitHub Flavoured Markdown (including tables) without holding concurrent
-   prose back, scrolls independently, shows context (`ctx`) and compaction badges without cumulative
-   token totals and provides per-pane controls:
+   while runner steps stay plain. Parallel sibling slots sharing a phase group (`vet <tag>`,
+   `design <n>` or parallel `audit`, `vet`, `rebut` and `rule` slots grouped by `phaseGroupKey`
+   inside a seed-try `chain-<n>` column) render together inside nested resizable panes (stacked
+   vertically in multi-column views with no cross-auditor execution barrier) and display their slot
+   key in each slot header; a single unmaximised slot pane omits the repeated slot key heading
+   while keeping it when maximised. Each slot pane streams live GitHub Flavoured Markdown
+   (including tables) without holding concurrent prose back, scrolls independently, shows context
+   (`ctx`) and compaction badges without cumulative token totals and provides per-pane controls:
    - **Tools** toggles structured tool invocations on or off live without choosing `-v` at startup.
    - **Follow** pins scrolling to the bottom as output streams in and pauses when you scroll up.
    - **Maximise** / **Restore** expands one pane across the whole workspace (`Escape` restores).
-4. **Converging phases.** When parallel lanes converge into `merge`, `fix` or `try-report`, a
-   resizable full-width pane opens below the lane columns to stream the merged phase and render its
-   final report.
+4. **Converging phases.** When parallel `auditor-<n>` lanes converge into `merge`, `fix` or
+   `watch`, or when parallel seed-try `chain-<n>` lanes (each running its own chain `merge` and
+   chain `fix` inside its column) converge into `try-report`, a resizable full-width pane opens
+   below the lane columns to stream the converged phase and render its final report.
 5. **Waiting-ruling alerts.** A waiting ruling highlights its run in the switcher, its unified run
    bar or lane header and its pane, shows the open questions, fixer side, panel tags and rendered
    ruling document (when one exists) and offers one-click copy buttons for `/ruling <target>`

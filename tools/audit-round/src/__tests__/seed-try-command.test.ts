@@ -28,6 +28,7 @@ import {
   evidenceSubjects,
   finishedPhase,
   phaseStream,
+  recorded,
   reply,
 } from "./helpers.js"
 import {
@@ -1574,4 +1575,256 @@ test("file-audit build records an interrupted build with exit code 0 and continu
   assert.equal(buildPrompts.length, 2)
   assert.ok(buildPrompts[1].args.includes("--conversation"))
   assert.ok(buildPrompts[1].args.includes("gemini-interrupted-1"))
+})
+
+test("file-audit build runs parallel auditors per chain, borrows implementationAudit.merger and converges into try-report", async (t) => {
+  const { f, startCommit, runBuild } = await seedTryCliFixture(t)
+  const parallelSettings: RoundSettings = {
+    ...testSettings,
+    implementationAudit: {
+      ...testSettings.implementationAudit,
+      // Distinct from fileAudit.merger (claude) to prove chain merges borrow implementationAudit.merger.
+      merger: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+    },
+    fileAudit: {
+      ...testSettings.fileAudit,
+      merger: { assistant: "claude", model: "opus", effort: "high" },
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+          { assistant: "claude", model: "opus", effort: "high" },
+        ],
+        auditors: [
+          { assistant: "claude", model: "opus", effort: "high" },
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
+    },
+  }
+  const bFinding = {
+    ...fixtureFinding,
+    location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+  }
+  const fixBody = [
+    "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: fix merged fault.",
+    "- Burden: unchanged.",
+  ].join("\n")
+
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                roundStamp: false,
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): build fix in gemini copy",
+              },
+            ],
+            stream: await phaseStream(
+              "gemini",
+              finishedPhase,
+              "gemini-build-1",
+            ),
+          },
+          claude: {
+            commits: [
+              {
+                roundStamp: false,
+                subject:
+                  "abh growth-none !B1 redesign(pkg-application): build fix in claude copy",
+              },
+            ],
+            stream: await phaseStream(
+              "claude",
+              finishedPhase,
+              "claude-build-2",
+            ),
+          },
+        },
+      },
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "audit-c"),
+          },
+          gemini: {
+            stream: await phaseStream("gemini", auditFixture([]), "audit-g"),
+          },
+        },
+        results: {
+          // Both Chain 1 and Chain 2 find a shared B fault on both auditors in Round 1, then clean on follow-up reads.
+          claude: [
+            auditFixture([bFinding]),
+            auditFixture([bFinding]),
+            auditFixture([]),
+            auditFixture([]),
+          ],
+          gemini: [
+            auditFixture([{ ...bFinding, title: "Duplicate fixture finding" }]),
+            auditFixture([{ ...bFinding, title: "Duplicate fixture finding" }]),
+            auditFixture([]),
+            auditFixture([]),
+          ],
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", vetFixture("accept"), "vet-c"),
+          },
+        },
+        result: vetFixture("accept"),
+      },
+      merge: {
+        usage: {
+          path: join(f.root, "rollout-merge-codex.jsonl"),
+          text: await recorded("codex-rollout.jsonl"),
+        },
+        assistants: {
+          codex: {
+            stream: await phaseStream(
+              "codex",
+              {
+                status: "finished",
+                reason: null,
+                report: {
+                  entries: [
+                    {
+                      sources: [
+                        { auditor: 1, finding: 1 },
+                        { auditor: 2, finding: 1 },
+                      ],
+                      chosen: { auditor: 1, finding: 1 },
+                      tier: "B",
+                      reason: "Both point to the same create-handler defect.",
+                    },
+                  ],
+                },
+              },
+              "merge-codex",
+            ),
+          },
+        },
+      },
+      fix: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                subject:
+                  "obh growth-none b1 fix(pkg-application): fix merged fault in gemini copy",
+                body: fixBody,
+              },
+            ],
+            stream: await phaseStream(
+              "gemini",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Fixed merged finding.",
+              },
+              "fix-gemini",
+            ),
+          },
+          claude: {
+            commits: [
+              {
+                subject:
+                  "obh growth-none b1 fix(pkg-application): fix merged fault in claude copy",
+                body: fixBody,
+              },
+            ],
+            stream: await phaseStream(
+              "claude",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Fixed merged finding.",
+              },
+              "fix-claude",
+            ),
+          },
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1, 2], { 1: ["r1-f1"], 2: ["r1-f1"] }),
+              "report-parallel",
+            ),
+          },
+        },
+      },
+    },
+  })
+
+  let offsetMs = 10_000
+  const exit = await runBuild([seedName], {
+    settings: parallelSettings,
+    now: () => {
+      offsetMs += 5_000
+      return Date.now() + offsetMs
+    },
+  })
+  assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
+
+  const record = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.ok(record)
+  assert.equal(record.status, "finished")
+  assert.equal(record.chains.length, 2)
+  assert.equal(record.chains[0].series.status, "finished")
+  assert.equal(record.chains[1].series.status, "finished")
+  assert.ok(record.report)
+
+  const allPrompts = await f.prompts()
+  const mergePrompts = allPrompts.filter((call) =>
+    call.prompt.startsWith("Run the merge phase "),
+  )
+  assert.ok(mergePrompts.length >= 1)
+  assert.ok(
+    mergePrompts.every((call) => call.assistant === "codex"),
+    "seed-try chain merges must borrow implementationAudit.merger (codex)",
+  )
+  assert.ok(
+    mergePrompts.every((call) => call.prompt.includes("round-merge.md")),
+    "seed-try chain merges must use standard round-merge.md",
+  )
+
+  // Verify the chain that merged recorded both lane entries and its merge entry in tryFolder.
+  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+  const chainRounds = await Promise.all(
+    record.chains.map((chain) =>
+      readSeriesRoundData({ roundRoot: tryDir }, chain.series.label as string),
+    ),
+  )
+  const mergedChainRounds = chainRounds.find((rounds) =>
+    rounds.some((round) => round.merge.kind === "finished"),
+  )
+  assert.ok(
+    mergedChainRounds,
+    "expected a chain with a stored merged multi-lane round",
+  )
+  const mergedRound = mergedChainRounds.find(
+    (round) => round.merge.kind === "finished",
+  )
+  assert.equal(mergedRound?.lanes.length, 2)
+  assert.equal(
+    mergedRound?.merge.kind === "finished"
+      ? mergedRound.merge.entry.merger.assistant
+      : null,
+    "codex",
+  )
+  assert.equal(
+    (await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })).stdout,
+    startCommit,
+  )
 })

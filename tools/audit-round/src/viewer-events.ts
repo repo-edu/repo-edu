@@ -1,6 +1,7 @@
 import type {
   ViewerEvent,
   ViewerNoticeLevel,
+  ViewerPhase,
   ViewerReportKind,
   ViewerSink,
 } from "./viewer-protocol.js"
@@ -17,9 +18,33 @@ export function seedTryLaneId(index: number): string {
   return `chain-${index}`
 }
 
-/** Lane ID for a multi-auditor file-round auditor (1-based). */
-export function fileAuditLaneId(index: number): string {
+/** Lane ID for a parallel round's auditor lane (1-based). */
+export function auditorLaneId(index: number): string {
   return `auditor-${index}`
+}
+
+/**
+ * Level-2 phase-group key for a viewer slot inside its lane or converging
+ * container. Parallel vetters and designers share a group by phase; when
+ * multi-auditor `audit`, `vet`, `rebut` and `rule` slots share one Level-1
+ * lane (such as a seed-try `chain-<i>` column), they group by phase too so
+ * sibling auditors stack as Level-2 panes without imposing an execution barrier.
+ */
+export function slotPhaseGroupKey(
+  phase: ViewerPhase,
+  slotKey: string,
+  groupedMultiAuditor = false,
+): string {
+  if (phase === "vet") return "vet"
+  if (phase === "design") return "design"
+  if (phase === "step") return `step:${slotKey}`
+  if (
+    groupedMultiAuditor &&
+    (phase === "audit" || phase === "rebut" || phase === "rule")
+  ) {
+    return phase
+  }
+  return slotKey
 }
 
 /**

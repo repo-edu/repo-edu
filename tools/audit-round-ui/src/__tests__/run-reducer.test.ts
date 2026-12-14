@@ -2233,3 +2233,320 @@ test("tokens events advance slot and container clocks", () => {
     8_000,
   )
 })
+
+test("phaseGroupKey stacks unbarriered parallel audit, vet, rebut and rule slots inside a seed-try chain lane, labels multi-slot groups and sorts auditor lanes contiguously", () => {
+  const t0 = 1_700_000_900_000
+  let state = createInitialRunState("seed-try-grouped")
+  let eventIndex = 0
+  const feed = (event: ViewerEvent) => {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: eventIndex++,
+    })
+  }
+
+  feed({
+    runId: "seed-try-grouped",
+    timestamp: t0,
+    type: "run-started",
+    command: "pnpm audit-round file-audit build demo",
+    commandKind: "file-audit-build",
+    target: "demo",
+    title: "Seed try of demo",
+  })
+  feed({
+    runId: "seed-try-grouped",
+    timestamp: t0 + 10,
+    type: "lane-updated",
+    laneId: "chain-1",
+    kind: "chain",
+    index: 1,
+    label: "Coder 1: gemini gemini-4-neon high",
+    assistant: "gemini",
+    model: "gemini-4-neon",
+    effort: "high",
+    worktreePath: "/tmp/repo-edu-try-demo-1",
+    status: "in-progress",
+  })
+  feed({
+    runId: "seed-try-grouped",
+    timestamp: t0 + 20,
+    type: "round-started",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    name: "Audit round",
+    title: "Seed try chain 1: R1",
+    label: "R1",
+    target: "try-demo-1",
+    spanLabel: "chain 1",
+    openingNote: null,
+    logPath: "/tmp/r1.log",
+    markdownPath: "/tmp/r1.md",
+    phases: [],
+  })
+
+  // Both parallel audits start in the shared `audit` phaseGroupKey.
+  feed({
+    runId: "seed-try-grouped",
+    timestamp: t0 + 100,
+    type: "slot-started",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: "audit 1",
+    phase: "audit",
+    phaseGroupKey: "audit",
+    assistant: "claude",
+    selection: { model: "claude-opus-5", effort: "high", tag: "abh" },
+    mode: "fresh",
+    reportPath: "/evidence/audit-1.md",
+    clock: clock(0, 0, 0, "chain 1"),
+  })
+  feed({
+    runId: "seed-try-grouped",
+    timestamp: t0 + 110,
+    type: "slot-started",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: "audit 2",
+    phase: "audit",
+    phaseGroupKey: "audit",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "high", tag: "gbh" },
+    mode: "fresh",
+    reportPath: "/evidence/audit-2.md",
+    clock: clock(0, 10, 10, "chain 1"),
+  })
+
+  // Unbarriered: audit 1 finishes and starts vet 1 while audit 2 is still running.
+  feed({
+    runId: "seed-try-grouped",
+    timestamp: t0 + 200,
+    type: "slot-finished",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: "audit 1",
+    status: "finished",
+    reason: null,
+    outcome: null,
+    tokens: [],
+    clock: clock(100, 100, 100, "chain 1"),
+  })
+  feed({
+    runId: "seed-try-grouped",
+    timestamp: t0 + 210,
+    type: "slot-started",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: "vet 1 gbh",
+    phase: "vet",
+    phaseGroupKey: "vet",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "high", tag: "gbh" },
+    mode: "fresh",
+    reportPath: "/evidence/vet-1.md",
+    clock: clock(0, 110, 110, "chain 1"),
+  })
+
+  // Newest running group (`vet`) is active while `audit` still holds running audit 2.
+  const chain1 = () => state.lanesById["chain-1"]
+  assert.equal(
+    resolveVisibleSelection(state, chain1().container)?.group.groupKey,
+    "vet",
+  )
+
+  // Once vet 1 finishes while audit 2 is still running, live view returns to `audit`.
+  feed({
+    runId: "seed-try-grouped",
+    timestamp: t0 + 250,
+    type: "slot-finished",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: "vet 1 gbh",
+    status: "finished",
+    reason: null,
+    outcome: null,
+    tokens: [],
+    clock: clock(40, 150, 150, "chain 1"),
+  })
+  assert.equal(
+    resolveVisibleSelection(state, chain1().container)?.group.groupKey,
+    "audit",
+  )
+
+  // Audit 2 finishes, vet 2 joins the existing `vet` group, then rebut/rule/merge/fix follow.
+  feed({
+    runId: "seed-try-grouped",
+    timestamp: t0 + 300,
+    type: "slot-finished",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: "audit 2",
+    status: "finished",
+    reason: null,
+    outcome: null,
+    tokens: [],
+    clock: clock(190, 200, 200, "chain 1"),
+  })
+  for (const slot of [
+    {
+      slotKey: "vet 2 abh",
+      phase: "vet" as const,
+      phaseGroupKey: "vet",
+      tag: "abh",
+      reportPath: "/evidence/vet-2.md",
+    },
+    {
+      slotKey: "rebut 1",
+      phase: "rebut" as const,
+      phaseGroupKey: "rebut",
+      tag: "abh",
+      reportPath: "/evidence/rebut-1.md",
+    },
+    {
+      slotKey: "rebut 2",
+      phase: "rebut" as const,
+      phaseGroupKey: "rebut",
+      tag: "gbh",
+      reportPath: "/evidence/rebut-2.md",
+    },
+    {
+      slotKey: "rule 1",
+      phase: "rule" as const,
+      phaseGroupKey: "rule",
+      tag: "otx",
+      reportPath: "/evidence/rule-1.md",
+    },
+    {
+      slotKey: "rule 2",
+      phase: "rule" as const,
+      phaseGroupKey: "rule",
+      tag: null,
+      reportPath: "/evidence/rule-2.md",
+    },
+    {
+      slotKey: "merge",
+      phase: "merge" as const,
+      phaseGroupKey: "merge",
+      tag: "obh",
+      reportPath: "/evidence/merge.md",
+    },
+    {
+      slotKey: "fix",
+      phase: "fix" as const,
+      phaseGroupKey: "fix",
+      tag: "gbh",
+      reportPath: null,
+    },
+  ]) {
+    feed({
+      runId: "seed-try-grouped",
+      timestamp: t0 + 400,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: slot.slotKey,
+      phase: slot.phase,
+      phaseGroupKey: slot.phaseGroupKey,
+      assistant: "claude",
+      selection:
+        slot.tag === null
+          ? null
+          : { model: "claude-opus-5", effort: "high", tag: slot.tag },
+      mode: "fresh",
+      reportPath: slot.reportPath,
+      clock: clock(0, 200, 200, "chain 1"),
+    })
+  }
+
+  const groups = chain1().container.phaseGroupsByRound["chain-1-round-1"]
+  assert.deepEqual(
+    groups.map((group) => [
+      group.groupKey,
+      group.slotIds.length,
+      phaseGroupLabel(group, state.slotsById),
+    ]),
+    [
+      ["audit", 2, "audit (abh gbh)"],
+      ["vet", 2, "vet (gbh abh)"],
+      ["rebut", 2, "rebut (abh gbh)"],
+      ["rule", 2, "rule (2)"],
+      ["merge", 1, "merge (obh)"],
+      ["fix", 1, "fix (gbh)"],
+    ],
+  )
+
+  // Report link locator targets the shared `audit` group and focuses `audit 2`.
+  const audit2Locator = state.reportPathToSlot["/evidence/audit-2.md"]
+  assert.deepEqual(audit2Locator, {
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    groupKey: "audit",
+    slotKey: "audit 2",
+    slotId: makeSlotId("chain-1-round-1", "audit 2"),
+  })
+  state = runViewReducer(state, { type: "focus-slot", locator: audit2Locator })
+  assert.equal(state.focusedSlotId, audit2Locator.slotId)
+  assert.equal(
+    resolveVisibleSelection(state, chain1().container)?.group.groupKey,
+    "audit",
+  )
+
+  // Contiguous lane ordering: auditor-1..auditor-2 stay together even when default (index 1) exists.
+  let mixed = createInitialRunState("mixed-lanes")
+  for (const [idx, event] of (
+    [
+      {
+        runId: "mixed-lanes",
+        timestamp: t0,
+        type: "lane-updated",
+        laneId: "default",
+        kind: "default",
+        index: 1,
+        label: "demo",
+        assistant: null,
+        model: null,
+        effort: null,
+        worktreePath: null,
+        status: "in-progress",
+      },
+      {
+        runId: "mixed-lanes",
+        timestamp: t0 + 10,
+        type: "slot-started",
+        laneId: "auditor-2",
+        roundId: "r1",
+        slotKey: "audit 2",
+        phase: "audit",
+        assistant: "gemini",
+        selection: { model: "gemini-4-neon", effort: "high", tag: "gbh" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0),
+      },
+      {
+        runId: "mixed-lanes",
+        timestamp: t0 + 20,
+        type: "slot-started",
+        laneId: "auditor-1",
+        roundId: "r1",
+        slotKey: "audit 1",
+        phase: "audit",
+        assistant: "claude",
+        selection: { model: "claude-opus-5", effort: "high", tag: "abh" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0),
+      },
+    ] satisfies ViewerEvent[]
+  ).entries()) {
+    mixed = runViewReducer(mixed, {
+      type: "viewer-event",
+      event,
+      eventIndex: idx,
+    })
+  }
+  assert.deepEqual(mixed.laneOrder, ["auditor-1", "auditor-2", "default"])
+  assert.equal(mixed.lanesById["auditor-1"]?.kind, "auditor")
+  assert.equal(mixed.lanesById["auditor-2"]?.kind, "auditor")
+})

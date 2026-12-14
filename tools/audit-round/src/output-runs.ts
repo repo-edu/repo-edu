@@ -4,7 +4,11 @@ import type { ExecutionContext, RoundDataRoots } from "./context.js"
 import type { ModelReleases } from "./feedback.js"
 import { readPreviousRoundModels } from "./model-change.js"
 import type { OpenDeferral } from "./open-deferrals.js"
-import type { Run } from "./output.js"
+import type {
+  AuditorLaneDescriptor,
+  MultiFileRoundDataConfig,
+  Run,
+} from "./output.js"
 import {
   capabilityTag,
   phaseSelection,
@@ -185,6 +189,20 @@ async function continuedRound(
     return null
   }
   return { stored, setup }
+}
+
+/** Build Level-1 viewer lane descriptors (`auditor-1..auditor-n`) from multi-auditor report configs. */
+export function auditorLanesFromReports(
+  reports: MultiFileRoundDataConfig["reports"],
+): readonly AuditorLaneDescriptor[] {
+  return reports.map((report) => ({
+    auditorIndex: report.auditorIndex,
+    assistant: report.auditor.assistant,
+    model: report.auditor.model,
+    effort: report.auditor.effort,
+    vetCount: report.settings.vetters.length,
+    hasRuler: report.settings.ruler !== undefined,
+  }))
 }
 
 /** Short label for the viewer's round strip. */
@@ -416,7 +434,7 @@ export async function roundRun(
   }
 }
 
-/** Every single-session phase of a standard round, excluding vet panels and file-audit merges. */
+/** Every single-session phase of a standard round, excluding vet panels and merges. */
 type SinglePhase = Exclude<RoundPhase, "vet" | "merge">
 const singlePhases: readonly SinglePhase[] = [
   "audit",

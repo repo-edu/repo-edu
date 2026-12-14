@@ -178,6 +178,10 @@ export function LaneColumn({
   }
 
   const nestedOrientation = isMultiColumn ? "vertical" : "horizontal"
+  const nestedMinSize =
+    visibleSlots.length > 0
+      ? `${Math.min(15, Math.floor(100 / visibleSlots.length))}%`
+      : "15%"
 
   const maximizedSlotId =
     state.maximizedPane?.kind === "slot" ? state.maximizedPane.slotId : null
@@ -457,7 +461,7 @@ export function LaneColumn({
                 {index > 0 && <ResizableHandle />}
                 <ResizablePanel
                   id={slot.slotId}
-                  minSize="15%"
+                  minSize={nestedMinSize}
                   className="min-h-0 min-w-0"
                 >
                   <SlotPane

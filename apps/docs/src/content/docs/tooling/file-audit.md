@@ -187,10 +187,13 @@ same commit and inspect the result.
    body.
 2. **Parallel chains.** Once a build lands, the runner starts a normal automatic commit series on
    that build commit inside the copy, running all chains side by side. Each chain uses the
-   unchanged audit, vet, rebuttal, ruler and fix workflows under `STOP-CONDITIONS.md`, taking its
-   auditor list and vetter list from `fileAudit.seedTry`, its ruler from
-   `implementationAudit.ruler` and its fixer from that chain's own coder. While one build or chain
-   waits for a ruling or stops, sibling builds and chains keep running.
+   unchanged audit, vet, rebuttal, ruler, merge and fix workflows under `STOP-CONDITIONS.md`,
+   taking its auditor list and vetter list from `fileAudit.seedTry`, borrowing
+   `implementationAudit.ruler` for C or D contests and `implementationAudit.merger` when two or
+   more parallel audit reports hold findings, and using that chain's own coder as fixer. When
+   `fileAudit.seedTry.auditors` lists two or more auditors, their audit, vet, rebuttal and ruler
+   lanes run side by side inside the chain before chain merge and chain fix. While one build or
+   chain waits for a ruling or stops, sibling builds and chains keep running.
 3. **One try report.** When every chain has ended, the runner pairs its own phase counts (build
    status, rounds, kept findings per tier, added source and test lines and build and chain time)
    with one fresh read-only report session on `fileAudit.seedTry.auditors[0]` under

@@ -293,8 +293,13 @@ levels:
    wall-clock timestamps.
 2. `lane`: level-1 parallel columns (`lane-updated`): coder worktree chains (`chain-1` ..
    `chain-n`) in a seed try, parallel auditors (`auditor-1` .. `auditor-n`) in a multi-auditor
-   round or `"default"` on single-lane commands. Converging full-width phases (`merge`, a
-   multi-auditor round's `fix`, `watch` and `try-report`) emit with `laneId: null`.
+   round or `"default"` on single-lane commands. `RoundOutput` owns emitting `auditor-1` ..
+   `auditor-n` lane updates on open and `finish` whenever a multi-auditor round runs with
+   `laneId: null` (plan, commit and file targets), routing `audit <n>`, `vet <n> <tag>`,
+   `rebut <n>` and `rule <n>` to `auditor-<n>` while converging `merge`, `fix`, `watch` and ruling
+   events emit on `laneId: null`. A multi-auditor round opened inside a named lane (such as a
+   seed-try `chain-<i>`) keeps every phase of that round, including `merge`, `fix` and chain
+   rulings, on that lane, leaving only `try-report` on `laneId: null`.
 3. `round`: one opened `RoundOutput` (`round-started`) carrying its title, short strip `label`
    (`widen R<n>` or `detail R<n>` counting from the latest settle or reopen marker for planning
    rounds, `S<scope> defer` or `defer` for chained deferral planning rounds, `S<n>` for
@@ -318,6 +323,13 @@ Key emission rules:
   whether printed through `RoundOutput` (`message`, `section`, `warning`, `cleanCompletion`,
   `dialogFailed`, model-change/compaction warnings, closing lines) or straight to the terminal by
   `command.ts` or a stage output.
+- **Phase grouping (`phaseGroupKey`) on `slot-started`.** `RoundOutput` computes `phaseGroupKey`
+  through `slotPhaseGroupKey` in `viewer-events.ts`: parallel vetters share `"vet"`, designers
+  share `"design"`, runner steps use `"step:<slotKey>"` and multi-auditor `audit`, `vet`, `rebut`
+  and `rule` slots running inside a shared Level-1 lane (such as a seed-try `chain-<i>` column)
+  share their phase name (`"audit"`, `"vet"`, `"rebut"`, `"rule"`) so sibling auditors stack as
+  Level-2 panes inside narrow columns with no cross-auditor execution barrier. The reducer falls
+  back to `phaseGroupKey(phase, slotKey)` when replaying older logs that omit `phaseGroupKey`.
 - **Report paths on `slot-started`.** `audit`, `vet`, `rebut`, `rule` and `merge` slots carry the
   output report path built by **Phase routing**, matching the paths listed in `ruling-requested`.
 - **Capability tags on `slot-started` and `model`.** Each AI slot carries its three-letter

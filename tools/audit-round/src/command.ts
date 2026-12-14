@@ -953,7 +953,6 @@ export async function runCommand(
           awaitRuling,
           dependenciesFor,
           now,
-          coin: options.coin,
           installCopy: options.seedTry?.installCopy,
           startRun: startViewerRun,
           onOutcome: (outcome) => {

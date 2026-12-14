@@ -22,6 +22,7 @@ import {
   slotKey,
 } from "./output-format.js"
 import {
+  auditorLanesFromReports,
   chainedCall,
   chainedEntry,
   roundDataPath,
@@ -973,6 +974,7 @@ export async function multiFileRoundRun(
     rerun,
     ...(continuedSlots.length === 0 ? {} : { continuedSlots }),
     ...(multiFileData === undefined ? {} : { multiFileData }),
+    auditorLanes: auditorLanesFromReports(reportConfigs),
     releases,
     settings,
     started,

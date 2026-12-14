@@ -52,6 +52,7 @@ import type {
 import { writeRoundData, writeRoundEntries } from "./round-data-files.js"
 import type { KnownFileAuditSeed } from "./round-data-findings.js"
 import { documentTag } from "./round-paths.js"
+import { rulerFindings } from "./round-rulings.js"
 import type { MultiFileRoundState, RoundResult } from "./round-setup.js"
 import { rulingCommandsText } from "./ruling-dialog.js"
 import {
@@ -70,13 +71,15 @@ import {
 import type { Auditor, RoundSettings } from "./settings.js"
 import type { Terminal, TerminalLineKind } from "./terminal.js"
 import {
-  fileAuditLaneId,
+  auditorLaneId,
+  slotPhaseGroupKey,
   type ViewerEventPayload,
   type ViewerRunEmitter,
 } from "./viewer-events.js"
 import {
   DEFAULT_LANE_ID,
   type SlotClock,
+  type ViewerLaneStatus,
   type ViewerModelSelection,
   type ViewerReportKind,
 } from "./viewer-protocol.js"
@@ -153,6 +156,16 @@ export type ContinuedSlot = {
   readonly phase: RanPhase
 }
 
+/** Metadata for one Level-1 auditor lane (`auditor-<index>`) of a parallel round. */
+export type AuditorLaneDescriptor = {
+  readonly auditorIndex: number
+  readonly assistant: Assistant
+  readonly model: string
+  readonly effort: string | null
+  readonly vetCount: number
+  readonly hasRuler: boolean
+}
+
 /** What one command run is called, which phases it runs and where it records. */
 export type Run = {
   readonly settings: RoundSettings
@@ -219,6 +232,8 @@ export type Run = {
   )
   /** Present for multi-auditor rounds, which write one entry per report plus an optional merge entry. */
   readonly multiFileData?: MultiFileRoundDataConfig
+  /** Present for multi-auditor rounds, naming each parallel Level-1 auditor lane (`auditor-<n>`). */
+  readonly auditorLanes?: readonly AuditorLaneDescriptor[]
   /** The reading that dates the run files. */
   readonly started: number
 }
@@ -318,6 +333,7 @@ export class RoundOutput<R extends Run = Run> {
   readonly phase: PhaseOutput
   readonly roundId: string
   private readonly laneId: string | null
+  private readonly auditorLanes: readonly AuditorLaneDescriptor[]
   private readonly files: RunFiles
   private readonly clock: RunClock
   /** Where this round's reading counts from: the output's construction. */
@@ -348,10 +364,11 @@ export class RoundOutput<R extends Run = Run> {
   ) {
     this.clock = options.clock
     this.round = options.clock.mark()
+    this.auditorLanes = auditorLaneDescriptors(run)
     this.laneId =
       options.laneId !== undefined
         ? options.laneId
-        : run.multiFileData !== undefined
+        : this.auditorLanes.length > 0
           ? null
           : DEFAULT_LANE_ID
     this.roundId = options.roundId ?? options.viewer?.nextRoundId() ?? "round-0"
@@ -393,6 +410,7 @@ export class RoundOutput<R extends Run = Run> {
       this.say(
         `\n${runRule}\n${opening.join("\n")}\nLog: ${this.paths.log}${texts}`,
       )
+      this.emitAuditorLanes(() => "in-progress")
       this.emit({
         type: "round-started",
         laneId: this.laneId,
@@ -503,6 +521,7 @@ export class RoundOutput<R extends Run = Run> {
         roundId: this.roundId,
         slotKey: name,
         phase: "step",
+        phaseGroupKey: slotPhaseGroupKey("step", name),
         assistant: null,
         selection: null,
         mode: null,
@@ -743,9 +762,16 @@ export class RoundOutput<R extends Run = Run> {
             ? String(input.reportIndex)
             : undefined
     const key = slotKey(input.phase, tag)
-    const laneId = multiReportPhase(input)
-      ? fileAuditLaneId(input.reportIndex)
-      : this.laneId
+    const isMultiReport = multiReportPhase(input)
+    const laneId =
+      this.laneId === null && isMultiReport
+        ? auditorLaneId(input.reportIndex)
+        : this.laneId
+    const phaseGroupKey = slotPhaseGroupKey(
+      input.phase,
+      key,
+      this.laneId !== null && isMultiReport,
+    )
     const slot: ActiveSlot = {
       input,
       key,
@@ -790,6 +816,7 @@ export class RoundOutput<R extends Run = Run> {
         roundId: this.roundId,
         slotKey: key,
         phase: input.phase,
+        phaseGroupKey,
         assistant: input.assistant,
         selection: {
           ...initialSelection,
@@ -1272,6 +1299,42 @@ export class RoundOutput<R extends Run = Run> {
     // The closing rule pairs with the opening one, so the chain's messages
     // between rounds sit outside both boxes.
     this.say(runRule)
+    if ("commits" in result) {
+      this.emitAuditorLanes((lane) => auditorLaneStatus(lane, result, signal))
+    }
+  }
+
+  private emitAuditorLanes(
+    statusFor: (lane: AuditorLaneDescriptor) => ViewerLaneStatus,
+  ): void {
+    if (
+      this.options.viewer === undefined ||
+      this.laneId !== null ||
+      this.auditorLanes.length === 0
+    ) {
+      return
+    }
+    for (const lane of this.auditorLanes) {
+      const observed = this.ran.get(
+        slotKey("audit", String(lane.auditorIndex)),
+      )?.selection
+      const model = observed?.model ?? lane.model
+      const effort = observed !== undefined ? observed.effort : lane.effort
+      const label =
+        `Auditor ${lane.auditorIndex}: ${lane.assistant} ${model} ${effort ?? ""}`.trim()
+      this.emit({
+        type: "lane-updated",
+        laneId: auditorLaneId(lane.auditorIndex),
+        kind: "auditor",
+        index: lane.auditorIndex,
+        label,
+        assistant: lane.assistant,
+        model,
+        effort,
+        worktreePath: null,
+        status: statusFor(lane),
+      })
+    }
   }
 
   /**
@@ -1713,4 +1776,63 @@ function changeSince(context: Context | null, baseline: number | null): string {
 function tokenSuffix(tokens: readonly ModelTokenUsage[]): string {
   const text = phaseTokenText(tokens)
   return text.length === 0 ? "" : `  tokens  ${text}`
+}
+
+function auditorLaneDescriptors(run: Run): readonly AuditorLaneDescriptor[] {
+  if (run.auditorLanes !== undefined) return run.auditorLanes
+  if (run.multiFileData === undefined) return []
+  return run.multiFileData.reports.map((report) => ({
+    auditorIndex: report.auditorIndex,
+    assistant: report.auditor.assistant,
+    model: report.auditor.model,
+    effort: report.auditor.effort,
+    vetCount: report.settings.vetters.length,
+    hasRuler: report.settings.ruler !== undefined,
+  }))
+}
+
+function auditorLaneStatus(
+  lane: AuditorLaneDescriptor,
+  result: RoundResult,
+  signal?: AbortSignal,
+): ViewerLaneStatus {
+  if (result.status === "finished" || result.status === "awaiting-ruling") {
+    return "finished"
+  }
+  if (isInterruptedSignal(signal)) return "interrupted"
+  if (
+    result.phase === "merge" ||
+    result.phase === "fix" ||
+    result.phase === "ruling-input" ||
+    result.phase === "complete" ||
+    result.phase === "watch"
+  ) {
+    return "finished"
+  }
+  const report = result.multiFile?.reports.find(
+    (entry) => entry.auditorIndex === lane.auditorIndex,
+  )
+  if (report?.account.reports === undefined) return "failed"
+  if (
+    report.account.findings.length > 0 &&
+    report.account.reports.vets.length < lane.vetCount
+  ) {
+    return "failed"
+  }
+  if (
+    report.account.findings.some((finding) =>
+      finding.reviews.some((review) => review.verdict !== "accept"),
+    ) &&
+    !report.account.reports.rebut
+  ) {
+    return "failed"
+  }
+  if (
+    lane.hasRuler &&
+    rulerFindings(report.account).length > 0 &&
+    !report.account.reports.rule
+  ) {
+    return "failed"
+  }
+  return "finished"
 }

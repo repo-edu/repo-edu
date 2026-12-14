@@ -337,11 +337,12 @@ The runner writes the four round reports from phase results.
   landing one off-plan Repo Edu commit.
 - **Try chain**: one build's automatic commit series inside a seed try, running
   in that build's copy under the three series stop rules with the seed try's
-  auditor and vetter lists, the implementation audit level's ruler and the
-  build's coder as fixer. Its runner-written round files and round data stay in
-  the try's folder outside `active/` and `commits/`; any handoff sits in
-  `active/` while the chain runs and moves to the try's folder when the chain
-  ends or when another chain of the try is kept.
+  auditor and vetter lists, the implementation audit level's ruler, the
+  implementation audit level's merger when two or more parallel audit reports
+  hold findings and the build's coder as fixer. Its runner-written round files
+  and round data stay in the try's folder outside `active/` and `commits/`; any
+  handoff sits in `active/` while the chain runs and moves to the try's folder
+  when the chain ends or when another chain of the try is kept.
 - **Copy**: a detached Git worktree of Repo Edu created beside the main checkout
   at a try's start commit and installed for one coder's build and try chain,
   keeping unkept work out of the main checkout.
@@ -369,10 +370,12 @@ The runner writes the four round reports from phase results.
 
 - **Lane**: one top-level parallel column in a watched run, or one auditor's
   independent `Audit -> Vet -> Rebut -> Rule` pipeline in a parallel round. In a
-  seed try each coder's build and chain has a lane. In a multi-auditor round
-  each auditor has a lane. Single-lane commands use one full-width lane.
-  Converging phases (merge, fix, watch and try report) span the run rather than
-  belonging to one lane.
+  seed try each coder's build and chain has a `chain-<i>` lane, with parallel
+  auditor slots stacked by phase group before chain merge and chain fix inside
+  that column. In a multi-auditor round each auditor has an `auditor-<i>` lane.
+  Single-lane commands use one full-width lane. Converging phases (`merge`,
+  `fix` and `watch` on parallel rounds, and `try-report` across seed-try chains)
+  span the run rather than belonging to one lane.
 - **Terminal line kind**: the split of every runner terminal write into a
   **milestone** or a **detail**. A **milestone** is a short progress or action
   line kept while attached to the viewer: opening boxes, phase start blocks,

@@ -49,7 +49,7 @@ import {
 import type { RoundSettings } from "./settings.js"
 import { countSourceLines } from "./split-source.js"
 import { type RoundContext, roundContext } from "./target.js"
-import { fileAuditLaneId, type ViewerRunEmitter } from "./viewer-events.js"
+import type { ViewerRunEmitter } from "./viewer-events.js"
 import { DEFAULT_LANE_ID, type ViewerLaneStatus } from "./viewer-protocol.js"
 
 const noticeRule = "─".repeat(72)
@@ -396,31 +396,6 @@ export async function fileAuditStage(
                 `Continuing round ${continuedNumber}, which ended ${status}, with ${keptReports} of ${totalReports} kept audit ${keptReports === 1 ? "report" : "reports"}.`,
               )
             }
-            const emitMultiLanes = (
-              statusFor: (auditorIndex: number) => ViewerLaneStatus,
-            ) => {
-              if (viewer === undefined || run.multiFileData === undefined)
-                return
-              for (const report of run.multiFileData.reports) {
-                const { auditor } = report
-                const effort = auditor.effort ?? ""
-                const label =
-                  `Auditor ${report.auditorIndex}: ${auditor.assistant} ${auditor.model} ${effort}`.trim()
-                viewer.emit({
-                  type: "lane-updated",
-                  laneId: fileAuditLaneId(report.auditorIndex),
-                  kind: "auditor",
-                  index: report.auditorIndex,
-                  label,
-                  assistant: auditor.assistant,
-                  model: auditor.model,
-                  effort: auditor.effort,
-                  worktreePath: null,
-                  status: statusFor(report.auditorIndex),
-                })
-              }
-            }
-            emitMultiLanes(() => "in-progress")
             active = options.open(run)
             const round = await runMultiFileRound(
               {
@@ -445,42 +420,6 @@ export async function fileAuditStage(
             )
             options.onResult(round)
             active.finish(round, runtime.signal)
-            emitMultiLanes((auditorIndex) => {
-              if (
-                round.status === "finished" ||
-                round.status === "awaiting-ruling"
-              )
-                return "finished"
-              if (isInterruptedSignal(runtime.signal)) return "interrupted"
-              if (
-                round.phase === "merge" ||
-                round.phase === "fix" ||
-                round.phase === "ruling-input" ||
-                round.phase === "complete"
-              )
-                return "finished"
-              const report = round.multiFile?.reports.find(
-                (entry) => entry.auditorIndex === auditorIndex,
-              )
-              const slot = run.slots.find(
-                (candidate) => candidate.auditorIndex === auditorIndex,
-              )
-              if (report?.account.reports === undefined) return "failed"
-              if (
-                report.account.findings.length > 0 &&
-                slot !== undefined &&
-                report.account.reports.vets.length < slot.vets.length
-              )
-                return "failed"
-              if (
-                report.account.findings.some((finding) =>
-                  finding.reviews.some((review) => review.verdict !== "accept"),
-                ) &&
-                !report.account.reports.rebut
-              )
-                return "failed"
-              return "finished"
-            })
             return { round }
           }
           const seat = listedSeat(roundCall.auditors[0])

@@ -7,6 +7,7 @@ import { runAssistantPhase } from "../assistant.js"
 import { interruptedMessage } from "../assistant-process.js"
 import { observedOutput } from "../feedback.js"
 import { writeFileAuditRecord } from "../file-audit-records.js"
+import { multiFileRoundRun, runMultiFileRound } from "../file-audit-round.js"
 import { fileAuditFolder, fileAuditLabel } from "../file-target.js"
 import {
   implementationIdentity,
@@ -17,7 +18,11 @@ import { phaseFilename } from "../round-paths.js"
 import { RunClock } from "../run-clock.js"
 import type { RoundSettings } from "../settings.js"
 import { type TerminalWriteMode, terminalLineKind } from "../terminal.js"
-import { ViewerRunEmitter } from "../viewer-events.js"
+import {
+  auditorLaneId,
+  slotPhaseGroupKey,
+  ViewerRunEmitter,
+} from "../viewer-events.js"
 import { resolveViewerCacheRoot, viewerSocketPath } from "../viewer-host.js"
 import {
   DEFAULT_LANE_ID,
@@ -44,6 +49,7 @@ import {
   finishedPhase,
   fixture,
   phaseStream,
+  recorded,
   releases,
   reply,
   testContext,
@@ -169,6 +175,48 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
       : null,
     { model: "gemini-4-neon", effort: "xhigh", tag: null },
   )
+  assert.equal(
+    legacySlotStarted.type === "slot-started"
+      ? legacySlotStarted.phaseGroupKey
+      : "bad",
+    undefined,
+  )
+
+  const groupedSlotStarted = viewerEventSchema.parse({
+    type: "slot-started",
+    runId: "run-1",
+    timestamp: 1050,
+    laneId: "chain-1",
+    roundId: "chain-1-round-2",
+    slotKey: "audit 1",
+    phase: "audit",
+    phaseGroupKey: "audit",
+    assistant: "claude",
+    selection: { model: "claude-opus-5", effort: "high", tag: "abh" },
+    mode: "fresh",
+    reportPath: "/evidence/audit-1.md",
+    clock: { slotMs: 0, spanLabel: "chain 1", spanMs: 0, runMs: 0 },
+  })
+  assert.equal(
+    groupedSlotStarted.type === "slot-started"
+      ? groupedSlotStarted.phaseGroupKey
+      : null,
+    "audit",
+  )
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      ...(groupedSlotStarted as object),
+      phaseGroupKey: "",
+    }),
+  )
+  assert.equal(auditorLaneId(2), "auditor-2")
+  assert.equal(slotPhaseGroupKey("audit", "audit 1", false), "audit 1")
+  assert.equal(slotPhaseGroupKey("audit", "audit 1", true), "audit")
+  assert.equal(slotPhaseGroupKey("vet", "vet 1 gbh", true), "vet")
+  assert.equal(slotPhaseGroupKey("rebut", "rebut 2", true), "rebut")
+  assert.equal(slotPhaseGroupKey("rule", "rule 2", true), "rule")
+  assert.equal(slotPhaseGroupKey("merge", "merge", true), "merge")
+  assert.equal(slotPhaseGroupKey("step", "pnpm check"), "step:pnpm check")
 
   const legacyModel = viewerEventSchema.parse({
     type: "model",
@@ -2065,4 +2113,681 @@ test("thrown assistant phases emit slot-finished with the failure reason and kee
   assert.equal(interruptedSlots.length, 1)
   assert.equal(interruptedSlots[0]?.status, "interrupted")
   assert.equal(interruptedSlots[0]?.reason, null)
+})
+
+test("standard parallel plan round emits generalised Level-1 auditor-1..auditor-n lanes, converging merge/fix and per-lane ruler failure status", async (t) => {
+  const f = await fixture(t)
+  const silentTerminal = { write() {}, status() {}, clear() {} }
+  const planSetup = testSetup(f.root, "planning")
+  const planPath = join(planSetup.activeRoot, "example.md")
+  await mkdir(planSetup.activeRoot, { recursive: true })
+  await writeFile(planPath, "# Plan\n")
+
+  const baseMultiRun = await multiFileRoundRun(
+    {
+      ...planSetup,
+      plan: planPath,
+      auditors: [
+        { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+        { assistant: "claude", model: "opus", effort: "high" },
+      ],
+      ...testFixer,
+    },
+    Date.now(),
+    releases,
+    testSettings,
+    "pnpm audit-round round example",
+  )
+
+  const { events, sink } = validatedCollector()
+  const emitter = new ViewerRunEmitter("std-parallel-run", Date.now, sink)
+  const output = new RoundOutput(baseMultiRun, {
+    clock: new RunClock(Date.now),
+    viewer: emitter,
+    terminal: silentTerminal,
+  })
+  t.after(() => output.close())
+
+  // Opening a multi-auditor RoundOutput without a fixed laneId emits Level-1 auditor-1..auditor-2 before round-started.
+  const openLanes = events.filter((event) => event.type === "lane-updated")
+  assert.deepEqual(
+    openLanes.map((event) => [event.laneId, event.kind, event.status]),
+    [
+      ["auditor-1", "auditor", "in-progress"],
+      ["auditor-2", "auditor", "in-progress"],
+    ],
+  )
+  const roundStartedIndex = events.findIndex(
+    (event) => event.type === "round-started",
+  )
+  assert.ok(roundStartedIndex >= 2)
+  const roundStarted = events[roundStartedIndex]
+  assert.ok(roundStarted && roundStarted.type === "round-started")
+  assert.equal(roundStarted.laneId, null)
+
+  // Starting parallel audit, vet, rebut and rule slots routes them to auditor-1 / auditor-2; merge and fix stay on laneId: null.
+  const audit1 = await output.phase.start(
+    {
+      phase: "audit",
+      reportIndex: 1,
+      assistant: "codex",
+      model: pinned("codex"),
+      ...planSetup,
+      reportScope: { target: "example", planPhase: "detailing", heads: [] },
+      arguments: [baseMultiRun.documents.reports[0].report, planPath],
+      sessionId: null,
+    },
+    "audit 1",
+  )
+  await audit1.finish({ status: "finished", sessionId: "a1" })
+  audit1.release()
+
+  const rule1 = await output.phase.start(
+    {
+      phase: "rule",
+      reportIndex: 1,
+      assistant: "claude",
+      model: pinned("claude"),
+      ...planSetup,
+      arguments: [
+        baseMultiRun.documents.reports[0].report,
+        baseMultiRun.documents.reports[0].vets[0],
+        baseMultiRun.documents.reports[0].rebut,
+        baseMultiRun.documents.reports[0].ruler as string,
+        { findings: [{ finding: 1, tier: "C" }] },
+      ],
+      panel: ["abh"],
+      sessionId: null,
+    },
+    "rule 1",
+  )
+  await rule1.finish({
+    status: "failed",
+    sessionId: "r1",
+    reason: "Ruler timed out.",
+  })
+  rule1.release()
+
+  const mergeSlot = await output.phase.start(
+    {
+      phase: "merge",
+      assistant: "claude",
+      model: pinned("claude"),
+      ...planSetup,
+      target: "example",
+      reports: [],
+      arguments: ["example", [], baseMultiRun.documents.merge],
+      sessionId: null,
+    },
+    "merge",
+  )
+  await mergeSlot.finish({ status: "finished", sessionId: "m1" })
+  mergeSlot.release()
+
+  const slotStarts = events.filter((event) => event.type === "slot-started")
+  assert.deepEqual(
+    slotStarts.map((event) => [
+      event.laneId,
+      event.slotKey,
+      event.phaseGroupKey,
+    ]),
+    [
+      ["auditor-1", "audit 1", "audit 1"],
+      ["auditor-1", "rule 1", "rule 1"],
+      [null, "merge", "merge"],
+    ],
+  )
+
+  // Finishing with lane 1 missing its required ruler report marks auditor-1 failed and auditor-2 finished.
+  output.finish({
+    status: "failed",
+    phase: "rule",
+    sessionId: "r1",
+    reason: "Ruler timed out.",
+    assistant: "claude",
+    model: pinned("claude"),
+    ...planSetup,
+    commits: [],
+    account: { settling: "", judgedRepos: ["plan"], findings: [] },
+    multiFile: {
+      reports: [
+        {
+          auditorIndex: 1,
+          tag: "obh",
+          commits: [],
+          ownsFix: false,
+          account: {
+            settling: "",
+            judgedRepos: ["plan"],
+            reports: { audit: true, vets: ["abh"], rebut: true, rule: false },
+            findings: [
+              {
+                number: 1,
+                title: "Contested C finding",
+                tier: "C",
+                reach: "developer",
+                rarity: "ordinary",
+                complexity: "none",
+                growthPattern: "none",
+                location: {
+                  kind: "planning",
+                  field: "missing",
+                  section: "decisions",
+                },
+                reviews: [{ vet: "abh", verdict: "drop", answer: "contest" }],
+                outcome: null,
+                finalTier: null,
+                finalReach: null,
+                finalRarity: null,
+              },
+            ],
+          },
+        },
+        {
+          auditorIndex: 2,
+          tag: "abh",
+          commits: [],
+          ownsFix: false,
+          account: {
+            settling: "",
+            judgedRepos: ["plan"],
+            reports: { audit: true, vets: [], rebut: false, rule: false },
+            findings: [],
+          },
+        },
+      ],
+      merge: null,
+    },
+  })
+
+  const finalLanes = events
+    .filter((event) => event.type === "lane-updated")
+    .slice(-2)
+  assert.deepEqual(
+    finalLanes.map((event) => [event.laneId, event.status]),
+    [
+      ["auditor-1", "failed"],
+      ["auditor-2", "finished"],
+    ],
+  )
+  assert.equal(typeof runMultiFileRound, "function")
+})
+
+test("parallel seed-try emits Level-1 chain-1..chain-2 lanes with phaseGroupKey on parallel audit, vet, rebut and rule slots, chain-local merge/fix and full-width try-report", async (t) => {
+  const f = await roundFixture(
+    t,
+    "claude",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+    true,
+  )
+  const seedSource = "packages/application/src/create-handler.ts"
+  const seedName = "create-parallel-lanes"
+  await mkdir(join(f.repoRoot, "packages/application/src"), { recursive: true })
+  await mkdir(join(f.repoRoot, "tools/architecture-check/src"), {
+    recursive: true,
+  })
+  await writeFile(
+    join(f.repoRoot, "tools/architecture-check/src/area-model.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      areas: [
+        {
+          id: "pkg-application",
+          name: "Application package",
+          kind: "partition",
+          members: [{ type: "pattern", path: "^packages/application/src/" }],
+        },
+      ],
+    }),
+  )
+  await writeFile(
+    join(f.repoRoot, seedSource),
+    "export const create = () => true\n",
+  )
+  const suppliedRuleSource = join(f.planRoot, "BOUNDARIES.md")
+  await writeFile(suppliedRuleSource, "# Boundaries\n")
+  await writeFile(
+    join(f.repoRoot, ".agents/skills/rule/references/workflow.md"),
+    "---\nreads:\n  - ../../../../../plan/BOUNDARIES.md\n---\n\nrule workflow\n",
+  )
+  await execa("git", ["add", "--all"], { cwd: f.repoRoot })
+  await execa(
+    "git",
+    [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.test",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "-m",
+      "gbh growth-none c1 chore(repo): seed parallel viewer fixture",
+    ],
+    { cwd: f.repoRoot },
+  )
+  const startCommit = (
+    await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })
+  ).stdout
+
+  await writeFileAuditRecord(f.evidenceRoot, seedSource, {
+    result: "findings",
+    head: startCommit,
+    lines: 1,
+    fixedFindings: 0,
+    commits: [],
+    seeds: [
+      {
+        name: seedName,
+        scope: "what Create returns",
+        files: [seedSource],
+        tier: "B",
+        rarity: "rare",
+        harm: "high",
+      },
+    ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5-5",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 60_000,
+      },
+    ],
+  })
+
+  const parallelSeedSettings: RoundSettings = {
+    ...testSettings,
+    implementationAudit: {
+      ...testSettings.implementationAudit,
+      merger: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+      ruler: { assistant: "claude", model: "opus", effort: "high" },
+    },
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+          { assistant: "claude", model: "opus", effort: "high" },
+        ],
+        auditors: [
+          { assistant: "claude", model: "opus", effort: "high" },
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
+    },
+  }
+
+  const cFinding = {
+    ...fixtureFinding,
+    tier: "C",
+    title: "Narrow contested finding",
+    location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+  }
+  const fixBody = [
+    "- [C] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Narrow contested finding: apply fix.",
+    "- Burden: unchanged.",
+  ].join("\n")
+
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                roundStamp: false,
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): build 1",
+              },
+            ],
+            stream: await phaseStream("gemini", finishedPhase, "build-1"),
+          },
+          claude: {
+            commits: [
+              {
+                roundStamp: false,
+                subject:
+                  "abh growth-none !B1 redesign(pkg-application): build 2",
+              },
+            ],
+            stream: await phaseStream("claude", finishedPhase, "build-2"),
+          },
+        },
+      },
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([cFinding]), "ac"),
+          },
+          gemini: {
+            stream: await phaseStream(
+              "gemini",
+              auditFixture([{ ...cFinding, title: "Duplicate C finding" }]),
+              "ag",
+            ),
+          },
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              vetFixture("drop", "Disputed C finding."),
+              "vc",
+            ),
+          },
+        },
+        result: vetFixture("drop", "Disputed C finding."),
+      },
+      rebut: {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              {
+                status: "finished",
+                reason: null,
+                report: {
+                  answers: {
+                    1: {
+                      abh: { answer: "contest", explanation: "Still needed." },
+                    },
+                  },
+                },
+              },
+              "rc",
+            ),
+          },
+          gemini: {
+            stream: await phaseStream(
+              "gemini",
+              {
+                status: "finished",
+                reason: null,
+                report: {
+                  answers: {
+                    1: {
+                      abh: { answer: "contest", explanation: "Still needed." },
+                    },
+                  },
+                },
+              },
+              "rg",
+            ),
+          },
+        },
+      },
+      rule: {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              {
+                status: "finished",
+                reason: null,
+                report: {
+                  headDrift: "",
+                  findings: {
+                    1: {
+                      points: [
+                        {
+                          question: "Does the finding hold?",
+                          sources: [
+                            { source: suppliedRuleSource, place: null },
+                          ],
+                          record: "Opened the boundary file and confirmed.",
+                        },
+                      ],
+                      winner: "report",
+                      reason: "Keep finding.",
+                      openChoice: null,
+                    },
+                  },
+                },
+              },
+              "rule-c",
+            ),
+          },
+        },
+      },
+      merge: {
+        usage: {
+          path: join(f.root, "rollout-merge-o.jsonl"),
+          text: await recorded("codex-rollout.jsonl"),
+        },
+        assistants: {
+          codex: {
+            stream: await phaseStream(
+              "codex",
+              {
+                status: "finished",
+                reason: null,
+                report: {
+                  entries: [
+                    {
+                      sources: [
+                        { auditor: 1, finding: 1 },
+                        { auditor: 2, finding: 1 },
+                      ],
+                      chosen: { auditor: 1, finding: 1 },
+                      tier: "C",
+                      reason: "Same C issue.",
+                    },
+                  ],
+                },
+              },
+              "merge-o",
+            ),
+          },
+        },
+      },
+      fix: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                subject:
+                  "obh growth-none c1 fix(pkg-application): fix C finding in copy 1",
+                body: fixBody,
+              },
+            ],
+            stream: await phaseStream(
+              "gemini",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Fixed.",
+              },
+              "fix-1",
+            ),
+          },
+          claude: {
+            commits: [
+              {
+                subject:
+                  "obh growth-none c1 fix(pkg-application): fix C finding in copy 2",
+                body: fixBody,
+              },
+            ],
+            stream: await phaseStream(
+              "claude",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Fixed.",
+              },
+              "fix-2",
+            ),
+          },
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              {
+                status: "finished",
+                reason: null,
+                result: {
+                  parts: [
+                    {
+                      description: "Returns failed teams",
+                      builds: {
+                        "1": {
+                          afterBuild: "fixed",
+                          atEnd: "fixed",
+                          basis: "read",
+                          note: "",
+                        },
+                        "2": {
+                          afterBuild: "fixed",
+                          atEnd: "fixed",
+                          basis: "read",
+                          note: "",
+                        },
+                      },
+                    },
+                  ],
+                  builds: {
+                    "1": {
+                      seedSteps: {
+                        wrongResultGone: true,
+                        basis: "read",
+                        trace: "Traced 1.",
+                      },
+                      seriousFindings: {},
+                      productChoices: [],
+                      beyondScope: [],
+                      testCases: [],
+                      untestedFixedParts: [],
+                    },
+                    "2": {
+                      seedSteps: {
+                        wrongResultGone: true,
+                        basis: "read",
+                        trace: "Traced 2.",
+                      },
+                      seriousFindings: {},
+                      productChoices: [],
+                      beyondScope: [],
+                      testCases: [],
+                      untestedFixedParts: [],
+                    },
+                  },
+                },
+              },
+              "report-parallel",
+            ),
+          },
+        },
+      },
+    },
+  })
+
+  const { events, sink } = validatedCollector()
+  let offsetMs = 10_000
+  const exit = await runCommand(["file-audit", "build", seedName], f.runtime, {
+    ...f.options,
+    settings: parallelSeedSettings,
+    now: () => {
+      offsetMs += 5_000
+      return Date.now() + offsetMs
+    },
+    seedTry: { installCopy: async () => {} },
+    viewer: sink,
+    runId: () => "parallel-seed-try-viewer",
+  })
+
+  assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
+
+  // Only Level-1 chain-1 and chain-2 lanes exist (no auditor-1 / auditor-2 lanes leak out).
+  const laneIds = new Set(
+    events
+      .filter((event) => event.type === "lane-updated")
+      .map((event) => event.laneId),
+  )
+  assert.deepEqual([...laneIds].sort(), ["chain-1", "chain-2"])
+
+  const slotStarts = events.filter((event) => event.type === "slot-started")
+  for (const chainLane of ["chain-1", "chain-2"]) {
+    const chainSlots = slotStarts.filter((event) => event.laneId === chainLane)
+    assert.deepEqual(
+      chainSlots
+        .filter((event) => event.phase === "audit")
+        .map((event) => [event.slotKey, event.phaseGroupKey])
+        .sort(),
+      [
+        ["audit 1", "audit"],
+        ["audit 2", "audit"],
+      ],
+    )
+    assert.deepEqual(
+      chainSlots
+        .filter((event) => event.phase === "vet")
+        .map((event) => [event.slotKey, event.phaseGroupKey])
+        .sort(),
+      [
+        ["vet 1 abh", "vet"],
+        ["vet 2 abh", "vet"],
+      ],
+    )
+    assert.deepEqual(
+      chainSlots
+        .filter((event) => event.phase === "rebut")
+        .map((event) => [event.slotKey, event.phaseGroupKey])
+        .sort(),
+      [
+        ["rebut 1", "rebut"],
+        ["rebut 2", "rebut"],
+      ],
+    )
+    assert.deepEqual(
+      chainSlots
+        .filter((event) => event.phase === "rule")
+        .map((event) => [event.slotKey, event.phaseGroupKey])
+        .sort(),
+      [
+        ["rule 1", "rule"],
+        ["rule 2", "rule"],
+      ],
+    )
+    assert.ok(
+      chainSlots.some(
+        (event) => event.slotKey === "merge" && event.phaseGroupKey === "merge",
+      ),
+    )
+    assert.ok(
+      chainSlots.some(
+        (event) => event.slotKey === "fix" && event.phaseGroupKey === "fix",
+      ),
+    )
+  }
+
+  // Only try-report converges at laneId: null.
+  assert.deepEqual(
+    slotStarts
+      .filter((event) => event.laneId === null)
+      .map((event) => event.slotKey),
+    ["try-report"],
+  )
 })

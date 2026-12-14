@@ -4374,3 +4374,444 @@ test("RulingBanner renders per-finding source and panel badges when a merged ent
   )
   assert.match(banner.textContent ?? "", /#1 \(needs choice\)/)
 })
+
+test("stacks Level-2 parallel audit, vet, rebut and rule panes inside seed-try chain columns before chain merge, chain fix and converging try-report", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/seed-parallel-ui",
+  )
+  const t0 = 1_700_000_900_000
+  const runEntry: ViewerRunEntry = {
+    runId: "seed-parallel-ui",
+    command: "pnpm audit-round file-audit build demo",
+    commandKind: "file-audit-build",
+    target: "demo",
+    title: "Seed try of demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/seed-parallel-ui/events")
+
+  const events: ViewerEvent[] = [
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0,
+      type: "run-started",
+      command: runEntry.command,
+      commandKind: runEntry.commandKind,
+      target: runEntry.target,
+      title: runEntry.title,
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "chain-1",
+      kind: "chain",
+      index: 1,
+      label: "Coder 1: gemini gemini-4-neon high",
+      assistant: "gemini",
+      model: "gemini-4-neon",
+      effort: "high",
+      worktreePath: "/tmp/repo-edu-try-demo-1",
+      status: "in-progress",
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "chain-2",
+      kind: "chain",
+      index: 2,
+      label: "Coder 2: claude claude-opus-5 high",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "high",
+      worktreePath: "/tmp/repo-edu-try-demo-2",
+      status: "in-progress",
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 50,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      name: "Audit round",
+      title: "Chain 1 round 1",
+      label: "R1",
+      target: "try-demo-1",
+      spanLabel: "chain 1",
+      openingNote: null,
+      logPath: "/tmp/c1-r1.log",
+      markdownPath: "/tmp/c1-r1.md",
+      phases: [],
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 100,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      slotKey: "audit 1",
+      phase: "audit",
+      phaseGroupKey: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "high", tag: "abh" },
+      mode: "fresh",
+      reportPath: "/evidence/c1-audit-1.md",
+      clock: clock(0, "chain 1"),
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 110,
+      type: "text",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      slotKey: "audit 1",
+      text: "Claude audit 1 prose.",
+      clock: clock(10, "chain 1"),
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 120,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      slotKey: "audit 2",
+      phase: "audit",
+      phaseGroupKey: "audit",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "high", tag: "gbh" },
+      mode: "fresh",
+      reportPath: "/evidence/c1-audit-2.md",
+      clock: clock(0, "chain 1"),
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 130,
+      type: "text",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      slotKey: "audit 2",
+      text: "Gemini audit 2 prose.",
+      clock: clock(10, "chain 1"),
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 200,
+      type: "slot-finished",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      slotKey: "audit 1",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(100, "chain 1"),
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 210,
+      type: "slot-finished",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      slotKey: "audit 2",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(90, "chain 1"),
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 300,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      slotKey: "rebut 1",
+      phase: "rebut",
+      phaseGroupKey: "rebut",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "high", tag: "abh" },
+      mode: "fresh",
+      reportPath: "/evidence/c1-rebut-1.md",
+      clock: clock(0, "chain 1"),
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 310,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      slotKey: "rebut 2",
+      phase: "rebut",
+      phaseGroupKey: "rebut",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "high", tag: "gbh" },
+      mode: "fresh",
+      reportPath: "/evidence/c1-rebut-2.md",
+      clock: clock(0, "chain 1"),
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 400,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      slotKey: "merge",
+      phase: "merge",
+      phaseGroupKey: "merge",
+      assistant: "codex",
+      selection: { model: "gpt-5.6-sol", effort: "high", tag: "obh" },
+      mode: "fresh",
+      reportPath: "/evidence/c1-merge.md",
+      clock: clock(0, "chain 1"),
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 410,
+      type: "text",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      slotKey: "merge",
+      text: "Chain 1 merge summary.",
+      clock: clock(10, "chain 1"),
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 450,
+      type: "slot-finished",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      slotKey: "merge",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(50, "chain 1"),
+    },
+    {
+      runId: "seed-parallel-ui",
+      timestamp: t0 + 500,
+      type: "ruling-requested",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      slotKey: null,
+      ruling: {
+        target: "try-demo-1",
+        title: "Chain 1 round 1",
+        ruling: null,
+        reports: ["/evidence/c1-merge.md", "/evidence/c1-audit-2.md"],
+        fixerSide: "neither",
+        questions: [{ finding: 1, needs: "choice" }],
+        panel: ["abh", "gbh"],
+      },
+      rulingText: null,
+    },
+  ]
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [runEntry] })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: runEntry })
+  })
+
+  const lane1 = container.querySelector('[data-lane-id="chain-1"]')
+  const lane2 = container.querySelector('[data-lane-id="chain-2"]')
+  assert.ok(lane1 && lane2)
+  assert.equal(
+    lane1
+      .querySelector('button[data-phase-pill="chain-1-r1::audit"]')
+      ?.textContent?.trim(),
+    "audit (abh gbh)",
+  )
+  assert.equal(
+    lane1
+      .querySelector('button[data-phase-pill="chain-1-r1::rebut"]')
+      ?.textContent?.trim(),
+    "rebut (abh gbh)",
+  )
+  assert.equal(
+    lane1
+      .querySelector('button[data-phase-pill="chain-1-r1::merge"]')
+      ?.textContent?.trim(),
+    "merge (obh)",
+  )
+
+  // Clicking the report link for audit 2 switches chain-1 to the stacked `audit` group and renders both audit panes with headers.
+  const audit2Link = container.querySelector(
+    'button[data-report-link="/evidence/c1-audit-2.md"]',
+  )
+  assert.ok(audit2Link)
+  await React.act(async () => {
+    audit2Link.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  const audit1Pane = lane1.querySelector('section[data-slot-key="audit 1"]')
+  const audit2Pane = lane1.querySelector('section[data-slot-key="audit 2"]')
+  assert.ok(audit1Pane && audit2Pane)
+  assert.equal(audit2Pane.getAttribute("data-focused"), "true")
+  assert.match(audit1Pane.querySelector("header")?.textContent ?? "", /audit 1/)
+  assert.match(audit2Pane.querySelector("header")?.textContent ?? "", /audit 2/)
+  assert.match(audit1Pane.textContent ?? "", /Claude audit 1 prose\./)
+  assert.match(audit2Pane.textContent ?? "", /Gemini audit 2 prose\./)
+})
+
+test("renders standard parallel auditor-1..auditor-2 lanes with converging merge and hides an empty default placeholder lane while preserving its notices", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/std-parallel-ui",
+  )
+  const t0 = 1_700_000_950_000
+  const runEntry: ViewerRunEntry = {
+    runId: "std-parallel-ui",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Audit round of demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/std-parallel-ui/events")
+
+  const events: ViewerEvent[] = [
+    {
+      runId: "std-parallel-ui",
+      timestamp: t0,
+      type: "run-started",
+      command: runEntry.command,
+      commandKind: runEntry.commandKind,
+      target: runEntry.target,
+      title: runEntry.title,
+    },
+    {
+      runId: "std-parallel-ui",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "default",
+      kind: "default",
+      index: 1,
+      label: "demo",
+      assistant: null,
+      model: null,
+      effort: null,
+      worktreePath: null,
+      status: "in-progress",
+    },
+    {
+      runId: "std-parallel-ui",
+      timestamp: t0 + 15,
+      type: "notice",
+      laneId: "default",
+      roundId: null,
+      slotKey: null,
+      level: "info",
+      text: "Opening parallel round for demo.",
+    },
+    {
+      runId: "std-parallel-ui",
+      timestamp: t0 + 20,
+      type: "lane-updated",
+      laneId: "auditor-1",
+      kind: "auditor",
+      index: 1,
+      label: "Auditor 1: claude claude-opus-5 high",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "high",
+      worktreePath: null,
+      status: "finished",
+    },
+    {
+      runId: "std-parallel-ui",
+      timestamp: t0 + 20,
+      type: "lane-updated",
+      laneId: "auditor-2",
+      kind: "auditor",
+      index: 2,
+      label: "Auditor 2: gemini gemini-4-neon high",
+      assistant: "gemini",
+      model: "gemini-4-neon",
+      effort: "high",
+      worktreePath: null,
+      status: "finished",
+    },
+    {
+      runId: "std-parallel-ui",
+      timestamp: t0 + 30,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "r1",
+      slotKey: "audit 1",
+      phase: "audit",
+      phaseGroupKey: "audit 1",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "high", tag: "abh" },
+      mode: "fresh",
+      reportPath: "/evidence/a1.md",
+      clock: clock(0),
+    },
+    {
+      runId: "std-parallel-ui",
+      timestamp: t0 + 30,
+      type: "slot-started",
+      laneId: "auditor-2",
+      roundId: "r1",
+      slotKey: "audit 2",
+      phase: "audit",
+      phaseGroupKey: "audit 2",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "high", tag: "gbh" },
+      mode: "fresh",
+      reportPath: "/evidence/a2.md",
+      clock: clock(0),
+    },
+    {
+      runId: "std-parallel-ui",
+      timestamp: t0 + 100,
+      type: "slot-started",
+      laneId: null,
+      roundId: "r1",
+      slotKey: "merge",
+      phase: "merge",
+      phaseGroupKey: "merge",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "high", tag: "abh" },
+      mode: "fresh",
+      reportPath: "/evidence/merge.md",
+      clock: clock(0),
+    },
+  ]
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [runEntry] })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: runEntry })
+  })
+
+  assert.equal(container.querySelector('[data-lane-id="default"]'), null)
+  assert.ok(container.querySelector('[data-lane-id="auditor-1"]'))
+  assert.ok(container.querySelector('[data-lane-id="auditor-2"]'))
+  assert.ok(container.querySelector('[data-lane-id="__converging__"]'))
+
+  // Notice emitted onto the hidden placeholder default lane remains accessible in Run log.
+  const runLogBtn = [...container.querySelectorAll("button")].find((btn) =>
+    btn.textContent?.includes("Run log (1)"),
+  )
+  assert.ok(runLogBtn)
+  await React.act(async () => {
+    runLogBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.match(container.textContent ?? "", /Opening parallel round for demo\./)
+})

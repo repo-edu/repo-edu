@@ -69,7 +69,8 @@ independently and selects the audit and rebuttal together. Other phases keep the
 **Audit levels.** Planning targets and plan-only commit targets use `planningAudit`. Implementation
 targets and ordinary commit targets with a Repo Edu group use `implementationAudit`. File targets
 use `fileAudit`. A seed-try chain uses `fileAudit.seedTry.auditors` and
-`fileAudit.seedTry.vetters` with `implementationAudit.ruler`.
+`fileAudit.seedTry.vetters` with `implementationAudit.ruler` and borrows
+`implementationAudit.merger` when two or more parallel audit reports hold findings.
 
 - `auditors` is a non-empty ordered list of assistant, model and effort selections. The target's
   list supplies every auditor in an automatic series. Different models of one vendor count
@@ -105,7 +106,8 @@ use `fileAudit`. A seed-try chain uses `fileAudit.seedTry.auditors` and
   in `auditors` and `vetters`. Duplicate vetter tags within `fileAudit.seedTry.vetters` are
   refused; repeated entries in `fileAudit.seedTry.coders` are allowed (each entry runs its own
   chain in a try). A seed-try chain borrows `implementationAudit.ruler` for C or D contests and
-  runs no `watch`; the report session runs on `fileAudit.seedTry.auditors[0]`.
+  `implementationAudit.merger` when two or more parallel audit reports hold findings, and runs no
+  `watch`; the report session runs on `fileAudit.seedTry.auditors[0]`.
 
 **Coders.** `coders` is a non-empty ordered list of assistant, model and effort selections. It
 sits outside the audit levels because the assigned coder implements every step and fixes the
@@ -566,7 +568,8 @@ the file it took and keeps its numbers and `--model`.
    side under `.agents/skills/implement/references/seed-build.md` (each landing one off-plan `O1`
    commit in its copy) and runs one automatic commit-series chain per build in its copy side by
    side using `fileAudit.seedTry.auditors`, `fileAudit.seedTry.vetters`,
-   `implementationAudit.ruler` and that chain's coder as fixer. When every chain finishes, the
+   `implementationAudit.ruler`, `implementationAudit.merger` (when two or more parallel audit
+   reports hold findings) and that chain's coder as fixer. When every chain finishes, the
    runner starts one fresh read-only report session on `fileAudit.seedTry.auditors[0]` under
    `tools/audit-round/references/seed-try-report.md`, writes `report.md` beside `try.json` in
    `plan-evidence/file-audits/tries/<seed>/`, prints the Markdown report and lands nothing in the

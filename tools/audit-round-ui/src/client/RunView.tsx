@@ -152,9 +152,25 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [isMaximized])
 
-  const lanes = state.laneOrder
+  const allLanes = state.laneOrder
     .map((id) => state.lanesById[id])
     .filter((lane) => lane !== undefined)
+  const hasNonDefaultLanes = allLanes.some((lane) => lane.kind !== "default")
+  const hiddenDefaultLanes = hasNonDefaultLanes
+    ? allLanes.filter(
+        (lane) =>
+          lane.kind === "default" &&
+          lane.container.roundIds.length === 0 &&
+          !state.waitingRulings.some((entry) => entry.laneId === lane.laneId),
+      )
+    : []
+  const hiddenDefaultIds = new Set(
+    hiddenDefaultLanes.map((lane) => lane.laneId),
+  )
+  const lanes =
+    hiddenDefaultIds.size === 0
+      ? allLanes
+      : allLanes.filter((lane) => !hiddenDefaultIds.has(lane.laneId))
   const hasConverging = state.converging.roundIds.length > 0
   const hasWorkspace = lanes.length > 0 || hasConverging
   const singleDefaultLane =
@@ -217,10 +233,22 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         ? Math.max(0, now - state.startedAt)
         : Math.max(0, (state.endedAt ?? state.startedAt) - state.startedAt)
 
-  const prominentNotices = state.runNotices.filter((notice) =>
+  const allRunNotices =
+    hiddenDefaultLanes.length === 0
+      ? state.runNotices
+      : [
+          ...state.runNotices,
+          ...hiddenDefaultLanes.flatMap((lane) => lane.container.notices),
+        ].toSorted((left, right) => left.timestamp - right.timestamp)
+  const prominentNotices = allRunNotices.filter((notice) =>
     isProminentNotice(notice.text, notice.level),
   )
-  const routineNoticeCount = state.runNotices.length - prominentNotices.length
+  const routineNoticeCount = allRunNotices.length - prominentNotices.length
+
+  const laneMinSize =
+    lanes.length > 0
+      ? `${Math.min(18, Math.floor(100 / lanes.length))}%`
+      : "18%"
 
   const renderLanes = () => {
     if (lanes.length === 1) {
@@ -246,7 +274,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             {index > 0 && <ResizableHandle />}
             <ResizablePanel
               id={lane.laneId}
-              minSize="18%"
+              minSize={laneMinSize}
               className="min-h-0 min-w-0"
             >
               <LaneColumn
@@ -400,7 +428,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
               ) : (
                 <ChevronRight className="size-3" />
               )}
-              <span>Run log ({state.runNotices.length})</span>
+              <span>Run log ({allRunNotices.length})</span>
             </Button>
           )}
         </div>
@@ -424,7 +452,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             aria-label="Run notices"
             className="flex max-h-44 shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-muted/20 px-3 py-2 text-xs"
           >
-            {(showAllRunNotices ? state.runNotices : prominentNotices).map(
+            {(showAllRunNotices ? allRunNotices : prominentNotices).map(
               (notice) => (
                 <div
                   key={notice.id}

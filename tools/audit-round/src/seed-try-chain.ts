@@ -25,7 +25,7 @@ import {
   countDiffLines,
   keptFindingsByRound,
 } from "./seed-try-report.js"
-import { type Assistant, type AuditorSeat, listedSeat } from "./selection.js"
+import { type Assistant, listedSeat } from "./selection.js"
 import {
   readSeriesEvidence,
   type SeriesEvidence,
@@ -37,10 +37,11 @@ import { parseSubject } from "./subject.js"
 /** Everything a seed-try chain passes to its round executor for one commit round. */
 export type SeedTryChainRoundCall = {
   readonly target: CommitTarget
-  readonly seat: AuditorSeat
+  /** Configured listed auditors for this round, in list order (parallel when two or more). */
+  readonly auditors: readonly [Auditor, ...Auditor[]]
   readonly pool: readonly Auditor[]
   readonly fixer: RoundFixer
-  /** Rule 3 reason that selected this round's auditor, or null on a default opener. */
+  /** Rule 3 reason that selected this round's auditors, or null on a parallel opening round. */
   readonly decisionReason: string | null
   /** Zero-based count of rounds already completed in this invocation. */
   readonly completed: number
@@ -55,8 +56,6 @@ export type SeedTryChainInput = {
   readonly coder: Coder
   readonly settings: RoundSettings
   readonly releases: Record<Assistant, ModelReleases>
-  /** Supplies a random default's opener index below the count in deterministic tests. */
-  readonly coin?: (count: number) => number
   readonly signal?: AbortSignal
 }
 
@@ -145,8 +144,9 @@ export async function seriesFixCommits(
  * Run one build's automatic commit series in its worktree copy under
  * `STOP-CONDITIONS.md`. Uses `fileAudit.seedTry.auditors` and
  * `fileAudit.seedTry.vetters` through `auditRoles`,
- * `implementationAudit.ruler`, and the chain's own coder as fixer through
- * `roundFixer`. Keeps runner-written round files and round data in
+ * `implementationAudit.ruler`, `implementationAudit.merger` (when two or more
+ * parallel audit reports hold findings) and the chain's own coder as fixer
+ * through `roundFixer`. Keeps runner-written round files and round data in
  * `tryFolder`, never in `active/` or `commits/`, moves any chain handoffs
  * from `active/` into `tryFolder` when the chain finishes and continues a
  * stopped chain on rerun without rebuilding.
@@ -193,22 +193,17 @@ export async function runSeedTryChain(
   }
   const label = commitTargetLabel(target)
   const classAuditors = targetAuditors(target, input.settings)
-  const pool: readonly AuditorSeat[] = classAuditors.map(listedSeat)
-  const poolAuditors = pool.map((seat) =>
-    auditorSetting(seat, input.releases, input.settings),
+  if (classAuditors.length === 0)
+    throw new Error("fileAudit.seedTry.auditors must list at least one auditor")
+  const allAuditors: readonly [Auditor, ...Auditor[]] = [
+    classAuditors[0],
+    ...classAuditors.slice(1),
+  ]
+  const poolAuditors = classAuditors.map((auditor) =>
+    auditorSetting(listedSeat(auditor), input.releases, input.settings),
   )
   const fixer = roundFixer(target, null, input.settings)
-  const coin =
-    input.coin ?? ((count: number) => Math.floor(Math.random() * count))
-  const settingsOpener = (): AuditorSeat =>
-    listedSeat(
-      classAuditors[
-        input.settings.defaultAuditor === "random"
-          ? coin(classAuditors.length)
-          : 0
-      ],
-    )
-  const seatFor = (chosen: Auditor): AuditorSeat => {
+  const auditorFor = (chosen: Auditor): Auditor => {
     const index = poolAuditors.findIndex(
       (auditor) => auditorText(auditor) === auditorText(chosen),
     )
@@ -216,7 +211,7 @@ export async function runSeedTryChain(
       throw new Error(
         `The series rules chose ${auditorText(chosen)}, which fileAudit.seedTry.auditors does not hold`,
       )
-    return pool[index]
+    return classAuditors[index]
   }
 
   const snapshot = async (
@@ -278,7 +273,7 @@ export async function runSeedTryChain(
     target = await advanceTarget(target, retainedCommits, input.copyContext)
 
   let decisionReason: string | null = null
-  let seat: AuditorSeat
+  let auditors: readonly [Auditor, ...Auditor[]]
   if (initialRounds.length > 0) {
     const evidence = await seriesEvidence({
       ...input.copyContext,
@@ -287,12 +282,12 @@ export async function runSeedTryChain(
     const opening = openingAuditor(evidence, label, poolAuditors)
     if (opening !== null) {
       decisionReason = opening.reason
-      seat = seatFor(opening.answer)
+      auditors = [auditorFor(opening.answer)]
     } else {
-      seat = settingsOpener()
+      auditors = allAuditors
     }
   } else {
-    seat = settingsOpener()
+    auditors = allAuditors
   }
 
   await dependencies.onProgress?.(
@@ -318,7 +313,7 @@ export async function runSeedTryChain(
 
     const { round } = await dependencies.runRound({
       target,
-      seat,
+      auditors,
       pool: poolAuditors,
       fixer,
       decisionReason,
@@ -385,7 +380,7 @@ export async function runSeedTryChain(
       }),
     )
     target = await advanceTarget(target, round.commits, input.copyContext)
-    seat = seatFor(decision.answer)
+    auditors = [auditorFor(decision.answer)]
     decisionReason = decision.reason
   }
 }

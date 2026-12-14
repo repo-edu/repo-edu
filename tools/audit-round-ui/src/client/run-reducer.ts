@@ -292,7 +292,12 @@ export function makeSlotId(roundId: string, slotKey: string): string {
   return `${roundId}::${slotKey}`
 }
 
-export function phaseGroupKey(phase: ViewerPhase, slotKey: string): string {
+export function phaseGroupKey(
+  phase: ViewerPhase,
+  slotKey: string,
+  explicitGroupKey?: string,
+): string {
+  if (explicitGroupKey !== undefined) return explicitGroupKey
   if (phase === "vet") return "vet"
   if (phase === "design") return "design"
   if (phase === "step") return `step:${slotKey}`
@@ -303,7 +308,7 @@ export function phaseGroupLabel(
   group: PhaseGroup,
   slotsById: Readonly<Record<string, SlotState>>,
 ): string {
-  if (group.phase === "vet" || group.phase === "design") {
+  if (group.groupKey === group.phase || group.slotIds.length > 1) {
     const tags = group.slotIds
       .map((id) => slotsById[id]?.selection?.tag ?? null)
       .filter((tag): tag is string => tag !== null)
@@ -389,6 +394,25 @@ function phaseFromReportKind(kind: ViewerReportKind): ViewerPhase {
   }
 }
 
+const laneKindOrder: Record<ViewerLaneKind, number> = {
+  auditor: 0,
+  chain: 1,
+  default: 2,
+}
+
+function inferredLaneKind(laneId: string): ViewerLaneKind {
+  if (laneId === "default") return "default"
+  if (laneId.startsWith("auditor-")) return "auditor"
+  return "chain"
+}
+
+function inferredLaneIndex(laneId: string, fallback: number): number {
+  const match = /^(?:auditor|chain)-(\d+)$/.exec(laneId)
+  if (match === null) return fallback
+  const parsed = Number.parseInt(match[1], 10)
+  return parsed > 0 ? parsed : fallback
+}
+
 function ensureLane(
   state: RunViewState,
   laneId: string,
@@ -405,11 +429,10 @@ function ensureLane(
       lane: existing,
     }
   }
-  const index = state.laneOrder.length + 1
   const created: LaneState = {
     laneId,
-    kind: laneId === "default" ? "default" : "chain",
-    index,
+    kind: inferredLaneKind(laneId),
+    index: inferredLaneIndex(laneId, state.laneOrder.length + 1),
     label: laneId,
     assistant: null,
     model: null,
@@ -418,9 +441,10 @@ function ensureLane(
     status: "in-progress",
     container: emptyContainer(),
   }
+  const nextLanesById = { ...state.lanesById, [laneId]: created }
   return {
-    lanesById: { ...state.lanesById, [laneId]: created },
-    laneOrder: [...state.laneOrder, laneId],
+    lanesById: nextLanesById,
+    laneOrder: sortLaneOrder(nextLanesById, [...state.laneOrder, laneId]),
     lane: created,
   }
 }
@@ -433,6 +457,8 @@ function sortLaneOrder(
     const laneA = lanesById[a]
     const laneB = lanesById[b]
     if (laneA === undefined || laneB === undefined) return 0
+    const kindDiff = laneKindOrder[laneA.kind] - laneKindOrder[laneB.kind]
+    if (kindDiff !== 0) return kindDiff
     if (laneA.index !== laneB.index) return laneA.index - laneB.index
     return laneA.laneId.localeCompare(laneB.laneId)
   })
@@ -793,7 +819,11 @@ function applyViewerEvent(
 
     case "slot-started": {
       const slotId = makeSlotId(event.roundId, event.slotKey)
-      const groupKey = phaseGroupKey(event.phase, event.slotKey)
+      const groupKey = phaseGroupKey(
+        event.phase,
+        event.slotKey,
+        event.phaseGroupKey,
+      )
       const existing = state.slotsById[slotId]
       const roundUpdate = ensureRound(
         state,

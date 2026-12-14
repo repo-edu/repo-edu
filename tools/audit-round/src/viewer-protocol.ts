@@ -260,6 +260,13 @@ export const slotStartedEventSchema = z.strictObject({
   ...slotScope,
   type: z.literal("slot-started"),
   phase: viewerPhaseSchema,
+  /**
+   * Optional Level-2 phase-group key inside the slot's lane or converging
+   * container. Emitted explicitly when sibling slots of the same phase stack
+   * inside one Level-1 lane (for example parallel auditors' `audit`, `vet`,
+   * `rebut` and `rule` slots inside a seed-try `chain-<i>` column).
+   */
+  phaseGroupKey: z.string().min(1).optional(),
   assistant: viewerAssistantSchema.nullable(),
   selection: viewerModelSelectionSchema.nullable(),
   mode: z.enum(["fresh", "resumed"]).nullable(),
