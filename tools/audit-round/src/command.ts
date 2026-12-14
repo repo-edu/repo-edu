@@ -144,7 +144,6 @@ import {
 import {
   type Assistant,
   type AuditorSeat,
-  type AuditorSelectionSource,
   listedSeat,
   noOverride,
 } from "./selection.js"
@@ -168,7 +167,6 @@ import { prepareAssistants, resolveCacheRoot } from "./startup.js"
 import {
   activePlan,
   archivedPlans,
-  isActivePlanPath,
   planPhase,
   planStem,
   planTargetRequest,
@@ -1518,11 +1516,7 @@ export async function runCommand(
     ): Promise<SeriesEnding> => {
       const seriesSession = roundContext(context, targets[0].roundKind)
       const [first, ...queued] = series.auditor ?? []
-      const automatic =
-        series.auditor === undefined &&
-        ("groups" in targets[0] ||
-          "source" in targets[0] ||
-          isActivePlanPath(context.activeRoot, targets[0].plan))
+      const automatic = first === undefined
       const coin =
         options.coin ?? ((count: number) => Math.floor(Math.random() * count))
       const cacheRoot = resolveCacheRoot(runtime, options.cacheRoot)
@@ -1649,13 +1643,11 @@ export async function runCommand(
         // Only an `--auditor` sequence owns an editable queue. Automatic
         // series keep their next auditor in this invocation.
         const queue =
-          series.auditor !== undefined
+          first !== undefined
             ? await queueFile({ ...seriesSession, ...initial })
             : null
         let rest: readonly AuditorEntry[] = queued
         if (queue !== null) await writeQueue(queue, rest)
-        let auditorSelectionSource: AuditorSelectionSource =
-          first !== undefined ? "--auditor" : "settings"
         let target = initial
         let completed = 0
         // The reason behind the rule answer that chose the next auditors, printed
@@ -1677,7 +1669,7 @@ export async function runCommand(
           chosen.map(auditorFor) as [Auditor, ...Auditor[]]
         let currentAuditors: readonly [Auditor, ...Auditor[]] | null = null
         let manualSeat: AuditorSeat | null = null
-        if (automatic) {
+        if (first === undefined) {
           const opening = openingAuditors(
             await readSeriesEvidence({ ...seriesSession, target: initial }),
             targetLabel(initial),
@@ -1686,7 +1678,7 @@ export async function runCommand(
           decisionReason = opening.reason
           currentAuditors = auditorsFor(opening.answer)
         } else {
-          manualSeat = first ?? settingsOpener(classAuditors)
+          manualSeat = first
         }
         const seriesName = (value: SeriesTarget): string =>
           "plan" in value
@@ -1816,7 +1808,7 @@ export async function runCommand(
               auditor: seat.assistant,
               auditorSelectionSource: automatic
                 ? ("settings" as const)
-                : auditorSelectionSource,
+                : ("--auditor" as const),
               override: seat.override,
               ...(automatic ? { pool: poolAuditors } : {}),
               ...(repoEduDeferrals === undefined
@@ -1900,7 +1892,6 @@ export async function runCommand(
             if (automatic) await printDeferrals()
             return "stopped"
           }
-          if (!automatic && queue === null) return "complete"
           if (automatic && "plan" in target) {
             const previousPhase = planPhase(target.plan)
             const plan = await resolvePlan(context, planStem(target.plan))
@@ -1984,7 +1975,6 @@ export async function runCommand(
               `${ending} by ${ended?.assistant} on ${ended?.model} ${ended?.effort ?? "effort unavailable"}; skipped ${taken.skipped} queued ${taken.skipped === 1 ? "entry" : "entries"} with the same setting.`,
             )
           manualSeat = taken.next
-          auditorSelectionSource = "--auditor"
           rest = taken.rest
           if (manualSeat !== null && "groups" in target)
             target = await advanceCommitTarget(target, round.commits, context)

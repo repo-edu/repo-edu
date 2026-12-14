@@ -25,7 +25,7 @@ import { VIEWER_URL } from "./viewer-protocol.js"
 
 /** Both round commands use these options. The full plan run supplies the defaults. */
 export type SeriesOptions = {
-  readonly auditor?: readonly AuditorEntry[]
+  readonly auditor?: readonly [AuditorEntry, ...AuditorEntry[]]
   readonly fast?: boolean
   readonly watch: boolean
   readonly verbose?: boolean
@@ -374,18 +374,19 @@ function optionEntries<Option extends SelectionOption>(
   value: string,
   option: Option,
   role: EntryRole,
-): AuditorEntry<Option>[] {
+): [AuditorEntry<Option>, ...AuditorEntry<Option>[]] {
   let entries: AuditorEntry<Option>[]
   try {
     entries = parseEntries(value, option, role)
   } catch (error) {
     throw new InvalidArgumentError(errorMessage(error))
   }
-  if (entries.length === 0)
+  const [first, ...rest] = entries
+  if (first === undefined)
     throw new InvalidArgumentError(
       `Expected at least one ${role.toLowerCase()}.`,
     )
-  return entries
+  return [first, ...rest]
 }
 
 /** An option that takes one entry; `hint` names the option that takes a list. */
