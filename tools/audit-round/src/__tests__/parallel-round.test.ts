@@ -980,8 +980,8 @@ test("parallel implementation round with 2+ non-empty lanes runs per-lane ruler,
   assert.equal(stored.lanes[1].findings[0]?.finalTier, null)
   assert.ok(stored.lanes[0].phases.some((p) => p.phase === "rule"))
   assert.ok(stored.merge.entry.phases.some((p) => p.phase === "watch"))
-  // Because lane 1's finding settled as real bug A after its fix landed, decideSeries requires a re-read!
-  assert.deepEqual(result.decision?.answer, pool[0])
+  // Because the kept merged entry of tier A joins both lanes, decideSeries requires both to re-read.
+  assert.deepEqual(result.decision?.answer, pool)
 })
 
 test("parallel detailing round whose reviews drop every finding still runs merge and fix and settles all findings dropped", async (t) => {
@@ -1817,7 +1817,7 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
   const a5 = await runAttempt({})
   assert.equal(a5.result.status, "finished")
   assert.deepEqual(a5.phasesRan, [])
-  assert.deepEqual(a5.result.decision?.answer, pool[0])
+  assert.deepEqual(a5.result.decision?.answer, pool)
   const finalStored = (await readSeriesRoundData(roots, label))[0]
   assert.equal(finalStored.status, "finished")
   assert.equal(finalStored.merge.kind, "finished")
@@ -1839,6 +1839,6 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
       { target: label, round: 1 },
       pool,
     ).answer,
-    pool[0],
+    pool,
   )
 })

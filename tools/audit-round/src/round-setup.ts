@@ -9,11 +9,11 @@ import type { RoundDocuments } from "./output-runs.js"
 import type { Phase, PhaseFailure } from "./phase.js"
 import type { PhaseRun, RoundFixer } from "./phase-runs.js"
 import type {
+  ComputedSeriesAnswer,
   LandedCommit,
   MergedGroup,
   RoundAccount,
   RoundData,
-  SeriesAnswer,
 } from "./round-data.js"
 import type { KnownFileAuditSeed, RoundFinding } from "./round-data-findings.js"
 import type { DeferralChainOutcome } from "./round-dependencies.js"
@@ -135,7 +135,9 @@ export function continuedSetup(
     auditorSelectionSource:
       stored.auditor.chosenBy === "command-line"
         ? "--auditor"
-        : stored.auditor.chosenBy,
+        : stored.auditor.chosenBy === "--first"
+          ? "settings"
+          : stored.auditor.chosenBy,
     override: { listed: { model, effort: effort as Effort } },
     ...("deferrals" in stored && stored.deferrals !== undefined
       ? { deferrals: stored.deferrals }
@@ -215,7 +217,7 @@ export type RoundResult = (
       /** True only when the audit report itself contained no findings. */
       readonly cleanAudit: boolean
       /** The runner's series answer; manual, red-watch and phase-change rounds have none. */
-      readonly decision: SeriesAnswer | null
+      readonly decision: ComputedSeriesAnswer | null
       /** The grade the watch that followed the round recorded; null when none ran. */
       readonly watch: WatchGrade | null
       /** The chained planning round's outcome before this round's decision. */

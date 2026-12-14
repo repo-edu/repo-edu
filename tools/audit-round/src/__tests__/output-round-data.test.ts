@@ -191,7 +191,7 @@ test("the final retained write stores the series answer and resolved auditor lis
     report: "REPORT.md",
     cleanAudit: true,
     decision: {
-      answer: testSettings.implementationAudit.auditors[1],
+      answer: [testSettings.implementationAudit.auditors[1]],
       reason: "Cross-check the retained result.",
     },
     watch: null,
@@ -209,7 +209,7 @@ test("the final retained write stores the series answer and resolved auditor lis
   assert.ok(stored && stored.kind === "implementation")
   assert.equal(stored.status, "finished")
   assert.deepEqual(stored.answer?.judge, {
-    answer: { assistant: "claude", model: "opus", effort: "high" },
+    answer: [{ assistant: "claude", model: "opus", effort: "high" }],
     reason: "Cross-check the retained result.",
   })
   assert.deepEqual(

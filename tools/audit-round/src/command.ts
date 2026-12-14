@@ -50,6 +50,11 @@ import {
   readFileAuditSummary,
 } from "./file-audit-due.js"
 import { fileAuditStage } from "./file-audit-output.js"
+import {
+  latestStoppedRoundKind,
+  multiFileRoundRun,
+  runMultiFileRound,
+} from "./file-audit-round.js"
 import { requireCommittedFile } from "./file-target.js"
 import { commitOnly } from "./git-commit.js"
 import { runGlance, writeWatchRecord } from "./glance.js"
@@ -65,7 +70,7 @@ import {
   implementationIdentity,
   implementationRun,
 } from "./implement-output.js"
-import { auditorText, openingAuditor } from "./judge.js"
+import { auditorText, openingAuditors } from "./judge.js"
 import {
   activeRoundData,
   archiveRoundData,
@@ -86,12 +91,7 @@ import { type OutputOptions, RoundOutput, type Run } from "./output.js"
 import { elapsedText } from "./output-readings.js"
 import { closeRun, closeStamps, roundRun } from "./output-runs.js"
 import type { Pager } from "./pager.js"
-import {
-  auditLevels,
-  roundFixer,
-  targetAuditors,
-  targetWorkClass,
-} from "./phase-runs.js"
+import { roundFixer, targetAuditors } from "./phase-runs.js"
 import { readPlanSteps } from "./plan-steps.js"
 import {
   type AuditorEntry,
@@ -1500,9 +1500,6 @@ export async function runCommand(
               "--auditor",
               invocation.auditor.map((entry) => entry.text).join(","),
             ]),
-        ...(invocation.first === undefined
-          ? []
-          : ["--first", invocation.first.text]),
         ...(invocation.watch ? [] : ["--no-watch"]),
         ...(invocation.verbose === true ? ["-v"] : []),
         ...(invocation.plain === true ? ["--plain"] : []),
@@ -1527,10 +1524,8 @@ export async function runCommand(
       const coin =
         options.coin ?? ((count: number) => Math.floor(Math.random() * count))
       const cacheRoot = resolveCacheRoot(runtime, options.cacheRoot)
-      const workClass = targetWorkClass(targets[0])
       const classAuditors = targetAuditors(targets[0], settings, series.fast)
-      // A random default spreads first looks over every listed auditor without
-      // binding any entry to the first position on every target.
+      // `defaultAuditor` selects the planning auditor for a chained deferral round.
       const settingsOpener = (auditors: readonly Auditor[]): AuditorSeat =>
         listedSeat(
           auditors[
@@ -1539,7 +1534,6 @@ export async function runCommand(
               : 0
           ],
         )
-      const opened = first ?? series.first
       // The series routes among the listed auditors only.
       const pool: readonly AuditorSeat[] = classAuditors.map(listedSeat)
       // The rules read each round's auditor as the release its assistant resolved,
@@ -1547,17 +1541,6 @@ export async function runCommand(
       const poolAuditors = pool.map((seat) =>
         auditorSetting(seat, releases, settings),
       )
-      // The series ends on one current read per listed auditor, so a
-      // `--first` auditor outside the list would read without counting.
-      if (series.first !== undefined) {
-        const firstText = auditorText(
-          auditorSetting(series.first, releases, settings),
-        )
-        if (!poolAuditors.some((auditor) => auditorText(auditor) === firstText))
-          throw new InvalidArgumentError(
-            `--first ${series.first.text} resolves to ${firstText}, which the auditor list ${auditLevels[workClass]}.auditors in settings.json does not hold. Name a listed auditor: ${poolAuditors.map(auditorText).join(", ")}.`,
-          )
-      }
       // Only an implementation plan target reads its ready assignment; the
       // planning fixer and the first coder need none.
       const fixerFor = async (target: SeriesTarget) =>
@@ -1670,17 +1653,13 @@ export async function runCommand(
         let rest: readonly AuditorEntry[] = queued
         if (queue !== null) await writeQueue(queue, rest)
         let auditorSelectionSource: AuditorSelectionSource =
-          first !== undefined
-            ? "--auditor"
-            : series.first !== undefined
-              ? "--first"
-              : "settings"
+          first !== undefined ? "--auditor" : "settings"
         let target = initial
         let completed = 0
-        // The reason behind the rule answer that chose the next auditor, printed
+        // The reason behind the rule answer that chose the next auditors, printed
         // with the next round's opening line so the log carries it.
         let decisionReason: string | null = null
-        const seatFor = (chosen: Auditor): AuditorSeat => {
+        const auditorFor = (chosen: Auditor): Auditor => {
           const index = poolAuditors.findIndex(
             (auditor) => auditorText(auditor) === auditorText(chosen),
           )
@@ -1688,28 +1667,25 @@ export async function runCommand(
             throw new Error(
               `The series rules chose ${auditorText(chosen)}, which the auditor list does not hold`,
             )
-          return pool[index]
+          return classAuditors[index]
         }
-        /**
-         * An automatic series with no `--first` continues where the target's
-         * retained data left it: rule 3 opens on a listed auditor without a
-         * current read when another has one, so a rerun after a failed round
-         * picks up that round's reader rather than the configured default.
-         */
-        const retainedOpener = async (): Promise<AuditorSeat | null> => {
-          if (opened !== undefined || !automatic) return null
-          const label = targetLabel(initial)
-          const opening = openingAuditor(
+        const auditorsFor = (
+          chosen: readonly [Auditor, ...Auditor[]],
+        ): readonly [Auditor, ...Auditor[]] =>
+          chosen.map(auditorFor) as [Auditor, ...Auditor[]]
+        let currentAuditors: readonly [Auditor, ...Auditor[]] | null = null
+        let manualSeat: AuditorSeat | null = null
+        if (automatic) {
+          const opening = openingAuditors(
             await readSeriesEvidence({ ...seriesSession, target: initial }),
-            label,
+            targetLabel(initial),
             poolAuditors,
           )
-          if (opening === null) return null
           decisionReason = opening.reason
-          return seatFor(opening.answer)
+          currentAuditors = auditorsFor(opening.answer)
+        } else {
+          manualSeat = first ?? settingsOpener(classAuditors)
         }
-        let seat: AuditorSeat | null =
-          opened ?? (await retainedOpener()) ?? settingsOpener(classAuditors)
         const seriesName = (value: SeriesTarget): string =>
           "plan" in value
             ? `${roundSubject(value, planStem(value.plan))}: automatic auditor series`
@@ -1753,7 +1729,7 @@ export async function runCommand(
           if (outcome !== "none" && outcome !== "finished")
             return stopForChain(outcome)
         }
-        do {
+        for (;;) {
           if (completed > 0 && !automatic && "plan" in target) {
             const plan = await resolvePlan(context, planStem(target.plan))
             target = { ...target, plan }
@@ -1762,74 +1738,176 @@ export async function runCommand(
             seriesSession.roundKind === "implementation" && "plan" in target
               ? (await deferralsInto(target.plan, "repo-edu")).deferrals
               : undefined
-          const setup = {
+          const stoppedKind = await latestStoppedRoundKind({
             ...seriesSession,
             ...target,
-            ...(await fixerFor(target)),
-            ...(series.fast ? { fast: true } : {}),
-            auditor: seat.assistant,
-            auditorSelectionSource,
-            override: seat.override,
-            ...(automatic ? { pool: poolAuditors } : {}),
             ...(repoEduDeferrals === undefined
               ? {}
               : { deferrals: repoEduDeferrals }),
-          }
-          const run = await roundRun(
-            setup,
-            now(),
-            releases,
-            settings,
-            rerunCommand(target),
-          )
-          // A continued round runs on the auditor its kept audit report
-          // fixes, so the seat this call chose waits for the round after it.
-          const ranSeat: AuditorSeat =
-            run.stored === undefined
-              ? seat
-              : {
-                  assistant: run.setup.auditor,
-                  override: run.setup.override ?? noOverride,
-                }
-          const opening =
-            run.stored !== undefined
-              ? `Continuing round ${run.stored.round}, which ended ${run.stored.status}, on its kept audit report by ${auditorText(auditorSetting(ranSeat, releases, settings))}.`
-              : automatic && decisionReason !== null
-                ? completed === 0
-                  ? `Opening round: ${auditorText(auditorSetting(seat, releases, settings))}. ${decisionReason}`
-                  : `Next round: ${auditorText(auditorSetting(seat, releases, settings))}; ${settings.maximumAutomaticRounds - completed} rounds remain before the maximum. ${decisionReason}`
-                : null
-          if (opening !== null) await writeRunNotice(opening)
-          if (
-            run.stored !== undefined &&
-            queue !== null &&
-            first !== undefined
-          ) {
-            rest = [first, ...rest]
-            await writeQueue(queue, rest)
-          }
-          const active = open(run)
-          if (queue !== null)
-            await active.message(
-              `Queued after this round: ${rest.map((entry) => entry.text).join(", ") || "none"}. Edit ${queue} to add or remove rounds.`,
+          })
+          const plannedAuditors = automatic ? (currentAuditors ?? []) : []
+          const useMulti =
+            stoppedKind === "multi" ||
+            (stoppedKind === "none" && plannedAuditors.length > 1)
+          let active: RoundOutput
+          let round: RoundResult
+          let watchPath: string | null
+          let ranSeat: AuditorSeat | null = null
+          if (useMulti) {
+            const run = await multiFileRoundRun(
+              {
+                ...seriesSession,
+                ...target,
+                ...(await fixerFor(target)),
+                ...(series.fast ? { fast: true } : {}),
+                auditors:
+                  stoppedKind === "multi"
+                    ? []
+                    : automatic
+                      ? plannedAuditors
+                      : [],
+                ...(automatic ? { pool: poolAuditors } : {}),
+                ...(repoEduDeferrals === undefined
+                  ? {}
+                  : { deferrals: repoEduDeferrals }),
+              },
+              now(),
+              releases,
+              settings,
+              rerunCommand(target),
             )
-          const round = await runRound(
-            {
-              ...run.setup,
-              documents: run.documents,
-              transcript: run.paths.markdown,
-              watch:
-                series.watch && run.watch !== null
-                  ? { file: run.watch, cacheRoot }
-                  : null,
-              ...(run.stored === undefined ? {} : { stored: run.stored }),
-            },
-            dependenciesFor(active, seriesSession, (parent) =>
-              runDeferralRound(parent, true),
-            ),
-            releases,
-            settings,
-          )
+            const auditorsText = plannedAuditors
+              .map((auditor) =>
+                auditorText(
+                  auditorSetting(listedSeat(auditor), releases, settings),
+                ),
+              )
+              .join(", ")
+            const opening =
+              run.continuedSummary !== null
+                ? `Continuing round ${run.continuedSummary.round}, which ended ${run.continuedSummary.status}, with ${run.continuedSummary.keptReports} of ${run.continuedSummary.totalReports} kept audit ${run.continuedSummary.keptReports === 1 ? "report" : "reports"}.`
+                : automatic && decisionReason !== null
+                  ? completed === 0
+                    ? `Opening round: ${auditorsText}. ${decisionReason}`
+                    : `Next round: ${auditorsText}; ${settings.maximumAutomaticRounds - completed} rounds remain before the maximum. ${decisionReason}`
+                  : null
+            if (opening !== null) await writeRunNotice(opening)
+            if (
+              run.continuedSummary !== null &&
+              queue !== null &&
+              first !== undefined &&
+              completed === 0
+            ) {
+              rest = [first, ...rest]
+              await writeQueue(queue, rest)
+            }
+            active = open(run)
+            if (queue !== null)
+              await active.message(
+                `Queued after this round: ${rest.map((entry) => entry.text).join(", ") || "none"}. Edit ${queue} to add or remove rounds.`,
+              )
+            watchPath = run.watch
+            round = await runMultiFileRound(
+              {
+                ...run.setup,
+                slots: run.slots,
+                merger: run.merger,
+                documents: run.documents,
+                transcript: run.paths.markdown,
+                watch:
+                  series.watch && run.watch !== null
+                    ? { file: run.watch, cacheRoot }
+                    : null,
+                ...(run.stored === undefined ? {} : { stored: run.stored }),
+                ...(run.storedMerge === undefined
+                  ? {}
+                  : { storedMerge: run.storedMerge }),
+              },
+              dependenciesFor(active, seriesSession, (parent) =>
+                runDeferralRound(parent, true),
+              ),
+              releases,
+              settings,
+            )
+          } else {
+            const seat: AuditorSeat = automatic
+              ? listedSeat(
+                  (currentAuditors as readonly [Auditor, ...Auditor[]])[0],
+                )
+              : (manualSeat as AuditorSeat)
+            const setup = {
+              ...seriesSession,
+              ...target,
+              ...(await fixerFor(target)),
+              ...(series.fast ? { fast: true } : {}),
+              auditor: seat.assistant,
+              auditorSelectionSource: automatic
+                ? ("settings" as const)
+                : auditorSelectionSource,
+              override: seat.override,
+              ...(automatic ? { pool: poolAuditors } : {}),
+              ...(repoEduDeferrals === undefined
+                ? {}
+                : { deferrals: repoEduDeferrals }),
+            }
+            const run = await roundRun(
+              setup,
+              now(),
+              releases,
+              settings,
+              rerunCommand(target),
+            )
+            // A continued round runs on the auditor its kept audit report
+            // fixes, so the seat this call chose waits for the round after it.
+            ranSeat =
+              run.stored === undefined
+                ? seat
+                : {
+                    assistant: run.setup.auditor,
+                    override: run.setup.override ?? noOverride,
+                  }
+            const opening =
+              run.stored !== undefined
+                ? `Continuing round ${run.stored.round}, which ended ${run.stored.status}, on its kept audit report by ${auditorText(auditorSetting(ranSeat, releases, settings))}.`
+                : automatic && decisionReason !== null
+                  ? completed === 0
+                    ? `Opening round: ${auditorText(auditorSetting(seat, releases, settings))}. ${decisionReason}`
+                    : `Next round: ${auditorText(auditorSetting(seat, releases, settings))}; ${settings.maximumAutomaticRounds - completed} rounds remain before the maximum. ${decisionReason}`
+                  : null
+            if (opening !== null) await writeRunNotice(opening)
+            if (
+              run.stored !== undefined &&
+              queue !== null &&
+              first !== undefined &&
+              completed === 0
+            ) {
+              rest = [first, ...rest]
+              await writeQueue(queue, rest)
+            }
+            active = open(run)
+            if (queue !== null)
+              await active.message(
+                `Queued after this round: ${rest.map((entry) => entry.text).join(", ") || "none"}. Edit ${queue} to add or remove rounds.`,
+              )
+            watchPath = run.watch
+            round = await runRound(
+              {
+                ...run.setup,
+                documents: run.documents,
+                transcript: run.paths.markdown,
+                watch:
+                  series.watch && run.watch !== null
+                    ? { file: run.watch, cacheRoot }
+                    : null,
+                ...(run.stored === undefined ? {} : { stored: run.stored }),
+              },
+              dependenciesFor(active, seriesSession, (parent) =>
+                runDeferralRound(parent, true),
+              ),
+              releases,
+              settings,
+            )
+          }
           result = round
           code = exitCode(round)
           active.finish(round, runtime.signal)
@@ -1866,7 +1944,7 @@ export async function runCommand(
           // A red watch asks the user to act now, so no queued round starts first.
           if (round.watch === "red") {
             await active.message(
-              `Auditor sequence stopped: the watch graded red. Read ${run.watch} before running more rounds.`,
+              `Auditor sequence stopped: the watch graded red. Read ${watchPath} before running more rounds.`,
             )
             if (automatic) await printDeferrals()
             return "stopped"
@@ -1914,41 +1992,36 @@ export async function runCommand(
               await printDeferrals()
               return "limit"
             }
-            // A `--first` selection opens the first round after a
-            // continued one, because the continued round is not its own.
-            const waiting = run.stored === undefined ? undefined : opened
-            seat = waiting ?? seatFor(decision.answer)
-            decisionReason =
-              waiting === undefined
-                ? decision.reason
-                : `--first ${waiting.text} opens the first round after the continued one.`
-            auditorSelectionSource =
-              waiting === undefined ? "settings" : "--first"
+            currentAuditors = auditorsFor(decision.answer)
+            decisionReason = decision.reason
             if ("groups" in target)
               target = await advanceCommitTarget(target, round.commits, context)
             continue
           }
-          const ending = round.cleanAudit ? "Clean audit" : null
+          const ending =
+            round.cleanAudit && ranSeat !== null ? "Clean audit" : null
           const ended =
-            ending === null ? null : auditorSetting(ranSeat, releases, settings)
+            ending === null || ranSeat === null
+              ? null
+              : auditorSetting(ranSeat, releases, settings)
           if (queue === null) return "complete"
           const taken = await takeNext(queue, ended, releases, settings)
           if (taken.skipped > 0)
             await active.message(
               `${ending} by ${ended?.assistant} on ${ended?.model} ${ended?.effort ?? "effort unavailable"}; skipped ${taken.skipped} queued ${taken.skipped === 1 ? "entry" : "entries"} with the same setting.`,
             )
-          seat = taken.next
+          manualSeat = taken.next
           auditorSelectionSource = "--auditor"
           rest = taken.rest
-          if (seat !== null && "groups" in target)
+          if (manualSeat !== null && "groups" in target)
             target = await advanceCommitTarget(target, round.commits, context)
           await active.message(
-            seat === null
+            manualSeat === null
               ? `Auditor sequence finished after ${completed} round${completed === 1 ? "" : "s"}.`
-              : `Next round: ${seat.assistant}; ${rest.length + 1} auditor entries remain.`,
+              : `Next round: ${manualSeat.assistant}; ${rest.length + 1} auditor entries remain.`,
           )
-        } while (seat !== null)
-        return "complete"
+          if (manualSeat === null) return "complete"
+        }
       }
       const say = async (text: string | null) => {
         if (text === null) return

@@ -104,7 +104,7 @@ test("Gemini resolves its base and default selections and refuses an unconfigure
   }
   assert.equal(modelStrength("gemini", "gemini-4-carbon"), null)
   assert.equal(modelStrength("gemini", "gemini-4-neon"), "base")
-  const top = parseAuditor("gt", "--first")
+  const top = parseAuditor("gt", "--auditor")
   assert.ok(top)
   assert.throws(
     () => roundPhases(top.assistant, top.override),
@@ -170,12 +170,12 @@ test("phase fields read the assistant's defaults and apply partial auditor overr
   // A field names the option its tag came from.
   const effortOnly = roundPhases(
     "codex",
-    { option: "--first", strength: null, effort: "high" },
+    { option: "--auditor", strength: null, effort: "high" },
     config,
   )
   assert.deepEqual(effortOnly.audit.model, {
     model: { value: "codex-default", source: "audit-round defaults" },
-    effort: { value: "high", source: "--first" },
+    effort: { value: "high", source: "--auditor" },
   })
 })
 
@@ -219,7 +219,7 @@ test("each class's auditor list names whole selections and replaces the audit pi
     assert.deepEqual(auditorSetting(seat, releases, config), auditor)
   }
   // A resolved command-line selection joins the auditor list as the listed auditor it runs.
-  const first = parseAuditor("otx", "--first")
+  const first = parseAuditor("otx", "--auditor")
   assert.ok(first)
   assert.deepEqual(auditorSetting(first, releases, config), {
     assistant: "codex",
@@ -570,7 +570,7 @@ test("assistant names and bare letter tags both read the defaults across chained
     { assistant: "codex", model: "codex-auditor", effort: "medium" },
   ]
   for (const value of ["claude", "codex", "a", "o"]) {
-    const seat = parseAuditor(value, "--first")
+    const seat = parseAuditor(value, "--auditor")
     assert.ok(seat)
     assert.equal(
       seat.assistant,
@@ -580,7 +580,7 @@ test("assistant names and bare letter tags both read the defaults across chained
       const phases = roundPhases(assistant, seat.override, config)
       const configured = roundPhases(assistant, noOverride, config)
       const { model, effort } = config.defaults[assistant]
-      const source = value.length > 1 ? "--first" : "audit-round defaults"
+      const source = value.length > 1 ? "--auditor" : "audit-round defaults"
       assert.deepEqual(phases.audit.model, {
         model: { value: model, source },
         effort: { value: effort, source },

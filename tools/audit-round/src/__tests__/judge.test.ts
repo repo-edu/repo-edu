@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { decideSeries, openingAuditor } from "../judge.js"
+import { decideSeries, openingAuditors } from "../judge.js"
 import type {
   ImplementationRoundData,
   PlanningMergeRoundData,
@@ -164,16 +164,16 @@ function current(entry: Pick<StoredSeriesRound, "target" | "round">) {
   return { target: entry.target, round: entry.round }
 }
 
-test("a real bug stays on the bug-finder without making another current read stale", () => {
+test("a real bug makes only its finder stale and Rule 3 sends every auditor without a current read", () => {
   const codexBug = planningRound(sol, 1, "2026-11-08T10:00:00Z", {
     tier: "B",
   })
   assert.deepEqual(
     decideSeries(evidence([codexBug]), current(codexBug), pool),
     {
-      answer: sol,
+      answer: [opus, sol],
       reason:
-        "Rule 3: codex gpt-5.6-sol xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again.",
+        "Rule 3: claude claude-opus-5-5 xhigh has no read of this scope yet; codex gpt-5.6-sol xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again.",
     },
   )
 
@@ -181,7 +181,7 @@ test("a real bug stays on the bug-finder without making another current read sta
   assert.deepEqual(
     decideSeries(evidence([codexBug, codexClean]), current(codexClean), pool),
     {
-      answer: opus,
+      answer: [opus],
       reason:
         "Rule 3: claude claude-opus-5-5 xhigh has no read of this scope yet.",
     },
@@ -201,7 +201,7 @@ test("a real bug stays on the bug-finder without making another current read sta
       pool,
     ),
     {
-      answer: sol,
+      answer: [sol],
       reason:
         "Rule 3: codex gpt-5.6-sol xhigh last read in round 2, before round 2's accepted B landed as 222222, so it reads again.",
     },
@@ -220,20 +220,20 @@ test("a real bug stays on the bug-finder without making another current read sta
     },
   )
 
-  // An auditor's own real bug makes its own earlier clean read stale.
-  const claudeSecondBug = planningRound(opus, 2, "2026-11-08T11:00:00Z", {
+  // An auditor's own real bug makes its own earlier clean read stale while leaving another current read intact.
+  const claudeFourthBug = planningRound(opus, 4, "2026-11-08T13:00:00Z", {
     tier: "B",
   })
   assert.deepEqual(
     decideSeries(
-      evidence([claudeFirst, claudeSecondBug]),
-      current(claudeSecondBug),
+      evidence([claudeFirst, codexSecondBug, codexThirdClean, claudeFourthBug]),
+      current(claudeFourthBug),
       pool,
     ),
     {
-      answer: opus,
+      answer: [opus],
       reason:
-        "Rule 3: claude claude-opus-5-5 xhigh last read in round 2, before round 2's accepted B landed as 222222, so it reads again.",
+        "Rule 3: claude claude-opus-5-5 xhigh last read in round 4, before round 4's accepted B landed as 444444, so it reads again.",
     },
   )
 })
@@ -395,7 +395,7 @@ test("a real bug becomes an event when its latest record lands", () => {
       pool,
     ),
     {
-      answer: opus,
+      answer: [opus],
       reason:
         "Rule 3: claude claude-opus-5-5 xhigh last read in round 2, before round 1's accepted B landed as 111111, so it reads again.",
     },
@@ -449,7 +449,7 @@ test("only the current stem's steps and audits invalidate its reads", () => {
       current(codex),
       pool,
     ).answer,
-    opus,
+    [opus],
   )
 })
 
@@ -467,7 +467,7 @@ test("each listed model of one assistant needs its own current read", () => {
   })
   assert.deepEqual(
     decideSeries(evidence([first]), current(first), [fable, opus]).answer,
-    opus,
+    [opus],
   )
 
   const second = planningRound(opus, 2, "2026-11-08T11:00:00Z", {
@@ -480,13 +480,13 @@ test("each listed model of one assistant needs its own current read", () => {
   )
 })
 
-test("two models of one assistant stay on a real bug and otherwise pick the least recent read", () => {
+test("two models of one assistant both re-read when both lack current reads", () => {
   const recent = planningRound(fable, 1, "2026-11-08T10:00:00Z", {
     tier: "B",
   })
   assert.deepEqual(
     decideSeries(evidence([recent]), current(recent), [fable, opus]).answer,
-    fable,
+    [fable, opus],
   )
 
   const first = planningRound(fable, 1, "2026-11-08T10:00:00Z", {
@@ -504,7 +504,7 @@ test("two models of one assistant stay on a real bug and otherwise pick the leas
       fable,
       opus,
     ]).answer,
-    fable,
+    [fable, opus],
   )
 
   const unlisted = planningRound(sol, 2, "2026-11-08T11:00:00Z", {
@@ -512,11 +512,11 @@ test("two models of one assistant stay on a real bug and otherwise pick the leas
   })
   assert.deepEqual(
     decideSeries(evidence([unlisted]), current(unlisted), [fable, opus]).answer,
-    fable,
+    [fable, opus],
   )
 })
 
-test("a series opens on a listed bug-finder or a listed auditor without a current read", () => {
+test("a series opens with every listed auditor without a current read, or all listed auditors when all are current", () => {
   const claude = implementationRound(opus, 1, "2026-11-08T10:00:00Z", "C")
   const failed: ImplementationRoundData = {
     ...implementationRound(sol, 2, "2026-11-08T11:00:00Z", "C"),
@@ -524,26 +524,45 @@ test("a series opens on a listed bug-finder or a listed auditor without a curren
     findings: [{ ...finding("C"), reviews: [], outcome: null }],
   }
   const target = claude.target
-  assert.deepEqual(openingAuditor(evidence([claude, failed]), target, pool), {
-    answer: sol,
+  assert.deepEqual(openingAuditors(evidence([claude, failed]), target, pool), {
+    answer: [sol],
     reason: "Rule 3: codex gpt-5.6-sol xhigh has no read of this scope yet.",
   })
 
-  // A settled real-bug round keeps the opening on that bug-finder even before any other auditor reads.
+  // A settled real-bug round with another auditor still unread opens both in list order.
   const claudeBug = implementationRound(opus, 1, "2026-11-08T10:00:00Z", "B")
-  assert.deepEqual(openingAuditor(evidence([claudeBug]), target, pool), {
-    answer: opus,
+  assert.deepEqual(openingAuditors(evidence([claudeBug]), target, pool), {
+    answer: [opus, sol],
     reason:
-      "Rule 3: claude claude-opus-5-5 xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again.",
+      "Rule 3: claude claude-opus-5-5 xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again; codex gpt-5.6-sol xhigh has no read of this scope yet.",
   })
 
-  // No settled read, or one for every assistant, leaves the opener to the settings.
-  assert.equal(openingAuditor(evidence([]), target, pool), null)
-  assert.equal(openingAuditor(evidence([failed]), target, pool), null)
+  // When codex is current and only claude found a real bug, only claude opens.
   const codex = implementationRound(sol, 3, "2026-11-08T12:00:00Z")
-  assert.equal(openingAuditor(evidence([claude, codex]), target, pool), null)
+  assert.deepEqual(
+    openingAuditors(evidence([claudeBug, codex]), target, pool),
+    {
+      answer: [opus],
+      reason:
+        "Rule 3: claude claude-opus-5-5 xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again.",
+    },
+  )
 
-  // A later shared event makes reads stale, so no auditor stays and the default opens.
+  // No settled read, or a current read for every listed auditor, opens every listed auditor with no Rule 3 reason.
+  assert.deepEqual(openingAuditors(evidence([]), target, pool), {
+    answer: [opus, sol],
+    reason: null,
+  })
+  assert.deepEqual(openingAuditors(evidence([failed]), target, pool), {
+    answer: [opus, sol],
+    reason: null,
+  })
+  assert.deepEqual(openingAuditors(evidence([claude, codex]), target, pool), {
+    answer: [opus, sol],
+    reason: null,
+  })
+
+  // A later shared event makes reads stale, so every listed auditor opens with its reason.
   const step = commit({
     committed: "2026-11-08T10:30:00Z",
     repository: "repo-edu",
@@ -553,18 +572,21 @@ test("a series opens on a listed bug-finder or a listed auditor without a curren
     files: [],
     changesDocument: false,
   })
-  assert.equal(openingAuditor(evidence([claude], [step]), target, pool), null)
-  assert.equal(
-    openingAuditor(evidence([claudeBug], [step]), target, pool),
-    null,
-  )
+  assert.deepEqual(openingAuditors(evidence([claude], [step]), target, pool), {
+    answer: [opus, sol],
+    reason:
+      "Rule 3: claude claude-opus-5-5 xhigh last read in round 1, before step 2 landed as cccccc, so it reads again; codex gpt-5.6-sol xhigh has no read of this scope yet.",
+  })
 
   // Another scope's read is not a read of this target.
   const otherScope: ImplementationRoundData = {
     ...implementationRound(opus, 1, "2026-11-08T10:00:00Z"),
     target: "example-impl-audit-03..03",
   }
-  assert.equal(openingAuditor(evidence([otherScope]), target, pool), null)
+  assert.deepEqual(openingAuditors(evidence([otherScope]), target, pool), {
+    answer: [opus, sol],
+    reason: null,
+  })
 })
 
 test("multi-lane rounds settle each lane independently, read widening settlingLines and ignore failed merges", () => {
@@ -628,8 +650,7 @@ test("multi-lane rounds settle each lane independently, read widening settlingLi
     "ready",
   )
 
-  // Lane 1 clean + Lane 2 real bug B: lane 1 stays current, lane 2 stays the bug-finder
-  // in both decideSeries and openingAuditor even when a third auditor has never read.
+  // Lane 1 clean + Lane 2 real bug B: lane 1 stays current, while unread fable and bug-finder sol both read next in list order.
   const lane1Clean: PlanningRoundData = {
     ...planningRound(opus, 1, "2026-11-08T10:00:00Z"),
     auditorIndex: 1,
@@ -649,22 +670,142 @@ test("multi-lane rounds settle each lane independently, read widening settlingLi
       sol,
     ]),
     {
-      answer: sol,
+      answer: [fable, sol],
       reason:
-        "Rule 3: codex gpt-5.6-sol xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again.",
+        "Rule 3: claude claude-fable-5-1 high has no read of this scope yet; codex gpt-5.6-sol xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again.",
     },
   )
   assert.deepEqual(
-    openingAuditor(evidence([singleBugTwoLane]), singleBugTwoLane.target, [
+    openingAuditors(evidence([singleBugTwoLane]), singleBugTwoLane.target, [
       fable,
       opus,
       sol,
     ]),
     {
-      answer: sol,
+      answer: [fable, sol],
+      reason:
+        "Rule 3: claude claude-fable-5-1 high has no read of this scope yet; codex gpt-5.6-sol xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again.",
+    },
+  )
+  // With pool [opus, sol], only sol lacks a current read so it reads solo.
+  assert.deepEqual(
+    decideSeries(evidence([singleBugTwoLane]), current(singleBugTwoLane), pool),
+    {
+      answer: [sol],
       reason:
         "Rule 3: codex gpt-5.6-sol xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again.",
     },
+  )
+
+  // A kept merged entry of real-bug tier marks every auditor joined in it stale, even when one reported C,
+  // while leaving an unjoined clean auditor current.
+  const lane1CleanThree: PlanningRoundData = {
+    ...planningRound(fable, 1, "2026-11-08T10:00:00Z"),
+    auditorIndex: 1,
+  }
+  const lane2MergedC: PlanningRoundData = {
+    ...planningRound(opus, 1, "2026-11-08T10:00:00Z", { tier: "C" }),
+    auditorIndex: 2,
+  }
+  const lane3MergedB: PlanningRoundData = {
+    ...planningRound(sol, 1, "2026-11-08T10:00:00Z", { tier: "B" }),
+    auditorIndex: 3,
+  }
+  const mergedRealBug = groupRoundEntries("planning", [
+    lane1CleanThree,
+    lane2MergedC,
+    lane3MergedB,
+    {
+      ...makeMerge(lane2MergedC, {
+        merged: true,
+        findings: [finding("B")],
+      }),
+      groups: [
+        {
+          number: 1,
+          sources: [
+            { auditor: 2, finding: 1 },
+            { auditor: 3, finding: 1 },
+          ],
+          chosen: { auditor: 3, finding: 1 },
+          reason: "Same fault.",
+        },
+      ],
+    },
+  ])[0]
+  assert.deepEqual(
+    decideSeries(evidence([mergedRealBug]), current(mergedRealBug), [
+      fable,
+      opus,
+      sol,
+    ]),
+    {
+      answer: [opus, sol],
+      reason:
+        "Rule 3: claude claude-opus-5-5 xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again; codex gpt-5.6-sol xhigh last read in round 1, before round 1's accepted B landed as 111111, so it reads again.",
+    },
+  )
+
+  // Widening: a kept merged B is not a real bug, whereas a kept merged A marks every joined auditor stale.
+  const widenMergedB = groupRoundEntries("planning", [
+    {
+      ...planningRound(opus, 1, "2026-11-08T10:00:00Z", {
+        phase: "widening",
+        tier: "C",
+        settling: "settle. Shape is fixed.",
+      }),
+      auditorIndex: 1,
+    },
+    {
+      ...planningRound(sol, 1, "2026-11-08T10:00:00Z", {
+        phase: "widening",
+        tier: "B",
+        settling: "settle. Shape is fixed.",
+      }),
+      auditorIndex: 2,
+    },
+    makeMerge(
+      planningRound(opus, 1, "2026-11-08T10:00:00Z", { phase: "widening" }),
+      {
+        merged: true,
+        settling: "settle. Shape is fixed.",
+        findings: [finding("B")],
+      },
+    ),
+  ])[0]
+  assert.equal(
+    decideSeries(evidence([widenMergedB]), current(widenMergedB), pool).answer,
+    "settle",
+  )
+  const widenMergedA = groupRoundEntries("planning", [
+    {
+      ...planningRound(opus, 1, "2026-11-08T10:00:00Z", {
+        phase: "widening",
+        tier: "B",
+        settling: "settle. Shape is fixed.",
+      }),
+      auditorIndex: 1,
+    },
+    {
+      ...planningRound(sol, 1, "2026-11-08T10:00:00Z", {
+        phase: "widening",
+        tier: "A",
+        settling: "settle. Shape is fixed.",
+      }),
+      auditorIndex: 2,
+    },
+    makeMerge(
+      planningRound(opus, 1, "2026-11-08T10:00:00Z", { phase: "widening" }),
+      {
+        merged: true,
+        settling: "settle. Shape is fixed.",
+        findings: [finding("A")],
+      },
+    ),
+  ])[0]
+  assert.deepEqual(
+    decideSeries(evidence([widenMergedA]), current(widenMergedA), pool).answer,
+    [opus, sol],
   )
 
   // Widening: finished merge reads the merge entry's settling line.
@@ -788,13 +929,13 @@ test("multi-lane rounds settle each lane independently, read widening settlingLi
     makeMerge(failedMergeLane1, { merged: false, findings: [] }),
   ])[0]
   assert.deepEqual(
-    openingAuditor(
+    openingAuditors(
       evidence([opusClean, failedMergeRound]),
       opusClean.target,
       pool,
     ),
     {
-      answer: sol,
+      answer: [sol],
       reason: "Rule 3: codex gpt-5.6-sol xhigh has no read of this scope yet.",
     },
   )

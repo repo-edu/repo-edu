@@ -357,7 +357,8 @@ never edited by hand.
 
 **A round entry** records:
 
-- its state, resolved scope, landed commits and any series answer;
+- its state, resolved scope, landed commits and any series answer (an ending string or, for new
+  automatic continuations, the next round's listed auditors in list order);
 - its settings, with the round's `vetters` panel, the chosen auditor and its source, and the
   selection its audit launched on. The settings may hold the ruler's selection; entries written
   before the ruler existed carry none;
@@ -475,7 +476,7 @@ reads through `readStoredRound` and continues single-lane rounds (`lanes.length 
 
 - A round without a stored audit result opens a new round. This includes rounds stopped in
   their audit and rounds kept before structured results. The current settings and any
-  `--first` or `--auditor` option apply to the new round.
+  `--auditor` option apply to the new round.
 - Only the newest round counts: a stopped round that a later round followed is never continued.
 - A runner that is killed writes no entry, so its round is not continued either.
 - A chained round's entry stores its deferral list, and a planning entry with that list marks the
@@ -545,10 +546,9 @@ A continued round whose fix or clean completion already ended runs only what fol
 
 ### Auditor options on a rerun
 
-An option that names an auditor, `--first` or `--auditor`, applies to the rounds after the
-continued one. The series prints that it continues the round and on which auditor, and the auditor
-the call chose waits: a `--first` selection opens the first round after it, and an `--auditor`
-list's first entry returns to the head of the queue.
+An `--auditor` option applies to the rounds after the continued one. The series prints that it
+continues the round (and on which auditor, or how many kept reports on a multi-auditor round), and
+the `--auditor` list's first entry returns to the head of the queue.
 
 ### The lines a stopped round prints
 
@@ -633,8 +633,8 @@ A completed commit series moves out of the round folder, so the folder lists liv
 
 - **When.** A commit series completes when every requested round has run: an automatic `stop`
   answer or a manual queue that runs out after a finished round. A failure, an unanswered ruling and
-  the round maximum with another auditor due leave it in the round folder. The series' ending keeps
-  the maximum apart from completion, because both end the series without the user.
+  the round maximum with listed auditors still due leave it in the round folder. The series' ending
+  keeps the maximum apart from completion, because both end the series without the user.
 - **What.** `archiveSeries` moves the [files under a label](#round-files) into
   `commits/<label>/`. Each file keeps its name and contents. Renaming an open log keeps its handle
   valid, so the move's own line lands in the moved log. The command's evidence commit takes the

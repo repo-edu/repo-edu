@@ -36,6 +36,7 @@ import { recoveryCommand } from "./requests.js"
 import type {
   CommitMergeRoundData,
   CommitRoundData,
+  ComputedSeriesAnswer,
   FileAuditMergeRoundData,
   FileAuditRoundData,
   ImplementationMergeRoundData,
@@ -1404,10 +1405,11 @@ export class RoundOutput<R extends Run = Run> {
   private writeMultiFileRoundData(
     status: RoundData["status"],
     multiFile: MultiFileRoundState,
-    decision: SeriesAnswer | null,
+    decision: ComputedSeriesAnswer | SeriesAnswer | null,
   ): void {
     const config = this.run.multiFileData
     if (config === undefined) return
+    const storedDecision = storedSeriesAnswer(decision)
     const isFile = "source" in config
     const mergeOwnsAnswer =
       !isFile && multiFile.merge !== null && multiFile.merge.written
@@ -1485,7 +1487,7 @@ export class RoundOutput<R extends Run = Run> {
         ...(ownsAnswer && config.pool !== undefined
           ? { pool: [...config.pool] }
           : {}),
-        judge: ownsAnswer ? decision : null,
+        judge: ownsAnswer ? storedDecision : null,
       }
       if ("phase" in config) {
         const entry: PlanningRoundData = {
@@ -1581,7 +1583,7 @@ export class RoundOutput<R extends Run = Run> {
           ...(mergeOwnsAnswer && config.pool !== undefined
             ? { pool: [...config.pool] }
             : {}),
-          judge: mergeOwnsAnswer ? decision : null,
+          judge: mergeOwnsAnswer ? storedDecision : null,
         }
         entries.push(entry)
       } else if ("scope" in config) {
@@ -1605,7 +1607,7 @@ export class RoundOutput<R extends Run = Run> {
           ...(mergeOwnsAnswer && config.pool !== undefined
             ? { pool: [...config.pool] }
             : {}),
-          judge: mergeOwnsAnswer ? decision : null,
+          judge: mergeOwnsAnswer ? storedDecision : null,
         }
         entries.push(entry)
       } else if ("source" in config) {
@@ -1645,7 +1647,7 @@ export class RoundOutput<R extends Run = Run> {
           ...(mergeOwnsAnswer && config.pool !== undefined
             ? { pool: [...config.pool] }
             : {}),
-          judge: mergeOwnsAnswer ? decision : null,
+          judge: mergeOwnsAnswer ? storedDecision : null,
         }
         entries.push(entry)
       }
@@ -1657,11 +1659,12 @@ export class RoundOutput<R extends Run = Run> {
     status: RoundData["status"],
     commits: readonly RoundData["commits"][number][],
     account: RoundAccount,
-    decision: SeriesAnswer | null,
+    decision: ComputedSeriesAnswer | SeriesAnswer | null,
   ): void {
     const data = this.run.data
     if (data === undefined) return
     const auditor = this.ran.get("audit")?.selection ?? data.auditor
+    const storedDecision = storedSeriesAnswer(decision)
     writeRoundData(data.path, {
       target: data.target,
       round: data.round,
@@ -1710,7 +1713,7 @@ export class RoundOutput<R extends Run = Run> {
         ? {}
         : { reports: { ...account.reports, vets: [...account.reports.vets] } }),
       ...(data.pool === undefined ? {} : { pool: [...data.pool] }),
-      judge: decision,
+      judge: storedDecision,
       ...("phase" in data
         ? {
             phase: data.phase,
@@ -1754,6 +1757,24 @@ export class RoundOutput<R extends Run = Run> {
                 judgedRepos: [...account.judgedRepos],
               }),
     })
+  }
+}
+
+function isAuditorArray(
+  value: ComputedSeriesAnswer["answer"] | SeriesAnswer["answer"],
+): value is readonly [Auditor, ...Auditor[]] | Auditor[] {
+  return Array.isArray(value)
+}
+
+function storedSeriesAnswer(
+  decision: ComputedSeriesAnswer | SeriesAnswer | null,
+): SeriesAnswer | null {
+  if (decision === null) return null
+  return {
+    answer: isAuditorArray(decision.answer)
+      ? [...decision.answer]
+      : decision.answer,
+    reason: decision.reason,
   }
 }
 

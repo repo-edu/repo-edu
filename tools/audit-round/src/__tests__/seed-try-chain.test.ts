@@ -1558,7 +1558,7 @@ test("a parallel seed-try chain runs fileAudit.seedTry.auditors side by side, bo
         audit: async (input): Promise<PhaseResult<"audit">> => {
           seen.audits.push(input)
           await writeFile(input.arguments[0], `# Audit ${input.assistant}\n`)
-          if (input.reportIndex !== undefined) {
+          if (seen.audits.length <= 2) {
             return {
               status: "finished",
               sessionId: `audit-${input.reportIndex}`,
@@ -1755,23 +1755,28 @@ test("a parallel seed-try chain runs fileAudit.seedTry.auditors side by side, bo
   assert.equal(seen.merges.length, 1)
   assert.equal(seen.vets.length, 2)
   assert.equal(seen.fixes.length, 2)
-  // Two initial parallel audits + two clean follow-up reads for the two bug-finding auditors.
+  // Two initial parallel audits + two clean parallel follow-up reads for both joined bug-finders.
   assert.equal(seen.audits.length, 4)
-  assert.equal(finished.rounds, 3)
+  assert.equal(finished.rounds, 2)
   assert.deepEqual(finished.findingsByRound, [
     { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
     { round: 2, kept: { A: 0, B: 0, C: 0, D: 0 } },
-    { round: 3, kept: { A: 0, B: 0, C: 0, D: 0 } },
   ])
 
   const storedRounds = await readSeriesRoundData(
     { roundRoot: f.tryFolder },
     label,
   )
-  assert.equal(storedRounds.length, 3)
+  assert.equal(storedRounds.length, 2)
   assert.equal(storedRounds[0].lanes.length, 2)
   assert.equal(storedRounds[0].merge.kind, "finished")
   assert.equal(storedRounds[0].merge.entry.merger.assistant, "codex")
+  assert.deepEqual(storedRounds[0].answer?.judge.answer, [
+    { assistant: "claude", model: "claude-opus-5", effort: "high" },
+    { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+  ])
+  assert.equal(storedRounds[1].lanes.length, 2)
+  assert.equal(storedRounds[1].answer?.judge.answer, "stop")
   assert.deepEqual(await readdir(join(f.evidenceRoot, "active")), [])
 })
 

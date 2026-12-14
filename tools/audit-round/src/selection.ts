@@ -24,7 +24,7 @@ export const efforts = ["low", "medium", "high", "xhigh"] as const
 export type Effort = (typeof efforts)[number]
 
 /** The command-line option an auditor selection came from. */
-export type AuditorOption = "--auditor" | "--first"
+export type AuditorOption = "--auditor"
 
 /** The command route that supplied a round's auditor. */
 export type AuditorSelectionSource = "settings" | AuditorOption

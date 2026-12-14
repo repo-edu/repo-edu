@@ -9,7 +9,7 @@ import {
 import type { ExecutionContext } from "./context.js"
 import { type MovedSeriesFiles, moveSeriesHandoffs } from "./evidence.js"
 import type { ModelReleases } from "./feedback.js"
-import { auditorText, openingAuditor } from "./judge.js"
+import { auditorText, openingAuditors } from "./judge.js"
 import { type RoundFixer, roundFixer, targetAuditors } from "./phase-runs.js"
 import { auditorSetting } from "./queue.js"
 import type { LandedCommit } from "./round-data.js"
@@ -213,6 +213,10 @@ export async function runSeedTryChain(
       )
     return classAuditors[index]
   }
+  const auditorsFor = (
+    chosen: readonly [Auditor, ...Auditor[]],
+  ): readonly [Auditor, ...Auditor[]] =>
+    chosen.map(auditorFor) as [Auditor, ...Auditor[]]
 
   const snapshot = async (
     rounds: readonly StoredCommitRound[],
@@ -279,13 +283,9 @@ export async function runSeedTryChain(
       ...input.copyContext,
       target,
     })
-    const opening = openingAuditor(evidence, label, poolAuditors)
-    if (opening !== null) {
-      decisionReason = opening.reason
-      auditors = [auditorFor(opening.answer)]
-    } else {
-      auditors = allAuditors
-    }
+    const opening = openingAuditors(evidence, label, poolAuditors)
+    decisionReason = opening.reason
+    auditors = auditorsFor(opening.answer)
   } else {
     auditors = allAuditors
   }
@@ -380,7 +380,7 @@ export async function runSeedTryChain(
       }),
     )
     target = await advanceTarget(target, round.commits, input.copyContext)
-    auditors = [auditorFor(decision.answer)]
+    auditors = auditorsFor(decision.answer)
     decisionReason = decision.reason
   }
 }

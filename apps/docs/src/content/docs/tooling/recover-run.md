@@ -46,22 +46,22 @@ excludes the auditor's assistant when `implementationSelfVetExclusions` lists it
 run takes the current settings, so a vetter you switched after a usage limit runs on the new
 selection. The audit and the rebuttal keep the auditor of the kept audit report.
 
-A stopped multi-auditor file round continues when at least one auditor saved its audit result and
-its indexed audit report still exists on disk. Each finished audit keeps its report, kept reviews
-and stored contest winners, while any unfinished auditor runs in a new session on the current
-settings. A kept merge report is reused only when every non-empty report kept its full review, so
-rerunning a vet or rebuttal also reruns the merge.
+A stopped multi-auditor round continues when at least one auditor saved its audit result and
+its indexed audit report still exists on disk. Each finished audit keeps its report, kept reviews,
+kept ruler report and stored contest winners, while any unfinished auditor runs in a new session.
+A kept merge report is reused only when every non-empty report kept its full review, so rerunning a
+vet, rebuttal or ruler also reruns the merge.
 
 Editing a report changes what people and later sessions read. The runner uses
 the saved results to decide which phases still need to run.
 
 A round with no stored audit result opens a new round. This includes single-report rounds
-that stopped in their audit, multi-auditor file rounds where no auditor finished and rounds kept
+that stopped in their audit, multi-auditor rounds where no auditor finished and rounds kept
 before structured results. This is
 also how a premise stop is answered: record the decision in the plan or in `BOUNDARIES.md`, then
 run the printed command, and the new audit reads the changed text.
 
-An `--auditor` or `--first` option on the rerun applies to the rounds after the continued one.
+An `--auditor` option on the rerun applies to the rounds after the continued one.
 
 When the stopped round sits in a plan's audit range series, a rerun of the plan name starts at that
 range. The ranges before it are not audited again, and the full range at the end still reads every

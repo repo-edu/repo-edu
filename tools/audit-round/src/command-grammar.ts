@@ -26,7 +26,6 @@ import { VIEWER_URL } from "./viewer-protocol.js"
 /** Both round commands use these options. The full plan run supplies the defaults. */
 export type SeriesOptions = {
   readonly auditor?: readonly AuditorEntry[]
-  readonly first?: AuditorEntry
   readonly fast?: boolean
   readonly watch: boolean
   readonly verbose?: boolean
@@ -808,21 +807,6 @@ function withAuditorOptions(command: Command): Command {
         "auditors in round order (see below)",
       ).argParser((value) => optionEntries(value, "--auditor", "Auditor")),
     )
-    .addOption(
-      new Option(
-        "--first <selection>",
-        "first auditor of an automatic series (see below)",
-      )
-        .argParser((value) =>
-          optionEntry(
-            value,
-            "--first",
-            "Auditor",
-            " Use --auditor for a list.",
-          ),
-        )
-        .conflicts(["auditor", "fast"]),
-    )
     .option(...fastOption)
     .option("-v, --verbose", "show tool calls as well as assistant text")
     .option(...plainOption)
@@ -845,13 +829,10 @@ const auditorSelectionHelp = `Auditor selection (--auditor <selections>):
 
   Quote the whole --auditor value if it contains spaces.
   Each selection applies to both audit and rebuttal. Other phases keep their settings.
-  The default auditor is a listed auditor of the target work class's auditor
-  list in settings.json.
-  Without --auditor, the runner starts an automatic series.
-  A --first <selection> opens it when supplied and must resolve to a listed
-  auditor. Otherwise, rule 3 stays on a listed bug-finder or opens on a listed
-  auditor without a current read when another has one. Otherwise, the
-  configured default opens. --first conflicts with --auditor and --fast.
+  Without --auditor, the runner starts an automatic series over the target work
+  class's auditor list in settings.json. It opens with every listed auditor
+  without a current read, side by side, or every listed auditor when all are
+  already current.
   With --fast, an automatic series reads only the first listed auditor.
   A manual queue keeps its order. Both use the first eligible vetter per round.
   Settings file: tools/audit-round/settings.json in the Repo Edu checkout.`
@@ -924,10 +905,10 @@ implementation, the audit range series and the close. Invoking it is your settle
 ready and close call. Any other ending stops the run with the stage's own lines,
 and the same command continues from where the plan stands. Once the full step
 range's newest series has ended on stop and no plan commit has changed a
-file since, the run goes straight to the close. Each series opens on a listed
-bug-finder or an unread listed auditor when another has a current read, or the
-configured default. With --fast, each series uses its first listed auditor and
-first eligible vetter. It runs the glance and the watch.
+file since, the run goes straight to the close. Each series opens with every
+listed auditor without a current read, side by side, or every listed auditor
+when all are already current. With --fast, each series uses its first listed
+auditor and first eligible vetter. It runs the glance and the watch.
 A failed implementation worker prints this command with --resume, which resumes
 that worker's session on its step before the run continues.`,
     )
@@ -997,26 +978,24 @@ ${auditorSelectionHelp}
 Round sequence:
 
   Automatic series (without --auditor):
-    - A --first selection opens the series when supplied. Otherwise, rule 3 stays
-      on a listed auditor whose newest settled read found a real bug, or opens on
-      a listed auditor without a current read when another has one. Otherwise,
-      the configured default opens. A random default picks that opener from the
-      target work class's auditor list in each scope's series.
+    - Each series opens with every listed auditor without a current read, side
+      by side, or every listed auditor when all already have a current read.
     - After each non-red round, the runner applies fixed rules. A listed
       auditor's read is current when it started after the latest init, settle,
       reopen, plan step or outside plan edit, and after that auditor's own
-      latest real-bug fix on the scope. When every listed auditor has a current
-      read, widening settles or stops from its settling line, detailing answers
-      ready before its marker and every other case stops. Otherwise rule 3 stays
-      on the current round's listed auditor when it found a real bug, or chooses
-      the listed auditor without a current read that read least recently.
+      latest real-bug fix on the scope (a kept merged real bug counts for every
+      auditor joined in it). When every listed auditor has a current read,
+      widening settles only when every retained settling line says settle,
+      detailing answers ready before its marker and every other case stops.
+      Otherwise rule 3 sends every listed auditor without a current read side
+      by side in the next round.
     - No queue file is written.
     - settings.json sets the maximum round count, including the first round.
     - A plan phase change ends the series.
 
   Scope list (2,3-5,6-7):
     - Each scope runs its own series on its own target and files, in list order.
-      The opener is chosen again for each scope, and --first opens every scope.
+      The due auditors are chosen again for each scope.
     - A stop answer or the maximum ends only that scope.
     - A failure, an unanswered ruling, a red watch or a plan phase change
       ends the whole list and names the scopes that did not run.
@@ -1036,20 +1015,23 @@ Round sequence:
     - The file stays in the active folder until the close moves it.
 
   Phases within a round:
-    1. Audit     The selected auditor reports findings.
-    2. Vet       Every vetter listed for the work class reviews those findings
+    1. Audit     Each due auditor runs its lane (audit, vet, rebuttal, ruler)
+                 side by side.
+    2. Vet       Every vetter listed for the work class reviews that report
                  side by side. On implementation targets, an assistant listed
                  in implementationSelfVetExclusions is removed when it audited.
                  With --fast, only the first eligible vetter runs.
     3. Rebuttal  A new session on the auditor's model answers each vetter's
                  revisions, drops or ruling items. Skipped if every vetter
                  accepts every finding.
-    4. Fix       The assistant set in settings.json fixes the accepted findings.
-    5. Watch     The trajectory watch runs when its glance says it is due.
+    4. Merge     When two or more reports hold findings, a fresh read-only
+                 session joins shared-cause items without dropping any.
+    5. Fix       The assistant set in settings.json fixes the accepted findings.
+    6. Watch     The trajectory watch runs when its glance says it is due.
 
   Skipping rounds and stopping:
-    - If the audit finds nothing, it skips vet, rebuttal, fix and watch. The
-      automatic series still applies the runner rules.
+    - If every audit finds nothing, the round skips vet, rebuttal, merge, fix
+      and watch. The automatic series still applies the runner rules.
     - The runner's answer and reason print after the round, stay in its retained
       data and repeat in the line that stops the series or opens the next round.
       A settle or ready answer ends the series with that command to run.
@@ -1080,11 +1062,7 @@ Examples (from either checkout):
 
      $ pnpm audit-round round --auditor codex
 
-  4. Start an automatic series on steps 1-4 with Codex instead of the default.
-
-     $ pnpm audit-round round example 1-4 --first codex
-
-  5. Run an automatic series on step 2, then on steps 3-5, then on steps 6-7.
+  4. Run an automatic series on step 2, then on steps 3-5, then on steps 6-7.
 
      $ pnpm audit-round round example 2,3-5,6-7
 

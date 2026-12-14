@@ -20,7 +20,7 @@ under [Stopped rounds](targets-and-files.md#stopped-rounds).
    vet reports stay. The coordinator checks the vet results to see whether every vetter accepted
    every finding.
 3. **Rebuttal.** One rebuttal answers every vetter of the panel. It starts as a new session on the
-   audit's resolved model and effort, including `--auditor` or `--first` fields, because it answers
+   audit's resolved model and effort, including `--auditor` fields, because it answers
    for the audit report. Its workflow grounds answers in current sources. Only Accept verdicts skip
    the rebuttal: when every vetter accepted every finding, the rebuttal would have nothing to
    answer, and the fix then reads the audit report with its vet reports alone.
@@ -38,9 +38,9 @@ rejecting.
 
 ### Multi-auditor rounds
 
-`file-audit-round.ts` coordinates multi-auditor rounds across plan, commit and file targets (used on
-file audits when `fileAudit.auditors` lists two or more entries, or when continuing a stopped
-multi-auditor round):
+`file-audit-round.ts` coordinates multi-auditor rounds across plan, commit and file targets (used
+whenever two or more listed auditors run side by side on an automatic plan, implementation, commit
+or seed-try series or a file audit, or when continuing a stopped multi-auditor round):
 
 1. **Parallel lanes.** Every listed auditor runs its own audit, parallel vet panel, optional
    rebuttal and (on plan and commit targets) optional ruler side by side, identified by its 1-based

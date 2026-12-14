@@ -58,7 +58,7 @@ Each row names what set its model and effort:
 
 | Source text | Meaning |
 | --- | --- |
-| `--auditor` or `--first` | The option named the field |
+| `--auditor` | The option named the field |
 | `--models` or `--model` | The split call's option named the field |
 | `audit-round auditors` | A listed auditor |
 | `audit-round seed-try auditors` | The seed-try auditor running a seed-try report session |

@@ -260,7 +260,10 @@ test("a red implementation watch leaves a new plan deferral open", async (t) => 
   })
 
   assert.equal(
-    await runCommand(["round", "example.md", "1"], f.runtime, f.options),
+    await runCommand(["round", "example.md", "1"], f.runtime, {
+      ...f.options,
+      settings: singleAuditorSettings,
+    }),
     0,
     `${f.errors.join("\n")}\n${f.visible.join("\n")}`,
   )
@@ -489,4 +492,65 @@ test("a vet-dropped deferral lands an untiered citation", async (t) => {
   ).stdout
   assert.match(planBody, new RegExp(`\\[applies:${deferral}/1\\]`))
   assert.match(f.visible.join("\n"), /No deferrals are open for example\./)
+})
+
+test("a random defaultAuditor selects the planning auditor for a chained deferral round", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+  )
+  await seedPlanDeferral(f)
+  const settings = structuredClone(splitAuditorSettings)
+  settings.defaultAuditor = "random"
+  settings.planningAudit.auditors = [
+    { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+    { assistant: "claude", model: "opus", effort: "high" },
+  ]
+  const counts: number[] = []
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...(f.phases.audit as Record<string, unknown>),
+        result: undefined,
+        results: {
+          claude: planningDeferralReport(true),
+          codex: auditFixture(),
+        },
+      },
+    },
+  })
+
+  assert.equal(
+    await runCommand(["round", "example.md", "1", "--no-watch"], f.runtime, {
+      ...f.options,
+      settings,
+      coin: (count) => {
+        counts.push(count)
+        return 1
+      },
+    }),
+    0,
+    `${f.errors.join("\n")}\n${f.visible.join("\n")}`,
+  )
+  assert.deepEqual(counts, [2])
+  const audits = (await f.prompts()).filter((call) =>
+    call.prompt.startsWith("Run the audit phase "),
+  )
+  assert.deepEqual(
+    audits.map((call) => [
+      call.assistant,
+      call.prompt.match(/unattended (.+?) round/)?.[1],
+    ]),
+    [
+      ["claude", "planning"],
+      ["codex", "implementation-audit"],
+    ],
+  )
 })

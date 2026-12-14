@@ -62,7 +62,7 @@ The same names classify reported models for capability tags. Gemini's vendor let
 Its tracked base is `gemini-4-neon`, so `gbx` selects Neon at extra high effort. A tag requesting
 `t` requires a configured top model. A family alias such as `opus` follows the assistant's current
 release, while a full model name pins it. The settings header shows the resolved release.
-For `--first` and `--auditor`, an assistant name selects its defaults. A letter tag selects
+For `--auditor`, an assistant name selects its defaults. A letter tag selects
 the fields it names and takes omitted fields from those defaults. Each entry resolves
 independently and selects the audit and rebuttal together. Other phases keep their settings.
 
@@ -73,13 +73,12 @@ use `fileAudit`. A seed-try chain uses `fileAudit.seedTry.auditors` and
 `implementationAudit.merger` when two or more parallel audit reports hold findings.
 
 - `auditors` is a non-empty ordered list of assistant, model and effort selections. The target's
-  list supplies every auditor in an automatic series. Different models of one vendor count
-  separately towards the [read floor](series.md#automatic-series). A one-entry list runs every
-  settings-chosen round on that entry. A `--first` selection must resolve to a listed auditor.
-- `defaultAuditor` supplies the opener when neither auditor option was given and rule 3 yields no
-  opener from retained data. `first` chooses the first listed auditor. `random` picks one per
-  scope's series so no auditor always takes the first look. Round data records the choice as
-  settings-chosen.
+  list supplies every auditor in an automatic series, running due entries side by side. Different
+  models of one vendor count separately towards the [read floor](series.md#automatic-series). A
+  one-entry list runs every settings-chosen round on that entry.
+- `defaultAuditor` selects the planning auditor for a chained deferral round from
+  `planningAudit.auditors`. `first` chooses the first listed planning auditor; `random` picks one
+  for each chained deferral round. Round data records the choice as settings-chosen.
 - `vetters` lists the configured vetters in order and needs at least one entry. The runner chooses
   the panel from this list using the [vetter selection rules](sessions.md#selections). Tags must be
   distinct within a panel because they name the vet report files.
@@ -180,7 +179,7 @@ the first eligible vetter in each round.
 
 - [Plan targets](targets-and-files.md#plan-targets) and
   [Commit targets](targets-and-files.md#commit-targets) for what the target selects.
-- [Series](series.md#series) for `--fast`, `--auditor`, `--first` and the rounds that follow the
+- [Series](series.md#series) for `--fast`, `--auditor` and the rounds that follow the
   first.
 - [Watch](watch.md#watch) for `--no-watch`.
 - [Stopped rounds](targets-and-files.md#stopped-rounds) for a rerun.
@@ -231,8 +230,8 @@ With `--fast`, each series uses its first listed auditor and first eligible vett
 chained planning rounds. Ready still rotates through the full coder list. Every series runs the
 glance and the watch as usual. The run also accepts `-v`, `--plain` and `--resume`. A
 resumed session attaches only when the run starts in the implementation; a run starting in another
-stage says the session stays unused. A user who wants another opener, no watch or a read between
-stages runs the stage commands.
+stage says the session stays unused. A user who wants a manual auditor queue, no watch or a read
+between stages runs the stage commands.
 
 ## settle
 
@@ -682,7 +681,9 @@ count once. Loose recovered files directly in `commits/` and seed-try chains und
 - It prints the computed answer, the stored answer, the next round's findings (counting
   `next.effectiveFindings` so merged faults count once, or printing `unmerged` when
   `effectiveFindings` is `null` such as after a failed merge) and whether the row is in the fixed
-  corpus.
+  corpus. A stored one-auditor answer from a sequential series matches a computed auditor set when
+  the set holds that entry; a stored auditor list matches when both lists hold the same auditors in
+  list order; stop, settle and ready answers match directly.
 - Its ordinary totals cover every stored answer and count commit series as their own phase.
 - Its fixed Baseline totals use plan entries started before
   `2026-11-08T18:53:13Z`, with the historical auditor list fixed by the deterministic-judge plan.

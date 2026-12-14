@@ -160,7 +160,22 @@ test("a manual queue that runs out archives the series with its queue", async (t
 })
 
 test("a series that reaches its maximum with another auditor due stays active", async (t) => {
-  const f = await roundFixture(t, "codex", "repo-edu", false, "c")
+  const f = await roundFixture(t, "codex", "repo-edu", false, "b")
+  await f.configure({
+    phases: {
+      ...f.phases,
+      fix: {
+        ...(f.phases.fix as Record<string, unknown>),
+        commits: [
+          {
+            ...((f.phases.fix as { commits: Record<string, unknown>[] })
+              .commits[0] ?? {}),
+            body: "- [B] [finding:1] [area:tool-audit-round] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: fix the bug.",
+          },
+        ],
+      },
+    },
+  })
   const label = await headLabel(f)
   assert.equal(
     await roundCommits(f, ["HEAD"], {

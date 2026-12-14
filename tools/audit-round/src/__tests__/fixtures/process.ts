@@ -165,7 +165,10 @@ if (scenario.phases !== undefined) {
   }
   let result = selected?.results?.[assistant] ?? selected?.result
   if (Array.isArray(result)) {
-    const counter = join(root, `${phase}-${assistant}-result-count`)
+    const scopeKey = selected?.perCwdResults
+      ? `${basename(process.cwd())}-`
+      : ""
+    const counter = join(root, `${scopeKey}${phase}-${assistant}-result-count`)
     let index = 0
     try {
       index = Number(await readFile(counter, "utf8"))

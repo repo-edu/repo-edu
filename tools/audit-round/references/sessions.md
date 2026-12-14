@@ -53,11 +53,11 @@ which fixer.
 
 **The capability tag.** `phase.ts` owns the tag's whole vocabulary in both directions: the letters
 a subject spells a phase with, and `parseAuditor`, which reads each assistant name or partial tag
-in the `--auditor` list, the `--first` selection and a split call's `--models` and `--model`. The
+in the `--auditor` list and a split call's `--models` and `--model`. The
 three alphabets share no letter, so a
 partial tag says which fields it named.
 
-**Overrides.** `--auditor` and `--first` override each field they name, using the configured tier
+**Overrides.** `--auditor` overrides each field it names, using the configured tier
 table for its model, and a field nothing names reads the assistant's defaults. An assistant name
 selects the assistant's default selection. Listed auditors and command-line overrides bind the
 audit and the rebuttal together, because the rebuttal answers for the audit report. Each named

@@ -4,10 +4,10 @@ import type { WatchGrade } from "./glance.js"
 import { decideSeries } from "./judge.js"
 import { type PhaseRun, type RoundPhases, watchPhase } from "./phase-runs.js"
 import {
+  type ComputedSeriesAnswer,
   type LandedCommit,
   type RoundAccount,
   roundDataIdentity,
-  type SeriesAnswer,
 } from "./round-data.js"
 import type {
   DeferralChainOutcome,
@@ -155,7 +155,7 @@ async function runSeriesDecision(
   auditRun: PhaseRun,
   pool: readonly Auditor[],
   dependencies: Pick<RoundDependencies, "seriesEvidence">,
-): Promise<RoundFailure | { readonly answer: SeriesAnswer }> {
+): Promise<RoundFailure | { readonly answer: ComputedSeriesAnswer }> {
   const context = phaseContext(input)
   try {
     const currentRound = roundDataIdentity(

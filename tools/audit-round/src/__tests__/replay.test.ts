@@ -30,10 +30,19 @@ const codex: Auditor = {
   effort: "high",
 }
 
-test("legacy continuations match by assistant and stored auditor lists match the full entry", () => {
+test("legacy continuations match by membership and stored auditor lists match in list order", () => {
   const otherCodex = { ...codex, model: "gpt-5.6-terra" }
-  assert.equal(replayAnswersMatch(codex, otherCodex, false), true)
-  assert.equal(replayAnswersMatch(codex, otherCodex, true), false)
+  assert.equal(replayAnswersMatch([codex], otherCodex, false), true)
+  assert.equal(replayAnswersMatch([claude, codex], otherCodex, false), true)
+  assert.equal(replayAnswersMatch([claude, codex], codex, true), true)
+  assert.equal(replayAnswersMatch([claude, codex], otherCodex, true), false)
+  assert.equal(replayAnswersMatch([claude], codex, true), false)
+  assert.equal(replayAnswersMatch([claude, codex], [claude, codex], true), true)
+  assert.equal(
+    replayAnswersMatch([claude, codex], [codex, claude], true),
+    false,
+  )
+  assert.equal(replayAnswersMatch([claude, codex], [codex], true), false)
   assert.equal(replayAnswersMatch("stop", "stop", true), true)
 })
 
@@ -188,7 +197,7 @@ test("replay uses the fixed legacy auditor list and reports the next round's fin
     [
       {
         round: 1,
-        computed: codex,
+        computed: [codex],
         matches: true,
         nextFindings: "none",
       },
@@ -241,7 +250,7 @@ test("replay keeps reused stems in separate episode folders", async (t) => {
 
   assert.deepEqual(
     (await replayRows(f.runtime)).map((row) => row.computed),
-    [codex, codex],
+    [[codex], [codex]],
   )
 })
 
@@ -278,7 +287,7 @@ test("replay includes active commit-series answers outside the fixed corpus", as
       matches: row.matches,
     })),
     [
-      { round: 1, phase: "commit", computed: codex, matches: true },
+      { round: 1, phase: "commit", computed: [codex], matches: true },
       { round: 2, phase: "commit", computed: "stop", matches: true },
     ],
   )
@@ -346,7 +355,7 @@ test("commit-series replay dates a real bug from its landed record", async (t) =
 
   assert.deepEqual(
     (await replayRows(f.runtime)).map((row) => row.computed),
-    [claude, claude, claude, "stop"],
+    [[claude], [claude], [claude], "stop"],
   )
 })
 
@@ -396,7 +405,7 @@ test("replay ignores real-bug events from other round kinds", async (t) => {
   assert.deepEqual(
     rows.map((row) => ({ round: row.round, computed: row.computed })),
     [
-      { round: 1, computed: codex },
+      { round: 1, computed: [codex] },
       { round: 2, computed: "stop" },
     ],
   )
@@ -591,9 +600,152 @@ test("replay keeps sibling lanes in historicalEvidence, counts merged faults onc
     })),
     [
       { round: 1, computed: "ready", matches: true, nextFindings: "B1" },
-      { round: 2, computed: claude, matches: true, nextFindings: "C1" },
+      {
+        round: 2,
+        computed: [claude, codex],
+        matches: true,
+        nextFindings: "C1",
+      },
       { round: 3, computed: "ready", matches: true, nextFindings: "unmerged" },
     ],
+  )
+})
+
+test("replay matches a two-lane round whose stored auditor-list answer equals the computed answer", async (t) => {
+  const f = await fixture(t)
+  const initial = await commitFixture(
+    f.runtime.planRoot,
+    "example/init abh: initialise parallel replay fixture",
+    "2026-11-09T09:00:00Z",
+  )
+  await commitFixture(
+    f.runtime.repoEduRoot,
+    "fixture commit",
+    "2026-11-09T09:00:00Z",
+  )
+  const fix1 = await commitFixture(
+    f.runtime.planRoot,
+    "example/plan-audit abh growth-none b1: merged B fix",
+    "2026-11-09T10:05:00Z",
+  )
+  const fix1Sha = (
+    await execa("git", ["rev-parse", fix1], { cwd: f.runtime.planRoot })
+  ).stdout
+  const fix2 = await commitFixture(
+    f.runtime.planRoot,
+    "example/plan-audit obh growth-none b1: solo B fix",
+    "2026-11-09T11:05:00Z",
+  )
+  const fix2Sha = (
+    await execa("git", ["rev-parse", fix2], { cwd: f.runtime.planRoot })
+  ).stdout
+  assert.ok(initial)
+  const storedPool = [claude, codex]
+  const planFile = join(f.runtime.roundRoot, "example-plan-rounds.json")
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: claude.model,
+    effort: claude.effort,
+  }
+
+  // Round 1: two-lane merged B -> computed [claude, codex] equals stored [claude, codex].
+  writeRoundEntries(planFile, [
+    {
+      ...round(claude, 1, "2026-11-09T10:00:00Z", fix1Sha, null),
+      auditorIndex: 1,
+      findings: [bugFinding("C")],
+    },
+    {
+      ...round(codex, 1, "2026-11-09T10:00:00Z", fix1Sha, null),
+      auditorIndex: 2,
+      findings: [bugFinding("B")],
+    },
+    {
+      entryKind: "merge",
+      target: "example-plan-audit",
+      round: 1,
+      tag: "abh",
+      started: "2026-11-09T10:00:00Z",
+      status: "finished",
+      phase: "detailing",
+      settling: "",
+      settings: {
+        merger: mergerSelection,
+        fix: { assistant: "codex", model: "fixture", effort: "high" },
+      },
+      merger: mergerSelection,
+      phases: [],
+      reports: { merge: true },
+      groups: [
+        {
+          number: 1,
+          sources: [
+            { auditor: 1, finding: 1 },
+            { auditor: 2, finding: 1 },
+          ],
+          chosen: { auditor: 2, finding: 1 },
+          reason: "Both lanes reported the same B fault.",
+        },
+      ],
+      findings: [bugFinding("B")],
+      commits: [{ repository: "plan", sha: fix1Sha }],
+      pool: storedPool,
+      judge: {
+        answer: [claude, codex],
+        reason: "Both joined auditors re-read.",
+      },
+    },
+  ])
+
+  // Round 2: two-lane round where lane 1 is clean and lane 2 finds B -> computed [codex] equals stored [codex].
+  writeRoundEntries(planFile, [
+    {
+      ...round(claude, 2, "2026-11-09T11:00:00Z", fix2Sha, null),
+      auditorIndex: 1,
+      findings: [],
+    },
+    {
+      ...round(codex, 2, "2026-11-09T11:00:00Z", fix2Sha, {
+        answer: [codex],
+        reason: "Only codex found a real bug.",
+      }),
+      auditorIndex: 2,
+      pool: storedPool,
+      findings: [bugFinding("B")],
+    },
+  ])
+
+  const rows = await replayRows(f.runtime)
+  assert.deepEqual(
+    rows.map((row) => ({
+      round: row.round,
+      computed: row.computed,
+      stored: row.stored,
+      matches: row.matches,
+    })),
+    [
+      {
+        round: 1,
+        computed: [claude, codex],
+        stored: [claude, codex],
+        matches: true,
+      },
+      {
+        round: 2,
+        computed: [codex],
+        stored: [codex],
+        matches: true,
+      },
+    ],
+  )
+  const report = formatReplay(rows)
+  assert.match(
+    report,
+    /claude claude-opus-5-5 high, codex gpt-5\.6-sol high \| claude claude-opus-5-5 high, codex gpt-5\.6-sol high \| B1 \| match/,
+  )
+  assert.match(
+    report,
+    /codex gpt-5\.6-sol high \| codex gpt-5\.6-sol high \| no next round \| match/,
   )
 })
 

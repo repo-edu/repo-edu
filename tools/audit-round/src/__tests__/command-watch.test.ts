@@ -66,7 +66,10 @@ test("a compacted watch publishes its final document and grade and records the c
   )
   // The watch lands nothing of its own in the pair, so the round still writes two files.
   const { log, markdown, transcript } = await f.records()
-  const watch = transcript.replace(/-1-round\.obh\.md$/, "-9-watch.obh.md")
+  const watch = transcript.replace(
+    /-1-round(?:\.[^.]+)?\.md$/,
+    "-9-watch.obh.md",
+  )
   assert.match(
     log,
     /\n─{72}\n\[glance\] due: episode example recorded red at [0-9a-f]+\. A–C audit correction commits since: area:tool-audit-round 2\. An area reached the red limit of 2\./,
@@ -163,13 +166,13 @@ for (const target of ["implementation", "planning", "commits"] as const) {
       target === "commits"
         ? seriesArchiveFolder(
             f.evidenceRoot,
-            basename(f.report).replace(/-\d{2,}-2-audit\..+$/, ""),
+            basename(f.report).replace(/-\d{2,}-2-audit(?:-\d+)?\..+$/, ""),
           )
         : f.roundRoot
     const files = await readdir(folder)
     for (const kind of ["2-audit", "3-vet", "4-rebut"])
       assert.ok(
-        files.some((name) => name.includes(`-01-${kind}.`)),
+        files.some((name) => new RegExp(`-01-${kind}(?:-\\d+)?\\.`).test(name)),
         `${kind} in ${files.join(", ")}`,
       )
     for (const name of await f.roundFiles()) {

@@ -48,10 +48,17 @@ const seriesPoolEntry = z.strictObject({
   model: z.string().min(1),
   effort,
 })
-/** A continuation names the listed auditor the next round runs on. */
+/**
+ * A continuation names the set of listed auditors the next round runs, in list
+ * order. Older single-auditor entries keep one pool entry.
+ */
 export const seriesAnswerSchema = z
   .strictObject({
-    answer: z.union([z.enum(["settle", "ready", "stop"]), seriesPoolEntry]),
+    answer: z.union([
+      z.enum(["settle", "ready", "stop"]),
+      seriesPoolEntry,
+      z.array(seriesPoolEntry).min(1),
+    ]),
     reason: z.string().min(1),
   })
   .nullable()
@@ -412,6 +419,16 @@ export type RoundStatus = z.infer<typeof roundStatus>
 export type SeriesPoolEntry = z.infer<typeof seriesPoolEntry>
 export type SeriesAnswer = NonNullable<z.infer<typeof seriesAnswerSchema>>
 export type SeriesDecision = SeriesAnswer["answer"]
+/** What the current automatic-series rules return: an ending or the ordered due auditors. */
+export type ComputedSeriesDecision =
+  | "settle"
+  | "ready"
+  | "stop"
+  | readonly [SeriesPoolEntry, ...SeriesPoolEntry[]]
+export type ComputedSeriesAnswer = {
+  readonly answer: ComputedSeriesDecision
+  readonly reason: string
+}
 export type RoundData = z.infer<typeof roundDataSchema>
 export type RoundPhaseEntry = RoundData["phases"][number]
 export type DisprovedFinding = z.infer<typeof disprovedFindingSchema>

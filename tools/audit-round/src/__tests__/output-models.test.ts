@@ -308,16 +308,6 @@ test("the settings header names what set each phase's model and effort", async (
       "rebut    codex   gpt-6-astra     extra high  audit-round auditors",
     ],
   )
-  // A --first tag names its own option.
-  assert.deepEqual(
-    (
-      await header({ option: "--first", strength: "top", effort: "xhigh" })
-    ).filter(auditorRow),
-    [
-      "audit    codex   gpt-6-astra     extra high  --first",
-      "rebut    codex   gpt-6-astra     extra high  --first",
-    ],
-  )
   // A family alias reads as the release the assistant resolved it to.
   assert.deepEqual(
     (

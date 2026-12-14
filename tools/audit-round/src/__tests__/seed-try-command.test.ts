@@ -1656,18 +1656,12 @@ test("file-audit build runs parallel auditors per chain, borrows implementationA
             stream: await phaseStream("gemini", auditFixture([]), "audit-g"),
           },
         },
+        perCwdResults: true,
         results: {
-          // Both Chain 1 and Chain 2 find a shared B fault on both auditors in Round 1, then clean on follow-up reads.
-          claude: [
-            auditFixture([bFinding]),
-            auditFixture([bFinding]),
-            auditFixture([]),
-            auditFixture([]),
-          ],
+          // Each chain finds a shared B fault on both auditors in Round 1, then clean on Round 2's parallel re-read.
+          claude: [auditFixture([bFinding]), auditFixture([])],
           gemini: [
             auditFixture([{ ...bFinding, title: "Duplicate fixture finding" }]),
-            auditFixture([{ ...bFinding, title: "Duplicate fixture finding" }]),
-            auditFixture([]),
             auditFixture([]),
           ],
         },

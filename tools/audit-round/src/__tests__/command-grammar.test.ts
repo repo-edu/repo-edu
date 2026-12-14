@@ -23,11 +23,10 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["round", "example.md", "1", "--auditor", ","],
     ["round", "example.md", "1", "--auditor", " , "],
     ["round", "example.md", "1", "--auditor", "codex,other"],
-    // --first names one round, and --auditor already names the first.
-    ["round", "example.md", "1", "--first", "codex,claude"],
-    ["round", "example.md", "1", "--first", "other"],
-    ["round", "example.md", "1", "--first", "codex", "--auditor", "claude"],
+    // --first was removed when automatic series switched to parallel lanes.
+    ["round", "example.md", "1", "--first", "codex"],
     ["round", "example.md", "--fast", "--first", "codex"],
+    ["round-commits", "HEAD", "--first", "codex"],
     ["round-commits", "HEAD", "--first", "codex", "--fast"],
     ["round", "example.md", "--chain"],
     // A tag names its fields by letter, in order, and never asks for `u`.
@@ -161,6 +160,14 @@ test("argument errors and help start no assistant processes", async (t) => {
   assert.match(f.errors.join("\n"), /Designer entry 1 \(nope\): expected/)
   assert.match(f.errors.join("\n"), /Expected at least one designer\./)
   assert.match(f.errors.join("\n"), /Expected one picker\./)
+  for (const argv of [
+    ["round", "example.md", "--first", "codex"],
+    ["round-commits", "HEAD", "--first", "codex"],
+    ["run", "example", "--first", "codex"],
+  ]) {
+    assert.equal(await runCommand(argv, f.runtime, f.options), 2)
+    assert.ok(f.errors.at(-1)?.includes("unknown option '--first'"))
+  }
   for (const argv of [
     ["example"],
     ["commit-round", "8838c7", "--auditor", "abx"],
@@ -349,9 +356,14 @@ test("argument errors and help start no assistant processes", async (t) => {
   assert.match(visible, /--auditor <selections>\s+auditors in round order/)
   assert.doesNotMatch(visible, /--chain/)
   assert.match(visible, /<effort>\s+l = low, m = medium, h = high, x = xhigh/)
+  assert.doesNotMatch(visible, /--first/)
   assert.match(
     visible,
-    /default auditor is a listed auditor of the target work class's auditor\s+list in settings\.json/,
+    /automatic series over the target work\s+class's auditor list in settings\.json/,
+  )
+  assert.match(
+    visible,
+    /opens with every listed auditor\s+without a current read, side by side/,
   )
   assert.doesNotMatch(
     visible,

@@ -29,13 +29,12 @@ pnpm audit-round run tooling-help-pages --resume 2:019a5d7d-example
 
 The stem is the plan filename without `.md` or `-widen`. Add `--fast` for straightforward plans.
 Each series uses its first listed auditor and each round uses its first eligible vetter.
-Ready still assigns the next coder in rotation. On a normal run, when the
-retained data holds a listed bug-finder or a current read by one listed auditor and none by
-another, rule 3 continues on that auditor. With no current read and no bug-finder, or a current
-read from every listed auditor, the default auditor from `tools/audit-round/settings.json` opens it.
+Ready still assigns the next coder in rotation. On a normal run, each series opens with every
+listed auditor without a current read, side by side in list order, or every listed auditor when all
+already have current reads.
 Every series also runs the glance and the watch. Use
-[`pnpm audit-round round`](/repo-edu/tooling/runner-round/) for another opener, no watch or a single
-scope, and the stage commands when you want to read between stages.
+[`pnpm audit-round round`](/repo-edu/tooling/runner-round/) for a manual auditor queue, no watch or
+a single scope, and the stage commands when you want to read between stages.
 
 ## Behaviour
 

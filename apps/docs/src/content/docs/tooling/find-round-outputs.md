@@ -41,13 +41,13 @@ settle and reopen markers, the handoff and the queue carry no tag.
 | --- | --- |
 | `-0-claim.md` | Empty reservation for the round number |
 | `-0-settle.md`, `-0-reopen.md` | Empty marker files showing where the plan's shape closed or reopened among its rounds |
-| `-1-round.<tag>.md` | Complete audit, vet, rebuttal, ruler and fix conversation, including ruling replies. A saved watch document appears under `## Watch`. |
-| `-1-round.<tag>.log` | Tool calls, phase results as JSON and prompts with supplied instruction contents omitted |
-| `-2-audit.<tag>.md` | Audit report and its target, judged repositories and audited heads |
-| `-3-vet.<tag>.md` | Vet report: one vetter's verdicts on every finding; a round keeps one per vetter of its panel |
-| `-4-rebut.<tag>.md` | Rebuttal report: the rebuttal's answers to each vetter's revisions, drops and referrals, each naming its vetter |
+| `-1-round.<tag>.md` | Complete audit, vet, rebuttal, merge, ruler and fix conversation, including ruling replies (tagless `-1-round.md` on multi-auditor rounds). A saved watch document appears under `## Watch`. |
+| `-1-round.<tag>.log` | Tool calls, phase results as JSON and prompts with supplied instruction contents omitted (tagless `-1-round.log` on multi-auditor rounds) |
+| `-2-audit.<tag>.md` | Audit report and its target, judged repositories and audited heads (`-2-audit-<i>.<tag>.md` per lane on multi-auditor rounds) |
+| `-3-vet.<tag>.md` | Vet report: one vetter's verdicts on every finding; a round keeps one per vetter of its panel (`-3-vet-<i>.<tag>.md` per lane on multi-auditor rounds) |
+| `-4-rebut.<tag>.md` | Rebuttal report: the rebuttal's answers to each vetter's revisions, drops and referrals, each naming its vetter (`-4-rebut-<i>.<tag>.md` per lane on multi-auditor rounds) |
 | `-5-merge.<tag>.md` | Merge report: one numbered list joining findings across two or more audit reports |
-| `-6-rule.<tag>.md` | Ruler report: the ruler's winner and reason for each contest or split on a C or D finding, and the sources it opened |
+| `-6-rule.<tag>.md` | Ruler report: the ruler's winner and reason for each contest or split on a C or D finding, and the sources it opened (`-6-rule-<i>.<tag>.md` per lane on multi-auditor rounds) |
 | `-7-ruling.<tag>.md` | The fix's current open decision |
 | `-9-watch.<tag>.md` | The episode's admitted green, amber or red trajectory judgement |
 | `<stem>-plan-rounds.json` | Machine-owned retained data for planning rounds |
@@ -91,10 +91,10 @@ runner then moves every other round file of the plan, the close log included, in
 for a closed plan's reports by its stem, whether it shipped or was aborted. Briefs stay beside the
 plan.
 
-A commit series has no close. Its files and data stay in `../plan-evidence/active/` while it runs
-or waits for you. Once every requested round has run, on a runner stop or an emptied manual queue,
-the runner moves them all into `../plan-evidence/commits/<commit-label>/`. A failure, a pending
-ruling or the round maximum with another auditor due leaves them in place. Auditing the same commits
+A commit series has no close. Its files and data stay in `../plan-evidence/active/` while it runs or
+waits for you. Once every requested round has run, on a runner stop or an emptied manual queue, the
+runner moves them all into `../plan-evidence/commits/<commit-label>/`. A failure, a pending ruling
+or the round maximum with listed auditors still due leaves them in place. Auditing the same commits
 again moves the series back first, so it keeps its earlier fixes and continues its round numbers.
 
 ## File split outputs

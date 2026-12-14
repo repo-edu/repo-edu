@@ -8,15 +8,15 @@ import { roundDataFilename, writeRoundEntries } from "../round-data-files.js"
 import { seriesArchiveFolder } from "../round-paths.js"
 import { runCommand, singleAuditorSettings } from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
-import { roundFixture } from "./round-fixture.js"
+import { auditFixture, fixtureFinding, roundFixture } from "./round-fixture.js"
 
-test("a commit series keeps its label while the next auditor reads the original commits and landed fix", async (t) => {
+test("a commit series keeps its label while a selective re-read reads the original commits and landed fix", async (t) => {
   const f = await roundFixture(
     t,
     "codex",
     "repo-edu",
     false,
-    "c",
+    "b",
     false,
     "repo-edu",
     false,
@@ -37,13 +37,32 @@ test("a commit series keeps its label while the next auditor reads the original 
   const label = `commit-${original[0].slice(0, 6)}..${original[1].slice(0, 6)}`
   const manualSubject =
     "obh growth-none c1 fix(audit-round): unrelated hand-run correction"
+  const bugReport = auditFixture([
+    {
+      ...fixtureFinding,
+      tier: "B",
+      location: { kind: "repo-edu", area: "tool-audit-round", covers: [] },
+    },
+  ])
   await f.configure({
     phases: {
       ...f.phases,
+      audit: {
+        ...(f.phases.audit as Record<string, unknown>),
+        result: undefined,
+        results: {
+          codex: [bugReport, auditFixture()],
+          claude: auditFixture(),
+        },
+      },
       fix: {
         ...(f.phases.fix as Record<string, unknown>),
         commits: [
-          ...((f.phases.fix as { commits: unknown[] }).commits ?? []),
+          {
+            ...((f.phases.fix as { commits: Record<string, unknown>[] })
+              .commits[0] ?? {}),
+            body: "- [B] [finding:1] [area:tool-audit-round] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: fix the bug.",
+          },
           {
             cwd: f.repoRoot,
             subject: manualSubject,
@@ -55,11 +74,16 @@ test("a commit series keeps its label while the next auditor reads the original 
     },
   })
 
+  let clockOffsetMs = 10_000
+  const now = () => {
+    clockOffsetMs += 5_000
+    return Date.now() + clockOffsetMs
+  }
   assert.equal(
     await runCommand(
       ["round-commits", "HEAD-2", "HEAD", "--no-watch"],
       f.runtime,
-      f.options,
+      { ...f.options, now },
     ),
     0,
     `${f.errors.join("\n")}\n${f.visible.join("\n")}`,
@@ -69,28 +93,36 @@ test("a commit series keeps its label while the next auditor reads the original 
   const audits = prompts.filter((call) =>
     call.prompt.startsWith("Run the audit phase "),
   )
+  // Round 1 runs codex and claude in parallel; codex found B so round 2 re-reads codex solo.
+  assert.equal(audits.length, 3)
   assert.deepEqual(
-    audits.map((call) => call.assistant),
-    ["codex", "claude"],
+    audits
+      .slice(0, 2)
+      .map((call) => call.assistant)
+      .toSorted(),
+    ["claude", "codex"],
   )
+  assert.equal(audits[2].assistant, "codex")
   // The round hands its label to the hook, so its fix lands under that label
   // and the hand-run commit beside it stays outside the round.
   const fixes = prompts.filter((call) =>
     call.prompt.startsWith("Run the fix phase "),
   )
-  assert.ok(fixes.length > 0)
+  assert.equal(fixes.length, 1)
   assert.deepEqual([...new Set(fixes.map((call) => call.series))], [label])
   const fixSubjects = (
     await execa("git", ["log", "--format=%s", "--grep", "/commit-audit "], {
       cwd: f.repoRoot,
     })
   ).stdout.split("\n")
-  assert.deepEqual(
-    [...new Set(fixSubjects)],
-    [`${label}/commit-audit oth growth-none c1 fix(audit-round): fixture`],
+  assert.ok(
+    fixSubjects.includes(
+      `${label}/commit-audit oth growth-none b1 fix(audit-round): fixture`,
+    ),
+    fixSubjects.join("\n"),
   )
   const secondArguments = /^Phase arguments \(JSON array\): (.+)$/m.exec(
-    audits[1].prompt,
+    audits[2].prompt,
   )
   assert.ok(secondArguments)
   const [, secondGroup] = JSON.parse(secondArguments[1]) as [
@@ -113,7 +145,7 @@ test("a commit series keeps its label while the next auditor reads the original 
       { cwd: f.repoRoot },
     )
   ).stdout.split("\n")
-  assert.equal(manual.length, 2)
+  assert.equal(manual.length, 1)
   assert.ok(manual.every((commit) => !secondGroup.commits.includes(commit)))
   assert.deepEqual(secondGroup.references, secondGroup.commits)
   assert.equal(secondGroup.startingHead, manual[0])
@@ -125,17 +157,22 @@ test("a commit series keeps its label while the next auditor reads the original 
     ),
   ) as {
     rounds: {
+      round: number
       target: string
       originalGroups: { commits: string[] }[]
       groups: { commits: string[] }[]
     }[]
   }
   assert.deepEqual(
-    data.rounds.map((entry) => entry.target),
-    [label, label],
+    data.rounds.map((entry) => [entry.round, entry.target]),
+    [
+      [1, label],
+      [1, label],
+      [2, label],
+    ],
   )
-  assert.deepEqual(data.rounds[1].originalGroups[0].commits, original)
-  assert.deepEqual(data.rounds[1].groups[0].commits, secondGroup.commits)
+  assert.deepEqual(data.rounds[2].originalGroups[0].commits, original)
+  assert.deepEqual(data.rounds[2].groups[0].commits, secondGroup.commits)
 })
 
 test("a commit series keeps its clean record out of the next round's audited set", async (t) => {
@@ -156,7 +193,7 @@ test("a commit series keeps its clean record out of the next round's audited set
 
   assert.equal(
     await runCommand(
-      ["round-commits", "HEAD", "--no-watch"],
+      ["round-commits", "HEAD", "--auditor", "codex,claude", "--no-watch"],
       f.runtime,
       f.options,
     ),

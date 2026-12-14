@@ -47,7 +47,7 @@ export type EntryRole = "Auditor" | "Designer" | "Picker"
 
 /**
  * Names or tags in the order written, separated by commas, spaces or line
- * breaks. `--auditor`, `--first`, the queue file and a split call's `--models`
+ * breaks. `--auditor`, the queue file and a split call's `--models`
  * and `--model` share this grammar.
  */
 export function parseEntries<Option extends SelectionOption>(

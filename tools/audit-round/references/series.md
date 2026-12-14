@@ -27,37 +27,30 @@ plan or commit target runs an [automatic series](#automatic-series). With `--aud
 
 ### Auditor options
 
-`command.ts` reads the `--auditor` and `--first` values with the queue's entry grammar and refuses
+`command.ts` reads the `--auditor` value with the queue's entry grammar and refuses
 a list with no entries. [Selections](sessions.md#selections) says how an entry resolves.
 
-- `--first` takes exactly one entry. It is refused beside `--auditor`, because the list's first
-  entry already names the first round. An entry that does not resolve to a listed auditor of the
-  target's list is refused before any round, because the series ends on the listed auditors' reads
-  alone.
 - `--auditor` accepts one selection or a sequence on the named plan scope or commit series.
-  Repeated entries request separate rounds.
-- `--fast` uses only the first listed auditor in an automatic series. It conflicts with
-  `--first` because that series has only one opener. A manual `--auditor` queue keeps its
-  order. Both use the first eligible vetter in each round. The printed rerun command keeps
-  `--fast`. A continued round keeps its saved auditor and takes the panel from the current call.
+  Repeated entries request separate single-lane rounds.
+- `--fast` uses only the first listed auditor in an automatic series, so a fast series runs one
+  lane. A manual `--auditor` queue keeps its order. Both use the first eligible vetter in each
+  round. The printed rerun command keeps `--fast`. A continued round keeps its saved auditor and
+  takes the panel from the current call.
 
 ### Automatic series
 
 The series reads the target's auditor list (`planningAudit.auditors`,
-`implementationAudit.auditors` or `fileAudit.seedTry.auditors`). It writes no queue.
+`implementationAudit.auditors` or `fileAudit.seedTry.auditors`). It writes no queue. Whenever two
+or more listed auditors are due for a round, the series runs them side by side through
+[Multi-auditor rounds](rounds.md#multi-auditor-rounds); when only one listed auditor is due (or
+`--fast` selects one entry), it runs a single-lane round.
 
-**Opening.** The `--first` selection runs first. Without it, `openingAuditor` applies rule 3 to the
-target's retained data:
+**Opening.** `openingAuditors` applies rule 3 to the target's retained data:
 
-- When the newest settled read of the target after the last shared scope-changing event belongs to a
-  listed auditor that found a real bug, the series stays on that auditor.
-- Otherwise, when the data holds a current read of the target by one listed auditor and none by
-  another, the series opens on a listed auditor without one. A rerun after a failed round therefore
-  continues where the series stood.
-- Otherwise (with no current read and no settled real-bug reader after the last shared
-  scope-changing event, or with a current read for every listed auditor), the configured default
-  opens, because the rules give that round no reader and the user asked for one. `defaultAuditor`
-  under [Model settings](commands.md#model-settings) names that default.
+- The series opens with every listed auditor without a current read, side by side in list order, so
+  a rerun after a failed round continues where the series stood.
+- When every listed auditor already has a current read, every listed auditor opens side by side in
+  list order, because the rules give that round no missing reader and the user asked for one.
 
 **Decision.** After each round that is not red and did not change the plan's phase, the runner
 applies the three fixed rules in `judge.ts`, which the plan repo's `STOP-CONDITIONS.md` states. A
@@ -72,8 +65,9 @@ evidence for the decision:
   needs a listed-file change lands nothing. The current `in-progress` entry is eligible.
 - Shared scope-changing events (init, settle, reopen, plan step and off-round plan edit) make every
   listed auditor's earlier read stale. A retained audit with a real bug makes only its own auditor's
-  read on that target stale (leaving other listed auditors' reads current); hand-run audits do not
-  invalidate reads.
+  read on that target stale, and a kept merged entry of real-bug tier counts as a real bug for every
+  auditor with a finding joined in it (leaving other listed auditors' reads current); hand-run
+  audits and corrections below the phase's real-bug tier leave all reads current.
 - A retained real-bug round takes its event time from its latest landed record commit, so an
   overlapping audit by that auditor that started before the fix is not current.
 - A read belongs to the listed auditor whose selection its audit launched on, as the round data
@@ -82,18 +76,21 @@ evidence for the decision:
 The answer follows from that evidence:
 
 - When every listed auditor has a current read, widening follows the current round's retained
-  settling recommendation, detailing answers ready before the ready marker and every other series
-  answers stop.
-- Otherwise, if the current round's listed auditor found a real bug and still lacks a current read,
-  rule 3 stays on that auditor; otherwise the runner selects the listed auditor without a current
-  read that read the scope least recently, with list order breaking a never-read tie.
-- The reason names the chosen auditor's last read of the target and the latest event, or says that
+  settling recommendation (a clean widening round with several lanes answers settle only when every
+  line says settle, and any `keep open` line answers stop and is printed), detailing answers ready
+  before the ready marker and every other series answers stop.
+- Otherwise, rule 3 sends every listed auditor without a current read in the next round, side by
+  side in list order. After a round with a real bug, only the auditors whose findings (or kept
+  merged entries) were real bugs lack a current read, so they alone read again, solo or side by
+  side.
+- The reason names each due auditor's last read of the target and the latest event, or says that
   the auditor has no read. The bare conclusion left the reader to work out which event made a read
   stale.
-- `auditorText` owns the answer's `<assistant> <model> <effort>` spelling.
+- `auditorText` owns each auditor's `<assistant> <model> <effort>` spelling.
 
 The answer is terminal output and retained data, not a phase or an assistant turn. The output
-stores the answer, the reason and the ordered resolved auditor list in the round's final entry.
+stores the answer (an ending string or the next round's listed auditors in list order), the reason
+and the ordered resolved auditor list in the round's final entry.
 Each automatic round prints its answer and reason and repeats the reason in the line that ends the
 series or opens the next round, so the log and the terminal's last lines both carry the
 recommendation.
@@ -112,9 +109,9 @@ unanswered ruling, a red watch or a phase change.
 ### Commit series
 
 Commit targets use the same fixed rules and maximum. A commit series has no lifecycle answer and no
-watch: the runner stops it or chooses another listed auditor. The series decision reads one active
-commit series. The series runner reads the commit data file before reruns, after restoring an
-archived series, and the runner reads it after automatic rounds.
+watch: the runner stops it or chooses the next round's listed auditors. The series decision reads
+one active commit series. The series runner reads the commit data file before reruns, after
+restoring an archived series, and the runner reads it after automatic rounds.
 [Commit targets](targets-and-files.md#commit-targets) says how each later round's commit set grows.
 
 A commit series started by a seed try (`seed-try-chain.ts`) runs the same automatic series inside
@@ -132,8 +129,8 @@ chain of the try is kept.
 A resolved scope list, whether typed or derived from a completed plan's audit ranges, runs one
 series per scope in list order, each scope on its own target.
 
-- Each scope opens as its own series: the opener is chosen again, `--first` opens every scope and
-  the round count starts over.
+- Each scope opens as its own series: the due opening auditors are chosen again and the round count
+  starts over.
 - Every ending but `stopped` ends only that scope, and the next one is announced.
 - A failure, an unanswered ruling, a red watch or a plan phase change ends the whole list and names
   the scopes that did not run.
@@ -201,7 +198,7 @@ valid across rounds, so an editor holding it open keeps editing the file the run
   series.
 
 `queue.ts` owns the shared entry splitter and the queue file's contents. Commit references, plan
-scopes, `--auditor`, `--first` and queue files admit entries separated by commas, spaces or line
+scopes, `--auditor` and queue files admit entries separated by commas, spaces or line
 breaks. Auditor entries are each read by `parseAuditor` and keep the user's spelling, so a rewrite
 changes only which entries remain. `queue.ts` resolves each entry through the same phase settings
 and startup model selection as the round, so ending signals compare the exact assistant, model and

@@ -47,10 +47,12 @@ work so no phase checks itself:
    - An implementation round fixes on the plan's assigned coder.
    - A commit audit with Repo Edu commits fixes on the first listed coder.
 
-The audit, vet, rebuttal and ruler are read-only. The fix is the phase that receives authority to
+The audit, vet, rebuttal, merge and ruler are read-only. In an automatic series, due listed
+auditors run their audit, vet, rebuttal and ruler lanes side by side, with a merge joining findings
+when two or more reports hold any. The fix is the phase that receives authority to
 change the judged repositories. Where due, a watch then checks the episode's trajectory. In an
-automatic series the runner applies fixed rules to decide whether another assistant needs a current
-read.
+automatic series the runner applies fixed rules to decide whether any listed auditor needs another
+current read.
 
 ## A round or the full run
 

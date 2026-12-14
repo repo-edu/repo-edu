@@ -150,7 +150,8 @@ The runner writes the four round reports from phase results.
 - **Audit level**: runner settings for one work class: auditor list, vetter
   list, ruler, merger, watch writer and (for planning) fixer.
 - **Auditor list**: the ordered auditors of a target: a work class's audit level
-  or the seed try's settings block (which an automatic series reads in turn), or
+  or the seed try's settings block (whose due entries an automatic series runs
+  side by side), or
   the file audit's settings block (whose auditors read a file side by side in
   one round). With `--fast`, an automatic series uses only the first entry
   of its work class.
@@ -165,7 +166,8 @@ The runner writes the four round reports from phase results.
 ## Series
 
 - **Automatic series**: consecutive rounds on a plan or commit target where
-  fixed series rules pick the next listed auditor or end the series. It runs
+  fixed series rules pick the next round's listed auditors (every listed
+  auditor without a current read, side by side) or end the series. It runs
   whenever no manual queue is typed.
 - **Commit series**: a series targeting commits rather than a plan, adding
   landed fixes each round. It has no close (files move to `commits/` and return
@@ -175,12 +177,13 @@ The runner writes the four round reports from phase results.
   scope-changing event (init, settle, reopen, plan step or off-round plan edit)
   and after that auditor's own latest real-bug fix on the target.
 - **Real bug**: an accepted finding grave enough to keep its auditor reading
-  again: A in widening; A or B in detailing, implementation or commit series. It
-  does not make other listed auditors' reads stale.
+  again: A in widening; A or B in detailing, implementation or commit series.
+  On a merged round, a kept merged entry of real-bug tier counts as a real bug
+  for every auditor joined in it; other listed auditors' reads stay current.
 - **Read floor**: the point where every listed auditor has a current read and an
   automatic series ends with its series answer.
 - **Series answer**: the runner's post-round decision with reason (settle,
-  ready, stop or next listed auditor), stored in round data.
+  ready, stop or the next round's listed auditors), stored in round data.
 - **Chained round**: a scoped planning round added to an automatic
   implementation series for open plan-repo deferrals, claiming its own planning
   round number.

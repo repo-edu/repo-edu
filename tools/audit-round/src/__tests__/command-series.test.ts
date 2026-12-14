@@ -12,7 +12,13 @@ import {
 } from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
 import { phaseStream, testContext } from "./helpers.js"
-import { auditFixture, roundFixture } from "./round-fixture.js"
+import {
+  auditFixture,
+  fixtureFinding,
+  mergeFixture,
+  roundFixture,
+  vetFixture,
+} from "./round-fixture.js"
 
 test("a ruling resumes the fix and the remaining auditor sequence without replaying internal prompts", async (t) => {
   const f = await roundFixture(t, "codex", "repo-edu", true)
@@ -391,7 +397,7 @@ for (const target of [
   })
 }
 
-test("an automatic series follows the deterministic switch and stores its decision without a queue", async (t) => {
+test("an automatic series runs every due listed auditor side by side and stores its decision without a queue", async (t) => {
   const f = await roundFixture(
     t,
     "codex",
@@ -415,46 +421,27 @@ test("an automatic series follows the deterministic switch and stores its decisi
   const audits = (await f.prompts()).filter((call) =>
     call.prompt.startsWith("Run the audit phase "),
   )
-  assert.deepEqual(
-    audits.map((call) => call.assistant),
-    ["codex", "claude"],
-  )
+  assert.deepEqual(audits.map((call) => call.assistant).toSorted(), [
+    "claude",
+    "codex",
+  ])
   const visible = f.visible.join("\n")
   assert.match(
     visible,
-    /Next round: claude opus high; \d+ rounds remain before the maximum\. Rule 3: claude opus high has no read of this scope yet\./,
-  )
-  assert.match(
-    visible,
-    /Implementation audit of example, step 1: automatic auditor series stopped after 2 rounds\. Rule 2: every listed auditor has a current read; the series stops\./,
+    /Implementation audit of example, step 1: automatic auditor series stopped after 1 round\. Rule 2: every listed auditor has a current read; the series stops\./,
   )
   const transcripts = (await f.roundFiles()).filter((name) =>
-    /-1-round\..+\.md$/.test(name),
+    /-1-round(?:\..+)?\.md$/.test(name),
   )
-  assert.equal(transcripts.length, 2)
-  const stored = JSON.parse(
-    await readFile(join(f.roundRoot, "example-impl-rounds.json"), "utf8"),
-  ) as {
-    rounds: {
-      status: string
-      pool?: unknown[]
-      judge: { answer: unknown } | null
-    }[]
-  }
-  assert.deepEqual(
-    stored.rounds.map((entry) => ({
-      status: entry.status,
-      answer: entry.judge?.answer,
-    })),
-    [
-      {
-        status: "finished",
-        answer: { assistant: "claude", model: "opus", effort: "high" },
-      },
-      { status: "finished", answer: "stop" },
-    ],
-  )
-  assert.deepEqual(stored.rounds[0].pool, [
+  assert.equal(transcripts.length, 1)
+  const stored = await readPlanRoundData(f.roundRoot, "example")
+  assert.equal(stored.implementation?.length, 1)
+  const round = stored.implementation?.[0]
+  assert.equal(round?.status, "finished")
+  assert.equal(round?.lanes.length, 2)
+  assert.equal(round?.merge.kind, "finished")
+  assert.equal(round?.answer?.judge.answer, "stop")
+  assert.deepEqual(round?.answer?.pool, [
     { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
     { assistant: "claude", model: "opus", effort: "high" },
   ])
@@ -638,22 +625,35 @@ test("an archived plan without --auditor is refused", async (t) => {
   await assert.rejects(f.prompts())
 })
 
-test("a random default auditor opens the series on the coin before deterministic selection", async (t) => {
+test("an automatic series opens all listed auditors side by side without consulting defaultAuditor, including when all are already current", async (t) => {
   const f = await roundFixture(
     t,
     "claude",
     "repo-edu",
     false,
-    "c",
+    null,
     false,
     "repo-edu",
-    false,
     true,
   )
   const settings = structuredClone(testSettings)
   settings.defaultAuditor = "random"
   const counts: number[] = []
 
+  // Fresh target: both listed auditors open side by side without throwing the coin.
+  assert.equal(
+    await runCommand(["round", "example.md", "1", "--no-watch"], f.runtime, {
+      ...f.options,
+      settings,
+      coin: (count) => {
+        counts.push(count)
+        return 1
+      },
+    }),
+    0,
+    `${f.errors.join("\n")}\n${f.visible.join("\n")}`,
+  )
+  // Second invocation when every listed auditor already has a current read: both listed auditors open again.
   assert.equal(
     await runCommand(["round", "example.md", "1", "--no-watch"], f.runtime, {
       ...f.options,
@@ -669,86 +669,396 @@ test("a random default auditor opens the series on the coin before deterministic
   const audits = (await f.prompts()).filter((call) =>
     call.prompt.startsWith("Run the audit phase "),
   )
+  assert.equal(audits.length, 4)
   assert.deepEqual(
-    audits.map((call) => call.assistant),
+    audits
+      .slice(0, 2)
+      .map((call) => call.assistant)
+      .toSorted(),
     ["claude", "codex"],
   )
-  // The coin picks one entry of the whole list, once for the scope's series.
-  assert.deepEqual(counts, [settings.implementationAudit.auditors.length])
-  const stored = JSON.parse(
-    await readFile(join(f.roundRoot, "example-impl-rounds.json"), "utf8"),
-  ) as {
-    rounds: { auditor: { assistant: string; chosenBy: string } }[]
-  }
   assert.deepEqual(
-    stored.rounds.map((entry) => entry.auditor.chosenBy),
-    ["settings", "settings"],
+    audits
+      .slice(2, 4)
+      .map((call) => call.assistant)
+      .toSorted(),
+    ["claude", "codex"],
+  )
+  assert.deepEqual(counts, [])
+  assert.doesNotMatch(f.visible.join("\n"), /Opening round:/)
+  const stored = await readPlanRoundData(f.roundRoot, "example")
+  assert.equal(stored.implementation?.length, 2)
+  assert.deepEqual(
+    stored.implementation?.map((round) =>
+      round.lanes.map((lane) => lane.auditor.chosenBy),
+    ),
+    [
+      ["settings", "settings"],
+      ["settings", "settings"],
+    ],
   )
 })
 
-test("--first replaces the default auditor's first round before deterministic selection", async (t) => {
+test("an automatic series re-reads only the bug-finder after a parallel round with one real bug and replays equal answers", async (t) => {
   const f = await roundFixture(
     t,
     "codex",
     "repo-edu",
     false,
-    "c",
+    "b",
     false,
     "repo-edu",
     false,
     true,
   )
+  const bugReport = auditFixture([
+    {
+      ...fixtureFinding,
+      tier: "B",
+      location: { kind: "repo-edu", area: "tool-audit-round", covers: [] },
+    },
+  ])
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...(f.phases.audit as Record<string, unknown>),
+        result: undefined,
+        results: {
+          codex: [bugReport, auditFixture()],
+          claude: auditFixture(),
+        },
+      },
+      fix: {
+        ...(f.phases.fix as Record<string, unknown>),
+        commits: [
+          {
+            ...((f.phases.fix as { commits: Record<string, unknown>[] })
+              .commits[0] ?? {}),
+            body: "- [B] [finding:1] [area:tool-audit-round] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: fix the bug.",
+          },
+        ],
+      },
+    },
+  })
+
+  let clockOffsetMs = 10_000
+  const now = () => {
+    clockOffsetMs += 5_000
+    return Date.now() + clockOffsetMs
+  }
   assert.equal(
-    await runCommand(
-      ["round", "example.md", "1", "--first", "ab", "--no-watch"],
-      f.runtime,
-      f.options,
-    ),
+    await runCommand(["round", "example.md", "1", "--no-watch"], f.runtime, {
+      ...f.options,
+      now,
+    }),
     0,
-    f.errors.join("\n"),
+    `${f.errors.join("\n")}\n${f.visible.join("\n")}`,
   )
-  const audits = (await f.prompts()).filter((call) =>
+  const prompts = await f.prompts()
+  const audits = prompts.filter((call) =>
     call.prompt.startsWith("Run the audit phase "),
   )
+  // Round 1 ran codex (B) and claude (clean) side by side; Round 2 re-read only codex solo.
+  assert.equal(audits.length, 3)
   assert.deepEqual(
-    audits.map((call) => call.assistant),
+    audits
+      .slice(0, 2)
+      .map((call) => call.assistant)
+      .toSorted(),
     ["claude", "codex"],
   )
-  const stored = JSON.parse(
-    await readFile(join(f.roundRoot, "example-impl-rounds.json"), "utf8"),
-  ) as { rounds: { auditor: { chosenBy: string } }[] }
-  assert.deepEqual(
-    stored.rounds.map((entry) => entry.auditor.chosenBy),
-    ["--first", "settings"],
-  )
-  // The selection names the listed Claude auditor, so it opens the series in
-  // the configured first entry's place and the runner continues the list.
-  for (const argument of ["--model", "opus", "--effort", "high"])
-    assert.ok(audits[0].args.includes(argument), audits[0].args.join(" "))
-  for (const argument of [
-    "-m",
-    "gpt-5.6-sol",
-    "-c",
-    "model_reasoning_effort=high",
-  ])
-    assert.ok(audits[1].args.includes(argument), audits[1].args.join(" "))
-  const firstLog = (await f.roundFiles()).find((name) =>
-    /-01-1-round\..+\.log$/.test(name),
-  )
-  assert.ok(firstLog)
-  assert.match(
-    await readFile(join(f.roundRoot, firstLog), "utf8"),
-    /audit +claude +\S+ +high +--first/,
+  assert.equal(audits[2].assistant, "codex")
+  assert.equal(
+    prompts.some((call) => call.prompt.startsWith("Run the merge phase ")),
+    false,
   )
   const visible = f.visible.join("\n")
-  assert.match(visible, /Next round: codex gpt-5\.6-sol high;/)
   assert.match(
     visible,
-    /Implementation audit of example, step 1: automatic auditor series stopped after 2 rounds\./,
+    /Next round: codex gpt-5\.6-sol high; \d+ rounds remain before the maximum\. Rule 3: codex gpt-5\.6-sol high last read in round 1, before round 1's accepted B landed as [0-9a-f]{6}, so it reads again\./,
   )
-  await assert.rejects(
-    readFile(join(f.roundRoot, "example-impl-audit-01..01-queue.md")),
-    { code: "ENOENT" },
+  assert.match(
+    visible,
+    /Implementation audit of example, step 1: automatic auditor series stopped after 2 rounds\. Rule 2: every listed auditor has a current read; the series stops\./,
+  )
+  const stored = await readPlanRoundData(f.roundRoot, "example")
+  assert.equal(stored.implementation?.length, 2)
+  assert.deepEqual(stored.implementation?.[0].answer?.judge.answer, [
+    { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+  ])
+  assert.equal(stored.implementation?.[1].answer?.judge.answer, "stop")
+
+  const replay = await replayRows(testContext(f.repoRoot))
+  assert.deepEqual(
+    replay.map((row) => ({
+      round: row.round,
+      computed: row.computed,
+      stored: row.stored,
+      matches: row.matches,
+    })),
+    [
+      {
+        round: 1,
+        computed: [
+          { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+        ],
+        stored: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+        matches: true,
+      },
+      {
+        round: 2,
+        computed: "stop",
+        stored: "stop",
+        matches: true,
+      },
+    ],
+  )
+})
+
+test("a kept merged real bug sends every joined auditor to re-read side by side", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    "b",
+    false,
+    "repo-edu",
+    false,
+    true,
+  )
+  const codexC = auditFixture([
+    {
+      ...fixtureFinding,
+      tier: "C",
+      location: { kind: "repo-edu", area: "tool-audit-round", covers: [] },
+    },
+  ])
+  const claudeB = auditFixture([
+    {
+      ...fixtureFinding,
+      tier: "B",
+      location: { kind: "repo-edu", area: "tool-audit-round", covers: [] },
+    },
+  ])
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...(f.phases.audit as Record<string, unknown>),
+        result: undefined,
+        results: {
+          codex: [codexC, auditFixture()],
+          claude: [claudeB, auditFixture()],
+        },
+      },
+      vet: {
+        ...(f.phases.vet as Record<string, unknown>),
+        result: vetFixture("accept"),
+      },
+      merge: {
+        ...(f.phases.merge as Record<string, unknown>),
+        result: mergeFixture([
+          {
+            sources: [
+              { auditor: 1, finding: 1 },
+              { auditor: 2, finding: 1 },
+            ],
+            chosen: { auditor: 2, finding: 1 },
+            tier: "B",
+            reason: "Both auditors reported the same fault.",
+          },
+        ]),
+      },
+      fix: {
+        ...(f.phases.fix as Record<string, unknown>),
+        commits: [
+          {
+            ...((f.phases.fix as { commits: Record<string, unknown>[] })
+              .commits[0] ?? {}),
+            body: "- [B] [finding:1] [area:tool-audit-round] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: fix the merged bug.",
+          },
+        ],
+      },
+    },
+  })
+
+  let clockOffsetMs = 10_000
+  const now = () => {
+    clockOffsetMs += 5_000
+    return Date.now() + clockOffsetMs
+  }
+  assert.equal(
+    await runCommand(["round", "example.md", "1", "--no-watch"], f.runtime, {
+      ...f.options,
+      now,
+    }),
+    0,
+    `${f.errors.join("\n")}\n${f.visible.join("\n")}`,
+  )
+  const prompts = await f.prompts()
+  const audits = prompts.filter((call) =>
+    call.prompt.startsWith("Run the audit phase "),
+  )
+  // Round 1 merged codex (C) + claude (B) into kept merged B -> Round 2 re-reads BOTH side by side.
+  assert.equal(audits.length, 4)
+  assert.deepEqual(
+    audits
+      .slice(0, 2)
+      .map((call) => call.assistant)
+      .toSorted(),
+    ["claude", "codex"],
+  )
+  assert.deepEqual(
+    audits
+      .slice(2, 4)
+      .map((call) => call.assistant)
+      .toSorted(),
+    ["claude", "codex"],
+  )
+  assert.match(
+    f.visible.join("\n"),
+    /Next round: codex gpt-5\.6-sol high, claude opus high; \d+ rounds remain before the maximum\. Rule 3:/,
+  )
+  const stored = await readPlanRoundData(f.roundRoot, "example")
+  assert.equal(stored.implementation?.length, 2)
+  assert.equal(stored.implementation?.[0].merge.kind, "finished")
+  assert.deepEqual(stored.implementation?.[0].answer?.judge.answer, [
+    { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+    { assistant: "claude", model: "opus", effort: "high" },
+  ])
+  assert.equal(stored.implementation?.[1].answer?.judge.answer, "stop")
+
+  const replay = await replayRows(testContext(f.repoRoot))
+  assert.deepEqual(
+    replay.map((row) => ({
+      round: row.round,
+      computed: row.computed,
+      stored: row.stored,
+      matches: row.matches,
+    })),
+    [
+      {
+        round: 1,
+        computed: [
+          { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+          { assistant: "claude", model: "opus", effort: "high" },
+        ],
+        stored: [
+          { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+          { assistant: "claude", model: "opus", effort: "high" },
+        ],
+        matches: true,
+      },
+      {
+        round: 2,
+        computed: "stop",
+        stored: "stop",
+        matches: true,
+      },
+    ],
+  )
+})
+
+test("a clean multi-lane widening round settles only when every lane says settle", async (t) => {
+  const settleReport = {
+    ...auditFixture(),
+    report: {
+      opening: "",
+      findings: [],
+      settling: {
+        recommendation: "settle",
+        reason: "Shape is fixed.",
+      },
+    },
+  }
+  const keepOpenReport = {
+    ...auditFixture(),
+    report: {
+      opening: "",
+      findings: [],
+      settling: {
+        recommendation: "keep open",
+        reason: "Decision 2 still needs user input.",
+      },
+    },
+  }
+
+  // Case 1: one lane says settle and the other says keep open -> stops and prints keep open.
+  const f1 = await roundFixture(
+    t,
+    "codex",
+    "plan",
+    false,
+    null,
+    false,
+    "plan",
+    true,
+    false,
+    false,
+  )
+  await rm(join(f1.activeRoot, "example.md"))
+  await f1.configure({
+    phases: {
+      ...f1.phases,
+      audit: {
+        ...(f1.phases.audit as Record<string, unknown>),
+        result: undefined,
+        results: { codex: settleReport, claude: keepOpenReport },
+      },
+    },
+  })
+  assert.equal(
+    await runCommand(
+      ["round", "example-widen.md", "--no-watch"],
+      f1.runtime,
+      f1.options,
+    ),
+    0,
+    f1.errors.join("\n"),
+  )
+  assert.match(
+    f1.visible.join("\n"),
+    /Plan audit of example: automatic auditor series stopped after 1 round\. Rule 2: every listed auditor has a current read; keep open\. Decision 2 still needs user input\./,
+  )
+
+  // Case 2: both lanes say settle -> answers settle.
+  const f2 = await roundFixture(
+    t,
+    "codex",
+    "plan",
+    false,
+    null,
+    false,
+    "plan",
+    true,
+    false,
+    false,
+  )
+  await rm(join(f2.activeRoot, "example.md"))
+  await f2.configure({
+    phases: {
+      ...f2.phases,
+      audit: {
+        ...(f2.phases.audit as Record<string, unknown>),
+        result: undefined,
+        results: { codex: settleReport, claude: settleReport },
+      },
+    },
+  })
+  assert.equal(
+    await runCommand(
+      ["round", "example-widen.md", "--no-watch"],
+      f2.runtime,
+      f2.options,
+    ),
+    0,
+    f2.errors.join("\n"),
+  )
+  assert.match(
+    f2.visible.join("\n"),
+    /Plan audit of example: automatic auditor series ended after 1 round\. Widening is done: run pnpm audit-round settle example\. Rule 2: every listed auditor has a current read, and the widening recommendation is settle\./,
   )
 })
 
@@ -792,11 +1102,18 @@ test("an automatic series needs a current read from each listed model of one ass
     audits.map((call) => call.assistant),
     ["claude", "claude"],
   )
-  for (const argument of ["--model", "claude-fable-5-1", "--effort", "high"])
-    assert.ok(audits[0].args.includes(argument), audits[0].args.join(" "))
-  for (const argument of ["--model", "opus", "--effort", "xhigh"])
-    assert.ok(audits[1].args.includes(argument), audits[1].args.join(" "))
-  // The class's panel vets each round whichever Claude model audited.
+  assert.ok(
+    audits.some(
+      (call) =>
+        call.args.includes("claude-fable-5-1") && call.args.includes("high"),
+    ),
+  )
+  assert.ok(
+    audits.some(
+      (call) => call.args.includes("opus") && call.args.includes("xhigh"),
+    ),
+  )
+  // The class's panel vets each lane whichever Claude model audited.
   assert.deepEqual(
     prompts
       .filter((call) => call.prompt.startsWith("Run the vet phase "))
@@ -805,55 +1122,15 @@ test("an automatic series needs a current read from each listed model of one ass
   )
   assert.match(
     f.visible.join("\n"),
-    /automatic auditor series stopped after 2 rounds\. Rule 2:/,
+    /automatic auditor series stopped after 1 round\. Rule 2:/,
   )
-  const stored = JSON.parse(
-    await readFile(join(f.roundRoot, "example-impl-rounds.json"), "utf8"),
-  ) as { rounds: { pool?: unknown[]; judge: { answer: unknown } | null }[] }
-  assert.deepEqual(stored.rounds[0].judge?.answer, {
-    assistant: "claude",
-    model: "claude-opus-5-5",
-    effort: "xhigh",
-  })
-  assert.equal(stored.rounds[1].judge?.answer, "stop")
-  assert.deepEqual(stored.rounds[0].pool, [
+  const stored = await readPlanRoundData(f.roundRoot, "example")
+  assert.equal(stored.implementation?.length, 1)
+  assert.equal(stored.implementation?.[0].answer?.judge.answer, "stop")
+  assert.deepEqual(stored.implementation?.[0].answer?.pool, [
     { assistant: "claude", model: "claude-fable-5-1", effort: "high" },
     { assistant: "claude", model: "claude-opus-5-5", effort: "xhigh" },
   ])
-})
-
-test("a --first selection outside the target class's auditor list is refused before any round", async (t) => {
-  const f = await roundFixture(
-    t,
-    "claude",
-    "plan",
-    false,
-    null,
-    false,
-    "plan",
-    true,
-    true,
-  )
-  const settings = structuredClone(testSettings)
-  settings.planningAudit.auditors = [
-    { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
-  ]
-  settings.implementationAudit.auditors = [
-    { assistant: "claude", model: "claude-fable-5-1", effort: "xhigh" },
-  ]
-  assert.equal(
-    await runCommand(
-      ["round", "example.md", "plan", "--first", "atx", "--no-watch"],
-      f.runtime,
-      { ...f.options, settings },
-    ),
-    2,
-  )
-  assert.match(
-    f.errors.join("\n"),
-    /--first atx resolves to claude claude-fable-5-1 xhigh, which the auditor list planningAudit\.auditors in settings\.json does not hold\. Name a listed auditor: codex gpt-5\.6-sol high\./,
-  )
-  await assert.rejects(f.prompts(), { code: "ENOENT" })
 })
 
 test("an automatic series stops when its fix reopens the plan", async (t) => {
@@ -889,7 +1166,7 @@ test("an automatic series stops when its fix reopens the plan", async (t) => {
   const audits = (await f.prompts()).filter((call) =>
     call.prompt.startsWith("Run the audit phase "),
   )
-  assert.equal(audits.length, 1)
+  assert.equal(audits.length, 2)
   assert.equal(
     (await f.prompts()).some((call) =>
       call.prompt.startsWith("Run the judge phase"),
@@ -900,15 +1177,10 @@ test("an automatic series stops when its fix reopens the plan", async (t) => {
     f.visible.join("\n"),
     /Plan audit of example: automatic auditor series stopped after 1 round because the plan changed from detailing to widening\./,
   )
-  const {
-    rounds: [stored],
-  } = JSON.parse(
-    await readFile(join(f.roundRoot, "example-plan-rounds.json"), "utf8"),
-  ) as { rounds: { status: string; judge: unknown }[] }
-  assert.deepEqual(
-    { status: stored.status, judge: stored.judge },
-    { status: "finished", judge: null },
-  )
+  const stored = await readPlanRoundData(f.roundRoot, "example")
+  assert.equal(stored.planning?.length, 1)
+  assert.equal(stored.planning?.[0].status, "finished")
+  assert.equal(stored.planning?.[0].answer, null)
 })
 
 test("a manual queue follows a plan reopened by its fix", async (t) => {
@@ -977,6 +1249,21 @@ test("an automatic series stops at its configured maximum", async (t) => {
   )
   const settings = structuredClone(testSettings)
   settings.maximumAutomaticRounds = 1
+  await f.configure({
+    phases: {
+      ...f.phases,
+      fix: {
+        ...(f.phases.fix as Record<string, unknown>),
+        commits: [
+          {
+            ...((f.phases.fix as { commits: Record<string, unknown>[] })
+              .commits[0] ?? {}),
+            body: "- [B] [finding:1] [area:tool-audit-round] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: fix the bug.",
+          },
+        ],
+      },
+    },
+  })
 
   assert.equal(
     await runCommand(["round", "example.md", "1", "--no-watch"], f.runtime, {
@@ -990,7 +1277,7 @@ test("an automatic series stops at its configured maximum", async (t) => {
     (await f.prompts()).filter((call) =>
       call.prompt.startsWith("Run the audit phase "),
     ).length,
-    1,
+    2,
   )
   assert.match(
     f.visible.join("\n"),
@@ -998,7 +1285,7 @@ test("an automatic series stops at its configured maximum", async (t) => {
   )
 })
 
-test("a clean automatic audit follows the deterministic selection", async (t) => {
+test("a clean automatic audit runs every listed auditor side by side without vet, rebut, merge or fix", async (t) => {
   const f = await roundFixture(
     t,
     "codex",
@@ -1022,11 +1309,14 @@ test("a clean automatic audit follows the deterministic selection", async (t) =>
   assert.deepEqual(
     prompts
       .filter((call) => call.prompt.startsWith("Run the audit phase "))
-      .map((call) => call.assistant),
-    ["codex", "claude"],
+      .map((call) => call.assistant)
+      .toSorted(),
+    ["claude", "codex"],
   )
   assert.equal(
-    prompts.some((call) => /^Run the (vet|rebut|fix) phase /.test(call.prompt)),
+    prompts.some((call) =>
+      /^Run the (vet|rebut|merge|fix) phase /.test(call.prompt),
+    ),
     false,
   )
 })
@@ -1225,7 +1515,7 @@ test("a failed round stops a scope list before later scopes", async (t) => {
     (await f.prompts()).filter((call) =>
       call.prompt.startsWith("Run the audit phase "),
     ).length,
-    1,
+    2,
   )
   const visible = f.visible.join("\n")
   assert.match(visible, /Auditor sequence stopped: this round failed\./)
@@ -1364,7 +1654,7 @@ test("a ruling left unanswered stops the scope list before its later scopes", as
     (await f.prompts()).filter((call) =>
       call.prompt.startsWith("Run the audit phase "),
     ).length,
-    1,
+    2,
   )
   const visible = f.visible.join("\n")
   assert.match(

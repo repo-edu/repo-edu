@@ -4,6 +4,7 @@ import { readLog } from "./episode-log.js"
 import { auditorText, decideSeries } from "./judge.js"
 import type {
   CommitRoundData,
+  ComputedSeriesDecision,
   ImplementationRoundData,
   PlanningRoundData,
   SeriesDecision,
@@ -52,7 +53,7 @@ export type ReplayRow = {
   readonly round: number
   readonly phase: "widening" | "detailing" | "implementation" | "commit"
   readonly started: string
-  readonly computed: SeriesDecision
+  readonly computed: ComputedSeriesDecision
   readonly stored: SeriesDecision
   readonly nextFindings: string
   readonly matches: boolean
@@ -270,18 +271,50 @@ function legacyReads(evidence: SeriesEvidence): SeriesEvidence {
   }
 }
 
+function sameAuditor(
+  first: Auditor,
+  second: Auditor,
+  hasStoredPool: boolean,
+): boolean {
+  return hasStoredPool
+    ? first.assistant === second.assistant &&
+        first.model === second.model &&
+        first.effort === second.effort
+    : first.assistant === second.assistant
+}
+
+function isAuditorList(
+  value: ComputedSeriesDecision | SeriesDecision,
+): value is readonly [Auditor, ...Auditor[]] | Auditor[] {
+  return Array.isArray(value)
+}
+
+/**
+ * Match a computed series decision against a stored one. Stop, settle and
+ * ready match directly. A stored one-auditor answer from a sequential series
+ * matches a computed set when the set holds that entry; a stored auditor set
+ * matches when both sets hold the same auditors in list order.
+ */
 export function replayAnswersMatch(
-  computed: SeriesDecision,
+  computed: ComputedSeriesDecision | SeriesDecision,
   stored: SeriesDecision,
   hasStoredPool: boolean,
 ): boolean {
   if (typeof computed === "string" || typeof stored === "string")
     return computed === stored
-  return hasStoredPool
-    ? computed.assistant === stored.assistant &&
-        computed.model === stored.model &&
-        computed.effort === stored.effort
-    : computed.assistant === stored.assistant
+  const computedSet: readonly Auditor[] = isAuditorList(computed)
+    ? computed
+    : [computed]
+  if (!isAuditorList(stored))
+    return computedSet.some((entry) =>
+      sameAuditor(entry, stored, hasStoredPool),
+    )
+  return (
+    computedSet.length === stored.length &&
+    computedSet.every((entry, index) =>
+      sameAuditor(entry, stored[index], hasStoredPool),
+    )
+  )
 }
 
 function findings(round: StoredSeriesRound | undefined): string {
@@ -302,8 +335,11 @@ function findings(round: StoredSeriesRound | undefined): string {
   return text || "none"
 }
 
-function answerText(answer: SeriesDecision): string {
-  return typeof answer === "string" ? answer : auditorText(answer)
+function answerText(answer: ComputedSeriesDecision | SeriesDecision): string {
+  if (typeof answer === "string") return answer
+  return isAuditorList(answer)
+    ? answer.map(auditorText).join(", ")
+    : auditorText(answer)
 }
 
 function phase(round: StoredSeriesRound): ReplayRow["phase"] {

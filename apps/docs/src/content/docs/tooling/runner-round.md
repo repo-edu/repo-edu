@@ -20,7 +20,6 @@ pnpm audit-round round <stem>                          audit the stage the plan'
 pnpm audit-round round <stem> plan                     audit the plan document whatever has landed
 pnpm audit-round round <stem> <step>|<first>-<last>    audit implemented steps
 pnpm audit-round round <stem> 2,3-5,6-7                one automatic series per scope, in order
-pnpm audit-round round <stem> --first <selection>      open the automatic series with this auditor
 pnpm audit-round round <stem> --fast                   use the first listed auditor and first eligible vetter
 pnpm audit-round round <stem> --auditor <list>         run a manual series in this auditor order
 pnpm audit-round round <stem> --no-watch               skip the trajectory glance and watch
@@ -41,7 +40,7 @@ pnpm audit-round round-commits HEAD plan@HEAD
 pnpm audit-round round-commits HEAD-2..HEAD
 ```
 
-Both commands accept `--fast`, `--first`, `--auditor`, `-v` or `--verbose` and `--plain`. Select an
+Both commands accept `--fast`, `--auditor`, `-v` or `--verbose` and `--plain`. Select an
 auditor by name (`claude`, `codex` or `gemini`) or by tag. The vendor letters are `a`, `o` and `g`
 respectively. A tag can also specify the base or top model (`b` or `t`) and effort (`l`, `m`, `h` or
 `x`). Omitted fields use that assistant's defaults in `tools/audit-round/settings.json`. For
@@ -74,41 +73,54 @@ The first line of every round names the target it resolved.
 
 ### Phases of a round
 
-1. **Audit.** The selected auditor reports findings.
-2. **Vet.** The work class's vetters check the findings side by side. On implementation targets, the
-   runner removes the auditor's assistant when it appears in `implementationSelfVetExclusions`. An
-   empty panel stops the round before startup. With `--fast`, only the first eligible vetter runs.
-3. **Rebuttal.** A new session on the audit's model and effort answers every vetter's revisions,
-   drops and ruling items for the audit report. It is skipped when every vetter accepts every
-   finding.
-4. **Ruler.** When the rebuttal contests a vetter's verdict, or two vetters of the panel give
-   different verdicts, on a finding whose highest grade from the audit report or any vetter is C or
-   D, a new session names the winner of each such dispute. It runs on the `ruler` selection of the
-   target work class's audit level in `tools/audit-round/settings.json` and opens every source it
-   cites; the runner sends it back once when its report names a source its session did not open.
+1. **Audit.** Each due listed auditor reads the target side by side (or one auditor runs on a
+   single-lane re-read, `--fast` or a manual `--auditor` queue) and reports findings.
+2. **Vet.** Each non-empty report's vetters check its findings side by side. On implementation
+   targets, the runner removes the auditing assistant when it appears in
+   `implementationSelfVetExclusions`. An empty panel stops the round before startup. With
+   `--fast`, only the first eligible vetter runs.
+3. **Rebuttal.** For each report with any non-accept verdict, a new session on that audit's model
+   and effort answers every vetter's revisions, drops and ruling items for that report. It is
+   skipped when every vetter accepts every finding.
+4. **Ruler.** When a report's rebuttal contests a vetter's verdict, or two vetters of its panel
+   give different verdicts, on a finding whose highest grade from the audit report or any vetter is
+   C or D, a new session names the winner of each such dispute. It runs on the `ruler` selection of
+   the target work class's audit level in `tools/audit-round/settings.json` and opens every source
+   it cites; the runner sends it back once when its report names a source its session did not open.
    It is skipped when no such dispute exists.
-5. **Fix.** The fixer applies the agreed corrections and lands the record. A planning round and a
-   commit audit of plan-repo commits alone fix on `planningAudit.fixer` in
-   `tools/audit-round/settings.json`. An implementation round fixes on the plan's assigned coder. A
-   commit audit with Repo Edu commits fixes on the first `coders` entry. A commit audit's fix
-   commits open with its series label, as
+5. **Merge.** On a multi-auditor round where two or more reports hold findings, one fresh
+   read-only session on the target audit level's `merger` joins findings naming the same cause into
+   one numbered list (`-5-merge.<tag>.md`), dropping nothing and naming no user questions. When
+   only one report holds findings, no merge runs.
+6. **Fix.** One fixer applies the agreed corrections (from the merged list when a merge ran, or
+   from the sole non-empty report) and lands the record. A planning round and a commit audit of
+   plan-repo commits alone fix on `planningAudit.fixer` in `tools/audit-round/settings.json`. An
+   implementation round fixes on the plan's assigned coder. A commit audit with Repo Edu commits
+   fixes on the first `coders` entry. A commit audit's fix commits open with its series label, as
    `commit-804833/commit-audit abx pruning-low c3 docs(audit-round): …`; the commit hook writes the
    label, so the log ties each fix to the commits it audited. Before the fix starts, the runner asks
-   you once for every question the reviews leave. These are the winner of each such dispute on a
-   finding whose highest grade is A or B, each referral no review disputes and each open choice the
-   ruler states. [Stop and recovery](#stop-and-recovery) item 1 says how you answer. The fix starts
+   you once for every question the reviews leave. These are the winner of each dispute on a finding
+   whose highest grade is A or B (per disputed finding when a merged entry's disputed findings had
+   different vet panels), each referral no review disputes, each open choice the ruler states and,
+   on a merged round, any fault kept by one report's review and dropped by another's.
+   [Stop and recovery](#stop-and-recovery) item 1 says how you answer. The fix starts
    with your answers. It stops for your ruling only on a decision it meets in its own work. The fix
-   applies the ruler's winners without judging them again. Two revisions the rebuttal agrees with
+   applies the ruler's winners without judging them again (unless superseded by your winner or
+   keep-and-drop choice). Two revisions the rebuttal agrees with
    both do not stop the round; the fix picks one.
-6. **Glance and watch.** After a finished plan round with findings, the glance decides from the
+7. **Glance and watch.** After a finished plan round with findings, the glance decides from the
    commit record whether a trajectory watch is due, and a due watch writes its grade. The watch
    runs on the `watch` selection of the target work class's audit level in
    `tools/audit-round/settings.json`, so planning and implementation rounds may use different ones.
-7. **Series decision.** In an automatic series the runner reads retained data and bounded commit
-   evidence, then ends the series or names the next auditor without starting an assistant.
+8. **Series decision.** In an automatic series the runner reads retained data and bounded commit
+   evidence, then ends the series or names the next round's listed auditors without starting an
+   assistant.
 
-A clean audit skips the vet, rebuttal, ruler, fix, glance and watch. The runner lands its empty
-`clean` record directly, once, in the sole judged repo or in Repo Edu when both repos were judged.
+When every audit report is empty, the round skips vet, rebuttal, ruler, merge, fix, glance and
+watch. The runner lands its empty
+`clean` record directly, once, in the sole judged repo or in Repo Edu when both repos were judged
+(carrying the first listed auditor's tag and naming every audit in its commit model record on a
+clean multi-auditor round).
 A commit audit's clean record opens with its series label, as
 `commit-83bde0+3095d1/commit-audit obx clean: …`, so the log shows that the audit ran. It joins no
 later round's commits, because it changes no file. An automatic series still applies its decision
@@ -118,23 +130,25 @@ rules.
 
 1. **Automatic series**, without `--auditor`. Planning targets and plan-only commit targets use
    `planningAudit.auditors`. Implementation targets and any commit target with a Repo Edu group use
-   `implementationAudit.auditors`. With `--fast`, only the first entry counts. A chained planning
-   round uses the first planning auditor. The `--first` selection must name an auditor from the
-   target work class's list. Without it, the retained round data stays on a listed auditor whose
-   newest settled read after the last scope change found a real bug, or opens on a listed auditor
-   without a current read when another has one, so a rerun continues where the series stood;
-   otherwise the configured default auditor opens, and a `random` default picks it again for each
-   scope. After each round that is not red, the runner applies three rules. A listed auditor's read
-   is current only after the latest init, settle, reopen, plan step or plan edit outside a round,
-   and after that auditor's own latest real-bug fix on the scope (so a real bug leaves other listed
-   auditors current). Each listed auditor needs its own current read, so two models or efforts of
-   one assistant are two readers. Once every listed auditor has a current read, widening follows the
-   retained settling recommendation, detailing answers ready before the ready marker and every
-   other series answers stop. Otherwise the runner stays on the current round's listed auditor when
-   it found a real bug, or picks the listed auditor without a current read that read the scope least
-   recently. `maximumAutomaticRounds` in the settings caps the series, counting its first round.
-2. **Scope list.** Each scope runs its own automatic series in list order, and `--first` opens every
-   scope. A runner stop or the maximum ends only that scope.
+   `implementationAudit.auditors`. With `--fast`, only the first entry counts, so a fast series
+   runs one lane (and a chained planning round uses the first planning auditor). A series opens
+   with every listed auditor without a current read, side by side in list order, so a rerun after a
+   failed round continues where the series stood; when every listed auditor already has a current
+   read, every listed auditor opens side by side. After each round that is not red, the runner
+   applies three rules. A listed auditor's read is current only after the latest init, settle,
+   reopen, plan step or plan edit outside a round, and after that auditor's own latest real-bug fix
+   on the scope (where a kept merged entry of real-bug tier counts as a real bug for every auditor
+   with a finding joined in it, leaving other listed auditors current). Each listed auditor needs
+   its own current read, so two models or efforts of one assistant are two readers. Once every
+   listed auditor has a current read, widening follows the retained settling recommendation (a
+   clean widening round with several lanes answers settle only when every line says settle, and any
+   `keep open` line answers stop and is printed), detailing answers ready before the ready marker
+   and every other series answers stop. Otherwise every listed auditor without a current read reads
+   in the next round side by side in list order, so after a round with a real bug only the
+   bug-finders re-read. `maximumAutomaticRounds` in the settings caps the series, counting its
+   first round.
+2. **Scope list.** Each scope runs its own automatic series in list order. A runner stop or the
+   maximum ends only that scope.
 3. **Manual series**, with `--auditor`. The entries run left to right on the same target, including
    with `--fast`. The ones
    after the current round wait in `../plan-evidence/active/<target>-queue.md`, which each round
@@ -162,7 +176,9 @@ prints the remaining open deferrals or says there are none.
 
 `pnpm audit-round replay` applies the same decision function to every retained automatic-series
 answer. It prints the computed answer, stored answer and next round's findings, followed by ordinary
-totals and the fixed Baseline totals. It reads each commit series where it lives, live or archived.
+totals and the fixed Baseline totals. A stored one-auditor answer from a sequential series matches
+a computed auditor set when the set holds that entry, and a stored auditor list matches when both
+lists agree in order. It reads each commit series where it lives, live or archived.
 It starts no assistant and writes nothing. Use its output when
 considering a change to the rules in `../plan/STOP-CONDITIONS.md`.
 
@@ -171,9 +187,10 @@ considering a change to the rules in `../plan/STOP-CONDITIONS.md`.
 All files live in `../plan-evidence/active/`:
 
 1. **Every round** claims `<target>-<round>-0-claim.md` and writes its transcript
-   `<target>-<round>-1-round.<tag>.md` with a log beside it.
-2. **The audit, vet, rebuttal and ruler** stay as `-2-audit`, `-3-vet`, `-4-rebut` and `-6-rule`
-   files after the
+   `<target>-<round>-1-round.<tag>.md` (or tagless `-1-round.md` on a multi-auditor round) with a
+   log beside it.
+2. **The audit, vet, rebuttal, merge and ruler** stay as `-2-audit`, `-3-vet`, `-4-rebut`,
+   `-5-merge` and `-6-rule` files (with `-<i>` per lane on multi-auditor rounds) after the
    fix, a ruling or a clean audit, until the close moves them.
 3. **A fix's own ruling**, on a decision the fix meets in its own work, adds
    `-7-ruling.<tag>.md`. The questions the runner asks before the fix add no file. **A due watch**
@@ -202,11 +219,7 @@ and any other with status 1.
    pending steps per repo and each missing or stale marker. Name a landed step scope instead.
 4. **The plan is archived, missing or given as a path.**
 5. **A commit reference names no commit, or a range is not an increasing ancestry range.**
-6. **Options conflict.** The argument parser refuses `--first` beside `--auditor` or `--fast`.
-   A scope list cannot run with `--auditor`, whose queue belongs to one scope.
-7. **`--first` names an unlisted auditor.** The message names what the selection resolved to and
-   the target work class's listed auditors. Use `--auditor` for a round with an auditor outside the
-   list.
+6. **Options conflict.** A scope list cannot run with `--auditor`, whose queue belongs to one scope.
 
 ## Stop and recovery
 

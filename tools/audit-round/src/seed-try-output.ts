@@ -451,7 +451,7 @@ export async function seedTryBuildStage(
                     ...chainSession,
                     ...roundCall.target,
                     ...roundCall.fixer,
-                    auditors: roundCall.auditors,
+                    auditors: stoppedKind === "multi" ? [] : roundCall.auditors,
                     pool: roundCall.pool,
                   },
                   now(),

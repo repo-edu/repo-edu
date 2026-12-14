@@ -97,27 +97,31 @@ for (const target of ["log", "markdown"] as const) {
       audit: { ...(f.phases.audit as object), wait: true },
     }
     await f.configure({ phases })
-    const code = await runCommand(["round", "example.md", "1"], f.runtime, {
-      ...f.options,
-      openFiles(paths) {
-        const files = openRunFiles(paths)
-        const write = files[target] as (text: string) => void
-        return {
-          ...files,
-          [target]: (text: string) => {
-            if (
-              text.includes(
-                target === "log"
-                  ? "printf audit-round-probe"
-                  : "The session is working.",
+    const code = await runCommand(
+      ["round", "example.md", "1", "--auditor", "o"],
+      f.runtime,
+      {
+        ...f.options,
+        openFiles(paths) {
+          const files = openRunFiles(paths)
+          const write = files[target] as (text: string) => void
+          return {
+            ...files,
+            [target]: (text: string) => {
+              if (
+                text.includes(
+                  target === "log"
+                    ? "printf audit-round-probe"
+                    : "The session is working.",
+                )
               )
-            )
-              throw new Error(`Required ${target} write failed`)
-            write(text)
-          },
-        }
+                throw new Error(`Required ${target} write failed`)
+              write(text)
+            },
+          }
+        },
       },
-    })
+    )
     assert.equal(code, 1)
     assert.ok(f.visible.join("\n").includes(`Required ${target} write failed`))
     const calls = await f.calls()

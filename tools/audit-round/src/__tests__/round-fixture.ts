@@ -85,6 +85,26 @@ export function rebutFixture(answer: string, explanation = "", vet = "first") {
   }
 }
 
+export function mergeFixture(
+  entries: readonly object[] = [
+    {
+      sources: [
+        { auditor: 1, finding: 1 },
+        { auditor: 2, finding: 1 },
+      ],
+      chosen: { auditor: 1, finding: 1 },
+      tier: "B",
+      reason: "Both auditors reported the same fixture finding.",
+    },
+  ],
+) {
+  return {
+    status: "finished",
+    reason: null,
+    report: { entries },
+  }
+}
+
 export async function roundFixture(
   t: TestContext,
   auditor: Assistant = "codex",
@@ -212,14 +232,15 @@ Audit ranges: ${steps === 1 ? "1" : `1-${steps}`}.
     "audit",
     "vet",
     "rebut",
+    "merge",
     "fix",
     "watch",
     "close",
   ] as const) {
-    // The test settings' panel is one Claude vetter, whoever audits.
+    // The test settings' panel and merger are Claude, whoever audits.
     const assistant = ["fix", "watch", "close"].includes(phase)
       ? "codex"
-      : phase === "vet"
+      : phase === "vet" || phase === "merge"
         ? "claude"
         : auditor
     const sessionId = `${phase}-session`
@@ -251,7 +272,9 @@ Audit ranges: ${steps === 1 ? "1" : `1-${steps}`}.
               )
             : phase === "rebut"
               ? rebutFixture("agree")
-              : undefined,
+              : phase === "merge"
+                ? mergeFixture()
+                : undefined,
       document:
         phase === "fix" && ruling
           ? { text: "Written ruling by fix" }
@@ -343,7 +366,7 @@ Audit ranges: ${steps === 1 ? "1" : `1-${steps}`}.
     )
   }
   const roundFilePattern = new RegExp(
-    `-1-round\\.${tagPatternSource}\\.(md|log)$`,
+    `-1-round(?:\\.${tagPatternSource})?\\.(md|log)$`,
   )
   const roundFiles = async () =>
     (await Promise.all(outputRoots().map((root) => readdir(root))))
@@ -381,7 +404,8 @@ Audit ranges: ${steps === 1 ? "1" : `1-${steps}`}.
         )) {
           const path = (JSON.parse(match[1]) as unknown[]).find(
             (path): path is string =>
-              typeof path === "string" && path.includes(`-${kind}.`),
+              typeof path === "string" &&
+              (path.includes(`-${kind}.`) || path.includes(`-${kind}-`)),
           )
           if (path !== undefined) return path
         }
