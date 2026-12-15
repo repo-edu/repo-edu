@@ -1888,13 +1888,9 @@ export function runViewReducer(
       }
 
     case "select-round": {
-      if (
-        action.containerKey !== CONVERGING_CONTAINER_KEY &&
-        isChainLaneId(state, action.containerKey)
-      ) {
-        return selectChainRound(state, action.containerKey, action.roundId)
-      }
-      return selectRunRound(state, action.roundId)
+      const lane = state.lanesById[action.containerKey]
+      if (lane === undefined || !isChainLane(lane)) return state
+      return selectChainRound(state, lane.laneId, action.roundId)
     }
 
     case "select-phase": {
@@ -1918,24 +1914,12 @@ export function runViewReducer(
     }
 
     case "follow-latest": {
-      if (
-        action.containerKey !== CONVERGING_CONTAINER_KEY &&
-        isChainLaneId(state, action.containerKey)
-      ) {
-        return updateChainContainer(
-          state,
-          action.containerKey,
-          (container) => ({
-            ...container,
-            selection: { roundId: null, preferredGroupKey: null },
-          }),
-        )
-      }
-      return {
-        ...state,
-        runSelection: { roundId: null, preferredGroupKeyByPane: {} },
-        maximizedPane: null,
-      }
+      const lane = state.lanesById[action.containerKey]
+      if (lane === undefined || !isChainLane(lane)) return state
+      return updateChainContainer(state, lane.laneId, (container) => ({
+        ...container,
+        selection: { roundId: null, preferredGroupKey: null },
+      }))
     }
 
     case "toggle-tools": {

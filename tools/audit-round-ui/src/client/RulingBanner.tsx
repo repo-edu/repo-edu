@@ -152,7 +152,10 @@ export function RulingBanner({
                     {ruling.target}
                   </span>
                   {laneLabel !== undefined && (
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                    <span
+                      data-ruling-lane-label="true"
+                      className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+                    >
                       {laneLabel}
                     </span>
                   )}

@@ -13,7 +13,11 @@ import {
   implementationIdentity,
   implementationRun,
 } from "../implement-output.js"
-import { roundDataFilename, writeRoundData } from "../round-data-files.js"
+import {
+  readFileAuditRoundData,
+  roundDataFilename,
+  writeRoundData,
+} from "../round-data-files.js"
 import { phaseFilename } from "../round-paths.js"
 import { RunClock } from "../run-clock.js"
 import type { RoundSettings } from "../settings.js"
@@ -3514,4 +3518,106 @@ Needs a plan: yes. Callers depend on the return value.
   assert.equal(before.effort, after.effort)
   assert.equal(before.worktreePath, after.worktreePath)
   assert.equal(before.roundId, after.roundId)
+})
+
+test("single-auditor file round closes with the audit phase's reported model and null effort", async (t) => {
+  const target = "packages/alpha/src/reported-model.ts"
+  const f = await roundFixture(
+    t,
+    "claude",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+    true,
+  )
+  await writeFile(
+    join(f.repoRoot, "tsconfig.base.json"),
+    JSON.stringify({ compilerOptions: { target: "ES2022", module: "ESNext" } }),
+  )
+  await writeFile(
+    join(f.repoRoot, "tools/architecture-check/src/area-model.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      areas: [
+        {
+          id: "pkg-alpha",
+          name: "Alpha package",
+          kind: "partition",
+          members: [{ type: "pattern", path: "^packages/alpha/src/" }],
+        },
+      ],
+    }),
+  )
+  await writeSources(f.repoRoot, { [target]: linesOf(12) })
+
+  const baseStream = await phaseStream(
+    "claude",
+    auditFixture([], "Nothing dropped."),
+    "audit-reported-model",
+  )
+  const reportedStream = `${baseStream
+    .trim()
+    .split("\n")
+    .map((line) => {
+      const event = JSON.parse(line)
+      if (event.type === "control_response") {
+        event.response.response.applied.model = "claude-opus-6-reported"
+        event.response.response.applied.effort = null
+      }
+      return JSON.stringify(event)
+    })
+    .join("\n")}\n`
+
+  await f.configure({
+    releases: { opus: "claude-opus-5" },
+    phases: {
+      ...f.phases,
+      audit: {
+        assistants: {
+          claude: { stream: reportedStream },
+        },
+        result: auditFixture([], "Nothing dropped."),
+      },
+    },
+  })
+
+  const collector = validatedCollector()
+  const singleSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+    },
+  }
+  const exit = await runCommand(["file-audit", "run", target], f.runtime, {
+    ...f.options,
+    settings: singleSettings,
+    viewer: collector.sink,
+    runId: () => "single-file-reported-model",
+  })
+  assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
+
+  const laneUpdates = collector.events
+    .filter((event) => event.type === "lane-updated")
+    .filter((event) => event.laneId === DEFAULT_LANE_ID)
+  assert.equal(laneUpdates.length, 2)
+  assert.deepEqual(
+    laneUpdates.map((event) => ({
+      status: event.status,
+      model: event.model,
+      effort: event.effort,
+    })),
+    [
+      { status: "in-progress", model: "claude-opus-5", effort: "high" },
+      { status: "finished", model: "claude-opus-6-reported", effort: null },
+    ],
+  )
+
+  const roundData = await readFileAuditRoundData(f.evidenceRoot, target)
+  assert.equal(roundData.length, 1)
+  assert.equal(roundData[0]?.lanes[0]?.auditor.model, "claude-opus-6-reported")
+  assert.equal(roundData[0]?.lanes[0]?.auditor.effort, null)
 })

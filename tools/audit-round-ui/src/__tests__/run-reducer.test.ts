@@ -3002,6 +3002,31 @@ test("run owns one round choice across parallel rounds and steps, keeps per-roun
     resolveLaneIdentityForRound(state, "default", "s2").label,
     "demo",
   )
+
+  // Chain-only actions (`select-round` and `follow-latest`) ignore run panes, converging and unknown keys without creating lanes.
+  const beforeNonChain = state
+  for (const containerKey of [
+    "default",
+    "auditor-1",
+    CONVERGING_CONTAINER_KEY,
+    "unknown-lane",
+  ]) {
+    assert.equal(
+      runViewReducer(beforeNonChain, {
+        type: "select-round",
+        containerKey,
+        roundId: "d1",
+      }),
+      beforeNonChain,
+    )
+    assert.equal(
+      runViewReducer(beforeNonChain, {
+        type: "follow-latest",
+        containerKey,
+      }),
+      beforeNonChain,
+    )
+  }
 })
 
 test("earlier phase holds its round while another pane advances, survives switches through rounds lacking the phase, keeps choice on sibling slot and releases cleanly via links and Follow latest", () => {

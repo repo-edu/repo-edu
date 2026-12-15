@@ -64,15 +64,18 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    phase panes were recorded for this run.” once ended before any output arrives). When the shown
    round's only pane is the `default` lane, the run bar and lane header collapse into one unified
    bar showing that round's lane label, model metadata and assistant clock (which never ticks for
-   history rounds and pauses during a ruling wait). Each `auditor-<n>` column in a parallel round, a
-   `default` lane beside converging output and each seed-try `chain-<n>` column render a sticky lane
-   header showing the role label (`Auditor <n>` or `Coder <n>`), the round's review status badge
-   when the runner supplied round lane facts (omitted otherwise, and settling unfinished statuses to
+   history rounds and pauses during a ruling wait). Each `auditor-<n>` column in a parallel round
+   (`Auditor <n>`) and any `default` lane beside converging output (named for the run target or
+   audited file path) render a sticky lane header. That header shows the round's review status badge
+   when round lane facts were supplied (omitted otherwise, and settling unfinished statuses to
    `interrupted` or `disconnected` on ended runs), assistant, model and effort on the line below,
-   worktree path (when present), per-round assistant clock, per-round context (`ctx`) reading and
-   the active phase badge only while that pane shows an earlier phase of the shown round. Headers
-   omit cumulative `in · cached · out` token totals while keeping context (`ctx`) and compaction
-   badges.
+   the per-round assistant clock and context (`ctx`) reading and the active phase badge while
+   showing an earlier phase of the shown round. Each seed-try `chain-<n>` column renders a sticky
+   header with `Coder <n>`, its chain status badge (settling unfinished statuses the same way on
+   ended runs), assistant, model, effort and worktree path (when present) on the line below, the
+   chain-wide assistant clock and context (`ctx`) reading and the active phase badge while pinned to
+   an earlier round or phase. Headers omit cumulative `in · cached · out` token totals while keeping
+   context (`ctx`) and compaction badges.
 3. **Run round strip, chain strips and Level-2 nested panes.** When a run has two or more rounds
    with output, one horizontally scrollable strip under the run bar lists every round of the run in
    start order (such as `detail R1`, `detail R2`, `S1`, `S2` and `S1-2 R1`) and marks any waiting

@@ -420,7 +420,7 @@ export async function fileAuditStage(
           active = output
           const emitSingleLane = (status: ViewerLaneStatus) => {
             if (viewer === undefined) return
-            const auditor = run.data?.auditor
+            const selection = output.auditSelection()
             viewer.emit({
               type: "lane-updated",
               laneId: DEFAULT_LANE_ID,
@@ -428,9 +428,9 @@ export async function fileAuditStage(
               kind: "default",
               index: 1,
               label: target.source,
-              assistant: auditor?.assistant ?? run.setup.auditor,
-              model: auditor?.model ?? null,
-              effort: auditor?.effort ?? null,
+              assistant: run.data?.auditor.assistant ?? run.setup.auditor,
+              model: selection?.model ?? null,
+              effort: selection?.effort ?? null,
               worktreePath: null,
               status,
             })

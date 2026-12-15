@@ -5,6 +5,7 @@ import { commitStamps } from "./commit-stamps.js"
 import type {
   Feedback,
   ModelReleases,
+  ModelSelection,
   PhaseOutput,
   PhaseRecorder,
 } from "./feedback.js"
@@ -635,6 +636,20 @@ export class RoundOutput<R extends Run = Run> {
   /** Select which slot key's reported tag credits landed fix commits. */
   setCommitCredit(key: string): void {
     this.commitCredit = key
+  }
+
+  /**
+   * Effective audit selection for a single-auditor round: the audit phase's
+   * latest observed model and effort, falling back to the round's opening
+   * auditor record before the audit reports.
+   */
+  auditSelection(): ModelSelection | null {
+    const observed = this.ran.get(slotKey("audit"))?.selection
+    if (observed !== undefined) return observed
+    const opening = this.run.data?.auditor
+    return opening === undefined
+      ? null
+      : { model: opening.model, effort: opening.effort }
   }
 
   /** Publish one auditor lane's review outcome as soon as that lane finishes. */
@@ -1696,7 +1711,7 @@ export class RoundOutput<R extends Run = Run> {
   ): void {
     const data = this.run.data
     if (data === undefined) return
-    const auditor = this.ran.get("audit")?.selection ?? data.auditor
+    const auditor = this.auditSelection() ?? data.auditor
     const storedDecision = storedSeriesAnswer(decision)
     writeRoundData(data.path, {
       target: data.target,

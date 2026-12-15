@@ -545,35 +545,35 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
       )}
 
       {/* Run-level notices (warnings, direct-fix notices, closing summaries) */}
-      {!hasMaximizedView &&
-        (prominentNotices.length > 0 || showAllRunNotices) && (
-          <section
-            aria-label="Run notices"
-            className="flex max-h-44 shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-muted/20 px-3 py-2 text-xs"
-          >
-            {(showAllRunNotices ? allRunNotices : prominentNotices).map(
-              (notice) => (
-                <div
-                  key={notice.id}
-                  className={cn(
-                    "flex items-start gap-2 rounded border px-2.5 py-1.5 font-mono text-[11px]",
-                    notice.level === "warning" ||
-                      notice.text.includes("Direct fix landed:")
-                      ? "border-warning/40 bg-warning-muted/50 text-foreground"
-                      : "border-border bg-card text-foreground",
-                  )}
-                >
-                  {notice.level === "warning" ? (
-                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
-                  ) : (
-                    <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
-                  )}
-                  <span className="whitespace-pre-wrap">{notice.text}</span>
-                </div>
-              ),
-            )}
-          </section>
-        )}
+      {((showAllRunNotices && allRunNotices.length > 0) ||
+        (!hasMaximizedView && prominentNotices.length > 0)) && (
+        <section
+          aria-label="Run notices"
+          className="flex max-h-44 shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-muted/20 px-3 py-2 text-xs"
+        >
+          {(showAllRunNotices ? allRunNotices : prominentNotices).map(
+            (notice) => (
+              <div
+                key={notice.id}
+                className={cn(
+                  "flex items-start gap-2 rounded border px-2.5 py-1.5 font-mono text-[11px]",
+                  notice.level === "warning" ||
+                    notice.text.includes("Direct fix landed:")
+                    ? "border-warning/40 bg-warning-muted/50 text-foreground"
+                    : "border-border bg-card text-foreground",
+                )}
+              >
+                {notice.level === "warning" ? (
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                ) : (
+                  <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                )}
+                <span className="whitespace-pre-wrap">{notice.text}</span>
+              </div>
+            ),
+          )}
+        </section>
+      )}
 
       {/* Standalone reports without a slot (fallback) */}
       {!hasMaximizedView && state.standaloneReports.length > 0 && (

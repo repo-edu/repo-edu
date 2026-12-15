@@ -5453,6 +5453,32 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
       context: { tokens: 30_000, window: 100_000 },
       clock: clock(12_000, "round", 122_000),
     })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 116,
+      type: "slot-finished",
+      laneId: "auditor-1",
+      roundId: "d2",
+      slotKey: "audit 1",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10_000, "round", 120_000),
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 117,
+      type: "slot-finished",
+      laneId: "auditor-2",
+      roundId: "d2",
+      slotKey: "audit 2",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(12_000, "round", 122_000),
+    })
     for (const [roundId, label, prose, offset] of [
       ["s1", "S1", "Step 1 work.", 200],
       ["s2", "S2", "Step 2 work.", 300],
@@ -5636,9 +5662,35 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
     d2A2Header?.querySelector("[data-status]")?.getAttribute("data-status"),
     "in-progress",
   )
+  assert.equal(
+    d2A2Header
+      ?.querySelector('[data-lane-clock="auditor-2"]')
+      ?.textContent?.trim(),
+    "02:02",
+  )
   assert.match(d2A2Header?.textContent ?? "", /ctx 30k \(30%\)/)
   assert.equal(container.querySelector('[data-lane-id="auditor-3"]'), null)
   assert.equal(container.querySelector('[data-lane-id="__converging__"]'), null)
+
+  const d1Btn = runStrip.querySelector('button[data-round-pill="d1"]')
+  assert.ok(d1Btn)
+  await React.act(async () => {
+    d1Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  const d1A2Header = container.querySelector('[data-lane-id="auditor-2"] > div')
+  assert.match(d1A2Header?.textContent ?? "", /claude claude-fable-5-3/)
+  assert.doesNotMatch(d1A2Header?.textContent ?? "", /xhigh/)
+  assert.equal(
+    d1A2Header?.querySelector("[data-status]")?.getAttribute("data-status"),
+    "finished",
+  )
+  assert.equal(
+    d1A2Header
+      ?.querySelector('[data-lane-clock="auditor-2"]')
+      ?.textContent?.trim(),
+    "01:21",
+  )
+  assert.match(d1A2Header?.textContent ?? "", /ctx 124k \(62%\)/)
 
   // Return to live, then a later round with fewer auditors (2 auditors) shows only those 2 columns.
   const runBar = container.querySelector("main > div")
@@ -6534,11 +6586,85 @@ test("maximised S1 slot and maximised ruling return to live round via Follow lat
     container.querySelector('button[aria-label="Restore implement pane"]'),
   )
 
-  // S1 finishes; S1-2 R1 runs two finished auditors and waits BEFORE converging opens with 9 report links and no document.
+  // S1 finishes; S1-2 R1 runs two finished auditors (8 report slots) and first waits BEFORE converging opens.
   const nineReports = Array.from(
     { length: 9 },
     (_, i) => `/evidence/report-${i + 1}.md`,
   )
+  const auditorReportSlots = [
+    {
+      laneId: "auditor-1",
+      slotKey: "audit 1",
+      phase: "audit" as const,
+      assistant: "claude" as const,
+      model: "claude-opus-5",
+      tag: "abx",
+      reportPath: nineReports[0],
+    },
+    {
+      laneId: "auditor-1",
+      slotKey: "vet 1 gbx",
+      phase: "vet" as const,
+      assistant: "gemini" as const,
+      model: "gemini-4-neon",
+      tag: "gbx",
+      reportPath: nineReports[1],
+    },
+    {
+      laneId: "auditor-1",
+      slotKey: "vet 1 otx",
+      phase: "vet" as const,
+      assistant: "codex" as const,
+      model: "gpt-6.2-astra",
+      tag: "otx",
+      reportPath: nineReports[2],
+    },
+    {
+      laneId: "auditor-1",
+      slotKey: "rebut 1",
+      phase: "rebut" as const,
+      assistant: "claude" as const,
+      model: "claude-opus-5",
+      tag: "abx",
+      reportPath: nineReports[3],
+    },
+    {
+      laneId: "auditor-2",
+      slotKey: "audit 2",
+      phase: "audit" as const,
+      assistant: "gemini" as const,
+      model: "gemini-4-neon",
+      tag: "gbx",
+      reportPath: nineReports[4],
+    },
+    {
+      laneId: "auditor-2",
+      slotKey: "vet 2 abx",
+      phase: "vet" as const,
+      assistant: "claude" as const,
+      model: "claude-opus-5",
+      tag: "abx",
+      reportPath: nineReports[5],
+    },
+    {
+      laneId: "auditor-2",
+      slotKey: "vet 2 otx",
+      phase: "vet" as const,
+      assistant: "codex" as const,
+      model: "gpt-6.2-astra",
+      tag: "otx",
+      reportPath: nineReports[6],
+    },
+    {
+      laneId: "auditor-2",
+      slotKey: "rebut 2",
+      phase: "rebut" as const,
+      assistant: "gemini" as const,
+      model: "gemini-4-neon",
+      tag: "gbx",
+      reportPath: nineReports[7],
+    },
+  ]
   await React.act(async () => {
     emit({
       runId: "max-wait-1",
@@ -6586,32 +6712,32 @@ test("maximised S1 slot and maximised ruling return to live round via Follow lat
       markdownPath: null,
       phases: [],
     })
-    for (const idx of [1, 2]) {
+    for (const [offset, slot] of auditorReportSlots.entries()) {
       emit({
         runId: "max-wait-1",
-        timestamp: t0 + 80 + idx,
+        timestamp: t0 + 80 + offset * 2,
         type: "slot-started",
-        laneId: `auditor-${idx}`,
+        laneId: slot.laneId,
         roundId: "r1",
-        slotKey: `audit ${idx}`,
-        phase: "audit",
-        assistant: idx === 1 ? "claude" : "gemini",
+        slotKey: slot.slotKey,
+        phase: slot.phase,
+        assistant: slot.assistant,
         selection: {
-          model: idx === 1 ? "claude-opus-5" : "gemini-4-neon",
+          model: slot.model,
           effort: "xhigh",
-          tag: idx === 1 ? "abx" : "gbx",
+          tag: slot.tag,
         },
         mode: "fresh",
-        reportPath: nineReports[idx - 1],
+        reportPath: slot.reportPath,
         clock: clock(0),
       })
       emit({
         runId: "max-wait-1",
-        timestamp: t0 + 90 + idx,
+        timestamp: t0 + 81 + offset * 2,
         type: "slot-finished",
-        laneId: `auditor-${idx}`,
+        laneId: slot.laneId,
         roundId: "r1",
-        slotKey: `audit ${idx}`,
+        slotKey: slot.slotKey,
         status: "finished",
         reason: null,
         outcome: null,
@@ -6630,7 +6756,7 @@ test("maximised S1 slot and maximised ruling return to live round via Follow lat
         target: "demo",
         title: "S1-2 R1",
         ruling: null,
-        reports: nineReports,
+        reports: nineReports.slice(0, 8),
         fixerSide: null,
         questions: [{ finding: 1, needs: "winner" }],
         panel: ["abx", "gbx"],
@@ -6661,13 +6787,8 @@ test("maximised S1 slot and maximised ruling return to live round via Follow lat
   assert.ok(container.querySelector('[data-lane-id="auditor-1"]'))
   assert.ok(container.querySelector('[data-lane-id="auditor-2"]'))
   assert.equal(container.querySelector('[data-lane-id="__converging__"]'), null)
-  const banner = container.querySelector('[data-ruling-target="demo"]')
-  assert.ok(banner)
-  assert.equal(
-    banner.querySelectorAll("button[data-report-link], span[data-report-plain]")
-      .length,
-    9,
-  )
+  const preMergeBanner = container.querySelector('[data-ruling-target="demo"]')
+  assert.ok(preMergeBanner)
   assert.equal(
     container
       .querySelector('nav[data-strip-scope="run"] button[data-round-pill="r1"]')
@@ -6681,8 +6802,18 @@ test("maximised S1 slot and maximised ruling return to live round via Follow lat
     null,
   )
 
-  // Now merge starts in S1-2 R1: converging pane opens and is marked, while merge slot itself stays unmarked (slotKey is null).
+  // Recorded order: merge completes with the 9th report path, then the pre-fix ruling arrives with all 9 linked reports and no document.
   await React.act(async () => {
+    emit({
+      runId: "max-wait-1",
+      timestamp: t0 + 105,
+      type: "ruling-answered",
+      laneId: null,
+      roundId: "r1",
+      target: "demo",
+      answered: true,
+      summary: null,
+    })
     emit({
       runId: "max-wait-1",
       timestamp: t0 + 110,
@@ -6694,7 +6825,7 @@ test("maximised S1 slot and maximised ruling return to live round via Follow lat
       assistant: "claude",
       selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
       mode: "fresh",
-      reportPath: nineReports[2],
+      reportPath: nineReports[8],
       clock: clock(0),
     })
     emit({
@@ -6710,7 +6841,29 @@ test("maximised S1 slot and maximised ruling return to live round via Follow lat
       tokens: [],
       clock: clock(10),
     })
+    emit({
+      runId: "max-wait-1",
+      timestamp: t0 + 125,
+      type: "ruling-requested",
+      laneId: null,
+      roundId: "r1",
+      slotKey: null,
+      ruling: {
+        target: "demo",
+        title: "S1-2 R1",
+        ruling: null,
+        reports: nineReports,
+        fixerSide: null,
+        questions: [{ finding: 1, needs: "winner" }],
+        panel: ["abx", "gbx"],
+      },
+      rulingText: null,
+    })
   })
+  const banner = container.querySelector('[data-ruling-target="demo"]')
+  assert.ok(banner)
+  assert.equal(banner.querySelectorAll("button[data-report-link]").length, 9)
+  assert.equal(banner.querySelectorAll("span[data-report-plain]").length, 0)
   assert.equal(
     container
       .querySelector('[data-lane-id="__converging__"]')
@@ -7136,7 +7289,11 @@ test("in a two-file single-auditor file audit, run bar names file 1, alert names
     '[data-ruling-target="file-two.ts-22222"]',
   )
   assert.ok(banner)
-  assert.match(banner.textContent ?? "", /src\/file-two\.ts/)
+  assert.equal(
+    banner.querySelector("[data-ruling-lane-label]")?.textContent?.trim(),
+    "src/file-two.ts",
+  )
+  assert.doesNotMatch(banner.textContent ?? "", /src\/file-one\.ts/)
   assert.equal(f1Btn.getAttribute("data-awaiting-ruling"), null)
   assert.equal(f2Btn.getAttribute("data-awaiting-ruling"), "true")
 })
@@ -7802,4 +7959,174 @@ test("shows the ended empty-workspace message when a run finishes with no phase 
     container.textContent ?? "",
     /No phase panes were recorded for this run\./,
   )
+})
+
+test("opens Run log notices on click while a slot or ruling document is maximised while keeping automatic prominent notices hidden", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/max-log-1",
+  )
+  const t0 = 1_700_003_900_000
+  const liveRun: ViewerRunEntry = {
+    runId: "max-log-1",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Round of demo",
+    status: "awaiting-ruling",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [
+      {
+        target: "demo",
+        title: "Round 1",
+        laneId: "default",
+        roundId: "r1",
+        slotKey: null,
+      },
+    ],
+  }
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/max-log-1/events")
+  const events: ViewerEvent[] = [
+    {
+      runId: "max-log-1",
+      timestamp: t0,
+      type: "run-started",
+      command: liveRun.command,
+      commandKind: liveRun.commandKind,
+      target: liveRun.target,
+      title: liveRun.title,
+    },
+    {
+      runId: "max-log-1",
+      timestamp: t0 + 10,
+      type: "notice",
+      laneId: "default",
+      roundId: "r1",
+      slotKey: null,
+      level: "warning",
+      text: "Prominent warning notice.",
+    },
+    {
+      runId: "max-log-1",
+      timestamp: t0 + 20,
+      type: "notice",
+      laneId: "default",
+      roundId: "r1",
+      slotKey: null,
+      level: "info",
+      text: "Routine run notice.",
+    },
+    {
+      runId: "max-log-1",
+      timestamp: t0 + 30,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "r1",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "max-log-1",
+      timestamp: t0 + 40,
+      type: "ruling-requested",
+      laneId: "default",
+      roundId: "r1",
+      slotKey: null,
+      ruling: {
+        target: "demo",
+        title: "Round 1",
+        ruling: "/evidence/r1-ruling.md",
+        reports: [],
+        fixerSide: null,
+        questions: [],
+        panel: [],
+      },
+      rulingText: "## Ruling\n\nChoose an option.",
+    },
+  ]
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+
+  const runLogBtn = () =>
+    [...container.querySelectorAll("main > div button")].find((btn) =>
+      btn.textContent?.includes("Run log (2)"),
+    )
+  const noticesSection = () =>
+    container.querySelector('section[aria-label="Run notices"]')
+
+  // In the ordinary workspace, prominent warning shows automatically.
+  assert.match(
+    noticesSection()?.textContent ?? "",
+    /Prominent warning notice\./,
+  )
+  assert.doesNotMatch(
+    noticesSection()?.textContent ?? "",
+    /Routine run notice\./,
+  )
+
+  // Maximise the slot: automatic prominent notices hide, and clicking Run log opens all notices.
+  await React.act(async () => {
+    container
+      .querySelector('button[aria-label="Maximise audit pane"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(noticesSection(), null)
+  assert.equal(runLogBtn()?.getAttribute("aria-expanded"), "false")
+
+  await React.act(async () => {
+    runLogBtn()?.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.equal(runLogBtn()?.getAttribute("aria-expanded"), "true")
+  assert.match(
+    noticesSection()?.textContent ?? "",
+    /Prominent warning notice\./,
+  )
+  assert.match(noticesSection()?.textContent ?? "", /Routine run notice\./)
+
+  // Close Run log and restore the slot, then maximise the ruling document and open Run log again.
+  await React.act(async () => {
+    runLogBtn()?.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.equal(noticesSection(), null)
+  await React.act(async () => {
+    container
+      .querySelector('button[aria-label="Restore audit pane"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  await React.act(async () => {
+    container
+      .querySelector('button[aria-label="Maximise ruling demo"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(noticesSection(), null)
+
+  await React.act(async () => {
+    runLogBtn()?.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.equal(runLogBtn()?.getAttribute("aria-expanded"), "true")
+  assert.match(
+    noticesSection()?.textContent ?? "",
+    /Prominent warning notice\./,
+  )
+  assert.match(noticesSection()?.textContent ?? "", /Routine run notice\./)
 })
