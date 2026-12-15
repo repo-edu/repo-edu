@@ -9,7 +9,7 @@ import {
 import type { ExecutionContext } from "./context.js"
 import { type MovedSeriesFiles, moveSeriesHandoffs } from "./evidence.js"
 import type { ModelReleases } from "./feedback.js"
-import { auditorText, openingAuditors } from "./judge.js"
+import { configuredAuditorsFor, openingAuditors } from "./judge.js"
 import { type RoundFixer, roundFixer, targetAuditors } from "./phase-runs.js"
 import { auditorSetting } from "./queue.js"
 import type { LandedCommit } from "./round-data.js"
@@ -203,20 +203,6 @@ export async function runSeedTryChain(
     auditorSetting(listedSeat(auditor), input.releases, input.settings),
   )
   const fixer = roundFixer(target, null, input.settings)
-  const auditorFor = (chosen: Auditor): Auditor => {
-    const index = poolAuditors.findIndex(
-      (auditor) => auditorText(auditor) === auditorText(chosen),
-    )
-    if (index === -1)
-      throw new Error(
-        `The series rules chose ${auditorText(chosen)}, which fileAudit.seedTry.auditors does not hold`,
-      )
-    return classAuditors[index]
-  }
-  const auditorsFor = (
-    chosen: readonly [Auditor, ...Auditor[]],
-  ): readonly [Auditor, ...Auditor[]] =>
-    chosen.map(auditorFor) as [Auditor, ...Auditor[]]
 
   const snapshot = async (
     rounds: readonly StoredCommitRound[],
@@ -285,7 +271,12 @@ export async function runSeedTryChain(
     })
     const opening = openingAuditors(evidence, label, poolAuditors)
     decisionReason = opening.reason
-    auditors = auditorsFor(opening.answer)
+    auditors = configuredAuditorsFor(
+      opening.answer,
+      poolAuditors,
+      classAuditors,
+      "fileAudit.seedTry.auditors",
+    )
   } else {
     auditors = allAuditors
   }
@@ -380,7 +371,12 @@ export async function runSeedTryChain(
       }),
     )
     target = await advanceTarget(target, round.commits, input.copyContext)
-    auditors = auditorsFor(decision.answer)
+    auditors = configuredAuditorsFor(
+      decision.answer,
+      poolAuditors,
+      classAuditors,
+      "fileAudit.seedTry.auditors",
+    )
     decisionReason = decision.reason
   }
 }

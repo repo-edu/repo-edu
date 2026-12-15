@@ -1,6 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { decideSeries, openingAuditors } from "../judge.js"
+import {
+  configuredAuditorsFor,
+  decideSeries,
+  openingAuditors,
+} from "../judge.js"
 import type {
   ImplementationRoundData,
   PlanningMergeRoundData,
@@ -982,5 +986,26 @@ test("an unmatched real-bug bullet in a single-report round leaves the auditor's
       reason:
         "Rule 2: every listed auditor has a current read; the series stops.",
     },
+  )
+})
+
+test("configuredAuditorsFor maps resolved due auditors back to configured launch selections in order", () => {
+  const configured: readonly Auditor[] = [
+    { assistant: "claude", model: "opus", effort: "xhigh" },
+    { assistant: "codex", model: "gpt-5.6-sol", effort: "xhigh" },
+  ]
+  assert.deepEqual(configuredAuditorsFor([sol, opus], pool, configured), [
+    configured[1],
+    configured[0],
+  ])
+  assert.throws(
+    () =>
+      configuredAuditorsFor(
+        [fable],
+        pool,
+        configured,
+        "fileAudit.seedTry.auditors",
+      ),
+    /The series rules chose claude claude-fable-5-1 high, which fileAudit\.seedTry\.auditors does not hold/,
   )
 })

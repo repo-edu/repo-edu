@@ -532,17 +532,19 @@ Which saved results still count depends on the phase and the target.
   at least one report entry saved its audit result and kept its indexed audit report on disk (and
   its planning phase or chained kind still matches). Each finished lane keeps its audit, kept vet
   reports, kept rebuttal, kept ruler report and stored winners; any lane whose audit did not finish
-  runs fresh. A kept `5-merge.<tag>.md` and its merge entry are reused only when
-  `round.merge.kind === "finished"` (`reports.merge === true`) and every non-empty report kept its
-  full review; a failed merge (`round.merge.kind === "failed"`, `reports.merge === false`) reruns
-  `Merge`. Unstored choices (including mixed plan answers and keep-vs-drop) are asked again, and
-  any fix commits landed before the stop are restored from the merge entry (or sole non-empty
-  report entry). When the stopped round already holds landed fix commits, continuation refuses
-  before replacing the saved round if a missing audit, vet, rebuttal, ruler or merge report or a
-  changed vet panel or auditor count prevents reusing the finding numbers those commits cite. When
-  a stopped plan or commit round already settled its clean record or fix (`settledMultiRound`),
-  continuation preserves its saved panel, ruler, merger and measurements and resumes directly at
-  `concludeClean` or `concludeFixed`.
+  runs fresh with current settings. On plan and commit series targets, continuation keeps the saved
+  lane count and matches unfinished lanes to the current due auditors (leaving newly added auditors
+  for the next series round); on file targets, it applies the full configured list by position. A
+  kept `5-merge.<tag>.md` and its merge entry are reused only when `round.merge.kind === "finished"`
+  (`reports.merge === true`) and every non-empty report kept its full review; a failed merge
+  (`round.merge.kind === "failed"`, `reports.merge === false`) reruns `Merge`. Unstored choices
+  (including mixed plan answers and keep-vs-drop) are asked again, and any fix commits landed before
+  the stop are restored from the merge entry (or sole non-empty report entry). When the stopped
+  round already holds landed fix commits, continuation refuses before replacing the saved round if a
+  missing audit, vet, rebuttal, ruler or merge report or a changed vet panel or auditor count
+  prevents reusing the finding numbers those commits cite. When a stopped plan or commit round
+  already settled its clean record or fix (`settledMultiRound`), continuation preserves its saved
+  panel, ruler, merger and measurements and resumes directly at `concludeClean` or `concludeFixed`.
 
 ### Which phases run
 

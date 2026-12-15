@@ -389,16 +389,15 @@ function optionEntries<Option extends SelectionOption>(
   return [first, ...rest]
 }
 
-/** An option that takes one entry; `hint` names the option that takes a list. */
+/** An option that takes one entry. */
 function optionEntry<Option extends SelectionOption>(
   value: string,
   option: Option,
   role: EntryRole,
-  hint = "",
 ): AuditorEntry<Option> {
   const [entry, ...more] = optionEntries(value, option, role)
   if (more.length > 0)
-    throw new InvalidArgumentError(`Expected one ${role.toLowerCase()}.${hint}`)
+    throw new InvalidArgumentError(`Expected one ${role.toLowerCase()}.`)
   return entry
 }
 

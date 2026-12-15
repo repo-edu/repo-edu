@@ -2088,7 +2088,7 @@ async function multiFileFixture(t: TestContext) {
             releases,
             settings,
             `pnpm audit-round file-audit run ${source}`,
-            { continuedAuditors: "configured" },
+            { continuedLanes: "configured" },
           )
 
           if (parallel === null) {
@@ -4720,7 +4720,7 @@ test("continued multi-auditor file round refuses to replace saved commits when m
   )
 })
 
-test("continuing a stopped file round uses updated settings for an unfinished auditor while keeping finished reports and saved-only lanes", async (t) => {
+test("continuing a stopped multi-auditor round uses updated settings for an unfinished lane while keeping finished reports and existing series lane count", async (t) => {
   const f = await multiFileFixture(t)
   const brokenSettings = multiAuditorSettings()
   brokenSettings.fileAudit = {
@@ -4744,31 +4744,79 @@ test("continuing a stopped file round uses updated settings for an unfinished au
   })
   assert.equal(run1.outcome.status, "stopped")
 
-  // A saved-only caller (as automatic series use) keeps the stored selection for the unfinished lane.
-  const savedOnly = await prepareParallelRound(
+  // In series mode ("existing"), correcting slot 2's model AND adding a 3rd auditor
+  // applies the corrected model to unfinished slot 2 while keeping the saved 2-lane count
+  // so the newly added auditor waits for the next series round.
+  const fixedAndGrownSettings = multiAuditorSettings()
+  fixedAndGrownSettings.fileAudit = {
+    ...fixedAndGrownSettings.fileAudit,
+    auditors: [
+      { assistant: "claude", model: "opus", effort: "high" },
+      { assistant: "codex", model: "gpt-5.6-sol", effort: "xhigh" },
+      { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+    ],
+  }
+  const existingFixed = await prepareParallelRound(
     {
       ...f.context,
       ...fileTarget,
-      fixer: brokenSettings.coders[0],
+      fixer: fixedAndGrownSettings.coders[0],
       fixerSource: "audit-round coders",
-      auditors: brokenSettings.fileAudit.auditors,
+      auditors: fixedAndGrownSettings.fileAudit.auditors,
       knownSeeds: [],
     },
     () => Date.parse("2026-12-09T11:05:00.000Z"),
     releases,
-    brokenSettings,
+    fixedAndGrownSettings,
     `pnpm audit-round file-audit run ${source}`,
-    { continuedAuditors: "saved-only" },
+    { continuedLanes: "existing" },
   )
-  assert.ok(savedOnly !== null)
-  assert.equal(savedOnly.run.slots[0]?.keptAudit, true)
-  assert.equal(savedOnly.run.slots[1]?.keptAudit, false)
+  assert.ok(existingFixed !== null)
+  assert.equal(existingFixed.run.slots.length, 2)
+  assert.equal(existingFixed.run.slots[0]?.keptAudit, true)
+  assert.equal(existingFixed.run.slots[0]?.audit.assistant, "claude")
+  assert.equal(existingFixed.run.slots[1]?.keptAudit, false)
+  assert.equal(existingFixed.run.slots[1]?.audit.assistant, "gemini")
   assert.equal(
-    savedOnly.run.slots[1]?.audit.model.model.value,
-    "gemini-unavailable",
+    existingFixed.run.slots[1]?.audit.model.model.value,
+    "gemini-4-neon",
   )
 
-  // Run 2: developer corrects slot 2's model (and even changes slot 1 in settings).
+  // In series mode ("existing"), replacing the failed assistant with another assistant also unblocks slot 2.
+  const replacedAssistantSettings = multiAuditorSettings()
+  replacedAssistantSettings.fileAudit = {
+    ...replacedAssistantSettings.fileAudit,
+    auditors: [
+      { assistant: "claude", model: "opus", effort: "high" },
+      { assistant: "codex", model: "gpt-5.6-sol", effort: "xhigh" },
+    ],
+  }
+  const existingReplaced = await prepareParallelRound(
+    {
+      ...f.context,
+      ...fileTarget,
+      fixer: replacedAssistantSettings.coders[0],
+      fixerSource: "audit-round coders",
+      auditors: replacedAssistantSettings.fileAudit.auditors,
+      knownSeeds: [],
+    },
+    () => Date.parse("2026-12-09T11:05:00.000Z"),
+    releases,
+    replacedAssistantSettings,
+    `pnpm audit-round file-audit run ${source}`,
+    { continuedLanes: "existing" },
+  )
+  assert.ok(existingReplaced !== null)
+  assert.equal(existingReplaced.run.slots.length, 2)
+  assert.equal(existingReplaced.run.slots[0]?.keptAudit, true)
+  assert.equal(existingReplaced.run.slots[1]?.keptAudit, false)
+  assert.equal(existingReplaced.run.slots[1]?.audit.assistant, "codex")
+  assert.equal(
+    existingReplaced.run.slots[1]?.audit.model.model.value,
+    "gpt-5.6-sol",
+  )
+
+  // Run 2 (file audit, "configured"): developer corrects slot 2's model (and even changes slot 1 in settings).
   // Slot 1 keeps its saved audit; slot 2 runs with the corrected model and finishes the round.
   const fixedSettings = multiAuditorSettings()
   fixedSettings.fileAudit = {

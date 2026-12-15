@@ -371,7 +371,7 @@ export async function fileAuditStage(
             releases,
             settings,
             rerun,
-            { continuedAuditors: "configured" },
+            { continuedLanes: "configured" },
           )
           if (parallel !== null) {
             const run = withFileAuditRunPlace(parallel.run, place)

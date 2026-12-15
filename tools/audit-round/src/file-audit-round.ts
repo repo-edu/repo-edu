@@ -106,11 +106,22 @@ import {
   reportTarget,
 } from "./target.js"
 
+export type ContinuedLanes = "existing" | "configured"
+
 /** Setup for a multi-auditor round on a plan, commit or file target. */
 export type MultiFileRoundSetup = RoundContext &
   AuditTarget &
   RoundFixer & {
     readonly auditors: readonly Auditor[]
+    /**
+     * How a continued stopped parallel round resolves its lanes: `"existing"`
+     * keeps the saved lane count and matches unfinished lanes to current due
+     * auditors (so newly added auditors wait for the next series round);
+     * `"configured"` applies the full configured list by position and allows
+     * newly configured slots (used by file audits). Defaults to `"configured"`
+     * for file targets and `"existing"` for plan and commit targets.
+     */
+    readonly continuedLanes?: ContinuedLanes
     readonly fast?: boolean
     /** The auditor list the runner routes between, present only for an automatic series. */
     readonly pool?: readonly Auditor[]
@@ -170,9 +181,7 @@ export type MultiFileRoundInput = RoundContext &
 
 export type StoppedFileRoundKind = "none" | "single" | "multi"
 
-export type RoundRoute =
-  | { readonly mode: "single" }
-  | { readonly mode: "multi"; readonly auditors: readonly Auditor[] }
+export type RoundRoute = "single" | "multi"
 
 export type MultiFileRoundRun = Run & {
   readonly nameStart: string
@@ -195,11 +204,11 @@ export type MultiFileRoundRun = Run & {
 
 export type ParallelRoundRouting = {
   /**
-   * Series callers pass `[]` when continuing a stopped parallel round so saved
-   * lanes stay fixed (`"saved-only"`); file audits pass their configured list
-   * (`"configured"`).
+   * Series callers keep the saved lane count when continuing a stopped parallel
+   * round while applying corrected selections to unfinished lanes (`"existing"`);
+   * file audits apply their full configured list (`"configured"`).
    */
-  readonly continuedAuditors: "saved-only" | "configured"
+  readonly continuedLanes: ContinuedLanes
   /** Series state used for `Opening round: …` and `Next round: …`; omit for file audits and manual queues. */
   readonly series?: {
     readonly completed: number
@@ -219,25 +228,172 @@ export type PreparedParallelRound = {
 
 /**
  * Decide between a one-lane round and a parallel round from the newest stopped
- * round's kind and the due auditors. For a continued parallel round, series
- * callers pass `[]` (`"saved-only"`) and file audits pass their configured
- * auditors (`"configured"`).
+ * round's kind and the due auditors.
  */
 export function selectRoundRoute(
   stoppedKind: StoppedFileRoundKind,
   dueAuditors: readonly Auditor[],
-  continuedAuditors: "saved-only" | "configured",
 ): RoundRoute {
-  if (stoppedKind === "multi") {
-    return {
-      mode: "multi",
-      auditors: continuedAuditors === "configured" ? dueAuditors : [],
+  if (stoppedKind === "multi") return "multi"
+  if (stoppedKind === "none" && dueAuditors.length > 1) return "multi"
+  return "single"
+}
+
+function matchesStoredAuditor(
+  stored: RoundData,
+  candidate: Auditor,
+  resolvedCandidate: Auditor,
+): boolean {
+  if (stored.auditor.assistant !== candidate.assistant) return false
+  const seat = stored.auditor.seat ?? stored.auditor
+  if (
+    seat.model === resolvedCandidate.model &&
+    seat.effort === resolvedCandidate.effort
+  )
+    return true
+  const launched = stored.phases.find(
+    (phase) => phase.phase === "audit",
+  )?.launched
+  return (
+    launched !== undefined &&
+    launched.model === candidate.model &&
+    launched.effort === candidate.effort
+  )
+}
+
+/**
+ * Match unfinished lanes of a stopped series parallel round to current due
+ * auditors without adding lanes beyond `slotCount`. Kept lanes reserve their
+ * exact matches first so unfinished lanes never duplicate a finished report,
+ * then unfinished lanes keep unchanged entries, take corrected entries of the
+ * same assistant, and finally take remaining replacements.
+ */
+function matchExistingLaneAuditors(
+  slotCount: number,
+  reports: readonly RoundData[],
+  keptIndices: ReadonlySet<number>,
+  candidates: readonly Auditor[],
+  releases: Record<Assistant, ModelReleases>,
+  settings: RoundSettings,
+): ReadonlyMap<number, Auditor> {
+  if (candidates.length === 0) return new Map()
+  const bySlot = new Map<number, RoundData>()
+  for (const report of reports) {
+    if (report.auditorIndex !== undefined)
+      bySlot.set(report.auditorIndex, report)
+  }
+  const keptSlots: { readonly index: number; readonly stored: RoundData }[] = []
+  const unfinishedSlots: {
+    readonly index: number
+    readonly stored: RoundData | undefined
+  }[] = []
+  for (let index = 1; index <= slotCount; index += 1) {
+    const stored = bySlot.get(index)
+    if (keptIndices.has(index) && stored !== undefined) {
+      keptSlots.push({ index, stored })
+    } else {
+      unfinishedSlots.push({ index, stored })
     }
   }
-  if (stoppedKind === "none" && dueAuditors.length > 1) {
-    return { mode: "multi", auditors: dueAuditors }
+  if (unfinishedSlots.length === 0) return new Map()
+
+  const resolved = candidates.map((candidate) =>
+    auditorSetting(listedSeat(candidate), releases, settings),
+  )
+  const used = new Set<number>()
+  const assigned = new Map<number, Auditor>()
+  const take = (candidateIndex: number): Auditor => {
+    used.add(candidateIndex)
+    return candidates[candidateIndex]
   }
-  return { mode: "single" }
+  const findExact = (stored: RoundData): number | undefined => {
+    const index = candidates.findIndex(
+      (candidate, candidateIndex) =>
+        !used.has(candidateIndex) &&
+        matchesStoredAuditor(stored, candidate, resolved[candidateIndex]),
+    )
+    return index === -1 ? undefined : index
+  }
+
+  // 1. Kept lanes claim exact matches so unfinished lanes never duplicate a kept report.
+  const unmatchedKept: {
+    readonly index: number
+    readonly stored: RoundData
+  }[] = []
+  for (const slot of keptSlots) {
+    const match = findExact(slot.stored)
+    if (match !== undefined) used.add(match)
+    else unmatchedKept.push(slot)
+  }
+
+  // 2. Unfinished lanes whose saved selection is still due keep that entry.
+  const pendingUnfinished: {
+    readonly index: number
+    readonly stored: RoundData | undefined
+  }[] = []
+  for (const slot of unfinishedSlots) {
+    if (slot.stored !== undefined) {
+      const match = findExact(slot.stored)
+      if (match !== undefined) {
+        assigned.set(slot.index, take(match))
+        continue
+      }
+    }
+    pendingUnfinished.push(slot)
+  }
+
+  // 3. Remaining unfinished lanes match an unclaimed due auditor of the same assistant.
+  const crossAssistant: {
+    readonly index: number
+    readonly stored: RoundData | undefined
+  }[] = []
+  for (const slot of pendingUnfinished) {
+    if (slot.stored !== undefined) {
+      const assistant = slot.stored.auditor.assistant
+      const positional = slot.index - 1
+      if (
+        positional < candidates.length &&
+        !used.has(positional) &&
+        candidates[positional].assistant === assistant
+      ) {
+        assigned.set(slot.index, take(positional))
+        continue
+      }
+      const sameAssistant = candidates.findIndex(
+        (candidate, candidateIndex) =>
+          !used.has(candidateIndex) && candidate.assistant === assistant,
+      )
+      if (sameAssistant !== -1) {
+        assigned.set(slot.index, take(sameAssistant))
+        continue
+      }
+    }
+    crossAssistant.push(slot)
+  }
+
+  // 4. Before replacing an unfinished lane with another assistant, reserve any
+  //    remaining same-assistant entry for kept lanes whose model changed.
+  for (const slot of unmatchedKept) {
+    const sameAssistant = candidates.findIndex(
+      (candidate, candidateIndex) =>
+        !used.has(candidateIndex) &&
+        candidate.assistant === slot.stored.auditor.assistant,
+    )
+    if (sameAssistant !== -1) used.add(sameAssistant)
+  }
+  for (const slot of crossAssistant) {
+    const positional = slot.index - 1
+    if (positional < candidates.length && !used.has(positional)) {
+      assigned.set(slot.index, take(positional))
+      continue
+    }
+    const next = candidates.findIndex(
+      (_, candidateIndex) => !used.has(candidateIndex),
+    )
+    if (next !== -1) assigned.set(slot.index, take(next))
+  }
+
+  return assigned
 }
 
 async function pathIsFile(file: string): Promise<boolean> {
@@ -625,13 +781,29 @@ export async function multiFileRoundRun(
       ? null
       : watchPhase(level, settings)
 
+  const continuedLanes: ContinuedLanes =
+    setup.continuedLanes ?? ("source" in setup ? "configured" : "existing")
+  const savedSlotCount =
+    continued === null
+      ? 0
+      : Math.max(...continued.reports.map((report) => report.auditorIndex ?? 0))
   const slotCount =
     continued === null
       ? setup.auditors.length
-      : Math.max(
-          setup.auditors.length,
-          ...continued.reports.map((report) => report.auditorIndex ?? 0),
+      : continuedLanes === "configured"
+        ? Math.max(setup.auditors.length, savedSlotCount)
+        : savedSlotCount
+  const matchedUnfinished =
+    continued !== null && continuedLanes === "existing"
+      ? matchExistingLaneAuditors(
+          slotCount,
+          continued.reports,
+          continued.keptIndices,
+          setup.auditors,
+          releases,
+          settings,
         )
+      : null
 
   const startedIso =
     continued?.stored.started ?? new Date(started).toISOString()
@@ -664,7 +836,10 @@ export async function multiFileRoundRun(
         settings,
       )
     } else {
-      const configured = setup.auditors[index - 1]
+      const configured =
+        matchedUnfinished !== null
+          ? matchedUnfinished.get(index)
+          : setup.auditors[index - 1]
       if (configured !== undefined) {
         auditRun = auditPhase(listedSeat(configured), settings)
       } else if (stored !== undefined) {
@@ -1065,14 +1240,9 @@ export async function prepareParallelRound(
   routing: ParallelRoundRouting,
 ): Promise<PreparedParallelRound | null> {
   const stoppedKind = await latestStoppedRoundKind(setup)
-  const route = selectRoundRoute(
-    stoppedKind,
-    setup.auditors,
-    routing.continuedAuditors,
-  )
-  if (route.mode === "single") return null
+  if (selectRoundRoute(stoppedKind, setup.auditors) === "single") return null
   const run = await multiFileRoundRun(
-    { ...setup, auditors: route.auditors },
+    { ...setup, continuedLanes: routing.continuedLanes },
     now(),
     releases,
     settings,

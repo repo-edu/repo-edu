@@ -66,7 +66,7 @@ import {
   implementationIdentity,
   implementationRun,
 } from "./implement-output.js"
-import { auditorText, openingAuditors } from "./judge.js"
+import { auditorText, configuredAuditorsFor, openingAuditors } from "./judge.js"
 import {
   activeRoundData,
   archiveRoundData,
@@ -1653,20 +1653,6 @@ export async function runCommand(
         // The reason behind the rule answer that chose the next auditors, printed
         // with the next round's opening line so the log carries it.
         let decisionReason: string | null = null
-        const auditorFor = (chosen: Auditor): Auditor => {
-          const index = poolAuditors.findIndex(
-            (auditor) => auditorText(auditor) === auditorText(chosen),
-          )
-          if (index === -1)
-            throw new Error(
-              `The series rules chose ${auditorText(chosen)}, which the auditor list does not hold`,
-            )
-          return classAuditors[index]
-        }
-        const auditorsFor = (
-          chosen: readonly [Auditor, ...Auditor[]],
-        ): readonly [Auditor, ...Auditor[]] =>
-          chosen.map(auditorFor) as [Auditor, ...Auditor[]]
         let currentAuditors: readonly [Auditor, ...Auditor[]] | null = null
         let manualSeat: AuditorSeat | null = null
         if (first === undefined) {
@@ -1676,7 +1662,11 @@ export async function runCommand(
             poolAuditors,
           )
           decisionReason = opening.reason
-          currentAuditors = auditorsFor(opening.answer)
+          currentAuditors = configuredAuditorsFor(
+            opening.answer,
+            poolAuditors,
+            classAuditors,
+          )
         } else {
           manualSeat = first
         }
@@ -1751,7 +1741,7 @@ export async function runCommand(
             settings,
             rerunCommand(target),
             {
-              continuedAuditors: "saved-only",
+              continuedLanes: "existing",
               ...(automatic
                 ? {
                     series: {
@@ -1956,7 +1946,11 @@ export async function runCommand(
               await printDeferrals()
               return "limit"
             }
-            currentAuditors = auditorsFor(decision.answer)
+            currentAuditors = configuredAuditorsFor(
+              decision.answer,
+              poolAuditors,
+              classAuditors,
+            )
             decisionReason = decision.reason
             if ("groups" in target)
               target = await advanceCommitTarget(target, round.commits, context)

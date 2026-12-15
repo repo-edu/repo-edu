@@ -278,7 +278,7 @@ function controlledRoundRunner(input: {
       releases,
       settings,
       `pnpm audit-round file-audit build ${seedName}`,
-      { continuedAuditors: "saved-only" },
+      { continuedLanes: "existing" },
     )
     if (parallel !== null) {
       const active = new RoundOutput(parallel.run, {
@@ -1625,4 +1625,141 @@ test("a parallel seed-try chain skips merge when only one auditor reports findin
   assert.equal(stored[0].lanes.length, 2)
   assert.equal(stored[0].merge.kind, "none")
   assert.equal(stored[1].lanes.length, 1)
+})
+
+test("correcting a failed auditor's model unblocks a stopped parallel try chain while leaving newly added auditors for the next round", async (t) => {
+  const f = await chainFixture(t)
+  const label = `commit-${f.buildCommit.slice(0, 6)}`
+  const coder = f.settings.fileAudit.seedTry.coders[0]
+  const brokenSettings: RoundSettings = {
+    ...f.settings,
+    fileAudit: {
+      ...f.settings.fileAudit,
+      seedTry: {
+        ...f.settings.fileAudit.seedTry,
+        auditors: [
+          { assistant: "claude", model: "opus", effort: "high" },
+          { assistant: "gemini", model: "gemini-unavailable", effort: "high" },
+        ],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
+    },
+  }
+  const fixedAndGrownSettings: RoundSettings = {
+    ...brokenSettings,
+    fileAudit: {
+      ...brokenSettings.fileAudit,
+      seedTry: {
+        ...brokenSettings.fileAudit.seedTry,
+        auditors: [
+          { assistant: "claude", model: "opus", effort: "high" },
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+          { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+        ],
+      },
+    },
+  }
+  const seenAudits: {
+    readonly reportIndex: number | undefined
+    readonly assistant: string
+    readonly model: string
+  }[] = []
+  let clockOffsetMs = 10_000
+  const now = () => {
+    clockOffsetMs += 5_000
+    return Date.now() + clockOffsetMs
+  }
+  const makeRunRound = (settings: RoundSettings) =>
+    controlledRoundRunner({
+      copyContext: f.copyContext,
+      settings,
+      now,
+      runPhase: {
+        audit: async (input) => {
+          seenAudits.push({
+            reportIndex: input.reportIndex,
+            assistant: input.assistant,
+            model: input.model.model.value,
+          })
+          if (input.model.model.value === "gemini-unavailable") {
+            return {
+              status: "failed",
+              sessionId: "audit-g-fail",
+              reason: "Model gemini-unavailable is unavailable",
+            }
+          }
+          await writeFile(input.arguments[0], "# Audit\n")
+          return {
+            status: "finished",
+            sessionId: `audit-${seenAudits.length}`,
+            report: { settling: "", judgedRepos: ["repo-edu"], findings: [] },
+          }
+        },
+        vet: async () => {
+          throw new Error("Clean audits skip vet")
+        },
+        rebut: async () => {
+          throw new Error("Clean audits skip rebut")
+        },
+        rule: async () => {
+          throw new Error("Clean audits skip rule")
+        },
+        fix: async () => {
+          throw new Error("Clean audits skip fix")
+        },
+        watch: async () => {
+          throw new Error("No watch")
+        },
+        close: async () => {
+          throw new Error("No close")
+        },
+      },
+    })
+
+  // Run 1: lane 1 (claude) finishes cleanly; lane 2 fails on gemini-unavailable.
+  const first = await runSeedTryChain(
+    {
+      copyContext: f.copyContext,
+      tryFolder: f.tryFolder,
+      startCommit: f.startCommit,
+      buildCommit: f.buildCommit,
+      coder,
+      settings: brokenSettings,
+      releases,
+    },
+    { runRound: makeRunRound(brokenSettings) },
+  )
+  assert.equal(first.status, "failed")
+  assert.match(first.reason ?? "", /gemini-unavailable/)
+
+  // Run 2: developer corrects gemini's model AND adds codex to settings.
+  // Round 1 keeps claude's saved report, runs unfinished lane 2 on gemini-4-neon,
+  // and leaves newly added codex for Round 2.
+  const second = await runSeedTryChain(
+    {
+      copyContext: f.copyContext,
+      tryFolder: f.tryFolder,
+      startCommit: f.startCommit,
+      buildCommit: f.buildCommit,
+      coder,
+      settings: fixedAndGrownSettings,
+      releases,
+    },
+    { runRound: makeRunRound(fixedAndGrownSettings) },
+  )
+  assert.equal(second.status, "finished")
+  assert.equal(second.ending, "complete")
+  assert.equal(second.rounds, 2)
+  assert.deepEqual(seenAudits, [
+    { reportIndex: 1, assistant: "claude", model: "opus" },
+    { reportIndex: 2, assistant: "gemini", model: "gemini-unavailable" },
+    { reportIndex: 2, assistant: "gemini", model: "gemini-4-neon" },
+    { reportIndex: undefined, assistant: "codex", model: "gpt-5.6-sol" },
+  ])
+  const stored = await readSeriesRoundData({ roundRoot: f.tryFolder }, label)
+  assert.equal(stored.length, 2)
+  assert.equal(stored[0].lanes.length, 2)
+  assert.equal(stored[0].lanes[1]?.auditor.model, "gemini-4-neon")
+  assert.equal(stored[1].lanes.length, 1)
+  assert.equal(stored[1].lanes[0]?.auditor.assistant, "codex")
 })

@@ -395,3 +395,26 @@ export function decideSeries(
 export function auditorText(auditor: Auditor): string {
   return `${auditor.assistant} ${auditor.model} ${auditor.effort}`
 }
+
+/**
+ * Map resolved auditors chosen by the series rules back to their configured
+ * launch selections in the same order. Throws when a chosen auditor does not
+ * appear in the resolved pool.
+ */
+export function configuredAuditorsFor(
+  chosen: readonly [Auditor, ...Auditor[]],
+  pool: readonly Auditor[],
+  configured: readonly Auditor[],
+  listName = "the auditor list",
+): readonly [Auditor, ...Auditor[]] {
+  return chosen.map((auditor) => {
+    const index = pool.findIndex(
+      (candidate) => auditorText(candidate) === auditorText(auditor),
+    )
+    if (index === -1 || configured[index] === undefined)
+      throw new Error(
+        `The series rules chose ${auditorText(auditor)}, which ${listName} does not hold`,
+      )
+    return configured[index]
+  }) as [Auditor, ...Auditor[]]
+}
