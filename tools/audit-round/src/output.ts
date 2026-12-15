@@ -1523,25 +1523,11 @@ export class RoundOutput<R extends Run = Run> {
           : {}),
         judge: ownsAnswer ? storedDecision : null,
       }
-      const auditedHeads =
-        report.account.auditedHeads === undefined
-          ? {}
-          : {
-              auditedHeads: report.account.auditedHeads.map(
-                ({ repository, head }) => ({ repository, head }),
-              ),
-            }
-      const planHash =
-        report.account.planHash === undefined
-          ? {}
-          : { planHash: report.account.planHash }
       if ("phase" in config) {
         const entry: PlanningRoundData = {
           ...common,
           phase: config.phase,
           settling: report.account.settling,
-          ...auditedHeads,
-          ...planHash,
           ...(config.deferrals === undefined
             ? {}
             : { deferrals: [...config.deferrals] }),
@@ -1552,8 +1538,6 @@ export class RoundOutput<R extends Run = Run> {
           ...common,
           scope: config.scope,
           judgedRepos: [...report.account.judgedRepos],
-          ...auditedHeads,
-          ...planHash,
           ...(config.deferrals === undefined
             ? {}
             : { deferrals: [...config.deferrals] }),
@@ -1756,16 +1740,6 @@ export class RoundOutput<R extends Run = Run> {
         ? {
             phase: data.phase,
             settling: account.settling,
-            ...(account.auditedHeads === undefined
-              ? {}
-              : {
-                  auditedHeads: account.auditedHeads.map(
-                    ({ repository, head }) => ({ repository, head }),
-                  ),
-                }),
-            ...(account.planHash === undefined
-              ? {}
-              : { planHash: account.planHash }),
             ...(data.deferrals === undefined
               ? {}
               : { deferrals: [...data.deferrals] }),
@@ -1774,16 +1748,6 @@ export class RoundOutput<R extends Run = Run> {
           ? {
               scope: data.scope,
               judgedRepos: [...account.judgedRepos],
-              ...(account.auditedHeads === undefined
-                ? {}
-                : {
-                    auditedHeads: account.auditedHeads.map(
-                      ({ repository, head }) => ({ repository, head }),
-                    ),
-                  }),
-              ...(account.planHash === undefined
-                ? {}
-                : { planHash: account.planHash }),
               ...(data.deferrals === undefined
                 ? {}
                 : { deferrals: [...data.deferrals] }),

@@ -90,8 +90,6 @@ export type ParallelLane = {
   readonly milliseconds?: number
   readonly phases?: RoundData["phases"]
   readonly findings?: RoundFinding[]
-  readonly auditedHeads?: PlanningRoundData["auditedHeads"]
-  readonly planHash?: string
 }
 type ParallelRoundShared = {
   readonly target: string
@@ -100,7 +98,6 @@ type ParallelRoundShared = {
   readonly status?: RoundData["status"]
   readonly settings?: RoundData["settings"]
   readonly commits?: RoundData["commits"]
-  readonly auditedHeads?: PlanningRoundData["auditedHeads"]
 }
 export type PlanningParallelRound = ParallelRoundShared & {
   readonly scope?: never
@@ -126,7 +123,6 @@ export function parallelLanes(
 ): (PlanningRoundData | ImplementationRoundData)[] {
   const base = (lane: ParallelLane, index: number) => {
     const effort = lane.effort === undefined ? "xhigh" : lane.effort
-    const auditedHeads = lane.auditedHeads ?? shared.auditedHeads
     return {
       ...round(
         shared.target,
@@ -152,8 +148,6 @@ export function parallelLanes(
       ),
       status: shared.status ?? "finished",
       auditorIndex: index + 1,
-      ...(auditedHeads === undefined ? {} : { auditedHeads }),
-      ...(lane.planHash === undefined ? {} : { planHash: lane.planHash }),
     }
   }
   if (shared.scope !== undefined) {

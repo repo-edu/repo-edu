@@ -29,7 +29,7 @@ import {
   type VetPairSample,
   vetPairSamples,
 } from "./model-evidence-rulings.js"
-import type { AuditedHead, RoundData } from "./round-data.js"
+import type { RoundData } from "./round-data.js"
 import {
   readAllPlanRoundData,
   resolveStoredRoundFinding,
@@ -179,44 +179,10 @@ function rulingCounts(
   return { ruled, rulingWins }
 }
 
-function auditedHeadsKey(heads: readonly AuditedHead[]): string {
-  return [...heads]
-    .sort((left, right) => left.repository.localeCompare(right.repository))
-    .map(({ repository, head }) => `${repository}@${head.toLowerCase()}`)
-    .join(",")
-}
-
-function sameOptionalKey<T>(
-  lanes: StoredPlanRound["lanes"],
-  read: (lane: StoredPlanRound["lanes"][number]) => T | undefined,
-  key: (value: T) => string,
-): boolean {
-  if (lanes.every((lane) => read(lane) === undefined)) return true
-  const first = read(lanes[0])
-  if (first === undefined) return false
-  const expected = key(first)
-  return lanes.every((lane) => {
-    const value = read(lane)
-    return value !== undefined && key(value) === expected
-  })
-}
-
-function sameAuditedMaterial(lanes: StoredPlanRound["lanes"]): boolean {
-  return (
-    sameOptionalKey(lanes, (lane) => lane.auditedHeads, auditedHeadsKey) &&
-    sameOptionalKey(
-      lanes,
-      (lane) => lane.planHash,
-      (hash) => hash.toLowerCase(),
-    )
-  )
-}
-
 function pairedRoundComplete(round: StoredPlanRound): boolean {
   return (
     round.lanes.length >= 2 &&
     round.effectiveFindings !== null &&
-    sameAuditedMaterial(round.lanes) &&
     round.lanes.every((lane) => modelRoundComplete(lane)) &&
     round.effectiveFindings.every((finding) => finding.outcome !== null)
   )

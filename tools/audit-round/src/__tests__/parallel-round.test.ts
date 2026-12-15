@@ -1,5 +1,4 @@
 import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -2138,6 +2137,9 @@ test("partial-audit stop on a planning round opens a fresh round on the current 
     readonly head: string
     readonly failLane2?: boolean
   }) => {
+    const seenHeads: Array<
+      readonly { readonly repository: string; readonly head: string }[]
+    > = []
     const run = await multiFileRoundRun(
       {
         ...context,
@@ -2202,6 +2204,7 @@ test("partial-audit stop on a planning round opens a fresh round on the current 
               return failed
             }
             await writeFile(input.arguments[0], "# Audit\n")
+            seenHeads.push(input.reportScope?.heads ?? [])
             const done = {
               status: "finished" as const,
               sessionId: `audit-${input.reportIndex}`,
@@ -2251,7 +2254,7 @@ test("partial-audit stop on a planning round opens a fresh round on the current 
     )
     output.finish(result)
     output.close()
-    return { run, result }
+    return { run, result, seenHeads }
   }
 
   // Attempt 1: lane 1 audits head1 cleanly, lane 2 fails.
@@ -2263,24 +2266,16 @@ test("partial-audit stop on a planning round opens a fresh round on the current 
   assert.equal(second.result.status, "finished")
   assert.equal(second.run.continuedSummary, null)
   assert.equal(second.run.multiFileData?.round, 2)
+  assert.deepEqual(second.seenHeads, [
+    [{ repository: "plan", head: head2 }],
+    [{ repository: "plan", head: head2 }],
+  ])
 
   const planning = (await readPlanRoundData(roots.roundRoot, "example"))
     .planning
   assert.equal(planning?.length, 2)
   assert.equal(planning?.[0]?.status, "failed")
-  const stored = planning?.[1]
-  assert.ok(stored)
-  assert.deepEqual(stored.lanes[0].auditedHeads, [
-    { repository: "plan", head: head2 },
-  ])
-  assert.deepEqual(stored.lanes[1].auditedHeads, [
-    { repository: "plan", head: head2 },
-  ])
-  assert.equal(
-    stored.lanes[0].planHash,
-    createHash("sha256").update(plan).digest("hex"),
-  )
-  assert.equal(stored.lanes[1].planHash, stored.lanes[0].planHash)
+  assert.equal(planning?.[1]?.status, "finished")
 
   const evidence = await readModelEvidence(roots)
   assert.equal(evidence.pairedAuditors.length, 1)
@@ -2315,12 +2310,12 @@ test("partial-audit stop on a Repo Edu-only parallel implementation round opens 
       "- [C] [finding:1] [area:tool-audit-round] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Lane 2 issue: apply fix.",
   }
   let currentTime = Date.parse("2026-12-14T16:30:00.000Z")
-  const hashFile = async (file: string) =>
-    createHash("sha256")
-      .update(await readFile(file))
-      .digest("hex")
 
   const runAttempt = async (options: { readonly failLane2?: boolean } = {}) => {
+    const seenHeads: Array<
+      readonly { readonly repository: string; readonly head: string }[]
+    > = []
+    const seenPlanTexts: string[] = []
     const run = await multiFileRoundRun(
       {
         ...context,
@@ -2359,7 +2354,6 @@ test("partial-audit stop on a Repo Edu-only parallel implementation round opens 
         ...base.dependencies,
         readHead: async () => repoHead,
         readSteps: async () => [{ number: 1, repositories: ["repo-edu"] }],
-        readPlanHash: hashFile,
         resolvePlan: async () => plan,
         fileExists: async (file) => {
           try {
@@ -2388,6 +2382,8 @@ test("partial-audit stop on a Repo Edu-only parallel implementation round opens 
               return failed
             }
             await writeFile(input.arguments[0], "# Audit\n")
+            seenHeads.push(input.reportScope?.heads ?? [])
+            seenPlanTexts.push(await readFile(plan, "utf8"))
             const done = {
               status: "finished" as const,
               sessionId: `audit-${input.reportIndex}`,
@@ -2437,7 +2433,7 @@ test("partial-audit stop on a Repo Edu-only parallel implementation round opens 
     )
     output.finish(result)
     output.close()
-    return { run, result }
+    return { run, result, seenHeads, seenPlanTexts }
   }
 
   // Attempt 1: lane 1 audits planV1 cleanly on repoHead; lane 2 fails.
@@ -2452,24 +2448,17 @@ test("partial-audit stop on a Repo Edu-only parallel implementation round opens 
   assert.equal(second.result.status, "finished")
   assert.equal(second.run.continuedSummary, null)
   assert.equal(second.run.multiFileData?.round, 2)
+  assert.deepEqual(second.seenHeads, [
+    [{ repository: "repo-edu", head: repoHead }],
+    [{ repository: "repo-edu", head: repoHead }],
+  ])
+  assert.deepEqual(second.seenPlanTexts, [planV2, planV2])
 
   const implementation = (await readPlanRoundData(roots.roundRoot, "example"))
     .implementation
   assert.equal(implementation?.length, 2)
   assert.equal(implementation?.[0]?.status, "failed")
-  const stored = implementation?.[1]
-  assert.ok(stored)
-  assert.deepEqual(stored.lanes[0].auditedHeads, [
-    { repository: "repo-edu", head: repoHead },
-  ])
-  assert.deepEqual(stored.lanes[1].auditedHeads, [
-    { repository: "repo-edu", head: repoHead },
-  ])
-  assert.equal(
-    stored.lanes[0].planHash,
-    createHash("sha256").update(planV2).digest("hex"),
-  )
-  assert.equal(stored.lanes[1].planHash, stored.lanes[0].planHash)
+  assert.equal(implementation?.[1]?.status, "finished")
 
   const evidence = await readModelEvidence(roots)
   assert.equal(evidence.pairedAuditors.length, 1)

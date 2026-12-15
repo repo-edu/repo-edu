@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto"
+import { randomUUID } from "node:crypto"
 import { readFile, stat, writeFile } from "node:fs/promises"
 import { join, relative, resolve } from "node:path"
 import { InvalidArgumentError } from "commander"
@@ -878,10 +878,6 @@ export async function runCommand(
       readHead: async (cwd) =>
         (await execa("git", ["rev-parse", "HEAD"], { cwd })).stdout,
       readSteps: async (plan) => readPlanSteps(await readFile(plan, "utf8")),
-      readPlanHash: async (plan) =>
-        createHash("sha256")
-          .update(await readFile(plan))
-          .digest("hex"),
       requireCommittedFile,
       resolvePlan,
       fileExists: async (file) => {

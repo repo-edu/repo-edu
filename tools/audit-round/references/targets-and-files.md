@@ -372,10 +372,9 @@ never edited by hand.
 - for a planning entry, the required `settling` field. It keeps the widening round's settling
   recommendation as it stands when the round ends. It comes from the fix result, or from the
   audit result on the direct clean route. Detailing entries use `""`;
-- for a planning or implementation report entry, the optional `auditedHeads` list holding the
-  repository heads that lane's audit read (matching the audit report's `Judged repos:` opening)
-  and the optional `planHash` holding the SHA-256 hex digest of the plan file text that lane's
-  audit read. Older entries carry neither;
+- for a planning or implementation report entry, earlier single-lane or parallel entries may hold
+  the optional `auditedHeads` and `planHash` keys; the schemas retain them so stored entries stay
+  readable, and nothing reads or writes them;
 - for a commit entry, its original groups, advancing groups and judged repos. Each advancing group
   keeps the references the round carried so a continued round can reuse its exact scope;
 - for a chained planning round, the deferral list its audit judged, which marks the round as

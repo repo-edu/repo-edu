@@ -165,15 +165,9 @@ const openDeferral = z.strictObject({
 export const planningRoundDataSchema = commonRoundData.extend({
   phase: z.enum(["widening", "detailing"]),
   settling: z.string(),
-  /**
-   * The repository heads this lane's audit read, matching the audit report's
-   * `Judged repos:` opening. Older entries carry none.
-   */
+  /** Historical optional field retained so earlier entries stay readable; nothing reads or writes it. */
   auditedHeads: z.array(auditedHead).min(1).optional(),
-  /**
-   * SHA-256 hex digest of the plan file text this lane's audit read. Older
-   * entries carry none.
-   */
+  /** Historical optional field retained so earlier entries stay readable; nothing reads or writes it. */
   planHash: contentHash.optional(),
   /**
    * The open deferrals a chained round judged, which its fix receives when the
@@ -184,15 +178,9 @@ export const planningRoundDataSchema = commonRoundData.extend({
 export const implementationRoundDataSchema = commonRoundData.extend({
   scope: z.string().min(1),
   judgedRepos: z.array(repository),
-  /**
-   * The repository heads this lane's audit read, matching the audit report's
-   * `Judged repos:` opening. Older entries carry none.
-   */
+  /** Historical optional field retained so earlier entries stay readable; nothing reads or writes it. */
   auditedHeads: z.array(auditedHead).min(1).optional(),
-  /**
-   * SHA-256 hex digest of the plan file text this lane's audit read. Older
-   * entries carry none.
-   */
+  /** Historical optional field retained so earlier entries stay readable; nothing reads or writes it. */
   planHash: contentHash.optional(),
   /**
    * The open deferrals into Repo Edu its audit received, an empty list
@@ -500,7 +488,6 @@ export type RoundEntry =
   | CommitRoundEntry
   | FileAuditRoundEntry
 export type ModelTokenUsage = z.infer<typeof tokenUsage>
-export type AuditedHead = z.infer<typeof auditedHead>
 export type LandedCommit = RoundData["commits"][number]
 
 export type StoredReports = Readonly<{
@@ -513,8 +500,6 @@ export type StoredReports = Readonly<{
 export type RoundAccount = {
   readonly settling: string
   readonly judgedRepos: readonly Repository[]
-  readonly auditedHeads?: readonly AuditedHead[]
-  readonly planHash?: string
   readonly findings: readonly RoundFinding[]
   readonly reports?: StoredReports
 }
