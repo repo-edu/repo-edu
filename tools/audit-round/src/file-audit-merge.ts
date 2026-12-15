@@ -583,21 +583,50 @@ function samePanel(
   )
 }
 
-function defaultRoundPanel(
+type GroupSourceFinding = {
+  readonly source: MergedFindingSource
+  readonly finding: RoundFinding
+}
+
+type MergedGroupReview = {
+  readonly pairs: readonly GroupSourceFinding[]
+  readonly dispositions: readonly FindingDisposition[]
+  readonly hasKeepAndDrop: boolean
+  readonly disputed: readonly GroupSourceFinding[]
+  readonly differentPanels: boolean
+}
+
+function mergedGroupReview(
+  group: MergedGroup,
   reportsByIndex: ReadonlyMap<number, readonly RoundFinding[]>,
-): readonly string[] {
-  const seen = new Set<string>()
-  const panel: string[] = []
-  for (const findings of reportsByIndex.values()) {
-    for (const finding of findings) {
-      for (const review of finding.reviews) {
-        if (seen.has(review.vet)) continue
-        seen.add(review.vet)
-        panel.push(review.vet)
-      }
-    }
+): MergedGroupReview {
+  const joined = resolveGroupFindings(group, reportsByIndex)
+  const pairs = group.sources.map((source, index) => ({
+    source,
+    finding: joined[index],
+  }))
+  const dispositions = joined.map(reviewDisposition)
+  const userSettledWithoutChoice = joined.some(
+    (finding) =>
+      finding.ruling?.namedBy === "user" && finding.ruling.withChoice !== true,
+  )
+  const hasKeepAndDrop =
+    !userSettledWithoutChoice &&
+    dispositions.includes("kept") &&
+    dispositions.includes("dropped")
+  const disputed = pairs.filter(({ finding }) => findingDisputed(finding))
+  const firstPanel =
+    disputed.length > 0 ? findingPanel(disputed[0].finding) : []
+  const differentPanels = disputed.some(
+    ({ finding }) => !samePanel(findingPanel(finding), firstPanel),
+  )
+  return {
+    pairs,
+    dispositions,
+    hasKeepAndDrop,
+    disputed,
+    differentPanels,
   }
-  return panel
 }
 
 function sameRuling(
@@ -631,7 +660,7 @@ function sameRuling(
  *      the user.
  *    - When every disputed finding of the entry had the same vet panel, ask
  *      one `winner` (or `winner-and-choice`) question for the entry, carrying
- *      its own `panel` whenever that panel differs from `roundPanel`.
+ *      its own `panel` whenever `roundPanel` is omitted or differs from it.
  * 2. Referral, stored `withChoice`, two plan answers among surviving joined
  *    findings or one report's review keeping while another dropped (settled
  *    only by a user-named winner, never a lane ruler's winner) -> needs
@@ -640,46 +669,28 @@ function sameRuling(
 export function mergedRulingQuestions(
   groups: readonly MergedGroup[],
   reportsByIndex: ReadonlyMap<number, readonly RoundFinding[]>,
-  roundPanel: readonly string[] = defaultRoundPanel(reportsByIndex),
+  roundPanel?: readonly string[],
 ): readonly RulingQuestion[] {
   const questions: RulingQuestion[] = []
   for (const group of groups) {
-    const joined = resolveGroupFindings(group, reportsByIndex)
-    const pairs = group.sources.map((source, index) => ({
-      source,
-      finding: joined[index],
-    }))
-    const dispositions = joined.map(reviewDisposition)
-    const hasReferral = joined.some((finding) => findingReferred(finding))
-    const surviving = joined.filter(
+    const { pairs, dispositions, hasKeepAndDrop, disputed, differentPanels } =
+      mergedGroupReview(group, reportsByIndex)
+    const hasReferral = pairs.some(({ finding }) => findingReferred(finding))
+    const surviving = pairs.filter(
       (_, index) => dispositions[index] !== "dropped",
     )
     const hasMixedPlanAnswers =
-      surviving.some((finding) => finding.seed !== undefined) &&
-      surviving.some((finding) => finding.seed === undefined)
-    const hasWithChoice = joined.some(
-      (finding) => finding.ruling?.withChoice === true,
+      surviving.some(({ finding }) => finding.seed !== undefined) &&
+      surviving.some(({ finding }) => finding.seed === undefined)
+    const hasWithChoice = pairs.some(
+      ({ finding }) => finding.ruling?.withChoice === true,
     )
-    const userSettledWithoutChoice = joined.some(
-      (finding) =>
-        finding.ruling?.namedBy === "user" &&
-        finding.ruling.withChoice !== true,
-    )
-    const hasKeepAndDrop =
-      !userSettledWithoutChoice &&
-      dispositions.includes("kept") &&
-      dispositions.includes("dropped")
     const needsChoice =
       hasWithChoice || hasReferral || hasMixedPlanAnswers || hasKeepAndDrop
-    const disputed = pairs.filter(({ finding }) => findingDisputed(finding))
     const openDisputed = disputed.filter(
       ({ finding }) => finding.ruling === undefined,
     )
     if (openDisputed.length > 0) {
-      const firstPanel = findingPanel(disputed[0].finding)
-      const differentPanels = disputed.some(
-        ({ finding }) => !samePanel(findingPanel(finding), firstPanel),
-      )
       if (differentPanels) {
         for (const { source, finding } of openDisputed) {
           const panel = findingPanel(finding)
@@ -694,10 +705,12 @@ export function mergedRulingQuestions(
           questions.push({ finding: group.number, needs: "choice" })
         }
       } else {
+        const firstPanel = findingPanel(disputed[0].finding)
         questions.push({
           finding: group.number,
           needs: needsChoice ? "winner-and-choice" : "winner",
-          ...(firstPanel.length > 0 && !samePanel(firstPanel, roundPanel)
+          ...(firstPanel.length > 0 &&
+          (roundPanel === undefined || !samePanel(firstPanel, roundPanel))
             ? { panel: firstPanel }
             : {}),
         })
@@ -822,23 +835,15 @@ export function mergedContestScope(
     readonly reason?: string
   }[] = []
   for (const group of groups) {
-    const joined = resolveGroupFindings(group, reportsByIndex)
-    const dispositions = joined.map(reviewDisposition)
-    const hasUserWinner = joined.some(
-      (finding) => finding.ruling?.namedBy === "user",
+    const {
+      pairs,
+      hasKeepAndDrop,
+      disputed: allDisputed,
+      differentPanels,
+    } = mergedGroupReview(group, reportsByIndex)
+    const hasUserWinner = pairs.some(
+      ({ finding }) => finding.ruling?.namedBy === "user",
     )
-    const userSettledWithoutChoice = joined.some(
-      (finding) =>
-        finding.ruling?.namedBy === "user" &&
-        finding.ruling.withChoice !== true,
-    )
-    const hasKeepAndDrop =
-      !userSettledWithoutChoice &&
-      dispositions.includes("kept") &&
-      dispositions.includes("dropped")
-    const allDisputed = group.sources
-      .map((source, index) => ({ source, finding: joined[index] }))
-      .filter(({ finding }) => findingDisputed(finding))
     const disputed = allDisputed.filter(
       ({ finding }) =>
         !(
@@ -847,10 +852,6 @@ export function mergedContestScope(
         ),
     )
     if (disputed.length === 0) continue
-    const firstPanel = findingPanel(allDisputed[0].finding)
-    const differentPanels = allDisputed.some(
-      ({ finding }) => !samePanel(findingPanel(finding), firstPanel),
-    )
     const firstRuling = disputed[0].finding.ruling
     const singleEntry =
       !differentPanels &&

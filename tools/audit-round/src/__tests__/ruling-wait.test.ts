@@ -500,12 +500,29 @@ test("per-finding winner questions validate source and panel, print winner words
   )
 
   const form = answerFormText(splitWaiting)
+  assert.match(form, /vetter tags as a list;/)
+  assert.doesNotMatch(form, /\["obx"\]/)
   assert.match(
     form,
     /Keep each source object as shown and use that finding's own winner words\./,
   )
   const exampleJson = form.split("\n").at(-1) ?? ""
   assert.ok("answer" in admitAnswer(splitWaiting, exampleJson))
+
+  // A merged wait whose first round tag is on no open winner question omits the concrete tag example.
+  const subsetPanelForm = answerFormText({
+    ...waiting("example", [
+      {
+        finding: 1,
+        source: { auditor: 2, finding: 1 },
+        needs: "winner",
+        panel: ["abh"],
+      },
+    ]),
+    panel: ["obh", "abh"],
+  })
+  assert.match(subsetPanelForm, /vetter tags as a list;/)
+  assert.doesNotMatch(subsetPanelForm, /\["obh"\]/)
 
   // A tag from another slot's panel (even though present in waiting.panel) is refused on that finding.
   const wrongPanel = admitAnswer(
@@ -536,35 +553,6 @@ test("per-finding winner questions validate source and panel, print winner words
       "Finding 1 (auditor 2 finding 1) names obx, which is no vetter of this finding's panel; use report, neither or one or more of the vetter tags abx.",
       "Finding 2 names abx, which is no vetter of this finding's panel; use report, neither or one or more of the vetter tags obx.",
     ].join("\n"),
-  })
-
-  // Putting a choice on a source entry when the merged entry already asks for its choice separately is refused.
-  const duplicateChoice = admitAnswer(
-    splitWaiting,
-    JSON.stringify({
-      rulings: [
-        {
-          finding: 1,
-          source: { auditor: 1, finding: 2 },
-          winner: ["obx"],
-          reason: "Vetter obx was right.",
-          choice: "Duplicate choice.",
-        },
-        {
-          finding: 1,
-          source: { auditor: 2, finding: 1 },
-          winner: ["abx"],
-          reason: "Vetter abx was right.",
-        },
-        { finding: 1, choice: "Apply the direct fix." },
-        { finding: 2, winner: ["obx"], reason: "Vetter obx was right." },
-      ],
-      reply: "",
-    }),
-  )
-  assert.deepEqual(duplicateChoice, {
-    refusal:
-      "Finding 1 (auditor 1 finding 2) already asks for its choice separately; put the choice on finding 1 without a source.",
   })
 
   // Valid per-finding winners with each finding's own panel tags are admitted with their source preserved.

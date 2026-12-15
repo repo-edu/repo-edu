@@ -126,14 +126,6 @@ function answerRefusals(
   const byKey = new Map(
     questions.map((question) => [questionKey(question), question]),
   )
-  const separateChoiceFindings = new Set(
-    questions
-      .filter(
-        (question) =>
-          question.source === undefined && question.needs === "choice",
-      )
-      .map((question) => question.finding),
-  )
   const answered = new Set<string>()
   const choicesGiven = new Set<number>()
   for (const ruling of answer.rulings) {
@@ -152,13 +144,6 @@ function answerRefusals(
     if (ruling.choice !== undefined) {
       if (ruling.choice.trim().length === 0)
         refusals.push(`${label} has an empty choice.`)
-      else if (
-        question.source !== undefined &&
-        separateChoiceFindings.has(ruling.finding)
-      )
-        refusals.push(
-          `${label} already asks for its choice separately; put the choice on finding ${ruling.finding} without a source.`,
-        )
       else if (choicesGiven.has(ruling.finding))
         refusals.push(`Finding ${ruling.finding} has more than one choice.`)
       else choicesGiven.add(ruling.finding)
@@ -347,10 +332,13 @@ export function answerFormText(ruling: WaitingRuling): string {
     : hasPerQuestionPanel
       ? " Use each finding's own winner words listed above."
       : ""
+  const vetterListExample = hasPerQuestionPanel
+    ? ""
+    : `, as ${JSON.stringify(ruling.panel.slice(0, 1))}`
   const words =
     ruling.questions.length === 0
       ? "This ruling asks about no finding, so its answer is the reply alone"
-      : `Give each finding that needs a winner one winner word and a one-line reason, with report and neither as strings and vetter tags as a list, as ${JSON.stringify(ruling.panel.slice(0, 1))}; add a choice when it also needs a choice or when the winning side leaves one open. Give each finding that needs only a choice the choice alone.${panelNote}${ruling.ruling === null ? " The reply stays empty" : ""}`
+      : `Give each finding that needs a winner one winner word and a one-line reason, with report and neither as strings and vetter tags as a list${vetterListExample}; add a choice when it also needs a choice or when the winning side leaves one open. Give each finding that needs only a choice the choice alone.${panelNote}${ruling.ruling === null ? " The reply stays empty" : ""}`
   return [
     `Answer with: pnpm audit-round answer ${ruling.target} <file>`,
     `The file holds one JSON document in this form. ${words}:`,

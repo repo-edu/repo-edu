@@ -784,10 +784,17 @@ test("mergedRulingQuestions derives all three question kinds once per fault and 
     },
   ]
 
-  assert.deepEqual(mergedRulingQuestions(groups, reportsByIndex), [
+  assert.deepEqual(mergedRulingQuestions(groups, reportsByIndex, ["abh"]), [
     { finding: 1, needs: "choice" },
     { finding: 2, needs: "choice" },
     { finding: 3, needs: "winner" },
+    { finding: 5, needs: "choice" },
+  ])
+  // Without an explicit round panel, a winner question keeps its own panel instead of scanning all reports.
+  assert.deepEqual(mergedRulingQuestions(groups, reportsByIndex), [
+    { finding: 1, needs: "choice" },
+    { finding: 2, needs: "choice" },
+    { finding: 3, needs: "winner", panel: ["abh"] },
     { finding: 5, needs: "choice" },
   ])
   assert.deepEqual(openMergedContests(groups, reportsByIndex), [3])
@@ -819,7 +826,7 @@ test("mergedRulingQuestions derives all three question kinds once per fault and 
   })
 
   // On continuation: stored winner on entry 3 is not re-asked, while unstored choices (1, 2, 5) still are.
-  assert.deepEqual(mergedRulingQuestions(groups, afterWinners), [
+  assert.deepEqual(mergedRulingQuestions(groups, afterWinners, ["abh"]), [
     { finding: 1, needs: "choice" },
     { finding: 2, needs: "choice" },
     { finding: 5, needs: "choice" },
@@ -896,7 +903,7 @@ test("mergedRulingQuestions asks for winner-and-choice when a contested entry al
     },
   ]
 
-  assert.deepEqual(mergedRulingQuestions(groups, reportsByIndex), [
+  assert.deepEqual(mergedRulingQuestions(groups, reportsByIndex, ["abh"]), [
     { finding: 1, needs: "winner-and-choice" },
     { finding: 2, needs: "winner-and-choice" },
     { finding: 3, needs: "winner" },
@@ -926,7 +933,7 @@ test("mergedRulingQuestions asks for winner-and-choice when a contested entry al
   )
 
   // On continuation: stored winners stay settled, entries 1 and 2 re-ask their unstored choices, entry 3 asks nothing.
-  assert.deepEqual(mergedRulingQuestions(groups, afterWinners), [
+  assert.deepEqual(mergedRulingQuestions(groups, afterWinners, ["abh"]), [
     { finding: 1, needs: "choice" },
     { finding: 2, needs: "choice" },
   ])
@@ -4101,41 +4108,6 @@ test("file round asks one winner per disputed finding when a merged entry joins 
         questions: request.questions,
         panel: request.panel,
       }
-      const notice = waitingRulingText(waiting)
-      assert.match(
-        notice,
-        /^Findings that need a winner: 1 \(auditor 1 finding 1\), 1 \(auditor 2 finding 1\)$/m,
-      )
-      assert.match(
-        notice,
-        /^Winner words per finding:\n {2}Finding 1 \(auditor 1 finding 1\): report, neither or one or more of the vetter tags obh\n {2}Finding 1 \(auditor 2 finding 1\): report, neither or one or more of the vetter tags abh$/m,
-      )
-      const form = answerFormText(waiting)
-      const exampleJson = form.split("\n").at(-1) ?? ""
-      assert.ok("answer" in admitAnswer(waiting, exampleJson))
-
-      // Cross-panel tags are refused on each finding even though both tags appear in request.panel.
-      const rejected = admitAnswer(
-        waiting,
-        JSON.stringify({
-          rulings: [
-            {
-              finding: 1,
-              source: { auditor: 1, finding: 1 },
-              winner: ["abh"],
-              reason: "Not on slot 1 panel.",
-            },
-            {
-              finding: 1,
-              source: { auditor: 2, finding: 1 },
-              winner: ["obh"],
-              reason: "Not on slot 2 panel.",
-            },
-          ],
-          reply: "",
-        }),
-      )
-      assert.ok("refusal" in rejected)
 
       const admitted = admitAnswer(
         waiting,
