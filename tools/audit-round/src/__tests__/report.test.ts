@@ -2,7 +2,12 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { phaseResultContract } from "../phase-result-schema.js"
 import { type AuditScope, auditReport, auditSchema } from "../report.js"
-import { rulerReport, rulerSchema, unopenedSources } from "../ruler-report.js"
+import {
+  type RulerFinding,
+  rulerReport,
+  rulerSchema,
+  unopenedSources,
+} from "../ruler-report.js"
 import { rebuttalReport, rebuttalSchema, vetReport, vetSchema } from "../vet.js"
 import { pinned } from "./configured-runner.js"
 import { testContext } from "./helpers.js"
@@ -224,9 +229,19 @@ test("vet and rebuttal use the runner's finding identities and panel", () => {
   }
   const { reviews, text } = vetReport(
     findings,
-    vet.parse({ headDrift: "", verdicts: { 2: revised } }),
+    vet.parse({ headDrift: null, verdicts: { 2: revised } }),
   )
   assert.equal(text, "### 2. [C] Revise to [B]\n\nThe reason.")
+  assert.equal(
+    vetReport(
+      findings,
+      vet.parse({
+        headDrift: "Repo moved by one commit.",
+        verdicts: { 2: revised },
+      }),
+    ).text,
+    "Repo moved by one commit.\n\n### 2. [C] Revise to [B]\n\nThe reason.",
+  )
   assert.throws(() =>
     vet.parse({
       headDrift: "",
@@ -252,8 +267,19 @@ test("vet and rebuttal use the runner's finding identities and panel", () => {
   assert.throws(() => rebut.parse({ answers: {} }))
 })
 
-test("the ruler writes each named source and checks it against tool calls", () => {
-  const schema = rulerSchema(findings, ["obx"])
+test("the ruler writes rulings before evidence, adds status and review lines, omits null drift and checks opened sources", () => {
+  const rulerFindings: readonly RulerFinding[] = [
+    {
+      number: 2,
+      tier: "C",
+      title: "Drop redundant test guard",
+      reviews: [
+        { vet: "obx", verdict: "drop", answer: "contest" },
+        { vet: "abx", verdict: "accept", answer: null },
+      ],
+    },
+  ]
+  const schema = rulerSchema(rulerFindings, ["obx", "abx"])
   const answer = {
     points: [
       {
@@ -274,21 +300,89 @@ test("the ruler writes each named source and checks it against tool calls", () =
     reason: "The decision holds.",
     openChoice: "Which option applies?",
   }
-  const { text, reading } = rulerReport(
-    findings,
-    schema.parse({ headDrift: "", findings: { 2: answer } }),
+  const { text, displayText, reading } = rulerReport(
+    rulerFindings,
+    schema.parse({ headDrift: null, findings: { 2: answer } }),
+    "example-6-rule.obx.md",
+  )
+  assert.equal(
+    text,
+    [
+      "# Ruler report",
+      "## Rulings",
+      "### 2. C (needs ruling): Drop redundant test guard",
+      "Winner: obx. The decision holds.",
+      "Open choice: Which option applies?",
+      "Review: obx drop (contest), abx accept",
+      "## Evidence",
+      "### Finding 2",
+      "#### Point 1: Does it stand?",
+      "The decision covers the case.",
+      "Opened:\n\n- `/repo/plan.md`, Decision 1\n- `abc123`",
+      "#### Point 2: Did the case occur before?",
+      "Unchecked: the review names no earlier round.",
+    ].join("\n\n"),
+  )
+  assert.equal(
+    displayText,
+    [
+      "### 2. C (needs ruling): Drop redundant test guard",
+      "Winner: obx. The decision holds.",
+      "Open choice: Which option applies?",
+      "Review: obx drop (contest), abx accept",
+      "Full evidence: `example-6-rule.obx.md`",
+    ].join("\n\n"),
+  )
+  const dropped = rulerReport(
+    rulerFindings,
+    schema.parse({
+      headDrift: "Repo Edu moved from abc123 to def456.",
+      findings: { 2: { ...answer, openChoice: null } },
+    }),
+    "example-6-rule.obx.md",
   )
   assert.match(
-    text,
-    /- Opened: `\/repo\/plan\.md`, Decision 1\n- Opened: `abc123`\./,
+    dropped.text,
+    /^# Ruler report\n\nRepo Edu moved from abc123 to def456\.\n\n## Rulings\n\n### 2\. C \(dropped\): Drop redundant test guard/,
   )
   assert.match(
-    text,
-    /Point 2: Did the case occur before\?\n\nUnchecked: the review names no earlier round\./,
+    dropped.displayText,
+    /^Repo Edu moved from abc123 to def456\.\n\n### 2\. C \(dropped\): Drop redundant test guard/,
+  )
+  const keptAndMulti = rulerReport(
+    [
+      {
+        number: 2,
+        tier: "C",
+        title: "Keep revised finding",
+        reviews: [
+          { vet: "obx", verdict: "revise", revisedTier: "D", answer: "agree" },
+          { vet: "abx", verdict: "accept", answer: null },
+        ],
+      },
+    ],
+    schema.parse({
+      headDrift: null,
+      findings: {
+        2: { ...answer, winner: ["obx", "abx"], openChoice: null },
+      },
+    }),
   )
   assert.match(
-    text,
-    /Winner: obx\. The decision holds\.\nOpen choice: Which option applies\?/,
+    keptAndMulti.text,
+    /### 2\. C: Keep revised finding\n\nWinner: obx, abx\. The decision holds\.\n\nReview: obx revise to D \(agree\), abx accept/,
+  )
+  assert.doesNotMatch(keptAndMulti.displayText, /Full evidence:/)
+  const reportWon = rulerReport(
+    rulerFindings,
+    schema.parse({
+      headDrift: null,
+      findings: { 2: { ...answer, winner: "report", openChoice: null } },
+    }),
+  )
+  assert.match(
+    reportWon.text,
+    /### 2\. C: Drop redundant test guard\n\nWinner: report\./,
   )
   assert.deepEqual(
     unopenedSources(reading.sources, ["Read /repo/plan.md"], []),
@@ -300,13 +394,16 @@ test("the ruler writes each named source and checks it against tool calls", () =
   )
   assert.throws(() =>
     schema.parse({
-      headDrift: "",
-      findings: { 2: { ...answer, winner: ["abx"] } },
+      headDrift: null,
+      findings: { 2: { ...answer, winner: ["gbx"] } },
     }),
   )
-  const given = [...findings, { number: 3, tier: "C" as const }]
-  const incomplete = rulerSchema(given, ["obx"]).parse({
-    headDrift: "",
+  const given: readonly RulerFinding[] = [
+    ...rulerFindings,
+    { number: 3, tier: "C", title: "Missing sources", reviews: [] },
+  ]
+  const incomplete = rulerSchema(given, ["obx", "abx"]).parse({
+    headDrift: null,
     findings: { 2: answer, 3: { ...answer, points: answer.points.slice(1) } },
   })
   assert.throws(

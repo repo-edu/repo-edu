@@ -44,7 +44,12 @@ export function vetSchema(findings: readonly FindingIdentity[]) {
     ]),
   )
   return z.strictObject({
-    headDrift: z.string().describe("The note on head drift in Markdown"),
+    headDrift: z
+      .string()
+      .nullable()
+      .describe(
+        "Note on head drift in Markdown when a judged repo moved since the audited head; null when none moved",
+      ),
     verdicts: z
       .strictObject(slots)
       .describe("The verdict for each finding number"),
@@ -73,7 +78,7 @@ export function vetReport(
     }
   })
   return {
-    text: [answer.headDrift.trim(), ...entries.map(({ text }) => text)]
+    text: [answer.headDrift?.trim() ?? "", ...entries.map(({ text }) => text)]
       .filter(Boolean)
       .join("\n\n"),
     reviews: entries.map(({ review }) => review),

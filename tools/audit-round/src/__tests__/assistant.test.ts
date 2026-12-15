@@ -586,6 +586,14 @@ test("a ruler is sent back once to open what it named, and a second miss fails t
       { findings: [{ finding: 1, tier: "C" }] },
     ],
     panel: ["abh"],
+    findings: [
+      {
+        number: 1,
+        tier: "C",
+        title: "Keep the rule",
+        reviews: [{ vet: "abh", verdict: "drop", answer: "contest" }],
+      },
+    ],
     sessionId: null,
   }
   const report = (source: string) =>
@@ -593,7 +601,7 @@ test("a ruler is sent back once to open what it named, and a second miss fails t
       status: "finished",
       reason: null,
       report: {
-        headDrift: "",
+        headDrift: null,
         findings: {
           1: {
             points: [
@@ -632,7 +640,25 @@ test("a ruler is sent back once to open what it named, and a second miss fails t
       sources: [workflow],
     },
   })
-  assert.match(await readFile(ruler, "utf8"), /Winner: abh\./)
+  const rulerText = await readFile(ruler, "utf8")
+  assert.match(rulerText, /^# Ruler report/m)
+  assert.match(rulerText, /### 1\. C \(dropped\): Keep the rule/)
+  assert.match(rulerText, /Winner: abh\. The drop held\./)
+  assert.match(rulerText, /Review: abh drop \(contest\)/)
+  assert.match(rulerText, /## Evidence/)
+  assert.match(rulerText, /#### Point 1: Does it hold\?/)
+  assert.match(rulerText, /Opened:/)
+  assert.doesNotMatch(rulerText, /Full evidence:/)
+  const emittedText = f.feedback
+    .filter((event) => event.type === "text")
+    .map((event) => event.text)
+    .join("\n")
+  assert.match(emittedText, /### 1\. C \(dropped\): Keep the rule/)
+  assert.match(emittedText, /Winner: abh\. The drop held\./)
+  assert.match(emittedText, /Review: abh drop \(contest\)/)
+  assert.match(emittedText, /Full evidence: `ruler\.md`/)
+  assert.doesNotMatch(emittedText, /## Evidence/)
+  assert.doesNotMatch(emittedText, /#### Point 1:/)
   const prompts = await f.prompts()
   assert.equal(prompts.length, 2)
   assert.match(

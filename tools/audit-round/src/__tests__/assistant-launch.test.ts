@@ -75,6 +75,9 @@ function cachePhases(assistant: Assistant, root: string): PhaseInput[] {
         { findings: [{ finding: 1, tier: "C" }] },
       ],
       panel: ["abh"],
+      findings: [
+        { number: 1, tier: "C", title: "Check rule launch", reviews: [] },
+      ],
       sessionId: null,
     },
     {

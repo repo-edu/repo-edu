@@ -166,9 +166,10 @@ rendered report omits `[complexity:...]` and writes `#### Seed` in place of `###
 
 ### Vet and rebuttal reports
 
-The vet schema has a slot for each audit finding. The rebuttal schema has a
-slot for each review that needs an answer. The runner writes findings in audit
-order and includes the audit's tier. Each rebuttal finding follows panel order.
+The vet schema has a slot for each audit finding and a nullable `headDrift` field (`null` when no
+judged repository moved, omitted when null or blank). The rebuttal schema has a slot for each review
+that needs an answer. The runner writes findings in audit order and includes the audit's tier. Each
+rebuttal finding follows panel order.
 
 ### Merge report
 
@@ -202,13 +203,19 @@ entries list one bullet per joined finding before `Joined findings:`, `Chosen so
 
 ### Ruler report
 
-The ruler schema names each finding the ruler judges and the panel tags
-available as winners. A point may have no opened sources. Each finding must name at least one
-opened source across its points. A source is an absolute path or the first six characters of a
-commit ID. The runner checks these names against actual tool calls and the
-files supplied whole in the prompt. It leaves out the call that returns the
-result because that call repeats the names. It asks the same session once to open any
-missing sources and obtain a new result. A second miss fails the phase.
+The ruler schema names each finding the ruler judges, the panel tags available as winners and a
+nullable `headDrift` field (`null` when no judged repository moved, omitted when null or blank). A
+point may have no opened sources. Each finding must name at least one opened source across its
+points. A source is an absolute path or the first six characters of a commit ID. The runner checks
+these names against actual tool calls and the files supplied whole in the prompt. It leaves out the
+call that returns the result because that call repeats the names. It asks the same session once to
+open any missing sources and obtain a new result. A second miss fails the phase.
+
+`rulerReport` writes `# Ruler report` to `-6-rule.<tag>.md` with any drift note, `## Rulings` before
+`## Evidence`, heading tags (`(dropped)` or `(needs ruling)`) and `Review:` summaries shared with
+`file-audit-merge.ts` via `reviewDisposition` and `formatReview`, and `#### Point <k>:` / `Opened:`
+source lists under `### Finding <n>`. Its live `displayText` omits `# Ruler report`, `## Rulings`
+and `## Evidence`, showing only any drift note, the rulings and `Full evidence: \`<basename>\``.
 
 ### Seed-try report
 

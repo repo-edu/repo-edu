@@ -183,7 +183,7 @@ const answerLabels: Record<
   "for-user-ruling": "for user's ruling",
 }
 
-function formatReview(review: RoundFindingReview): string {
+export function formatReview(review: RoundFindingReview): string {
   const verdictText =
     review.verdict === "revise"
       ? review.revisedTier === undefined
@@ -524,7 +524,10 @@ export type FindingDisposition = "kept" | "dropped" | "open"
  * How one report finding's review (and any stored winner) settled it:
  * kept, dropped or still open for the user.
  */
-export function reviewDisposition(finding: RoundFinding): FindingDisposition {
+export function reviewDisposition(finding: {
+  readonly reviews: readonly RoundFindingReview[]
+  readonly ruling?: RoundFinding["ruling"]
+}): FindingDisposition {
   if (finding.reviews.length === 0) return "kept"
   if (finding.ruling !== undefined) {
     const { winner, withChoice } = finding.ruling

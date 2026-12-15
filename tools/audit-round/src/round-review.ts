@@ -35,17 +35,6 @@ import {
   reportTarget,
 } from "./target.js"
 
-/** The tier the audit report gave one of its findings. */
-function auditTier(
-  findings: readonly FindingIdentity[],
-  number: number,
-): RoundFinding["tier"] {
-  const finding = findings.find((candidate) => candidate.number === number)
-  if (finding === undefined)
-    throw new Error(`The ruler was given no audit report finding ${number}`)
-  return finding.tier
-}
-
 /** Restore winners once the reports and reviews they judged have been retained. */
 function restoreWinners(
   account: RoundAccount,
@@ -374,9 +363,22 @@ export async function reviewRound(
   twins.push(rebut)
 
   let keptReview = keptRebut
-  const given = rulerFindings(account).map((number) => ({
+  const ruledFindings = rulerFindings(account).map((number) => {
+    const found = account.findings.find(
+      (candidate) => candidate.number === number,
+    )
+    if (found === undefined)
+      throw new Error(`The ruler was given no audit report finding ${number}`)
+    return {
+      number,
+      tier: found.tier,
+      title: found.title,
+      reviews: found.reviews,
+    }
+  })
+  const given = ruledFindings.map(({ number, tier }) => ({
     finding: number,
-    tier: auditTier(findings, number),
+    tier,
   }))
   if (given.length > 0) {
     const rulerRun = phases.rule
@@ -400,6 +402,7 @@ export async function reviewRound(
           ...context,
           arguments: [report, ...twins, ruler, { findings: given }],
           panel: panel.map(({ tag }) => tag),
+          findings: ruledFindings,
           sessionId: null,
         }),
       )

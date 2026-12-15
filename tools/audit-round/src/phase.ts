@@ -19,7 +19,7 @@ import type {
   ReportFinding,
   RulingWinner,
 } from "./round-data-findings.js"
-import type { RulerReading } from "./ruler-report.js"
+import type { RulerFinding, RulerReading } from "./ruler-report.js"
 import type {
   SeedTryReportBuildInput,
   SeedTryReportResult,
@@ -289,6 +289,8 @@ type PhaseArguments = {
     ]
     /** The round's panel tags, which a winner may name. */
     readonly panel: readonly string[]
+    /** Runner-only finding titles and reviews for rendering `-6-rule` headings and summaries. */
+    readonly findings: readonly RulerFinding[]
     readonly sessionId: null
   }
   fix: {

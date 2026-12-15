@@ -1,3 +1,4 @@
+import { basename } from "node:path"
 import { z } from "zod"
 import {
   fileAuditMergeReport,
@@ -153,6 +154,7 @@ type ResultContract = {
   ) => {
     readonly result: PhaseResult
     readonly text?: string
+    readonly displayText?: string
   }
 }
 
@@ -200,6 +202,7 @@ function reportContract<Payload>(
   payload: z.ZodType<Payload>,
   render: (payload: Payload) => {
     readonly text: string
+    readonly displayText?: string
     readonly details: ReportDetails
   },
 ): ResultContract {
@@ -219,9 +222,10 @@ function reportContract<Payload>(
         "report fields",
       )
       if ("result" in admitted) return admitted
-      const { text, details } = render(admitted.payload)
+      const { text, displayText, details } = render(admitted.payload)
       return {
         text,
+        ...(displayText === undefined ? {} : { displayText }),
         result: { status: "finished", sessionId, ...details },
       }
     },
@@ -313,17 +317,34 @@ export function phaseResultContract(input: PhaseInput): ResultContract {
         },
       )
     case "rule": {
+      const outputFile = input.arguments.at(-2) as string
       const scope = input.arguments.at(-1) as RulerScope
-      const given = scope.findings.map(({ finding, tier }) => ({
-        number: finding,
-        tier,
-      }))
+      const byNumber = new Map(
+        input.findings.map((finding) => [finding.number, finding]),
+      )
+      const given = scope.findings.map(({ finding, tier }) => {
+        const metadata = byNumber.get(finding)
+        if (metadata === undefined)
+          throw new Error(
+            `Ruler input is missing metadata for finding ${finding}`,
+          )
+        return {
+          number: finding,
+          tier,
+          title: metadata.title,
+          reviews: metadata.reviews,
+        }
+      })
       return reportContract(
-        input.arguments.at(-2) as string,
+        outputFile,
         rulerSchema(given, input.panel),
         (answer) => {
-          const { text, reading } = rulerReport(given, answer)
-          return { text, details: { reading } }
+          const { text, displayText, reading } = rulerReport(
+            given,
+            answer,
+            basename(outputFile),
+          )
+          return { text, displayText, details: { reading } }
         },
       )
     }

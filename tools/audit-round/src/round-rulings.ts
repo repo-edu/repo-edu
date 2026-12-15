@@ -3,7 +3,7 @@ import type { RoundAccount } from "./round-data.js"
 import {
   findingSplit,
   highestGrade,
-  type RoundFinding,
+  type RoundFindingReview,
   type RulingWinner,
   tierWithin,
 } from "./round-data-findings.js"
@@ -44,7 +44,9 @@ export function openContests(
  * Whether a finding holds a dispute that needs a judge: the rebuttal contests
  * a vetter's verdict, or two vetters of the panel split under `reviewsSplit`.
  */
-export function findingDisputed(finding: RoundFinding): boolean {
+export function findingDisputed(finding: {
+  readonly reviews: readonly RoundFindingReview[]
+}): boolean {
   return (
     finding.reviews.some((review) => review.answer === "contest") ||
     findingSplit(finding.reviews)
@@ -55,7 +57,9 @@ export function findingDisputed(finding: RoundFinding): boolean {
  * Whether a finding's reviews agree to refer it to the user without a contest
  * or split.
  */
-export function findingReferred(finding: RoundFinding): boolean {
+export function findingReferred(finding: {
+  readonly reviews: readonly RoundFindingReview[]
+}): boolean {
   return (
     !findingDisputed(finding) &&
     finding.reviews.some(

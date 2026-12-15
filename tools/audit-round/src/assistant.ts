@@ -265,7 +265,8 @@ export async function runAssistantInvocation(
       if (answer.text !== undefined) {
         if (contract.file !== undefined)
           await writeFile(contract.file, `${answer.text}\n`, "utf8")
-        if (answer.text) await observe({ type: "text", text: answer.text })
+        const shown = answer.displayText ?? answer.text
+        if (shown) await observe({ type: "text", text: shown })
       }
       const { result } = answer
       await recorder.finish(result)

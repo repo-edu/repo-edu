@@ -196,7 +196,10 @@ Preserve these qualities when changing terminal rendering.
   error, so a schema failure reads the same wherever it surfaces. The log's result objects, the
   tool lines and the answer form that `ruling` prints for a chat assistant are not such text.
 - The runner shows the Markdown it writes from a phase result in the terminal and in the
-  transcript when the run has one. It keeps the result object in the log.
+  transcript when the run has one, except that a ruler report saves its full `# Ruler report`
+  (including `## Evidence`) to `-6-rule.<tag>.md` while emitting only its optional drift note,
+  rulings and `Full evidence: \`<basename>\`` pointer to the terminal, transcript and viewer. It
+  keeps the result object in the log.
 - A split call prints the paths of the designs and the pick report it saves in place of their
   text. The files read better in an editor, and their text would bury the lines that follow.
 - Assistant output goes through the normal phase output, so launch prompts stay in the log and
