@@ -629,10 +629,11 @@ const fileAuditForms: readonly {
     operands: "<source>",
     text: `Run one file audit on one source file, also when it has a record.
 The new record replaces the old one. A stopped file audit continues
-only when every auditor finished its audit and its audit report is
-still on disk; otherwise a new round opens on that file (or the
-rerun is refused if a fix commit landed and a required report is
-missing). Applies findings that need no plan in Repo Edu (printing a
+only when every auditor finished its audit and kept its audit report
+on disk, and opens a new round on that file otherwise. On a stopped
+parallel round that already landed a fix commit, the runner instead
+refuses the rerun if a required report is missing or the vet panel
+changed. Applies findings that need no plan in Repo Edu (printing a
 direct-fix notice) and stores findings that need a plan as seeds
 (printing a seed notice).`,
   },

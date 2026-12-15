@@ -624,8 +624,9 @@ The `Rerun:` line is the command the user typed, built from the parsed command l
   first among unrecorded files in scope. Under
   [What the continued round keeps](#what-the-continued-round-keeps) (**Multi-auditor rounds**), the
   stopped round continues only when every auditor finished its audit and kept its audit report on
-  disk. Otherwise a new round opens on that file, unless a fix commit already landed and a required
-  report is missing, in which case the runner refuses the rerun.
+  disk, and opens a new round on that file otherwise. On a stopped parallel round that already
+  landed a fix commit, the runner instead refuses the rerun if a required report (audit, merge, vet
+  or rebuttal) is missing or the vet panel no longer matches the saved reviews.
 - A stopped `file-audit build` prints `Rerun: pnpm audit-round file-audit build <seed>` and
   continues only unfinished builds, chains or the report session.
 

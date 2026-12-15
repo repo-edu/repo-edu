@@ -536,10 +536,12 @@ the file it took and keeps its numbers and `--model`.
    side by side; when two or more reports hold findings, `fileAudit.merger` merges them into one
    numbered list, every derived question (contests, splits, referrals, mixed plan answers and
    keep-vs-drop disagreements) waits once after the merge and one fix runs on the merged list. A
-   finished file audit replaces the file's record and seeds; a stopped file audit continues only
+   finished file audit replaces the file's record and seeds. A stopped file audit continues only
    when every auditor finished its audit and kept its audit report on disk (keeping its saved
-   lanes, finished reports and any reusable merge report), and otherwise opens a new round on that
-   file. Before the audit starts,
+   lanes, finished reports and any reusable merge report), and opens a new round on that file
+   otherwise. On a stopped parallel round that already landed a fix commit, the runner instead
+   refuses the rerun if a required report (audit, merge, vet or rebuttal) is missing or the vet
+   panel no longer matches the saved reviews. Before the audit starts,
    `lookupKnownSeeds` collects stored seeds from other files' records whose `files` field names the
    source (excluding the file's own previous record so a named re-read starts fresh) and hands them
    to audit, vet and merge. The file audit ends after its single round with no further read and no
@@ -650,8 +652,10 @@ including type-only imports), with line counts from `split-source.ts`:
 - **Continuing a stopped file audit**: any unrecorded in-scope file whose
   `<file-label>-rounds.json` ends in a stopped round (`hasStoppedFileAudit(rounds)`, using
   `stoppedEarly`) is placed first ahead of unstarted due files, so `next` takes it before starting
-  a new file (continuing the stopped round when every auditor finished its audit, or opening a
-  fresh round on that file otherwise).
+  a new file. Rerunning continues the stopped round when every auditor finished its audit and kept
+  its audit report on disk, and opens a fresh round on that file otherwise. On a stopped parallel
+  round that already landed a fix commit, the runner instead refuses the rerun if a required report
+  (audit, merge, vet or rebuttal) is missing or the vet panel no longer matches the saved reviews.
 
 `file-audit-output.ts` owns the `file-audit run` stage, calling `runFileAudit` in `file-audit.ts`,
 printing the direct-fix notice, the seed notice and the closing summary and reusing `command.ts`'s

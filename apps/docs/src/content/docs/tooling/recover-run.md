@@ -34,9 +34,10 @@ options. Four targets are spelled out instead:
 3. A `file-audit run` names its source file as `pnpm audit-round file-audit run <source>` (even
    when started from `file-audit run next`). Rerunning `file-audit run next` also takes a stopped
    file audit first among unrecorded files in scope. As described below, the stopped round
-   continues only when every auditor finished its audit and kept its audit report on disk.
-   Otherwise a new round opens on that file, unless a fix commit already landed and a required
-   report is missing, in which case the runner refuses the rerun.
+   continues only when every auditor finished its audit and kept its audit report on disk, and
+   opens a new round on that file otherwise. On a stopped parallel round that already landed a fix
+   commit, the runner instead refuses the rerun if a required report (audit, merge, vet or
+   rebuttal) is missing or the vet panel no longer matches the saved reviews.
 4. A stopped `file-audit build` names its seed as `pnpm audit-round file-audit build <seed>` and
    continues only unfinished builds, chains or the report session without repeating finished work.
 

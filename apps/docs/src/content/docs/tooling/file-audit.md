@@ -81,7 +81,9 @@ field names the audited source and hands them to audit, vet and merge so cross-f
 stored once. A named re-read starts fresh without the file's own previous record so the new record
 replaces old seeds once a redesign has shipped. A stopped file audit continues only when every
 auditor finished its audit and kept its audit report on disk (keeping its saved lanes, finished
-reports and any reusable merge report), and otherwise starts a new round.
+reports and any reusable merge report), and starts a new round otherwise. On a stopped parallel
+round that already landed a fix commit, the runner instead refuses the rerun if a required report
+(audit, merge, vet or rebuttal) is missing or the vet panel no longer matches the saved reviews.
 
 ## After a file audit
 
@@ -144,10 +146,14 @@ imports, type imports included):
 - **Depth order (`--area <area>`):** zooms in on one primary area or cover area (such as
   `cover-llm-runtime`). For a cover area, intra-area import counts treat the cover's files as the
   area. An unknown area name is refused with the valid primary and cover area names.
-- **Continuing a stopped file audit:** a file whose audit stopped early has no record yet and is
-  placed first ahead of unstarted due files (marked `continuing` in `print next`), so rerunning
-  `file-audit run next` or `file-audit run <source>` takes it before opening a new file (continuing
-  when every auditor finished its audit, or starting a new round on that file otherwise).
+- **Continuing a stopped file audit:** among unrecorded files in scope, any file whose audit
+  stopped early is placed first ahead of unstarted due files (marked `continuing` in `print next`),
+  so `file-audit run next` takes it before opening a new file. A stopped named re-read keeps its
+  earlier record, so rerun `file-audit run <source>` to return to it. Rerunning continues the
+  stopped round only when every auditor finished its audit and kept its audit report on disk, and
+  starts a new round on that file otherwise. On a stopped parallel round that already landed a fix
+  commit, the runner instead refuses the rerun if a required report (audit, merge, vet or rebuttal)
+  is missing or the vet panel no longer matches the saved reviews.
 
 Each round title in `file-audit run next` gives the file's place in the call:
 
