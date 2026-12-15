@@ -3292,9 +3292,9 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
   })
   assert.match(laneHeader.textContent ?? "", /fix \(gbx\)/)
 
-  const followLatestBtn = [
-    ...container.querySelectorAll('[data-lane-id="default"] nav button'),
-  ].find((btn) => btn.textContent?.trim() === "Follow latest")
+  const followLatestBtn = [...runBar.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "Follow latest",
+  )
   assert.ok(followLatestBtn)
   await React.act(async () => {
     followLatestBtn.dispatchEvent(
@@ -3357,6 +3357,24 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
         status: "finished",
       } satisfies ViewerEvent,
       "1",
+    )
+    run2Stream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "single-2",
+        timestamp: t0 - 29_800,
+        type: "slot-started",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: "audit",
+        phase: "audit",
+        assistant: "claude",
+        selection: { model: "claude-opus-4-6", effort: "high", tag: "abh" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0),
+      } satisfies ViewerEvent,
+      "2",
     )
     run2Stream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, {
       run: runNextFileRun,
@@ -3885,7 +3903,8 @@ test("folds single-phase rounds onto round buttons in multi-round strips while k
 
   const lane = container.querySelector('[data-lane-id="default"]')
   assert.ok(lane)
-  const nav = lane.querySelector("nav")
+  assert.equal(lane.querySelector("nav"), null)
+  const nav = container.querySelector('nav[data-strip-scope="run"]')
   assert.ok(nav)
 
   // Selected single-phase `close` folds onto its round button and omits the divider and separate phase button list.
@@ -5045,9 +5064,9 @@ test("auditor lane header shows the selected historical round's auditor after a 
   )
   assert.match(laneHeader()?.textContent ?? "", /gemini gemini-4-neon xhigh/)
 
-  // Selecting the earlier planning round switches the lane header model line to Claude, even on its vet phase.
+  // Selecting the earlier planning round from the run strip switches the lane header model line to Claude, even on its vet phase.
   const planRoundBtn = [
-    ...container.querySelectorAll('[data-lane-id="auditor-1"] button'),
+    ...container.querySelectorAll('nav[data-strip-scope="run"] button'),
   ].find((btn) => btn.textContent?.trim() === "detail R1")
   assert.ok(planRoundBtn)
   await React.act(async () => {
@@ -5079,10 +5098,12 @@ test("auditor lane header shows the selected historical round's auditor after a 
   assert.match(laneHeader()?.textContent ?? "", /claude claude-opus-5 xhigh/)
   assert.match(container.textContent ?? "", /Claude planning audit prose\./)
 
-  // Following latest restores Gemini in the lane header.
-  const followLatestBtn = [
-    ...container.querySelectorAll('[data-lane-id="auditor-1"] button'),
-  ].find((btn) => btn.textContent?.trim() === "Follow latest")
+  // Following latest from the run bar restores Gemini in the lane header.
+  const runBar = container.querySelector("main > div")
+  assert.ok(runBar)
+  const followLatestBtn = [...runBar.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "Follow latest",
+  )
   assert.ok(followLatestBtn)
   await React.act(async () => {
     followLatestBtn.dispatchEvent(
@@ -5094,4 +5115,2691 @@ test("auditor lane header shows the selected historical round's auditor after a 
     "Auditor 1",
   )
   assert.match(laneHeader()?.textContent ?? "", /gemini gemini-4-neon xhigh/)
+})
+
+test("lists parallel rounds and steps in one run strip, shows only the shown round's panes and keeps per-round auditor facts, clocks and context", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/mixed-ui-1",
+  )
+  const t0 = 1_700_003_000_000
+  const liveRun: ViewerRunEntry = {
+    runId: "mixed-ui-1",
+    command: "pnpm audit-round run stopped-parallel-rounds",
+    commandKind: "run",
+    target: "stopped-parallel-rounds",
+    title: "Run of stopped-parallel-rounds",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const planned = (phase: "implement", slotKey: string) => ({
+    slotKey,
+    phase,
+    assistant: "gemini" as const,
+    model: "gemini-4-neon",
+    effort: "xhigh",
+    source: "settings",
+  })
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/mixed-ui-1/events")
+  let seq = 0
+  const emit = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seq++))
+  }
+
+  // First emit detail R1 (two Claude auditors + merge) and the opening lane update of detail R2 BEFORE detail R2's round-started.
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0,
+      type: "run-started",
+      command: liveRun.command,
+      commandKind: liveRun.commandKind,
+      target: liveRun.target,
+      title: liveRun.title,
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "default",
+      roundId: null,
+      kind: "default",
+      index: 1,
+      label: "stopped-parallel-rounds",
+      assistant: null,
+      model: null,
+      effort: null,
+      worktreePath: null,
+      status: "in-progress",
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 20,
+      type: "lane-updated",
+      laneId: "auditor-1",
+      roundId: "d1",
+      kind: "auditor",
+      index: 1,
+      label: "Auditor 1",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "xhigh",
+      worktreePath: null,
+      status: "in-progress",
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 21,
+      type: "lane-updated",
+      laneId: "auditor-2",
+      roundId: "d1",
+      kind: "auditor",
+      index: 2,
+      label: "Auditor 2",
+      assistant: "claude",
+      model: "claude-fable-5-2",
+      effort: "xhigh",
+      worktreePath: null,
+      status: "in-progress",
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 30,
+      type: "round-started",
+      laneId: null,
+      roundId: "d1",
+      name: "Audit round",
+      title: "Detailing round 1",
+      label: "detail R1",
+      target: liveRun.target,
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/d1.log",
+      markdownPath: null,
+      phases: [],
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 40,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "d1",
+      slotKey: "audit 1",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "round", 63_000),
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 45,
+      type: "context",
+      laneId: "auditor-1",
+      roundId: "d1",
+      slotKey: "audit 1",
+      context: { tokens: 106_000, window: 200_000 },
+      clock: clock(63_000, "round", 63_000),
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 50,
+      type: "slot-finished",
+      laneId: "auditor-1",
+      roundId: "d1",
+      slotKey: "audit 1",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(63_000, "round", 63_000),
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 55,
+      type: "slot-started",
+      laneId: "auditor-2",
+      roundId: "d1",
+      slotKey: "audit 2",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-fable-5-2", effort: "xhigh", tag: "atx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "round", 81_000),
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 60,
+      type: "context",
+      laneId: "auditor-2",
+      roundId: "d1",
+      slotKey: "audit 2",
+      context: { tokens: 124_000, window: 200_000 },
+      clock: clock(81_000, "round", 81_000),
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 65,
+      type: "slot-finished",
+      laneId: "auditor-2",
+      roundId: "d1",
+      slotKey: "audit 2",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(81_000, "round", 81_000),
+    })
+    // Outcome update for auditor-2 replaces model and clears effort to null.
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 70,
+      type: "lane-updated",
+      laneId: "auditor-1",
+      roundId: "d1",
+      kind: "auditor",
+      index: 1,
+      label: "Auditor 1",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "xhigh",
+      worktreePath: null,
+      status: "finished",
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 71,
+      type: "lane-updated",
+      laneId: "auditor-2",
+      roundId: "d1",
+      kind: "auditor",
+      index: 2,
+      label: "Auditor 2",
+      assistant: "claude",
+      model: "claude-fable-5-3",
+      effort: null,
+      worktreePath: null,
+      status: "finished",
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 75,
+      type: "slot-started",
+      laneId: null,
+      roundId: "d1",
+      slotKey: "merge",
+      phase: "merge",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "round", 90_000),
+    })
+    // Opening lane update for detail R2 (with Codex on auditor-2) arrives before detail R2's round-started.
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 90,
+      type: "lane-updated",
+      laneId: "auditor-2",
+      roundId: "d2",
+      kind: "auditor",
+      index: 2,
+      label: "Auditor 2",
+      assistant: "codex",
+      model: "gpt-6.2-astra",
+      effort: "xhigh",
+      worktreePath: null,
+      status: "in-progress",
+    })
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+
+  // Between detail R2's opening lane update and its round-started, detail R1 keeps Claude, cleared effort, finished status, clock and ctx.
+  const a2HeaderBefore = container.querySelector(
+    '[data-lane-id="auditor-2"] > div',
+  )
+  assert.ok(a2HeaderBefore)
+  assert.match(a2HeaderBefore.textContent ?? "", /claude claude-fable-5-3/)
+  assert.doesNotMatch(a2HeaderBefore.textContent ?? "", /xhigh/)
+  assert.doesNotMatch(a2HeaderBefore.textContent ?? "", /gpt-6\.2-astra/)
+  assert.equal(
+    a2HeaderBefore.querySelector("[data-status]")?.getAttribute("data-status"),
+    "finished",
+  )
+  assert.equal(
+    a2HeaderBefore
+      .querySelector('[data-lane-clock="auditor-2"]')
+      ?.textContent?.trim(),
+    "01:21",
+  )
+  assert.match(a2HeaderBefore.textContent ?? "", /ctx 124k \(62%\)/)
+
+  // Now emit detail R2, S1, S2 and 3-auditor S1-2 R1 with merge.
+  await React.act(async () => {
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 100,
+      type: "lane-updated",
+      laneId: "auditor-1",
+      roundId: "d2",
+      kind: "auditor",
+      index: 1,
+      label: "Auditor 1",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "xhigh",
+      worktreePath: null,
+      status: "finished",
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 105,
+      type: "round-started",
+      laneId: null,
+      roundId: "d2",
+      name: "Audit round",
+      title: "Detailing round 2",
+      label: "detail R2",
+      target: liveRun.target,
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/d2.log",
+      markdownPath: null,
+      phases: [],
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 110,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "d2",
+      slotKey: "audit 1",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "round", 110_000),
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 111,
+      type: "slot-started",
+      laneId: "auditor-2",
+      roundId: "d2",
+      slotKey: "audit 2",
+      phase: "audit",
+      assistant: "codex",
+      selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "round", 112_000),
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 115,
+      type: "context",
+      laneId: "auditor-2",
+      roundId: "d2",
+      slotKey: "audit 2",
+      context: { tokens: 30_000, window: 100_000 },
+      clock: clock(12_000, "round", 122_000),
+    })
+    for (const [roundId, label, prose, offset] of [
+      ["s1", "S1", "Step 1 work.", 200],
+      ["s2", "S2", "Step 2 work.", 300],
+    ] as const) {
+      emit({
+        runId: "mixed-ui-1",
+        timestamp: t0 + offset,
+        type: "round-started",
+        laneId: "default",
+        roundId,
+        name: "Implement",
+        title: `Step ${label}`,
+        label,
+        target: liveRun.target,
+        spanLabel: label,
+        openingNote: null,
+        logPath: `/tmp/${roundId}.log`,
+        markdownPath: null,
+        phases: [planned("implement", "implement")],
+      })
+      emit({
+        runId: "mixed-ui-1",
+        timestamp: t0 + offset + 10,
+        type: "slot-started",
+        laneId: "default",
+        roundId,
+        slotKey: "implement",
+        phase: "implement",
+        assistant: "gemini",
+        selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0, label, 130_000 + offset),
+      })
+      emit({
+        runId: "mixed-ui-1",
+        timestamp: t0 + offset + 20,
+        type: "text",
+        laneId: "default",
+        roundId,
+        slotKey: "implement",
+        text: prose,
+        clock: clock(10, label, 130_010 + offset),
+      })
+      emit({
+        runId: "mixed-ui-1",
+        timestamp: t0 + offset + 30,
+        type: "slot-finished",
+        laneId: "default",
+        roundId,
+        slotKey: "implement",
+        status: "finished",
+        reason: null,
+        outcome: null,
+        tokens: [],
+        clock: clock(20, label, 130_020 + offset),
+      })
+    }
+    // 3-auditor S1-2 R1 + merge.
+    for (const [idx, assistant, model] of [
+      [1, "claude", "claude-opus-5"],
+      [2, "codex", "gpt-6.2-astra"],
+      [3, "gemini", "gemini-4-neon"],
+    ] as const) {
+      emit({
+        runId: "mixed-ui-1",
+        timestamp: t0 + 400 + idx,
+        type: "lane-updated",
+        laneId: `auditor-${idx}`,
+        roundId: "impl-r1",
+        kind: "auditor",
+        index: idx,
+        label: `Auditor ${idx}`,
+        assistant,
+        model,
+        effort: "xhigh",
+        worktreePath: null,
+        status: "finished",
+      })
+    }
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 410,
+      type: "round-started",
+      laneId: null,
+      roundId: "impl-r1",
+      name: "Audit round",
+      title: "Implementation audit 1",
+      label: "S1-2 R1",
+      target: liveRun.target,
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/impl-r1.log",
+      markdownPath: null,
+      phases: [],
+    })
+    for (const idx of [1, 2, 3]) {
+      emit({
+        runId: "mixed-ui-1",
+        timestamp: t0 + 420 + idx,
+        type: "slot-started",
+        laneId: `auditor-${idx}`,
+        roundId: "impl-r1",
+        slotKey: `audit ${idx}`,
+        phase: "audit",
+        assistant: "gemini",
+        selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0, "round", 200_000),
+      })
+      emit({
+        runId: "mixed-ui-1",
+        timestamp: t0 + 430 + idx,
+        type: "slot-finished",
+        laneId: `auditor-${idx}`,
+        roundId: "impl-r1",
+        slotKey: `audit ${idx}`,
+        status: "finished",
+        reason: null,
+        outcome: null,
+        tokens: [],
+        clock: clock(10, "round", 200_010),
+      })
+    }
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 440,
+      type: "slot-started",
+      laneId: null,
+      roundId: "impl-r1",
+      slotKey: "merge",
+      phase: "merge",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "round", 210_000),
+    })
+  })
+
+  const runStrip = container.querySelector('nav[data-strip-scope="run"]')
+  assert.ok(runStrip)
+  assert.deepEqual(
+    [...runStrip.querySelectorAll("button")].map((btn) =>
+      btn.textContent?.trim(),
+    ),
+    ["detail R1", "detail R2", "S1 (gbx)", "S2 (gbx)", "S1-2 R1"],
+  )
+
+  // Untouched, the newest round S1-2 R1 shows 3 auditor columns + merge and no default column.
+  assert.ok(container.querySelector('[data-lane-id="auditor-1"]'))
+  assert.ok(container.querySelector('[data-lane-id="auditor-2"]'))
+  assert.ok(container.querySelector('[data-lane-id="auditor-3"]'))
+  assert.ok(container.querySelector('[data-lane-id="__converging__"]'))
+  assert.equal(container.querySelector('[data-lane-id="default"]'), null)
+
+  // Choosing S2 shows one full-width default pane and no auditor column or merge.
+  const s2Btn = runStrip.querySelector('button[data-round-pill="s2"]')
+  assert.ok(s2Btn)
+  await React.act(async () => {
+    s2Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.ok(container.querySelector('[data-lane-id="default"]'))
+  assert.equal(container.querySelector('[data-lane-id="default"] h2'), null)
+  assert.equal(container.querySelector('[data-lane-id="auditor-1"]'), null)
+  assert.equal(container.querySelector('[data-lane-id="auditor-2"]'), null)
+  assert.equal(container.querySelector('[data-lane-id="auditor-3"]'), null)
+  assert.equal(container.querySelector('[data-lane-id="__converging__"]'), null)
+  assert.match(container.textContent ?? "", /Step 2 work\./)
+
+  // Choosing detail R2 shows Codex + in-progress + 02:02 + ctx 30k on auditor-2; choosing detail R1 restores Claude + finished + 01:21 + ctx 124k.
+  const d2Btn = runStrip.querySelector('button[data-round-pill="d2"]')
+  assert.ok(d2Btn)
+  await React.act(async () => {
+    d2Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  const d2A2Header = container.querySelector('[data-lane-id="auditor-2"] > div')
+  assert.match(d2A2Header?.textContent ?? "", /codex gpt-6\.2-astra xhigh/)
+  assert.equal(
+    d2A2Header?.querySelector("[data-status]")?.getAttribute("data-status"),
+    "in-progress",
+  )
+  assert.match(d2A2Header?.textContent ?? "", /ctx 30k \(30%\)/)
+  assert.equal(container.querySelector('[data-lane-id="auditor-3"]'), null)
+  assert.equal(container.querySelector('[data-lane-id="__converging__"]'), null)
+
+  // Return to live, then a later round with fewer auditors (2 auditors) shows only those 2 columns.
+  const runBar = container.querySelector("main > div")
+  const followBtn = [...(runBar?.querySelectorAll("button") ?? [])].find(
+    (btn) => btn.textContent?.trim() === "Follow latest",
+  )
+  assert.ok(followBtn)
+  await React.act(async () => {
+    followBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  await React.act(async () => {
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 490,
+      type: "slot-finished",
+      laneId: null,
+      roundId: "impl-r1",
+      slotKey: "merge",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10, "round", 210_010),
+    })
+    emit({
+      runId: "mixed-ui-1",
+      timestamp: t0 + 500,
+      type: "round-started",
+      laneId: null,
+      roundId: "impl-r2",
+      name: "Audit round",
+      title: "Implementation audit 2",
+      label: "S1-2 R2",
+      target: liveRun.target,
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/impl-r2.log",
+      markdownPath: null,
+      phases: [],
+    })
+    for (const idx of [1, 2]) {
+      emit({
+        runId: "mixed-ui-1",
+        timestamp: t0 + 510 + idx,
+        type: "slot-started",
+        laneId: `auditor-${idx}`,
+        roundId: "impl-r2",
+        slotKey: `audit ${idx}`,
+        phase: "audit",
+        assistant: "claude",
+        selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0, "round", 220_000),
+      })
+    }
+  })
+  assert.ok(container.querySelector('[data-lane-id="auditor-1"]'))
+  assert.ok(container.querySelector('[data-lane-id="auditor-2"]'))
+  assert.equal(container.querySelector('[data-lane-id="auditor-3"]'), null)
+  assert.equal(container.querySelector('[data-lane-id="__converging__"]'), null)
+})
+
+test("renders continued fix-only rounds at full width, opens vet-only continuations, and lists clean, startless and round-started-less rounds", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/cont-ui-1",
+  )
+  const t0 = 1_700_003_100_000
+  const liveRun: ViewerRunEntry = {
+    runId: "cont-ui-1",
+    command: "pnpm audit-round run demo",
+    commandKind: "run",
+    target: "demo",
+    title: "Run of demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/cont-ui-1/events")
+  let seq = 0
+  const emit = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seq++))
+  }
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
+    emit({
+      runId: "cont-ui-1",
+      timestamp: t0,
+      type: "run-started",
+      command: liveRun.command,
+      commandKind: liveRun.commandKind,
+      target: liveRun.target,
+      title: liveRun.title,
+    })
+    // 1. Continued round keeping all audits: lane updates + planned audits, only converging fix.
+    for (const idx of [1, 2]) {
+      emit({
+        runId: "cont-ui-1",
+        timestamp: t0 + 10 + idx,
+        type: "lane-updated",
+        laneId: `auditor-${idx}`,
+        roundId: "r-fix-only",
+        kind: "auditor",
+        index: idx,
+        label: `Auditor ${idx}`,
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "xhigh",
+        worktreePath: null,
+        status: "finished",
+      })
+    }
+    emit({
+      runId: "cont-ui-1",
+      timestamp: t0 + 20,
+      type: "round-started",
+      laneId: null,
+      roundId: "r-fix-only",
+      name: "Audit round",
+      title: "Continued round 1",
+      label: "R1",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/r1.log",
+      markdownPath: null,
+      phases: [
+        {
+          slotKey: "audit 1",
+          phase: "audit",
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "xhigh",
+          source: "settings",
+        },
+        {
+          slotKey: "audit 2",
+          phase: "audit",
+          assistant: "gemini",
+          model: "gemini-4-neon",
+          effort: "xhigh",
+          source: "settings",
+        },
+      ],
+    })
+    emit({
+      runId: "cont-ui-1",
+      timestamp: t0 + 30,
+      type: "slot-started",
+      laneId: null,
+      roundId: "r-fix-only",
+      slotKey: "fix",
+      phase: "fix",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+    emit({
+      runId: "cont-ui-1",
+      timestamp: t0 + 35,
+      type: "slot-finished",
+      laneId: null,
+      roundId: "r-fix-only",
+      slotKey: "fix",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(5),
+    })
+    // 2. Review continuing at vet on auditor-1 (no audit 1 slot).
+    emit({
+      runId: "cont-ui-1",
+      timestamp: t0 + 40,
+      type: "round-started",
+      laneId: null,
+      roundId: "r-vet-cont",
+      name: "Audit round",
+      title: "Continued vet round",
+      label: "R2",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/r2.log",
+      markdownPath: null,
+      phases: [],
+    })
+    emit({
+      runId: "cont-ui-1",
+      timestamp: t0 + 45,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "r-vet-cont",
+      slotKey: "vet 1 gbx",
+      phase: "vet",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+    emit({
+      runId: "cont-ui-1",
+      timestamp: t0 + 50,
+      type: "slot-finished",
+      laneId: "auditor-1",
+      roundId: "r-vet-cont",
+      slotKey: "vet 1 gbx",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(5),
+    })
+    // 3. Clean round without converging phase.
+    emit({
+      runId: "cont-ui-1",
+      timestamp: t0 + 60,
+      type: "round-started",
+      laneId: null,
+      roundId: "r-clean",
+      name: "Audit round",
+      title: "Clean round",
+      label: "R3",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/r3.log",
+      markdownPath: null,
+      phases: [],
+    })
+    emit({
+      runId: "cont-ui-1",
+      timestamp: t0 + 65,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "r-clean",
+      slotKey: "audit 1",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+    emit({
+      runId: "cont-ui-1",
+      timestamp: t0 + 70,
+      type: "slot-finished",
+      laneId: "auditor-1",
+      roundId: "r-clean",
+      slotKey: "audit 1",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(5),
+    })
+    // 4. Slot without slot-started event and without round-started event on an auditor lane.
+    emit({
+      runId: "cont-ui-1",
+      timestamp: t0 + 80,
+      type: "text",
+      laneId: "auditor-2",
+      roundId: "r-orphan",
+      slotKey: "audit 2",
+      text: "Startless auditor prose.",
+      clock: clock(5),
+    })
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+
+  const runStrip = container.querySelector('nav[data-strip-scope="run"]')
+  assert.ok(runStrip)
+  assert.deepEqual(
+    [...runStrip.querySelectorAll("button")].map((btn) =>
+      btn.textContent?.trim(),
+    ),
+    ["R1", "R2", "R3", "r-orphan"],
+  )
+  // Newest round r-orphan shows auditor-2 and its text.
+  assert.ok(container.querySelector('[data-lane-id="auditor-2"]'))
+  assert.equal(container.querySelector('[data-lane-id="auditor-1"]'), null)
+  assert.match(container.textContent ?? "", /Startless auditor prose\./)
+
+  // Selecting R1 shows full-width converging fix and zero empty auditor columns.
+  await React.act(async () => {
+    runStrip
+      .querySelector('button[data-round-pill="r-fix-only"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.ok(container.querySelector('[data-lane-id="__converging__"]'))
+  assert.equal(container.querySelector('[data-lane-id="auditor-1"]'), null)
+  assert.equal(container.querySelector('[data-lane-id="auditor-2"]'), null)
+
+  // Selecting R2 opens auditor-1 at its vet phase.
+  await React.act(async () => {
+    runStrip
+      .querySelector('button[data-round-pill="r-vet-cont"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.ok(container.querySelector('[data-lane-id="auditor-1"]'))
+  assert.ok(
+    container.querySelector('button[data-phase-pill="r-vet-cont::vet"]'),
+  )
+  assert.equal(container.querySelector('[data-lane-id="auditor-2"]'), null)
+  assert.equal(container.querySelector('[data-lane-id="__converging__"]'), null)
+})
+
+test("holds a round on an earlier phase in single-round and multi-round parallel runs, keeps sibling slots, survives switches and routes report links", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/hold-ui-1",
+  )
+  const t0 = 1_700_003_200_000
+  const liveRun: ViewerRunEntry = {
+    runId: "hold-ui-1",
+    command: "pnpm audit-round run demo",
+    commandKind: "run",
+    target: "demo",
+    title: "Run of demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/hold-ui-1/events")
+  let seq = 0
+  const emit = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seq++))
+  }
+
+  // Single parallel round R1 with two auditors.
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0,
+      type: "run-started",
+      command: liveRun.command,
+      commandKind: liveRun.commandKind,
+      target: liveRun.target,
+      title: liveRun.title,
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 10,
+      type: "round-started",
+      laneId: null,
+      roundId: "r1",
+      name: "Audit round",
+      title: "Round 1",
+      label: "R1",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/r1.log",
+      markdownPath: null,
+      phases: [],
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 20,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "r1",
+      slotKey: "audit 1",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: "/evidence/r1-a1.md",
+      clock: clock(0),
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 25,
+      type: "text",
+      laneId: "auditor-1",
+      roundId: "r1",
+      slotKey: "audit 1",
+      text: "R1 audit 1 prose.",
+      clock: clock(5),
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 30,
+      type: "slot-finished",
+      laneId: "auditor-1",
+      roundId: "r1",
+      slotKey: "audit 1",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10),
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 35,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "r1",
+      slotKey: "rebut 1",
+      phase: "rebut",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: "/evidence/r1-r1.md",
+      clock: clock(0),
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 40,
+      type: "text",
+      laneId: "auditor-1",
+      roundId: "r1",
+      slotKey: "rebut 1",
+      text: "R1 rebut 1 prose.",
+      clock: clock(5),
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 45,
+      type: "slot-started",
+      laneId: "auditor-2",
+      roundId: "r1",
+      slotKey: "audit 2",
+      phase: "audit",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: "/evidence/r1-a2.md",
+      clock: clock(0),
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 50,
+      type: "slot-finished",
+      laneId: "auditor-2",
+      roundId: "r1",
+      slotKey: "audit 2",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(5),
+    })
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+
+  const findFollowLatestInRunBar = () => {
+    const runBar = container.querySelector("main > div")
+    return [...(runBar?.querySelectorAll("button") ?? [])].find(
+      (btn) => btn.textContent?.trim() === "Follow latest",
+    )
+  }
+
+  // Parallel run of one round: holding an earlier phase shows Follow latest in the run bar without adding a run strip row.
+  assert.equal(container.querySelector('nav[data-strip-scope="run"]'), null)
+  const a1AuditPill = container.querySelector(
+    'button[data-phase-pill="r1::audit 1"]',
+  )
+  assert.ok(a1AuditPill)
+  await React.act(async () => {
+    a1AuditPill.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(container.querySelector('nav[data-strip-scope="run"]'), null)
+  assert.ok(findFollowLatestInRunBar())
+  assert.match(
+    container.querySelector('[data-lane-id="auditor-1"]')?.textContent ?? "",
+    /R1 audit 1 prose\./,
+  )
+
+  // While R1 is held on auditor-1's audit 1, auditor-2 advances to vet and receives a sibling vetter, and S1 starts without taking the view.
+  await React.act(async () => {
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 60,
+      type: "slot-started",
+      laneId: "auditor-2",
+      roundId: "r1",
+      slotKey: "vet 2 abx",
+      phase: "vet",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 65,
+      type: "slot-started",
+      laneId: "auditor-2",
+      roundId: "r1",
+      slotKey: "vet 2 otx",
+      phase: "vet",
+      assistant: "codex",
+      selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 70,
+      type: "slot-finished",
+      laneId: "auditor-1",
+      roundId: "r1",
+      slotKey: "rebut 1",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10),
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 75,
+      type: "slot-finished",
+      laneId: "auditor-2",
+      roundId: "r1",
+      slotKey: "vet 2 abx",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10),
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 76,
+      type: "slot-finished",
+      laneId: "auditor-2",
+      roundId: "r1",
+      slotKey: "vet 2 otx",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10),
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 80,
+      type: "slot-started",
+      laneId: "auditor-2",
+      roundId: "r1",
+      slotKey: "rebut 2",
+      phase: "rebut",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: "/evidence/r1-r2.md",
+      clock: clock(0),
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 85,
+      type: "slot-finished",
+      laneId: "auditor-2",
+      roundId: "r1",
+      slotKey: "rebut 2",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(5),
+    })
+    // Next round S1 starts while R1 is held.
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 100,
+      type: "round-started",
+      laneId: "default",
+      roundId: "s1",
+      name: "Implement",
+      title: "Step 1",
+      label: "S1",
+      target: "demo",
+      spanLabel: "S1",
+      openingNote: null,
+      logPath: "/tmp/s1.log",
+      markdownPath: null,
+      phases: [],
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 110,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "s1",
+      slotKey: "implement",
+      phase: "implement",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 120,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "s1",
+      slotKey: "implement",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10),
+    })
+  })
+
+  // View stayed on R1 with auditor-1 on audit 1 while auditor-2 advanced to rebut 2.
+  assert.ok(container.querySelector('[data-lane-id="auditor-1"]'))
+  assert.ok(
+    container
+      .querySelector('button[data-phase-pill="r1::audit 1"]')
+      ?.getAttribute("aria-pressed") === "true",
+  )
+  assert.ok(
+    container
+      .querySelector('button[data-phase-pill="r1::rebut 2"]')
+      ?.getAttribute("aria-pressed") === "true",
+  )
+
+  // Clicking S1 and then back to R1 keeps auditor-1's audit 1 choice.
+  await React.act(async () => {
+    container
+      .querySelector('nav[data-strip-scope="run"] button[data-round-pill="s1"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.ok(container.querySelector('[data-lane-id="default"]'))
+  assert.equal(findFollowLatestInRunBar(), undefined)
+
+  await React.act(async () => {
+    container
+      .querySelector('nav[data-strip-scope="run"] button[data-round-pill="r1"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(
+    container
+      .querySelector('button[data-phase-pill="r1::audit 1"]')
+      ?.getAttribute("aria-pressed"),
+    "true",
+  )
+
+  // Follow latest returns to S1; then R2 opens with a waiting ruling linking audit 1, rebut 1 and rebut 2.
+  await React.act(async () => {
+    findFollowLatestInRunBar()?.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.ok(container.querySelector('[data-lane-id="default"]'))
+  assert.equal(findFollowLatestInRunBar(), undefined)
+
+  await React.act(async () => {
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 200,
+      type: "round-started",
+      laneId: null,
+      roundId: "r2",
+      name: "Audit round",
+      title: "Round 2",
+      label: "R2",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/r2.log",
+      markdownPath: null,
+      phases: [],
+    })
+    for (const [laneId, slotKey, phase, reportPath] of [
+      ["auditor-1", "audit 1", "audit", "/evidence/r2-a1.md"],
+      ["auditor-1", "rebut 1", "rebut", "/evidence/r2-r1.md"],
+      ["auditor-2", "audit 2", "audit", "/evidence/r2-a2.md"],
+      ["auditor-2", "rebut 2", "rebut", "/evidence/r2-r2.md"],
+    ] as const) {
+      emit({
+        runId: "hold-ui-1",
+        timestamp: t0 + 210,
+        type: "slot-started",
+        laneId,
+        roundId: "r2",
+        slotKey,
+        phase,
+        assistant: "claude",
+        selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+        mode: "fresh",
+        reportPath,
+        clock: clock(0),
+      })
+      emit({
+        runId: "hold-ui-1",
+        timestamp: t0 + 220,
+        type: "slot-finished",
+        laneId,
+        roundId: "r2",
+        slotKey,
+        status: "finished",
+        reason: null,
+        outcome: null,
+        tokens: [],
+        clock: clock(10),
+      })
+    }
+    emit({
+      runId: "hold-ui-1",
+      timestamp: t0 + 230,
+      type: "ruling-requested",
+      laneId: null,
+      roundId: "r2",
+      slotKey: null,
+      ruling: {
+        target: "demo",
+        title: "Round 2",
+        ruling: null,
+        reports: [
+          "/evidence/r2-a1.md",
+          "/evidence/r2-r1.md",
+          "/evidence/r2-r2.md",
+        ],
+        fixerSide: null,
+        questions: [{ finding: 1, needs: "winner" }],
+        panel: ["abx", "gbx"],
+      },
+      rulingText: null,
+    })
+  })
+
+  // Switch to S1, then click report link for r2 audit 1 -> switches to R2, opens audit 1 and holds run.
+  await React.act(async () => {
+    container
+      .querySelector('nav[data-strip-scope="run"] button[data-round-pill="s1"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  await React.act(async () => {
+    container
+      .querySelector('button[data-report-link="/evidence/r2-a1.md"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(
+    container
+      .querySelector('button[data-phase-pill="r2::audit 1"]')
+      ?.getAttribute("aria-pressed"),
+    "true",
+  )
+  assert.ok(findFollowLatestInRunBar())
+
+  // Clicking report link for r2 rebut 2 leaves auditor-1 on audit 1 and keeps Follow latest visible.
+  await React.act(async () => {
+    container
+      .querySelector('button[data-report-link="/evidence/r2-r2.md"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(
+    container
+      .querySelector('button[data-phase-pill="r2::audit 1"]')
+      ?.getAttribute("aria-pressed"),
+    "true",
+  )
+  assert.equal(
+    container
+      .querySelector('button[data-phase-pill="r2::rebut 2"]')
+      ?.getAttribute("aria-pressed"),
+    "true",
+  )
+  assert.ok(findFollowLatestInRunBar())
+
+  // Clicking report link for r2 rebut 1 releases the last held pane so Follow latest hides.
+  await React.act(async () => {
+    container
+      .querySelector('button[data-report-link="/evidence/r2-r1.md"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(findFollowLatestInRunBar(), undefined)
+})
+
+test("maximised S1 slot and maximised ruling return to live round via Follow latest; waiting rulings mark only their round and pane and shared failure keeps finished auditor finished", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/max-wait-1",
+  )
+  const t0 = 1_700_003_300_000
+  const liveRun: ViewerRunEntry = {
+    runId: "max-wait-1",
+    command: "pnpm audit-round run demo",
+    commandKind: "run",
+    target: "demo",
+    title: "Run of demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/max-wait-1/events")
+  let seq = 0
+  const emit = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seq++))
+  }
+
+  // Start S1 and maximise S1's implement slot.
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
+    emit({
+      runId: "max-wait-1",
+      timestamp: t0,
+      type: "run-started",
+      command: liveRun.command,
+      commandKind: liveRun.commandKind,
+      target: liveRun.target,
+      title: liveRun.title,
+    })
+    emit({
+      runId: "max-wait-1",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "default",
+      roundId: null,
+      kind: "default",
+      index: 1,
+      label: "demo",
+      assistant: null,
+      model: null,
+      effort: null,
+      worktreePath: null,
+      status: "in-progress",
+    })
+    emit({
+      runId: "max-wait-1",
+      timestamp: t0 + 20,
+      type: "round-started",
+      laneId: "default",
+      roundId: "s1",
+      name: "Implement",
+      title: "Step 1",
+      label: "S1",
+      target: "demo",
+      spanLabel: "S1",
+      openingNote: null,
+      logPath: "/tmp/s1.log",
+      markdownPath: null,
+      phases: [],
+    })
+    emit({
+      runId: "max-wait-1",
+      timestamp: t0 + 30,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "s1",
+      slotKey: "implement",
+      phase: "implement",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+    emit({
+      runId: "max-wait-1",
+      timestamp: t0 + 40,
+      type: "text",
+      laneId: "default",
+      roundId: "s1",
+      slotKey: "implement",
+      text: "Step 1 implementation output.",
+      clock: clock(10),
+    })
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+
+  await React.act(async () => {
+    container
+      .querySelector('button[aria-label="Maximise implement pane"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.ok(
+    container.querySelector('button[aria-label="Restore implement pane"]'),
+  )
+
+  // S1 finishes; S1-2 R1 runs two finished auditors and waits BEFORE converging opens with 9 report links and no document.
+  const nineReports = Array.from(
+    { length: 9 },
+    (_, i) => `/evidence/report-${i + 1}.md`,
+  )
+  await React.act(async () => {
+    emit({
+      runId: "max-wait-1",
+      timestamp: t0 + 50,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "s1",
+      slotKey: "implement",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(20),
+    })
+    for (const idx of [1, 2]) {
+      emit({
+        runId: "max-wait-1",
+        timestamp: t0 + 60 + idx,
+        type: "lane-updated",
+        laneId: `auditor-${idx}`,
+        roundId: "r1",
+        kind: "auditor",
+        index: idx,
+        label: `Auditor ${idx}`,
+        assistant: idx === 1 ? "claude" : "gemini",
+        model: idx === 1 ? "claude-opus-5" : "gemini-4-neon",
+        effort: "xhigh",
+        worktreePath: null,
+        status: "finished",
+      })
+    }
+    emit({
+      runId: "max-wait-1",
+      timestamp: t0 + 70,
+      type: "round-started",
+      laneId: null,
+      roundId: "r1",
+      name: "Audit round",
+      title: "S1-2 R1",
+      label: "S1-2 R1",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/r1.log",
+      markdownPath: null,
+      phases: [],
+    })
+    for (const idx of [1, 2]) {
+      emit({
+        runId: "max-wait-1",
+        timestamp: t0 + 80 + idx,
+        type: "slot-started",
+        laneId: `auditor-${idx}`,
+        roundId: "r1",
+        slotKey: `audit ${idx}`,
+        phase: "audit",
+        assistant: idx === 1 ? "claude" : "gemini",
+        selection: {
+          model: idx === 1 ? "claude-opus-5" : "gemini-4-neon",
+          effort: "xhigh",
+          tag: idx === 1 ? "abx" : "gbx",
+        },
+        mode: "fresh",
+        reportPath: nineReports[idx - 1],
+        clock: clock(0),
+      })
+      emit({
+        runId: "max-wait-1",
+        timestamp: t0 + 90 + idx,
+        type: "slot-finished",
+        laneId: `auditor-${idx}`,
+        roundId: "r1",
+        slotKey: `audit ${idx}`,
+        status: "finished",
+        reason: null,
+        outcome: null,
+        tokens: [],
+        clock: clock(10),
+      })
+    }
+    emit({
+      runId: "max-wait-1",
+      timestamp: t0 + 100,
+      type: "ruling-requested",
+      laneId: null,
+      roundId: "r1",
+      slotKey: null,
+      ruling: {
+        target: "demo",
+        title: "S1-2 R1",
+        ruling: null,
+        reports: nineReports,
+        fixerSide: null,
+        questions: [{ finding: 1, needs: "winner" }],
+        panel: ["abx", "gbx"],
+      },
+      rulingText: null,
+    })
+  })
+
+  // S1 stays maximised, strip stays hidden, run bar shows awaiting-ruling and Follow latest.
+  assert.ok(
+    container.querySelector('button[aria-label="Restore implement pane"]'),
+  )
+  assert.equal(container.querySelector('nav[data-strip-scope="run"]'), null)
+  const runBar = () => container.querySelector("main > div")
+  assert.equal(
+    runBar()?.querySelector("[data-status]")?.getAttribute("data-status"),
+    "awaiting-ruling",
+  )
+  const followBtn1 = [...(runBar()?.querySelectorAll("button") ?? [])].find(
+    (btn) => btn.textContent?.trim() === "Follow latest",
+  )
+  assert.ok(followBtn1)
+
+  // Clicking Follow latest returns in one click to S1-2 R1's columns and alert, without opening an empty converging pane.
+  await React.act(async () => {
+    followBtn1.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.ok(container.querySelector('[data-lane-id="auditor-1"]'))
+  assert.ok(container.querySelector('[data-lane-id="auditor-2"]'))
+  assert.equal(container.querySelector('[data-lane-id="__converging__"]'), null)
+  const banner = container.querySelector('[data-ruling-target="demo"]')
+  assert.ok(banner)
+  assert.equal(
+    banner.querySelectorAll("button[data-report-link], span[data-report-plain]")
+      .length,
+    9,
+  )
+  assert.equal(
+    container
+      .querySelector('nav[data-strip-scope="run"] button[data-round-pill="r1"]')
+      ?.getAttribute("data-awaiting-ruling"),
+    "true",
+  )
+  assert.equal(
+    container
+      .querySelector('nav[data-strip-scope="run"] button[data-round-pill="s1"]')
+      ?.getAttribute("data-awaiting-ruling"),
+    null,
+  )
+
+  // Now merge starts in S1-2 R1: converging pane opens and is marked, while merge slot itself stays unmarked (slotKey is null).
+  await React.act(async () => {
+    emit({
+      runId: "max-wait-1",
+      timestamp: t0 + 110,
+      type: "slot-started",
+      laneId: null,
+      roundId: "r1",
+      slotKey: "merge",
+      phase: "merge",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: nineReports[2],
+      clock: clock(0),
+    })
+    emit({
+      runId: "max-wait-1",
+      timestamp: t0 + 120,
+      type: "slot-finished",
+      laneId: null,
+      roundId: "r1",
+      slotKey: "merge",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10),
+    })
+  })
+  assert.equal(
+    container
+      .querySelector('[data-lane-id="__converging__"]')
+      ?.getAttribute("data-awaiting-ruling"),
+    "true",
+  )
+  assert.equal(
+    container
+      .querySelector('[data-slot-key="merge"]')
+      ?.getAttribute("data-awaiting-ruling"),
+    null,
+  )
+
+  // Selecting S1 leaves S1's unified run bar and pane unmarked while the run bar status and R1 button show the wait.
+  await React.act(async () => {
+    container
+      .querySelector('nav[data-strip-scope="run"] button[data-round-pill="s1"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(runBar()?.className.includes("bg-warning-muted/40"), false)
+  assert.equal(
+    runBar()?.querySelector("[data-status]")?.getAttribute("data-status"),
+    "awaiting-ruling",
+  )
+  assert.equal(
+    container
+      .querySelector('[data-lane-id="default"]')
+      ?.getAttribute("data-awaiting-ruling"),
+    null,
+  )
+
+  // Ruling updates with a document; maximising that ruling from held S1 keeps Follow latest in the run bar and returns in one click to S1-2 R1's columns, merge and alert.
+  await React.act(async () => {
+    emit({
+      runId: "max-wait-1",
+      timestamp: t0 + 130,
+      type: "ruling-requested",
+      laneId: null,
+      roundId: "r1",
+      slotKey: null,
+      ruling: {
+        target: "demo",
+        title: "S1-2 R1",
+        ruling: "/evidence/r1-ruling.md",
+        reports: nineReports,
+        fixerSide: null,
+        questions: [{ finding: 1, needs: "winner" }],
+        panel: ["abx", "gbx"],
+      },
+      rulingText: "## Ruling\n\nPick one.",
+    })
+  })
+  await React.act(async () => {
+    container
+      .querySelector('button[aria-label="Maximise ruling demo"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(
+    container
+      .querySelector('section[aria-label="Waiting rulings"]')
+      ?.getAttribute("data-ruling-layout"),
+    "maximized",
+  )
+  const followBtn2 = [...(runBar()?.querySelectorAll("button") ?? [])].find(
+    (btn) => btn.textContent?.trim() === "Follow latest",
+  )
+  assert.ok(followBtn2)
+  await React.act(async () => {
+    followBtn2.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(
+    container
+      .querySelector('section[aria-label="Waiting rulings"]')
+      ?.getAttribute("data-ruling-layout"),
+    "split",
+  )
+  assert.ok(container.querySelector('[data-lane-id="auditor-1"]'))
+  assert.ok(container.querySelector('[data-lane-id="__converging__"]'))
+
+  // A shared failure leaves finished auditors finished.
+  await React.act(async () => {
+    emit({
+      runId: "max-wait-1",
+      timestamp: t0 + 200,
+      type: "run-finished",
+      status: "failed",
+      exitCode: 1,
+      elapsedMs: 200,
+    })
+  })
+  assert.equal(
+    container
+      .querySelector('[data-lane-id="auditor-1"] > div [data-status]')
+      ?.getAttribute("data-status"),
+    "finished",
+  )
+  assert.equal(
+    container
+      .querySelector('[data-lane-id="auditor-2"] > div [data-status]')
+      ?.getAttribute("data-status"),
+    "finished",
+  )
+})
+
+test("omits status badges for lanes without round lane facts and settles unfinished lanes on ended runs", async (t) => {
+  const { container, latestSource } = await mountViewer(t, "/runs/facts-ui-1")
+  const t0 = 1_700_003_400_000
+  const liveRun: ViewerRunEntry = {
+    runId: "facts-ui-1",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Audit round of demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/facts-ui-1/events")
+  let seq = 0
+  const emit = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seq++))
+  }
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
+    emit({
+      runId: "facts-ui-1",
+      timestamp: t0,
+      type: "run-started",
+      command: liveRun.command,
+      commandKind: liveRun.commandKind,
+      target: liveRun.target,
+      title: liveRun.title,
+    })
+    // auditor-1 has NO lane-updated for r1; auditor-2 has lane-updated with in-progress.
+    emit({
+      runId: "facts-ui-1",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "auditor-2",
+      roundId: "r1",
+      kind: "auditor",
+      index: 2,
+      label: "Auditor 2",
+      assistant: "gemini",
+      model: "gemini-4-neon",
+      effort: "xhigh",
+      worktreePath: null,
+      status: "in-progress",
+    })
+    emit({
+      runId: "facts-ui-1",
+      timestamp: t0 + 20,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "r1",
+      slotKey: "audit 1",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+    emit({
+      runId: "facts-ui-1",
+      timestamp: t0 + 25,
+      type: "slot-started",
+      laneId: "auditor-2",
+      roundId: "r1",
+      slotKey: "audit 2",
+      phase: "audit",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+
+  // Live run: auditor-1 shows its slot and bare laneId with NO header status badge; auditor-2 shows in-progress.
+  const a1Header = () =>
+    container.querySelector('[data-lane-id="auditor-1"] > div')
+  const a2Header = () =>
+    container.querySelector('[data-lane-id="auditor-2"] > div')
+  assert.equal(
+    a1Header()?.querySelector("h2")?.textContent?.trim(),
+    "auditor-1",
+  )
+  assert.equal(a1Header()?.querySelector("[data-status]"), null)
+  assert.ok(container.querySelector('[data-slot-key="audit 1"]'))
+  assert.equal(
+    a2Header()?.querySelector("[data-status]")?.getAttribute("data-status"),
+    "in-progress",
+  )
+
+  // Interrupted ended run: auditor-1 still has no badge; auditor-2 settles to interrupted.
+  await React.act(async () => {
+    emit({
+      runId: "facts-ui-1",
+      timestamp: t0 + 100,
+      type: "run-finished",
+      status: "interrupted",
+      exitCode: 0,
+      elapsedMs: 100,
+    })
+  })
+  assert.equal(a1Header()?.querySelector("[data-status]"), null)
+  assert.equal(
+    a2Header()?.querySelector("[data-status]")?.getAttribute("data-status"),
+    "interrupted",
+  )
+
+  // Disconnected ended run: auditor-1 still has no badge; auditor-2 settles to disconnected.
+  await React.act(async () => {
+    runStream.emitMessage(SSE_EVENT_RUN_END, {
+      run: { ...liveRun, status: "disconnected", endedAt: t0 + 120 },
+    })
+  })
+  assert.equal(a1Header()?.querySelector("[data-status]"), null)
+  assert.equal(
+    a2Header()?.querySelector("[data-status]")?.getAttribute("data-status"),
+    "disconnected",
+  )
+})
+
+test("in a two-file single-auditor file audit, run bar names file 1, alert names file 2 and only file 2's button is marked", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/two-files-1",
+  )
+  const t0 = 1_700_003_500_000
+  const waitingRun: ViewerRunEntry = {
+    runId: "two-files-1",
+    command: "pnpm audit-round file-audit run next --limit 2",
+    commandKind: "file-audit-run",
+    target: "next",
+    title: "File audit (next)",
+    status: "awaiting-ruling",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [
+      {
+        target: "file-two.ts-22222",
+        title: "File audit of src/file-two.ts",
+        laneId: "default",
+        roundId: "file-2",
+        slotKey: null,
+      },
+    ],
+  }
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/two-files-1/events")
+  const events: ViewerEvent[] = [
+    {
+      runId: "two-files-1",
+      timestamp: t0,
+      type: "run-started",
+      command: waitingRun.command,
+      commandKind: waitingRun.commandKind,
+      target: waitingRun.target,
+      title: waitingRun.title,
+    },
+    {
+      runId: "two-files-1",
+      timestamp: t0 + 10,
+      type: "round-started",
+      laneId: "default",
+      roundId: "file-1",
+      name: "File audit",
+      title: "File audit of src/file-one.ts",
+      label: "file-one.ts",
+      target: "src/file-one.ts",
+      spanLabel: "file-one.ts",
+      openingNote: null,
+      logPath: "/tmp/f1.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      runId: "two-files-1",
+      timestamp: t0 + 15,
+      type: "lane-updated",
+      laneId: "default",
+      roundId: "file-1",
+      kind: "default",
+      index: 1,
+      label: "src/file-one.ts",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "xhigh",
+      worktreePath: null,
+      status: "finished",
+    },
+    {
+      runId: "two-files-1",
+      timestamp: t0 + 20,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "file-1",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "two-files-1",
+      timestamp: t0 + 30,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "file-1",
+      slotKey: "audit",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10),
+    },
+    {
+      runId: "two-files-1",
+      timestamp: t0 + 40,
+      type: "round-started",
+      laneId: "default",
+      roundId: "file-2",
+      name: "File audit",
+      title: "File audit of src/file-two.ts",
+      label: "file-two.ts",
+      target: "src/file-two.ts",
+      spanLabel: "file-two.ts",
+      openingNote: null,
+      logPath: "/tmp/f2.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      runId: "two-files-1",
+      timestamp: t0 + 45,
+      type: "lane-updated",
+      laneId: "default",
+      roundId: "file-2",
+      kind: "default",
+      index: 1,
+      label: "src/file-two.ts",
+      assistant: "gemini",
+      model: "gemini-4-neon",
+      effort: "xhigh",
+      worktreePath: null,
+      status: "in-progress",
+    },
+    {
+      runId: "two-files-1",
+      timestamp: t0 + 50,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "file-2",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "two-files-1",
+      timestamp: t0 + 60,
+      type: "ruling-requested",
+      laneId: "default",
+      roundId: "file-2",
+      slotKey: null,
+      ruling: {
+        target: "file-two.ts-22222",
+        title: "File audit of src/file-two.ts",
+        ruling: null,
+        reports: [],
+        fixerSide: null,
+        questions: [{ finding: 1, needs: "choice" }],
+        panel: [],
+      },
+      rulingText: null,
+    },
+  ]
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [waitingRun] })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: waitingRun })
+  })
+
+  // Select file 1 from the run strip.
+  const f1Btn = container.querySelector(
+    'nav[data-strip-scope="run"] button[data-round-pill="file-1"]',
+  )
+  const f2Btn = container.querySelector(
+    'nav[data-strip-scope="run"] button[data-round-pill="file-2"]',
+  )
+  assert.ok(f1Btn && f2Btn)
+  await React.act(async () => {
+    f1Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+
+  const runBar = container.querySelector("main > div")
+  assert.ok(runBar)
+  assert.match(runBar.textContent ?? "", /src\/file-one\.ts/)
+  assert.doesNotMatch(runBar.textContent ?? "", /src\/file-two\.ts/)
+  assert.equal(runBar.className.includes("bg-warning-muted/40"), false)
+  assert.equal(
+    runBar.querySelector("[data-status]")?.getAttribute("data-status"),
+    "awaiting-ruling",
+  )
+
+  const banner = container.querySelector(
+    '[data-ruling-target="file-two.ts-22222"]',
+  )
+  assert.ok(banner)
+  assert.match(banner.textContent ?? "", /src\/file-two\.ts/)
+  assert.equal(f1Btn.getAttribute("data-awaiting-ruling"), null)
+  assert.equal(f2Btn.getAttribute("data-awaiting-ruling"), "true")
+})
+
+test("seed try keeps chain strips without a run strip, scopes chain Follow latest to one chain and shows the chain label in its ruling alert", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/seed-iso-1",
+  )
+  const t0 = 1_700_003_600_000
+  const seedRun: ViewerRunEntry = {
+    runId: "seed-iso-1",
+    command: "pnpm audit-round file-audit build demo",
+    commandKind: "file-audit-build",
+    target: "demo",
+    title: "Seed try of demo",
+    status: "awaiting-ruling",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [
+      {
+        target: "try-demo-2",
+        title: "Seed build 2",
+        laneId: "chain-2",
+        roundId: "b2",
+        slotKey: null,
+      },
+    ],
+  }
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/seed-iso-1/events")
+  const events: ViewerEvent[] = [
+    {
+      runId: "seed-iso-1",
+      timestamp: t0,
+      type: "run-started",
+      command: seedRun.command,
+      commandKind: seedRun.commandKind,
+      target: seedRun.target,
+      title: seedRun.title,
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "chain-1",
+      roundId: null,
+      kind: "chain",
+      index: 1,
+      label: "Coder 1",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "xhigh",
+      worktreePath: "/tmp/try-1",
+      status: "in-progress",
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 11,
+      type: "lane-updated",
+      laneId: "chain-2",
+      roundId: null,
+      kind: "chain",
+      index: 2,
+      label: "Coder 2",
+      assistant: "codex",
+      model: "gpt-6.2-astra",
+      effort: "xhigh",
+      worktreePath: "/tmp/try-2",
+      status: "in-progress",
+    },
+    // Chain 1: build 1 + R1.
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 20,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "b1",
+      name: "Build",
+      title: "Build 1",
+      label: "build 1",
+      target: "try-demo-1",
+      spanLabel: "build 1",
+      openingNote: null,
+      logPath: "/tmp/b1.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 25,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "b1",
+      slotKey: "implement 1",
+      phase: "implement",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 30,
+      type: "text",
+      laneId: "chain-1",
+      roundId: "b1",
+      slotKey: "implement 1",
+      text: "Chain 1 build prose.",
+      clock: clock(5),
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 35,
+      type: "slot-finished",
+      laneId: "chain-1",
+      roundId: "b1",
+      slotKey: "implement 1",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10),
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 40,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "c1-r1",
+      name: "Round",
+      title: "Chain 1 R1",
+      label: "R1",
+      target: "try-demo-1",
+      spanLabel: "chain 1",
+      openingNote: null,
+      logPath: "/tmp/c1-r1.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 45,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "c1-r1",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 50,
+      type: "text",
+      laneId: "chain-1",
+      roundId: "c1-r1",
+      slotKey: "audit",
+      text: "Chain 1 R1 prose.",
+      clock: clock(5),
+    },
+    // Chain 2: build 2 + R1 + waiting ruling on build 2.
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 60,
+      type: "round-started",
+      laneId: "chain-2",
+      roundId: "b2",
+      name: "Build",
+      title: "Build 2",
+      label: "build 2",
+      target: "try-demo-2",
+      spanLabel: "build 2",
+      openingNote: null,
+      logPath: "/tmp/b2.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 65,
+      type: "slot-started",
+      laneId: "chain-2",
+      roundId: "b2",
+      slotKey: "implement 2",
+      phase: "implement",
+      assistant: "codex",
+      selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 70,
+      type: "text",
+      laneId: "chain-2",
+      roundId: "b2",
+      slotKey: "implement 2",
+      text: "Chain 2 build prose.",
+      clock: clock(5),
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 75,
+      type: "slot-finished",
+      laneId: "chain-2",
+      roundId: "b2",
+      slotKey: "implement 2",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10),
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 80,
+      type: "round-started",
+      laneId: "chain-2",
+      roundId: "c2-r1",
+      name: "Round",
+      title: "Chain 2 R1",
+      label: "R1",
+      target: "try-demo-2",
+      spanLabel: "chain 2",
+      openingNote: null,
+      logPath: "/tmp/c2-r1.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 85,
+      type: "slot-started",
+      laneId: "chain-2",
+      roundId: "c2-r1",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "codex",
+      selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 90,
+      type: "text",
+      laneId: "chain-2",
+      roundId: "c2-r1",
+      slotKey: "audit",
+      text: "Chain 2 R1 prose.",
+      clock: clock(5),
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 95,
+      type: "ruling-requested",
+      laneId: "chain-2",
+      roundId: "b2",
+      slotKey: null,
+      ruling: {
+        target: "try-demo-2",
+        title: "Seed build 2",
+        ruling: null,
+        reports: [],
+        fixerSide: null,
+        questions: [{ finding: 1, needs: "choice" }],
+        panel: [],
+      },
+      rulingText: null,
+    },
+    {
+      runId: "seed-iso-1",
+      timestamp: t0 + 100,
+      type: "slot-started",
+      laneId: null,
+      roundId: "try-report",
+      slotKey: "try-report",
+      phase: "try-report",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+  ]
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [seedRun] })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: seedRun })
+  })
+
+  // No run strip, both chain columns and converging try-report present, and alert shows Coder 2.
+  assert.equal(container.querySelector('nav[data-strip-scope="run"]'), null)
+  const c1 = container.querySelector('[data-lane-id="chain-1"]')
+  const c2 = container.querySelector('[data-lane-id="chain-2"]')
+  assert.ok(c1 && c2)
+  assert.ok(container.querySelector('[data-lane-id="__converging__"]'))
+  assert.match(
+    container.querySelector('[data-ruling-target="try-demo-2"]')?.textContent ??
+      "",
+    /Coder 2/,
+  )
+
+  // Pin both chains to their build round, then click Follow latest on chain-1 only.
+  await React.act(async () => {
+    c1.querySelector('button[data-round-pill="b1"]')?.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+    c2.querySelector('button[data-round-pill="b2"]')?.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.match(c1.textContent ?? "", /Chain 1 build prose\./)
+  assert.match(c2.textContent ?? "", /Chain 2 build prose\./)
+
+  const c1Follow = [...c1.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "Follow latest",
+  )
+  assert.ok(c1Follow)
+  await React.act(async () => {
+    c1Follow.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.match(c1.textContent ?? "", /Chain 1 R1 prose\./)
+  assert.match(c2.textContent ?? "", /Chain 2 build prose\./)
+})
+
+test("single-lane run shows waiting text before first output, keeps four bars with folded buttons and sibling slots, and collects all notices and ruling summaries in Run log in order", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/single-multi-1",
+  )
+  const t0 = 1_700_003_700_000
+  const liveRun: ViewerRunEntry = {
+    runId: "single-multi-1",
+    command: "pnpm audit-round run demo",
+    commandKind: "run",
+    target: "demo",
+    title: "Run of demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/single-multi-1/events")
+  let seq = 0
+  const emit = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seq++))
+  }
+
+  // Before first output: workspace holds no pane and shows waiting text while live.
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
+    emit({
+      runId: "single-multi-1",
+      timestamp: t0,
+      type: "run-started",
+      command: liveRun.command,
+      commandKind: liveRun.commandKind,
+      target: liveRun.target,
+      title: liveRun.title,
+    })
+    emit({
+      runId: "single-multi-1",
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "default",
+      roundId: null,
+      kind: "default",
+      index: 1,
+      label: "demo",
+      assistant: null,
+      model: null,
+      effort: null,
+      worktreePath: null,
+      status: "in-progress",
+    })
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+  assert.equal(container.querySelector('[data-lane-id="default"]'), null)
+  assert.match(container.textContent ?? "", /Waiting for phase output…/)
+
+  // Emit notices on default and null plus a ruling answer summary, and two rounds (W1 with sibling vet slots, S1 folded).
+  await React.act(async () => {
+    emit({
+      runId: "single-multi-1",
+      timestamp: t0 + 20,
+      type: "notice",
+      laneId: "default",
+      roundId: "w1",
+      slotKey: null,
+      level: "info",
+      text: "Notice 1 from default lane.",
+    })
+    emit({
+      runId: "single-multi-1",
+      timestamp: t0 + 30,
+      type: "round-started",
+      laneId: "default",
+      roundId: "w1",
+      name: "Round",
+      title: "Widening 1",
+      label: "W1",
+      target: "demo",
+      spanLabel: "W1",
+      openingNote: null,
+      logPath: "/tmp/w1.log",
+      markdownPath: null,
+      phases: [
+        {
+          slotKey: "vet abx",
+          phase: "vet",
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "xhigh",
+          source: "settings",
+        },
+        {
+          slotKey: "vet gbx",
+          phase: "vet",
+          assistant: "gemini",
+          model: "gemini-4-neon",
+          effort: "xhigh",
+          source: "settings",
+        },
+      ],
+    })
+    emit({
+      runId: "single-multi-1",
+      timestamp: t0 + 40,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "w1",
+      slotKey: "vet abx",
+      phase: "vet",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+    emit({
+      runId: "single-multi-1",
+      timestamp: t0 + 45,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "w1",
+      slotKey: "vet gbx",
+      phase: "vet",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+    emit({
+      runId: "single-multi-1",
+      timestamp: t0 + 50,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "w1",
+      slotKey: "vet abx",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10),
+    })
+    emit({
+      runId: "single-multi-1",
+      timestamp: t0 + 51,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "w1",
+      slotKey: "vet gbx",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(10),
+    })
+    emit({
+      runId: "single-multi-1",
+      timestamp: t0 + 60,
+      type: "ruling-requested",
+      laneId: "default",
+      roundId: "w1",
+      slotKey: null,
+      ruling: {
+        target: "demo",
+        title: "Widening 1",
+        ruling: null,
+        reports: [],
+        fixerSide: null,
+        questions: [{ finding: 1, needs: "choice" }],
+        panel: [],
+      },
+      rulingText: null,
+    })
+    emit({
+      runId: "single-multi-1",
+      timestamp: t0 + 70,
+      type: "ruling-answered",
+      laneId: "default",
+      roundId: "w1",
+      target: "demo",
+      answered: true,
+      summary: "Keep option 2.",
+    })
+    emit({
+      runId: "single-multi-1",
+      timestamp: t0 + 80,
+      type: "notice",
+      laneId: null,
+      roundId: null,
+      slotKey: null,
+      level: "info",
+      text: "Notice 3 from run.",
+    })
+    emit({
+      runId: "single-multi-1",
+      timestamp: t0 + 90,
+      type: "round-started",
+      laneId: "default",
+      roundId: "s1",
+      name: "Implement",
+      title: "Step 1",
+      label: "S1",
+      target: "demo",
+      spanLabel: "S1",
+      openingNote: null,
+      logPath: "/tmp/s1.log",
+      markdownPath: null,
+      phases: [
+        {
+          slotKey: "implement",
+          phase: "implement",
+          assistant: "gemini",
+          model: "gemini-4-neon",
+          effort: "xhigh",
+          source: "settings",
+        },
+      ],
+    })
+    emit({
+      runId: "single-multi-1",
+      timestamp: t0 + 100,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "s1",
+      slotKey: "implement",
+      phase: "implement",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+  })
+
+  // Four bars: RunSwitcher header, run bar, run strip (folded S1 (gbx)), SlotPane header — no lane h2 and no inner lane nav.
+  const defaultLane = container.querySelector('[data-lane-id="default"]')
+  assert.ok(defaultLane)
+  assert.equal(defaultLane.querySelector("h2"), null)
+  assert.equal(defaultLane.querySelector("nav"), null)
+  const runStrip = container.querySelector('nav[data-strip-scope="run"]')
+  assert.ok(runStrip)
+  assert.deepEqual(
+    [...runStrip.querySelectorAll("button")].map((btn) =>
+      btn.textContent?.trim(),
+    ),
+    ["W1", "S1 (gbx)"],
+  )
+
+  // Selecting W1 shows its sibling vet slots in one phase group right in the run strip.
+  await React.act(async () => {
+    runStrip
+      .querySelector('button[data-round-pill="w1"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(
+    runStrip
+      .querySelector('button[data-phase-pill="w1::vet"]')
+      ?.textContent?.trim(),
+    "vet (abx gbx)",
+  )
+  assert.ok(container.querySelector('[data-slot-key="vet abx"]'))
+  assert.ok(container.querySelector('[data-slot-key="vet gbx"]'))
+
+  // Run log holds all three notices (default notice, ruling answer summary, run notice) in event order.
+  const runLogBtn = [...container.querySelectorAll("main > div button")].find(
+    (btn) => btn.textContent?.includes("Run log (3)"),
+  )
+  assert.ok(runLogBtn)
+  await React.act(async () => {
+    runLogBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  const noticeSection = container.querySelector(
+    'section[aria-label="Run notices"]',
+  )
+  assert.ok(noticeSection)
+  const noticeTexts = [...noticeSection.querySelectorAll("span")].map((span) =>
+    span.textContent?.trim(),
+  )
+  assert.deepEqual(noticeTexts, [
+    "Notice 1 from default lane.",
+    "Ruling answered (demo): Keep option 2.",
+    "Notice 3 from run.",
+  ])
+})
+
+test("shows the ended empty-workspace message when a run finishes with no phase panes", async (t) => {
+  const { container, latestSource } = await mountViewer(
+    t,
+    "/runs/empty-ended-1",
+  )
+  const t0 = 1_700_003_800_000
+  const endedRun: ViewerRunEntry = {
+    runId: "empty-ended-1",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Audit round of demo",
+    status: "finished",
+    startedAt: t0,
+    endedAt: t0 + 500,
+    waitingRulings: [],
+  }
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/empty-ended-1/events")
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [endedRun] })
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "empty-ended-1",
+        timestamp: t0,
+        type: "run-started",
+        command: endedRun.command,
+        commandKind: endedRun.commandKind,
+        target: endedRun.target,
+        title: endedRun.title,
+      } satisfies ViewerEvent,
+      "0",
+    )
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: endedRun })
+    runStream.emitMessage(SSE_EVENT_RUN_END, { run: endedRun })
+  })
+  assert.match(
+    container.textContent ?? "",
+    /No phase panes were recorded for this run\./,
+  )
 })

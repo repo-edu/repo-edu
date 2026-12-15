@@ -1,3 +1,4 @@
+import type { ViewerLaneStatus } from "@repo-edu/audit-round/viewer-protocol"
 import {
   Button,
   cn,
@@ -12,15 +13,19 @@ import {
   GitBranch,
   Layers,
 } from "@repo-edu/ui/components/icons"
-import { type Dispatch, Fragment, useState } from "react"
+import { type Dispatch, Fragment, type ReactNode, useState } from "react"
 import { formatContext, formatElapsedMs, pathBasename } from "./format.js"
 import {
   CONVERGING_CONTAINER_KEY,
   type ContainerState,
   computeActivePhaseLabel,
   computeLaneClockMs,
+  computeRunPaneClockMs,
   computeSlotElapsedMs,
+  hasChainWaitingRulingInRound,
+  isChainLane,
   isTerminalRunStatus,
+  isWaitingRulingOnPane,
   isWaitingRulingOnSlot,
   type LaneState,
   type PhaseGroup,
@@ -28,13 +33,15 @@ import {
   type RoundViewState,
   type RunViewAction,
   type RunViewState,
+  resolveLaneIdentityForRound,
+  resolveVisibleRunPane,
   resolveVisibleSelection,
   type SlotState,
 } from "./run-reducer.js"
 import { SlotPane } from "./SlotPane.js"
 import { type AnyViewerStatus, StatusBadge } from "./StatusBadge.js"
 
-function roundPillLabel(
+export function roundPillLabel(
   round: RoundViewState | undefined,
   roundId: string,
 ): string {
@@ -64,26 +71,26 @@ function phaseGroupDotClass(group: PhaseGroup, state: RunViewState): string {
 }
 
 function laneDisplayStatus(
-  lane: LaneState,
+  status: ViewerLaneStatus,
   runStatus: RunViewState["status"],
 ): AnyViewerStatus {
   if (
     isTerminalRunStatus(runStatus) &&
-    (lane.status === "in-progress" ||
-      lane.status === "awaiting-ruling" ||
-      lane.status === "built")
+    (status === "in-progress" ||
+      status === "awaiting-ruling" ||
+      status === "built")
   ) {
     return runStatus === "disconnected" ? "disconnected" : "interrupted"
   }
-  return lane.status
+  return status
 }
 
-type FoldedSinglePhase = {
+export type FoldedSinglePhase = {
   readonly group: PhaseGroup
   readonly slot: SlotState
 }
 
-function resolveFoldedSinglePhase(
+export function resolveChainFoldedSinglePhase(
   state: RunViewState,
   container: ContainerState,
   roundId: string,
@@ -99,141 +106,402 @@ function resolveFoldedSinglePhase(
   return { group, slot }
 }
 
-type AuditorHeaderIdentity = {
-  readonly assistant: string | null
-  readonly model: string | null
-  readonly effort: string | null
+export function resolveRunRoundFoldedSinglePhase(
+  state: RunViewState,
+  roundId: string,
+): FoldedSinglePhase | null {
+  const round = state.roundsById[roundId]
+  if (round === undefined || round.phases.length !== 1) return null
+  const panes = state.runRoundPanes[roundId]
+  if (panes === undefined) return null
+  let onlyGroup: PhaseGroup | null = null
+  for (const pane of Object.values(panes)) {
+    for (const group of pane.phaseGroups) {
+      if (onlyGroup !== null) return null
+      onlyGroup = group
+    }
+  }
+  if (onlyGroup === null || onlyGroup.slotIds.length !== 1) return null
+  const slot = state.slotsById[onlyGroup.slotIds[0]]
+  if (slot === undefined) return null
+  return { group: onlyGroup, slot }
 }
 
-function selectedRoundAuditor(
-  state: RunViewState,
-  container: ContainerState,
-  lane: LaneState,
-  roundId: string | null,
-): AuditorHeaderIdentity | null {
-  if (lane.kind !== "auditor" || roundId === null) return null
-  const groups = container.phaseGroupsByRound[roundId] ?? []
-  for (const group of groups) {
-    for (const slotId of group.slotIds) {
-      const slot = state.slotsById[slotId]
-      if (
-        slot?.phase === "audit" &&
-        (slot.assistant !== null || slot.selection !== null)
-      ) {
-        return {
-          assistant: slot.assistant,
-          model: slot.selection?.model ?? null,
-          effort: slot.selection?.effort ?? null,
-        }
-      }
-    }
-  }
-  const planned = state.roundsById[roundId]?.phases.find(
-    (phase) =>
-      phase.phase === "audit" && phase.slotKey === `audit ${lane.index}`,
+export type RoundStripItem = {
+  readonly roundId: string
+  readonly label: string
+  readonly title: string
+  readonly selected: boolean
+  readonly folded: FoldedSinglePhase | null
+  readonly isWaitingRuling: boolean
+}
+
+type RoundPhaseStripProps = {
+  readonly ariaLabel: string
+  readonly stripScope?: "run" | "lane"
+  readonly state: RunViewState
+  readonly rounds: readonly RoundStripItem[]
+  readonly phaseRoundId: string | null
+  readonly phaseGroups: readonly PhaseGroup[]
+  readonly selectedGroupKey: string | null
+  readonly onSelectRound?: (roundId: string) => void
+  readonly onSelectPhase?: (roundId: string, groupKey: string) => void
+  readonly trailing?: ReactNode
+}
+
+export function RoundPhaseStrip({
+  ariaLabel,
+  stripScope,
+  state,
+  rounds,
+  phaseRoundId,
+  phaseGroups,
+  selectedGroupKey,
+  onSelectRound,
+  onSelectPhase,
+  trailing,
+}: RoundPhaseStripProps) {
+  const showPhaseButtons = phaseRoundId !== null && phaseGroups.length > 0
+
+  return (
+    <nav
+      aria-label={ariaLabel}
+      data-strip-scope={stripScope}
+      className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-2.5 py-1"
+    >
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+        {rounds.length > 0 && (
+          <div
+            className={cn(
+              "flex min-w-0 max-w-full items-center gap-1 overflow-x-auto",
+              showPhaseButtons && "mr-1 border-r border-border pr-2",
+            )}
+          >
+            {rounds.map((item) => {
+              const foldedTag = item.folded?.slot.selection?.tag ?? null
+              return (
+                <Button
+                  key={item.roundId}
+                  type="button"
+                  size="xs"
+                  variant={item.selected ? "selection" : "ghost"}
+                  aria-pressed={item.selected}
+                  data-round-pill={item.roundId}
+                  data-phase-pill={
+                    item.folded !== null
+                      ? `${item.roundId}::${item.folded.group.groupKey}`
+                      : undefined
+                  }
+                  data-awaiting-ruling={
+                    item.isWaitingRuling ? "true" : undefined
+                  }
+                  className={
+                    item.isWaitingRuling
+                      ? "ring-1 ring-inset ring-warning/70"
+                      : undefined
+                  }
+                  title={item.title}
+                  onClick={() => onSelectRound?.(item.roundId)}
+                >
+                  {item.folded !== null ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "size-1.5 rounded-full",
+                          item.isWaitingRuling
+                            ? "bg-warning animate-pulse"
+                            : phaseGroupDotClass(item.folded.group, state),
+                        )}
+                      />
+                      <span className="font-mono text-[11px]">
+                        {foldedTag === null
+                          ? item.label
+                          : `${item.label} (${foldedTag})`}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      {item.isWaitingRuling && (
+                        <span
+                          aria-hidden="true"
+                          className="size-1.5 rounded-full bg-warning animate-pulse"
+                        />
+                      )}
+                      {item.label}
+                    </>
+                  )}
+                </Button>
+              )
+            })}
+          </div>
+        )}
+
+        {showPhaseButtons &&
+          phaseGroups.map((group) => {
+            const selected = selectedGroupKey === group.groupKey
+            const label = phaseGroupLabel(group, state.slotsById)
+            return (
+              <Button
+                key={group.groupKey}
+                type="button"
+                size="xs"
+                variant={selected ? "selection" : "ghost"}
+                aria-pressed={selected}
+                data-phase-pill={`${phaseRoundId}::${group.groupKey}`}
+                onClick={() => onSelectPhase?.(phaseRoundId, group.groupKey)}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    phaseGroupDotClass(group, state),
+                  )}
+                />
+                <span className="font-mono text-[11px]">{label}</span>
+              </Button>
+            )
+          })}
+      </div>
+
+      {trailing !== undefined && (
+        <div className="flex shrink-0 items-center gap-1">{trailing}</div>
+      )}
+    </nav>
   )
-  if (planned !== undefined) {
-    return {
-      assistant: planned.assistant,
-      model: planned.model,
-      effort: planned.effort,
-    }
-  }
-  return null
 }
 
 type LaneColumnProps = {
   readonly state: RunViewState
   readonly lane: LaneState | null
+  readonly roundId?: string | null
   readonly now: number
   readonly isMultiColumn: boolean
   readonly hideHeader?: boolean
+  readonly hideStrip?: boolean
   readonly dispatch: Dispatch<RunViewAction>
 }
 
 export function LaneColumn({
   state,
   lane,
+  roundId = null,
   now,
   isMultiColumn,
   hideHeader = false,
+  hideStrip = false,
   dispatch,
 }: LaneColumnProps) {
   const [showNotices, setShowNotices] = useState(false)
-  const container = lane !== null ? lane.container : state.converging
+  const chainLane = lane !== null && isChainLane(lane) ? lane : null
+  const runLane = lane !== null && !isChainLane(lane) ? lane : null
   const containerKey = lane !== null ? lane.laneId : CONVERGING_CONTAINER_KEY
   const laneId = lane?.laneId ?? null
 
-  const visible = resolveVisibleSelection(state, container)
-  const activePhase =
-    !hideHeader && visible?.isPinned && visible.hasNewer
-      ? computeActivePhaseLabel(state, container)
+  const chainVisible =
+    chainLane !== null
+      ? resolveVisibleSelection(state, chainLane.container)
       : null
-  const laneClockMs = !hideHeader
-    ? computeLaneClockMs(state, container, laneId, now)
-    : null
-  const contextLabel = !hideHeader
-    ? formatContext(container.latestContext)
-    : null
-  const laneHasWaitingRuling = state.waitingRulings.some(
-    (entry) => entry.laneId === laneId,
-  )
+  const runVisible =
+    chainLane === null && roundId !== null
+      ? resolveVisibleRunPane(state, roundId, laneId)
+      : null
 
-  const visibleRoundIds = container.roundIds.filter(
-    (roundId) => (container.phaseGroupsByRound[roundId]?.length ?? 0) > 0,
-  )
-  const visibleRoundId = visible?.roundId ?? null
-  const displayedAuditor =
-    lane !== null
-      ? selectedRoundAuditor(state, container, lane, visibleRoundId)
+  const visibleRoundId =
+    chainLane !== null ? (chainVisible?.roundId ?? null) : roundId
+  const visibleGroup =
+    chainLane !== null
+      ? (chainVisible?.group ?? null)
+      : (runVisible?.group ?? null)
+
+  const runPane =
+    chainLane === null && roundId !== null
+      ? state.runRoundPanes[roundId]?.[containerKey]
+      : undefined
+  const runIdentity =
+    runLane !== null
+      ? resolveLaneIdentityForRound(state, runLane.laneId, roundId)
       : null
-  const displayedAuditorMeta =
-    displayedAuditor !== null
-      ? [
-          displayedAuditor.assistant,
-          displayedAuditor.model,
-          displayedAuditor.effort,
-        ]
+  const runRoundFacts =
+    runLane !== null && roundId !== null
+      ? state.roundLaneFactsByRound[roundId]?.[runLane.laneId]
+      : undefined
+
+  const laneHasWaitingRuling =
+    chainLane !== null
+      ? state.waitingRulings.some(
+          (entry) =>
+            entry.laneId === chainLane.laneId &&
+            (visibleRoundId === null || entry.roundId === visibleRoundId),
+        )
+      : roundId !== null && isWaitingRulingOnPane(state, roundId, laneId)
+
+  const headerStatus: AnyViewerStatus | null =
+    chainLane !== null
+      ? laneHasWaitingRuling
+        ? "awaiting-ruling"
+        : laneDisplayStatus(chainLane.status, state.status)
+      : laneHasWaitingRuling
+        ? "awaiting-ruling"
+        : runRoundFacts !== undefined
+          ? laneDisplayStatus(runRoundFacts.status, state.status)
+          : null
+
+  const headerTitle =
+    chainLane !== null
+      ? chainLane.label
+      : runIdentity !== null
+        ? runIdentity.label
+        : "Converging phases"
+
+  const modelMeta = !hideHeader
+    ? chainLane !== null
+      ? [chainLane.assistant, chainLane.model, chainLane.effort]
           .filter((part): part is string => part !== null)
           .join(" ")
-      : ""
-  const headerTitle = lane === null ? "Converging phases" : lane.label
-  const modelMeta =
-    !hideHeader && lane !== null
-      ? displayedAuditor !== null
-        ? displayedAuditorMeta
-        : [lane.assistant, lane.model, lane.effort]
+      : runIdentity !== null
+        ? [runIdentity.assistant, runIdentity.model, runIdentity.effort]
             .filter((part): part is string => part !== null)
             .join(" ")
-      : ""
-  const visibleGroups =
-    visibleRoundId !== null
-      ? (container.phaseGroupsByRound[visibleRoundId] ?? [])
+        : ""
+    : ""
+
+  const worktreePath =
+    chainLane !== null
+      ? chainLane.worktreePath
+      : (runIdentity?.worktreePath ?? null)
+
+  const activePhase = !hideHeader
+    ? chainLane !== null
+      ? chainVisible?.isPinned && chainVisible.hasNewer
+        ? computeActivePhaseLabel(state, chainLane.container)
+        : null
+      : runVisible?.isShowingEarlierPhase
+        ? phaseGroupLabel(runVisible.latestGroup, state.slotsById)
+        : null
+    : null
+
+  const laneClockMs = !hideHeader
+    ? chainLane !== null
+      ? computeLaneClockMs(state, chainLane.container, chainLane.laneId, now)
+      : roundId !== null
+        ? computeRunPaneClockMs(state, roundId, laneId, now)
+        : null
+    : null
+
+  const contextLabel = !hideHeader
+    ? formatContext(
+        chainLane !== null
+          ? chainLane.container.latestContext
+          : (runPane?.latestContext ?? null),
+      )
+    : null
+
+  const chainVisibleRoundIds =
+    chainLane !== null
+      ? chainLane.container.roundIds.filter(
+          (id) => (chainLane.container.phaseGroupsByRound[id]?.length ?? 0) > 0,
+        )
       : []
-  const hasRoundStrip = visibleRoundIds.length > 1
-  const selectedFolded =
-    hasRoundStrip && visibleRoundId !== null
-      ? resolveFoldedSinglePhase(state, container, visibleRoundId) !== null
+  const hasChainRoundStrip = chainVisibleRoundIds.length > 1
+  const chainSelectedFolded =
+    chainLane !== null && hasChainRoundStrip && visibleRoundId !== null
+      ? resolveChainFoldedSinglePhase(
+          state,
+          chainLane.container,
+          visibleRoundId,
+        ) !== null
       : false
+
+  const chainRoundItems: readonly RoundStripItem[] =
+    chainLane !== null && hasChainRoundStrip
+      ? chainVisibleRoundIds.map((id) => {
+          const round = state.roundsById[id]
+          return {
+            roundId: id,
+            label: roundPillLabel(round, id),
+            title: round?.title ?? id,
+            selected: id === visibleRoundId,
+            folded: resolveChainFoldedSinglePhase(
+              state,
+              chainLane.container,
+              id,
+            ),
+            isWaitingRuling: hasChainWaitingRulingInRound(
+              state,
+              chainLane.laneId,
+              id,
+            ),
+          }
+        })
+      : []
+
+  const visibleGroups =
+    chainLane !== null
+      ? visibleRoundId !== null
+        ? (chainLane.container.phaseGroupsByRound[visibleRoundId] ?? [])
+        : []
+      : (runPane?.phaseGroups ?? [])
+
   const visibleSlots =
-    visible !== null
-      ? visible.group.slotIds
+    visibleGroup !== null
+      ? visibleGroup.slotIds
           .map((id) => state.slotsById[id])
           .filter((slot) => slot !== undefined)
       : []
 
-  const warningNotices = container.notices.filter(
+  const chainNotices = chainLane !== null ? chainLane.container.notices : []
+  const warningNotices = chainNotices.filter(
     (notice) =>
       notice.level === "warning" || notice.text.includes("Direct fix landed:"),
   )
 
-  const handleSelectRound = (roundId: string) => {
-    dispatch({
-      type: "select-round",
-      containerKey,
-      roundId,
-    })
-  }
+  const showStrip =
+    !hideStrip &&
+    (chainLane !== null
+      ? chainVisibleRoundIds.length > 0 || chainNotices.length > 0
+      : visibleRoundId !== null && visibleGroups.length > 0)
+
+  const showChainFollowLatest =
+    chainLane !== null &&
+    Boolean(chainVisible?.isPinned && chainVisible.hasNewer)
+
+  const stripTrailing =
+    chainLane !== null && (showChainFollowLatest || chainNotices.length > 0) ? (
+      <>
+        {showChainFollowLatest && (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() =>
+              dispatch({
+                type: "follow-latest",
+                containerKey: chainLane.laneId,
+              })
+            }
+          >
+            Follow latest
+          </Button>
+        )}
+        {chainNotices.length > 0 && (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            aria-expanded={showNotices}
+            onClick={() => setShowNotices((current) => !current)}
+          >
+            {showNotices ? (
+              <ChevronDown className="size-3" />
+            ) : (
+              <ChevronRight className="size-3" />
+            )}
+            <span>Notices ({chainNotices.length})</span>
+          </Button>
+        )}
+      </>
+    ) : undefined
 
   const nestedOrientation = isMultiColumn ? "vertical" : "horizontal"
   const nestedMinSize =
@@ -272,18 +540,8 @@ export function LaneColumn({
               >
                 {headerTitle}
               </h2>
-              {lane !== null && (
-                <StatusBadge
-                  status={
-                    laneHasWaitingRuling
-                      ? "awaiting-ruling"
-                      : laneDisplayStatus(lane, state.status)
-                  }
-                  compact
-                />
-              )}
-              {lane === null && laneHasWaitingRuling && (
-                <StatusBadge status="awaiting-ruling" compact />
+              {headerStatus !== null && (
+                <StatusBadge status={headerStatus} compact />
               )}
             </div>
 
@@ -306,21 +564,18 @@ export function LaneColumn({
             </div>
           </div>
 
-          {(modelMeta.length > 0 ||
-            (lane !== null && lane.worktreePath !== null)) && (
+          {(modelMeta.length > 0 || worktreePath !== null) && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
               {modelMeta.length > 0 && (
                 <span className="font-mono">{modelMeta}</span>
               )}
-              {lane?.worktreePath != null && (
+              {worktreePath !== null && (
                 <span
-                  title={lane.worktreePath}
+                  title={worktreePath}
                   className="inline-flex max-w-full items-center gap-1 truncate font-mono"
                 >
                   <GitBranch className="size-3 shrink-0" />
-                  <span className="truncate">
-                    {pathBasename(lane.worktreePath)}
-                  </span>
+                  <span className="truncate">{pathBasename(worktreePath)}</span>
                 </span>
               )}
             </div>
@@ -329,137 +584,46 @@ export function LaneColumn({
       )}
 
       {/* Compact round & phase history strip */}
-      {(visibleRoundIds.length > 0 || container.notices.length > 0) && (
-        <nav
-          aria-label={`Round and phase history for ${headerTitle}`}
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-2.5 py-1"
-        >
-          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
-            {hasRoundStrip && (
-              <div
-                className={cn(
-                  "flex min-w-0 max-w-full items-center gap-1 overflow-x-auto",
-                  !selectedFolded && "mr-1 border-r border-border pr-2",
-                )}
-              >
-                {visibleRoundIds.map((roundId) => {
-                  const round = state.roundsById[roundId]
-                  const selected = roundId === visibleRoundId
-                  const folded = resolveFoldedSinglePhase(
-                    state,
-                    container,
-                    roundId,
-                  )
-                  const label = roundPillLabel(round, roundId)
-                  const foldedTag = folded?.slot.selection?.tag ?? null
-                  return (
-                    <Button
-                      key={roundId}
-                      type="button"
-                      size="xs"
-                      variant={selected ? "selection" : "ghost"}
-                      aria-pressed={selected}
-                      data-phase-pill={
-                        folded !== null
-                          ? `${roundId}::${folded.group.groupKey}`
-                          : undefined
-                      }
-                      title={round?.title ?? roundId}
-                      onClick={() => handleSelectRound(roundId)}
-                    >
-                      {folded !== null ? (
-                        <>
-                          <span
-                            aria-hidden="true"
-                            className={cn(
-                              "size-1.5 rounded-full",
-                              phaseGroupDotClass(folded.group, state),
-                            )}
-                          />
-                          <span className="font-mono text-[11px]">
-                            {foldedTag === null
-                              ? label
-                              : `${label} (${foldedTag})`}
-                          </span>
-                        </>
-                      ) : (
-                        label
-                      )}
-                    </Button>
-                  )
-                })}
-              </div>
-            )}
-
-            {visibleRoundId !== null &&
-              !selectedFolded &&
-              visibleGroups.map((group) => {
-                const selected = visible?.group.groupKey === group.groupKey
-                const label = phaseGroupLabel(group, state.slotsById)
-                return (
-                  <Button
-                    key={group.groupKey}
-                    type="button"
-                    size="xs"
-                    variant={selected ? "selection" : "ghost"}
-                    aria-pressed={selected}
-                    data-phase-pill={`${visibleRoundId}::${group.groupKey}`}
-                    onClick={() =>
-                      dispatch({
-                        type: "select-phase",
-                        containerKey,
-                        roundId: visibleRoundId,
-                        groupKey: group.groupKey,
-                      })
-                    }
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        "size-1.5 rounded-full",
-                        phaseGroupDotClass(group, state),
-                      )}
-                    />
-                    <span className="font-mono text-[11px]">{label}</span>
-                  </Button>
-                )
-              })}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1">
-            {visible?.isPinned && visible.hasNewer && (
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={() =>
-                  dispatch({ type: "follow-latest", containerKey })
-                }
-              >
-                Follow latest
-              </Button>
-            )}
-            {container.notices.length > 0 && (
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                aria-expanded={showNotices}
-                onClick={() => setShowNotices((current) => !current)}
-              >
-                {showNotices ? (
-                  <ChevronDown className="size-3" />
-                ) : (
-                  <ChevronRight className="size-3" />
-                )}
-                <span>Notices ({container.notices.length})</span>
-              </Button>
-            )}
-          </div>
-        </nav>
+      {showStrip && (
+        <RoundPhaseStrip
+          ariaLabel={
+            chainLane !== null
+              ? `Round and phase history for ${headerTitle}`
+              : `Phase history for ${headerTitle}`
+          }
+          stripScope="lane"
+          state={state}
+          rounds={chainRoundItems}
+          phaseRoundId={
+            chainLane !== null && chainSelectedFolded ? null : visibleRoundId
+          }
+          phaseGroups={
+            chainLane !== null && chainSelectedFolded ? [] : visibleGroups
+          }
+          selectedGroupKey={visibleGroup?.groupKey ?? null}
+          onSelectRound={
+            chainLane !== null
+              ? (selectedRoundId) =>
+                  dispatch({
+                    type: "select-round",
+                    containerKey: chainLane.laneId,
+                    roundId: selectedRoundId,
+                  })
+              : undefined
+          }
+          onSelectPhase={(selectedRoundId, groupKey) =>
+            dispatch({
+              type: "select-phase",
+              containerKey,
+              roundId: selectedRoundId,
+              groupKey,
+            })
+          }
+          trailing={stripTrailing}
+        />
       )}
 
-      {/* Prominent lane warnings or expanded container notices */}
+      {/* Prominent chain lane warnings or expanded chain notices */}
       {!showNotices && warningNotices.length > 0 && (
         <div className="flex shrink-0 flex-col gap-1 border-b border-warning/30 bg-warning-muted/40 px-2.5 py-1.5 text-xs">
           {warningNotices.map((notice) => (
@@ -471,9 +635,9 @@ export function LaneColumn({
         </div>
       )}
 
-      {showNotices && container.notices.length > 0 && (
+      {showNotices && chainNotices.length > 0 && (
         <div className="flex max-h-36 shrink-0 flex-col gap-1 overflow-y-auto border-b bg-muted/20 px-2.5 py-1.5 text-xs">
-          {container.notices.map((notice) => (
+          {chainNotices.map((notice) => (
             <div
               key={notice.id}
               className={cn(

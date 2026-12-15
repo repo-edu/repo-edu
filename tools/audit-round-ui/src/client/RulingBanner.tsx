@@ -62,7 +62,7 @@ type RulingBannerProps = {
   readonly rulings: readonly ActiveRuling[]
   readonly reportPathToSlot: Readonly<Record<string, SlotLocator>>
   readonly slotsById: Readonly<Record<string, SlotState>>
-  readonly laneLabels: Readonly<Record<string, string>>
+  readonly rulingLaneLabels: Readonly<Record<string, string>>
   readonly maximizedRulingId: string | null
   readonly fillHeight: boolean
   readonly dispatch: Dispatch<RunViewAction>
@@ -72,7 +72,7 @@ export function RulingBanner({
   rulings,
   reportPathToSlot,
   slotsById,
-  laneLabels,
+  rulingLaneLabels,
   maximizedRulingId,
   fillHeight,
   dispatch,
@@ -117,8 +117,7 @@ export function RulingBanner({
         const slashKey = `${entry.id}:slash`
         const dollarKey = `${entry.id}:dollar`
         const fixerSide = formatFixerSide(ruling.fixerSide)
-        const laneLabel =
-          entry.laneId !== null ? laneLabels[entry.laneId] : undefined
+        const laneLabel = rulingLaneLabels[entry.id]
         const waitingSlot =
           entry.slotKey !== null
             ? slotsById[makeSlotId(entry.roundId, entry.slotKey)]

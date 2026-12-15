@@ -144,6 +144,7 @@ export type ContainerSelection = {
   readonly preferredGroupKey: string | null
 }
 
+/** Container state owned by each seed-try chain lane across the whole run. */
 export type ContainerState = {
   readonly roundIds: readonly string[]
   readonly phaseGroupsByRound: Readonly<Record<string, readonly PhaseGroup[]>>
@@ -153,9 +154,32 @@ export type ContainerState = {
   readonly selection: ContainerSelection
 }
 
-export type LaneState = {
+/** Lane identity and status snapshot delivered by a `lane-updated` event. */
+export type LaneFacts = {
+  readonly label: string
+  readonly assistant: ViewerAssistant | null
+  readonly model: string | null
+  readonly effort: string | null
+  readonly worktreePath: string | null
+  readonly status: ViewerLaneStatus
+}
+
+/** Per-round, per-pane phase groups and live readings for a round of the run. */
+export type PaneReadingState = {
+  readonly phaseGroups: readonly PhaseGroup[]
+  readonly lastClock: ContainerClockReading | null
+  readonly latestContext: ViewerContext | null
+}
+
+/** Navigation choice owned by the run for its own rounds. */
+export type RunSelection = {
+  readonly roundId: string | null
+  readonly preferredGroupKeyByPane: Readonly<Record<string, string>>
+}
+
+export type ChainLaneState = {
   readonly laneId: string
-  readonly kind: ViewerLaneKind
+  readonly kind: "chain"
   readonly index: number
   readonly label: string
   readonly assistant: ViewerAssistant | null
@@ -164,6 +188,24 @@ export type LaneState = {
   readonly worktreePath: string | null
   readonly status: ViewerLaneStatus
   readonly container: ContainerState
+}
+
+export type RunLaneState = {
+  readonly laneId: string
+  readonly kind: "auditor" | "default"
+  readonly index: number
+  /** Run-wide lane facts from `lane-updated` with `roundId: null`, if any. */
+  readonly facts: LaneFacts | null
+}
+
+export type LaneState = ChainLaneState | RunLaneState
+
+export type ResolvedLaneIdentity = {
+  readonly label: string
+  readonly assistant: ViewerAssistant | null
+  readonly model: string | null
+  readonly effort: string | null
+  readonly worktreePath: string | null
 }
 
 export type ActiveRuling = {
@@ -206,9 +248,16 @@ export type RunViewState = {
   readonly nextItemSeq: number
   readonly roundsById: Readonly<Record<string, RoundViewState>>
   readonly roundOrder: readonly string[]
+  readonly runRoundIds: readonly string[]
+  readonly runRoundPanes: Readonly<
+    Record<string, Readonly<Record<string, PaneReadingState>>>
+  >
+  readonly roundLaneFactsByRound: Readonly<
+    Record<string, Readonly<Record<string, LaneFacts>>>
+  >
+  readonly runSelection: RunSelection
   readonly lanesById: Readonly<Record<string, LaneState>>
   readonly laneOrder: readonly string[]
-  readonly converging: ContainerState
   readonly slotsById: Readonly<Record<string, SlotState>>
   readonly reportPathToSlot: Readonly<Record<string, SlotLocator>>
   readonly waitingRulings: readonly ActiveRuling[]
@@ -237,6 +286,13 @@ export type RunViewAction =
   | {
       readonly type: "stream-error"
       readonly message: string
+    }
+  | {
+      readonly type: "select-run-round"
+      readonly roundId: string
+    }
+  | {
+      readonly type: "follow-latest-run"
     }
   | {
       readonly type: "select-round"
@@ -289,6 +345,32 @@ export type VisiblePhaseSelection = {
   readonly hasNewer: boolean
 }
 
+export type ResolvedRunView = {
+  /** Underlying selected round of the run (before maximised slot override). */
+  readonly selectedRoundId: string | null
+  /** Effective shown round (a maximised slot of the run overrides `selectedRoundId`). */
+  readonly shownRoundId: string | null
+  /** Newest run round with output, or null when none exists yet. */
+  readonly latestRoundId: string | null
+  /** Whether the run bar should show the run-level Follow latest control. */
+  readonly isHeld: boolean
+}
+
+export type VisibleRunPaneSelection = {
+  readonly roundId: string
+  readonly group: PhaseGroup
+  readonly latestGroup: PhaseGroup
+  readonly isShowingEarlierPhase: boolean
+}
+
+export function isChainLane(lane: LaneState): lane is ChainLaneState {
+  return lane.kind === "chain"
+}
+
+export function paneKeyForLaneId(laneId: string | null): string {
+  return laneId ?? CONVERGING_CONTAINER_KEY
+}
+
 export function makeSlotId(roundId: string, slotKey: string): string {
   return `${roundId}::${slotKey}`
 }
@@ -334,6 +416,14 @@ function emptyContainer(): ContainerState {
   }
 }
 
+function emptyPaneReading(): PaneReadingState {
+  return {
+    phaseGroups: [],
+    lastClock: null,
+    latestContext: null,
+  }
+}
+
 export function createInitialRunState(
   runId: string,
   summary: ViewerRunEntry | null = null,
@@ -355,9 +445,12 @@ export function createInitialRunState(
     nextItemSeq: 1,
     roundsById: {},
     roundOrder: [],
+    runRoundIds: [],
+    runRoundPanes: {},
+    roundLaneFactsByRound: {},
+    runSelection: { roundId: null, preferredGroupKeyByPane: {} },
     lanesById: {},
     laneOrder: [],
-    converging: emptyContainer(),
     slotsById: {},
     reportPathToSlot: {},
     waitingRulings: [],
@@ -410,40 +503,11 @@ function inferredLaneIndex(laneId: string, fallback: number): number {
   return parsed > 0 ? parsed : fallback
 }
 
-function ensureLane(
-  state: RunViewState,
-  laneId: string,
-): {
-  readonly lanesById: Readonly<Record<string, LaneState>>
-  readonly laneOrder: readonly string[]
-  readonly lane: LaneState
-} {
+function isChainLaneId(state: RunViewState, laneId: string | null): boolean {
+  if (laneId === null) return false
   const existing = state.lanesById[laneId]
-  if (existing !== undefined) {
-    return {
-      lanesById: state.lanesById,
-      laneOrder: state.laneOrder,
-      lane: existing,
-    }
-  }
-  const created: LaneState = {
-    laneId,
-    kind: inferredLaneKind(laneId),
-    index: inferredLaneIndex(laneId, state.laneOrder.length + 1),
-    label: laneId,
-    assistant: null,
-    model: null,
-    effort: null,
-    worktreePath: null,
-    status: "in-progress",
-    container: emptyContainer(),
-  }
-  const nextLanesById = { ...state.lanesById, [laneId]: created }
-  return {
-    lanesById: nextLanesById,
-    laneOrder: sortLaneOrder(nextLanesById, [...state.laneOrder, laneId]),
-    lane: created,
-  }
+  if (existing !== undefined) return existing.kind === "chain"
+  return inferredLaneKind(laneId) === "chain"
 }
 
 function sortLaneOrder(
@@ -459,6 +523,74 @@ function sortLaneOrder(
     if (laneA.index !== laneB.index) return laneA.index - laneB.index
     return laneA.laneId.localeCompare(laneB.laneId)
   })
+}
+
+function ensureChainLane(
+  state: RunViewState,
+  laneId: string,
+): {
+  readonly lanesById: Readonly<Record<string, LaneState>>
+  readonly laneOrder: readonly string[]
+  readonly lane: ChainLaneState
+} {
+  const existing = state.lanesById[laneId]
+  if (existing !== undefined && existing.kind === "chain") {
+    return {
+      lanesById: state.lanesById,
+      laneOrder: state.laneOrder,
+      lane: existing,
+    }
+  }
+  const created: ChainLaneState = {
+    laneId,
+    kind: "chain",
+    index:
+      existing?.index ?? inferredLaneIndex(laneId, state.laneOrder.length + 1),
+    label: laneId,
+    assistant: null,
+    model: null,
+    effort: null,
+    worktreePath: null,
+    status: "in-progress",
+    container: emptyContainer(),
+  }
+  const nextLanesById = { ...state.lanesById, [laneId]: created }
+  const rawOrder =
+    existing !== undefined ? state.laneOrder : [...state.laneOrder, laneId]
+  return {
+    lanesById: nextLanesById,
+    laneOrder: sortLaneOrder(nextLanesById, rawOrder),
+    lane: created,
+  }
+}
+
+function ensureRunLane(
+  state: RunViewState,
+  laneId: string,
+): {
+  readonly lanesById: Readonly<Record<string, LaneState>>
+  readonly laneOrder: readonly string[]
+} {
+  if (state.lanesById[laneId] !== undefined) {
+    return {
+      lanesById: state.lanesById,
+      laneOrder: state.laneOrder,
+    }
+  }
+  const inferred = inferredLaneKind(laneId)
+  const kind: "auditor" | "default" =
+    inferred === "default" ? "default" : "auditor"
+  const created: RunLaneState = {
+    laneId,
+    kind,
+    index: inferredLaneIndex(laneId, state.laneOrder.length + 1),
+    facts: null,
+  }
+  const nextLanesById = { ...state.lanesById, [laneId]: created }
+  return {
+    lanesById: nextLanesById,
+    laneOrder: sortLaneOrder(nextLanesById, [...state.laneOrder, laneId]),
+  }
 }
 
 function ensureRound(
@@ -548,19 +680,13 @@ function addSlotToContainer(
   }
 }
 
-function updateContainer(
+function updateChainContainer(
   state: RunViewState,
-  laneId: string | null,
+  laneId: string,
   updater: (container: ContainerState) => ContainerState,
 ): RunViewState {
-  if (laneId === null) {
-    return {
-      ...state,
-      converging: updater(state.converging),
-    }
-  }
-  const { lanesById, laneOrder, lane } = ensureLane(state, laneId)
-  const nextLane: LaneState = {
+  const { lanesById, laneOrder, lane } = ensureChainLane(state, laneId)
+  const nextLane: ChainLaneState = {
     ...lane,
     container: updater(lane.container),
   }
@@ -588,6 +714,237 @@ function updateContainerClock(
     ...(context !== undefined && context !== null
       ? { latestContext: context }
       : {}),
+  }
+}
+
+function hasRunRoundOutput(state: RunViewState, roundId: string): boolean {
+  const panes = state.runRoundPanes[roundId]
+  if (panes === undefined) return false
+  return Object.values(panes).some((pane) => pane.phaseGroups.length > 0)
+}
+
+function findLatestPhaseGroup(
+  state: RunViewState,
+  groups: readonly PhaseGroup[],
+): PhaseGroup | null {
+  for (let i = groups.length - 1; i >= 0; i -= 1) {
+    const group = groups[i]
+    if (group.slotIds.some((id) => state.slotsById[id]?.status === "running")) {
+      return group
+    }
+  }
+  return groups.length > 0 ? groups[groups.length - 1] : null
+}
+
+function resolvePaneGroup(
+  state: RunViewState,
+  groups: readonly PhaseGroup[],
+  preferredGroupKey: string | null,
+): PhaseGroup | null {
+  if (groups.length === 0) return null
+  if (preferredGroupKey !== null) {
+    const preferred = groups.find(
+      (group) => group.groupKey === preferredGroupKey,
+    )
+    if (preferred !== undefined) return preferred
+  }
+  return findLatestPhaseGroup(state, groups)
+}
+
+function findLatestRunRound(state: RunViewState): string | null {
+  for (let i = state.runRoundIds.length - 1; i >= 0; i -= 1) {
+    const roundId = state.runRoundIds[i]
+    const panes = state.runRoundPanes[roundId]
+    if (panes === undefined) continue
+    for (const pane of Object.values(panes)) {
+      if (
+        pane.phaseGroups.some((group) =>
+          group.slotIds.some((id) => state.slotsById[id]?.status === "running"),
+        )
+      ) {
+        return roundId
+      }
+    }
+  }
+  for (let i = state.runRoundIds.length - 1; i >= 0; i -= 1) {
+    const roundId = state.runRoundIds[i]
+    if (hasRunRoundOutput(state, roundId)) {
+      return roundId
+    }
+  }
+  return null
+}
+
+function resolveSelectedRunRoundId(state: RunViewState): string | null {
+  if (
+    state.runSelection.roundId !== null &&
+    hasRunRoundOutput(state, state.runSelection.roundId)
+  ) {
+    return state.runSelection.roundId
+  }
+  return findLatestRunRound(state)
+}
+
+function isPaneShowingEarlierPhase(
+  state: RunViewState,
+  roundId: string,
+  paneKey: string,
+  preferredGroupKeyByPane: Readonly<Record<string, string>>,
+): boolean {
+  const preferred = preferredGroupKeyByPane[paneKey]
+  if (preferred === undefined) return false
+  const groups = state.runRoundPanes[roundId]?.[paneKey]?.phaseGroups ?? []
+  if (groups.length === 0) return false
+  const latest = findLatestPhaseGroup(state, groups)
+  const displayed = resolvePaneGroup(state, groups, preferred)
+  if (latest === null || displayed === null) return false
+  return displayed.groupKey !== latest.groupKey
+}
+
+function isAnyPaneShowingEarlierPhase(
+  state: RunViewState,
+  roundId: string,
+  preferredGroupKeyByPane: Readonly<Record<string, string>>,
+): boolean {
+  const panes = state.runRoundPanes[roundId]
+  if (panes === undefined) return false
+  for (const paneKey of Object.keys(panes)) {
+    if (
+      isPaneShowingEarlierPhase(
+        state,
+        roundId,
+        paneKey,
+        preferredGroupKeyByPane,
+      )
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+function addSlotToRunRound(
+  state: RunViewState,
+  roundId: string,
+  laneId: string | null,
+  groupKey: string,
+  phase: ViewerPhase,
+  slotId: string,
+  clock: SlotClock,
+  timestamp: number,
+): RunViewState {
+  const paneKey = paneKeyForLaneId(laneId)
+  const laneUpdate =
+    laneId !== null
+      ? ensureRunLane(state, laneId)
+      : { lanesById: state.lanesById, laneOrder: state.laneOrder }
+  const runRoundIds = state.runRoundIds.includes(roundId)
+    ? state.runRoundIds
+    : [...state.runRoundIds, roundId]
+  const roundPanes = state.runRoundPanes[roundId] ?? {}
+  const existingPane = roundPanes[paneKey] ?? emptyPaneReading()
+  const existingGroups = existingPane.phaseGroups
+  const groupIndex = existingGroups.findIndex(
+    (group) => group.groupKey === groupKey,
+  )
+
+  let nextSelection = state.runSelection
+  if (
+    groupIndex === -1 &&
+    state.runSelection.preferredGroupKeyByPane[paneKey] !== undefined
+  ) {
+    const shouldDropPreference =
+      state.runSelection.roundId === null ||
+      (resolveSelectedRunRoundId(state) === roundId &&
+        !isPaneShowingEarlierPhase(
+          state,
+          roundId,
+          paneKey,
+          state.runSelection.preferredGroupKeyByPane,
+        ))
+    if (shouldDropPreference) {
+      const { [paneKey]: _dropped, ...rest } =
+        state.runSelection.preferredGroupKeyByPane
+      nextSelection = {
+        ...state.runSelection,
+        preferredGroupKeyByPane: rest,
+      }
+    }
+  }
+
+  let nextGroups: readonly PhaseGroup[]
+  if (groupIndex === -1) {
+    nextGroups = [...existingGroups, { groupKey, phase, slotIds: [slotId] }]
+  } else {
+    const group = existingGroups[groupIndex]
+    if (group.slotIds.includes(slotId)) {
+      nextGroups = existingGroups
+    } else {
+      nextGroups = existingGroups.map((item, index) =>
+        index === groupIndex
+          ? { ...item, slotIds: [...item.slotIds, slotId] }
+          : item,
+      )
+    }
+  }
+
+  const nextPane: PaneReadingState = {
+    ...existingPane,
+    phaseGroups: nextGroups,
+    lastClock: {
+      runMs: clock.runMs,
+      spanLabel: clock.spanLabel,
+      spanMs: clock.spanMs,
+      atTimestamp: timestamp,
+    },
+  }
+  return {
+    ...state,
+    ...laneUpdate,
+    runRoundIds,
+    runRoundPanes: {
+      ...state.runRoundPanes,
+      [roundId]: {
+        ...roundPanes,
+        [paneKey]: nextPane,
+      },
+    },
+    runSelection: nextSelection,
+  }
+}
+
+function updateRunPaneClock(
+  state: RunViewState,
+  roundId: string,
+  laneId: string | null,
+  clock: SlotClock,
+  timestamp: number,
+  context?: ViewerContext | null,
+): RunViewState {
+  const paneKey = paneKeyForLaneId(laneId)
+  const roundPanes = state.runRoundPanes[roundId] ?? {}
+  const existingPane = roundPanes[paneKey] ?? emptyPaneReading()
+  const nextPane: PaneReadingState = {
+    ...existingPane,
+    lastClock: {
+      runMs: clock.runMs,
+      spanLabel: clock.spanLabel,
+      spanMs: clock.spanMs,
+      atTimestamp: timestamp,
+    },
+    ...(context !== undefined && context !== null
+      ? { latestContext: context }
+      : {}),
+  }
+  return {
+    ...state,
+    runRoundPanes: {
+      ...state.runRoundPanes,
+      [roundId]: {
+        ...roundPanes,
+        [paneKey]: nextPane,
+      },
+    },
   }
 }
 
@@ -643,13 +1000,26 @@ function ensureSlotForEvent(
     ...roundUpdate,
     slotsById: { ...state.slotsById, [slotId]: created },
   }
-  nextState = updateContainer(nextState, params.laneId, (container) =>
-    updateContainerClock(
-      addSlotToContainer(container, params.roundId, groupKey, phase, slotId),
+  if (params.laneId !== null && isChainLaneId(nextState, params.laneId)) {
+    nextState = updateChainContainer(nextState, params.laneId, (container) =>
+      updateContainerClock(
+        addSlotToContainer(container, params.roundId, groupKey, phase, slotId),
+        params.clock,
+        params.timestamp,
+      ),
+    )
+  } else {
+    nextState = addSlotToRunRound(
+      nextState,
+      params.roundId,
+      params.laneId,
+      groupKey,
+      phase,
+      slotId,
       params.clock,
       params.timestamp,
-    ),
-  )
+    )
+  }
   return { state: nextState, slot: created }
 }
 
@@ -682,23 +1052,34 @@ function applySlotEvent(
     clock: event.clock,
     lastClockAt: event.timestamp,
   }
-  return updateContainer(
-    {
-      ...ensured.state,
-      ...(item !== null ? { nextItemSeq: ensured.state.nextItemSeq + 1 } : {}),
-      slotsById: {
-        ...ensured.state.slotsById,
-        [updatedSlot.slotId]: updatedSlot,
-      },
+  const nextState: RunViewState = {
+    ...ensured.state,
+    ...(item !== null ? { nextItemSeq: ensured.state.nextItemSeq + 1 } : {}),
+    slotsById: {
+      ...ensured.state.slotsById,
+      [updatedSlot.slotId]: updatedSlot,
     },
-    updatedSlot.laneId,
-    (container) =>
+  }
+  if (
+    updatedSlot.laneId !== null &&
+    isChainLaneId(nextState, updatedSlot.laneId)
+  ) {
+    return updateChainContainer(nextState, updatedSlot.laneId, (container) =>
       updateContainerClock(
         container,
         event.clock,
         event.timestamp,
         options.containerContext,
       ),
+    )
+  }
+  return updateRunPaneClock(
+    nextState,
+    updatedSlot.roundId,
+    updatedSlot.laneId,
+    event.clock,
+    event.timestamp,
+    options.containerContext,
   )
 }
 
@@ -759,28 +1140,104 @@ function applyViewerEvent(
       }
 
     case "lane-updated": {
-      const existing = state.lanesById[event.laneId]
-      const updatedLane: LaneState = {
-        laneId: event.laneId,
-        kind: event.kind,
-        index: event.index,
+      const facts: LaneFacts = {
         label: event.label,
-        assistant: event.assistant ?? existing?.assistant ?? null,
-        model: event.model ?? existing?.model ?? null,
-        effort: event.effort ?? existing?.effort ?? null,
-        worktreePath: event.worktreePath ?? existing?.worktreePath ?? null,
+        assistant: event.assistant,
+        model: event.model,
+        effort: event.effort,
+        worktreePath: event.worktreePath,
         status: event.status,
-        container: existing?.container ?? emptyContainer(),
       }
-      const nextLanesById = { ...state.lanesById, [event.laneId]: updatedLane }
+      const existing = state.lanesById[event.laneId]
       const rawOrder =
         existing !== undefined
           ? state.laneOrder
           : [...state.laneOrder, event.laneId]
+
+      if (event.roundId === null) {
+        const updatedLane: LaneState =
+          event.kind === "chain"
+            ? {
+                laneId: event.laneId,
+                kind: "chain",
+                index: event.index,
+                label: event.label,
+                assistant: event.assistant,
+                model: event.model,
+                effort: event.effort,
+                worktreePath: event.worktreePath,
+                status: event.status,
+                container:
+                  existing?.kind === "chain"
+                    ? existing.container
+                    : emptyContainer(),
+              }
+            : {
+                laneId: event.laneId,
+                kind: event.kind,
+                index: event.index,
+                facts,
+              }
+        const nextLanesById = {
+          ...state.lanesById,
+          [event.laneId]: updatedLane,
+        }
+        return {
+          ...state,
+          lanesById: nextLanesById,
+          laneOrder: sortLaneOrder(nextLanesById, rawOrder),
+        }
+      }
+
+      let nextLanesById = state.lanesById
+      let nextLaneOrder = state.laneOrder
+      if (
+        existing === undefined ||
+        existing.kind !== event.kind ||
+        existing.index !== event.index
+      ) {
+        const registeredLane: LaneState =
+          event.kind === "chain"
+            ? existing?.kind === "chain"
+              ? { ...existing, index: event.index }
+              : {
+                  laneId: event.laneId,
+                  kind: "chain",
+                  index: event.index,
+                  label: event.laneId,
+                  assistant: null,
+                  model: null,
+                  effort: null,
+                  worktreePath: null,
+                  status: "in-progress",
+                  container: emptyContainer(),
+                }
+            : {
+                laneId: event.laneId,
+                kind: event.kind,
+                index: event.index,
+                facts:
+                  existing !== undefined && existing.kind !== "chain"
+                    ? existing.facts
+                    : null,
+              }
+        nextLanesById = { ...state.lanesById, [event.laneId]: registeredLane }
+        nextLaneOrder = sortLaneOrder(nextLanesById, rawOrder)
+      }
+
+      const existingRoundFacts =
+        state.roundLaneFactsByRound[event.roundId] ?? {}
       return {
         ...state,
         lanesById: nextLanesById,
-        laneOrder: sortLaneOrder(nextLanesById, rawOrder),
+        laneOrder: nextLaneOrder,
+        roundLaneFactsByRound: {
+          ...state.roundLaneFactsByRound,
+          [event.roundId]: {
+            ...existingRoundFacts,
+            [event.laneId]: facts,
+          },
+        },
       }
     }
 
@@ -799,19 +1256,24 @@ function applyViewerEvent(
         phases: event.phases,
         startedAt: event.timestamp,
       }
-      let nextState: RunViewState = {
+      const nextState: RunViewState = {
         ...state,
         roundsById: { ...state.roundsById, [event.roundId]: round },
         roundOrder: state.roundOrder.includes(event.roundId)
           ? state.roundOrder
           : [...state.roundOrder, event.roundId],
       }
-      if (event.laneId !== null) {
-        nextState = updateContainer(nextState, event.laneId, (container) =>
+      if (event.laneId !== null && isChainLaneId(nextState, event.laneId)) {
+        return updateChainContainer(nextState, event.laneId, (container) =>
           addRoundToContainer(container, event.roundId),
         )
       }
-      return nextState
+      return {
+        ...nextState,
+        runRoundIds: nextState.runRoundIds.includes(event.roundId)
+          ? nextState.runRoundIds
+          : [...nextState.runRoundIds, event.roundId],
+      }
     }
 
     case "slot-started": {
@@ -876,7 +1338,7 @@ function applyViewerEvent(
               },
             }
           : state.reportPathToSlot
-      let nextState: RunViewState = {
+      const nextState: RunViewState = {
         ...state,
         ...roundUpdate,
         nextItemSeq:
@@ -886,20 +1348,31 @@ function applyViewerEvent(
         slotsById: { ...state.slotsById, [slotId]: nextSlot },
         reportPathToSlot,
       }
-      nextState = updateContainer(nextState, event.laneId, (container) =>
-        updateContainerClock(
-          addSlotToContainer(
-            container,
-            event.roundId,
-            groupKey,
-            event.phase,
-            slotId,
+      if (event.laneId !== null && isChainLaneId(nextState, event.laneId)) {
+        return updateChainContainer(nextState, event.laneId, (container) =>
+          updateContainerClock(
+            addSlotToContainer(
+              container,
+              event.roundId,
+              groupKey,
+              event.phase,
+              slotId,
+            ),
+            event.clock,
+            event.timestamp,
           ),
-          event.clock,
-          event.timestamp,
-        ),
+        )
+      }
+      return addSlotToRunRound(
+        nextState,
+        event.roundId,
+        event.laneId,
+        groupKey,
+        event.phase,
+        slotId,
+        event.clock,
+        event.timestamp,
       )
-      return nextState
     }
 
     case "session":
@@ -1080,8 +1553,8 @@ function applyViewerEvent(
         text: event.text,
         timestamp: event.timestamp,
       }
-      if (event.laneId !== null) {
-        return updateContainer(
+      if (event.laneId !== null && isChainLaneId(state, event.laneId)) {
+        return updateChainContainer(
           { ...state, nextItemSeq: state.nextItemSeq + 1 },
           event.laneId,
           (container) => ({
@@ -1119,12 +1592,13 @@ function applyViewerEvent(
         entry,
       ]
       let nextLanesById = state.lanesById
-      if (
-        event.laneId !== null &&
-        state.lanesById[event.laneId] !== undefined
-      ) {
+      if (event.laneId !== null) {
         const lane = state.lanesById[event.laneId]
-        if (lane.status === "in-progress" || lane.status === "built") {
+        if (
+          lane !== undefined &&
+          lane.kind === "chain" &&
+          (lane.status === "in-progress" || lane.status === "built")
+        ) {
           nextLanesById = {
             ...state.lanesById,
             [event.laneId]: { ...lane, status: "awaiting-ruling" },
@@ -1164,18 +1638,21 @@ function applyViewerEvent(
         waitingRulings: nextWaiting,
         maximizedPane: reconcileMaximizedPane(state.maximizedPane, nextWaiting),
       }
-      if (
-        event.laneId !== null &&
-        nextState.lanesById[event.laneId]?.status === "awaiting-ruling" &&
-        !nextWaiting.some((item) => item.laneId === event.laneId)
-      ) {
+      if (event.laneId !== null) {
         const lane = nextState.lanesById[event.laneId]
-        nextState = {
-          ...nextState,
-          lanesById: {
-            ...nextState.lanesById,
-            [event.laneId]: { ...lane, status: "in-progress" },
-          },
+        if (
+          lane !== undefined &&
+          lane.kind === "chain" &&
+          lane.status === "awaiting-ruling" &&
+          !nextWaiting.some((item) => item.laneId === event.laneId)
+        ) {
+          nextState = {
+            ...nextState,
+            lanesById: {
+              ...nextState.lanesById,
+              [event.laneId]: { ...lane, status: "in-progress" },
+            },
+          }
         }
       }
       if (event.summary !== null && event.summary.trim().length > 0) {
@@ -1188,11 +1665,15 @@ function applyViewerEvent(
           timestamp: event.timestamp,
         }
         nextState = { ...nextState, nextItemSeq: nextState.nextItemSeq + 1 }
-        if (event.laneId !== null) {
-          nextState = updateContainer(nextState, event.laneId, (container) => ({
-            ...container,
-            notices: [...container.notices, noticeItem],
-          }))
+        if (event.laneId !== null && isChainLaneId(nextState, event.laneId)) {
+          nextState = updateChainContainer(
+            nextState,
+            event.laneId,
+            (container) => ({
+              ...container,
+              notices: [...container.notices, noticeItem],
+            }),
+          )
         } else {
           nextState = {
             ...nextState,
@@ -1240,13 +1721,13 @@ function resolveRoundGroup(
   return groups[groups.length - 1]
 }
 
-function selectContainerPhase(
+function selectChainPhase(
   state: RunViewState,
-  laneId: string | null,
+  laneId: string,
   roundId: string,
   groupKey: string,
 ): RunViewState {
-  return updateContainer(state, laneId, (container) => {
+  return updateChainContainer(state, laneId, (container) => {
     const latest = findLatestSelection(state, container)
     const isLatest =
       latest !== null &&
@@ -1262,12 +1743,12 @@ function selectContainerPhase(
   })
 }
 
-function selectContainerRound(
+function selectChainRound(
   state: RunViewState,
-  laneId: string | null,
+  laneId: string,
   roundId: string,
 ): RunViewState {
-  return updateContainer(state, laneId, (container) => {
+  return updateChainContainer(state, laneId, (container) => {
     const groups = container.phaseGroupsByRound[roundId] ?? []
     const targetGroup = resolveRoundGroup(
       groups,
@@ -1287,6 +1768,52 @@ function selectContainerRound(
       },
     }
   })
+}
+
+function selectRunPhase(
+  state: RunViewState,
+  roundId: string,
+  paneKey: string,
+  groupKey: string,
+): RunViewState {
+  const groups = state.runRoundPanes[roundId]?.[paneKey]?.phaseGroups ?? []
+  if (!groups.some((group) => group.groupKey === groupKey)) {
+    return state
+  }
+  const nextPreferred: Readonly<Record<string, string>> = {
+    ...state.runSelection.preferredGroupKeyByPane,
+    [paneKey]: groupKey,
+  }
+  const latestRoundId = findLatestRunRound(state)
+  const shouldFollow =
+    latestRoundId === roundId &&
+    !isAnyPaneShowingEarlierPhase(state, roundId, nextPreferred)
+  return {
+    ...state,
+    runSelection: {
+      roundId: shouldFollow ? null : roundId,
+      preferredGroupKeyByPane: nextPreferred,
+    },
+  }
+}
+
+function selectRunRound(state: RunViewState, roundId: string): RunViewState {
+  if (!hasRunRoundOutput(state, roundId)) return state
+  const latestRoundId = findLatestRunRound(state)
+  const shouldFollow =
+    latestRoundId === roundId &&
+    !isAnyPaneShowingEarlierPhase(
+      state,
+      roundId,
+      state.runSelection.preferredGroupKeyByPane,
+    )
+  return {
+    ...state,
+    runSelection: {
+      roundId: shouldFollow ? null : roundId,
+      preferredGroupKeyByPane: state.runSelection.preferredGroupKeyByPane,
+    },
+  }
 }
 
 export function runViewReducer(
@@ -1350,36 +1877,65 @@ export function runViewReducer(
         streamError: action.message,
       }
 
+    case "select-run-round":
+      return selectRunRound(state, action.roundId)
+
+    case "follow-latest-run":
+      return {
+        ...state,
+        runSelection: { roundId: null, preferredGroupKeyByPane: {} },
+        maximizedPane: null,
+      }
+
     case "select-round": {
-      const laneId =
-        action.containerKey === CONVERGING_CONTAINER_KEY
-          ? null
-          : action.containerKey
-      return selectContainerRound(state, laneId, action.roundId)
+      if (
+        action.containerKey !== CONVERGING_CONTAINER_KEY &&
+        isChainLaneId(state, action.containerKey)
+      ) {
+        return selectChainRound(state, action.containerKey, action.roundId)
+      }
+      return selectRunRound(state, action.roundId)
     }
 
     case "select-phase": {
-      const laneId =
-        action.containerKey === CONVERGING_CONTAINER_KEY
-          ? null
-          : action.containerKey
-      return selectContainerPhase(
+      if (
+        action.containerKey !== CONVERGING_CONTAINER_KEY &&
+        isChainLaneId(state, action.containerKey)
+      ) {
+        return selectChainPhase(
+          state,
+          action.containerKey,
+          action.roundId,
+          action.groupKey,
+        )
+      }
+      return selectRunPhase(
         state,
-        laneId,
         action.roundId,
+        action.containerKey,
         action.groupKey,
       )
     }
 
     case "follow-latest": {
-      const laneId =
-        action.containerKey === CONVERGING_CONTAINER_KEY
-          ? null
-          : action.containerKey
-      return updateContainer(state, laneId, (container) => ({
-        ...container,
-        selection: { roundId: null, preferredGroupKey: null },
-      }))
+      if (
+        action.containerKey !== CONVERGING_CONTAINER_KEY &&
+        isChainLaneId(state, action.containerKey)
+      ) {
+        return updateChainContainer(
+          state,
+          action.containerKey,
+          (container) => ({
+            ...container,
+            selection: { roundId: null, preferredGroupKey: null },
+          }),
+        )
+      }
+      return {
+        ...state,
+        runSelection: { roundId: null, preferredGroupKeyByPane: {} },
+        maximizedPane: null,
+      }
     }
 
     case "toggle-tools": {
@@ -1465,12 +2021,20 @@ export function runViewReducer(
 
     case "focus-slot": {
       const { locator } = action
-      const next = selectContainerPhase(
-        state,
-        locator.laneId,
-        locator.roundId,
-        locator.groupKey,
-      )
+      const next =
+        locator.laneId !== null && isChainLaneId(state, locator.laneId)
+          ? selectChainPhase(
+              state,
+              locator.laneId,
+              locator.roundId,
+              locator.groupKey,
+            )
+          : selectRunPhase(
+              state,
+              locator.roundId,
+              paneKeyForLaneId(locator.laneId),
+              locator.groupKey,
+            )
       return {
         ...next,
         focusedSlotId: locator.slotId,
@@ -1482,6 +2046,158 @@ export function runViewReducer(
       }
     }
   }
+}
+
+/** Run rounds that have at least one phase group across their panes, in start order. */
+export function getVisibleRunRoundIds(state: RunViewState): readonly string[] {
+  return state.runRoundIds.filter((roundId) =>
+    hasRunRoundOutput(state, roundId),
+  )
+}
+
+/** Resolve the run's shown round and held state across workspace and maximised views. */
+export function resolveRunView(state: RunViewState): ResolvedRunView {
+  const latestRoundId = findLatestRunRound(state)
+  const selectedRoundId =
+    state.runSelection.roundId !== null &&
+    hasRunRoundOutput(state, state.runSelection.roundId)
+      ? state.runSelection.roundId
+      : latestRoundId
+
+  const maximizedSlot =
+    state.maximizedPane?.kind === "slot"
+      ? state.slotsById[state.maximizedPane.slotId]
+      : undefined
+  const maximizedRunSlot =
+    maximizedSlot !== undefined && !isChainLaneId(state, maximizedSlot.laneId)
+      ? maximizedSlot
+      : undefined
+
+  const shownRoundId =
+    maximizedRunSlot !== undefined ? maximizedRunSlot.roundId : selectedRoundId
+
+  let isHeld = false
+  if (latestRoundId !== null) {
+    if (maximizedRunSlot !== undefined) {
+      if (maximizedRunSlot.roundId !== latestRoundId) {
+        isHeld = true
+      } else {
+        const paneKey = paneKeyForLaneId(maximizedRunSlot.laneId)
+        const groups =
+          state.runRoundPanes[latestRoundId]?.[paneKey]?.phaseGroups ?? []
+        const latestGroup = findLatestPhaseGroup(state, groups)
+        isHeld =
+          latestGroup !== null &&
+          maximizedRunSlot.groupKey !== latestGroup.groupKey
+      }
+    } else if (selectedRoundId !== null) {
+      isHeld =
+        selectedRoundId !== latestRoundId ||
+        isAnyPaneShowingEarlierPhase(
+          state,
+          selectedRoundId,
+          state.runSelection.preferredGroupKeyByPane,
+        )
+    }
+  }
+
+  return {
+    selectedRoundId,
+    shownRoundId,
+    latestRoundId,
+    isHeld,
+  }
+}
+
+/** Resolve which phase group a run pane (auditor, default or converging) shows in `roundId`. */
+export function resolveVisibleRunPane(
+  state: RunViewState,
+  roundId: string,
+  laneId: string | null,
+): VisibleRunPaneSelection | null {
+  const paneKey = paneKeyForLaneId(laneId)
+  const groups = state.runRoundPanes[roundId]?.[paneKey]?.phaseGroups ?? []
+  if (groups.length === 0) return null
+  const latestGroup = findLatestPhaseGroup(state, groups)
+  if (latestGroup === null) return null
+  const preferred = state.runSelection.preferredGroupKeyByPane[paneKey] ?? null
+  const group = resolvePaneGroup(state, groups, preferred) ?? latestGroup
+  return {
+    roundId,
+    group,
+    latestGroup,
+    isShowingEarlierPhase: group.groupKey !== latestGroup.groupKey,
+  }
+}
+
+/**
+ * Resolve a lane's display identity for `roundId`: reads round-level lane facts
+ * first, falling back to run-wide lane facts and finally to the bare lane ID.
+ */
+export function resolveLaneIdentityForRound(
+  state: RunViewState,
+  laneId: string,
+  roundId: string | null,
+): ResolvedLaneIdentity {
+  const roundFacts =
+    roundId !== null
+      ? state.roundLaneFactsByRound[roundId]?.[laneId]
+      : undefined
+  if (roundFacts !== undefined) {
+    return {
+      label: roundFacts.label,
+      assistant: roundFacts.assistant,
+      model: roundFacts.model,
+      effort: roundFacts.effort,
+      worktreePath: roundFacts.worktreePath,
+    }
+  }
+  const lane = state.lanesById[laneId]
+  if (lane !== undefined) {
+    if (lane.kind === "chain") {
+      return {
+        label: lane.label,
+        assistant: lane.assistant,
+        model: lane.model,
+        effort: lane.effort,
+        worktreePath: lane.worktreePath,
+      }
+    }
+    if (lane.facts !== null) {
+      return {
+        label: lane.facts.label,
+        assistant: lane.facts.assistant,
+        model: lane.facts.model,
+        effort: lane.facts.effort,
+        worktreePath: lane.facts.worktreePath,
+      }
+    }
+  }
+  return {
+    label: laneId,
+    assistant: null,
+    model: null,
+    effort: null,
+    worktreePath: null,
+  }
+}
+
+/**
+ * Resolve the lane chip label for a waiting ruling: reads the waiting round's
+ * lane facts first, falling back to the lane's run-wide facts (including chains).
+ * Converging waits (`laneId === null`) carry no chip.
+ */
+export function resolveRulingLaneLabel(
+  state: RunViewState,
+  entry: ActiveRuling,
+): string | undefined {
+  if (entry.laneId === null) return undefined
+  const roundFacts = state.roundLaneFactsByRound[entry.roundId]?.[entry.laneId]
+  if (roundFacts !== undefined) return roundFacts.label
+  const lane = state.lanesById[entry.laneId]
+  if (lane === undefined) return undefined
+  if (lane.kind === "chain") return lane.label
+  return lane.facts?.label
 }
 
 function findLatestSelection(
@@ -1510,7 +2226,7 @@ function findLatestSelection(
   return null
 }
 
-/** Resolve which round and phase group a lane or converging container currently displays. */
+/** Resolve which round and phase group a chain lane container currently displays. */
 export function resolveVisibleSelection(
   state: RunViewState,
   container: ContainerState,
@@ -1549,6 +2265,38 @@ export function hasExpandedRulingDocument(state: RunViewState): boolean {
   )
 }
 
+/** Whether any waiting ruling targets a round of the run. */
+export function hasWaitingRulingInRound(
+  state: RunViewState,
+  roundId: string,
+): boolean {
+  return state.waitingRulings.some(
+    (item) => item.roundId === roundId && !isChainLaneId(state, item.laneId),
+  )
+}
+
+/** Whether a waiting ruling targets `roundId` inside `chainLaneId`. */
+export function hasChainWaitingRulingInRound(
+  state: RunViewState,
+  chainLaneId: string,
+  roundId: string,
+): boolean {
+  return state.waitingRulings.some(
+    (item) => item.laneId === chainLaneId && item.roundId === roundId,
+  )
+}
+
+/** Whether a waiting ruling specifically marks `laneId` (or converging `null`) in `roundId`. */
+export function isWaitingRulingOnPane(
+  state: RunViewState,
+  roundId: string,
+  laneId: string | null,
+): boolean {
+  return state.waitingRulings.some(
+    (item) => item.roundId === roundId && item.laneId === laneId,
+  )
+}
+
 /** Whether a waiting ruling currently pauses the clock for `laneId`. */
 export function isRulingPausedForLane(
   state: RunViewState,
@@ -1573,7 +2321,7 @@ export function isWaitingRulingOnSlot(
   )
 }
 
-/** Live slot elapsed reading (Decision 1.2: adds wall time only while running and unpaused). */
+/** Live slot elapsed reading (adds wall time only while running and unpaused). */
 export function computeSlotElapsedMs(
   state: RunViewState,
   slot: SlotState,
@@ -1589,7 +2337,33 @@ export function computeSlotElapsedMs(
   return slot.clock.slotMs + Math.max(0, now - slot.lastClockAt)
 }
 
-/** Live lane clock reading from the lane's newest slot event (Decision 1.2). */
+/**
+ * Live clock reading for a run pane in `roundId`: reads that round's pane clock
+ * and adds live time only while that round has a running slot in that pane, the
+ * run is live and no ruling pauses it.
+ */
+export function computeRunPaneClockMs(
+  state: RunViewState,
+  roundId: string,
+  laneId: string | null,
+  now: number,
+): number | null {
+  const pane = state.runRoundPanes[roundId]?.[paneKeyForLaneId(laneId)]
+  if (pane === undefined || pane.lastClock === null) return null
+  const paneHasRunning = pane.phaseGroups.some((group) =>
+    group.slotIds.some((id) => state.slotsById[id]?.status === "running"),
+  )
+  if (
+    !paneHasRunning ||
+    isTerminalRunStatus(state.status) ||
+    isRulingPausedForLane(state, laneId)
+  ) {
+    return pane.lastClock.runMs
+  }
+  return pane.lastClock.runMs + Math.max(0, now - pane.lastClock.atTimestamp)
+}
+
+/** Live chain-lane clock reading from the chain container's newest slot event. */
 export function computeLaneClockMs(
   state: RunViewState,
   container: ContainerState,
@@ -1613,7 +2387,7 @@ export function computeLaneClockMs(
   return lastClock.runMs + Math.max(0, now - lastClock.atTimestamp)
 }
 
-/** Current active phase label for a lane or converging container header. */
+/** Current active phase label for a chain container header. */
 export function computeActivePhaseLabel(
   state: RunViewState,
   container: ContainerState,

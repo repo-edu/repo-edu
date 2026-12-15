@@ -41,12 +41,17 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   shutdown.
 - `src/client/`: React 19 + Tailwind CSS v4 + `@repo-edu/ui` browser client. Must import only
   browser-safe modules (`src/api-protocol.ts` and `@repo-edu/audit-round/viewer-protocol`). One pure
-  reducer (`run-reducer.ts`) builds all lane, round, slot, converging-phase and ruling state from
-  log replay followed by live SSE events; `format.ts` formats clocks, context/tokens and routes;
-  `App.tsx`, `RunSwitcher.tsx`, `RunView.tsx`, `LaneColumn.tsx`, `SlotPane.tsx`, `RulingBanner.tsx`,
-  `MarkdownContent.tsx` and `StatusBadge.tsx` render the run switcher, two-level resizable panes
-  (`react-resizable-panels` via `@repo-edu/ui`), live GFM Markdown (`react-markdown` +
-  `remark-gfm`), round/phase history strip, live tool toggles and waiting-ruling alerts.
+  reducer (`run-reducer.ts`) owns all run, round, lane, slot and ruling state from log replay
+  followed by live SSE events: the run owns one round choice for its own rounds, each run round owns
+  its per-pane phase groups, lane facts, clocks and context readings, each run pane keeps only a
+  phase choice, non-chain non-slot notices go to **Run log** and seed-try `chain-<i>` lanes keep
+  their own container, round list, round choice and notices across the whole try. `format.ts`
+  formats clocks, context and routes; `App.tsx`, `RunSwitcher.tsx`, `RunView.tsx`, `LaneColumn.tsx`
+  (including the shared round/phase strip), `SlotPane.tsx`, `RulingBanner.tsx`,
+  `MarkdownContent.tsx` and `StatusBadge.tsx` render the run switcher, run bar with **Follow
+  latest**, run-level round strip, per-round resizable panes (`react-resizable-panels` via
+  `@repo-edu/ui`), live GFM Markdown (`react-markdown` + `remark-gfm`), live tool toggles and
+  waiting-ruling alerts.
 
 This package consumes only `@repo-edu/audit-round/viewer-protocol` and
 `@repo-edu/audit-round/viewer-host`. `tools/audit-round` must never import `tools/audit-round-ui`.

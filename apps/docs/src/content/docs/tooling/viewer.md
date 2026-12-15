@@ -53,52 +53,73 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    stays on one line and live runs keep primary emphasis. Each active tab and history entry links to
    `/runs/<runId>`, so clicking switches inside one tab and opening in a new window lets you watch
    two runs side by side.
-2. **Run bar and level-1 lane columns.** The run bar shows the run title (with the full CLI command
-   in a hover tooltip), status badge, target or single-lane label chip when the title does not
-   already include it, wall-clock duration and **Run log** when routine notices exist. Single-lane
-   `default` commands without a converging section collapse the run bar and lane header into one
-   unified bar that also displays the lane assistant clock (paused while waiting for a ruling) and
-   any model metadata. Parallel level-1 branches (each seed-try coder's `chain-<n>` worktree and
-   chain, or each `auditor-<n>` lane of a parallel plan, commit or file round), single-coder seed
-   tries and runs with a converging section render dedicated sticky lane headers showing the lane
-   label, assistant, model, effort, worktree path (when present), lane assistant clock, context
-   (`ctx`) reading and the active phase badge only when pinned to an earlier round or phase. Empty
-   placeholder `default` lanes stay hidden once parallel lanes open while preserving their notices
-   in **Run log**. Headers omit cumulative `in · cached · out` token totals while keeping context
-   (`ctx`) and compaction badges.
-3. **Level-2 nested panes and round/phase strip.** Inside each column, a compact round and phase
-   history strip lets you inspect earlier builds, rounds or phases and return to live output with
-   **Follow latest**. Manually selecting a phase keeps that phase selected when switching between
-   rounds, falling back to a round's last phase when absent and resetting on **Follow latest** or
-   live auto-advance. In multi-round strips, single-phase rounds (such as `S1`, `build 1` or
-   `close`, with one planned phase and one slot) fold their status dot and capability tag directly
-   onto the round button and omit the divider and duplicate phase button while selected. Multi-phase
-   rounds and single-round containers keep separate phase buttons with capability tags in
-   parentheses (for example `audit (abx)`, `vet (gbx otx)`, `implement (gbx)` and `fix (otx)`),
-   while runner steps stay plain. Parallel sibling slots sharing a phase group (`vet <tag>`,
-   `design <n>` or parallel `audit`, `vet`, `rebut` and `rule` slots grouped by `phaseGroupKey`
-   inside a seed-try `chain-<n>` column) render together inside nested resizable panes (stacked
-   vertically in multi-column views with no cross-auditor execution barrier) and display their slot
-   key in each slot header; a single unmaximised slot pane omits the repeated slot key heading
-   while keeping it when maximised. Each slot pane streams live GitHub Flavoured Markdown
-   (including tables) without holding concurrent prose back, scrolls independently, shows context
-   (`ctx`) and compaction badges without cumulative token totals and provides per-pane controls:
+2. **Run bar and one round at a time.** The run bar shows the live run's title (with the full CLI
+   command in a hover tooltip), live status badge, target or shown-round `default` label chip when
+   the title does not already include it, wall-clock duration, **Follow latest** whenever the run is
+   held (also beside a maximised slot or ruling document) and **Run log** when routine notices
+   exist. Every notice outside a seed-try chain lane and outside a slot, including answered ruling
+   summaries, appears in **Run log** in event order while warnings and direct-fix notices stay
+   prominent above the workspace. The viewer shows one round of the run at a time and opens only the
+   panes that have output in the shown round (or “Waiting for phase output…” while live and “No
+   phase panes were recorded for this run.” once ended before any output arrives). When the shown
+   round's only pane is the `default` lane, the run bar and lane header collapse into one unified
+   bar showing that round's lane label, model metadata and assistant clock (which never ticks for
+   history rounds and pauses during a ruling wait). Each `auditor-<n>` column in a parallel round, a
+   `default` lane beside converging output and each seed-try `chain-<n>` column render a sticky lane
+   header showing the role label (`Auditor <n>` or `Coder <n>`), the round's review status badge
+   when the runner supplied round lane facts (omitted otherwise, and settling unfinished statuses to
+   `interrupted` or `disconnected` on ended runs), assistant, model and effort on the line below,
+   worktree path (when present), per-round assistant clock, per-round context (`ctx`) reading and
+   the active phase badge only while that pane shows an earlier phase of the shown round. Headers
+   omit cumulative `in · cached · out` token totals while keeping context (`ctx`) and compaction
+   badges.
+3. **Run round strip, chain strips and Level-2 nested panes.** When a run has two or more rounds
+   with output, one horizontally scrollable strip under the run bar lists every round of the run in
+   start order (such as `detail R1`, `detail R2`, `S1`, `S2` and `S1-2 R1`) and marks any waiting
+   round on its button. A run with one round and a seed try gain no run strip row. When the shown
+   round's only pane is the `default` lane, its phase buttons follow the round buttons in that same
+   row (keeping four bars in single-lane runs); every other pane keeps its phase buttons in its own
+   strip with no round buttons. Seed-try `chain-<n>` columns span the whole run and keep their own
+   round and phase strips, **Follow latest** and **Notices** controls, sharing the same strip
+   rendering. Choosing an earlier round or an earlier phase holds the run's round while other panes
+   of that round keep advancing; switching rounds keeps each pane's phase choice with fallback to
+   its newest phase when absent, and **Follow latest** in the run bar returns to the newest round,
+   clears every phase choice and exits any maximised pane or ruling document. In multi-round strips,
+   single-phase rounds (such as `S1`, `build 1` or `close`, with one planned phase, one phase group
+   and one slot across their panes) fold their status dot and capability tag directly onto the round
+   button and omit the divider and duplicate phase button while selected. Multi-phase rounds and
+   single-round strips keep separate phase buttons with capability tags in parentheses (for example
+   `audit (abx)`, `vet (gbx otx)`, `implement (gbx)` and `fix (otx)`), while runner steps stay
+   plain. Parallel sibling slots sharing a phase group (`vet <tag>`, `design <n>` or parallel
+   `audit`, `vet`, `rebut` and `rule` slots grouped by `phaseGroupKey` inside a seed-try `chain-<n>`
+   column) render together inside nested resizable panes (stacked vertically in multi-column views
+   with no cross-auditor execution barrier) and display their slot key in each slot header; a single
+   unmaximised slot pane omits the repeated slot key heading while keeping it when maximised. Each
+   slot pane streams live GitHub Flavoured Markdown (including tables) without holding concurrent
+   prose back, scrolls independently, shows context (`ctx`) and compaction badges without cumulative
+   token totals and provides per-pane controls:
    - **Tools** toggles structured tool invocations on or off live without choosing `-v` at startup.
    - **Follow** pins scrolling to the bottom as output streams in and pauses when you scroll up.
-   - **Maximise** / **Restore** expands one pane across the whole workspace (`Escape` restores).
-4. **Converging phases.** When parallel `auditor-<n>` lanes converge into `merge`, `fix` or
-   `watch`, or when parallel seed-try `chain-<n>` lanes (each running its own chain `merge` and
-   chain `fix` inside its column) converge into `try-report`, a resizable full-width pane opens
-   below the lane columns to stream the converged phase and render its final report.
-5. **Waiting-ruling alerts.** A waiting ruling highlights its run in the switcher, its unified run
-   bar or lane header and its pane, shows the open questions, fixer side, panel tags and rendered
-   ruling document (when one exists) and offers one-click copy buttons for `/ruling <target>`
-   (Claude and Antigravity) and `$ruling <target>` (Codex). When a waiting ruling shows a ruling
-   document, it opens in a resizable top pane (`65%` by default) above the workspace panes,
-   collapses to a compact strip when hidden or absent and provides a **Maximise** / **Restore**
-   toggle (`Escape` restores) to read the ruling document in full. Report paths written in the
-   current run link straight to their pane; reports carried over from an earlier stopped run stay
-   plain text.
+   - **Maximise** / **Restore** expands one pane across the whole workspace (`Escape` restores;
+     while a slot of the run is maximised, its round stays on the run bar and counts as held once
+     newer work starts).
+4. **Converging phases.** When the shown round has converging output (`merge`, `fix` or `watch` on a
+   parallel round, or `try-report` below seed-try `chain-<n>` columns), a resizable full-width pane
+   opens below the lane columns (or at full width alone when a continued round ran only its shared
+   fix) and never carries over from another round.
+5. **Waiting-ruling alerts.** A waiting ruling stays above the workspace for every shown round,
+   highlights its run in the switcher, its round button on the strip and only the waiting round's
+   unified run bar, lane column or converging pane (leaving earlier rounds and finished auditors
+   unmarked, and opening no empty pane), shows the waiting round's lane label chip (falling back to
+   the lane's run-wide label for chains, and omitted for converging waits), open questions, fixer
+   side, panel tags and rendered ruling document (when one exists) and offers one-click copy buttons
+   for `/ruling <target>` (Claude and Antigravity) and `$ruling <target>` (Codex). When a waiting
+   ruling shows a ruling document, it opens in a resizable top pane (`65%` by default) above the
+   workspace panes, collapses to a compact strip when hidden or absent and provides a **Maximise** /
+   **Restore** toggle (`Escape` restores, and **Follow latest** exits it too when the run is held)
+   to read the ruling document in full. Report paths written in the current run link straight to
+   their round, pane and phase (leaving other panes' phase choices intact); reports carried over
+   from an earlier stopped run stay plain text.
 
 ## HTTP routes
 

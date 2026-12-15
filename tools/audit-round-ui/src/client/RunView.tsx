@@ -27,16 +27,31 @@ import {
   viewerRunEventsApiPath,
 } from "../api-protocol.js"
 import { formatDurationMs, formatElapsedMs } from "./format.js"
-import { LaneColumn } from "./LaneColumn.js"
+import {
+  LaneColumn,
+  RoundPhaseStrip,
+  type RoundStripItem,
+  resolveRunRoundFoldedSinglePhase,
+  roundPillLabel,
+} from "./LaneColumn.js"
 import { MarkdownContent } from "./MarkdownContent.js"
 import { RulingBanner } from "./RulingBanner.js"
 import {
-  computeLaneClockMs,
+  CONVERGING_CONTAINER_KEY,
+  computeRunPaneClockMs,
   computeSlotElapsedMs,
   createInitialRunState,
+  getVisibleRunRoundIds,
   hasExpandedRulingDocument,
-  isRulingPausedForLane,
+  hasWaitingRulingInRound,
+  isChainLane,
+  isTerminalRunStatus,
+  isWaitingRulingOnPane,
   isWaitingRulingOnSlot,
+  resolveLaneIdentityForRound,
+  resolveRulingLaneLabel,
+  resolveRunView,
+  resolveVisibleRunPane,
   runViewReducer,
 } from "./run-reducer.js"
 import { SlotPane } from "./SlotPane.js"
@@ -152,59 +167,73 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [isMaximized])
 
+  const runView = resolveRunView(state)
+  const { shownRoundId } = runView
+  const visibleRunRoundIds = getVisibleRunRoundIds(state)
+  const hasRunRoundStrip = visibleRunRoundIds.length > 1
+
   const allLanes = state.laneOrder
     .map((id) => state.lanesById[id])
     .filter((lane) => lane !== undefined)
-  const hasNonDefaultLanes = allLanes.some((lane) => lane.kind !== "default")
-  const hiddenDefaultLanes = hasNonDefaultLanes
-    ? allLanes.filter(
-        (lane) =>
-          lane.kind === "default" &&
-          lane.container.roundIds.length === 0 &&
-          !state.waitingRulings.some((entry) => entry.laneId === lane.laneId),
-      )
-    : []
-  const hiddenDefaultIds = new Set(
-    hiddenDefaultLanes.map((lane) => lane.laneId),
+  const shownRoundPanes =
+    shownRoundId !== null ? state.runRoundPanes[shownRoundId] : undefined
+  const lanes = allLanes.filter(
+    (lane) =>
+      isChainLane(lane) ||
+      (shownRoundPanes?.[lane.laneId]?.phaseGroups.length ?? 0) > 0,
   )
-  const lanes =
-    hiddenDefaultIds.size === 0
-      ? allLanes
-      : allLanes.filter((lane) => !hiddenDefaultIds.has(lane.laneId))
-  const hasConverging = state.converging.roundIds.length > 0
+  const hasConverging =
+    (shownRoundPanes?.[CONVERGING_CONTAINER_KEY]?.phaseGroups.length ?? 0) > 0
   const hasWorkspace = lanes.length > 0 || hasConverging
   const singleDefaultLane =
     !hasConverging && lanes.length === 1 && lanes[0].kind === "default"
       ? lanes[0]
       : null
-  const targetChipText = singleDefaultLane?.label ?? state.target
+
+  const defaultRoundFacts =
+    singleDefaultLane !== null && shownRoundId !== null
+      ? state.roundLaneFactsByRound[shownRoundId]?.[singleDefaultLane.laneId]
+      : undefined
+  const defaultIdentity =
+    singleDefaultLane !== null
+      ? resolveLaneIdentityForRound(
+          state,
+          singleDefaultLane.laneId,
+          shownRoundId,
+        )
+      : null
+  const targetChipText =
+    singleDefaultLane !== null
+      ? (defaultRoundFacts?.label ??
+        singleDefaultLane.facts?.label ??
+        state.target)
+      : state.target
   const showTargetChip =
     targetChipText.length > 0 && !state.title.includes(targetChipText)
   const singleLaneHasWaitingRuling =
     singleDefaultLane !== null &&
-    isRulingPausedForLane(state, singleDefaultLane.laneId)
+    shownRoundId !== null &&
+    isWaitingRulingOnPane(state, shownRoundId, singleDefaultLane.laneId)
   const singleLaneModelMeta =
-    singleDefaultLane !== null
+    defaultIdentity !== null
       ? [
-          singleDefaultLane.assistant,
-          singleDefaultLane.model,
-          singleDefaultLane.effort,
+          defaultIdentity.assistant,
+          defaultIdentity.model,
+          defaultIdentity.effort,
         ]
           .filter((part): part is string => part !== null)
           .join(" ")
       : ""
   const singleLaneClockMs =
-    singleDefaultLane !== null
-      ? computeLaneClockMs(
+    singleDefaultLane !== null && shownRoundId !== null
+      ? computeRunPaneClockMs(
           state,
-          singleDefaultLane.container,
+          shownRoundId,
           singleDefaultLane.laneId,
           now,
         )
       : null
-  const runBarStatus = singleLaneHasWaitingRuling
-    ? "awaiting-ruling"
-    : state.status
+
   const expandedRuling = hasExpandedRulingDocument(state)
   const { maximizedPane } = state
   const maximizedSlot =
@@ -221,9 +250,12 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
   const hasMaximizedView =
     maximizedSlot !== undefined || maximizedRuling !== undefined
 
-  const laneLabels: Record<string, string> = {}
-  for (const lane of lanes) {
-    laneLabels[lane.laneId] = lane.label
+  const rulingLaneLabels: Record<string, string> = {}
+  for (const entry of state.waitingRulings) {
+    const label = resolveRulingLaneLabel(state, entry)
+    if (label !== undefined) {
+      rulingLaneLabels[entry.id] = label
+    }
   }
 
   const globalElapsedMs =
@@ -233,17 +265,40 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         ? Math.max(0, now - state.startedAt)
         : Math.max(0, (state.endedAt ?? state.startedAt) - state.startedAt)
 
-  const allRunNotices =
-    hiddenDefaultLanes.length === 0
-      ? state.runNotices
-      : [
-          ...state.runNotices,
-          ...hiddenDefaultLanes.flatMap((lane) => lane.container.notices),
-        ].toSorted((left, right) => left.timestamp - right.timestamp)
+  const allRunNotices = state.runNotices
   const prominentNotices = allRunNotices.filter((notice) =>
     isProminentNotice(notice.text, notice.level),
   )
   const routineNoticeCount = allRunNotices.length - prominentNotices.length
+
+  const selectedRunRoundFolded =
+    hasRunRoundStrip && shownRoundId !== null
+      ? resolveRunRoundFoldedSinglePhase(state, shownRoundId) !== null
+      : false
+  const showDefaultPhasesInRunStrip =
+    hasRunRoundStrip &&
+    singleDefaultLane !== null &&
+    shownRoundId !== null &&
+    !selectedRunRoundFolded
+  const defaultVisiblePane = showDefaultPhasesInRunStrip
+    ? resolveVisibleRunPane(state, shownRoundId, singleDefaultLane.laneId)
+    : null
+  const defaultPhaseGroups = showDefaultPhasesInRunStrip
+    ? (shownRoundPanes?.[singleDefaultLane.laneId]?.phaseGroups ?? [])
+    : []
+  const runRoundItems: readonly RoundStripItem[] = hasRunRoundStrip
+    ? visibleRunRoundIds.map((id) => {
+        const round = state.roundsById[id]
+        return {
+          roundId: id,
+          label: roundPillLabel(round, id),
+          title: round?.title ?? id,
+          selected: id === shownRoundId,
+          folded: resolveRunRoundFoldedSinglePhase(state, id),
+          isWaitingRuling: hasWaitingRulingInRound(state, id),
+        }
+      })
+    : []
 
   const laneMinSize =
     lanes.length > 0
@@ -256,9 +311,11 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         <LaneColumn
           state={state}
           lane={lanes[0]}
+          roundId={shownRoundId}
           now={now}
           isMultiColumn={false}
           hideHeader={singleDefaultLane !== null}
+          hideStrip={singleDefaultLane !== null && hasRunRoundStrip}
           dispatch={dispatch}
         />
       )
@@ -280,6 +337,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
               <LaneColumn
                 state={state}
                 lane={lane}
+                roundId={shownRoundId}
                 now={now}
                 isMultiColumn
                 dispatch={dispatch}
@@ -317,6 +375,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             <LaneColumn
               state={state}
               lane={null}
+              roundId={shownRoundId}
               now={now}
               isMultiColumn={false}
               dispatch={dispatch}
@@ -333,6 +392,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         <LaneColumn
           state={state}
           lane={null}
+          roundId={shownRoundId}
           now={now}
           isMultiColumn={false}
           dispatch={dispatch}
@@ -343,9 +403,11 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
       <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
         {state.streamError !== null
           ? "Select another run from the switcher above."
-          : state.replayed
-            ? "No phase panes were recorded for this run."
-            : "Connecting to run stream…"}
+          : !state.replayed
+            ? "Connecting to run stream…"
+            : isTerminalRunStatus(state.status)
+              ? "No phase panes were recorded for this run."
+              : "Waiting for phase output…"}
       </div>
     )
   }
@@ -370,7 +432,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             {state.title}
           </h1>
           <StatusBadge
-            status={runBarStatus}
+            status={state.status}
             compact
             className="whitespace-nowrap"
           />
@@ -398,6 +460,16 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-3 whitespace-nowrap text-[11px] text-muted-foreground">
+          {runView.isHeld && (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => dispatch({ type: "follow-latest-run" })}
+            >
+              Follow latest
+            </Button>
+          )}
           {singleDefaultLane !== null && singleLaneClockMs !== null && (
             <span
               data-lane-clock={singleDefaultLane.laneId}
@@ -443,6 +515,33 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             <AlertDescription>{state.streamError}</AlertDescription>
           </Alert>
         </div>
+      )}
+
+      {/* Run-level round history strip (plus default-lane phases on single-lane rounds) */}
+      {!hasMaximizedView && hasRunRoundStrip && (
+        <RoundPhaseStrip
+          ariaLabel={`Round history for ${state.title}`}
+          stripScope="run"
+          state={state}
+          rounds={runRoundItems}
+          phaseRoundId={showDefaultPhasesInRunStrip ? shownRoundId : null}
+          phaseGroups={defaultPhaseGroups}
+          selectedGroupKey={defaultVisiblePane?.group.groupKey ?? null}
+          onSelectRound={(id) =>
+            dispatch({ type: "select-run-round", roundId: id })
+          }
+          onSelectPhase={
+            singleDefaultLane !== null
+              ? (id, groupKey) =>
+                  dispatch({
+                    type: "select-phase",
+                    containerKey: singleDefaultLane.laneId,
+                    roundId: id,
+                    groupKey,
+                  })
+              : undefined
+          }
+        />
       )}
 
       {/* Run-level notices (warnings, direct-fix notices, closing summaries) */}
@@ -497,7 +596,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             rulings={[maximizedRuling]}
             reportPathToSlot={state.reportPathToSlot}
             slotsById={state.slotsById}
-            laneLabels={laneLabels}
+            rulingLaneLabels={rulingLaneLabels}
             maximizedRulingId={maximizedRuling.id}
             fillHeight
             dispatch={dispatch}
@@ -531,7 +630,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
                 rulings={state.waitingRulings}
                 reportPathToSlot={state.reportPathToSlot}
                 slotsById={state.slotsById}
-                laneLabels={laneLabels}
+                rulingLaneLabels={rulingLaneLabels}
                 maximizedRulingId={null}
                 fillHeight
                 dispatch={dispatch}
@@ -552,7 +651,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             rulings={state.waitingRulings}
             reportPathToSlot={state.reportPathToSlot}
             slotsById={state.slotsById}
-            laneLabels={laneLabels}
+            rulingLaneLabels={rulingLaneLabels}
             maximizedRulingId={null}
             fillHeight
             dispatch={dispatch}
@@ -563,7 +662,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
               rulings={state.waitingRulings}
               reportPathToSlot={state.reportPathToSlot}
               slotsById={state.slotsById}
-              laneLabels={laneLabels}
+              rulingLaneLabels={rulingLaneLabels}
               maximizedRulingId={null}
               fillHeight={false}
               dispatch={dispatch}
