@@ -419,40 +419,59 @@ function roundJudgedRepos(
     : ["repo-edu"]
 }
 
-async function laneKeepsFullReview(
+type MissingLaneReview =
+  | { readonly kind: "audit"; readonly path: string }
+  | { readonly kind: "vet-panel" }
+  | { readonly kind: "vet"; readonly path: string }
+  | { readonly kind: "rebut"; readonly path: string }
+  | { readonly kind: "ruler"; readonly path: string | null }
+
+async function missingKeptLaneReview(
   slot: MultiFileAuditorSlot,
-): Promise<boolean> {
+): Promise<MissingLaneReview | null> {
   const stored = slot.stored
-  if (stored === undefined || stored.reports?.audit !== true) return false
-  if (!stored.findings.some((finding) => finding.number !== null)) return true
+  if (stored === undefined || stored.reports?.audit !== true) {
+    return { kind: "audit", path: slot.documents.report }
+  }
+  if (!stored.findings.some((finding) => finding.number !== null)) return null
   const keptVets = stored.reports.vets
   if (
     keptVets.length !== slot.vets.length ||
     slot.vets.some((vet) => !keptVets.includes(vet.tag))
-  )
-    return false
-  for (const vet of slot.vets) {
-    if (!(await pathIsFile(vet.report))) return false
+  ) {
+    return { kind: "vet-panel" }
   }
-  const needsRebut = stored.findings.some((finding) =>
-    finding.reviews.some(
-      (review) => keptVets.includes(review.vet) && review.verdict !== "accept",
-    ),
+  for (const vet of slot.vets) {
+    if (!(await pathIsFile(vet.report))) {
+      return { kind: "vet", path: vet.report }
+    }
+  }
+  const needsRebut = stored.findings.some(
+    (finding) =>
+      finding.number !== null &&
+      finding.reviews.some(
+        (review) =>
+          keptVets.includes(review.vet) && review.verdict !== "accept",
+      ),
   )
-  if (!needsRebut) return true
+  if (!needsRebut) return null
   if (
     stored.reports.rebut !== true ||
     !(await pathIsFile(slot.documents.rebut))
-  )
-    return false
+  ) {
+    return { kind: "rebut", path: slot.documents.rebut }
+  }
   const needsRule =
     slot.rule !== null && rulerFindings(storedAccount(stored)).length > 0
-  if (!needsRule) return true
-  return (
-    stored.reports.rule === true &&
-    slot.documents.ruler !== null &&
-    (await pathIsFile(slot.documents.ruler))
-  )
+  if (!needsRule) return null
+  if (
+    stored.reports.rule !== true ||
+    slot.documents.ruler === null ||
+    !(await pathIsFile(slot.documents.ruler))
+  ) {
+    return { kind: "ruler", path: slot.documents.ruler }
+  }
+  return null
 }
 
 async function verifyKeptMergeForLandedCommits(
@@ -460,54 +479,35 @@ async function verifyKeptMergeForLandedCommits(
   storedMergePath: string,
   slots: readonly MultiFileAuditorSlot[],
 ): Promise<void> {
-  const landed = formatCommitCount(storedMerge.commits.length)
-  if (!(await pathIsFile(storedMergePath))) {
+  const fail = (detail: string): never => {
     throw new Error(
-      `Cannot continue ${storedMerge.target} round ${storedMerge.round}: saved merge report ${storedMergePath} is missing, while ${landed} cite its merged finding numbers`,
+      `Cannot continue ${storedMerge.target} round ${storedMerge.round}: ${detail}, while ${formatCommitCount(storedMerge.commits.length)} cite its merged finding numbers`,
     )
   }
+  if (!(await pathIsFile(storedMergePath))) {
+    fail(`saved merge report ${storedMergePath} is missing`)
+  }
   for (const slot of slots) {
-    const stored = slot.stored
-    if (stored === undefined || stored.findings.length === 0) continue
-    const keptVets = stored.reports?.vets ?? []
-    if (
-      keptVets.length !== slot.vets.length ||
-      slot.vets.some((vet) => !keptVets.includes(vet.tag))
-    ) {
-      throw new Error(
-        `Cannot continue ${storedMerge.target} round ${storedMerge.round}: auditor ${slot.auditorIndex}'s vet panel no longer matches its saved reviews, while ${landed} cite its merged finding numbers`,
-      )
-    }
-    for (const vet of slot.vets) {
-      if (!(await pathIsFile(vet.report))) {
-        throw new Error(
-          `Cannot continue ${storedMerge.target} round ${storedMerge.round}: saved vet report ${vet.report} is missing, while ${landed} cite its merged finding numbers`,
+    const missing = await missingKeptLaneReview(slot)
+    if (missing === null) continue
+    switch (missing.kind) {
+      case "audit":
+        fail(`saved audit report ${missing.path} is missing`)
+        break
+      case "vet-panel":
+        fail(
+          `auditor ${slot.auditorIndex}'s vet panel no longer matches its saved reviews`,
         )
-      }
-    }
-    const needsRebut = stored.findings.some((finding) =>
-      finding.reviews.some((review) => review.verdict !== "accept"),
-    )
-    if (
-      needsRebut &&
-      (stored.reports?.rebut !== true ||
-        !(await pathIsFile(slot.documents.rebut)))
-    ) {
-      throw new Error(
-        `Cannot continue ${storedMerge.target} round ${storedMerge.round}: saved rebuttal report ${slot.documents.rebut} is missing, while ${landed} cite its merged finding numbers`,
-      )
-    }
-    const needsRule =
-      slot.rule !== null && rulerFindings(storedAccount(stored)).length > 0
-    if (
-      needsRule &&
-      (stored.reports?.rule !== true ||
-        slot.documents.ruler === null ||
-        !(await pathIsFile(slot.documents.ruler)))
-    ) {
-      throw new Error(
-        `Cannot continue ${storedMerge.target} round ${storedMerge.round}: saved ruler report ${slot.documents.ruler ?? "(none)"} is missing, while ${landed} cite its merged finding numbers`,
-      )
+        break
+      case "vet":
+        fail(`saved vet report ${missing.path} is missing`)
+        break
+      case "rebut":
+        fail(`saved rebuttal report ${missing.path} is missing`)
+        break
+      case "ruler":
+        fail(`saved ruler report ${missing.path ?? "(none)"} is missing`)
+        break
     }
   }
 }
@@ -853,7 +853,9 @@ export async function multiFileRoundRun(
     const canKeepMerge =
       settled !== undefined ||
       ((await pathIsFile(storedMergePath)) &&
-        (await Promise.all(slots.map(laneKeepsFullReview))).every(Boolean))
+        (await Promise.all(slots.map(missingKeptLaneReview))).every(
+          (missing) => missing === null,
+        ))
     if (canKeepMerge) {
       mergerRun = keptMergerRun(storedMerge, level)
       mergeTag = storedMerge.tag

@@ -20,10 +20,10 @@ under [Stopped rounds](targets-and-files.md#stopped-rounds).
    vet reports stay. The coordinator checks the vet results to see whether every vetter accepted
    every finding.
 3. **Rebuttal.** One rebuttal answers every vetter of the panel. It starts as a new session on the
-   audit's resolved model and effort, including `--auditor` fields, because it answers
-   for the audit report. Its workflow grounds answers in current sources. Only Accept verdicts skip
-   the rebuttal: when every vetter accepted every finding, the rebuttal would have nothing to
-   answer, and the fix then reads the audit report with its vet reports alone.
+   audit's launched selection (the model and effort from settings or `--auditor`), because it
+   answers for the audit report. Its workflow grounds answers in current sources. Only Accept
+   verdicts skip the rebuttal: when every vetter accepted every finding, the rebuttal would have
+   nothing to answer, and the fix then reads the audit report with its vet reports alone.
 4. **Ruler.** The rule phase runs only when a contest or split falls to the ruler, under
    [The ruler](#the-ruler).
 5. **Questions.** The runner asks the user for every winner and choice the reviews leave open,

@@ -620,8 +620,12 @@ The `Rerun:` line is the command the user typed, built from the parsed command l
 - A `round` typed without a target names the resolved stem on a rerun because another plan may
   have gained the newest stem commit.
 - A `file-audit run` names its source file as `pnpm audit-round file-audit run <source>` (even when
-  started from `file-audit run next`), while `file-audit run next` also takes any stopped file
-  audit first and continues it.
+  started from `file-audit run next`). `file-audit run next` also takes any stopped file audit
+  first among unrecorded files in scope. Under
+  [What the continued round keeps](#what-the-continued-round-keeps) (**Multi-auditor rounds**), the
+  stopped round continues only when every auditor finished its audit and kept its audit report on
+  disk. Otherwise a new round opens on that file, unless a fix commit already landed and a required
+  report is missing, in which case the runner refuses the rerun.
 - A stopped `file-audit build` prints `Rerun: pnpm audit-round file-audit build <seed>` and
   continues only unfinished builds, chains or the report session.
 

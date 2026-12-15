@@ -137,7 +137,10 @@ When a file audit finishes, the runner writes or replaces that file's record wit
 kept seeds (`name`, `scope`, `files`, `tier`, `rarity` and optional `harm`) and each auditor's
 counts (reported, per-tier kept fixes, kept seeds and dropped findings, audit duration and, on
 multi-auditor rounds, alone, shared, missed and plan-answer disagreements). A file audit that stops
-early writes no record so a later rerun continues it.
+early writes no record, so a later `file-audit run next` takes that file first among unrecorded
+files in scope. The rerun continues the stopped round only when every auditor finished its audit
+and kept its audit report on disk. Otherwise it opens a new round on that file, unless a fix commit
+already landed and a required report is missing, in which case the runner refuses the rerun.
 
 Each seed try keeps its runner-written outputs directly in
 `../plan-evidence/file-audits/tries/<seed>/`, never in `../plan-evidence/active/` or

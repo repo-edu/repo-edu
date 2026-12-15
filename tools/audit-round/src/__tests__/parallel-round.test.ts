@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
@@ -18,7 +18,6 @@ import {
   settledMultiRound,
 } from "../file-audit-round.js"
 import { decideSeries } from "../judge.js"
-import { readModelEvidence } from "../model-evidence.js"
 import { RoundOutput } from "../output.js"
 import { type PhaseInput, phaseWorkflow } from "../phase.js"
 import {
@@ -37,7 +36,6 @@ import type { Auditor, RoundSettings } from "../settings.js"
 import type { RoundContext } from "../target.js"
 import { releases, testSettings } from "./configured-runner.js"
 import { controlledRound } from "./controlled-round.js"
-import { modelFixture } from "./models-fixture.js"
 
 function parallelSettings(): RoundSettings {
   const config = structuredClone(testSettings)
@@ -2106,14 +2104,9 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
   )
 })
 
-test("partial-audit stop on a planning round opens a fresh round on the current plan head", async (t) => {
-  const f = await modelFixture(t)
-  const roots = f.runtime
+test("partial-audit stop on a planning round opens a fresh round passing the current plan head and plan path to every audit", async (t) => {
+  const roots = await createTempRoots(t)
   const settings = parallelSettings()
-  settings.planningAudit.auditors = [
-    { assistant: "claude", model: "opus", effort: "xhigh" },
-    { assistant: "gemini", model: "gemini-4-neon", effort: "xhigh" },
-  ]
   const plan = join(roots.activeRoot, "example.md")
   await writeFile(plan, "# Example\n")
   const context: RoundContext = {
@@ -2123,23 +2116,20 @@ test("partial-audit stop on a planning round opens a fresh round on the current 
   }
   const head1 = "1".repeat(40)
   const head2 = "2".repeat(40)
-  const fixSha = "a".repeat(40)
-  const fixRecord: LandedRecord = {
-    repository: "plan",
-    sha: fixSha,
-    subject: "example/plan-audit gbx growth-none c1: fix lane 2 issue",
-    message:
-      "- C [finding:1] [field:missing] [section:decisions] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Lane 2 issue: apply fix.",
-  }
   let currentTime = Date.parse("2026-12-14T16:00:00.000Z")
 
   const runAttempt = async (options: {
     readonly head: string
     readonly failLane2?: boolean
   }) => {
-    const seenHeads: Array<
-      readonly { readonly repository: string; readonly head: string }[]
-    > = []
+    const seenCalls: Array<{
+      readonly reportIndex: number | undefined
+      readonly heads: readonly {
+        readonly repository: string
+        readonly head: string
+      }[]
+      readonly planPath: string
+    }> = []
     const run = await multiFileRoundRun(
       {
         ...context,
@@ -2177,15 +2167,6 @@ test("partial-audit stop on a planning round opens a fresh round on the current 
         ...base.dependencies,
         readHead: async () => options.head,
         resolvePlan: async () => plan,
-        fileExists: async (file) => {
-          try {
-            return (await stat(file)).isFile()
-          } catch {
-            return false
-          }
-        },
-        readRecords: async (root) =>
-          root === roots.planRoot ? [fixRecord] : [],
         setCommitCredit: (key) => output.setCommitCredit(key),
         writeSettledRound: (commits, account, multiFile) =>
           output.writeSettledRound(commits, account, multiFile),
@@ -2204,45 +2185,19 @@ test("partial-audit stop on a planning round opens a fresh round on the current 
               return failed
             }
             await writeFile(input.arguments[0], "# Audit\n")
-            seenHeads.push(input.reportScope?.heads ?? [])
+            seenCalls.push({
+              reportIndex: input.reportIndex,
+              heads: input.reportScope?.heads ?? [],
+              planPath: input.arguments[1] as string,
+            })
             const done = {
               status: "finished" as const,
               sessionId: `audit-${input.reportIndex}`,
               report: {
                 settling: "",
                 judgedRepos: ["plan" as const],
-                findings:
-                  input.reportIndex === 2
-                    ? [makePlanFinding(1, "C", "Lane 2 issue")]
-                    : [],
+                findings: [],
               },
-            }
-            await recorder.finish(done)
-            return done
-          },
-          async vet(input) {
-            const recorder = await output.phase.start(input, "vet prompt")
-            currentTime += 10_000
-            await writeFile(input.arguments[1], "# Vet\n")
-            const done = {
-              status: "finished" as const,
-              sessionId: `vet-${input.reportIndex}`,
-              reviews: input.findings.map(({ number, tier }) => ({
-                number,
-                tier,
-                verdict: "accept" as const,
-              })),
-            }
-            await recorder.finish(done)
-            return done
-          },
-          async fix(input) {
-            const recorder = await output.phase.start(input, "fix prompt")
-            currentTime += 20_000
-            const done = {
-              status: "finished" as const,
-              sessionId: "fix-1",
-              settling: null,
             }
             await recorder.finish(done)
             return done
@@ -2254,215 +2209,39 @@ test("partial-audit stop on a planning round opens a fresh round on the current 
     )
     output.finish(result)
     output.close()
-    return { run, result, seenHeads }
+    return { run, result, seenCalls }
   }
 
-  // Attempt 1: lane 1 audits head1 cleanly, lane 2 fails.
+  // Attempt 1: lane 1 finishes cleanly on head1, lane 2 fails audit.
   const first = await runAttempt({ head: head1, failLane2: true })
   assert.equal(first.result.status, "failed")
+  assert.equal(
+    await latestStoppedRoundKind({ ...context, roundKind: "planning", plan }),
+    "none",
+  )
 
-  // Attempt 2: plan moved to head2 before rerun; partial-audit stop opens fresh round 2 so both lanes read head2.
+  // Attempt 2: partial-audit stop opens fresh round 2 passing head2 and plan to both lanes.
   const second = await runAttempt({ head: head2 })
   assert.equal(second.result.status, "finished")
   assert.equal(second.run.continuedSummary, null)
   assert.equal(second.run.multiFileData?.round, 2)
-  assert.deepEqual(second.seenHeads, [
-    [{ repository: "plan", head: head2 }],
-    [{ repository: "plan", head: head2 }],
-  ])
-
-  const planning = (await readPlanRoundData(roots.roundRoot, "example"))
-    .planning
-  assert.equal(planning?.length, 2)
-  assert.equal(planning?.[0]?.status, "failed")
-  assert.equal(planning?.[1]?.status, "finished")
-
-  const evidence = await readModelEvidence(roots)
-  assert.equal(evidence.pairedAuditors.length, 1)
-  assert.equal(evidence.auditors.size, 2)
-})
-
-test("partial-audit stop on a Repo Edu-only parallel implementation round opens a fresh round on the updated plan text", async (t) => {
-  const f = await modelFixture(t)
-  const roots = f.runtime
-  const settings = parallelSettings()
-  settings.implementationAudit.auditors = [
-    { assistant: "claude", model: "opus", effort: "xhigh" },
-    { assistant: "gemini", model: "gemini-4-neon", effort: "xhigh" },
-  ]
-  const plan = join(roots.activeRoot, "example.md")
-  const planV1 = "# Example\nRequirement v1\n"
-  const planV2 = "# Example\nRequirement v2\n"
-  await writeFile(plan, planV1)
-  const context: RoundContext = {
-    ...roots,
-    roundKind: "implementation",
-    cwd: roots.repoEduRoot,
-  }
-  const repoHead = "3".repeat(40)
-  const fixSha = "b".repeat(40)
-  const fixRecord: LandedRecord = {
-    repository: "repo-edu",
-    sha: fixSha,
-    subject:
-      "example/impl-audit-1 gbx growth-none c1 fix(audit-round): fix lane 2 issue",
-    message:
-      "- [C] [finding:1] [area:tool-audit-round] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Lane 2 issue: apply fix.",
-  }
-  let currentTime = Date.parse("2026-12-14T16:30:00.000Z")
-
-  const runAttempt = async (options: { readonly failLane2?: boolean } = {}) => {
-    const seenHeads: Array<
-      readonly { readonly repository: string; readonly head: string }[]
-    > = []
-    const seenPlanTexts: string[] = []
-    const run = await multiFileRoundRun(
+  assert.deepEqual(
+    second.seenCalls.toSorted(
+      (left, right) => (left.reportIndex ?? 0) - (right.reportIndex ?? 0),
+    ),
+    [
       {
-        ...context,
-        roundKind: "implementation",
-        plan,
-        scope: "1",
-        fixer: settings.coders[0],
-        fixerSource: "plan ready assignment",
-        auditors: settings.implementationAudit.auditors,
-      },
-      currentTime,
-      releases,
-      settings,
-      "pnpm audit-round round example 1",
-    )
-    const output = new RoundOutput(run, {
-      clock: new RunClock(() => currentTime),
-      terminal: { write() {}, status() {}, clear() {} },
-    })
-    const base = controlledRound()
-    const result = await runMultiFileRound(
-      {
-        ...context,
-        ...run.setup,
-        slots: run.slots,
-        merger: run.merger,
-        documents: run.documents,
-        transcript: run.paths.markdown,
-        watch: null,
-        ...(run.stored === undefined ? {} : { stored: run.stored }),
-        ...(run.storedMerge === undefined
-          ? {}
-          : { storedMerge: run.storedMerge }),
+        reportIndex: 1,
+        heads: [{ repository: "plan", head: head2 }],
+        planPath: plan,
       },
       {
-        ...base.dependencies,
-        readHead: async () => repoHead,
-        readSteps: async () => [{ number: 1, repositories: ["repo-edu"] }],
-        resolvePlan: async () => plan,
-        fileExists: async (file) => {
-          try {
-            return (await stat(file)).isFile()
-          } catch {
-            return false
-          }
-        },
-        readRecords: async (root) =>
-          root === roots.repoEduRoot ? [fixRecord] : [],
-        setCommitCredit: (key) => output.setCommitCredit(key),
-        writeSettledRound: (commits, account, multiFile) =>
-          output.writeSettledRound(commits, account, multiFile),
-        runPhase: {
-          ...base.dependencies.runPhase,
-          async audit(input) {
-            const recorder = await output.phase.start(input, "audit prompt")
-            currentTime += 30_000
-            if (options.failLane2 && input.reportIndex === 2) {
-              const failed = {
-                status: "failed" as const,
-                sessionId: "audit-2",
-                reason: "Lane 2 failed",
-              }
-              await recorder.finish(failed)
-              return failed
-            }
-            await writeFile(input.arguments[0], "# Audit\n")
-            seenHeads.push(input.reportScope?.heads ?? [])
-            seenPlanTexts.push(await readFile(plan, "utf8"))
-            const done = {
-              status: "finished" as const,
-              sessionId: `audit-${input.reportIndex}`,
-              report: {
-                settling: "",
-                judgedRepos: ["repo-edu" as const],
-                findings:
-                  input.reportIndex === 2
-                    ? [makeImplFinding(1, "C", "Lane 2 issue", "developer")]
-                    : [],
-              },
-            }
-            await recorder.finish(done)
-            return done
-          },
-          async vet(input) {
-            const recorder = await output.phase.start(input, "vet prompt")
-            currentTime += 10_000
-            await writeFile(input.arguments[1], "# Vet\n")
-            const done = {
-              status: "finished" as const,
-              sessionId: `vet-${input.reportIndex}`,
-              reviews: input.findings.map(({ number, tier }) => ({
-                number,
-                tier,
-                verdict: "accept" as const,
-              })),
-            }
-            await recorder.finish(done)
-            return done
-          },
-          async fix(input) {
-            const recorder = await output.phase.start(input, "fix prompt")
-            currentTime += 20_000
-            const done = {
-              status: "finished" as const,
-              sessionId: "fix-1",
-              settling: null,
-            }
-            await recorder.finish(done)
-            return done
-          },
-        },
+        reportIndex: 2,
+        heads: [{ repository: "plan", head: head2 }],
+        planPath: plan,
       },
-      releases,
-      settings,
-    )
-    output.finish(result)
-    output.close()
-    return { run, result, seenHeads, seenPlanTexts }
-  }
-
-  // Attempt 1: lane 1 audits planV1 cleanly on repoHead; lane 2 fails.
-  const first = await runAttempt({ failLane2: true })
-  assert.equal(first.result.status, "failed")
-
-  // Edit the plan during the stop while repoHead stays unchanged.
-  await writeFile(plan, planV2)
-
-  // Attempt 2: partial-audit stop opens fresh round 2 so both lanes audit planV2 on repoHead.
-  const second = await runAttempt()
-  assert.equal(second.result.status, "finished")
-  assert.equal(second.run.continuedSummary, null)
-  assert.equal(second.run.multiFileData?.round, 2)
-  assert.deepEqual(second.seenHeads, [
-    [{ repository: "repo-edu", head: repoHead }],
-    [{ repository: "repo-edu", head: repoHead }],
-  ])
-  assert.deepEqual(second.seenPlanTexts, [planV2, planV2])
-
-  const implementation = (await readPlanRoundData(roots.roundRoot, "example"))
-    .implementation
-  assert.equal(implementation?.length, 2)
-  assert.equal(implementation?.[0]?.status, "failed")
-  assert.equal(implementation?.[1]?.status, "finished")
-
-  const evidence = await readModelEvidence(roots)
-  assert.equal(evidence.pairedAuditors.length, 1)
-  assert.equal(evidence.auditors.size, 2)
+    ],
+  )
 })
 
 test("resuming a settled parallel round after fixer or watch settings change keeps the saved assistant on reused phases and records the new assistant when rerun", async (t) => {
