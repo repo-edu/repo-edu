@@ -278,7 +278,6 @@ function controlledRoundRunner(input: {
       releases,
       settings,
       `pnpm audit-round file-audit build ${seedName}`,
-      { continuedLanes: "existing" },
     )
     if (parallel !== null) {
       const active = new RoundOutput(parallel.run, {
@@ -1627,7 +1626,7 @@ test("a parallel seed-try chain skips merge when only one auditor reports findin
   assert.equal(stored[1].lanes.length, 1)
 })
 
-test("correcting a failed auditor's model unblocks a stopped parallel try chain while leaving newly added auditors for the next round", async (t) => {
+test("partial-audit stop on a parallel seed-try chain opens a fresh round with all current due auditors", async (t) => {
   const f = await chainFixture(t)
   const label = `commit-${f.buildCommit.slice(0, 6)}`
   const coder = f.settings.fileAudit.seedTry.coders[0]
@@ -1733,8 +1732,7 @@ test("correcting a failed auditor's model unblocks a stopped parallel try chain 
   assert.match(first.reason ?? "", /gemini-unavailable/)
 
   // Run 2: developer corrects gemini's model AND adds codex to settings.
-  // Round 1 keeps claude's saved report, runs unfinished lane 2 on gemini-4-neon,
-  // and leaves newly added codex for Round 2.
+  // Because round 1 stopped during audit, rerun opens fresh round 2 with all three current auditors.
   const second = await runSeedTryChain(
     {
       copyContext: f.copyContext,
@@ -1749,17 +1747,21 @@ test("correcting a failed auditor's model unblocks a stopped parallel try chain 
   )
   assert.equal(second.status, "finished")
   assert.equal(second.ending, "complete")
-  assert.equal(second.rounds, 2)
+  assert.equal(second.rounds, 1)
   assert.deepEqual(seenAudits, [
     { reportIndex: 1, assistant: "claude", model: "opus" },
     { reportIndex: 2, assistant: "gemini", model: "gemini-unavailable" },
+    { reportIndex: 1, assistant: "claude", model: "opus" },
     { reportIndex: 2, assistant: "gemini", model: "gemini-4-neon" },
-    { reportIndex: undefined, assistant: "codex", model: "gpt-5.6-sol" },
+    { reportIndex: 3, assistant: "codex", model: "gpt-5.6-sol" },
   ])
   const stored = await readSeriesRoundData({ roundRoot: f.tryFolder }, label)
   assert.equal(stored.length, 2)
+  assert.equal(stored[0].status, "failed")
   assert.equal(stored[0].lanes.length, 2)
-  assert.equal(stored[0].lanes[1]?.auditor.model, "gemini-4-neon")
-  assert.equal(stored[1].lanes.length, 1)
-  assert.equal(stored[1].lanes[0]?.auditor.assistant, "codex")
+  assert.equal(stored[1].status, "finished")
+  assert.equal(stored[1].lanes.length, 3)
+  assert.equal(stored[1].lanes[0]?.auditor.assistant, "claude")
+  assert.equal(stored[1].lanes[1]?.auditor.model, "gemini-4-neon")
+  assert.equal(stored[1].lanes[2]?.auditor.assistant, "codex")
 })

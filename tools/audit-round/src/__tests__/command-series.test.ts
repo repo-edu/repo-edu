@@ -1749,7 +1749,7 @@ test("a rerun opens on the assistant without a current read and names its claime
   )
 })
 
-test("correcting a failed auditor's model unblocks a stopped parallel subset round while leaving newly added auditors for the next round", async (t) => {
+test("partial-audit stop on a parallel plan round opens a fresh round with every currently due auditor from updated settings", async (t) => {
   const f = await roundFixture(
     t,
     "claude",
@@ -1824,7 +1824,7 @@ test("correcting a failed auditor's model unblocks a stopped parallel subset rou
     },
   })
 
-  // Round 2 attempt 1: subset [codex, gemini-unavailable] runs; codex finishes and gemini fails.
+  // Round 2: subset [codex, gemini-unavailable] runs; codex finishes and gemini fails during audit.
   assert.equal(
     await runCommand(["round", "example.md", "1", "--no-watch"], f.runtime, {
       ...f.options,
@@ -1834,9 +1834,8 @@ test("correcting a failed auditor's model unblocks a stopped parallel subset rou
   )
   assert.match(f.visible.join("\n"), /gemini-unavailable/)
 
-  // Round 2 attempt 2: developer corrects gemini's model AND adds codex xhigh.
-  // Round 2 keeps codex's saved report, runs unfinished lane 2 with gemini-4-neon,
-  // and leaves newly added codex xhigh for Round 3.
+  // Rerun after correcting gemini's model AND adding codex xhigh:
+  // because round 2 stopped during audit, it opens fresh round 3 with all three due auditors.
   assert.equal(
     await runCommand(["round", "example.md", "1", "--no-watch"], f.runtime, {
       ...f.options,
@@ -1854,26 +1853,37 @@ test("correcting a failed auditor's model unblocks a stopped parallel subset rou
   assert.ok(geminiAudits[0]?.args.includes("gemini-unavailable-high"))
   assert.ok(geminiAudits[1]?.args.includes("gemini-4-neon-high"))
 
-  // Codex ran once in Round 2 (high, kept on resume) and once in Round 3 (xhigh, newly added).
+  // Codex ran once in failed Round 2 (high) and twice in fresh Round 3 (high and xhigh).
   const codexAudits = audits.filter((call) => call.assistant === "codex")
-  assert.equal(codexAudits.length, 2)
+  assert.equal(codexAudits.length, 3)
   assert.ok(
     codexAudits[0]?.args.includes("model_reasoning_effort=high"),
     codexAudits[0]?.args.join(" "),
   )
-  assert.ok(
-    codexAudits[1]?.args.includes("model_reasoning_effort=xhigh"),
-    codexAudits[1]?.args.join(" "),
+  assert.equal(
+    codexAudits.filter((call) =>
+      call.args.includes("model_reasoning_effort=high"),
+    ).length,
+    2,
+  )
+  assert.equal(
+    codexAudits.filter((call) =>
+      call.args.includes("model_reasoning_effort=xhigh"),
+    ).length,
+    1,
   )
 
   const stored = (await readPlanRoundData(f.roundRoot, "example"))
     .implementation
   assert.equal(stored?.length, 3)
+  assert.equal(stored?.[1]?.status, "failed")
   assert.equal(stored?.[1]?.lanes.length, 2)
-  assert.equal(stored?.[1]?.lanes[0]?.auditor.assistant, "codex")
-  assert.equal(stored?.[1]?.lanes[1]?.auditor.assistant, "gemini")
-  assert.equal(stored?.[1]?.lanes[1]?.auditor.seat?.model, "gemini-4-neon")
-  assert.equal(stored?.[2]?.lanes.length, 1)
+  assert.equal(stored?.[2]?.status, "finished")
+  assert.equal(stored?.[2]?.lanes.length, 3)
   assert.equal(stored?.[2]?.lanes[0]?.auditor.assistant, "codex")
-  assert.equal(stored?.[2]?.lanes[0]?.auditor.seat?.effort, "xhigh")
+  assert.equal(stored?.[2]?.lanes[0]?.auditor.seat?.effort, "high")
+  assert.equal(stored?.[2]?.lanes[1]?.auditor.assistant, "gemini")
+  assert.equal(stored?.[2]?.lanes[1]?.auditor.seat?.model, "gemini-4-neon")
+  assert.equal(stored?.[2]?.lanes[2]?.auditor.assistant, "codex")
+  assert.equal(stored?.[2]?.lanes[2]?.auditor.seat?.effort, "xhigh")
 })

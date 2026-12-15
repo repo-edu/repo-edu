@@ -1741,7 +1741,6 @@ export async function runCommand(
             settings,
             rerunCommand(target),
             {
-              continuedLanes: "existing",
               ...(automatic
                 ? {
                     series: {

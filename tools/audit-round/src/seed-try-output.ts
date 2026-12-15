@@ -447,7 +447,6 @@ export async function seedTryBuildStage(
                 settings,
                 rerun,
                 {
-                  continuedLanes: "existing",
                   series: {
                     completed: roundCall.completed,
                     maximumAutomaticRounds: roundCall.maximumAutomaticRounds,

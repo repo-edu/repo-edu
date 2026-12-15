@@ -106,22 +106,11 @@ import {
   reportTarget,
 } from "./target.js"
 
-export type ContinuedLanes = "existing" | "configured"
-
 /** Setup for a multi-auditor round on a plan, commit or file target. */
 export type MultiFileRoundSetup = RoundContext &
   AuditTarget &
   RoundFixer & {
     readonly auditors: readonly Auditor[]
-    /**
-     * How a continued stopped parallel round resolves its lanes: `"existing"`
-     * keeps the saved lane count and matches unfinished lanes to current due
-     * auditors (so newly added auditors wait for the next series round);
-     * `"configured"` applies the full configured list by position and allows
-     * newly configured slots (used by file audits). Defaults to `"configured"`
-     * for file targets and `"existing"` for plan and commit targets.
-     */
-    readonly continuedLanes?: ContinuedLanes
     readonly fast?: boolean
     /** The auditor list the runner routes between, present only for an automatic series. */
     readonly pool?: readonly Auditor[]
@@ -161,7 +150,6 @@ export type MultiFileAuditorSlot = {
   readonly rule: PhaseRun | null
   readonly documents: MultiFileAuditorDocuments
   readonly stored?: RoundData
-  readonly keptAudit: boolean
 }
 
 export type MultiFileRoundInput = RoundContext &
@@ -196,19 +184,12 @@ export type MultiFileRoundRun = Run & {
   readonly continuedSummary: {
     readonly round: number
     readonly status: RoundData["status"]
-    readonly keptReports: number
-    readonly totalReports: number
+    readonly reports: number
   } | null
   readonly paths: { readonly claim: string | null; readonly markdown: string }
 }
 
 export type ParallelRoundRouting = {
-  /**
-   * Series callers keep the saved lane count when continuing a stopped parallel
-   * round while applying corrected selections to unfinished lanes (`"existing"`);
-   * file audits apply their full configured list (`"configured"`).
-   */
-  readonly continuedLanes: ContinuedLanes
   /** Series state used for `Opening round: …` and `Next round: …`; omit for file audits and manual queues. */
   readonly series?: {
     readonly completed: number
@@ -237,163 +218,6 @@ export function selectRoundRoute(
   if (stoppedKind === "multi") return "multi"
   if (stoppedKind === "none" && dueAuditors.length > 1) return "multi"
   return "single"
-}
-
-function matchesStoredAuditor(
-  stored: RoundData,
-  candidate: Auditor,
-  resolvedCandidate: Auditor,
-): boolean {
-  if (stored.auditor.assistant !== candidate.assistant) return false
-  const seat = stored.auditor.seat ?? stored.auditor
-  if (
-    seat.model === resolvedCandidate.model &&
-    seat.effort === resolvedCandidate.effort
-  )
-    return true
-  const launched = stored.phases.find(
-    (phase) => phase.phase === "audit",
-  )?.launched
-  return (
-    launched !== undefined &&
-    launched.model === candidate.model &&
-    launched.effort === candidate.effort
-  )
-}
-
-/**
- * Match unfinished lanes of a stopped series parallel round to current due
- * auditors without adding lanes beyond `slotCount`. Kept lanes reserve their
- * exact matches first so unfinished lanes never duplicate a finished report,
- * then unfinished lanes keep unchanged entries, take corrected entries of the
- * same assistant, and finally take remaining replacements.
- */
-function matchExistingLaneAuditors(
-  slotCount: number,
-  reports: readonly RoundData[],
-  keptIndices: ReadonlySet<number>,
-  candidates: readonly Auditor[],
-  releases: Record<Assistant, ModelReleases>,
-  settings: RoundSettings,
-): ReadonlyMap<number, Auditor> {
-  if (candidates.length === 0) return new Map()
-  const bySlot = new Map<number, RoundData>()
-  for (const report of reports) {
-    if (report.auditorIndex !== undefined)
-      bySlot.set(report.auditorIndex, report)
-  }
-  const keptSlots: { readonly index: number; readonly stored: RoundData }[] = []
-  const unfinishedSlots: {
-    readonly index: number
-    readonly stored: RoundData | undefined
-  }[] = []
-  for (let index = 1; index <= slotCount; index += 1) {
-    const stored = bySlot.get(index)
-    if (keptIndices.has(index) && stored !== undefined) {
-      keptSlots.push({ index, stored })
-    } else {
-      unfinishedSlots.push({ index, stored })
-    }
-  }
-  if (unfinishedSlots.length === 0) return new Map()
-
-  const resolved = candidates.map((candidate) =>
-    auditorSetting(listedSeat(candidate), releases, settings),
-  )
-  const used = new Set<number>()
-  const assigned = new Map<number, Auditor>()
-  const take = (candidateIndex: number): Auditor => {
-    used.add(candidateIndex)
-    return candidates[candidateIndex]
-  }
-  const findExact = (stored: RoundData): number | undefined => {
-    const index = candidates.findIndex(
-      (candidate, candidateIndex) =>
-        !used.has(candidateIndex) &&
-        matchesStoredAuditor(stored, candidate, resolved[candidateIndex]),
-    )
-    return index === -1 ? undefined : index
-  }
-
-  // 1. Kept lanes claim exact matches so unfinished lanes never duplicate a kept report.
-  const unmatchedKept: {
-    readonly index: number
-    readonly stored: RoundData
-  }[] = []
-  for (const slot of keptSlots) {
-    const match = findExact(slot.stored)
-    if (match !== undefined) used.add(match)
-    else unmatchedKept.push(slot)
-  }
-
-  // 2. Unfinished lanes whose saved selection is still due keep that entry.
-  const pendingUnfinished: {
-    readonly index: number
-    readonly stored: RoundData | undefined
-  }[] = []
-  for (const slot of unfinishedSlots) {
-    if (slot.stored !== undefined) {
-      const match = findExact(slot.stored)
-      if (match !== undefined) {
-        assigned.set(slot.index, take(match))
-        continue
-      }
-    }
-    pendingUnfinished.push(slot)
-  }
-
-  // 3. Remaining unfinished lanes match an unclaimed due auditor of the same assistant.
-  const crossAssistant: {
-    readonly index: number
-    readonly stored: RoundData | undefined
-  }[] = []
-  for (const slot of pendingUnfinished) {
-    if (slot.stored !== undefined) {
-      const assistant = slot.stored.auditor.assistant
-      const positional = slot.index - 1
-      if (
-        positional < candidates.length &&
-        !used.has(positional) &&
-        candidates[positional].assistant === assistant
-      ) {
-        assigned.set(slot.index, take(positional))
-        continue
-      }
-      const sameAssistant = candidates.findIndex(
-        (candidate, candidateIndex) =>
-          !used.has(candidateIndex) && candidate.assistant === assistant,
-      )
-      if (sameAssistant !== -1) {
-        assigned.set(slot.index, take(sameAssistant))
-        continue
-      }
-    }
-    crossAssistant.push(slot)
-  }
-
-  // 4. Before replacing an unfinished lane with another assistant, reserve any
-  //    remaining same-assistant entry for kept lanes whose model changed.
-  for (const slot of unmatchedKept) {
-    const sameAssistant = candidates.findIndex(
-      (candidate, candidateIndex) =>
-        !used.has(candidateIndex) &&
-        candidate.assistant === slot.stored.auditor.assistant,
-    )
-    if (sameAssistant !== -1) used.add(sameAssistant)
-  }
-  for (const slot of crossAssistant) {
-    const positional = slot.index - 1
-    if (positional < candidates.length && !used.has(positional)) {
-      assigned.set(slot.index, take(positional))
-      continue
-    }
-    const next = candidates.findIndex(
-      (_, candidateIndex) => !used.has(candidateIndex),
-    )
-    if (next !== -1) assigned.set(slot.index, take(next))
-  }
-
-  return assigned
 }
 
 async function pathIsFile(file: string): Promise<boolean> {
@@ -471,7 +295,6 @@ export async function latestStoppedRoundKind(
   if (
     stored === null ||
     !stoppedEarly(stored) ||
-    !stored.lanes.some((lane) => lane.reports?.audit === true) ||
     !matchesRoundCall(stored, context)
   )
     return "none"
@@ -480,21 +303,26 @@ export async function latestStoppedRoundKind(
     stored.lanes.some((lane) => lane.auditorIndex !== undefined)
   const folder = targetRoundFolder(context)
   const nameStart = `${label}-${String(round).padStart(2, "0")}`
-  let hasKeptReport = false
-  for (const lane of stored.lanes) {
-    if (lane.reports?.audit !== true) continue
-    if (isMulti && lane.auditorIndex === undefined) continue
-    const reportPath = join(
-      folder,
-      `${phaseFilename(nameStart, "audit", lane.tag, isMulti ? lane.auditorIndex : undefined)}.md`,
-    )
-    if (await pathIsFile(reportPath)) {
-      hasKeptReport = true
-      break
+  if (isMulti) {
+    if (stored.landedCommits.length > 0) return "multi"
+    for (const lane of stored.lanes) {
+      if (lane.auditorIndex === undefined || lane.reports?.audit !== true)
+        return "none"
+      const reportPath = join(
+        folder,
+        `${phaseFilename(nameStart, "audit", lane.tag, lane.auditorIndex)}.md`,
+      )
+      if (!(await pathIsFile(reportPath))) return "none"
     }
+    return "multi"
   }
-  if (!hasKeptReport) return "none"
-  return isMulti ? "multi" : "single"
+  const lane = stored.lanes[0]
+  if (lane.reports?.audit !== true) return "none"
+  const reportPath = join(
+    folder,
+    `${phaseFilename(nameStart, "audit", lane.tag)}.md`,
+  )
+  return (await pathIsFile(reportPath)) ? "single" : "none"
 }
 
 /**
@@ -591,21 +419,51 @@ function roundJudgedRepos(
     : ["repo-edu"]
 }
 
+async function laneKeepsFullReview(
+  slot: MultiFileAuditorSlot,
+): Promise<boolean> {
+  const stored = slot.stored
+  if (stored === undefined || stored.reports?.audit !== true) return false
+  if (!stored.findings.some((finding) => finding.number !== null)) return true
+  const keptVets = stored.reports.vets
+  if (
+    keptVets.length !== slot.vets.length ||
+    slot.vets.some((vet) => !keptVets.includes(vet.tag))
+  )
+    return false
+  for (const vet of slot.vets) {
+    if (!(await pathIsFile(vet.report))) return false
+  }
+  const needsRebut = stored.findings.some((finding) =>
+    finding.reviews.some(
+      (review) => keptVets.includes(review.vet) && review.verdict !== "accept",
+    ),
+  )
+  if (!needsRebut) return true
+  if (
+    stored.reports.rebut !== true ||
+    !(await pathIsFile(slot.documents.rebut))
+  )
+    return false
+  const needsRule =
+    slot.rule !== null && rulerFindings(storedAccount(stored)).length > 0
+  if (!needsRule) return true
+  return (
+    stored.reports.rule === true &&
+    slot.documents.ruler !== null &&
+    (await pathIsFile(slot.documents.ruler))
+  )
+}
+
 async function verifyKeptMergeForLandedCommits(
   storedMerge: MergeRoundData,
   storedMergePath: string,
   slots: readonly MultiFileAuditorSlot[],
-  storedReportCount: number,
 ): Promise<void> {
   const landed = formatCommitCount(storedMerge.commits.length)
   if (!(await pathIsFile(storedMergePath))) {
     throw new Error(
       `Cannot continue ${storedMerge.target} round ${storedMerge.round}: saved merge report ${storedMergePath} is missing, while ${landed} cite its merged finding numbers`,
-    )
-  }
-  if (slots.length !== storedReportCount) {
-    throw new Error(
-      `Cannot continue ${storedMerge.target} round ${storedMerge.round}: auditor count changed from ${storedReportCount} to ${slots.length}, while ${landed} cite its merged finding numbers`,
     )
   }
   for (const slot of slots) {
@@ -656,8 +514,8 @@ async function verifyKeptMergeForLandedCommits(
 
 /**
  * Describe a multi-auditor round on a plan, commit or file target, continuing
- * a stopped multi-auditor round when at least one finished audit report exists
- * on disk, or claiming a new round otherwise.
+ * a stopped multi-auditor round when every saved lane finished its audit and
+ * kept its audit report on disk, or claiming a new round otherwise.
  */
 export async function multiFileRoundRun(
   call: MultiFileRoundSetup,
@@ -675,7 +533,6 @@ export async function multiFileRoundRun(
     readonly round: number
     readonly stored: StoredRound
     readonly reports: readonly RoundData[]
-    readonly keptIndices: ReadonlySet<number>
     readonly merge?: MergeRoundData
   } | null = null
 
@@ -689,44 +546,33 @@ export async function multiFileRoundRun(
       const isMulti =
         found.merge.kind !== "none" ||
         found.lanes.some((lane) => lane.auditorIndex !== undefined)
-      const reports = found.lanes.filter(
-        (lane) => lane.auditorIndex !== undefined,
-      )
-      if (isMulti && reports.length > 0) {
+      if (isMulti) {
         const { nameStart } = await roundIdentity(call, latest)
-        const keptIndices = new Set<number>()
-        for (const report of reports) {
-          if (
-            report.reports?.audit !== true ||
-            report.auditorIndex === undefined
-          )
-            continue
+        let allAuditsKept = true
+        for (const report of found.lanes) {
           const reportPath = join(
             folder,
             `${phaseFilename(nameStart, "audit", report.tag, report.auditorIndex)}.md`,
           )
-          if (await pathIsFile(reportPath)) keptIndices.add(report.auditorIndex)
-        }
-        if (found.landedCommits.length > 0) {
-          for (const report of reports) {
-            if (report.auditorIndex === undefined) continue
-            if (!keptIndices.has(report.auditorIndex)) {
-              const reportPath = join(
-                folder,
-                `${phaseFilename(nameStart, "audit", report.tag, report.auditorIndex)}.md`,
-              )
+          const hasAudit =
+            report.auditorIndex !== undefined &&
+            report.reports?.audit === true &&
+            (await pathIsFile(reportPath))
+          if (!hasAudit) {
+            if (found.landedCommits.length > 0) {
               throw new Error(
                 `Cannot continue ${found.target} round ${found.round}: saved audit report ${reportPath} is missing, while ${formatCommitCount(found.landedCommits.length)} cite this round's finding numbers`,
               )
             }
+            allAuditsKept = false
+            break
           }
         }
-        if (keptIndices.size > 0) {
+        if (allAuditsKept) {
           continued = {
             round: latest,
             stored: found,
-            reports,
-            keptIndices,
+            reports: found.lanes,
             ...(found.merge.kind === "none"
               ? {}
               : { merge: found.merge.entry }),
@@ -736,11 +582,7 @@ export async function multiFileRoundRun(
     }
   }
 
-  const firstKept = continued?.reports.find(
-    (report) =>
-      report.auditorIndex !== undefined &&
-      continued.keptIndices.has(report.auditorIndex),
-  )
+  const firstKept = continued?.reports[0]
   const restored = firstKept === undefined ? null : continuedSetup(firstKept)
   const restoredFields = {
     ...(restored?.deferrals !== undefined
@@ -781,29 +623,19 @@ export async function multiFileRoundRun(
       ? null
       : watchPhase(level, settings)
 
-  const continuedLanes: ContinuedLanes =
-    setup.continuedLanes ?? ("source" in setup ? "configured" : "existing")
-  const savedSlotCount =
-    continued === null
-      ? 0
-      : Math.max(...continued.reports.map((report) => report.auditorIndex ?? 0))
-  const slotCount =
-    continued === null
-      ? setup.auditors.length
-      : continuedLanes === "configured"
-        ? Math.max(setup.auditors.length, savedSlotCount)
-        : savedSlotCount
-  const matchedUnfinished =
-    continued !== null && continuedLanes === "existing"
-      ? matchExistingLaneAuditors(
-          slotCount,
-          continued.reports,
-          continued.keptIndices,
-          setup.auditors,
-          releases,
-          settings,
-        )
-      : null
+  const slotSources: readonly (
+    | { readonly index: number; readonly stored: RoundData }
+    | { readonly index: number; readonly configured: Auditor }
+  )[] =
+    continued !== null
+      ? continued.reports.map((stored) => ({
+          index: stored.auditorIndex as number,
+          stored,
+        }))
+      : setup.auditors.map((configured, position) => ({
+          index: position + 1,
+          configured,
+        }))
 
   const startedIso =
     continued?.stored.started ?? new Date(started).toISOString()
@@ -819,14 +651,12 @@ export async function multiFileRoundRun(
     ...resolvedRun(fixRun, releases),
   }
 
-  for (let index = 1; index <= slotCount; index += 1) {
-    const stored = continued?.reports.find(
-      (report) => report.auditorIndex === index,
-    )
-    const keptAudit =
-      continued?.keptIndices.has(index) === true && stored !== undefined
+  for (const source of slotSources) {
+    const { index } = source
+    let stored: RoundData | undefined
     let auditRun: PhaseRun
-    if (keptAudit) {
+    if ("stored" in source) {
+      stored = source.stored
       const restoredSlot = continuedSetup(stored)
       auditRun = auditPhase(
         {
@@ -836,24 +666,7 @@ export async function multiFileRoundRun(
         settings,
       )
     } else {
-      const configured =
-        matchedUnfinished !== null
-          ? matchedUnfinished.get(index)
-          : setup.auditors[index - 1]
-      if (configured !== undefined) {
-        auditRun = auditPhase(listedSeat(configured), settings)
-      } else if (stored !== undefined) {
-        const restoredSlot = continuedSetup(stored)
-        auditRun = auditPhase(
-          {
-            assistant: restoredSlot.auditor,
-            override: restoredSlot.override ?? noOverride,
-          },
-          settings,
-        )
-      } else {
-        throw new Error(`No auditor configured for slot ${index}`)
-      }
+      auditRun = auditPhase(listedSeat(source.configured), settings)
     }
     const vetRuns =
       settled !== undefined && stored !== undefined
@@ -869,9 +682,10 @@ export async function multiFileRoundRun(
       tag: String(index),
       ...auditRun,
     }
-    const auditTag = keptAudit
-      ? stored.tag
-      : fileTag(auditEntry, releases, settings)
+    const auditTag =
+      stored !== undefined
+        ? stored.tag
+        : fileTag(auditEntry, releases, settings)
     const reportPath = join(
       folder,
       `${phaseFilename(nameStart, "audit", auditTag, index)}.md`,
@@ -932,7 +746,6 @@ export async function multiFileRoundRun(
       rule: slotRulerRun,
       documents,
       ...(stored === undefined ? {} : { stored }),
-      keptAudit,
     })
 
     runPhases.push(auditEntry)
@@ -969,17 +782,18 @@ export async function multiFileRoundRun(
                   }),
               fix: fixSettingsData,
             },
-      auditor: keptAudit
-        ? stored.auditor
-        : {
-            assistant: auditRun.assistant,
-            ...resolvedRun(auditRun, releases),
-            chosenBy: "settings",
-            seat: resolvedRun(auditRun, releases),
-          },
+      auditor:
+        stored !== undefined
+          ? stored.auditor
+          : {
+              assistant: auditRun.assistant,
+              ...resolvedRun(auditRun, releases),
+              chosenBy: "settings",
+              seat: resolvedRun(auditRun, releases),
+            },
     })
 
-    if (keptAudit) {
+    if (stored !== undefined) {
       const currentVetTags = new Set(vets.map((vet) => vet.tag))
       for (const recordedPhase of stored.phases) {
         if (recordedPhase.phase === "audit") {
@@ -1029,19 +843,18 @@ export async function multiFileRoundRun(
       folder,
       `${phaseFilename(nameStart, "merge", storedMerge.tag)}.md`,
     )
-    await verifyKeptMergeForLandedCommits(
-      storedMerge,
-      storedMergePath,
-      slots,
-      continued?.reports.length ?? 0,
-    )
+    await verifyKeptMergeForLandedCommits(storedMerge, storedMergePath, slots)
   }
   if (storedMerge?.reports.merge === true) {
     const storedMergePath = join(
       folder,
       `${phaseFilename(nameStart, "merge", storedMerge.tag)}.md`,
     )
-    if (await pathIsFile(storedMergePath)) {
+    const canKeepMerge =
+      settled !== undefined ||
+      ((await pathIsFile(storedMergePath)) &&
+        (await Promise.all(slots.map(laneKeepsFullReview))).every(Boolean))
+    if (canKeepMerge) {
       mergerRun = keptMergerRun(storedMerge, level)
       mergeTag = storedMerge.tag
       for (const recordedPhase of storedMerge.phases) {
@@ -1170,8 +983,7 @@ export async function multiFileRoundRun(
       : {
           round: continued.round,
           status: continued.stored.status,
-          keptReports: continued.keptIndices.size,
-          totalReports: slotCount,
+          reports: slots.length,
         }
   const correctionCount = setup.deferrals?.length
 
@@ -1237,21 +1049,15 @@ export async function prepareParallelRound(
   releases: Record<Assistant, ModelReleases>,
   settings: RoundSettings,
   rerun: string,
-  routing: ParallelRoundRouting,
+  routing: ParallelRoundRouting = {},
 ): Promise<PreparedParallelRound | null> {
   const stoppedKind = await latestStoppedRoundKind(setup)
   if (selectRoundRoute(stoppedKind, setup.auditors) === "single") return null
-  const run = await multiFileRoundRun(
-    { ...setup, continuedLanes: routing.continuedLanes },
-    now(),
-    releases,
-    settings,
-    rerun,
-  )
+  const run = await multiFileRoundRun(setup, now(), releases, settings, rerun)
   let openingLine: string | null = null
   if (run.continuedSummary !== null) {
-    const { round, status, keptReports, totalReports } = run.continuedSummary
-    openingLine = `Continuing round ${round}, which ended ${status}, with ${keptReports} of ${totalReports} kept audit ${keptReports === 1 ? "report" : "reports"}.`
+    const { round, status, reports } = run.continuedSummary
+    openingLine = `Continuing round ${round}, which ended ${status}, with ${reports} kept audit ${reports === 1 ? "report" : "reports"}.`
   } else if (
     routing.series !== undefined &&
     routing.series.decisionReason !== null
@@ -1448,11 +1254,7 @@ export async function runMultiFileRound(
             rebut: slot.documents.rebut,
             ruler: slot.documents.ruler,
           },
-          // Pass stored data only when the audit report file survived on disk,
-          // so a stopped slot whose report is missing runs fresh.
-          ...(slot.keptAudit && slot.stored !== undefined
-            ? { stored: slot.stored }
-            : {}),
+          ...(slot.stored === undefined ? {} : { stored: slot.stored }),
           reportIndex: slot.auditorIndex,
         },
         { audit: slot.audit, rebut: slot.rebut, rule: slot.rule },
@@ -1481,7 +1283,7 @@ export async function runMultiFileRound(
           ? overrides.sharedCommits
           : overrides?.soleIndex === entry.slot.auditorIndex
             ? (overrides.soleCommits ?? [])
-            : overrides === undefined && entry.slot.keptAudit
+            : overrides === undefined
               ? (entry.slot.stored?.commits ?? [])
               : [],
       ownsFix: overrides?.soleIndex === entry.slot.auditorIndex,
@@ -1492,8 +1294,8 @@ export async function runMultiFileRound(
       "status" in entry.result,
   )
   if (firstFailure !== undefined) {
-    const preservedCommits = reviewed.flatMap((entry) =>
-      entry.slot.keptAudit ? (entry.slot.stored?.commits ?? []) : [],
+    const preservedCommits = reviewed.flatMap(
+      (entry) => entry.slot.stored?.commits ?? [],
     )
     return {
       ...firstFailure.result,

@@ -45,7 +45,8 @@ or seed-try series or a file audit, or when continuing a stopped multi-auditor r
 1. **Parallel lanes.** Every listed auditor runs its own audit, parallel vet panel, optional
    rebuttal and (on plan and commit targets) optional ruler side by side, identified by its 1-based
    position in the round's auditor list. An empty audit ends only its own lane. If any lane fails,
-   the round stops after saving every report that finished so a rerun keeps finished reports.
+   the round stops after saving every report that finished; a rerun continues and keeps finished
+   reports only when every lane finished its audit, and otherwise opens a fresh round.
 2. **All empty.** When every report holds zero findings, the round skips merge and fix. A file
    target finishes sound with no Repo Edu commit. Plan and commit targets land one clean record
    carrying the first listed auditor's tag and naming every audit in its commit model record, record

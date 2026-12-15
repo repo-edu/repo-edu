@@ -2034,6 +2034,7 @@ type ControlledMultiScenario = {
   readonly rulingAnswer?: (request: RulingRequest) => RulingInput | null
   readonly fixCommits?: readonly LandedRecord[]
   readonly fixSeeds?: readonly FixSeedEntry[]
+  readonly failVet?: Readonly<Record<number, string>>
   readonly failMerge?: string
   readonly failFix?: string
   readonly synchronizeAudits?: boolean
@@ -2088,7 +2089,6 @@ async function multiFileFixture(t: TestContext) {
             releases,
             settings,
             `pnpm audit-round file-audit run ${source}`,
-            { continuedLanes: "configured" },
           )
 
           if (parallel === null) {
@@ -2270,6 +2270,16 @@ async function multiFileFixture(t: TestContext) {
                   const index = input.reportIndex ?? 1
                   const recorder = await output.phase.start(input, "vet prompt")
                   currentTime += 60_000
+                  const failReason = scenario.failVet?.[index]
+                  if (failReason !== undefined) {
+                    const failed = {
+                      status: "failed" as const,
+                      sessionId: `vet-${index}`,
+                      reason: failReason,
+                    }
+                    await recorder.finish(failed)
+                    return failed
+                  }
                   const reviews =
                     scenario.vets?.[index] ??
                     input.findings.map((f) => ({
@@ -3363,11 +3373,11 @@ test("a stopped multi-report file audit continues, preserving finished reports, 
     location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
   }
 
-  // Run 1: Auditor 1 succeeds; Auditor 2 fails during audit -> stops with report 1 saved.
+  // Run 1: Both audits finish; lane 1 finishes vet/rebut while lane 2 fails during vet.
   const run1 = await f.runOnce({
     audits: {
       1: { findings: [finding1NoPlan, finding2Contested] },
-      2: { status: "failed", reason: "Transient gemini error" },
+      2: { findings: [finding1Seed] },
     },
     vets: {
       1: [
@@ -3375,6 +3385,7 @@ test("a stopped multi-report file audit continues, preserving finished reports, 
         { number: 2, tier: "B", verdict: "drop" },
       ],
     },
+    failVet: { 2: "Transient vet error" },
     rebuts: {
       1: [{ number: 2, tier: "B", vet: "abh", answer: "contest" }],
     },
@@ -3406,12 +3417,9 @@ test("a stopped multi-report file audit continues, preserving finished reports, 
     },
   ]
 
-  // Run 2: Continues round 1! Keeps auditor 1's audit/vet/rebut (0 calls for slot 1),
-  // runs auditor 2 fresh, merges, and stops unanswered at the post-merge ruling wait.
+  // Run 2: Continues round 1! Keeps both audits and slot 1's vet/rebut,
+  // runs only slot 2's vet, merges, and stops unanswered at the post-merge ruling wait.
   const run2 = await f.runOnce({
-    audits: {
-      2: { findings: [finding1Seed] },
-    },
     mergeEntries,
     rulingAnswer: () => null,
   })
@@ -3424,7 +3432,6 @@ test("a stopped multi-report file audit continues, preserving finished reports, 
       "reportIndex" in call ? call.reportIndex : undefined,
     ]),
     [
-      ["audit", 2],
       ["vet", 2],
       ["merge", undefined],
     ],
@@ -3572,7 +3579,7 @@ test("all-empty multi-auditor file round calls completeClean with every report a
   assert.match(completions[0]?.reports?.[1] ?? "", /-01-2-audit-2\.gbh\.md$/)
 })
 
-test("missing vet report on a continued multi-auditor file round reruns that vet and the merge, and uncommitted check stops fresh audits", async (t) => {
+test("missing vet report on a continued multi-auditor file round reruns that vet and runs merge fresh on the current merger, and uncommitted check stops fresh audits", async (t) => {
   const dirtyFixture = await multiFileFixture(t)
   // Uncommitted source file stops fresh audits inside reviewRound before any session starts.
   const dirty = await dirtyFixture.runOnce({
@@ -3606,7 +3613,7 @@ test("missing vet report on a continued multi-auditor file round reruns that vet
     },
   ]
 
-  // Run 1: both reports accepted, merge runs, fix fails so the round stops with a kept merge.
+  // Run 1: both reports accepted, merge runs on claude, fix fails so the round stops with a kept merge.
   const run1 = await f.runOnce({
     audits: {
       1: { findings: [sharedFinding] },
@@ -3617,14 +3624,22 @@ test("missing vet report on a continued multi-auditor file round reruns that vet
   })
   assert.equal(run1.outcome.status, "stopped")
 
-  // Remove auditor 2's vet report so slot 2's review is no longer fully kept.
+  // Remove auditor 2's vet report so slot 2's review is no longer fully kept,
+  // and switch fileAudit.merger to codex before continuing.
   const folder = fileAuditFolder(f.context.evidenceRoot, source)
   await unlink(join(folder, `${fileLabel}-01-3-vet-2.abh.md`))
+  const updatedMergerSettings = multiAuditorSettings()
+  updatedMergerSettings.fileAudit = {
+    ...updatedMergerSettings.fileAudit,
+    merger: { assistant: "codex", model: "gpt-5.6-sol", effort: "xhigh" },
+  }
 
-  // Run 2: slot 1 keeps its review, slot 2 reruns its vet, so keptReview is false and merge reruns!
+  // Run 2: slot 1 keeps its review, slot 2 reruns its vet, so the stored merge is unusable
+  // and Merge runs fresh on the current merger (codex) rather than the stored claude merger.
   const fixSha = "8".repeat(40)
-  const fixSubject = `${fileLabel}/file-audit abx growth-none !B1 fix(pkg-domain): guard roster`
+  const fixSubject = `${fileLabel}/file-audit obx growth-none !B1 fix(pkg-domain): guard roster`
   const run2 = await f.runOnce({
+    settings: updatedMergerSettings,
     mergeEntries,
     fixCommits: [
       {
@@ -3647,6 +3662,24 @@ test("missing vet report on a continued multi-auditor file round reruns that vet
       ["fix", undefined],
     ],
   )
+  const mergeCall = run2.calls.find((call) => call.phase === "merge")
+  assert.equal(mergeCall?.assistant, "codex")
+  assert.equal(mergeCall?.model.model.value, "gpt-5.6-sol")
+  assert.equal(
+    (await stat(join(folder, `${fileLabel}-01-5-merge.obx.md`))).isFile(),
+    true,
+  )
+  assert.equal(run2.fixStamps?.auditor, "obx")
+  const storedRounds = await readFileAuditRoundData(
+    f.context.evidenceRoot,
+    source,
+  )
+  assert.equal(storedRounds.length, 1)
+  assert.equal(storedRounds[0]?.merge.kind, "finished")
+  if (storedRounds[0]?.merge.kind === "finished") {
+    assert.equal(storedRounds[0].merge.entry.merger.assistant, "codex")
+    assert.equal(storedRounds[0].merge.entry.tag, "obx")
+  }
 })
 
 test("multi-auditor file round filters each slot's panel independently, uses sole non-first slot tags in ruling wait and refuses an empty slot before claiming", async (t) => {
@@ -4609,7 +4642,7 @@ test("lookupSeedForTry skips a newer failed-merge round and extracts the seed br
   assert.match(lookedUp.brief, /Evidence from finished round 1\./)
 })
 
-test("continued multi-auditor file round refuses to replace saved commits when merge or vet report is missing, while rerunning when no fix landed", async (t) => {
+test("continued multi-auditor file round refuses to replace saved commits when audit, merge or vet report is missing, while rerunning when no fix landed", async (t) => {
   const sharedFinding: ReportFinding = {
     number: 1,
     title: "Missing guard",
@@ -4718,9 +4751,41 @@ test("continued multi-auditor file round refuses to replace saved commits when m
     run3Finish.calls.map((call) => call.phase),
     ["merge", "fix"],
   )
+
+  // Case 4: missing audit report after a fix commit landed still routes as multi and refuses.
+  const f4 = await multiFileFixture(t)
+  const run4 = await f4.runOnce({
+    audits: {
+      1: { findings: [sharedFinding] },
+      2: { findings: [sharedFinding] },
+    },
+    mergeEntries,
+    fixCommits: [fixCommit],
+    failFix: "Fix stopped after committing",
+  })
+  assert.equal(run4.outcome.status, "stopped")
+  const folder4 = fileAuditFolder(f4.context.evidenceRoot, source)
+  await unlink(join(folder4, `${fileLabel}-01-2-audit-2.gbh.md`))
+  assert.equal(
+    await latestStoppedFileRoundKind({ ...f4.context, ...fileTarget }),
+    "multi",
+  )
+  await assert.rejects(
+    () => f4.runOnce({}),
+    /saved audit report .*2-audit-2\.gbh\.md is missing.*1 landed fix commit/,
+  )
+  const preserved4 = await readFileAuditRoundData(
+    f4.context.evidenceRoot,
+    source,
+  )
+  assert.equal(preserved4.length, 1)
+  assert.equal(preserved4[0]?.merge.kind, "finished")
+  assert.deepEqual(preserved4[0]?.landedCommits, [
+    { repository: "repo-edu", sha: fixSha },
+  ])
 })
 
-test("continuing a stopped multi-auditor round uses updated settings for an unfinished lane while keeping finished reports and existing series lane count", async (t) => {
+test("partial-audit stop on a file target opens a fresh round with current settings while keeping stopped-file priority", async (t) => {
   const f = await multiFileFixture(t)
   const brokenSettings = multiAuditorSettings()
   brokenSettings.fileAudit = {
@@ -4731,7 +4796,7 @@ test("continuing a stopped multi-auditor round uses updated settings for an unfi
     ],
   }
 
-  // Run 1: slot 1 finishes cleanly; slot 2 fails on an unavailable model.
+  // Run 1: slot 1 finishes audit cleanly; slot 2 fails audit on an unavailable model.
   const run1 = await f.runOnce({
     settings: brokenSettings,
     audits: {
@@ -4743,92 +4808,61 @@ test("continuing a stopped multi-auditor round uses updated settings for an unfi
     },
   })
   assert.equal(run1.outcome.status, "stopped")
-
-  // In series mode ("existing"), correcting slot 2's model AND adding a 3rd auditor
-  // applies the corrected model to unfinished slot 2 while keeping the saved 2-lane count
-  // so the newly added auditor waits for the next series round.
-  const fixedAndGrownSettings = multiAuditorSettings()
-  fixedAndGrownSettings.fileAudit = {
-    ...fixedAndGrownSettings.fileAudit,
-    auditors: [
-      { assistant: "claude", model: "opus", effort: "high" },
-      { assistant: "codex", model: "gpt-5.6-sol", effort: "xhigh" },
-      { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
-    ],
-  }
-  const existingFixed = await prepareParallelRound(
-    {
-      ...f.context,
-      ...fileTarget,
-      fixer: fixedAndGrownSettings.coders[0],
-      fixerSource: "audit-round coders",
-      auditors: fixedAndGrownSettings.fileAudit.auditors,
-      knownSeeds: [],
-    },
-    () => Date.parse("2026-12-09T11:05:00.000Z"),
-    releases,
-    fixedAndGrownSettings,
-    `pnpm audit-round file-audit run ${source}`,
-    { continuedLanes: "existing" },
-  )
-  assert.ok(existingFixed !== null)
-  assert.equal(existingFixed.run.slots.length, 2)
-  assert.equal(existingFixed.run.slots[0]?.keptAudit, true)
-  assert.equal(existingFixed.run.slots[0]?.audit.assistant, "claude")
-  assert.equal(existingFixed.run.slots[1]?.keptAudit, false)
-  assert.equal(existingFixed.run.slots[1]?.audit.assistant, "gemini")
   assert.equal(
-    existingFixed.run.slots[1]?.audit.model.model.value,
-    "gemini-4-neon",
+    await latestStoppedFileRoundKind({ ...f.context, ...fileTarget }),
+    "none",
   )
-
-  // In series mode ("existing"), replacing the failed assistant with another assistant also unblocks slot 2.
-  const replacedAssistantSettings = multiAuditorSettings()
-  replacedAssistantSettings.fileAudit = {
-    ...replacedAssistantSettings.fileAudit,
-    auditors: [
-      { assistant: "claude", model: "opus", effort: "high" },
-      { assistant: "codex", model: "gpt-5.6-sol", effort: "xhigh" },
-    ],
-  }
-  const existingReplaced = await prepareParallelRound(
-    {
-      ...f.context,
-      ...fileTarget,
-      fixer: replacedAssistantSettings.coders[0],
-      fixerSource: "audit-round coders",
-      auditors: replacedAssistantSettings.fileAudit.auditors,
-      knownSeeds: [],
-    },
-    () => Date.parse("2026-12-09T11:05:00.000Z"),
-    releases,
-    replacedAssistantSettings,
-    `pnpm audit-round file-audit run ${source}`,
-    { continuedLanes: "existing" },
-  )
-  assert.ok(existingReplaced !== null)
-  assert.equal(existingReplaced.run.slots.length, 2)
-  assert.equal(existingReplaced.run.slots[0]?.keptAudit, true)
-  assert.equal(existingReplaced.run.slots[1]?.keptAudit, false)
-  assert.equal(existingReplaced.run.slots[1]?.audit.assistant, "codex")
   assert.equal(
-    existingReplaced.run.slots[1]?.audit.model.model.value,
-    "gpt-5.6-sol",
+    hasStoppedFileAudit(
+      await readFileAuditRoundData(f.context.evidenceRoot, source),
+    ),
+    true,
   )
 
-  // Run 2 (file audit, "configured"): developer corrects slot 2's model (and even changes slot 1 in settings).
-  // Slot 1 keeps its saved audit; slot 2 runs with the corrected model and finishes the round.
-  const fixedSettings = multiAuditorSettings()
-  fixedSettings.fileAudit = {
-    ...fixedSettings.fileAudit,
+  // Developer fixes slot 2's model and replaces slot 1 in settings:
+  // rerun opens a fresh round 2 with all current auditors rather than continuing round 1.
+  const updatedSettings = multiAuditorSettings()
+  updatedSettings.fileAudit = {
+    ...updatedSettings.fileAudit,
     auditors: [
       { assistant: "codex", model: "gpt-5.6-sol", effort: "xhigh" },
       { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
     ],
   }
+  const prepared = await prepareParallelRound(
+    {
+      ...f.context,
+      ...fileTarget,
+      fixer: updatedSettings.coders[0],
+      fixerSource: "audit-round coders",
+      auditors: updatedSettings.fileAudit.auditors,
+      knownSeeds: [],
+    },
+    () => Date.parse("2026-12-09T11:05:00.000Z"),
+    releases,
+    updatedSettings,
+    `pnpm audit-round file-audit run ${source}`,
+  )
+  assert.ok(prepared !== null)
+  assert.equal(prepared.run.continuedSummary, null)
+  assert.equal(prepared.openingLine, null)
+  assert.equal(prepared.run.multiFileData?.round, 2)
+  assert.deepEqual(
+    prepared.run.slots.map((slot) => [
+      slot.auditorIndex,
+      slot.audit.assistant,
+      slot.stored,
+    ]),
+    [
+      [1, "codex", undefined],
+      [2, "gemini", undefined],
+    ],
+  )
+
   const run2 = await f.runOnce({
-    settings: fixedSettings,
+    settings: updatedSettings,
     audits: {
+      1: { findings: [] },
       2: { findings: [] },
     },
   })
@@ -4840,16 +4874,137 @@ test("continuing a stopped multi-auditor round uses updated settings for an unfi
       call.assistant,
       call.model.model.value,
     ]),
-    [["audit", 2, "gemini", "gemini-4-neon"]],
+    [
+      ["audit", 1, "codex", "gpt-5.6-sol"],
+      ["audit", 2, "gemini", "gemini-4-neon"],
+    ],
   )
 
   const rounds = await readFileAuditRoundData(f.context.evidenceRoot, source)
-  assert.equal(rounds.length, 1)
-  assert.equal(rounds[0]?.lanes[0]?.auditor.assistant, "claude")
-  assert.equal(rounds[0]?.lanes[1]?.auditor.assistant, "gemini")
-  assert.equal(rounds[0]?.lanes[1]?.auditor.model, "gemini-4-neon")
+  assert.equal(rounds.length, 2)
+  assert.equal(rounds[0]?.status, "failed")
+  assert.equal(rounds[1]?.status, "finished")
+  assert.equal(rounds[1]?.lanes[0]?.auditor.assistant, "codex")
+  assert.equal(rounds[1]?.lanes[1]?.auditor.assistant, "gemini")
+  assert.equal(rounds[1]?.lanes[1]?.auditor.model, "gemini-4-neon")
   const records = await readFileAuditRecords(f.context.evidenceRoot)
   assert.equal(records[source]?.result, "sound")
-  assert.equal(records[source]?.auditors[0]?.assistant, "claude")
+  assert.equal(records[source]?.auditors[0]?.assistant, "codex")
   assert.equal(records[source]?.auditors[1]?.model, "gemini-4-neon")
+})
+
+test("post-audit stop on a file target continues with saved lanes and stored auditors even after settings change", async (t) => {
+  const f = await multiFileFixture(t)
+  const sharedFinding: ReportFinding = {
+    number: 1,
+    title: "Shared guard fault",
+    tier: "B",
+    reach: "end-user",
+    rarity: "ordinary",
+    complexity: "low",
+    growthPattern: "none",
+    location: { kind: "repo-edu", area: "pkg-domain", covers: [] },
+  }
+  const mergeEntries = [
+    {
+      sources: [
+        { auditor: 1, finding: 1 },
+        { auditor: 2, finding: 1 },
+      ],
+      chosen: { auditor: 1, finding: 1 },
+      tier: "B" as const,
+      reason: "Same cause at roster.ts:10.",
+    },
+  ]
+
+  // Run 1: both audits finish (claude, gemini); lane 2 fails during vet.
+  const run1 = await f.runOnce({
+    audits: {
+      1: { findings: [sharedFinding] },
+      2: { findings: [sharedFinding] },
+    },
+    failVet: { 2: "Transient vet outage" },
+  })
+  assert.equal(run1.outcome.status, "stopped")
+  assert.equal(
+    await latestStoppedFileRoundKind({ ...f.context, ...fileTarget }),
+    "multi",
+  )
+
+  // Settings' auditor list changes completely (and grows to 3 auditors) before rerun.
+  const changedSettings = multiAuditorSettings()
+  changedSettings.fileAudit = {
+    ...changedSettings.fileAudit,
+    auditors: [
+      { assistant: "codex", model: "gpt-5.6-sol", effort: "xhigh" },
+      { assistant: "gemini", model: "gemini-4-neon", effort: "xhigh" },
+      { assistant: "claude", model: "opus", effort: "xhigh" },
+    ],
+  }
+  const prepared = await prepareParallelRound(
+    {
+      ...f.context,
+      ...fileTarget,
+      fixer: changedSettings.coders[0],
+      fixerSource: "audit-round coders",
+      auditors: changedSettings.fileAudit.auditors,
+      knownSeeds: [],
+    },
+    () => Date.parse("2026-12-09T11:05:00.000Z"),
+    releases,
+    changedSettings,
+    `pnpm audit-round file-audit run ${source}`,
+  )
+  assert.ok(prepared !== null)
+  assert.deepEqual(prepared.run.continuedSummary, {
+    round: 1,
+    status: "failed",
+    reports: 2,
+  })
+  assert.equal(
+    prepared.openingLine,
+    "Continuing round 1, which ended failed, with 2 kept audit reports.",
+  )
+  assert.equal(prepared.run.slots.length, 2)
+  assert.equal(prepared.run.slots[0]?.audit.assistant, "claude")
+  assert.equal(prepared.run.slots[1]?.audit.assistant, "gemini")
+  assert.ok(prepared.run.slots[0]?.stored !== undefined)
+  assert.ok(prepared.run.slots[1]?.stored !== undefined)
+
+  // Run 2 continues round 1 with the exact 2 saved lanes and stored auditors; no audit runs.
+  const fixSha = "c".repeat(40)
+  const fixSubject = `${fileLabel}/file-audit abx growth-none !B1 fix(pkg-domain): guard roster`
+  const run2 = await f.runOnce({
+    settings: changedSettings,
+    mergeEntries,
+    fixCommits: [
+      {
+        repository: "repo-edu",
+        sha: fixSha,
+        subject: fixSubject,
+        message: `${fixSubject}\n\n- [B] [finding:1] [area:pkg-domain] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:low] Shared guard fault: Add guard.`,
+      },
+    ],
+  })
+  assert.equal(run2.outcome.status, "finished")
+  assert.deepEqual(
+    run2.calls.map((call) => [
+      call.phase,
+      "reportIndex" in call ? call.reportIndex : undefined,
+    ]),
+    [
+      ["vet", 2],
+      ["merge", undefined],
+      ["fix", undefined],
+    ],
+  )
+  const rounds = await readFileAuditRoundData(f.context.evidenceRoot, source)
+  assert.equal(rounds.length, 1)
+  assert.equal(rounds[0]?.lanes.length, 2)
+  assert.equal(rounds[0]?.lanes[0]?.auditor.assistant, "claude")
+  assert.equal(rounds[0]?.lanes[1]?.auditor.assistant, "gemini")
+  const records = await readFileAuditRecords(f.context.evidenceRoot)
+  assert.equal(records[source]?.auditors.length, 2)
+  assert.equal(records[source]?.auditors[0]?.assistant, "claude")
+  assert.equal(records[source]?.auditors[1]?.assistant, "gemini")
 })

@@ -1740,6 +1740,7 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
 
   const runAttempt = async (options: {
     readonly failLane2Audit?: boolean
+    readonly failLane2Vet?: boolean
     readonly failMerge?: boolean
     readonly failFixAfterCommit?: boolean
     readonly failSeriesDecision?: boolean
@@ -1854,6 +1855,15 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
             phasesRan.push(`vet:${input.reportIndex}`)
             const recorder = await output.phase.start(input, "vet prompt")
             currentTime += 20_000
+            if (options.failLane2Vet && input.reportIndex === 2) {
+              const failed = {
+                status: "failed" as const,
+                sessionId: "vet-2",
+                reason: "Lane 2 vet timed out",
+              }
+              await recorder.finish(failed)
+              return failed
+            }
             await writeFile(input.arguments[1], "# Vet\n")
             const done = {
               status: "finished" as const,
@@ -1992,30 +2002,45 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
   }
 
   // Attempt 1: lane 1 completes (audit -> vet -> rebut -> rule); lane 2 fails in audit.
+  // Partial-audit stop does NOT continue; next run opens fresh round 2.
   const a1 = await runAttempt({ failLane2Audit: true })
   assert.equal(a1.result.status, "failed")
+  assert.equal(await latestStoppedRoundKind({ ...context, ...target }), "none")
+
+  // Attempt 2: opens fresh round 2 (both audits run); lane 1 finishes review, lane 2 finishes audit then fails in vet.
+  const a2 = await runAttempt({ failLane2Vet: true })
+  assert.equal(a2.result.status, "failed")
+  assert.equal(a2.run.continuedSummary, null)
+  assert.equal(a2.run.multiFileData?.round, 2)
+  assert.ok(a2.phasesRan.includes("audit:1"))
+  assert.ok(a2.phasesRan.includes("audit:2"))
   assert.equal(await latestStoppedRoundKind({ ...context, ...target }), "multi")
 
-  // Attempt 2: lane 1 is kept (no audit/vet/rebut/rule re-run); lane 2 runs; merge fails.
-  const a2 = await runAttempt({ failMerge: true })
-  assert.equal(a2.result.status, "failed")
-  assert.equal(a2.run.continuedSummary?.keptReports, 1)
-  assert.ok(!a2.phasesRan.includes("audit:1"))
-  assert.ok(!a2.phasesRan.includes("rule:1"))
-  assert.ok(a2.phasesRan.includes("audit:2"))
-  assert.ok(a2.phasesRan.includes("merge"))
-  const afterMergeFail = (await readSeriesRoundData(roots, label))[0]
+  // Attempt 3: continues round 2 (both audits kept, lane 1 keeps vet/rebut/rule); lane 2 reruns vet; merge fails.
+  const a3 = await runAttempt({ failMerge: true })
+  assert.equal(a3.result.status, "failed")
+  assert.deepEqual(a3.run.continuedSummary, {
+    round: 2,
+    status: "failed",
+    reports: 2,
+  })
+  assert.ok(!a3.phasesRan.includes("audit:1"))
+  assert.ok(!a3.phasesRan.includes("audit:2"))
+  assert.ok(!a3.phasesRan.includes("rule:1"))
+  assert.ok(a3.phasesRan.includes("vet:2"))
+  assert.ok(a3.phasesRan.includes("merge"))
+  const afterMergeFail = (await readSeriesRoundData(roots, label))[1]
   assert.equal(afterMergeFail.merge.kind, "failed")
   assert.equal(afterMergeFail.effectiveFindings, null)
 
-  // Attempt 3: both lanes kept; merge reruns and succeeds; fix lands commit then fails.
-  const a3 = await runAttempt({
+  // Attempt 4: both lanes kept; merge reruns and succeeds; fix lands commit then fails.
+  const a4 = await runAttempt({
     failFixAfterCommit: true,
     landedNow: [partialRecord],
   })
-  assert.equal(a3.result.status, "failed")
-  assert.deepEqual(a3.phasesRan, ["merge", "fix"])
-  const afterFixFail = (await readSeriesRoundData(roots, label))[0]
+  assert.equal(a4.result.status, "failed")
+  assert.deepEqual(a4.phasesRan, ["merge", "fix"])
+  const afterFixFail = (await readSeriesRoundData(roots, label))[1]
   assert.equal(afterFixFail.merge.kind, "finished")
   assert.equal(settledMultiRound(afterFixFail), false)
   assert.deepEqual(afterFixFail.merge.entry.commits, [
@@ -2023,7 +2048,7 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
   ])
 
   // Verify missing ruler report refuses continuation while landed commit cites merged numbering.
-  const rulerPath = a3.run.slots[0].documents.ruler as string
+  const rulerPath = a4.run.slots[0].documents.ruler as string
   await rm(rulerPath)
   await assert.rejects(
     () =>
@@ -2045,19 +2070,19 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
   )
   await writeFile(rulerPath, "# Rule\n")
 
-  // Attempt 4: merge is reused, fresh fix sees landed commit and finishes, then seriesDecision fails!
-  const a4 = await runAttempt({ failSeriesDecision: true })
-  assert.equal(a4.result.status, "failed")
-  assert.deepEqual(a4.phasesRan, ["fix"])
-  const afterSettledFail = (await readSeriesRoundData(roots, label))[0]
+  // Attempt 5: merge is reused, fresh fix sees landed commit and finishes, then seriesDecision fails!
+  const a5 = await runAttempt({ failSeriesDecision: true })
+  assert.equal(a5.result.status, "failed")
+  assert.deepEqual(a5.phasesRan, ["fix"])
+  const afterSettledFail = (await readSeriesRoundData(roots, label))[1]
   assert.equal(settledMultiRound(afterSettledFail), true)
 
-  // Attempt 5: settled multi-lane round skips audit/vet/rebut/rule/merge/fix and finishes at decideSeries!
-  const a5 = await runAttempt({})
-  assert.equal(a5.result.status, "finished")
-  assert.deepEqual(a5.phasesRan, [])
-  assert.deepEqual(a5.result.decision?.answer, pool)
-  const finalStored = (await readSeriesRoundData(roots, label))[0]
+  // Attempt 6: settled multi-lane round skips audit/vet/rebut/rule/merge/fix and finishes at decideSeries!
+  const a6 = await runAttempt({})
+  assert.equal(a6.result.status, "finished")
+  assert.deepEqual(a6.phasesRan, [])
+  assert.deepEqual(a6.result.decision?.answer, pool)
+  const finalStored = (await readSeriesRoundData(roots, label))[1]
   assert.equal(finalStored.status, "finished")
   assert.equal(finalStored.merge.kind, "finished")
   assert.ok(finalStored.merge.entry.phases.some((p) => p.phase === "merge"))
@@ -2075,14 +2100,14 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
         ]),
         commits: [],
       },
-      { target: label, round: 1 },
+      { target: label, round: 2 },
       pool,
     ).answer,
     pool,
   )
 })
 
-test("resuming a parallel round after the plan head moves records per-lane auditedHeads and excludes the round from paired tables", async (t) => {
+test("partial-audit stop on a planning round opens a fresh round on the current plan head", async (t) => {
   const f = await modelFixture(t)
   const roots = f.runtime
   const settings = parallelSettings()
@@ -2233,16 +2258,20 @@ test("resuming a parallel round after the plan head moves records per-lane audit
   const first = await runAttempt({ head: head1, failLane2: true })
   assert.equal(first.result.status, "failed")
 
-  // Attempt 2: plan moved to head2 before resume; lane 1 keeps its report, lane 2 audits head2.
+  // Attempt 2: plan moved to head2 before rerun; partial-audit stop opens fresh round 2 so both lanes read head2.
   const second = await runAttempt({ head: head2 })
   assert.equal(second.result.status, "finished")
-  assert.equal(second.run.continuedSummary?.keptReports, 1)
+  assert.equal(second.run.continuedSummary, null)
+  assert.equal(second.run.multiFileData?.round, 2)
 
-  const stored = (await readPlanRoundData(roots.roundRoot, "example"))
-    .planning?.[0]
+  const planning = (await readPlanRoundData(roots.roundRoot, "example"))
+    .planning
+  assert.equal(planning?.length, 2)
+  assert.equal(planning?.[0]?.status, "failed")
+  const stored = planning?.[1]
   assert.ok(stored)
   assert.deepEqual(stored.lanes[0].auditedHeads, [
-    { repository: "plan", head: head1 },
+    { repository: "plan", head: head2 },
   ])
   assert.deepEqual(stored.lanes[1].auditedHeads, [
     { repository: "plan", head: head2 },
@@ -2253,23 +2282,12 @@ test("resuming a parallel round after the plan head moves records per-lane audit
   )
   assert.equal(stored.lanes[1].planHash, stored.lanes[0].planHash)
 
-  const evidenceAfterMismatch = await readModelEvidence(roots)
-  // Mismatched heads keep the round out of paired tables while still counting in ordinary per-auditor tables.
-  assert.equal(evidenceAfterMismatch.pairedAuditors.length, 0)
-  assert.equal(evidenceAfterMismatch.auditors.size, 2)
-
-  // Round 2: stops after lane 1 on head2 and resumes with head2 unchanged -> enters paired tables.
-  currentTime += 600_000
-  const third = await runAttempt({ head: head2, failLane2: true })
-  assert.equal(third.result.status, "failed")
-  const fourth = await runAttempt({ head: head2 })
-  assert.equal(fourth.result.status, "finished")
-
-  const evidenceAfterMatch = await readModelEvidence(roots)
-  assert.equal(evidenceAfterMatch.pairedAuditors.length, 1)
+  const evidence = await readModelEvidence(roots)
+  assert.equal(evidence.pairedAuditors.length, 1)
+  assert.equal(evidence.auditors.size, 2)
 })
 
-test("resuming a Repo Edu-only parallel implementation round after the plan text changes records per-lane planHash and excludes the round from paired tables", async (t) => {
+test("partial-audit stop on a Repo Edu-only parallel implementation round opens a fresh round on the updated plan text", async (t) => {
   const f = await modelFixture(t)
   const roots = f.runtime
   const settings = parallelSettings()
@@ -2429,13 +2447,17 @@ test("resuming a Repo Edu-only parallel implementation round after the plan text
   // Edit the plan during the stop while repoHead stays unchanged.
   await writeFile(plan, planV2)
 
-  // Attempt 2: lane 1 keeps its report (planV1 hash); lane 2 audits planV2 on the same repoHead.
+  // Attempt 2: partial-audit stop opens fresh round 2 so both lanes audit planV2 on repoHead.
   const second = await runAttempt()
   assert.equal(second.result.status, "finished")
-  assert.equal(second.run.continuedSummary?.keptReports, 1)
+  assert.equal(second.run.continuedSummary, null)
+  assert.equal(second.run.multiFileData?.round, 2)
 
-  const stored = (await readPlanRoundData(roots.roundRoot, "example"))
-    .implementation?.[0]
+  const implementation = (await readPlanRoundData(roots.roundRoot, "example"))
+    .implementation
+  assert.equal(implementation?.length, 2)
+  assert.equal(implementation?.[0]?.status, "failed")
+  const stored = implementation?.[1]
   assert.ok(stored)
   assert.deepEqual(stored.lanes[0].auditedHeads, [
     { repository: "repo-edu", head: repoHead },
@@ -2445,26 +2467,13 @@ test("resuming a Repo Edu-only parallel implementation round after the plan text
   ])
   assert.equal(
     stored.lanes[0].planHash,
-    createHash("sha256").update(planV1).digest("hex"),
-  )
-  assert.equal(
-    stored.lanes[1].planHash,
     createHash("sha256").update(planV2).digest("hex"),
   )
+  assert.equal(stored.lanes[1].planHash, stored.lanes[0].planHash)
 
-  const evidenceAfterMismatch = await readModelEvidence(roots)
-  assert.equal(evidenceAfterMismatch.pairedAuditors.length, 0)
-  assert.equal(evidenceAfterMismatch.auditors.size, 2)
-
-  // Round 2: resumes with planV2 and repoHead unchanged -> enters paired tables.
-  currentTime += 600_000
-  const third = await runAttempt({ failLane2: true })
-  assert.equal(third.result.status, "failed")
-  const fourth = await runAttempt()
-  assert.equal(fourth.result.status, "finished")
-
-  const evidenceAfterMatch = await readModelEvidence(roots)
-  assert.equal(evidenceAfterMatch.pairedAuditors.length, 1)
+  const evidence = await readModelEvidence(roots)
+  assert.equal(evidence.pairedAuditors.length, 1)
+  assert.equal(evidence.auditors.size, 2)
 })
 
 test("resuming a settled parallel round after fixer or watch settings change keeps the saved assistant on reused phases and records the new assistant when rerun", async (t) => {

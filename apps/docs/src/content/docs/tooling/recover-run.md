@@ -46,18 +46,20 @@ excludes the auditor's assistant when `implementationSelfVetExclusions` lists it
 run takes the current settings, so a vetter you switched after a usage limit runs on the new
 selection. The audit and the rebuttal keep the auditor of the kept audit report.
 
-A stopped multi-auditor round continues when at least one auditor saved its audit result and
-its indexed audit report still exists on disk. Each finished audit keeps its report, kept reviews,
-kept ruler report and stored contest winners, while any unfinished auditor runs in a new session.
-A kept merge report is reused only when every non-empty report kept its full review, so rerunning a
-vet, rebuttal or ruler also reruns the merge.
+A stopped multi-auditor round continues only when every saved auditor finished its audit and its
+indexed audit report still exists on disk. It keeps its exact saved lanes, finished reports, kept
+ruler reports and stored contest winners without running any audit again. A kept merge report is
+reused only when every non-empty report kept its full review; when a vet, rebuttal or ruler reruns,
+the merge runs fresh on the current merger selection. If a multi-auditor round stops before every
+auditor finishes its audit (and no fix commit landed), the rerun opens a new round with current
+settings and every due or configured auditor reads again.
 
 Editing a report changes what people and later sessions read. The runner uses
 the saved results to decide which phases still need to run.
 
-A round with no stored audit result opens a new round. This includes single-report rounds
-that stopped in their audit, multi-auditor rounds where no auditor finished and rounds kept
-before structured results. This is
+A round that stopped before its audit finished opens a new round. This includes single-report
+rounds that stopped in their audit, multi-auditor rounds where any auditor did not finish its audit
+and rounds kept before structured results. This is
 also how a premise stop is answered: record the decision in the plan or in `BOUNDARIES.md`, then
 run the printed command, and the new audit reads the changed text.
 

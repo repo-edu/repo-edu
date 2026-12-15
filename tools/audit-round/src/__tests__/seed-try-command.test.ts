@@ -2094,7 +2094,7 @@ test("file-audit build resumes a parallel chain after a failed fix, honours self
   assert.equal(storedRounds[1].answer?.judge.answer, "stop")
 })
 
-test("file-audit build resumes a parallel round with one saved audit report using the saved startingHead", async (t) => {
+test("file-audit build resumes a parallel round after every audit finished using the saved startingHead", async (t) => {
   const { f, runBuild } = await seedTryCliFixture(t)
   const parallelSettings: RoundSettings = {
     ...testSettings,
@@ -2111,6 +2111,10 @@ test("file-audit build resumes a parallel round with one saved audit report usin
         vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
       },
     },
+  }
+  const bFinding = {
+    ...fixtureFinding,
+    location: { kind: "repo-edu", area: "pkg-application", covers: [] },
   }
 
   await f.configure({
@@ -2134,8 +2138,27 @@ test("file-audit build resumes a parallel round with one saved audit report usin
       audit: {
         assistants: {
           claude: {
-            stream: await phaseStream("claude", auditFixture([]), "audit-c-1"),
+            stream: await phaseStream(
+              "claude",
+              auditFixture([bFinding]),
+              "audit-c-1",
+            ),
           },
+          gemini: {
+            stream: await phaseStream("gemini", auditFixture([]), "audit-g-1"),
+          },
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", vetFixture("accept"), "vet-c"),
+          },
+        },
+        result: vetFixture("accept"),
+      },
+      fix: {
+        assistants: {
           gemini: {
             turns: [
               {
@@ -2143,17 +2166,23 @@ test("file-audit build resumes a parallel round with one saved audit report usin
                   "gemini",
                   {
                     status: "failed",
-                    reason: "Transient auditor 2 failure.",
-                    report: null,
+                    reason: "Transient fix failure after both audits.",
+                    settling: null,
+                    closingNote: "Lost stream.",
                   },
-                  "audit-g-fail",
+                  "fix-fail-1",
                 ),
               },
               {
                 stream: await phaseStream(
                   "gemini",
-                  auditFixture([]),
-                  "audit-g-ok",
+                  {
+                    status: "finished",
+                    reason: null,
+                    settling: null,
+                    closingNote: "Nothing to land.",
+                  },
+                  "fix-ok-2",
                 ),
               },
             ],
@@ -2180,7 +2209,7 @@ test("file-audit build resumes a parallel round with one saved audit report usin
     return Date.now() + offsetMs
   }
 
-  // Run 1 saves auditor 1's report and stops when auditor 2 fails.
+  // Run 1 finishes both audits and vet, then stops when fix fails.
   assert.equal(
     await runBuild([seedName], {
       settings: parallelSettings,
@@ -2203,7 +2232,7 @@ test("file-audit build resumes a parallel round with one saved audit report usin
   )
   assert.notEqual(newerHead, buildCommit)
 
-  // Run 2 reuses auditor 1 and gives auditor 2 the saved round's startingHead, not the copy's newer HEAD.
+  // Run 2 continues round 1 without re-running either audit and keeps the saved startingHead.
   assert.equal(
     await runBuild([seedName], {
       settings: parallelSettings,
@@ -2215,26 +2244,34 @@ test("file-audit build resumes a parallel round with one saved audit report usin
   const finished = await readSeedTryRecord(f.evidenceRoot, seedName)
   assert.equal(finished?.status, "finished")
 
-  const auditPrompts = (await f.prompts()).filter((call) =>
+  const prompts = await f.prompts()
+  const auditPrompts = prompts.filter((call) =>
     call.prompt.startsWith("Run the audit phase "),
   )
   assert.equal(
     auditPrompts.filter((call) => call.assistant === "claude").length,
     1,
   )
-  const geminiAudits = auditPrompts.filter(
-    (call) => call.assistant === "gemini",
+  assert.equal(
+    auditPrompts.filter((call) => call.assistant === "gemini").length,
+    1,
   )
-  assert.equal(geminiAudits.length, 2)
-  const resumedArgsMatch = /^Phase arguments \(JSON array\): (.+)$/m.exec(
-    geminiAudits[1].prompt,
+  const fixPrompts = prompts.filter((call) =>
+    call.prompt.startsWith("Run the fix phase "),
   )
-  assert.ok(resumedArgsMatch)
-  const resumedArgs = JSON.parse(resumedArgsMatch[1]) as [
-    string,
-    { readonly startingHead: string; readonly commits: readonly string[] },
-  ]
-  assert.equal(resumedArgs[1].startingHead, buildCommit.slice(0, 6))
-  assert.notEqual(resumedArgs[1].startingHead, newerHead.slice(0, 6))
-  assert.deepEqual(resumedArgs[1].commits, [buildCommit])
+  assert.equal(fixPrompts.length, 2)
+
+  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+  const storedRounds = await readSeriesRoundData(
+    { roundRoot: tryDir },
+    finished?.chains[0].series.label as string,
+  )
+  assert.equal(storedRounds.length, 1)
+  assert.equal(storedRounds[0]?.lanes.length, 2)
+  for (const lane of storedRounds[0]?.lanes ?? []) {
+    assert.equal(lane.groups[0]?.startingHead, buildCommit.slice(0, 6))
+    assert.notEqual(lane.groups[0]?.startingHead, newerHead.slice(0, 6))
+    assert.equal(lane.originalGroups[0]?.startingHead, buildCommit.slice(0, 6))
+    assert.deepEqual(lane.groups[0]?.commits, [buildCommit])
+  }
 })

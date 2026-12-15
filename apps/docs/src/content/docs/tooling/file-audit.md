@@ -79,8 +79,9 @@ or slot whose filtered panel would be empty.
 Before the audit starts, the runner looks up stored seeds from other files' records whose `files`
 field names the audited source and hands them to audit, vet and merge so cross-file redesigns are
 stored once. A named re-read starts fresh without the file's own previous record so the new record
-replaces old seeds once a redesign has shipped. A stopped file audit keeps finished reports and any
-kept merge report when continued.
+replaces old seeds once a redesign has shipped. A stopped file audit continues only when every
+auditor finished its audit and kept its audit report on disk (keeping its saved lanes, finished
+reports and any reusable merge report), and otherwise starts a new round.
 
 ## After a file audit
 
@@ -145,7 +146,8 @@ imports, type imports included):
   area. An unknown area name is refused with the valid primary and cover area names.
 - **Continuing a stopped file audit:** a file whose audit stopped early has no record yet and is
   placed first ahead of unstarted due files (marked `continuing` in `print next`), so rerunning
-  `file-audit run next` or `file-audit run <source>` continues it before opening a new file.
+  `file-audit run next` or `file-audit run <source>` takes it before opening a new file (continuing
+  when every auditor finished its audit, or starting a new round on that file otherwise).
 
 Each round title in `file-audit run next` gives the file's place in the call:
 

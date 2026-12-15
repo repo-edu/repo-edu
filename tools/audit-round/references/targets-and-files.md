@@ -473,17 +473,23 @@ A round stopped early when its round data entry says `failed`, `interrupted` or 
 ### Which round continues
 
 The command that opens a round on a target continues the target's newest round when that round
-stopped early, stored an audit result, kept its audit report and is a chained round exactly when
-the call is one. `command.ts`, `file-audit-output.ts` and `seed-try-output.ts` route through
+stopped early, matches the call (including planning phase and chained kind) and kept every
+required audit report on disk: the single audit report on a single-lane round, or every saved
+lane's indexed audit report (`auditorIndex !== undefined`, `reports?.audit === true` and the file
+on disk) on a parallel round. When a stopped parallel round already holds landed commits
+(`landedCommits.length > 0`), `latestStoppedRoundKind` still returns `"multi"` so
+`multiFileRoundRun` refuses any missing audit report instead of silently opening a new round that
+strands landed commits. `command.ts`, `file-audit-output.ts` and `seed-try-output.ts` route through
 `prepareParallelRound` in `file-audit-round.ts` (which calls `latestStoppedRoundKind` and
 `selectRoundRoute`). Each route reads through `readStoredRound` and restores its own round:
 `roundRun` in `output-runs.ts` continues single-lane rounds (`lanes.length === 1`,
 `merge.kind === "none"` and no `auditorIndex`), including chained rounds, and `multiFileRoundRun`
 in `file-audit-round.ts` continues parallel rounds.
 
-- A round without a stored audit result opens a new round. This includes rounds stopped in
-  their audit and rounds kept before structured results. The current settings and any
-  `--auditor` option apply to the new round.
+- A round without every saved lane's audit result and report on disk (and with no landed commits)
+  opens a new round. This includes single-lane rounds stopped in their audit, parallel rounds
+  stopped before every lane finished its audit and rounds kept before structured results. The
+  current settings and any `--auditor` option apply to the new round.
 - Only the newest round counts: a stopped round that a later round followed is never continued.
 - A runner that is killed writes no entry, so its round is not continued either.
 - A chained round's entry stores its deferral list, and a planning entry with that list marks the
@@ -513,38 +519,68 @@ Which saved results still count depends on the phase and the target.
 
 - **Auditor.** The kept audit report fixes the auditor, so the audit and the rebuttal run on the
   selection the stored audit launched on.
+
 - **Panel.** After the fix or clean completion, the round keeps its saved panel and measurements.
   An unfinished review uses the [current panel](sessions.md#selections).
   A vetter on that panel keeps its report when the tag matches and its result is stored.
   The other vetters on the panel run.
+
 - **Other phases.** A saved rebuttal result counts when its report and the reviews it answers are
   kept. A saved ruler result also needs the ruler report under its current tag.
+
 - **Winners.** A saved winner counts while the reviews it judged still apply. The runner records
   when a winner has an open choice and asks the user again before the fix.
+
 - **Deferrals.** The fix of a chained round or a plan-scoped implementation round receives the
   stored deferral list, an empty one included, because the fix must cite the deferrals the kept
   audit report judged. A deferral that opened during the stop waits for a later round whose audit
   report judges it.
+
 - **Commits.** A commit round keeps the exact commits and references its kept audit report judged,
   because the call's target has moved on to the fixes landed since.
+
 - **Multi-auditor rounds.** `multiFileRoundRun` reads through `readStoredRound` and continues a
-  stopped multi-auditor round (`stoppedEarly(round)`) across plan, commit and file targets whenever
-  at least one report entry saved its audit result and kept its indexed audit report on disk (and
-  its planning phase or chained kind still matches). Each finished lane keeps its audit, kept vet
-  reports, kept rebuttal, kept ruler report and stored winners; any lane whose audit did not finish
-  runs fresh with current settings. On plan and commit series targets, continuation keeps the saved
-  lane count and matches unfinished lanes to the current due auditors (leaving newly added auditors
-  for the next series round); on file targets, it applies the full configured list by position. A
-  kept `5-merge.<tag>.md` and its merge entry are reused only when `round.merge.kind === "finished"`
-  (`reports.merge === true`) and every non-empty report kept its full review; a failed merge
-  (`round.merge.kind === "failed"`, `reports.merge === false`) reruns `Merge`. Unstored choices
-  (including mixed plan answers and keep-vs-drop) are asked again, and any fix commits landed before
-  the stop are restored from the merge entry (or sole non-empty report entry). When the stopped
-  round already holds landed fix commits, continuation refuses before replacing the saved round if a
-  missing audit, vet, rebuttal, ruler or merge report or a changed vet panel or auditor count
-  prevents reusing the finding numbers those commits cite. When a stopped plan or commit round
-  already settled its clean record or fix (`settledMultiRound`), continuation preserves its saved
-  panel, ruler, merger and measurements and resumes directly at `concludeClean` or `concludeFixed`.
+  stopped multi-auditor round (`stoppedEarly(round)`) across plan, commit, seed-try and file
+  targets only when every saved lane finished its audit (`auditorIndex !== undefined`,
+  `reports?.audit === true` and its indexed audit report file exists on disk) and the call still
+  matches (including planning phase and chained kind). If any lane stopped before finishing its
+  audit (and no commit has landed), the rerun opens a fresh round with current settings instead of
+  continuing. Because a continued parallel round never runs an audit again, it keeps its exact
+  saved lanes directly from stored entries without matching unfinished lanes or changing lane
+  count. Each value a continued parallel round consumes follows one stored-versus-current rule:
+  1. **Saved lanes, `auditorIndex`, auditor selections, tags and audit reports:** stored wins.
+     Every lane finished its audit, so its kept audit report fixes its lane position, tag, auditor
+     identity and rebuttal model. Added or removed auditors in settings apply on the next round (or
+     next named file read).
+  2. **Start time (`started`), commit groups (`originalGroups` and `groups`), `deferrals` and
+     `knownSeeds`:** stored wins, matching single-lane continuation, because the kept audit reports
+     read that scope, commit set, deferral list or seed list at that start time.
+  3. **Vet panel (`vetters`):** before fix or clean settlement (`!settledMultiRound`), current
+     panel wins (`panelPhases`), keeping any vet report whose tag matches a current vetter and
+     exists on disk and running any other current vetter fresh. After settlement
+     (`settledMultiRound`), stored panel and measurements win.
+  4. **Ruler (`ruler`):** before settlement, current ruler wins (reusing a kept ruler report only
+     when its tag matches the current ruler, the file exists on disk and the reviews it judged
+     still apply). After settlement, stored ruler wins.
+  5. **Merger (`merger`):** when `storedMerge.reports.merge === true`, its merge report exists on
+     disk and every non-empty lane kept its full review, stored merger and merge report win. When
+     `storedMerge` is absent, failed (`reports.merge === false`), missing on disk or invalidated by
+     a rerun review, current merger wins and `Merge` runs fresh. After settlement, stored merger
+     wins.
+  6. **Fixer (`fixer`) and landed commits:** before settlement, current fixer wins when `Fix` runs
+     and stored landed commits carry forward. When the stopped round already holds landed fix
+     commits, continuation refuses before replacing the saved round if a missing audit, vet,
+     rebuttal, ruler or merge report or a changed vet panel invalidates finding numbers those
+     commits cite. Unstored choices (including mixed plan answers and keep-vs-drop) are asked
+     again. After settlement, stored fix measurements and commits win.
+  7. **Watch (`watch`):** current watch selection wins when watch has not finished yet; a recorded
+     finished watch phase in `continuedSlots` is reused.
+  8. **Series pool (`pool`):** current `setup.pool` from settings wins when the round finishes and
+     computes its series decision, matching single-lane continuation.
+
+  When a stopped plan or commit round already settled its clean record or fix
+  (`settledMultiRound`), continuation preserves its saved panel, ruler, merger and measurements and
+  resumes directly at `concludeClean` or `concludeFixed`.
 
 ### Which phases run
 
@@ -555,9 +591,11 @@ A continued round whose fix or clean completion already ended runs only what fol
 
 ### Auditor options on a rerun
 
-An `--auditor` option applies to the rounds after the continued one. The series prints that it
-continues the round (and on which auditor, or how many kept reports on a multi-auditor round), and
-the `--auditor` list's first entry returns to the head of the queue.
+An `--auditor` option applies to the rounds after a continued one, or directly to the new round
+when a stopped round did not finish every lane's audit and opens fresh. When continuing, the series
+prints that it continues the round (naming the auditor on a single-lane round, or the kept audit
+report count on a multi-auditor round), and the `--auditor` list's first entry returns to the head
+of the queue.
 
 ### The lines a stopped round prints
 
