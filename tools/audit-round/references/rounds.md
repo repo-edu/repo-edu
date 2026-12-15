@@ -192,9 +192,13 @@ solo entries, numbers them sequentially `1..N`, writes `5-merge.<tag>.md` (`# Ro
 with `Target:` on plan and commit rounds, or `# File-audit merge report` with `Source:` and plan
 answers on file rounds) under
 `## Shared findings` and one `## Findings from auditor <i> (<tag>)` heading per supplied report
-(with `Source finding: <n>` for single-finding entries and `Joined findings:`, `Chosen source:`
-and `Grouping reason:` for multi-finding entries) and retains the numbered `groups` and merged
-`findings` in the merge entry.
+and retains the numbered `groups` and merged `findings` in the merge entry. Non-kept headings carry
+`(dropped)` or `(needs ruling)` derived from `mergedRulingQuestions` and `reviewDisposition`. Each
+entry carries a `Review:` block after its token line (and `Needs a plan:` line on file rounds):
+single-finding entries give one line naming the entry status, `reported <tier>` when the source tier
+differs from the merged tier, vet reviews and any stored lane-ruler winner, while multi-finding
+entries list one bullet per joined finding before `Joined findings:`, `Chosen source:` and
+`Grouping reason:` (single-finding entries show `Source finding: <n>`).
 
 ### Ruler report
 

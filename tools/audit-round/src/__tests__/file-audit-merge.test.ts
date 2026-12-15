@@ -255,7 +255,7 @@ test("fileAuditMergeSchema carries no questions field and validates grouping inv
   assert.equal(valid.merge.findings[1]?.seed?.name, "roster-state-owner")
   assert.match(valid.text, /^# File-audit merge report/m)
   assert.doesNotMatch(valid.text, /## Merged findings/)
-  assert.match(valid.text, /### 1\. A: Shared guard bug/)
+  assert.match(valid.text, /### 1\. A \(needs ruling\): Shared guard bug/)
   assert.match(valid.text, /Needs a plan: mixed/)
   assert.match(valid.text, /Grouping reason: Both findings name roster\.ts:42/)
   assert.match(valid.text, /#### Seed/)
@@ -263,7 +263,11 @@ test("fileAuditMergeSchema carries no questions field and validates grouping inv
     valid.text
       .split("## Shared findings\n\n")[1]
       ?.split("\n\n## Findings from auditor 1 (abh)")[0] ?? ""
-  assert.match(sharedSection, /### 1\. A: Shared guard bug/)
+  assert.match(sharedSection, /### 1\. A \(needs ruling\): Shared guard bug/)
+  assert.match(
+    sharedSection,
+    /Review: needs user choice\n\n- Auditor 1 \(abh\) finding 1 \(B\): kept; abh accept\n- Auditor 2 \(gbh\) finding 1 \(A\): kept; abh accept/,
+  )
   assert.match(sharedSection, /Joined findings:/)
   assert.match(sharedSection, /Chosen source:/)
   assert.match(
@@ -275,6 +279,7 @@ test("fileAuditMergeSchema carries no questions field and validates grouping inv
       .split("## Findings from auditor 1 (abh)\n\n")[1]
       ?.split("\n\n## Findings from auditor 2 (gbh)")[0] ?? ""
   assert.match(auditor1Section, /### 2\. A: Split roster state/)
+  assert.match(auditor1Section, /Review: kept; abh accept/)
   assert.match(auditor1Section, /Source finding: 2/)
   assert.doesNotMatch(auditor1Section, /Joined findings:/)
   assert.doesNotMatch(auditor1Section, /Chosen source:/)
@@ -5007,4 +5012,225 @@ test("post-audit stop on a file target continues with saved lanes and stored aud
   assert.equal(records[source]?.auditors.length, 2)
   assert.equal(records[source]?.auditors[0]?.assistant, "claude")
   assert.equal(records[source]?.auditors[1]?.assistant, "gemini")
+})
+
+test("fileAuditMergeReport renders heading statuses and review summaries for dropped, revised, contested and ruler-settled entries", () => {
+  const implFinding = (
+    number: number,
+    title: string,
+    tier: RoundFinding["tier"],
+    reviews: RoundFinding["reviews"],
+    ruling?: RoundFinding["ruling"],
+  ): RoundFinding =>
+    roundFindingSchema.parse({
+      number,
+      title,
+      tier,
+      reach: "developer",
+      rarity: "ordinary",
+      complexity: "none",
+      growthPattern: "none",
+      location: { kind: "repo-edu", area: "tool-audit-round", covers: [] },
+      reviews,
+      ...(ruling === undefined ? {} : { ruling }),
+      outcome: null,
+      finalTier: null,
+      finalReach: null,
+      finalRarity: null,
+    })
+
+  const reports = [
+    {
+      auditor: 1,
+      tag: "abx",
+      findings: [
+        implFinding(1, "Shared wording fix", "D", [
+          { vet: "otx", verdict: "revise", answer: "agree" },
+          { vet: "gbx", verdict: "revise", answer: "agree" },
+        ]),
+        implFinding(2, "Keep-and-drop fault", "B", [
+          { vet: "otx", verdict: "accept", answer: null },
+          { vet: "gbx", verdict: "accept", answer: null },
+        ]),
+        implFinding(3, "Contested and referred fault", "B", [
+          { vet: "otx", verdict: "drop", answer: "contest" },
+          { vet: "gbx", verdict: "accept", answer: null },
+        ]),
+      ],
+    },
+    {
+      auditor: 2,
+      tag: "otx",
+      findings: [
+        implFinding(1, "Shared wording fix", "D", [
+          { vet: "abx", verdict: "accept", answer: null },
+          { vet: "gbx", verdict: "accept", answer: null },
+        ]),
+        implFinding(2, "Keep-and-drop fault", "B", [
+          { vet: "abx", verdict: "drop", answer: "agree" },
+          { vet: "gbx", verdict: "drop", answer: "agree" },
+        ]),
+        implFinding(3, "Contested and referred fault", "B", [
+          {
+            vet: "abx",
+            verdict: "needs-user-ruling",
+            answer: "for-user-ruling",
+          },
+          {
+            vet: "gbx",
+            verdict: "needs-user-ruling",
+            answer: "for-user-ruling",
+          },
+        ]),
+        implFinding(4, "Dropped rare fault", "B", [
+          { vet: "abx", verdict: "drop", answer: "agree" },
+          { vet: "gbx", verdict: "drop", answer: "agree" },
+        ]),
+        implFinding(5, "Contested downgraded fault", "B", [
+          { vet: "abx", verdict: "revise", revisedTier: "D", answer: "agree" },
+          { vet: "gbx", verdict: "drop", answer: "contest" },
+        ]),
+        implFinding(
+          6,
+          "Ruler kept fault",
+          "C",
+          [
+            { vet: "abx", verdict: "drop", answer: "contest" },
+            { vet: "gbx", verdict: "accept", answer: null },
+          ],
+          { winner: "report", reason: "Fault stands.", namedBy: "ruler" },
+        ),
+        implFinding(
+          7,
+          "Ruler dropped fault",
+          "C",
+          [
+            { vet: "abx", verdict: "drop", answer: "agree" },
+            { vet: "gbx", verdict: "accept", answer: null },
+          ],
+          { winner: ["abx"], reason: "Not raised.", namedBy: "ruler" },
+        ),
+        implFinding(
+          8,
+          "Ruler open choice fault",
+          "C",
+          [
+            {
+              vet: "abx",
+              verdict: "revise",
+              revisedTier: "D",
+              answer: "contest",
+            },
+            { vet: "gbx", verdict: "accept", answer: null },
+          ],
+          {
+            winner: "neither",
+            reason: "Pick wording.",
+            namedBy: "ruler",
+            withChoice: true,
+          },
+        ),
+      ],
+    },
+  ]
+
+  const merged = fileAuditMergeReport(
+    "example.md 1-2",
+    reports,
+    {
+      entries: [
+        {
+          sources: [
+            { auditor: 1, finding: 1 },
+            { auditor: 2, finding: 1 },
+          ],
+          chosen: { auditor: 1, finding: 1 },
+          tier: "D",
+          reason: "Both read rounds.md:23.",
+        },
+        {
+          sources: [
+            { auditor: 1, finding: 2 },
+            { auditor: 2, finding: 2 },
+          ],
+          chosen: { auditor: 1, finding: 2 },
+          tier: "B",
+          reason: "Both read file-audit-round.ts:430.",
+        },
+        {
+          sources: [
+            { auditor: 1, finding: 3 },
+            { auditor: 2, finding: 3 },
+          ],
+          chosen: { auditor: 1, finding: 3 },
+          tier: "B",
+          reason: "Both read round-review.md:120.",
+        },
+        {
+          sources: [{ auditor: 2, finding: 4 }],
+          chosen: { auditor: 2, finding: 4 },
+          tier: "B",
+          reason: null,
+        },
+        {
+          sources: [{ auditor: 2, finding: 5 }],
+          chosen: { auditor: 2, finding: 5 },
+          tier: "D",
+          reason: null,
+        },
+        {
+          sources: [{ auditor: 2, finding: 6 }],
+          chosen: { auditor: 2, finding: 6 },
+          tier: "C",
+          reason: null,
+        },
+        {
+          sources: [{ auditor: 2, finding: 7 }],
+          chosen: { auditor: 2, finding: 7 },
+          tier: "C",
+          reason: null,
+        },
+        {
+          sources: [{ auditor: 2, finding: 8 }],
+          chosen: { auditor: 2, finding: 8 },
+          tier: "C",
+          reason: null,
+        },
+      ],
+    },
+    false,
+  )
+
+  assert.match(
+    merged.text,
+    /### 1\. D: Shared wording fix[\s\S]*Review: kept\n\n- Auditor 1 \(abx\) finding 1 \(D\): kept; otx revise \(agree\), gbx revise \(agree\)\n- Auditor 2 \(otx\) finding 1 \(D\): kept; abx accept, gbx accept/,
+  )
+  assert.match(
+    merged.text,
+    /### 2\. B \(needs ruling\): Keep-and-drop fault[\s\S]*Review: needs user choice\n\n- Auditor 1 \(abx\) finding 2 \(B\): kept; otx accept, gbx accept\n- Auditor 2 \(otx\) finding 2 \(B\): dropped; abx drop \(agree\), gbx drop \(agree\)/,
+  )
+  assert.match(
+    merged.text,
+    /### 3\. B \(needs ruling\): Contested and referred fault[\s\S]*Review: needs user winner and choice\n\n- Auditor 1 \(abx\) finding 3 \(B\): open; otx drop \(contest\), gbx accept\n- Auditor 2 \(otx\) finding 3 \(B\): open; abx needs user's ruling \(for user's ruling\), gbx needs user's ruling \(for user's ruling\)/,
+  )
+  assert.match(
+    merged.text,
+    /### 4\. B \(dropped\): Dropped rare fault[\s\S]*Review: dropped; abx drop \(agree\), gbx drop \(agree\)/,
+  )
+  assert.match(
+    merged.text,
+    /### 5\. D \(needs ruling\): Contested downgraded fault[\s\S]*Review: needs user winner; reported B; abx revise to D \(agree\), gbx drop \(contest\)/,
+  )
+  assert.match(
+    merged.text,
+    /### 6\. C: Ruler kept fault[\s\S]*Review: kept; abx drop \(contest\), gbx accept; ruler winner: report/,
+  )
+  assert.match(
+    merged.text,
+    /### 7\. C \(dropped\): Ruler dropped fault[\s\S]*Review: dropped; abx drop \(agree\), gbx accept; ruler winner: abx/,
+  )
+  assert.match(
+    merged.text,
+    /### 8\. C \(needs ruling\): Ruler open choice fault[\s\S]*Review: needs user choice; abx revise to D \(contest\), gbx accept; ruler winner: neither \(open choice\)/,
+  )
 })

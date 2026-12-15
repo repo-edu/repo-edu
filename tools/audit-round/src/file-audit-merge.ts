@@ -2,7 +2,11 @@ import { z } from "zod"
 import type { ContestScope } from "./phase.js"
 import { findingTier, placeTokens } from "./report.js"
 import type { MergedFindingSource, MergedGroup } from "./round-data.js"
-import type { RoundFinding, RulingWinner } from "./round-data-findings.js"
+import type {
+  RoundFinding,
+  RoundFindingReview,
+  RulingWinner,
+} from "./round-data-findings.js"
 import { findingDisputed, findingReferred } from "./round-rulings.js"
 import type { RulingQuestion } from "./ruling-wait.js"
 
@@ -161,11 +165,119 @@ function buildMergedFinding(
   }
 }
 
+const verdictLabels: Record<
+  Exclude<RoundFindingReview["verdict"], "revise">,
+  string
+> = {
+  accept: "accept",
+  drop: "drop",
+  "needs-user-ruling": "needs user's ruling",
+}
+
+const answerLabels: Record<
+  NonNullable<RoundFindingReview["answer"]>,
+  string
+> = {
+  agree: "agree",
+  contest: "contest",
+  "for-user-ruling": "for user's ruling",
+}
+
+function formatReview(review: RoundFindingReview): string {
+  const verdictText =
+    review.verdict === "revise"
+      ? review.revisedTier === undefined
+        ? "revise"
+        : `revise to ${review.revisedTier}`
+      : verdictLabels[review.verdict]
+  const answerText = review.answer === null ? null : answerLabels[review.answer]
+  return answerText === null
+    ? `${review.vet} ${verdictText}`
+    : `${review.vet} ${verdictText} (${answerText})`
+}
+
+function formatRuling(ruling: NonNullable<RoundFinding["ruling"]>): string {
+  const winnerText =
+    typeof ruling.winner === "string" ? ruling.winner : ruling.winner.join(", ")
+  return `${ruling.namedBy} winner: ${winnerText}${ruling.withChoice === true ? " (open choice)" : ""}`
+}
+
+function formatFindingReviews(finding: RoundFinding): string {
+  return [
+    finding.reviews.length > 0
+      ? finding.reviews.map(formatReview).join(", ")
+      : "",
+    finding.ruling === undefined ? "" : formatRuling(finding.ruling),
+  ]
+    .filter(Boolean)
+    .join("; ")
+}
+
+type EntryReviewState = {
+  readonly headingTag: "" | " (dropped)" | " (needs ruling)"
+  readonly label: string
+}
+
+function entryReviewState(
+  group: MergedGroup,
+  joined: readonly SourceFindingRecord[],
+  reportsByIndex: ReadonlyMap<number, readonly RoundFinding[]>,
+): EntryReviewState {
+  const questions = mergedRulingQuestions([group], reportsByIndex)
+  const needsWinner = questions.some(
+    (question) =>
+      question.needs === "winner" || question.needs === "winner-and-choice",
+  )
+  const needsChoice = questions.some(
+    (question) =>
+      question.needs === "choice" || question.needs === "winner-and-choice",
+  )
+  if (needsWinner && needsChoice) {
+    return {
+      headingTag: " (needs ruling)",
+      label: "needs user winner and choice",
+    }
+  }
+  if (needsWinner) {
+    return { headingTag: " (needs ruling)", label: "needs user winner" }
+  }
+  if (needsChoice) {
+    return { headingTag: " (needs ruling)", label: "needs user choice" }
+  }
+  if (joined.every(({ finding }) => reviewDisposition(finding) === "dropped")) {
+    return { headingTag: " (dropped)", label: "dropped" }
+  }
+  return { headingTag: "", label: "kept" }
+}
+
+function renderReviewBlock(
+  mergedFinding: RoundFinding,
+  item: ValidatedMergeEntry,
+  state: EntryReviewState,
+): string {
+  if (item.joined.length === 1) {
+    const source = item.joined[0].finding
+    const reportedPart =
+      source.tier !== mergedFinding.tier ? `reported ${source.tier}` : ""
+    const details = formatFindingReviews(source)
+    return `Review: ${[state.label, reportedPart, details].filter(Boolean).join("; ")}`
+  }
+  const bullets = item.joined.map(({ auditor, tag, finding }) => {
+    const disposition = reviewDisposition(finding)
+    const details = formatFindingReviews(finding)
+    const summary =
+      details.length > 0 ? `${disposition}; ${details}` : disposition
+    return `- Auditor ${auditor} (${tag}) finding ${finding.number} (${finding.tier}): ${summary}`
+  })
+  return `Review: ${state.label}\n\n${bullets.join("\n")}`
+}
+
 function renderMergedEntry(
   number: number,
   mergedFinding: RoundFinding,
   item: ValidatedMergeEntry,
   fileAudit: boolean,
+  reviewState: EntryReviewState,
 ): string {
   const planSummary =
     item.anyNeedsPlan && item.anyNoPlan
@@ -197,9 +309,10 @@ function renderMergedEntry(
           `- Name: \`${mergedFinding.seed.name}\`\n- Scope: ${mergedFinding.seed.scope}\n- Files: ${mergedFinding.seed.files.map((file) => `\`${file}\``).join(", ")}`,
         ].join("\n\n")
   return [
-    `### ${number}. ${mergedFinding.tier}: ${mergedFinding.title}`,
+    `### ${number}. ${mergedFinding.tier}${reviewState.headingTag}: ${mergedFinding.title}`,
     findingTokens(mergedFinding).join(" "),
     fileAudit ? `Needs a plan: ${planSummary}` : "",
+    renderReviewBlock(mergedFinding, item, reviewState),
     ...attributionLines,
     seedBlock,
   ]
@@ -218,11 +331,18 @@ export function fileAuditMergeReport(
   fileAudit = true,
 ): { readonly text: string; readonly merge: MergeReading } {
   const bySource = new Map<string, SourceFindingRecord>()
+  const reportsByIndex = new Map<number, RoundFinding[]>()
   const reportsByAuditor = new Map<
     number,
     { readonly auditor: number; readonly tag: string }
   >()
   for (const report of reports) {
+    const existingList = reportsByIndex.get(report.auditor)
+    if (existingList === undefined) {
+      reportsByIndex.set(report.auditor, [...report.findings])
+    } else {
+      existingList.push(...report.findings)
+    }
     if (!reportsByAuditor.has(report.auditor)) {
       reportsByAuditor.set(report.auditor, {
         auditor: report.auditor,
@@ -354,7 +474,7 @@ export function fileAuditMergeReport(
     }
     for (const item of items) {
       const number = nextNumber++
-      groups.push({
+      const group: MergedGroup = {
         number,
         sources: item.entry.sources.map(({ auditor, finding }) => ({
           auditor,
@@ -365,15 +485,17 @@ export function fileAuditMergeReport(
           finding: item.entry.chosen.finding,
         },
         ...(item.trimmedReason === null ? {} : { reason: item.trimmedReason }),
-      })
+      }
+      groups.push(group)
       const mergedFinding = buildMergedFinding(
         number,
         item.entry.tier,
         item.chosen.finding,
       )
       findings.push(mergedFinding)
+      const reviewState = entryReviewState(group, item.joined, reportsByIndex)
       renderedSections.push(
-        renderMergedEntry(number, mergedFinding, item, fileAudit),
+        renderMergedEntry(number, mergedFinding, item, fileAudit, reviewState),
       )
     }
   }
