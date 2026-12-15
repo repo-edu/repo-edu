@@ -244,14 +244,22 @@ export async function seedTryBuildStage(
     if (viewer === undefined) return
     for (const chain of snapshot.chains) {
       const status = seedTryLaneStatus(chain)
-      const label = `Coder ${chain.index}: ${chain.coder.assistant} ${chain.release} ${chain.coder.effort}`
+      const label = `Coder ${chain.index}`
       const worktreePath = seedTryCopyPath(context.repoEduRoot, chain.copy)
-      const key = `${label}|${worktreePath}|${status}`
+      const key = JSON.stringify([
+        label,
+        chain.coder.assistant,
+        chain.release,
+        chain.coder.effort,
+        worktreePath,
+        status,
+      ])
       if (lastLaneState.get(chain.index) === key) continue
       lastLaneState.set(chain.index, key)
       viewer.emit({
         type: "lane-updated",
         laneId: seedTryLaneId(chain.index),
+        roundId: null,
         kind: "chain",
         index: chain.index,
         label,

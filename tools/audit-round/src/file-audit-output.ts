@@ -416,12 +416,15 @@ export async function fileAuditStage(
               `Continuing round ${run.stored.round}, which ended ${run.stored.status}, on its kept audit report by ${auditorText(auditorSetting(ranSeat, releases, settings))}.`,
             )
           }
+          const output = options.open(run)
+          active = output
           const emitSingleLane = (status: ViewerLaneStatus) => {
             if (viewer === undefined) return
             const auditor = run.data?.auditor
             viewer.emit({
               type: "lane-updated",
               laneId: DEFAULT_LANE_ID,
+              roundId: output.roundId,
               kind: "default",
               index: 1,
               label: target.source,
@@ -433,7 +436,6 @@ export async function fileAuditStage(
             })
           }
           emitSingleLane("in-progress")
-          active = options.open(run)
           const round = await runRound(
             {
               ...run.setup,
@@ -442,12 +444,12 @@ export async function fileAuditStage(
               watch: null,
               ...(run.stored === undefined ? {} : { stored: run.stored }),
             },
-            options.dependenciesFor(active, session),
+            options.dependenciesFor(output, session),
             releases,
             settings,
           )
           options.onResult(round)
-          active.finish(round, runtime.signal)
+          output.finish(round, runtime.signal)
           emitSingleLane(
             round.status === "finished"
               ? "finished"

@@ -235,6 +235,7 @@ export const laneUpdatedEventSchema = z.strictObject({
   ...eventEnvelope,
   type: z.literal("lane-updated"),
   laneId: z.string().min(1),
+  roundId: z.string().min(1).nullable(),
   kind: viewerLaneKindSchema,
   index: z.number().int().positive(),
   label: z.string().min(1),

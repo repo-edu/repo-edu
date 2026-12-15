@@ -1355,14 +1355,13 @@ export class RoundOutput<R extends Run = Run> {
     )?.selection
     const model = observed?.model ?? lane.model
     const effort = observed !== undefined ? observed.effort : lane.effort
-    const label =
-      `Auditor ${lane.auditorIndex}: ${lane.assistant} ${model} ${effort ?? ""}`.trim()
     this.emit({
       type: "lane-updated",
       laneId: auditorLaneId(lane.auditorIndex),
+      roundId: this.roundId,
       kind: "auditor",
       index: lane.auditorIndex,
-      label,
+      label: `Auditor ${lane.auditorIndex}`,
       assistant: lane.assistant,
       model,
       effort,

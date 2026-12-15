@@ -24,7 +24,8 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    viewer is already listening, it prints `http://127.0.0.1:4317` and exits `0` without rebuilding.
    Otherwise it builds the React client into gitignored `tools/audit-round-ui/dist/client` via
    Vite, binds `http://127.0.0.1:4317` and listens on `<cacheRoot>/viewer.sock` until stopped with
-   Ctrl-C.
+   Ctrl-C. After a change to the viewer event format, stop the viewer with Ctrl-C, start it again
+   and reload its browser tab so both the server and the tab read events with the new schema.
 2. **Automatic CLI attachment.** Long-running commands (`run`, `round`, `round-commits`,
    `implement`, `close`, `split` except `split print`, `file-audit run` and `file-audit build`)
    probe `<cacheRoot>/viewer.sock` at startup and attach automatically unless `--plain` is passed.

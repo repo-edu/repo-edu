@@ -197,21 +197,7 @@ export function LaneColumn({
           .filter((part): part is string => part !== null)
           .join(" ")
       : ""
-  const sameAuditorAsLane =
-    lane !== null &&
-    displayedAuditor !== null &&
-    lane.assistant === displayedAuditor.assistant &&
-    lane.model === displayedAuditor.model &&
-    lane.effort === displayedAuditor.effort
-
-  const headerTitle =
-    lane === null
-      ? "Converging phases"
-      : displayedAuditor !== null &&
-          !sameAuditorAsLane &&
-          displayedAuditorMeta.length > 0
-        ? `Auditor ${lane.index}: ${displayedAuditorMeta}`
-        : lane.label
+  const headerTitle = lane === null ? "Converging phases" : lane.label
   const modelMeta =
     !hideHeader && lane !== null
       ? displayedAuditor !== null

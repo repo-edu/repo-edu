@@ -261,6 +261,80 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
       clock: { slotMs: 100, spanLabel: "round", spanMs: 100, runMs: 100 },
     }),
   )
+
+  const roundLaneUpdate = viewerEventSchema.parse({
+    type: "lane-updated",
+    runId: "run-1",
+    timestamp: 1150,
+    laneId: "auditor-1",
+    roundId: "round-1",
+    kind: "auditor",
+    index: 1,
+    label: "Auditor 1",
+    assistant: "claude",
+    model: "claude-opus-5",
+    effort: "high",
+    worktreePath: null,
+    status: "in-progress",
+  })
+  assert.equal(
+    roundLaneUpdate.type === "lane-updated" ? roundLaneUpdate.roundId : null,
+    "round-1",
+  )
+  const runWideLaneUpdate = viewerEventSchema.parse({
+    type: "lane-updated",
+    runId: "run-1",
+    timestamp: 1150,
+    laneId: "default",
+    roundId: null,
+    kind: "default",
+    index: 1,
+    label: "demo",
+    assistant: null,
+    model: null,
+    effort: null,
+    worktreePath: null,
+    status: "in-progress",
+  })
+  assert.equal(
+    runWideLaneUpdate.type === "lane-updated"
+      ? runWideLaneUpdate.roundId
+      : "bad",
+    null,
+  )
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      type: "lane-updated",
+      runId: "run-1",
+      timestamp: 1150,
+      laneId: "auditor-1",
+      kind: "auditor",
+      index: 1,
+      label: "Auditor 1",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "high",
+      worktreePath: null,
+      status: "in-progress",
+    }),
+  )
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      type: "lane-updated",
+      runId: "run-1",
+      timestamp: 1150,
+      laneId: "auditor-1",
+      roundId: "",
+      kind: "auditor",
+      index: 1,
+      label: "Auditor 1",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "high",
+      worktreePath: null,
+      status: "in-progress",
+    }),
+  )
 })
 
 test("RoundOutput classifies terminal line kinds, streams unheld vet text and unconditional tools, tracks RunClock readings and emits supplied ruling text", async (t) => {
@@ -1005,12 +1079,14 @@ Needs a plan: yes. The result shape read by callers must change.
   assert.equal(events.at(-1)?.type, "run-finished")
   assert.ok(events.every((event) => event.runId === "seed-try-run"))
 
-  // Both coder chains emitted lane updates with distinct worktree paths and finished status.
+  // Both coder chains emitted lane updates with role labels, roundId: null, distinct worktree paths and finished status.
   const laneEvents = events.filter((event) => event.type === "lane-updated")
-  for (const laneId of ["chain-1", "chain-2"]) {
+  for (const [offset, laneId] of ["chain-1", "chain-2"].entries()) {
     const lane = laneEvents.filter((event) => event.laneId === laneId)
     assert.ok(lane.length > 0, `expected lane-updated events for ${laneId}`)
     assert.equal(lane[0]?.kind, "chain")
+    assert.ok(lane.every((event) => event.roundId === null))
+    assert.ok(lane.every((event) => event.label === `Coder ${offset + 1}`))
     assert.ok(lane[0]?.worktreePath?.includes("repo-edu-try-"))
     assert.equal(lane.at(-1)?.status, "finished")
   }
@@ -1556,12 +1632,12 @@ test("unanswered rulings in a round and in a nested deferral chain emit interrup
     },
   )
   assert.equal(directExit, 0, [...direct.errors, ...direct.visible].join("\n"))
-  const directLaneEnd = directCollector.events
-    .filter(
-      (event) =>
-        event.type === "lane-updated" && event.laneId === DEFAULT_LANE_ID,
-    )
-    .at(-1)
+  const directDefaultLanes = directCollector.events
+    .filter((event) => event.type === "lane-updated")
+    .filter((event) => event.laneId === DEFAULT_LANE_ID)
+  assert.ok(directDefaultLanes.length >= 2)
+  assert.ok(directDefaultLanes.every((event) => event.roundId === null))
+  const directLaneEnd = directDefaultLanes.at(-1)
   assert.ok(directLaneEnd && directLaneEnd.type === "lane-updated")
   assert.equal(directLaneEnd.status, "interrupted")
   const directFinished = directCollector.events.at(-1)
@@ -1678,12 +1754,12 @@ test("unanswered rulings in a round and in a nested deferral chain emit interrup
     nested.visible.join("\n"),
     /chained deferral round ended with awaiting ruling/,
   )
-  const nestedLaneEnd = nestedCollector.events
-    .filter(
-      (event) =>
-        event.type === "lane-updated" && event.laneId === DEFAULT_LANE_ID,
-    )
-    .at(-1)
+  const nestedDefaultLanes = nestedCollector.events
+    .filter((event) => event.type === "lane-updated")
+    .filter((event) => event.laneId === DEFAULT_LANE_ID)
+  assert.ok(nestedDefaultLanes.length >= 2)
+  assert.ok(nestedDefaultLanes.every((event) => event.roundId === null))
+  const nestedLaneEnd = nestedDefaultLanes.at(-1)
   assert.ok(nestedLaneEnd && nestedLaneEnd.type === "lane-updated")
   assert.equal(nestedLaneEnd.status, "interrupted")
   const nestedFinished = nestedCollector.events.at(-1)
@@ -1955,11 +2031,61 @@ test("file-audit run next and split run next distinguish strip labels by file pl
     0,
     [...fileAuditFixture.errors, ...fileAuditFixture.visible].join("\n"),
   )
+  const singleRounds = singleFileCollector.events
+    .map((event, index) => ({ event, index }))
+    .filter(
+      (
+        entry,
+      ): entry is {
+        event: Extract<ViewerEvent, { type: "round-started" }>
+        index: number
+      } => entry.event.type === "round-started",
+    )
   assert.deepEqual(
-    singleFileCollector.events
-      .filter((event) => event.type === "round-started")
-      .map((event) => event.label),
+    singleRounds.map((entry) => entry.event.label),
     ["file 1 R1", "file 2 R1"],
+  )
+  assert.notEqual(singleRounds[0].event.roundId, singleRounds[1].event.roundId)
+  const singleLaneUpdates = singleFileCollector.events
+    .map((event, index) => ({ event, index }))
+    .filter(
+      (
+        entry,
+      ): entry is {
+        event: Extract<ViewerEvent, { type: "lane-updated" }>
+        index: number
+      } =>
+        entry.event.type === "lane-updated" &&
+        entry.event.laneId === DEFAULT_LANE_ID,
+    )
+  assert.equal(singleLaneUpdates.length, 4)
+  const expectedSingleFiles = [
+    "packages/alpha/src/one.ts",
+    "packages/alpha/src/two.ts",
+  ]
+  for (const [roundOffset, roundEntry] of singleRounds.entries()) {
+    const expectedSource = expectedSingleFiles[roundOffset]
+    assert.equal(roundEntry.event.target, fileAuditLabel(expectedSource))
+    const fileUpdates = singleLaneUpdates.slice(
+      roundOffset * 2,
+      roundOffset * 2 + 2,
+    )
+    assert.deepEqual(
+      fileUpdates.map((entry) => entry.event.status),
+      ["in-progress", "finished"],
+    )
+    for (const update of fileUpdates) {
+      assert.equal(update.event.roundId, roundEntry.event.roundId)
+      assert.equal(update.event.label, expectedSource)
+      assert.ok(
+        update.index > roundEntry.index,
+        `expected lane update for ${roundEntry.event.label} after its round-started`,
+      )
+    }
+  }
+  assert.ok(
+    singleLaneUpdates[1].index < singleRounds[1].index,
+    "expected file 1 lane updates to complete before file 2 round-started",
   )
 
   const multiFileCollector = validatedCollector()
@@ -1988,12 +2114,30 @@ test("file-audit run next and split run next distinguish strip labels by file pl
     0,
     [...fileAuditFixture.errors, ...fileAuditFixture.visible].join("\n"),
   )
+  const multiRounds = multiFileCollector.events.filter(
+    (event) => event.type === "round-started",
+  )
   assert.deepEqual(
-    multiFileCollector.events
-      .filter((event) => event.type === "round-started")
-      .map((event) => event.label),
+    multiRounds.map((event) => event.label),
     ["file 1 R1", "file 2 R1"],
   )
+  const multiLaneUpdates = multiFileCollector.events.filter(
+    (event) => event.type === "lane-updated",
+  )
+  for (const round of multiRounds) {
+    for (const [pos, laneId] of ["auditor-1", "auditor-2"].entries()) {
+      const updates = multiLaneUpdates.filter(
+        (event) => event.roundId === round.roundId && event.laneId === laneId,
+      )
+      assert.deepEqual(
+        updates.map((event) => [event.label, event.status]),
+        [
+          [`Auditor ${pos + 1}`, "in-progress"],
+          [`Auditor ${pos + 1}`, "finished"],
+        ],
+      )
+    }
+  }
 
   // 2. `split run next 2` labels each split round with `file <k>`.
   const { f: splitFixture, config: splitConfig } = await splitNextFixture(
@@ -2999,4 +3143,375 @@ test("parallel seed-try emits Level-1 chain-1..chain-2 lanes with phaseGroupKey 
       .map((event) => event.slotKey),
     ["try-report"],
   )
+})
+
+test("two parallel rounds reusing auditor positions tag opening, outcome and closing lane updates with each round id and role label", async (t) => {
+  const f = await fixture(t)
+  const silentTerminal = { write() {}, status() {}, clear() {} }
+  const planSetup = testSetup(f.root, "planning")
+  await mkdir(planSetup.activeRoot, { recursive: true })
+  const planPath = join(planSetup.activeRoot, "example.md")
+  await writeFile(planPath, "# Plan\n")
+
+  const collector = validatedCollector()
+  const emitter = new ViewerRunEmitter(
+    "parallel-reuse-run",
+    Date.now,
+    collector.sink,
+  )
+  const clock = new RunClock(Date.now)
+
+  const run1 = await multiFileRoundRun(
+    {
+      ...planSetup,
+      plan: planPath,
+      auditors: [
+        { assistant: "claude", model: "opus", effort: "high" },
+        { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+      ],
+      ...testFixer,
+    },
+    Date.now(),
+    releases,
+    testSettings,
+    "pnpm audit-round round example",
+  )
+  const failedResult = (
+    run: Awaited<ReturnType<typeof multiFileRoundRun>>,
+    sessionId: string,
+    reason: string,
+  ) => ({
+    ...planSetup,
+    status: "failed" as const,
+    phase: "audit" as const,
+    assistant: "codex" as const,
+    model: pinned("codex"),
+    sessionId,
+    reason,
+    commits: [],
+    account: { settling: "", judgedRepos: ["plan"] as const, findings: [] },
+    multiFile: {
+      reports: (run.multiFileData?.reports ?? []).map((report) => ({
+        auditorIndex: report.auditorIndex,
+        tag: report.tag,
+        account: { settling: "", judgedRepos: ["plan"] as const, findings: [] },
+        commits: [],
+        ownsFix: false,
+      })),
+      merge: null,
+    },
+  })
+
+  const output1 = new RoundOutput(run1, {
+    clock,
+    viewer: emitter,
+    terminal: silentTerminal,
+  })
+  t.after(() => output1.close())
+  // Outcome update for auditor-1; auditor-2 stays unsettled until finish() emits its closing update.
+  output1.setAuditorLaneStatus(1, "finished")
+  output1.finish(failedResult(run1, "s1", "Auditor 2 failed."))
+
+  const run2 = await multiFileRoundRun(
+    {
+      ...planSetup,
+      plan: planPath,
+      auditors: [
+        { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        { assistant: "claude", model: "opus", effort: "high" },
+      ],
+      ...testFixer,
+    },
+    Date.now(),
+    releases,
+    testSettings,
+    "pnpm audit-round round example",
+  )
+  const abortController = new AbortController()
+  const output2 = new RoundOutput(run2, {
+    clock,
+    viewer: emitter,
+    terminal: silentTerminal,
+    signal: abortController.signal,
+  })
+  t.after(() => output2.close())
+  output2.setAuditorLaneStatus(1, "finished")
+  output2.setAuditorLaneStatus(2, "failed")
+  abortController.abort(new Error(interruptedMessage))
+  output2.finish(
+    failedResult(run2, "s2", interruptedMessage),
+    abortController.signal,
+  )
+
+  assert.notEqual(output1.roundId, output2.roundId)
+  const laneUpdates = collector.events.filter(
+    (event) => event.type === "lane-updated",
+  )
+  assert.deepEqual(
+    laneUpdates.map((event) => [
+      event.roundId,
+      event.laneId,
+      event.label,
+      event.assistant,
+      event.status,
+    ]),
+    [
+      [output1.roundId, "auditor-1", "Auditor 1", "claude", "in-progress"],
+      [output1.roundId, "auditor-2", "Auditor 2", "codex", "in-progress"],
+      [output1.roundId, "auditor-1", "Auditor 1", "claude", "finished"],
+      [output1.roundId, "auditor-2", "Auditor 2", "codex", "failed"],
+      [output2.roundId, "auditor-1", "Auditor 1", "gemini", "in-progress"],
+      [output2.roundId, "auditor-2", "Auditor 2", "claude", "in-progress"],
+      [output2.roundId, "auditor-1", "Auditor 1", "gemini", "finished"],
+      [output2.roundId, "auditor-2", "Auditor 2", "claude", "failed"],
+      [output2.roundId, "auditor-2", "Auditor 2", "claude", "interrupted"],
+    ],
+  )
+})
+
+test("seed-try chain lane whose model alone changes emits a new lane-updated event with roundId null and role label", async (t) => {
+  const f = await roundFixture(
+    t,
+    "claude",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+    true,
+  )
+  const seedSource = "packages/application/src/model-only.ts"
+  const seedName = "model-only-change"
+  await mkdir(join(f.repoRoot, "packages/application/src"), { recursive: true })
+  await mkdir(join(f.repoRoot, "tools/architecture-check/src"), {
+    recursive: true,
+  })
+  await writeFile(
+    join(f.repoRoot, "tools/architecture-check/src/area-model.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      areas: [
+        {
+          id: "pkg-application",
+          name: "Application package",
+          kind: "partition",
+          members: [{ type: "pattern", path: "^packages/application/src/" }],
+        },
+      ],
+    }),
+  )
+  await writeFile(
+    join(f.repoRoot, seedSource),
+    "export const check = () => true\n",
+  )
+  await execa("git", ["add", "--all"], { cwd: f.repoRoot })
+  await execa(
+    "git",
+    [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.test",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "-m",
+      "gbh growth-none c1 chore(repo): seed fixture",
+    ],
+    { cwd: f.repoRoot },
+  )
+  const startCommit = (
+    await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })
+  ).stdout
+
+  await writeFileAuditRecord(f.evidenceRoot, seedSource, {
+    result: "findings",
+    head: startCommit,
+    lines: 1,
+    fixedFindings: 0,
+    commits: [],
+    seeds: [
+      {
+        name: seedName,
+        scope: "what check returns",
+        files: [seedSource],
+        tier: "B",
+        rarity: "ordinary",
+      },
+    ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 60_000,
+      },
+    ],
+  })
+  const sourceFolder = fileAuditFolder(f.evidenceRoot, seedSource)
+  await mkdir(sourceFolder, { recursive: true })
+  const label = fileAuditLabel(seedSource)
+  writeRoundData(join(sourceFolder, roundDataFilename(label, "file")), {
+    target: label,
+    round: 1,
+    tag: "abh",
+    started: "2026-12-09T09:00:00.000Z",
+    status: "finished",
+    settings: {
+      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+    },
+    auditor: {
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "high",
+      chosenBy: "settings",
+    },
+    source: seedSource,
+    judgedRepos: ["repo-edu"],
+    knownSeeds: [],
+    phases: [],
+    findings: [
+      {
+        number: 1,
+        title: "Check returns wrong flag",
+        tier: "B",
+        reach: "end-user",
+        rarity: "ordinary",
+        seed: {
+          name: seedName,
+          scope: "what check returns",
+          files: [seedSource],
+        },
+        growthPattern: "none",
+        location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+        reviews: [{ vet: "abh", verdict: "accept", answer: null }],
+        outcome: "seed",
+        finalTier: "B",
+        finalReach: "end-user",
+        finalRarity: "ordinary",
+      },
+    ],
+    commits: [],
+    judge: null,
+  })
+  await writeFile(
+    join(sourceFolder, `${phaseFilename(`${label}-01`, "audit", "abh")}.md`),
+    `# File audit workflow
+
+Target: ${seedSource}
+Judged repos: repo-edu@${startCommit.slice(0, 6)}
+
+Nothing dropped.
+
+## Findings
+
+### 1. B: Check returns wrong flag
+
+[area:pkg-application] [growth-pattern:none] [reach:end-user] [rarity:ordinary]
+
+Needs a plan: yes. Callers depend on the return value.
+
+#### Seed
+
+- Name: \`${seedName}\`
+- Scope: what check returns
+- Files: \`${seedSource}\`
+`,
+  )
+
+  const singleCoderSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        coders: [{ assistant: "claude", model: "opus", effort: "high" }],
+        auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
+    },
+  }
+
+  const failedBuildStream = await phaseStream(
+    "claude",
+    {
+      status: "failed",
+      reason: "Transient stream error.",
+      closingNote: "Stopped.",
+    },
+    "build-fail-1",
+  )
+
+  // Run 1: alias `opus` resolves to `claude-opus-5` and build fails, leaving status "failed".
+  await f.configure({
+    releases: { opus: "claude-opus-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: { claude: { stream: failedBuildStream } },
+      },
+    },
+  })
+  const firstCollector = validatedCollector()
+  const firstExit = await runCommand(
+    ["file-audit", "build", seedName],
+    f.runtime,
+    {
+      ...f.options,
+      settings: singleCoderSettings,
+      seedTry: { installCopy: async () => {} },
+      viewer: firstCollector.sink,
+      runId: () => "seed-model-run-1",
+    },
+  )
+  assert.equal(firstExit, 1)
+
+  // Run 2: alias `opus` now resolves to `claude-opus-6`. Continuing updates only the model before build starts.
+  await f.configure({
+    releases: { opus: "claude-opus-6" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: { claude: { stream: failedBuildStream } },
+      },
+    },
+  })
+  const secondCollector = validatedCollector()
+  const secondExit = await runCommand(
+    ["file-audit", "build", seedName],
+    f.runtime,
+    {
+      ...f.options,
+      settings: singleCoderSettings,
+      seedTry: { installCopy: async () => {} },
+      viewer: secondCollector.sink,
+      runId: () => "seed-model-run-2",
+    },
+  )
+  assert.equal(secondExit, 1)
+
+  const chainUpdates = secondCollector.events
+    .filter((event) => event.type === "lane-updated")
+    .filter((event) => event.laneId === "chain-1")
+  assert.ok(chainUpdates.length >= 2)
+  assert.ok(chainUpdates.every((event) => event.roundId === null))
+  assert.ok(chainUpdates.every((event) => event.label === "Coder 1"))
+  // First two updates share every field (including label, worktreePath and status) except model.
+  const [before, after] = chainUpdates
+  assert.equal(before.model, "claude-opus-5")
+  assert.equal(after.model, "claude-opus-6")
+  assert.equal(before.status, after.status)
+  assert.equal(before.label, after.label)
+  assert.equal(before.assistant, after.assistant)
+  assert.equal(before.effort, after.effort)
+  assert.equal(before.worktreePath, after.worktreePath)
+  assert.equal(before.roundId, after.roundId)
 })

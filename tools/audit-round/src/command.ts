@@ -560,6 +560,7 @@ export async function runCommand(
       viewer.emit({
         type: "lane-updated",
         laneId: DEFAULT_LANE_ID,
+        roundId: null,
         kind: "default",
         index: 1,
         label: info.defaultLane,
@@ -2180,6 +2181,7 @@ export async function runCommand(
         viewer.emit({
           type: "lane-updated",
           laneId: DEFAULT_LANE_ID,
+          roundId: null,
           kind: "default",
           index: 1,
           label: defaultLaneLabel,
