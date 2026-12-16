@@ -49,8 +49,8 @@ or seed-try series or a file audit, or when continuing a stopped multi-auditor r
    reports only when every lane finished its audit, and otherwise opens a fresh round.
 2. **All empty.** When every report holds zero findings, the round skips merge and fix. A file
    target finishes sound with no Repo Edu commit. Plan and commit targets land one clean record
-   carrying the first listed auditor's tag and naming every audit in its commit model record, record
-   that commit on every lane entry and finish through `concludeClean`.
+   carrying the tag of the first listed auditor that ran and naming every audit in its commit model
+   record, record that commit on every lane entry and finish through `concludeClean`.
 3. **One non-empty report.** When only one report holds findings, no merge runs. The round asks any
    open questions from that report, credits that auditor's reported tag on any fix commit (while
    still listing every audit in the commit model record) and fixes directly from that report. Plan
@@ -94,7 +94,7 @@ watch. An automatic series still applies its decision rules to a clean round.
 - Plan and commit targets land one empty clean record in the sole judged repo, or in Repo Edu when
   both repos were judged. The record uses the audit report's judged-repos opening and the audit's
   actual model record and capability tag (or, on a clean multi-lane round where every report is
-  empty, the first listed auditor's tag and every audit in the model record).
+  empty, the tag of the first listed auditor that ran and every audit in the model record).
   `git commit --only --allow-empty` preserves staged work while using the normal hooks and signing
   settings. Full commit IDs identify any deferrals that the clean record closes.
 - A plan target's record opens with its stem. A commit target's record opens with its series label
@@ -270,9 +270,10 @@ merged-entry `choice` question when they had different vet panels):
 The questions follow one route:
 
 1. The runner waits once for all of them under [Ruling wait](#ruling-wait), with no ruling file.
-   Its notice names the round's reports and says whether the fix uses the auditor's model, one
-   vetter's model named by its tag or neither. The runner compares the releases startup resolved,
-   so a model alias and its release name the same model.
+   Its notice names the round's reports and says which reviewed roles use the fix's model (the
+   auditor or each matching auditor position on a merged round, a matching panel vetter named by its
+   tag, both when the same model and effort fill both roles, or neither). The runner compares the
+   releases startup resolved, so a model alias and its release name the same model.
 2. The runner stores each winner and reason on the finding with the user as its namer. It passes
    each choice to the fix in the user's words, in a choice object after the contest object.
 3. A choice is not stored, so a stopped round asks for it again. A stored winner stands under

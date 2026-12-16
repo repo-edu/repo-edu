@@ -1397,7 +1397,7 @@ export async function runMultiFileRound(
         reports: soleReports,
         fixerSide: selectedFixerSide(
           fixRun,
-          [sole.slot.audit],
+          { kind: "single", run: sole.slot.audit },
           sole.slot.vets,
           releases,
         ),
@@ -1611,7 +1611,13 @@ export async function runMultiFileRound(
       reports: mergeReportsList,
       fixerSide: selectedFixerSide(
         fixRun,
-        nonEmpty.map((entry) => entry.slot.audit),
+        {
+          kind: "multi",
+          slots: nonEmpty.map((entry) => ({
+            auditor: entry.slot.auditorIndex,
+            run: entry.slot.audit,
+          })),
+        },
         mergedPanel,
         releases,
       ),

@@ -188,8 +188,19 @@ function pairedRoundComplete(round: StoredPlanRound): boolean {
   )
 }
 
+function laneAuditorMinutes(
+  phases: readonly RoundData["phases"][number][],
+): number {
+  let milliseconds = 0
+  for (const phase of phases)
+    if (phase.phase === "audit" || phase.phase === "rebut")
+      milliseconds += phase.milliseconds
+  return milliseconds / 60_000
+}
+
 function pairedAuditorRounds(
   files: readonly RoundFileRecord[],
+  recordsByLane: ReadonlyMap<RoundData, RoundRecord>,
   rulings: ReadonlyMap<RoundFinding, LaterRuling>,
   dateIncluded: ReadonlySet<StoredPlanRound> | undefined,
   included: ReadonlySet<RoundData> | undefined,
@@ -227,33 +238,29 @@ function pairedAuditorRounds(
         workClass: file.workClass,
         lanes: includedLanes.map((lane) => {
           const auditorIndex = lane.auditorIndex as number
+          const record = recordsByLane.get(lane) as RoundRecord
           const abComp = comparisonsByRange["A/B"].get(
             auditorIndex,
           ) as ParallelLaneComparison
           const cComp = comparisonsByRange.C.get(
             auditorIndex,
           ) as ParallelLaneComparison
-          const owned = lane.phases.filter(
-            (phase) => phase.phase === "audit" || phase.phase === "rebut",
-          )
           return {
             identity: selectionIdentity(lane.auditor.assistant, lane.auditor),
-            minutes:
-              owned.reduce((total, phase) => total + phase.milliseconds, 0) /
-              60_000,
+            minutes: record.minutes,
             ranges: {
               "A/B": {
                 alone: abComp.alone,
                 shared: abComp.shared,
                 missed: abComp.missed,
-                counts: findingCounts(lane.findings, rulings, "A/B"),
+                counts: record.counts["A/B"],
                 ...rulingCounts(lane.findings, rulings, "A/B"),
               },
               C: {
                 alone: cComp.alone,
                 shared: cComp.shared,
                 missed: cComp.missed,
-                counts: findingCounts(lane.findings, rulings, "C"),
+                counts: record.counts.C,
                 ...rulingCounts(lane.findings, rulings, "C"),
               },
             },
@@ -292,6 +299,7 @@ function roundRecords(
             workClass: file.workClass,
             round,
             data,
+            minutes: laneAuditorMinutes(data.phases),
             counts: {
               "A/B": findingCounts(data.findings, rulings, "A/B"),
               C: findingCounts(data.findings, rulings, "C"),
@@ -444,16 +452,12 @@ function auditorRows(
     )
     const row = ensureRow(identity)
     if (!complete) continue
-    const owned = record.data.phases.filter(
-      (phase) => phase.phase === "audit" || phase.phase === "rebut",
-    )
     row.samples.push({
       plan: record.stem,
       started: record.data.started,
       first,
       workClass: record.workClass,
-      minutes:
-        owned.reduce((total, phase) => total + phase.milliseconds, 0) / 60_000,
+      minutes: record.minutes,
       counts: record.counts,
     })
   }
@@ -514,6 +518,9 @@ export async function readModelEvidence(
     filter,
   )
   const allRecords = roundRecords(files, byFinding)
+  const recordsByLane = new Map<RoundData, RoundRecord>(
+    allRecords.map((record) => [record.data, record]),
+  )
   const allCoderRecords = coderRoundRecords(files, byFinding)
   const records =
     included === undefined
@@ -524,6 +531,7 @@ export async function readModelEvidence(
     auditors: auditorRows(allRecords, entries, included),
     pairedAuditors: pairedAuditorRounds(
       files,
+      recordsByLane,
       byFinding,
       dateIncluded,
       included,

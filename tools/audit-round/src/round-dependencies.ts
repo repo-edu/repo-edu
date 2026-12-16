@@ -14,12 +14,9 @@ import type { MultiFileRoundState } from "./round-setup.js"
 import type { RulingInput, RulingQuestion } from "./ruling-wait.js"
 import type { SeriesEvidence, SeriesEvidenceInput } from "./series-evidence.js"
 import type { AuditTarget } from "./target.js"
+import type { FixerSide } from "./viewer-protocol.js"
 
-/**
- * Which reviewed side uses the same selected model and effort as the fix: the
- * auditor, one vetter of the panel named by its tag, or neither.
- */
-export type FixerSide = "auditor" | "neither" | { readonly vet: string }
+export type { FixerSide }
 
 /** What the ruling notice and the waiting run need from the round coordinator. */
 export type RulingRequest = {

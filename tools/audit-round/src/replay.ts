@@ -296,22 +296,17 @@ function isAuditorList(
  * matches when both sets hold the same auditors in list order.
  */
 function replayAnswersMatch(
-  computed: ComputedSeriesDecision | SeriesDecision,
+  computed: ComputedSeriesDecision,
   stored: SeriesDecision,
   hasStoredPool: boolean,
 ): boolean {
   if (typeof computed === "string" || typeof stored === "string")
     return computed === stored
-  const computedSet: readonly Auditor[] = isAuditorList(computed)
-    ? computed
-    : [computed]
   if (!isAuditorList(stored))
-    return computedSet.some((entry) =>
-      sameAuditor(entry, stored, hasStoredPool),
-    )
+    return computed.some((entry) => sameAuditor(entry, stored, hasStoredPool))
   return (
-    computedSet.length === stored.length &&
-    computedSet.every((entry, index) =>
+    computed.length === stored.length &&
+    computed.every((entry, index) =>
       sameAuditor(entry, stored[index], hasStoredPool),
     )
   )

@@ -117,12 +117,28 @@ for (const phase of [
   })
 }
 
-for (const [side, line] of [
-  ["auditor", "The fix runs on the auditor's model."],
-  [{ vet: "oth" }, "The fix runs on vetter oth's model."],
-  ["neither", "The fix runs on neither side's model."],
+for (const [label, side, line] of [
+  ["auditor", "auditor", "The fix runs on the auditor's model."],
+  ["vetter oth", { vet: "oth" }, "The fix runs on vetter oth's model."],
+  [
+    "auditor and vetter oth",
+    { auditor: true, vet: "oth" },
+    "The fix runs on the auditor's and vetter oth's model.",
+  ],
+  ["auditor 3", { auditors: [3] }, "The fix runs on auditor 3's model."],
+  [
+    "auditor 3 and vetter gbx",
+    { auditors: [3], vet: "gbx" },
+    "The fix runs on auditor 3's and vetter gbx's model.",
+  ],
+  [
+    "auditors 1 and 3 with vetter gbx",
+    { auditors: [1, 3], vet: "gbx" },
+    "The fix runs on auditor 1's, auditor 3's and vetter gbx's model.",
+  ],
+  ["neither", "neither", "The fix runs on neither side's model."],
 ] as const) {
-  test(`a ruling notice names the ${typeof side === "string" ? side : `vetter ${side.vet}`} fix model, the ruling and both chat commands`, async (t) => {
+  test(`a ruling notice names the ${label} fix model, the ruling and both chat commands`, async (t) => {
     const f = await fixture(t)
     const written: string[] = []
     const output = new RoundOutput(

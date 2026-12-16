@@ -1611,23 +1611,11 @@ export class RoundOutput<R extends Run = Run> {
         commits: [...multiFile.merge.commits],
       }
       if ("phase" in config) {
-        const mergePhases: PlanningMergeRoundData["phases"] = [
-          ...this.ran,
-        ].flatMap(([key, ran]): PlanningMergeRoundData["phases"] => {
-          if (ran.spent === null) return []
-          if (key === "merge")
-            return [{ phase: "merge", ...this.phaseMeasurement(key, ran) }]
-          if (key === "fix")
-            return [{ phase: "fix", ...this.phaseMeasurement(key, ran) }]
-          if (key === "watch")
-            return [{ phase: "watch", ...this.phaseMeasurement(key, ran) }]
-          return []
-        })
         const entry: PlanningMergeRoundData = {
           ...commonMerge,
           phase: config.phase,
           settling: multiFile.merge.settling ?? "",
-          phases: mergePhases,
+          phases: this.mergeEntryPhases(true),
           ...(mergeOwnsAnswer && config.pool !== undefined
             ? { pool: [...config.pool] }
             : {}),
@@ -1635,23 +1623,11 @@ export class RoundOutput<R extends Run = Run> {
         }
         entries.push(entry)
       } else if ("scope" in config) {
-        const mergePhases: ImplementationMergeRoundData["phases"] = [
-          ...this.ran,
-        ].flatMap(([key, ran]): ImplementationMergeRoundData["phases"] => {
-          if (ran.spent === null) return []
-          if (key === "merge")
-            return [{ phase: "merge", ...this.phaseMeasurement(key, ran) }]
-          if (key === "fix")
-            return [{ phase: "fix", ...this.phaseMeasurement(key, ran) }]
-          if (key === "watch")
-            return [{ phase: "watch", ...this.phaseMeasurement(key, ran) }]
-          return []
-        })
         const entry: ImplementationMergeRoundData = {
           ...commonMerge,
           scope: config.scope,
           judgedRepos: [...multiFile.merge.judgedRepos],
-          phases: mergePhases,
+          phases: this.mergeEntryPhases(true),
           ...(mergeOwnsAnswer && config.pool !== undefined
             ? { pool: [...config.pool] }
             : {}),
@@ -1659,39 +1635,19 @@ export class RoundOutput<R extends Run = Run> {
         }
         entries.push(entry)
       } else if ("source" in config) {
-        const mergePhases: FileAuditMergeRoundData["phases"] = [
-          ...this.ran,
-        ].flatMap(([key, ran]): FileAuditMergeRoundData["phases"] => {
-          if (ran.spent === null) return []
-          if (key === "merge")
-            return [{ phase: "merge", ...this.phaseMeasurement(key, ran) }]
-          if (key === "fix")
-            return [{ phase: "fix", ...this.phaseMeasurement(key, ran) }]
-          return []
-        })
         const entry: FileAuditMergeRoundData = {
           ...commonMerge,
           source: config.source,
           judgedRepos: [...multiFile.merge.judgedRepos],
-          phases: mergePhases,
+          phases: this.mergeEntryPhases(false),
           judge: null,
         }
         entries.push(entry)
       } else {
-        const mergePhases: CommitMergeRoundData["phases"] = [
-          ...this.ran,
-        ].flatMap(([key, ran]): CommitMergeRoundData["phases"] => {
-          if (ran.spent === null) return []
-          if (key === "merge")
-            return [{ phase: "merge", ...this.phaseMeasurement(key, ran) }]
-          if (key === "fix")
-            return [{ phase: "fix", ...this.phaseMeasurement(key, ran) }]
-          return []
-        })
         const entry: CommitMergeRoundData = {
           ...commonMerge,
           judgedRepos: [...multiFile.merge.judgedRepos],
-          phases: mergePhases,
+          phases: this.mergeEntryPhases(false),
           ...(mergeOwnsAnswer && config.pool !== undefined
             ? { pool: [...config.pool] }
             : {}),
@@ -1701,6 +1657,25 @@ export class RoundOutput<R extends Run = Run> {
       }
     }
     writeRoundEntries(config.path, entries)
+  }
+
+  private mergeEntryPhases(includeWatch: true): PlanningMergeRoundData["phases"]
+  private mergeEntryPhases(
+    includeWatch: false,
+  ): FileAuditMergeRoundData["phases"]
+  private mergeEntryPhases(
+    includeWatch: boolean,
+  ): PlanningMergeRoundData["phases"] {
+    return [...this.ran].flatMap(
+      ([key, ran]): PlanningMergeRoundData["phases"] => {
+        if (ran.spent === null) return []
+        if (key === "merge" || key === "fix")
+          return [{ phase: key, ...this.phaseMeasurement(key, ran) }]
+        if (includeWatch && key === "watch")
+          return [{ phase: key, ...this.phaseMeasurement(key, ran) }]
+        return []
+      },
+    )
   }
 
   private writeRoundData(

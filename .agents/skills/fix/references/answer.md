@@ -174,7 +174,10 @@ proposed record, and that yes grants no permission to run a command.
 
    Each finding gets the answer `ruling` asks for:
    1. A finding that needs a winner gets a winner word with a one-line reason.
-      A choice joins it when the winning side leaves one open.
+      A choice joins it when the winning side leaves one open. When a merged
+      entry is asked one winner per disputed finding, the merged entry gets at
+      most one choice: use its separate choice question when present, or attach
+      an optional choice to only one winner.
    2. A finding that needs a choice gets the user's choice: what the fix does,
       in the user's words. A choice credits no reviewer.
 

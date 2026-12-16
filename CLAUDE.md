@@ -230,11 +230,15 @@ file-audit or split form when present, and otherwise opens the subject. Its lett
 The three alphabets share no letter, so each letter can be read alone and digits stay available
 for severity counts. For example, `otx` records Codex on the top tier at xhigh effort.
 
-Attribute each tag to the assistant whose work the subject reports. A planning or implementation
-audit credits the auditor even when another model fixes it. The auditor varies across the
-trajectory while the fixer comes from one setting. A fix uses the full auditor tag from the
-audit report filename. Outside a round the session supplies its own tag. The runner supplies a
-standalone close its tag because that session cannot read its own effort.
+Attribute each tag to the assistant whose work the subject reports. A single-auditor planning or
+implementation audit credits the auditor even when another model fixes it, using the full auditor
+tag from the audit report filename, because the auditor varies across the trajectory while the
+fixer comes from one setting. On a multi-auditor round, the record credits the merger's tag after
+a merge, the sole non-empty auditor's tag when one report held findings or the tag of the first
+listed auditor that ran on a clean multi-lane round (see
+[The hook's rule](tools/audit-round/references/commit-hooks.md#the-hooks-rule)). Outside a round
+the session supplies its own tag. The runner supplies a standalone close its tag because that
+session cannot read its own effort.
 
 ## Commit Model Record
 

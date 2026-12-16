@@ -97,8 +97,9 @@ export type RulingQuestionSource = z.infer<typeof rulingQuestionSourceSchema>
  * What the user answers on one finding:
  * - `winner`: the winner of a serious contest or split.
  * - `choice`: what the fix does when the reviews or the ruler leave a choice.
- * - `winner-and-choice`: both, on a merged entry that has an open contest or
- *   split together with a referral or two plan answers.
+ * - `winner-and-choice`: both, on a merged entry that needs a single-panel
+ *   winner and a choice (`mergedRulingQuestions` in `file-audit-merge.ts` owns
+ *   the causes).
  *
  * When a merged entry's disputed findings had different vet panels, each open
  * disputed finding gets its own `winner` question carrying `source` and that
@@ -131,6 +132,26 @@ export const rulingQuestionSchema = z
   })
 export type RulingQuestion = z.infer<typeof rulingQuestionSchema>
 
+/**
+ * Which reviewed roles use the same selected model and effort as the fix:
+ * - `"auditor"` on a single-report round matching only the auditor
+ * - `"neither"` when no auditor or panel vetter matches
+ * - `{ vet }` when only a panel vetter matches, named by its tag
+ * - `{ auditor: true, vet }` on a single-report round matching both roles
+ * - `{ auditors, vet? }` on a merged round matching one or more non-empty
+ *   auditors by 1-based lane position, plus an optional matching panel vetter
+ */
+export const fixerSideSchema = z.union([
+  z.enum(["auditor", "neither"]),
+  z.strictObject({ vet: capabilityTagSchema }),
+  z.strictObject({ auditor: z.literal(true), vet: capabilityTagSchema }),
+  z.strictObject({
+    auditors: z.array(z.number().int().positive()).min(1).readonly(),
+    vet: capabilityTagSchema.optional(),
+  }),
+])
+export type FixerSide = z.infer<typeof fixerSideSchema>
+
 /** What a waiting run asks, shared by the ruling socket, notice and viewer events. */
 export const waitingRulingSchema = z.strictObject({
   /** The plan stem or commit label the commands name the run by. */
@@ -145,15 +166,10 @@ export const waitingRulingSchema = z.strictObject({
   /** The round's reports the chat reads; an implementation worker has none. */
   reports: z.array(z.string().min(1)).readonly(),
   /**
-   * Whose model runs the fix: the auditor's, one panel vetter's named by its tag,
-   * or neither side's; null for an implementation worker.
+   * Which reviewed roles run on the fix's model and effort; null for an
+   * implementation worker.
    */
-  fixerSide: z
-    .union([
-      z.enum(["auditor", "neither"]),
-      z.strictObject({ vet: capabilityTagSchema }),
-    ])
-    .nullable(),
+  fixerSide: fixerSideSchema.nullable(),
   /** The findings the user answers, each with what it needs. */
   questions: z.array(rulingQuestionSchema).readonly(),
   /**

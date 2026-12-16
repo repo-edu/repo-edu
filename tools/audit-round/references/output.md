@@ -49,7 +49,9 @@ Each entry of the run description carries its phase, so the settings header repo
 effort that phase will run on, each in its own aligned column.
 
 - The rows keep the order the round runs its phases in, with the vetters in panel order, so the
-  header reads as the round runs. A vetter's row is labelled `vet <tag>`.
+  header reads as the round runs. Concurrent rows carry the slot names in
+  [Recorder slots](#recorder-slots) (such as `vet <tag>` and, on a multi-auditor round,
+  `audit <n>`, `vet <n> <tag>`, `rebut <n>` and `rule <n>`).
 - A pinned model reads as the release its assistant resolved it to at startup, so every row names a
   release.
 - A phase whose two fields came from different places names both, model first.

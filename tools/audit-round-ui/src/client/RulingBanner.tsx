@@ -39,7 +39,12 @@ function formatQuestionNeed(need: RulingQuestion["needs"]): string {
 function formatFixerSide(fixerSide: WaitingRuling["fixerSide"]): string | null {
   if (fixerSide === null) return null
   if (typeof fixerSide === "string") return fixerSide
-  return `vet ${fixerSide.vet}`
+  const roles: string[] = []
+  if ("auditor" in fixerSide) roles.push("auditor")
+  else if ("auditors" in fixerSide)
+    roles.push(...fixerSide.auditors.map((index) => `auditor ${index}`))
+  if (fixerSide.vet !== undefined) roles.push(`vet ${fixerSide.vet}`)
+  return roles.join(", ")
 }
 
 async function copyText(value: string): Promise<boolean> {

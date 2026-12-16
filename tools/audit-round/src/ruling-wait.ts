@@ -2,6 +2,7 @@ import { z } from "zod"
 import { errorMessage } from "./feedback.js"
 import { type RulingWinner, rulingWinnerSchema } from "./round-data-findings.js"
 import {
+  type FixerSide,
   type RulingQuestion,
   type RulingQuestionSource,
   rulingQuestionSchema,
@@ -254,20 +255,30 @@ function findingList(findings: readonly string[]): string {
   return findings.length === 0 ? "none" : findings.join(", ")
 }
 
+/** Join role names in European English without an Oxford comma. */
+function joinRoleNames(roles: readonly string[]): string {
+  if (roles.length <= 1) return roles[0] ?? ""
+  return `${roles.slice(0, -1).join(", ")} and ${roles.at(-1)}`
+}
+
+/** Possessive wording for the reviewed role(s) sharing the fix's model. */
+function fixerSidePhrase(fixerSide: FixerSide): string {
+  if (fixerSide === "neither") return "neither side's"
+  if (fixerSide === "auditor") return "the auditor's"
+  const roles: string[] = []
+  if ("auditor" in fixerSide) roles.push("the auditor's")
+  else if ("auditors" in fixerSide)
+    roles.push(...fixerSide.auditors.map((index) => `auditor ${index}'s`))
+  if (fixerSide.vet !== undefined) roles.push(`vetter ${fixerSide.vet}'s`)
+  return joinRoleNames(roles)
+}
+
 /** The text a waiting ruling shows, shared by the notice and `ruling`. */
 export function waitingRulingText(ruling: WaitingRuling): string {
   const side =
     ruling.fixerSide === null
       ? []
-      : [
-          `The fix runs on ${
-            ruling.fixerSide === "neither"
-              ? "neither side's model"
-              : ruling.fixerSide === "auditor"
-                ? "the auditor's model"
-                : `vetter ${ruling.fixerSide.vet}'s model`
-          }.`,
-        ]
+      : [`The fix runs on ${fixerSidePhrase(ruling.fixerSide)} model.`]
   const winners = asked(ruling.questions, "winner")
   const choices = asked(ruling.questions, "choice")
   const winnerLines =
@@ -328,7 +339,7 @@ export function answerFormText(ruling: WaitingRuling): string {
     (question) => question.panel !== undefined,
   )
   const panelNote = hasSource
-    ? " Keep each source object as shown and use that finding's own winner words."
+    ? " Keep each source object as shown and use that finding's own winner words. A merged entry gets at most one choice: use its separate choice question when present, or attach an optional choice to only one winner."
     : hasPerQuestionPanel
       ? " Use each finding's own winner words listed above."
       : ""

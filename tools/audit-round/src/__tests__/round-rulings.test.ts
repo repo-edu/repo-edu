@@ -144,8 +144,8 @@ for (const scenario of [
   // The fixer names the release that the vetter's and the auditor's alias resolves to.
   { name: "aliased vet", side: { vet: vetTag }, fixer: opusRelease },
   {
-    name: "aliased auditor",
-    side: "auditor",
+    name: "aliased auditor and vet",
+    side: { auditor: true, vet: vetTag },
     auditor: "claude",
     fixer: opusRelease,
   },

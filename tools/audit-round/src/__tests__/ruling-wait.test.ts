@@ -105,6 +105,7 @@ test("the answer form writes vetter tags as a list and an implementation ruling 
     form,
     /with report and neither as strings and vetter tags as a list, as \["abh"\]; add a choice when it also needs a choice or when the winning side leaves one open\. Give each finding that needs only a choice the choice alone\. The reply stays empty:$/m,
   )
+  assert.doesNotMatch(form, /A merged entry gets at most one choice/)
   assert.match(form, /"rulings":\[\{"finding":1,"winner":"report"/)
   assert.match(form, /\{"finding":2,"choice":/)
   assert.match(
@@ -504,7 +505,7 @@ test("per-finding winner questions validate source and panel, print winner words
   assert.doesNotMatch(form, /\["obx"\]/)
   assert.match(
     form,
-    /Keep each source object as shown and use that finding's own winner words\./,
+    /Keep each source object as shown and use that finding's own winner words\. A merged entry gets at most one choice: use its separate choice question when present, or attach an optional choice to only one winner\./,
   )
   const exampleJson = form.split("\n").at(-1) ?? ""
   assert.ok("answer" in admitAnswer(splitWaiting, exampleJson))

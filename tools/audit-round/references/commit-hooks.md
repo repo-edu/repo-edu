@@ -58,7 +58,8 @@ Stamps the runner supplies:
 - It replaces an audit record's auditor tag with `COMMIT_AUDITOR` when the runner supplies it. A
   commit audit's or file audit's record is an audit record like a plan's. On a multi-auditor round,
   `COMMIT_AUDITOR` carries the merger's tag after a merge, the sole non-empty auditor's tag when
-  one report held findings or the first listed auditor's tag on a clean multi-lane round.
+  one report held findings or the tag of the first listed auditor that ran on a clean multi-lane
+  round.
 - It replaces the body's opening phase lines and time line with `COMMIT_PHASES` when a round
   supplies it, so a second stamp repeats neither. It requires a model line otherwise.
 - It opens the subject with `<label>/commit-audit` for a commit round's `commit-` label or

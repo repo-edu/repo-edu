@@ -93,7 +93,9 @@ stored-seeds object when stored seeds name the file, and loads
 
 A chained planning or plan-scoped implementation fix receives the same open-deferral object as its
 audit. When there are contests or splits, the contest object carries every one with its winner and
-reason, whether the ruler or user decided it. A choice object follows when the user gave a choice.
+reason, whether the ruler or user decided it, omitting any lane ruler's winner superseded by a user
+winner or keep-and-drop choice on a merged round. A choice object follows when the user gave a
+choice.
 The runner asks before starting the fix under
 [Reconciliation](../../.agents/references/round-review.md#reconciliation).
 The fix child's `COMMIT_OPEN_CONTESTS` names finding numbers still missing a winner. An empty value

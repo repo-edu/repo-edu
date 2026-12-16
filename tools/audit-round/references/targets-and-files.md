@@ -197,7 +197,8 @@ Skipped phases leave gaps.
   doctrine owns the handoff's six-character commit name.
 - Later phases preserve the audit report's target and round. Their tag names their own writer
   under Repo Edu's **Commit Capability Tag**, not the audit report's auditor.
-- The transcript and its log use the auditor tag.
+- On a single-auditor round, the transcript and its log use the auditor tag; on a multi-auditor
+  round, the shared transcript and log omit the tag (`-1-round.md` and `-1-round.log`).
 - The runner resolves every file-writing phase's tag before opening output.
 
 **One plan's files.** `planRoundFile` says whether a file in the round folder belongs to one plan: a
@@ -500,10 +501,12 @@ in `file-audit-round.ts` continues parallel rounds.
 
 ### What the continued round keeps
 
-The continued round keeps its number, its audit report, its transcript and its log, which carry
-the audit's tag. It claims nothing and reopens the transcript and log for appending. Its entry
-keeps the stored start time, because its kept audit report read the code then, and the series
-rules and the range a bare plan name starts at read that time.
+On a single-auditor round, the continued round keeps its number, its audit report, its transcript
+and its log, which carry the audit's tag. On a multi-auditor round, it keeps its number, each
+lane's indexed audit report (`-2-audit-<i>.<tag>.md`) and its shared tagless transcript and log
+(`-1-round.md` and `-1-round.log`). It claims nothing and reopens the transcript and log for
+appending. Its entry keeps the stored start time, because its kept audit report read the code then,
+and the series rules and the range a bare plan name starts at read that time.
 
 The runner restores saved state from the round's entry. It checks that kept report files exist.
 

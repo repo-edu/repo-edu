@@ -8044,7 +8044,7 @@ test("opens Run log notices on click while a slot or ruling document is maximise
         title: "Round 1",
         ruling: "/evidence/r1-ruling.md",
         reports: [],
-        fixerSide: null,
+        fixerSide: { auditors: [3], vet: "gbx" },
         questions: [],
         panel: [],
       },
@@ -8060,6 +8060,11 @@ test("opens Run log notices on click while a slot or ruling document is maximise
     }
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
   })
+
+  assert.match(
+    container.querySelector('[data-ruling-target="demo"]')?.textContent ?? "",
+    /Fixer side:\s*auditor 3, vet gbx/,
+  )
 
   const runLogBtn = () =>
     [...container.querySelectorAll("main > div button")].find((btn) =>

@@ -41,7 +41,11 @@ export type SeedTryChainRoundCall = {
   readonly auditors: readonly [Auditor, ...Auditor[]]
   readonly pool: readonly Auditor[]
   readonly fixer: RoundFixer
-  /** Rule 3 reason that selected this round's auditors, or null on a parallel opening round. */
+  /**
+   * Reason supplied by the series decision or opener, or null when the opening
+   * round has no earlier settled read or every listed auditor already has a
+   * current read.
+   */
   readonly decisionReason: string | null
   /** Zero-based count of rounds already completed in this invocation. */
   readonly completed: number

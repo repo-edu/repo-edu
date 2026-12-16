@@ -102,7 +102,9 @@ wait ends. On Linux the terminal notice asks for your answer.
    the chat asks for it and shows the record again.
 2. **Your own decision.** Give a finding that needs a winner `report`, the tags of the vetters that
    were right or `neither` with a reason in your own words, and a choice when the winning side
-   leaves one. Give a finding that needs a choice what the fix should do. An implementation ruling
+   leaves one (when a merged entry asks one winner per disputed finding, give the entry at most one
+   choice: use its separate choice question when present, or attach an optional choice to only one
+   winner). Give a finding that needs a choice what the fix should do. An implementation ruling
    has no finding; your decision is the text for the worker. Your words replace that part of the
    proposal. The chat asks when a winner, reason or choice is unclear, shows the new record and
    waits for your yes.

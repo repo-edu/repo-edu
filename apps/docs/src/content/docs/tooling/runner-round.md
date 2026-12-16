@@ -121,8 +121,8 @@ The first line of every round names the target it resolved.
 When every audit report is empty, the round skips vet, rebuttal, ruler, merge, fix, glance and
 watch. The runner lands its empty
 `clean` record directly, once, in the sole judged repo or in Repo Edu when both repos were judged
-(carrying the first listed auditor's tag and naming every audit in its commit model record on a
-clean multi-auditor round).
+(carrying the tag of the first listed auditor that ran and naming every audit in its commit model
+record on a clean multi-auditor round).
 A commit audit's clean record opens with its series label, as
 `commit-83bde0+3095d1/commit-audit obx clean: …`, so the log shows that the audit ran. It joins no
 later round's commits, because it changes no file. An automatic series still applies its decision
@@ -227,15 +227,19 @@ and any other with status 1.
 ## Stop and recovery
 
 1. **The round needs your answer.** Before the fix starts, the runner asks once for every serious
-   contest or split, every referral no review disputes and every open choice the ruler states. A fix
-   asks again only for a decision it meets in its own work, in a ruling file. The terminal prints a
-   notice and, on macOS, shows a dialog window that stays until you click OK. The notice names the
-   round, the ruling file when there is one, the round's reports before a fix, the findings that
-   need a winner or a choice, the winner words with the round's vetter tags, whether the fix uses
-   the auditor's model, one vetter's model by its tag or neither and the command for each app. Type
-   `/ruling <stem>` in Claude or Antigravity or `$ruling <stem>` in Codex. The terminal reads no
-   answer. For each serious contest or split you name `report`, the tags of the vetters that were
-   right or `neither` with a one-line reason. For each referral or open choice you give your choice.
+   contest or split (per disputed finding when a merged entry's disputed findings had different vet
+   panels), every referral no review disputes, every open choice the ruler states and, on a merged
+   round, any fault kept by one report's review and dropped by another's. A fix asks again only for
+   a decision it meets in its own work, in a ruling file. The terminal prints a notice and, on
+   macOS, shows a dialog window that stays until you click OK. The notice names the round, the
+   ruling file when there is one, the round's reports before a fix, the findings that need a winner
+   or a choice, the winner words with the round's vetter tags (or per finding when panels differ),
+   which reviewed roles use the fix's model (the auditor or each matching auditor position on a
+   merged round, a matching panel vetter named by its tag, both when the same model and effort fill
+   both roles, or neither) and the command for each app. Type `/ruling <stem>` in Claude or
+   Antigravity or `$ruling <stem>` in Codex. The terminal reads no answer. For each serious contest
+   or split you name `report`, the tags of the vetters that were right or `neither` with a one-line
+   reason. For each referral, open choice or merged keep-and-drop disagreement you give your choice.
    Ctrl-C in the terminal keeps the round's files, prints the command that continues the round and
    ends the series. See [Answer a ruling](/repo-edu/tooling/answer-ruling/).
 2. **A phase fails.** Fix the outside problem the failure names, then run the printed `Rerun:`

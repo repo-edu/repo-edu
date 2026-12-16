@@ -167,11 +167,12 @@ export type CloseReview = DeferralScope & {
 }
 
 /**
- * Every contest and split of the round with its winner once one is named. The
- * runner asks the user before the fix starts, so every winner, the ruler's and
- * the user's, arrives with the first call; an entry without one keeps the
- * fix's commits blocked. The argument keeps its historical name; a split's
- * finding enters it too.
+ * Every contest and split of the round with its winner once one is named,
+ * omitting on a merged round any lane ruler's winner superseded by a user
+ * winner or keep-and-drop choice. The runner asks the user before the fix
+ * starts, so every applicable winner, the ruler's and the user's, arrives with
+ * the first call; an entry without one keeps the fix's commits blocked. The
+ * argument keeps its historical name; a split's finding enters it too.
  */
 export type ContestScope = {
   readonly contests: readonly {

@@ -41,6 +41,7 @@ export type RoundRecord = {
   readonly workClass: WorkClass
   readonly round: StoredPlanRound
   readonly data: PlanningRoundData | ImplementationRoundData
+  readonly minutes: number
   readonly counts: Record<TierRange, FindingCounts>
 }
 

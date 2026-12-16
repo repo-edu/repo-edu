@@ -73,7 +73,7 @@ implementation forms**. Every fix is a root-cause fix under repo `CLAUDE.md` and
 home complexity escalation; apply structural changes in full rather than
 narrowing them.
 
-When phase arguments end with an open-deferral object, verify the audit report
+When phase arguments include an open-deferral object, verify the audit report
 accounts for every item (via `Satisfied deferral:` or a finding) and settle
 every item in the records under **Shared implementation forms** and
 [commit record bullets](../../../references/round-grammar.md#commit-record-bullet).

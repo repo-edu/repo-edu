@@ -65,20 +65,44 @@ function samePhaseSelection(
   return one.model === other.model && one.effort === other.effort
 }
 
+/** The auditor run(s) compared against the fix model for a ruling notice. */
+export type FixerAuditors =
+  | { readonly kind: "single"; readonly run: PhaseRun }
+  | {
+      readonly kind: "multi"
+      readonly slots: readonly {
+        readonly auditor: number
+        readonly run: PhaseRun
+      }[]
+    }
+
 /**
- * Name whether the fix uses the selected model and effort of any listed
- * auditor or of one vetter of the panel, which it names by its tag.
+ * Name every reviewed role that uses the same selected model and effort as the
+ * fix: the auditor (or each matching auditor's 1-based lane position on a
+ * merged round), a matching panel vetter named by its tag, both when the same
+ * selection fills both roles, or neither.
  */
 export function selectedFixerSide(
   fix: PhaseRun,
-  auditors: readonly PhaseRun[],
+  auditors: FixerAuditors,
   panel: readonly PanelRun[],
   releases: Record<Assistant, ModelReleases>,
 ): FixerSide {
   const same = (run: PhaseRun) => samePhaseSelection(fix, run, releases)
-  if (auditors.some(same)) return "auditor"
-  const vet = panel.find(({ run }) => same(run))
-  return vet === undefined ? "neither" : { vet: vet.tag }
+  const vet = panel.find(({ run }) => same(run))?.tag
+  if (auditors.kind === "single") {
+    if (same(auditors.run))
+      return vet === undefined ? "auditor" : { auditor: true, vet }
+    return vet === undefined ? "neither" : { vet }
+  }
+  const matched = auditors.slots
+    .filter(({ run }) => same(run))
+    .map(({ auditor }) => auditor)
+  if (matched.length > 0)
+    return vet === undefined
+      ? { auditors: matched }
+      : { auditors: matched, vet }
+  return vet === undefined ? "neither" : { vet }
 }
 
 /** Target and repository roots needed to run a round's pre-fix wait and fix loop. */
@@ -254,7 +278,9 @@ export async function runFix(
     return fixFailure(null, error, options.storedCommits)
   }
   // The fix receives every contest and split with the winner the ruler or the
-  // user named, and every choice the user made, from its first call.
+  // user named (omitting any lane ruler's winner superseded by a user winner
+  // or keep-and-drop choice on a merged round), and every choice the user
+  // made, from its first call.
   const contests = options.contests()
   const fileAudit = "source" in input
   let fixInput: PhaseInput<"fix"> = {
@@ -455,7 +481,12 @@ export async function fixRound(
       fixRun: phases.fix,
       rulingFile: input.documents.ruling,
       reports: [report, ...review.twins],
-      fixerSide: selectedFixerSide(phases.fix, [phases.audit], panel, releases),
+      fixerSide: selectedFixerSide(
+        phases.fix,
+        { kind: "single", run: phases.audit },
+        panel,
+        releases,
+      ),
       panelTags: panel.map((vet) => vet.tag),
       storedCommits: input.stored?.commits ?? [],
       questions: rulingQuestions(account),

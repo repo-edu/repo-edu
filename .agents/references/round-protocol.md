@@ -486,8 +486,8 @@ the evidence repo and lands a clean record.
 and
 [Round completion](../../../plan/.agents/references/planning-rules.md#round-completion)
 grant that empty record without separate permission. Its subject uses the
-auditing session's tag (or the first listed auditor's tag on a clean parallel
-round) and names every audit in its model record under
+auditing session's tag (or the tag of the first listed auditor that ran on a
+clean parallel round) and names every audit in its model record under
 [subject-grammar.md](subject-grammar.md). See [Handoff](#handoff) for the
 handoff exception. A round made clean via reconciliation uses ordinary fix
 completion.
