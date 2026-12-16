@@ -4,8 +4,10 @@ description: Run one audit round or series on a plan scope or commit set
 ---
 
 Use `pnpm audit-round round` to audit a plan or its steps. Use `pnpm audit-round round-commits`
-to audit Git commits. Both run the audit, vet, rebuttal, ruler and fix sequence. The runner's
-series rules or your auditor queue decide whether another auditor follows.
+to audit Git commits. Both run the audit, vet, rebuttal, ruler, optional merge (when two or more
+reports hold findings) and fix sequence. The runner's series rules decide whether an automatic
+series ends or which listed auditors read next, while a manual `--auditor` queue runs its listed
+auditors in order.
 
 | Fact | Detail |
 | --- | --- |
@@ -189,9 +191,10 @@ All files live in `../plan-evidence/active/`:
 1. **Every round** claims `<target>-<round>-0-claim.md` and writes its transcript
    `<target>-<round>-1-round.<tag>.md` (or tagless `-1-round.md` on a multi-auditor round) with a
    log beside it.
-2. **The audit, vet, rebuttal, merge and ruler** stay as `-2-audit`, `-3-vet`, `-4-rebut`,
-   `-5-merge` and `-6-rule` files (with `-<i>` per lane on multi-auditor rounds) after the
-   fix, a ruling or a clean audit, until the close moves them.
+2. **The audit, vet, rebuttal, ruler and merge reports** stay as `-2-audit`, `-3-vet`,
+   `-4-rebut` and `-6-rule` files (with `-<i>` per lane on multi-auditor rounds), plus `-5-merge`
+   without a lane index when a merge runs, after the fix, a ruling or a clean audit, until the
+   close moves them.
 3. **A fix's own ruling**, on a decision the fix meets in its own work, adds
    `-7-ruling.<tag>.md`. The questions the runner asks before the fix add no file. **A due watch**
    adds `-9-watch.<tag>.md`.

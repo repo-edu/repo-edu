@@ -710,6 +710,7 @@ test("multi-lane rounds settle each lane independently, read widening settlingLi
   const lane2MergedC: PlanningRoundData = {
     ...planningRound(opus, 1, "2026-11-08T10:00:00Z", { tier: "C" }),
     auditorIndex: 2,
+    findings: [{ ...finding("C"), finalTier: "B" }],
   }
   const lane3MergedB: PlanningRoundData = {
     ...planningRound(sol, 1, "2026-11-08T10:00:00Z", { tier: "B" }),
@@ -759,6 +760,7 @@ test("multi-lane rounds settle each lane independently, read widening settlingLi
         settling: "settle. Shape is fixed.",
       }),
       auditorIndex: 1,
+      findings: [{ ...finding("C"), finalTier: "B" }],
     },
     {
       ...planningRound(sol, 1, "2026-11-08T10:00:00Z", {
@@ -789,6 +791,7 @@ test("multi-lane rounds settle each lane independently, read widening settlingLi
         settling: "settle. Shape is fixed.",
       }),
       auditorIndex: 1,
+      findings: [{ ...finding("B"), finalTier: "A" }],
     },
     {
       ...planningRound(sol, 1, "2026-11-08T10:00:00Z", {

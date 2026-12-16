@@ -1,7 +1,6 @@
 import { shortSha } from "./episode-log.js"
 import type { ComputedSeriesAnswer } from "./round-data.js"
 import type { StoredSeriesRound } from "./round-data-files.js"
-import type { RoundFinding } from "./round-data-findings.js"
 import {
   roundCommitKey,
   type SeriesCommit,
@@ -45,32 +44,13 @@ type ScopeEvent = { readonly time: number; readonly text: string }
 
 /**
  * The highest tier of a real bug this lane found under its phase's settled
- * threshold. On a merged round, a kept merged entry of real-bug tier counts
- * for every auditor with a finding joined in it.
+ * threshold. On a merged round, `settleMergedLaneFindings` already copied each
+ * kept merged entry's final grade onto every joined lane finding.
  */
-function realBugTier(
-  round: StoredSeriesRound,
-  entry: SeriesReportEntry,
-): "A" | "B" | null {
+function realBugTier(entry: SeriesReportEntry): "A" | "B" | null {
   const tiers: readonly ("A" | "B")[] =
     "phase" in entry && entry.phase === "widening" ? ["A"] : ["A", "B"]
-  let findings: readonly RoundFinding[] = entry.findings
-  if (round.merge.kind === "finished") {
-    const mergeEntry = round.merge.entry
-    findings = mergeEntry.groups.flatMap((group) => {
-      if (
-        !group.sources.some(
-          (source) => source.auditor === (entry.auditorIndex ?? 1),
-        )
-      )
-        return []
-      const merged = mergeEntry.findings.find(
-        (candidate) => candidate.number === group.number,
-      )
-      return merged === undefined ? [] : [merged]
-    })
-  }
-  const accepted = findings
+  const accepted = entry.findings
     .filter((finding) => finding.outcome === "kept")
     .map((finding) => finding.finalTier ?? finding.tier)
   return tiers.find((tier) => accepted.includes(tier)) ?? null
@@ -281,7 +261,7 @@ function currentReads(
     const ownBugs = settledLanes
       .filter((item) => readBy(item.lane, auditor))
       .flatMap((item) => {
-        const tier = realBugTier(item.round, item.lane)
+        const tier = realBugTier(item.lane)
         return tier === null
           ? []
           : [realBugEvent(evidence, item.round, item.lane, tier)]
@@ -394,6 +374,22 @@ export function decideSeries(
 /** One listed auditor as terminal messages and retained answers spell it. */
 export function auditorText(auditor: Auditor): string {
   return `${auditor.assistant} ${auditor.model} ${auditor.effort}`
+}
+
+/**
+ * The opening or next-round notice line for an automatic series round, shared
+ * by the parallel and single-lane series paths.
+ */
+export function seriesOpeningLine(
+  auditors: readonly Auditor[],
+  completed: number,
+  maximumAutomaticRounds: number,
+  decisionReason: string,
+): string {
+  const auditorsText = auditors.map(auditorText).join(", ")
+  return completed === 0
+    ? `Opening round: ${auditorsText}. ${decisionReason}`
+    : `Next round: ${auditorsText}; ${maximumAutomaticRounds - completed} rounds remain before the maximum. ${decisionReason}`
 }
 
 /**

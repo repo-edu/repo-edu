@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
-import { formatReplay, replayAnswersMatch, replayRows } from "../replay.js"
+import { formatReplay, replayRows } from "../replay.js"
 import type {
   CommitRoundData,
   ImplementationRoundData,
@@ -29,22 +29,6 @@ const codex: Auditor = {
   model: "gpt-5.6-sol",
   effort: "high",
 }
-
-test("legacy continuations match by membership and stored auditor lists match in list order", () => {
-  const otherCodex = { ...codex, model: "gpt-5.6-terra" }
-  assert.equal(replayAnswersMatch([codex], otherCodex, false), true)
-  assert.equal(replayAnswersMatch([claude, codex], otherCodex, false), true)
-  assert.equal(replayAnswersMatch([claude, codex], codex, true), true)
-  assert.equal(replayAnswersMatch([claude, codex], otherCodex, true), false)
-  assert.equal(replayAnswersMatch([claude], codex, true), false)
-  assert.equal(replayAnswersMatch([claude, codex], [claude, codex], true), true)
-  assert.equal(
-    replayAnswersMatch([claude, codex], [codex, claude], true),
-    false,
-  )
-  assert.equal(replayAnswersMatch([claude, codex], [codex], true), false)
-  assert.equal(replayAnswersMatch("stop", "stop", true), true)
-})
 
 function round(
   auditor: Auditor,
@@ -90,8 +74,10 @@ function commitRound(
   started: string,
   answer: CommitRoundData["judge"],
   options: {
+    readonly target?: string
     readonly commit?: string
     readonly tier?: "A" | "B" | "C" | "D"
+    readonly pool?: readonly Auditor[]
   } = {},
 ): SingleRoundData<CommitRoundData> {
   const {
@@ -106,12 +92,13 @@ function commitRound(
   }
   return {
     ...common,
-    target: "commit-abcdef",
+    target: options.target ?? "commit-abcdef",
     commits:
       options.commit === undefined
         ? []
         : [{ repository: "repo-edu", sha: options.commit }],
     findings: options.tier === undefined ? [] : [bugFinding(options.tier)],
+    ...(options.pool === undefined ? {} : { pool: [...options.pool] }),
     originalGroups: [group],
     groups: [group],
     judgedRepos: ["repo-edu"],
@@ -175,8 +162,9 @@ test("replay uses the fixed legacy auditor list and reports the next round's fin
   const sha = (
     await execa("git", ["rev-parse", initial], { cwd: f.runtime.planRoot })
   ).stdout
+  const otherCodex = { ...codex, model: "gpt-5.6-terra" }
   const first = round(claude, 1, "2026-11-08T10:00:00Z", sha, {
-    answer: codex,
+    answer: otherCodex,
     reason: "Stored continuation",
   })
   const second = round(codex, 2, "2026-11-08T11:00:00Z", sha, {
@@ -611,18 +599,23 @@ test("replay keeps sibling lanes in historicalEvidence, counts merged faults onc
   )
 })
 
-test("replay matches a two-lane round whose stored auditor-list answer equals the computed answer", async (t) => {
+test("replay compares stored answers against computed sets for pooled and legacy rounds", async (t) => {
   const f = await fixture(t)
   const initial = await commitFixture(
     f.runtime.planRoot,
     "example/init abh: initialise parallel replay fixture",
     "2026-11-09T09:00:00Z",
   )
-  await commitFixture(
+  const repoFixture = await commitFixture(
     f.runtime.repoEduRoot,
     "fixture commit",
     "2026-11-09T09:00:00Z",
   )
+  const repoFixSha = (
+    await execa("git", ["rev-parse", repoFixture], {
+      cwd: f.runtime.repoEduRoot,
+    })
+  ).stdout
   const fix1 = await commitFixture(
     f.runtime.planRoot,
     "example/plan-audit abh growth-none b1: merged B fix",
@@ -641,6 +634,7 @@ test("replay matches a two-lane round whose stored auditor-list answer equals th
   ).stdout
   assert.ok(initial)
   const storedPool = [claude, codex]
+  const otherCodex = { ...codex, model: "gpt-5.6-terra" }
   const planFile = join(f.runtime.roundRoot, "example-plan-rounds.json")
   const mergerSelection = {
     assistant: "claude" as const,
@@ -653,7 +647,7 @@ test("replay matches a two-lane round whose stored auditor-list answer equals th
     {
       ...round(claude, 1, "2026-11-09T10:00:00Z", fix1Sha, null),
       auditorIndex: 1,
-      findings: [bugFinding("C")],
+      findings: [{ ...bugFinding("C"), finalTier: "B" }],
     },
     {
       ...round(codex, 1, "2026-11-09T10:00:00Z", fix1Sha, null),
@@ -715,9 +709,78 @@ test("replay matches a two-lane round whose stored auditor-list answer equals th
     },
   ])
 
+  // Legacy round without a stored pool: different model of the same assistant matches by membership.
+  writeRoundData(
+    join(f.runtime.roundRoot, "commit-111111-rounds.json"),
+    commitRound(
+      claude,
+      1,
+      "2026-11-09T12:00:00Z",
+      { answer: otherCodex, reason: "Legacy single-auditor continuation." },
+      { target: "commit-111111", commit: repoFixSha, tier: "B" },
+    ),
+  )
+  // Stored-pool rounds: different model of same assistant, reversed list, missing auditor and wrong auditor must not match.
+  writeRoundData(
+    join(f.runtime.roundRoot, "commit-222222-rounds.json"),
+    commitRound(
+      claude,
+      1,
+      "2026-11-09T12:01:00Z",
+      { answer: otherCodex, reason: "Different model on stored pool." },
+      {
+        target: "commit-222222",
+        commit: repoFixSha,
+        tier: "B",
+        pool: storedPool,
+      },
+    ),
+  )
+  writeRoundData(
+    join(f.runtime.roundRoot, "commit-333333-rounds.json"),
+    commitRound(
+      claude,
+      1,
+      "2026-11-09T12:02:00Z",
+      { answer: [codex, claude], reason: "Reversed auditor list." },
+      {
+        target: "commit-333333",
+        commit: repoFixSha,
+        tier: "B",
+        pool: storedPool,
+      },
+    ),
+  )
+  writeRoundData(
+    join(f.runtime.roundRoot, "commit-444444-rounds.json"),
+    commitRound(
+      claude,
+      1,
+      "2026-11-09T12:03:00Z",
+      { answer: [codex], reason: "Missing auditor in stored list." },
+      {
+        target: "commit-444444",
+        commit: repoFixSha,
+        tier: "B",
+        pool: storedPool,
+      },
+    ),
+  )
+  writeRoundData(
+    join(f.runtime.roundRoot, "commit-555555-rounds.json"),
+    commitRound(
+      codex,
+      1,
+      "2026-11-09T12:04:00Z",
+      { answer: codex, reason: "Wrong single auditor." },
+      { target: "commit-555555", pool: storedPool },
+    ),
+  )
+
   const rows = await replayRows(f.runtime)
   assert.deepEqual(
     rows.map((row) => ({
+      target: row.target,
       round: row.round,
       computed: row.computed,
       stored: row.stored,
@@ -725,16 +788,53 @@ test("replay matches a two-lane round whose stored auditor-list answer equals th
     })),
     [
       {
+        target: "example-plan-audit",
         round: 1,
         computed: [claude, codex],
         stored: [claude, codex],
         matches: true,
       },
       {
+        target: "example-plan-audit",
         round: 2,
         computed: [codex],
         stored: [codex],
         matches: true,
+      },
+      {
+        target: "commit-111111",
+        round: 1,
+        computed: [claude, codex],
+        stored: otherCodex,
+        matches: true,
+      },
+      {
+        target: "commit-222222",
+        round: 1,
+        computed: [claude, codex],
+        stored: otherCodex,
+        matches: false,
+      },
+      {
+        target: "commit-333333",
+        round: 1,
+        computed: [claude, codex],
+        stored: [codex, claude],
+        matches: false,
+      },
+      {
+        target: "commit-444444",
+        round: 1,
+        computed: [claude, codex],
+        stored: [codex],
+        matches: false,
+      },
+      {
+        target: "commit-555555",
+        round: 1,
+        computed: [claude],
+        stored: codex,
+        matches: false,
       },
     ],
   )

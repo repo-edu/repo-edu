@@ -1281,7 +1281,7 @@ test("an automatic series stops at its configured maximum", async (t) => {
   )
   assert.match(
     f.visible.join("\n"),
-    /Implementation audit of example, step 1: automatic auditor series reached its maximum of 1 round\./,
+    /Implementation audit of example, step 1: automatic auditor series reached its maximum of 1 round\. Rule 3: .+ last read in round 1, before round 1's accepted B landed as [0-9a-f]{6}, so it reads again\./,
   )
 })
 

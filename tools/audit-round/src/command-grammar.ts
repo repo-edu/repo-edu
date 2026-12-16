@@ -989,10 +989,10 @@ Round sequence:
       reopen, plan step or outside plan edit, and after that auditor's own
       latest real-bug fix on the scope (a kept merged real bug counts for every
       auditor joined in it). When every listed auditor has a current read,
-      widening settles only when every retained settling line says settle,
-      detailing answers ready before its marker and every other case stops.
-      Otherwise rule 3 sends every listed auditor without a current read side
-      by side in the next round.
+      widening follows the fix's recommendation after a fix and settles on a
+      clean round only when every report recommends settling; detailing answers
+      ready before its marker and every other case stops. Otherwise rule 3 sends
+      every listed auditor without a current read side by side in the next round.
     - No queue file is written.
     - settings.json sets the maximum round count, including the first round.
     - A plan phase change ends the series.
@@ -1028,14 +1028,16 @@ Round sequence:
     3. Rebuttal  A new session on the auditor's model answers each vetter's
                  revisions, drops or ruling items. Skipped if every vetter
                  accepts every finding.
-    4. Merge     When two or more reports hold findings, a fresh read-only
+    4. Ruler     A new session on the work class's ruler names the winner of
+                 each C or D contest or split. Skipped if none exists.
+    5. Merge     When two or more reports hold findings, a fresh read-only
                  session joins shared-cause items without dropping any.
-    5. Fix       The assistant set in settings.json fixes the accepted findings.
-    6. Watch     The trajectory watch runs when its glance says it is due.
+    6. Fix       The assistant set in settings.json fixes the accepted findings.
+    7. Watch     The trajectory watch runs when its glance says it is due.
 
   Skipping rounds and stopping:
-    - If every audit finds nothing, the round skips vet, rebuttal, merge, fix
-      and watch. The automatic series still applies the runner rules.
+    - If every audit finds nothing, the round skips vet, rebuttal, ruler, merge,
+      fix and watch. The automatic series still applies the runner rules.
     - The runner's answer and reason print after the round, stay in its retained
       data and repeat in the line that stops the series or opens the next round.
       A settle or ready answer ends the series with that command to run.

@@ -11,7 +11,7 @@ import {
   openMergedContests,
 } from "./file-audit-merge.js"
 import type { FileTarget } from "./file-target.js"
-import { auditorText } from "./judge.js"
+import { seriesOpeningLine } from "./judge.js"
 import { readPreviousRoundModels } from "./model-change.js"
 import type { OpenDeferral } from "./open-deferrals.js"
 import type { ContinuedSlot, MultiFileRoundDataConfig, Run } from "./output.js"
@@ -1064,15 +1064,14 @@ export async function prepareParallelRound(
     routing.series !== undefined &&
     routing.series.decisionReason !== null
   ) {
-    const auditorsText = setup.auditors
-      .map((auditor) =>
-        auditorText(auditorSetting(listedSeat(auditor), releases, settings)),
-      )
-      .join(", ")
-    openingLine =
-      routing.series.completed === 0
-        ? `Opening round: ${auditorsText}. ${routing.series.decisionReason}`
-        : `Next round: ${auditorsText}; ${routing.series.maximumAutomaticRounds - routing.series.completed} rounds remain before the maximum. ${routing.series.decisionReason}`
+    openingLine = seriesOpeningLine(
+      setup.auditors.map((auditor) =>
+        auditorSetting(listedSeat(auditor), releases, settings),
+      ),
+      routing.series.completed,
+      routing.series.maximumAutomaticRounds,
+      routing.series.decisionReason,
+    )
   }
   const watch =
     run.watch !== null && routing.watch !== undefined

@@ -925,6 +925,7 @@ test("a try chain ends with ending limit when maximumAutomaticRounds is reached"
     },
   })
 
+  const messages: string[] = []
   const series = await runSeedTryChain(
     {
       copyContext: f.copyContext,
@@ -935,7 +936,12 @@ test("a try chain ends with ending limit when maximumAutomaticRounds is reached"
       settings: cappedSettings,
       releases,
     },
-    { runRound: runRoundFn },
+    {
+      runRound: runRoundFn,
+      message: async (text) => {
+        messages.push(text)
+      },
+    },
   )
 
   assert.equal(series.status, "finished")
@@ -945,7 +951,10 @@ test("a try chain ends with ending limit when maximumAutomaticRounds is reached"
   assert.deepEqual(series.findingsByRound, [
     { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
   ])
-  assert.match(series.reason ?? "", /maximum of 1 round/)
+  const expectedLimit =
+    /maximum of 1 round\. Rule 3: claude claude-opus-5 high last read in round 1, before round 1's accepted B landed as [0-9a-f]{6}, so it reads again\./
+  assert.match(series.reason ?? "", expectedLimit)
+  assert.match(messages.join("\n"), expectedLimit)
 })
 
 test("a try chain keeps its handoff in active/ while running or stopped and moves it to the try folder on every finished ending", async (t) => {

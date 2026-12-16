@@ -195,10 +195,6 @@ export async function runSeedTryChain(
   const classAuditors = targetAuditors(target, input.settings)
   if (classAuditors.length === 0)
     throw new Error("fileAudit.seedTry.auditors must list at least one auditor")
-  const allAuditors: readonly [Auditor, ...Auditor[]] = [
-    classAuditors[0],
-    ...classAuditors.slice(1),
-  ]
   const poolAuditors = classAuditors.map((auditor) =>
     auditorSetting(listedSeat(auditor), input.releases, input.settings),
   )
@@ -262,24 +258,21 @@ export async function runSeedTryChain(
   if (retainedCommits.length > 0)
     target = await advanceTarget(target, retainedCommits, input.copyContext)
 
-  let decisionReason: string | null = null
-  let auditors: readonly [Auditor, ...Auditor[]]
-  if (initialRounds.length > 0) {
-    const evidence = await seriesEvidence({
+  const opening = openingAuditors(
+    await seriesEvidence({
       ...input.copyContext,
       target,
-    })
-    const opening = openingAuditors(evidence, label, poolAuditors)
-    decisionReason = opening.reason
-    auditors = configuredAuditorsFor(
-      opening.answer,
-      poolAuditors,
-      classAuditors,
-      "fileAudit.seedTry.auditors",
-    )
-  } else {
-    auditors = allAuditors
-  }
+    }),
+    label,
+    poolAuditors,
+  )
+  let decisionReason: string | null = opening.reason
+  let auditors = configuredAuditorsFor(
+    opening.answer,
+    poolAuditors,
+    classAuditors,
+    "fileAudit.seedTry.auditors",
+  )
 
   await dependencies.onProgress?.(
     await snapshot(initialRounds, {
@@ -357,7 +350,7 @@ export async function runSeedTryChain(
       return finished
     }
     if (completed >= input.settings.maximumAutomaticRounds) {
-      const reason = `Automatic auditor series reached its maximum of ${input.settings.maximumAutomaticRounds} round${input.settings.maximumAutomaticRounds === 1 ? "" : "s"}.`
+      const reason = `Automatic auditor series reached its maximum of ${input.settings.maximumAutomaticRounds} round${input.settings.maximumAutomaticRounds === 1 ? "" : "s"}. ${decision.reason}`
       const limited = await finishSeries(latestRounds, "limit", reason)
       await dependencies.message?.(`Chain ${label}: ${reason}`)
       return limited

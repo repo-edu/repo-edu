@@ -6,7 +6,7 @@ import { type AssistantRuntime, runAssistantPhase } from "./assistant.js"
 import { type ExecutionContext, executionContext } from "./context.js"
 import { type ModelReleases, observedOutput } from "./feedback.js"
 import { prepareParallelRound, runMultiFileRound } from "./file-audit-round.js"
-import { auditorText } from "./judge.js"
+import { auditorText, seriesOpeningLine } from "./judge.js"
 import { type OutputOptions, RoundOutput, type Run } from "./output.js"
 import { roundRun } from "./output-runs.js"
 import { implementationPhase, seedTryReportPhase } from "./phase-runs.js"
@@ -534,9 +534,12 @@ export async function seedTryBuildStage(
                 run.stored !== undefined
                   ? `${chainPrefix}: Continuing round ${run.stored.round}, which ended ${run.stored.status}, on its kept audit report by ${auditorText(auditorSetting(ranSeat, releases, settings))}.`
                   : roundCall.decisionReason !== null
-                    ? roundCall.completed === 0
-                      ? `${chainPrefix}: Opening round: ${auditorText(auditorSetting(seat, releases, settings))}. ${roundCall.decisionReason}`
-                      : `${chainPrefix}: Next round: ${auditorText(auditorSetting(seat, releases, settings))}; ${roundCall.maximumAutomaticRounds - roundCall.completed} rounds remain before the maximum. ${roundCall.decisionReason}`
+                    ? `${chainPrefix}: ${seriesOpeningLine(
+                        [auditorSetting(seat, releases, settings)],
+                        roundCall.completed,
+                        roundCall.maximumAutomaticRounds,
+                        roundCall.decisionReason,
+                      )}`
                     : null
               if (opening !== null) {
                 options.terminal.write(opening)

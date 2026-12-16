@@ -66,7 +66,12 @@ import {
   implementationIdentity,
   implementationRun,
 } from "./implement-output.js"
-import { auditorText, configuredAuditorsFor, openingAuditors } from "./judge.js"
+import {
+  auditorText,
+  configuredAuditorsFor,
+  openingAuditors,
+  seriesOpeningLine,
+} from "./judge.js"
 import {
   activeRoundData,
   archiveRoundData,
@@ -1750,36 +1755,27 @@ export async function runCommand(
               watch: (file) => (series.watch ? { file, cacheRoot } : null),
             },
           )
-          let active: RoundOutput
-          let round: RoundResult
-          let watchPath: string | null
-          let ranSeat: AuditorSeat | null = null
+          let prepared: {
+            readonly run: Run
+            readonly openingLine: string | null
+            readonly continued: boolean
+            readonly watchPath: string | null
+            readonly ranSeat: AuditorSeat | null
+            readonly execute: (
+              dependencies: RoundDependencies,
+            ) => Promise<RoundResult>
+          }
           if (parallel !== null) {
             const { run, openingLine, runInput } = parallel
-            if (openingLine !== null) await writeRunNotice(openingLine)
-            if (
-              run.continuedSummary !== null &&
-              queue !== null &&
-              first !== undefined &&
-              completed === 0
-            ) {
-              rest = [first, ...rest]
-              await writeQueue(queue, rest)
+            prepared = {
+              run,
+              openingLine,
+              continued: run.continuedSummary !== null,
+              watchPath: run.watch,
+              ranSeat: null,
+              execute: (dependencies) =>
+                runMultiFileRound(runInput, dependencies, releases, settings),
             }
-            active = open(run)
-            if (queue !== null)
-              await active.message(
-                `Queued after this round: ${rest.map((entry) => entry.text).join(", ") || "none"}. Edit ${queue} to add or remove rounds.`,
-              )
-            watchPath = run.watch
-            round = await runMultiFileRound(
-              runInput,
-              dependenciesFor(active, seriesSession, (parent) =>
-                runDeferralRound(parent, true),
-              ),
-              releases,
-              settings,
-            )
           } else {
             const seat: AuditorSeat = automatic
               ? listedSeat(
@@ -1810,55 +1806,71 @@ export async function runCommand(
             )
             // A continued round runs on the auditor its kept audit report
             // fixes, so the seat this call chose waits for the round after it.
-            ranSeat =
+            const ranSeat: AuditorSeat =
               run.stored === undefined
                 ? seat
                 : {
                     assistant: run.setup.auditor,
                     override: run.setup.override ?? noOverride,
                   }
-            const opening =
+            const openingLine =
               run.stored !== undefined
                 ? `Continuing round ${run.stored.round}, which ended ${run.stored.status}, on its kept audit report by ${auditorText(auditorSetting(ranSeat, releases, settings))}.`
                 : automatic && decisionReason !== null
-                  ? completed === 0
-                    ? `Opening round: ${auditorText(auditorSetting(seat, releases, settings))}. ${decisionReason}`
-                    : `Next round: ${auditorText(auditorSetting(seat, releases, settings))}; ${settings.maximumAutomaticRounds - completed} rounds remain before the maximum. ${decisionReason}`
+                  ? seriesOpeningLine(
+                      [auditorSetting(seat, releases, settings)],
+                      completed,
+                      settings.maximumAutomaticRounds,
+                      decisionReason,
+                    )
                   : null
-            if (opening !== null) await writeRunNotice(opening)
-            if (
-              run.stored !== undefined &&
-              queue !== null &&
-              first !== undefined &&
-              completed === 0
-            ) {
-              rest = [first, ...rest]
-              await writeQueue(queue, rest)
+            prepared = {
+              run,
+              openingLine,
+              continued: run.stored !== undefined,
+              watchPath: run.watch,
+              ranSeat,
+              execute: (dependencies) =>
+                runRound(
+                  {
+                    ...run.setup,
+                    documents: run.documents,
+                    transcript: run.paths.markdown,
+                    watch:
+                      series.watch && run.watch !== null
+                        ? { file: run.watch, cacheRoot }
+                        : null,
+                    ...(run.stored === undefined ? {} : { stored: run.stored }),
+                  },
+                  dependencies,
+                  releases,
+                  settings,
+                ),
             }
-            active = open(run)
-            if (queue !== null)
-              await active.message(
-                `Queued after this round: ${rest.map((entry) => entry.text).join(", ") || "none"}. Edit ${queue} to add or remove rounds.`,
-              )
-            watchPath = run.watch
-            round = await runRound(
-              {
-                ...run.setup,
-                documents: run.documents,
-                transcript: run.paths.markdown,
-                watch:
-                  series.watch && run.watch !== null
-                    ? { file: run.watch, cacheRoot }
-                    : null,
-                ...(run.stored === undefined ? {} : { stored: run.stored }),
-              },
-              dependenciesFor(active, seriesSession, (parent) =>
-                runDeferralRound(parent, true),
-              ),
-              releases,
-              settings,
-            )
           }
+          if (prepared.openingLine !== null)
+            await writeRunNotice(prepared.openingLine)
+          if (
+            prepared.continued &&
+            queue !== null &&
+            first !== undefined &&
+            completed === 0
+          ) {
+            rest = [first, ...rest]
+            await writeQueue(queue, rest)
+          }
+          const active = open(prepared.run)
+          if (queue !== null)
+            await active.message(
+              `Queued after this round: ${rest.map((entry) => entry.text).join(", ") || "none"}. Edit ${queue} to add or remove rounds.`,
+            )
+          const watchPath = prepared.watchPath
+          const { ranSeat } = prepared
+          const round = await prepared.execute(
+            dependenciesFor(active, seriesSession, (parent) =>
+              runDeferralRound(parent, true),
+            ),
+          )
           result = round
           code = exitCode(round)
           active.finish(round, runtime.signal)
@@ -1937,7 +1949,7 @@ export async function runCommand(
             }
             if (completed >= settings.maximumAutomaticRounds) {
               await active.message(
-                `${series} reached its maximum of ${settings.maximumAutomaticRounds} round${settings.maximumAutomaticRounds === 1 ? "" : "s"}.`,
+                `${series} reached its maximum of ${settings.maximumAutomaticRounds} round${settings.maximumAutomaticRounds === 1 ? "" : "s"}. ${decision.reason}`,
               )
               await printDeferrals()
               return "limit"

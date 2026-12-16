@@ -295,7 +295,7 @@ function isAuditorList(
  * matches a computed set when the set holds that entry; a stored auditor set
  * matches when both sets hold the same auditors in list order.
  */
-export function replayAnswersMatch(
+function replayAnswersMatch(
   computed: ComputedSeriesDecision | SeriesDecision,
   stored: SeriesDecision,
   hasStoredPool: boolean,
