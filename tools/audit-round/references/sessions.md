@@ -155,6 +155,16 @@ A result that Claude marks as an error fails the phase. The failure names the re
 stop reason, terminal reason and API error ahead of its text. Claude copies a structured answer
 into that text when the turn ends without prose, so the text alone can read as the answer.
 
+One marked result still completes its turn. Claude marks a result when auto mode could not check a
+call, so the call did not run, and its print mode then exits with code 1. Such a result lists each
+of these calls in `permission_denials` with the `auto_mode_unchecked` mark. When it also has the
+subtype `success` and a structured answer, `claude.ts` returns one diagnostic line per unchecked
+call and completes the turn, which names that exit code. The session saw each refusal as a failed
+tool call and answered after it, as after any other failed call, so this holds in every phase.
+`assistant-process.ts` takes an exit with the named code as the turn's own ending only when the
+last completed turn named it. Any other failed exit fails the phase, including that code after a
+later clean turn.
+
 **Structured results.** Every phase uses Zod to
 send a JSON Schema and validate the result. Claude and Gemini take it inline through
 `--json-schema`. Codex takes it through `--output-schema`, which points at a file that lives

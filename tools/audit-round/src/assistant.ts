@@ -10,6 +10,7 @@ import { decodeClaude } from "./claude.js"
 import { decodeCodex, decodeCodexMessage } from "./codex.js"
 import { CodexSessionReader, codexSessionsRoot } from "./codex-session.js"
 import {
+  type CompletedTurn,
   errorMessage,
   type Feedback,
   type PhaseOutput,
@@ -150,7 +151,7 @@ export async function runAssistantInvocation(
   ) => {
     let finalText: string | undefined
     let structuredOutput: unknown
-    let turns = 0
+    let lastTurn: CompletedTurn | undefined
     const request = phaseRequest(input, sessionId, text, schemaArgument)
     await withAssistantProcess(
       { ...runtime, cwd: input.cwd, env, openContests: openContests(input) },
@@ -189,7 +190,7 @@ export async function runAssistantInvocation(
               sessionId = event.sessionId
             }
             if (event.type === "complete") {
-              turns += 1
+              lastTurn = event
             } else if (event.type === "final") {
               finalText = event.text
               structuredOutput = event.structuredOutput
@@ -201,8 +202,9 @@ export async function runAssistantInvocation(
         })
       },
       (diagnostic) => observe({ type: "diagnostic", text: diagnostic }),
+      () => lastTurn?.failingExit,
     )
-    if (turns === 0 || sessionId === null)
+    if (lastTurn === undefined || sessionId === null)
       throw new Error(
         "Assistant process ended without a completed turn or session identity",
       )

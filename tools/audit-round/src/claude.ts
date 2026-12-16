@@ -73,6 +73,30 @@ function errorResult(
   return text ? `${opening}: ${text}` : opening
 }
 
+/**
+ * The code Claude's print mode exits with after a turn whose result it marked
+ * as an error because auto mode could not check a call.
+ */
+const uncheckedExit = 1
+
+/**
+ * The calls auto mode refused without a verdict, so they did not run. Each is
+ * a refusal the result lists with the `auto_mode_unchecked` mark.
+ */
+function uncheckedCalls(denials: readonly Record<string, unknown>[]): string[] {
+  return denials
+    .filter((denial) => denial.auto_mode_unchecked !== undefined)
+    .map((denial) => {
+      const call = z
+        .object({
+          tool_name: z.string().min(1),
+          tool_input: z.record(z.string(), z.unknown()),
+        })
+        .parse(denial)
+      return `${call.tool_name} ${toolInputText(call.tool_input)}`
+    })
+}
+
 export function decodeClaude(record: unknown): AssistantEvent[] {
   const event = eventSchema.parse(record)
   // Subagent messages cannot supply the parent turn's completion or measurements.
@@ -180,9 +204,20 @@ export function decodeClaude(record: unknown): AssistantEvent[] {
           errors: z.array(z.string()).optional(),
           subtype: z.string(),
           modelUsage: modelUsage.optional(),
+          permission_denials: z
+            .array(z.record(z.string(), z.unknown()))
+            .optional(),
         })
         .parse(event)
-      if (result.is_error)
+      // The session saw each unchecked call as a failed tool call and answered
+      // after it, so the turn stands as it does after any other failed call.
+      const unchecked =
+        result.is_error &&
+        result.subtype === "success" &&
+        result.structured_output !== undefined
+          ? uncheckedCalls(result.permission_denials ?? [])
+          : []
+      if (result.is_error && unchecked.length === 0)
         throw new Error(
           errorResult(event, result.result || result.errors?.join("; ")),
         )
@@ -192,6 +227,10 @@ export function decodeClaude(record: unknown): AssistantEvent[] {
       if (result.modelUsage === undefined)
         throw new Error("Claude finished a turn without token usage")
       return [
+        ...unchecked.map((call) => ({
+          type: "diagnostic" as const,
+          text: `Auto mode could not check this call, so it did not run: ${call}`,
+        })),
         {
           type: "tokens",
           update: {
@@ -212,7 +251,10 @@ export function decodeClaude(record: unknown): AssistantEvent[] {
           text: result.result,
           structuredOutput: result.structured_output,
         },
-        { type: "complete" },
+        {
+          type: "complete",
+          ...(unchecked.length === 0 ? {} : { failingExit: uncheckedExit }),
+        },
       ]
     }
     default:

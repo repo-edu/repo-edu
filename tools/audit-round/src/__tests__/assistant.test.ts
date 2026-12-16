@@ -140,6 +140,93 @@ test("Claude reports the last turn's text when a background wake-up adds turns",
   assert.match(await readFile(report, "utf8"), /Résumé complete/)
 })
 
+const uncheckedDenials = [
+  {
+    tool_name: "Bash",
+    tool_use_id: "toolu_two",
+    tool_input: {
+      command: "cd /repo && date > two.txt",
+      description: "Write the date",
+    },
+    auto_mode_unchecked: "no_verdict",
+  },
+  {
+    tool_name: "Bash",
+    tool_use_id: "toolu_three",
+    tool_input: {
+      command: "date > three.txt; ls",
+      description: "Write the date and list",
+    },
+    auto_mode_unchecked: "no_verdict",
+  },
+]
+
+for (const { ending, exitCode, cleanTurnAfter, finished } of [
+  {
+    ending: "finishes when Claude exits with the code that turn named",
+    exitCode: 1,
+    cleanTurnAfter: false,
+    finished: true,
+  },
+  {
+    ending: "fails when Claude exits with another code",
+    exitCode: 7,
+    cleanTurnAfter: false,
+    finished: false,
+  },
+  {
+    ending: "fails on that exit code when a clean turn followed",
+    exitCode: 1,
+    cleanTurnAfter: true,
+    finished: false,
+  },
+] as const) {
+  test(`a Claude phase whose answering turn left calls unchecked by auto mode ${ending}`, async (t) => {
+    const f = await fixture(t)
+    const lines = (await phaseStream("claude", finishedFix))
+      .trimEnd()
+      .split("\n")
+    const last = lines.findLastIndex((line) => line.includes('"type":"result"'))
+    const clean = lines[last]
+    const marked = JSON.stringify({
+      ...JSON.parse(clean),
+      is_error: true,
+      errors: [
+        "Auto mode could not check some actions Claude tried, so they did not run: Bash (2 calls). To run them, try again or use another permission mode. [auto_mode_unchecked]",
+      ],
+      permission_denials: uncheckedDenials,
+    })
+    lines.splice(last, 1, marked, ...(cleanTurnAfter ? [clean] : []))
+    await f.configure({ stream: `${lines.join("\n")}\n`, exitCode })
+    const result = await runAssistantPhase(
+      input("claude", f.root),
+      f.output,
+      f.runtime,
+    )
+    assert.deepEqual(
+      f.feedback.flatMap((event) =>
+        event.type === "diagnostic" ? [event.text] : [],
+      ),
+      [
+        "Auto mode could not check this call, so it did not run: Bash cd /repo && date > two.txt",
+        "Auto mode could not check this call, so it did not run: Bash date > three.txt; ls",
+      ],
+    )
+    if (finished) {
+      assert.deepEqual(result, {
+        status: "finished",
+        settling: null,
+        sessionId: "test-session",
+      })
+      return
+    }
+    assert.match(
+      result.status === "failed" ? result.reason : "",
+      new RegExp(`exit code ${exitCode}`),
+    )
+  })
+}
+
 async function recordedTokenUpdate(assistant: Assistant, recording: string) {
   if (assistant === "claude") {
     // Each turn's result carries the session total so far; the newest stands.

@@ -133,6 +133,11 @@ export async function withAssistantProcess<T>(
   input: string | undefined,
   consume: (child: AssistantProcess) => Promise<T>,
   diagnostic: (text: string) => Promise<void>,
+  /**
+   * The failure code the last completed turn named, read once the streams have
+   * ended. An exit with that code alone is that turn's own ending.
+   */
+  failingExit?: () => number | undefined,
 ): Promise<T> {
   const interruption = new AbortController()
   const signal =
@@ -149,7 +154,10 @@ export async function withAssistantProcess<T>(
   const stderr = readProcessLines(child, "stderr", diagnostic)
   try {
     const [value, , result] = await Promise.all([work, stderr, child])
-    if (result.failed) throw result
+    const named = failingExit?.()
+    const ownEnding =
+      named !== undefined && result.exitCode === named && !result.isCanceled
+    if (result.failed && !ownEnding) throw result
     return value
   } finally {
     // A consumer failure must not leave the assistant process running or

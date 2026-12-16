@@ -59,7 +59,16 @@ export type AssistantEvent =
       readonly text: string | undefined
       readonly structuredOutput?: unknown
     }
-  | { readonly type: "complete" }
+  | CompletedTurn
+
+export type CompletedTurn = {
+  readonly type: "complete"
+  /**
+   * The failure code the assistant process exits with when this turn is its
+   * last, although the turn delivered its answer.
+   */
+  readonly failingExit?: number
+}
 
 /**
  * Where an invocation's output goes. Starting one opens its own recorder, so
