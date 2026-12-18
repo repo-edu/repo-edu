@@ -125,6 +125,85 @@ test("watch receives Repo Edu's workflow and joined evidence", async (t) => {
   assert.ok(writer.endsWith("Joined watch evidence:\nJoined episode facts"))
 })
 
+test("plan-design and plan-pick receive plan-checkout workflows and their structured arguments", async (t) => {
+  const f = await fixture(t)
+  const { roundKind: _roundKind, ...context } = testContext(f.root, "planning")
+  const requirements = [join(context.roundRoot, "topic-requirements.claude.md")]
+  const statements = [join(context.roundRoot, "topic-statements.claude.md")]
+  const designs = [join(context.roundRoot, "topic-design-01.abh.md")]
+
+  const design = phasePrompt({
+    ...context,
+    phase: "plan-design",
+    number: 1,
+    assistant: "claude",
+    model: pinned("claude"),
+    sessionId: null,
+    arguments: ["topic", requirements],
+  })
+  const designWorkflow = join(
+    context.planRoot,
+    ".agents/skills/plan-design/references/workflow.md",
+  )
+  assert.ok(
+    design.text.startsWith(
+      "Run the plan-design phase, one unattended plan design session, in this fresh session.",
+    ),
+  )
+  assert.ok(design.text.includes(`Source file: ${designWorkflow}\n`))
+  assert.ok(design.text.includes(`Workflow: ${designWorkflow}\n`))
+  assert.ok(
+    design.text.includes(
+      `Phase arguments (JSON array): ${JSON.stringify(["topic", requirements])}`,
+    ),
+  )
+  assert.ok(
+    design.log.includes(
+      `Source file: ${designWorkflow} (contents omitted from log)`,
+    ),
+  )
+
+  const pick = phasePrompt({
+    ...context,
+    phase: "plan-pick",
+    assistant: "claude",
+    model: pinned("claude"),
+    sessionId: null,
+    arguments: [
+      "topic",
+      "abh",
+      "claude-opus-5 high",
+      requirements,
+      statements,
+      designs,
+    ],
+  })
+  const pickWorkflow = join(
+    context.planRoot,
+    ".agents/skills/plan-pick/references/workflow.md",
+  )
+  assert.ok(
+    pick.text.startsWith(
+      "Run the plan-pick phase, the unattended choice and completion of one initial plan, in this fresh session.",
+    ),
+  )
+  assert.ok(pick.text.includes(`Source file: ${pickWorkflow}\n`))
+  assert.ok(pick.text.includes(`Workflow: ${pickWorkflow}\n`))
+  assert.ok(
+    pick.text.includes(
+      `Phase arguments (JSON array): ${JSON.stringify([
+        "topic",
+        "abh",
+        "claude-opus-5 high",
+        requirements,
+        statements,
+        designs,
+      ])}`,
+    ),
+  )
+  assert.ok(!pick.text.includes("Ruling output path"))
+})
+
 test("phase arguments and recovery identifiers stay data across spaces and shell syntax", async (t) => {
   const f = await fixture(t)
   const plan = '../plan/a "quoted" plan; $(touch forbidden).md'

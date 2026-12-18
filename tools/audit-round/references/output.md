@@ -71,6 +71,8 @@ Each row names what set its model and effort:
 | `audit-round <class> merger` | The merger (`planning`, `implementation` or `file-audit`) |
 | `audit-round <class> ruler` | The ruler |
 | `audit-round <class> watch` | The watch |
+| `audit-round plan-design designers` | A designer in `planDesign.designers` |
+| `audit-round plan-design picker` | The picker in `planDesign.picker` |
 | `audit-round split designers` | A designer in the split settings |
 | `audit-round split picker` | The picker in the split settings |
 | `audit-round settings` | The close's own pin |
@@ -79,14 +81,15 @@ Each row names what set its model and effort:
 ## Recorder slots
 
 The output holds its round mark. `start` returns a recorder for one assistant invocation. The phase
-name identifies its slot. In four concurrent cases the slot name also identifies the session.
+name identifies its slot. In five concurrent cases the slot name also identifies the session.
 
 - `vet <tag>` uses the vetter's tag from its vet report's filename.
 - `audit <n>`, `vet <n> <tag>`, `rebut <n>` and `rule <n>` use the auditor's 1-based position in
   the round's auditor list on a multi-auditor round so parallel report pipelines hold their texts
   until each finishes and prefix their tool lines cleanly.
-- `design <n>` uses the designer's position in this call, starting at 1. Saved design numbers
+- `design <n>` uses the split designer's position in this call, starting at 1. Saved design numbers
   continue across calls.
+- `plan-design <n>` uses the plan designer's 1-based position in `planDesign.designers`.
 - `implement <n>` uses the coder's 1-based position in `fileAudit.seedTry.coders` during a seed-try
   build (a plan-step `implement` uses bare `implement`).
 
@@ -336,14 +339,15 @@ Key emission rules:
   `command.ts` or a stage output.
 - **Phase grouping (`phaseGroupKey`) on `slot-started`.** `defaultPhaseGroupKey` in
   `viewer-protocol.ts` owns the default grouping rule shared by the runner and the viewer: parallel
-  vetters share `"vet"`, designers share `"design"`, runner steps use `"step:<slotKey>"` and every
-  other phase uses its slot key. `RoundOutput` sends `phaseGroupKey` on every `slot-started`
-  through `slotPhaseGroupKey` in `viewer-events.ts`, which handles the one shared-lane rule
-  (numbered `audit`, `rebut` and `rule` slots inside a shared Level-1 lane such as a seed-try
-  `chain-<i>` column group by their phase name so sibling auditors stack as Level-2 panes inside
-  narrow columns with no cross-auditor execution barrier) and delegates every other case to
-  `defaultPhaseGroupKey`. When an event omits `phaseGroupKey` (such as an older log or a slot
-  created from a later event), `phaseGroupKey` in `run-reducer.ts` uses `defaultPhaseGroupKey`.
+  vetters share `"vet"`, split designers share `"design"`, plan designers share `"plan-design"`,
+  runner steps use `"step:<slotKey>"` and every other phase uses its slot key. `RoundOutput` sends
+  `phaseGroupKey` on every `slot-started` through `slotPhaseGroupKey` in `viewer-events.ts`, which
+  handles the one shared-lane rule (numbered `audit`, `rebut` and `rule` slots inside a shared
+  Level-1 lane such as a seed-try `chain-<i>` column group by their phase name so sibling auditors
+  stack as Level-2 panes inside narrow columns with no cross-auditor execution barrier) and
+  delegates every other case to `defaultPhaseGroupKey`. When an event omits `phaseGroupKey` (such as
+  an older log or a slot created from a later event), `phaseGroupKey` in `run-reducer.ts` uses
+  `defaultPhaseGroupKey`.
 - **Report paths on `slot-started`.** `audit`, `vet`, `rebut`, `rule` and `merge` slots carry the
   output report path built by **Phase routing**, matching the paths listed in `ruling-requested`.
 - **Capability tags on `slot-started` and `model`.** Each AI slot carries its three-letter

@@ -132,9 +132,10 @@ function escapedPattern(text: string): string {
 /**
  * Whether a file in the round folder belongs to one plan: a claim, marker,
  * phase file or queue of its plan or implementation audits, a step log,
- * transcript or ruling, a close log, a handoff or a yield report. Every form is read
- * whole past the stem, never as a bare `<stem>-` prefix, so a plan whose stem
- * extends this one never matches. The plan's round data is no such file,
+ * transcript or ruling, a close log, a handoff, a yield report or a
+ * contributing chat's requirements or original-statements file. Every form is
+ * read whole past the stem, never as a bare `<stem>-` prefix, so a plan whose
+ * stem extends this one never matches. The plan's round data is no such file,
  * because the close archives it beside the plan.
  */
 export function planRoundFile(stem: string, name: string): boolean {
@@ -151,6 +152,7 @@ export function planRoundFile(stem: string, name: string): boolean {
       `${prefix}-close\\.${tagPatternSource}\\.log`,
       `${prefix}-handoff\\.[0-9a-f]{6,}\\.md`,
       `${prefix}-yield-\\d-[a-z]+\\.${tagPatternSource}\\.md`,
+      `${prefix}-(?:requirements|statements)\\.[a-z0-9]+\\.md`,
     ].join("|")})$`,
   ).test(name)
 }

@@ -9,7 +9,7 @@ stages made.
 
 | Fact | Detail |
 | --- | --- |
-| Owners | `../plan/.agents/references/lifecycle.md` owns the plan phases and ready marker. `../plan/.agents/references/planning-rules.md` owns how rounds act on a settle and a reopen. **Shared implementation forms** in `.agents/references/implementation-protocol.md` owns implementation records. `../plan/.agents/skills/close/references/workflow.md` owns the archive move |
+| Owners | `../plan/.agents/references/lifecycle.md` owns the plan phases and ready marker. `../plan/.agents/references/requirements-contract.md`, `../plan/.agents/skills/plan-design/references/workflow.md` and `../plan/.agents/skills/plan-pick/references/workflow.md` own requirements files and the plan-design and plan-pick phases. `../plan/.agents/references/planning-rules.md` owns how rounds act on a settle and a reopen. **Shared implementation forms** in `.agents/references/implementation-protocol.md` owns implementation records. `../plan/.agents/skills/close/references/workflow.md` owns the archive move |
 
 ## Why one file
 
@@ -36,6 +36,7 @@ A reversal is cheapest while the shape is open, before detail stacks on top of i
 
 | Stage | What changes | What ends the stage |
 | --- | --- | --- |
+| Init | A chat writes the initial plan, or `planDesign.designers` produce independent four-question designs from requirements files and `planDesign.picker` (both in `tools/audit-round/settings.json`) chooses, completes and outlines the plan | The `init` commit lands as `<stem>-widen.md` or `<stem>.md` (or the picker stops with a product question before writing any plan) |
 | Widen | Audits challenge the problem, scope and load-bearing decisions while the filename ends in `-widen.md` | You run [`pnpm audit-round settle [stem]`](/repo-edu/tooling/settle/) or grant settle through the [full-plan run](/repo-edu/tooling/full-plan-run/) |
 | Settle | The runner renames the committed plan onto `<stem>.md` and records the phase marker | The rename commit lands |
 | Detail | Audits complete the decisions, implementation steps and checks | You run [`pnpm audit-round ready [stem]`](/repo-edu/tooling/ready/) or grant ready through the full-plan run |

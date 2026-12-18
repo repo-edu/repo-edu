@@ -5,6 +5,7 @@ import {
   auditRoles,
   mergerPhase,
   panelPhases,
+  planDesignRoles,
   rulerPhase,
   seedTryReportPhase,
   splitRoles,
@@ -25,6 +26,60 @@ import {
   testSettings as settings,
   targetWorkClass,
 } from "./configured-runner.js"
+
+test("planDesignRoles returns configured designers and picker with their settings sources", () => {
+  const config = structuredClone(settings)
+  config.planDesign = {
+    designers: [
+      { assistant: "claude", model: "plan-designer-a", effort: "xhigh" },
+      { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+    ],
+    picker: { assistant: "codex", model: "plan-picker", effort: "xhigh" },
+  }
+  assert.deepEqual(planDesignRoles(config), {
+    designers: [
+      {
+        assistant: "claude",
+        model: {
+          model: {
+            value: "plan-designer-a",
+            source: "audit-round plan-design designers",
+          },
+          effort: {
+            value: "xhigh",
+            source: "audit-round plan-design designers",
+          },
+        },
+      },
+      {
+        assistant: "gemini",
+        model: {
+          model: {
+            value: "gemini-4-neon",
+            source: "audit-round plan-design designers",
+          },
+          effort: {
+            value: "high",
+            source: "audit-round plan-design designers",
+          },
+        },
+      },
+    ],
+    picker: {
+      assistant: "codex",
+      model: {
+        model: {
+          value: "plan-picker",
+          source: "audit-round plan-design picker",
+        },
+        effort: {
+          value: "xhigh",
+          source: "audit-round plan-design picker",
+        },
+      },
+    },
+  })
+})
 
 test("a split call's --models and --model replace the settings' designers and picker", () => {
   const listed = splitRoles(settings, {})

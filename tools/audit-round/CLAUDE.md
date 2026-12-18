@@ -72,6 +72,8 @@ the source paths specified relative to Repo Edu.
 | --- | --- |
 | Design | Source path relative to Repo Edu, blob hash, designer entry's density |
 | Pick | Source path relative to Repo Edu, current hash, designs in number order (each number and absolute design path) |
+| Plan design | Bare plan stem, absolute paths of the topic's current requirements files |
+| Plan pick | Bare plan stem, capability tag, model record, absolute paths of the topic's current requirements files, absolute paths of the topic's original-statements files, absolute paths of this call's saved independent designs |
 | Audit | Audit report output, then the target described below |
 | Vet | Audit report input, this vetter's report output, then the stored-seeds object on a file round when stored seeds name the file. A vetter sees no other vet report |
 | Rebuttal | Audit report, all vet reports in panel order, rebuttal report output. Each answer names the finding number and vetter tag |

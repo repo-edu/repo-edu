@@ -7,6 +7,7 @@ import { runAssistantPhase } from "../assistant.js"
 import type { PhaseInput } from "../phase.js"
 import { phaseRequest, recoveryCommand } from "../requests.js"
 import type { Assistant } from "../selection.js"
+import { defaultPhaseGroupKey } from "../viewer-protocol.js"
 import { auditScope, input } from "./assistant-fixture.js"
 import { pinned } from "./configured-runner.js"
 import { finishedFix, fixture, phaseStream, testContext } from "./helpers.js"
@@ -93,6 +94,31 @@ function cachePhases(assistant: Assistant, root: string): PhaseInput[] {
       phase: "implement",
       rulingFile: join(root, "RULING.md"),
       arguments: ["/plan/example.md", 1, ["repo-edu"], "claude-test", "high"],
+      sessionId: null,
+    },
+    {
+      ...context,
+      cwd: context.planRoot,
+      phase: "plan-design",
+      number: 1,
+      arguments: [
+        "example",
+        [join(context.roundRoot, "example-requirements.1.md")],
+      ],
+      sessionId: null,
+    },
+    {
+      ...context,
+      cwd: context.planRoot,
+      phase: "plan-pick",
+      arguments: [
+        "example",
+        "abh",
+        "claude-opus-5 high",
+        [join(context.roundRoot, "example-requirements.1.md")],
+        [],
+        [join(context.roundRoot, "example-design-01.abh.md")],
+      ],
       sessionId: null,
     },
   ]
@@ -264,4 +290,86 @@ test("fresh and resumed Codex fix requests carry the schema by path and large pr
           ],
     )
   }
+})
+
+test("runAssistantPhase executes plan-design and plan-pick end to end and groups plan-design slots", async (t) => {
+  const f = await fixture(t)
+  const designPayload = {
+    structure: "Single owner.",
+    behaviour: "User sees the updated flow.",
+    choices: "Lower upkeep than the rival.",
+    feasibility: "Checked against Repo Edu.",
+  }
+  await f.configure({
+    phases: {
+      "plan-design": {
+        stream: await phaseStream(
+          "claude",
+          { status: "finished", reason: null, result: designPayload },
+          "design-session",
+        ),
+      },
+      "plan-pick": {
+        stream: await phaseStream(
+          "claude",
+          {
+            status: "finished",
+            reason: null,
+            closingNote: "Committed active/example.md.",
+          },
+          "pick-session",
+        ),
+      },
+    },
+  })
+  const { roundKind: _roundKind, ...context } = testContext(f.root, "planning")
+  const designResult = await runAssistantPhase(
+    {
+      ...context,
+      phase: "plan-design",
+      number: 1,
+      assistant: "claude",
+      model: pinned("claude"),
+      sessionId: null,
+      arguments: [
+        "example",
+        [join(context.roundRoot, "example-requirements.1.md")],
+      ],
+    },
+    f.output,
+    f.runtime,
+  )
+  assert.deepEqual(designResult, {
+    status: "finished",
+    sessionId: "design-session",
+    design: designPayload,
+  })
+  const pickResult = await runAssistantPhase(
+    {
+      ...context,
+      phase: "plan-pick",
+      assistant: "claude",
+      model: pinned("claude"),
+      sessionId: null,
+      arguments: [
+        "example",
+        "abh",
+        "claude-opus-5 high",
+        [join(context.roundRoot, "example-requirements.1.md")],
+        [],
+        [join(context.roundRoot, "example-design-01.abh.md")],
+      ],
+    },
+    f.output,
+    f.runtime,
+  )
+  assert.deepEqual(pickResult, {
+    status: "finished",
+    sessionId: "pick-session",
+  })
+  assert.equal(
+    defaultPhaseGroupKey("plan-design", "plan-design 1"),
+    "plan-design",
+  )
+  assert.equal(defaultPhaseGroupKey("plan-pick", "plan-pick"), "plan-pick")
 })

@@ -69,10 +69,17 @@ export const settingsSchema = z
     defaultAuditor: z.enum(["first", "random"]),
     defaults: assistantDefaults,
     /**
-     * The next four fields follow a plan's life: its planning audits, its
-     * implementation, its implementation audits and then the close. Each
-     * audit level lists its roles in the order a round runs them.
+     * The next five fields follow a plan's life: designing an initial plan
+     * from requirements, its planning audits, its implementation, its
+     * implementation audits and then the close. Each audit level lists its
+     * roles in the order a round runs them.
      */
+    planDesign: z.strictObject({
+      /** The ordered designer list for turning requirements into independent designs; repeated entries are allowed. */
+      designers: z.array(assignedSelection).min(1),
+      /** The fresh session that compares the designs, completes the plan and commits init. */
+      picker: assignedSelection,
+    }),
     planningAudit: z.strictObject({
       /** The ordered auditor list for planning work. */
       auditors: z.array(assignedSelection).min(1),
@@ -169,6 +176,10 @@ export const settingsSchema = z
       resolveEntry(entry, settings.defaults)
     return {
       ...settings,
+      planDesign: {
+        designers: settings.planDesign.designers.map(resolve),
+        picker: resolve(settings.planDesign.picker),
+      },
       planningAudit: {
         auditors: settings.planningAudit.auditors.map(resolve),
         vetters: settings.planningAudit.vetters.map(resolve),

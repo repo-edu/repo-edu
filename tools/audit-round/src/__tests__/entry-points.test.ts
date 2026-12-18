@@ -85,6 +85,76 @@ for (const working of ["repo-edu", "plan"] as const) {
           /Source file: .*\/(SKILL\.md|commands\/(audit|vet|rebut|rule|fix|watch)\.md)\n/,
         )
       }
+      if (working === "plan") {
+        const { roundKind: _roundKind, ...planContext } = context
+        const { text: planDesignPrompt } = phasePrompt({
+          ...planContext,
+          phase: "plan-design",
+          number: 1,
+          assistant,
+          model: pinned(assistant),
+          sessionId: null,
+          arguments: [
+            "example",
+            ["/plan-evidence/active/example-requirements.1.md"],
+          ],
+        })
+        for (const source of [
+          join(
+            context.planRoot,
+            ".agents/skills/plan-design/references/workflow.md",
+          ),
+          join(installationRoot, "glossaries/audit-round.md"),
+          join(context.planRoot, "home/claude/commands/simple.md"),
+          join(context.planRoot, "BOUNDARIES.md"),
+          join(context.planRoot, ".agents/references/requirements-contract.md"),
+        ]) {
+          assert.equal(
+            planDesignPrompt.split(`Source file: ${source}\n`).length,
+            2,
+            `plan-design ${assistant} ${source}`,
+          )
+        }
+        const { text: planPickPrompt } = phasePrompt({
+          ...planContext,
+          phase: "plan-pick",
+          assistant,
+          model: pinned(assistant),
+          sessionId: null,
+          arguments: [
+            "example",
+            "abh",
+            "claude-opus-5 high",
+            ["/plan-evidence/active/example-requirements.1.md"],
+            ["/plan-evidence/active/example-statements.1.md"],
+            ["/plan-evidence/active/example-design-01.abh.md"],
+          ],
+        })
+        for (const source of [
+          join(
+            context.planRoot,
+            ".agents/skills/plan-pick/references/workflow.md",
+          ),
+          join(installationRoot, "glossaries/audit-round.md"),
+          join(context.planRoot, "home/claude/commands/simple.md"),
+          join(installationRoot, ".agents/references/round-protocol.md"),
+          join(installationRoot, ".agents/references/plan-grammar.md"),
+          join(installationRoot, ".agents/references/subject-grammar.md"),
+          join(context.planRoot, "BOUNDARIES.md"),
+          join(context.planRoot, "GROWTH-PATTERNS.md"),
+          join(context.planRoot, ".agents/references/requirements-contract.md"),
+          join(context.planRoot, ".agents/references/lifecycle.md"),
+          join(context.planRoot, ".agents/references/planning-rules.md"),
+          join(context.planRoot, ".agents/references/commit-convention.md"),
+          join(installationRoot, "tools/audit-round/src/listed-files.json"),
+        ]) {
+          assert.equal(
+            planPickPrompt.split(`Source file: ${source}\n`).length,
+            2,
+            `plan-pick ${assistant} ${source}`,
+          )
+        }
+      }
       if (working === "repo-edu") {
         const { text: filePrompt } = phasePrompt({
           ...context,

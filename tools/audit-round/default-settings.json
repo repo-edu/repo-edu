@@ -14,6 +14,25 @@
             "effort": "xhigh"
         }
     },
+    "planDesign": {
+        "designers": [
+            {
+                "assistant": "claude",
+                "model": "default",
+                "effort": "default"
+            },
+            {
+                "assistant": "gemini",
+                "model": "default",
+                "effort": "default"
+            }
+        ],
+        "picker": {
+            "assistant": "claude",
+            "model": "default",
+            "effort": "default"
+        }
+    },
     "planningAudit": {
         "auditors": [
             {

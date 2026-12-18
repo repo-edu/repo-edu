@@ -46,6 +46,8 @@ which fixer.
 - `rulerPhase` names the ruler on the work class's `ruler` selection, and `watchPhase` the watch
   writer under [Watch](watch.md#watch).
 - `closePhase` names the loop-close on its own settings, because the close belongs to no auditor.
+- `planDesignRoles` is the one owner of who runs the `plan-design` designers and `plan-pick`
+  picker, reading `planDesign.designers` and `planDesign.picker`.
 - `splitRoles` is the one owner of who designs and who picks in a split call. It reads
   `split.designers` and `split.picker`, or the entries of `split design --models` and
   `split pick --model` in their place. A command-line designer designs at `normal` density because
@@ -80,7 +82,10 @@ workflow selector.
 - The watch uses Repo Edu's workflow, implement uses Repo Edu's worker-only workflow (with
   `.agents/skills/implement/references/seed-build.md` for a seed-try build) and the seed-try
   report session loads `tools/audit-round/references/seed-try-report.md` outside `.agents/skills/`.
-- The close's workflow lives in the plan checkout.
+- The close's workflow and the `plan-design` and `plan-pick` workflows live in the plan checkout
+  (`.agents/skills/close/references/workflow.md`,
+  `.agents/skills/plan-design/references/workflow.md` and
+  `.agents/skills/plan-pick/references/workflow.md`).
 
 ## Assistant sessions
 
@@ -180,7 +185,11 @@ failure.
 **Saving.** After the process ends with at least one turn, the invocation saves audit, vet,
 rebuttal, merge and ruler reports from the checked result. A failed write fails the phase before
 progression. The runner saves the results of the other document phases under
-[Watch](watch.md#watch) and [split](commands.md#split).
+[Watch](watch.md#watch) and [split](commands.md#split). `plan-design` returns its four checked
+Markdown answers (`structure`, `behaviour`, `choices` and `feasibility`) in memory so the caller
+can save every design together once all designers have ended; `plan-pick` writes and commits the
+plan directly (returning `finished` with its closing note, or `failed` with the question as its
+reason on an unresolved product choice).
 
 **Measurements.** Each decoder validates the fields it consumes and passes context and token
 measurements to the output observer. The newest session total replaces the earlier reading.

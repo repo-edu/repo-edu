@@ -83,7 +83,41 @@ const schemas = {
   }),
   implement: z.strictObject({ status, ...ending }),
   close: z.strictObject({ status: completedStatus, ...ending }),
+  "plan-pick": z.strictObject({ status: completedStatus, ...ending }),
 }
+
+export const planDesignSchema = z.strictObject({
+  structure: z
+    .string()
+    .trim()
+    .min(1)
+    .describe(
+      "Answer to question 1 (Structure) in Markdown: who owns each responsibility and what crosses the boundaries between the parts",
+    ),
+  behaviour: z
+    .string()
+    .trim()
+    .min(1)
+    .describe(
+      "Answer to question 2 (Behaviour) in Markdown: what the user sees in cases that distinguish plausible solutions, which rule produces it and how the alternative behaves",
+    ),
+  choices: z
+    .string()
+    .trim()
+    .min(1)
+    .describe(
+      "Answer to question 3 (Choices) in Markdown: which decisions belong together, why prefer this arrangement over the strongest alternative and what each costs to maintain",
+    ),
+  feasibility: z
+    .string()
+    .trim()
+    .min(1)
+    .describe(
+      "Answer to question 4 (Feasibility) in Markdown: which facts about the repository, dependencies, product boundaries and shipped decisions support or rule out this arrangement",
+    ),
+})
+
+export type PlanDesignResult = z.infer<typeof planDesignSchema>
 
 type StructuredPhase = keyof typeof schemas
 
@@ -236,6 +270,7 @@ type DocumentDetails =
   | Pick<WatchResult, "document" | "grade">
   | Pick<Extract<PhaseResult<"design">, { status: "finished" }>, "design">
   | Pick<Extract<PhaseResult<"pick">, { status: "finished" }>, "pick">
+  | Pick<Extract<PhaseResult<"plan-design">, { status: "finished" }>, "design">
   | Pick<Extract<PhaseResult<"try-report">, { status: "finished" }>, "report">
 
 function documentContract<Payload>(
@@ -359,6 +394,7 @@ export function phaseResultContract(input: PhaseInput): ResultContract {
     }
     case "implement":
     case "close":
+    case "plan-pick":
       return {
         ...resultShape(schemas[input.phase], (answer) => answer.closingNote),
         read: (sessionId, value) =>
@@ -375,6 +411,8 @@ export function phaseResultContract(input: PhaseInput): ResultContract {
       return documentContract(pickSchema(input.arguments[2]), (pick) => ({
         pick,
       }))
+    case "plan-design":
+      return documentContract(planDesignSchema, (design) => ({ design }))
     case "try-report":
       return documentContract(
         seedTryReportSchema(input.arguments[2]),

@@ -54,6 +54,8 @@ settle and reopen markers, the handoff and the queue carry no tag.
 | `<stem>-impl-rounds.json` | Machine-owned retained data for implementation rounds |
 | `<commit-label>-rounds.json` | Machine-owned retained data for one commit series |
 | `<target>-queue.md` | Remaining manually requested auditors, editable between rounds |
+| `<stem>-requirements.<chat>.md` | One contributing chat's current requirements file for a topic (short lowercase alphanumeric `<chat>` label) |
+| `<stem>-statements.<chat>.md` | One contributing chat's picker-only original-statements file holding solution-naming statements or evidence |
 
 The audit report opening is the quickest authority for what was judged. It names the resolved
 target, repository set and the heads captured when the audit began.

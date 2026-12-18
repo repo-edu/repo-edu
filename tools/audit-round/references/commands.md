@@ -43,17 +43,19 @@ in an editor. If the file is missing, the runner creates it as plain JSON from
 validation error and remains available for correction.
 
 The file presents `defaultAuditor` and `defaults` first, then the plan's stages in order:
-`planningAudit`, `coders`, `implementationAudit` and `close`. Each audit level lists `auditors`,
-`vetters`, `ruler`, `merger`, the planning-only `fixer` and `watch`. The `split` settings select
-designers and a picker and set the due-file thresholds, and `fileAudit` selects the file-audit
-auditors, vetters and merger plus its nested `seedTry` block for seed-try coders, auditors and
-vetters. `implementationSelfVetExclusions`, `modelReadOutExclusions`, `maximumAutomaticRounds` and
-`strengthModels` come last. Field order does not affect loading.
+`planDesign`, `planningAudit`, `coders`, `implementationAudit` and `close`. `planDesign` lists the
+`designers` and `picker` that turn requirements files into an `init` plan. Each audit level lists
+`auditors`, `vetters`, `ruler`, `merger`, the planning-only `fixer` and `watch`. The `split`
+settings select designers and a picker and set the due-file thresholds, and `fileAudit` selects the
+file-audit auditors, vetters and merger plus its nested `seedTry` block for seed-try coders,
+auditors and vetters. `implementationSelfVetExclusions`, `modelReadOutExclusions`,
+`maximumAutomaticRounds` and `strengthModels` come last. Field order does not affect loading.
 
 **Defaults and overrides.** `defaults` gives an explicit model and effort for Claude, Codex and
 Gemini. The tracked Gemini default is `gemini-4-neon` at `xhigh`.
 Model and effort fields that accept `default` resolve independently at load time, including
-list entries, rulers, mergers, the planning fixer, watch writers and split roles. The auditor list,
+list entries, `planDesign` roles, rulers, mergers, the planning fixer, watch writers and split
+roles. The auditor list,
 `models` read-out, fixes and ready markers therefore receive resolved selections. A ready
 marker retains its coder when defaults change. The runner gets its model selections from this file.
 
@@ -122,6 +124,11 @@ ready assignment. The implementation audit level has no fixer field.
 
 **Other settings.**
 
+- `planDesign` sits directly before `planningAudit` and holds a non-empty `designers` list
+  (allowing repeated selections; tracked defaults use Claude's and Gemini's default selections)
+  and a required `picker` selection (tracked default uses Claude's default selection). Each
+  `plan-design` session runs independently on its entry in `planDesign.designers`, and the
+  `plan-pick` session runs on `planDesign.picker`.
 - `close` selects an assistant, model and effort outside either audit level. Model and effort may
   take `default`. A named model must suit its assistant. A null close or the obsolete `planning`,
   `implementation` or `phases` levels are invalid. Rewrite the file or delete it to regenerate the

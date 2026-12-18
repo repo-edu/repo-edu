@@ -8,6 +8,7 @@ import type {
 } from "./file-audit-merge.js"
 import type { WatchGrade } from "./glance.js"
 import type { OpenDeferral } from "./open-deferrals.js"
+import type { PlanDesignResult } from "./phase-result-schema.js"
 import type { PhaseRun } from "./phase-runs.js"
 import type { AuditReport, AuditScope, FindingIdentity } from "./report.js"
 import type {
@@ -35,12 +36,14 @@ import type { RoundContext } from "./target.js"
 
 /**
  * The phases an assistant session can run. `implement`, `close`, a file
- * split's design and pick, and a seed try's report session run outside audit
- * rounds.
+ * split's design and pick, plan design and pick from requirements, and a seed
+ * try's report session run outside audit rounds.
  */
 export type Phase =
   | "pick"
   | "design"
+  | "plan-design"
+  | "plan-pick"
   | "audit"
   | "vet"
   | "rebut"
@@ -54,7 +57,7 @@ export type Phase =
 
 export type RoundPhase = Exclude<
   Phase,
-  "implement" | "design" | "pick" | "try-report"
+  "implement" | "design" | "pick" | "plan-design" | "plan-pick" | "try-report"
 >
 
 /** Each skill-backed phase's skill name, which names its workflow folder. */
@@ -64,6 +67,8 @@ export const phaseSkills: Record<
 > = {
   design: "design",
   pick: "pick",
+  "plan-design": "plan-design",
+  "plan-pick": "plan-pick",
   audit: "audit",
   vet: "vet",
   rebut: "rebut",
@@ -80,8 +85,8 @@ export const phaseSkills: Record<
  * Repo Edu, a seed build loads the seed-build workflow in Repo Edu's
  * implement skill and a seed-try report loads its reference file in the
  * runner's references folder outside `.agents/skills/`. The watch,
- * implementation, design and pick use Repo Edu's workflows. Loop-close uses
- * the plan checkout's workflow.
+ * implementation, design and pick use Repo Edu's workflows. Loop-close and
+ * plan design and pick use the plan checkout's workflows.
  */
 export function phaseWorkflow(
   input: Pick<RoundContext, "cwd" | "repoEduRoot" | "planRoot"> & {
@@ -114,7 +119,9 @@ export function phaseWorkflow(
       ".agents/skills/implement/references/seed-build.md",
     )
   const root =
-    input.phase === "close"
+    input.phase === "close" ||
+    input.phase === "plan-design" ||
+    input.phase === "plan-pick"
       ? input.planRoot
       : input.phase === "implement" ||
           input.phase === "watch" ||
@@ -221,6 +228,23 @@ type PhaseArguments = {
       source: string,
       hash: string,
       designs: readonly PickCandidate[],
+    ]
+    readonly sessionId: null
+  }
+  "plan-design": {
+    /** The designer's one-based position in settings identifies its output. */
+    readonly number: number
+    readonly arguments: readonly [stem: string, requirements: readonly string[]]
+    readonly sessionId: null
+  }
+  "plan-pick": {
+    readonly arguments: readonly [
+      stem: string,
+      tag: string,
+      record: string,
+      requirements: readonly string[],
+      statements: readonly string[],
+      designs: readonly string[],
     ]
     readonly sessionId: null
   }
@@ -388,7 +412,7 @@ type PhaseArguments = {
 type PhaseInputs = {
   [K in Phase]: PhaseArguments[K] &
     PhaseRun &
-    (K extends "design" | "pick" | "try-report"
+    (K extends "design" | "pick" | "plan-design" | "plan-pick" | "try-report"
       ? Omit<RoundContext, "roundKind">
       : RoundContext) & {
       readonly phase: K
@@ -467,6 +491,8 @@ export type ReportPhase = "audit" | "vet" | "rebut" | "merge" | "rule"
 type PhaseControlResults = {
   pick: ReportResult
   design: ReportResult
+  "plan-design": ReportResult
+  "plan-pick": ReportResult
   audit: ReportResult
   vet: ReportResult
   rebut: ReportResult
@@ -487,6 +513,8 @@ export type PhaseControlResult<P extends Phase = Phase> =
 type PhaseResults = {
   pick: ReportResult & { readonly pick: PickResult }
   design: ReportResult & { readonly design: DesignResult }
+  "plan-design": ReportResult & { readonly design: PlanDesignResult }
+  "plan-pick": ReportResult
   audit: ReportResult & { readonly report: AuditReport }
   vet: ReportResult & { readonly reviews: readonly FindingReview[] }
   rebut: ReportResult & { readonly answers: readonly FindingRebuttal[] }

@@ -266,6 +266,7 @@ function sideBySide(input: AssistantTurnInput): boolean {
   return (
     input.phase === "vet" ||
     input.phase === "design" ||
+    input.phase === "plan-design" ||
     (input.phase === "implement" && input.seedBuild === true) ||
     multiReportPhase(input)
   )
@@ -784,6 +785,7 @@ export class RoundOutput<R extends Run = Run> {
     // Vetter tags, report positions, designer positions and seed-build slots distinguish concurrent sessions.
     const tag =
       input.phase === "design" ||
+      input.phase === "plan-design" ||
       (input.phase === "implement" && input.seedBuild === true)
         ? String(input.number)
         : input.phase === "vet"
@@ -1707,6 +1709,8 @@ export class RoundOutput<R extends Run = Run> {
           phase === "implement" ||
           phase === "design" ||
           phase === "pick" ||
+          phase === "plan-design" ||
+          phase === "plan-pick" ||
           phase === "try-report" ||
           ran.spent === null
         )

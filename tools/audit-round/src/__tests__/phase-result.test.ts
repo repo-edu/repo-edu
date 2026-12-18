@@ -235,10 +235,154 @@ test("fix schemas carry closingNote heading and Settling guidance while implemen
       phase: "close",
       arguments: ["plan.md", "obx", "record.json", { deferrals: [] }],
     }),
+    phaseResultContract({
+      ...testContext("/repo-edu", "planning"),
+      assistant: "codex" as const,
+      model: pinned("codex"),
+      sessionId: null,
+      phase: "plan-pick",
+      arguments: [
+        "example",
+        "obh",
+        "gpt-5.6-sol high",
+        ["/plan-evidence/active/example-requirements.claude.md"],
+        [],
+        ["/plan-evidence/active/example-design-01.abh.md"],
+      ],
+    }),
   ]) {
     assert.equal(
       closingDescription(contract.schema),
       "The phase's closing note in Markdown",
     )
   }
+})
+
+test("plan-design validates the four required answers and plan-pick accepts finished or failed without needs-ruling", () => {
+  const { roundKind: _roundKind, ...context } = testContext(
+    "/repo-edu",
+    "planning",
+  )
+  const designContract = phaseResultContract({
+    ...context,
+    assistant: "claude",
+    model: pinned("claude"),
+    sessionId: null,
+    phase: "plan-design",
+    number: 1,
+    arguments: [
+      "example",
+      ["/plan-evidence/active/example-requirements.claude.md"],
+    ],
+  })
+  const answers = {
+    structure: "  One owner owns the boundary.  ",
+    behaviour: "The user sees the new result.",
+    choices: "Fewer moving parts than the rival.",
+    feasibility: "Verified against tools/audit-round/src/phase.ts.",
+  }
+  assert.deepEqual(
+    designContract.read("design-session", {
+      status: "finished",
+      reason: null,
+      result: answers,
+    }),
+    {
+      result: {
+        status: "finished",
+        sessionId: "design-session",
+        design: {
+          ...answers,
+          structure: "One owner owns the boundary.",
+        },
+      },
+    },
+  )
+  assert.deepEqual(
+    designContract.read("design-session", {
+      status: "failed",
+      reason: "Requirements file was empty.",
+      result: null,
+    }),
+    {
+      result: {
+        status: "failed",
+        sessionId: "design-session",
+        reason: "Requirements file was empty.",
+      },
+    },
+  )
+  for (const bad of [
+    { status: "finished", reason: null, result: null },
+    {
+      status: "finished",
+      reason: null,
+      result: { ...answers, structure: " " },
+    },
+    {
+      status: "finished",
+      reason: null,
+      result: {
+        structure: answers.structure,
+        behaviour: answers.behaviour,
+        choices: answers.choices,
+      },
+    },
+    {
+      status: "finished",
+      reason: null,
+      result: { ...answers, extra: "not allowed" },
+    },
+    { status: "failed", reason: " ", result: null },
+    { status: "failed", reason: "Blocked", result: answers },
+  ])
+    assert.throws(() => designContract.read("design-session", bad))
+
+  const pickContract = phaseResultContract({
+    ...context,
+    assistant: "claude",
+    model: pinned("claude"),
+    sessionId: null,
+    phase: "plan-pick",
+    arguments: [
+      "example",
+      "abh",
+      "claude-opus-5 high",
+      ["/plan-evidence/active/example-requirements.claude.md"],
+      ["/plan-evidence/active/example-statements.claude.md"],
+      ["/plan-evidence/active/example-design-01.abh.md"],
+    ],
+  })
+  assert.deepEqual(pickContract.read("pick-session", finishedPhase), {
+    result: { status: "finished", sessionId: "pick-session" },
+    text: "Résumé complete",
+  })
+  assert.deepEqual(
+    pickContract.read("pick-session", {
+      status: "failed",
+      reason: "Should retries reuse earlier designs?",
+      closingNote: "Stopped before writing the plan.",
+    }),
+    {
+      result: {
+        status: "failed",
+        sessionId: "pick-session",
+        reason: "Should retries reuse earlier designs?",
+      },
+      text: "Stopped before writing the plan.",
+    },
+  )
+  assert.throws(() =>
+    pickContract.read("pick-session", {
+      ...finishedPhase,
+      status: "needs-ruling",
+    }),
+  )
+  assert.throws(() =>
+    pickContract.read("pick-session", {
+      ...finishedPhase,
+      status: "failed",
+      reason: " ",
+    }),
+  )
 })

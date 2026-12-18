@@ -479,6 +479,8 @@ for (const [ending, sequence] of endings) {
         input.phase === "implement" ||
         input.phase === "design" ||
         input.phase === "pick" ||
+        input.phase === "plan-design" ||
+        input.phase === "plan-pick" ||
         input.phase === "try-report"
       )
         throw new Error(`A round cannot start the ${input.phase} phase`)

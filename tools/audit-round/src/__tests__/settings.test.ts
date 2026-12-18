@@ -788,3 +788,89 @@ test("modelReadOutExclusions defaults to empty before maximumAutomaticRounds, ac
     )
   }
 })
+
+test("planDesign sits before planningAudit, resolves defaults, allows repeated designers, rejects missing or empty fields and enters namedModels", () => {
+  const defaultKeys = Object.keys(defaults)
+  assert.equal(
+    defaultKeys.indexOf("planDesign"),
+    defaultKeys.indexOf("planningAudit") - 1,
+  )
+  assert.deepEqual(Object.keys(defaults.planDesign), ["designers", "picker"])
+  assert.deepEqual(defaultSettings.planDesign, {
+    designers: [
+      { assistant: "claude", ...defaultSettings.defaults.claude },
+      { assistant: "gemini", ...defaultSettings.defaults.gemini },
+    ],
+    picker: { assistant: "claude", ...defaultSettings.defaults.claude },
+  })
+
+  const repeated = settingsSchema.parse({
+    ...settings,
+    planDesign: {
+      designers: [
+        { assistant: "claude", model: "default", effort: "default" },
+        { assistant: "claude", model: "default", effort: "default" },
+      ],
+      picker: { assistant: "gemini", model: "default", effort: "xhigh" },
+    },
+  })
+  assert.equal(repeated.planDesign.designers.length, 2)
+  assert.deepEqual(
+    repeated.planDesign.designers[0],
+    repeated.planDesign.designers[1],
+  )
+  assert.deepEqual(repeated.planDesign.picker, {
+    assistant: "gemini",
+    model: settings.defaults.gemini.model,
+    effort: "xhigh",
+  })
+
+  const custom = settingsSchema.parse({
+    ...settings,
+    planDesign: {
+      designers: [
+        { assistant: "claude", model: "plan-designer-only", effort: "high" },
+      ],
+      picker: {
+        assistant: "codex",
+        model: "plan-picker-only",
+        effort: "xhigh",
+      },
+    },
+  })
+  assert.ok(namedModels("claude", custom).has("plan-designer-only"))
+  assert.ok(namedModels("codex", custom).has("plan-picker-only"))
+
+  const { planDesign: _omitted, ...withoutPlanDesign } = settings
+  assert.equal(settingsSchema.safeParse(withoutPlanDesign).success, false)
+  assert.equal(
+    settingsSchema.safeParse({
+      ...settings,
+      planDesign: { ...settings.planDesign, designers: [] },
+    }).success,
+    false,
+  )
+  const { picker: _picker, ...withoutPicker } = settings.planDesign
+  assert.equal(
+    settingsSchema.safeParse({ ...settings, planDesign: withoutPicker })
+      .success,
+    false,
+  )
+  assert.equal(
+    settingsSchema.safeParse({
+      ...settings,
+      planDesign: {
+        ...settings.planDesign,
+        designers: [
+          {
+            assistant: "claude",
+            model: "default",
+            effort: "default",
+            density: "normal",
+          },
+        ],
+      },
+    }).success,
+    false,
+  )
+})

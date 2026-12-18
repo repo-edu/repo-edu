@@ -96,6 +96,27 @@ export function auditPhase(
   return { assistant: seat.assistant, model: auditModel(seat, config) }
 }
 
+/** Who designs and who picks when turning requirements into an init plan. */
+export type PlanDesignRoles = {
+  readonly designers: readonly PhaseRun[]
+  readonly picker: PhaseRun
+}
+
+/**
+ * The single owner of who runs the plan designer and picker phases.
+ */
+export function planDesignRoles(config: RoundSettings): PlanDesignRoles {
+  return {
+    designers: config.planDesign.designers.map((designer) =>
+      implementationPhase(designer, "audit-round plan-design designers"),
+    ),
+    picker: implementationPhase(
+      config.planDesign.picker,
+      "audit-round plan-design picker",
+    ),
+  }
+}
+
 /** Who designs and who picks in one split call, and on what. */
 export type SplitRoles = {
   readonly designers: readonly {
@@ -429,10 +450,11 @@ export function closePhase(config: RoundSettings): PhaseRun {
 
 /**
  * Every model a round's phases may name for one assistant, whoever audits:
- * the default selection, every class's listed auditors, vetters, ruler, merger
- * and watch writer, the file-audit auditors, vetters and merger, the seed-try
- * coders, auditors and vetters, the planning fixer, the coders, the close's
- * own pin, the split designers and picker and each tier a tag can ask for.
+ * the default selection, the plan-design designers and picker, every class's
+ * listed auditors, vetters, ruler, merger and watch writer, the file-audit
+ * auditors, vetters and merger, the seed-try coders, auditors and vetters,
+ * the planning fixer, the coders, the close's own pin, the split designers
+ * and picker and each tier a tag can ask for.
  */
 export function namedModels(
   assistant: Assistant,
@@ -440,6 +462,8 @@ export function namedModels(
 ): ReadonlySet<string> {
   const runs: PhaseRun[] = [
     ...[
+      ...config.planDesign.designers,
+      config.planDesign.picker,
       ...config.planningAudit.auditors,
       ...config.planningAudit.vetters,
       config.planningAudit.ruler,

@@ -69,16 +69,16 @@ export type RunEntry = {
   readonly phase: Phase
   readonly assistant: Assistant
   readonly model: PinnedModel
-  /** Tells concurrent sessions apart in the phase's slot key: vetter tag, auditor's 1-based position (with vetter tag for multi-auditor vets), designer's 1-based position or seed-try build's 1-based coder position. */
+  /** Tells concurrent sessions apart in the phase's slot key: vetter tag, auditor's 1-based position (with vetter tag for multi-auditor vets), split or plan designer's 1-based position or seed-try build's 1-based coder position. */
   readonly tag?: string
 }
 
 /**
  * A slot key starts with the phase name and adds the tag that tells concurrent
  * sessions apart: vet slots add the vetter's tag, multi-auditor lanes add the
- * auditor's 1-based position (plus the vetter's tag on `vet`), design slots
- * add the designer's 1-based position in this call and seed-try build slots
- * add the coder's 1-based position in `fileAudit.seedTry.coders`.
+ * auditor's 1-based position (plus the vetter's tag on `vet`), split and plan
+ * design slots add the designer's 1-based position in this call and seed-try
+ * build slots add the coder's 1-based position in `fileAudit.seedTry.coders`.
  */
 export function slotKey(phase: Phase, tag?: string): string {
   return tag === undefined ? phase : `${phase} ${tag}`
@@ -87,7 +87,7 @@ export function slotKey(phase: Phase, tag?: string): string {
 /** One started phase: what it ran on and the assistant time it took. */
 export type RanPhase = {
   readonly phase: Phase
-  /** Tells concurrent sessions apart: vetter tag, auditor's 1-based position (with vetter tag for multi-auditor vets), designer's 1-based position or seed-try build's 1-based coder position. */
+  /** Tells concurrent sessions apart: vetter tag, auditor's 1-based position (with vetter tag for multi-auditor vets), split or plan designer's 1-based position or seed-try build's 1-based coder position. */
   readonly tag?: string
   /** The assistant that ran this phase; omitted only in hand-built test doubles. */
   readonly assistant?: Assistant

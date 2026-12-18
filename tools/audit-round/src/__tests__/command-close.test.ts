@@ -72,6 +72,10 @@ const closedPlanFiles = [
   "example-impl-01-implement.md",
   "example-impl-01-implement-ruling.abh.md",
   "example-yield-1-report.abh.md",
+  "example-requirements.claude.md",
+  "example-requirements.1.md",
+  "example-statements.claude.md",
+  "example-statements.2.md",
 ]
 
 /** Round files of a plan whose stem extends `example` and of a commit series. */
@@ -81,6 +85,11 @@ const otherRoundFiles = [
   "example-two-impl-01-implement.log",
   "example-two-impl-01-implement.md",
   "example-two-close.obh.log",
+  "example-two-requirements.claude.md",
+  "example-two-statements.1.md",
+  "example-requirements.md",
+  "example-requirements.BAD.md",
+  "example-statements.chat-1.md",
   "commit-abc123-01-2-audit.obh.md",
 ]
 

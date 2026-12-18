@@ -60,13 +60,17 @@ function phaseOpening(input: PhaseInput, session: "fresh" | "resumed"): string {
       ? `Run the pick phase, the unattended choice of one split design, in this ${session} session.`
       : phase === "design"
         ? `Run the design phase, the unattended design session of one file split, in this ${session} session.`
-        : phase === "try-report"
-          ? `Run the try-report phase, the unattended comparison report of one seed try, in this ${session} session.`
-          : phase === "implement"
-            ? input.seedBuild === true
-              ? `Run the implement phase, one unattended seed-build worker, in this ${session} session.`
-              : `Run the implement phase, one unattended plan-step worker, in this ${session} session.`
-            : `Run the ${phase} phase of an unattended ${(phase === "merge" && input.fileAudit === true) || (phase === "audit" && input.reportScope?.fileAudit === true) ? "file-audit" : roundNames[input.roundKind]} round in this ${session} session.`
+        : phase === "plan-design"
+          ? `Run the plan-design phase, one unattended plan design session, in this ${session} session.`
+          : phase === "plan-pick"
+            ? `Run the plan-pick phase, the unattended choice and completion of one initial plan, in this ${session} session.`
+            : phase === "try-report"
+              ? `Run the try-report phase, the unattended comparison report of one seed try, in this ${session} session.`
+              : phase === "implement"
+                ? input.seedBuild === true
+                  ? `Run the implement phase, one unattended seed-build worker, in this ${session} session.`
+                  : `Run the implement phase, one unattended plan-step worker, in this ${session} session.`
+                : `Run the ${phase} phase of an unattended ${(phase === "merge" && input.fileAudit === true) || (phase === "audit" && input.reportScope?.fileAudit === true) ? "file-audit" : roundNames[input.roundKind]} round in this ${session} session.`
 }
 
 function runnerResultRule(repoEduRoot: string): string {

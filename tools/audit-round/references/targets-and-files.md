@@ -204,9 +204,12 @@ Skipped phases leave gaps.
 **One plan's files.** `planRoundFile` says whether a file in the round folder belongs to one plan: a
 claim, marker, phase file (including multi-lane tagless transcripts and logs, indexed audit, vet,
 rebuttal and ruler reports and merge reports) or queue of its plan or implementation audits, a step
-transcript, log or ruling, a close log, a handoff or a yield report. Each form is read whole past
-the stem, never as a bare `<stem>-` prefix, so a plan whose stem extends this one never matches.
-The plan's round data is not among them, because the close archives it beside the plan.
+transcript, log or ruling, a close log, a handoff, a yield report or a contributing chat's
+requirements or original-statements file (`<stem>-requirements.<chat>.md` and
+`<stem>-statements.<chat>.md`, where `<chat>` is lowercase letters and digits only). Each form is
+read whole past the stem, never as a bare `<stem>-` prefix, so a plan whose stem extends this one
+never matches. The plan's round data is not among them, because the close archives it beside the
+plan.
 
 **Multi-auditor rounds.** On any multi-auditor round (plan, commit or file), the shared transcript
 and log omit the tag (`-1-round.md` and `-1-round.log`), each auditor's report files carry its

@@ -22,6 +22,8 @@ export type ViewerAssistant = z.infer<typeof viewerAssistantSchema>
 export const viewerPhaseSchema = z.enum([
   "pick",
   "design",
+  "plan-design",
+  "plan-pick",
   "audit",
   "vet",
   "rebut",
@@ -39,8 +41,9 @@ export type ViewerPhase = z.infer<typeof viewerPhaseSchema>
 /**
  * Default Level-2 phase-group key shared by the runner and viewer when an
  * event does not override grouping for a shared lane: parallel vetters share
- * `"vet"`, designers share `"design"`, runner steps use `"step:<slotKey>"` and
- * every other phase uses its slot key.
+ * `"vet"`, split designers share `"design"`, plan designers share
+ * `"plan-design"`, runner steps use `"step:<slotKey>"` and every other phase
+ * uses its slot key.
  */
 export function defaultPhaseGroupKey(
   phase: ViewerPhase,
@@ -48,6 +51,7 @@ export function defaultPhaseGroupKey(
 ): string {
   if (phase === "vet") return "vet"
   if (phase === "design") return "design"
+  if (phase === "plan-design") return "plan-design"
   if (phase === "step") return `step:${slotKey}`
   return slotKey
 }

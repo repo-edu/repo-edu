@@ -93,7 +93,8 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    button and omit the divider and duplicate phase button while selected. Multi-phase rounds and
    single-round strips keep separate phase buttons with capability tags in parentheses (for example
    `audit (abx)`, `vet (gbx otx)`, `implement (gbx)` and `fix (otx)`), while runner steps stay
-   plain. Parallel sibling slots sharing a phase group (`vet <tag>`, `design <n>` or parallel
+   plain. Parallel sibling slots sharing a phase group (`vet <tag>`, `design <n>`,
+   `plan-design <n>` or parallel
    `audit`, `vet`, `rebut` and `rule` slots grouped by `phaseGroupKey` inside a seed-try `chain-<n>`
    column) render together inside nested resizable panes (stacked vertically in multi-column views
    with no cross-auditor execution barrier) and display their slot key in each slot header; a single
