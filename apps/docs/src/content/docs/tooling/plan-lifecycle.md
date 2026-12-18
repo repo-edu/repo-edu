@@ -36,7 +36,7 @@ A reversal is cheapest while the shape is open, before detail stacks on top of i
 
 | Stage | What changes | What ends the stage |
 | --- | --- | --- |
-| Init | A chat writes the initial plan, or `planDesign.designers` produce independent four-question designs from requirements files and `planDesign.picker` (both in `tools/audit-round/settings.json`) chooses, completes and outlines the plan | The `init` commit lands as `<stem>-widen.md` or `<stem>.md` (or the picker stops with a product question before writing any plan) |
+| Init | A chat writes the initial plan, or [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) runs `planDesign.designers` for independent four-question designs from requirements files and `planDesign.picker` (both in `tools/audit-round/settings.json`) to choose, complete and outline the plan | The `init` commit lands as `<stem>-widen.md` or `<stem>.md` (or the picker stops with a product question before writing any plan) |
 | Widen | Audits challenge the problem, scope and load-bearing decisions while the filename ends in `-widen.md` | You run [`pnpm audit-round settle [stem]`](/repo-edu/tooling/settle/) or grant settle through the [full-plan run](/repo-edu/tooling/full-plan-run/) |
 | Settle | The runner renames the committed plan onto `<stem>.md` and records the phase marker | The rename commit lands |
 | Detail | Audits complete the decisions, implementation steps and checks | You run [`pnpm audit-round ready [stem]`](/repo-edu/tooling/ready/) or grant ready through the full-plan run |
@@ -51,18 +51,20 @@ settle closes the shape again.
 
 ## Your calls
 
-You decide when to settle the shape, declare the plan ready and close the loop. Each command records
-its call without starting an assistant, except close, which starts the one close session:
+You decide when to start from requirements, settle the shape, declare the plan ready and close the
+loop. `settle` and `ready` record your call without starting an assistant; `init` runs independent
+designers and a picker, and `close` starts the one close session:
 
 ```text
+pnpm audit-round init <stem>
 pnpm audit-round settle [stem]
 pnpm audit-round ready [stem]
 pnpm audit-round close [stem]
 ```
 
-Running `pnpm audit-round run <stem>` grants all three calls in advance. It still stops when a
-ruling, failure, red watch or open close decision needs you. Run the stage commands instead when you
-want to read the plan between stages.
+Running `pnpm audit-round run <stem>` grants settle, ready and close in advance for an active plan.
+It still stops when a ruling, failure, red watch or open close decision needs you. Run the stage
+commands instead when you want to read the plan between stages.
 
 ## Steps and audit ranges
 

@@ -36,6 +36,13 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["round", "example.md", "1", "--auditor", "atxx"],
     ["round", "example.md", "--chain", "extra", "3"],
     ["round", "example.md", "--unknown"],
+    ["init"],
+    ["init", "example", "extra"],
+    ["init", "../example"],
+    ["init", " "],
+    ["init", "example", "--fast"],
+    ["-v", "init", "example"],
+    ["--plain", "init", "example"],
     ["settle", "example", "extra"],
     ["ready", "example", "extra"],
     ["implement", "example", "1", "extra"],
@@ -181,6 +188,7 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["-h"],
     ["--help"],
     ["run", "--help"],
+    ["init", "--help"],
     ["settle", "--help"],
     ["ready", "--help"],
     ["implement", "--help"],
@@ -238,6 +246,7 @@ test("argument errors and help start no assistant processes", async (t) => {
     "audit-round models [options]",
     "audit-round replay",
     "audit-round disprove [options] <stem> <target> <round> <finding> <reason>",
+    "audit-round init [options] <stem>",
     "audit-round settle [stem]",
     "audit-round ready [stem]",
     "audit-round implement [options] <stem> [scope]",
@@ -292,6 +301,7 @@ test("argument errors and help start no assistant processes", async (t) => {
   assert.doesNotMatch(visible, /^\s+(episode|mark|ruling|answer)\s/m)
   for (const name of [
     "run",
+    "init",
     "models",
     "replay",
     "disprove",
@@ -307,7 +317,14 @@ test("argument errors and help start no assistant processes", async (t) => {
   ])
     assert.match(visible, new RegExp(`^\\s+${name}\\s`, "m"))
   assert.match(visible, /--aborted <reason>/)
-  for (const name of ["run", "round", "round-commits", "implement", "close"]) {
+  for (const name of [
+    "run",
+    "init",
+    "round",
+    "round-commits",
+    "implement",
+    "close",
+  ]) {
     assert.match(helpFor(name), /--plain\s+keep full terminal output/)
   }
   assert.match(helpFor("file-audit run"), /--plain\s+keep full terminal output/)

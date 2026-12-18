@@ -204,12 +204,23 @@ Skipped phases leave gaps.
 **One plan's files.** `planRoundFile` says whether a file in the round folder belongs to one plan: a
 claim, marker, phase file (including multi-lane tagless transcripts and logs, indexed audit, vet,
 rebuttal and ruler reports and merge reports) or queue of its plan or implementation audits, a step
-transcript, log or ruling, a close log, a handoff, a yield report or a contributing chat's
-requirements or original-statements file (`<stem>-requirements.<chat>.md` and
+transcript, log or ruling, a close log, a handoff, a yield report, a plan init call log or saved
+independent design (`<stem>-init-<call>.log` and `<stem>-init-<call>-design-<n>.<tag>.md`) or a
+contributing chat's requirements or original-statements file (`<stem>-requirements.<chat>.md` and
 `<stem>-statements.<chat>.md`, where `<chat>` is lowercase letters and digits only). Each form is
 read whole past the stem, never as a bare `<stem>-` prefix, so a plan whose stem extends this one
 never matches. The plan's round data is not among them, because the close archives it beside the
 plan.
+
+**Plan init files.** Each `pnpm audit-round init <stem>` call claims the next two-digit call number
+in `plan-evidence/active/` by creating `<stem>-init-<call>.log` exclusively (reading existing
+`<stem>-init-<call>.log` and `<stem>-init-<call>-design-<n>.<tag>.md` files so numbers never
+collide) and saves each finished designer's four-question Markdown design together once all
+designers have ended as `<stem>-init-<call>-design-<n>.<tag>.md` (where `<n>` is the designer's
+1-based position in `planDesign.designers` and `<tag>` is its reported capability tag). Designs
+from earlier calls stay in `plan-evidence/active/` as evidence only; the picker receives only its
+own call's designs. All requirements files, original-statements files, init logs and saved designs
+stay in `plan-evidence/active/` until loop-close moves them to `plan-evidence/archive/<stem>/`.
 
 **Multi-auditor rounds.** On any multi-auditor round (plan, commit or file), the shared transcript
 and log omit the tag (`-1-round.md` and `-1-round.log`), each auditor's report files carry its
@@ -652,10 +663,10 @@ or model record, because nothing reads that log as a trajectory. `command.ts` ca
 moments, so every round file is in Git within one command of being written:
 
 - Every command that may write a round file commits once it ends, after its run files close and
-  whatever its outcome: the run, `round`, `round-commits`, `implement`, `close`, `mark`, `settle`,
-  `disprove`, `split` forms other than `print` and `file-audit` forms other than `print`. The other
-  commands, including `split print` and `file-audit print`, write nothing there, so a hand-run
-  session's file waits for the next of these.
+  whatever its outcome: the run, `init`, `round`, `round-commits`, `implement`, `close`, `mark`,
+  `settle`, `disprove`, `split` forms other than `print` and `file-audit` forms other than `print`.
+  The other commands, including `split print` and `file-audit print`, write nothing there, so a
+  hand-run session's file waits for the next of these.
 - Before each ruling wait, the shared wait commits too, because a further open decision replaces
   the ruling in the same file and the commit keeps every version.
 

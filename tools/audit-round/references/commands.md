@@ -13,6 +13,7 @@
 | [`run`](#the-run) | Take an active plan from its current stage through its close | Listed |
 | [`round`](#round) | Audit a plan or its steps | Listed |
 | [`round-commits`](targets-and-files.md#commit-targets) | Audit a set of Git commits | Listed |
+| [`init`](#init) | Turn a topic's requirements files into one committed `init` plan | Listed |
 | [`settle`](#settle) | Record the user's settle call | Listed |
 | [`ready`](#ready) | Record the user's ready call and assign the coder | Listed |
 | [`implement`](#implement) | Implement the pending steps of a ready plan | Listed |
@@ -163,6 +164,7 @@ loading, generation and validation.
 ## Examples
 
 ```bash
+pnpm audit-round init example
 pnpm audit-round round example 2,3-5,6-7
 pnpm audit-round round example plan --auditor "atx, obm"
 pnpm audit-round round-commits HEAD-2..HEAD plan@HEAD
@@ -239,6 +241,60 @@ glance and the watch as usual. The run also accepts `-v`, `--plain` and `--resum
 resumed session attaches only when the run starts in the implementation; a run starting in another
 stage says the session stays unused. A user who wants a manual auditor queue, no watch or a read
 between stages runs the stage commands.
+
+## init
+
+`init <stem> [-v] [--plain]` turns a topic's requirements files in `plan-evidence/active/` into one
+committed initial plan in the plan checkout. `plan-init.ts` owns its preflight, call log claiming,
+parallel design run, joint design save, pick run and commit verification.
+
+**Preflight (before starting any assistant).**
+
+1. It refuses a path or empty stem (exit code 2), drops `.md` and `-widen` and checks `active/` in
+   the plan checkout, refusing if an active plan (`<stem>.md` or `<stem>-widen.md`) already exists.
+2. It refuses if the plan checkout's index holds staged changes, so unrelated staged edits never
+   enter the `init` commit. Unrelated unstaged edits stay untouched.
+3. It reads the topic's current `<stem>-requirements.<chat>.md` and picker-only
+   `<stem>-statements.<chat>.md` files once from `plan-evidence/active/` (sorted by filename) and
+   refuses if no requirements file exists.
+
+**Designers and joint save.**
+
+- It claims the next call number by creating `<stem>-init-<call>.log` exclusively in
+  `plan-evidence/active/`, then runs every entry of `planDesign.designers` side by side in fresh
+  read-only sessions from the plan checkout (`plan-design` phase), passing only the stem and the
+  current requirements files (never original-statements files or earlier calls' designs).
+- It waits until every designer has ended and then saves all finished designs together in designer
+  order as `<stem>-init-<call>-design-<n>.<tag>.md` (emitting each saved design to the viewer as a
+  `design` report document).
+- If any designer fails or reports no model, the run stops before the picker, prints any saved
+  design paths alongside the failure reason, session ID and `Rerun: pnpm audit-round init <stem>`
+  line (preserving `-v` and `--plain`) and exits 1.
+- Every call runs all designers again from scratch, including after a failed designer or a product
+  question. Earlier calls' designs stay in `plan-evidence/active/` as evidence only; the picker
+  receives only the designs of its own call.
+
+**Picker and commit verification.**
+
+- When every designer succeeds, the runner prints the saved design paths and starts one fresh
+  session on `planDesign.picker` (`plan-pick` phase) from the plan checkout, passing the bare stem,
+  its pre-resolved capability tag and `<model> <effort>` record, the current requirements files,
+  the original-statements files (empty when none exist) and this call's saved designs in designer
+  order. Both phases clear inherited round commit-hook variables (`COMMIT_AUDITOR`, `COMMIT_PHASES`
+  and `COMMIT_SERIES`).
+- If the picker meets an unresolved product choice, it stops before writing any plan and returns
+  `status: "failed"` with the question as `reason` and context in `closingNote`. The user answers
+  in a contributing chat (which updates its requirements file in place) and reruns
+  `pnpm audit-round init <stem>`.
+- On `status: "finished"`, the runner checks that `active/<stem>.md` or `active/<stem>-widen.md`
+  exists, is committed as it stands at `HEAD` and landed an `<stem>/init` commit during the
+  session, printing `Committed <sha>: <subject>`, `Plan: <path>`, the call's time line and
+  `Plan init finished.`. If a picker commits the plan and then fails before its final response,
+  the landed `init` commit still hands the topic to ordinary planning and the runner adds no check
+  for that case.
+- `init` joins the commands whose [evidence commit](targets-and-files.md#the-evidence-commit) runs
+  at their end, committing the requirements files, original-statements files, call log and saved
+  designs in `plan-evidence` whatever the outcome.
 
 ## settle
 

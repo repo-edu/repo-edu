@@ -56,6 +56,8 @@ settle and reopen markers, the handoff and the queue carry no tag.
 | `<target>-queue.md` | Remaining manually requested auditors, editable between rounds |
 | `<stem>-requirements.<chat>.md` | One contributing chat's current requirements file for a topic (short lowercase alphanumeric `<chat>` label) |
 | `<stem>-statements.<chat>.md` | One contributing chat's picker-only original-statements file holding solution-naming statements or evidence |
+| `<stem>-init-<call>.log` | Log of one [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) call (two-digit call number) |
+| `<stem>-init-<call>-design-<n>.<tag>.md` | One designer's saved four-question Markdown design from that `init` call (`<n>` is the designer's 1-based position in `planDesign.designers`) |
 
 The audit report opening is the quickest authority for what was judged. It names the resolved
 target, repository set and the heads captured when the audit began.
@@ -66,6 +68,23 @@ commits, findings, status, series answer and the resolved auditor list for new a
 reads them, and [`pnpm audit-round disprove`](/repo-edu/tooling/disprove/) adds your later rulings
 on audit findings or vet verdicts to them. They are machine artifacts and must never be edited by
 hand.
+
+## Plan init files
+
+Each [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) call writes its call log and saved
+independent designs in `../plan-evidence/active/` beside the contributing chats'
+`<stem>-requirements.<chat>.md` and `<stem>-statements.<chat>.md` files:
+
+```text
+<stem>-init-<call>.log
+<stem>-init-<call>-design-<n>.<tag>.md
+```
+
+Every call takes the next call number (`01`, `02`, …) and runs all designers again from scratch.
+Designs from earlier calls stay in `../plan-evidence/active/` as evidence only; the picker reads
+only the designs of its own call. At loop-close, all requirements files, original-statements files,
+init logs and saved designs move into `../plan-evidence/archive/<stem>/` with the plan's other
+round files.
 
 ## Implementation worker files
 

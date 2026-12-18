@@ -13,8 +13,8 @@ report kind is named in full; bare "report" means any kind.
   settle, ready, implementation, audit ranges and close.
 - **Phase**: two senses. A round phase is one assistant session or runner
   command (audit, vet, rebuttal, merge, ruler, fix, watch, implementation step,
-  design, pick, close or try report). A plan's phase is widening or detailing,
-  shown by its filename.
+  plan design, plan pick, design, pick, close or try report). A plan's phase is
+  widening or detailing, shown by its filename.
 - **Session**: one conversation with an assistant, which the assistant keeps
   under a session ID. A fresh session starts with no earlier turns and knows
   nothing of other sessions. A resumed session continues after its earlier
@@ -117,8 +117,8 @@ The runner writes the four round reports from phase results.
   Only the runner commits it.
 - **Round folder**: `plan-evidence/active/`, holding live round files. The plan
   checkout's `active/` holds plans and briefs only.
-- **Round file**: any file written into the round folder by a round, plan step,
-  close or yield review (report, ruling, log or handoff).
+- **Round file**: any file written into the round folder by a round, plan init,
+  plan step, close or yield review (report, ruling, log, design or handoff).
 - **Phase file**: a round file written by one phase of a numbered round, named
   by target, round number, order and kind.
 - **Claim**: the empty round file reserving a round number before phases run.
@@ -220,6 +220,31 @@ The runner writes the four round reports from phase results.
 - **Yield review**: a hand-run rating of each plan decision's user benefit
   against complexity, with optional vet, rebuttal and final reports. It
   allocates no round and lands no commit.
+
+## Plan design from requirements
+
+- **Plan init**: one run of `pnpm audit-round init <stem>`, which selects the
+  topic's current requirements and original-statements files once from the
+  round folder, runs every configured plan designer side by side, saves all
+  finished designs together under `<stem>-init-<call>-design-<n>.<tag>.md` and
+  starts the plan picker with that call's designs.
+- **Requirements file**: one contributing chat's
+  `<stem>-requirements.<chat>.md` in the round folder describing the problem,
+  wanted behaviour and limits without proposing a solution, updated in place so
+  the topic keeps one current set.
+- **Original-statements file**: one contributing chat's picker-only
+  `<stem>-statements.<chat>.md` in the round folder holding solution-naming
+  user statements or evidence kept apart from plan designers and handed to the
+  plan picker alone.
+- **Plan designer**: one entry in `planDesign.designers` and its fresh
+  read-only `plan-design` session answering the four questions (structure,
+  behaviour, choices and feasibility) from the topic's current requirements
+  files alone.
+- **Plan picker**: the `planDesign.picker` selection and its fresh `plan-pick`
+  session comparing one plan init call's saved independent designs alongside
+  the current requirements and original-statements files, completing the
+  initial plan and committing `<stem>/init` (or stopping before writing on an
+  unresolved product choice).
 
 ## File splits
 

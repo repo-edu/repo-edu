@@ -89,6 +89,21 @@ A winner you already gave is stored and is not asked again. A choice is asked ag
 not stored. A free reply you gave a stopped fix's ruling is lost, because the fresh fix does not
 have it; it writes its ruling again when the decision is still open.
 
+## A stopped plan init
+
+When [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) stops because a designer failed or
+the picker hit an unresolved product choice, it prints the failure reason, session ID and
+`Rerun: pnpm audit-round init <stem>`.
+
+- If the picker stopped on a product choice, answer in a contributing chat so it updates its
+  `<stem>-requirements.<chat>.md` file in place, then run the printed `init` command again.
+- Every rerun starts a fresh call and runs all configured designers again from scratch so every
+  design reflects the current requirements and settings. Earlier calls' designs remain in
+  `../plan-evidence/active/` as evidence only.
+- If the picker already committed `<stem>/init` before failing prior to its final response, the
+  plan is already active and committed; continue directly with ordinary planning rounds
+  (`pnpm audit-round round <stem>` or `pnpm audit-round run <stem>`).
+
 ## A failed implementation worker
 
 A worker failure prints the runner entry that started it with this option added:

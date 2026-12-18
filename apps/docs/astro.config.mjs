@@ -153,6 +153,7 @@ export default defineConfig({
                     { label: "round and round-commits", slug: "tooling/runner-round" },
                     { label: "pnpm audit-round models", slug: "tooling/models" },
                     { label: "pnpm audit-round disprove", slug: "tooling/disprove" },
+                    { label: "pnpm audit-round init", slug: "tooling/init" },
                     { label: "pnpm audit-round settle", slug: "tooling/settle" },
                     { label: "pnpm audit-round ready", slug: "tooling/ready" },
                     { label: "pnpm audit-round implement", slug: "tooling/implement" },

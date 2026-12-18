@@ -125,6 +125,79 @@ export function closeLogFilename(stem: string, tag: string): string {
   return `${stem}-close.${tag}.log`
 }
 
+/** Input file kinds written by contributing chats in the round folder. */
+export type PlanDesignInputKind = "requirements" | "statements"
+
+/** The exact filename pattern for one contributing chat's input file. */
+export function planDesignInputPattern(
+  stem: string,
+  kind: PlanDesignInputKind,
+): RegExp {
+  return new RegExp(`^${escapedPattern(stem)}-${kind}\\.[a-z0-9]+\\.md$`)
+}
+
+/** The log one `init` call keeps in the round folder. */
+export function planInitLogFilename(stem: string, call: number): string {
+  return `${stem}-init-${String(call).padStart(2, "0")}.log`
+}
+
+/** One independent design saved by an `init` call in the round folder. */
+export function planInitDesignFilename(
+  stem: string,
+  call: number,
+  designer: number,
+  tag: string,
+): string {
+  return `${stem}-init-${String(call).padStart(2, "0")}-design-${designer}.${tag}.md`
+}
+
+/** The call number carried by an `init` log or saved design of `stem`, or null. */
+export function readPlanInitCallNumber(
+  stem: string,
+  name: string,
+): number | null {
+  const prefix = escapedPattern(stem)
+  const match = new RegExp(
+    `^${prefix}-init-(\\d{2,})(?:\\.log|-design-[1-9]\\d*\\.${tagPatternSource}\\.md)$`,
+  ).exec(name)
+  return match === null ? null : Number(match[1])
+}
+
+/**
+ * The current requirements and picker-only original-statements files for one
+ * topic in the round folder, sorted deterministically by filename.
+ */
+export async function planDesignInputs(
+  roundRoot: string,
+  stem: string,
+): Promise<{
+  readonly requirements: readonly string[]
+  readonly statements: readonly string[]
+}> {
+  let entries: Dirent[]
+  try {
+    entries = await readdir(roundRoot, { withFileTypes: true })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      return { requirements: [], statements: [] }
+    throw error
+  }
+  const requirementsPattern = planDesignInputPattern(stem, "requirements")
+  const statementsPattern = planDesignInputPattern(stem, "statements")
+  const names = entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+    .sort()
+  return {
+    requirements: names
+      .filter((name) => requirementsPattern.test(name))
+      .map((name) => join(roundRoot, name)),
+    statements: names
+      .filter((name) => statementsPattern.test(name))
+      .map((name) => join(roundRoot, name)),
+  }
+}
+
 function escapedPattern(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
@@ -132,11 +205,12 @@ function escapedPattern(text: string): string {
 /**
  * Whether a file in the round folder belongs to one plan: a claim, marker,
  * phase file or queue of its plan or implementation audits, a step log,
- * transcript or ruling, a close log, a handoff, a yield report or a
- * contributing chat's requirements or original-statements file. Every form is
- * read whole past the stem, never as a bare `<stem>-` prefix, so a plan whose
- * stem extends this one never matches. The plan's round data is no such file,
- * because the close archives it beside the plan.
+ * transcript or ruling, a close log, a handoff, a yield report, an init call
+ * log or saved independent design, or a contributing chat's requirements or
+ * original-statements file. Every form is read whole past the stem, never as a
+ * bare `<stem>-` prefix, so a plan whose stem extends this one never matches.
+ * The plan's round data is no such file, because the close archives it beside
+ * the plan.
  */
 export function planRoundFile(stem: string, name: string): boolean {
   const prefix = escapedPattern(stem)
@@ -153,6 +227,8 @@ export function planRoundFile(stem: string, name: string): boolean {
       `${prefix}-handoff\\.[0-9a-f]{6,}\\.md`,
       `${prefix}-yield-\\d-[a-z]+\\.${tagPatternSource}\\.md`,
       `${prefix}-(?:requirements|statements)\\.[a-z0-9]+\\.md`,
+      `${prefix}-init-\\d{2,}\\.log`,
+      `${prefix}-init-\\d{2,}-design-[1-9]\\d*\\.${tagPatternSource}\\.md`,
     ].join("|")})$`,
   ).test(name)
 }

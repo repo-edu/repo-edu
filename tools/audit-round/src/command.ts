@@ -93,6 +93,7 @@ import { elapsedText } from "./output-readings.js"
 import { closeRun, closeStamps, roundRun } from "./output-runs.js"
 import type { Pager } from "./pager.js"
 import { roundFixer, targetAuditors } from "./phase-runs.js"
+import { planInitStage, preparePlanInit } from "./plan-init.js"
 import { readPlanSteps } from "./plan-steps.js"
 import {
   type AuditorEntry,
@@ -201,6 +202,7 @@ import {
  */
 const roundFileWriters: ReadonlySet<Invocation["kind"]> = new Set([
   "run",
+  "init",
   "round",
   "round-commits",
   "implement",
@@ -938,6 +940,47 @@ export async function runCommand(
         return decision
       },
     })
+    if (invocation.kind === "init") {
+      const prepared = await preparePlanInit(context, invocation.stem)
+      const settings = options.settings ?? (await readSettings())
+      runtime.signal?.throwIfAborted()
+      await startViewerRun({
+        commandKind: "init",
+        target: prepared.stem,
+        title: `Plan init of ${prepared.stem}`,
+        defaultLane: prepared.stem,
+      })
+      const releases = await prepare(context.planRoot, settings)
+      runtime.signal?.throwIfAborted()
+      const rerun = shellJoin([
+        "pnpm",
+        "audit-round",
+        "init",
+        prepared.stem,
+        ...(invocation.verbose ? ["-v"] : []),
+        ...(invocation.plain ? ["--plain"] : []),
+      ])
+      const stage = await planInitStage(
+        context,
+        prepared,
+        runtime,
+        {
+          ...options,
+          terminal,
+          clock,
+          verbose: invocation.verbose,
+          viewer,
+          laneId: DEFAULT_LANE_ID,
+          signal: runtime.signal,
+        },
+        settings,
+        releases,
+        now(),
+        rerun,
+      )
+      code = stage.code
+      return code
+    }
     if (invocation.kind === "file-audit") {
       if (invocation.mode === "keep") {
         code = await seedTryKeepStage(context, invocation, runtime, {

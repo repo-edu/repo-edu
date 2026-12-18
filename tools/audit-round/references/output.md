@@ -37,7 +37,7 @@ A run description names the run, lists the phases it may run and locates its fil
   `commit-` round files and round data, `report.log`, `report.md` and `try.json` in
   `plan-evidence/file-audits/tries/<seed>/`. Concurrent builds and chains multiplex their live
   status lines through `seed-try-output.ts`.
-- A close and a split call record only their log.
+- A close, a split call and a plan init call record only their log.
 
 Startup messages go only to the terminal. The terminal and log show the run title before the
 models table. Each later phase repeats the title above its start line, including each vetter and
@@ -139,14 +139,16 @@ context and compaction count.
 
 Every status stamp shows three assistant times, as `[fix] 01:00  round 03:05  run 42:10`: the
 phase's, the round's and the run's. A split call is no round, so its stamps name the middle
-reading `split`, as `[pick] 02:16  split 02:20  run 02:24`.
+reading `split`, as `[pick] 02:16  split 02:20  run 02:24`, and a plan init call names it `init`,
+as `[plan-pick] 01:40  init 03:10  run 03:12`.
 
 - Every logged tool line opens with its step's own time: the assistant time since the previous
   tool line, or since the phase start for the first. The round's and the run's totals
   follow it.
 - The run's ending lines repeat its reading, so it survives the last stamp.
 - Every ending of a split call prints `Split time <split>, run time <run>.` above its last line,
-  because the split result or a try's ending stays last.
+  because the split result or a try's ending stays last. Every ending of a plan init call prints
+  `Plan init time <init>, run time <run>.` above its closing line.
 - Minutes count on past the hour, as `102:10`, so every such reading keeps one shape.
 - A `split run` with a selector and a `file-audit run next` call end with a line of their own for
   the run's reading and that reading divided by the files the count line names, as
@@ -206,7 +208,9 @@ Preserve these qualities when changing terminal rendering.
   rulings and `Full evidence: \`<basename>\`` pointer to the terminal, transcript and viewer. It
   keeps the result object in the log.
 - A split call prints the paths of the designs and the pick report it saves in place of their
-  text. The files read better in an editor, and their text would bury the lines that follow.
+  text, and a plan init call prints the paths of the independent designs it saves in place of their
+  Markdown text. The files read better in an editor, and their text would bury the lines that
+  follow.
 - Assistant output goes through the normal phase output, so launch prompts stay in the log and
   never reach the terminal. Supplied instruction files appear in the log by path only; their full
   contents go to the assistant.
@@ -319,7 +323,8 @@ levels:
    rounds, `S<scope> defer` or `defer` for chained deferral planning rounds, `S<n>` for
    implementation steps, `S<scope> R<n>` for scoped implementation audits, `R<n>` for
    commit-series and single-file audit rounds, `file <k> R<n>` for `file-audit run next`, `file <k>`
-   for selector-driven splits, `close` for closes or the run's `span` label), target, span label,
+   for selector-driven splits, `init` for plan init calls, `close` for closes or the run's `span`
+   label), target, span label,
    log/transcript paths and planned phase selections.
 4. `slot`: individual phase invocations and runner steps (`slot-started`, `session`, `model`,
    `context`, `tokens`, `compaction`, `text`, `tool`, `diagnostic`, `slot-finished`).
@@ -331,8 +336,8 @@ Key emission rules:
   (`vet` and multi-report `audit`/`vet`/`rebut`/`rule`), and emits structured `tool` events
   regardless of `-v`.
 - **Runner-written documents.** `report` events carry the Markdown of documents that send no
-  `text` event: the watch document, split design and pick documents and the seed-try report. Their
-  path field is a display label only.
+  `text` event: the watch document, split design and pick documents, plan design documents and the
+  seed-try report. Their path field is a display label only.
 - **Runner messages.** `notice` events carry every runner message (`info`, `warning` or `section`),
   whether printed through `RoundOutput` (`message`, `section`, `warning`, `cleanCompletion`,
   `dialogFailed`, model-change/compaction warnings, closing lines) or straight to the terminal by
@@ -374,7 +379,7 @@ always `detail`.
 
 ### Viewer attachment
 
-Long-running commands (`run`, `round`, `round-commits`, `implement`, `close`, `split` except
+Long-running commands (`run`, `init`, `round`, `round-commits`, `implement`, `close`, `split` except
 `split print`, `file-audit run` and `file-audit build`) probe `<cacheRoot>/viewer.sock` at startup
 and attach unless `--plain` is passed. Quick read-only and chat-helper commands (`plan`, `models`,
 `replay`, `disprove`, `settle`, `ready`, `mark`, `episode`, `ruling`, `answer`, `split print`,

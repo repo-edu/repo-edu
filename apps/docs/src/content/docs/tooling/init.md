@@ -1,0 +1,85 @@
+---
+title: pnpm audit-round init
+description: Turn a topic's requirements files into one committed initial plan
+---
+
+`pnpm audit-round init` turns a topic's current requirements files in `../plan-evidence/active/`
+into one committed `<stem>/init` plan in the plan checkout. Independent designers each propose a
+solution without seeing each other's work, and one fresh picker chooses or combines compatible
+parts, completes the plan at A/B precision with an outlined implementation plan and commits it.
+
+| Fact | Detail |
+| --- | --- |
+| Runs in | A terminal at the Repo Edu or plan checkout root (macOS and Linux) |
+| Owners | `tools/audit-round/references/commands.md` and `tools/audit-round/src/plan-init.ts` own the command. `../plan/.agents/references/requirements-contract.md`, `../plan/.agents/skills/plan-design/references/workflow.md` and `../plan/.agents/skills/plan-pick/references/workflow.md` own the requirements contract and the two phases |
+
+## Usage
+
+```text
+pnpm audit-round init <stem>            design, pick and commit an initial plan
+pnpm audit-round init -v <stem>         show tool calls as well as assistant text
+pnpm audit-round init --plain <stem>    keep full terminal output instead of attaching to the viewer
+pnpm audit-round init -h | --help       show the command's help
+```
+
+Supply `<stem>` as a bare plan stem without a directory path (`.md` and `-widen` endings are
+stripped).
+
+## Inputs
+
+Each contributing chat writes one requirements file in `../plan-evidence/active/` and updates it in
+place so the topic keeps one current set:
+
+- `<stem>-requirements.<chat>.md`: problem, wanted behaviour, limits and solution-free examples,
+  read by every designer and the picker (`<chat>` is lowercase letters and digits only).
+- `<stem>-statements.<chat>.md`: optional picker-only file holding user statements or evidence that
+  name a solution, handed to the picker alone after all designs are saved.
+
+## Behaviour
+
+1. **Preflight.** Before starting any assistant, the command checks that no active plan already
+   exists at `active/<stem>.md` or `active/<stem>-widen.md`, that the plan checkout's index holds
+   no staged changes and that at least one `<stem>-requirements.<chat>.md` file exists.
+2. **Independent designs (`plan-design`).** The command claims `<stem>-init-<call>.log` in
+   `../plan-evidence/active/` and runs every entry in `planDesign.designers` (from
+   `tools/audit-round/settings.json`) side by side in fresh read-only sessions from the plan
+   checkout. Each designer reads only the current requirements files and answers four questions:
+   structure, behaviour, choices and feasibility. Once every designer has ended, the runner saves
+   all finished designs together as `<stem>-init-<call>-design-<n>.<tag>.md`. If any designer
+   fails, the run stops before the picker.
+3. **Architecture choice and `init` commit (`plan-pick`).** When every designer succeeds, one fresh
+   session on `planDesign.picker` reads the current requirements files, any original-statements
+   files and only this call's saved designs. It chooses or combines compatible decisions, completes
+   the plan with an outlined implementation plan and audit ranges, chooses widening
+   (`active/<stem>-widen.md`) or detailing (`active/<stem>.md`) and commits `<stem>/init`.
+4. **Unresolved product choice.** If the picker finds a product choice only you can settle, it stops
+   before writing any plan and prints the question as its failure reason. Answer in a contributing
+   chat so it updates its requirements file in place, then run `pnpm audit-round init <stem>` again.
+   Every call runs all designers again from scratch; earlier calls' designs stay in
+   `../plan-evidence/active/` as evidence only.
+5. **Evidence commit.** Like the other round-file commands, `init` commits `../plan-evidence/` at
+   its end (requirements files, original-statements files, call log and saved designs), whatever
+   its outcome. When the plan later closes, loop-close archives all of these files under
+   `../plan-evidence/archive/<stem>/`.
+
+## Output
+
+1. **Saved designs** in `../plan-evidence/active/<stem>-init-<call>-design-<n>.<tag>.md` and the
+   call log `<stem>-init-<call>.log`.
+2. **The `init` commit** `<stem>/init <tag>: <sentence>` in the plan checkout creating
+   `active/<stem>-widen.md` or `active/<stem>.md`.
+
+On success, the command prints the saved design paths, `Committed <sha>: <subject>`,
+`Plan: <path>`, `Plan init time <init>, run time <run>.` and `Plan init finished.`. Ordinary
+planning audits (`pnpm audit-round round <stem>` or `pnpm audit-round run <stem>`) take over from
+there.
+
+## Refuses when
+
+The runner prints `audit-round: <reason>` and starts no assistant.
+
+1. **An active plan already exists** at `active/<stem>.md` or `active/<stem>-widen.md`.
+2. **The plan checkout has staged changes** in its index.
+3. **No `<stem>-requirements.<chat>.md` file exists** in `../plan-evidence/active/`.
+4. **The stem is missing, empty or a path** (exits with status `2` and commits nothing in
+   `../plan-evidence/`).

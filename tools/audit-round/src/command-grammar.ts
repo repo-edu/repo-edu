@@ -20,7 +20,7 @@ import {
 import type { DisprovedFinding } from "./round-data.js"
 import type { MarkerKind } from "./round-paths.js"
 import type { SelectionOption, SplitOption } from "./selection.js"
-import { planStem } from "./target.js"
+import { planStem, refusePath } from "./target.js"
 import { VIEWER_URL } from "./viewer-protocol.js"
 
 /** Both round commands use these options. The full plan run supplies the defaults. */
@@ -118,6 +118,12 @@ export type Invocation =
       /** Absent when the command takes the one run that waits. */
       readonly target?: string
       readonly file: string
+    }
+  | {
+      readonly kind: "init"
+      readonly stem: string
+      readonly verbose?: boolean
+      readonly plain?: boolean
     }
   | {
       readonly kind: "settle"
@@ -878,6 +884,7 @@ export function parseInvocation(
        audit-round models [options]
        audit-round replay
        audit-round disprove [options] <stem> <target> <round> <finding> <reason>
+       audit-round init [options] <stem>
        audit-round settle [stem]
        audit-round ready [stem]
        audit-round implement [options] <stem> [scope]
@@ -1604,6 +1611,47 @@ Examples (from either checkout):
     .argument("[stem]", "an active plan, or none for the newest plan")
     .action((marker: MarkerKind, stem: string | undefined) => {
       invocation = { kind: "mark", marker, stem }
+    })
+  command
+    .command("init")
+    .description(
+      "Turn a topic's requirements files into one committed init plan.",
+    )
+    .argument("<stem>", "the bare plan stem (without -widen or .md)")
+    .option("-v, --verbose", "show tool calls as well as assistant text")
+    .option(...plainOption)
+    .addHelpText(
+      "after",
+      `
+Inputs (in ../plan-evidence/active/):
+  <stem>-requirements.<chat>.md  Current requirements files, read by every
+                                 designer and the picker.
+  <stem>-statements.<chat>.md    Optional original-statements files holding
+                                 solution-naming statements or evidence,
+                                 read by the picker alone.
+
+Sequence:
+  1. Plan design  Each designer in planDesign.designers runs side by side in
+                  a fresh read-only session from the requirements files alone.
+                  Once all designers have ended, their designs save together
+                  as <stem>-init-<call>-design-<n>.<tag>.md. If any designer
+                  fails, the run stops before the picker.
+  2. Plan pick    One fresh session on planDesign.picker compares only this
+                  call's designs alongside the requirements and statements
+                  files, completes the initial plan and commits <stem>/init
+                  as active/<stem>-widen.md or active/<stem>.md.
+
+  If the picker meets an unresolved product choice, it stops before writing
+  any plan and prints the question. Answer in a contributing chat, then run
+  audit-round init <stem> again. Every call runs all designers from scratch;
+  earlier calls' designs remain in ../plan-evidence/active/ as evidence only.`,
+    )
+    .action((stem: string, flags: { verbose?: boolean; plain?: boolean }) => {
+      refusePath(stem)
+      const normalized = planStem(stem).trim()
+      if (normalized.length === 0 || /\s/.test(normalized))
+        throw new InvalidArgumentError("Name a plan stem.")
+      invocation = { kind: "init", stem: normalized, ...flags }
     })
   for (const kind of ["settle", "ready"] as const) {
     command

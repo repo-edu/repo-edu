@@ -7,7 +7,7 @@ Use this guide to choose the planning, audit or maintenance command for the work
 
 Runner commands beginning with `pnpm audit-round` work from either the Repo Edu or plan checkout.
 Start the standing local web viewer with [`pnpm audit-round:ui`](/repo-edu/tooling/viewer/) so
-long-running commands (`run`, `round`, `round-commits`, `implement`, `close`, `split` except
+long-running commands (`run`, `init`, `round`, `round-commits`, `implement`, `close`, `split` except
 `split print`, `file-audit run` and `file-audit build`) attach automatically and keep terminal
 output to short milestones; pass `--plain` to keep full terminal output instead.
 For shared chat tools, type `/<name>` in Claude or Antigravity and `$<name>` in Codex.
@@ -15,14 +15,16 @@ The `/refactor` command is specific to Claude.
 
 ## What is the life of a plan?
 
-1. **Widen.** Challenge the plan's problem and shape while its filename ends in `-widen`.
-2. **Settle.** Record that the shape is fixed and remove `-widen` from the filename.
-3. **Detail.** Complete the decisions, steps and checks that implementation needs.
-4. **Ready.** Record that the plan may be implemented and assign its coder.
-5. **Implement.** Run one fresh worker for each plan step and commit each hosting-repository share.
-6. **Audit the implementation.** Check the finished step ranges, vet findings and apply accepted
+1. **Init.** Start a plan directly in a chat, or turn requirements files into one committed `init`
+   plan with [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/).
+2. **Widen.** Challenge the plan's problem and shape while its filename ends in `-widen`.
+3. **Settle.** Record that the shape is fixed and remove `-widen` from the filename.
+4. **Detail.** Complete the decisions, steps and checks that implementation needs.
+5. **Ready.** Record that the plan may be implemented and assign its coder.
+6. **Implement.** Run one fresh worker for each plan step and commit each hosting-repository share.
+7. **Audit the implementation.** Check the finished step ranges, vet findings and apply accepted
    corrections.
-7. **Close.** Move the finished plan and its round records into the archive.
+8. **Close.** Move the finished plan and its round records into the archive.
 
 ## What do the guide's terms mean?
 
@@ -37,6 +39,7 @@ The [glossary](/repo-edu/tooling/glossary/) defines every word of the rounds and
 | Your situation | What to run | What you see and decide |
 | --- | --- | --- |
 | I want to start or reopen a plan | Give the start or reopen instruction in the plan checkout | A planning document whose open shape can be audited |
+| I want independent designs turned into one committed `init` plan from requirements files | [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) | Independent designs saved together, then one fresh picker chooses, completes and commits `active/<stem>-widen.md` or `active/<stem>.md` (or stops on an unresolved product choice) |
 | I want to settle a plan's shape | [`pnpm audit-round settle [stem]`](/repo-edu/tooling/settle/) | The widening filename is changed to its settled name; the command starts no assistant |
 | I want to mark a detailed plan ready | [`pnpm audit-round ready [stem]`](/repo-edu/tooling/ready/) | The ready marker records your call and assigns the next coder |
 | I want one command to take a plan through its whole life | [`pnpm audit-round run <stem>`](/repo-edu/tooling/full-plan-run/) | The plan advances from its current stage; a stop that needs you ends the run and the same command continues later |
