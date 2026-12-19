@@ -16,7 +16,6 @@ import { stoppedEarly } from "./round-data.js"
 import {
   readPlanRoundData,
   type StoredImplementationRound,
-  type StoredPlanningRound,
 } from "./round-data-files.js"
 import { newestRound, targetLabel } from "./round-paths.js"
 import {
@@ -222,9 +221,7 @@ async function stoppedRange(
               candidate.target === target && candidate.round === round,
           )
     if (round !== null && storedImplementation === undefined) continue
-    let newestChained:
-      | { readonly round: StoredPlanningRound; readonly started: number }
-      | undefined
+    let newestChainedStarted = Number.NEGATIVE_INFINITY
     for (const candidate of planning) {
       if (
         candidate.openedSeriesScope === undefined ||
@@ -232,21 +229,15 @@ async function stoppedRange(
       )
         continue
       const started = Date.parse(candidate.started)
-      if (
-        newestChained === undefined ||
-        started > newestChained.started ||
-        (started === newestChained.started &&
-          candidate.round > newestChained.round.round)
-      )
-        newestChained = { round: candidate, started }
+      if (started > newestChainedStarted) newestChainedStarted = started
     }
     const implStarted =
       storedImplementation === undefined
         ? Number.NEGATIVE_INFINITY
         : Date.parse(storedImplementation.started)
     let stoppingStarted: number | null = null
-    if (newestChained !== undefined && newestChained.started > implStarted) {
-      stoppingStarted = newestChained.started
+    if (newestChainedStarted > implStarted) {
+      stoppingStarted = newestChainedStarted
     } else if (
       storedImplementation !== undefined &&
       implementationRoundStopped(storedImplementation)

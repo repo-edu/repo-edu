@@ -248,15 +248,15 @@ test("a chained round that opens a range's series marks a stop before its first 
   await keepPlan(chainedPlanningRound(2, 20, "awaiting-ruling", "3"))
   assert.deepEqual(await resolved(), ["3", "1-3"])
 
+  // Cross-mark tie breaking: a later stopping round on 1-3 wins over the earlier opening chained round on 3.
+  await keepImpl(rangeRound("1-3", 1, 22, "finished", { pool, judge: null }))
+  assert.deepEqual(await resolved(), ["1-3"])
+
   // Step-range matching: "3-3" matches listed range "3", and finished chained endings (red watch/phase change) count too.
   await keepPlan(chainedPlanningRound(3, 25, "finished", "3-3"))
   assert.deepEqual(await resolved(), ["3", "1-3"])
 
-  // Cross-mark tie breaking: a later stopping round on 1-3 wins over the earlier opening chained round on 3.
-  await keepImpl(rangeRound("1-3", 1, 30, "finished", { pool, judge: null }))
-  assert.deepEqual(await resolved(), ["1-3"])
-
-  // Clearing 1-3 falls back to range 3's opening chained round.
+  // Clearing 1-3 leaves range 3 selected by its opening chained round.
   await keepImpl(
     rangeRound("1-3", 2, 40, "finished", { pool, judge: stopAnswer }),
   )

@@ -408,6 +408,7 @@ test("a ruling in the chained deferral round stops the implementation series", a
 
 test("a continued chained deferral round writes openedSeriesScope from the continuing call", async (t) => {
   const f = await roundFixture(t, "codex", "repo-edu", false, "c")
+  await f.steps(2)
   const deferral = await seedPlanDeferral(f)
   await f.configure({
     phases: {
@@ -441,13 +442,15 @@ test("a continued chained deferral round writes openedSeriesScope from the conti
   })
 
   assert.equal(
-    await runCommand(["round", "example.md", "1", "--no-watch"], f.runtime, {
+    await runCommand(["round", "example.md", "2", "--no-watch"], f.runtime, {
       ...f.options,
       settings: singleAuditorSettings,
     }),
     0,
     f.errors.join("\n"),
   )
+  const stopped = await readPlanRoundData(f.roundRoot, "example")
+  assert.equal(stopped.planning?.[0]?.openedSeriesScope, "2")
 
   await f.configure({
     phases: {
