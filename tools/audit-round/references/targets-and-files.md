@@ -220,8 +220,8 @@ independent design (`<stem>-init-<call>.log` and `<stem>-init-<call>-design-<n>.
 contributing chat's requirements or original-statements file (`<stem>.requirements.<chat>.md` and
 `<stem>-statements.<chat>.md`, where `<chat>` is lowercase letters and digits only). Matching the
 complete suffix keeps files of a longer stem with their own plan. Yield reports match the four
-number and style pairs in the
-[yield workflow](../../../../plan/home/agents/skills/yield/references/workflow.md#saved-reports).
+number and style pairs under **Saved reports** in
+`../plan/home/agents/skills/yield/references/workflow.md`.
 The close archives the plan's round data separately beside the plan.
 
 **Plan init files.** Each `pnpm audit-round init <stem>` call claims the next two-digit call number
