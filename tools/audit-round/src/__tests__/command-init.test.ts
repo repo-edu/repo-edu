@@ -382,7 +382,11 @@ test("init stops cleanly when picker returns an unresolved product choice", asyn
   })
 
   assert.equal(
-    await runCommand(["init", "product-choice"], f.runtime, f.options),
+    await runCommand(
+      ["init", "product-choice", "-v", "--plain"],
+      f.runtime,
+      f.options,
+    ),
     1,
   )
   const visible = f.visible.join("\n")
@@ -397,7 +401,16 @@ test("init stops cleanly when picker returns an unresolved product choice", asyn
     ),
   )
   assert.ok(visible.includes("Session: pick-claude-session"))
-  assert.ok(visible.includes("Rerun: pnpm audit-round init product-choice"))
+  assert.ok(
+    visible.includes(
+      "If product-choice/init already landed, continue with: pnpm audit-round round product-choice",
+    ),
+  )
+  assert.ok(
+    visible.includes(
+      "Otherwise resolve the blocker or answer the product question, then rerun: pnpm audit-round init product-choice -v --plain",
+    ),
+  )
   await assert.rejects(access(join(f.activeRoot, "product-choice.md")), {
     code: "ENOENT",
   })
@@ -492,7 +505,7 @@ test("init supports repeated designers without filename collisions", async (t) =
   ])
 })
 
-test("init refuses missing requirements, existing active plans and staged plan-repo changes before starting assistants", async (t) => {
+test("init refuses missing requirements, existing active plans and uncommitted target plan paths before starting assistants, while leaving unrelated staged work intact", async (t) => {
   const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
 
   // Missing requirements (statements alone and another stem's requirements do not qualify).
@@ -516,45 +529,102 @@ test("init refuses missing requirements, existing active plans and staged plan-r
   assert.equal(await runCommand(["init", "example"], f.runtime, f.options), 1)
   assert.match(f.errors.join("\n"), /An active plan already exists at/)
 
-  // Staged changes in the plan checkout's index refuse before any assistant starts.
+  // Staged deletion of a target plan path refuses before any assistant starts.
   f.errors.length = 0
+  await writeFile(join(f.activeRoot, "deleted-topic.md"), "# Deleted topic\n")
+  await execa("git", ["add", "active/deleted-topic.md"], { cwd: f.planRoot })
+  await execa(
+    "git",
+    [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.test",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "-m",
+      "deleted-topic/init abh: add plan",
+    ],
+    { cwd: f.planRoot },
+  )
+  await execa("git", ["rm", "-q", "active/deleted-topic.md"], {
+    cwd: f.planRoot,
+  })
   await writeFile(
-    join(f.roundRoot, "staged-topic-requirements.claude.md"),
+    join(f.roundRoot, "deleted-topic-requirements.claude.md"),
     "# Requirements\n",
   )
-  await writeFile(join(f.planRoot, "unrelated.md"), "staged\n")
-  await execa("git", ["add", "unrelated.md"], { cwd: f.planRoot })
   assert.equal(
-    await runCommand(["init", "staged-topic"], f.runtime, f.options),
+    await runCommand(["init", "deleted-topic"], f.runtime, f.options),
     1,
   )
   assert.match(
     f.errors.join("\n"),
-    /The plan checkout has staged changes in its index/,
+    /active\/deleted-topic\.md has staged changes/,
   )
+  await execa("git", ["reset", "-q", "HEAD", "--", "active/deleted-topic.md"], {
+    cwd: f.planRoot,
+  })
+  await execa("git", ["checkout", "--", "active/deleted-topic.md"], {
+    cwd: f.planRoot,
+  })
 
   // No assistant session or release check started for any preflight refusal.
   await assert.rejects(readFile(join(f.root, "calls.jsonl")), {
     code: "ENOENT",
   })
 
-  // Unstaged unrelated edits in the plan checkout do NOT block init once index is clean.
-  await execa("git", ["reset", "HEAD", "unrelated.md"], { cwd: f.planRoot })
+  // Unrelated staged changes in the plan checkout do NOT block init, do NOT
+  // enter the init commit and stay staged afterwards.
+  await writeFile(
+    join(f.roundRoot, "staged-topic-requirements.claude.md"),
+    "# Requirements\n",
+  )
+  await writeFile(join(f.planRoot, "unrelated.md"), "staged\n")
+  await execa("git", ["add", "unrelated.md"], { cwd: f.planRoot })
   await configureInitPhases(f, { stem: "staged-topic" })
   assert.equal(
     await runCommand(["init", "staged-topic"], f.runtime, f.options),
     0,
     [...f.errors, ...f.visible].join("\n"),
   )
+  const committedFiles = (
+    await execa("git", ["show", "--name-only", "--format=", "HEAD"], {
+      cwd: f.planRoot,
+    })
+  ).stdout
+    .trim()
+    .split("\n")
+  assert.deepEqual(committedFiles, ["active/staged-topic-widen.md"])
+  const stillStaged = (
+    await execa("git", ["diff", "--cached", "--name-only"], {
+      cwd: f.planRoot,
+    })
+  ).stdout
+    .trim()
+    .split("\n")
+  assert.deepEqual(stillStaged, ["unrelated.md"])
 })
 
 test("runPlanInit saves all designs together only after the slowest designer finishes", async () => {
   const order: string[] = []
-  let releaseSecond!: () => void
-  const secondGate = new Promise<void>((resolve) => {
-    releaseSecond = resolve
+  let releaseFirst!: () => void
+  const firstGate = new Promise<void>((resolve) => {
+    releaseFirst = resolve
   })
-  const outcome = await runPlanInit(
+  let markFirstStarted!: () => void
+  const firstStarted = new Promise<void>((resolve) => {
+    markFirstStarted = resolve
+  })
+  let markSecondDone!: () => void
+  const secondDone = new Promise<void>((resolve) => {
+    markSecondDone = resolve
+  })
+  const run = runPlanInit(
     {
       stem: "sync-check",
       requirements: ["/evidence/sync-check-requirements.1.md"],
@@ -565,8 +635,10 @@ test("runPlanInit saves all designs together only after the slowest designer fin
     {
       designers: [
         async () => {
+          order.push("designer-1-started")
+          markFirstStarted()
+          await firstGate
           order.push("designer-1-done")
-          releaseSecond()
           return {
             status: "finished",
             sessionId: "d1",
@@ -580,8 +652,9 @@ test("runPlanInit saves all designs together only after the slowest designer fin
           }
         },
         async () => {
-          await secondGate
+          order.push("designer-2-started")
           order.push("designer-2-done")
+          markSecondDone()
           return {
             status: "finished",
             sessionId: "d2",
@@ -609,10 +682,21 @@ test("runPlanInit saves all designs together only after the slowest designer fin
       }),
     },
   )
+  await Promise.all([firstStarted, secondDone])
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.deepEqual(order, [
+    "designer-1-started",
+    "designer-2-started",
+    "designer-2-done",
+  ])
+  releaseFirst()
+  const outcome = await run
   assert.equal(outcome.status, "finished")
   assert.deepEqual(order, [
-    "designer-1-done",
+    "designer-1-started",
+    "designer-2-started",
     "designer-2-done",
+    "designer-1-done",
     "write:/evidence/sync-check-init-01-design-1.abh.md",
     "write:/evidence/sync-check-init-01-design-2.gbx.md",
     "pick:/evidence/sync-check-init-01-design-1.abh.md,/evidence/sync-check-init-01-design-2.gbx.md",

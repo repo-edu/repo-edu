@@ -35,11 +35,23 @@ place so the topic keeps one current set:
 - `<stem>-statements.<chat>.md`: optional picker-only file holding user statements or evidence that
   name a solution, handed to the picker alone after all designs are saved.
 
+Choose a fresh `<stem>` that no earlier plan has used, including plans under `../plan/archive/`.
+The runner reads a stem's whole Git history, so reusing an archived stem counts earlier steps and
+markers towards the new plan. Keep the same stem when retrying an unfinished `init` call.
+
+During an `init` call, the designers read the requirements files when the call starts. The picker
+reads the requirements files and any picker-only statements files later, after every designer has
+ended. A change made during a call can reach the picker or the ending evidence commit without
+reaching the designers, so input changes belong between calls. Answering a picker's question
+already happens after its call has ended, and chats need no check before editing.
+
 ## Behaviour
 
 1. **Preflight.** Before starting any assistant, the command checks that no active plan already
-   exists at `active/<stem>.md` or `active/<stem>-widen.md`, that the plan checkout's index holds
-   no staged changes and that at least one `<stem>-requirements.<chat>.md` file exists.
+   exists at `active/<stem>.md` or `active/<stem>-widen.md`, that neither target plan path has
+   uncommitted changes (including a staged deletion) and that at least one
+   `<stem>-requirements.<chat>.md` file exists. Unrelated staged and unstaged edits in the plan
+   checkout stay untouched because the picker commits only the new plan path.
 2. **Independent designs (`plan-design`).** The command claims `<stem>-init-<call>.log` in
    `../plan-evidence/active/` and runs every entry in `planDesign.designers` (from
    `tools/audit-round/settings.json`) side by side in fresh read-only sessions from the plan
@@ -79,7 +91,8 @@ there.
 The runner prints `audit-round: <reason>` and starts no assistant.
 
 1. **An active plan already exists** at `active/<stem>.md` or `active/<stem>-widen.md`.
-2. **The plan checkout has staged changes** in its index.
+2. **Either target plan path has uncommitted changes** at `active/<stem>.md` or
+   `active/<stem>-widen.md` (including a staged deletion).
 3. **No `<stem>-requirements.<chat>.md` file exists** in `../plan-evidence/active/`.
 4. **The stem is missing, empty or a path** (exits with status `2` and commits nothing in
    `../plan-evidence/`).

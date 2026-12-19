@@ -229,8 +229,8 @@ if (scenario.phases !== undefined) {
 // commit without the round's stamps stands for hand-run work.
 for (const commit of scenario.commits ?? []) {
   const commitCwd = commit.cwd ?? process.cwd()
+  const filePaths = commit.files === undefined ? [] : Object.keys(commit.files)
   if (commit.files !== undefined) {
-    const filePaths = Object.keys(commit.files)
     for (const filePath of filePaths) {
       const fullPath = join(commitCwd, filePath)
       await mkdir(dirname(fullPath), { recursive: true })
@@ -267,6 +267,7 @@ for (const commit of scenario.commits ?? []) {
       "-c",
       "commit.gpgsign=false",
       "commit",
+      ...(filePaths.length > 0 ? ["--only"] : []),
       "--allow-empty",
       "-q",
       "-m",
@@ -274,8 +275,9 @@ for (const commit of scenario.commits ?? []) {
         ? `${series}/${series.startsWith("file-") ? "file-audit" : "commit-audit"} ${unformed}`
         : subject,
       ...(body.length === 0 ? [] : ["-m", body]),
+      ...(filePaths.length > 0 ? ["--", ...filePaths] : []),
     ],
-    { cwd: commit.cwd },
+    { cwd: commitCwd },
   )
 }
 

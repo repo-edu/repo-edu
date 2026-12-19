@@ -1,10 +1,11 @@
 import { mkdir, open, readdir, writeFile } from "node:fs/promises"
-import { basename, join } from "node:path"
+import { basename, join, relative } from "node:path"
 import { execa } from "execa"
+import { join as shellJoin } from "shellwords"
 import { type AssistantRuntime, runAssistantPhase } from "./assistant.js"
 import type { ExecutionContext } from "./context.js"
 import { errorMessage, type ModelReleases, observedOutput } from "./feedback.js"
-import { requireCommittedPlan } from "./lifecycle.js"
+import { requireCommittedPlan, uncommittedStates } from "./lifecycle.js"
 import { readPreviousRoundModels } from "./model-change.js"
 import { type OutputOptions, RoundOutput } from "./output.js"
 import {
@@ -116,19 +117,14 @@ export async function preparePlanInit(
     throw new Error(
       `An active plan already exists at ${existing}. The init command starts a new plan from requirements files.`,
     )
-  const staged = await execa("git", ["diff", "--cached", "--quiet"], {
-    cwd: context.planRoot,
-    reject: false,
-  })
-  if (staged.exitCode === 1)
-    throw new Error(
-      "The plan checkout has staged changes in its index. Commit or unstage them before running init.",
-    )
-  if (staged.exitCode !== 0)
-    throw new Error(
-      staged.stderr ||
-        `Checking staged changes in ${context.planRoot} exited ${staged.exitCode}`,
-    )
+  for (const name of [`${stem}.md`, `${stem}-widen.md`]) {
+    const path = relative(context.planRoot, join(context.activeRoot, name))
+    const states = await uncommittedStates(context.planRoot, path)
+    if (states.length > 0)
+      throw new Error(
+        `${path} has ${states.join(" and ")} in ${context.planRoot}. Commit or restore changes to the target plan path before running init.`,
+      )
+  }
   const { requirements, statements } = await planDesignInputs(
     context.roundRoot,
     stem,
@@ -528,8 +524,12 @@ export async function planInitStage(
       if (outcome.phase === "plan-design")
         await reportSavedDesigns(outcome.designs)
       await output.message(output.timeLine())
+      const recovery =
+        outcome.phase === "plan-pick"
+          ? `If ${prepared.stem}/init already landed, continue with: ${shellJoin(["pnpm", "audit-round", "round", prepared.stem])}\nOtherwise resolve the blocker or answer the product question, then rerun: ${rerun}`
+          : `Rerun: ${rerun}`
       await output.message(
-        `[${outcome.phase}] failed: ${outcome.reason}\nSession: ${outcome.sessionId ?? "unavailable"}\nRerun: ${rerun}`,
+        `[${outcome.phase}] failed: ${outcome.reason}\nSession: ${outcome.sessionId ?? "unavailable"}\n${recovery}`,
       )
       return { code: 1, status: "failed" }
     }

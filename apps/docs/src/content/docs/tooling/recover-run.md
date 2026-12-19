@@ -91,9 +91,11 @@ have it; it writes its ruling again when the decision is still open.
 
 ## A stopped plan init
 
-When [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) stops because a designer failed or
-the picker hit an unresolved product choice, it prints the failure reason, session ID and
-`Rerun: pnpm audit-round init <stem>`.
+When [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) stops because a designer failed, it
+prints the failure reason, session ID and `Rerun: pnpm audit-round init <stem>`. When the picker
+fails, it prints the failure reason, session ID and conditional recovery advice: continue with
+`pnpm audit-round round <stem>` if `<stem>/init` already landed, or resolve the blocker or answer
+the product question and rerun `pnpm audit-round init <stem>`.
 
 - If the picker stopped on a product choice, answer in a contributing chat so it updates its
   `<stem>-requirements.<chat>.md` file in place, then run the printed `init` command again.

@@ -251,10 +251,11 @@ parallel design run, joint design save, pick run and commit verification.
 **Preflight (before starting any assistant).**
 
 1. It refuses a path or empty stem (exit code 2), drops `.md` and `-widen` and checks `active/` in
-   the plan checkout, refusing if an active plan (`<stem>.md` or `<stem>-widen.md`) already exists.
-2. It refuses if the plan checkout's index holds staged changes, so unrelated staged edits never
-   enter the `init` commit. Unrelated unstaged edits stay untouched.
-3. It reads the topic's current `<stem>-requirements.<chat>.md` and picker-only
+   the plan checkout, refusing if an active plan (`<stem>.md` or `<stem>-widen.md`) already exists
+   or if either target plan path has uncommitted changes (including a staged deletion). Unrelated
+   staged and unstaged edits stay untouched because the picker commits only the new plan path with
+   `git commit --only`.
+2. It selects the paths of the topic's current `<stem>-requirements.<chat>.md` and picker-only
    `<stem>-statements.<chat>.md` files once from `plan-evidence/active/` (sorted by filename) and
    refuses if no requirements file exists.
 
@@ -291,7 +292,9 @@ parallel design run, joint design save, pick run and commit verification.
   session, printing `Committed <sha>: <subject>`, `Plan: <path>`, the call's time line and
   `Plan init finished.`. If a picker commits the plan and then fails before its final response,
   the landed `init` commit still hands the topic to ordinary planning and the runner adds no check
-  for that case.
+  for that case; a picker failure prints conditional recovery advice to continue with
+  `pnpm audit-round round <stem>` if `<stem>/init` landed, or to resolve the blocker or answer the
+  product question before rerunning `init` (preserving `-v` and `--plain`).
 - `init` joins the commands whose [evidence commit](targets-and-files.md#the-evidence-commit) runs
   at their end, committing the requirements files, original-statements files, call log and saved
   designs in `plan-evidence` whatever the outcome.
