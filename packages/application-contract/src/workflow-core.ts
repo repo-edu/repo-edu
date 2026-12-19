@@ -3,9 +3,7 @@ import type { AppError } from "./app-error.js"
 export type DeliverySurface = "desktop" | "cli"
 export type WorkflowProgressGranularity = "none" | "milestone" | "granular"
 export type WorkflowCancellationGuarantee =
-  | "non-cancellable"
-  | "best-effort"
-  | "cooperative"
+  "non-cancellable" | "best-effort" | "cooperative"
 
 export type WorkflowExecutionProfile = {
   progress: WorkflowProgressGranularity

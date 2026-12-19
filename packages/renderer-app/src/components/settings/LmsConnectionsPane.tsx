@@ -47,8 +47,7 @@ import {
 } from "./ConnectionsPane.shared.js"
 
 type LmsViewState =
-  | { view: "list" }
-  | { view: "editor"; originalId: string | null }
+  { view: "list" } | { view: "editor"; originalId: string | null }
 
 export function LmsConnectionsPane() {
   const workflowClient = useWorkflowClient()

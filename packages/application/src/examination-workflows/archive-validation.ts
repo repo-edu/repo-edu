@@ -63,8 +63,7 @@ function generationContextMatchesProvenance(
 }
 
 type KeyValidationResult =
-  | { ok: true; key: ExaminationArchiveKey }
-  | { ok: false; reason: string }
+  { ok: true; key: ExaminationArchiveKey } | { ok: false; reason: string }
 
 function parseKey(raw: unknown): KeyValidationResult {
   if (!isRecord(raw)) {

@@ -20,13 +20,7 @@ const _providerKindMatchesDomain: AssertEqual<LlmProvider, LlmProviderKind> =
 void _providerKindMatchesDomain
 
 export type LlmEffort =
-  | "none"
-  | "minimal"
-  | "low"
-  | "medium"
-  | "high"
-  | "xhigh"
-  | "max"
+  "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
 
 export type LlmAuthMode = "subscription" | "api"
 
@@ -63,12 +57,7 @@ export type GenerateTextRequest = {
 }
 
 export type LlmErrorKind =
-  | "rate_limit"
-  | "quota_exhausted"
-  | "auth"
-  | "network"
-  | "guardrail"
-  | "other"
+  "rate_limit" | "quota_exhausted" | "auth" | "network" | "guardrail" | "other"
 
 export type LlmErrorContext = {
   provider?: LlmProvider

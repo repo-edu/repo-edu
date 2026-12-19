@@ -18,8 +18,7 @@ export type ResolvedClaudeSubscriptionAuth = {
 }
 
 export type ResolvedClaudeAuth =
-  | ResolvedClaudeApiAuth
-  | ResolvedClaudeSubscriptionAuth
+  ResolvedClaudeApiAuth | ResolvedClaudeSubscriptionAuth
 
 function resolveBaseEnv(
   config: ClaudeLlmProviderRuntimeConfig | undefined,

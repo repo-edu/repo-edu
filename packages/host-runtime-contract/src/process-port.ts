@@ -1,7 +1,5 @@
 export type ProcessCancellation =
-  | "non-cancellable"
-  | "best-effort"
-  | "cooperative"
+  "non-cancellable" | "best-effort" | "cooperative"
 
 /** `base64` keeps binary standard output intact; `utf8` is the default. */
 export type ProcessOutputEncoding = "utf8" | "base64"

@@ -507,8 +507,7 @@ type PhaseControlResults = {
 
 /** The phase outcome before the runner admits any returned document. */
 export type PhaseControlResult<P extends Phase = Phase> =
-  | PhaseFailure
-  | PhaseControlResults[P]
+  PhaseFailure | PhaseControlResults[P]
 
 type PhaseResults = {
   pick: ReportResult & { readonly pick: PickResult }
@@ -529,8 +528,7 @@ type PhaseResults = {
 
 /** Internal results, admitted only after the complete invocation has settled. */
 export type PhaseResult<P extends Phase = Phase> =
-  | PhaseFailure
-  | PhaseResults[P]
+  PhaseFailure | PhaseResults[P]
 
 export type FinishedReport<P extends ReportPhase = ReportPhase> =
   PhaseResults[P]

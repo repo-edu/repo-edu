@@ -163,8 +163,7 @@ function buildMessageParams(
 }
 
 type ApiStreamOutput =
-  | LlmStreamEvent
-  | { kind: "usage-snapshot"; usage: RawClaudeUsage }
+  LlmStreamEvent | { kind: "usage-snapshot"; usage: RawClaudeUsage }
 
 function eventsFromApiStreamEvent(
   event: MessageStreamEvent,

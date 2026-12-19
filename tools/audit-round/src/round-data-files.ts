@@ -115,9 +115,7 @@ export type StoredFileAuditRound = StoredRoundBase<
 export type StoredPlanRound = StoredPlanningRound | StoredImplementationRound
 
 export type StoredSeriesRound =
-  | StoredPlanningRound
-  | StoredImplementationRound
-  | StoredCommitRound
+  StoredPlanningRound | StoredImplementationRound | StoredCommitRound
 
 export type StoredRound = StoredSeriesRound | StoredFileAuditRound
 

@@ -441,10 +441,7 @@ export type SeriesAnswer = NonNullable<z.infer<typeof seriesAnswerSchema>>
 export type SeriesDecision = SeriesAnswer["answer"]
 /** What the current automatic-series rules return: an ending or the ordered due auditors. */
 export type ComputedSeriesDecision =
-  | "settle"
-  | "ready"
-  | "stop"
-  | readonly [SeriesPoolEntry, ...SeriesPoolEntry[]]
+  "settle" | "ready" | "stop" | readonly [SeriesPoolEntry, ...SeriesPoolEntry[]]
 export type ComputedSeriesAnswer = {
   readonly answer: ComputedSeriesDecision
   readonly reason: string
@@ -458,9 +455,7 @@ export type PlanRoundDataFile =
 export type CommitRoundDataFile = z.infer<typeof commitRoundFileSchema>
 export type FileAuditRoundDataFile = z.infer<typeof fileAuditRoundFileSchema>
 export type RoundDataFile =
-  | PlanRoundDataFile
-  | CommitRoundDataFile
-  | FileAuditRoundDataFile
+  PlanRoundDataFile | CommitRoundDataFile | FileAuditRoundDataFile
 export type PlanningRoundData = z.infer<typeof planningRoundDataSchema>
 export type ImplementationRoundData = z.infer<
   typeof implementationRoundDataSchema

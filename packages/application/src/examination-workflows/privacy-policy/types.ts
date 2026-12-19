@@ -56,10 +56,7 @@ export type ExaminationPrivacyPreparation = {
 }
 
 export type ExaminationPrivacyAdmissionReason =
-  | "email"
-  | "secret"
-  | "known-identifier"
-  | "redaction-policy-version"
+  "email" | "secret" | "known-identifier" | "redaction-policy-version"
 
 export type ExaminationPrivacyWarning = "ambiguous-known-identifier"
 
@@ -68,11 +65,7 @@ export type ExaminationPrivacyAdmissionResult =
   | { ok: false; reason: ExaminationPrivacyAdmissionReason }
 
 export type ReplacementClass =
-  | "email"
-  | "secret"
-  | "name"
-  | "opaqueIdentifier"
-  | "gitUsername"
+  "email" | "secret" | "name" | "opaqueIdentifier" | "gitUsername"
 
 export type ReplacementCandidate = Span & {
   replacementClass: ReplacementClass

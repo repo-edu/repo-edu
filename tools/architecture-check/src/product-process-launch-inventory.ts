@@ -1,6 +1,5 @@
 export type ProductProcessLaunchOwner =
-  | "platform-adapter"
-  | "codex-sdk-host-process"
+  "platform-adapter" | "codex-sdk-host-process"
 
 export type ProductProcessMechanism =
   | "bun-process"

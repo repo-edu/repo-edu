@@ -74,12 +74,7 @@ export interface EvaluateOpts extends CommonOpts {
 }
 
 export type Opts =
-  | ProjectOpts
-  | PlanOpts
-  | RepoOpts
-  | SweepOpts
-  | InitOpts
-  | EvaluateOpts
+  ProjectOpts | PlanOpts | RepoOpts | SweepOpts | InitOpts | EvaluateOpts
 
 function commonOptsFrom(
   v: Record<string, string | boolean | boolean[] | undefined>,

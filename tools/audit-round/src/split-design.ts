@@ -21,8 +21,7 @@ import {
 
 export type Moves = Extract<MoveList, { kind: "moves" }>
 export type SessionResult<P extends "design" | "pick"> =
-  | PhaseFailure
-  | (PhaseResult<P> & { readonly writer: Writer })
+  PhaseFailure | (PhaseResult<P> & { readonly writer: Writer })
 export type SplitSessions = {
   designers: readonly {
     density: Density

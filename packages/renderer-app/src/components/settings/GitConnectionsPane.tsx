@@ -49,8 +49,7 @@ import {
 } from "./ConnectionsPane.shared.js"
 
 type GitViewState =
-  | { view: "list" }
-  | { view: "editor"; originalId: string | null }
+  { view: "list" } | { view: "editor"; originalId: string | null }
 
 export function GitConnectionsPane() {
   const workflowClient = useWorkflowClient()

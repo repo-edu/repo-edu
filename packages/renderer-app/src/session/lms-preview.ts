@@ -8,9 +8,7 @@ import { useSessionController } from "./session-controller-context.js"
 import type { SessionStart } from "./session-start.js"
 
 export type LmsPreviewWorkflow =
-  | "roster.importFromLms"
-  | "groupSet.connectFromLms"
-  | "groupSet.syncFromLms"
+  "roster.importFromLms" | "groupSet.connectFromLms" | "groupSet.syncFromLms"
 export type LmsPreviewResult = WorkflowResult<LmsPreviewWorkflow>
 /** Each preview workflow names the identifier it needs beyond the course. */
 export type LmsPreviewTarget =

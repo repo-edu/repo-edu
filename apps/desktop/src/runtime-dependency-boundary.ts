@@ -17,8 +17,7 @@ export type DirectRuntimeExternal = {
 }
 
 export type DesktopRuntimeExternal =
-  | RollupRuntimeExternal
-  | DirectRuntimeExternal
+  RollupRuntimeExternal | DirectRuntimeExternal
 
 type RuntimeBundleChunk = {
   readonly type: "chunk"

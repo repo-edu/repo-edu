@@ -42,8 +42,7 @@ export type SubmissionExaminationSource = {
 }
 
 export type ExaminationSource =
-  | RepositoryAnalysisExaminationSource
-  | SubmissionExaminationSource
+  RepositoryAnalysisExaminationSource | SubmissionExaminationSource
 
 export type RepositoryAnalysisSourceIdentity = {
   kind: "repository-analysis"
@@ -70,8 +69,7 @@ export type SubmissionSourceIdentity = {
 }
 
 export type SourceIdentity =
-  | RepositoryAnalysisSourceIdentity
-  | SubmissionSourceIdentity
+  RepositoryAnalysisSourceIdentity | SubmissionSourceIdentity
 
 type GenerationSettingField = "questionCount" | "model" | "effort"
 

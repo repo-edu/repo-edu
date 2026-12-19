@@ -71,8 +71,7 @@ export type AnalysisListFolderFilesResult = {
 }
 
 export type AnalysisRunSource =
-  | { kind: "course"; rosterContext?: AnalysisRosterContext }
-  | { kind: "folder" }
+  { kind: "course"; rosterContext?: AnalysisRosterContext } | { kind: "folder" }
 
 export type AnalysisRunInput = AnalysisRepositoryInput & {
   config: AnalysisConfig

@@ -26,8 +26,7 @@ export const childProcessLifetimeStopPolicy: ChildProcessLifetimeStopPolicy = {
 }
 
 export type ChildProcessLifetimeEnding =
-  | { readonly outcome: "confirmed" }
-  | { readonly outcome: "unconfirmed" }
+  { readonly outcome: "confirmed" } | { readonly outcome: "unconfirmed" }
 
 export type ChildProcessLifetimeController = {
   launch<

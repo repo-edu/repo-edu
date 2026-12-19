@@ -42,8 +42,7 @@ import {
 } from "./ConnectionsPane.shared.js"
 
 type LlmViewState =
-  | { view: "list" }
-  | { view: "editor"; originalId: string | null }
+  { view: "list" } | { view: "editor"; originalId: string | null }
 
 const PROVIDER_LABEL: Record<LlmProviderKind, string> = {
   claude: "Claude",

@@ -22,11 +22,7 @@ import { parseStepScope, planPhase, planStem } from "./target.js"
  * settled goes on to the close. No run file keeps a second copy of this state.
  */
 export type LifecycleStage =
-  | "widening"
-  | "detailing"
-  | "implement"
-  | "ranges"
-  | "close"
+  "widening" | "detailing" | "implement" | "ranges" | "close"
 
 export async function lifecycleStage(
   context: ExecutionContext,

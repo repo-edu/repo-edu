@@ -48,8 +48,7 @@ export type ValidationIssue = {
 }
 
 export type ValidationResult<TValue> =
-  | { ok: true; value: TValue }
-  | { ok: false; issues: ValidationIssue[] }
+  { ok: true; value: TValue } | { ok: false; issues: ValidationIssue[] }
 
 export type SystemGroupSetEnsureResult = {
   groupSets: GroupSet[]

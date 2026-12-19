@@ -1,10 +1,7 @@
 import type { RosterValidationKind } from "@repo-edu/domain/types"
 
 export type ConnectionStatus =
-  | "disconnected"
-  | "verifying"
-  | "connected"
-  | "error"
+  "disconnected" | "verifying" | "connected" | "error"
 
 export type CourseStatus = "unknown" | "verifying" | "verified" | "failed"
 

@@ -1,11 +1,7 @@
 export type LicenseGateApp = "desktop" | "cli"
 
 export type ReleasePlatform =
-  | "darwin-arm64"
-  | "linux-arm64"
-  | "linux-x64"
-  | "windows-arm64"
-  | "windows-x64"
+  "darwin-arm64" | "linux-arm64" | "linux-x64" | "windows-arm64" | "windows-x64"
 
 export type DesktopReleasePlatform = ReleasePlatform
 
@@ -28,8 +24,7 @@ export type CliLicenseGateOptions = BaseLicenseGateOptions & {
 }
 
 export type LicenseGateOptions =
-  | DesktopLicenseGateOptions
-  | CliLicenseGateOptions
+  DesktopLicenseGateOptions | CliLicenseGateOptions
 
 export type LicenseGateValidationOptions = {
   readonly app: LicenseGateApp

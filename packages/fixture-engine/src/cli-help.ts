@@ -15,12 +15,7 @@ import { SETTINGS } from "./defaults"
 import { SETTINGS_PREAMBLE, settingsRowsForHelp } from "./settings-render"
 
 export type Subcommand =
-  | "init"
-  | "project"
-  | "plan"
-  | "repo"
-  | "sweep"
-  | "evaluate"
+  "init" | "project" | "plan" | "repo" | "sweep" | "evaluate"
 
 const MODEL_CODE_HELP = [
   "Model CODE (-m, --model=CODE):",

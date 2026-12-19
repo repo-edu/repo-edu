@@ -1,6 +1,5 @@
 export type SelectedFileAdmission =
-  | { readonly ok: true; readonly path: string }
-  | { readonly ok: false }
+  { readonly ok: true; readonly path: string } | { readonly ok: false }
 
 export function admitSelectedRelativeFilePath(
   value: string,

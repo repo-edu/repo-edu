@@ -11,10 +11,7 @@ import type { CourseStorageFailure } from "./course-storage.js"
 export type AppValidationIssue = ValidationIssue | RosterValidationIssue
 
 export type TransportErrorReason =
-  | "ipc-disconnected"
-  | "serialization"
-  | "host-crash"
-  | "timeout"
+  "ipc-disconnected" | "serialization" | "host-crash" | "timeout"
 
 export type AppError =
   | CourseStorageFailure

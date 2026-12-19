@@ -98,8 +98,7 @@ export type HostAdmissionHostEffect =
   | { type: "exit-failed" }
 
 export type HostAdmissionEffect =
-  | HostAdmissionCancellation
-  | HostAdmissionHostEffect
+  HostAdmissionCancellation | HostAdmissionHostEffect
 
 export type HostAdmissionTransition = {
   state: HostAdmissionState

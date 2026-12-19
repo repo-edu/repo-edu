@@ -14,9 +14,7 @@ import {
 } from "./evaluate-rubric"
 
 export type RepoStatus =
-  | "ok"
-  | "incomplete: rate-limited"
-  | "incomplete: quota-exhausted"
+  "ok" | "incomplete: rate-limited" | "incomplete: quota-exhausted"
 
 export interface RepoReport {
   repoDir: string

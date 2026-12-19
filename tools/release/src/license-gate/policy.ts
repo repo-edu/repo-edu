@@ -10,8 +10,7 @@ const parseSpdxExpression = require("spdx-expression-parse") as (
 ) => SpdxExpressionNode
 
 export type ClassificationResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly reason: string }
+  { readonly ok: true } | { readonly ok: false; readonly reason: string }
 
 type SpdxExpressionNode =
   | { readonly license: string; readonly exception?: string }

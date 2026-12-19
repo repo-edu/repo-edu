@@ -112,8 +112,7 @@ export type LocalRepositoryTemplate = {
 }
 
 export type RepositoryTemplate =
-  | RemoteRepositoryTemplate
-  | LocalRepositoryTemplate
+  RemoteRepositoryTemplate | LocalRepositoryTemplate
 
 export type IdSequences = {
   nextGroupSeq: number

@@ -69,7 +69,7 @@
         "claude2assistants": "node scripts/claude2assistants.mjs"
     },
     "devDependencies": {
-        "@biomejs/biome": "2.6.9",
+        "@biomejs/biome": "2.6.11",
         "@faker-js/faker": "10.6.0",
         "@types/node": "26.6.11",
         "@typescript/native": "npm:typescript@7.0.2",

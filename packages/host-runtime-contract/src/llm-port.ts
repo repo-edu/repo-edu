@@ -6,13 +6,7 @@
 export type LlmProvider = "claude" | "codex"
 
 export type LlmEffort =
-  | "none"
-  | "minimal"
-  | "low"
-  | "medium"
-  | "high"
-  | "xhigh"
-  | "max"
+  "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
 
 export type LlmAuthMode = "subscription" | "api"
 

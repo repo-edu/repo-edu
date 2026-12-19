@@ -23,8 +23,7 @@ export type DirectRuntimeExternal = {
 }
 
 export type DesktopRuntimeExternal =
-  | RollupRuntimeExternal
-  | DirectRuntimeExternal
+  RollupRuntimeExternal | DirectRuntimeExternal
 
 type RuntimeExternalRead = {
   readonly declarations: readonly DesktopRuntimeExternal[]

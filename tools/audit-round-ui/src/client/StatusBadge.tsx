@@ -6,9 +6,7 @@ import { cn } from "@repo-edu/ui"
 import type { SlotRuntimeStatus } from "./run-reducer.js"
 
 export type AnyViewerStatus =
-  | ViewerRunStatus
-  | ViewerLaneStatus
-  | SlotRuntimeStatus
+  ViewerRunStatus | ViewerLaneStatus | SlotRuntimeStatus
 
 function statusLabel(status: AnyViewerStatus): string {
   switch (status) {

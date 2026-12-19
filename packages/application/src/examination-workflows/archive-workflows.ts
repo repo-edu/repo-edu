@@ -16,8 +16,7 @@ import {
 import type { ExaminationArchivePort } from "./archive-port.js"
 
 type ArchiveWorkflowId =
-  | "examination.archive.export"
-  | "examination.archive.import"
+  "examination.archive.export" | "examination.archive.import"
 
 export type ExaminationArchiveWorkflowPorts = {
   archive: ExaminationArchivePort

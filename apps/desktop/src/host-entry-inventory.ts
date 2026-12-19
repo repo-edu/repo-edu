@@ -4,10 +4,7 @@ import type {
 } from "@repo-edu/application-contract"
 
 export type DesktopWorkflowStartClass =
-  | "startup"
-  | "ordinary"
-  | "startup-or-ordinary"
-  | "exclusive"
+  "startup" | "ordinary" | "startup-or-ordinary" | "exclusive"
 
 /** Decision 21 owns these classes; the shared catalogue does not infer them. */
 export const desktopWorkflowStarts = {
@@ -90,9 +87,7 @@ export const desktopShellActions = {
 export type DesktopShellAction = keyof typeof desktopShellActions
 
 export type DesktopDirectAction =
-  | DesktopShellAction
-  | "bootstrapReady"
-  | "quitAndInstall"
+  DesktopShellAction | "bootstrapReady" | "quitAndInstall"
 
 export const desktopHostStarts = {
   "window-close": "close",

@@ -1,10 +1,7 @@
 import { create } from "zustand"
 
 export type AnalysisActiveMetric =
-  | "commits"
-  | "insertions"
-  | "deletions"
-  | "linesOfCode"
+  "commits" | "insertions" | "deletions" | "linesOfCode"
 
 export type AnalysisDisplayMode = "absolute" | "percentage"
 

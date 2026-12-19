@@ -132,8 +132,7 @@ export type CreatePullRequestRequest = {
 /** `created: false` answers a provider that already has a pull request for
  * these branches or, on GitHub, no commits between them. */
 export type CreatePullRequestResult =
-  | { created: true; url: string }
-  | { created: false }
+  { created: true; url: string } | { created: false }
 
 export type ResolveRepositoryCloneUrlsRequest = {
   organization: string
