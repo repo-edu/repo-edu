@@ -110,16 +110,16 @@ Every commit a commit-scoped round lands takes the commit-audit form
 Write from the tag onward (such as `abx growth-none docs(claude): …`): the hook
 prepends `<label>/commit-audit` in place of any opening form so the label is
 never typed and the log links records to audited commits. Case:
-[`commit-audit-form`](../../../../../plan/CASES.md#commit-audit-form).
+`commit-audit-form` in `../plan/CASES.md`.
 
 Land one record per judged repo with accepted findings and none without (a
 both-repo round defers nothing between them), using **Finding metadata** and
 [commit record bullets](../../../references/round-grammar.md#commit-record-bullet).
 
 The fix never applies a finding whose correction changes a listed file
-([Doctrine changes](../../../../../plan/.agents/references/planning-rules.md#doctrine-changes)
-**Route**): this round is neither a plan nor a chat. Name it in the handoff (for
-a chat if wording, for a plan otherwise) and omit it from the record; if all
+(see **Route** under **Doctrine changes** in `../plan/.agents/references/planning-rules.md`).
+This round is neither a plan nor a chat. Name the finding in the handoff (for
+a chat if wording, for a plan otherwise) and omit it from the record. If all
 accepted findings are listed-file, land no record.
 
 A clean round (direct clean or all findings dropped) lands one empty

@@ -213,7 +213,7 @@ proposed record, and that yes grants no permission to run a command.
    and not from the ruling's suggested answer, because the fix often runs on
    one side's model, and a chat that passed on the fix's answer would pass on
    that lean.
-   Case: [`ruling-chat-record`](../../../../../plan/CASES.md#ruling-chat-record).
+   Case: `ruling-chat-record` in `../plan/CASES.md`.
 
 4. **Take the decision and wait for the user's yes.** The user's yes makes the
    proposed record the decision. The user's own words replace any part of it.

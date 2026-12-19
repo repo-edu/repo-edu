@@ -36,7 +36,7 @@ once and continue on the user's word without blocking later rounds.
 Loop-close asks before archiving unless either repo holds a whole-plan
 implementation-audit record newer than the plan's latest step commit, because
 close is the last point to notice a missing audit. It runs through the
-[loop-close workflow](../../../plan/.agents/skills/close/references/workflow.md)
+loop-close workflow in `../plan/.agents/skills/close/references/workflow.md`
 and writes each repo's closing form under
 [Shared implementation forms](#shared-implementation-forms), with no compiled
 history because stem scans already show every round. Commit-scoped rounds use
@@ -111,7 +111,7 @@ gets the record (no citation-only Repo Edu record); the open-deferral reader
 checks both Repo Edu history and plan stem commits for Repo Edu citations. Plan
 deferrals close only from plan commits. Citations make openness a Git fact
 rather than a text comparison. Case:
-[`deferral-citation`](../../../plan/CASES.md#deferral-citation).
+`deferral-citation` in `../plan/CASES.md`.
 
 User-directed fixes (including plan-file fixes) and stale-text plan corrections
 under [Finding metadata](round-protocol.md#finding-metadata) land as their own

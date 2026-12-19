@@ -143,12 +143,15 @@ resolve once into each current area naming them under `splitFrom` and unknown ID
 (no area count, other tokens kept). Broad counts alone never justify redesign; read the named
 bullets and artifact to establish a shared structural cause.
 
-When growth repeats or rating/complexity pairs show a run, price it in four
-parts: (1) how often the defended event occurred or what conditions it needs
-(ground developer reach in recorded events); (2) the simplest mechanism meeting
-[BOUNDARIES.md](../../../../../plan/BOUNDARIES.md); (3) the amount and
-interaction of added obligations; (4) user benefit over that simpler mechanism.
-Check alternatives against recorded reasons and user rulings; AI-authored
+When growth repeats or rating/complexity pairs show a run, price it in four parts.
+
+1. How often the defended event occurred or what conditions it needs
+   (ground developer reach in recorded events).
+2. The simplest mechanism meeting `../plan/BOUNDARIES.md`.
+3. The amount and interaction of added obligations.
+4. User benefit over that simpler mechanism.
+
+Check alternatives against recorded reasons and user rulings. AI-authored
 requirements alone do not settle whether machinery is worth its cost.
 
 Bullets form a run on one piece of machinery only when they name the same
@@ -196,7 +199,7 @@ Yellow flags:
 - New issue kinds in one area round after round: over-scoped area; recommend
   deletion over patching.
 - Run of `growth-medium` or `growth-high` in one area: the
-  [`GROWTH-PATTERNS.md`](../../../../../plan/GROWTH-PATTERNS.md) ratchet is
+  `../plan/GROWTH-PATTERNS.md` ratchet is
   turning (not any single mark; weigh against serious findings). Respond by
   pricing the machinery under growth pattern 6, not by grading prior rounds.
 - Drift surviving two or more reframes or redesigns: the objective or problem
@@ -214,7 +217,7 @@ Yellow flags:
 consecutive rounds with no new A. The user owns the call; stabilisation is the
 principle, not a numeric threshold the AI applies on its own. This governs
 readiness, not settling (see
-[Artifact lifecycle](../../../../../plan/CLAUDE.md#artifact-lifecycle)).
+**Artifact lifecycle** in `../plan/CLAUDE.md`).
 
 This diagnostic assumes a convergent problem. A diminishing-returns problem
 (open-ended coverage over an irregular population) has no fixed point: its
@@ -298,7 +301,7 @@ Use these sections in order:
    consider a targeted fix plan" or "The watch is red, but I cannot yet propose
    a targeted fix plan"), then the seed allowed:
    - **Strong**: **name** (problem area, never fix, under
-     [Prior attempts](../../../../../plan/.agents/references/planning-rules.md#prior-attempts)),
+     **Prior attempts** in `../plan/.agents/references/planning-rules.md`),
      **Baseline** (drift evidence with commits), **scope** (complete owned part of parent step),
      **done-test** (the completion condition one audit round can check) and **owner note** (parent
      step sentence naming the new plan).

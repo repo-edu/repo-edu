@@ -115,7 +115,7 @@ rating disagreements.
 
 Use [Vet verdicts](../../../references/round-review.md#vet-verdicts) for verdict
 meanings and schema delivery. Use
-[Changes to what a plan holds](../../../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds)
+**Changes to what a plan holds** in `../plan/.agents/references/plan-changes.md`
 for findings reopening a plan decision (its comparison and settlement rules).
 
 ## Cross-repo findings

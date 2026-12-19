@@ -51,7 +51,7 @@ adds no target and takes nothing from a competing design.
 Use the supplied schema. Give one or two sentences about each design's strengths
 and faults in its judgement field. Give the main reason for the choice and state
 each repair with the fact that requires it. Case:
-[`pick-report`](../../../../../plan/CASES.md#pick-report).
+`pick-report` in `../plan/CASES.md`.
 
 1. For an unchanged design, return its number and a null replacement.
 2. For a repair, return the original design's number and the complete repaired move list.

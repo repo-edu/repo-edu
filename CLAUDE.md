@@ -5,7 +5,7 @@ Read the [app glossary](glossaries/app.md) first for terms used across Repo Edu.
 ## Planning
 
 Keep plans and design documents in the sibling `../plan` repository. The
-[tooling design document](../plan/notes/tooling-design.md) explains the planning and audit tools'
+tooling design document in `../plan/notes/tooling-design.md` explains the planning and audit tools'
 structure and reasons. The [tooling user guide](apps/docs/src/content/docs/tooling/index.md)
 explains their commands, loops and user decisions. Keep both in sync under
 [Tooling mirrors](.agents/references/round-protocol.md#tooling-mirrors).
@@ -18,11 +18,11 @@ product should do. A change needs a plan in two cases:
 1. It changes which part owns state or what other files call, pass or read. This is the redesign
    line of [Name the cure](.agents/skills/design/references/workflow.md#name-the-cure).
 2. It alters what a session does in a listed file, under
-   [Doctrine changes](../plan/.agents/references/planning-rules.md#doctrine-changes).
+   **Doctrine changes** in `../plan/.agents/references/planning-rules.md`.
 
 Make any other change in the chat. If the work later shows that the change crosses this line, stop
-and say so. A plan opens under [Artifact lifecycle](../plan/CLAUDE.md#artifact-lifecycle). Case:
-[`chat-plan-answer`](../plan/CASES.md#chat-plan-answer).
+and say so. A plan opens under **Artifact lifecycle** in `../plan/CLAUDE.md`. Case:
+`chat-plan-answer` in `../plan/CASES.md`.
 
 Attribute each touched tracked source file to its primary area ID in
 `tools/architecture-check/src/area-model.json`. Cover IDs give cross-cutting context.
@@ -259,7 +259,7 @@ effort with the lookup for [Claude](.agents/references/claude-desktop-settings.m
 
 See the [commit hooks](tools/audit-round/references/commit-hooks.md) for the stamps and refusals
 both repos apply, and
-[Doctrine changes](../plan/.agents/references/planning-rules.md#doctrine-changes) for the route a
+**Doctrine changes** in `../plan/.agents/references/planning-rules.md` for the route a
 listed-file change takes.
 
 ## Vocabulary

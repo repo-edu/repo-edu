@@ -107,7 +107,7 @@ no findings.
 
 Compare files changed by in-scope steps in each judged repo against the supplied
 `listed-files.json`. Apply the implementation-audit duties of
-[Doctrine changes](../../../../../plan/.agents/references/planning-rules.md#doctrine-changes)
+**Doctrine changes** in `../plan/.agents/references/planning-rules.md`
 (the failure-record check, the finding for a plan without one and the call on a correction that goes
 beyond that check). When any step changed a listed file, read `../plan/FAILURES.md` whole and state
 so in the audit report opening, citing that section and the failure record.
@@ -137,7 +137,7 @@ whether it defers):
   [Finding metadata](../../../references/round-protocol.md#finding-metadata).
 - **No choice needed**: one substantive plan correction stands. Changes to a
   decision's meaning or reason carry the comparison in
-  [Changes to what a plan holds](../../../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds),
+  **Changes to what a plan holds** in `../plan/.agents/references/plan-changes.md`,
   which decides settlement. A missing rule or row is new work shown for the user
   to accept or revise.
 - **Choice needed**: several sensible corrections exist. List the options in the

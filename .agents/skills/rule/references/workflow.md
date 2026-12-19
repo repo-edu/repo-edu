@@ -32,7 +32,7 @@ opening and judge the supplied findings.
 
 Apply the standards of **Finding explanations**, **Real choices**, **Judging
 deviations**, **Vet checks** and (for reopening a plan decision)
-[Changes to what a plan holds](../../../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds).
+**Changes to what a plan holds** in `../plan/.agents/references/plan-changes.md`.
 Read the in-scope plan steps, every cited **Decisions** entry and the code and
 covering test at current `HEAD`, by absolute path.
 

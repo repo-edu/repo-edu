@@ -29,8 +29,7 @@ Use the rubric for the work being judged.
   admission rule.
 - **D**: wording. Floor.
 
-The plan repo's
-[shared planning rules](../../../plan/.agents/references/planning-rules.md) own
+The shared planning rules in `../plan/.agents/references/planning-rules.md` own
 admission and grading discipline, including C admission.
 
 ### Implementation tiers
@@ -172,7 +171,7 @@ CLI program) meet the harm? This mirrors `developer-tool-platforms` in
 - `developer`: every other case, including developer-only tools, rework,
   re-derivation or a higher chance of breaking something later.
 
-[Changes to what a plan holds](../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds)
+**Changes to what a plan holds** in `../plan/.agents/references/plan-changes.md`
 uses "the user" for whoever a plan serves (the developer for a tooling plan).
 Reach never reads through that; a tool fault stays `developer` in tooling plans.
 
@@ -189,7 +188,7 @@ change), `rare` (1), `very-rare` (2) and `extremely-rare` (3 or more).
    one more independent condition.
 
 A non-`ordinary` finding names every condition so vetters can check the count.
-Case: [`rarity-token`](../../../plan/CASES.md#rarity-token).
+Case: `rarity-token` in `../plan/CASES.md`.
 
 Harm rates how bad the consequence under
 [Finding explanations](#finding-explanations) is for the person its reach names:
@@ -206,7 +205,7 @@ The finding names what puts the person back so vetters can check the level.
 `rare` carries harm too so one rule governs when the token stands: exactly when
 the finding names a condition. `ordinary` omits harm because plain upkeep has no
 undo action and the tier already rates it. Case:
-[`harm-token`](../../../plan/CASES.md#harm-token).
+`harm-token` in `../plan/CASES.md`.
 
 Complexity measures net change in whole maintenance burden: what future work
 must understand, preserve and coordinate, never the effort of making the change.
@@ -233,7 +232,7 @@ and do not double-count test machinery and the mechanism it covers.
 Account for the concrete obligations added and removed in the finding or yield
 explanation (or the commit's untiered decision bullet), so the rating stays
 inspectable rather than hiding behind a label. Anchors guide judgement, not
-numeric thresholds. Case: [`burden-account`](../../../plan/CASES.md#burden-account).
+numeric thresholds. Case: `burden-account` in `../plan/CASES.md`.
 
 Pairing `developer` reach or non-`ordinary` rarity with increasing complexity on
 the same machinery exposes growth pattern 6 for the watch; a complexity
@@ -275,8 +274,8 @@ itself states that "a clean restart is successful containment, not a defect".
 
 This rule stops new findings only. It never removes an existing guard, which
 leaves only under
-[Changes to what a plan holds](../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds).
-Case: [`raise-rule`](../../../plan/CASES.md#raise-rule).
+**Changes to what a plan holds** in `../plan/.agents/references/plan-changes.md`.
+Case: `raise-rule` in `../plan/CASES.md`.
 
 ## Finding explanations
 
@@ -297,7 +296,7 @@ records read by hand and whether the finding's case appears in them. If not, say
 so and explain why the records will change; a constructed case alone is not
 evidence. Without this rule, rounds churn on argument while real records give
 the same result. Case:
-[`record-reading-findings`](../../../plan/CASES.md#record-reading-findings).
+`record-reading-findings` in `../plan/CASES.md`.
 
 Every premise is one of three kinds: a text claim (backed by a quote and
 location), a recorded-behaviour claim about rounds, models or people (backed by
@@ -307,7 +306,7 @@ An unnamed behaviour claim is a conjecture regardless of wording; strip it and
 grade only what evidence still carries, because conjectures bypass quote checks.
 When a correction removes or contradicts evidence the artifact already holds,
 state what that evidence says and why the correction wins. Case:
-[`premise-kinds`](../../../plan/CASES.md#premise-kinds).
+`premise-kinds` in `../plan/CASES.md`.
 
 At tiers A to C, explain the trade whenever growth-pattern is not `none`, the
 finding is not `end-user` with `ordinary` rarity and complexity increases. State
@@ -325,7 +324,7 @@ settles whether a mechanism works; only a boundary or user decision settles
 whether machinery is worth its cost. Real choices go to the user under
 [Reconciliation](round-review.md#reconciliation). Without this rule, risk tags
 flag trades nobody prices. Case:
-[`trade-explanation`](../../../plan/CASES.md#trade-explanation).
+`trade-explanation` in `../plan/CASES.md`.
 
 ## Mechanism cases
 
@@ -343,7 +342,7 @@ acceptance; the proposer still records its case in the plan decision or commit
 body. Without this line, a one-word acceptance carried a write ceiling into a
 ready plan past the case, and a later round sized the ceiling instead of pricing
 it (failure entry
-[`accepted-proposal-without-case`](../../../plan/FAILURES.md#accepted-proposal-without-case)).
+`accepted-proposal-without-case` in `../plan/FAILURES.md`).
 
 Rule text (including `CLAUDE.md`) states decisions and reasons, never who
 directed them or when. Commits record origin; read origin from Git under
@@ -354,18 +353,18 @@ what goes wrong without it, why accepting that outcome was rejected and what it
 charges each time (including frequency). Accepting the outcome with its bound is
 the default. Plan guards record their case in **Decisions** (implementation,
 runtime, audit and reading costs). Doctrine rules record an entry in
-[`CASES.md`](../../../plan/CASES.md), cite its label beside the rule and count
+`../plan/CASES.md`, cite its label beside the rule and count
 added audit surfaces, findings and extra rounds drawn, and user reading and
 ruling time. AI writing time is excluded. Without a case, reflex rules impose
 standing costs unseen until much later. Case:
-[`mechanism-cases`](../../../plan/CASES.md#mechanism-cases).
+`mechanism-cases` in `../plan/CASES.md`.
 
 Whoever puts a ruling to the user (fix or worker in a ruling, ruling chat before
 the fix) prices the question first: how rare the defended event is, what the
 mechanism costs to build and own, the cheapest alternative and what the user
 notices in each case. An unpriced ruling request is not ready: an unpriced
 boundary ruling once let a costly mechanism stand (failure entry
-[`unpriced-session-exit-ruling`](../../../plan/FAILURES.md#unpriced-session-exit-ruling)).
+`unpriced-session-exit-ruling` in `../plan/FAILURES.md`).
 
 ## History reads
 
@@ -403,7 +402,7 @@ with no writer tag. A round selects handoffs on its chain via
 
 An audit with no findings leaves handoffs untouched and writes none. A round made
 clean after vetting or discussion follows the rules above. See
-[Round completion](../../../plan/.agents/references/planning-rules.md#round-completion)
+**Round completion** in `../plan/.agents/references/planning-rules.md`
 and [Direct clean completion](#direct-clean-completion).
 
 ## Completed commit metadata
@@ -484,7 +483,7 @@ empty. Return a finished result with empty findings under
 the evidence repo and lands a clean record.
 [Shared implementation forms](implementation-protocol.md#shared-implementation-forms)
 and
-[Round completion](../../../plan/.agents/references/planning-rules.md#round-completion)
+**Round completion** in `../plan/.agents/references/planning-rules.md`
 grant that empty record without separate permission. Its subject uses the
 auditing session's tag (or the tag of the first listed auditor that ran on a
 clean parallel round) and names every audit in its model record under
@@ -494,8 +493,8 @@ completion.
 
 ## Tooling mirrors
 
-The plan repo's [design document](../../../plan/notes/tooling-design.md)
-explains system structure and reasons; the
+The design document in `../plan/notes/tooling-design.md`
+explains system structure and reasons. The
 [user guide](../../apps/docs/src/content/docs/tooling/index.md) explains
 purpose, loops, commands and user decisions. Both mirror the AI spec in
 doctrine, workflows, launchers and runner (the spec wins on conflict). Update
@@ -518,7 +517,7 @@ result during such a wait, answer in one line of text that the work is
 still running. Return the result once, after all of that work has reported
 or the session has stopped it. Without this rule an audit that paused for
 its own readers returned `failed` and stopped its run. Case:
-[`waiting-turn-result`](../../../plan/CASES.md#waiting-turn-result).
+`waiting-turn-result` in `../plan/CASES.md`.
 
 - `finished`: all required work is complete.
 - `needs-ruling`: only fix or implementation worker, after writing the final

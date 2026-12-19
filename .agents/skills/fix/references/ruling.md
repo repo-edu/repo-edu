@@ -61,7 +61,7 @@ Point 2: whether a past round wrote an abbreviated citation.
 
 Without the record, a ruling repeats report quotes without showing what the
 writer opened. Case:
-[`ruling-evidence-record`](../../../../../plan/CASES.md#ruling-evidence-record).
+`ruling-evidence-record` in `../plan/CASES.md`.
 
 ## Length and voice
 

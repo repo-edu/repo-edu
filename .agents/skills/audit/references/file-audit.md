@@ -95,7 +95,7 @@ These fault kinds are an open aid, not a closed list and not a bar:
    read the decisions of each plan that covers them. You may also read `git log`
    for those files. Drop the finding when a shipped decision settles the design
    and the code still follows it. Case:
-   [`file-audit-shipped-plans`](../../../../../plan/CASES.md#file-audit-shipped-plans).
+   `file-audit-shipped-plans` in `../plan/CASES.md`.
 5. Ground every finding in the code. Name each place by file and line. Say for
    each statement about behaviour whether you read it from the code or inferred
    it.
@@ -113,7 +113,7 @@ again. Only a file audit asks this question.
    [Name the cure](../../design/references/workflow.md#name-the-cure)), or it
    changes a listed file in
    [listed-files.json](../../../../tools/audit-round/src/listed-files.json)
-   ([Doctrine changes](../../../../../plan/.agents/references/planning-rules.md#doctrine-changes)).
+   (**Doctrine changes** in `../plan/.agents/references/planning-rules.md`).
 2. **Needs no plan.** Any other correction.
 
 A finding that needs no plan carries its correction, its complexity rating under
@@ -124,14 +124,14 @@ A finding that needs a plan names no correction. Instead it carries three seed
 fields, which the vetter checks with the finding:
 
 1. **Name.** Names the problem area and never the fix, following
-   [Prior attempts](../../../../../plan/.agents/references/planning-rules.md#prior-attempts).
+   **Prior attempts** in `../plan/.agents/references/planning-rules.md`.
 2. **Scope.** The part of the code the plan would own, following
    [Shape](../../watch/references/workflow.md#shape). A seed designs nothing and
    holds no done-test.
 3. **Files.** The repo-relative paths of every file the finding names, matching
    the files of its `file:line` places.
 
-Case: [`file-audit-seed`](../../../../../plan/CASES.md#file-audit-seed).
+Case: `file-audit-seed` in `../plan/CASES.md`.
 
 ## Audit report
 
@@ -143,7 +143,7 @@ findings and dropped. Give each one line with a short title and the reason:
 `tier C`, `tier D`, `same behaviour`, `not raised`, `accepted by boundary` or
 `settled by <plan name>`. Do not hunt for these; list only what you met. The
 runner leaves this list out of the file's record. Case:
-[`file-audit-dropped-list`](../../../../../plan/CASES.md#file-audit-dropped-list).
+`file-audit-dropped-list` in `../plan/CASES.md`.
 
 Use **Finding metadata** for each finding's Repo Edu area and optional cover
 areas from `tools/architecture-check/src/area-model.json` (no plan deferrals)
@@ -211,8 +211,7 @@ with these file-target rules:
    a structural change in full does not reach a finding that needs a plan.
 3. Never apply a finding whose correction changes a listed file in
    [listed-files.json](../../../../tools/audit-round/src/listed-files.json)
-   ([Doctrine changes](../../../../../plan/.agents/references/planning-rules.md#doctrine-changes)
-   **Route**).
+   (see **Route** under **Doctrine changes** in `../plan/.agents/references/planning-rules.md`).
 4. If working on a finding marked as needing no plan shows its correction needs
    a plan after all (it changes state ownership, what other files call, pass or
    read, or a listed file), stop and write a ruling under
@@ -229,7 +228,7 @@ with these file-target rules:
    label and the log links fixes to the audited file. Use **Finding metadata**
    and [commit record bullets](../../../references/round-grammar.md#commit-record-bullet)
    for the applied findings only. Case:
-   [`file-audit-form`](../../../../../plan/CASES.md#file-audit-form).
+   `file-audit-form` in `../plan/CASES.md`.
 6. Land no commit when no finding is applied: neither when reconciliation drops
    every finding nor when every kept finding needs a plan. The runner keeps the
    round data and writes the file's record in the evidence repo.

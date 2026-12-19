@@ -44,7 +44,7 @@ argument order.
    gives, and state what you read in the audited material and what you inferred.
    Without this reason, a wrong grouping can fold two distinct faults into one
    entry and lose one unseen. Case:
-   [`file-audit-merge-reason`](../../../../../plan/CASES.md#file-audit-merge-reason).
+   `file-audit-merge-reason` in `../plan/CASES.md`.
 
 ## Merged entries
 

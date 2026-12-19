@@ -106,7 +106,7 @@ responsibility and needs `plan` if its state has the wrong owner.
 When the seams need different cures, name the cheapest cure that alone frees a
 split worth making. A lift is the cheapest and a plan the dearest. The reason
 then says which seam needs which cure. Case:
-[`split-cure`](../../../../../plan/CASES.md#split-cure).
+`split-cure` in `../plan/CASES.md`.
 
 ## Write the move list
 

@@ -50,7 +50,7 @@ and `endCommit`. Run targeted tests in a copy when needed to verify behaviour.
 
 Return all six parts in the supplied schema. Hold every build to the same list
 of fault parts and the same test-case kinds. Case:
-[`seed-try-report`](../../../../plan/CASES.md#seed-try-report).
+`seed-try-report` in `../plan/CASES.md`.
 
 1. **The seed's steps.** For each build (`builds[build].seedSteps`), follow the
    seed's steps through the code at `endCommit`, state whether the wrong result

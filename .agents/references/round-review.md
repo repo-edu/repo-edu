@@ -29,7 +29,7 @@ report.
 
 Whether a finding is a good idea is not an axis: an appealing finding can still
 be unauthorised. The exception is a finding that changes what a plan holds under
-[The vet's check](../../../plan/.agents/references/plan-changes.md#the-vets-check).
+**The vet's check** in `../plan/.agents/references/plan-changes.md`.
 
 Check trade explanations under
 [Finding explanations](round-protocol.md#finding-explanations) (prose may carry
@@ -38,7 +38,7 @@ claim against sources; return `Revise` for missing substance, not missing
 labels. When the correction is claimed to be the simplest mechanism, verify that
 claim and its cited boundary or decision. Findings changing what a plan holds
 follow
-[Changes to what a plan holds](../../../plan/.agents/references/plan-changes.md#changes-to-what-a-plan-holds).
+**Changes to what a plan holds** in `../plan/.agents/references/plan-changes.md`.
 
 Check ratings against cited evidence for one question: do they put the finding
 in a raised cell of [What a round raises](round-protocol.md#what-a-round-raises)?
@@ -84,7 +84,7 @@ never refer a rating to the user: ratings state facts, while
 [Real choices](round-protocol.md#real-choices) sends only cost choices to the
 user. Without the note rule, every rating disagreement across three tokens would
 spawn splits or contests. Case:
-[`rating-note`](../../../plan/CASES.md#rating-note).
+`rating-note` in `../plan/CASES.md`.
 
 ## Rebuttal grounding
 
@@ -147,7 +147,7 @@ share a relative path. One miss returns the ruler to open what it missed; a
 second miss fails the round. Return the result under
 [Runner result](round-protocol.md#runner-result). Without this check, a ruler
 can rule from report quotes without opening sources. Case:
-[`ruler-source-check`](../../../plan/CASES.md#ruler-source-check).
+`ruler-source-check` in `../plan/CASES.md`.
 
 ## Reconciliation
 
@@ -218,7 +218,7 @@ A real cost choice needs its own answer even when the round is accepted. Apply
 decided. Picking the simpler mechanism makes it the correction; changing a plan
 reason becomes a cross-repo finding; keeping the machinery records the ruling
 and reason. Record rulings once under
-[Recording a ruling](../../../plan/.agents/references/plan-changes.md#recording-a-ruling):
+**Recording a ruling** in `../plan/.agents/references/plan-changes.md`:
 
 1. When the plan repo is judged, this fix records the ruling with the change.
 2. When deferred, the finding names the round and finding or open item so the
@@ -228,7 +228,7 @@ Open cross-repo findings go to the user here: carry the answer and reason in the
 deferral, or leave it open if the user does not rule. Never choose for them.
 
 Settled corrections are authorised by
-[Round completion](../../../plan/.agents/references/planning-rules.md#round-completion)
+**Round completion** in `../plan/.agents/references/planning-rules.md`
 (planning) or the fix invocation (implementation). The fix stops for a ruling
 only on decisions the runner did not ask before it:
 

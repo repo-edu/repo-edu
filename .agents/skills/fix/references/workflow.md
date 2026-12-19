@@ -90,7 +90,7 @@ package:
 
 1. The fix cannot name the test files that cover the changed behaviour.
 2. The fix changes a file under a `__tests__` folder that is not itself a test file, because other
-   test files read it. Case: [`fix-helper-suite`](../../../../../plan/CASES.md#fix-helper-suite).
+   test files read it. Case: `fix-helper-suite` in `../plan/CASES.md`.
 
 Otherwise, run the test files that cover the changed behaviour for that package. Any failing test
 blocks the record. A failure the fix believes unrelated becomes a finding in its own right. Run
