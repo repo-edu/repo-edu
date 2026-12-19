@@ -38,7 +38,6 @@ import { MarkdownContent } from "./MarkdownContent.js"
 import { RulingBanner } from "./RulingBanner.js"
 import {
   CONVERGING_CONTAINER_KEY,
-  computeRunPaneClockMs,
   computeSlotElapsedMs,
   createInitialRunState,
   getVisibleRunRoundIds,
@@ -224,15 +223,6 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
           .filter((part): part is string => part !== null)
           .join(" ")
       : ""
-  const singleLaneClockMs =
-    singleDefaultLane !== null && shownRoundId !== null
-      ? computeRunPaneClockMs(
-          state,
-          shownRoundId,
-          singleDefaultLane.laneId,
-          now,
-        )
-      : null
 
   const expandedRuling = hasExpandedRulingDocument(state)
   const { maximizedPane } = state
@@ -258,6 +248,17 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     }
   }
 
+  // Parallel auditors share a cumulative clock. Take the longest reading
+  // across all rounds, including independent clocks in a seed try.
+  const assistantElapsedMs = Object.values(state.slotsById).reduce(
+    (longest, slot) => {
+      const liveMs = state.replayed
+        ? computeSlotElapsedMs(state, slot, now) - slot.clock.slotMs
+        : 0
+      return Math.max(longest, slot.clock.runMs + liveMs)
+    },
+    0,
+  )
   const globalElapsedMs =
     state.startedAt === null
       ? null
@@ -470,15 +471,12 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
               Follow latest
             </Button>
           )}
-          {singleDefaultLane !== null && singleLaneClockMs !== null && (
-            <span
-              data-lane-clock={singleDefaultLane.laneId}
-              title="Assistant time"
-              className="font-mono font-medium text-foreground"
-            >
-              ai {formatElapsedMs(singleLaneClockMs)}
-            </span>
-          )}
+          <span
+            title="Assistant time"
+            className="font-mono font-medium text-foreground"
+          >
+            ai {formatElapsedMs(assistantElapsedMs)}
+          </span>
           {globalElapsedMs !== null && (
             <span
               title="Wall-clock duration"

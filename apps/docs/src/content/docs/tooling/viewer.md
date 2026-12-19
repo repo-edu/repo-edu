@@ -47,35 +47,39 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
 
 ## Panes and controls
 
+All viewer clocks show seconds (`s`) below a minute, minutes and seconds (`8:39 min`) from
+one minute and hours and minutes (`1:58 h`) from one hour.
+
 1. **Run switcher and per-run links.** The left and centre of the top bar list active runs as tabs
    with live status badges, wall-clock run duration and waiting-ruling badges. Recent finished runs
    sit in a right-aligned, muted **History** menu beside the connection indicator so the top bar
    stays on one line and live runs keep primary emphasis. Each active tab and history entry links to
    `/runs/<runId>`, so clicking switches inside one tab and opening in a new window lets you watch
    two runs side by side.
-2. **Run bar and one round at a time.** The run bar shows the live run's title (with the full CLI
-   command in a hover tooltip), live status badge, target or shown-round `default` label chip when
-   the title does not already include it, wall-clock duration, **Follow latest** whenever the run is
-   held (also beside a maximised slot or ruling document) and **Run log** when routine notices
-   exist. Every notice outside a seed-try chain lane and outside a slot, including answered ruling
-   summaries, appears in **Run log** in event order while warnings and direct-fix notices stay
-   prominent above the workspace. The viewer shows one round of the run at a time and opens only the
-   panes that have output in the shown round (or “Waiting for phase output…” while live and “No
-   phase panes were recorded for this run.” once ended before any output arrives). When the shown
-   round's only pane is the `default` lane, the run bar and lane header collapse into one unified
-   bar showing that round's lane label, model metadata and assistant clock (which never ticks for
-   history rounds and pauses during a ruling wait). Each `auditor-<n>` column in a parallel round
-   (`Auditor <n>`) and any `default` lane beside converging output (named for the run target or
-   audited file path) render a sticky lane header. That header shows the round's review status badge
-   when round lane facts were supplied (omitted otherwise, and settling unfinished statuses to
-   `interrupted` or `disconnected` on ended runs), assistant, model and effort on the line below,
-   the per-round assistant clock and context (`ctx`) reading and the active phase badge while
-   showing an earlier phase of the shown round. Each seed-try `chain-<n>` column renders a sticky
-   header with `Coder <n>`, its chain status badge (settling unfinished statuses the same way on
-   ended runs), assistant, model, effort and worktree path (when present) on the line below, the
-   chain-wide assistant clock and context (`ctx`) reading and the active phase badge while pinned to
-   an earlier round or phase. Headers omit cumulative `in · cached · out` token totals while keeping
-   context (`ctx`) and compaction badges.
+2. **Run bar and one round at a time.** The run bar always shows assistant time (`ai`) alongside
+   wall-clock duration, even when you select an earlier round. Only the wall clock counts time spent
+   waiting for a ruling. Parallel auditors share one run clock. In a seed try, builds, chains and
+   the report have separate clocks, so the bar shows the longest reading. The bar also shows the run
+   title (hover for the full CLI command), live status badge and target or shown-round `default`
+   label when the title does not already include it. **Follow latest** appears whenever the run is
+   held, even beside a maximised slot or ruling document. **Run log** appears when routine notices
+   exist. It lists notices outside seed-try chains and slots in event order, including answered
+   ruling summaries. Warnings and direct-fix notices stay prominent above the workspace. The viewer
+   shows one round of the run at a time and opens only the panes that have output in the shown round
+   (or “Waiting for phase output…” while live and “No phase panes were recorded for this run.” once
+   ended before any output arrives). When the shown round's only pane is the `default` lane, the run
+   bar and lane header collapse into one unified bar showing that round's lane label and model
+   metadata. Each `auditor-<n>` column in a parallel round (`Auditor <n>`) and any `default` lane
+   beside converging output (named for the run target or audited file path) render a sticky lane
+   header. That header shows the round's review status badge when round lane facts were supplied
+   (omitted otherwise, and settling unfinished statuses to `interrupted` or `disconnected` on ended
+   runs), assistant, model and effort on the line below, the per-round assistant clock and context
+   (`ctx`) reading and the active phase badge while showing an earlier phase of the shown round.
+   Each seed-try `chain-<n>` column renders a sticky header with `Coder <n>`, its chain status badge
+   (settling unfinished statuses the same way on ended runs), assistant, model, effort and worktree
+   path (when present) on the line below, the chain-wide assistant clock and context (`ctx`) reading
+   and the active phase badge while pinned to an earlier round or phase. Headers omit cumulative
+   `in · cached · out` token totals while keeping context (`ctx`) and compaction badges.
 3. **Run round strip, chain strips and Level-2 nested panes.** When a run has two or more rounds
    with output, one horizontally scrollable strip under the run bar lists every round of the run in
    start order (such as `detail R1`, `detail R2`, `S1`, `S2` and `S1-2 R1`) and marks any waiting

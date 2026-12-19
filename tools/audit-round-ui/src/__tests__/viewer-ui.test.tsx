@@ -506,6 +506,10 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
     )
   })
   assert.match(vetAbxPane.textContent ?? "", /git diff HEAD~1 -- src\/lock\.ts/)
+  assert.equal(
+    vetAbxPane.querySelector('[data-item-kind="tool"] span')?.textContent,
+    "0 s",
+  )
   await React.act(async () => {
     toggleToolsBtn.dispatchEvent(
       new window.MouseEvent("click", { bubbles: true }),
@@ -956,6 +960,15 @@ test("replays a disconnected run from SSE events and closes EventSource cleanly 
       } satisfies ViewerEvent,
       "3",
     )
+  })
+  // While replay is in progress, time since the recorded event is not live work.
+  const runBar = container.querySelector("main > div")
+  assert.ok(runBar)
+  assert.equal(
+    runBar.querySelector('[title="Assistant time"]')?.textContent,
+    "ai 3 s",
+  )
+  await React.act(async () => {
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: disconnectedRun })
     runStream.emitMessage(SSE_EVENT_RUN_END, { run: disconnectedRun })
   })
@@ -965,12 +978,10 @@ test("replays a disconnected run from SSE events and closes EventSource cleanly 
     container.textContent ?? "",
     /Partial audit prose before SIGKILL\./,
   )
-  const runBar = container.querySelector("main > div")
-  assert.ok(runBar)
   assert.ok(runBar.querySelector('[data-status="disconnected"]'))
   assert.equal(
-    runBar.querySelector('[data-lane-clock="default"]')?.textContent?.trim(),
-    "ai 00:03",
+    runBar.querySelector('[title="Assistant time"]')?.textContent,
+    "ai 3 s",
   )
   const defaultLane = container.querySelector('[data-lane-id="default"]')
   assert.ok(defaultLane)
@@ -1218,6 +1229,10 @@ test("keeps the run header clock ticking in step with the switcher during a ruli
 
   assert.match(switcherTab?.textContent ?? "", /8 s/)
   assert.match(runHeader?.textContent ?? "", /8 s/)
+  assert.equal(
+    runHeader?.querySelector('[title="Assistant time"]')?.textContent,
+    "ai 0 s",
+  )
 })
 
 test("does not show the copy success check when clipboard write fails", async (t) => {
@@ -3243,13 +3258,17 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
     1,
   )
   assert.match(runBar.textContent ?? "", /claude claude-opus-4-6 high/)
-  const assistantClock = runBar.querySelector('[data-lane-clock="default"]')
-  assert.equal(assistantClock?.textContent?.trim(), "ai 51:09")
-  assert.equal(assistantClock?.getAttribute("title"), "Assistant time")
+  const assistantClock = () =>
+    runBar.querySelector('[title="Assistant time"]')?.textContent
+  assert.equal(assistantClock(), "ai 51:09 min")
   const slotClock = container.querySelector(
     'section[data-slot-key="fix"] [data-slot-clock]',
   )
-  assert.equal(slotClock?.textContent?.trim(), "02:00")
+  assert.equal(slotClock?.textContent?.trim(), "2:00 min")
+  assert.equal(
+    slotClock?.getAttribute("title"),
+    "round 2:00 min · run 51:09 min",
+  )
   const wallClock = runBar.querySelector('[title="Wall-clock duration"]')
   assert.equal(wallClock?.textContent?.trim(), "12 s")
   assert.equal(container.querySelector('[data-lane-id="default"] h2'), null)
@@ -3275,7 +3294,7 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
       "6",
     )
   })
-  assert.equal(runBar.querySelector('[data-lane-clock="default"]'), null)
+  assert.equal(assistantClock(), "ai 51:09 min")
   const laneHeader = container.querySelector('[data-lane-id="default"] > div')
   assert.ok(laneHeader)
   assert.ok(laneHeader.querySelector("h2"))
@@ -4267,7 +4286,7 @@ test("omits slotKey on single unmaximised panes, keeps it on parallel and maximi
     lane1Header
       .querySelector('[data-lane-clock="auditor-1"]')
       ?.textContent?.trim(),
-    "00:02",
+    "2 s",
   )
 
   // Single unmaximised slot omits its visible slotKey heading while preserving DOM attributes, ctx and compaction.
@@ -5118,11 +5137,12 @@ test("auditor lane header shows the selected historical round's auditor after a 
 })
 
 test("lists parallel rounds and steps in one run strip, shows only the shown round's panes and keeps per-round auditor facts, clocks and context", async (t) => {
+  const t0 = 1_700_003_000_000
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: t0 + 440 })
   const { window, container, latestSource } = await mountViewer(
     t,
     "/runs/mixed-ui-1",
   )
-  const t0 = 1_700_003_000_000
   const liveRun: ViewerRunEntry = {
     runId: "mixed-ui-1",
     command: "pnpm audit-round run stopped-parallel-rounds",
@@ -5378,7 +5398,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
     a2HeaderBefore
       .querySelector('[data-lane-clock="auditor-2"]')
       ?.textContent?.trim(),
-    "01:21",
+    "1:21 min",
   )
   assert.match(a2HeaderBefore.textContent ?? "", /ctx 124k \(62%\)/)
 
@@ -5616,7 +5636,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
       selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
       mode: "fresh",
       reportPath: null,
-      clock: clock(0, "round", 210_000),
+      clock: clock(0, "round", 3_599_000),
     })
   })
 
@@ -5630,6 +5650,11 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
   )
 
   // Untouched, the newest round S1-2 R1 shows 3 auditor columns + merge and no default column.
+  const runBar = container.querySelector("main > div")
+  assert.ok(runBar)
+  const assistantClock = () =>
+    runBar.querySelector('[title="Assistant time"]')?.textContent
+  assert.equal(assistantClock(), "ai 59:59 min")
   assert.ok(container.querySelector('[data-lane-id="auditor-1"]'))
   assert.ok(container.querySelector('[data-lane-id="auditor-2"]'))
   assert.ok(container.querySelector('[data-lane-id="auditor-3"]'))
@@ -5649,8 +5674,13 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
   assert.equal(container.querySelector('[data-lane-id="auditor-3"]'), null)
   assert.equal(container.querySelector('[data-lane-id="__converging__"]'), null)
   assert.match(container.textContent ?? "", /Step 2 work\./)
+  assert.equal(assistantClock(), "ai 59:59 min")
+  await React.act(async () => {
+    t.mock.timers.tick(1_000)
+  })
+  assert.equal(assistantClock(), "ai 1:00 h")
 
-  // Choosing detail R2 shows Codex + in-progress + 02:02 + ctx 30k on auditor-2; choosing detail R1 restores Claude + finished + 01:21 + ctx 124k.
+  // Auditor 2 keeps its own identity, status, clock and context for each round.
   const d2Btn = runStrip.querySelector('button[data-round-pill="d2"]')
   assert.ok(d2Btn)
   await React.act(async () => {
@@ -5666,7 +5696,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
     d2A2Header
       ?.querySelector('[data-lane-clock="auditor-2"]')
       ?.textContent?.trim(),
-    "02:02",
+    "2:02 min",
   )
   assert.match(d2A2Header?.textContent ?? "", /ctx 30k \(30%\)/)
   assert.equal(container.querySelector('[data-lane-id="auditor-3"]'), null)
@@ -5688,13 +5718,12 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
     d1A2Header
       ?.querySelector('[data-lane-clock="auditor-2"]')
       ?.textContent?.trim(),
-    "01:21",
+    "1:21 min",
   )
   assert.match(d1A2Header?.textContent ?? "", /ctx 124k \(62%\)/)
 
   // Return to live, then a later round with fewer auditors (2 auditors) shows only those 2 columns.
-  const runBar = container.querySelector("main > div")
-  const followBtn = [...(runBar?.querySelectorAll("button") ?? [])].find(
+  const followBtn = [...runBar.querySelectorAll("button")].find(
     (btn) => btn.textContent?.trim() === "Follow latest",
   )
   assert.ok(followBtn)
@@ -5713,7 +5742,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
       reason: null,
       outcome: null,
       tokens: [],
-      clock: clock(10, "round", 210_010),
+      clock: clock(1_000, "round", 3_600_000),
     })
     emit({
       runId: "mixed-ui-1",
@@ -5744,7 +5773,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
         selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
         mode: "fresh",
         reportPath: null,
-        clock: clock(0, "round", 220_000),
+        clock: clock(0, "round", 7_093_309),
       })
     }
   })
@@ -5752,6 +5781,32 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
   assert.ok(container.querySelector('[data-lane-id="auditor-2"]'))
   assert.equal(container.querySelector('[data-lane-id="auditor-3"]'), null)
   assert.equal(container.querySelector('[data-lane-id="__converging__"]'), null)
+  assert.equal(assistantClock(), "ai 1:58 h")
+  assert.equal(
+    container.querySelector('[data-lane-clock="auditor-1"]')?.textContent,
+    "1:58 h",
+  )
+
+  // A finished run keeps both totals when the reader returns to an earlier parallel round.
+  await React.act(async () => {
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 37_076_016,
+      type: "run-finished",
+      status: "finished",
+      exitCode: 0,
+      elapsedMs: 37_076_016,
+    })
+  })
+  await React.act(async () => {
+    d1Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(d1Btn.getAttribute("aria-pressed"), "true")
+  assert.equal(assistantClock(), "ai 1:58 h")
+  assert.equal(
+    runBar.querySelector('[title="Wall-clock duration"]')?.textContent,
+    "10:17 h",
+  )
 })
 
 test("renders continued fix-only rounds at full width, opens vet-only continuations, and lists clean, startless and round-started-less rounds", async (t) => {

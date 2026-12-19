@@ -1,14 +1,6 @@
 import type { ViewerContext } from "@repo-edu/audit-round/viewer-protocol"
 
-/** Format elapsed milliseconds as `mm:ss`, with minutes counting past 60. */
-export function formatElapsedMs(milliseconds: number): string {
-  const seconds = Math.max(0, Math.floor(milliseconds / 1000))
-  const minutes = Math.floor(seconds / 60)
-  const remainder = seconds % 60
-  return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`
-}
-
-/** Format longer wall-clock spans as `42 s`, `8:30 min` or `1:12 h`. */
+/** Format viewer clocks as `42 s`, `8:30 min` or `1:12 h`. */
 export function formatDurationMs(milliseconds: number): string {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000))
   const minutes = Math.floor(seconds / 60)
@@ -21,6 +13,9 @@ export function formatDurationMs(milliseconds: number): string {
   }
   return `${seconds} s`
 }
+
+/** Assistant readings use the same units as wall time. */
+export { formatDurationMs as formatElapsedMs }
 
 /** Format a token count in compact `k` units matching CLI readings. */
 export function formatTokens(tokens: number, decimals = 0): string {

@@ -9,7 +9,6 @@ import {
   formatContext,
   formatContextDelta,
   formatDurationMs,
-  formatElapsedMs,
   formatTokens,
   parseRunRoute,
   pathBasename,
@@ -60,13 +59,12 @@ function clock(
 }
 
 test("format helpers and route parsing match viewer display rules", () => {
-  assert.equal(formatElapsedMs(0), "00:00")
-  assert.equal(formatElapsedMs(65_900), "01:05")
-  assert.equal(formatElapsedMs(3_665_000), "61:05")
-
-  assert.equal(formatDurationMs(42_000), "42 s")
-  assert.equal(formatDurationMs(510_000), "8:30 min")
-  assert.equal(formatDurationMs(4_320_000), "1:12 h")
+  assert.equal(formatDurationMs(0), "0 s")
+  assert.equal(formatDurationMs(59_999), "59 s")
+  assert.equal(formatDurationMs(60_000), "1:00 min")
+  assert.equal(formatDurationMs(3_599_999), "59:59 min")
+  assert.equal(formatDurationMs(3_600_000), "1:00 h")
+  assert.equal(formatDurationMs(7_093_309), "1:58 h")
 
   assert.equal(formatTokens(42_000), "42k")
   assert.equal(formatTokens(12_340, 1), "12.3k")
