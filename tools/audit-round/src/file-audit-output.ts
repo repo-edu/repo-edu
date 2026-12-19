@@ -11,6 +11,7 @@ import {
   type FileAuditDueDependencies,
   fileAuditEmptyText,
   fileAuditExhaustedText,
+  type RankedFileAuditFile,
   rankFileAuditFiles,
   selectDueFileAuditFiles,
 } from "./file-audit-due.js"
@@ -499,50 +500,36 @@ export async function fileAuditStage(
     return audit.status === "stopped" && audit.outcome === "failed" ? 1 : 0
   }
 
-  let ranked = await rankFileAuditFiles(
-    context.repoEduRoot,
-    { area: call.area },
-    options.due,
-  )
-  let files = await selectDueFileAuditFiles(
-    context.evidenceRoot,
-    ranked,
-    { depth: call.area !== undefined },
-    options.due,
-  )
-  if (files.length === 0) {
-    options.terminal.write(fileAuditEmptyText(call.area))
-    return 0
+  const selection = {
+    area: call.area,
+    excludedAreas: settings.fileAudit.excludedAreas,
   }
-
   const takenPaths = new Set<string>()
   const taken: TakenFileAudit[] = []
   let stopped: StoppedFileAudit | null = null
   let releases: Record<Assistant, ModelReleases> | undefined
-  let needsReindex = false
+  let ranked: readonly RankedFileAuditFile[] | undefined
 
   try {
     while (taken.length < call.count) {
       runtime.signal?.throwIfAborted()
-      if (taken.length > 0) {
-        if (needsReindex) {
-          ranked = await rankFileAuditFiles(
-            context.repoEduRoot,
-            { area: call.area },
-            options.due,
-          )
-          needsReindex = false
-        }
-        files = await selectDueFileAuditFiles(
-          context.evidenceRoot,
-          ranked,
-          { depth: call.area !== undefined, exclude: takenPaths },
-          options.due,
-        )
-      }
+      ranked ??= await rankFileAuditFiles(
+        context.repoEduRoot,
+        selection,
+        options.due,
+      )
+      const files = await selectDueFileAuditFiles(
+        context.evidenceRoot,
+        ranked,
+        options.due,
+        takenPaths,
+      )
       const [next] = files
       if (next === undefined) {
-        const text = fileAuditExhaustedText(call.area)
+        const text =
+          taken.length === 0
+            ? fileAuditEmptyText(call.area)
+            : fileAuditExhaustedText(call.area)
         options.terminal.write(text)
         viewer?.emitNotice(null, null, null, "info", text)
         break
@@ -578,7 +565,7 @@ export async function fileAuditStage(
         record: audit.record,
       })
       takenPaths.add(next.path)
-      if (audit.record.commits.length > 0) needsReindex = true
+      if (audit.record.commits.length > 0) ranked = undefined
     }
   } finally {
     if (taken.length > 0) {

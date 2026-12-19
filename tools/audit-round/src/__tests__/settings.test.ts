@@ -23,6 +23,8 @@ test("a missing settings file is generated from the built-in defaults", async (t
   const root = await mkdtemp(join(tmpdir(), "audit-settings-"))
   t.after(() => rm(root, { recursive: true, force: true }))
   const path = join(root, "settings.json")
+  assert.deepEqual(await readSettings(path, "read-only"), defaultSettings)
+  await assert.rejects(readFile(path), { code: "ENOENT" })
   assert.deepEqual(await readSettings(path), defaultSettings)
   // The generated file keeps each list entry's `default` as the built-in copy writes it.
   assert.deepEqual(JSON.parse(await readFile(path, "utf8")), defaults)
@@ -113,6 +115,7 @@ test("settings may carry comments and trailing commas", async (t) => {
   const path = join(root, "settings.json")
   const edited = structuredClone(settings)
   edited.coders = [{ assistant: "claude", model: "opus", effort: "high" }]
+  edited.fileAudit.excludedAreas = ["tool-*"]
   const contents = JSON.stringify(edited, null, 2)
     .replace(
       '"coders": [',
@@ -121,7 +124,7 @@ test("settings may carry comments and trailing commas", async (t) => {
     .replace('"effort": "high" }\n  ]', '"effort": "high" },\n  ]')
     .replace("{\n", "{ /* local selection */\n")
   await writeFile(path, contents)
-  assert.deepEqual(await readSettings(path), edited)
+  assert.deepEqual(await readSettings(path, "read-only"), edited)
   assert.equal(await readFile(path, "utf8"), contents)
 })
 
@@ -493,10 +496,26 @@ test("settings reject null fields, unsupported effort, misspelt fields and indep
     )
 })
 
+test("fileAudit.excludedAreas defaults to an empty list and accepts non-blank strings", () => {
+  const parse = (excludedAreas: unknown) =>
+    settingsSchema.parse({
+      ...settings,
+      fileAudit: { ...settings.fileAudit, excludedAreas },
+    }).fileAudit.excludedAreas
+  assert.deepEqual(parse(undefined), [])
+  assert.deepEqual(parse([" tool-audit-round ", "cover-*"]), [
+    "tool-audit-round",
+    "cover-*",
+  ])
+  for (const invalid of ["tool-*", [1], ["  "]])
+    assert.throws(() => parse(invalid), /excludedAreas/)
+})
+
 test("fileAudit and fileAudit.seedTry resolve defaults in execution order, reject top-level seedTry or direct fileAudit.coders, allow duplicate try coders, reject missing or empty lists and reject duplicate vetter tags", () => {
   const defaultKeys = Object.keys(defaults)
   assert.equal(defaultKeys.includes("seedTry"), false)
   assert.deepEqual(Object.keys(defaults.fileAudit), [
+    "excludedAreas",
     "auditors",
     "vetters",
     "merger",
@@ -513,6 +532,7 @@ test("fileAudit and fileAudit.seedTry resolve defaults in execution order, rejec
     "vetters",
   ])
   assert.deepEqual(defaultSettings.fileAudit, {
+    excludedAreas: [],
     auditors: [
       { assistant: "claude", ...defaultSettings.defaults.claude },
       { assistant: "gemini", ...defaultSettings.defaults.gemini },

@@ -45,6 +45,7 @@ import {
 } from "./evidence.js"
 import { errorMessage, type ModelReleases, observedOutput } from "./feedback.js"
 import {
+  fileAuditAreaIds,
   formatDueFileAuditFiles,
   listDueFileAuditFiles,
   readFileAuditSummary,
@@ -677,6 +678,10 @@ export async function runCommand(
       return 0
     }
     if (invocation.kind === "file-audit-print") {
+      if (invocation.mode === "areas") {
+        options.terminal.write(fileAuditAreaIds(context.repoEduRoot).join("\n"))
+        return 0
+      }
       if (invocation.mode !== "next") {
         options.terminal.write(
           await readFileAuditSummary(context, invocation),
@@ -684,8 +689,11 @@ export async function runCommand(
         )
         return 0
       }
+      const settings =
+        options.settings ?? (await readSettings(undefined, "read-only"))
       const files = await listDueFileAuditFiles(context, {
         area: invocation.area,
+        excludedAreas: settings.fileAudit.excludedAreas,
       })
       options.terminal.write(
         formatDueFileAuditFiles(

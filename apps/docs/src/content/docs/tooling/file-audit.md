@@ -11,11 +11,12 @@ opening a plan.
 | --- | --- |
 | `pnpm audit-round file-audit run <source>` | Run one file audit on the named source file, also when it has a record. The new record replaces the old one. |
 | `pnpm audit-round file-audit run next [n]` | Run one file audit on up to `n` unread due source files one after another (default 1), walking primary areas in turn. |
-| `pnpm audit-round file-audit run next [n] --area <area>` | Run one file audit on up to `n` unread due source files of one primary area or cover area. |
+| `pnpm audit-round file-audit run next [n] --area <area>` | Audit up to `n` due files in the primary or cover areas that match an ID or prefix. |
 | `pnpm audit-round file-audit build <seed>` | Start or continue a try on the named seed: one build and commit-series chain per coder in `fileAudit.seedTry.coders`, side by side in separate copies of Repo Edu, followed by one try report. Lands nothing in the main checkout. |
 | `pnpm audit-round file-audit keep <seed> <coder>` | Apply the chosen coder's build and fix commits to Repo Edu's `HEAD` in order, keeping their messages, record the kept commits and remove the try's copies. Starts no session and runs no checks. |
 | `pnpm audit-round file-audit fixed <seed> <commit>...` | Mark the named seed as fixed by one or more Repo Edu commits, for a seed fixed outside a try. Running it again replaces the list. Starts no session and runs no checks. |
 | `pnpm audit-round file-audit print next [n] [--area <area>]` | List the files `run next` would take, with their primary area, role and line count. Starts no session and writes nothing. |
+| `pnpm audit-round file-audit print areas` | List every primary and cover area ID in alphabetical order, one per line. |
 | `pnpm audit-round file-audit print seeds [n] [--all]` | List open seeds without tables or try reports. Give `n` to limit the list or add `--all` to include fixed seeds. Starts no session and writes nothing. |
 | `pnpm audit-round file-audit print` | List every stored seed with its state, counts per primary area, open and fixed seed totals, one table per auditor with a two-auditor missed-faults estimate, each try's report and one comparison table per coder over all tries. Starts no session and writes nothing. |
 
@@ -132,6 +133,29 @@ Scope and files: pnpm audit-round file-audit print
 Or open a plan from the seed in a chat in the plan checkout, or leave it stored.
 ```
 
+## Choosing areas
+
+Use `pnpm audit-round file-audit print areas` to see all IDs, including excluded areas and
+areas with no files due. Every file has one primary area and can also belong to cover areas
+that span several primary areas.
+
+Both `run next` and `print next` take one `--area` value. Give an exact ID or end a prefix
+with `*` to match every ID that starts with it. Quote the value so the shell leaves the `*`
+alone. To preview ten files across all renderer areas, run
+
+```sh
+pnpm audit-round file-audit print next 10 --area 'pkg-renderer-*'
+```
+
+To skip areas on every `next` call, set `excludedAreas` inside `fileAudit` in
+`tools/audit-round/settings.json`. The list uses the same IDs and prefixes as `--area`.
+Use `["tool-audit-round"]` to skip the runner alone or `["tool-*"]` to skip all tools.
+The default is `[]`.
+
+A file is skipped if its primary area or any of its covers matches an exclusion, even if
+`--area` selects it or an earlier audit stopped. You can still audit that file by name with
+`file-audit run <source>`. If a value matches no area, the command lists the valid IDs.
+
 ## How the due list chooses files
 
 `file-audit print next [n] [--area <area>]` shows the exact order `file-audit run next` will take.
@@ -144,13 +168,11 @@ imports, type imports included):
 - Inside an area, **coordinators** (files that import more files of that area than files of that
   area import them, including files imported by none that import at least one) come before other
   files, each group biggest first.
-- **Width order (default):** each eligible file keeps a fixed 1-based place in its primary area
-  across all eligible files, read or not. Unrecorded files sort by place first and line count
-  second, so every primary area gets one read before any gets its second, and depth or named reads
-  do not disturb width order.
-- **Depth order (`--area <area>`):** zooms in on one primary area or cover area (such as
-  `cover-llm-runtime`). For a cover area, intra-area import counts treat the cover's files as the
-  area. An unknown area name is refused with the valid primary and cover area names.
+- **Width order** applies by default and when `--area` matches several IDs. Each eligible file
+  has one fixed place in its primary area, even if several covers match. Unrecorded files sort
+  by place first and line count second, so primary areas take turns.
+- **Depth order** applies when `--area` matches one ID. The runner ranks that area's files
+  together. For a cover, it counts imports between eligible files across primary areas.
 - **Continuing a stopped file audit:** among unrecorded files in scope, any file whose audit
   stopped early is placed first ahead of unstarted due files (marked `continuing` in `print next`),
   so `file-audit run next` takes it before opening a new file. A stopped named re-read keeps its

@@ -146,6 +146,7 @@
     "growthBound": 200
   },
   "fileAudit": {
+    "excludedAreas": [],
     "auditors": [
       {
         "assistant": "claude",

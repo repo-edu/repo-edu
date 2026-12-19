@@ -259,17 +259,37 @@ export function isReExportOnlySource(
   return inspectReExportOnlySource(content, fileName).reExportOnly
 }
 
-/** Refuse an `--area` value not present in the area model, naming all valid IDs. */
-export function validateFileAuditArea(
+/** Area discovery is independent of settings, source files and audit history. */
+export function fileAuditAreaIds(repoEduRoot: string): string[] {
+  return loadAreaModel(repoEduRoot)
+    .areas.map((area) => area.id)
+    .sort()
+}
+
+type FileAuditAreaSelection = {
+  readonly area?: string
+  readonly excludedAreas?: readonly string[]
+}
+
+/** Both filters name an exact ID or a literal prefix with one trailing star. */
+function matchingAreaIds(
   model: CompiledAreaModel,
   area: string,
-): void {
-  if (model.byId.has(area)) return
+  source: "--area" | "fileAudit.excludedAreas",
+): string[] {
+  if (model.byId.has(area)) return [area]
+  if (area.endsWith("*")) {
+    const prefix = area.slice(0, -1)
+    const matches = model.areas.filter(({ id }) => id.startsWith(prefix))
+    if (matches.length > 0) return matches.map(({ id }) => id)
+  }
   const primaryIds = model.partitions.map((entry) => entry.id).sort()
   const coverIds = model.covers.map((entry) => entry.id).sort()
   const parts = [`Primary areas: ${primaryIds.join(", ")}.`]
   if (coverIds.length > 0) parts.push(`Cover areas: ${coverIds.join(", ")}.`)
-  throw new InvalidArgumentError(`Unknown area "${area}". ${parts.join(" ")}`)
+  throw new InvalidArgumentError(
+    `Unknown area "${area}" in ${source}. ${parts.join(" ")}`,
+  )
 }
 
 function comparePaths(left: string, right: string): number {
@@ -346,20 +366,27 @@ export function rankAreaFiles(input: {
 }
 
 /**
- * Build the complete ranked list of eligible non-test, non-re-export-only
- * files for width order (all primary areas) or depth order (`--area` naming a
- * primary area or a cover area). Places are fixed over all eligible files in
- * the area, read or not.
+ * Rank one selected area in depth order. For several matches, take turns
+ * across primary areas so each file has one place even when covers overlap.
+ * Places are fixed across all eligible files in scope, read or not.
  */
 export async function rankFileAuditFiles(
   repoEduRoot: string,
-  options: { readonly area?: string } = {},
+  options: FileAuditAreaSelection = {},
   dependencies: FileAuditDueDependencies = {},
 ): Promise<readonly RankedFileAuditFile[]> {
   const model =
     dependencies.readAreaModel?.(repoEduRoot) ??
     compileAreaModel(loadAreaModel(repoEduRoot))
-  if (options.area !== undefined) validateFileAuditArea(model, options.area)
+  const selected =
+    options.area === undefined
+      ? undefined
+      : matchingAreaIds(model, options.area, "--area")
+  const excluded = new Set(
+    (options.excludedAreas ?? []).flatMap((area) =>
+      matchingAreaIds(model, area, "fileAudit.excludedAreas"),
+    ),
+  )
 
   const inventory =
     dependencies.readInventory?.(repoEduRoot) ??
@@ -387,6 +414,12 @@ export async function rankFileAuditFiles(
       }
       const primaryArea = reconciliation.primaryByFile.get(path)
       if (primaryArea === undefined) return
+      const areas = [
+        primaryArea,
+        ...(reconciliation.coversByFile.get(path) ?? []),
+      ]
+      if (areas.some((id) => excluded.has(id))) return
+      if (selected && !areas.some((id) => selected.includes(id))) return
       const lines =
         dependencies.countLines !== undefined
           ? await dependencies.countLines(repoEduRoot, path)
@@ -395,6 +428,7 @@ export async function rankFileAuditFiles(
     }),
   )
 
+  if (eligible.length === 0) return []
   const graph =
     dependencies.readGraph !== undefined
       ? await dependencies.readGraph(repoEduRoot, inventory)
@@ -404,22 +438,8 @@ export async function rankFileAuditFiles(
           })
         ).graph
 
-  if (options.area !== undefined) {
-    const selected = model.byId.get(options.area)
-    if (selected === undefined) {
-      validateFileAuditArea(model, options.area)
-      return []
-    }
-    const areaFiles =
-      selected.kind === "partition"
-        ? eligible.filter((file) => file.primaryArea === selected.id)
-        : eligible.filter((file) =>
-            (reconciliation.coversByFile.get(file.path) ?? []).includes(
-              selected.id,
-            ),
-          )
-    return rankAreaFiles({ areaFiles, graph, reExportOnly })
-  }
+  if (selected?.length === 1)
+    return rankAreaFiles({ areaFiles: eligible, graph, reExportOnly })
 
   const byPrimary = new Map<string, (typeof eligible)[number][]>()
   for (const file of eligible) {
@@ -449,21 +469,17 @@ export async function rankFileAuditFiles(
 export async function selectDueFileAuditFiles(
   evidenceRoot: string,
   ranked: readonly RankedFileAuditFile[],
-  options: {
-    readonly depth: boolean
-    readonly exclude?: ReadonlySet<string>
-  },
   dependencies: Pick<
     FileAuditDueDependencies,
     "readRecords" | "readRounds"
   > = {},
+  takenPaths?: ReadonlySet<string>,
 ): Promise<DueFileAuditFile[]> {
   const readRecords = dependencies.readRecords ?? readFileAuditRecords
   const readRounds = dependencies.readRounds ?? readFileAuditRoundData
   const records = await readRecords(evidenceRoot)
   const unrecorded = ranked.filter(
-    (file) =>
-      records[file.path] === undefined && !options.exclude?.has(file.path),
+    (file) => records[file.path] === undefined && !takenPaths?.has(file.path),
   )
   const annotated = await Promise.all(
     unrecorded.map(async (file): Promise<DueFileAuditFile> => {
@@ -474,40 +490,24 @@ export async function selectDueFileAuditFiles(
       }
     }),
   )
+  // A stable sort keeps the ranking within each group.
   return annotated.sort(
-    (left, right) =>
-      Number(right.continuing) - Number(left.continuing) ||
-      left.place - right.place ||
-      (options.depth
-        ? 0
-        : right.lines - left.lines || comparePaths(left.path, right.path)),
+    (left, right) => Number(right.continuing) - Number(left.continuing),
   )
 }
 
-/**
- * List the due files for `file-audit run next` and `file-audit print next`,
- * in width order by default or depth order when `area` names a primary or
- * cover area. Files with a stopped file audit come first.
- */
+/** Preview the due files with the same ranking and priority as `run next`. */
 export async function listDueFileAuditFiles(
   context: DueListContext,
-  options: {
-    readonly area?: string
-    readonly exclude?: ReadonlySet<string>
-  } = {},
+  options: FileAuditAreaSelection = {},
   dependencies: FileAuditDueDependencies = {},
 ): Promise<DueFileAuditFile[]> {
   const ranked = await rankFileAuditFiles(
     context.repoEduRoot,
-    { area: options.area },
+    options,
     dependencies,
   )
-  return selectDueFileAuditFiles(
-    context.evidenceRoot,
-    ranked,
-    { depth: options.area !== undefined, exclude: options.exclude },
-    dependencies,
-  )
+  return selectDueFileAuditFiles(context.evidenceRoot, ranked, dependencies)
 }
 
 export function fileAuditEmptyText(area?: string): string {

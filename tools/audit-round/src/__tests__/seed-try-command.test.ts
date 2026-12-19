@@ -550,6 +550,7 @@ test("file-audit build runs a commit series that fixes a B finding with fileAudi
       vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
     },
     fileAudit: {
+      ...testSettings.fileAudit,
       auditors: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
       vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
       merger: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },

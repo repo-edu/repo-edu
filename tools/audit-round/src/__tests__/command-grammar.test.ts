@@ -162,6 +162,9 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["file-audit", "print", "--area", "pkg-domain"],
     ["file-audit", "print", "--all"],
     ["file-audit", "print", "unknown"],
+    ["file-audit", "print", "areas", "1"],
+    ["file-audit", "print", "areas", "--all"],
+    ["file-audit", "print", "areas", "--area", "pkg-domain"],
     ["file-audit", "print", "seeds", "0"],
     ["file-audit", "print", "seeds", "next"],
     ["file-audit", "print", "seeds", "1", "2"],
@@ -251,6 +254,7 @@ test("argument errors and help start no assistant processes", async (t) => {
     "audit-round file-audit keep <seed> <coder>",
     "audit-round file-audit fixed <seed> <commit>...",
     "audit-round file-audit print next [n] [--area <area>]",
+    "audit-round file-audit print areas",
     "audit-round file-audit print seeds [n] [--all]",
     "audit-round file-audit print",
   ]

@@ -347,12 +347,12 @@ The runner writes the four round reports from phase results.
   imports more files of its area than files of its area import it (counting a
   file that none imports when it imports at least one, and passing
   re-export-only files through).
-- **Width order**: the default due-list order for `file-audit`, taking unread
-  files across primary areas in turn (place inside the primary area first, line
-  count second) so every primary area gets one read before any gets its second.
-- **Depth order**: the `--area` due-list order for `file-audit`, taking unread
-  files of one primary area or cover area in coordinator-first, biggest-first
-  order.
+- **Width order**: the default `file-audit` order, also used when `--area`
+  matches several IDs. Primary areas take turns, sorting unread files by
+  place inside the primary area first and line count second.
+- **Depth order**: the `file-audit` order when `--area` matches one primary
+  or cover area. It takes unread files in that area, coordinators first and
+  biggest first within each group.
 
 ## Seed tries
 

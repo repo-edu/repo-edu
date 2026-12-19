@@ -136,6 +136,8 @@ export const settingsSchema = z
      * finding is tier A or B) and no watch.
      */
     fileAudit: z.strictObject({
+      /** Area IDs or prefixes ending in * to skip when choosing the next file. */
+      excludedAreas: z.array(z.string().trim().min(1)).default([]),
       /** The ordered auditor list for file audits; repeated entries are allowed. */
       auditors: z.array(assignedSelection).min(1),
       /** The panel that vets every file-audit report, run in parallel. */
@@ -206,6 +208,7 @@ export const settingsSchema = z
         growthBound: settings.split.growthBound,
       },
       fileAudit: {
+        excludedAreas: settings.fileAudit.excludedAreas,
         auditors: settings.fileAudit.auditors.map(resolve),
         vetters: settings.fileAudit.vetters.map(resolve),
         merger: resolve(settings.fileAudit.merger),
@@ -305,12 +308,14 @@ function parseSettingsText(content: string): unknown {
 /** Both checkout entry points use the editable file beside this tool. */
 export async function readSettings(
   path: string | URL = new URL("../settings.json", import.meta.url),
+  mode: "create-if-missing" | "read-only" = "create-if-missing",
 ): Promise<RoundSettings> {
   let content: string
   try {
     content = await readFile(path, "utf8")
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    if (mode === "read-only") return defaultSettings
     content = `${JSON.stringify(defaults, null, 2)}\n`
     await writeFile(path, content, { flag: "wx" })
   }

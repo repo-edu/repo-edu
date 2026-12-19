@@ -96,6 +96,7 @@ test("file-audit help covers all forms, due rules and caveats within 88 columns"
     "file-audit keep <seed> <coder>",
     "file-audit fixed <seed> <commit>...",
     "file-audit print next [n] [--area <area>]",
+    "file-audit print areas",
     "file-audit print seeds [n] [--all]",
     "file-audit print",
   ]) {
@@ -157,7 +158,7 @@ test("file-audit help covers all forms, due rules and caveats within 88 columns"
   const printHelp = await helpFrom(["print", "--help"])
   assert.ok(
     printHelp.startsWith(
-      "Usage: audit-round file-audit print next [n] [--area <area>]\n       audit-round file-audit print seeds [n] [--all]\n       audit-round file-audit print\n\n",
+      "Usage: audit-round file-audit print next [n] [--area <area>]\n       audit-round file-audit print areas\n       audit-round file-audit print seeds [n] [--all]\n       audit-round file-audit print\n\n",
     ),
     printHelp,
   )
@@ -225,9 +226,27 @@ test("file-audit print forms start no assistant, look up no release and commit n
   assert.ok(alphaLines[0].startsWith(alphaCoord))
   assert.ok(alphaLines[1].startsWith(alphaLeaf))
 
+  const settings = structuredClone(testSettings)
+  settings.fileAudit.excludedAreas = ["pkg-b*"]
+  assert.equal(await command(["print", "areas"], settings), 0)
+  assert.equal(f.visible.at(-1), "cover-shared\npkg-alpha\npkg-beta")
+  assert.equal(
+    await command(["print", "next", "3", "--area", "pkg-*"], settings),
+    0,
+  )
+  assert.deepEqual(f.visible.at(-1)?.split("\n"), alphaLines)
+
   // Unknown area exits 2 without starting assistants or committing evidence.
   assert.equal(await command(["print", "next", "--area", "nope"]), 2)
   assert.match(f.errors.at(-1) ?? "", /Unknown area "nope"/)
+  assert.equal(await command(["print", "next", "--area", "pkg-*-a"]), 2)
+  assert.match(f.errors.at(-1) ?? "", /Unknown area "pkg-\*-a" in --area/)
+  settings.fileAudit.excludedAreas = ["no-such-*"]
+  assert.equal(await command(["print", "next"], settings), 2)
+  assert.match(
+    f.errors.at(-1) ?? "",
+    /Unknown area "no-such-\*" in fileAudit\.excludedAreas/,
+  )
 
   await assert.rejects(readFile(join(f.root, "calls.jsonl")), {
     code: "ENOENT",
@@ -782,15 +801,16 @@ test("file-audit run next repeats each landed direct-fix commit and audit comman
     },
   })
 
-  // First file lands a direct fix; reconfigure nothing and run only 1 file first, or run both with 1 fix + 1 sound.
-  // Run `next 1` on alphaFile (fix commit), then verify its closing list repeats commit and command;
-  // then run `next 1` on betaFile (sound) to verify sound stays plain.
+  // The refreshed list after a direct fix still excludes beta.
+  const settings = structuredClone(testSettings)
+  settings.fileAudit.excludedAreas = ["pkg-beta"]
   assert.equal(
-    await command(["run", "next", "1"]),
+    await command(["run", "next", "2", "--area", "pkg-*"], settings),
     0,
     [...f.errors, ...f.visible.slice(-10)].join("\n"),
   )
   const recordsAfterOne = await readFileAuditRecords(f.evidenceRoot)
+  assert.equal(recordsAfterOne[betaFile], undefined)
   const fixSha = recordsAfterOne[alphaFile]?.commits[0]
   assert.ok(fixSha !== undefined)
   const shortCommit = fixSha.slice(0, 6)
@@ -824,6 +844,56 @@ test("file-audit run next repeats each landed direct-fix commit and audit comman
   assert.equal(
     withoutRunTime(f.visible.at(-1)),
     `1. sound — ${betaFile}\n\n1 file read: 1 sound.`,
+  )
+})
+
+test("both next commands exclude matching primary and cover areas while named audits remain available", async (t) => {
+  const alpha = "packages/alpha/src/one.ts"
+  const covered = "packages/alpha/src/cover-two.ts"
+  const beta = "packages/beta/src/three.ts"
+  const { f, command, phase } = await fileAuditCliFixture(t, {
+    [alpha]: linesOf(5),
+    [covered]: linesOf(10),
+    [beta]: linesOf(15),
+  })
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...phase("audit"),
+        result: auditFixture([], "Nothing dropped."),
+      },
+    },
+  })
+  const settings = structuredClone(testSettings)
+  settings.fileAudit.excludedAreas = ["pkg-beta", "cover-*"]
+  assert.equal(await command(["print", "next", "3"], settings), 0)
+  assert.deepEqual(
+    f.visible
+      .at(-1)
+      ?.split("\n")
+      .map((line) => line.split(/\s+/)[0]),
+    [alpha],
+  )
+  assert.equal(
+    await command(["run", "next", "3", "--area", "pkg-*"], settings),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.deepEqual(Object.keys(await readFileAuditRecords(f.evidenceRoot)), [
+    alpha,
+  ])
+
+  const calls = (await f.calls()).length
+  assert.equal(
+    await command(["run", "next", "--area", "pkg-beta"], settings),
+    0,
+  )
+  assert.equal((await f.calls()).length, calls)
+  assert.equal(await command(["run", beta], settings), 0, f.errors.join("\n"))
+  assert.equal(
+    (await readFileAuditRecords(f.evidenceRoot))[beta]?.result,
+    "sound",
   )
 })
 

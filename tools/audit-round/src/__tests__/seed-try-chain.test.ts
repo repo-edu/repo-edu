@@ -137,6 +137,7 @@ async function chainFixture(t: TestContext) {
       ruler: { assistant: "claude", model: "opus", effort: "high" },
     },
     fileAudit: {
+      ...testSettings.fileAudit,
       auditors: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
       vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
       merger: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },

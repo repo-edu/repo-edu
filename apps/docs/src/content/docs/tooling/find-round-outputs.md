@@ -178,7 +178,8 @@ Repo Edu until `file-audit keep` or a new try removes them.
 
 `file-audit print` and `file-audit print seeds` read `../plan-evidence/file-audits/records.json`,
 `../plan-evidence/file-audits/tries/*/try.json` and the round data for the seeds they show.
-`file-audit print next` checks `records.json` and stopped file audits. All three are read-only.
+`file-audit print next` checks area exclusions, `records.json` and stopped file audits.
+`file-audit print areas` reads the area model alone. All four commands are read-only.
 
 ## Commits
 

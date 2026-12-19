@@ -56,6 +56,17 @@ const testAreaModel = {
         { type: "pattern" as const, path: "^packages/beta/src/cover-" },
       ],
     },
+    {
+      id: "cover-alpha",
+      name: "Alpha workflow",
+      kind: "cover" as const,
+      members: [
+        {
+          type: "pattern" as const,
+          path: "^packages/alpha/src/(cover-|leaf-a)",
+        },
+      ],
+    },
   ],
 }
 
@@ -237,6 +248,10 @@ test("due list excludes tests and barrels, passes barrel imports through and ord
   //   3. cover-worker (other, 19 lines)
   const width = await listDueFileAuditFiles(context)
   assert.deepEqual(
+    await listDueFileAuditFiles(context, { area: "pkg-*" }),
+    width,
+  )
+  assert.deepEqual(
     width.map((f) => [f.path, f.primaryArea, f.coordinator, f.place]),
     [
       // Place 1 across areas, biggest first:
@@ -273,11 +288,34 @@ test("due list excludes tests and barrels, passes barrel imports through and ord
     area: "cover-shared",
   })
   assert.deepEqual(
+    await listDueFileAuditFiles(context, { area: "cover-sh*" }),
+    depthCover,
+  )
+  assert.deepEqual(
     depthCover.map((f) => [f.path, f.coordinator, f.place]),
     [
       [coverEntry, true, 1],
       [coverWorker, false, 2],
     ],
+  )
+
+  // Overlapping covers give each file one place in its primary area.
+  const covers = await listDueFileAuditFiles(context, { area: "cover-*" })
+  assert.deepEqual(
+    covers.map((file) => [file.path, file.place]),
+    [
+      [alphaLeafA, 1],
+      [coverWorker, 1],
+      [coverEntry, 2],
+    ],
+  )
+  const withoutShared = await listDueFileAuditFiles(context, {
+    area: "cover-*",
+    excludedAreas: ["cover-shared"],
+  })
+  assert.deepEqual(
+    withoutShared.map((file) => file.path),
+    [alphaLeafA],
   )
 
   // Fixed places: once alphaCoordBig (place 1) is recorded, alphaCoordType
@@ -348,6 +386,13 @@ test("due list excludes tests and barrels, passes barrel imports through and ord
   assert.equal(widthWithStopped[0]?.continuing, true)
   assert.equal(widthWithStopped[1]?.path, betaCoord)
   assert.equal(widthWithStopped[1]?.continuing, false)
+  assert.deepEqual(
+    await listDueFileAuditFiles(context, {
+      area: "pkg-*",
+      excludedAreas: ["pkg-a*"],
+    }),
+    width.filter((file) => file.primaryArea === "pkg-beta"),
+  )
   assert.match(
     formatDueFileAuditFiles(widthWithStopped.slice(0, 2)),
     new RegExp(`${alphaLeafB}.*pkg-alpha\\s+other\\s+15 lines\\s+continuing`),
@@ -1724,19 +1769,15 @@ test("readFileAuditSummary skips failed merges when resolving seed details and s
       judge: null,
     },
   ])
-  const due = await selectDueFileAuditFiles(
-    context.evidenceRoot,
-    [
-      {
-        path: betaOne,
-        primaryArea: "pkg-beta",
-        lines: 20,
-        coordinator: false,
-        place: 1,
-      },
-    ],
-    { depth: false },
-  )
+  const due = await selectDueFileAuditFiles(context.evidenceRoot, [
+    {
+      path: betaOne,
+      primaryArea: "pkg-beta",
+      lines: 20,
+      coordinator: false,
+      place: 1,
+    },
+  ])
   assert.equal(due.length, 1)
   assert.equal(due[0]?.continuing, true)
 })

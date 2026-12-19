@@ -184,6 +184,7 @@ export type Invocation =
       readonly count: number
     }
   | ({ readonly kind: "file-audit-print" } & FileAuditReportView)
+  | { readonly kind: "file-audit-print"; readonly mode: "areas" }
   | {
       readonly kind: "file-audit-print"
       readonly mode: "next"
@@ -651,12 +652,12 @@ direct-fix notice) and stores findings that need a plan as seeds
     operands: "next [n] [--area <area>]",
     text: `Run one file audit on up to n due source files one after another
 (default 1). By default, walk primary areas in turn, taking
-coordinators first and biggest first inside each area. --area zooms
-in on one primary area or cover area. A file whose audit stopped
-early is taken first. Stops on a failed round, an unanswered ruling
-or running out of due files. Ends with a count of its results, each
-direct-fix commit and its audit command, each file's seeds and the
-run time.`,
+coordinators first and biggest first inside each area. --area limits
+the list to matching areas. Both next commands skip files in
+fileAudit.excludedAreas. Stopped files still in scope come first.
+Stops when a round fails, a ruling goes unanswered or no files are
+due. Ends with a count of its results, each direct-fix commit and
+its audit command, each file's seeds and the run time.`,
   },
   {
     name: "build",
@@ -689,6 +690,12 @@ seed replaces the list. Starts no session and runs no checks.`,
     text: `List the n due source files that file-audit run next would take
 (default 1), with each file's primary area, role and line count, or
 report that none are due. Starts no session and writes nothing.`,
+  },
+  {
+    name: "print",
+    operands: "areas",
+    text: `List all primary and cover area IDs in alphabetical order, one per
+line, including excluded areas and areas with no files due.`,
   },
   {
     name: "print",
@@ -776,12 +783,16 @@ ${fileAuditSourceText}
   that area than import them, passing re-export-only files through) come
   before other files, each group biggest first.
 
-  By default (width), each file has a fixed place in its primary area
-  among all eligible files, read or not, and unrecorded files sort by
-  place first and size second so every primary area gets a turn. With
-  --area <area> (depth), unrecorded files of that primary or cover area
-  sort in that area's order (taking the cover's files as the area). Files
-  whose audit stopped early are taken first.
+  Use an exact ID or a prefix with a trailing * for --area and for each
+  entry in fileAudit.excludedAreas. Quote wildcards in the shell, as in
+  --area 'pkg-renderer-*'. Exclusions win even with --area. You can still
+  name a file directly with file-audit run <source>.
+
+  When --area matches one ID, rank that area's files together (depth).
+  Otherwise take turns across primary areas (width). Each file has a
+  fixed place in its primary area among eligible files, read or not.
+  Unrecorded files sort by place first and size second. A file in
+  several matching covers appears once. Stopped files in scope come first.
 
 Records and saved files:
   Each source keeps its round files and <file-label>-rounds.json in
@@ -807,12 +818,18 @@ Notes:
   Run one file-audit run next call at a time: two calls at once take the
   same files and repeat each other's work.`
 
-function areaOption(value: string): string {
-  const trimmed = value.trim()
-  if (trimmed.length === 0)
-    throw new InvalidArgumentError("Expected a primary or cover area ID.")
-  return trimmed
-}
+const areaOption = [
+  "--area <area>",
+  "select an area ID or a quoted prefix such as 'pkg-renderer-*' (only with next)",
+  (value: string) => {
+    const trimmed = value.trim()
+    if (trimmed.length === 0)
+      throw new InvalidArgumentError(
+        "Expected an area ID or a prefix ending in *.",
+      )
+    return trimmed
+  },
+] as const
 
 function seedNameOperand(value: string): string {
   if (!findingLabelSchema.safeParse(value).success)
@@ -1478,7 +1495,7 @@ Examples (from either checkout):
   const fileAudit = command
     .command("file-audit")
     .description(
-      "Audit standing source files, try, keep or mark seeds fixed, list due files or print reports.",
+      "Audit source files, manage seeds, list areas or due files and print reports.",
     )
     .usage(fileAuditUsage)
     .configureHelp({ ...command.configureHelp(), visibleCommands: () => [] })
@@ -1506,11 +1523,7 @@ Examples (from either checkout):
   fileAuditForm("run")
     .argument("<source>")
     .argument("[n]")
-    .option(
-      "--area <area>",
-      "zoom in on one primary area or cover area (only with next)",
-      areaOption,
-    )
+    .option(...areaOption)
     .option(...verbose)
     .option(...plainOption)
     .action(
@@ -1607,11 +1620,7 @@ Examples (from either checkout):
     .argument("[selector]")
     .argument("[n]")
     .option("--all", "include fixed seeds (only with seeds)")
-    .option(
-      "--area <area>",
-      "zoom in on one primary area or cover area (only with next)",
-      areaOption,
-    )
+    .option(...areaOption)
     .action(
       (
         selector: string | undefined,
@@ -1630,6 +1639,14 @@ Examples (from either checkout):
           invocation = { kind: "file-audit-print", mode: "summary" }
           return
         }
+        if (selector === "areas") {
+          if (n !== undefined)
+            throw new InvalidArgumentError(
+              "file-audit print areas takes no count.",
+            )
+          invocation = { kind: "file-audit-print", mode: "areas" }
+          return
+        }
         if (selector === "seeds") {
           invocation = {
             kind: "file-audit-print",
@@ -1642,7 +1659,7 @@ Examples (from either checkout):
         }
         if (selector !== "next")
           throw new InvalidArgumentError(
-            "Use file-audit print for the summary, print next [n] for files or print seeds [n] [--all] for seeds.",
+            "Use file-audit print for the summary, print areas for area IDs, print next [n] for files or print seeds [n] [--all] for seeds.",
           )
         const count = n === undefined ? 1 : positiveInteger(n, "file count")
         invocation = {

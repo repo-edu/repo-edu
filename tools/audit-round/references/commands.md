@@ -19,7 +19,7 @@
 | [`implement`](#implement) | Implement the pending steps of a ready plan | Listed |
 | [`close`](#close) | Close a plan's loop | Listed |
 | [`split`](#split) | Split source files, design, pick or try move lists, or list due or waiting files | Listed |
-| [`file-audit`](#file-audit) | Audit standing source files, manage seeds, list due files or seeds and print the full report | Listed |
+| [`file-audit`](#file-audit) | Audit standing source files, manage seeds, list areas, due files or seeds and print the full report | Listed |
 | [`plan`](#plan) | Print the plan an omitted target selects | Listed |
 | [`models`](model-read-out.md) | Print the model read-out | Listed |
 | [`replay`](#replay) | Recompute the stored series answers | Listed |
@@ -40,8 +40,9 @@ Edit the gitignored `tools/audit-round/settings.json` for runs from either check
 take effect on the next run. The loader accepts JSON with line comments (`//`), block
 comments (`/* */`) and trailing commas, so alternatives can stay beside the active selections
 in an editor. If the file is missing, the runner creates it as plain JSON from
-[default-settings.json](../default-settings.json). An invalid file stops the command with a
-validation error and remains available for correction.
+[default-settings.json](../default-settings.json). The read-only `file-audit print next` uses
+the defaults without creating the file. An invalid file stops commands that read settings with
+a validation error and remains available for correction.
 
 The file presents `defaultAuditor` and `defaults` first, then the plan's stages in order:
 `planDesign`, `planningAudit`, `coders`, `implementationAudit` and `close`. `planDesign` lists the
@@ -95,13 +96,14 @@ use `fileAudit`. A seed-try chain uses `fileAudit.seedTry.auditors` and
 - `planningAudit.fixer` fixes every planning round, including one after ready or chained for a
   plan-bound deferral, and every plan-only commit audit. Planning fixes edit the plan and
   contribute no coder evidence.
-- `fileAudit` is a required block holding non-empty `auditors` and `vetters` lists, a required
-  `merger` selection and a required nested `seedTry` block in that order. Tracked defaults use
-  Claude's and Gemini's default selections in `auditors` and Claude's default selection in
-  `vetters` and `merger`. Duplicate vetter tags within `fileAudit.vetters` are refused; repeated
-  entries in `fileAudit.auditors` are allowed (each position keeps its own report files and round
-  entry). `fileAudit` names no `ruler` (every file-audit finding enters at tier A or B) and no
-  `watch`; file-round fixes use the first entry of top-level `coders`.
+- `fileAudit` is a required block. Its optional `excludedAreas` list defaults to `[]` and applies to
+  [both `next` commands](#file-audit). The required fields that follow are non-empty `auditors` and
+  `vetters` lists, a `merger` selection and a nested `seedTry` block. Tracked defaults use Claude's
+  and Gemini's default selections in `auditors` and Claude's default selection in `vetters` and
+  `merger`. Duplicate vetter tags within `fileAudit.vetters` are refused. Repeated entries in
+  `fileAudit.auditors` are allowed (each position keeps its own report files and round entry).
+  `fileAudit` names no `ruler` (every file-audit finding enters at tier A or B) and no `watch`.
+  File-round fixes use the first entry of top-level `coders`.
 - `fileAudit.seedTry` is a required block directly after `fileAudit.merger` holding non-empty
   `coders`, `auditors` and `vetters` lists in execution order in the same selection shape. Tracked
   defaults use Gemini's and Claude's default selections in `coders` and Claude's default selection
@@ -177,7 +179,8 @@ pnpm audit-round file-audit run next 10
 pnpm audit-round file-audit build create-result
 pnpm audit-round file-audit keep create-result gemini
 pnpm audit-round file-audit fixed create-result 8838c7
-pnpm audit-round file-audit print next 5 --area cover-llm-runtime
+pnpm audit-round file-audit print areas
+pnpm audit-round file-audit print next 5 --area 'pkg-renderer-*'
 pnpm audit-round file-audit print seeds 5
 pnpm audit-round file-audit print
 ```
@@ -674,12 +677,14 @@ the file it took and keeps its numbers and `--model`.
    (`coordinator` or `other`), line count and a `continuing` marker when its file audit stopped
    early. Starts no assistant, performs no startup checks or release lookups and writes or commits
    nothing.
-7. `file-audit print seeds [n] [--all]` prints only the seed entries from the full report and
+7. `file-audit print areas` lists all primary and cover IDs alphabetically, one per line. It reads
+   the area model without consulting settings, the source inventory or audit history.
+8. `file-audit print seeds [n] [--all]` prints only the seed entries from the full report and
    reports how many matches it shows. It lists open seeds by default, including seeds tried without
    keeping a chain. `--all` includes fixed seeds. An optional positive `n` limits the list after
    filtering. The runner reads round data only for sources in the displayed list and skips the area
    model and source inventory. It starts no assistant and writes nothing.
-8. `file-audit print` lists every stored seed once (sorted by tier, rarity and name, showing its
+9. `file-audit print` lists every stored seed once (sorted by tier, rarity and name, showing its
    tier, rarity, harm when non-ordinary, state — `not tried`, `tried with no chain kept`,
    `fixed by a kept build` or `fixed by commit <short id>` for a seed that `file-audit fixed`
    marked, which wins over any try state and reads `fixed by commits` with several — name, finding
@@ -713,6 +718,14 @@ prints all forms with the steps after a file audit, the due rules, records and c
 `file-audit run -h`, `file-audit build -h`, `file-audit keep -h`, `file-audit fixed -h` and
 `file-audit print -h` print only their own forms and point to `file-audit -h`.
 
+Both `next` commands accept one `--area` value. It and each entry of `fileAudit.excludedAreas`
+match an exact primary or cover ID or a prefix ending in `*`. Quote the prefix in the shell.
+For example, `--area 'pkg-renderer-*'` selects all renderer areas. In settings, `["tool-*"]`
+skips all tools. A value matching no ID gives exit code 2 and lists the valid IDs.
+
+The runner skips any file whose primary area or any cover matches an exclusion before ranking
+files, even with `--area` or a stopped audit. Exclusions leave named audits and reports unchanged.
+
 `file-audit-due.ts` builds the due list from the architecture check's source inventory
 (`readSourceInventory`), area reader (`loadAreaModel`, `compileAreaModel` and
 `reconcileAreaModel`) and import graph (`runDependencyCruiserAnalysis`, counting every import
@@ -728,13 +741,12 @@ including type-only imports), with line counts from `split-source.ts`:
   least one). Eligible files sort coordinators first and other files second, each group biggest
   first and tie-broken by path, fixing each file's 1-based place across all eligible files of the
   area, read or not.
-- **Width order** (default, no `--area`): takes every unrecorded eligible file sorted by fixed
-  place within its primary area first and line count second, so every primary area gets one read
-  before any gets its second, and depth or named reads do not disturb width order.
-- **Depth order** (`--area <area>`): validates `<area>` against the area model's primary and cover
-  areas (refusing an unknown area with exit code 2 and listing all valid primary and cover IDs).
-  Takes unrecorded eligible files of that area in its coordinator-first, biggest-first order; for a
-  cover area, intra-area import counts treat the cover's eligible files as the area.
+- **Width order** applies by default and when `--area` matches several IDs. It sorts unrecorded
+  files by fixed place within their primary area first and line count second. Primary areas take
+  turns and each file appears once even when several covers match.
+- **Depth order** applies when `--area` matches one ID. It takes unrecorded eligible files in
+  that area's coordinator-first, biggest-first order. For a cover, it counts imports between
+  eligible files across primary areas.
 - **Continuing a stopped file audit**: any unrecorded in-scope file whose
   `<file-label>-rounds.json` ends in a stopped round (`hasStoppedFileAudit(rounds)`, using
   `stoppedEarly`) is placed first ahead of unstarted due files, so `next` takes it before starting
