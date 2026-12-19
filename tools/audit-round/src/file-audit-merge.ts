@@ -214,40 +214,60 @@ function formatFindingReviews(finding: RoundFinding): string {
 }
 
 type EntryReviewState = {
-  readonly headingTag: "" | " (dropped)" | " (needs ruling)"
+  readonly headingTag: string
   readonly label: string
+}
+
+function headingVerdicts(
+  finding: RoundFinding,
+  mergedTier: RoundFinding["tier"],
+): string[] {
+  const winner = finding.ruling?.winner
+  if (winner === "report" || finding.reviews.length === 0) return ["Accept"]
+  if (winner === "neither") return finding.ruling?.withChoice ? [] : ["Revise"]
+
+  return finding.reviews.flatMap(({ vet, verdict, revisedTier }) => {
+    if (winner && !winner.includes(vet)) return []
+    // A referral is shown once by the entry's ruling notice.
+    if (verdict === "needs-user-ruling") return []
+    if (verdict === "accept") return "Accept"
+    if (verdict === "drop") return "Drop"
+    if (revisedTier === undefined) return "Revise"
+    return revisedTier === mergedTier
+      ? `Revise from [${finding.tier}]`
+      : `Revise to [${revisedTier}]`
+  })
 }
 
 function entryReviewState(
   group: MergedGroup,
-  joined: readonly SourceFindingRecord[],
+  { joined, entry }: ValidatedMergeEntry,
   reportsByIndex: ReadonlyMap<number, readonly RoundFinding[]>,
 ): EntryReviewState {
   const questions = mergedRulingQuestions([group], reportsByIndex)
-  const needsWinner = questions.some(
-    (question) =>
-      question.needs === "winner" || question.needs === "winner-and-choice",
+  const verdicts = new Set(
+    joined.flatMap(({ finding }) => headingVerdicts(finding, entry.tier)),
   )
-  const needsChoice = questions.some(
-    (question) =>
-      question.needs === "choice" || question.needs === "winner-and-choice",
-  )
-  if (needsWinner && needsChoice) {
+  const headingTag = [...verdicts].join(" / ")
+  if (questions.length > 0) {
+    const requests = ["winner", "choice"].filter((kind) =>
+      questions.some(
+        ({ needs }) => needs === kind || needs === "winner-and-choice",
+      ),
+    )
     return {
-      headingTag: " (needs ruling)",
-      label: "needs user winner and choice",
+      headingTag: headingTag ? `${headingTag} (needs ruling)` : "Needs ruling",
+      label: `needs user ${requests.join(" and ")}`,
     }
   }
-  if (needsWinner) {
-    return { headingTag: " (needs ruling)", label: "needs user winner" }
+  return {
+    headingTag,
+    label: joined.every(
+      ({ finding }) => reviewDisposition(finding) === "dropped",
+    )
+      ? "dropped"
+      : "kept",
   }
-  if (needsChoice) {
-    return { headingTag: " (needs ruling)", label: "needs user choice" }
-  }
-  if (joined.every(({ finding }) => reviewDisposition(finding) === "dropped")) {
-    return { headingTag: " (dropped)", label: "dropped" }
-  }
-  return { headingTag: "", label: "kept" }
 }
 
 function renderReviewBlock(
@@ -309,7 +329,7 @@ function renderMergedEntry(
           `- Name: \`${mergedFinding.seed.name}\`\n- Scope: ${mergedFinding.seed.scope}\n- Files: ${mergedFinding.seed.files.map((file) => `\`${file}\``).join(", ")}`,
         ].join("\n\n")
   return [
-    `### ${number}. ${mergedFinding.tier}${reviewState.headingTag}: ${mergedFinding.title}`,
+    `### ${number}. [${mergedFinding.tier}] ${reviewState.headingTag} — ${mergedFinding.title}`,
     findingTokens(mergedFinding).join(" "),
     fileAudit ? `Needs a plan: ${planSummary}` : "",
     renderReviewBlock(mergedFinding, item, reviewState),
@@ -493,7 +513,7 @@ export function fileAuditMergeReport(
         item.chosen.finding,
       )
       findings.push(mergedFinding)
-      const reviewState = entryReviewState(group, item.joined, reportsByIndex)
+      const reviewState = entryReviewState(group, item, reportsByIndex)
       renderedSections.push(
         renderMergedEntry(number, mergedFinding, item, fileAudit, reviewState),
       )

@@ -216,7 +216,9 @@ test("fix schemas carry closingNote heading and Settling guidance while implemen
       rulingFile: "/repo-edu/ruling.md",
     })
     const description = closingDescription(contract.schema)
-    assert.match(description, /### heading/)
+    assert.ok(description.includes("### 1. [B] Accept — Title"))
+    assert.ok(description.includes("Accept, Drop or Revise"))
+    assert.ok(description.includes("### 5. [C] Revise from [B] — Title"))
     assert.match(description, /Settling/)
   }
 

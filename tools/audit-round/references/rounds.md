@@ -108,6 +108,11 @@ plan stem shared by output naming and clean records, and `round-paths.ts` the se
 
 ### After the fix
 
+The fix schema asks the assistant to put the final verdict before each finding's title in its
+closing note, including findings it drops. The heading gives the merged number when available,
+the final tier and `Accept`, `Drop` or `Revise`. A changed tier reads `[C] Revise from [B]` so
+the outcome is clear without reading the explanation.
+
 The round records both repositories' HEADs before the fix. After a finished fix it reads the
 landed records and validates every subject under its repository's grammar.
 
@@ -193,13 +198,19 @@ solo entries, numbers them sequentially `1..N`, writes `5-merge.<tag>.md` (`# Ro
 with `Target:` on plan and commit rounds, or `# File-audit merge report` with `Source:` and plan
 answers on file rounds) under
 `## Shared findings` and one `## Findings from auditor <i> (<tag>)` heading per supplied report
-and retains the numbered `groups` and merged `findings` in the merge entry. Non-kept headings carry
-`(dropped)` or `(needs ruling)` derived from `mergedRulingQuestions` and `reviewDisposition`. Each
-entry carries a `Review:` block after its token line (and `Needs a plan:` line on file rounds):
-single-finding entries give one line naming the entry status, `reported <tier>` when the source tier
-differs from the merged tier, vet reviews and any stored lane-ruler winner, while multi-finding
-entries list one bullet per joined finding before `Joined findings:`, `Chosen source:` and
-`Grouping reason:` (single-finding entries show `Source finding: <n>`).
+and retains the numbered `groups` and merged `findings` in the merge entry.
+
+Each heading puts the distinct verdicts after the bracketed merged tier and before the title.
+It shows the winning verdict where a ruling has settled a dispute and separates different
+verdicts with ` / `. A proposed tier change reads `[B] Revise to [C]`. Once the merged tier
+reflects that change it reads `[C] Revise from [B]`. An open question from `mergedRulingQuestions`
+adds `(needs ruling)`, or `Needs ruling` alone when there is no verdict yet.
+
+Each entry carries a `Review:` block after its token line (and `Needs a plan:` line on file rounds).
+Single-finding entries give one line naming the entry status, `reported <tier>` when the source tier
+differs from the merged tier, vet reviews and any stored ruler winner. Multi-finding entries list
+one bullet per joined finding before `Joined findings:`, `Chosen source:` and `Grouping reason:`.
+Single-finding entries show `Source finding: <n>`.
 
 ### Ruler report
 

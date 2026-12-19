@@ -39,7 +39,7 @@ const fixEnding = {
   closingNote: z
     .string()
     .describe(
-      "The phase's closing note in Markdown. Put each finding outcome under a ### heading (for example ### 1. [B] Title) rather than a numbered list, and omit any Settling line because the runner appends it.",
+      "The phase's closing note in Markdown. Give every finding, including drops, its own ### heading like '### 1. [B] Accept — Title'. Use the merged number when available. Put the final verdict (Accept, Drop or Revise) immediately after the bracketed tier, before the title. Follow the ruling when there is one. For a tier change use the final tier first, as in '### 5. [C] Revise from [B] — Title'. Omit any Settling line because the runner appends it.",
     ),
 }
 

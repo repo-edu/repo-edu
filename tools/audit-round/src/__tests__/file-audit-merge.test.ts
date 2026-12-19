@@ -255,7 +255,6 @@ test("fileAuditMergeSchema carries no questions field and validates grouping inv
   assert.equal(valid.merge.findings[1]?.seed?.name, "roster-state-owner")
   assert.match(valid.text, /^# File-audit merge report/m)
   assert.doesNotMatch(valid.text, /## Merged findings/)
-  assert.match(valid.text, /### 1\. A \(needs ruling\): Shared guard bug/)
   assert.match(valid.text, /Needs a plan: mixed/)
   assert.match(valid.text, /Grouping reason: Both findings name roster\.ts:42/)
   assert.match(valid.text, /#### Seed/)
@@ -263,7 +262,11 @@ test("fileAuditMergeSchema carries no questions field and validates grouping inv
     valid.text
       .split("## Shared findings\n\n")[1]
       ?.split("\n\n## Findings from auditor 1 (abh)")[0] ?? ""
-  assert.match(sharedSection, /### 1\. A \(needs ruling\): Shared guard bug/)
+  assert.ok(
+    sharedSection.startsWith(
+      "### 1. [A] Accept (needs ruling) — Shared guard bug\n",
+    ),
+  )
   assert.match(
     sharedSection,
     /Review: needs user choice\n\n- Auditor 1 \(abh\) finding 1 \(B\): kept; abh accept\n- Auditor 2 \(gbh\) finding 1 \(A\): kept; abh accept/,
@@ -278,7 +281,9 @@ test("fileAuditMergeSchema carries no questions field and validates grouping inv
     valid.text
       .split("## Findings from auditor 1 (abh)\n\n")[1]
       ?.split("\n\n## Findings from auditor 2 (gbh)")[0] ?? ""
-  assert.match(auditor1Section, /### 2\. A: Split roster state/)
+  assert.ok(
+    auditor1Section.startsWith("### 2. [A] Accept — Split roster state\n"),
+  )
   assert.match(auditor1Section, /Review: kept; abh accept/)
   assert.match(auditor1Section, /Source finding: 2/)
   assert.doesNotMatch(auditor1Section, /Joined findings:/)
@@ -552,6 +557,11 @@ test("fileAuditMergeReport ignores dropped findings when checking mixed plan ans
     "contested-owner",
   )
   assert.match(contestedSeedMerge.text, /Needs a plan: yes/)
+  assert.ok(
+    contestedSeedMerge.text.includes(
+      "### 1. [B] Drop (needs ruling) — Contested roster owner\n",
+    ),
+  )
   assert.match(
     contestedSeedMerge.text,
     /#### Seed\n\n- Name: `contested-owner`/,
@@ -4277,14 +4287,14 @@ test("fileAuditMergeReport orders shared findings before per-auditor sections, n
   const sharedBody = reordered.text.slice(sharedIndex, auditor1Index)
   const auditor1Body = reordered.text.slice(auditor1Index, auditor2Index)
   const auditor2Body = reordered.text.slice(auditor2Index)
-  assert.match(sharedBody, /### 1\. B: Shared fault from 1/)
+  assert.ok(sharedBody.includes("### 1. [B] Accept — Shared fault from 1\n"))
   assert.match(sharedBody, /Joined findings:/)
   assert.match(sharedBody, /Chosen source: auditor 1 \(gbx\) finding 1/)
   assert.match(sharedBody, /Grouping reason: Both name roster\.ts:10/)
-  assert.match(auditor1Body, /### 2\. A: Solo auditor 1 fault/)
+  assert.ok(auditor1Body.includes("### 2. [A] Accept — Solo auditor 1 fault\n"))
   assert.match(auditor1Body, /Source finding: 2/)
   assert.doesNotMatch(auditor1Body, /Joined findings:|Chosen source:/)
-  assert.match(auditor2Body, /### 3\. A: Solo auditor 2 fault/)
+  assert.ok(auditor2Body.includes("### 3. [A] Accept — Solo auditor 2 fault\n"))
   assert.match(auditor2Body, /Source finding: 1/)
   assert.doesNotMatch(auditor2Body, /Joined findings:|Chosen source:/)
 
@@ -4332,7 +4342,11 @@ test("fileAuditMergeReport orders shared findings before per-auditor sections, n
     noShared.text
       .split("## Findings from auditor 1 (gbx)\n\n")[1]
       ?.split("\n\n## Findings from auditor 2 (otx)")[0] ?? ""
-  assert.match(sameAuditorBody, /### 1\. B: First form of solo fault/)
+  assert.ok(
+    sameAuditorBody.startsWith(
+      "### 1. [B] Accept — First form of solo fault\n",
+    ),
+  )
   assert.match(
     sameAuditorBody,
     /Joined findings: auditor 1 \(gbx\) finding 1 \(needs plan: no\), auditor 1 \(gbx\) finding 2 \(needs plan: no\)/,
@@ -4342,7 +4356,9 @@ test("fileAuditMergeReport orders shared findings before per-auditor sections, n
   assert.doesNotMatch(sameAuditorBody, /Source finding:/)
   const otherAuditorBody =
     noShared.text.split("## Findings from auditor 2 (otx)\n\n")[1] ?? ""
-  assert.match(otherAuditorBody, /### 2\. A: Auditor 2 solo fault/)
+  assert.ok(
+    otherAuditorBody.startsWith("### 2. [A] Accept — Auditor 2 solo fault\n"),
+  )
   assert.match(otherAuditorBody, /Source finding: 1/)
   assert.doesNotMatch(otherAuditorBody, /Joined findings:|Chosen source:/)
 })
@@ -4985,6 +5001,25 @@ test("post-audit stop on a file target continues with saved lanes and stored aud
   assert.equal(records[source]?.auditors[1]?.assistant, "gemini")
 })
 
+test("a contested tier change shows the proposal before the title without changing the merged tier", () => {
+  const finding = makeNoPlanFinding(1, "A backwards clock adjustment", "B", [
+    { vet: "abx", verdict: "revise", revisedTier: "C", answer: "contest" },
+  ])
+  const chosen = { auditor: 1, finding: 1 }
+  const { text, merge } = fileAuditMergeReport(
+    source,
+    [{ auditor: 1, tag: "otx", findings: [finding] }],
+    { entries: [{ sources: [chosen], chosen, tier: "B", reason: null }] },
+  )
+
+  assert.ok(
+    text.includes(
+      "### 1. [B] Revise to [C] (needs ruling) — A backwards clock adjustment\n",
+    ),
+  )
+  assert.equal(merge.findings[0]?.tier, "B")
+})
+
 test("fileAuditMergeReport renders heading statuses and review summaries for dropped, revised, contested and ruler-settled entries", () => {
   const implFinding = (
     number: number,
@@ -5172,36 +5207,36 @@ test("fileAuditMergeReport renders heading statuses and review summaries for dro
     false,
   )
 
-  assert.match(
-    merged.text,
-    /### 1\. D: Shared wording fix[\s\S]*Review: kept\n\n- Auditor 1 \(abx\) finding 1 \(D\): kept; otx revise \(agree\), gbx revise \(agree\)\n- Auditor 2 \(otx\) finding 1 \(D\): kept; abx accept, gbx accept/,
-  )
-  assert.match(
-    merged.text,
-    /### 2\. B \(needs ruling\): Keep-and-drop fault[\s\S]*Review: needs user choice\n\n- Auditor 1 \(abx\) finding 2 \(B\): kept; otx accept, gbx accept\n- Auditor 2 \(otx\) finding 2 \(B\): dropped; abx drop \(agree\), gbx drop \(agree\)/,
-  )
-  assert.match(
-    merged.text,
-    /### 3\. B \(needs ruling\): Contested and referred fault[\s\S]*Review: needs user winner and choice\n\n- Auditor 1 \(abx\) finding 3 \(B\): open; otx drop \(contest\), gbx accept\n- Auditor 2 \(otx\) finding 3 \(B\): open; abx needs user's ruling \(for user's ruling\), gbx needs user's ruling \(for user's ruling\)/,
-  )
-  assert.match(
-    merged.text,
-    /### 4\. B \(dropped\): Dropped rare fault[\s\S]*Review: dropped; abx drop \(agree\), gbx drop \(agree\)/,
-  )
-  assert.match(
-    merged.text,
-    /### 5\. D \(needs ruling\): Contested downgraded fault[\s\S]*Review: needs user winner; reported B; abx revise to D \(agree\), gbx drop \(contest\)/,
-  )
-  assert.match(
-    merged.text,
-    /### 6\. C: Ruler kept fault[\s\S]*Review: kept; abx drop \(contest\), gbx accept; ruler winner: report/,
-  )
-  assert.match(
-    merged.text,
-    /### 7\. C \(dropped\): Ruler dropped fault[\s\S]*Review: dropped; abx drop \(agree\), gbx accept; ruler winner: abx/,
-  )
-  assert.match(
-    merged.text,
-    /### 8\. C \(needs ruling\): Ruler open choice fault[\s\S]*Review: needs user choice; abx revise to D \(contest\), gbx accept; ruler winner: neither \(open choice\)/,
-  )
+  const summaries = merged.text
+    .split("\n")
+    .filter(
+      (line) =>
+        line.startsWith("### ") ||
+        line.startsWith("Review: ") ||
+        line.startsWith("- Auditor "),
+    )
+  assert.deepEqual(summaries, [
+    "### 1. [D] Revise / Accept — Shared wording fix",
+    "Review: kept",
+    "- Auditor 1 (abx) finding 1 (D): kept; otx revise (agree), gbx revise (agree)",
+    "- Auditor 2 (otx) finding 1 (D): kept; abx accept, gbx accept",
+    "### 2. [B] Accept / Drop (needs ruling) — Keep-and-drop fault",
+    "Review: needs user choice",
+    "- Auditor 1 (abx) finding 2 (B): kept; otx accept, gbx accept",
+    "- Auditor 2 (otx) finding 2 (B): dropped; abx drop (agree), gbx drop (agree)",
+    "### 3. [B] Drop / Accept (needs ruling) — Contested and referred fault",
+    "Review: needs user winner and choice",
+    "- Auditor 1 (abx) finding 3 (B): open; otx drop (contest), gbx accept",
+    "- Auditor 2 (otx) finding 3 (B): open; abx needs user's ruling (for user's ruling), gbx needs user's ruling (for user's ruling)",
+    "### 4. [B] Drop — Dropped rare fault",
+    "Review: dropped; abx drop (agree), gbx drop (agree)",
+    "### 5. [D] Revise from [B] / Drop (needs ruling) — Contested downgraded fault",
+    "Review: needs user winner; reported B; abx revise to D (agree), gbx drop (contest)",
+    "### 6. [C] Accept — Ruler kept fault",
+    "Review: kept; abx drop (contest), gbx accept; ruler winner: report",
+    "### 7. [C] Drop — Ruler dropped fault",
+    "Review: dropped; abx drop (agree), gbx accept; ruler winner: abx",
+    "### 8. [C] Needs ruling — Ruler open choice fault",
+    "Review: needs user choice; abx revise to D (contest), gbx accept; ruler winner: neither (open choice)",
+  ])
 })
