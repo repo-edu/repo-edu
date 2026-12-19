@@ -550,7 +550,7 @@ test("formatFileAuditSummary lists seeds once, counts cross-area seeds per prima
   assert.ok(summary.includes("- State: not tried"), summary)
   assert.ok(
     summary.includes(
-      "Total: 2 files read, 1 sound, 2 findings fixed, 2 seeds (2 open, 0 fixed by a kept build).",
+      "Total: 2 files read, 1 sound, 2 findings fixed, 2 seeds (2 open, 0 fixed).",
     ),
     summary,
   )
@@ -735,7 +735,7 @@ test("formatFileAuditSummary lists seeds once, counts cross-area seeds per prima
   assert.ok(withTries.includes("- State: tried with no chain kept"), withTries)
   assert.ok(
     withTries.includes(
-      "Total: 2 files read, 1 sound, 2 findings fixed, 2 seeds (1 open, 1 fixed by a kept build).",
+      "Total: 2 files read, 1 sound, 2 findings fixed, 2 seeds (1 open, 1 fixed).",
     ),
     withTries,
   )
@@ -940,7 +940,7 @@ test("formatFileAuditSummary matches stored tries by both seed name and source f
   assert.ok(betaBlock.includes("- State: not tried"), betaBlock)
   assert.ok(
     summary.includes(
-      "Total: 2 files read, 0 sound, 0 findings fixed, 2 seeds (1 open, 1 fixed by a kept build).",
+      "Total: 2 files read, 0 sound, 0 findings fixed, 2 seeds (1 open, 1 fixed).",
     ),
     summary,
   )

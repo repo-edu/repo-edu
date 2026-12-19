@@ -57,7 +57,8 @@ const fixedFindings = z.int().nonnegative()
 /**
  * One seed stored in a file-audit record: Decision 7's three fields plus the
  * tier and rarity that `file-audit print` shows (and harm beside non-ordinary
- * rarity).
+ * rarity). `fixedBy` holds the Repo Edu commits that `file-audit fixed` named
+ * as the seed's fix.
  */
 export const storedFileAuditSeedSchema = z
   .strictObject({
@@ -67,6 +68,7 @@ export const storedFileAuditSeedSchema = z
     tier: z.enum(["A", "B", "C", "D"]),
     rarity: raritySchema,
     harm: harmSchema.optional(),
+    fixedBy: z.array(fullCommit).min(1).optional(),
   })
   .superRefine((seed, context) => {
     if ((seed.harm === undefined) !== (seed.rarity === "ordinary"))
@@ -231,6 +233,62 @@ export async function writeFileAuditRecord(
   const temporary = `${path}.${process.pid}.tmp`
   await writeFile(temporary, `${JSON.stringify(sorted, null, 2)}\n`, "utf8")
   await rename(temporary, path)
+}
+
+export type StoredSeedMatch = {
+  readonly source: string
+  readonly seed: StoredFileAuditSeed
+}
+
+/**
+ * Find the one stored seed a command names. A name no record holds, or one
+ * stored under several sources, is refused, because a seed command acts on
+ * exactly one seed.
+ */
+export function findStoredSeed(
+  records: FileAuditRecords,
+  evidenceRoot: string,
+  seedName: string,
+): StoredSeedMatch {
+  const matches: StoredSeedMatch[] = []
+  const sources = Object.keys(records).sort((left, right) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  )
+  for (const source of sources) {
+    for (const seed of records[source].seeds) {
+      if (seed.name === seedName) matches.push({ source, seed })
+    }
+  }
+  if (matches.length === 0)
+    throw new Error(
+      `No stored seed named ${seedName} in ${fileAuditRecordsPath(evidenceRoot)}.`,
+    )
+  if (matches.length > 1)
+    throw new Error(
+      `Multiple stored seeds are named ${seedName}: ${matches.map((match) => match.source).join(", ")}.`,
+    )
+  return matches[0]
+}
+
+/**
+ * Store the commits that fixed one stored seed, replacing any earlier list so a
+ * rerun corrects a wrong mark. Returns the seed's source and the replaced list.
+ */
+export async function markStoredSeedFixed(
+  evidenceRoot: string,
+  seedName: string,
+  commits: readonly string[],
+): Promise<{ readonly source: string; readonly replaced: readonly string[] }> {
+  const records = await readFileAuditRecords(evidenceRoot)
+  const { source, seed } = findStoredSeed(records, evidenceRoot, seedName)
+  const record = records[source]
+  await writeFileAuditRecord(evidenceRoot, source, {
+    ...record,
+    seeds: record.seeds.map((stored) =>
+      stored === seed ? { ...stored, fixedBy: [...commits] } : stored,
+    ),
+  })
+  return { source, replaced: seed.fixedBy ?? [] }
 }
 
 /**

@@ -1140,7 +1140,7 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
     beforeKeepPrint,
   )
   assert.ok(
-    beforeKeepPrint.includes("1 seed (1 open, 0 fixed by a kept build)."),
+    beforeKeepPrint.includes("1 seed (1 open, 0 fixed)."),
     beforeKeepPrint,
   )
   assert.ok(beforeKeepPrint.includes("## Tries"), beforeKeepPrint)
@@ -1256,13 +1256,40 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
     afterKeepPrint,
   )
   assert.ok(
-    afterKeepPrint.includes("1 seed (0 open, 1 fixed by a kept build)."),
+    afterKeepPrint.includes("1 seed (0 open, 1 fixed)."),
     afterKeepPrint,
   )
   assert.ok(afterKeepPrint.includes("| built (kept) |"), afterKeepPrint)
   assert.ok(
     afterKeepPrint.includes("| gemini gemini-4-neon high | 1 | 1 | 1 | 2.0 |"),
     afterKeepPrint,
+  )
+
+  // Commits named with `file-audit fixed` win over the kept build's state.
+  assert.equal(
+    await runCommand(
+      ["file-audit", "fixed", seedName, landedShas[0]],
+      f.runtime,
+      { ...f.options, settings: singleCoderSettings },
+    ),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  assert.equal(await runPrint(), 0, f.errors.join("\n"))
+  const afterFixedPrint = f.visible.at(-1) ?? ""
+  assert.ok(
+    afterFixedPrint.includes(
+      `- State: fixed by commit ${landedShas[0].slice(0, 6)}`,
+    ),
+    afterFixedPrint,
+  )
+  assert.ok(
+    !afterFixedPrint.includes("- State: fixed by a kept build"),
+    afterFixedPrint,
+  )
+  assert.ok(
+    afterFixedPrint.includes("1 seed (0 open, 1 fixed)."),
+    afterFixedPrint,
   )
 })
 
@@ -1359,6 +1386,16 @@ test("file-audit keep and a new file-audit build remove all sibling worktree cop
   const copy2 = seedTryCopyPath(f.repoRoot, firstTry.chains[1].copy)
   assert.ok((await stat(copy1)).isDirectory())
   assert.ok((await stat(copy2)).isDirectory())
+
+  // A seed marked fixed can still be tried: the mark stays out of the try's seed snapshot.
+  assert.equal(
+    await runCommand(["file-audit", "fixed", seedName, "HEAD"], f.runtime, {
+      ...f.options,
+      settings: twoCoderSettings,
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
 
   // Starting a new try with 1 coder removes BOTH old copies (including copy2 which has no new slot).
   await f.configure({

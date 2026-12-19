@@ -384,7 +384,8 @@ Long-running commands (`run`, `init`, `round`, `round-commits`, `implement`, `cl
 `split print`, `file-audit run` and `file-audit build`) probe `<cacheRoot>/viewer.sock` at startup
 and attach unless `--plain` is passed. Quick read-only and chat-helper commands (`plan`, `models`,
 `replay`, `disprove`, `settle`, `ready`, `mark`, `episode`, `ruling`, `answer`, `split print`,
-`file-audit print` and `file-audit keep`) never attach, stay plain terminal and refuse `--plain`.
+`file-audit print`, `file-audit keep` and `file-audit fixed`) never attach, stay plain terminal and
+refuse `--plain`.
 
 - **Best-effort one-way NDJSON (`viewer-client.ts`).** The CLI writes each event as one JSON line
   to `<cacheRoot>/viewer.sock` and never reads from the socket. If no viewer listens (`ENOENT`,

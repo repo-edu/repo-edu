@@ -19,7 +19,7 @@
 | [`implement`](#implement) | Implement the pending steps of a ready plan | Listed |
 | [`close`](#close) | Close a plan's loop | Listed |
 | [`split`](#split) | Split source files, design, pick or try move lists, or list due or waiting files | Listed |
-| [`file-audit`](#file-audit) | Audit standing source files, try or keep stored seeds, list due files or print reports, auditor counts and coder tables | Listed |
+| [`file-audit`](#file-audit) | Audit standing source files, try, keep or mark stored seeds fixed, list due files or print reports, auditor counts and coder tables | Listed |
 | [`plan`](#plan) | Print the plan an omitted target selects | Listed |
 | [`models`](model-read-out.md) | Print the model read-out | Listed |
 | [`replay`](#replay) | Recompute the stored series answers | Listed |
@@ -176,6 +176,7 @@ pnpm audit-round split apply packages/domain/src/roster.ts 1
 pnpm audit-round file-audit run next 10
 pnpm audit-round file-audit build create-result
 pnpm audit-round file-audit keep create-result gemini
+pnpm audit-round file-audit fixed create-result 8838c7
 pnpm audit-round file-audit print next 5 --area cover-llm-runtime
 pnpm audit-round file-audit print
 ```
@@ -655,43 +656,57 @@ the file it took and keeps its numbers and `--model`.
    main checkout commit SHAs in `try.json`, moves any remaining handoffs of the try's chains from
    `active/` into the try's folder and removes every worktree copy of the try. Starts no
    assistant, runs no checks and reads no settings.
-5. `file-audit print next [n] [--area <area>]` prints up to `n` due source files (default 1) in
+5. `file-audit fixed <seed> <commit>...` marks the stored seed named `<seed>` as fixed by one or
+   more Repo Edu commits. It serves a seed fixed outside a seed try, by a hand commit, a plan or a
+   commit audit, which no try record can show. `findStoredSeed` in `file-audit-records.ts` refuses
+   a name no record holds and a name stored under several sources, as `file-audit build` does.
+   Each `<commit>` must name a commit in the Repo Edu checkout; one that names none is refused
+   with exit code 2 before the record changes. The runner stores the full commit IDs in typed
+   order, each once, as the seed's `fixedBy` list in `plan-evidence/file-audits/records.json` and
+   prints each commit's short ID and subject. Running the form again on the same seed replaces
+   the list, which corrects a wrong mark, and prints the list it replaced. The seed stays in its
+   file's record and in the area counts. `lookupKnownSeeds` still hands it to audits of the other
+   files it names, `file-audit build` still tries it and a named re-read of its file still
+   replaces the record with the mark. Starts no assistant, runs no checks and reads no settings.
+6. `file-audit print next [n] [--area <area>]` prints up to `n` due source files (default 1) in
    the exact order `file-audit run next` would take them, with each file's primary area, role
    (`coordinator` or `other`), line count and a `continuing` marker when its file audit stopped
    early. Starts no assistant, performs no startup checks or release lookups and writes or commits
    nothing.
-6. `file-audit print` lists every stored seed once (sorted by tier, rarity and name, showing its
-   tier, rarity, harm when non-ordinary, state — `not tried`, `tried with no chain kept` or
-   `fixed by a kept build` — name, finding title when recorded in the source's round data, scope,
-   every file in `files`, its round-files folder path and its contributing report filenames and
-   finding numbers), followed by a per-primary-area
-   table (`Read`, `Sound`, `Fixed` and `Seeds`), a closing total naming open seeds beside seeds
-   fixed by a kept build, a per-auditor table over all recorded files under `## Per auditor` (one
-   row per auditor sorted by label with audits, compared audits in the `Compared` column for
-   multi-auditor rounds, findings reported, kept fixes, kept seeds and dropped findings per tier,
-   kept faults found alone, shared and missed, plan-answer disagreements split by auditor answer
-   and user outcome taken and total/average audit minutes; comparison columns cover only compared
-   audits and show `—` when an auditor ran only in single-auditor rounds; recommends nothing), a
-   two-auditor capture-recapture missed-faults estimate printed beneath the table for
-   every distinct auditor pair that ran two-auditor rounds and found at least one kept fault
-   together (`(keptFirst * keptSecond) / shared` estimated total minus faults found, noting that
-   independent misses are assumed so it is a floor if both models share misses), each stored try's
-   report under `## Tries` and one comparison table per coder over all tries under `## Per coder`
-   (builds started and finished, chains kept, rounds per chain, kept findings per tier, parts fixed
-   of parts found after the build and at the end, product choices, test cases by kind and average
-   minutes per build and per chain, with no rank or recommendation). A named re-read replaces its
-   file's record, so each file counts once. A seed counts once for each distinct primary area named
-   in its `files` field (including areas with zero read files) and once in the closing total. The
-   area table has no rows for cover areas. File audits stay out of `pnpm audit-round models`.
-   Starts no assistant, runs no dependency-cruiser graph pass and writes or commits nothing.
+7. `file-audit print` lists every stored seed once (sorted by tier, rarity and name, showing its
+   tier, rarity, harm when non-ordinary, state — `not tried`, `tried with no chain kept`,
+   `fixed by a kept build` or `fixed by commit <short id>` for a seed that `file-audit fixed`
+   marked, which wins over any try state and reads `fixed by commits` with several — name, finding
+   title when recorded in the source's round data, scope, every file in `files`, its round-files
+   folder path and its contributing report filenames and finding numbers), followed by a
+   per-primary-area table (`Read`, `Sound`, `Fixed` and `Seeds`), a closing total naming open seeds
+   beside fixed seeds (those fixed by a kept build or marked by `file-audit fixed`), a per-auditor
+   table over all recorded files under `## Per auditor` (one row per auditor sorted by label with
+   audits, compared audits in the `Compared` column for multi-auditor rounds, findings reported,
+   kept fixes, kept seeds and dropped findings per tier, kept faults found alone, shared and missed,
+   plan-answer disagreements split by auditor answer and user outcome taken and total/average audit
+   minutes; comparison columns cover only compared audits and show `—` when an auditor ran only in
+   single-auditor rounds; recommends nothing), a two-auditor capture-recapture missed-faults
+   estimate printed beneath the table for every distinct auditor pair that ran two-auditor rounds
+   and found at least one kept fault together (`(keptFirst * keptSecond) / shared` estimated total
+   minus faults found, noting that independent misses are assumed so it is a floor if both models
+   share misses), each stored try's report under `## Tries` and one comparison table per coder over
+   all tries under `## Per coder` (builds started and finished, chains kept, rounds per chain, kept
+   findings per tier, parts fixed of parts found after the build and at the end, product choices,
+   test cases by kind and average minutes per build and per chain, with no rank or recommendation).
+   A named re-read replaces its file's record, so each file counts once. A seed counts once for each
+   distinct primary area named in its `files` field (including areas with zero read files) and once
+   in the closing total. The area table has no rows for cover areas. File audits stay out of
+   `pnpm audit-round models`. Starts no assistant, runs no dependency-cruiser graph pass and writes
+   or commits nothing.
 
 Each form's first word is a subcommand of `file-audit`. Commander refuses any other first word as an
-unknown command. `-v` and `--plain` follow `run` and `build`, `keep` and `print` take neither, and
-`--area <area>` applies only to `run next` and `print next` (it is refused with a named `<source>`
-or bare `print`). `file-audit` alone or `file-audit -h` prints all six forms with the steps after a
-file audit, the due rules, records and caveats; `file-audit run -h`, `file-audit build -h`,
-`file-audit keep -h` and `file-audit print -h` print only their own forms and point to
-`file-audit -h`.
+unknown command. `-v` and `--plain` follow `run` and `build`, `keep`, `fixed` and `print` take
+neither, and `--area <area>` applies only to `run next` and `print next` (it is refused with a
+named `<source>` or bare `print`). `file-audit` alone or `file-audit -h` prints all seven forms
+with the steps after a file audit, the due rules, records and caveats; `file-audit run -h`,
+`file-audit build -h`, `file-audit keep -h`, `file-audit fixed -h` and `file-audit print -h` print
+only their own forms and point to `file-audit -h`.
 
 `file-audit-due.ts` builds the due list from the architecture check's source inventory
 (`readSourceInventory`), area reader (`loadAreaModel`, `compileAreaModel` and
@@ -726,7 +741,9 @@ including type-only imports), with line counts from `split-source.ts`:
 `file-audit-output.ts` owns the `file-audit run` stage, calling `runFileAudit` in `file-audit.ts`,
 printing the direct-fix notice, the seed notice and the closing summary and reusing `command.ts`'s
 `RoundOutput`, ruling wait and evidence commit. Every stopped file round prints
-`Rerun: pnpm audit-round file-audit run <source>` (keeping `-v` and `--plain` when typed).
+`Rerun: pnpm audit-round file-audit run <source>` (keeping `-v` and `--plain` when typed). It also
+owns the `file-audit fixed` stage, which resolves the commits in Repo Edu and calls
+`markStoredSeedFixed` in `file-audit-records.ts`.
 `seed-try-output.ts` owns the `file-audit build` and `file-audit keep` stages, calling `runSeedTry`
 (`seed-try.ts`), `runSeedTryChain` (`seed-try-chain.ts`) and `keepSeedTry` (`seed-try-keep.ts`).
 Every stopped seed try prints `Rerun: pnpm audit-round file-audit build <seed>` (keeping `-v` and

@@ -4,13 +4,13 @@ import { dirname, join } from "node:path"
 import { z } from "zod"
 import { reviewDisposition } from "./file-audit-merge.js"
 import {
+  findStoredSeed,
   readFileAuditRecords,
   type StoredFileAuditSeed,
 } from "./file-audit-records.js"
 import {
   fileAuditFolder,
   fileAuditLabel,
-  fileAuditRecordsPath,
   fileAuditRoot,
 } from "./file-target.js"
 import {
@@ -861,33 +861,21 @@ async function readSeedFindingMarkdown(
 /**
  * Look up one stored seed by name across `plan-evidence/file-audits/records.json`
  * and build the self-contained seed brief from its record and file-audit report.
+ * The try keeps the seed as the audit gave it, so a `file-audit fixed` mark
+ * stays out of the snapshot and a fixed seed can still be tried.
  */
 export async function lookupSeedForTry(
   evidenceRoot: string,
   seedName: string,
 ): Promise<SeedTrySeed> {
-  const records = await readFileAuditRecords(evidenceRoot)
-  const matches: {
-    readonly source: string
-    readonly seed: StoredFileAuditSeed
-  }[] = []
-  const sources = Object.keys(records).sort((left, right) =>
-    left < right ? -1 : left > right ? 1 : 0,
+  const {
+    source,
+    seed: { fixedBy: _fixedBy, ...seed },
+  } = findStoredSeed(
+    await readFileAuditRecords(evidenceRoot),
+    evidenceRoot,
+    seedName,
   )
-  for (const source of sources) {
-    for (const seed of records[source].seeds) {
-      if (seed.name === seedName) matches.push({ source, seed })
-    }
-  }
-  if (matches.length === 0)
-    throw new Error(
-      `No stored seed named ${seedName} in ${fileAuditRecordsPath(evidenceRoot)}.`,
-    )
-  if (matches.length > 1)
-    throw new Error(
-      `Multiple stored seeds are named ${seedName}: ${matches.map((match) => match.source).join(", ")}.`,
-    )
-  const [{ source, seed }] = matches
   const findingMarkdown = await readSeedFindingMarkdown(
     evidenceRoot,
     source,

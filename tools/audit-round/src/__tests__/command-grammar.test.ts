@@ -153,6 +153,12 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["file-audit", "keep", "create-result", "gemini", "extra"],
     ["file-audit", "keep", "create-result", "gemini", "-v"],
     ["file-audit", "keep", "create-result", "gemini", "--plain"],
+    ["file-audit", "fixed"],
+    ["file-audit", "fixed", "create-result"],
+    ["file-audit", "fixed", "bad/seed", "8838c7"],
+    ["file-audit", "fixed", "create-result", " "],
+    ["file-audit", "fixed", "create-result", "8838c7", "-v"],
+    ["file-audit", "fixed", "create-result", "8838c7", "--plain"],
     ["file-audit", "print", "--area", "pkg-domain"],
     ["file-audit", "print", "unknown"],
     ["file-audit", "print", "next", "0"],
@@ -204,6 +210,7 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["file-audit", "run", "--help"],
     ["file-audit", "build", "--help"],
     ["file-audit", "keep", "--help"],
+    ["file-audit", "fixed", "--help"],
     ["file-audit", "print", "--help"],
     ["plan", "--help"],
   ])
@@ -236,6 +243,7 @@ test("argument errors and help start no assistant processes", async (t) => {
     "audit-round file-audit run [options] next [n] [--area <area>]",
     "audit-round file-audit build [options] <seed>",
     "audit-round file-audit keep <seed> <coder>",
+    "audit-round file-audit fixed <seed> <commit>...",
     "audit-round file-audit print next [n] [--area <area>]",
     "audit-round file-audit print",
   ]
@@ -345,6 +353,7 @@ test("argument errors and help start no assistant processes", async (t) => {
   assert.doesNotMatch(helpFor("run"), /Viewer:/)
   assert.match(helpFor("run"), /audit-round:ui\)/)
   assert.doesNotMatch(helpFor("file-audit keep"), /--plain/)
+  assert.doesNotMatch(helpFor("file-audit fixed"), /--plain/)
   assert.doesNotMatch(helpFor("file-audit print"), /--plain/)
   assert.doesNotMatch(helpFor("plan"), /--plain/)
   assert.doesNotMatch(helpFor("models"), /--plain/)

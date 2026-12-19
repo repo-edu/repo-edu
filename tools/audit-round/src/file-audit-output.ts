@@ -1,3 +1,4 @@
+import { InvalidArgumentError } from "commander"
 import { execa } from "execa"
 import { join as shellJoin } from "shellwords"
 import type { AssistantRuntime } from "./assistant.js"
@@ -15,6 +16,7 @@ import {
 } from "./file-audit-due.js"
 import {
   type FileAuditRecord,
+  markStoredSeedFixed,
   readFileAuditRecords,
   type StoredFileAuditSeed,
   writeFileAuditRecord,
@@ -64,6 +66,12 @@ export type FileAuditCall =
       readonly verbose?: boolean
       readonly plain?: boolean
     }
+
+export type FileAuditFixedCall = {
+  readonly mode: "fixed"
+  readonly seed: string
+  readonly commits: readonly string[]
+}
 
 /** One file's position in a `file-audit run next [n]` call. */
 export type FileAuditPlace = {
@@ -584,4 +592,62 @@ export async function fileAuditStage(
     }
   }
   return stopped?.outcome === "failed" ? 1 : 0
+}
+
+/**
+ * Execute `file-audit fixed <seed> <commit>...`: store the named Repo Edu
+ * commits as the stored seed's fix, for a seed fixed outside a seed try. A
+ * commit that Repo Edu does not hold or a seed that names no single stored
+ * seed is refused before the record changes. A rerun replaces the list.
+ */
+export async function fileAuditFixedStage(
+  context: ExecutionContext,
+  call: FileAuditFixedCall,
+  options: { readonly terminal: OutputOptions["terminal"] },
+): Promise<number> {
+  const cwd = context.repoEduRoot
+  const commits: { readonly sha: string; readonly subject: string }[] = []
+  for (const reference of call.commits) {
+    const resolved = await execa(
+      "git",
+      [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--end-of-options",
+        `${reference}^{commit}`,
+      ],
+      { cwd, reject: false },
+    )
+    if (resolved.exitCode !== 0)
+      throw new InvalidArgumentError(
+        `${reference} names no commit in the repo-edu checkout.`,
+      )
+    const sha = resolved.stdout
+    if (commits.some((commit) => commit.sha === sha)) continue
+    const { stdout: subject } = await execa(
+      "git",
+      ["show", "-s", "--format=%s", sha],
+      { cwd },
+    )
+    commits.push({ sha, subject })
+  }
+  const { source, replaced } = await markStoredSeedFixed(
+    context.evidenceRoot,
+    call.seed,
+    commits.map((commit) => commit.sha),
+  )
+  options.terminal.write(
+    [
+      `Marked ${call.seed} (${source}) as fixed by:`,
+      ...commits.map(
+        (commit, index) =>
+          `${index + 1}. ${shortSha(commit.sha)} ${commit.subject}`,
+      ),
+      ...(replaced.length === 0
+        ? []
+        : [`Replaced the earlier mark: ${replaced.map(shortSha).join(", ")}.`]),
+    ].join("\n"),
+  )
+  return 0
 }

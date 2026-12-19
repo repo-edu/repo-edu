@@ -3,7 +3,11 @@ import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
-import { readFileAuditRecords } from "../file-audit-records.js"
+import {
+  type FileAuditRecord,
+  readFileAuditRecords,
+  writeFileAuditRecord,
+} from "../file-audit-records.js"
 import { fileAuditFolder, fileAuditLabel } from "../file-target.js"
 import { readFileAuditRoundData } from "../round-data-files.js"
 import { runCommand, testSettings } from "./configured-runner.js"
@@ -76,7 +80,7 @@ async function fileAuditCliFixture(
   return { f, command, phase }
 }
 
-test("file-audit help covers all six forms, due rules and caveats within 88 columns", async (t) => {
+test("file-audit help covers all seven forms, due rules and caveats within 88 columns", async (t) => {
   const { f, command } = await fileAuditCliFixture(t, {})
   const helpFrom = async (args: readonly string[]) => {
     const before = f.visible.length
@@ -90,6 +94,7 @@ test("file-audit help covers all six forms, due rules and caveats within 88 colu
     "file-audit run next [n] [--area <area>]",
     "file-audit build <seed>",
     "file-audit keep <seed> <coder>",
+    "file-audit fixed <seed> <commit>...",
     "file-audit print next [n] [--area <area>]",
     "file-audit print",
   ]) {
@@ -137,6 +142,17 @@ test("file-audit help covers all six forms, due rules and caveats within 88 colu
   assert.doesNotMatch(keepHelp, /--plain/)
   assert.match(keepHelp, /Run audit-round file-audit -h/)
 
+  const fixedHelp = await helpFrom(["fixed", "--help"])
+  assert.ok(
+    fixedHelp.startsWith(
+      "Usage: audit-round file-audit fixed <seed> <commit>...\n\n",
+    ),
+    fixedHelp,
+  )
+  assert.doesNotMatch(fixedHelp, /--verbose/)
+  assert.doesNotMatch(fixedHelp, /--plain/)
+  assert.match(fixedHelp, /Run audit-round file-audit -h/)
+
   const printHelp = await helpFrom(["print", "--help"])
   assert.ok(
     printHelp.startsWith(
@@ -149,7 +165,7 @@ test("file-audit help covers all six forms, due rules and caveats within 88 colu
   assert.doesNotMatch(printHelp, /--plain/)
   assert.match(printHelp, /Run audit-round file-audit -h/)
   assert.ok(
-    [overview, runHelp, buildHelp, keepHelp, printHelp]
+    [overview, runHelp, buildHelp, keepHelp, fixedHelp, printHelp]
       .join("\n")
       .split("\n")
       .every((line) => line.length <= 88),
@@ -213,6 +229,174 @@ test("file-audit print and print next start no assistant, look up no release and
       line.endsWith("pending-hand-run.md"),
     ),
   )
+})
+
+test("file-audit fixed stores the fixing commits, prints the seed as fixed, replaces the list on a rerun and refuses an unknown seed or commit", async (t) => {
+  const entry = "packages/alpha/src/entry.ts"
+  const leaf = "packages/alpha/src/leaf.ts"
+  const one = "packages/beta/src/one.ts"
+  const { f, command } = await fileAuditCliFixture(t, {
+    [entry]: linesOf(5),
+    [leaf]: linesOf(4),
+    [one]: linesOf(3),
+  })
+  const head = async () =>
+    (await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })).stdout
+  const audited = await head()
+  await writeSources(
+    f.repoRoot,
+    { [entry]: linesOf(6) },
+    "fix the entry owner by hand",
+  )
+  const handFix = await head()
+  await writeSources(
+    f.repoRoot,
+    { [entry]: linesOf(7) },
+    "finish the entry owner fix",
+  )
+  const followUp = await head()
+  const seedRecord = (name: string, files: string[]): FileAuditRecord => ({
+    result: "findings",
+    head: audited,
+    lines: 5,
+    fixedFindings: 0,
+    commits: [],
+    seeds: [
+      {
+        name,
+        scope: "which file owns the entry state",
+        files,
+        tier: "B",
+        rarity: "rare",
+        harm: "high",
+      },
+    ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5-5",
+        effort: "high",
+        reported: 1,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 0, B: 1, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 60_000,
+      },
+    ],
+  })
+  await writeFileAuditRecord(
+    f.evidenceRoot,
+    entry,
+    seedRecord("entry-state-owner", [entry, one]),
+  )
+  await writeFileAuditRecord(
+    f.evidenceRoot,
+    one,
+    seedRecord("one-cache-owner", [one]),
+  )
+  const print = async () => {
+    assert.equal(await command(["print"]), 0, f.errors.join("\n"))
+    return f.visible.at(-1) ?? ""
+  }
+  const stateOf = (printed: string, name: string) => {
+    const lines = printed.split("\n")
+    return lines[lines.findIndex((line) => line.includes(`**${name}**`)) + 1]
+  }
+  const areaTable = (printed: string) =>
+    printed.slice(
+      printed.indexOf("## Per primary area"),
+      printed.indexOf("Total:"),
+    )
+  const fixedBy = async () =>
+    (await readFileAuditRecords(f.evidenceRoot))[entry]?.seeds[0]?.fixedBy
+
+  const before = await print()
+  assert.equal(stateOf(before, "entry-state-owner"), "   - State: not tried")
+  assert.ok(before.includes("2 seeds (2 open, 0 fixed)."), before)
+
+  // A short commit ID is stored as the full one and the command commits the evidence checkout.
+  assert.equal(
+    await command(["fixed", "entry-state-owner", handFix.slice(0, 8)]),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.equal(
+    f.visible.at(-1),
+    `Marked entry-state-owner (${entry}) as fixed by:\n1. ${handFix.slice(0, 6)} fix the entry owner by hand`,
+  )
+  assert.deepEqual(await fixedBy(), [handFix])
+  assert.ok(
+    (await evidenceSubjects(f.evidenceRoot)).some((subject) =>
+      subject.includes("file-audit fixed entry-state-owner"),
+    ),
+  )
+  assert.deepEqual(await evidencePending(f.evidenceRoot), [])
+
+  // The seed prints as fixed and counts as fixed, and stays in the area counts.
+  const marked = await print()
+  assert.equal(
+    stateOf(marked, "entry-state-owner"),
+    `   - State: fixed by commit ${handFix.slice(0, 6)}`,
+  )
+  assert.equal(stateOf(marked, "one-cache-owner"), "   - State: not tried")
+  assert.ok(marked.includes("2 seeds (1 open, 1 fixed)."), marked)
+  assert.equal(areaTable(marked), areaTable(before))
+  assert.ok(
+    areaTable(marked).includes("| `pkg-beta` | 1 | 0 | 0 | 2 |"),
+    marked,
+  )
+
+  // A rerun replaces the list, keeping the typed order and each commit once.
+  assert.equal(
+    await command(["fixed", "entry-state-owner", followUp, handFix, "HEAD"]),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.equal(
+    f.visible.at(-1),
+    [
+      `Marked entry-state-owner (${entry}) as fixed by:`,
+      `1. ${followUp.slice(0, 6)} finish the entry owner fix`,
+      `2. ${handFix.slice(0, 6)} fix the entry owner by hand`,
+      `Replaced the earlier mark: ${handFix.slice(0, 6)}.`,
+    ].join("\n"),
+  )
+  assert.deepEqual(await fixedBy(), [followUp, handFix])
+  assert.equal(
+    stateOf(await print(), "entry-state-owner"),
+    `   - State: fixed by commits ${followUp.slice(0, 6)}, ${handFix.slice(0, 6)}`,
+  )
+
+  // A commit Repo Edu does not hold is refused as a bad argument and changes nothing.
+  assert.equal(
+    await command(["fixed", "entry-state-owner", "no-such-commit"]),
+    2,
+  )
+  assert.match(
+    f.errors.at(-1) ?? "",
+    /no-such-commit names no commit in the repo-edu checkout/,
+  )
+  assert.deepEqual(await fixedBy(), [followUp, handFix])
+
+  // An unknown seed name and a name stored under two sources are refused.
+  assert.equal(await command(["fixed", "missing-seed", "HEAD"]), 1)
+  assert.match(f.errors.at(-1) ?? "", /No stored seed named missing-seed/)
+  await writeFileAuditRecord(
+    f.evidenceRoot,
+    leaf,
+    seedRecord("one-cache-owner", [leaf]),
+  )
+  assert.equal(await command(["fixed", "one-cache-owner", "HEAD"]), 1)
+  assert.match(
+    f.errors.at(-1) ?? "",
+    /Multiple stored seeds are named one-cache-owner/,
+  )
+
+  // The command starts no assistant and looks up no release.
+  await assert.rejects(readFile(join(f.root, "calls.jsonl")), {
+    code: "ENOENT",
+  })
+  assert.equal(f.releaseLookup.mock.callCount(), 0)
 })
 
 test("file-audit run refuses uncommitted file, prints no notice for a sound run, a seed notice for a seed-only run and a direct-fix notice on a fix commit", async (t) => {
@@ -372,7 +556,7 @@ test("file-audit run refuses uncommitted file, prints no notice for a sound run,
   assert.ok(printed.includes("| `pkg-alpha` | 1 | 0 | 0 | 1 |"), printed)
   assert.ok(
     printed.includes(
-      "Total: 1 file read, 0 sound, 0 findings fixed, 1 seed (1 open, 0 fixed by a kept build).",
+      "Total: 1 file read, 0 sound, 0 findings fixed, 1 seed (1 open, 0 fixed).",
     ),
     printed,
   )

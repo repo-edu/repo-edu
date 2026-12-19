@@ -14,17 +14,17 @@ opening a plan.
 | `pnpm audit-round file-audit run next [n] --area <area>` | Run one file audit on up to `n` unread due source files of one primary area or cover area. |
 | `pnpm audit-round file-audit build <seed>` | Start or continue a try on the named seed: one build and commit-series chain per coder in `fileAudit.seedTry.coders`, side by side in separate copies of Repo Edu, followed by one try report. Lands nothing in the main checkout. |
 | `pnpm audit-round file-audit keep <seed> <coder>` | Apply the chosen coder's build and fix commits to Repo Edu's `HEAD` in order, keeping their messages, record the kept commits and remove the try's copies. Starts no session and runs no checks. |
+| `pnpm audit-round file-audit fixed <seed> <commit>...` | Mark the named seed as fixed by one or more Repo Edu commits, for a seed fixed outside a try. Running it again replaces the list. Starts no session and runs no checks. |
 | `pnpm audit-round file-audit print next [n] [--area <area>]` | List the files `run next` would take, with their primary area, role and line count. Starts no session and writes nothing. |
 | `pnpm audit-round file-audit print` | List every stored seed with its state, counts per primary area, open and fixed seed totals, one table per auditor with a two-auditor missed-faults estimate, each try's report and one comparison table per coder over all tries. Starts no session and writes nothing. |
 
 Add `-v` after `run` or `build` to see assistant tool calls, or `--plain` to keep full terminal
 output without attaching to the local viewer, as in `file-audit run -v next 5` or
-`file-audit build --plain create-result`. `keep` and `print` take neither option. `file-audit`
-alone or `file-audit -h` lists all six forms with the steps after a file audit, the due rules,
-records and caveats.
-`file-audit run -h`, `file-audit build -h`, `file-audit keep -h` and `file-audit print -h` show
-only their own forms. A source belongs to a package under `apps/`, `packages/` or `tools/` and
-must be committed at `HEAD`.
+`file-audit build --plain create-result`. `keep`, `fixed` and `print` take neither option.
+`file-audit` alone or `file-audit -h` lists all seven forms with the steps after a file audit, the
+due rules, records and caveats. `file-audit run -h`, `file-audit build -h`, `file-audit keep -h`,
+`file-audit fixed -h` and `file-audit print -h` show only their own forms. A source belongs to a
+package under `apps/`, `packages/` or `tools/` and must be committed at `HEAD`.
 
 ## How a file audit works
 
@@ -104,6 +104,10 @@ step. A result with findings leaves up to three steps, and each is yours to star
       `pnpm audit-round file-audit build <seed>` and land one chain with `file-audit keep`.
    2. Open a plan from it in a chat in the plan checkout.
    3. Leave it stored.
+
+   A kept chain marks its seed as fixed. When other commits fix a seed, such as a plan's steps, a
+   hand commit or a commit audit's fix, [name them](#marking-a-seed-as-fixed) with
+   `pnpm audit-round file-audit fixed <seed> <commit>...`. Until then the seed stays open.
 
 3. **Read the next file.** `pnpm audit-round file-audit run next` takes the next due file.
 
@@ -240,6 +244,25 @@ tag (`gbx`, `abx` or a partial tag), configured model, resolved release, full co
 - `keep` starts no assistant, runs no check of its own and starts no extra audit. If you keep no
   chain, the seed stays open for a plan or a later try.
 
+## Marking a seed as fixed
+
+A kept chain is the only fix the runner sees by itself. A seed fixed another way stays `not tried`
+in `file-audit print` until you name the commits that fixed it:
+
+```bash
+pnpm audit-round file-audit fixed <seed> <commit>...
+```
+
+- `<seed>` is the seed's name as `file-audit print` shows it. An unknown name is refused.
+- Each `<commit>` must name a commit in Repo Edu, by any form Git resolves, such as a short ID.
+  The runner stores the full commit IDs in the seed's record and prints each commit's short ID
+  and subject. A commit that Repo Edu does not hold is refused and nothing changes.
+- Running the command again on the same seed replaces the list. Use that to correct a wrong mark.
+- The seed stays in its file's record and in the area counts, as a kept build does. Audits of the
+  other files it names still receive it, `file-audit build` can still try it and a named re-read
+  of its file with `file-audit run <source>` still replaces the record.
+- The command starts no assistant and runs no checks.
+
 ## Reading seeds and counts
 
 `pnpm audit-round file-audit print` reads `../plan-evidence/file-audits/records.json`, each
@@ -248,18 +271,20 @@ seed-bearing source's `<file-label>-rounds.json` and all stored
 import graph. It prints:
 
 1. **Seeds:** every stored seed once, sorted by tier and rarity, with its name, tier, rarity (and
-   harm when non-ordinary), state (`not tried`, `tried with no chain kept` or
-   `fixed by a kept build`), finding title (when recorded in the source's round data), scope, every
-   file it names, its round-files folder path and its contributing report pointers (merge, audit,
-   vet and rebuttal filenames with finding numbers), so you can pass over rare ones, try a seed,
-   open its reports directly or open a plan from seeds that share an owner.
+   harm when non-ordinary), state (`not tried`, `tried with no chain kept`, `fixed by a kept build`
+   or `fixed by commit <short id>` once `file-audit fixed` named the commits, which wins over a
+   try's state), finding title (when recorded in the source's round data), scope, every file it
+   names, its round-files folder path and its contributing report pointers (merge, audit, vet and
+   rebuttal filenames with finding numbers), so you can pass over rare ones, try a seed, open its
+   reports directly or open a plan from seeds that share an owner.
 2. **Per primary area:** counts of files read, sound files, findings fixed and seeds per primary
    area so you can see where to zoom in with `--area`. A seed counts once for every distinct primary
-   area its files name, even if that area has zero read files yet. Kept builds stay in the file's
+   area its files name, even if that area has zero read files yet. Fixed seeds stay in the file's
    record and area counts because the seed marks a place that needed a redesign. Cover areas have
    no rows here; pick a cover area from the seeds when one concern spans several primary areas.
 3. **Total:** one closing line counting total files read, sound files, findings fixed and each seed
-   once, split into open seeds and seeds fixed by a kept build.
+   once, split into open seeds and fixed seeds (fixed by a kept build or marked with
+   `file-audit fixed`), as in `3 seeds (1 open, 2 fixed)`.
 4. **Per auditor:** one row per auditor summed across all recorded files (a named re-read replaces
    its file's record, so each file counts once). Each row shows audits run, compared audits
    (`Compared`, counting multi-auditor rounds), findings reported, findings kept as a fix, kept as

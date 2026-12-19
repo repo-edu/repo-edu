@@ -242,27 +242,29 @@ merge writes `-5-merge.<mergeTag>.md`, any fix ruling writes `-7-ruling.<fixTag>
 watch writes `-9-watch.<watchTag>.md`.
 
 **File audits.** Each source file's file-round files and round data live directly in
-`plan-evidence/file-audits/<source path>/`, which `fileAuditFolder` names, never in the round
-folder `active/`. On a single-auditor file round, the folder holds the standard unindexed phase
-files (`-0-claim.md`, `-1-round.<tag>.md`/`.log`, `-2-audit.<tag>.md`, `-3-vet.<vetTag>.md`,
+`plan-evidence/file-audits/<source path>/`, which `fileAuditFolder` names, never in the round folder
+`active/`. On a single-auditor file round, the folder holds the standard unindexed phase files
+(`-0-claim.md`, `-1-round.<tag>.md`/`.log`, `-2-audit.<tag>.md`, `-3-vet.<vetTag>.md`,
 `-4-rebut.<tag>.md`, `-7-ruling.<fixTag>.md`) and `<file-label>-rounds.json`. On a multi-auditor
 file round, the shared transcript and log omit the tag (`-1-round.md` and `-1-round.log`), each
 report's audit, vet and rebuttal files carry the auditor's 1-based position in `fileAudit.auditors`
 (`-2-audit-<i>.<tag>.md`, `-3-vet-<i>.<vetTag>.md`, `-4-rebut-<i>.<tag>.md`), an optional merge
 writes `-5-merge.<mergeTag>.md` and any fix ruling writes `-7-ruling.<fixTag>.md`.
-`plan-evidence/file-audits/records.json`, which `fileAuditRecordsPath` names, sits beside the
-source folders and holds one checked file-audit record per read source path, sorted by path and
-replaced atomically by rename. Each entry keeps `result` (`sound` or `findings`), audited `head`,
-`lines`, `fixedFindings`, landed Repo Edu `commits`, kept `seeds` (`name`, `scope`, `files`,
-`tier`, `rarity` and optional `harm`) and `auditors`, one per-auditor count entry per listed
+`plan-evidence/file-audits/records.json`, which `fileAuditRecordsPath` names, sits beside the source
+folders and holds one checked file-audit record per read source path, sorted by path and replaced
+atomically by rename. Each entry keeps `result` (`sound` or `findings`), audited `head`, `lines`,
+`fixedFindings`, landed Repo Edu `commits`, kept `seeds` (`name`, `scope`, `files`, `tier`,
+`rarity`, optional `harm` and optional `fixedBy`, the full IDs of the Repo Edu commits that
+`file-audit fixed` named as the seed's fix) and `auditors`, one per-auditor count entry per listed
 auditor slot of that round (`assistant`, `model`, `effort`, findings `reported`, per-tier `keptFix`,
 `keptSeed` and `dropped` counts, audit duration in `milliseconds` and, on rounds with two or more
 auditors, `comparison` holding kept faults found `alone`, `shared` and `missed` plus
 `planDisagreements` split by this auditor's plan answer and the outcome taken by the user:
-`planTakenSeed`, `planTakenFix`, `noPlanTakenFix` and `noPlanTakenSeed`, read from the fix's
-checked result). Single-auditor records omit `comparison` because cross-auditor measuring is off. A
-`sound` record has no fixed findings, commits, seeds or kept auditor faults. A file audit writes or
-replaces its record only when its round finishes; a stopped file audit writes none.
+`planTakenSeed`, `planTakenFix`, `noPlanTakenFix` and `noPlanTakenSeed`, read from the fix's checked
+result). Single-auditor records omit `comparison` because cross-auditor measuring is off. A `sound`
+record has no fixed findings, commits, seeds or kept auditor faults. A file audit writes or replaces
+its record only when its round finishes; a stopped file audit writes none. `file-audit fixed`
+rewrites one stored seed's `fixedBy` list and leaves the rest of the record as it was.
 
 **Seed tries.** Each seed try keeps its runner-written files directly in
 `plan-evidence/file-audits/tries/<seed>/`, which `seedTryFolder` names, never in `active/` or

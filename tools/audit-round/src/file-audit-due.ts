@@ -20,6 +20,7 @@ import {
 } from "../../architecture-check/src/inventory.js"
 import { isProductionSource } from "../../architecture-check/src/runtime-source-closure.js"
 import type { ExecutionContext } from "./context.js"
+import { shortSha } from "./episode-log.js"
 import {
   formatFileAuditAuditorSection,
   latestFileAuditRound,
@@ -573,10 +574,22 @@ type AreaCounts = {
   seeds: number
 }
 
-function seedStateText(tryRecord: SeedTryRecord | undefined): {
+/**
+ * A seed's state in `file-audit print`. Commits named by `file-audit fixed`
+ * win over any try state, because the user named them as the fix.
+ */
+function seedStateText(
+  seed: StoredFileAuditSeed,
+  tryRecord: SeedTryRecord | undefined,
+): {
   readonly label: string
   readonly fixed: boolean
 } {
+  if (seed.fixedBy !== undefined)
+    return {
+      label: `fixed by ${seed.fixedBy.length === 1 ? "commit" : "commits"} ${seed.fixedBy.map(shortSha).join(", ")}`,
+      fixed: true,
+    }
   if (tryRecord === undefined) return { label: "not tried", fixed: false }
   const kept = keptChainOf(tryRecord)
   if (kept !== null && kept.keptCommits !== null) {
@@ -842,6 +855,7 @@ export function formatFileAuditSummary(
               : `\`${seed.tier}\`, \`${seed.rarity}\`, \`${seed.harm}\` harm`
           const matchedTry = tries.get(seed.name)
           const state = seedStateText(
+            seed,
             matchedTry?.seed.source === source ? matchedTry : undefined,
           )
           if (state.fixed) fixedSeedTotal += 1
@@ -893,7 +907,7 @@ export function formatFileAuditSummary(
   const totalRead = entries.length
   const totalSeeds = seeds.length
   const openSeedTotal = totalSeeds - fixedSeedTotal
-  const seedCounts = `${totalSeeds} ${totalSeeds === 1 ? "seed" : "seeds"} (${openSeedTotal} open, ${fixedSeedTotal} fixed by a kept build)`
+  const seedCounts = `${totalSeeds} ${totalSeeds === 1 ? "seed" : "seeds"} (${openSeedTotal} open, ${fixedSeedTotal} fixed)`
   const closing = `Total: ${totalRead} ${totalRead === 1 ? "file" : "files"} read, ${soundTotal} sound, ${fixedTotal} ${fixedTotal === 1 ? "finding" : "findings"} fixed, ${seedCounts}.`
 
   return [

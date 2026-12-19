@@ -49,7 +49,7 @@ import {
   listDueFileAuditFiles,
   readFileAuditSummary,
 } from "./file-audit-due.js"
-import { fileAuditStage } from "./file-audit-output.js"
+import { fileAuditFixedStage, fileAuditStage } from "./file-audit-output.js"
 import { prepareParallelRound, runMultiFileRound } from "./file-audit-round.js"
 import { requireCommittedFile } from "./file-target.js"
 import { commitOnly } from "./git-commit.js"
@@ -986,6 +986,12 @@ export async function runCommand(
         code = await seedTryKeepStage(context, invocation, runtime, {
           terminal: options.terminal,
           emergency: options.emergency,
+        })
+        return code
+      }
+      if (invocation.mode === "fixed") {
+        code = await fileAuditFixedStage(context, invocation, {
+          terminal: options.terminal,
         })
         return code
       }

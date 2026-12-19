@@ -205,6 +205,11 @@ export type Invocation =
         }
       | { readonly mode: "build"; readonly seed: string }
       | { readonly mode: "keep"; readonly seed: string; readonly coder: string }
+      | {
+          readonly mode: "fixed"
+          readonly seed: string
+          readonly commits: readonly string[]
+        }
     ))
   | ({
       readonly kind: "split"
@@ -619,7 +624,7 @@ Notes:
   always make fresh designs, even when saved designs for the file exist.
   Use split apply with a saved design's number to carry out one of them.`
 
-type FileAuditFormName = "run" | "build" | "keep" | "print"
+type FileAuditFormName = "run" | "build" | "keep" | "fixed" | "print"
 
 /**
  * The file-audit forms in help order. Each form's text appears in the
@@ -671,6 +676,14 @@ order, keeping their messages, record the kept commits and remove the
 try's worktree copies. <coder> names a chain by assistant, tag, model,
 release or 1-based build number. When Git refuses any commit, nothing
 lands and local changes stay. Starts no session and runs no checks.`,
+  },
+  {
+    name: "fixed",
+    operands: "<seed> <commit>...",
+    text: `Mark one stored seed as fixed by the named Repo Edu commits, for a seed
+fixed outside a try: by a hand commit, a plan or a commit audit. Each
+<commit> must name a commit in Repo Edu. Running it again on the same
+seed replaces the list. Starts no session and runs no checks.`,
   },
   {
     name: "print",
@@ -743,7 +756,9 @@ After a file audit:
      is stored as a seed. The seed notice names each one. Try it with
      file-audit build <seed> and land one chain with file-audit keep,
      open a plan from it in a chat in the plan checkout, or leave it
-     stored. file-audit print shows every seed's scope and files.
+     stored. file-audit print shows every seed's scope and files. Once
+     commits outside a try fix a seed, name them with file-audit fixed
+     <seed> <commit>... so that print stops listing it as open.
   3. Read the next file with file-audit run next.
 
 Sources and due list:
@@ -767,7 +782,8 @@ Records and saved files:
   plan-evidence/file-audits/<source>/, never in active/. When a file audit
   finishes, the runner writes its result (sound or findings), head, line
   count, fixed-finding count, commits, seeds and each auditor's counts to
-  plan-evidence/file-audits/records.json.
+  plan-evidence/file-audits/records.json. file-audit fixed adds the
+  fixing commits to a stored seed there.
 
   Each fix commit in Repo Edu opens with <file-label>/file-audit and prints
   a direct-fix notice with the round-commits command that audits it. Sound
@@ -798,6 +814,17 @@ function seedNameOperand(value: string): string {
       "Name the seed by its kebab-case label from file-audit print.",
     )
   return value
+}
+
+/** Collect the commits of `file-audit fixed`, one call per typed commit. */
+function fixingCommitOperand(
+  value: string,
+  previous: readonly string[] | undefined,
+): readonly string[] {
+  const trimmed = value.trim()
+  if (trimmed.length === 0)
+    throw new InvalidArgumentError("Name each commit that fixed the seed.")
+  return [...(previous ?? []), trimmed]
 }
 
 function coderOperand(value: string): string {
@@ -1445,7 +1472,7 @@ Examples (from either checkout):
   const fileAudit = command
     .command("file-audit")
     .description(
-      "Audit standing source files, try or keep seeds, list due files or print reports.",
+      "Audit standing source files, try, keep or mark seeds fixed, list due files or print reports.",
     )
     .usage(fileAuditUsage)
     .configureHelp({ ...command.configureHelp(), visibleCommands: () => [] })
@@ -1549,6 +1576,25 @@ Examples (from either checkout):
         mode: "keep",
         seed,
         coder,
+      }
+    })
+  fileAuditForm("fixed")
+    .argument(
+      "<seed>",
+      "the stored seed name from file-audit print",
+      seedNameOperand,
+    )
+    .argument(
+      "<commit...>",
+      "each Repo Edu commit that fixed the seed",
+      fixingCommitOperand,
+    )
+    .action((seed: string, commits: readonly string[]) => {
+      invocation = {
+        kind: "file-audit",
+        mode: "fixed",
+        seed,
+        commits,
       }
     })
   fileAuditForm("print")
