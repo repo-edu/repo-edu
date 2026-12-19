@@ -90,6 +90,8 @@ const otherRoundFiles = [
   "example-two-close.obh.log",
   "example-two-requirements.claude.md",
   "example-two-statements.1.md",
+  "example-yield-1-requirements.otx.md",
+  "example-yield-1-statements.abx.md",
   "example-two-init-01.log",
   "example-two-init-01-design-1.abx.md",
   "example-init-01-design-0.abx.md",

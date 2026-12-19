@@ -126,14 +126,18 @@ export function closeLogFilename(stem: string, tag: string): string {
 }
 
 /** Input file kinds written by contributing chats in the round folder. */
-export type PlanDesignInputKind = "requirements" | "statements"
+type PlanDesignInputKind = "requirements" | "statements"
 
-/** The exact filename pattern for one contributing chat's input file. */
-export function planDesignInputPattern(
-  stem: string,
-  kind: PlanDesignInputKind,
-): RegExp {
-  return new RegExp(`^${escapedPattern(stem)}-${kind}\\.[a-z0-9]+\\.md$`)
+function readPlanDesignInputFilename(name: string): {
+  readonly stem: string
+  readonly kind: PlanDesignInputKind
+} | null {
+  const match = /^(.+)-(requirements|statements)\.[a-z0-9]+\.md$/.exec(name)
+  if (match === null) return null
+  return {
+    stem: match[1],
+    kind: match[2] as PlanDesignInputKind,
+  }
 }
 
 /** The log one `init` call keeps in the round folder. */
@@ -182,20 +186,19 @@ export async function planDesignInputs(
       return { requirements: [], statements: [] }
     throw error
   }
-  const requirementsPattern = planDesignInputPattern(stem, "requirements")
-  const statementsPattern = planDesignInputPattern(stem, "statements")
+  const requirements: string[] = []
+  const statements: string[] = []
   const names = entries
     .filter((entry) => entry.isFile())
     .map((entry) => entry.name)
     .sort()
-  return {
-    requirements: names
-      .filter((name) => requirementsPattern.test(name))
-      .map((name) => join(roundRoot, name)),
-    statements: names
-      .filter((name) => statementsPattern.test(name))
-      .map((name) => join(roundRoot, name)),
+  for (const name of names) {
+    const input = readPlanDesignInputFilename(name)
+    if (input === null || input.stem !== stem) continue
+    if (input.kind === "requirements") requirements.push(join(roundRoot, name))
+    else statements.push(join(roundRoot, name))
   }
+  return { requirements, statements }
 }
 
 function escapedPattern(text: string): string {
@@ -213,6 +216,8 @@ function escapedPattern(text: string): string {
  * the plan.
  */
 export function planRoundFile(stem: string, name: string): boolean {
+  const input = readPlanDesignInputFilename(name)
+  if (input !== null) return input.stem === stem
   const prefix = escapedPattern(stem)
   const target = `${prefix}-(?:${planTargetRole.planning}|${planTargetRole.implementation}-\\d{2,}\\.\\.\\d{2,})`
   const phase = readPhaseFilename(name)
@@ -226,7 +231,6 @@ export function planRoundFile(stem: string, name: string): boolean {
       `${prefix}-close\\.${tagPatternSource}\\.log`,
       `${prefix}-handoff\\.[0-9a-f]{6,}\\.md`,
       `${prefix}-yield-\\d-[a-z]+\\.${tagPatternSource}\\.md`,
-      `${prefix}-(?:requirements|statements)\\.[a-z0-9]+\\.md`,
       `${prefix}-init-\\d{2,}\\.log`,
       `${prefix}-init-\\d{2,}-design-[1-9]\\d*\\.${tagPatternSource}\\.md`,
     ].join("|")})$`,
