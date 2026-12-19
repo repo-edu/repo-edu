@@ -1033,9 +1033,14 @@ export class RoundOutput<R extends Run = Run> {
         this.say(`${prefix} ${feedback.text}`, "detail")
         this.emitSlot(slot, { type: "diagnostic", text: feedback.text })
         break
-      case "structured-result":
-        this.files.log(`${prefix} result: ${JSON.stringify(feedback.value)}\n`)
+      case "structured-result": {
+        const result =
+          slot.input.phase === "plan-design"
+            ? JSON.stringify(feedback.value, ["status", "reason"])
+            : JSON.stringify(feedback.value)
+        this.files.log(`${prefix} result: ${result}\n`)
         break
+      }
       case "tool": {
         if (feedback.invocation !== null) {
           const stepElapsed = this.clock.elapsed(active.previousToolMark)

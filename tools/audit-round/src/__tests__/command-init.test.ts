@@ -173,8 +173,16 @@ test("init runs designers independently from requirements, saves designs togethe
     f.roundRoot,
     `fresh-topic-init-01-design-2.${claudeTag}.md`,
   )
-  const callLog = join(f.roundRoot, "fresh-topic-init-01.log")
-  await access(callLog)
+  const log = await readFile(
+    join(f.roundRoot, "fresh-topic-init-01.log"),
+    "utf8",
+  )
+  for (const design of [designA, designB]) {
+    for (const answer of Object.values(design.result))
+      assert.ok(!log.includes(answer))
+  }
+  assert.ok(log.includes(`Designs saved:\n${design1}\n${design2}`))
+  assert.ok(log.includes("Picked and committed the initial plan."))
   const design1Text = await readFile(design1, "utf8")
   const design2Text = await readFile(design2, "utf8")
   assert.match(design1Text, /^# Plan design 1 for fresh-topic/m)
@@ -279,10 +287,15 @@ test("init runs designers independently from requirements, saves designs togethe
   const reportEvents = events.filter((event) => event.type === "report")
   assert.equal(reportEvents.length, 2)
   assert.deepEqual(
-    reportEvents.map((event) => [event.kind, event.slotKey, event.path]),
+    reportEvents.map((event) => [
+      event.kind,
+      event.slotKey,
+      event.path,
+      event.content,
+    ]),
     [
-      ["design", "plan-design 1", design1],
-      ["design", "plan-design 2", design2],
+      ["design", "plan-design 1", design1, design1Text],
+      ["design", "plan-design 2", design2, design2Text],
     ],
   )
   const finishedEvent = events.at(-1)
@@ -314,7 +327,16 @@ test("init waits for every designer before saving, stops before picker on design
     `retry-topic-init-01-design-1.${codexTag}.md`,
   )
   await access(call1Design1)
-  await access(join(f.roundRoot, "retry-topic-init-01.log"))
+  const call1Log = await readFile(
+    join(f.roundRoot, "retry-topic-init-01.log"),
+    "utf8",
+  )
+  assert.match(call1Log, /^\[plan-design 1\] result: .*"status":"finished"/m)
+  assert.match(
+    call1Log,
+    /^\[plan-design 2\] result: .*"reason":"Usage limit hit"/m,
+  )
+  assert.ok(call1Log.includes(`Designs saved:\n${call1Design1}`))
   const call1Prompts = await f.prompts()
   assert.equal(
     call1Prompts.filter((entry) =>

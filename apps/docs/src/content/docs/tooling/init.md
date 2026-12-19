@@ -77,7 +77,8 @@ already happens after its call has ended, and chats need no check before editing
 ## Output
 
 1. **Saved designs** in `../plan-evidence/active/<stem>-init-<call>-design-<n>.<tag>.md` and the
-   call log `<stem>-init-<call>.log`.
+   call log `<stem>-init-<call>.log`. The log lists each designer's status, any failure reason
+   and the saved paths. Open the Markdown files to read the four answers.
 2. **The `init` commit** `<stem>/init <tag>: <sentence>` in the plan checkout creating
    `active/<stem>-widen.md` or `active/<stem>.md`.
 

@@ -206,7 +206,8 @@ Preserve these qualities when changing terminal rendering.
   transcript when the run has one, except that a ruler report saves its full `# Ruler report`
   (including `## Evidence`) to `-6-rule.<tag>.md` while emitting only its optional drift note,
   rulings and `Full evidence: \`<basename>\`` pointer to the terminal, transcript and viewer. It
-  keeps the result object in the log.
+  keeps the result object in the log. For `plan-design` it logs only `status` and `reason` from
+  that object to avoid copying the four answers into the log.
 - A split call prints the paths of the designs and the pick report it saves in place of their
   text, and a plan init call prints the paths of the independent designs it saves in place of their
   Markdown text. The files read better in an editor, and their text would bury the lines that

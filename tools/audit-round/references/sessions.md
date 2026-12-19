@@ -177,8 +177,9 @@ until the invocation ends. Each assistant receives the schema again on resume. C
 supply `structured_output` in the final result. Gemini can emit several attempts as text before
 that result arrives. The decoder keeps those JSON objects out of the live prose.
 Codex supplies JSON in its last message. A missing or invalid object fails the phase.
-Codex can also send a message that fits the schema before its last message. The runner logs that
-object. The terminal still shows ordinary commentary and any closing note carried by the message.
+Codex can also send a message that fits the schema before its last message. The runner logs it
+[like the final result](output.md#what-reaches-the-terminal-the-log-and-the-transcript).
+The terminal still shows ordinary commentary and any closing note carried by the message.
 The runner reads a blank `reason` as none on every status, because an empty string states no
 failure.
 
