@@ -1627,7 +1627,11 @@ export async function runCommand(
           deferrals,
         }
         const chainedRun = await roundRun(
-          { ...setup, implementationSeriesScope: parent.scope },
+          {
+            ...setup,
+            implementationSeriesScope: parent.scope,
+            ...(nested ? {} : { openedSeriesScope: parent.scope }),
+          },
           now(),
           releases,
           settings,

@@ -918,6 +918,13 @@ test("groupRoundEntries validates invariants and derives whole-round views witho
   const [groupedUnmerged] = groupRoundEntries("planning", [lane1, lane2])
   assert.equal(groupedUnmerged?.merge.kind, "none")
   assert.equal(groupedUnmerged?.effectiveFindings, null)
+  assert.equal(groupedUnmerged?.openedSeriesScope, undefined)
+
+  const [groupedOpened] = groupRoundEntries("planning", [
+    { ...planBase, phase: "detailing", settling: "", openedSeriesScope: "3" },
+  ])
+  assert.equal(groupedOpened?.openedSeriesScope, "3")
+  assert.equal(groupedOpened?.lanes[0]?.openedSeriesScope, "3")
 
   // Invariant failure checks under quick-failure.
   assert.throws(

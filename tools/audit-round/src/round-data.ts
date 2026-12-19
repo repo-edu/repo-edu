@@ -174,6 +174,12 @@ export const planningRoundDataSchema = commonRoundData.extend({
    * round continues. Only a chained round holds them.
    */
   deferrals: z.array(openDeferral).optional(),
+  /**
+   * The implementation step scope whose series this chained planning round
+   * opened. Present only on a chained round run before a range's first
+   * implementation round.
+   */
+  openedSeriesScope: z.string().min(1).optional(),
 })
 export const implementationRoundDataSchema = commonRoundData.extend({
   scope: z.string().min(1),
@@ -506,8 +512,8 @@ export type RoundAccount = {
 
 /**
  * Whether a round stopped early: it failed, was interrupted or waits for a
- * ruling. A rerun continues such a round, and a rerun of a plan's range list
- * goes on at the range that holds one.
+ * ruling. A rerun continues such a round, and it is one of the marks that
+ * start a plan's range list at that range.
  */
 export function stoppedEarly(entry: { readonly status: RoundStatus }): boolean {
   return (

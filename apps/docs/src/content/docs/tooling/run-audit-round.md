@@ -93,8 +93,9 @@ newest across both repositories.
 
 Before implementation, a bare stem selects the planning round its history calls for. After every
 step share and implementation marker has landed, it runs the plan's listed audit ranges and then
-the full implementation range. After a stopped round, it starts at the range where the round
-stopped.
+the full implementation range. After a stop that needs the user (a failed, interrupted or
+ruling-waiting round, a red watch, a plan phase change or a stopped chained deferral round), it
+starts at the range where the run stopped.
 
 A planning round needs a committed plan. When no commit holds the plan file, the command stops
 before any assistant starts and asks for the plan's `init` commit. Commit the plan and run the

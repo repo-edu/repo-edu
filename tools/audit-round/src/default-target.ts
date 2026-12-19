@@ -13,10 +13,15 @@ import {
 import { requirePlanAtHead } from "./lifecycle.js"
 import { readAuditRanges, readPlanSteps } from "./plan-steps.js"
 import { stoppedEarly } from "./round-data.js"
-import { readPlanRoundData } from "./round-data-files.js"
+import {
+  readPlanRoundData,
+  type StoredImplementationRound,
+  type StoredPlanningRound,
+} from "./round-data-files.js"
 import { newestRound, targetLabel } from "./round-paths.js"
 import {
   activePlan,
+  parseStepScope,
   planningScope,
   planStem,
   resolvePlan,
@@ -27,6 +32,8 @@ import {
 
 /** The targets one command line runs in order; a scope list gives several. */
 export type AuditTargets = readonly [SeriesTarget, ...SeriesTarget[]]
+
+type ImplementationTarget = Extract<SeriesTarget, { readonly scope: string }>
 
 /** The plan an omitted stem names, for the plan brief and close as for an omitted target. */
 export async function defaultPlan(context: ExecutionContext): Promise<string> {
@@ -80,7 +87,7 @@ export async function resolveTargets(
  * plan between its steps stops with its reason. Named step scopes each become
  * one target, in the order given, once any step has landed, and run as typed.
  * An implemented plan's name lists its audit ranges and then the full range,
- * starting at the range where a stopped run left off.
+ * starting at the range whose newest round shows a stop that needs the user.
  */
 export async function selectTargets(
   logs: ImplementationLogs,
@@ -95,7 +102,7 @@ export async function selectTargets(
       ? (await newestPlan(logs, roots.activeRoot)).path
       : await resolvePlan(roots, request.plan)
   const topic = planStem(plan)
-  const implementation = (scope: string): SeriesTarget => ({
+  const implementation = (scope: string): ImplementationTarget => ({
     roundKind: "implementation",
     plan,
     scope,
@@ -119,7 +126,7 @@ export async function selectTargets(
     const last = listedSteps.length
     const fullRange = last === 1 ? "1" : `1-${last}`
     const ranges = readAuditRanges(source, last)
-    const listed: AuditTargets =
+    const listed: readonly [ImplementationTarget, ...ImplementationTarget[]] =
       ranges.length === 1
         ? [implementation(fullRange)]
         : [
@@ -152,21 +159,54 @@ export async function selectTargets(
   )
 }
 
+function sameStepScope(first: string, second: string): boolean {
+  const left = parseStepScope(first)
+  const right = parseStepScope(second)
+  return (
+    left.ok &&
+    right.ok &&
+    left.first === right.first &&
+    left.last === right.last
+  )
+}
+
+/** Whether a grouped implementation round ran inside an automatic series. */
+function isAutomaticRound(round: StoredImplementationRound): boolean {
+  return (
+    round.lanes.some((lane) => lane.pool !== undefined) ||
+    (round.merge.kind !== "none" && round.merge.entry.pool !== undefined)
+  )
+}
+
+/** Whether a range's newest implementation round shows a stop that needs the user. */
+function implementationRoundStopped(round: StoredImplementationRound): boolean {
+  return (
+    stoppedEarly(round) ||
+    (round.status === "finished" &&
+      round.answer === null &&
+      isAutomaticRound(round))
+  )
+}
+
 /**
  * Where the range list a bare plan name resolves to starts: at the range whose
- * newest round stopped early, the one that started last when several ranges
- * hold such a round, or at the first range when none does. A restart does not
- * redo finished work, so the ranges before it are not audited again; the full
- * range that ends the list still reads every step's current code. The newest
- * round is the one a rerun would continue, so a killed round, which keeps a
- * claim but no entry, leaves its range with no stopped round.
+ * newest round shows a stop that needs the user, the one whose stopping round
+ * started last when several ranges hold one, or at the first range when none
+ * does. A range's newest round is its newest implementation round or the
+ * newest chained planning round that opened its series, whichever started
+ * later. A range holds a stop when that newest round stopped early, finished
+ * in an automatic series with no series answer or is the chained round that
+ * opened its series. A restart does not redo finished work, so the ranges
+ * before it are not audited again; the full range that ends the list still
+ * reads every step's current code. A killed implementation round keeps a claim
+ * with no stored entry and leaves its range with no stop.
  */
 async function stoppedRange(
   roots: Pick<ExecutionContext, "roundRoot">,
   topic: string,
-  ranges: AuditTargets,
+  ranges: readonly ImplementationTarget[],
 ): Promise<number> {
-  const { implementation = [] } = await readPlanRoundData(
+  const { implementation = [], planning = [] } = await readPlanRoundData(
     roots.roundRoot,
     topic,
   )
@@ -174,12 +214,47 @@ async function stoppedRange(
   for (const [index, range] of ranges.entries()) {
     const target = targetLabel(range)
     const round = await newestRound(roots, target)
-    const stored = implementation.find(
-      (candidate) => candidate.target === target && candidate.round === round,
-    )
-    if (stored === undefined || !stoppedEarly(stored)) continue
-    const started = Date.parse(stored.started)
-    if (started > start.started) start = { index, started }
+    const storedImplementation =
+      round === null
+        ? undefined
+        : implementation.find(
+            (candidate) =>
+              candidate.target === target && candidate.round === round,
+          )
+    if (round !== null && storedImplementation === undefined) continue
+    let newestChained:
+      | { readonly round: StoredPlanningRound; readonly started: number }
+      | undefined
+    for (const candidate of planning) {
+      if (
+        candidate.openedSeriesScope === undefined ||
+        !sameStepScope(candidate.openedSeriesScope, range.scope)
+      )
+        continue
+      const started = Date.parse(candidate.started)
+      if (
+        newestChained === undefined ||
+        started > newestChained.started ||
+        (started === newestChained.started &&
+          candidate.round > newestChained.round.round)
+      )
+        newestChained = { round: candidate, started }
+    }
+    const implStarted =
+      storedImplementation === undefined
+        ? Number.NEGATIVE_INFINITY
+        : Date.parse(storedImplementation.started)
+    let stoppingStarted: number | null = null
+    if (newestChained !== undefined && newestChained.started > implStarted) {
+      stoppingStarted = newestChained.started
+    } else if (
+      storedImplementation !== undefined &&
+      implementationRoundStopped(storedImplementation)
+    ) {
+      stoppingStarted = implStarted
+    }
+    if (stoppingStarted !== null && stoppingStarted > start.started)
+      start = { index, started: stoppingStarted }
   }
   return start.index
 }

@@ -67,18 +67,29 @@ subject reads find the hosted steps and newest marker in each repo's own Git ord
 
 ### Where a range list starts
 
-A finished implementation-audit record skips no range. A rerun after a stopped run goes on at the
-range where the run stopped.
+A finished implementation-audit record skips no range. A rerun after a stop that needs the user
+goes on at the range where the run stopped.
 
-- That range is the one whose newest round, by the round folder's numbers as `roundRun` reads
-  them, has an entry that `stoppedEarly` in `round-data.ts` reads as stopped. Of several such
-  ranges it is the one whose round started last.
-- The read takes the plan's round data once and no commit.
-- The ranges before it are not audited again, because a restart does not redo finished work.
-- An earlier range is not read again after a later range's fix changed its code. The full range
-  that ends the list still reads every step's current code before the close.
-- With no stopped round the list starts at its first range. A killed round leaves no entry, so its
-  range holds no stopped round.
+- For each listed range, the rule checks the newest claimed implementation round in the round
+  folder, as `roundRun` reads it. When that round has no stored entry, the range holds no stop
+  (a killed runner leaves a claim and no entry).
+- Otherwise the range's newest round is its newest implementation round or the newest chained
+  planning round whose `openedSeriesScope` matches its step range, whichever started later.
+- That newest round marks a stop that needs the user when any of three conditions holds:
+  1. It stopped early (`failed`, `interrupted` or `awaiting-ruling`), as `stoppedEarly` in
+     `round-data.ts` reads it.
+  2. It is an implementation round that finished in an automatic series (holding a stored `pool` on
+     one of its lanes or its merge entry) and holds no series answer (`answer` is null), covering a
+     red watch, a plan phase change or an unfinished chained deferral round after that round.
+  3. It is the chained planning round that opened the range's series (`openedSeriesScope`),
+     covering a chained round that stopped before the range's first audit.
+- Of several ranges holding a stop, the list starts at the one whose stopping round started last.
+  With no such range the list starts at its first range.
+- The read takes the plan's implementation and planning round data once through
+  `readPlanRoundData` and reads no commit.
+- The ranges before the start range are not audited again, because a restart does not redo finished
+  work. An earlier range is not read again after a later range's fix changed its code. The full
+  range that ends the list still reads every step's current code before the close.
 
 ### The step list
 
@@ -394,7 +405,9 @@ never edited by hand.
 - for a commit entry, its original groups, advancing groups and judged repos. Each advancing group
   keeps the references the round carried so a continued round can reuse its exact scope;
 - for a chained planning round, the deferral list its audit judged, which marks the round as
-  chained;
+  chained, and the optional `openedSeriesScope` field holding the implementation step range when
+  the chained call opened that range's series before its first audit (carried on the grouped
+  planning round as `openedSeriesScope`);
 - for a plan-scoped implementation round, the deferral list into Repo Edu its audit received, an
   empty one included;
 - On a multi-lane plan, implementation or commit round, every report entry records the round's
@@ -483,7 +496,7 @@ the coder between runs.
 
 A round stopped early when its round data entry says `failed`, `interrupted` or `awaiting-ruling`.
 `stoppedEarly` in `round-data.ts` owns which statuses mean a stopped round, for this rule and for
-[where a range list starts](#where-a-range-list-starts).
+the stopped-early mark of [where a range list starts](#where-a-range-list-starts).
 
 ### Which round continues
 

@@ -214,6 +214,8 @@ export type Run = {
         readonly phase: "widening" | "detailing"
         /** A chained round's deferral list, which marks it as chained. */
         readonly deferrals?: readonly OpenDeferral[]
+        /** The range whose series this chained round opened. */
+        readonly openedSeriesScope?: string
       }
     | {
         readonly scope: string
@@ -1741,6 +1743,9 @@ export class RoundOutput<R extends Run = Run> {
             ...(data.deferrals === undefined
               ? {}
               : { deferrals: [...data.deferrals] }),
+            ...(data.openedSeriesScope === undefined
+              ? {}
+              : { openedSeriesScope: data.openedSeriesScope }),
           }
         : "scope" in data
           ? {

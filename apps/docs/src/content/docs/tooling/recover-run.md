@@ -69,9 +69,10 @@ run the printed command, and the new audit reads the changed text.
 
 An `--auditor` option on the rerun applies to the rounds after the continued one.
 
-When the stopped round sits in a plan's audit range series, a rerun of the plan name starts at that
-range. The ranges before it are not audited again, and the full range at the end still reads every
-step. A list of scopes you typed runs as typed.
+When a stop that needs the user (a failed, interrupted or ruling-waiting round, a red watch, a plan
+phase change or a stopped chained deferral round) ends a plan's audit range series, a rerun of the
+plan name starts at that range. The ranges before it are not audited again, and the full range at
+the end still reads every step. A list of scopes you typed runs as typed.
 
 The `Session:` line names the stopped session, so you can still open it and ask what went wrong.
 A resumed session cannot finish the round, because only the runner saves the reports and stores

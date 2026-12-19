@@ -88,6 +88,7 @@ export type StoredPlanningRound = StoredRoundBase<
   StoredRoundAnswer<PlanningRoundEntry> | null
 > & {
   readonly settlingLines: StoredSettlingLines
+  readonly openedSeriesScope?: string
 }
 
 export type StoredImplementationRound = StoredRoundBase<
@@ -260,6 +261,7 @@ function buildStoredRound<
   entries: readonly (R | M)[],
 ): StoredRoundBase<K, R, M, StoredRoundAnswer<R | M> | null> & {
   readonly settlingLines?: StoredSettlingLines
+  readonly openedSeriesScope?: string
 } {
   const reportEntries: R[] = []
   const mergeEntries: M[] = []
@@ -377,7 +379,12 @@ function buildStoredRound<
                 ...string[],
               ],
             }
-    return { ...base, settlingLines }
+    const openedSeriesScope = planningLanes[0].openedSeriesScope
+    return {
+      ...base,
+      settlingLines,
+      ...(openedSeriesScope === undefined ? {} : { openedSeriesScope }),
+    }
   }
   return base
 }

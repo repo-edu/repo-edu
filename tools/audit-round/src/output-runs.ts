@@ -229,7 +229,10 @@ export function roundStripLabel(
  * current settings. If no stopped round qualifies, claim the next number.
  */
 export async function roundRun(
-  call: RoundSetup & { readonly implementationSeriesScope?: string },
+  call: RoundSetup & {
+    readonly implementationSeriesScope?: string
+    readonly openedSeriesScope?: string
+  },
   started: number,
   releases: Record<Assistant, ModelReleases>,
   settings: RoundSettings,
@@ -353,6 +356,9 @@ export async function roundRun(
                 ...(setup.deferrals === undefined
                   ? {}
                   : { deferrals: setup.deferrals }),
+                ...(call.openedSeriesScope === undefined
+                  ? {}
+                  : { openedSeriesScope: call.openedSeriesScope }),
               }
             : {
                 ...record,

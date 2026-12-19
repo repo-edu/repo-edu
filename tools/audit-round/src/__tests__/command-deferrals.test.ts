@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
+import { readPlanRoundData } from "../round-data-files.js"
 import {
   runCommand,
   singleAuditorSettings,
@@ -226,6 +227,10 @@ test("an implementation deferral chains a clean planning round before the series
   for (const name of files) {
     assert.match(await readFile(join(f.roundRoot, name), "utf8"), opening)
   }
+  const stored = await readPlanRoundData(f.roundRoot, "example")
+  assert.equal(stored.planning?.length, 1)
+  assert.equal(stored.planning?.[0]?.openedSeriesScope, undefined)
+  assert.equal(stored.planning?.[0]?.lanes[0]?.openedSeriesScope, undefined)
   assert.match(f.visible.join("\n"), /No deferrals are open for example\./)
 })
 
@@ -338,6 +343,10 @@ test("an automatic series opens with a chained deferral round", async (t) => {
       "[]",
   ) as unknown[]
   assert.equal((args[2] as { deferrals: unknown[] }).deferrals.length, 1)
+  const stored = await readPlanRoundData(f.roundRoot, "example")
+  assert.equal(stored.planning?.length, 1)
+  assert.equal(stored.planning?.[0]?.openedSeriesScope, "1")
+  assert.equal(stored.planning?.[0]?.lanes[0]?.openedSeriesScope, "1")
 })
 
 test("a ruling in the chained deferral round stops the implementation series", async (t) => {
@@ -391,6 +400,93 @@ test("a ruling in the chained deferral round stops the implementation series", a
   const visible = f.visible.join("\n")
   assert.match(visible, /chained deferral round ended with awaiting ruling/)
   assert.match(visible, /Open deferrals for example:/)
+  const stored = await readPlanRoundData(f.roundRoot, "example")
+  assert.equal(stored.planning?.length, 1)
+  assert.equal(stored.planning?.[0]?.status, "awaiting-ruling")
+  assert.equal(stored.planning?.[0]?.openedSeriesScope, "1")
+})
+
+test("a continued chained deferral round writes openedSeriesScope from the continuing call", async (t) => {
+  const f = await roundFixture(t, "codex", "repo-edu", false, "c")
+  const deferral = await seedPlanDeferral(f)
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...(f.phases.audit as Record<string, unknown>),
+        result: undefined,
+        streams: await auditStreams([planningDeferralReport(false)]),
+      },
+      vet: {
+        ...(f.phases.vet as Record<string, unknown>),
+        result: vetFixture("accept"),
+      },
+      fix: {
+        ...(f.phases.fix as Record<string, unknown>),
+        document: { text: "Choose whether to change the plan." },
+        streams: [
+          await phaseStream(
+            "codex",
+            {
+              status: "needs-ruling",
+              reason: null,
+              closingNote: "Choose whether to change the plan.",
+              settling: null,
+            },
+            "fix-session",
+          ),
+        ],
+      },
+    },
+  })
+
+  assert.equal(
+    await runCommand(["round", "example.md", "1", "--no-watch"], f.runtime, {
+      ...f.options,
+      settings: singleAuditorSettings,
+    }),
+    0,
+    f.errors.join("\n"),
+  )
+
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...(f.phases.audit as Record<string, unknown>),
+        result: undefined,
+        streams: await auditStreams([auditFixture()]),
+      },
+      fix: {
+        ...(f.phases.fix as Record<string, unknown>),
+        document: undefined,
+        streams: undefined,
+        commits: [
+          {
+            cwd: f.planRoot,
+            subject:
+              "example/plan-audit oth growth-none b1: apply the deferred plan decision",
+            body: `- B [finding:1] [field:missing] [section:decisions] [applies:${deferral}/1] ${deferralRatings} Plan decision: applied.`,
+          },
+        ],
+      },
+    },
+  })
+
+  assert.equal(
+    await runCommand(["round", "example.md", "1", "--no-watch"], f.runtime, {
+      ...f.options,
+      settings: singleAuditorSettings,
+    }),
+    0,
+    `${f.errors.join("\n")}\n${f.visible.join("\n")}`,
+  )
+  const stored = await readPlanRoundData(f.roundRoot, "example")
+  assert.equal(stored.planning?.length, 1)
+  assert.equal(stored.planning?.[0]?.round, 1)
+  assert.equal(stored.planning?.[0]?.status, "finished")
+  assert.equal(stored.planning?.[0]?.openedSeriesScope, "1")
+  assert.equal(stored.implementation?.length, 1)
 })
 
 test("an applied deferral does not start a chained planning round", async (t) => {
