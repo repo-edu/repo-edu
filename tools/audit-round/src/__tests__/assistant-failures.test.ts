@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { split } from "shellwords"
 import { runAssistantPhase } from "../assistant.js"
-import type { PhaseOutput } from "../feedback.js"
+import { observedOutput, type PhaseOutput } from "../feedback.js"
 import { interactiveArguments, recoveryCommand } from "../requests.js"
 import { input } from "./assistant-fixture.js"
 import { pinned } from "./configured-runner.js"
@@ -176,29 +176,33 @@ test("a rejected required final write fails after the child has ended", async (t
   assert.equal(f.releases(), 1)
 })
 
-test("cancellation stops and awaits an active assistant process", async (t) => {
-  const f = await fixture(t, {
-    stream: '{"type":"thread.started","thread_id":"test-session"}\n',
-    wait: true,
+for (const [assistant, start] of [
+  ["claude", { type: "system", subtype: "init", session_id: "test-session" }],
+  ["codex", { type: "thread.started", thread_id: "test-session" }],
+] as const) {
+  test(`Ctrl-C stops ${assistant} and reports only the interruption reason`, async (t) => {
+    const f = await fixture(t, {
+      stream: `${JSON.stringify(start)}\n`,
+      wait: true,
+    })
+    const abort = new AbortController()
+    const output = observedOutput(f.output, () =>
+      abort.abort(new Error("Interrupted")),
+    )
+    const result = await runAssistantPhase(input(assistant, f.root), output, {
+      ...f.runtime,
+      signal: abort.signal,
+    })
+    assert.deepEqual(result, {
+      status: "failed",
+      sessionId: "test-session",
+      reason: "Interrupted",
+    })
+    assert.equal(f.releases(), 1)
+    const [call] = await f.calls()
+    assert.throws(() => process.kill(call.pid, 0), { code: "ESRCH" })
+    // Windows terminates the process without running its signal handler.
+    if (process.platform !== "win32")
+      assert.equal(await readFile(join(f.root, "stopped"), "utf8"), "SIGTERM")
   })
-  const abort = new AbortController()
-  const output: PhaseOutput = {
-    start: async (input, prompt) => ({
-      ...(await f.output.start(input, prompt)),
-      observe: async () => {
-        abort.abort()
-      },
-    }),
-  }
-  const result = await runAssistantPhase(input("codex", f.root), output, {
-    ...f.runtime,
-    signal: abort.signal,
-  })
-  assert.equal(result.status, "failed")
-  assert.equal(f.releases(), 1)
-  const [call] = await f.calls()
-  assert.throws(() => process.kill(call.pid, 0), { code: "ESRCH" })
-  // Windows terminates the process without running its signal handler.
-  if (process.platform !== "win32")
-    assert.equal(await readFile(join(f.root, "stopped"), "utf8"), "SIGTERM")
-})
+}

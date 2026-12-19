@@ -148,12 +148,14 @@ export async function withAssistantProcess<T>(
   // The assistant process shares the terminal's process group, so Ctrl-C and
   // a closed terminal reach it too; cancellation prevents further work even
   // when that process handles the signal and exits with a successful code.
-  const interrupt = () => interruption.abort()
+  const interrupt = () => interruption.abort(new Error(interruptedMessage))
   for (const stop of stopSignals) process.on(stop, interrupt)
   const work = consume(child)
   const stderr = readProcessLines(child, "stderr", diagnostic)
   try {
     const [value, , result] = await Promise.all([work, stderr, child])
+    // Execa's cancellation message includes the whole command and inline schema.
+    if (result.isCanceled && isInterruptedSignal(signal)) throw signal.reason
     const named = failingExit?.()
     const ownEnding =
       named !== undefined && result.exitCode === named && !result.isCanceled

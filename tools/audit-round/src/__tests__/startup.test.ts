@@ -185,6 +185,7 @@ for (const signal of stopSignals) {
         join(f.root, "cache"),
         now,
       ),
+      { message: "Interrupted" },
     )
     assert.equal((await f.calls()).length, 1)
   })
