@@ -73,6 +73,14 @@ export type SourceIdentity =
   | RepositoryAnalysisSourceIdentity
   | SubmissionSourceIdentity
 
+type GenerationSettingField = "questionCount" | "model" | "effort"
+
+/** What names one examination session: the source and the subject, without
+ * the generation settings a teacher can change while the session lives. */
+export type SourceSessionIdentity =
+  | Omit<RepositoryAnalysisSourceIdentity, GenerationSettingField>
+  | Omit<SubmissionSourceIdentity, GenerationSettingField>
+
 export function sourceSubjects(source: ExaminationSource): SourceSubject[] {
   return source.kind === "repository-analysis"
     ? source.subjects
@@ -110,48 +118,29 @@ export function getSourceSubject(
   return source.subjects.find((subject) => subject.id === subjectId) ?? null
 }
 
-export function buildRepositoryAnalysisSourceIdentity(params: {
-  source: RepositoryAnalysisExaminationSource
-  subject: PreparedExaminationSubject
-  questionCount: number
-  model: string
-  effort: LlmEffort
-}): RepositoryAnalysisSourceIdentity {
-  return {
-    kind: "repository-analysis",
-    repoPath: params.source.selectedRepoPath,
-    commitOid: params.source.commitOid,
-    subjectId: params.subject.id,
-    excerptScopeId: params.subject.excerptScopeId,
-    localIdentityContextFingerprint:
-      buildExaminationLocalIdentityContextFingerprint(
-        params.source.localIdentityContext,
-      ),
-    questionCount: params.questionCount,
-    model: params.model,
-    effort: params.effort,
+export function buildSourceSessionIdentity(
+  source: ExaminationSource,
+  subject: PreparedExaminationSubject,
+): SourceSessionIdentity {
+  const localIdentityContextFingerprint =
+    buildExaminationLocalIdentityContextFingerprint(source.localIdentityContext)
+  if (source.kind === "repository-analysis") {
+    return {
+      kind: "repository-analysis",
+      repoPath: source.selectedRepoPath,
+      commitOid: source.commitOid,
+      subjectId: subject.id,
+      excerptScopeId: subject.excerptScopeId,
+      localIdentityContextFingerprint,
+    }
   }
-}
-
-export function buildSubmissionSourceIdentity(params: {
-  source: SubmissionExaminationSource
-  questionCount: number
-  model: string
-  effort: LlmEffort
-}): SubmissionSourceIdentity {
   return {
     kind: "submission",
-    folderPath: params.source.folderPath,
-    contentScopeId: params.source.contentScopeId,
-    subjectId: params.source.subject.id,
-    excerptScopeId: params.source.subject.excerptScopeId,
-    localIdentityContextFingerprint:
-      buildExaminationLocalIdentityContextFingerprint(
-        params.source.localIdentityContext,
-      ),
-    questionCount: params.questionCount,
-    model: params.model,
-    effort: params.effort,
+    folderPath: source.folderPath,
+    contentScopeId: source.contentScopeId,
+    subjectId: source.subject.id,
+    excerptScopeId: source.subject.excerptScopeId,
+    localIdentityContextFingerprint,
   }
 }
 
@@ -170,7 +159,7 @@ export function buildProvisionalRepositoryAnalysisExcerptScopeId(params: {
 }
 
 export function buildSourceSessionKey(
-  identity: SourceIdentity | null,
+  identity: SourceSessionIdentity | null,
   analysisSourceKey?: AnalysisSourceKey | null,
 ): string {
   if (identity === null) return "null"
@@ -288,19 +277,10 @@ export function buildSourceIdentity(params: {
   model: string
   effort: NonNullable<SourceIdentity["effort"]>
 }): SourceIdentity {
-  if (params.source.kind === "repository-analysis") {
-    return buildRepositoryAnalysisSourceIdentity({
-      source: params.source,
-      subject: params.subject,
-      questionCount: params.questionCount,
-      model: params.model,
-      effort: params.effort,
-    })
-  }
-  return buildSubmissionSourceIdentity({
-    source: params.source,
+  return {
+    ...buildSourceSessionIdentity(params.source, params.subject),
     questionCount: params.questionCount,
     model: params.model,
     effort: params.effort,
-  })
+  }
 }

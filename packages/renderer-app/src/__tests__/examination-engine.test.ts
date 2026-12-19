@@ -17,9 +17,9 @@ import { ExaminationControlsCard } from "../components/tabs/examination/Examinat
 import { applyLookupPublication } from "../components/tabs/examination/examination-lookup-body.js"
 import { SubjectList } from "../components/tabs/examination/SubjectList.js"
 import {
+  buildSourceIdentity,
   buildSourceSessionKey,
   buildSourceSummaryKey,
-  buildSubmissionSourceIdentity,
   type SubmissionExaminationSource,
 } from "../components/tabs/examination/source.js"
 import {
@@ -65,8 +65,9 @@ const source: SubmissionExaminationSource = {
     gitUsernames: [],
   },
 }
-const identity = buildSubmissionSourceIdentity({
+const identity = buildSourceIdentity({
   source,
+  subject: source.subject,
   questionCount: 4,
   model: "22",
   effort: "medium",
@@ -936,6 +937,60 @@ describe("examination engine", () => {
     await actCommand((view) => view.commands.regenerate())
     assert.equal(generateCalls, 0)
   })
+
+  for (const shown of ["looked-up", "pinned"] as const) {
+    it(`keeps a ${shown} set readable after the last LLM connection is removed`, async (t) => {
+      const lookedUpSet = questionSet(4, { prefix: "Looked up" })
+      const otherSet = questionSet(8, {
+        generationContextFingerprint: "d".repeat(64),
+        prefix: "Other",
+      })
+      const { controller, getView, actCommand } = await mountEngine(
+        t,
+        async (id) => {
+          if (id === "examination.lookupQuestions") {
+            return {
+              requestedKey: lookedUpSet.key,
+              availableSets: [lookedUpSet, otherSet],
+            } satisfies ExaminationLookupQuestionsResult
+          }
+          if (id === "examination.lookupQuestionSummaries")
+            return { summaries: [] }
+          throw new Error(`Unexpected workflow ${id}`)
+        },
+      )
+
+      await actCommand((view) => view.commands.loadQuestions())
+      let openSet = lookedUpSet
+      if (shown === "pinned") {
+        const otherKey = serializeExaminationArchiveStorageKey(otherSet.key)
+        const otherChip = getView().archiveEntries.find(
+          (entry) => entry.key === otherKey,
+        )
+        assert.ok(otherChip)
+        await actCommand((view) => view.commands.selectArchiveEntry(otherChip))
+        openSet = otherSet
+      }
+      assert.deepEqual(
+        getView().display.displayEntry?.questions,
+        openSet.questions,
+      )
+
+      await actCommand(() => controller.removeLlmConnection("claude"))
+
+      const view = getView()
+      assert.equal(view.activeConnection, null)
+      assert.equal(view.selectedModelCode, null)
+      assert.equal(
+        view.blocker,
+        "Add an LLM connection in Settings -> LLM Connections to generate questions.",
+      )
+      assert.deepEqual(view.display.displayEntry?.questions, openSet.questions)
+      assert.equal(view.display.canToggleAnswers, true)
+      assert.equal(view.display.canCopyMarkdown, true)
+      assert.equal(view.display.canRegenerate, false)
+    })
+  }
 
   it("omits unchecked author question counts and shows explicit zero and positive counts", () => {
     const html = renderToStaticMarkup(

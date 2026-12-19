@@ -58,6 +58,7 @@ import type {
 import {
   buildArchiveKeyIdentityKey,
   buildSourceIdentity,
+  buildSourceSessionIdentity,
   buildSourceSessionKey,
   buildSourceSummaryKey,
   getSourceSubject,
@@ -172,51 +173,15 @@ export function useExaminationEngine({
       selectedSubjectId: selectedSubjectId ?? defaultSubjectId,
     })
   }, [defaultSubjectId, selectedSubjectId, sourceSubjectIds, sourceSummaryKey])
-  const defaultModelCode = useMemo(() => {
-    const provider = preferenceSnapshot.activeConnection?.provider ?? null
-    return provider === null
-      ? null
-      : resolveExaminationModelCode(
-          provider,
-          preferenceSnapshot.examinationModelsByProvider,
-        )
-  }, [
-    preferenceSnapshot.activeConnection,
-    preferenceSnapshot.examinationModelsByProvider,
-  ])
-  const defaultModelSpec =
-    defaultModelCode === null ? null : (getSpecByCode(defaultModelCode) ?? null)
-  const rootQuestionCount = useExaminationStore((state) => state.questionCount)
-
-  const provisionalIdentity = useMemo<SourceIdentity | null>(() => {
-    if (
-      source === null ||
-      selectedSubject === null ||
-      defaultModelCode === null ||
-      defaultModelSpec === null
-    ) {
-      return null
-    }
-    return buildSourceIdentity({
-      source,
-      subject: selectedSubject,
-      questionCount: rootQuestionCount,
-      model: defaultModelCode,
-      effort: defaultModelSpec.effort,
-    })
-  }, [
-    defaultModelCode,
-    defaultModelSpec,
-    rootQuestionCount,
-    selectedSubject,
-    source,
-  ])
   const sourceSessionKey = useMemo(
     () =>
-      provisionalIdentity === null
+      source === null || selectedSubject === null
         ? null
-        : buildSourceSessionKey(provisionalIdentity, analysisSourceKey),
-    [analysisSourceKey, provisionalIdentity],
+        : buildSourceSessionKey(
+            buildSourceSessionIdentity(source, selectedSubject),
+            analysisSourceKey,
+          ),
+    [analysisSourceKey, selectedSubject, source],
   )
   const session = useExaminationStore(
     selectExaminationSession(sourceSessionKey),
@@ -246,6 +211,7 @@ export function useExaminationEngine({
     selectedModelCode === null
       ? null
       : (getSpecByCode(selectedModelCode) ?? null)
+  const rootQuestionCount = useExaminationStore((state) => state.questionCount)
   const questionCount = session?.preferences.questionCount ?? rootQuestionCount
   const rootShowAnswers = useExaminationStore((state) => state.showAnswers)
   const showAnswers = session?.showAnswers ?? rootShowAnswers
@@ -398,14 +364,19 @@ export function useExaminationEngine({
 
   const entriesByKey = useExaminationStore((state) => state.entriesByKey)
   const archiveEntries = session?.archiveEntries ?? []
+  // A looked-up set is hidden once the settings differ from those it was
+  // looked up with. With no model selected there are no settings to differ.
+  const lookedUpSetIsStale =
+    session?.display.kind === "archived" &&
+    session.display.source === "lookup" &&
+    (session.lookupMetadata === null ||
+      (sourceIdentity !== null &&
+        session.lookupMetadata.archiveKeyIdentityKey !==
+          buildArchiveKeyIdentityKey(sourceIdentity, analysisSourceKey)))
   const display = selectExaminationDisplay({
-    displayedState:
-      session?.display.kind === "archived" &&
-      session.display.source === "lookup" &&
-      session.lookupMetadata?.archiveKeyIdentityKey !==
-        buildArchiveKeyIdentityKey(sourceIdentity, analysisSourceKey)
-        ? { kind: "idle" }
-        : (session?.display ?? { kind: "idle" }),
+    displayedState: lookedUpSetIsStale
+      ? { kind: "idle" }
+      : (session?.display ?? { kind: "idle" }),
     entriesByKey,
     archiveEntries,
     blocker,
