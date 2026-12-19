@@ -132,11 +132,11 @@ function readPlanDesignInputFilename(name: string): {
   readonly stem: string
   readonly kind: PlanDesignInputKind
 } | null {
-  const match = /^(.+)-(requirements|statements)\.[a-z0-9]+\.md$/.exec(name)
+  const match = /^(.+)(\.requirements|-statements)\.[a-z0-9]+\.md$/.exec(name)
   if (match === null) return null
   return {
     stem: match[1],
-    kind: match[2] as PlanDesignInputKind,
+    kind: match[2] === ".requirements" ? "requirements" : "statements",
   }
 }
 
@@ -210,8 +210,8 @@ function escapedPattern(text: string): string {
  * phase file or queue of its plan or implementation audits, a step log,
  * transcript or ruling, a close log, a handoff, a yield report, an init call
  * log or saved independent design, or a contributing chat's requirements or
- * original-statements file. Every form is read whole past the stem, never as a
- * bare `<stem>-` prefix, so a plan whose stem extends this one never matches.
+ * original-statements file. Matching the complete suffix keeps files of a
+ * longer stem with their own plan.
  * The plan's round data is no such file, because the close archives it beside
  * the plan.
  */
@@ -230,7 +230,7 @@ export function planRoundFile(stem: string, name: string): boolean {
       `${prefix}-impl-\\d{2,}-implement(?:\\.(?:log|md)|-ruling\\.${tagPatternSource}\\.md)`,
       `${prefix}-close\\.${tagPatternSource}\\.log`,
       `${prefix}-handoff\\.[0-9a-f]{6,}\\.md`,
-      `${prefix}-yield-\\d-[a-z]+\\.${tagPatternSource}\\.md`,
+      `${prefix}-yield-(?:1-report|2-vet|3-rebut|4-final)\\.${tagPatternSource}\\.md`,
       `${prefix}-init-\\d{2,}\\.log`,
       `${prefix}-init-\\d{2,}-design-[1-9]\\d*\\.${tagPatternSource}\\.md`,
     ].join("|")})$`,

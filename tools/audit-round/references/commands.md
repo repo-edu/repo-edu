@@ -255,7 +255,7 @@ parallel design run, joint design save, pick run and commit verification.
    or if either target plan path has uncommitted changes (including a staged deletion). Unrelated
    staged and unstaged edits stay untouched because the picker commits only the new plan path with
    `git commit --only`.
-2. It selects the paths of the topic's current `<stem>-requirements.<chat>.md` and picker-only
+2. It selects the paths of the topic's current `<stem>.requirements.<chat>.md` and picker-only
    `<stem>-statements.<chat>.md` files once from `plan-evidence/active/` (sorted by filename) and
    refuses if no requirements file exists.
 

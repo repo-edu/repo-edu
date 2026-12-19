@@ -327,6 +327,7 @@ test("argument errors and help start no assistant processes", async (t) => {
   ]) {
     assert.match(helpFor(name), /--plain\s+keep full terminal output/)
   }
+  assert.ok(helpFor("init").includes("<stem>.requirements.<chat>.md"))
   assert.match(helpFor("file-audit run"), /--plain\s+keep full terminal output/)
   assert.match(
     helpFor("file-audit build"),

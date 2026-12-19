@@ -128,7 +128,7 @@ test("watch receives Repo Edu's workflow and joined evidence", async (t) => {
 test("plan-design and plan-pick receive plan-checkout workflows and their structured arguments", async (t) => {
   const f = await fixture(t)
   const { roundKind: _roundKind, ...context } = testContext(f.root, "planning")
-  const requirements = [join(context.roundRoot, "topic-requirements.claude.md")]
+  const requirements = [join(context.roundRoot, "topic.requirements.claude.md")]
   const statements = [join(context.roundRoot, "topic-statements.claude.md")]
   const designs = [join(context.roundRoot, "topic-design-01.abh.md")]
 

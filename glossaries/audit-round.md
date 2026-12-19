@@ -229,7 +229,7 @@ The runner writes the four round reports from phase results.
   finished designs together under `<stem>-init-<call>-design-<n>.<tag>.md` and
   starts the plan picker with that call's designs.
 - **Requirements file**: one contributing chat's
-  `<stem>-requirements.<chat>.md` in the round folder describing the problem,
+  `<stem>.requirements.<chat>.md` in the round folder describing the problem,
   wanted behaviour and limits without proposing a solution, updated in place so
   the topic keeps one current set.
 - **Original-statements file**: one contributing chat's picker-only

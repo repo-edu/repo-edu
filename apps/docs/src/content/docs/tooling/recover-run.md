@@ -98,7 +98,7 @@ fails, it prints the failure reason, session ID and conditional recovery advice:
 the product question and rerun `pnpm audit-round init <stem>`.
 
 - If the picker stopped on a product choice, answer in a contributing chat so it updates its
-  `<stem>-requirements.<chat>.md` file in place, then run the printed `init` command again.
+  `<stem>.requirements.<chat>.md` file in place, then run the printed `init` command again.
 - Every rerun starts a fresh call and runs all configured designers again from scratch so every
   design reflects the current requirements and settings. Earlier calls' designs remain in
   `../plan-evidence/active/` as evidence only.

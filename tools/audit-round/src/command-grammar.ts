@@ -1624,7 +1624,7 @@ Examples (from either checkout):
       "after",
       `
 Inputs (in ../plan-evidence/active/):
-  <stem>-requirements.<chat>.md  Current requirements files, read by every
+  <stem>.requirements.<chat>.md  Current requirements files, read by every
                                  designer and the picker.
   <stem>-statements.<chat>.md    Optional original-statements files holding
                                  solution-naming statements or evidence,

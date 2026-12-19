@@ -245,7 +245,7 @@ test("fix schemas carry closingNote heading and Settling guidance while implemen
         "example",
         "obh",
         "gpt-5.6-sol high",
-        ["/plan-evidence/active/example-requirements.claude.md"],
+        ["/plan-evidence/active/example.requirements.claude.md"],
         [],
         ["/plan-evidence/active/example-design-01.abh.md"],
       ],
@@ -272,7 +272,7 @@ test("plan-design validates the four required answers and plan-pick accepts fini
     number: 1,
     arguments: [
       "example",
-      ["/plan-evidence/active/example-requirements.claude.md"],
+      ["/plan-evidence/active/example.requirements.claude.md"],
     ],
   })
   const answers = {
@@ -348,7 +348,7 @@ test("plan-design validates the four required answers and plan-pick accepts fini
       "example",
       "abh",
       "claude-opus-5 high",
-      ["/plan-evidence/active/example-requirements.claude.md"],
+      ["/plan-evidence/active/example.requirements.claude.md"],
       ["/plan-evidence/active/example-statements.claude.md"],
       ["/plan-evidence/active/example-design-01.abh.md"],
     ],

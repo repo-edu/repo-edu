@@ -136,10 +136,10 @@ async function configureInitPhases(
 test("init runs designers independently from requirements, saves designs together, runs picker with statements and commits evidence", async (t) => {
   const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
   const { codexTag, claudeTag } = await configureInitPhases(f)
-  const reqB = join(f.roundRoot, "fresh-topic-requirements.codex.md")
-  const reqA = join(f.roundRoot, "fresh-topic-requirements.claude.md")
+  const reqB = join(f.roundRoot, "fresh-topic.requirements.codex.md")
+  const reqA = join(f.roundRoot, "fresh-topic.requirements.claude.md")
   const stmtA = join(f.roundRoot, "fresh-topic-statements.claude.md")
-  const otherReq = join(f.roundRoot, "fresh-topic-two-requirements.claude.md")
+  const otherReq = join(f.roundRoot, "fresh-topic-two.requirements.claude.md")
   await writeFile(reqB, "# Requirements B\n")
   await writeFile(reqA, "# Requirements A\n")
   await writeFile(stmtA, "# Original statement A\n")
@@ -186,7 +186,7 @@ test("init runs designers independently from requirements, saves designs togethe
   )
   assert.match(
     design1Text,
-    /- Requirements: fresh-topic-requirements\.claude\.md, fresh-topic-requirements\.codex\.md/,
+    /- Requirements: fresh-topic\.requirements\.claude\.md, fresh-topic\.requirements\.codex\.md/,
   )
   assert.match(design1Text, /## 1\. Structure\n\nModule A owns the state\./)
   assert.match(design1Text, /## 4\. Feasibility\n\nUses existing Zod schemas/)
@@ -293,7 +293,7 @@ test("init runs designers independently from requirements, saves designs togethe
 
 test("init waits for every designer before saving, stops before picker on designer failure, and a second call passes only its own designs", async (t) => {
   const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
-  const req = join(f.roundRoot, "retry-topic-requirements.1.md")
+  const req = join(f.roundRoot, "retry-topic.requirements.1.md")
   await writeFile(req, "# Requirements\n")
 
   // Call 1: designer 1 (codex) succeeds, designer 2 (claude) fails.
@@ -379,7 +379,7 @@ test("init waits for every designer before saving, stops before picker on design
 test("init stops cleanly when picker returns an unresolved product choice", async (t) => {
   const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
   await writeFile(
-    join(f.roundRoot, "product-choice-requirements.claude.md"),
+    join(f.roundRoot, "product-choice.requirements.claude.md"),
     "# Requirements\n",
   )
   await configureInitPhases(f, {
@@ -432,7 +432,7 @@ test("init stops cleanly when picker returns an unresolved product choice", asyn
 test("init fails when a finished picker leaves no committed init plan", async (t) => {
   const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
   await writeFile(
-    join(f.roundRoot, "missing-commit-requirements.1.md"),
+    join(f.roundRoot, "missing-commit.requirements.1.md"),
     "# Requirements\n",
   )
   await configureInitPhases(f, {
@@ -454,7 +454,7 @@ test("init fails when a finished picker leaves no committed init plan", async (t
 test("init fails when a finished picker creates the plan without landing an init commit", async (t) => {
   const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
   await writeFile(
-    join(f.roundRoot, "wrong-commit-requirements.1.md"),
+    join(f.roundRoot, "wrong-commit.requirements.1.md"),
     "# Requirements\n",
   )
   await configureInitPhases(f, {
@@ -484,7 +484,7 @@ test("init fails when a finished picker creates the plan without landing an init
 test("init supports repeated designers without filename collisions", async (t) => {
   const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
   await writeFile(
-    join(f.roundRoot, "repeated-requirements.1.md"),
+    join(f.roundRoot, "repeated.requirements.1.md"),
     "# Requirements\n",
   )
   const { claudeTag } = await configureInitPhases(f, { stem: "repeated" })
@@ -517,22 +517,29 @@ test("init supports repeated designers without filename collisions", async (t) =
 test("init refuses missing requirements, existing active plans and uncommitted target plan paths before starting assistants, while leaving unrelated staged work intact", async (t) => {
   const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
 
-  // Missing requirements (statements alone and another stem's requirements do not qualify).
+  // Other topics, statements and the old hyphenated name do not supply requirements.
   await writeFile(
     join(f.roundRoot, "lonely-statements.claude.md"),
     "# Statement\n",
   )
   await writeFile(
-    join(f.roundRoot, "lonely-two-requirements.claude.md"),
+    join(f.roundRoot, "lonely-requirements.claude.md"),
+    "# Old name\n",
+  )
+  await writeFile(
+    join(f.roundRoot, "lonely-two.requirements.claude.md"),
     "# Other\n",
   )
   assert.equal(await runCommand(["init", "lonely"], f.runtime, f.options), 1)
-  assert.match(f.errors.join("\n"), /No requirements files found for lonely/)
+  assert.match(
+    f.errors.join("\n"),
+    /No requirements files found for lonely .*expected lonely\.requirements\.<chat>\.md/,
+  )
 
   // Existing active plan (`example` already exists in roundFixture).
   f.errors.length = 0
   await writeFile(
-    join(f.roundRoot, "example-requirements.claude.md"),
+    join(f.roundRoot, "example.requirements.claude.md"),
     "# Requirements\n",
   )
   assert.equal(await runCommand(["init", "example"], f.runtime, f.options), 1)
@@ -564,7 +571,7 @@ test("init refuses missing requirements, existing active plans and uncommitted t
     cwd: f.planRoot,
   })
   await writeFile(
-    join(f.roundRoot, "deleted-topic-requirements.claude.md"),
+    join(f.roundRoot, "deleted-topic.requirements.claude.md"),
     "# Requirements\n",
   )
   assert.equal(
@@ -590,7 +597,7 @@ test("init refuses missing requirements, existing active plans and uncommitted t
   // Unrelated staged changes in the plan checkout do NOT block init, do NOT
   // enter the init commit and stay staged afterwards.
   await writeFile(
-    join(f.roundRoot, "staged-topic-requirements.claude.md"),
+    join(f.roundRoot, "staged-topic.requirements.claude.md"),
     "# Requirements\n",
   )
   await writeFile(join(f.planRoot, "unrelated.md"), "staged\n")
@@ -636,7 +643,7 @@ test("runPlanInit saves all designs together only after the slowest designer fin
   const run = runPlanInit(
     {
       stem: "sync-check",
-      requirements: ["/evidence/sync-check-requirements.1.md"],
+      requirements: ["/evidence/sync-check.requirements.1.md"],
       statements: [],
       call: 1,
       roundRoot: "/evidence",
@@ -716,7 +723,7 @@ test("init advances past an existing log that differs only in capitalisation", a
   const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
   await writeFile(join(f.roundRoot, "topic-init-01.log"), "prior call\n")
   await writeFile(
-    join(f.roundRoot, "Topic-requirements.claude.md"),
+    join(f.roundRoot, "Topic.requirements.claude.md"),
     "# Requirements\n",
   )
   const { codexTag, claudeTag } = await configureInitPhases(f, {

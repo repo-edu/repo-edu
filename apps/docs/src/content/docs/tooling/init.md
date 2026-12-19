@@ -27,13 +27,13 @@ stripped).
 
 ## Inputs
 
-Each contributing chat writes one requirements file in `../plan-evidence/active/` and updates it in
-place so the topic keeps one current set:
+Each contributing chat writes one requirements file in `../plan-evidence/active/` and updates it
+in place. Use the same short label of lowercase letters and digits for `<chat>` in both names.
 
-- `<stem>-requirements.<chat>.md`: problem, wanted behaviour, limits and solution-free examples,
-  read by every designer and the picker (`<chat>` is lowercase letters and digits only).
-- `<stem>-statements.<chat>.md`: optional picker-only file holding user statements or evidence that
-  name a solution, handed to the picker alone after all designs are saved.
+- `<stem>.requirements.<chat>.md` describes the problem, wanted behaviour and limits. It can include
+  solution-free examples. Every designer and the picker read this file.
+- `<stem>-statements.<chat>.md` is optional. It holds user statements or evidence that name a
+  solution. Only the picker receives this file, after all designs are saved.
 
 Choose a fresh `<stem>` that no earlier plan has used, including plans under `../plan/archive/`.
 The runner reads a stem's whole Git history, so reusing an archived stem counts earlier steps and
@@ -50,7 +50,7 @@ already happens after its call has ended, and chats need no check before editing
 1. **Preflight.** Before starting any assistant, the command checks that no active plan already
    exists at `active/<stem>.md` or `active/<stem>-widen.md`, that neither target plan path has
    uncommitted changes (including a staged deletion) and that at least one
-   `<stem>-requirements.<chat>.md` file exists. Unrelated staged and unstaged edits in the plan
+   `<stem>.requirements.<chat>.md` file exists. Unrelated staged and unstaged edits in the plan
    checkout stay untouched because the picker commits only the new plan path.
 2. **Independent designs (`plan-design`).** The command claims `<stem>-init-<call>.log` in
    `../plan-evidence/active/` and runs every entry in `planDesign.designers` (from
@@ -94,6 +94,6 @@ from the argument parser, which prints its own `error:` line without that prefix
 1. **An active plan already exists** at `active/<stem>.md` or `active/<stem>-widen.md`.
 2. **Either target plan path has uncommitted changes** at `active/<stem>.md` or
    `active/<stem>-widen.md` (including a staged deletion).
-3. **No `<stem>-requirements.<chat>.md` file exists** in `../plan-evidence/active/`.
+3. **No `<stem>.requirements.<chat>.md` file exists** in `../plan-evidence/active/`.
 4. **The stem is missing, empty or a path** (exits with status `2` and commits nothing in
    `../plan-evidence/`).

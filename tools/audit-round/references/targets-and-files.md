@@ -206,11 +206,12 @@ claim, marker, phase file (including multi-lane tagless transcripts and logs, in
 rebuttal and ruler reports and merge reports) or queue of its plan or implementation audits, a step
 transcript, log or ruling, a close log, a handoff, a yield report, a plan init call log or saved
 independent design (`<stem>-init-<call>.log` and `<stem>-init-<call>-design-<n>.<tag>.md`) or a
-contributing chat's requirements or original-statements file (`<stem>-requirements.<chat>.md` and
-`<stem>-statements.<chat>.md`, where `<chat>` is lowercase letters and digits only). Each form is
-read whole past the stem, never as a bare `<stem>-` prefix, so a plan whose stem extends this one
-never matches. The plan's round data is not among them, because the close archives it beside the
-plan.
+contributing chat's requirements or original-statements file (`<stem>.requirements.<chat>.md` and
+`<stem>-statements.<chat>.md`, where `<chat>` is lowercase letters and digits only). Matching the
+complete suffix keeps files of a longer stem with their own plan. Yield reports match the four
+number and style pairs in the
+[yield workflow](../../../../plan/home/agents/skills/yield/references/workflow.md#saved-reports).
+The close archives the plan's round data separately beside the plan.
 
 **Plan init files.** Each `pnpm audit-round init <stem>` call claims the next two-digit call number
 in `plan-evidence/active/` by creating `<stem>-init-<call>.log` exclusively (reading existing

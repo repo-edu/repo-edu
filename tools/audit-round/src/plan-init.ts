@@ -131,7 +131,7 @@ export async function preparePlanInit(
   )
   if (requirements.length === 0)
     throw new Error(
-      `No requirements files found for ${stem} in ${context.roundRoot} (expected ${stem}-requirements.<chat>.md).`,
+      `No requirements files found for ${stem} in ${context.roundRoot} (expected ${stem}.requirements.<chat>.md).`,
     )
   return { stem, requirements, statements }
 }
