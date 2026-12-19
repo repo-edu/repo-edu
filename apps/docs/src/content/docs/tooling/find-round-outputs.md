@@ -174,10 +174,11 @@ once kept), the rendered report `report.md`, `report.log`, each build's `build-<
 files and `<commit-label>-rounds.json`. A chain's handoff sits in `../plan-evidence/active/` while
 the chain runs and moves to `../plan-evidence/file-audits/tries/<seed>/` when the chain ends or
 when another chain of the try is kept. Worktree copies (`../repo-edu-try-<seed>-<n>`) sit beside
-Repo Edu until `file-audit keep` or a new try removes them. In the evidence checkout,
-`file-audit print` reads `../plan-evidence/file-audits/records.json` and
-`../plan-evidence/file-audits/tries/*/try.json`, and `file-audit print next` checks
-`records.json` and stopped file audits; neither writes or commits anything.
+Repo Edu until `file-audit keep` or a new try removes them.
+
+`file-audit print` and `file-audit print seeds` read `../plan-evidence/file-audits/records.json`,
+`../plan-evidence/file-audits/tries/*/try.json` and the round data for the seeds they show.
+`file-audit print next` checks `records.json` and stopped file audits. All three are read-only.
 
 ## Commits
 

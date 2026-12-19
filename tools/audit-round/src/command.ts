@@ -674,8 +674,11 @@ export async function runCommand(
       return 0
     }
     if (invocation.kind === "file-audit-print") {
-      if (invocation.mode === "summary") {
-        options.terminal.write(await readFileAuditSummary(context), "markdown")
+      if (invocation.mode !== "next") {
+        options.terminal.write(
+          await readFileAuditSummary(context, invocation),
+          "markdown",
+        )
         return 0
       }
       const files = await listDueFileAuditFiles(context, {

@@ -19,7 +19,7 @@
 | [`implement`](#implement) | Implement the pending steps of a ready plan | Listed |
 | [`close`](#close) | Close a plan's loop | Listed |
 | [`split`](#split) | Split source files, design, pick or try move lists, or list due or waiting files | Listed |
-| [`file-audit`](#file-audit) | Audit standing source files, try, keep or mark stored seeds fixed, list due files or print reports, auditor counts and coder tables | Listed |
+| [`file-audit`](#file-audit) | Audit standing source files, manage seeds, list due files or seeds and print the full report | Listed |
 | [`plan`](#plan) | Print the plan an omitted target selects | Listed |
 | [`models`](model-read-out.md) | Print the model read-out | Listed |
 | [`replay`](#replay) | Recompute the stored series answers | Listed |
@@ -178,6 +178,7 @@ pnpm audit-round file-audit build create-result
 pnpm audit-round file-audit keep create-result gemini
 pnpm audit-round file-audit fixed create-result 8838c7
 pnpm audit-round file-audit print next 5 --area cover-llm-runtime
+pnpm audit-round file-audit print seeds 5
 pnpm audit-round file-audit print
 ```
 
@@ -673,7 +674,12 @@ the file it took and keeps its numbers and `--model`.
    (`coordinator` or `other`), line count and a `continuing` marker when its file audit stopped
    early. Starts no assistant, performs no startup checks or release lookups and writes or commits
    nothing.
-7. `file-audit print` lists every stored seed once (sorted by tier, rarity and name, showing its
+7. `file-audit print seeds [n] [--all]` prints only the seed entries from the full report and
+   reports how many matches it shows. It lists open seeds by default, including seeds tried without
+   keeping a chain. `--all` includes fixed seeds. An optional positive `n` limits the list after
+   filtering. The runner reads round data only for sources in the displayed list and skips the area
+   model and source inventory. It starts no assistant and writes nothing.
+8. `file-audit print` lists every stored seed once (sorted by tier, rarity and name, showing its
    tier, rarity, harm when non-ordinary, state — `not tried`, `tried with no chain kept`,
    `fixed by a kept build` or `fixed by commit <short id>` for a seed that `file-audit fixed`
    marked, which wins over any try state and reads `fixed by commits` with several — name, finding
@@ -701,12 +707,11 @@ the file it took and keeps its numbers and `--model`.
    or commits nothing.
 
 Each form's first word is a subcommand of `file-audit`. Commander refuses any other first word as an
-unknown command. `-v` and `--plain` follow `run` and `build`, `keep`, `fixed` and `print` take
-neither, and `--area <area>` applies only to `run next` and `print next` (it is refused with a
-named `<source>` or bare `print`). `file-audit` alone or `file-audit -h` prints all seven forms
-with the steps after a file audit, the due rules, records and caveats; `file-audit run -h`,
-`file-audit build -h`, `file-audit keep -h`, `file-audit fixed -h` and `file-audit print -h` print
-only their own forms and point to `file-audit -h`.
+unknown command. Only `run` and `build` take `-v` and `--plain`. Only `run next` and `print next`
+take `--area <area>`. Only `print seeds` takes `--all`. `file-audit` alone or `file-audit -h`
+prints all forms with the steps after a file audit, the due rules, records and caveats.
+`file-audit run -h`, `file-audit build -h`, `file-audit keep -h`, `file-audit fixed -h` and
+`file-audit print -h` print only their own forms and point to `file-audit -h`.
 
 `file-audit-due.ts` builds the due list from the architecture check's source inventory
 (`readSourceInventory`), area reader (`loadAreaModel`, `compileAreaModel` and

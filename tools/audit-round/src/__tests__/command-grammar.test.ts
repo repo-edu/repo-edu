@@ -160,7 +160,13 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["file-audit", "fixed", "create-result", "8838c7", "-v"],
     ["file-audit", "fixed", "create-result", "8838c7", "--plain"],
     ["file-audit", "print", "--area", "pkg-domain"],
+    ["file-audit", "print", "--all"],
     ["file-audit", "print", "unknown"],
+    ["file-audit", "print", "seeds", "0"],
+    ["file-audit", "print", "seeds", "next"],
+    ["file-audit", "print", "seeds", "1", "2"],
+    ["file-audit", "print", "seeds", "--area", "pkg-domain"],
+    ["file-audit", "print", "next", "--all"],
     ["file-audit", "print", "next", "0"],
     ["file-audit", "print", "next", "1", "2"],
     ["file-audit", "print", "next", "-v"],
@@ -245,6 +251,7 @@ test("argument errors and help start no assistant processes", async (t) => {
     "audit-round file-audit keep <seed> <coder>",
     "audit-round file-audit fixed <seed> <commit>...",
     "audit-round file-audit print next [n] [--area <area>]",
+    "audit-round file-audit print seeds [n] [--all]",
     "audit-round file-audit print",
   ]
   const rootForms = [

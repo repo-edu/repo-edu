@@ -7,6 +7,7 @@ import {
 import { format, isValid, parse } from "date-fns"
 import { planRepositoryPrefix } from "./commit-target.js"
 import { errorMessage } from "./feedback.js"
+import type { FileAuditReportView } from "./file-audit-due.js"
 import { findingLabelSchema } from "./finding-tokens.js"
 import type { WorkerResume } from "./implement.js"
 import type { ModelsReportOptions } from "./models.js"
@@ -182,10 +183,7 @@ export type Invocation =
       readonly selector: SplitSelector
       readonly count: number
     }
-  | {
-      readonly kind: "file-audit-print"
-      readonly mode: "summary"
-    }
+  | ({ readonly kind: "file-audit-print" } & FileAuditReportView)
   | {
       readonly kind: "file-audit-print"
       readonly mode: "next"
@@ -694,6 +692,14 @@ report that none are due. Starts no session and writes nothing.`,
   },
   {
     name: "print",
+    operands: "seeds [n] [--all]",
+    text: `List open seeds by tier, rarity and name without tables or try reports.
+--all includes fixed seeds. Give n to show the first n matches.
+Each seed keeps the full report's details. Starts no session and
+writes nothing.`,
+  },
+  {
+    name: "print",
     operands: "",
     text: `List every stored seed once with its tier, rarity, state, name, finding
 title, scope, files and round files, followed by counts per primary
@@ -756,7 +762,7 @@ After a file audit:
      is stored as a seed. The seed notice names each one. Try it with
      file-audit build <seed> and land one chain with file-audit keep,
      open a plan from it in a chat in the plan checkout, or leave it
-     stored. file-audit print shows every seed's scope and files. Once
+     stored. file-audit print seeds shows open seeds and their files. Once
      commits outside a try fix a seed, name them with file-audit fixed
      <seed> <commit>... so that print stops listing it as open.
   3. Read the next file with file-audit run next.
@@ -1600,6 +1606,7 @@ Examples (from either checkout):
   fileAuditForm("print")
     .argument("[selector]")
     .argument("[n]")
+    .option("--all", "include fixed seeds (only with seeds)")
     .option(
       "--area <area>",
       "zoom in on one primary area or cover area (only with next)",
@@ -1609,19 +1616,33 @@ Examples (from either checkout):
       (
         selector: string | undefined,
         n: string | undefined,
-        flags: { area?: string },
+        flags: { area?: string; all?: boolean },
       ) => {
+        if (selector !== "next" && flags.area !== undefined)
+          throw new InvalidArgumentError(
+            "--area applies only to file-audit print next.",
+          )
+        if (selector !== "seeds" && flags.all)
+          throw new InvalidArgumentError(
+            "--all applies only to file-audit print seeds.",
+          )
         if (selector === undefined) {
-          if (flags.area !== undefined)
-            throw new InvalidArgumentError(
-              "--area applies only to file-audit print next.",
-            )
           invocation = { kind: "file-audit-print", mode: "summary" }
+          return
+        }
+        if (selector === "seeds") {
+          invocation = {
+            kind: "file-audit-print",
+            mode: "seeds",
+            all: flags.all ?? false,
+            count:
+              n === undefined ? undefined : positiveInteger(n, "seed count"),
+          }
           return
         }
         if (selector !== "next")
           throw new InvalidArgumentError(
-            "file-audit print takes no arguments for the summary, or next with an optional count.",
+            "Use file-audit print for the summary, print next [n] for files or print seeds [n] [--all] for seeds.",
           )
         const count = n === undefined ? 1 : positiveInteger(n, "file count")
         invocation = {

@@ -16,12 +16,13 @@ opening a plan.
 | `pnpm audit-round file-audit keep <seed> <coder>` | Apply the chosen coder's build and fix commits to Repo Edu's `HEAD` in order, keeping their messages, record the kept commits and remove the try's copies. Starts no session and runs no checks. |
 | `pnpm audit-round file-audit fixed <seed> <commit>...` | Mark the named seed as fixed by one or more Repo Edu commits, for a seed fixed outside a try. Running it again replaces the list. Starts no session and runs no checks. |
 | `pnpm audit-round file-audit print next [n] [--area <area>]` | List the files `run next` would take, with their primary area, role and line count. Starts no session and writes nothing. |
+| `pnpm audit-round file-audit print seeds [n] [--all]` | List open seeds without tables or try reports. Give `n` to limit the list or add `--all` to include fixed seeds. Starts no session and writes nothing. |
 | `pnpm audit-round file-audit print` | List every stored seed with its state, counts per primary area, open and fixed seed totals, one table per auditor with a two-auditor missed-faults estimate, each try's report and one comparison table per coder over all tries. Starts no session and writes nothing. |
 
 Add `-v` after `run` or `build` to see assistant tool calls, or `--plain` to keep full terminal
 output without attaching to the local viewer, as in `file-audit run -v next 5` or
 `file-audit build --plain create-result`. `keep`, `fixed` and `print` take neither option.
-`file-audit` alone or `file-audit -h` lists all seven forms with the steps after a file audit, the
+`file-audit` alone or `file-audit -h` lists all forms with the steps after a file audit, the
 due rules, records and caveats. `file-audit run -h`, `file-audit build -h`, `file-audit keep -h`,
 `file-audit fixed -h` and `file-audit print -h` show only their own forms. A source belongs to a
 package under `apps/`, `packages/` or `tools/` and must be committed at `HEAD`.
@@ -98,8 +99,8 @@ step. A result with findings leaves up to three steps, and each is yours to star
    ```
 
 2. **Decide on each seed.** A finding that needs a plan changes no code and is stored as a seed.
-   The seed notice names each seed, and `pnpm audit-round file-audit print` shows every seed's
-   scope and files. For each seed you can do one of three things:
+   The seed notice names each seed. Run `pnpm audit-round file-audit print seeds` to see the
+   scope and files of each open seed. You can then choose what to do with it.
    1. [Try it](#trying-seeds-before-opening-a-plan) with
       `pnpm audit-round file-audit build <seed>` and land one chain with `file-audit keep`.
    2. Open a plan from it in a chat in the plan checkout.
@@ -264,6 +265,15 @@ pnpm audit-round file-audit fixed <seed> <commit>...
 - The command starts no assistant and runs no checks.
 
 ## Reading seeds and counts
+
+Run `pnpm audit-round file-audit print seeds` to see just the open seeds. A seed stays open
+until you keep a build or mark it fixed. Add `--all` to include fixed seeds. Both views keep the
+full report's seed details and order, with a count of how many matching seeds you see.
+
+For example, `pnpm audit-round file-audit print seeds 5` shows up to five open seeds. Tier A
+comes first. Within each tier, ordinary findings come first, followed by rarer ones in order
+of increasing rarity. Ties go by seed name.
+With `--all`, the same limit applies across open and fixed seeds together.
 
 `pnpm audit-round file-audit print` reads `../plan-evidence/file-audits/records.json`, each
 seed-bearing source's `<file-label>-rounds.json` and all stored

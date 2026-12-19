@@ -80,7 +80,7 @@ async function fileAuditCliFixture(
   return { f, command, phase }
 }
 
-test("file-audit help covers all seven forms, due rules and caveats within 88 columns", async (t) => {
+test("file-audit help covers all forms, due rules and caveats within 88 columns", async (t) => {
   const { f, command } = await fileAuditCliFixture(t, {})
   const helpFrom = async (args: readonly string[]) => {
     const before = f.visible.length
@@ -96,6 +96,7 @@ test("file-audit help covers all seven forms, due rules and caveats within 88 co
     "file-audit keep <seed> <coder>",
     "file-audit fixed <seed> <commit>...",
     "file-audit print next [n] [--area <area>]",
+    "file-audit print seeds [n] [--all]",
     "file-audit print",
   ]) {
     assert.ok(overview.includes(form), form)
@@ -156,11 +157,12 @@ test("file-audit help covers all seven forms, due rules and caveats within 88 co
   const printHelp = await helpFrom(["print", "--help"])
   assert.ok(
     printHelp.startsWith(
-      "Usage: audit-round file-audit print next [n] [--area <area>]\n       audit-round file-audit print\n\n",
+      "Usage: audit-round file-audit print next [n] [--area <area>]\n       audit-round file-audit print seeds [n] [--all]\n       audit-round file-audit print\n\n",
     ),
     printHelp,
   )
   assert.match(printHelp, /--area <area>/)
+  assert.match(printHelp, /--all includes fixed seeds/)
   assert.doesNotMatch(printHelp, /--verbose/)
   assert.doesNotMatch(printHelp, /--plain/)
   assert.match(printHelp, /Run audit-round file-audit -h/)
@@ -172,7 +174,7 @@ test("file-audit help covers all seven forms, due rules and caveats within 88 co
   )
 })
 
-test("file-audit print and print next start no assistant, look up no release and commit nothing", async (t) => {
+test("file-audit print forms start no assistant, look up no release and commit nothing", async (t) => {
   const alphaCoord = "packages/alpha/src/coord.ts"
   const alphaLeaf = "packages/alpha/src/leaf.ts"
   const betaOne = "packages/beta/src/one.ts"
@@ -188,6 +190,14 @@ test("file-audit print and print next start no assistant, look up no release and
 
   assert.equal(await command(["print"]), 0, f.errors.join("\n"))
   assert.equal(f.visible.at(-1), "No file audits have been recorded yet.")
+  assert.equal(await command(["print", "seeds"]), 0, f.errors.join("\n"))
+  assert.equal(f.visible.at(-1), "No open seeds.")
+  assert.equal(
+    await command(["print", "seeds", "--all"]),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.equal(f.visible.at(-1), "No seeds recorded.")
 
   assert.equal(await command(["print", "next", "3"]), 0, f.errors.join("\n"))
   const lines = (f.visible.at(-1) ?? "").split("\n")
@@ -229,6 +239,80 @@ test("file-audit print and print next start no assistant, look up no release and
       line.endsWith("pending-hand-run.md"),
     ),
   )
+})
+
+test("file-audit print seeds limits the ranked list after filtering fixed seeds", async (t) => {
+  const source = "packages/alpha/src/one.ts"
+  const { f, command } = await fileAuditCliFixture(t, {})
+  const seed = {
+    scope: "Alpha ownership",
+    files: [source],
+    rarity: "ordinary" as const,
+  }
+  await writeFileAuditRecord(f.evidenceRoot, source, {
+    result: "findings",
+    head: "a".repeat(40),
+    lines: 30,
+    fixedFindings: 0,
+    commits: [],
+    seeds: [
+      { ...seed, name: "alpha", tier: "B", rarity: "rare", harm: "high" },
+      { ...seed, name: "delta", tier: "B" },
+      { ...seed, name: "fixed", tier: "A", fixedBy: ["b".repeat(40)] },
+      { ...seed, name: "beta", tier: "B" },
+      { ...seed, name: "urgent", tier: "A" },
+    ],
+    auditors: [
+      {
+        assistant: "claude",
+        model: "claude-opus-5-5",
+        effort: "high",
+        reported: 5,
+        keptFix: { A: 0, B: 0, C: 0, D: 0 },
+        keptSeed: { A: 2, B: 3, C: 0, D: 0 },
+        dropped: { A: 0, B: 0, C: 0, D: 0 },
+        milliseconds: 60_000,
+      },
+    ],
+  })
+  const print = async (...args: string[]) => {
+    assert.equal(
+      await command(["print", "seeds", ...args]),
+      0,
+      f.errors.join("\n"),
+    )
+    const text = f.visible.at(-1) ?? ""
+    assert.doesNotMatch(text, /## Per |## Tries|Total:/)
+    return text
+  }
+  const names = (text: string) =>
+    Array.from(
+      text.matchAll(/^(\d+)\. \*\*(.+?)\*\*/gm),
+      ([, n, name]) => `${n}. ${name}`,
+    )
+
+  const open = await print()
+  assert.deepEqual(names(open), [
+    "1. urgent",
+    "2. beta",
+    "3. delta",
+    "4. alpha",
+  ])
+  assert.match(open, /Showing 4 of 4 open seeds\.$/)
+  const first = await print("2")
+  assert.deepEqual(names(first), ["1. urgent", "2. beta"])
+  assert.match(first, /Showing 2 of 4 open seeds\.$/)
+  const all = await print("--all")
+  assert.deepEqual(names(all), [
+    "1. fixed",
+    "2. urgent",
+    "3. beta",
+    "4. delta",
+    "5. alpha",
+  ])
+  assert.match(all, /fixed by commit bbbbbb/)
+  assert.match(all, /Showing 5 of 5 seeds\.$/)
+  assert.deepEqual(names(await print("1", "--all")), ["1. fixed"])
 })
 
 test("file-audit fixed stores the fixing commits, prints the seed as fixed, replaces the list on a rerun and refuses an unknown seed or commit", async (t) => {

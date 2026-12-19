@@ -6,14 +6,7 @@ import { type TestContext, test } from "node:test"
 import { InvalidArgumentError } from "commander"
 import { execa } from "execa"
 import {
-  compileAreaModel,
-  parseAreaModel,
-} from "../../../architecture-check/src/area-model.js"
-import { reconcileAreaModel } from "../../../architecture-check/src/area-model-reconciliation.js"
-import { readSourceInventory } from "../../../architecture-check/src/inventory.js"
-import {
   formatDueFileAuditFiles,
-  formatFileAuditSummary,
   inspectReExportOnlySource,
   isReExportOnlySource,
   listDueFileAuditFiles,
@@ -374,7 +367,7 @@ test("due list excludes tests and barrels, passes barrel imports through and ord
   )
 })
 
-test("formatFileAuditSummary lists seeds once, counts cross-area seeds per primary area without covers and totals once", async (t) => {
+test("readFileAuditSummary lists seeds once, counts cross-area seeds per primary area without covers and totals once", async (t) => {
   const alphaOne = "packages/alpha/src/one.ts"
   const alphaTwo = "packages/alpha/src/two.ts"
   const betaOne = "packages/beta/src/one.ts"
@@ -516,10 +509,9 @@ test("formatFileAuditSummary lists seeds once, counts cross-area seeds per prima
     },
   }
 
-  const model = compileAreaModel(parseAreaModel(testAreaModel))
-  const inventory = readSourceInventory(context.repoEduRoot)
-  const reconciliation = reconcileAreaModel(model, inventory)
-  const summary = formatFileAuditSummary(records, model, reconciliation)
+  await writeFileAuditRecord(context.evidenceRoot, alphaOne, records[alphaOne])
+  await writeFileAuditRecord(context.evidenceRoot, betaOne, records[betaOne])
+  const summary = await readFileAuditSummary(context)
 
   // Tier A ordinary seed appears before tier B rare seed.
   const indexA = summary.indexOf("1. **alpha-core-bug** (`A`, `ordinary`)")
@@ -706,8 +698,6 @@ test("formatFileAuditSummary lists seeds once, counts cross-area seeds per prima
     },
   })
 
-  await writeFileAuditRecord(context.evidenceRoot, alphaOne, records[alphaOne])
-  await writeFileAuditRecord(context.evidenceRoot, betaOne, records[betaOne])
   await writeSeedTryRecord(
     context.evidenceRoot,
     "alpha-core-bug",
@@ -720,6 +710,17 @@ test("formatFileAuditSummary lists seeds once, counts cross-area seeds per prima
   )
 
   const withTries = await readFileAuditSummary(context)
+  const open = await readFileAuditSummary(context, {
+    mode: "seeds",
+    all: false,
+  })
+  assert.match(open, /1\. \*\*cross-area-state\*\*/)
+  assert.match(open, /tried with no chain kept/)
+  assert.match(open, /Showing 1 of 1 open seed\.$/)
+  assert.doesNotMatch(open, /alpha-core-bug|## Tries|## Per /)
+  const all = await readFileAuditSummary(context, { mode: "seeds", all: true })
+  assert.match(all, /fixed by a kept build/)
+  assert.doesNotMatch(all, /## Tries|## Per /)
   assert.ok(
     withTries.includes(
       `- Round files: \`${fileAuditFolder(context.evidenceRoot, alphaOne)}\``,
@@ -763,7 +764,7 @@ test("formatFileAuditSummary lists seeds once, counts cross-area seeds per prima
   )
 })
 
-test("formatFileAuditSummary matches stored tries by both seed name and source file", async (t) => {
+test("readFileAuditSummary matches stored tries by both seed name and source file", async (t) => {
   const alphaOne = "packages/alpha/src/one.ts"
   const betaOne = "packages/beta/src/one.ts"
   const context = await dueFixture(t, {
@@ -911,15 +912,16 @@ test("formatFileAuditSummary matches stored tries by both seed name and source f
     },
   }
 
-  const model = compileAreaModel(parseAreaModel(testAreaModel))
-  const inventory = readSourceInventory(context.repoEduRoot)
-  const reconciliation = reconcileAreaModel(model, inventory)
-  const summary = formatFileAuditSummary(
-    records,
-    model,
-    reconciliation,
-    new Map([["shared-seed-name", alphaTry]]),
-  )
+  await writeFileAuditRecord(context.evidenceRoot, alphaOne, records[alphaOne])
+  await writeFileAuditRecord(context.evidenceRoot, betaOne, records[betaOne])
+  await writeSeedTryRecord(context.evidenceRoot, "shared-seed-name", alphaTry)
+  const summary = await readFileAuditSummary(context)
+  const open = await readFileAuditSummary(context, {
+    mode: "seeds",
+    all: false,
+  })
+  assert.match(open, /beta ownership bug/)
+  assert.doesNotMatch(open, /alpha ownership bug/)
 
   const alphaEntry = summary.indexOf("1. **shared-seed-name**")
   const betaEntry = summary.indexOf("2. **shared-seed-name**")
@@ -1369,6 +1371,15 @@ test("readFileAuditSummary shows finding titles, round folder paths and report p
   })
 
   const summary = await readFileAuditSummary(context)
+  const first = await readFileAuditSummary(context, {
+    mode: "seeds",
+    all: false,
+    count: 1,
+  })
+  assert.equal(
+    first,
+    `${summary.split("2. **beta-single-seed**")[0]}\nShowing 1 of 4 open seeds.`,
+  )
   const blockBetween = (startHeading: string, endHeading: string) => {
     const start = summary.indexOf(startHeading)
     const end = summary.indexOf(endHeading, start)

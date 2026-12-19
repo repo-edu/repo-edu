@@ -609,9 +609,38 @@ function seedStateText(
   }
 }
 
-export type FileAuditSummaryOptions = {
-  readonly evidenceRoot?: string
-  readonly roundsBySource?: ReadonlyMap<string, readonly StoredFileAuditRound[]>
+export type FileAuditReportView =
+  | { readonly mode: "summary" }
+  | { readonly mode: "seeds"; readonly all: boolean; readonly count?: number }
+
+type SeedRow = {
+  readonly source: string
+  readonly seed: StoredFileAuditSeed
+  readonly state: ReturnType<typeof seedStateText>
+}
+
+function sortedSeedRows(
+  records: FileAuditRecords,
+  tries: ReadonlyMap<string, SeedTryRecord>,
+): SeedRow[] {
+  const rows: SeedRow[] = []
+  for (const [source, record] of Object.entries(records)) {
+    for (const seed of record.seeds) {
+      const matchedTry = tries.get(seed.name)
+      const state = seedStateText(
+        seed,
+        matchedTry?.seed.source === source ? matchedTry : undefined,
+      )
+      rows.push({ source, seed, state })
+    }
+  }
+  return rows.sort(
+    (left, right) =>
+      tierOrder[left.seed.tier] - tierOrder[right.seed.tier] ||
+      rarityOrder[left.seed.rarity] - rarityOrder[right.seed.rarity] ||
+      comparePaths(left.seed.name, right.seed.name) ||
+      comparePaths(left.source, right.source),
+  )
 }
 
 type SeedAuditReportRef = {
@@ -772,31 +801,78 @@ function formatSeedRoundReportLine(report: SeedAuditReportRef): string {
   return `     - ${label}: \`${report.auditFile}\`${suffix}`
 }
 
-/**
- * Format `file-audit print`: every stored seed once (with tier, rarity, harm,
- * state, optional finding title, scope, files and optional round-files folder
- * and report pointers), per-primary-area counts (no cover areas; each seed
- * counts once per distinct primary area it names), the closing total with open
- * and fixed seed counts, the per-auditor table with any two-auditor
- * missed-faults estimate, each stored try's report and the per-coder table.
- */
-export function formatFileAuditSummary(
+function formatSeed(
+  { source, seed, state }: SeedRow,
+  number: number,
+  evidenceRoot: string,
+  rounds: readonly StoredFileAuditRound[],
+): string {
+  const rating =
+    seed.harm === undefined
+      ? `\`${seed.tier}\`, \`${seed.rarity}\``
+      : `\`${seed.tier}\`, \`${seed.rarity}\`, \`${seed.harm}\` harm`
+  const files = seed.files.map((file) => `\`${file}\``).join(", ")
+  const details = resolveSeedRoundDetails(source, seed.name, rounds)
+  const folder = fileAuditFolder(evidenceRoot, source)
+  const round = details === undefined ? "" : ` (round ${details.round})`
+  const lines = [
+    `${number}. **${seed.name}** (${rating})`,
+    `   - State: ${state.label}`,
+    ...(details === undefined ? [] : [`   - Finding: ${details.title}`]),
+    `   - Scope: ${seed.scope}`,
+    `   - Files: ${files}`,
+    `   - Round files: \`${folder}\`${round}`,
+  ]
+  if (details?.merge !== undefined) {
+    lines.push(
+      `     - Merge #${details.merge.finding}: \`${details.merge.file}\``,
+    )
+  }
+  for (const report of details?.reports ?? []) {
+    lines.push(formatSeedRoundReportLine(report))
+  }
+  return lines.join("\n")
+}
+
+async function readSeedSection(
+  seeds: readonly SeedRow[],
+  evidenceRoot: string,
+  readRounds = readFileAuditRoundData,
+): Promise<string> {
+  const sources = new Set(seeds.map(({ source }) => source))
+  const roundsBySource = new Map(
+    await Promise.all(
+      Array.from(
+        sources,
+        async (source) =>
+          [source, await readRounds(evidenceRoot, source)] as const,
+      ),
+    ),
+  )
+  const lines = ["## Seeds", ""]
+  if (seeds.length === 0) lines.push("No seeds recorded.")
+  for (const [index, row] of seeds.entries()) {
+    lines.push(
+      formatSeed(
+        row,
+        index + 1,
+        evidenceRoot,
+        roundsBySource.get(row.source) ?? [],
+      ),
+    )
+  }
+  return lines.join("\n")
+}
+
+/** The full report counts every seed once per distinct primary area it names. */
+function formatFileAuditOverview(
   records: FileAuditRecords,
   model: CompiledAreaModel,
   reconciliation: ReconciliationResult,
-  tries: ReadonlyMap<string, SeedTryRecord> = new Map(),
-  options: FileAuditSummaryOptions = {},
+  tries: ReadonlyMap<string, SeedTryRecord>,
+  seeds: readonly SeedRow[],
 ): string {
-  const entries = Object.entries(records).sort(([left], [right]) =>
-    comparePaths(left, right),
-  )
-  if (entries.length === 0 && tries.size === 0)
-    return "No file audits have been recorded yet."
-
-  const seeds: {
-    readonly source: string
-    readonly seed: StoredFileAuditSeed
-  }[] = []
+  const entries = Object.entries(records)
   const areaCounts = new Map<string, AreaCounts>()
   const countsFor = (area: string): AreaCounts => {
     let counts = areaCounts.get(area)
@@ -821,75 +897,21 @@ export function formatFileAuditSummary(
     }
     counts.fixed += record.fixedFindings
     fixedTotal += record.fixedFindings
-
-    for (const seed of record.seeds) {
-      seeds.push({ source, seed })
-      const seedAreas = new Set<string>()
-      for (const file of seed.files) {
-        const area =
-          primaryAreaForFile(file, model, reconciliation) ?? "(unassigned)"
-        seedAreas.add(area)
-      }
-      for (const area of seedAreas) {
-        countsFor(area).seeds += 1
-      }
-    }
   }
 
-  seeds.sort(
-    (left, right) =>
-      tierOrder[left.seed.tier] - tierOrder[right.seed.tier] ||
-      rarityOrder[left.seed.rarity] - rarityOrder[right.seed.rarity] ||
-      comparePaths(left.seed.name, right.seed.name) ||
-      comparePaths(left.source, right.source),
-  )
-
   let fixedSeedTotal = 0
-  const seedLines =
-    seeds.length === 0
-      ? ["No seeds recorded."]
-      : seeds.map(({ source, seed }, index) => {
-          const rating =
-            seed.harm === undefined
-              ? `\`${seed.tier}\`, \`${seed.rarity}\``
-              : `\`${seed.tier}\`, \`${seed.rarity}\`, \`${seed.harm}\` harm`
-          const matchedTry = tries.get(seed.name)
-          const state = seedStateText(
-            seed,
-            matchedTry?.seed.source === source ? matchedTry : undefined,
-          )
-          if (state.fixed) fixedSeedTotal += 1
-          const files = seed.files.map((file) => `\`${file}\``).join(", ")
-          const roundDetails = resolveSeedRoundDetails(
-            source,
-            seed.name,
-            options.roundsBySource?.get(source) ?? [],
-          )
-          const lines = [
-            `${index + 1}. **${seed.name}** (${rating})`,
-            `   - State: ${state.label}`,
-            ...(roundDetails === undefined
-              ? []
-              : [`   - Finding: ${roundDetails.title}`]),
-            `   - Scope: ${seed.scope}`,
-            `   - Files: ${files}`,
-          ]
-          if (options.evidenceRoot !== undefined) {
-            const folder = fileAuditFolder(options.evidenceRoot, source)
-            const roundSuffix =
-              roundDetails === undefined ? "" : ` (round ${roundDetails.round})`
-            lines.push(`   - Round files: \`${folder}\`${roundSuffix}`)
-            if (roundDetails?.merge !== undefined) {
-              lines.push(
-                `     - Merge #${roundDetails.merge.finding}: \`${roundDetails.merge.file}\``,
-              )
-            }
-            for (const report of roundDetails?.reports ?? []) {
-              lines.push(formatSeedRoundReportLine(report))
-            }
-          }
-          return lines.join("\n")
-        })
+  for (const { seed, state } of seeds) {
+    if (state.fixed) fixedSeedTotal += 1
+    const seedAreas = new Set<string>()
+    for (const file of seed.files) {
+      const area =
+        primaryAreaForFile(file, model, reconciliation) ?? "(unassigned)"
+      seedAreas.add(area)
+    }
+    for (const area of seedAreas) {
+      countsFor(area).seeds += 1
+    }
+  }
 
   const rows = [...areaCounts.entries()]
     .sort(
@@ -911,10 +933,6 @@ export function formatFileAuditSummary(
   const closing = `Total: ${totalRead} ${totalRead === 1 ? "file" : "files"} read, ${soundTotal} sound, ${fixedTotal} ${fixedTotal === 1 ? "finding" : "findings"} fixed, ${seedCounts}.`
 
   return [
-    "## Seeds",
-    "",
-    ...seedLines,
-    "",
     "## Per primary area",
     "",
     "| Primary area | Read | Sound | Fixed | Seeds |",
@@ -927,12 +945,10 @@ export function formatFileAuditSummary(
   ].join("\n")
 }
 
-/**
- * Read stored file-audit records, try records and seed-bearing sources' round
- * data and format the `file-audit print` summary.
- */
+/** Select seeds before reading round details. Only the full report needs areas. */
 export async function readFileAuditSummary(
   context: DueListContext,
+  view: FileAuditReportView = { mode: "summary" },
   dependencies: Pick<
     FileAuditDueDependencies,
     | "readInventory"
@@ -946,19 +962,29 @@ export async function readFileAuditSummary(
     (dependencies.readRecords ?? readFileAuditRecords)(context.evidenceRoot),
     (dependencies.readTries ?? readAllSeedTryRecords)(context.evidenceRoot),
   ])
+  const seeds = sortedSeedRows(records, tries)
+  if (view.mode === "seeds") {
+    const matching = view.all
+      ? seeds
+      : seeds.filter(({ state }) => !state.fixed)
+    if (matching.length === 0)
+      return view.all ? "No seeds recorded." : "No open seeds."
+    const shown = matching.slice(0, view.count)
+    const section = await readSeedSection(
+      shown,
+      context.evidenceRoot,
+      dependencies.readRounds,
+    )
+    const noun = matching.length === 1 ? "seed" : "seeds"
+    return `${section}\n\nShowing ${shown.length} of ${matching.length} ${view.all ? "" : "open "}${noun}.`
+  }
+
   if (Object.keys(records).length === 0 && tries.size === 0)
     return "No file audits have been recorded yet."
-  const seedSources = Object.entries(records)
-    .filter(([, record]) => record.seeds.length > 0)
-    .map(([source]) => source)
-  const readRounds = dependencies.readRounds ?? readFileAuditRoundData
-  const roundsBySource = new Map(
-    await Promise.all(
-      seedSources.map(
-        async (source) =>
-          [source, await readRounds(context.evidenceRoot, source)] as const,
-      ),
-    ),
+  const section = await readSeedSection(
+    seeds,
+    context.evidenceRoot,
+    dependencies.readRounds,
   )
   const model =
     dependencies.readAreaModel?.(context.repoEduRoot) ??
@@ -967,8 +993,12 @@ export async function readFileAuditSummary(
     dependencies.readInventory?.(context.repoEduRoot) ??
     readSourceInventory(context.repoEduRoot)
   const reconciliation = reconcileAreaModel(model, inventory)
-  return formatFileAuditSummary(records, model, reconciliation, tries, {
-    evidenceRoot: context.evidenceRoot,
-    roundsBySource,
-  })
+  const overview = formatFileAuditOverview(
+    records,
+    model,
+    reconciliation,
+    tries,
+    seeds,
+  )
+  return `${section}\n\n${overview}`
 }
