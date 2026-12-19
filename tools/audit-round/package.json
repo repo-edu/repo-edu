@@ -15,7 +15,7 @@
     }
   },
   "dependencies": {
-    "@earendil-works/pi-tui": "1.8.0",
+    "@earendil-works/pi-tui": "1.10.0",
     "commander": "15.1.0",
     "date-fns": "4.4.0",
     "execa": "10.2.1",

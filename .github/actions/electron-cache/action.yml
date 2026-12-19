@@ -46,7 +46,7 @@ runs:
           echo "EOF"
         } >> "$GITHUB_OUTPUT"
 
-    - uses: actions/cache@v6
+    - uses: actions/cache@v6.1.0
       with:
         path: ${{ steps.resolve.outputs.paths }}
         key: ${{ steps.resolve.outputs.key }}
