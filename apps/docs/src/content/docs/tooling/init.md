@@ -88,7 +88,8 @@ there.
 
 ## Refuses when
 
-The runner prints `audit-round: <reason>` and starts no assistant.
+The runner prints `audit-round: <reason>` and starts no assistant. A missing stem is a refusal
+from the argument parser, which prints its own `error:` line without that prefix.
 
 1. **An active plan already exists** at `active/<stem>.md` or `active/<stem>-widen.md`.
 2. **Either target plan path has uncommitted changes** at `active/<stem>.md` or

@@ -162,14 +162,15 @@ export async function claimPlanInitLog(
   stem: string,
 ): Promise<{ readonly call: number; readonly logPath: string }> {
   await mkdir(roundRoot, { recursive: true })
+  let call = await nextPlanInitCall(roundRoot, stem)
   while (true) {
-    const call = await nextPlanInitCall(roundRoot, stem)
     const logPath = join(roundRoot, planInitLogFilename(stem, call))
     try {
       await (await open(logPath, "wx")).close()
       return { call, logPath }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+      call += 1
     }
   }
 }

@@ -1,9 +1,18 @@
 import assert from "node:assert/strict"
-import { access, readdir, readFile, writeFile } from "node:fs/promises"
+import {
+  access,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
-import { runPlanInit } from "../plan-init.js"
+import { claimPlanInitLog, runPlanInit } from "../plan-init.js"
 import type { ViewerEvent } from "../viewer-protocol.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import {
@@ -701,4 +710,59 @@ test("runPlanInit saves all designs together only after the slowest designer fin
     "write:/evidence/sync-check-init-01-design-2.gbx.md",
     "pick:/evidence/sync-check-init-01-design-1.abh.md,/evidence/sync-check-init-01-design-2.gbx.md",
   ])
+})
+
+test("init advances past an existing log that differs only in capitalisation", async (t) => {
+  const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
+  await writeFile(join(f.roundRoot, "topic-init-01.log"), "prior call\n")
+  await writeFile(
+    join(f.roundRoot, "Topic-requirements.claude.md"),
+    "# Requirements\n",
+  )
+  const { codexTag, claudeTag } = await configureInitPhases(f, {
+    stem: "Topic",
+  })
+  const caseInsensitive = await access(join(f.roundRoot, "Topic-init-01.log"))
+    .then(() => true)
+    .catch(() => false)
+
+  assert.equal(
+    await runCommand(["init", "Topic"], f.runtime, f.options),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  const expectedCall = caseInsensitive ? "02" : "01"
+  await access(join(f.roundRoot, `Topic-init-${expectedCall}.log`))
+  await access(
+    join(f.roundRoot, `Topic-init-${expectedCall}-design-1.${codexTag}.md`),
+  )
+  await access(
+    join(f.roundRoot, `Topic-init-${expectedCall}-design-2.${claudeTag}.md`),
+  )
+  assert.equal(
+    await readFile(join(f.roundRoot, "topic-init-01.log"), "utf8"),
+    "prior call\n",
+  )
+})
+
+test("claimPlanInitLog advances past EEXIST when concurrent calls claim the same stem", async (t) => {
+  const folder = await realpath(
+    await mkdtemp(join(tmpdir(), "audit-round-init-log-")),
+  )
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const claims = await Promise.all([
+    claimPlanInitLog(folder, "topic"),
+    claimPlanInitLog(folder, "topic"),
+  ])
+  assert.deepEqual(
+    claims.map((claim) => claim.call).sort((a, b) => a - b),
+    [1, 2],
+  )
+  assert.deepEqual(claims.map((claim) => claim.logPath).sort(), [
+    join(folder, "topic-init-01.log"),
+    join(folder, "topic-init-02.log"),
+  ])
+  const third = await claimPlanInitLog(folder, "topic")
+  assert.equal(third.call, 3)
+  assert.equal(third.logPath, join(folder, "topic-init-03.log"))
 })
