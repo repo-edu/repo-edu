@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { once } from "node:events"
+import { performance } from "node:perf_hooks"
 import { describe, it } from "node:test"
 import type {
   ChildProcessLifetimeController,
@@ -249,5 +250,49 @@ describe("child-process completion routes", {
     assert.equal(tree.stdout.destroyed, true)
     assert.equal(tree.stderr.destroyed, true)
     await tree.result
+  })
+
+  it("does not extend POSIX stop confirmation when the system clock moves backwards", {
+    skip: !supportsProcessGroups,
+  }, async () => {
+    const originalDateNow = Date.now
+    let clockOffsetMs = 0
+    let checks = 0
+    const posixAdapter = createPosixChildProcessLifetimeAdapter({
+      processGroupExists() {
+        checks += 1
+        if (checks >= 2) {
+          clockOffsetMs = -60_000
+        }
+        return true
+      },
+      signalProcessGroup: signalRealProcessGroup,
+    })
+    const warnings: ChildProcessTreeUnconfirmedError[] = []
+    const controller = createWarningController(
+      adapterWithDeadlineProofPolicy(posixAdapter),
+      warnings,
+    )
+
+    Date.now = () => originalDateNow() + clockOffsetMs
+    try {
+      const tree = await controller.launch({
+        command: process.execPath,
+        args: ["-e", "setInterval(() => undefined, 1_000)"],
+        proof: "target-exit",
+      })
+      const startedAt = performance.now()
+      tree.requestCancellation()
+
+      assert.deepEqual(await tree.outcome, {
+        outcome: "unknown",
+        reason: "confirmation-expired",
+      })
+      assert.equal(warnings.length, 1)
+      assert.ok(checks >= 2)
+      assert.ok(performance.now() - startedAt < 1_000)
+    } finally {
+      Date.now = originalDateNow
+    }
   })
 })

@@ -26,16 +26,21 @@ function resolveBaseEnv(
   return { ...process.env, ...(config?.env ?? {}) }
 }
 
+function isApiKeyVar(key: string): boolean {
+  return process.platform === "win32"
+    ? key.toUpperCase() === ANTHROPIC_API_KEY_VAR
+    : key === ANTHROPIC_API_KEY_VAR
+}
+
 function childEnvWithoutApiKey(
   baseEnv: Record<string, string | undefined>,
 ): NodeJS.ProcessEnv {
   const childEnv: NodeJS.ProcessEnv = {}
   for (const [key, value] of Object.entries(baseEnv)) {
-    if (value !== undefined) {
+    if (value !== undefined && !isApiKeyVar(key)) {
       childEnv[key] = value
     }
   }
-  delete childEnv[ANTHROPIC_API_KEY_VAR]
   return childEnv
 }
 

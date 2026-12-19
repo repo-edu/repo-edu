@@ -95,7 +95,12 @@ export async function runWindowsChildLifetimeTarget(
   // Confirmation settles the launcher's completion proof, so the known exit
   // facts count only after the tree is confirmed gone.
   try {
-    await run.tree.stopAndConfirm()
+    const confirmation = await run.tree.stopAndConfirm()
+    if (confirmation.outcome === "proof-lost") {
+      throw confirmation.failure instanceof Error
+        ? confirmation.failure
+        : new Error(String(confirmation.failure))
+    }
   } catch (confirmationFailure) {
     releaseProofStreams(run.tree, confirmationFailure)
     await output

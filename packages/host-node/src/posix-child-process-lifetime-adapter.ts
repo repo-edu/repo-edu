@@ -1,4 +1,5 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process"
+import { performance } from "node:perf_hooks"
 import { throwIfLaunchStopRequested } from "./child-process-launch-stop.js"
 import type {
   ChildProcessLifetimeLaunch,
@@ -72,7 +73,7 @@ function delay(durationMs: number): Promise<void> {
 }
 
 function remainingMs(deadline: number): number {
-  return Math.max(0, deadline - Date.now())
+  return Math.max(0, deadline - performance.now())
 }
 
 async function waitForProcessGroupExit(
@@ -80,7 +81,7 @@ async function waitForProcessGroupExit(
   operations: PosixProcessGroupOperations,
   timeoutMs: number,
 ): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
+  const deadline = performance.now() + timeoutMs
 
   while (operations.processGroupExists(processGroupId)) {
     const waitMs = remainingMs(deadline)
@@ -130,7 +131,7 @@ function createOwnedTreeConfirmation(
       return
     }
 
-    gracefulStopStartedAt = Date.now()
+    gracefulStopStartedAt = performance.now()
     operations.signalProcessGroup(processGroupId, "SIGTERM")
   }
 
@@ -140,7 +141,7 @@ function createOwnedTreeConfirmation(
         try {
           requestStop()
           const graceDeadline =
-            (gracefulStopStartedAt ?? Date.now()) + gracefulStopPeriodMs
+            (gracefulStopStartedAt ?? performance.now()) + gracefulStopPeriodMs
           if (
             (await waitForProcessGroupExit(
               processGroupId,
@@ -153,7 +154,8 @@ function createOwnedTreeConfirmation(
           }
 
           operations.signalProcessGroup(processGroupId, "SIGKILL")
-          const forcedDeadline = Date.now() + forcedStopConfirmationPeriodMs
+          const forcedDeadline =
+            performance.now() + forcedStopConfirmationPeriodMs
           if (
             !(await waitForProcessGroupExit(
               processGroupId,

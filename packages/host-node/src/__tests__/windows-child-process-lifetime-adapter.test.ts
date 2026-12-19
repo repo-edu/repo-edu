@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
+import { performance } from "node:perf_hooks"
 import type { Readable, Writable } from "node:stream"
 import { describe, it } from "node:test"
 import { ChildProcessTreeUnconfirmedError } from "../child-process-lifetime-contract"
@@ -90,5 +91,46 @@ describe("Windows child-process cleanup", () => {
     context.mock.timers.tick(1)
     await assert.rejects(cleanup, /Windows unassigned launcher exit timed out/)
     assert.equal(jobClosed, true)
+  })
+
+  it("does not extend Windows job confirmation when the system clock moves backwards", async () => {
+    const originalDateNow = Date.now
+    let clockOffsetMs = 0
+    let jobClosed = false
+    let checks = 0
+    const job: WindowsKillOnCloseJob = {
+      ...emptyJob(() => {
+        jobClosed = true
+      }),
+      hasActiveProcesses() {
+        checks += 1
+        if (checks === 1) {
+          clockOffsetMs = -60_000
+        }
+        return true
+      },
+    }
+
+    Date.now = () => originalDateNow() + clockOffsetMs
+    try {
+      const startedAt = performance.now()
+      await assert.rejects(
+        cleanBeforeTargetAdmission({
+          assigned: true,
+          child: null,
+          controlInput: null,
+          controlLines: null,
+          exit: null,
+          forcedStopConfirmationPeriodMs: 40,
+          job,
+        }),
+        ChildProcessTreeUnconfirmedError,
+      )
+      assert.equal(jobClosed, false)
+      assert.ok(checks >= 1)
+      assert.ok(performance.now() - startedAt < 1_000)
+    } finally {
+      Date.now = originalDateNow
+    }
   })
 })

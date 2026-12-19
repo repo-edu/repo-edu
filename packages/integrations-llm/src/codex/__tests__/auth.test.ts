@@ -4,6 +4,21 @@ import { LlmError } from "@repo-edu/integrations-llm-contract"
 import { resolveCodexAuth } from "../auth"
 
 const CODEX = "CODEX_API_KEY"
+const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform")
+
+function withPlatform<T>(platform: NodeJS.Platform, run: () => T): T {
+  Object.defineProperty(process, "platform", {
+    ...platformDescriptor,
+    value: platform,
+  })
+  try {
+    return run()
+  } finally {
+    if (platformDescriptor) {
+      Object.defineProperty(process, "platform", platformDescriptor)
+    }
+  }
+}
 
 let saved: string | undefined
 let savedParent: string | undefined
@@ -79,6 +94,46 @@ describe("resolveCodexAuth", () => {
     })
     assert.equal(resolved.authMode, "subscription")
     assert.equal(resolved.clientOptions.env?.[CODEX], undefined)
+  })
+
+  it("explicit subscription strips differently capitalised CODEX_API_KEY on Windows", () => {
+    process.env.Codex_Api_Key = "shell-key"
+    try {
+      const resolved = withPlatform("win32", () =>
+        resolveCodexAuth({
+          authMode: "subscription",
+          env: {
+            codex_api_key: "config-key",
+            OPENAI_ORG: "org-1",
+          },
+        }),
+      )
+      assert.equal(resolved.authMode, "subscription")
+      assert.equal(resolved.clientOptions.env?.[CODEX], undefined)
+      assert.equal(resolved.clientOptions.env?.Codex_Api_Key, undefined)
+      assert.equal(resolved.clientOptions.env?.codex_api_key, undefined)
+      assert.equal(resolved.clientOptions.env?.OPENAI_ORG, "org-1")
+      assert.equal(process.env.Codex_Api_Key, "shell-key")
+    } finally {
+      delete process.env.Codex_Api_Key
+    }
+  })
+
+  it("explicit subscription preserves differently capitalised names on case-sensitive platforms", () => {
+    const resolved = withPlatform("linux", () =>
+      resolveCodexAuth({
+        authMode: "subscription",
+        env: {
+          [CODEX]: "upper-key",
+          Codex_Api_Key: "mixed-key",
+          OPENAI_ORG: "org-1",
+        },
+      }),
+    )
+    assert.equal(resolved.authMode, "subscription")
+    assert.equal(resolved.clientOptions.env?.[CODEX], undefined)
+    assert.equal(resolved.clientOptions.env?.Codex_Api_Key, "mixed-key")
+    assert.equal(resolved.clientOptions.env?.OPENAI_ORG, "org-1")
   })
 
   it("explicit api throws LlmError('auth', ...) when no key resolves", () => {

@@ -13,6 +13,20 @@ export type ResolvedCodexAuth = {
   readonly clientOptions: CodexOptions
 }
 
+function isApiKeyVar(key: string): boolean {
+  return process.platform === "win32"
+    ? key.toUpperCase() === CODEX_API_KEY_VAR
+    : key === CODEX_API_KEY_VAR
+}
+
+function removeApiKeyVar(environment: Record<string, string>): void {
+  for (const key of Object.keys(environment)) {
+    if (isApiKeyVar(key)) {
+      delete environment[key]
+    }
+  }
+}
+
 function buildChildEnvironment(
   overrides: Readonly<Record<string, string>> | undefined,
 ): Record<string, string> {
@@ -54,7 +68,7 @@ export function resolveCodexAuth(
     childEnvironment[CODEX_API_KEY_VAR] = effectiveKey
   } else {
     apiKey = undefined
-    delete childEnvironment[CODEX_API_KEY_VAR]
+    removeApiKeyVar(childEnvironment)
   }
 
   const clientOptions: CodexOptions = {

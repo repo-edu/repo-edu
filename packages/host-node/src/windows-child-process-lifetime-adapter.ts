@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process"
+import { performance } from "node:perf_hooks"
 import { createInterface, type Interface } from "node:readline"
 import { Readable, Writable } from "node:stream"
 import {
@@ -124,11 +125,12 @@ export async function waitForJobExit(
   job: WindowsKillOnCloseJob,
   timeoutMs?: number,
 ): Promise<boolean> {
-  const deadline = timeoutMs === undefined ? undefined : Date.now() + timeoutMs
+  const deadline =
+    timeoutMs === undefined ? undefined : performance.now() + timeoutMs
 
   while (job.hasActiveProcesses()) {
     if (deadline !== undefined) {
-      const remainingMs = deadline - Date.now()
+      const remainingMs = deadline - performance.now()
       if (remainingMs <= 0) {
         return false
       }
@@ -510,7 +512,7 @@ function createStopAndConfirm(
     if (gracefulStopStartedAt !== undefined) {
       return
     }
-    gracefulStopStartedAt = Date.now()
+    gracefulStopStartedAt = performance.now()
     const input = requiredInput(launcher.child)
     if (!input.destroyed && !input.writableEnded) {
       input.end()
@@ -572,23 +574,24 @@ function createStopAndConfirm(
 
   return {
     observeTargetExited(exited) {
-      completionProof = {
-        exited,
-        terminalReport: readLauncherHandshakeMessage(
-          launcher,
-          "stream completion",
-        ),
-      }
+      const terminalReport = readLauncherHandshakeMessage(
+        launcher,
+        "stream completion",
+      )
+      // Confirmation reads this failure as lost proof. Until then it must not
+      // count as an unhandled host failure.
+      terminalReport.catch(() => {})
+      completionProof = { exited, terminalReport }
     },
     requestStop,
     stopAndConfirm() {
       confirmation ??= (async () => {
         try {
           requestStop()
+          const now = performance.now()
           const remainingGraceMs = Math.max(
             0,
-            gracefulStopPeriodMs -
-              (Date.now() - (gracefulStopStartedAt ?? Date.now())),
+            gracefulStopPeriodMs - (now - (gracefulStopStartedAt ?? now)),
           )
           if (!(await waitForJobExit(launcher.job, remainingGraceMs))) {
             launcher.job.terminate(forcedJobExitCode)
