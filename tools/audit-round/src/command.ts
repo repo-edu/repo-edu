@@ -554,14 +554,17 @@ export async function runCommand(
       activeTerminal = createAttachedTerminal(options.terminal)
       activeTerminal.write(`Viewer: ${viewerRunUrl(runId)}`)
     }
-    viewer = new ViewerRunEmitter(runId, now, sink)
-    viewer.emit({
+    // Target selection can take seconds before the viewer attaches.
+    sink.emit({
       type: "run-started",
+      runId,
+      timestamp: Math.max(0, Math.round(clock.invocation.instant)),
       command: commandText,
       commandKind: info.commandKind,
       target: info.target,
       title: info.title,
     })
+    viewer = new ViewerRunEmitter(runId, now, sink)
     if (info.defaultLane !== undefined) {
       defaultLaneLabel = info.defaultLane
       viewer.emit({

@@ -302,8 +302,9 @@ The shared contract is exported through two narrow subpaths:
 Events model every long-running command (see [Viewer attachment](#viewer-attachment)) across four
 levels:
 
-1. `run`: one CLI invocation (`run-started`, `run-finished`), carrying a unique `runId` and
-   wall-clock timestamps.
+1. `run` covers one CLI invocation (`run-started`, `run-finished`) with a unique `runId` and
+   wall-clock timestamps. `run-started` carries the invocation's start time so the wall clock
+   includes target selection even when the viewer attaches later.
 2. `lane`: level-1 parallel columns (`lane-updated`): coder worktree chains (`chain-1` ..
    `chain-n`) in a seed try, parallel auditors (`auditor-1` .. `auditor-n`) in a multi-auditor
    round or `"default"` on single-lane commands. Every `lane-updated` event carries a required

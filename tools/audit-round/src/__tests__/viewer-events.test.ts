@@ -1947,7 +1947,7 @@ test("round-started carries runner-supplied strip labels for planning, scoped im
   ])
 })
 
-test("file-audit run next and split run next distinguish strip labels by file place", async (t) => {
+test("file-audit run next includes selection time and both next commands label rounds by file place", async (t) => {
   // 1. Single-auditor and multi-auditor `file-audit run next 2` prefix each round with `file <k>`.
   const fileAuditFixture = await roundFixture(
     t,
@@ -2103,6 +2103,8 @@ test("file-audit run next and split run next distinguish strip labels by file pl
       ],
     },
   }
+  const startedAt = Date.now()
+  let now = startedAt
   const multiExit = await runCommand(
     ["file-audit", "run", "next", "2"],
     fileAuditFixture.runtime,
@@ -2110,7 +2112,12 @@ test("file-audit run next and split run next distinguish strip labels by file pl
       ...fileAuditFixture.options,
       settings: multiFileSettings,
       viewer: multiFileCollector.sink,
-      runId: () => "file-audit-next-multi",
+      now: () => now,
+      runId: () => {
+        // The runner selects the first file before attaching to the viewer.
+        now += 10_000
+        return "file-audit-next-multi"
+      },
     },
   )
   assert.equal(
@@ -2118,6 +2125,15 @@ test("file-audit run next and split run next distinguish strip labels by file pl
     0,
     [...fileAuditFixture.errors, ...fileAuditFixture.visible].join("\n"),
   )
+  const start = multiFileCollector.events[0]
+  assert.equal(start.type, "run-started")
+  assert.equal(start.timestamp, startedAt)
+  const firstSlot = multiFileCollector.events.find(
+    (event) => event.type === "slot-started",
+  )
+  assert.ok(firstSlot)
+  assert.equal(firstSlot.clock.runMs, 10_000)
+  assert.equal(firstSlot.timestamp - start.timestamp, firstSlot.clock.runMs)
   const multiRounds = multiFileCollector.events.filter(
     (event) => event.type === "round-started",
   )
