@@ -8,14 +8,15 @@ export function formatOperationResult(result: OperationResult): string {
     return `${prs} created (${prsSkipped} skipped, ${prsFailed} failed) at ${time}.`
   }
   if (result.operation === "create") {
-    const { repositoriesCreated, repositoriesAdopted } = result.result
+    const { repositoriesCreated, repositoriesAdopted, repositoriesFailed } =
+      result.result
     if (repositoriesAdopted > 0) {
-      return `${repositoriesCreated} created, ${repositoriesAdopted} adopted at ${time}.`
+      return `${repositoriesCreated} created, ${repositoriesAdopted} adopted (${repositoriesFailed} failed) at ${time}.`
     }
     const noun = `repositor${repositoriesCreated === 1 ? "y" : "ies"}`
-    return `${repositoriesCreated} ${noun} created at ${time}.`
+    return `${repositoriesCreated} ${noun} created (${repositoriesFailed} failed) at ${time}.`
   }
-  const count = result.result.repositoriesCloned
-  const noun = `repositor${count === 1 ? "y" : "ies"}`
-  return `${count} ${noun} cloned at ${time}.`
+  const { repositoriesCloned, repositoriesFailed } = result.result
+  const noun = `repositor${repositoriesCloned === 1 ? "y" : "ies"}`
+  return `${repositoriesCloned} ${noun} cloned (${repositoriesFailed} failed) at ${time}.`
 }

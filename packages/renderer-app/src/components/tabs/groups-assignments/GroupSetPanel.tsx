@@ -117,21 +117,17 @@ export function GroupSetPanel({ groupSetId }: GroupSetPanelProps) {
     groupSet.repoNameTemplate === null
       ? defaultRepoTemplate
       : groupSet.repoNameTemplate
-  const templateIncludesAssignment = template.includes("{assignment}")
 
-  // Derive effective selected assignment for preview
+  // Derive effective selected assignment for preview and repository operations
   const effectiveAssignment: Assignment | null =
     assignments.length === 0
       ? null
-      : assignments.length === 1
-        ? assignments[0]
-        : templateIncludesAssignment && selectedAssignmentId
-          ? (assignments.find((a) => a.id === selectedAssignmentId) ??
-            assignments[0])
-          : assignments[0]
+      : selectedAssignmentId
+        ? (assignments.find((a) => a.id === selectedAssignmentId) ??
+          assignments[0])
+        : assignments[0]
 
-  const showAssignmentSelection =
-    assignments.length > 1 && templateIncludesAssignment
+  const showAssignmentSelection = assignments.length > 1
 
   const headerContent = (
     <div className="px-4 py-2 space-y-2 border-b">

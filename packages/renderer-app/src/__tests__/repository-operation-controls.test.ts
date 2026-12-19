@@ -14,6 +14,7 @@ import {
   initialCloneAllListingState,
   selectCloneAllCanClone,
 } from "../components/tabs/groups-assignments/GroupSetGroupsTable/clone-all-repositories.js"
+import { formatOperationResult } from "../components/tabs/groups-assignments/GroupSetGroupsTable/operation-result-format.js"
 import {
   cachedListingResult,
   firstCredentials,
@@ -219,5 +220,123 @@ describe("clone-all admission and clone inputs", () => {
     assert.equal(extractSubgroupPath("team-a/lab-1", "lab-1"), "team-a")
     assert.equal(extractSubgroupPath("lab-1", "lab-1"), null)
     assert.equal(extractSubgroupPath("team-a/not-lab", "lab-1"), null)
+  })
+})
+
+describe("formatOperationResult", () => {
+  const completedAt = "2026-09-12T12:34:56.000Z"
+  const expectedTime = new Date(completedAt).toLocaleTimeString()
+
+  it("includes repositoriesFailed in create results without adopted repositories", () => {
+    assert.equal(
+      formatOperationResult({
+        operation: "create",
+        result: {
+          repositoriesPlanned: 1,
+          repositoriesCreated: 1,
+          repositoriesAdopted: 0,
+          repositoriesFailed: 0,
+          templateCommitShas: {},
+          recordedRepositories: {},
+          completedAt,
+        },
+      }),
+      `1 repository created (0 failed) at ${expectedTime}.`,
+    )
+    assert.equal(
+      formatOperationResult({
+        operation: "create",
+        result: {
+          repositoriesPlanned: 3,
+          repositoriesCreated: 2,
+          repositoriesAdopted: 0,
+          repositoriesFailed: 1,
+          templateCommitShas: {},
+          recordedRepositories: {},
+          completedAt,
+        },
+      }),
+      `2 repositories created (1 failed) at ${expectedTime}.`,
+    )
+  })
+
+  it("includes repositoriesFailed in create results with adopted repositories", () => {
+    assert.equal(
+      formatOperationResult({
+        operation: "create",
+        result: {
+          repositoriesPlanned: 3,
+          repositoriesCreated: 1,
+          repositoriesAdopted: 1,
+          repositoriesFailed: 1,
+          templateCommitShas: {},
+          recordedRepositories: {},
+          completedAt,
+        },
+      }),
+      `1 created, 1 adopted (1 failed) at ${expectedTime}.`,
+    )
+    assert.equal(
+      formatOperationResult({
+        operation: "create",
+        result: {
+          repositoriesPlanned: 2,
+          repositoriesCreated: 0,
+          repositoriesAdopted: 2,
+          repositoriesFailed: 0,
+          templateCommitShas: {},
+          recordedRepositories: {},
+          completedAt,
+        },
+      }),
+      `0 created, 2 adopted (0 failed) at ${expectedTime}.`,
+    )
+  })
+
+  it("uses repositoriesFailed directly in clone results without counting local skips as failures", () => {
+    assert.equal(
+      formatOperationResult({
+        operation: "clone",
+        result: {
+          repositoriesPlanned: 3,
+          repositoriesCloned: 1,
+          repositoriesFailed: 0,
+          recordedRepositories: {},
+          completedAt,
+        },
+      }),
+      `1 repository cloned (0 failed) at ${expectedTime}.`,
+    )
+    assert.equal(
+      formatOperationResult({
+        operation: "clone",
+        result: {
+          repositoriesPlanned: 3,
+          repositoriesCloned: 2,
+          repositoriesFailed: 1,
+          recordedRepositories: {},
+          completedAt,
+        },
+      }),
+      `2 repositories cloned (1 failed) at ${expectedTime}.`,
+    )
+  })
+
+  it("keeps update result formatting unchanged", () => {
+    assert.equal(
+      formatOperationResult({
+        operation: "update",
+        result: {
+          repositoriesPlanned: 4,
+          prsCreated: 2,
+          prsSkipped: 1,
+          prsFailed: 1,
+          templateCommitSha: null,
+          recordedRepositories: {},
+          completedAt,
+        },
+      }),
+      `2 pull requests created (1 skipped, 1 failed) at ${expectedTime}.`,
+    )
   })
 })

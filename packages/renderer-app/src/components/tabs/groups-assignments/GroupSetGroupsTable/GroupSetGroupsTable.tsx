@@ -399,27 +399,6 @@ export function GroupsTable({
     .getAllLeafColumns()
     .filter((column) => column.getCanHide())
 
-  // Empty state
-  if (rows.length === 0) {
-    return (
-      <div className="flex-1 min-h-0 flex items-center justify-center">
-        <div className="text-center py-8">
-          <p className="text-muted-foreground mb-3">
-            {isUnnamedGroupSet
-              ? "No teams in this set."
-              : "No groups in this set."}
-          </p>
-          {isSetEditable && (
-            <Button size="sm" variant="outline" onClick={onAddGroup}>
-              <Plus className="size-4 mr-1" />
-              Add Group
-            </Button>
-          )}
-        </div>
-      </div>
-    )
-  }
-
   return (
     <>
       {/* Scrollable area: operation controls, header, search, table */}
@@ -436,179 +415,204 @@ export function GroupsTable({
           {/* Template + Assignments (scrolls away) */}
           {headerContent}
 
-          {/* Search + actions */}
-          <div className="flex items-center gap-2 px-3 py-2">
-            <div className="relative flex-1">
-              <Search className="absolute left-2 top-2.5 size-4" />
-              <Input
-                placeholder={
-                  isUnnamedGroupSet
-                    ? "Search teams and usernames..."
-                    : "Search members and groups..."
-                }
-                value={globalFilter}
-                onChange={(e) => setGlobalFilter(e.target.value)}
-                className="pl-8"
-              />
-            </div>
-            {isSetEditable && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={onAddGroup}
-                disabled={disabled}
-              >
-                <Plus className="size-4 mr-1" />
-                Add Group
-              </Button>
-            )}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" variant="outline">
-                  # Filter
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {memberCountValues.length === 0 && (
-                  <div className="px-2 py-1.5 text-sm text-muted-foreground">
-                    {isUnnamedGroupSet ? "No teams" : "No groups"}
-                  </div>
+          {rows.length === 0 ? (
+            <div className="flex items-center justify-center py-8">
+              <div className="text-center">
+                <p className="text-muted-foreground mb-3">
+                  {isUnnamedGroupSet
+                    ? "No teams in this set."
+                    : "No groups in this set."}
+                </p>
+                {isSetEditable && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={onAddGroup}
+                    disabled={disabled}
+                  >
+                    <Plus className="size-4 mr-1" />
+                    Add Group
+                  </Button>
                 )}
-                {memberCountValues.length > 0 && (
-                  <DropdownMenuCheckboxItem
-                    checked={
-                      allCountFiltersSelected
-                        ? true
-                        : someCountFiltersSelected
-                          ? "indeterminate"
-                          : false
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Search + actions */}
+              <div className="flex items-center gap-2 px-3 py-2">
+                <div className="relative flex-1">
+                  <Search className="absolute left-2 top-2.5 size-4" />
+                  <Input
+                    placeholder={
+                      isUnnamedGroupSet
+                        ? "Search teams and usernames..."
+                        : "Search members and groups..."
                     }
-                    onCheckedChange={(checked) => {
-                      const nextSelected = checked === true
-                      const nextFilter: Record<string, boolean> = {}
-                      for (const value of memberCountValues) {
-                        nextFilter[String(value)] = nextSelected
-                      }
-                      setGroupCountFilter(groupSetId, nextFilter)
-                    }}
-                    onSelect={(event) => event.preventDefault()}
+                    value={globalFilter}
+                    onChange={(e) => setGlobalFilter(e.target.value)}
+                    className="pl-8"
+                  />
+                </div>
+                {isSetEditable && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={onAddGroup}
+                    disabled={disabled}
                   >
-                    All
-                  </DropdownMenuCheckboxItem>
+                    <Plus className="size-4 mr-1" />
+                    Add Group
+                  </Button>
                 )}
-                {memberCountValues.map((value) => {
-                  const key = String(value)
-                  return (
-                    <DropdownMenuCheckboxItem
-                      key={key}
-                      checked={countFilter[key] ?? true}
-                      onCheckedChange={(checked) => {
-                        setGroupCountFilter(groupSetId, {
-                          ...countFilter,
-                          [key]: checked === true,
-                        })
-                      }}
-                      onSelect={(event) => event.preventDefault()}
-                    >
-                      {value}
-                    </DropdownMenuCheckboxItem>
-                  )
-                })}
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm">
-                  Columns
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {hideableColumns.map((column) => (
-                  <DropdownMenuCheckboxItem
-                    key={column.id}
-                    checked={column.getIsVisible()}
-                    onCheckedChange={() => column.toggleVisibility()}
-                    onSelect={(event) => event.preventDefault()}
-                  >
-                    {columnLabel(column.id)}
-                  </DropdownMenuCheckboxItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-
-          {/* Groups table */}
-          <div className="px-3 pb-2">
-            <div className="border rounded mb-2">
-              <table
-                className={`w-full text-sm ${isResizingColumn ? "select-none" : ""}`}
-                style={{ tableLayout: "fixed" }}
-              >
-                <thead className="bg-muted">
-                  {table.getHeaderGroups().map((headerGroup) => (
-                    <tr key={headerGroup.id}>
-                      {headerGroup.headers.map((header) => (
-                        <th
-                          key={header.id}
-                          className="bg-muted sticky top-0 z-10 p-2 text-left font-medium relative min-w-0"
-                          style={{ width: toColumnWidth(header.getSize()) }}
-                        >
-                          {!header.isPlaceholder && (
-                            <table.FlexRender header={header} />
-                          )}
-                          {header.column.getCanResize() && (
-                            // biome-ignore lint/a11y/noStaticElementInteractions: column resize handle uses mouse/touch drag
-                            <div
-                              onMouseDown={header.getResizeHandler()}
-                              onTouchStart={header.getResizeHandler()}
-                              className={`absolute right-0 top-0 h-full w-px cursor-col-resize select-none touch-none bg-border after:absolute after:inset-y-0 after:-left-1 after:-right-1 ${
-                                header.column.getIsResizing()
-                                  ? "bg-primary"
-                                  : ""
-                              }`}
-                            />
-                          )}
-                        </th>
-                      ))}
-                    </tr>
-                  ))}
-                </thead>
-                <tbody>
-                  {table.getRowModel().rows.map((row) => (
-                    <tr key={row.id} className="border-t hover:bg-muted/50">
-                      {row.getVisibleCells().map((cell) => (
-                        <td
-                          key={cell.id}
-                          className="p-2 align-top min-w-0 overflow-hidden"
-                          style={{
-                            width: toColumnWidth(cell.column.getSize()),
-                          }}
-                        >
-                          <table.FlexRender cell={cell} />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                  {table.getRowModel().rows.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan={table.getVisibleLeafColumns().length}
-                        className="p-4 text-center text-muted-foreground"
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="sm" variant="outline">
+                      # Filter
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {memberCountValues.length === 0 && (
+                      <div className="px-2 py-1.5 text-sm text-muted-foreground">
+                        {isUnnamedGroupSet ? "No teams" : "No groups"}
+                      </div>
+                    )}
+                    {memberCountValues.length > 0 && (
+                      <DropdownMenuCheckboxItem
+                        checked={
+                          allCountFiltersSelected
+                            ? true
+                            : someCountFiltersSelected
+                              ? "indeterminate"
+                              : false
+                        }
+                        onCheckedChange={(checked) => {
+                          const nextSelected = checked === true
+                          const nextFilter: Record<string, boolean> = {}
+                          for (const value of memberCountValues) {
+                            nextFilter[String(value)] = nextSelected
+                          }
+                          setGroupCountFilter(groupSetId, nextFilter)
+                        }}
+                        onSelect={(event) => event.preventDefault()}
                       >
-                        {globalFilter
-                          ? isUnnamedGroupSet
-                            ? "No teams or usernames match search"
-                            : "No groups or members match search"
-                          : isUnnamedGroupSet
-                            ? "No teams match the selected filters"
-                            : "No groups match the selected filters"}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                        All
+                      </DropdownMenuCheckboxItem>
+                    )}
+                    {memberCountValues.map((value) => {
+                      const key = String(value)
+                      return (
+                        <DropdownMenuCheckboxItem
+                          key={key}
+                          checked={countFilter[key] ?? true}
+                          onCheckedChange={(checked) => {
+                            setGroupCountFilter(groupSetId, {
+                              ...countFilter,
+                              [key]: checked === true,
+                            })
+                          }}
+                          onSelect={(event) => event.preventDefault()}
+                        >
+                          {value}
+                        </DropdownMenuCheckboxItem>
+                      )
+                    })}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm">
+                      Columns
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {hideableColumns.map((column) => (
+                      <DropdownMenuCheckboxItem
+                        key={column.id}
+                        checked={column.getIsVisible()}
+                        onCheckedChange={() => column.toggleVisibility()}
+                        onSelect={(event) => event.preventDefault()}
+                      >
+                        {columnLabel(column.id)}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+
+              {/* Groups table */}
+              <div className="px-3 pb-2">
+                <div className="border rounded mb-2">
+                  <table
+                    className={`w-full text-sm ${isResizingColumn ? "select-none" : ""}`}
+                    style={{ tableLayout: "fixed" }}
+                  >
+                    <thead className="bg-muted">
+                      {table.getHeaderGroups().map((headerGroup) => (
+                        <tr key={headerGroup.id}>
+                          {headerGroup.headers.map((header) => (
+                            <th
+                              key={header.id}
+                              className="bg-muted sticky top-0 z-10 p-2 text-left font-medium relative min-w-0"
+                              style={{ width: toColumnWidth(header.getSize()) }}
+                            >
+                              {!header.isPlaceholder && (
+                                <table.FlexRender header={header} />
+                              )}
+                              {header.column.getCanResize() && (
+                                // biome-ignore lint/a11y/noStaticElementInteractions: column resize handle uses mouse/touch drag
+                                <div
+                                  onMouseDown={header.getResizeHandler()}
+                                  onTouchStart={header.getResizeHandler()}
+                                  className={`absolute right-0 top-0 h-full w-px cursor-col-resize select-none touch-none bg-border after:absolute after:inset-y-0 after:-left-1 after:-right-1 ${
+                                    header.column.getIsResizing()
+                                      ? "bg-primary"
+                                      : ""
+                                  }`}
+                                />
+                              )}
+                            </th>
+                          ))}
+                        </tr>
+                      ))}
+                    </thead>
+                    <tbody>
+                      {table.getRowModel().rows.map((row) => (
+                        <tr key={row.id} className="border-t hover:bg-muted/50">
+                          {row.getVisibleCells().map((cell) => (
+                            <td
+                              key={cell.id}
+                              className="p-2 align-top min-w-0 overflow-hidden"
+                              style={{
+                                width: toColumnWidth(cell.column.getSize()),
+                              }}
+                            >
+                              <table.FlexRender cell={cell} />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                      {table.getRowModel().rows.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={table.getVisibleLeafColumns().length}
+                            className="p-4 text-center text-muted-foreground"
+                          >
+                            {globalFilter
+                              ? isUnnamedGroupSet
+                                ? "No teams or usernames match search"
+                                : "No groups or members match search"
+                              : isUnnamedGroupSet
+                                ? "No teams match the selected filters"
+                                : "No groups match the selected filters"}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Back to top button */}
