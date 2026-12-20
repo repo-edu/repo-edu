@@ -3,10 +3,13 @@ import { test } from "node:test"
 import { joinedEpisode } from "../episode.js"
 import { formatWatchEvidence } from "../episode-watch-evidence.js"
 import { glanceDecision } from "../glance.js"
-import { testWatch } from "./configured-runner.js"
+import type { CommitRoundData, StoredWatchResult } from "../round-data.js"
+import { groupRoundEntries } from "../round-data-files.js"
+import { testSettings, testWatch } from "./configured-runner.js"
 import {
   arrange,
   cacheRoot,
+  commitTarget,
   controlledRound,
   dueDecision,
   files,
@@ -16,6 +19,7 @@ import {
   reportFinding,
   runRound,
   runRoundWithAccount,
+  vetTag,
   watch,
   watchEvidenceText,
   watchPhases,
@@ -362,5 +366,422 @@ test("a glance that cannot read the record stops the round before any watch pass
   assert.deepEqual(
     round.calls.map((call) => call.phase),
     phases,
+  )
+})
+
+const chainBuildSha = "a".repeat(40)
+const chainFixSha = "b".repeat(40)
+const chainWatchDoc =
+  "/evidence/file-audits/tries/create-result/commit-aaaaaa-03-9-watch.obh.md"
+const chainInstallRoot = "/install/repo-edu"
+
+function seedTryChainTarget() {
+  const group = {
+    references: [chainBuildSha] as const,
+    repository: "repo-edu" as const,
+    startingHead: "aaaaaa",
+    commits: [chainBuildSha] as const,
+    shortReferences: ["aaaaaa"] as const,
+  }
+  return {
+    ...commitTarget(group),
+    seedTry: {
+      roundFolder: "/evidence/file-audits/tries/create-result",
+      coder: testSettings.fileAudit.seedTry.coders[0],
+      seed: {
+        name: "create-result",
+        scope: "what Create returns on refused repositories",
+      },
+      build: 2,
+    },
+  }
+}
+
+function dueChainGlance() {
+  const chainLog = history(
+    commit(
+      "commit-aaaaaa/commit-audit abh growth-none b1 fix(pkg-application): fix third issue",
+      bullet("area:pkg-application"),
+      ["packages/application/src/create-handler.ts"],
+    ),
+    commit(
+      "gbh growth-none !B1 redesign(pkg-application): initial build",
+      bullet("area:pkg-application"),
+      ["packages/application/src/create-handler.ts"],
+    ),
+  )
+  const ep = episode(chainLog, "repo-edu", "commit-aaaaaa")
+  return {
+    due: true,
+    text: "chain commit-aaaaaa has no watch record; it reads green from its build. A–C audit correction commits since: area:pkg-application 3. An area reached the green limit of 3.",
+    episode: {
+      ...ep,
+      head: chainFixSha,
+      anchor: chainBuildSha,
+    },
+    rounds: [],
+  }
+}
+
+function chainInProgressRound(
+  watchResult?: StoredWatchResult,
+): CommitRoundData {
+  return {
+    target: "commit-aaaaaa",
+    round: 3,
+    tag: "abh",
+    started: "2026-12-20T12:00:00.000Z",
+    status: "in-progress",
+    settings: {
+      vetters: [
+        { assistant: "claude", model: "claude-opus-5-5", effort: "high" },
+      ],
+      fix: { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+    },
+    auditor: {
+      assistant: "claude",
+      model: "claude-opus-5-5",
+      effort: "high",
+      chosenBy: "settings",
+    },
+    phases: [],
+    reports: { audit: true, vets: [vetTag], rebut: false, rule: false },
+    commits: [{ repository: "repo-edu", sha: chainFixSha }],
+    findings: [
+      {
+        ...reportFinding,
+        reviews: [{ vet: vetTag, verdict: "accept", answer: null }],
+        outcome: "kept",
+        finalTier: null,
+        finalReach: null,
+        finalRarity: null,
+      },
+    ],
+    judge: null,
+    originalGroups: [
+      {
+        repository: "repo-edu",
+        commits: [chainBuildSha],
+        startingHead: "aaaaaa",
+      },
+    ],
+    groups: [
+      {
+        repository: "repo-edu",
+        commits: [chainBuildSha],
+        startingHead: "aaaaaa",
+      },
+    ],
+    judgedRepos: ["repo-edu"],
+    ...(watchResult === undefined ? {} : { watch: watchResult }),
+  }
+}
+
+test("a seed-try chain runs chainGlance, passes workflowRoot and chain evidence, writes the watch doc and publishes storedWatch without touching watch.json", async () => {
+  const round = controlledRound()
+  round.decideChain(dueChainGlance())
+  round.evidence.subjects = [
+    "commit-aaaaaa/commit-audit abh growth-none b1 fix(pkg-application): fix issue",
+  ]
+  const result = await runRound(
+    {
+      ...files,
+      ...seedTryChainTarget(),
+      transcript:
+        "/evidence/file-audits/tries/create-result/commit-aaaaaa-03-1-round.abh.md",
+      watch: { file: chainWatchDoc, workflowRoot: chainInstallRoot },
+      pool: testSettings.fileAudit.seedTry.auditors,
+    },
+    {
+      ...round.dependencies,
+      seriesEvidence: async () => ({
+        roundData: {
+          file: "commit-aaaaaa-rounds.json",
+          rounds: groupRoundEntries("commit", [chainInProgressRound()]),
+        },
+        roundCommits: new Set([chainFixSha]),
+        roundCommitTimes: new Map([
+          [`repo-edu:${chainFixSha}`, Date.parse("2026-12-20T18:05:00.000Z")],
+        ]),
+        commits: [],
+      }),
+    },
+  )
+
+  assert.equal(result.status, "finished")
+  if (result.status !== "finished") return
+  assert.equal(result.watch, "green")
+  assert.deepEqual(result.storedWatch, {
+    grade: "green",
+    head: chainFixSha,
+    document: "commit-aaaaaa-03-9-watch.obh.md",
+  })
+  assert.deepEqual(round.glances, [])
+  assert.deepEqual(round.watchRecords, [])
+  assert.deepEqual(round.chainGlances, [
+    {
+      copyRoot: repoRoot,
+      tryFolder: "/evidence/file-audits/tries/create-result",
+      label: "commit-aaaaaa",
+      buildCommit: chainBuildSha,
+    },
+  ])
+  assert.deepEqual(round.watchDocuments, [
+    { file: chainWatchDoc, document: "# Example: trajectory watch" },
+  ])
+  assert.equal(round.settledWrites.length, 2)
+  assert.equal(round.settledWrites[0]?.watch, undefined)
+  assert.deepEqual(round.settledWrites[1]?.watch, result.storedWatch)
+  const watchCall = round.calls.find((call) => call.phase === "watch")
+  assert.ok(watchCall && watchCall.phase === "watch")
+  assert.equal(watchCall.workflowRoot, chainInstallRoot)
+  assert.equal(watchCall.chain, true)
+  const parsedEvidence = JSON.parse(watchCall.evidence)
+  assert.deepEqual(parsedEvidence.seed, {
+    name: "create-result",
+    scope: "what Create returns on refused repositories",
+  })
+  assert.equal(parsedEvidence.build, 2)
+  assert.equal(parsedEvidence.label, "commit-aaaaaa")
+  assert.equal(parsedEvidence.head, chainFixSha.slice(0, 6))
+  assert.equal(parsedEvidence.anchor, chainBuildSha.slice(0, 6))
+})
+
+test("a red chain watch finishes with no series decision and carries storedWatch", async () => {
+  const round = controlledRound()
+  round.decideChain(dueChainGlance())
+  round.grade("red")
+  round.evidence.subjects = [
+    "commit-aaaaaa/commit-audit abh growth-none b1 fix(pkg-application): fix issue",
+  ]
+  let seriesCalled = false
+  const result = await runRound(
+    {
+      ...files,
+      ...seedTryChainTarget(),
+      transcript:
+        "/evidence/file-audits/tries/create-result/commit-aaaaaa-03-1-round.abh.md",
+      watch: { file: chainWatchDoc, workflowRoot: chainInstallRoot },
+      pool: testSettings.fileAudit.seedTry.auditors,
+    },
+    {
+      ...round.dependencies,
+      seriesEvidence: async () => {
+        seriesCalled = true
+        throw new Error("Series decision must not run after a red chain watch")
+      },
+    },
+  )
+
+  assert.equal(seriesCalled, false)
+  assert.equal(result.status, "finished")
+  if (result.status !== "finished") return
+  assert.equal(result.watch, "red")
+  assert.equal(result.decision, null)
+  assert.deepEqual(result.storedWatch, {
+    grade: "red",
+    head: chainFixSha,
+    document: "commit-aaaaaa-03-9-watch.obh.md",
+  })
+})
+
+test("a chain watch document or publication failure stops without advancing storedWatch and preserves the landed fix", async () => {
+  for (const failAt of ["document", "publish"] as const) {
+    const round = controlledRound()
+    round.decideChain(dueChainGlance())
+    round.evidence.subjects = [
+      "commit-aaaaaa/commit-audit abh growth-none b1 fix(pkg-application): fix issue",
+    ]
+    let settledCalls = 0
+    const result = await runRound(
+      {
+        ...files,
+        ...seedTryChainTarget(),
+        transcript:
+          "/evidence/file-audits/tries/create-result/commit-aaaaaa-03-1-round.abh.md",
+        watch: { file: chainWatchDoc, workflowRoot: chainInstallRoot },
+      },
+      {
+        ...round.dependencies,
+        writeWatchDocument: async (file, document) => {
+          if (failAt === "document") throw new Error("Disk full writing watch")
+          await round.dependencies.writeWatchDocument(file, document)
+        },
+        writeSettledRound: (commits, account, multiFile, storedWatch) => {
+          settledCalls += 1
+          if (failAt === "publish" && settledCalls === 2)
+            throw new Error("Round data rename failed")
+          round.dependencies.writeSettledRound(
+            commits,
+            account,
+            multiFile,
+            storedWatch,
+          )
+        },
+      },
+    )
+
+    assert.equal(result.status, "failed")
+    if (result.status !== "failed") return
+    assert.equal(result.phase, "watch")
+    assert.equal(result.sessionId, "watch-session")
+    assert.match(result.reason, /The next watch must start fresh\.$/)
+    assert.equal(result.storedWatch, undefined)
+    assert.equal(result.commits.length, 1)
+    assert.equal(round.watchDocuments.length, failAt === "document" ? 0 : 1)
+  }
+})
+
+test("continuing a settled chain round after a failed series decision carries storedWatch and skips a second watch on the same head", async () => {
+  const savedWatch: StoredWatchResult = {
+    grade: "amber",
+    head: chainFixSha,
+    document: "commit-aaaaaa-03-9-watch.obh.md",
+  }
+  const stored: CommitRoundData = {
+    target: "commit-aaaaaa",
+    round: 3,
+    tag: "abh",
+    started: "2026-12-20T12:00:00.000Z",
+    status: "failed",
+    settings: {
+      vetters: [
+        { assistant: "claude", model: "claude-opus-5-5", effort: "high" },
+      ],
+      fix: { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+    },
+    auditor: {
+      assistant: "claude",
+      model: "claude-opus-5-5",
+      effort: "high",
+      chosenBy: "settings",
+    },
+    phases: [],
+    reports: { audit: true, vets: [vetTag], rebut: false, rule: false },
+    commits: [{ repository: "repo-edu", sha: chainFixSha }],
+    findings: [
+      {
+        ...reportFinding,
+        reviews: [{ vet: vetTag, verdict: "accept", answer: null }],
+        outcome: "kept",
+        finalTier: null,
+        finalReach: null,
+        finalRarity: null,
+      },
+    ],
+    judge: null,
+    originalGroups: [
+      {
+        repository: "repo-edu",
+        commits: [chainBuildSha],
+        startingHead: "aaaaaa",
+      },
+    ],
+    groups: [
+      {
+        repository: "repo-edu",
+        commits: [chainBuildSha],
+        startingHead: "aaaaaa",
+      },
+    ],
+    judgedRepos: ["repo-edu"],
+    watch: savedWatch,
+  }
+  const round = controlledRound()
+  const result = await runRound(
+    {
+      ...files,
+      ...seedTryChainTarget(),
+      transcript:
+        "/evidence/file-audits/tries/create-result/commit-aaaaaa-03-1-round.abh.md",
+      watch: { file: chainWatchDoc, workflowRoot: chainInstallRoot },
+      pool: testSettings.fileAudit.seedTry.auditors,
+      stored,
+    },
+    {
+      ...round.dependencies,
+      chainGlance: async (input) => {
+        // The settled write before glance must preserve the saved watch grade.
+        assert.deepEqual(round.settledWrites[0]?.watch, savedWatch)
+        return round.dependencies.chainGlance(input)
+      },
+      seriesEvidence: async () => ({
+        roundData: {
+          file: "commit-aaaaaa-rounds.json",
+          rounds: groupRoundEntries("commit", [
+            chainInProgressRound(savedWatch),
+          ]),
+        },
+        roundCommits: new Set([chainFixSha]),
+        roundCommitTimes: new Map([
+          [`repo-edu:${chainFixSha}`, Date.parse("2026-12-20T18:05:00.000Z")],
+        ]),
+        commits: [],
+      }),
+    },
+  )
+
+  assert.equal(result.status, "finished")
+  if (result.status !== "finished") return
+  assert.equal(result.watch, "amber")
+  assert.deepEqual(result.storedWatch, savedWatch)
+  assert.equal(round.calls.length, 0)
+  assert.equal(round.chainGlances.length, 1)
+})
+
+test("ordinary commit targets and file targets skip both plan and chain glances", async () => {
+  const ordinary = controlledRound()
+  ordinary.decide(dueDecision)
+  ordinary.decideChain(dueChainGlance())
+  ordinary.evidence.subjects = [
+    "commit-aaaaaa/commit-audit abh growth-none b1 fix(pkg-application): fix issue",
+  ]
+  const commitGroup = {
+    references: [chainBuildSha] as const,
+    repository: "repo-edu" as const,
+    startingHead: "aaaaaa",
+    commits: [chainBuildSha] as const,
+    shortReferences: ["aaaaaa"] as const,
+  }
+  const commitResult = await runRound(
+    {
+      ...files,
+      ...commitTarget(commitGroup),
+      watch: { file: chainWatchDoc, cacheRoot },
+    },
+    ordinary.dependencies,
+  )
+  assert.equal(commitResult.status, "finished")
+  assert.deepEqual(ordinary.glances, [])
+  assert.deepEqual(ordinary.chainGlances, [])
+  assert.equal(
+    ordinary.calls.some((call) => call.phase === "watch"),
+    false,
+  )
+
+  const fileRound = controlledRound()
+  fileRound.decide(dueDecision)
+  fileRound.decideChain(dueChainGlance())
+  fileRound.evidence.subjects = []
+  fileRound.results.fix = {
+    status: "finished",
+    sessionId: "fix-session",
+    settling: null,
+    seeds: [{ finding: 1, outcome: "dropped", seed: null }],
+  }
+  const fileResult = await runRound(
+    {
+      ...files,
+      source: "packages/application/src/create-handler.ts",
+      watch: null,
+    },
+    fileRound.dependencies,
+  )
+  assert.equal(fileResult.status, "finished")
+  assert.deepEqual(fileRound.glances, [])
+  assert.deepEqual(fileRound.chainGlances, [])
+  assert.equal(
+    fileRound.calls.some((call) => call.phase === "watch"),
+    false,
   )
 })

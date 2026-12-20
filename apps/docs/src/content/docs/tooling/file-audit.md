@@ -71,9 +71,11 @@ or slot whose filtered panel would be empty.
    (or the sole non-empty auditor's tag when no merge ran) and every audit's model in the commit
    body. Findings that need a plan stay untouched in code and are stored as seeds in the file's
    record. Sound rounds and seed-only rounds land no commit.
-5. **Notice and record.** The file audit ends after that round: no auditor reads the file again and
-   no commit audit starts automatically. The runner writes the file's record (including each
-   auditor's counts) to `../plan-evidence/file-audits/records.json`. When the fix landed a commit
+5. **Notice and record.** The file audit ends after that round: no auditor reads the file again, no
+   commit audit starts automatically and no glance or trajectory watch runs (unlike a seed-try build
+   chain, which runs an automatic commit series with its own per-chain glance and watch). The runner
+   writes the file's record (including each auditor's counts) to
+   `../plan-evidence/file-audits/records.json`. When the fix landed a commit
    in Repo Edu, the runner prints a direct-fix notice naming the commit, each applied finding's
    tier and title, that code changed with no plan and no audit has read it, and the
    `pnpm audit-round round-commits` command that audits it. A sound file or seed-only file prints
@@ -222,21 +224,27 @@ same commit and inspect the result.
    `.agents/skills/implement/references/seed-build.md` with the seed brief in place of a plan
    step. Each build lands one off-plan `O1` commit in its own copy, naming the seed in its commit
    body.
-2. **Parallel chains.** Once a build lands, the runner starts a normal automatic commit series on
-   that build commit inside the copy, running all chains side by side. Each chain uses the
-   unchanged audit, vet, rebuttal, ruler, merge and fix workflows under `STOP-CONDITIONS.md`,
-   taking its auditor list and vetter list from `fileAudit.seedTry`, borrowing
-   `implementationAudit.ruler` for C or D contests and `implementationAudit.merger` when two or
-   more parallel audit reports hold findings, and using that chain's own coder as fixer. When two
-   or more auditors from `fileAudit.seedTry.auditors` are due in a round, their audit, vet,
-   rebuttal and ruler lanes run side by side inside the chain before chain merge and chain fix.
-   While one build or chain waits for a ruling, pauses on a red watch or stops, sibling builds and
-   chains keep running. If a chain round finishes with an admitted red watch grade and no series
-   answer, only that chain pauses with unfinished `red-watch` status before the round limit,
-   keeping its handoff and copy and printing the seed, coder number, watch path and named build
-   command. A red-only pause stops the try with exit code `0` (while a failure still exits `1`)
-   without running the report or listing the try under `print pending`; you can still run
-   `file-audit keep` on a finished sibling.
+2. **Parallel chains and per-chain watch.** Once a build lands, the runner starts a normal automatic
+   commit series on that build commit inside the copy, running all chains side by side. Each chain
+   uses the unchanged audit, vet, rebuttal, ruler, merge and fix workflows under
+   `STOP-CONDITIONS.md`, taking its auditor list and vetter list from `fileAudit.seedTry`, borrowing
+   `implementationAudit.ruler` for C or D contests, `implementationAudit.merger` when two or more
+   parallel audit reports hold findings and `implementationAudit.watch` for its own trajectory
+   watch, and using that chain's own coder as fixer. When two or more auditors from
+   `fileAudit.seedTry.auditors` are due in a round, their audit, vet, rebuttal and ruler lanes run
+   side by side inside the chain before chain merge and chain fix. After a settled fix (single-lane,
+   sole non-empty report or merged fix; clean audits skip it), the runner checks that chain's own
+   glance: three file-changing `commit-audit` fixes in one primary area at tier A, B or C on green,
+   or two after amber or red. When due, a fresh read-only watch session reads that build's copy and
+   chain history, saves `-9-watch.<tag>.md` beside the chain's round files in the try folder and
+   records its grade on the fix-owning round-data entry without touching plan `watch.json`. Green
+   and amber let the chain continue; a red grade pauses only that chain before the round limit with
+   unfinished `red-watch` status, keeping its handoff and copy and printing the seed, coder number,
+   watch path and named build command while sibling builds and chains finish. A red-only pause stops
+   the try with exit code `0` (while a failure still exits `1`) without running the report or
+   listing the try under `print pending`; you can still run `file-audit keep` on a finished sibling.
+   Unlike a build chain, `file-audit run` runs one round on a standing source file with no glance or
+   watch.
 3. **One try report.** When every chain has ended, the runner pairs its own phase counts (build
    status, rounds, kept findings per tier, added source and test lines and build and chain time)
    with one fresh read-only report session on `fileAudit.seedTry.auditors[0]` under
@@ -381,11 +389,11 @@ Each source file's round files and `<file-label>-rounds.json` live directly in
 `../plan-evidence/file-audits/<source path>/`, never in `../plan-evidence/active/`. The shared
 record file `../plan-evidence/file-audits/records.json` sits beside the source folders. Each seed
 try's record (`try.json`), report (`report.md`), build transcripts and logs and each chain's
-runner-written `commit-` round files and round data live in
-`../plan-evidence/file-audits/tries/<seed>/`, never in `active/` or `commits/`. A chain's handoff
-sits in `../plan-evidence/active/` while the chain runs or is paused on a red watch so the next
-audit can read it, and moves to `../plan-evidence/file-audits/tries/<seed>/` when the chain ends or
-when another chain of the try is kept. Worktree copies (`../repo-edu-try-<seed>-<n>`) stay beside
-Repo Edu until `keep` or a new try of the seed removes them. See
+runner-written `commit-` round files (including any due `-9-watch.<tag>.md` documents) and round
+data live in `../plan-evidence/file-audits/tries/<seed>/`, never in `active/` or `commits/`. A
+chain's handoff sits in `../plan-evidence/active/` while the chain runs or is paused on a red watch
+so the next audit can read it, and moves to `../plan-evidence/file-audits/tries/<seed>/` when the
+chain ends or when another chain of the try is kept. Worktree copies (`../repo-edu-try-<seed>-<n>`)
+stay beside Repo Edu until `keep` or a new try of the seed removes them. See
 [Find round outputs](/repo-edu/tooling/find-round-outputs/#file-audit-outputs) and
 [Recover a run](/repo-edu/tooling/recover-run/).

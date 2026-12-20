@@ -215,13 +215,16 @@ export function seedTryReportPhase(config: RoundSettings): PhaseRun {
 }
 
 /**
- * The watch reads joined trajectory evidence, so the auditor does not select
- * it: the target work class's audit level names its one writer.
+ * The watch reads trajectory evidence, so the auditor does not select it:
+ * the target work class's audit level names its one writer. A seed-try chain
+ * borrows the implementation audit level's watch writer.
  */
 export function watchPhase(
-  workClass: RoundKind,
+  level: RoundKind | "seed-try",
   config: RoundSettings,
 ): PhaseRun {
+  const workClass: RoundKind =
+    level === "planning" ? "planning" : "implementation"
   return implementationPhase(
     config[auditLevels[workClass]].watch,
     `audit-round ${workClass} watch`,
@@ -374,7 +377,8 @@ export function roundFixer(
 /**
  * Who runs each phase of a round. Every phase has one run except the vet,
  * whose panel runs one vet session per eligible vetter in list order. A file
- * audit has no ruler and no watch; a seed-try chain has no watch.
+ * audit has no ruler and no watch; a seed-try chain borrows the implementation
+ * ruler, merger and watch writer.
  */
 export type RoundPhases = Readonly<
   Record<Exclude<RoundPhase, "vet" | "merge" | "rule" | "watch">, PhaseRun>
@@ -405,10 +409,7 @@ export function roundPhases(
     rebut: audit,
     rule: level === "file-audit" ? null : rulerPhase(level, config),
     fix: implementationPhase(fixer, fixerSource),
-    watch:
-      level === "file-audit" || level === "seed-try"
-        ? null
-        : watchPhase(level, config),
+    watch: level === "file-audit" ? null : watchPhase(level, config),
     close: closePhase(config),
   }
 }

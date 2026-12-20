@@ -143,11 +143,14 @@ settling advice. That advice replaces the audit result's advice as the entry's
 retained settling recommendation, because the fix ends the round and has answered every ruling it
 asked. A fix outside widening must return none.
 
-Before the watch, `round.ts` publishes the settled findings as the current `in-progress` round-data
-entry. On a plan target the [watch](watch.md#watch) then runs, and an automatic series applies its
-[decision](series.md#automatic-series). Commit targets run no watch. File targets run neither a
-watch nor an automatic series decision. The watch still runs when the fix changed the plan's phase,
-but the series decision does not.
+Before the watch, `round-completion.ts` publishes the settled findings as the current `in-progress`
+round-data entry (carrying any previously saved `StoredWatchResult` on rerun after a failed series
+decision). On a plan target or a seed-try build chain, the [watch](watch.md#watch) then runs, and
+an automatic series applies its [decision](series.md#automatic-series) unless the watch graded red
+(or, on a plan target, the fix changed the plan's phase). Ordinary `round-commits` targets run no
+watch. File targets (`file-audit run`) run neither a watch nor an automatic series decision. On a
+plan target, the watch still runs when the fix changed the plan's phase, while the series decision
+does not.
 
 ## Report results
 

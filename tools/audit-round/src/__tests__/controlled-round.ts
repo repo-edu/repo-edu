@@ -2,9 +2,15 @@ import assert from "node:assert/strict"
 import { join } from "node:path"
 import type { CleanInput } from "../clean.js"
 import type { CommitGroup } from "../commit-target.js"
+import type { ChainEpisodeInput } from "../episode.js"
 import type { WatchEvidenceInput } from "../episode-watch-evidence.js"
 import type { LifecycleCommit } from "../git-commit.js"
-import type { GlanceDecision, GlanceInput, WatchGrade } from "../glance.js"
+import type {
+  ChainGlanceResult,
+  GlanceDecision,
+  GlanceInput,
+  WatchGrade,
+} from "../glance.js"
 import type {
   PhaseInput,
   PhaseResult,
@@ -17,6 +23,7 @@ import type {
   ImplementationRoundData,
   LandedCommit,
   RoundAccount,
+  StoredWatchResult,
 } from "../round-data.js"
 import type {
   FindingRebuttal,
@@ -200,6 +207,7 @@ export function controlledRound(
   const calls: PhaseInput[] = []
   const completions: CleanInput[] = []
   const glances: GlanceInput[] = []
+  const chainGlances: ChainEpisodeInput[] = []
   const watchEvidence: WatchEvidenceInput[] = []
   const watchDocuments: { file: string; document: string }[] = []
   const watchRecords: Parameters<RoundDependencies["writeWatchRecord"]>[0][] =
@@ -212,9 +220,34 @@ export function controlledRound(
   const settledWrites: {
     commits: readonly LandedCommit[]
     account: RoundAccount
+    watch?: StoredWatchResult | null
   }[] = []
   // Most rounds do not move the record far enough, so the watch is off by default.
   let glance: GlanceDecision = { due: false, text: "No rule holds." }
+  let chainGlanceResult: ChainGlanceResult = {
+    due: false,
+    text: "No rule holds.",
+    episode: {
+      repository: "repo-edu",
+      topic: "commit-aaaaaa",
+      head: "a".repeat(40),
+      anchor: "a".repeat(40),
+      history: ["a".repeat(40)],
+      commits: [],
+      tokens: {
+        growthPattern: {},
+        reach: {},
+        rarity: {},
+        harm: {},
+        complexity: {},
+        sections: {},
+        areas: {},
+        covers: {},
+      },
+      runs: { growthPatterns: [], complexity: [] },
+    },
+    rounds: [],
+  }
   // A close that finished moved its plan unless a test leaves it in place.
   let planRemains = false
   const kept = new Set<string>()
@@ -380,8 +413,12 @@ export function controlledRound(
       commits: [],
     }),
     chainDeferrals: async () => "none",
-    writeSettledRound: (commits, account) => {
-      settledWrites.push({ commits, account })
+    writeSettledRound: (commits, account, _multiFile, watch) => {
+      settledWrites.push({
+        commits,
+        account,
+        ...(watch === undefined ? {} : { watch }),
+      })
     },
     runPhase: {
       async audit(input) {
@@ -451,6 +488,10 @@ export function controlledRound(
       glances.push(input)
       return glance
     },
+    async chainGlance(input) {
+      chainGlances.push(input)
+      return chainGlanceResult
+    },
     async requestRuling(request) {
       rulings.push(request)
       return null
@@ -460,6 +501,7 @@ export function controlledRound(
     calls,
     completions,
     glances,
+    chainGlances,
     watchEvidence,
     watchDocuments,
     watchRecords,
@@ -472,6 +514,9 @@ export function controlledRound(
     evidence,
     decide(decision: GlanceDecision) {
       glance = decision
+    },
+    decideChain(decision: ChainGlanceResult) {
+      chainGlanceResult = decision
     },
     grade(recorded: WatchGrade) {
       const watch = results.watch

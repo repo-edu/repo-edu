@@ -322,7 +322,8 @@ levels:
    `audit <n>`, `vet <n> <tag>`, `rebut <n>` and `rule <n>` to `auditor-<n>` while converging
    `merge`, `fix`, `watch` and ruling events emit on `laneId: null`. A multi-auditor round opened
    inside a named lane (such as a seed-try `chain-<i>`) keeps every phase of that round, including
-   `merge`, `fix` and chain rulings, on that lane, leaving only `try-report` on `laneId: null`.
+   `merge`, `fix`, `watch` (and its `report` event) and chain rulings, on that lane, leaving only
+   `try-report` on `laneId: null`.
    A seed-try chain paused on `red-watch` maps to the existing `interrupted` status on its
    `chain-<i>` column and on the run (when no failure occurred), with the chain notice and
    stopped-try summary naming the seed, coder number, watch path and named build command.

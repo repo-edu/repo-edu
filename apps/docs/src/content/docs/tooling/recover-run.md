@@ -40,12 +40,17 @@ options. Four targets are spelled out instead:
    rebuttal) is missing or the vet panel no longer matches the saved reviews.
 4. A stopped `file-audit build` (including one paused by a red watch) names its seed as
    `pnpm audit-round file-audit build <seed>` and continues only unfinished builds, chains or the
-   report session without repeating finished work. When a chain pauses on a red watch, its stop
-   notice and the stopped-try summary name the seed, coder number, watch path and build command;
-   read the watch before continuing, keep a finished sibling if you prefer or rerun to continue
-   that chain from its retained fixes without repeating the finished round or pausing again on the
-   old grade. Rerunning `file-audit build next [n]` gives unfinished tries priority. Use
-   `file-audit print pending` to find earlier completed tries that still need a decision.
+   report session without repeating finished work. If a build chain's glance, watch session or watch
+   publication fails after a fix lands, the landed fix stays preserved without advancing the chain's
+   grade, and the rerun reuses the settled round and runs a fresh watch if due. If the watch saved
+   and only the later series decision failed, the rerun carries the saved watch result through the
+   rewrite of the same round without running a second watch on the same head. When a chain pauses on
+   a red watch, its stop notice and the stopped-try summary name the seed, coder number, watch path
+   and build command; read the watch before continuing, keep a finished sibling if you prefer or
+   rerun to continue that chain from its retained fixes without repeating the finished round or
+   pausing again on the old grade. Rerunning `file-audit build next [n]` gives unfinished tries
+   priority. Use `file-audit print pending` to find earlier completed tries that still need a
+   decision.
 
 The rerun continues the round when the runner saved the audit result and its report still exists.
 The round keeps its number and adds to its transcript and log. A report phase runs in a new session

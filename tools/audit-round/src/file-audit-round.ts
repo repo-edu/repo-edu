@@ -618,10 +618,10 @@ export async function multiFileRoundRun(
   const fixTag = fileTag({ phase: "fix", ...fixRun }, releases, settings)
   const defaultRulerRun =
     level === "file-audit" ? null : rulerPhase(level, settings)
+  const hasWatch =
+    "plan" in setup || ("groups" in setup && setup.seedTry !== undefined)
   const watchRun =
-    level === "file-audit" || level === "seed-try" || !("plan" in setup)
-      ? null
-      : watchPhase(level, settings)
+    level === "file-audit" || !hasWatch ? null : watchPhase(level, settings)
 
   const slotSources: readonly (
     | { readonly index: number; readonly stored: RoundData }
@@ -1178,6 +1178,7 @@ export async function runMultiFileRound(
         dependencies,
         settings,
         multiFile,
+        stored.kind === "commit" ? stored.watch : null,
       )
     }
     if (
@@ -1231,6 +1232,7 @@ export async function runMultiFileRound(
       dependencies,
       settings,
       multiFile,
+      stored.kind === "commit" ? stored.watch : null,
     )
   }
 

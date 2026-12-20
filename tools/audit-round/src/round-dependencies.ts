@@ -1,15 +1,25 @@
 import type { CleanCompletion, CleanInput } from "./clean.js"
 import type { PlanRoots } from "./context.js"
+import type { ChainEpisodeInput } from "./episode.js"
 import type {
   WatchEvidence,
   WatchEvidenceInput,
 } from "./episode-watch-evidence.js"
 import type { ClosedRoundFiles } from "./evidence.js"
 import type { LifecycleCommit } from "./git-commit.js"
-import type { GlanceDecision, GlanceInput, WatchGrade } from "./glance.js"
+import type {
+  ChainGlanceResult,
+  GlanceDecision,
+  GlanceInput,
+  WatchGrade,
+} from "./glance.js"
 import type { PhaseInput, PhaseResult, RoundPhase } from "./phase.js"
 import type { PlanStep } from "./plan-steps.js"
-import type { LandedCommit, RoundAccount } from "./round-data.js"
+import type {
+  LandedCommit,
+  RoundAccount,
+  StoredWatchResult,
+} from "./round-data.js"
 import type { MultiFileRoundState } from "./round-setup.js"
 import type { RulingInput, RulingQuestion } from "./ruling-wait.js"
 import type { SeriesEvidence, SeriesEvidenceInput } from "./series-evidence.js"
@@ -84,6 +94,12 @@ export type RoundDependencies = {
    * cannot be read at all.
    */
   readonly glance: (input: GlanceInput) => Promise<GlanceDecision>
+  /**
+   * The glance for a seed-try build chain. Reads the copy's bounded history
+   * and the chain's retained rounds once so a due watch uses the same commits
+   * and graded copy head.
+   */
+  readonly chainGlance: (input: ChainEpisodeInput) => Promise<ChainGlanceResult>
   readonly watchEvidence: (input: WatchEvidenceInput) => Promise<WatchEvidence>
   readonly seriesEvidence: (
     input: SeriesEvidenceInput,
@@ -92,11 +108,12 @@ export type RoundDependencies = {
   readonly chainDeferrals: (
     target: Extract<AuditTarget, { scope: string }>,
   ) => Promise<DeferralChainOutcome>
-  /** Publish settled findings before the watch and series rules read the current entry. */
+  /** Publish settled findings (and any admitted chain watch) before later phases read this round. */
   readonly writeSettledRound: (
     commits: readonly LandedCommit[],
     account: RoundAccount,
     multiFile?: MultiFileRoundState,
+    watch?: StoredWatchResult | null,
   ) => void
   /** Select which slot key's reported tag credits landed fix commits (defaults to `"audit"`). */
   readonly setCommitCredit?: (key: string) => void

@@ -58,6 +58,7 @@ export type SeedTryChainInput = {
   readonly copyContext: ExecutionContext
   readonly tryFolder: string
   readonly seedName: string
+  readonly seedScope: string
   /** One-based coder slot number in `fileAudit.seedTry.coders`. */
   readonly coderIndex: number
   /** Named build command printed in stop notices; defaults to `pnpm audit-round file-audit build <seed>`. */
@@ -203,6 +204,11 @@ export async function runSeedTryChain(
     seedTry: {
       roundFolder: input.tryFolder,
       coder: input.coder,
+      seed: {
+        name: input.seedName,
+        scope: input.seedScope,
+      },
+      build: input.coderIndex,
     },
   }
   const label = commitTargetLabel(target)

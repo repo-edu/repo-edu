@@ -141,9 +141,9 @@ failed sessions.
 ## File audit outputs
 
 Each source file's file-audit rounds live directly in `../plan-evidence/file-audits/<source path>/`,
-never in `../plan-evidence/active/`. Each round uses the file-audit label
-`file-<file-name>-<hash5>` as its target prefix, with the same phase order numbers as other rounds
-(no ruler or watch) and stores its machine-readable round data beside them in
+never in `../plan-evidence/active/`. Each round uses the file-audit label `file-<file-name>-<hash5>`
+as its target prefix, with the same phase order numbers as other rounds (no ruler, glance or watch,
+unlike a seed-try build chain) and stores its machine-readable round data beside them in
 `<file-label>-rounds.json`. On a multi-auditor file round, the shared transcript and log omit the
 tag (`-1-round.md` and `-1-round.log`), each auditor's report files carry its 1-based position in
 `fileAudit.auditors` (`-2-audit-<i>.<tag>.md`, `-3-vet-<i>.<vetTag>.md`, `-4-rebut-<i>.<tag>.md`),
@@ -171,11 +171,13 @@ Each seed try keeps its runner-written outputs directly in
 start commit, per-chain build and series state including `red-watch` pause state and `watchFile`,
 runner counts, report results and any pass decision or kept commits), the rendered report
 `report.md`, `report.log`, each build's `build-<n>.md`, `build-<n>.log` and
-`build-<n>-ruling.<tag>.md` and each chain's runner-written `commit-` round files and
-`<commit-label>-rounds.json`. A chain's handoff sits in `../plan-evidence/active/` while the chain
-runs or is paused on a red watch and moves to `../plan-evidence/file-audits/tries/<seed>/` when the
-chain ends or when another chain of the try is kept. Worktree copies (`../repo-edu-try-<seed>-<n>`)
-sit beside Repo Edu until `file-audit keep` or a new try removes them.
+`build-<n>-ruling.<tag>.md` and each chain's runner-written `commit-` round files (including any due
+`-9-watch.<tag>.md` watch documents) and `<commit-label>-rounds.json` (which stores each admitted
+watch grade beside its fix-owning entry without touching plan `watch.json`). A chain's handoff sits
+in `../plan-evidence/active/` while the chain runs or is paused on a red watch and moves to
+`../plan-evidence/file-audits/tries/<seed>/` when the chain ends or when another chain of the try is
+kept. Worktree copies (`../repo-edu-try-<seed>-<n>`) sit beside Repo Edu until `file-audit keep` or
+a new try removes them.
 
 `file-audit print` and `file-audit print seeds` read `../plan-evidence/file-audits/records.json`,
 `../plan-evidence/file-audits/tries/*/try.json` and the round data for the seeds they show.

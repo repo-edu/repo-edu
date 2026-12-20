@@ -123,6 +123,60 @@ test("watch receives Repo Edu's workflow and joined evidence", async (t) => {
     ),
   )
   assert.ok(writer.endsWith("Joined watch evidence:\nJoined episode facts"))
+
+  // A seed-try chain watch loads its workflow and reads from workflowRoot while keeping cwd and repoEduRoot in the copy.
+  const copyRoot = join(f.root, "repo-edu-try-seed-1")
+  const installWorkflow = join(
+    f.root,
+    ".agents/skills/watch/references/workflow.md",
+  )
+  const installShared = join(f.root, "watch-install-read.md")
+  await writeFile(
+    installWorkflow,
+    "---\nreads:\n  - ../../../../watch-install-read.md\n---\n\nCurrent watch workflow from installation\n",
+  )
+  await writeFile(installShared, "Installation read file content\n")
+  const { text: chainPrompt, log: chainLog } = phasePrompt({
+    ...testContext(copyRoot, "implementation"),
+    assistant: "codex",
+    model: pinned("codex"),
+    sessionId: null,
+    phase: "watch",
+    workflowRoot: f.root,
+    chain: true,
+    arguments: [],
+    evidence: '{"seed":{"name":"create-result"}}',
+  })
+  assert.match(
+    chainPrompt,
+    /^Run the watch phase of an unattended seed-try build chain round in this fresh session\./,
+  )
+  assert.ok(chainPrompt.includes(`Working directory: ${copyRoot}\n`))
+  assert.ok(chainPrompt.includes(`Repo Edu checkout: ${copyRoot}\n`))
+  assert.ok(chainPrompt.includes(`Workflow: ${installWorkflow}\n`))
+  assert.ok(
+    chainPrompt.includes(
+      `Source file: ${installWorkflow}\n\n---\nreads:\n  - ../../../../watch-install-read.md\n---\n\nCurrent watch workflow from installation\n`,
+    ),
+  )
+  assert.ok(
+    chainPrompt.includes(
+      `Source file: ${installShared}\n\nInstallation read file content\n`,
+    ),
+  )
+  assert.ok(
+    chainPrompt.includes(
+      `${f.root}/.agents/references/round-protocol.md#runner-result`,
+    ),
+  )
+  assert.ok(
+    chainPrompt.endsWith(
+      'Chain watch evidence:\n{"seed":{"name":"create-result"}}',
+    ),
+  )
+  assert.ok(
+    chainLog.endsWith("Chain watch evidence:\n(contents omitted from log)"),
+  )
 })
 
 test("plan-design and plan-pick receive plan-checkout workflows and their structured arguments", async (t) => {

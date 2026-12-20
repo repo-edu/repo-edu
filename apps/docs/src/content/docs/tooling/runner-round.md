@@ -71,7 +71,8 @@ Separate list entries with commas or spaces and quote a list that holds spaces.
 5. **`round-commits` requires commit references.** For each repo, supply a commit ID, `HEAD`,
    `HEAD-<n>`, a list of references or one inclusive `<from>..<to>` range. Prefix the first
    plan-repo reference with `plan@`. Earlier references belong to Repo Edu and the rest belong
-   to the plan repo. Commit audits skip the watch.
+   to the plan repo. Ordinary `round-commits` runs skip the glance and watch (only seed-try build
+   chains run their own per-chain glance and watch).
 
 The first line of every round names the target it resolved.
 
@@ -112,10 +113,12 @@ The first line of every round names the target it resolved.
    applies the ruler's winners without judging them again (unless superseded by your winner or
    keep-and-drop choice). Two revisions the rebuttal agrees with
    both do not stop the round; the fix picks one.
-7. **Glance and watch.** After a finished plan round with findings, the glance decides from the
-   commit record whether a trajectory watch is due, and a due watch writes its grade. The watch
-   runs on the `watch` selection of the target work class's audit level in
-   `tools/audit-round/settings.json`, so planning and implementation rounds may use different ones.
+7. **Glance and watch.** After a finished plan round (or a seed-try build-chain round) with
+   findings, the glance decides from the commit record whether a trajectory watch is due, and a due
+   watch writes its grade. The watch runs on the `watch` selection of the target work class's audit
+   level in `tools/audit-round/settings.json` (seed-try chains borrow `implementationAudit.watch`),
+   so planning and implementation rounds may use different ones. Ordinary `round-commits` runs and
+   `file-audit run` skip both glance and watch.
 8. **Series decision.** In an automatic series the runner reads retained data and bounded commit
    evidence, then ends the series or names the next round's listed auditors without starting an
    assistant.

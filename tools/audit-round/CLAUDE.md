@@ -82,7 +82,7 @@ the source paths specified relative to Repo Edu.
 | Fix | Audit report (or merge report first followed by every non-empty audit report with its vet, rebuttal and ruler reports on a merged round), all vet reports, rebuttal report if present, ruler report if present, then the applicable deferral, contest and choice objects described below |
 | Implement | Plan, one-based step number, remaining hosting repo shares, resolved model release, launched effort (for a seed build under `seed-build.md`: seed name, resolved model release, launched effort; prompt supplies the seed brief) |
 | Try report | Seed name, start commit, array of per-build objects (`build`, `copyPath`, `buildCommit`, `fixCommits`, `endCommit`, `keptFindings`); prompt supplies the seed brief and `tools/audit-round/references/seed-try-report.md` |
-| Watch | No path arguments. The prompt supplies the evidence and the runner owns [both writes](references/watch.md#watch) |
+| Watch | No path arguments. The prompt supplies the evidence (plan episode view or seed-try chain view) and the runner owns [both writes](references/watch.md#watch). On a seed-try build chain, the watch workflow and its `reads` load from the runner installation while working directory, code, Git history and area model stay in the worktree copy |
 | Close | Plan, capability tag, model record, object with open deferrals and any plan-blocked splits for review, optional abort reason |
 
 The audit takes a plan with its implementation scope and open-deferral object for an implementation

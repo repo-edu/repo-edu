@@ -519,6 +519,7 @@ async function buildOneSeed(
             copyContext,
             tryFolder,
             seedName: seed.name,
+            seedScope: seed.scope,
             coderIndex: chain.index,
             rerunCommand: rerun,
             startCommit,
@@ -554,6 +555,10 @@ async function buildOneSeed(
                     maximumAutomaticRounds: roundCall.maximumAutomaticRounds,
                     decisionReason: roundCall.decisionReason,
                   },
+                  watch: (file) => ({
+                    file,
+                    workflowRoot: context.repoEduRoot,
+                  }),
                 },
               )
               if (parallel !== null) {
@@ -656,7 +661,13 @@ async function buildOneSeed(
                     ...run.setup,
                     documents: run.documents,
                     transcript: run.paths.markdown,
-                    watch: null,
+                    watch:
+                      run.watch === null
+                        ? null
+                        : {
+                            file: run.watch,
+                            workflowRoot: context.repoEduRoot,
+                          },
                     ...(run.stored === undefined ? {} : { stored: run.stored }),
                   },
                   options.dependenciesFor(active, chainSession),

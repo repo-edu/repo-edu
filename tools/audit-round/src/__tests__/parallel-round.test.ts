@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
+import { execa } from "execa"
 import type { CommitGroup, CommitTarget } from "../commit-target.js"
 import {
   type FileAuditMergeAnswer,
@@ -14,24 +15,32 @@ import {
   runMultiFileRound,
   settledMultiRound,
 } from "../file-audit-round.js"
+import { runChainGlance } from "../glance.js"
 import { decideSeries } from "../judge.js"
 import { RoundOutput } from "../output.js"
+import { roundRun } from "../output-runs.js"
 import { type PhaseInput, phaseWorkflow } from "../phase.js"
+import { runRound } from "../round.js"
+import type { CommitRoundData } from "../round-data.js"
 import {
   type PlanRoundData,
   readPlanRoundData,
   readSeriesRoundData,
+  writeRoundEntries,
 } from "../round-data-files.js"
 import type { ReportFinding } from "../round-data-findings.js"
 import type { LandedRecord, RulingRequest } from "../round-dependencies.js"
 import { targetLabel } from "../round-paths.js"
 import { type RulingInput, waitingRulingText } from "../ruling-wait.js"
 import { RunClock } from "../run-clock.js"
+import { chainAssistantMilliseconds } from "../seed-try-report.js"
+import { listedSeat } from "../selection.js"
 import { roundCommitKey, type SeriesEvidence } from "../series-evidence.js"
 import type { Auditor, RoundSettings } from "../settings.js"
 import type { RoundContext } from "../target.js"
 import { releases, testSettings } from "./configured-runner.js"
 import { controlledRound } from "./controlled-round.js"
+import { fixtureRepository } from "./git-fixture.js"
 
 function parallelSettings(): RoundSettings {
   const config = structuredClone(testSettings)
@@ -2659,5 +2668,497 @@ test("resuming a settled parallel round after fixer or watch settings change kee
     assert.equal(finalFix?.model, "gpt-5.6-sol")
     assert.equal(finalWatch?.assistant, "gemini")
     assert.equal(finalWatch?.model, "gemini-4-neon")
+  }
+})
+
+test("resuming a settled seed-try chain round after a failed series decision carries its stored watch without running a second watch and counts time once", async (t) => {
+  for (const mode of ["single", "sole", "merged"] as const) {
+    const roots = await createTempRoots(t)
+    await fixtureRepository(roots.repoEduRoot)
+    await mkdir(join(roots.repoEduRoot, "packages/application/src"), {
+      recursive: true,
+    })
+    await mkdir(join(roots.repoEduRoot, "tools/architecture-check/src"), {
+      recursive: true,
+    })
+    await writeFile(
+      join(roots.repoEduRoot, "tools/architecture-check/src/area-model.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        areas: [
+          {
+            id: "pkg-application",
+            name: "Application package",
+            kind: "partition",
+            members: [{ type: "pattern", path: "^packages/application/src/" }],
+          },
+        ],
+      }),
+    )
+    const sourceFile = join(
+      roots.repoEduRoot,
+      "packages/application/src/create-handler.ts",
+    )
+    const commitFile = async (message: string): Promise<string> => {
+      await execa("git", ["add", "--", "."], { cwd: roots.repoEduRoot })
+      await execa(
+        "git",
+        [
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.test",
+          "-c",
+          "core.hooksPath=/dev/null",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "-q",
+          "-m",
+          message,
+        ],
+        { cwd: roots.repoEduRoot },
+      )
+      return (
+        await execa("git", ["rev-parse", "--verify", "HEAD"], {
+          cwd: roots.repoEduRoot,
+        })
+      ).stdout.trim()
+    }
+    await writeFile(sourceFile, "export const v = 0\n")
+    const buildSha = await commitFile(
+      "gbh growth-none !B1 redesign(pkg-application): initial seed build",
+    )
+    const label = `commit-${buildSha.slice(0, 6)}`
+    const fixShas: string[] = []
+    for (const index of [1, 2, 3]) {
+      await writeFile(sourceFile, `export const v = ${index}\n`)
+      const sha = await commitFile(
+        `${label}/commit-audit abh growth-none b1 fix(pkg-application): fix ${index}\n\n- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fix ${index}: apply fix ${index}.`,
+      )
+      fixShas.push(sha)
+    }
+    const tryFolder = join(
+      roots.evidenceRoot,
+      "file-audits",
+      "tries",
+      `recover-${mode}`,
+    )
+    await mkdir(tryFolder, { recursive: true })
+
+    const initialSettings = parallelSettings()
+    initialSettings.implementationSelfVetExclusions = []
+    initialSettings.implementationAudit.watch = {
+      assistant: "codex",
+      model: "gpt-5.6-sol",
+      effort: "high",
+    }
+    initialSettings.fileAudit.seedTry = {
+      coders: [{ assistant: "gemini", model: "gemini-4-neon", effort: "high" }],
+      auditors:
+        mode === "single"
+          ? [{ assistant: "claude", model: "opus", effort: "high" }]
+          : [
+              { assistant: "claude", model: "opus", effort: "high" },
+              { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+            ],
+      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+    }
+    const changedSettings = structuredClone(initialSettings)
+    changedSettings.implementationAudit.watch = {
+      assistant: "gemini",
+      model: "gemini-4-neon",
+      effort: "high",
+    }
+
+    const originalGroup: CommitGroup = {
+      repository: "repo-edu",
+      references: [buildSha],
+      startingHead: buildSha.slice(0, 6),
+      commits: [buildSha],
+      shortReferences: [buildSha.slice(0, 6)],
+    }
+    const roundDataPath = join(tryFolder, `${label}-rounds.json`)
+    for (const priorRound of [1, 2] as const) {
+      const priorEntry: CommitRoundData = {
+        target: label,
+        round: priorRound,
+        tag: "abh",
+        started: `2026-12-20T17:0${priorRound}:00.000Z`,
+        status: "finished",
+        settings: {
+          vetters: [
+            { assistant: "claude", model: "claude-opus-5-5", effort: "high" },
+          ],
+          fix: { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        },
+        auditor: {
+          assistant: "claude",
+          model: "claude-opus-5-5",
+          effort: "high",
+          chosenBy: "settings",
+        },
+        phases: [
+          {
+            phase: "audit",
+            assistant: "claude",
+            model: "claude-opus-5-5",
+            effort: "high",
+            milliseconds: 10_000,
+            tokens: [],
+            peakContext: null,
+            compactions: 0,
+          },
+        ],
+        reports: { audit: true, vets: ["abh"], rebut: false, rule: false },
+        commits: [{ repository: "repo-edu", sha: fixShas[priorRound - 1] }],
+        findings: [],
+        judge: {
+          answer: [
+            { assistant: "claude", model: "claude-opus-5-5", effort: "high" },
+          ],
+          reason: "Fix landed.",
+        },
+        originalGroups: [
+          {
+            repository: "repo-edu",
+            commits: [buildSha],
+            startingHead: buildSha.slice(0, 6),
+          },
+        ],
+        groups: [
+          {
+            repository: "repo-edu",
+            commits: [buildSha, ...fixShas.slice(0, priorRound - 1)],
+            startingHead: (priorRound === 1
+              ? buildSha
+              : fixShas[priorRound - 2]
+            ).slice(0, 6),
+          },
+        ],
+        judgedRepos: ["repo-edu"],
+      }
+      writeRoundEntries(roundDataPath, [priorEntry])
+      await writeFile(join(tryFolder, `${label}-0${priorRound}-0-claim.md`), "")
+    }
+    const target: CommitTarget = {
+      roundKind: "implementation",
+      originalGroups: [originalGroup],
+      groups: [
+        {
+          ...originalGroup,
+          commits: [buildSha, fixShas[0], fixShas[1]],
+          startingHead: fixShas[1].slice(0, 6),
+        },
+      ],
+      seedTry: {
+        roundFolder: tryFolder,
+        coder: initialSettings.fileAudit.seedTry.coders[0],
+        seed: { name: `recover-${mode}`, scope: "create return shape" },
+        build: 1,
+      },
+    }
+    const context: RoundContext = {
+      ...roots,
+      roundKind: "implementation",
+      cwd: roots.repoEduRoot,
+    }
+    const pool = resolvedPool(initialSettings.fileAudit.seedTry.auditors)
+    const codeFinding = (number: number): ReportFinding => ({
+      number,
+      title: "Fix 3",
+      tier: "B",
+      reach: "developer",
+      rarity: "ordinary",
+      complexity: "none",
+      growthPattern: "none",
+      location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+    })
+    const landedFixRecords: readonly LandedRecord[] = [
+      {
+        repository: "repo-edu",
+        sha: fixShas[2],
+        subject: `${label}/commit-audit abh growth-none b1 fix(pkg-application): fix 3`,
+        message: `- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fix 3: apply fix 3.`,
+      },
+    ]
+
+    let currentTime = Date.parse("2026-12-20T18:00:00.000Z")
+    let watchStarts = 0
+    const runAttempt = async (options: {
+      readonly settings: RoundSettings
+      readonly failSeriesDecision: boolean
+    }) => {
+      const base = controlledRound()
+      const makeDeps = (output: RoundOutput) => ({
+        ...base.dependencies,
+        readHead: async () => fixShas[2],
+        fileExists: async (file: string) => {
+          try {
+            return (await stat(file)).isFile()
+          } catch {
+            return false
+          }
+        },
+        readRecords: async (root: string) =>
+          root === roots.repoEduRoot ? landedFixRecords : [],
+        setCommitCredit: (key: string) => output.setCommitCredit(key),
+        writeSettledRound: (
+          commits: Parameters<RoundOutput["writeSettledRound"]>[0],
+          account: Parameters<RoundOutput["writeSettledRound"]>[1],
+          multiFile: Parameters<RoundOutput["writeSettledRound"]>[2],
+          storedWatch: Parameters<RoundOutput["writeSettledRound"]>[3],
+        ) => output.writeSettledRound(commits, account, multiFile, storedWatch),
+        chainGlance: (input: Parameters<typeof runChainGlance>[0]) =>
+          runChainGlance(input),
+        writeWatchDocument: async (file: string, document: string) => {
+          await writeFile(file, `${document}\n`, "utf8")
+        },
+        seriesEvidence: async (): Promise<SeriesEvidence> => {
+          if (options.failSeriesDecision)
+            throw new Error("Transient series failure after watch")
+          const rounds = await readSeriesRoundData(
+            { roundRoot: tryFolder },
+            label,
+          )
+          return {
+            roundData: { file: `${label}-rounds.json`, rounds },
+            roundCommits: new Set(fixShas),
+            roundCommitTimes: new Map(
+              fixShas.map((sha) => [
+                roundCommitKey("repo-edu", sha),
+                currentTime + 120_000,
+              ]),
+            ),
+            commits: [],
+          }
+        },
+        runPhase: {
+          ...base.dependencies.runPhase,
+          async audit(input: PhaseInput<"audit">) {
+            const recorder = await output.phase.start(input, "audit prompt")
+            currentTime += 30_000
+            await writeFile(input.arguments[0], "# Audit\n")
+            const findings =
+              mode === "merged" || mode === "single" || input.reportIndex === 1
+                ? [codeFinding(1)]
+                : []
+            const done = {
+              status: "finished" as const,
+              sessionId: `audit-${input.reportIndex ?? 1}`,
+              report: {
+                settling: "",
+                judgedRepos: ["repo-edu" as const],
+                findings,
+              },
+            }
+            await recorder.finish(done)
+            return done
+          },
+          async vet(input: PhaseInput<"vet">) {
+            const recorder = await output.phase.start(input, "vet prompt")
+            currentTime += 10_000
+            await writeFile(input.arguments[1], "# Vet\n")
+            const done = {
+              status: "finished" as const,
+              sessionId: `vet-${input.reportIndex ?? 1}`,
+              reviews: input.findings.map(({ number, tier }) => ({
+                number,
+                tier,
+                verdict: "accept" as const,
+              })),
+            }
+            await recorder.finish(done)
+            return done
+          },
+          async merge(input: PhaseInput<"merge">) {
+            const recorder = await output.phase.start(input, "merge prompt")
+            currentTime += 10_000
+            const { text, merge } = fileAuditMergeReport(
+              input.target,
+              input.reports,
+              {
+                entries: [
+                  {
+                    sources: [
+                      { auditor: 1, finding: 1 },
+                      { auditor: 2, finding: 1 },
+                    ],
+                    chosen: { auditor: 1, finding: 1 },
+                    tier: "B",
+                    reason: "Both lanes report the same fix.",
+                  },
+                ],
+              },
+              false,
+            )
+            await writeFile(input.arguments[2], `${text}\n`)
+            const done = {
+              status: "finished" as const,
+              sessionId: "merge-1",
+              merge,
+            }
+            await recorder.finish(done)
+            return done
+          },
+          async fix(input: PhaseInput<"fix">) {
+            const recorder = await output.phase.start(input, "fix prompt")
+            currentTime += 20_000
+            const done = {
+              status: "finished" as const,
+              sessionId: "fix-1",
+              settling: null,
+            }
+            await recorder.finish(done)
+            return done
+          },
+          async watch(input: PhaseInput<"watch">) {
+            watchStarts += 1
+            const recorder = await output.phase.start(input, "watch prompt")
+            currentTime += 15_000
+            const done = {
+              status: "finished" as const,
+              sessionId: `watch-${watchStarts}`,
+              document: "# Watch\n\nGreen.",
+              grade: "green" as const,
+            }
+            await recorder.finish(done)
+            return done
+          },
+        },
+      })
+
+      if (mode === "single") {
+        const seat = listedSeat(options.settings.fileAudit.seedTry.auditors[0])
+        const run = await roundRun(
+          {
+            ...context,
+            ...target,
+            fixer: options.settings.fileAudit.seedTry.coders[0],
+            fixerSource: "audit-round seed-try coders",
+            auditor: seat.assistant,
+            auditorSelectionSource: "settings",
+            override: seat.override,
+            pool,
+          },
+          currentTime,
+          releases,
+          options.settings,
+          `pnpm audit-round file-audit build recover-${mode}`,
+        )
+        const output = new RoundOutput(run, {
+          clock: new RunClock(() => currentTime),
+          terminal: { write() {}, status() {}, clear() {} },
+        })
+        const result = await runRound(
+          {
+            ...run.setup,
+            documents: run.documents,
+            transcript: run.paths.markdown,
+            watch:
+              run.watch === null
+                ? null
+                : { file: run.watch, workflowRoot: roots.repoEduRoot },
+            ...(run.stored === undefined ? {} : { stored: run.stored }),
+          },
+          makeDeps(output),
+          releases,
+          options.settings,
+        )
+        output.finish(result)
+        output.close()
+        return result
+      }
+
+      const run = await multiFileRoundRun(
+        {
+          ...context,
+          ...target,
+          fixer: options.settings.fileAudit.seedTry.coders[0],
+          fixerSource: "audit-round seed-try coders",
+          auditors: options.settings.fileAudit.seedTry.auditors,
+          pool,
+        },
+        currentTime,
+        releases,
+        options.settings,
+        `pnpm audit-round file-audit build recover-${mode}`,
+      )
+      const output = new RoundOutput(run, {
+        clock: new RunClock(() => currentTime),
+        terminal: { write() {}, status() {}, clear() {} },
+      })
+      const result = await runMultiFileRound(
+        {
+          ...context,
+          ...run.setup,
+          slots: run.slots,
+          merger: run.merger,
+          documents: run.documents,
+          transcript: run.paths.markdown,
+          watch:
+            run.watch === null
+              ? null
+              : { file: run.watch, workflowRoot: roots.repoEduRoot },
+          pool,
+          ...(run.stored === undefined ? {} : { stored: run.stored }),
+          ...(run.storedMerge === undefined
+            ? {}
+            : { storedMerge: run.storedMerge }),
+        },
+        makeDeps(output),
+        releases,
+        options.settings,
+      )
+      output.finish(result)
+      output.close()
+      return result
+    }
+
+    // Attempt 1: fix settles, watch finishes on codex and publishes, then series decision fails.
+    const first = await runAttempt({
+      settings: initialSettings,
+      failSeriesDecision: true,
+    })
+    assert.equal(first.status, "failed")
+    assert.equal(first.phase, "complete")
+    assert.equal(watchStarts, 1)
+    const afterFirst = (
+      await readSeriesRoundData({ roundRoot: tryFolder }, label)
+    )[2]
+    assert.ok(afterFirst)
+    assert.equal(afterFirst.status, "failed")
+    assert.deepEqual(afterFirst.watch, {
+      grade: "green",
+      head: fixShas[2],
+      document: `${label}-03-9-watch.obh.md`,
+    })
+
+    // Attempt 2: settings change watch to gemini; rerun sees the saved grade at the same head, skips a second watch and finishes.
+    const second = await runAttempt({
+      settings: changedSettings,
+      failSeriesDecision: false,
+    })
+    assert.equal(second.status, "finished")
+    assert.equal(watchStarts, 1)
+    const rounds = await readSeriesRoundData({ roundRoot: tryFolder }, label)
+    assert.equal(rounds.length, 3)
+    const recovered = rounds[2]
+    assert.equal(recovered.status, "finished")
+    assert.deepEqual(recovered.watch, {
+      grade: "green",
+      head: fixShas[2],
+      document: `${label}-03-9-watch.obh.md`,
+    })
+    const watchPhases = recovered.allPhases.filter(
+      (phase) => phase.phase === "watch",
+    )
+    assert.equal(watchPhases.length, 1)
+    assert.equal(watchPhases[0].assistant, "codex")
+    assert.equal(watchPhases[0].milliseconds, 15_000)
+    const expectedMs = rounds
+      .flatMap((entry) => entry.allPhases)
+      .reduce((sum, phase) => sum + phase.milliseconds, 0)
+    assert.equal(chainAssistantMilliseconds(rounds), expectedMs)
   }
 })

@@ -94,6 +94,7 @@ export function phaseWorkflow(
     reportScope?: Pick<AuditScope, "target" | "fileAudit">
     fileAudit?: true
     seedBuild?: boolean
+    workflowRoot?: string
   },
 ): string {
   if (input.phase === "try-report")
@@ -123,12 +124,13 @@ export function phaseWorkflow(
     input.phase === "plan-design" ||
     input.phase === "plan-pick"
       ? input.planRoot
-      : input.phase === "implement" ||
-          input.phase === "watch" ||
-          input.phase === "design" ||
-          input.phase === "pick"
-        ? input.repoEduRoot
-        : input.cwd
+      : input.phase === "watch"
+        ? (input.workflowRoot ?? input.repoEduRoot)
+        : input.phase === "implement" ||
+            input.phase === "design" ||
+            input.phase === "pick"
+          ? input.repoEduRoot
+          : input.cwd
   return join(
     root,
     ".agents/skills",
@@ -374,6 +376,14 @@ type PhaseArguments = {
     )
   watch: {
     readonly evidence: string
+    /**
+     * Runner installation root for the watch workflow and its `reads`. Used by
+     * seed-try chains whose worktree copy can predate the workflow while
+     * keeping `cwd` and `repoEduRoot` in the copy.
+     */
+    readonly workflowRoot?: string
+    /** Present and true when watching a seed-try build chain rather than a plan episode. */
+    readonly chain?: true
     readonly arguments: readonly []
     readonly sessionId: null
   }

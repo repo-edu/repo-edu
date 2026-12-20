@@ -120,9 +120,11 @@ one minute and hours and minutes (`1:58 h`) from one hour.
      while a slot of the run is maximised, its round stays on the run bar and counts as held once
      newer work starts).
 4. **Converging phases.** When the shown round has converging output (`merge`, `fix` or `watch` on a
-   parallel round, or `try-report` below seed-try `chain-<n>` columns), a resizable full-width pane
-   opens below the lane columns (or at full width alone when a continued round ran only its shared
-   fix) and never carries over from another round.
+   parallel round outside a chain, or `try-report` below seed-try `chain-<n>` columns), a resizable
+   full-width pane opens below the lane columns (or at full width alone when a continued round ran
+   only its shared fix) and never carries over from another round. Inside a seed-try `chain-<n>`
+   column, chain `merge`, `fix` and `watch` stay inside that coder's column rather than opening a
+   shared converging pane.
 5. **Waiting-ruling alerts.** A waiting ruling stays above the workspace for every shown round,
    highlights its run in the switcher, its round button on the strip and only the waiting round's
    unified run bar, lane column or converging pane (leaving earlier rounds and finished auditors

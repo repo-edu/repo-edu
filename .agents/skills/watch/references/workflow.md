@@ -14,8 +14,8 @@ The runner supplies them whole; hand-run sessions read them whole, including any
 listed workflow's header. Read each file once. Apply `simple` to the whole
 session and skip its confirm-and-wait step.
 
-This workflow governs hand-run watches and automated watches after planning or
-plan-scoped implementation rounds.
+This workflow governs hand-run watches and automated watches after planning,
+plan-scoped implementation or seed-try build-chain rounds.
 [round-protocol.md](../../../references/round-protocol.md) owns severity
 sequences and ratings;
 [Round files](../../../../tools/audit-round/CLAUDE.md#round-files) owns file
@@ -52,13 +52,14 @@ iteration or schedule a watch yourself. All rules below apply to both routes.
 ## Watch step
 
 Hand-run watches use `/watch` (Claude, Antigravity) or `$watch` (Codex).
-Automated watches run after a planning or plan-scoped implementation round with
-findings finishes; clean audits skip them even if due (hand-run watches remain
-available). Watches are never serial gates: Claude's `/watch` runs in a
-background worker (green lets the round finish; red lets the user stop or pause
-it), while the runner's watch runs after the round ends and a red grade stops
-queued rounds until the user decides. Under `/watch`, cadence is advice (look
-sooner on amber, skip a couple on green).
+Automated watches run after a planning, plan-scoped implementation or seed-try
+build-chain round with findings finishes; clean audits skip them even if due
+(hand-run watches remain available). Watches are never serial gates: Claude's
+`/watch` runs in a background worker (green lets the round finish; red lets the
+user stop or pause it), while the runner's watch runs after the round ends and a
+red grade stops queued rounds (or pauses only that build chain in a seed try)
+until the user decides. Under `/watch`, cadence is advice (look sooner on amber,
+skip a couple on green).
 
 The writer owns judgement and final wording. Evidence is bounded to commits reachable from each
 repo's `HEAD` (other branches and refs are excluded). Inspect named commits and current artifacts to
@@ -91,7 +92,10 @@ objective when drift persists across reframes.
 Useful individual fixes do not prove convergence. When a bounded fix can address
 a repeated shared cause across its scope, suggest a targeted fix plan: a small
 peer plan owning that part of the parent step with its own steps and audits
-(unplanned fixes lack a stem and scope, so audits cannot trace them). If the
+(unplanned fixes lack a stem and scope, so audits cannot trace them). On a
+seed-try build chain there is no plan or parent step: if a plan would help,
+ground the proposed scope and completion test in the seed and build, and never
+open a plan, create a stored seed or rank any coder. If the
 four-part cost check shows zero recorded occurrences of the defended event, put
 a keep-or-delete question first, followed by the seed the certainty level allows, and
 suggest a fix plan only if the user keeps the mechanism (do not strongly suggest
@@ -125,8 +129,8 @@ marks an `unpriced-complexity` run (`minus-` reductions never join). On Repo Edu
 commits, subject burden marks show `growth-medium` or `growth-high` runs from
 `git log --oneline`.
 
-Use only three fields from `roundData` (never take over series decisions, model
-read-out comparisons or Git episode ownership):
+Use only three fields from `roundData` (or `rounds` on a build chain) (never
+take over series decisions, model read-out comparisons or Git episode ownership):
 
 - Dropped findings: recognise returning concerns (not accepted; add no severity
   or area counts).
@@ -229,12 +233,13 @@ call).
 
 Judge from the commit record and code, never the doer's reasoning:
 
-- Read supplied evidence, the current artifact at drifting areas, the area
-  model, the named plan and earlier watch docs in `plan-evidence/active/`.
+- Read supplied evidence, the current artifact or copy code at drifting areas,
+  the area model, the named plan (when present) and earlier watch docs in
+  `plan-evidence/active/` (or earlier watches of this chain in the try folder).
   Inspect named commits to verify claims without recomputing walks or counts.
-- Never read the round transcript, audit, vet or rebuttal reports or fix
-  session. The latest round enters only through landed commits and its retained
-  entry.
+- Never read the round transcript, audit, vet or rebuttal reports, fix session,
+  other chains or the try comparison report. The latest round enters only
+  through landed commits and its retained entry.
 - Stay read-only: change nothing, run no writing commands and land no commit.
   The runner publishes admitted automated results.
 
@@ -254,9 +259,16 @@ The prompt supplies one indented JSON view:
   dropped findings only; unfinished rounds keep all findings. An absent key
   means that round kind has no file.
 
-Take topic and graded heads from the view without rereading `HEAD`. Automated
-runs receive this after the fix when glance says watch is due; hand-run watches
-page it under **Hand-run entry**.
+On a seed-try build chain, `Chain watch evidence:` supplies one indented JSON
+view for that copy alone: `seed` (`name` and `scope`), `build`, `label`,
+`repository`, single graded Repo Edu `head`, build `anchor`, `tokens`, `runs`,
+`commits`, grouped `rounds` (with the same status, findings and phase compaction
+rules; the current entry is still `in-progress`) and `earlierWatches` of this
+chain.
+
+Take topic (or label) and graded head or heads from the view without rereading
+`HEAD`. Automated runs receive this after the fix when glance says watch is due;
+hand-run watches page it under **Hand-run entry**.
 
 ## Output
 
@@ -284,7 +296,8 @@ editing phase).
 Use these sections in order:
 
 1. **Title**: `# <episode stem>: trajectory watch`, then graded heads labelled
-   `repo-edu` and `plan`.
+   `repo-edu` and `plan`; on a build chain, `# <seed> build <n> (<label>):
+   trajectory watch`, then the single graded `repo-edu` head.
 2. **What is drifting**: one or two paragraphs of grounded description (one
    unstable abstraction per paragraph, cluster, structural reason, one commit
    per claim). No round-by-round commit walk; state a count or test the watch runs itself only as
@@ -302,10 +315,11 @@ Use these sections in order:
    a targeted fix plan"), then the seed allowed:
    - **Strong**: **name** (problem area, never fix, under
      **Prior attempts** in `../plan/.agents/references/planning-rules.md`),
-     **Baseline** (drift evidence with commits), **scope** (complete owned part of parent step),
-     **done-test** (the completion condition one audit round can check) and **owner note** (parent
-     step sentence naming the new plan).
-   - **Possible**: scope and done-test only.
+     **Baseline** (drift evidence with commits), **scope** (complete owned part of parent step, or
+     the seed and build on a build chain), **done-test** (the completion condition one audit round
+     can check) and **owner note** (parent step sentence naming the new plan; omit on a build chain,
+     where no parent step exists).
+   - **Possible**: scope and done-test only (grounded in the seed and build on a build chain).
    - **None yet**: no seed; name the missing evidence.
 6. **When to look again**: amber names the area to watch; red says to act now;
    green omits this section.

@@ -131,4 +131,6 @@ file and never join later audited sets.
 ## Settlement
 
 A commit target runs as a series under its `commit-` label with no close, plan
-episode, `implemented`/`closed` marker or trajectory watch.
+episode or `implemented`/`closed` marker. Ordinary `round-commits` targets run
+without a trajectory watch; a seed-try build chain runs its own glance and
+watch on the build's copy and series records.

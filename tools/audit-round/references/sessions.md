@@ -16,9 +16,9 @@ which fixer.
 
 - `roundPhases` is the one owner of the round's phases. It resolves the assistant's selection once
   for audit and rebuttal and gets the panel through `panelPhases`. A file target leaves `rule` and
-  `watch` null; a seed-try chain uses `implementationAudit.ruler` and leaves `watch` null. The
-  runner invokes from the value it returns and the run's settings header prints the same value, so
-  what a round says it ran on is what it ran with.
+  `watch` null; a seed-try chain borrows `implementationAudit.ruler` and
+  `implementationAudit.watch`. The runner invokes from the value it returns and the run's settings
+  header prints the same value, so what a round says it ran on is what it ran with.
 - `panelPhases` is the one owner of a round's or file-round slot's vetter panel. It reads the
   target's `vetters` list (`fileAudit.vetters` for a file target, `fileAudit.seedTry.vetters` for
   a seed-try chain or the work class's `vetters` list otherwise). Outside `planning`, when
@@ -31,9 +31,9 @@ which fixer.
   `seed-try` and plan or ordinary commit targets to `auditRoles`. With `--fast`, `targetAuditors`
   returns only the first auditor of the work class.
 - `auditRoles` is the one reader of each audit level: `planningAudit` for planning,
-  `implementationAudit` for implementation, `fileAudit` (with no ruler) for a file target and
-  `fileAudit.seedTry` auditors and vetters with `implementationAudit.ruler` and
-  `implementationAudit.merger` for a seed-try chain.
+  `implementationAudit` for implementation, `fileAudit` (with no ruler or watch) for a file target
+  and `fileAudit.seedTry` auditors and vetters with `implementationAudit.ruler`,
+  `implementationAudit.merger` and `implementationAudit.watch` for a seed-try chain.
 - `roundFixer` is the one owner of who fixes a round. `command.ts` reads a ready assignment only
   for an implementation plan target and passes it in. Seed-try chains use their own coder from
   `fileAudit.seedTry.coders`. File targets and ordinary Repo Edu commit targets use the first coder
@@ -79,7 +79,10 @@ workflow selector.
   round's audit loads Repo Edu's `.agents/skills/audit/references/file-audit.md`. A merge loads
   `.agents/skills/audit/references/file-audit-merge.md` (which reads `round-merge.md`) on file
   rounds and `.agents/skills/audit/references/round-merge.md` on plan and commit rounds.
-- The watch uses Repo Edu's workflow, implement uses Repo Edu's worker-only workflow (with
+- The watch uses Repo Edu's workflow (loading `.agents/skills/watch/references/workflow.md` and
+  its `reads` from the runner installation on seed-try build chains, even when the worktree copy
+  predates the workflow, while keeping working directory, code, Git history and area model in the
+  copy), implement uses Repo Edu's worker-only workflow (with
   `.agents/skills/implement/references/seed-build.md` for a seed-try build) and the seed-try
   report session loads `tools/audit-round/references/seed-try-report.md` outside `.agents/skills/`.
 - The close's workflow and the `plan-design` and `plan-pick` workflows live in the plan checkout

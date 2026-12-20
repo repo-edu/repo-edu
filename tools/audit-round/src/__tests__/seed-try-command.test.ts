@@ -4,6 +4,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rm,
   stat,
   writeFile,
 } from "node:fs/promises"
@@ -16,15 +17,20 @@ import {
   writeFileAuditRecord,
 } from "../file-audit-records.js"
 import { replayRows } from "../replay.js"
-import { readSeriesRoundData } from "../round-data-files.js"
+import type { CommitRoundData } from "../round-data.js"
+import { readSeriesRoundData, writeRoundEntries } from "../round-data-files.js"
+import { ensureWorktreeCopy } from "../seed-try.js"
 import {
   readSeedTryRecord,
   seedTryBuildOutputBase,
+  seedTryCopyName,
   seedTryCopyPath,
   seedTryFolder,
   seedTryReportLogPath,
   seedTryReportPath,
+  writeSeedTryRecord,
 } from "../seed-try-records.js"
+import { chainAssistantMilliseconds } from "../seed-try-report.js"
 import type { RoundSettings } from "../settings.js"
 import type { ViewerEvent } from "../viewer-protocol.js"
 import { runCommand, testSettings } from "./configured-runner.js"
@@ -38,6 +44,7 @@ import {
 import {
   auditFixture,
   fixtureFinding,
+  mergeFixture,
   roundFixture,
   vetFixture,
 } from "./round-fixture.js"
@@ -2515,4 +2522,1779 @@ test("file-audit build resumes a parallel round after every audit finished using
     assert.equal(lane.originalGroups[0]?.startingHead, buildCommit.slice(0, 6))
     assert.deepEqual(lane.groups[0]?.commits, [buildCommit])
   }
+})
+
+function watchResultFixture(grade: "green" | "amber" | "red", title: string) {
+  return {
+    status: "finished" as const,
+    reason: null,
+    result: {
+      document: `# ${title}: trajectory watch\n\nGrade is ${grade}.`,
+      grade,
+    },
+  }
+}
+
+async function seedRetainedTwoFixChain(input: {
+  readonly repoRoot: string
+  readonly evidenceRoot: string
+  readonly startCommit: string
+  readonly seedName: string
+  readonly copyIndex: number
+  readonly coder: RoundSettings["fileAudit"]["seedTry"]["coders"][number]
+  readonly coderRelease: string
+  readonly coderTag: string
+  readonly auditors: RoundSettings["fileAudit"]["seedTry"]["auditors"]
+  readonly file: string
+}) {
+  const copyName = seedTryCopyName(input.seedName, input.copyIndex)
+  const copyPath = seedTryCopyPath(input.repoRoot, copyName)
+  await ensureWorktreeCopy(
+    input.repoRoot,
+    copyPath,
+    input.startCommit,
+    "create",
+    async () => {},
+  )
+  await writeFile(
+    join(copyPath, input.file),
+    `export const create = () => "build-${input.copyIndex}"\n`,
+  )
+  const buildCommit = await commitAll(
+    copyPath,
+    `${input.coderTag} growth-none !B1 redesign(pkg-application): build ${input.copyIndex} for ${input.seedName}`,
+  )
+  const label = `commit-${buildCommit.slice(0, 6)}`
+  const tryFolder = seedTryFolder(input.evidenceRoot, input.seedName)
+  await mkdir(tryFolder, { recursive: true })
+
+  const fixCommits: string[] = []
+  const dataPath = join(tryFolder, `${label}-rounds.json`)
+  const resolvedPool = input.auditors.map((auditor) => ({
+    assistant: auditor.assistant,
+    model: auditor.model === "opus" ? "claude-opus-5-5" : auditor.model,
+    effort: auditor.effort,
+  }))
+  const primaryAuditor = resolvedPool[0]
+  const priorTime = "2026-12-20T10:00:00.000Z"
+
+  for (const round of [1, 2]) {
+    await writeFile(
+      join(copyPath, input.file),
+      `export const create = () => "build-${input.copyIndex}-fix-${round}"\n`,
+    )
+    const body = [
+      "audit, vet: claude-opus-5-5 high",
+      `fix: ${input.coderRelease} ${input.coder.effort}`,
+      "Audit and vet took 1 min.",
+      "",
+      `- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fix ${round}: fix ${round}.`,
+      "- Burden: unchanged.",
+    ].join("\n")
+    await execa("git", ["add", "--all"], { cwd: copyPath })
+    await execa(
+      "git",
+      [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.test",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "-m",
+        `${label}/commit-audit abh growth-none b1 fix(pkg-application): fix ${round}`,
+        "-m",
+        body,
+      ],
+      { cwd: copyPath },
+    )
+    const sha = (await execa("git", ["rev-parse", "HEAD"], { cwd: copyPath }))
+      .stdout
+    fixCommits.push(sha)
+    const pad = String(round).padStart(2, "0")
+    await writeFile(join(tryFolder, `${label}-${pad}-0-claim.md`), "")
+    await writeFile(
+      join(tryFolder, `${label}-${pad}-2-audit.abh.md`),
+      `# Audit ${round}\n`,
+    )
+    const groupCommits =
+      round === 1 ? [buildCommit] : [buildCommit, fixCommits[0]]
+    const entry: CommitRoundData = {
+      target: label,
+      round,
+      tag: "abh",
+      started: priorTime,
+      status: "finished",
+      settings: {
+        vetters: [
+          { assistant: "claude", model: "claude-opus-5-5", effort: "high" },
+        ],
+        fix: {
+          assistant: input.coder.assistant,
+          model: input.coderRelease,
+          effort: input.coder.effort,
+        },
+      },
+      auditor: {
+        assistant: primaryAuditor.assistant,
+        model: primaryAuditor.model,
+        effort: primaryAuditor.effort,
+        chosenBy: "settings",
+        seat: { model: primaryAuditor.model, effort: primaryAuditor.effort },
+      },
+      phases: [
+        {
+          phase: "audit",
+          assistant: primaryAuditor.assistant,
+          model: primaryAuditor.model,
+          effort: primaryAuditor.effort,
+          milliseconds: 10_000,
+          tokens: [],
+          peakContext: null,
+          compactions: 0,
+        },
+      ],
+      reports: { audit: true, vets: ["abh"], rebut: false, rule: false },
+      commits: [{ repository: "repo-edu", sha }],
+      findings: [
+        {
+          number: 1,
+          title: `Fix ${round}`,
+          tier: "B",
+          reach: "developer",
+          rarity: "ordinary",
+          complexity: "none",
+          growthPattern: "none",
+          location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+          reviews: [{ vet: "abh", verdict: "accept", answer: null }],
+          outcome: "kept",
+          finalTier: null,
+          finalReach: null,
+          finalRarity: null,
+        },
+      ],
+      pool: resolvedPool,
+      judge: {
+        answer: resolvedPool,
+        reason: `Round ${round} fixed a real bug.`,
+      },
+      originalGroups: [
+        {
+          repository: "repo-edu",
+          commits: [buildCommit],
+          startingHead: buildCommit.slice(0, 6),
+        },
+      ],
+      groups: [
+        {
+          repository: "repo-edu",
+          commits: groupCommits,
+          startingHead: groupCommits.at(-1)?.slice(0, 6) ?? "",
+        },
+      ],
+      judgedRepos: ["repo-edu"],
+    }
+    writeRoundEntries(dataPath, [entry])
+  }
+
+  return { copyName, copyPath, buildCommit, label, fixCommits, tryFolder }
+}
+
+test("clean build chains, ordinary round-commits and file-audit run all skip glance and watch", async (t) => {
+  const { f, runBuild } = await seedTryCliFixture(t)
+  const watchCacheBefore = await readFile(
+    join(f.options.cacheRoot, "watch.json"),
+    "utf8",
+  )
+  const singleCoder: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+      vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
+    },
+  }
+  const bFinding = {
+    ...fixtureFinding,
+    location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+  }
+  const fileAuditFinding = {
+    title: "Direct fix finding",
+    tier: "B",
+    growthPattern: "none",
+    reach: "developer",
+    rarity: "ordinary",
+    harm: null,
+    complexity: "none",
+    needsPlan: false,
+    planReason: "Local to one file.",
+    location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+    evidence: "Wrong return value.",
+    correction: "Return the right value.",
+    seed: null,
+  }
+  const fixBody = [
+    "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fix: repair value.",
+    "- Burden: unchanged.",
+  ].join("\n")
+
+  // 1) Clean seed-try chain skips glance and watch.
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                roundStamp: false,
+                files: {
+                  [seedSource]: "export const create = () => 'clean-build'\n",
+                },
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): clean build",
+              },
+            ],
+            stream: await phaseStream("gemini", finishedPhase, "g-clean-build"),
+          },
+        },
+      },
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "a-clean"),
+          },
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1]),
+              "r-clean",
+            ),
+          },
+        },
+      },
+    },
+  })
+  assert.equal(
+    await runBuild([seedName], { settings: singleCoder }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  assert.equal(
+    (await f.prompts()).some((call) =>
+      call.prompt.startsWith("Run the watch phase "),
+    ),
+    false,
+  )
+  assert.doesNotMatch(f.visible.join("\n"), /\[glance\]/)
+
+  // 2) Ordinary round-commits skips glance and watch even after 3 fixes in one area.
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "rc-audit"),
+          },
+          codex: {
+            stream: await phaseStream("codex", auditFixture([]), "rc-audit-o"),
+            usage: {
+              path: join(f.root, "rollout-rc-audit-o.jsonl"),
+              text: await recorded("codex-rollout.jsonl"),
+            },
+          },
+        },
+        results: {
+          claude: [
+            auditFixture([bFinding]),
+            auditFixture([bFinding]),
+            auditFixture([bFinding]),
+            auditFixture([]),
+          ],
+          codex: [auditFixture([])],
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", vetFixture("accept"), "rc-vet"),
+          },
+        },
+        result: vetFixture("accept"),
+      },
+      fix: {
+        assistants: {
+          codex: {
+            turns: [1, 2, 3].map((n) => ({
+              commits: [
+                {
+                  files: {
+                    [seedSource]: `export const create = () => 'rc-${n}'\n`,
+                  },
+                  subject: `abh growth-none b1 fix(pkg-application): ordinary commit fix ${n}`,
+                  body: fixBody,
+                },
+              ],
+            })),
+            stream: await phaseStream(
+              "codex",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Fixed.",
+              },
+              "rc-fix",
+            ),
+            usage: {
+              path: join(f.root, "rollout-rc-fix.jsonl"),
+              text: await recorded("codex-rollout.jsonl"),
+            },
+          },
+        },
+      },
+    },
+  })
+  let offsetMs = 10_000
+  const advancingNow = () => {
+    offsetMs += 5_000
+    return Date.now() + offsetMs
+  }
+  const rcVisibleBefore = f.visible.length
+  assert.equal(
+    await runCommand(["round-commits", "HEAD"], f.runtime, {
+      ...f.options,
+      settings: singleCoder,
+      now: advancingNow,
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  assert.doesNotMatch(f.visible.slice(rcVisibleBefore).join("\n"), /\[glance\]/)
+
+  // 3) file-audit run skips glance and watch.
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              auditFixture([fileAuditFinding]),
+              "fa-audit",
+            ),
+          },
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", vetFixture("accept"), "fa-vet"),
+          },
+        },
+        result: vetFixture("accept"),
+      },
+      fix: {
+        assistants: {
+          codex: {
+            commits: [
+              {
+                files: {
+                  [seedSource]: "export const create = () => 'fa-fixed'\n",
+                },
+                subject: "abh growth-none b1 fix(pkg-application): direct fix",
+                body: fixBody,
+              },
+            ],
+            stream: await phaseStream(
+              "codex",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                seeds: [],
+                closingNote: "Fixed directly.",
+              },
+              "fa-fix",
+            ),
+            usage: {
+              path: join(f.root, "rollout-fa-fix.jsonl"),
+              text: await recorded("codex-rollout.jsonl"),
+            },
+          },
+        },
+      },
+    },
+  })
+  const faVisibleBefore = f.visible.length
+  assert.equal(
+    await runCommand(["file-audit", "run", seedSource], f.runtime, {
+      ...f.options,
+      settings: singleCoder,
+      now: advancingNow,
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  assert.doesNotMatch(f.visible.slice(faVisibleBefore).join("\n"), /\[glance\]/)
+  assert.equal(
+    (await f.prompts()).some((call) =>
+      call.prompt.startsWith("Run the watch phase "),
+    ),
+    false,
+  )
+  assert.equal(
+    await readFile(join(f.options.cacheRoot, "watch.json"), "utf8"),
+    watchCacheBefore,
+  )
+})
+
+test("sole-fix parallel build chain runs compacted amber then green watches at thresholds 3 and 2 and resets history on a fresh try", async (t) => {
+  const { f, runBuild } = await seedTryCliFixture(t)
+  const watchCacheBefore = await readFile(
+    join(f.options.cacheRoot, "watch.json"),
+    "utf8",
+  )
+  const soleParallelSettings: RoundSettings = {
+    ...testSettings,
+    maximumAutomaticRounds: 8,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        auditors: [
+          { assistant: "claude", model: "opus", effort: "high" },
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
+    },
+  }
+  const bFinding = {
+    ...fixtureFinding,
+    location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+  }
+  const fixBody = [
+    "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: tighten create result.",
+    "- Burden: unchanged.",
+  ].join("\n")
+
+  // Round 1: claude finds B, gemini clean (sole fix #1) -> only claude re-reads on round 2.
+  // Round 2: claude finds B (fix #2).
+  // Round 3: claude finds B (fix #3) -> green limit 3 -> watch #1 (compacted) grades AMBER -> continues!
+  // Round 4: claude finds B (fix #4).
+  // Round 5: claude finds B (fix #5) -> amber limit 2 -> watch #2 grades GREEN -> continues!
+  // Round 6: claude clean -> chain stops and report runs.
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                roundStamp: false,
+                files: {
+                  [seedSource]: "export const create = () => 'sole-build'\n",
+                },
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): sole build",
+              },
+            ],
+            stream: await phaseStream("gemini", finishedPhase, "sole-build"),
+          },
+        },
+      },
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "sole-a-c"),
+          },
+          gemini: {
+            stream: await phaseStream("gemini", auditFixture([]), "sole-a-g"),
+          },
+        },
+        results: {
+          claude: [
+            auditFixture([bFinding]),
+            auditFixture([bFinding]),
+            auditFixture([bFinding]),
+            auditFixture([bFinding]),
+            auditFixture([bFinding]),
+            auditFixture([]),
+          ],
+          gemini: [auditFixture([])],
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", vetFixture("accept"), "sole-v"),
+          },
+        },
+        result: vetFixture("accept"),
+      },
+      fix: {
+        assistants: {
+          gemini: {
+            turns: [1, 2, 3, 4, 5].map((n) => ({
+              commits: [
+                {
+                  files: {
+                    [seedSource]: `export const create = () => 'sole-fix-${n}'\n`,
+                  },
+                  subject: `abh growth-none b1 fix(pkg-application): sole fix ${n}`,
+                  body: fixBody,
+                },
+              ],
+            })),
+            stream: await phaseStream(
+              "gemini",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Applied sole fix.",
+              },
+              "sole-fix",
+            ),
+          },
+        },
+      },
+      watch: {
+        assistants: {
+          codex: {
+            stream: await phaseStream(
+              "codex",
+              watchResultFixture("amber", seedName),
+              "sole-watch",
+            ),
+            usage: {
+              path: join(f.root, "rollout-sole-watch.jsonl"),
+              text: await recorded("codex-compacted.jsonl"),
+            },
+          },
+        },
+        results: {
+          codex: [
+            watchResultFixture("amber", `${seedName}-1`),
+            watchResultFixture("green", `${seedName}-2`),
+          ],
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1], {
+                1: ["r1-f1", "r2-f1", "r3-f1", "r4-f1", "r5-f1"],
+              }),
+              "sole-report",
+            ),
+          },
+        },
+      },
+    },
+  })
+
+  let offsetMs = 10_000
+  const advancingNow = () => {
+    offsetMs += 5_000
+    return Date.now() + offsetMs
+  }
+  assert.equal(
+    await runBuild([seedName], {
+      settings: soleParallelSettings,
+      now: advancingNow,
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+
+  const record = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.ok(record)
+  assert.equal(record.status, "finished")
+  const [chain] = record.chains
+  assert.equal(chain.series.status, "finished")
+  assert.equal(chain.series.rounds, 6)
+  assert.equal(chain.series.commits.length, 5)
+  const label = chain.series.label as string
+  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+  const storedRounds = await readSeriesRoundData({ roundRoot: tryDir }, label)
+  assert.equal(storedRounds.length, 6)
+  // Round 1 was parallel with only lane 1 having findings (sole fix); round 3 hit green threshold 3 (amber); round 5 hit amber threshold 2 (green).
+  assert.equal(storedRounds[0].lanes.length, 2)
+  assert.equal(storedRounds[0].merge.kind, "none")
+  assert.equal(storedRounds[0].watch, null)
+  assert.equal(storedRounds[1].watch, null)
+  assert.deepEqual(storedRounds[2].watch, {
+    grade: "amber",
+    head: chain.series.commits[2],
+    document: `${label}-03-9-watch.obh.md`,
+  })
+  assert.equal(storedRounds[3].watch, null)
+  assert.deepEqual(storedRounds[4].watch, {
+    grade: "green",
+    head: chain.series.commits[4],
+    document: `${label}-05-9-watch.obh.md`,
+  })
+  assert.equal(storedRounds[5].watch, null)
+
+  // Compacted watch still counted and recorded compactions once.
+  const r3WatchPhase = storedRounds[2].allPhases.filter(
+    (phase) => phase.phase === "watch",
+  )
+  assert.equal(r3WatchPhase.length, 1)
+  assert.equal(r3WatchPhase[0].compactions, 1)
+  assert.equal(
+    chain.series.milliseconds,
+    chainAssistantMilliseconds(storedRounds),
+  )
+
+  const watch3Text = await readFile(
+    join(tryDir, `${label}-03-9-watch.obh.md`),
+    "utf8",
+  )
+  const watch5Text = await readFile(
+    join(tryDir, `${label}-05-9-watch.obh.md`),
+    "utf8",
+  )
+  assert.match(watch3Text, /Grade is amber\./)
+  assert.match(watch5Text, /Grade is green\./)
+
+  // Round 5 watch prompt received earlierWatches referencing round 3's amber watch.
+  const watchPrompts = (await f.prompts()).filter((call) =>
+    call.prompt.startsWith("Run the watch phase "),
+  )
+  assert.equal(watchPrompts.length, 2)
+  const secondWatchEvidence = JSON.parse(
+    watchPrompts[1].prompt.slice(
+      watchPrompts[1].prompt.lastIndexOf("Chain watch evidence:\n") + 22,
+    ),
+  )
+  assert.deepEqual(secondWatchEvidence.earlierWatches, [
+    {
+      round: 3,
+      grade: "amber",
+      head: chain.series.commits[2].slice(0, 6),
+      document: `${label}-03-9-watch.obh.md`,
+    },
+  ])
+  assert.equal(
+    await readFile(join(f.options.cacheRoot, "watch.json"), "utf8"),
+    watchCacheBefore,
+  )
+
+  // Fresh try of the same seed clears old watch documents and starts green from the new build.
+  await rm(join(f.root, "audit-claude-result-count"), { force: true })
+  await rm(join(f.root, "audit-gemini-result-count"), { force: true })
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                roundStamp: false,
+                files: {
+                  [seedSource]: "export const create = () => 'fresh-build'\n",
+                },
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): fresh try build",
+              },
+            ],
+            stream: await phaseStream("gemini", finishedPhase, "fresh-build"),
+          },
+        },
+      },
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "fresh-a-c"),
+          },
+          gemini: {
+            stream: await phaseStream("gemini", auditFixture([]), "fresh-a-g"),
+          },
+        },
+        results: {
+          claude: [auditFixture([bFinding]), auditFixture([])],
+          gemini: [auditFixture([])],
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              vetFixture("accept"),
+              "fresh-v",
+            ),
+          },
+        },
+        result: vetFixture("accept"),
+      },
+      fix: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                files: {
+                  [seedSource]: "export const create = () => 'fresh-fix-1'\n",
+                },
+                subject: "abh growth-none b1 fix(pkg-application): fresh fix 1",
+                body: fixBody,
+              },
+            ],
+            stream: await phaseStream(
+              "gemini",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Fresh fix 1.",
+              },
+              "fresh-fix",
+            ),
+          },
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1], { 1: ["r1-f1"] }),
+              "fresh-report",
+            ),
+          },
+        },
+      },
+    },
+  })
+  assert.equal(
+    await runBuild([seedName], {
+      settings: soleParallelSettings,
+      now: advancingNow,
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  const freshFiles = await readdir(tryDir)
+  assert.equal(
+    freshFiles.some((name) => name.includes("-9-watch.")),
+    false,
+  )
+  const freshPrompts = (await f.prompts()).filter((call) =>
+    call.prompt.startsWith("Run the watch phase "),
+  )
+  // Still only the 2 watch calls from the first try; the fresh try had 1 fix and stayed green.
+  assert.equal(freshPrompts.length, 2)
+})
+
+test("two simultaneous watches run in parallel on merged fixes, use the installation watch workflow for pre-change copies and emit per-lane viewer events", async (t) => {
+  const { f, startCommit, runBuild } = await seedTryCliFixture(t)
+  const watchCacheBefore = await readFile(
+    join(f.options.cacheRoot, "watch.json"),
+    "utf8",
+  )
+  const twoCoderMergedSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+          { assistant: "claude", model: "opus", effort: "high" },
+        ],
+        auditors: [
+          { assistant: "claude", model: "opus", effort: "high" },
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
+    },
+  }
+  const chain1 = await seedRetainedTwoFixChain({
+    repoRoot: f.repoRoot,
+    evidenceRoot: f.evidenceRoot,
+    startCommit,
+    seedName,
+    copyIndex: 1,
+    coder: twoCoderMergedSettings.fileAudit.seedTry.coders[0],
+    coderRelease: "gemini-4-neon",
+    coderTag: "gbh",
+    auditors: twoCoderMergedSettings.fileAudit.seedTry.auditors,
+    file: seedSource,
+  })
+  const chain2 = await seedRetainedTwoFixChain({
+    repoRoot: f.repoRoot,
+    evidenceRoot: f.evidenceRoot,
+    startCommit,
+    seedName,
+    copyIndex: 2,
+    coder: twoCoderMergedSettings.fileAudit.seedTry.coders[1],
+    coderRelease: "claude-opus-5-5",
+    coderTag: "abh",
+    auditors: twoCoderMergedSettings.fileAudit.seedTry.auditors,
+    file: seedSource,
+  })
+
+  // Simulate copies created before this change: remove/outdate each copy's watch workflow while
+  // the runner installation (`f.repoRoot`) holds the updated watch workflow and its reads file.
+  await writeFile(
+    join(f.repoRoot, "watch-install-doctrine.md"),
+    "CURRENT INSTALL WATCH READS\n",
+  )
+  await writeFile(
+    join(f.repoRoot, ".agents/skills/watch/references/workflow.md"),
+    "---\nreads:\n  - ../../../../watch-install-doctrine.md\n---\n\nCURRENT INSTALL WATCH WORKFLOW\n",
+  )
+  await writeFile(
+    join(chain1.copyPath, ".agents/skills/watch/references/workflow.md"),
+    "---\nreads: []\n---\n\nSTALE COPY WATCH WORKFLOW 1\n",
+  )
+  await rm(join(chain2.copyPath, ".agents/skills/watch/references/workflow.md"))
+
+  // Place a chain-2 handoff in active/ to verify a red pause retains it there until completion.
+  const chain2Handoff = `${chain2.label}-handoff.${chain2.fixCommits[1].slice(0, 6)}.md`
+  await writeFile(join(f.roundRoot, chain2Handoff), "Chain 2 handoff\n")
+
+  const initialRecord = (await readFileAuditRecords(f.evidenceRoot))[seedSource]
+  const storedSeed = initialRecord.seeds[0]
+  await writeSeedTryRecord(f.evidenceRoot, seedName, {
+    started: "2026-12-20T09:50:00.000Z",
+    status: "stopped",
+    startCommit,
+    seed: {
+      source: seedSource,
+      name: storedSeed.name,
+      scope: storedSeed.scope,
+      files: storedSeed.files,
+      tier: storedSeed.tier,
+      rarity: storedSeed.rarity,
+      harm: storedSeed.harm,
+      brief: "# Seed brief\n\nFix create result.\n",
+    },
+    chains: [
+      {
+        index: 1,
+        coder: twoCoderMergedSettings.fileAudit.seedTry.coders[0],
+        release: "gemini-4-neon",
+        tag: "gbh",
+        copy: chain1.copyName,
+        build: {
+          status: "built",
+          commit: chain1.buildCommit,
+          lines: { source: 1, test: 0 },
+          sessionId: "b1",
+          reason: null,
+          rulingFile: null,
+          milliseconds: 5_000,
+        },
+        series: {
+          status: "interrupted",
+          label: chain1.label,
+          ending: null,
+          commits: chain1.fixCommits,
+          rounds: 2,
+          findingsByRound: [
+            { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
+            { round: 2, kept: { A: 0, B: 1, C: 0, D: 0 } },
+          ],
+          lines: { source: 1, test: 0 },
+          milliseconds: 20_000,
+          reason: null,
+        },
+        report: null,
+        keptCommits: null,
+      },
+      {
+        index: 2,
+        coder: twoCoderMergedSettings.fileAudit.seedTry.coders[1],
+        release: "claude-opus-5-5",
+        tag: "abh",
+        copy: chain2.copyName,
+        build: {
+          status: "built",
+          commit: chain2.buildCommit,
+          lines: { source: 1, test: 0 },
+          sessionId: "b2",
+          reason: null,
+          rulingFile: null,
+          milliseconds: 5_000,
+        },
+        series: {
+          status: "interrupted",
+          label: chain2.label,
+          ending: null,
+          commits: chain2.fixCommits,
+          rounds: 2,
+          findingsByRound: [
+            { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
+            { round: 2, kept: { A: 0, B: 1, C: 0, D: 0 } },
+          ],
+          lines: { source: 1, test: 0 },
+          milliseconds: 20_000,
+          reason: null,
+        },
+        report: null,
+        keptCommits: null,
+      },
+    ],
+    report: null,
+  })
+
+  const bFinding = {
+    ...fixtureFinding,
+    location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+  }
+  const fixBody = [
+    "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fix 3: third fix.",
+    "- Burden: unchanged.",
+  ].join("\n")
+
+  // Round 3 in both chains: both auditors find B -> merged fix #3 -> simultaneous green watches -> round 4 clean!
+  await writeFile(
+    join(f.root, "rollout-sim-watch.jsonl"),
+    await recorded("codex-rollout.jsonl"),
+  )
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      audit: {
+        perCwdResults: true,
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "sim-a-c"),
+          },
+          gemini: {
+            stream: await phaseStream("gemini", auditFixture([]), "sim-a-g"),
+          },
+        },
+        results: {
+          claude: [auditFixture([bFinding]), auditFixture([])],
+          gemini: [auditFixture([bFinding]), auditFixture([])],
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", vetFixture("accept"), "sim-v"),
+          },
+        },
+        result: vetFixture("accept"),
+      },
+      merge: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", mergeFixture(), "sim-m"),
+          },
+        },
+        result: mergeFixture(),
+      },
+      fix: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                files: {
+                  [seedSource]: "export const create = () => 'c1-fix-3'\n",
+                },
+                subject:
+                  "abh growth-none b1 fix(pkg-application): merged fix 3 in chain 1",
+                body: fixBody,
+              },
+            ],
+            stream: await phaseStream(
+              "gemini",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Chain 1 merged fix 3.",
+              },
+              "sim-fix-1",
+            ),
+          },
+          claude: {
+            commits: [
+              {
+                files: {
+                  [seedSource]: "export const create = () => 'c2-fix-3'\n",
+                },
+                subject:
+                  "abh growth-none b1 fix(pkg-application): merged fix 3 in chain 2",
+                body: fixBody,
+              },
+            ],
+            stream: await phaseStream(
+              "claude",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Chain 2 merged fix 3.",
+              },
+              "sim-fix-2",
+            ),
+          },
+        },
+      },
+      watch: {
+        assistants: {
+          codex: {
+            stream: await phaseStream(
+              "codex",
+              watchResultFixture("green", seedName),
+              "sim-watch",
+            ),
+          },
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1, 2], {
+                1: ["r1-f1", "r2-f1", "r3-f1"],
+                2: ["r1-f1", "r2-f1", "r3-f1"],
+              }),
+              "sim-report",
+            ),
+          },
+        },
+      },
+    },
+  })
+
+  let offsetMs = 10_000
+  const advancingNow = () => {
+    offsetMs += 5_000
+    return Date.now() + offsetMs
+  }
+  const events: ViewerEvent[] = []
+  assert.equal(
+    await runBuild([seedName], {
+      settings: twoCoderMergedSettings,
+      now: advancingNow,
+      viewer: { emit: (event) => events.push(event) },
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+
+  const finished = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.ok(finished)
+  assert.equal(finished.status, "finished")
+  assert.ok(finished.report)
+
+  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+  const finishedChains = finished.chains
+  for (const [index, chainInfo] of [chain1, chain2].entries()) {
+    const chainRecord = finishedChains[index]
+    const rounds = await readSeriesRoundData(
+      { roundRoot: tryDir },
+      chainInfo.label,
+    )
+    assert.equal(rounds.length, 4)
+    const r3 = rounds[2]
+    assert.equal(r3.merge.kind, "finished")
+    // Watch grade and watch phase measurement live ONLY on the merge entry, not on report lanes.
+    assert.deepEqual(r3.watch, {
+      grade: "green",
+      head: chainRecord.series.commits[2],
+      document: `${chainInfo.label}-03-9-watch.obh.md`,
+    })
+    assert.equal(r3.merge.entry.watch?.grade, "green")
+    assert.equal(
+      r3.merge.entry.phases.filter((phase) => phase.phase === "watch").length,
+      1,
+    )
+    for (const lane of r3.lanes) {
+      assert.equal(lane.watch, undefined)
+      assert.equal(
+        lane.phases.some((phase) => phase.phase === "watch"),
+        false,
+      )
+    }
+    assert.equal(
+      chainRecord.series.milliseconds,
+      chainAssistantMilliseconds(rounds),
+    )
+    const watchDoc = await readFile(
+      join(tryDir, `${chainInfo.label}-03-9-watch.obh.md`),
+      "utf8",
+    )
+    assert.match(watchDoc, /Grade is green\./)
+
+    const laneId = `chain-${index + 1}`
+    assert.ok(
+      events.some(
+        (event) =>
+          event.type === "notice" &&
+          event.laneId === laneId &&
+          event.level === "section" &&
+          event.text.startsWith("[glance] due:"),
+      ),
+    )
+    assert.ok(
+      events.some(
+        (event) =>
+          event.type === "slot-started" &&
+          event.laneId === laneId &&
+          event.phase === "watch" &&
+          event.slotKey === "watch",
+      ),
+    )
+    assert.ok(
+      events.some(
+        (event) =>
+          event.type === "report" &&
+          event.laneId === laneId &&
+          event.kind === "watch" &&
+          event.path === join(tryDir, `${chainInfo.label}-03-9-watch.obh.md`),
+      ),
+    )
+  }
+
+  // Both watches used the runner installation's workflow and reads while working inside their own copies.
+  const watchPrompts = (await f.prompts()).filter((call) =>
+    call.prompt.startsWith("Run the watch phase "),
+  )
+  assert.equal(watchPrompts.length, 2)
+  for (const call of watchPrompts) {
+    assert.ok(call.prompt.includes("CURRENT INSTALL WATCH WORKFLOW"))
+    assert.ok(call.prompt.includes("CURRENT INSTALL WATCH READS"))
+    assert.doesNotMatch(call.prompt, /STALE COPY WATCH WORKFLOW/)
+    assert.match(
+      call.prompt,
+      new RegExp(
+        `Working directory: .*/${seedTryCopyName(seedName, 1)}|Working directory: .*/${seedTryCopyName(seedName, 2)}`,
+      ),
+    )
+  }
+  assert.equal(
+    await readFile(join(f.options.cacheRoot, "watch.json"), "utf8"),
+    watchCacheBefore,
+  )
+  // Handoff moved to the try folder once chain 2 finished.
+  await assert.rejects(stat(join(f.roundRoot, chain2Handoff)), {
+    code: "ENOENT",
+  })
+  assert.ok((await stat(join(tryDir, chain2Handoff))).isFile())
+})
+
+test("red watch pauses only the affected chain, stops a build next batch with exit 0 and interrupted viewer status, and rerun continues cleanly", async (t) => {
+  const { f, startCommit, installed, runBuild } = await seedTryCliFixture(t)
+  const record = (await readFileAuditRecords(f.evidenceRoot))[seedSource]
+  const seed = record.seeds[0]
+  await writeFileAuditRecord(f.evidenceRoot, seedSource, {
+    ...record,
+    seeds: [seed, { ...seed, name: "second-seed" }],
+  })
+  const twoCoderSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+          { assistant: "claude", model: "opus", effort: "high" },
+        ],
+        auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
+    },
+  }
+  // Chain 1 starts pending (0 prior fixes -> finishes during the same run); chain 2 has 2 retained fixes so round 3 triggers a red watch.
+  const chain1CopyName = seedTryCopyName(seedName, 1)
+  const chain1CopyPath = seedTryCopyPath(f.repoRoot, chain1CopyName)
+  await ensureWorktreeCopy(
+    f.repoRoot,
+    chain1CopyPath,
+    startCommit,
+    "create",
+    async () => {},
+  )
+  await writeFile(
+    join(chain1CopyPath, seedSource),
+    "export const create = () => 'c1-build'\n",
+  )
+  const chain1Build = await commitAll(
+    chain1CopyPath,
+    "gbh growth-none !B1 redesign(pkg-application): sibling build",
+  )
+  const chain2 = await seedRetainedTwoFixChain({
+    repoRoot: f.repoRoot,
+    evidenceRoot: f.evidenceRoot,
+    startCommit,
+    seedName,
+    copyIndex: 2,
+    coder: twoCoderSettings.fileAudit.seedTry.coders[1],
+    coderRelease: "claude-opus-5-5",
+    coderTag: "abh",
+    auditors: twoCoderSettings.fileAudit.seedTry.auditors,
+    file: seedSource,
+  })
+  const chain2Handoff = `${chain2.label}-handoff.${chain2.fixCommits[1].slice(0, 6)}.md`
+  await writeFile(join(f.roundRoot, chain2Handoff), "Chain 2 handoff\n")
+
+  await writeSeedTryRecord(f.evidenceRoot, seedName, {
+    started: "2026-12-20T09:50:00.000Z",
+    status: "stopped",
+    startCommit,
+    seed: {
+      source: seedSource,
+      name: seed.name,
+      scope: seed.scope,
+      files: seed.files,
+      tier: seed.tier,
+      rarity: seed.rarity,
+      harm: seed.harm,
+      brief: "# Seed brief\n\nFix create result.\n",
+    },
+    chains: [
+      {
+        index: 1,
+        coder: twoCoderSettings.fileAudit.seedTry.coders[0],
+        release: "gemini-4-neon",
+        tag: "gbh",
+        copy: chain1CopyName,
+        build: {
+          status: "built",
+          commit: chain1Build,
+          lines: { source: 1, test: 0 },
+          sessionId: "b1",
+          reason: null,
+          rulingFile: null,
+          milliseconds: 5_000,
+        },
+        series: {
+          status: "pending",
+          label: null,
+          ending: null,
+          commits: [],
+          rounds: 0,
+          findingsByRound: [],
+          lines: null,
+          milliseconds: 0,
+          reason: null,
+        },
+        report: null,
+        keptCommits: null,
+      },
+      {
+        index: 2,
+        coder: twoCoderSettings.fileAudit.seedTry.coders[1],
+        release: "claude-opus-5-5",
+        tag: "abh",
+        copy: chain2.copyName,
+        build: {
+          status: "built",
+          commit: chain2.buildCommit,
+          lines: { source: 1, test: 0 },
+          sessionId: "b2",
+          reason: null,
+          rulingFile: null,
+          milliseconds: 5_000,
+        },
+        series: {
+          status: "interrupted",
+          label: chain2.label,
+          ending: null,
+          commits: chain2.fixCommits,
+          rounds: 2,
+          findingsByRound: [
+            { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
+            { round: 2, kept: { A: 0, B: 1, C: 0, D: 0 } },
+          ],
+          lines: { source: 1, test: 0 },
+          milliseconds: 20_000,
+          reason: null,
+        },
+        report: null,
+        keptCommits: null,
+      },
+    ],
+    report: null,
+  })
+
+  const bFinding = {
+    ...fixtureFinding,
+    location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+  }
+  const fixBody = [
+    "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fix 3: third fix.",
+    "- Burden: unchanged.",
+  ].join("\n")
+
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      audit: {
+        perCwdResults: true,
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "red-a"),
+          },
+        },
+        results: {
+          claude: [auditFixture([bFinding]), auditFixture([])],
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", vetFixture("accept"), "red-v"),
+          },
+        },
+        result: vetFixture("accept"),
+      },
+      fix: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                files: {
+                  [seedSource]: "export const create = () => 'c1-fix-1'\n",
+                },
+                subject:
+                  "abh growth-none b1 fix(pkg-application): sibling fix 1",
+                body: fixBody,
+              },
+            ],
+            stream: await phaseStream(
+              "gemini",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Sibling fix 1.",
+              },
+              "red-fix-1",
+            ),
+          },
+          claude: {
+            commits: [
+              {
+                files: {
+                  [seedSource]: "export const create = () => 'c2-fix-3-red'\n",
+                },
+                subject: "abh growth-none b1 fix(pkg-application): fix 3",
+                body: fixBody,
+              },
+            ],
+            stream: await phaseStream(
+              "claude",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Fix 3.",
+              },
+              "red-fix-2",
+            ),
+          },
+        },
+      },
+      watch: {
+        assistants: {
+          codex: {
+            stream: await phaseStream(
+              "codex",
+              watchResultFixture("red", seedName),
+              "red-watch",
+            ),
+            usage: {
+              path: join(f.root, "rollout-red-watch.jsonl"),
+              text: await recorded("codex-rollout.jsonl"),
+            },
+          },
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1, 2], {
+                1: ["r1-f1"],
+                2: ["r1-f1", "r2-f1", "r3-f1"],
+              }),
+              "red-report",
+            ),
+          },
+        },
+      },
+    },
+  })
+
+  let offsetMs = 10_000
+  const advancingNow = () => {
+    offsetMs += 5_000
+    return Date.now() + offsetMs
+  }
+  const events: ViewerEvent[] = []
+  // Run batch `build next 2`: pauses on `create-result`'s red watch, exits 0 and does not start `second-seed`.
+  assert.equal(
+    await runBuild(["next", "2"], {
+      settings: twoCoderSettings,
+      now: advancingNow,
+      viewer: { emit: (event) => events.push(event) },
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  assert.equal(installed.length, 0)
+  assert.equal(await readSeedTryRecord(f.evidenceRoot, "second-seed"), null)
+
+  const paused = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.ok(paused)
+  assert.equal(paused.status, "stopped")
+  assert.equal(paused.report, null)
+  assert.equal(paused.chains[0].series.status, "finished")
+  assert.equal(paused.chains[1].series.status, "red-watch")
+  assert.equal(paused.chains[1].series.ending, null)
+  assert.equal(
+    paused.chains[1].series.watchFile,
+    `${chain2.label}-03-9-watch.obh.md`,
+  )
+
+  const watchPath = join(chain2.tryFolder, `${chain2.label}-03-9-watch.obh.md`)
+  assert.ok((await stat(watchPath)).isFile())
+  // Handoff stays in active/ while paused on red.
+  assert.ok((await stat(join(f.roundRoot, chain2Handoff))).isFile())
+
+  const visible = f.visible.join("\n")
+  assert.ok(visible.includes("1. finished: gemini gemini-4-neon high"), visible)
+  assert.ok(
+    visible.includes("2. red watch: claude claude-opus-5-5 high"),
+    visible,
+  )
+  assert.ok(visible.includes(`Watch: ${watchPath}`), visible)
+  assert.ok(
+    visible.includes(`Rerun: pnpm audit-round file-audit build ${seedName}`),
+    visible,
+  )
+
+  // Viewer status: chain-2 ends interrupted, run-finished ends interrupted with exitCode 0.
+  const chain2Updates = events.filter(
+    (event): event is Extract<ViewerEvent, { type: "lane-updated" }> =>
+      event.type === "lane-updated" && event.laneId === "chain-2",
+  )
+  assert.equal(chain2Updates.at(-1)?.status, "interrupted")
+  const runFinished = events.find((event) => event.type === "run-finished")
+  assert.ok(runFinished && runFinished.type === "run-finished")
+  assert.equal(runFinished.status, "interrupted")
+  assert.equal(runFinished.exitCode, 0)
+  assert.ok(
+    events.some(
+      (event) =>
+        event.type === "report" &&
+        event.laneId === "chain-2" &&
+        event.kind === "watch" &&
+        event.path === watchPath,
+    ),
+  )
+
+  // Rerun continues chain 2 from retained fixes without repeating round 3 or pausing on the old red grade.
+  assert.equal(
+    await runBuild([seedName], {
+      settings: twoCoderSettings,
+      now: advancingNow,
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  const completed = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.ok(completed)
+  assert.equal(completed.status, "finished")
+  assert.ok(completed.report)
+  assert.equal(completed.chains[1].series.status, "finished")
+  assert.equal(completed.chains[1].series.rounds, 4)
+  assert.equal(completed.chains[1].series.commits.length, 3)
+  // Watch ran only once (round 3), not repeated on rerun.
+  assert.equal(
+    (await f.prompts()).filter((call) =>
+      call.prompt.startsWith("Run the watch phase "),
+    ).length,
+    1,
+  )
+  await assert.rejects(stat(join(f.roundRoot, chain2Handoff)), {
+    code: "ENOENT",
+  })
+  assert.ok((await stat(join(chain2.tryFolder, chain2Handoff))).isFile())
+})
+
+test("a failed chain watch stops without advancing the grade, preserves the landed fix and retries fresh on rerun", async (t) => {
+  const { f, startCommit, runBuild } = await seedTryCliFixture(t)
+  const singleCoderSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
+    },
+  }
+  const chain = await seedRetainedTwoFixChain({
+    repoRoot: f.repoRoot,
+    evidenceRoot: f.evidenceRoot,
+    startCommit,
+    seedName,
+    copyIndex: 1,
+    coder: singleCoderSettings.fileAudit.seedTry.coders[0],
+    coderRelease: "gemini-4-neon",
+    coderTag: "gbh",
+    auditors: singleCoderSettings.fileAudit.seedTry.auditors,
+    file: seedSource,
+  })
+  const record = (await readFileAuditRecords(f.evidenceRoot))[seedSource]
+  const seed = record.seeds[0]
+  await writeSeedTryRecord(f.evidenceRoot, seedName, {
+    started: "2026-12-20T09:50:00.000Z",
+    status: "stopped",
+    startCommit,
+    seed: {
+      source: seedSource,
+      name: seed.name,
+      scope: seed.scope,
+      files: seed.files,
+      tier: seed.tier,
+      rarity: seed.rarity,
+      harm: seed.harm,
+      brief: "# Seed brief\n\nFix create result.\n",
+    },
+    chains: [
+      {
+        index: 1,
+        coder: singleCoderSettings.fileAudit.seedTry.coders[0],
+        release: "gemini-4-neon",
+        tag: "gbh",
+        copy: chain.copyName,
+        build: {
+          status: "built",
+          commit: chain.buildCommit,
+          lines: { source: 1, test: 0 },
+          sessionId: "b1",
+          reason: null,
+          rulingFile: null,
+          milliseconds: 5_000,
+        },
+        series: {
+          status: "interrupted",
+          label: chain.label,
+          ending: null,
+          commits: chain.fixCommits,
+          rounds: 2,
+          findingsByRound: [
+            { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
+            { round: 2, kept: { A: 0, B: 1, C: 0, D: 0 } },
+          ],
+          lines: { source: 1, test: 0 },
+          milliseconds: 20_000,
+          reason: null,
+        },
+        report: null,
+        keptCommits: null,
+      },
+    ],
+    report: null,
+  })
+  const bFinding = {
+    ...fixtureFinding,
+    location: { kind: "repo-edu", area: "pkg-application", covers: [] },
+  }
+  const fixBody = [
+    "- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fix 3: third fix.",
+    "- Burden: unchanged.",
+  ].join("\n")
+
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", auditFixture([]), "wf-a"),
+          },
+        },
+        results: {
+          claude: [auditFixture([bFinding]), auditFixture([])],
+        },
+      },
+      vet: {
+        assistants: {
+          claude: {
+            stream: await phaseStream("claude", vetFixture("accept"), "wf-v"),
+          },
+        },
+        result: vetFixture("accept"),
+      },
+      fix: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                files: {
+                  [seedSource]: "export const create = () => 'wf-fix-3'\n",
+                },
+                subject: "abh growth-none b1 fix(pkg-application): fix 3",
+                body: fixBody,
+              },
+            ],
+            stream: await phaseStream(
+              "gemini",
+              {
+                status: "finished",
+                reason: null,
+                settling: null,
+                closingNote: "Fix 3 landed.",
+              },
+              "wf-fix",
+            ),
+          },
+        },
+      },
+      watch: {
+        assistants: {
+          codex: {
+            turns: [
+              {
+                stream: await phaseStream(
+                  "codex",
+                  {
+                    status: "failed",
+                    reason: "Watch session lost connection.",
+                    result: null,
+                  },
+                  "wf-watch-fail",
+                ),
+                usage: {
+                  path: join(f.root, "rollout-wf-watch-fail.jsonl"),
+                  text: await recorded("codex-rollout.jsonl"),
+                },
+              },
+              {
+                stream: await phaseStream(
+                  "codex",
+                  watchResultFixture("green", seedName),
+                  "wf-watch-ok",
+                ),
+                usage: {
+                  path: join(f.root, "rollout-wf-watch-ok.jsonl"),
+                  text: await recorded("codex-rollout.jsonl"),
+                },
+              },
+            ],
+          },
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1], { 1: ["r1-f1", "r2-f1", "r3-f1"] }),
+              "wf-report",
+            ),
+          },
+        },
+      },
+    },
+  })
+
+  let offsetMs = 10_000
+  const advancingNow = () => {
+    offsetMs += 5_000
+    return Date.now() + offsetMs
+  }
+  // Attempt 1: round 3 fix lands, watch fails -> exits 1, landed fix preserved, no watch grade stored.
+  assert.equal(
+    await runBuild([seedName], {
+      settings: singleCoderSettings,
+      now: advancingNow,
+    }),
+    1,
+  )
+  const failedRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(failedRecord?.status, "stopped")
+  assert.equal(failedRecord?.chains[0].series.status, "failed")
+  assert.equal(failedRecord?.chains[0].series.commits.length, 3)
+  const roundsAfterFail = await readSeriesRoundData(
+    { roundRoot: chain.tryFolder },
+    chain.label,
+  )
+  assert.equal(roundsAfterFail.length, 3)
+  assert.equal(roundsAfterFail[2].status, "failed")
+  assert.equal(roundsAfterFail[2].watch, null)
+  assert.equal(roundsAfterFail[2].landedCommits.length, 1)
+
+  // Attempt 2: continues settled round 3 without re-running audit/vet/fix, runs fresh watch and finishes.
+  assert.equal(
+    await runBuild([seedName], {
+      settings: singleCoderSettings,
+      now: advancingNow,
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  const done = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(done?.status, "finished")
+  assert.equal(done?.chains[0].series.commits.length, 3)
+  const finalRounds = await readSeriesRoundData(
+    { roundRoot: chain.tryFolder },
+    chain.label,
+  )
+  assert.equal(finalRounds.length, 4)
+  assert.deepEqual(finalRounds[2].watch, {
+    grade: "green",
+    head: done?.chains[0].series.commits[2],
+    document: `${chain.label}-03-9-watch.obh.md`,
+  })
+  const prompts = await f.prompts()
+  assert.equal(
+    prompts.filter((call) => call.prompt.startsWith("Run the fix phase "))
+      .length,
+    1,
+  )
+  assert.equal(
+    prompts.filter((call) => call.prompt.startsWith("Run the watch phase "))
+      .length,
+    2,
+  )
 })

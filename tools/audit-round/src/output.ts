@@ -50,6 +50,7 @@ import type {
   RoundData,
   RoundEntry,
   SeriesAnswer,
+  StoredWatchResult,
 } from "./round-data.js"
 import { writeRoundData, writeRoundEntries } from "./round-data-files.js"
 import type { KnownFileAuditSeed } from "./round-data-findings.js"
@@ -1234,21 +1235,22 @@ export class RoundOutput<R extends Run = Run> {
     })
   }
 
-  /** Publish the settled account before the watch and series rules read this round. */
+  /** Publish the settled account (and any admitted chain watch) before later phases read this round. */
   writeSettledRound(
     commits: readonly RoundData["commits"][number][],
     account: RoundAccount,
     multiFile?: MultiFileRoundState,
+    storedWatch: StoredWatchResult | null = null,
   ): void {
     if (this.run.multiFileData !== undefined) {
       if (multiFile === undefined)
         throw new Error(
           "A multi-auditor round settled without its multi-report account",
         )
-      this.writeMultiFileRoundData("in-progress", multiFile, null)
+      this.writeMultiFileRoundData("in-progress", multiFile, null, storedWatch)
       return
     }
-    this.writeRoundData("in-progress", commits, account, null)
+    this.writeRoundData("in-progress", commits, account, null, storedWatch)
   }
 
   finish(result: RoundResult | CloseResult, signal?: AbortSignal): void {
@@ -1268,6 +1270,8 @@ export class RoundOutput<R extends Run = Run> {
           : isInterruptedSignal(signal)
             ? "interrupted"
             : "failed"
+    const storedWatch =
+      "storedWatch" in result ? (result.storedWatch ?? null) : null
     if (this.run.data !== undefined) {
       if (!("commits" in result))
         throw new Error("A round ended without its landed commit account")
@@ -1276,6 +1280,7 @@ export class RoundOutput<R extends Run = Run> {
         result.commits,
         result.account,
         result.status === "finished" ? result.decision : null,
+        storedWatch,
       )
     }
     if (this.run.multiFileData !== undefined) {
@@ -1287,6 +1292,7 @@ export class RoundOutput<R extends Run = Run> {
         roundStatus,
         result.multiFile,
         result.status === "finished" ? result.decision : null,
+        storedWatch,
       )
     }
     this.release()
@@ -1463,6 +1469,7 @@ export class RoundOutput<R extends Run = Run> {
     status: RoundData["status"],
     multiFile: MultiFileRoundState,
     decision: ComputedSeriesAnswer | SeriesAnswer | null,
+    storedWatch: StoredWatchResult | null = null,
   ): void {
     const config = this.run.multiFileData
     if (config === undefined) return
@@ -1595,6 +1602,9 @@ export class RoundOutput<R extends Run = Run> {
               : { references: [...group.references] }),
           })),
           judgedRepos: [...report.account.judgedRepos],
+          ...(multiFile.merge === null && report.ownsFix && storedWatch !== null
+            ? { watch: storedWatch }
+            : {}),
         }
         entries.push(entry)
       }
@@ -1656,11 +1666,14 @@ export class RoundOutput<R extends Run = Run> {
         const entry: CommitMergeRoundData = {
           ...commonMerge,
           judgedRepos: [...multiFile.merge.judgedRepos],
-          phases: this.mergeEntryPhases(false),
+          phases: this.mergeEntryPhases(true),
           ...(mergeOwnsAnswer && config.pool !== undefined
             ? { pool: [...config.pool] }
             : {}),
           judge: mergeOwnsAnswer ? storedDecision : null,
+          ...(multiFile.merge.written && storedWatch !== null
+            ? { watch: storedWatch }
+            : {}),
         }
         entries.push(entry)
       }
@@ -1692,6 +1705,7 @@ export class RoundOutput<R extends Run = Run> {
     commits: readonly RoundData["commits"][number][],
     account: RoundAccount,
     decision: ComputedSeriesAnswer | SeriesAnswer | null,
+    storedWatch: StoredWatchResult | null = null,
   ): void {
     const data = this.run.data
     if (data === undefined) return
@@ -1780,6 +1794,7 @@ export class RoundOutput<R extends Run = Run> {
                     : { references: [...group.references] }),
                 })),
                 judgedRepos: [...account.judgedRepos],
+                ...(storedWatch === null ? {} : { watch: storedWatch }),
               }),
     })
   }

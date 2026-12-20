@@ -1,3 +1,6 @@
+import { basename } from "node:path"
+import type { CommitGroup, SeedTryCommitContext } from "./commit-target.js"
+import { formatChainWatchEvidence } from "./episode-watch-evidence.js"
 import { errorMessage } from "./feedback.js"
 import type { FileTarget } from "./file-target.js"
 import type { WatchGrade } from "./glance.js"
@@ -8,12 +11,13 @@ import {
   type LandedCommit,
   type RoundAccount,
   roundDataIdentity,
+  type StoredWatchResult,
 } from "./round-data.js"
 import type {
   DeferralChainOutcome,
   RoundDependencies,
 } from "./round-dependencies.js"
-import { transcriptNameStart } from "./round-paths.js"
+import { commitTargetLabel, transcriptNameStart } from "./round-paths.js"
 import {
   type FailedRound,
   type MultiFileRoundState,
@@ -56,7 +60,12 @@ export type CompletionInput = RoundContext &
  * Returns the failure that stops the round, or the admitted and published grade.
  * The grade is null when the watch was not due or was not asked for.
  */
-async function runWatch(
+type WatchOutcome = {
+  readonly grade: WatchGrade | null
+  readonly storedWatch: StoredWatchResult | null
+}
+
+async function runPlanWatch(
   input: RoundContext & {
     readonly watch: WatchTarget | null
     readonly plan: string
@@ -70,28 +79,13 @@ async function runWatch(
     | "writeWatchRecord"
   >,
   settings: RoundSettings,
-): Promise<RoundFailure | { readonly grade: WatchGrade | null }> {
+): Promise<RoundFailure | WatchOutcome> {
   const target = input.watch
-  if (target === null) return { grade: null }
+  if (target === null || !("cacheRoot" in target))
+    return { grade: null, storedWatch: null }
   const phases = { watch: watchPhase(input.roundKind, settings) }
-  const {
-    cwd,
-    repoEduRoot,
-    planRoot,
-    activeRoot,
-    evidenceRoot,
-    roundRoot,
-    roundKind,
-  } = input
-  const context = {
-    cwd,
-    repoEduRoot,
-    planRoot,
-    activeRoot,
-    evidenceRoot,
-    roundRoot,
-    roundKind,
-  }
+  const context = phaseContext(input)
+  const { cwd, repoEduRoot, roundKind } = context
   const stem = planStem(input.plan)
   try {
     const glance = await dependencies.glance({
@@ -101,7 +95,7 @@ async function runWatch(
       cacheRoot: target.cacheRoot,
       stem,
     })
-    if (!glance.due) return { grade: null }
+    if (!glance.due) return { grade: null, storedWatch: null }
     const { evidence, heads } = await dependencies.watchEvidence({
       ...context,
       stem,
@@ -125,7 +119,7 @@ async function runWatch(
         heads,
         grade: watch.grade,
       })
-      return { grade: watch.grade }
+      return { grade: watch.grade, storedWatch: null }
     } catch (error) {
       const reason = errorMessage(error)
       return {
@@ -143,6 +137,101 @@ async function runWatch(
       sessionId: null,
       phase: "watch",
       ...phases.watch,
+      ...context,
+      reason: errorMessage(error),
+    }
+  }
+}
+
+/**
+ * The watch that follows a settled fix in a seed-try build chain. Reads the
+ * copy's bounded history and the chain's retained rounds once, runs the
+ * implementation watch writer from the runner installation when due, writes
+ * the watch document beside the chain's round files and only then publishes
+ * the admitted grade, graded copy head and filename onto the fix-owning entry.
+ */
+async function runChainWatch(
+  input: RoundContext & {
+    readonly watch: WatchTarget | null
+    readonly originalGroups: readonly [CommitGroup, ...CommitGroup[]]
+    readonly groups: readonly [CommitGroup, ...CommitGroup[]]
+    readonly seedTry: SeedTryCommitContext
+  },
+  commits: readonly LandedCommit[],
+  account: RoundAccount,
+  dependencies: Pick<
+    RoundDependencies,
+    "runPhase" | "chainGlance" | "writeWatchDocument" | "writeSettledRound"
+  >,
+  settings: RoundSettings,
+  multiFile: MultiFileRoundState | undefined,
+  carriedWatch: StoredWatchResult | null,
+): Promise<RoundFailure | WatchOutcome> {
+  const target = input.watch
+  if (target === null || !("workflowRoot" in target))
+    return { grade: carriedWatch?.grade ?? null, storedWatch: carriedWatch }
+  const watchRun = watchPhase("seed-try", settings)
+  const context = phaseContext(input)
+  const label = commitTargetLabel({
+    roundKind: "implementation",
+    originalGroups: input.originalGroups,
+    groups: input.groups,
+    seedTry: input.seedTry,
+  })
+  const buildCommit = input.originalGroups[0].commits[0]
+  try {
+    const glance = await dependencies.chainGlance({
+      copyRoot: context.repoEduRoot,
+      tryFolder: input.seedTry.roundFolder,
+      label,
+      buildCommit,
+    })
+    if (!glance.due)
+      return { grade: carriedWatch?.grade ?? null, storedWatch: carriedWatch }
+    const { evidence, head } = formatChainWatchEvidence({
+      episode: glance.episode,
+      rounds: glance.rounds,
+      seed: input.seedTry.seed,
+      build: input.seedTry.build,
+    })
+    const watch = await dependencies.runPhase.watch({
+      phase: "watch",
+      ...watchRun,
+      ...context,
+      workflowRoot: target.workflowRoot,
+      chain: true,
+      arguments: [],
+      evidence,
+      sessionId: null,
+    })
+    if (watch.status === "failed")
+      return { ...watch, phase: "watch", ...watchRun, ...context }
+    try {
+      await dependencies.writeWatchDocument(target.file, watch.document)
+      const storedWatch: StoredWatchResult = {
+        grade: watch.grade,
+        head,
+        document: basename(target.file),
+      }
+      dependencies.writeSettledRound(commits, account, multiFile, storedWatch)
+      return { grade: watch.grade, storedWatch }
+    } catch (error) {
+      const reason = errorMessage(error)
+      return {
+        status: "failed",
+        sessionId: watch.sessionId,
+        phase: "watch",
+        ...watchRun,
+        ...context,
+        reason: `${reason}${/[.!?]$/.test(reason) ? "" : "."} The next watch must start fresh.`,
+      }
+    }
+  } catch (error) {
+    return {
+      status: "failed",
+      sessionId: null,
+      phase: "watch",
+      ...watchRun,
       ...context,
       reason: errorMessage(error),
     }
@@ -244,8 +333,9 @@ export async function concludeClean(
 
 /**
  * Finish a round once its fix ended: publish the settled account, run the
- * watch that follows a plan round, chain any planning round for open deferrals
- * and apply the series rules unless the fix changed the plan's phase.
+ * watch that follows a plan round or seed-try build chain, chain any planning
+ * round for open deferrals and apply the series rules unless the watch graded
+ * red or the fix changed the plan's phase.
  */
 export async function concludeFixed(
   input: CompletionInput,
@@ -255,10 +345,15 @@ export async function concludeFixed(
   dependencies: RoundDependencies,
   settings: RoundSettings,
   multiFile?: MultiFileRoundState,
+  carriedWatch: StoredWatchResult | null = null,
 ): Promise<RoundResult> {
   const context = phaseContext(input)
   const multi = multiFile === undefined ? {} : { multiFile }
-  const failed = (error: unknown): FailedRound => ({
+  const carried = carriedWatch === null ? {} : { storedWatch: carriedWatch }
+  const failed = (
+    error: unknown,
+    watchState: { readonly storedWatch?: StoredWatchResult } = carried,
+  ): FailedRound => ({
     status: "failed",
     sessionId: null,
     phase: "complete",
@@ -268,9 +363,15 @@ export async function concludeFixed(
     commits,
     account,
     ...multi,
+    ...watchState,
   })
   try {
-    dependencies.writeSettledRound(commits, account, multiFile)
+    dependencies.writeSettledRound(
+      commits,
+      account,
+      multiFile,
+      ...(carriedWatch === null ? [] : [carriedWatch]),
+    )
   } catch (error) {
     return failed(error)
   }
@@ -284,21 +385,34 @@ export async function concludeFixed(
   }
   const watched =
     "plan" in input
-      ? await runWatch(input, dependencies, settings)
-      : { grade: null }
-  if ("status" in watched) return { ...watched, commits, account, ...multi }
+      ? await runPlanWatch(input, dependencies, settings)
+      : "groups" in input && input.seedTry !== undefined
+        ? await runChainWatch(
+            { ...input, seedTry: input.seedTry },
+            commits,
+            account,
+            dependencies,
+            settings,
+            multiFile,
+            carriedWatch,
+          )
+        : { grade: null, storedWatch: null }
+  if ("status" in watched)
+    return { ...watched, commits, account, ...multi, ...carried }
+  const admittedWatch =
+    watched.storedWatch === null ? {} : { storedWatch: watched.storedWatch }
   const seriesMayContinue =
-    "groups" in input ||
-    ("plan" in input &&
-      currentPlan !== null &&
-      planPhase(currentPlan) === planPhase(input.plan) &&
-      watched.grade !== "red")
+    watched.grade !== "red" &&
+    ("groups" in input ||
+      ("plan" in input &&
+        currentPlan !== null &&
+        planPhase(currentPlan) === planPhase(input.plan)))
   let deferralChain: DeferralChainOutcome = "none"
   if (seriesMayContinue) {
     try {
       deferralChain = await runDeferralChain(input, dependencies)
     } catch (error) {
-      return failed(error)
+      return failed(error, admittedWatch)
     }
   }
   const decided =
@@ -308,7 +422,8 @@ export async function concludeFixed(
     (deferralChain === "none" || deferralChain === "finished")
       ? await runSeriesDecision(input, phases.audit, input.pool, dependencies)
       : { answer: null }
-  if ("status" in decided) return { ...decided, commits, account, ...multi }
+  if ("status" in decided)
+    return { ...decided, commits, account, ...multi, ...admittedWatch }
   return {
     status: "finished",
     report: input.report,
@@ -319,5 +434,6 @@ export async function concludeFixed(
     commits,
     account,
     ...multi,
+    ...admittedWatch,
   }
 }

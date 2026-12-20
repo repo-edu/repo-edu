@@ -129,12 +129,17 @@ type CommitTargetWith<Group> = {
 /**
  * Routing metadata for a commit series that a seed try starts: keeps round
  * files and round data in the try's folder outside `active/` and `commits/`,
- * routes its auditor and vetter lists to `fileAudit.seedTry` and fixes on the
- * chain's own coder.
+ * routes its auditor and vetter lists to `fileAudit.seedTry`, fixes on the
+ * chain's own coder and supplies seed and build identity to the chain's watch.
  */
 export type SeedTryCommitContext = {
   readonly roundFolder: string
   readonly coder: Coder
+  readonly seed: {
+    readonly name: string
+    readonly scope: string
+  }
+  readonly build: number
 }
 
 export type CommitTarget = CommitTargetWith<CommitGroup> & {

@@ -668,8 +668,11 @@ its audit command, each file's seeds and the run time.`,
     text: `Start or continue a try of one stored seed: make one installed copy of
 Repo Edu per coder in fileAudit.seedTry.coders from HEAD, run all builds
 and commit-series chains side by side, then run one report session and
-print the report and pending decisions. A red watch pauses only that
-chain while siblings finish. Land nothing in the main checkout.`,
+print the report and pending decisions. Each chain runs its own glance
+and watch after a settled fix (on implementationAudit.watch), unlike a
+file audit, which runs one round with no glance or watch. A red watch
+pauses only that chain while siblings finish. Land nothing in the main
+checkout.`,
   },
   {
     name: "build",
@@ -830,14 +833,16 @@ Records and saved files:
   Each fix commit in Repo Edu opens with <file-label>/file-audit and prints
   a direct-fix notice with the round-commits command that audits it. Sound
   and seed-only rounds land no commit. File-audit auditors, vetters and
-  merger come from fileAudit, and seed-try coders, auditors and vetters
-  come from fileAudit.seedTry in tools/audit-round/settings.json.
+  merger come from fileAudit (with no ruler or watch), and seed-try coders,
+  auditors and vetters come from fileAudit.seedTry (borrowing
+  implementationAudit ruler, merger and watch) in
+  tools/audit-round/settings.json.
 
   Each seed try keeps its record (try.json), report (report.md), build
-  logs and each chain's commit-series files in
-  plan-evidence/file-audits/tries/<seed>/, never in active/ or commits/.
-  Worktree copies sit beside repo-edu until keep or a new try removes
-  them.
+  logs and each chain's commit-series files (including any -9-watch.<tag>.md
+  documents) in plan-evidence/file-audits/tries/<seed>/, never in active/
+  or commits/. Worktree copies sit beside repo-edu until keep or a new try
+  removes them.
 
 Notes:
   Run one batch of files or seeds at a time. Two calls can take the
@@ -1169,7 +1174,7 @@ Use pnpm audit-round run <stem> to take a plan from its current stage through it
     .argument("<commits...>")
     .option(
       "--no-watch",
-      "commit audits always skip the trajectory glance and watch",
+      "ordinary commit audits always skip the trajectory glance and watch",
     )
     .addHelpText(
       "after",

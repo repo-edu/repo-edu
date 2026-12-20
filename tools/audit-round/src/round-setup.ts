@@ -14,6 +14,7 @@ import type {
   MergedGroup,
   RoundAccount,
   RoundData,
+  StoredWatchResult,
 } from "./round-data.js"
 import type { KnownFileAuditSeed, RoundFinding } from "./round-data-findings.js"
 import type { DeferralChainOutcome } from "./round-dependencies.js"
@@ -55,13 +56,24 @@ export type RoundSetup = RoundContext &
     readonly knownSeeds?: readonly KnownFileAuditSeed[]
   } & AuditTarget
 
-/** Where a watch that follows the round writes, and where it keeps its history. */
-export type WatchTarget = {
+/** Where a watch that follows a plan round writes, and where it keeps its history. */
+export type PlanWatchTarget = {
   /** The watch's document, named for the round the watch follows. */
   readonly file: string
   /** The shared `audit-round` cache, which holds the watch's own history. */
   readonly cacheRoot: string
 }
+
+/** Where a watch that follows a seed-try chain round writes, and where its workflow lives. */
+export type ChainWatchTarget = {
+  /** The watch's document, named for the round inside the try folder. */
+  readonly file: string
+  /** The runner installation root that supplies the watch workflow and its `reads`. */
+  readonly workflowRoot: string
+}
+
+/** Where a watch that follows a round writes and gets its workflow or history. */
+export type WatchTarget = PlanWatchTarget | ChainWatchTarget
 
 export type RoundInput = RoundSetup & {
   readonly documents: RoundDocuments
@@ -234,6 +246,8 @@ export type RoundResult = (
   readonly commits: readonly LandedCommit[]
   readonly account: RoundAccount
   readonly multiFile?: MultiFileRoundState
+  /** Admitted watch result published for a seed-try build chain round. */
+  readonly storedWatch?: StoredWatchResult
 }
 
 /** A round that stopped, with what it landed and the account it reached. */

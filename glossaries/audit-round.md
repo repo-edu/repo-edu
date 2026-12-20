@@ -295,11 +295,11 @@ The runner writes the four round reports from phase results.
 
 - **File target**: one standing Repo Edu source file audited outside a plan or
   commit range, with no plan, ready gate, coverage table, deferral or watch.
-- **File audit**: one round on a single source file with no automatic series:
-  every listed auditor in the file audit's settings block reads the file side by
-  side, each report with findings runs its own vet and rebuttal, a merge joins
-  multi-report findings, one fix applies no-plan findings and returns seeds and
-  the runner writes the file's record.
+- **File audit**: one round on a single source file with no automatic series,
+  glance or watch: every listed auditor in the file audit's settings block
+  reads the file side by side, each report with findings runs its own vet and
+  rebuttal, a merge joins multi-report findings, one fix applies no-plan
+  findings and returns seeds and the runner writes the file's record.
 - **File round**: the single audit round of a file audit, using the file audit's
   workflow, merge workflow, settings block and seed rules.
 - **Merge**: the fresh read-only phase in a multi-auditor round (planning,
@@ -324,8 +324,9 @@ The runner writes the four round reports from phase results.
   report findings of the same cause.
 - **Merge entry**: the extra round-data entry in a multi-auditor round that
   holds the merge phase, the merged list, the fix phase, any landed fix commits
-  and (on plan targets) any watch phase and series answer, while each auditor's
-  report keeps its own single-report round entry.
+  and (on plan targets and seed-try chains) any watch phase, admitted chain
+  watch result and series answer, while each auditor's report keeps its own
+  single-report round entry.
 - **Direct fix**: a fix commit landed by a file audit (changing code without a
   plan and without an automatic commit audit), which the runner highlights in
   its own notice with the command to audit that commit.
@@ -367,14 +368,17 @@ The runner writes the four round reports from phase results.
   in that build's copy under the three series stop rules with the seed try's
   auditor and vetter lists, the implementation audit level's ruler, the
   implementation audit level's merger when two or more parallel audit reports
-  hold findings and the build's coder as fixer. When a round finishes with an
-  admitted red watch grade, only that chain pauses with unfinished `red-watch`
-  status and no ending while siblings continue; rerunning opens normally from
-  its retained fixes without repeating the finished round or pausing again on
-  the old grade. Its runner-written round files and round data stay in the
-  try's folder outside `active/` and `commits/`; any handoff sits in `active/`
-  while the chain runs or is paused and moves to the try's folder when the
-  chain ends or when another chain of the try is kept.
+  hold findings, the implementation audit level's watch writer for its
+  per-chain glance and watch after settled fixes (saving `-9-watch.<tag>.md` in
+  the try's folder and storing the admitted watch result on the fix-owning
+  round-data entry) and the build's coder as fixer. When a round finishes with
+  an admitted red watch grade, only that chain pauses with unfinished
+  `red-watch` status and no ending while siblings continue; rerunning opens
+  normally from its retained fixes without repeating the finished round or
+  pausing again on the old grade. Its runner-written round files and round data
+  stay in the try's folder outside `active/` and `commits/`; any handoff sits in
+  `active/` while the chain runs or is paused and moves to the try's folder when
+  the chain ends or when another chain of the try is kept.
 - **Copy**: a detached Git worktree of Repo Edu created beside the main checkout
   at a try's start commit and installed for one coder's build and try chain,
   keeping unkept work out of the main checkout.
@@ -404,10 +408,10 @@ The runner writes the four round reports from phase results.
 - **Lane**: one parallel column in a watched run. In a seed try each coder's
   build and chain has a `chain-<i>` lane that spans the whole run with its own
   round strip and round choice, stacking parallel auditor slots by phase group
-  before chain merge and chain fix inside that column. Outside a chain, each
-  round of the run owns its own panes: each auditor with output in a parallel
-  round gets an `auditor-<i>` column for its `Audit -> Vet -> Rebut -> Rule`
-  pipeline, a single-lane round uses the full-width `default` lane and
+  before chain merge, chain fix and chain watch inside that column. Outside a
+  chain, each round of the run owns its own panes: each auditor with output in
+  a parallel round gets an `auditor-<i>` column for its `Audit -> Vet -> Rebut
+  -> Rule` pipeline, a single-lane round uses the full-width `default` lane and
   converging phases (`merge`, `fix` and `watch` on parallel rounds, or
   `try-report` below seed-try chains) belong to their round rather than one
   lane.

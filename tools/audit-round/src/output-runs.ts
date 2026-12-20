@@ -367,13 +367,16 @@ export async function roundRun(
                   ? {}
                   : { deferrals: setup.deferrals }),
               }
+  const hasWatch =
+    ("plan" in setup || ("groups" in setup && setup.seedTry !== undefined)) &&
+    phases.watch !== null
   const runPhases: readonly RunEntry[] = [
     audit,
     ...vets,
     entry("rebut"),
     ...(phases.rule === null ? [] : [entry("rule")]),
     entry("fix"),
-    ...("plan" in setup && phases.watch !== null ? [entry("watch")] : []),
+    ...(hasWatch ? [entry("watch")] : []),
   ]
   // Unfinished reviews keep only the measurements of the newly selected panel.
   const slots = new Set(

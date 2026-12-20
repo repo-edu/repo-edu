@@ -239,7 +239,7 @@ and log omit the tag (`-1-round.md` and `-1-round.log`), each auditor's report f
 1-based position in the round's auditor list (`-2-audit-<i>.<tag>.md`, `-3-vet-<i>.<vetTag>.md`,
 `-4-rebut-<i>.<tag>.md` and, on plan and commit rounds, `-6-rule-<i>.<rulerTag>.md`), an optional
 merge writes `-5-merge.<mergeTag>.md`, any fix ruling writes `-7-ruling.<fixTag>.md` and any plan
-watch writes `-9-watch.<watchTag>.md`.
+or seed-try build-chain watch writes `-9-watch.<watchTag>.md`.
 
 **File audits.** Each source file's file-round files and round data live directly in
 `plan-evidence/file-audits/<source path>/`, which `fileAuditFolder` names, never in the round folder
@@ -272,13 +272,14 @@ rewrites one stored seed's `fixedBy` list and leaves the rest of the record as i
 per-chain build and series state including `red-watch` pause state with `watchFile`, runner phase
 counts, stored report results, report-session metadata and any `passed` status or `keptCommits`),
 the rendered report `report.md`, `report.log`, each build's `build-<n>.md`, `build-<n>.log` and
-`build-<n>-ruling.<tag>.md` and each chain's runner-written `commit-` round files and
-`<commit-label>-rounds.json`. A chain's handoff (`<label>-handoff.<sha>.md`) sits in `active/`
-while the chain runs or is paused on a red watch so the next audit can read it, and
-`moveSeriesHandoffs` moves it into `plan-evidence/file-audits/tries/<seed>/` when the chain ends
-or when another chain of the try is kept. Sibling worktree copies (`repo-edu-try-<seed>-<n>`) sit
-beside `repo-edu` until `file-audit keep` or a new try of the same seed removes them. Unkept try
-round data never enters `active/` or `commits/`, so `replay` and `models` ignore them.
+`build-<n>-ruling.<tag>.md` and each chain's runner-written `commit-` round files (including any due
+`-9-watch.<tag>.md` documents) and `<commit-label>-rounds.json`. A chain's handoff
+(`<label>-handoff.<sha>.md`) sits in `active/` while the chain runs or is paused on a red watch so
+the next audit can read it, and `moveSeriesHandoffs` moves it into
+`plan-evidence/file-audits/tries/<seed>/` when the chain ends or when another chain of the try is
+kept. Sibling worktree copies (`repo-edu-try-<seed>-<n>`) sit beside `repo-edu` until
+`file-audit keep` or a new try of the same seed removes them. Unkept try round data never enters
+`active/` or `commits/`, so `replay` and `models` ignore them.
 
 **Split designs.** Each source file's split files live directly in
 `plan-evidence/splits/<source path>/`, which `splitFolder` names, never in the round folder
@@ -369,10 +370,10 @@ never edited by hand.
 
 - Each file is a checked object whose `rounds` list holds time-ordered report entries (each with
   optional 1-based `auditorIndex` on multi-auditor rounds) and optional merge entries
-  (`entryKind: "merge"`), keyed by target and round number. Planning and implementation merge
-  entries carry `merge`, `fix`, `watch` and `judge` phases; commit merge entries carry `merge`,
-  `fix` and `judge` phases and leave commit `auditedCommitGroup[]` on report entries so `groups`
-  holds only `MergedGroup[]`. `writeRoundEntries` atomically replaces all entries sharing
+  (`entryKind: "merge"`), keyed by target and round number. Planning, implementation and commit
+  merge entries carry `merge`, `fix`, `watch` and `judge` phases; commit merge entries leave
+  commit `auditedCommitGroup[]` on report entries so `groups` holds only `MergedGroup[]`.
+  `writeRoundEntries` atomically replaces all entries sharing
   `(target, round)` across all four round-data file kinds while preserving any `disproved` list on
   plan and implementation files; `writeRoundData` accepts only unindexed single-auditor report
   entries and delegates to it.
@@ -406,7 +407,11 @@ never edited by hand.
   the optional `auditedHeads` and `planHash` keys; the schemas retain them so stored entries stay
   readable, and nothing reads or writes them;
 - for a commit entry, its original groups, advancing groups and judged repos. Each advancing group
-  keeps the references the round carried so a continued round can reuse its exact scope;
+  keeps the references the round carried so a continued round can reuse its exact scope. On a
+  seed-try build chain, the fix-owning entry (single report, sole non-empty lane or finished merge
+  entry) may also store an admitted `watch` (`StoredWatchResult`: `grade`, `head` and document
+  basename), exposed once on the grouped round; ordinary `round-commits` entries leave `watch`
+  absent;
 - for a chained planning round, the deferral list its audit judged, which marks the round as
   chained, and the optional `openedSeriesScope` field holding the implementation step range when
   the chained call opened that range's series before its first audit (carried on the grouped
@@ -607,7 +612,11 @@ Which saved results still count depends on the phase and the target.
      commits cite. Unstored choices (including mixed plan answers and keep-vs-drop) are asked
      again. After settlement, stored fix measurements and commits win.
   7. **Watch (`watch`):** current watch selection wins when watch has not finished yet; a recorded
-     finished watch phase in `continuedSlots` is reused.
+     finished watch phase in `continuedSlots` is reused. On a seed-try build chain, if a watch
+     succeeded and only the later series decision failed, continuation carries the saved
+     `StoredWatchResult` through the rewrite of the same round without starting a second watch on
+     the same head; if the watch itself failed, the landed fix stays preserved without advancing
+     the grade and continuation runs a fresh watch if due.
   8. **Series pool (`pool`):** current `setup.pool` from settings wins when the round finishes and
      computes its series decision, matching single-lane continuation.
 

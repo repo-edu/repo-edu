@@ -57,6 +57,8 @@ export async function runRound(
           account,
           dependencies,
           settings,
+          undefined,
+          "watch" in stored ? (stored.watch ?? null) : null,
         )
   }
   const report = input.documents.report

@@ -11,6 +11,7 @@ import {
   splitRoles,
   targetAuditLevel,
   targetAuditors,
+  watchPhase,
 } from "../phase-runs.js"
 import { auditorSetting } from "../queue.js"
 import { codexArguments } from "../requests.js"
@@ -484,6 +485,8 @@ test("a seed-try commit target routes auditors, vetters and report session throu
     seedTry: {
       roundFolder: "/tmp/plan-evidence/file-audits/tries/create-result",
       coder: chainCoder,
+      seed: { name: "create-result", scope: "create handler return shape" },
+      build: 1,
     },
   }
 
@@ -615,7 +618,24 @@ test("a seed-try commit target routes auditors, vetters and report session throu
       effort: { value: "xhigh", source: "audit-round seed-try coders" },
     },
   })
-  assert.equal(phases.watch, null)
+  assert.deepEqual(phases.watch, watchPhase("seed-try", config))
+  assert.deepEqual(phases.watch, {
+    assistant: config.implementationAudit.watch.assistant,
+    model: {
+      model: {
+        value: config.implementationAudit.watch.model,
+        source: "audit-round implementation watch",
+      },
+      effort: {
+        value: config.implementationAudit.watch.effort,
+        source: "audit-round implementation watch",
+      },
+    },
+  })
+  assert.equal(
+    roundPhases("claude", noOverride, config, fixer, "file-audit").watch,
+    null,
+  )
 })
 
 test("assistant names and bare letter tags both read the defaults across chained auditors", () => {

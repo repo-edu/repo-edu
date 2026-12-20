@@ -108,17 +108,18 @@ unanswered ruling, a red watch or a phase change.
 
 ### Commit series
 
-Commit targets use the same fixed rules and maximum. A commit series has no lifecycle answer and no
-watch: the runner stops it or chooses the next round's listed auditors. The series decision reads
-one active commit series. The series runner reads the commit data file before reruns, after
-restoring an archived series, and the runner reads it after automatic rounds.
+Commit targets use the same fixed rules and maximum. An ordinary `round-commits` series has no
+lifecycle answer and no watch: the runner stops it or chooses the next round's listed auditors. The
+series decision reads one active commit series. The series runner reads the commit data file before
+reruns, after restoring an archived series, and the runner reads it after automatic rounds.
 [Commit targets](targets-and-files.md#commit-targets) says how each later round's commit set grows.
 
 A commit series started by a seed try (`seed-try-chain.ts`) runs the same automatic series inside
 that build's sibling worktree copy, taking `fileAudit.seedTry.auditors` (running per-auditor lanes
 side by side when two or more auditors are due in that round) and `fileAudit.seedTry.vetters`,
-borrowing `implementationAudit.ruler` and `implementationAudit.merger` (when two or more parallel
-audit reports hold findings) and using the chain's own coder as fixer. When a chain round finishes
+borrowing `implementationAudit.ruler`, `implementationAudit.merger` (when two or more parallel
+audit reports hold findings) and `implementationAudit.watch` (for its independent per-chain glance
+and watch after a settled fix) and using the chain's own coder as fixer. When a chain round finishes
 with an admitted red watch grade (`StoredWatchResult`) and no series answer, `seed-try-chain.ts`
 handles red before the missing-answer check and the automatic round limit, pauses only that chain
 with unfinished `red-watch` status and no ending (recording `watchFile` in `try.json`), retains

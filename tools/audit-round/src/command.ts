@@ -54,7 +54,7 @@ import { fileAuditFixedStage, fileAuditStage } from "./file-audit-output.js"
 import { prepareParallelRound, runMultiFileRound } from "./file-audit-round.js"
 import { requireCommittedFile } from "./file-target.js"
 import { commitOnly } from "./git-commit.js"
-import { runGlance, writeWatchRecord } from "./glance.js"
+import { runChainGlance, runGlance, writeWatchRecord } from "./glance.js"
 import {
   type ImplementationResult,
   type PreparedImplementation,
@@ -937,8 +937,8 @@ export async function runCommand(
         { ...runtime, cwd: phaseContext.cwd, commit: active.commitStamps },
         active.phase,
       ),
-      writeSettledRound: (commits, account, multiFile) =>
-        active.writeSettledRound(commits, account, multiFile),
+      writeSettledRound: (commits, account, multiFile, storedWatch) =>
+        active.writeSettledRound(commits, account, multiFile, storedWatch),
       setCommitCredit: (key) => active.setCommitCredit(key),
       setAuditorLaneStatus: (auditorIndex, status) =>
         active.setAuditorLaneStatus(auditorIndex, status),
@@ -954,6 +954,13 @@ export async function runCommand(
       // of the log and terminal, whether or not a watch follows.
       glance: async (input) => {
         const decision = await runGlance(input)
+        await active.section(
+          `[glance] ${decision.due ? "due" : "not due"}: ${decision.text}`,
+        )
+        return decision
+      },
+      chainGlance: async (input) => {
+        const decision = await runChainGlance(input)
         await active.section(
           `[glance] ${decision.due ? "due" : "not due"}: ${decision.text}`,
         )

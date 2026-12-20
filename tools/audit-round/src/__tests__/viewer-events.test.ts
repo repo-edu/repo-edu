@@ -2432,6 +2432,9 @@ test("standard parallel plan round publishes per-lane review status immediately 
       },
     },
     glance: async () => ({ due: false, text: "not due" }),
+    chainGlance: async () => {
+      throw new Error("Unexpected chain glance")
+    },
     watchEvidence: async () => ({
       evidence: "",
       heads: { "repo-edu": "", plan: "" },

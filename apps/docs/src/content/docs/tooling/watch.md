@@ -26,7 +26,11 @@ fresh background worker, so the chat stays free while it reads. Antigravity's `/
 Codex's `$watch` run in the invoking chat. If that chat did the work, start a fresh chat
 to run the watch so it can judge the work independently. An automatic
 runner series on a plan also runs a watch after a round with findings when its glance says one is
-due. A commit series runs no watch. This command is the hand-run route.
+due, and each build chain in `pnpm audit-round file-audit build` runs its own independent glance
+and watch on that build's copy and chain history (saving `-9-watch.<tag>.md` in the try folder and
+recording its grade in the chain's round data instead of `watch.json`). Ordinary `round-commits`
+runs and standing-file audits (`file-audit run`) run no glance or watch. This command is the
+hand-run route.
 
 ## What it shows you
 
@@ -64,6 +68,7 @@ round already in flight.
 A hand-run watch leaves only its judgement in chat. It writes no watch file, cadence record, source
 change or commit. On amber, run `/watch` again sooner; on green, you can skip a few rounds.
 
-The runner publishes a finished automated watch and updates its cadence even if the session
-compacted its context. Round data keeps the count of reported compactions. Gemini currently
+The runner publishes a finished automated watch and updates its cadence (in `watch.json` for a plan
+or on the fix-owning entry of `<commit-label>-rounds.json` for a seed-try build chain) even if the
+session compacted its context. Round data keeps the count of reported compactions. Gemini currently
 reports no compaction events, so its count is zero.
