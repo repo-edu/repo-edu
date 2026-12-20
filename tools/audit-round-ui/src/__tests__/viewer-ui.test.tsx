@@ -480,6 +480,8 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: seedRun })
   })
 
+  assert.equal(container.querySelector("main h1")?.textContent, seedRun.title)
+
   // Both coder lane columns and both parallel vetters inside chain-1 render simultaneously.
   const lane1 = container.querySelector('[data-lane-id="chain-1"]')
   const lane2 = container.querySelector('[data-lane-id="chain-2"]')
@@ -994,6 +996,83 @@ test("replays a disconnected run from SSE events and closes EventSource cleanly 
   const auditPane = container.querySelector('[data-slot-key="audit"]')
   assert.ok(auditPane)
   assert.ok(auditPane.querySelector('[data-status="disconnected"]'))
+})
+
+test("the run bar keeps the latest seed name when a batch disconnects during setup", async (t) => {
+  const { container, latestSource } = await mountViewer(t, "/runs/batch")
+  const stream = latestSource("/api/runs/batch/events")
+  const target = "Build · fix-lock (up to 3 seeds)"
+  const batch = {
+    runId: "batch",
+    command: "audit-round file-audit build next 3",
+    commandKind: "file-audit-build",
+    target,
+    title: target,
+  }
+  const run: ViewerRunEntry = {
+    ...batch,
+    status: "running",
+    startedAt: 1_700_000_000_000,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const section = {
+    type: "notice",
+    runId: run.runId,
+    level: "section",
+    laneId: null,
+    roundId: null,
+    slotKey: null,
+  } as const
+  const heading = () => container.querySelector("main h1")?.textContent
+  await React.act(async () => {
+    latestSource("/api/events").emitMessage(SSE_EVENT_RUNS, { runs: [run] })
+    stream.emitMessage(SSE_EVENT_VIEWER_EVENT, {
+      ...batch,
+      type: "run-started",
+      timestamp: run.startedAt,
+    } satisfies ViewerEvent)
+    stream.emitMessage(SSE_EVENT_VIEWER_EVENT, {
+      ...section,
+      timestamp: run.startedAt + 1,
+      text: "Seed 1 of 3: fix-lock",
+    } satisfies ViewerEvent)
+    stream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run })
+  })
+  assert.equal(heading(), "Seed 1 of 3: fix-lock")
+
+  const second = "Seed 2 of 3: repository-examination-source-context"
+  await React.act(async () => {
+    stream.emitMessage(SSE_EVENT_VIEWER_EVENT, {
+      ...section,
+      timestamp: run.startedAt + 2,
+      text: second,
+    } satisfies ViewerEvent)
+    stream.emitMessage(SSE_EVENT_VIEWER_EVENT, {
+      ...section,
+      timestamp: run.startedAt + 3,
+      level: "info",
+      text: "Preparing worktrees",
+    } satisfies ViewerEvent)
+  })
+  assert.equal(heading(), second)
+  assert.doesNotMatch(
+    container.querySelector("main")?.textContent ?? "",
+    /fix-lock/,
+  )
+  assert.ok(
+    container
+      .querySelector('[data-run-id="batch"]')
+      ?.textContent?.includes(target),
+  )
+
+  await React.act(async () => {
+    stream.emitMessage(SSE_EVENT_RUN_END, {
+      run: { ...run, status: "disconnected", endedAt: run.startedAt + 4 },
+    })
+  })
+  assert.ok(container.querySelector('main [data-status="disconnected"]'))
+  assert.equal(heading(), second)
 })
 
 test("settles active lane statuses to interrupted on terminal run-finished while preserving completed lanes", async (t) => {

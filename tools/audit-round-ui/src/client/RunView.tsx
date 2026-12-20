@@ -201,6 +201,17 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
           shownRoundId,
         )
       : null
+  // The switcher identifies a batch by its first seed. Each run-wide section
+  // names the seed that actually started, even if it stopped before a round.
+  const isSeedBuild = state.commandKind === "file-audit-build"
+  const runHeading = isSeedBuild
+    ? (state.runNotices.findLast(
+        (notice) =>
+          notice.level === "section" &&
+          notice.laneId === null &&
+          notice.roundId === null,
+      )?.text ?? state.title)
+    : state.title
   const targetChipText =
     singleDefaultLane !== null
       ? (defaultRoundFacts?.label ??
@@ -208,7 +219,9 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         state.target)
       : state.target
   const showTargetChip =
-    targetChipText.length > 0 && !state.title.includes(targetChipText)
+    !isSeedBuild &&
+    targetChipText.length > 0 &&
+    !runHeading.includes(targetChipText)
   const singleLaneHasWaitingRuling =
     singleDefaultLane !== null &&
     shownRoundId !== null &&
@@ -434,22 +447,31 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
 
   return (
     <main
-      aria-label={`Run ${state.title}`}
+      aria-label={`Run ${runHeading}`}
       className="flex min-h-0 flex-1 flex-col overflow-hidden"
     >
       {/* Compact run metadata bar */}
       <div
         className={cn(
           "flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs",
+          isSeedBuild && "flex-wrap",
           singleLaneHasWaitingRuling ? "bg-warning-muted/40" : "bg-muted/30",
         )}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div
+          className={cn(
+            "flex min-w-0 items-center gap-2",
+            isSeedBuild ? "flex-auto" : "flex-1",
+          )}
+        >
           <h1
             title={state.command.length > 0 ? state.command : undefined}
-            className="min-w-0 truncate font-semibold text-foreground"
+            className={cn(
+              "min-w-0 font-semibold text-foreground",
+              isSeedBuild ? "[overflow-wrap:anywhere]" : "truncate",
+            )}
           >
-            {state.title}
+            {runHeading}
           </h1>
           <StatusBadge
             status={state.status}

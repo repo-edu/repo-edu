@@ -64,8 +64,12 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    waiting for a ruling. Parallel auditors share one run clock. In a seed try, builds, chains and
    the report have separate clocks, so the bar shows the longest reading. The bar also shows the run
    title (hover for the full CLI command), live status badge and target or shown-round `default`
-   label when the title does not already include it. **Follow latest** appears whenever the run is
-   held, even beside a maximised slot or ruling document. **Run log** appears when routine notices
+   label when the title does not already include it. In a `file-audit build next` batch, the
+   heading shows the number and full name of the latest seed started. The name stays visible
+   after a stop or disconnection so you can use it with `build` or `keep`. Selecting an earlier
+   round in a coder's column leaves the heading on the latest seed.
+   **Follow latest** appears whenever the run is held, even beside a maximised slot or
+   ruling document. **Run log** appears when routine notices
    exist. It lists notices outside seed-try chains and slots in event order, including answered
    ruling summaries. Warnings and direct-fix notices stay prominent above the workspace. The viewer
    shows one round of the run at a time and opens only the panes that have output in the shown round
