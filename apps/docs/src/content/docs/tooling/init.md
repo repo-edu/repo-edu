@@ -3,8 +3,10 @@ title: pnpm audit-round init
 description: Turn a topic's requirements files into one committed initial plan
 ---
 
-`pnpm audit-round init` turns a topic's current requirements files in `../plan-evidence/active/`
-into one committed `<stem>/init` plan in the plan checkout. Independent designers each propose a
+`pnpm audit-round init` turns a topic's current requirements files into one committed
+`<stem>/init` plan. The requirements files live in the evidence repo, the sibling checkout
+`../plan-evidence/`, in its `active/` folder. The plan lands in the plan checkout, the sibling
+checkout `../plan/`, in its `active/` folder. Independent designers each propose a
 solution without seeing each other's work, and one fresh picker chooses or combines compatible
 parts, completes the plan at A/B precision with an outlined implementation plan and commits it.
 

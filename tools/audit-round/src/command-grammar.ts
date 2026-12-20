@@ -1764,7 +1764,13 @@ Examples (from either checkout):
     .addHelpText(
       "after",
       `
-Inputs (in ../plan-evidence/active/):
+Repos (sibling checkouts beside repo-edu):
+  plan-evidence  The evidence repo. Its active/ folder holds the requirements
+                 files, statements files, saved designs and call logs.
+  plan           The plan repo. Its active/ folder holds the plan that init
+                 writes and commits.
+
+Inputs (evidence repo, plan-evidence/active/):
   <stem>.requirements.<chat>.md  Current requirements files, read by every
                                  designer and the picker.
   <stem>-statements.<chat>.md    Optional original-statements files holding
@@ -1772,23 +1778,25 @@ Inputs (in ../plan-evidence/active/):
                                  read by the picker alone.
 
   Chats write these files and leave them uncommitted. Only the runner commits
-  ../plan-evidence/, and init does so when its call ends.
+  the evidence repo, and init does so when its call ends.
 
 Sequence:
   1. Plan design  Each designer in planDesign.designers runs side by side in
                   a fresh read-only session from the requirements files alone.
                   Once all designers have ended, their designs save together
-                  as <stem>-init-<call>-design-<n>.<tag>.md. If any designer
-                  fails, the run stops before the picker.
+                  in the evidence repo as
+                  plan-evidence/active/<stem>-init-<call>-design-<n>.<tag>.md.
+                  If any designer fails, the run stops before the picker.
   2. Plan pick    One fresh session on planDesign.picker compares only this
                   call's designs alongside the requirements and statements
-                  files, completes the initial plan and commits <stem>/init
-                  as active/<stem>-widen.md or active/<stem>.md.
+                  files, completes the initial plan and commits it in the
+                  plan repo as <stem>/init, at plan/active/<stem>-widen.md
+                  or plan/active/<stem>.md.
 
   If the picker meets an unresolved product choice, it stops before writing
   any plan and prints the question. Answer in a contributing chat, then run
   audit-round init <stem> again. Every call runs all designers from scratch;
-  earlier calls' designs remain in ../plan-evidence/active/ as evidence only.
+  earlier calls' designs remain in plan-evidence/active/ as evidence only.
 
   The committed plan can then go to audit-round round <stem> or
   audit-round run <stem>.`,

@@ -56,8 +56,8 @@ begin with, the folder it lives in and who commits it.
 
 | Start | First file | Folder | Who commits it | Next command |
 | --- | --- | --- | --- | --- |
-| A plan written in a chat | The plan, `<stem>-widen.md` or `<stem>.md` | `active/` in the plan checkout | The chat, as `<stem>/init`, before any round | `pnpm audit-round round <stem>` or `pnpm audit-round run <stem>` |
-| Requirements files | One `<stem>.requirements.<chat>.md` per contributing chat | `../plan-evidence/active/` | Nobody beforehand. The runner commits them when `init` ends | [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/), which writes the plan and commits `<stem>/init` |
+| A plan written in a chat | The plan, `<stem>-widen.md` or `<stem>.md` | `active/` in the plan checkout, `../plan/` | The chat, as `<stem>/init`, before any round | `pnpm audit-round round <stem>` or `pnpm audit-round run <stem>` |
+| Requirements files | One `<stem>.requirements.<chat>.md` per contributing chat | `active/` in the evidence repo, `../plan-evidence/` | Nobody beforehand. The runner commits them when `init` ends | [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/), which writes the plan and commits `<stem>/init` |
 
 A planning round refuses a plan file that no commit holds, because its fix lands the round's
 record after the plan's `init` commit. `round` and `run` therefore need that commit first.
