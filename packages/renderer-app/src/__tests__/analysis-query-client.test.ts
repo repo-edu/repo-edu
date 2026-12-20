@@ -40,7 +40,7 @@ function buildBlameKey(snapshotCommitOid: string) {
   )
 }
 
-function buildBlameData(lineCount: number) {
+function buildBlameData(lineCount: number, excludedCount = 0) {
   return {
     fileBlames: [
       {
@@ -48,19 +48,23 @@ function buildBlameData(lineCount: number) {
         lines: Array.from({ length: lineCount }, (_, index) => ({
           lineNumber: index + 1,
         })),
+        excludedLines: Array.from({ length: excludedCount }, (_, index) => ({
+          lineNumber: lineCount + index + 1,
+          content: "starter code",
+        })),
       },
     ],
   }
 }
 
 describe("renderer analysis query cache", () => {
-  it("evicts oldest inactive blame results over the line budget", () => {
+  it("counts excluded source lines when evicting the oldest inactive blame result", () => {
     const queryClient = createRendererQueryClient({
       retainedBlameLineBudget: 3,
     })
     const firstKey = buildBlameKey("first")
     const secondKey = buildBlameKey("second")
-    const firstData = buildBlameData(2)
+    const firstData = buildBlameData(1, 1)
     const secondData = buildBlameData(2)
 
     queryClient.setQueryData(firstKey, firstData, { updatedAt: 1 })

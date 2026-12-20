@@ -165,6 +165,7 @@ describe("analysis view models", () => {
       fileBlames: [
         {
           path: "src/a.ts",
+          excludedLines: [],
           lines: [
             {
               sha: "sha-carol",

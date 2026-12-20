@@ -83,7 +83,9 @@ export function buildExcerptFileSources(
   const sources: Record<string, string> = {}
   for (const fileBlame of blameResult.fileBlames) {
     if (!requested.has(fileBlame.path)) continue
-    sources[fileBlame.path] = [...fileBlame.lines]
+    // A comment can start or end on an excluded line. Restore its context
+    // only in the local source used to tokenise the selected excerpts.
+    sources[fileBlame.path] = [...fileBlame.lines, ...fileBlame.excludedLines]
       .sort((a, b) => a.lineNumber - b.lineNumber)
       .map((line) => line.content)
       .join("\n")

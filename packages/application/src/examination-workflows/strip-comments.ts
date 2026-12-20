@@ -37,10 +37,9 @@ function fallback(excerpt: ExaminationCodeExcerpt): StripCommentsResult {
   }
 }
 
-function normalizeSourceLineEndings(source: string): string {
-  // Git blame and decoded source can disagree on CR bytes. The normalized path
-  // keeps comment stripping available for those excerpts, and returns LF text.
-  return source.replace(/\r\n?/g, "\n")
+function normalizeCrLf(source: string): string {
+  // Blame keeps the CR even when the excerpt ends before the matching LF.
+  return source.replace(/\r(?=\n|$)/g, "")
 }
 
 function blankRange(chars: string[], start: number, end: number): void {
@@ -91,15 +90,18 @@ export async function stripCommentsForExcerpt(params: {
     return fallback(params.excerpt)
   }
 
-  const fullSource = normalizeSourceLineEndings(params.fileSource)
-  const starts = lineStarts(fullSource)
+  // Git counts only LF. Find the original line before converting lone CRs
+  // for the grammar. That last substitution leaves offsets unchanged.
+  const source = normalizeCrLf(params.fileSource)
+  const starts = lineStarts(source)
   const windowStart = starts[params.excerpt.startLine - 1]
   if (windowStart === undefined) {
     return fallback(params.excerpt)
   }
-  const originalText = normalizeSourceLineEndings(
+  const fullSource = source.replaceAll("\r", "\n")
+  const originalText = normalizeCrLf(
     params.excerpt.lines.join("\n"),
-  )
+  ).replaceAll("\r", "\n")
   const windowEnd = windowStart + originalText.length
   if (
     windowEnd > fullSource.length ||

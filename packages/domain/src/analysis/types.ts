@@ -188,7 +188,11 @@ export type AnalysisResult = {
 }
 
 export type BlameResult = {
-  fileBlames: FileBlame[]
+  fileBlames: (FileBlame & {
+    // Keep the rest of the source for local tokenisation when any lines
+    // survive. Only the attributed lines contribute to views and excerpts.
+    excludedLines: Pick<BlameLine, "lineNumber" | "content">[]
+  })[]
   authorSummaries: BlameAuthorSummary[]
   fileSummaries: BlameFileSummary[]
   personDbOverlay: PersonDbSnapshot

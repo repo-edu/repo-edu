@@ -25,6 +25,7 @@ import {
   EXAMINATION_REDACTION_POLICY_VERSION,
 } from "./helpers/examination-archive-fixture.js"
 import { createInMemoryExaminationArchive } from "./helpers/in-memory-examination-archive.js"
+import { createTokenizerPortForTests } from "./helpers/tokenizer.js"
 
 const tokenizer: TokenizerPort = {
   async loadTokenizerLanguage() {
@@ -164,6 +165,44 @@ function inputWithPathMappedContent(mapping: Record<string, string>) {
 }
 
 describe("examination.generateQuestions archive behavior", () => {
+  it("uses surrounding lines to strip comments without sending that context", async () => {
+    const filePath = "src/main.ts"
+    const first = "const n = 1 // my extension was granted\r"
+    const second = "notes */ const y = 2\r"
+    const llm = createRecordingLlm(sampleLlmReply(1))
+    const handlers = createExaminationWorkflowHandlers({
+      llm,
+      archive: createInMemoryExaminationArchive(),
+      tokenizer: createTokenizerPortForTests(),
+      fileSystem: stubFileSystem,
+    })
+    const input = {
+      ...baseInput(),
+      excerpts: [
+        { filePath, startLine: 2, lines: [first] },
+        { filePath, startLine: 4, lines: [second] },
+      ],
+      excerptFileSources: {
+        // The first Git line contains a lone CR as well as a CRLF ending.
+        [filePath]: [
+          "const x = 1\r// starter\r",
+          first,
+          "/* private\r",
+          second,
+        ].join("\n"),
+      },
+      questionCount: 1,
+    }
+
+    const result = await handlers["examination.generateQuestions"](input)
+    const prompt = llm.requests[0].prompt
+    assert.match(prompt, /lines 2-2\):\n2: const n = 1 *$/m)
+    assert.match(prompt, /lines 4-4\):\n4: +const y = 2$/m)
+    assert.doesNotMatch(prompt, /const x|starter|my extension|private|notes/)
+    const lookup = await handlers["examination.lookupQuestions"](input)
+    assert.deepEqual(lookup.availableSets[0]?.key, result.key)
+  })
+
   it("enforces the shared question-count bounds at input admission", async () => {
     const handlers = createExaminationWorkflowHandlers({
       llm: createRecordingLlm(sampleLlmReply(1)),

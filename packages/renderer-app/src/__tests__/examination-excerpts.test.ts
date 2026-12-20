@@ -1,9 +1,57 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import type { BlameResult, PersonDbSnapshot } from "@repo-edu/domain/analysis"
-import { buildMemberExcerpts } from "../components/tabs/examination/build-excerpts.js"
+import {
+  buildExcerptFileSources,
+  buildMemberExcerpts,
+} from "../components/tabs/examination/build-excerpts.js"
 
 describe("examination excerpt selection", () => {
+  it("restores excluded lines only in the local source and keeps excerpt positions", () => {
+    const filePath = "src/main.ts"
+    const bob = {
+      sha: "b",
+      authorName: "Bob",
+      authorEmail: "bob@example.com",
+      timestamp: 1,
+      message: "Student work",
+    }
+    const first = "const n = 1 // my extension was granted"
+    const second = "notes */ const y = 2"
+    const blame: BlameResult = {
+      delta: { newPersons: [], newAliases: [], relinkedIdentities: [] },
+      authorSummaries: [],
+      fileSummaries: [],
+      personDbOverlay: {
+        persons: [],
+        identityIndex: new Map([["bob@example.com\0bob", "p_1"]]),
+      },
+      fileBlames: [
+        {
+          path: filePath,
+          lines: [
+            { ...bob, lineNumber: 2, content: first },
+            { ...bob, lineNumber: 4, content: second },
+          ],
+          excludedLines: [
+            { lineNumber: 1, content: "const x = 1" },
+            { lineNumber: 3, content: "/* private" },
+          ],
+        },
+      ],
+    }
+
+    const excerpts = buildMemberExcerpts(blame, blame.personDbOverlay, "p_1")
+
+    assert.deepEqual(excerpts, [
+      { filePath, startLine: 2, lines: [first] },
+      { filePath, startLine: 4, lines: [second] },
+    ])
+    assert.deepEqual(buildExcerptFileSources(blame, excerpts), {
+      [filePath]: ["const x = 1", first, "/* private", second].join("\n"),
+    })
+  })
+
   it("includes blame lines from all aliases of a merged author", () => {
     const personDb: PersonDbSnapshot = {
       persons: [
@@ -34,6 +82,7 @@ describe("examination excerpt selection", () => {
       fileBlames: [
         {
           path: "src/a.ts",
+          excludedLines: [],
           lines: [
             {
               sha: "a",

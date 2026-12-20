@@ -293,7 +293,7 @@ describe("analysis.blame handler", () => {
     )
   })
 
-  it("applies author exclusions to displayed blame lines and summaries", async () => {
+  it("keeps excluded source positions without attributing those lines", async () => {
     const aliceOid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     const bobOid = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     const blameOutput = [
@@ -320,7 +320,16 @@ describe("analysis.blame handler", () => {
       "committer-tz +0000",
       "summary Student work",
       "filename src/main.ts",
-      "\tconst y = 2",
+      "\tconst n = 1 // my extension was granted",
+      "cccccccccccccccccccccccccccccccccccccccc 1 3 1",
+      "author Carol",
+      "author-mail <carol@example.com>",
+      "author-time 1700000002",
+      "summary Notes",
+      "filename src/main.ts",
+      "\t/* private",
+      `${bobOid} 3 4 1`,
+      "\tnotes */ const y = 2",
     ].join("\n")
 
     const handlers = createAnalysisWorkflowHandlers({
@@ -340,18 +349,36 @@ describe("analysis.blame handler", () => {
     const result = await handlers["analysis.blame"]({
       course: createMockCourse(),
       repositoryRelativePath: "test-repo",
-      config: { excludeAuthors: ["Alice"] },
+      config: {
+        excludeAuthors: ["Alice"],
+        excludeEmails: ["carol@example.com"],
+      },
       personDbBaseline: { persons: [], identityIndex: new Map() },
       files: ["src/main.ts"],
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
 
     assert.equal(result.fileBlames.length, 1)
-    assert.equal(result.fileBlames[0].lines.length, 1)
-    assert.equal(result.fileBlames[0].lines[0].authorName, "Bob")
+    const file = result.fileBlames[0]
+    assert.deepEqual(
+      file.lines.map((line) => [line.lineNumber, line.authorName]),
+      [
+        [2, "Bob"],
+        [4, "Bob"],
+      ],
+    )
+    assert.deepEqual(file.excludedLines, [
+      { lineNumber: 1, content: "const x = 1" },
+      { lineNumber: 3, content: "/* private" },
+    ])
+    assert.deepEqual(
+      result.personDbOverlay.persons.map((person) => person.canonicalName),
+      ["Bob"],
+    )
+    assert.equal(result.fileSummaries[0].lines, 2)
     assert.equal(result.authorSummaries.length, 1)
     assert.equal(result.authorSummaries[0].canonicalName, "Bob")
-    assert.equal(result.authorSummaries[0].lines, 1)
+    assert.equal(result.authorSummaries[0].lines, 2)
     assert.equal(result.authorSummaries[0].linesPercent, 100)
   })
 

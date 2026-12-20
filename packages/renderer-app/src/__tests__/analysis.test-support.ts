@@ -161,6 +161,7 @@ export function makeBlameForFiles(
   return {
     fileBlames: entries.map(({ path }) => ({
       path,
+      excludedLines: [],
       lines: [
         {
           sha: "sha1",

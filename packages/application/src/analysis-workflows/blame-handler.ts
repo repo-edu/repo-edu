@@ -10,8 +10,8 @@ import type {
   AnalysisBlameConfig,
   BlameAuthorSummary,
   BlameFileSummary,
+  BlameLine,
   BlameResult,
-  FileBlame,
   PersonDbDelta,
 } from "@repo-edu/domain/analysis"
 import {
@@ -226,7 +226,7 @@ export function createAnalysisBlameHandler(
             lines,
           }))
 
-        const rawBlames = await mapBounded(
+        const fileBlames = await mapBounded(
           targets,
           maxConcurrency,
           async ({ repoPath, displayPath }) => {
@@ -249,14 +249,21 @@ export function createAnalysisBlameHandler(
             }
 
             const parsed = parseBlameOutput(displayPath, result.stdout)
-
+            const lines: BlameLine[] = []
+            const excludedLines: Pick<BlameLine, "lineNumber" | "content">[] =
+              []
             for (const line of parsed.lines) {
-              if (matchers.excludeAuthors(line.authorName)) {
+              if (
+                matchers.excludeAuthors(line.authorName) ||
+                matchers.excludeEmails(line.authorEmail)
+              ) {
+                excludedLines.push({
+                  lineNumber: line.lineNumber,
+                  content: line.content,
+                })
                 continue
               }
-              if (matchers.excludeEmails(line.authorEmail)) {
-                continue
-              }
+              lines.push(line)
               const personId = baselineIdentityIndex.get(
                 toPersonDbIdentityKey(line.authorName, line.authorEmail),
               )
@@ -291,11 +298,15 @@ export function createAnalysisBlameHandler(
                 : undefined,
             })
 
-            return parsed
+            return {
+              path: parsed.path,
+              lines,
+              excludedLines: lines.length === 0 ? [] : excludedLines,
+            }
           },
         )
 
-        // Phase 3: Apply line exclusions and build enriched PersonDB
+        // Phase 3: Build enriched PersonDB from the included lines
         // Process in deterministic sorted file order
         throwIfAborted(options?.signal)
         options?.onProgress?.({
@@ -313,7 +324,6 @@ export function createAnalysisBlameHandler(
           relinkedIdentities: [],
         }
 
-        const fileBlames: FileBlame[] = []
         const authorLineMap = new Map<
           string,
           { name: string; email: string; lines: number }
@@ -325,31 +335,15 @@ export function createAnalysisBlameHandler(
         >()
         let totalLines = 0
 
-        for (const blame of rawBlames) {
+        for (const blame of fileBlames) {
           if (blame.lines.length === 0) {
-            fileBlames.push(blame)
             fileLineMap.set(blame.path, 0)
             fileAuthorLineMap.set(blame.path, new Map())
             continue
           }
 
-          const filteredLines = blame.lines.filter((line) => {
-            if (matchers.excludeAuthors(line.authorName)) {
-              return false
-            }
-            if (matchers.excludeEmails(line.authorEmail)) {
-              return false
-            }
-            return true
-          })
-
-          fileBlames.push({
-            path: blame.path,
-            lines: filteredLines,
-          })
-
           // Enrich PersonDB (deterministic file order)
-          const blameResult = applyBlameToPersonDb(personDb, filteredLines)
+          const blameResult = applyBlameToPersonDb(personDb, blame.lines)
           personDb = blameResult.snapshot
           accumulatedDelta.newPersons.push(...blameResult.delta.newPersons)
           accumulatedDelta.newAliases.push(...blameResult.delta.newAliases)
@@ -364,7 +358,7 @@ export function createAnalysisBlameHandler(
           }
           let fileLineTotal = fileLineMap.get(blame.path) ?? 0
 
-          for (const line of filteredLines) {
+          for (const line of blame.lines) {
             const key = `${line.authorName}\0${line.authorEmail}`
             const existing = authorLineMap.get(key)
             if (existing) {

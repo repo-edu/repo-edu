@@ -29,7 +29,9 @@ function countBlameLines(data: unknown): number {
   const fileBlames = (data as Partial<BlameResult> | undefined)?.fileBlames
   if (!Array.isArray(fileBlames)) return 0
   let lines = 0
-  for (const fileBlame of fileBlames) lines += fileBlame.lines.length
+  for (const fileBlame of fileBlames) {
+    lines += fileBlame.lines.length + fileBlame.excludedLines.length
+  }
   return lines
 }
 
