@@ -12,16 +12,15 @@ import type { AnalysisCommit } from "@repo-edu/domain/analysis"
 export const COMMIT_DELIMITER = "---commit-boundary---"
 
 /**
- * Pretty format string for per-file `git log --follow --numstat -z`.
+ * Shared format for the repository and per-file histories.
  *
- * Fields: short hash, committer timestamp, author name, author email,
- * then full commit message body (`%B`).
+ * Request the full commit ID so revision exclusions can match any prefix.
+ * The remaining fields give the committer timestamp, author name, author
+ * email and full commit message (`%B`).
  *
- * `%x00` emits a NUL byte as field separator inside the format string.
- * Combined with `-z` (which NUL-terminates each numstat path), this gives
- * fully unambiguous parsing regardless of filenames.
+ * `%x00` separates fields with NUL. The `-z` option ends each path with NUL.
  */
-export const LOG_PRETTY_FORMAT = `${COMMIT_DELIMITER}%x00%h%x00%ct%x00%aN%x00%aE%x00%B%x00`
+export const LOG_PRETTY_FORMAT = `${COMMIT_DELIMITER}%x00%H%x00%ct%x00%aN%x00%aE%x00%B%x00`
 
 // ---------------------------------------------------------------------------
 // Rename resolution

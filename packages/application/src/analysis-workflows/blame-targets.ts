@@ -58,8 +58,6 @@ export function buildBlameTargets(
   matchers: CompiledAnalysisMatchers,
 ): BlameFileTarget[] {
   const subfolderPrefix = normalizeSubfolderPrefix(config.subfolder)
-  const includeFiles = config.includeFiles ?? ["*"]
-  const excludeFiles = config.excludeFiles ?? []
   const extensions = config.extensions ?? []
   const extensionSet =
     extensions.length > 0 && !extensions.includes("*")
@@ -92,17 +90,10 @@ export function buildBlameTargets(
     )
   }
 
-  if (excludeFiles.length > 0) {
-    targets = targets.filter(
-      (target) => !matchers.excludeFiles(target.displayPath),
-    )
-  }
-
-  if (!(includeFiles.length === 1 && includeFiles[0] === "*")) {
-    targets = targets.filter((target) =>
-      matchers.includeFiles(target.displayPath),
-    )
-  }
+  targets = targets.filter(
+    ({ displayPath }) =>
+      !matchers.excludeFiles(displayPath) && matchers.includeFiles(displayPath),
+  )
 
   targets.sort((left, right) => left.repoPath.localeCompare(right.repoPath))
   return targets

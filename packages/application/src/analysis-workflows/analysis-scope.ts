@@ -24,7 +24,7 @@ export async function listSnapshotFiles(
   signal: AbortSignal | undefined,
 ): Promise<TreeEntry[]> {
   const result = await gitCommand.run({
-    args: ["ls-tree", "-r", "-l", "--full-name", commitOid],
+    args: ["ls-tree", "-r", "-l", "-z", "--full-name", commitOid],
     cwd: repoRoot,
     signal,
   })
@@ -39,13 +39,12 @@ export async function listSnapshotFiles(
   }
 
   const entries: TreeEntry[] = []
-  for (const line of result.stdout.split("\n")) {
-    if (line.trim().length === 0) continue
-    // Format: <mode> <type> <oid> <size>\t<path>
-    const tabIndex = line.indexOf("\t")
+  // With -z Git leaves the path after the first tab unquoted.
+  for (const record of result.stdout.split("\0")) {
+    const tabIndex = record.indexOf("\t")
     if (tabIndex === -1) continue
-    const metaParts = line.slice(0, tabIndex).split(/\s+/)
-    const path = line.slice(tabIndex + 1)
+    const metaParts = record.slice(0, tabIndex).split(/\s+/)
+    const path = record.slice(tabIndex + 1)
     if (metaParts[1] !== "blob") continue
     const size = Number.parseInt(metaParts[3], 10)
     entries.push({ path, size: Number.isNaN(size) ? 0 : size })
@@ -58,6 +57,11 @@ export async function listSnapshotFiles(
 // File filtering pipeline
 // ---------------------------------------------------------------------------
 
+function subfolderPrefix(subfolder: string | undefined): string {
+  if (!subfolder) return ""
+  return subfolder.endsWith("/") ? subfolder : `${subfolder}/`
+}
+
 /**
  * Applies the analysis file filtering pipeline (Python parity):
  * subfolder → extensions → excludeFiles → includeFiles → nFiles
@@ -69,17 +73,14 @@ export function filterFileCandidates(
   config: AnalysisConfig,
   matchers: CompiledAnalysisMatchers,
 ): string[] {
-  const subfolder = config.subfolder
+  const prefix = subfolderPrefix(config.subfolder)
   const extensions = config.extensions ?? []
-  const excludeFiles = config.excludeFiles ?? []
-  const includeFiles = config.includeFiles ?? ["*"]
   const nFiles = config.nFiles
 
   let filtered = entries
 
   // 1. Subfolder scope
-  if (subfolder) {
-    const prefix = subfolder.endsWith("/") ? subfolder : `${subfolder}/`
+  if (prefix) {
     filtered = filtered.filter((e) => e.path.startsWith(prefix))
   }
 
@@ -93,37 +94,16 @@ export function filterFileCandidates(
     })
   }
 
-  // 3. Exclude files
-  if (excludeFiles.length > 0) {
-    filtered = filtered.filter((e) => {
-      const relPath = subfolder
-        ? e.path.slice(
-            (subfolder.endsWith("/") ? subfolder : `${subfolder}/`).length,
-          )
-        : e.path
-      return !matchers.excludeFiles(relPath)
-    })
-  }
-
-  // 4. Include files
-  if (
-    includeFiles.length > 0 &&
-    !(includeFiles.length === 1 && includeFiles[0] === "*")
-  ) {
-    filtered = filtered.filter((e) => {
-      const relPath = subfolder
-        ? e.path.slice(
-            (subfolder.endsWith("/") ? subfolder : `${subfolder}/`).length,
-          )
-        : e.path
-      return matchers.includeFiles(relPath)
-    })
-  }
+  // 3. Match file patterns relative to the selected subfolder.
+  filtered = filtered.filter((entry) => {
+    const path = entry.path.slice(prefix.length)
+    return !matchers.excludeFiles(path) && matchers.includeFiles(path)
+  })
 
   // Sort by size descending for nFiles selection, then by path for determinism
   filtered.sort((a, b) => b.size - a.size || a.path.localeCompare(b.path))
 
-  // 5. nFiles truncation (undefined = all files)
+  // 4. nFiles truncation (undefined = all files)
   if (nFiles !== undefined) {
     filtered = filtered.slice(0, nFiles)
   }
@@ -209,42 +189,26 @@ export function filterCommitsByPathScope(
   config: AnalysisConfig,
   matchers: CompiledAnalysisMatchers,
 ): AnalysisCommit[] {
-  const subfolder = config.subfolder
+  const prefix = subfolderPrefix(config.subfolder)
   const extensions = config.extensions ?? []
-  const excludeFiles = config.excludeFiles ?? []
-  const includeFiles = config.includeFiles ?? ["*"]
 
-  const subfolderPrefix = subfolder
-    ? subfolder.endsWith("/")
-      ? subfolder
-      : `${subfolder}/`
-    : ""
   const extSet =
     extensions.length > 0 && !extensions.includes("*")
       ? new Set(extensions.map((e) => e.toLowerCase()))
       : undefined
-  const includeAll =
-    includeFiles.length === 0 ||
-    (includeFiles.length === 1 && includeFiles[0] === "*")
 
   const matchesScope = (rawPath: string): boolean => {
     let path = rawPath
-    if (subfolderPrefix) {
-      if (!path.startsWith(subfolderPrefix)) return false
-      path = path.slice(subfolderPrefix.length)
+    if (prefix) {
+      if (!path.startsWith(prefix)) return false
+      path = path.slice(prefix.length)
     }
     if (extSet) {
       const dotIndex = path.lastIndexOf(".")
       if (dotIndex === -1) return false
       if (!extSet.has(path.slice(dotIndex + 1).toLowerCase())) return false
     }
-    if (excludeFiles.length > 0 && matchers.excludeFiles(path)) {
-      return false
-    }
-    if (!includeAll && !matchers.includeFiles(path)) {
-      return false
-    }
-    return true
+    return !matchers.excludeFiles(path) && matchers.includeFiles(path)
   }
 
   const filtered: AnalysisCommit[] = []

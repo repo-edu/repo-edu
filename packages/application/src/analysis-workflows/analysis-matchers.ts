@@ -44,7 +44,7 @@ export function createCompiledAnalysisMatchers(
   config: AnalysisMatcherConfig,
 ): ValidationResult<CompiledAnalysisMatchers> {
   const fields = [
-    ["includeFiles", config.includeFiles ?? ["*"]],
+    ["includeFiles", config.includeFiles?.length ? config.includeFiles : ["*"]],
     ["excludeFiles", config.excludeFiles ?? []],
     ["excludeMessages", config.excludeMessages ?? []],
     ["excludeAuthors", config.excludeAuthors ?? []],

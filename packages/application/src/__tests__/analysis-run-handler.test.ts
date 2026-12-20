@@ -25,6 +25,12 @@ const absoluteRepositoryPath = join(
 )
 const testRepositoryPath = join(tmpdir(), "repo-edu-analysis-test-repository")
 
+function snapshotTree(files: Record<string, number>): string {
+  return Object.entries(files)
+    .map(([path, size]) => `100644 blob abc123 ${size}\t${path}\0`)
+    .join("")
+}
+
 describe("analysis.run handler", () => {
   it("rejects malformed patterns before any Git operation", async () => {
     let gitCalled = false
@@ -146,7 +152,7 @@ describe("analysis.run handler", () => {
         },
         "ls-tree": {
           exitCode: 0,
-          stdout: "100644 blob abc123 10\tmain.ts",
+          stdout: snapshotTree({ "main.ts": 10 }),
           stderr: "",
         },
         "--follow": { exitCode: 0, stdout: "", stderr: "" },
@@ -185,7 +191,7 @@ describe("analysis.run handler", () => {
         },
         "ls-tree": {
           exitCode: 0,
-          stdout: "100644 blob abc123 10\ta.ts\n100644 blob def456 10\tb.ts",
+          stdout: snapshotTree({ "a.ts": 10, "b.ts": 10 }),
           stderr: "",
         },
         "a.ts": log("a.ts"),
@@ -212,6 +218,129 @@ describe("analysis.run handler", () => {
       assert.equal(file.commits, 1)
       assert.equal(file.authorBreakdown.get(alice.personId)?.insertions, 1)
     }
+  })
+
+  it("keeps an accented path in statistics and blame with no include patterns", async () => {
+    const path = "src/café.ts"
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand: {
+        cancellation: "cooperative",
+        async run({ args }) {
+          const ok = { exitCode: 0, stderr: "", signal: null }
+          if (args[0] === "rev-parse") {
+            return {
+              ...ok,
+              stdout: args.includes("--git-dir") ? ".git" : SNAPSHOT_COMMIT_OID,
+            }
+          }
+          if (args[0] === "ls-tree") {
+            const stdout = args.includes("-z")
+              ? snapshotTree({ [path]: 10 })
+              : '100644 blob abc123 10\t"src/caf\\303\\251.ts"\n'
+            return { ...ok, stdout }
+          }
+          if (args.includes("log")) {
+            return {
+              ...ok,
+              stdout: [
+                COMMIT_DELIMITER,
+                SNAPSHOT_COMMIT_OID,
+                "1700000000",
+                "Alice",
+                "alice@example.com",
+                "Add file",
+                `\n1\t0\t${path}`,
+                "",
+              ].join("\0"),
+            }
+          }
+          if (args[0] === "blame" && args.at(-1) === path) {
+            return {
+              ...ok,
+              stdout: [
+                `${SNAPSHOT_COMMIT_OID} 1 1 1`,
+                "author Alice",
+                "author-mail <alice@example.com>",
+                `filename ${path}`,
+                "\tconst x = 1",
+              ].join("\n"),
+            }
+          }
+          throw new Error(`Unexpected Git request: ${args.join(" ")}`)
+        },
+      },
+      fileSystem: stubFileSystem,
+    })
+    const input = {
+      repositoryAbsolutePath: testRepositoryPath,
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+      config: { subfolder: "src", extensions: ["ts"], includeFiles: [] },
+    }
+    const analysis = await handlers["analysis.run"](input)
+    const files = analysis.fileStats.map((file) => file.path)
+    assert.deepEqual(files, ["café.ts"])
+    assert.equal(analysis.authorStats[0].commits, 1)
+
+    const blame = await handlers["analysis.blame"]({
+      ...input,
+      files,
+      personDbBaseline: analysis.personDbBaseline,
+    })
+    assert.equal(blame.fileBlames[0].path, "café.ts")
+    assert.equal(blame.authorSummaries[0].canonicalName, "Alice")
+    assert.equal(blame.authorSummaries[0].lines, 1)
+  })
+
+  it("excludes full IDs and prefixes from file, author and daily totals", async () => {
+    const excludedById = "b".repeat(40)
+    const excludedByPrefix = "c".repeat(40)
+    const log = (length: number) => ({
+      exitCode: 0,
+      stdout: [SNAPSHOT_COMMIT_OID, excludedById, excludedByPrefix]
+        .map((id) =>
+          [
+            COMMIT_DELIMITER,
+            id.slice(0, length),
+            "1700000000",
+            "Alice",
+            "alice@example.com",
+            "Edit file",
+            "\n1\t0\tmain.ts",
+            "",
+          ].join("\0"),
+        )
+        .join("\0"),
+      stderr: "",
+    })
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand: createMockGitCommandPort({
+        "rev-parse --verify": {
+          exitCode: 0,
+          stdout: SNAPSHOT_COMMIT_OID,
+          stderr: "",
+        },
+        "ls-tree": {
+          exitCode: 0,
+          stdout: snapshotTree({ "main.ts": 10 }),
+          stderr: "",
+        },
+        "%H": log(40),
+        "%h": log(7),
+      }),
+      fileSystem: stubFileSystem,
+    })
+    const result = await handlers["analysis.run"]({
+      repositoryAbsolutePath: testRepositoryPath,
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+      config: {
+        excludeRevisions: [excludedById, excludedByPrefix.slice(0, 7)],
+      },
+    })
+
+    const kept = new Set([SNAPSHOT_COMMIT_OID])
+    assert.deepEqual(result.fileStats[0].commitShas, kept)
+    assert.deepEqual(result.authorStats[0].commitShas, kept)
+    assert.equal(result.authorDailyActivity[0].commits, 1)
   })
 
   it("counts earlier names under the current file only when the recorded paths match", async () => {
@@ -257,7 +386,7 @@ describe("analysis.run handler", () => {
         },
         "ls-tree": {
           exitCode: 0,
-          stdout: "100644 blob abc123 100\tsrc/new.ts",
+          stdout: snapshotTree({ "src/new.ts": 100 }),
           stderr: "",
         },
         log: { exitCode: 0, stdout, stderr: "" },
@@ -311,9 +440,7 @@ describe("analysis.run handler", () => {
       },
       "ls-tree": {
         exitCode: 0,
-        stdout: ["a.ts", "b.ts", "c.ts"]
-          .map((path) => `100644 blob abc123 10\t${path}`)
-          .join("\n"),
+        stdout: snapshotTree({ "a.ts": 10, "b.ts": 10, "c.ts": 10 }),
         stderr: "",
       },
       "a.ts": { exitCode: 1, stdout: "", stderr: "read error" },
@@ -373,10 +500,7 @@ describe("analysis.run handler", () => {
       },
       "ls-tree": {
         exitCode: 0,
-        stdout: [
-          "100644 blob inside 10\ta/z.ts",
-          "100644 blob outside 999\tz.ts",
-        ].join("\n"),
+        stdout: snapshotTree({ "a/z.ts": 10, "z.ts": 999 }),
         stderr: "",
       },
       log: {
@@ -457,7 +581,7 @@ describe("analysis.run handler", () => {
       },
       "ls-tree": {
         exitCode: 0,
-        stdout: "100644 blob abc123 100\tsrc/main.ts\n",
+        stdout: snapshotTree({ "src/main.ts": 100 }),
         stderr: "",
       },
       log: {
@@ -506,7 +630,7 @@ describe("analysis.run handler", () => {
       },
       "ls-tree": {
         exitCode: 0,
-        stdout: "100644 blob abc123 100\tsrc/main.ts\n",
+        stdout: snapshotTree({ "src/main.ts": 100 }),
         stderr: "",
       },
       log: {
@@ -563,7 +687,7 @@ describe("analysis.run handler", () => {
       },
       "ls-tree": {
         exitCode: 0,
-        stdout: "100644 blob abc123 100\tsrc/main.ts\n",
+        stdout: snapshotTree({ "src/main.ts": 100 }),
         stderr: "",
       },
       log: {
@@ -630,7 +754,7 @@ describe("analysis.run handler", () => {
       },
       "ls-tree": {
         exitCode: 0,
-        stdout: "100644 blob abc123 100\tsrc/main.ts\n",
+        stdout: snapshotTree({ "src/main.ts": 100 }),
         stderr: "",
       },
       log: {
@@ -803,7 +927,7 @@ describe("analysis.run handler", () => {
         },
         "ls-tree": {
           exitCode: 0,
-          stdout: "100644 blob abc123 100\tmain.ts\n",
+          stdout: snapshotTree({ "main.ts": 100 }),
           stderr: "",
         },
         log: { exitCode: 0, stdout, stderr: "" },
@@ -839,7 +963,7 @@ describe("analysis.run handler", () => {
       },
       "ls-tree": {
         exitCode: 0,
-        stdout: "100644 blob abc123 100\tsrc/main.ts\n",
+        stdout: snapshotTree({ "src/main.ts": 100 }),
         stderr: "",
       },
       log: {
@@ -909,11 +1033,7 @@ describe("analysis.run handler", () => {
         if (args.startsWith("ls-tree")) {
           return {
             exitCode: 0,
-            stdout: [
-              "100644 blob deadbeef 500\tlab?.ts",
-              "100644 blob deadbeef 100\tlab1.ts",
-              "",
-            ].join("\n"),
+            stdout: snapshotTree({ "lab?.ts": 500, "lab1.ts": 100 }),
             stderr: "",
             signal: null,
           }
