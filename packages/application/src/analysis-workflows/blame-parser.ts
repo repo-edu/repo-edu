@@ -4,14 +4,14 @@ import type { BlameLine, FileBlame } from "@repo-edu/domain/analysis"
 // Porcelain blame parsing
 // ---------------------------------------------------------------------------
 
-const OID_LINE_RE = /^([a-f0-9]{40}) (\d+) (\d+)/
+const OID_LINE_RE = /^([a-f0-9]{40}|[a-f0-9]{64}) (\d+) (\d+)/
 
 /**
  * Parses `git blame --porcelain` output into a {@link FileBlame}.
  *
  * Porcelain format emits blocks per source line:
  * ```
- * <40-hex-oid> <orig-line> <final-line> [<group-count>]
+ * <full-commit-oid> <orig-line> <final-line> [<group-count>]
  * author <name>
  * author-mail <<email>>
  * author-time <unix-timestamp>

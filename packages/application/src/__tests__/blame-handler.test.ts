@@ -713,6 +713,83 @@ describe("analysis.blame handler", () => {
     assert.equal(result.fileBlames[0].path, "main.ts")
   })
 
+  it("keeps distinct Git paths and reads each exact name once", async () => {
+    const files = ["main.ts", " main.ts", "main.ts ", "a\\b.ts", "a/b.ts"]
+    const requested: string[] = []
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand: {
+        cancellation: "cooperative",
+        async run({ args }) {
+          const ok = { exitCode: 0, stderr: "", signal: null }
+          if (args[0] !== "blame") return { ...ok, stdout: SNAPSHOT_COMMIT_OID }
+          const path = args.at(-1)
+          assert.ok(path)
+          requested.push(path)
+          return {
+            ...ok,
+            stdout: [
+              `${SNAPSHOT_COMMIT_OID} 1 1 1`,
+              "author Alice",
+              "author-mail <alice@example.com>",
+              `filename ${path}`,
+              "\tline",
+            ].join("\n"),
+          }
+        },
+      },
+      fileSystem: stubFileSystem,
+    })
+
+    const result = await handlers["analysis.blame"]({
+      repositoryAbsolutePath: testRepositoryPath,
+      config: { subfolder: "src" },
+      personDbBaseline: emptyPersonDb(),
+      files: [...files, "main.ts"],
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+    })
+
+    assert.deepEqual(
+      requested.sort(),
+      files.map((path) => `src/${path}`).sort(),
+    )
+    assert.deepEqual(
+      result.fileBlames.map((file) => file.path).sort(),
+      files.toSorted(),
+    )
+    assert.equal(result.authorSummaries[0].lines, files.length)
+  })
+
+  it("rejects empty, absolute and traversing blame paths", async () => {
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand: createMockGitCommandPort({
+        "rev-parse --verify": {
+          exitCode: 0,
+          stdout: SNAPSHOT_COMMIT_OID,
+          stderr: "",
+        },
+      }),
+      fileSystem: stubFileSystem,
+    })
+    for (const path of [
+      "",
+      "/main.ts",
+      "C:\\main.ts",
+      "a/./b",
+      "../b",
+      "a\\..\\b",
+    ]) {
+      await assertValidationError(() =>
+        handlers["analysis.blame"]({
+          repositoryAbsolutePath: testRepositoryPath,
+          config: {},
+          personDbBaseline: emptyPersonDb(),
+          files: [path],
+          snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+        }),
+      )
+    }
+  })
+
   it("resolves subfolder display paths as paths inside that subfolder", async () => {
     const oid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     const blameOutput = [

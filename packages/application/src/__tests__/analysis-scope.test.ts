@@ -4,6 +4,7 @@ import type { AnalysisConfig } from "@repo-edu/domain/analysis"
 import { createCompiledAnalysisMatchers } from "../analysis-workflows/analysis-matchers.js"
 import {
   applyCommitExclusions as applyCommitExclusionsWithMatchers,
+  buildPerFileLogArgs,
   buildRepoWideLogArgs,
   filterCommitsByPathScope as filterCommitsByPathScopeWithMatchers,
   filterFileCandidates as filterFileCandidatesWithMatchers,
@@ -182,13 +183,15 @@ describe("snapshot-engine buildRepoWideLogArgs", () => {
     )
   })
 
-  it("propagates since/until when set", () => {
-    const args = buildRepoWideLogArgs("oid", {
-      since: "2024-01-01",
-      until: "2024-06-30",
-    })
-    assert.ok(args.includes("--since=2024-01-01"))
-    assert.ok(args.includes("--until=2024-06-30"))
+  it("includes the entire local day in both histories when the dates match", () => {
+    const config = { since: "2024-06-30", until: "2024-06-30" }
+    for (const args of [
+      buildRepoWideLogArgs("oid", config),
+      buildPerFileLogArgs("oid", "main.ts", config),
+    ]) {
+      assert.ok(args.includes("--since=2024-06-30 00:00:00"))
+      assert.ok(args.includes("--until=2024-06-30 23:59:59"))
+    }
   })
 })
 

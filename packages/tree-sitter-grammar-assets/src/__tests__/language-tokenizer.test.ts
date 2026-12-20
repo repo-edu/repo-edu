@@ -148,6 +148,56 @@ describe("tokenizeSource", () => {
     assertSubstringKind(source, tokens, "name", "code")
   })
 
+  for (const [name, language, source, comment] of [
+    [
+      "Ruby chained strings",
+      "rb",
+      'text = "prefix " "#{\n  # private\n  value\n} suffix"',
+      "# private",
+    ],
+    [
+      "Ruby string arrays",
+      "rb",
+      "words = %W[prefix#{ # private\n  value} suffix]",
+      "# private",
+    ],
+    [
+      "Java string templates",
+      "java",
+      'class C { String s = STR."prefix \\{ // private\n  value} suffix"; }',
+      "// private",
+    ],
+    [
+      "shell translated strings",
+      "shell",
+      'text=$"prefix $(echo value # private\n) suffix"',
+      "# private",
+    ],
+    [
+      "PHP subscripts in quoted strings",
+      "php",
+      '<?php $text = "prefix {$value[ /* private */ 0 ]} suffix";',
+      "/* private */",
+    ],
+    [
+      "PHP subscripts in heredocs",
+      "php",
+      "<?php\n$text = <<<TEXT\nprefix {$value[ /* private */ 0 ]} suffix\nTEXT;",
+      "/* private */",
+    ],
+  ] as const) {
+    it(`recognises comments inside expressions in ${name}`, async () => {
+      const loaded = await loadGrammarForTests(language)
+      const tokens = tokenizeSource(source, loaded)
+
+      assertExhaustiveCoverage(source, tokens)
+      assertSubstringKind(source, tokens, "prefix", "string-literal")
+      assertSubstringKind(source, tokens, comment, "comment")
+      assertSubstringKind(source, tokens, "value", "code")
+      assertSubstringKind(source, tokens, "suffix", "string-literal")
+    })
+  }
+
   it("classifies Ruby heredocs as string literal spans", async () => {
     const loaded = await loadGrammarForTests("rb")
     const source = [

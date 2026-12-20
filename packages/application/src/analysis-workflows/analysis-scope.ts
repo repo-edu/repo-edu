@@ -112,9 +112,17 @@ export function filterFileCandidates(
   return filtered.map((e) => e.path).sort()
 }
 
-// ---------------------------------------------------------------------------
-// Per-file git log --follow
-// ---------------------------------------------------------------------------
+// Git fills in the current local time for a bare date. Include both
+// endpoints of the selected days in the snapshot and both histories.
+export function gitDateArgs({
+  since,
+  until,
+}: Pick<AnalysisConfig, "since" | "until">): string[] {
+  const args: string[] = []
+  if (since) args.push(`--since=${since} 00:00:00`)
+  if (until) args.push(`--until=${until} 23:59:59`)
+  return args
+}
 
 /**
  * Builds git log arguments for per-file `--follow` traversal.
@@ -124,10 +132,7 @@ export function buildPerFileLogArgs(
   filePath: string,
   config: AnalysisConfig,
 ): string[] {
-  const args = ["--literal-pathspecs", "log"]
-
-  if (config.since) args.push(`--since=${config.since}`)
-  if (config.until) args.push(`--until=${config.until}`)
+  const args = ["--literal-pathspecs", "log", ...gitDateArgs(config)]
   if (!config.whitespace) args.push("-w")
 
   args.push(
@@ -160,10 +165,7 @@ export function buildRepoWideLogArgs(
   commitOid: string,
   config: AnalysisConfig,
 ): string[] {
-  const args = ["log"]
-
-  if (config.since) args.push(`--since=${config.since}`)
-  if (config.until) args.push(`--until=${config.until}`)
+  const args = ["log", ...gitDateArgs(config)]
   if (!config.whitespace) args.push("-w")
 
   args.push(

@@ -105,6 +105,33 @@ describe("blame-parser parseBlameOutput", () => {
     assert.equal(result.lines[1].authorName, "Bob")
   })
 
+  it("keeps line numbers and returning authors for 64-character commit IDs", () => {
+    const alice = "a".repeat(64)
+    const bob = "b".repeat(64)
+    const stdout = [
+      `${alice} 11 1 1`,
+      "author Alice",
+      "filename test.ts",
+      "\tfirst",
+      `${bob} 1 2 1`,
+      "author Bob",
+      "filename test.ts",
+      "\tsecond",
+      `${alice} 12 3 1`,
+      "\tthird",
+    ].join("\n")
+
+    const { lines } = parseBlameOutput("test.ts", stdout)
+    assert.deepEqual(
+      lines.map((line) => [line.lineNumber, line.sha, line.authorName]),
+      [
+        [1, alice, "Alice"],
+        [2, bob, "Bob"],
+        [3, alice, "Alice"],
+      ],
+    )
+  })
+
   it("strips angle brackets from email", () => {
     const oid = "cccccccccccccccccccccccccccccccccccccccc"
     const stdout = [

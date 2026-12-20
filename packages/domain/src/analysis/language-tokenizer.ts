@@ -192,36 +192,31 @@ function collectStringNodeRanges(
   byteToUtf16: readonly number[],
   ranges: RawRange[],
 ) {
-  const mapping = TOKENIZER_LANGUAGE_MAPPINGS[loaded.language]
-  const embeddedChildren = node.children.filter((child) =>
-    mapping.embeddedExpressionNodeKinds.includes(child.type),
-  )
-
-  if (embeddedChildren.length === 0) {
-    pushRawRange(
-      ranges,
-      byteToUtf16,
-      "string-literal",
-      node.startIndex,
-      node.endIndex,
-    )
-    return
-  }
-
+  const { embeddedExpressionNodeKinds } =
+    TOKENIZER_LANGUAGE_MAPPINGS[loaded.language]
   let cursor = node.startIndex
-  for (const child of embeddedChildren.toSorted(
-    (a, b) => a.startIndex - b.startIndex,
-  )) {
-    pushRawRange(
-      ranges,
-      byteToUtf16,
-      "string-literal",
-      cursor,
-      child.startIndex,
-    )
-    collectNodeRanges(child, loaded, byteToUtf16, ranges)
-    cursor = Math.max(cursor, child.endIndex)
+
+  // A grammar can wrap an expression in several nodes. Visit them in
+  // source order and let the normal traversal own each whole expression.
+  function visit(parent: Node) {
+    for (const child of parent.children) {
+      if (!embeddedExpressionNodeKinds.includes(child.type)) {
+        if (child.childCount > 0) visit(child)
+        continue
+      }
+      pushRawRange(
+        ranges,
+        byteToUtf16,
+        "string-literal",
+        cursor,
+        child.startIndex,
+      )
+      collectNodeRanges(child, loaded, byteToUtf16, ranges)
+      cursor = child.endIndex
+    }
   }
+
+  if (embeddedExpressionNodeKinds.length > 0) visit(node)
   pushRawRange(ranges, byteToUtf16, "string-literal", cursor, node.endIndex)
 }
 

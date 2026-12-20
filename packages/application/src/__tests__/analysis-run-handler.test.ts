@@ -177,7 +177,9 @@ describe("analysis.run handler", () => {
         "Alice",
         "alice@example.com",
         "Add two files",
-        ...paths.map((path) => `1\t0\t${path}`),
+        ...paths.map(
+          (path, index) => `${index === 0 ? "\n" : ""}1\t0\t${path}`,
+        ),
         "",
       ].join("\0"),
       stderr: "",
@@ -343,6 +345,52 @@ describe("analysis.run handler", () => {
     assert.equal(result.authorDailyActivity[0].commits, 1)
   })
 
+  it("counts only Git changes for a literal path that looks like a rename", async () => {
+    const path = "src/x => y.ts"
+    const stdout = [
+      COMMIT_DELIMITER,
+      SNAPSHOT_COMMIT_OID,
+      "1700000000",
+      "Alice",
+      "alice@example.com",
+      `Summary\n\n8\t2\t${path}\n`,
+      `\n1\t0\t${path}`,
+      "",
+    ].join("\0")
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand: createMockGitCommandPort({
+        "rev-parse --verify": {
+          exitCode: 0,
+          stdout: SNAPSHOT_COMMIT_OID,
+          stderr: "",
+        },
+        "ls-tree": {
+          exitCode: 0,
+          stdout: snapshotTree({ [path]: 10 }),
+          stderr: "",
+        },
+        log: { exitCode: 0, stdout, stderr: "" },
+      }),
+      fileSystem: stubFileSystem,
+    })
+
+    const result = await handlers["analysis.run"]({
+      repositoryAbsolutePath: testRepositoryPath,
+      config: { subfolder: "src" },
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+    })
+
+    assert.equal(result.fileStats[0].path, "x => y.ts")
+    for (const stats of [
+      result.fileStats[0],
+      result.authorStats[0],
+      result.authorDailyActivity[0],
+    ]) {
+      assert.equal(stats.insertions, 1)
+      assert.equal(stats.deletions, 0)
+    }
+  })
+
   it("counts earlier names under the current file only when the recorded paths match", async () => {
     const stdout = [
       COMMIT_DELIMITER,
@@ -354,6 +402,7 @@ describe("analysis.run handler", () => {
       "\n0\t0\t",
       "src/old.ts",
       "src/new.ts",
+      "",
       COMMIT_DELIMITER,
       "bbb2222",
       "1700000100",
@@ -361,6 +410,7 @@ describe("analysis.run handler", () => {
       "bob@example.com",
       "Edit file",
       "\n8\t2\tsrc/old.ts",
+      "",
       COMMIT_DELIMITER,
       "bbb1111",
       "1700000050",
@@ -368,6 +418,7 @@ describe("analysis.run handler", () => {
       "bob@example.com",
       "Start editing",
       "\n7\t1\tsrc/old.ts",
+      "",
       COMMIT_DELIMITER,
       "aaa1111",
       "1700000000",
@@ -508,7 +559,7 @@ describe("analysis.run handler", () => {
         stdout: [
           `${COMMIT_DELIMITER}`,
           "\0sha1234\x001700000000\0Alice\0alice@example.com\0init",
-          "\0" + "4\t0\0a/z.ts\0",
+          "\0\n4\t0\ta/z.ts\0",
         ].join(""),
         stderr: "",
       },
@@ -589,7 +640,7 @@ describe("analysis.run handler", () => {
         stdout: [
           `${COMMIT_DELIMITER}`,
           "\0sha1234\x001700000000\0Alice\0alice@example.com\0init",
-          "\0" + "10\t0\0src/main.ts\0",
+          "\0\n10\t0\tsrc/main.ts\0",
         ].join(""),
         stderr: "",
       },
@@ -638,7 +689,7 @@ describe("analysis.run handler", () => {
         stdout: [
           `${COMMIT_DELIMITER}`,
           "\0sha1234\x001700000000\0Alice\0alice@example.com\0init",
-          "\0" + "10\t0\0src/main.ts\0",
+          "\0\n10\t0\tsrc/main.ts\0",
         ].join(""),
         stderr: "",
       },
@@ -695,7 +746,7 @@ describe("analysis.run handler", () => {
         stdout: [
           `${COMMIT_DELIMITER}`,
           "\0sha1234\x001700000123\0Alice\0alice@example.com\0delete",
-          "\0" + "0\t7\0src/main.ts\0",
+          "\0\n0\t7\tsrc/main.ts\0",
         ].join(""),
         stderr: "",
       },
@@ -762,7 +813,7 @@ describe("analysis.run handler", () => {
         stdout: [
           `${COMMIT_DELIMITER}`,
           "\0sha1234\x001700000000\0Alice\0alice@example.com\0init",
-          "\0" + "10\t0\0src/main.ts\0",
+          "\0\n10\t0\tsrc/main.ts\0",
         ].join(""),
         stderr: "",
       },
@@ -912,12 +963,11 @@ describe("analysis.run handler", () => {
           name,
           "ada@example.test",
           "edit",
-          "1\t0",
-          "main.ts",
+          "\n1\t0\tmain.ts",
           "",
         ].join("\0"),
       )
-      .join("")
+      .join("\0")
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
         "rev-parse --verify": {
@@ -971,13 +1021,13 @@ describe("analysis.run handler", () => {
         stdout: [
           `${COMMIT_DELIMITER}`,
           "\0sha1111\x001700000000\0Alice\0alice@school.example.com\0first",
-          "\0" + "5\t0\0src/main.ts\0",
+          "\0\n5\t0\tsrc/main.ts\0\0",
           `${COMMIT_DELIMITER}`,
           "\0sha2222\x001700000100\0Alice\0alice@work.example.com\0second",
-          "\0" + "4\t0\0src/main.ts\0",
+          "\0\n4\t0\tsrc/main.ts\0\0",
           `${COMMIT_DELIMITER}`,
           "\0sha3333\x001700000200\0Bob\0bob@example.com\0third",
-          "\0" + "3\t0\0src/main.ts\0",
+          "\0\n3\t0\tsrc/main.ts\0",
         ].join(""),
         stderr: "",
       },
@@ -1047,7 +1097,7 @@ describe("analysis.run handler", () => {
             stdout: [
               `${COMMIT_DELIMITER}`,
               "\0commitL\x001700000200\0Mira\0mira@example.com\0big",
-              "\0" + "20\t0\0lab?.ts\0",
+              "\0\n20\t0\tlab?.ts\0",
             ].join(""),
             stderr: "",
             signal: null,
@@ -1060,10 +1110,10 @@ describe("analysis.run handler", () => {
             stdout: [
               `${COMMIT_DELIMITER}`,
               "\0commitL\x001700000200\0Mira\0mira@example.com\0big",
-              "\0" + "20\t0\0lab?.ts\0",
+              "\0\n20\t0\tlab?.ts\0\0",
               `${COMMIT_DELIMITER}`,
               "\0commitS\x001700000100\0Theo\0theo@example.com\0small",
-              "\0" + "7\t0\0lab1.ts\0",
+              "\0\n7\t0\tlab1.ts\0",
             ].join(""),
             stderr: "",
             signal: null,

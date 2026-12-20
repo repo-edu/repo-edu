@@ -30,11 +30,11 @@ describe("analysis.resolveSnapshotHead handler", () => {
     assert.equal(oid, "explicit-oid-resolved")
   })
 
-  it("uses the latest commit before until when one exists", async () => {
+  it("includes the last second of the selected day in the snapshot lookup", async () => {
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
         "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
-        "rev-list -1": {
+        "rev-list -1 --until=2026-12-31 23:59:59 HEAD": {
           exitCode: 0,
           stdout: "until-oid",
           stderr: "",

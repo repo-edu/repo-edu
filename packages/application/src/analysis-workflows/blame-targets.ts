@@ -1,7 +1,4 @@
-// ---------------------------------------------------------------------------
-// Line exclusion
-// ---------------------------------------------------------------------------
-
+import { win32 } from "node:path"
 import type { AppError } from "@repo-edu/application-contract"
 import type { AnalysisBlameConfig } from "@repo-edu/domain/analysis"
 import type { CompiledAnalysisMatchers } from "./analysis-matchers.js"
@@ -17,9 +14,8 @@ type BlameFileTarget = {
   displayPath: string
 }
 
-function normalizeInputFilePath(path: string, index: number): string {
-  const normalized = path.trim().replace(/\\/g, "/")
-  if (normalized.length === 0) {
+function validateInputFilePath(path: string, index: number): void {
+  if (path.length === 0) {
     throw {
       type: "validation",
       message: "Blame file path must not be empty.",
@@ -29,9 +25,8 @@ function normalizeInputFilePath(path: string, index: number): string {
     } satisfies AppError
   }
   if (
-    normalized.startsWith("/") ||
-    /^[a-zA-Z]:\//.test(normalized) ||
-    normalized.split("/").some((segment) => segment === "." || segment === "..")
+    win32.isAbsolute(path) ||
+    path.split(/[\\/]/).some((segment) => segment === "." || segment === "..")
   ) {
     throw {
       type: "validation",
@@ -39,12 +34,11 @@ function normalizeInputFilePath(path: string, index: number): string {
       issues: [
         {
           path: `files.${index}`,
-          message: "Absolute paths and '..' segments are not allowed.",
+          message: "Absolute paths and '.' or '..' segments are not allowed.",
         },
       ],
     } satisfies AppError
   }
-  return normalized.replace(/\/+/g, "/")
 }
 
 function normalizeSubfolderPrefix(subfolder: string | undefined): string {
@@ -65,21 +59,10 @@ export function buildBlameTargets(
       : null
 
   const dedupedTargets = new Map<string, BlameFileTarget>()
-  for (let index = 0; index < files.length; index++) {
-    const normalized = normalizeInputFilePath(files[index], index)
-    const repoPath =
-      subfolderPrefix.length > 0
-        ? `${subfolderPrefix}${normalized}`
-        : normalized
-    const displayPath =
-      subfolderPrefix.length > 0 && repoPath.startsWith(subfolderPrefix)
-        ? repoPath.slice(subfolderPrefix.length)
-        : repoPath
-
-    // Keep stable first-in path shape after normalization.
-    if (!dedupedTargets.has(repoPath)) {
-      dedupedTargets.set(repoPath, { repoPath, displayPath })
-    }
+  for (const [index, displayPath] of files.entries()) {
+    validateInputFilePath(displayPath, index)
+    const repoPath = subfolderPrefix + displayPath
+    dedupedTargets.set(repoPath, { repoPath, displayPath })
   }
 
   let targets = [...dedupedTargets.values()]

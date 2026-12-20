@@ -1,5 +1,6 @@
 import type { AppError, DiagnosticOutput } from "@repo-edu/application-contract"
 import type { GitCommandPort } from "@repo-edu/host-runtime-contract"
+import { gitDateArgs } from "./analysis-scope.js"
 
 const FULL_COMMIT_OID_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 
@@ -59,7 +60,7 @@ export async function resolveSnapshotHead(
 
   if (until) {
     const result = await gitCommand.run({
-      args: ["rev-list", "-1", `--until=${until}`, "HEAD"],
+      args: ["rev-list", "-1", ...gitDateArgs({ until }), "HEAD"],
       cwd: repoRoot,
       signal,
     })
