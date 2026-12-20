@@ -1001,7 +1001,11 @@ listed auditor without a current read, side by side, or every listed auditor
 when all are already current. With --fast, each series uses its first listed
 auditor and first eligible vetter. It runs the glance and the watch.
 A failed implementation worker prints this command with --resume, which resumes
-that worker's session on its step before the run continues.`,
+that worker's session on its step before the run continues.
+
+The plan file must already be committed in the plan repo. A chat that wrote
+the plan commits it as <stem>/init. To start from requirements files instead,
+run audit-round init <stem> first: it writes the plan and commits it.`,
     )
     .action(
       (
@@ -1047,7 +1051,10 @@ Choosing the audit:
     Continue as if that plan's <stem> had been supplied alone.
 
   <stem> alone
-    Before any step has landed, audit the plan document.
+    Before any step has landed, audit the plan document. The plan file must
+    already be committed in the plan repo: a chat commits a plan it wrote as
+    <stem>/init, and audit-round init <stem> writes and commits a plan from
+    requirements files.
 
     Once every listed step has landed in every repo that hosts it, and each
     such repo has an implemented marker newer than its last step for this
@@ -1764,6 +1771,9 @@ Inputs (in ../plan-evidence/active/):
                                  solution-naming statements or evidence,
                                  read by the picker alone.
 
+  Chats write these files and leave them uncommitted. Only the runner commits
+  ../plan-evidence/, and init does so when its call ends.
+
 Sequence:
   1. Plan design  Each designer in planDesign.designers runs side by side in
                   a fresh read-only session from the requirements files alone.
@@ -1778,7 +1788,10 @@ Sequence:
   If the picker meets an unresolved product choice, it stops before writing
   any plan and prints the question. Answer in a contributing chat, then run
   audit-round init <stem> again. Every call runs all designers from scratch;
-  earlier calls' designs remain in ../plan-evidence/active/ as evidence only.`,
+  earlier calls' designs remain in ../plan-evidence/active/ as evidence only.
+
+  The committed plan can then go to audit-round round <stem> or
+  audit-round run <stem>.`,
     )
     .action((stem: string, flags: { verbose?: boolean; plain?: boolean }) => {
       refusePath(stem)

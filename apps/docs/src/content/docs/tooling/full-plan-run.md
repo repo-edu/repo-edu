@@ -36,6 +36,11 @@ Every series also runs the glance and the watch. Use
 [`pnpm audit-round round`](/repo-edu/tooling/runner-round/) for a manual auditor queue, no watch or
 a single scope, and the stage commands when you want to read between stages.
 
+The run needs a plan file that a commit in the plan checkout already holds. A chat that wrote the
+plan commits it as `<stem>/init`. To start from requirements files instead, run
+[`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) first, which writes the plan and commits
+it. [Two ways to start](/repo-edu/tooling/plan-lifecycle/#two-ways-to-start) compares them.
+
 ## Behaviour
 
 Invoking the run is your settle, ready and close call given in advance. The run settles the plan
@@ -95,8 +100,11 @@ refusal with status 1.
 
 1. **No active plan has that stem.** `No active plan named <stem> at <active folder>. The run
    command requires an active plan.` An archived plan gives the same refusal.
-2. **The stem is a path.** `Name the plan by its stem, such as <stem>, without a path.`
-3. **An option comes before the subcommand.** `pnpm audit-round -v run <stem>` reports
+2. **No commit holds the plan file.** `<file> has no commit, so a planning round cannot start.
+   Commit it first as <stem>/init <tag>: <sentence>.` The widening and detailing stages refuse
+   before any assistant starts.
+3. **The stem is a path.** `Name the plan by its stem, such as <stem>, without a path.`
+4. **An option comes before the subcommand.** `pnpm audit-round -v run <stem>` reports
    `unknown option '-v'`. Put the option after `run`.
 
 ## Stop and recovery

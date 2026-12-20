@@ -29,6 +29,8 @@ stripped).
 
 Each contributing chat writes one requirements file in `../plan-evidence/active/` and updates it
 in place. Use the same short label of lowercase letters and digits for `<chat>` in both names.
+Leave the files uncommitted. Only the runner commits `../plan-evidence/`, and `init` commits it
+when the call ends.
 
 - `<stem>.requirements.<chat>.md` describes the problem, wanted behaviour and limits. It can include
   solution-free examples. Every designer and the picker read this file.

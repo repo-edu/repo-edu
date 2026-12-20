@@ -49,6 +49,21 @@ A detailing finding that undermines a settled decision may reopen the shape when
 that applies it renames the file back onto `<stem>-widen.md` and writes a reopen marker; a later
 settle closes the shape again.
 
+## Two ways to start
+
+Both starts end at the same `<stem>/init` commit in the plan checkout. They differ in the file you
+begin with, the folder it lives in and who commits it.
+
+| Start | First file | Folder | Who commits it | Next command |
+| --- | --- | --- | --- | --- |
+| A plan written in a chat | The plan, `<stem>-widen.md` or `<stem>.md` | `active/` in the plan checkout | The chat, as `<stem>/init`, before any round | `pnpm audit-round round <stem>` or `pnpm audit-round run <stem>` |
+| Requirements files | One `<stem>.requirements.<chat>.md` per contributing chat | `../plan-evidence/active/` | Nobody beforehand. The runner commits them when `init` ends | [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/), which writes the plan and commits `<stem>/init` |
+
+A planning round refuses a plan file that no commit holds, because its fix lands the round's
+record after the plan's `init` commit. `round` and `run` therefore need that commit first.
+Requirements files need no commit. No round judges them, and only the runner commits the
+evidence repo.
+
 ## Your calls
 
 You decide when to start from requirements, settle the shape, declare the plan ready and close the

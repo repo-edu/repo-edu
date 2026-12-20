@@ -17,6 +17,8 @@ The `/refactor` command is specific to Claude.
 
 1. **Init.** Start a plan directly in a chat, or turn requirements files into one committed `init`
    plan with [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/).
+   [Two ways to start](/repo-edu/tooling/plan-lifecycle/#two-ways-to-start) compares where each
+   starting file lives and who commits it.
 2. **Widen.** Challenge the plan's problem and shape while its filename ends in `-widen`.
 3. **Settle.** Record that the shape is fixed and remove `-widen` from the filename.
 4. **Detail.** Complete the decisions, steps and checks that implementation needs.

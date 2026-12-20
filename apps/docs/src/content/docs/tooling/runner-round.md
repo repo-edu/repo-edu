@@ -226,8 +226,12 @@ and any other with status 1.
 3. **A bare plan is mid-implementation.** `<stem> is still being implemented.` The message names
    pending steps per repo and each missing or stale marker. Name a landed step scope instead.
 4. **The plan is archived, missing or given as a path.**
-5. **A commit reference names no commit, or a range is not an increasing ancestry range.**
-6. **Options conflict.** A scope list cannot run with `--auditor`, whose queue belongs to one scope.
+5. **No commit holds the plan file of a planning round.** `<file> has no commit, so a planning
+   round cannot start. Commit it first as <stem>/init <tag>: <sentence>.`
+   [Two ways to start](/repo-edu/tooling/plan-lifecycle/#two-ways-to-start) says who makes that
+   commit.
+6. **A commit reference names no commit, or a range is not an increasing ancestry range.**
+7. **Options conflict.** A scope list cannot run with `--auditor`, whose queue belongs to one scope.
 
 ## Stop and recovery
 
