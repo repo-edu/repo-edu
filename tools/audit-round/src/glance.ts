@@ -7,6 +7,7 @@ import {
   type ChainEpisodeInput,
   type Episode,
   type EpisodeCommit,
+  isChainCorrection,
   readChainEpisode,
   readEpisode,
   sameHead,
@@ -18,7 +19,7 @@ import {
   watchGradeSchema,
 } from "./round-data.js"
 import type { StoredCommitRound } from "./round-data-files.js"
-import { planForm, type Repository, seriesLabel } from "./subject.js"
+import { planForm, type Repository } from "./subject.js"
 
 export { type WatchGrade, watchGradeSchema }
 
@@ -284,11 +285,7 @@ export function chainGlanceDecision(
             displayHead: shortSha(recorded.head),
           },
     isEligibleCommit: (commit) =>
-      commit.parsed !== null &&
-      seriesLabel(commit.subject) === label &&
-      commit.parsed.class === "C1" &&
-      commit.parsed.severity !== null &&
-      commit.parsed.severity !== "clean",
+      commit.parsed !== null && isChainCorrection(commit, label, data.anchor),
   })
 }
 

@@ -302,6 +302,9 @@ test("chain episodes keep the build and distinct landed Repo Edu records while e
   const preBuildSha = "0".repeat(40)
   const otherChainSha = "6".repeat(40)
   const label = `commit-${buildSha.slice(0, 6)}`
+  const recurring = ratings
+    .replace("growth-pattern:none", "growth-pattern:recurrence")
+    .replace("complexity:none", "complexity:low")
   const log: LogCommit[] = [
     {
       ...commit(
@@ -323,15 +326,22 @@ test("chain episodes keep the build and distinct landed Repo Edu records while e
     },
     {
       ...commit(
-        `${label}/commit-audit otx growth-none b1 fix(application): fix one`,
-        bullet("area:area-a", "B"),
+        `${label}/commit-audit otx growth-low b1 fix(application): fix one`,
+        bullet("area:area-a", "B", recurring),
       ),
       sha: fix1Sha,
     },
     {
       ...commit(
-        "gbx growth-none b1 fix(application): initial seed build",
-        bullet("area:area-b", "B"),
+        "gbx growth-low !A1b1 redesign(application): initial seed build",
+        [
+          bullet(
+            "area:area-b",
+            "A",
+            recurring.replace("developer", "end-user"),
+          ),
+          bullet("area:area-b", "B", recurring),
+        ].join("\n"),
       ),
       sha: buildSha,
     },
@@ -395,6 +405,19 @@ test("chain episodes keep the build and distinct landed Repo Edu records while e
   )
   assert.equal(data.commits[1]?.parsed?.class, "C2")
   assert.equal(data.commits[3]?.parsed?.class, "O1")
+  assert.equal(data.commits[3]?.findings.length, 2)
+  // Trend totals and runs count only this chain's corrections, excluding the build anchor.
+  assert.deepEqual(data.tokens, {
+    growthPattern: { none: 1, recurrence: 1 },
+    reach: { developer: 2 },
+    rarity: { ordinary: 2 },
+    harm: {},
+    complexity: { none: 1, low: 1 },
+    sections: {},
+    areas: { "area-a": 2 },
+    covers: {},
+  })
+  assert.deepEqual(data.runs, { growthPatterns: [], complexity: [] })
   assert.throws(
     () => computeChainEpisode(log, label, "f".repeat(40), rounds, areas),
     /Episode anchor.*not on repo-edu's history/,

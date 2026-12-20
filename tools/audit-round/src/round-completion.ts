@@ -43,28 +43,29 @@ export type CompletionInput = RoundContext &
     readonly pool?: readonly Auditor[]
   }
 
-/**
- * The watch that follows a round. It reads the Git record and retained round
- * data, never the round's reports or transcript. The glance decides from the
- * log and the watch's own history alone, and the watch grounds itself in the
- * code the log points at. The glance exists because the watch is expensive and
- * most rounds do not move the record far enough to change its reading;
- * `glance.ts` owns its rule.
- *
- * Only a round that finished runs it. A round awaiting a ruling has not proved
- * that its work landed, so the record it would grade may be missing its own
- * commit. Nothing is lost by waiting: the glance counts what the log has
- * gained in corrections since the last watch, not how many rounds have run. A user who asked
- * for no watch gets none, whatever the record says.
- *
- * Returns the failure that stops the round, or the admitted and published grade.
- * The grade is null when the watch was not due or was not asked for.
- */
+/** The admitted watch outcome for a finished round, or nulls when no watch ran. */
 type WatchOutcome = {
   readonly grade: WatchGrade | null
   readonly storedWatch: StoredWatchResult | null
 }
 
+/**
+ * The watch that follows a plan round. It reads the Git record and retained
+ * round data, never the round's reports or transcript. The glance decides from
+ * the log and the watch's own history alone, and the watch grounds itself in
+ * the code the log points at. The glance exists because the watch is expensive
+ * and most rounds do not move the record far enough to change its reading;
+ * `glance.ts` owns its rule.
+ *
+ * Only a round that finished runs it. A round awaiting a ruling has not proved
+ * that its work landed, so the record it would grade may be missing its own
+ * commit. Nothing is lost by waiting: the glance counts what the log has
+ * gained in corrections since the last watch, not how many rounds have run. A
+ * user who asked for no watch gets none, whatever the record says.
+ *
+ * Returns the failure that stops the round, or the admitted and published
+ * grade. The grade is null when the watch was not due or was not asked for.
+ */
 async function runPlanWatch(
   input: RoundContext & {
     readonly watch: WatchTarget | null

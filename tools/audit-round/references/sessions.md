@@ -30,10 +30,10 @@ which fixer.
 - `targetAuditLevel` and `targetAuditors` route a file target to `file-audit`, a seed-try chain to
   `seed-try` and plan or ordinary commit targets to `auditRoles`. With `--fast`, `targetAuditors`
   returns only the first auditor of the work class.
-- `auditRoles` is the one reader of each audit level: `planningAudit` for planning,
-  `implementationAudit` for implementation, `fileAudit` (with no ruler or watch) for a file target
-  and `fileAudit.seedTry` auditors and vetters with `implementationAudit.ruler`,
-  `implementationAudit.merger` and `implementationAudit.watch` for a seed-try chain.
+- `auditRoles` is the one reader of each audit level's auditors, vetters, ruler and merger:
+  `planningAudit` for planning, `implementationAudit` for implementation, `fileAudit` (with no
+  ruler) for a file target and `fileAudit.seedTry` auditors and vetters with
+  `implementationAudit.ruler` and `implementationAudit.merger` for a seed-try chain.
 - `roundFixer` is the one owner of who fixes a round. `command.ts` reads a ready assignment only
   for an implementation plan target and passes it in. Seed-try chains use their own coder from
   `fileAudit.seedTry.coders`. File targets and ordinary Repo Edu commit targets use the first coder

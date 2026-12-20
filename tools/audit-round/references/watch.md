@@ -7,9 +7,10 @@ watch record and the episode evidence. Read
 
 ## Watch
 
-`runWatch` in `round-completion.ts` owns the watch that follows a round. The glance decides from
-the commit record and the watch's own history whether a watch is due, and only a due glance runs
-`watch` to return the finished document and grade.
+`concludeFixed` in `round-completion.ts` dispatches the watch that follows a round to
+`runPlanWatch` for plan targets and `runChainWatch` for seed-try build chains. The glance decides
+from the commit record and the watch's own history whether a watch is due, and only a due glance
+runs `watch` to return the finished document and grade.
 
 **When it runs.**
 
@@ -42,13 +43,14 @@ transcript or audit report; only the writer's prompt receives the snapshot, sepa
 empty phase-argument list.
 
 **Who writes it.** The watch writer owns both the judgement and the final wording. `watchPhase`
-reads the writer through `auditRoles`, by the round's level: its assistant, model and effort are
-the `watch` field of `planningAudit` for planning rounds, `implementationAudit` for plan-scoped
-implementation rounds and borrowed `implementationAudit.watch` for seed-try build chains. The watch
-runs once the transcript holds the round.
+reads the writer directly from the work class's audit level (not through `auditRoles`): its
+assistant, model and effort are the `watch` field of `planningAudit` for planning rounds,
+`implementationAudit` for plan-scoped implementation rounds and borrowed
+`implementationAudit.watch` for seed-try build chains. The watch runs once the transcript holds
+the round.
 
-**The result.** The assistant boundary validates the watch's document and grade.
-`runWatch` publishes a finished watch even when its session compacted.
+**The result.** The assistant boundary validates the watch's document and grade. Both
+`runPlanWatch` and `runChainWatch` publish a finished watch even when its session compacted.
 
 1. On a plan round, it saves the document in `-9-watch.<tag>.md` in `plan-evidence/active/` and
    then atomically replaces only its episode's cadence entry in `watch.json`. A failed document
@@ -161,6 +163,8 @@ uses both, while the hand-run [episode](commands.md#episode) command pages only 
 
 For a seed-try build chain, `readChainEpisode` and `formatChainWatchEvidence` share the same Git
 reader, subject and finding readers, area resolution, episode facts and round-compaction rules
-against the copy's single history and `<commit-label>-rounds.json`, returning the serialised
-chain view (`seed`, `build`, `label`, `repository`, `head`, `anchor`, `tokens`, `runs`, `commits`,
-`rounds` and `earlierWatches`) beside the single graded copy head.
+against the copy's single history and `<commit-label>-rounds.json`, deriving `tokens` and `runs`
+from the chain's audit corrections alone while keeping the build commit in `commits` as context.
+`formatChainWatchEvidence` returns the serialised chain view (`seed`, `build`, `label`,
+`repository`, `head`, `anchor`, `tokens`, `runs`, `commits`, `rounds` and `earlierWatches`)
+beside the single graded copy head.

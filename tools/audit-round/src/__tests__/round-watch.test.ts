@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { joinedEpisode } from "../episode.js"
+import { computeChainEpisode, joinedEpisode } from "../episode.js"
 import { formatWatchEvidence } from "../episode-watch-evidence.js"
 import { glanceDecision } from "../glance.js"
 import type { CommitRoundData, StoredWatchResult } from "../round-data.js"
@@ -398,28 +398,37 @@ function seedTryChainTarget() {
 }
 
 function dueChainGlance() {
-  const chainLog = history(
-    commit(
-      "commit-aaaaaa/commit-audit abh growth-none b1 fix(pkg-application): fix third issue",
-      bullet("area:pkg-application"),
-      ["packages/application/src/create-handler.ts"],
-    ),
-    commit(
-      "gbh growth-none !B1 redesign(pkg-application): initial build",
-      bullet("area:pkg-application"),
-      ["packages/application/src/create-handler.ts"],
-    ),
+  const chainLog = [
+    {
+      ...commit(
+        "commit-aaaaaa/commit-audit abh growth-none b1 fix(pkg-application): fix third issue",
+        bullet("area:pkg-application", "B"),
+        ["packages/application/src/create-handler.ts"],
+      ),
+      sha: chainFixSha,
+    },
+    {
+      ...commit(
+        "gbh growth-none !B1 redesign(pkg-application): initial build",
+        bullet("area:pkg-application", "B"),
+        ["packages/application/src/create-handler.ts"],
+      ),
+      sha: chainBuildSha,
+    },
+  ]
+  const rounds = groupRoundEntries("commit", [chainInProgressRound()])
+  const ep = computeChainEpisode(
+    chainLog,
+    "commit-aaaaaa",
+    chainBuildSha,
+    rounds,
+    [...areas, { id: "pkg-application", kind: "partition" }],
   )
-  const ep = episode(chainLog, "repo-edu", "commit-aaaaaa")
   return {
     due: true,
     text: "chain commit-aaaaaa has no watch record; it reads green from its build. A–C audit correction commits since: area:pkg-application 3. An area reached the green limit of 3.",
-    episode: {
-      ...ep,
-      head: chainFixSha,
-      anchor: chainBuildSha,
-    },
-    rounds: [],
+    episode: ep,
+    rounds,
   }
 }
 
@@ -479,7 +488,8 @@ function chainInProgressRound(
 
 test("a seed-try chain runs chainGlance, passes workflowRoot and chain evidence, writes the watch doc and publishes storedWatch without touching watch.json", async () => {
   const round = controlledRound()
-  round.decideChain(dueChainGlance())
+  const glance = dueChainGlance()
+  round.decideChain(glance)
   round.evidence.subjects = [
     "commit-aaaaaa/commit-audit abh growth-none b1 fix(pkg-application): fix issue",
   ]
@@ -545,6 +555,13 @@ test("a seed-try chain runs chainGlance, passes workflowRoot and chain evidence,
   assert.equal(parsedEvidence.label, "commit-aaaaaa")
   assert.equal(parsedEvidence.head, chainFixSha.slice(0, 6))
   assert.equal(parsedEvidence.anchor, chainBuildSha.slice(0, 6))
+  assert.deepEqual(
+    parsedEvidence.commits.map((c: { sha: string }) => c.sha),
+    glance.episode.commits.map((c) => c.sha.slice(0, 6)),
+  )
+  assert.equal(parsedEvidence.rounds.length, glance.rounds.length)
+  assert.equal(parsedEvidence.rounds[0]?.status, "in-progress")
+  assert.deepEqual(parsedEvidence.tokens.areas, { "pkg-application": 1 })
 })
 
 test("a red chain watch finishes with no series decision and carries storedWatch", async () => {

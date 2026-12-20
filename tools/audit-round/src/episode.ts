@@ -18,6 +18,7 @@ import {
   planForm,
   type Repository,
   type Subject,
+  seriesLabel,
 } from "./subject.js"
 
 export type Area = {
@@ -171,10 +172,15 @@ function buildEpisode(input: {
   readonly history: readonly string[]
   readonly members: readonly LogCommit[]
   readonly areas: readonly Area[]
+  readonly trendFilter?: (commit: EpisodeCommit) => boolean
 }): Episode {
   const commits = input.members.map((commit) =>
     readCommit(commit, input.repository, input.areas),
   )
+  const trendCommits =
+    input.trendFilter === undefined
+      ? commits
+      : commits.filter(input.trendFilter)
   return {
     repository: input.repository,
     topic: input.topic,
@@ -182,8 +188,8 @@ function buildEpisode(input: {
     anchor: input.anchor,
     history: input.history,
     commits,
-    tokens: tokenCounts(commits.flatMap((commit) => commit.findings)),
-    runs: runEvidence(commits),
+    tokens: tokenCounts(trendCommits.flatMap((commit) => commit.findings)),
+    runs: runEvidence(trendCommits),
   }
 }
 
@@ -258,9 +264,24 @@ export function chainMembers(
 }
 
 /**
+ * Whether a chain member is an audit correction of `label`, excluding the
+ * initial build anchor, clean records and foreign series commits.
+ */
+export function isChainCorrection(
+  commit: EpisodeCommit,
+  label: string,
+  buildCommit: string | null,
+): boolean {
+  if (buildCommit !== null && sameHead(commit.sha, buildCommit)) return false
+  if (seriesLabel(commit.subject) !== label) return false
+  return commit.parsed === null || commit.parsed.class === "C1"
+}
+
+/**
  * Build one seed-try chain's episode from its copy's Git history, grouped
  * commit rounds and current area model, sharing finding reads and episode facts
- * with plan episodes.
+ * with plan episodes. Keeps the build commit in `commits` as context while
+ * deriving `tokens` and `runs` from this chain's audit corrections alone.
  */
 export function computeChainEpisode(
   log: readonly LogCommit[],
@@ -283,6 +304,7 @@ export function computeChainEpisode(
     history,
     members,
     areas,
+    trendFilter: (commit) => isChainCorrection(commit, label, buildCommit),
   })
 }
 

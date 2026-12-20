@@ -147,7 +147,9 @@ export const settingsSchema = z
       /**
        * A seed try builds and audits a stored file-audit seed side by side with
        * its own coder, auditor and vetter lists in execution order, borrowing
-       * `implementationAudit.ruler` for C or D contests and running no watch.
+       * `implementationAudit.ruler` for C or D contests,
+       * `implementationAudit.merger` for multi-report merges and
+       * `implementationAudit.watch` for its per-chain glance and watch.
        */
       seedTry: z.strictObject({
         /** The coders that build each seed try side by side; repeated entries are allowed. */

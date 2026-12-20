@@ -6,6 +6,7 @@ import { test } from "node:test"
 import { execa } from "execa"
 import { computeChainEpisode } from "../episode.js"
 import { type LogCommit, readLog } from "../episode-log.js"
+import { formatChainWatchEvidence } from "../episode-watch-evidence.js"
 import {
   chainGlanceDecision,
   glanceDecision as decide,
@@ -1107,6 +1108,21 @@ test("runChainGlance reads a real copy and try folder and returns the same episo
     assert.equal(result.episode.anchor, buildCommit)
     assert.equal(result.rounds.length, 3)
     assert.match(result.text, /area:pkg-application 3.*green limit of 3/)
+
+    const watch = formatChainWatchEvidence({
+      episode: result.episode,
+      rounds: result.rounds,
+      seed: { name: "sample-seed", scope: "Sample scope." },
+      build: 1,
+    })
+    assert.equal(watch.head, result.episode.head)
+    const parsed = JSON.parse(watch.evidence)
+    assert.deepEqual(
+      parsed.commits.map((c: { sha: string }) => c.sha),
+      result.episode.commits.map((c) => c.sha.slice(0, 6)),
+    )
+    assert.equal(parsed.rounds.at(-1)?.status, "in-progress")
+    assert.deepEqual(parsed.tokens.areas, { "pkg-application": 3 })
 
     await assert.rejects(
       runChainGlance({

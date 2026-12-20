@@ -178,7 +178,11 @@ misgraded as drift of the retired shape.
 
 The watch alone applies this diagnostic to the supplied written subjects and
 candidate window-start marks, grounding claims in named commits and current
-artifacts without recomputing the episode. Report three trajectories separately:
+artifacts without recomputing the episode. On a seed-try build chain, keep the
+initial build (`anchor`) as context only. Exclude it from the severity, reach
+and burden trajectories, which follow only the chain's audit corrections
+(`clean` records still count as direct convergence evidence). Report three
+trajectories separately:
 
 - **Severity**: the first tier letter (after skipping optional `!`) before the
   conventional kind, or before the colon when no kind appears. Exclude `init`,
@@ -264,7 +268,8 @@ view for that copy alone: `seed` (`name` and `scope`), `build`, `label`,
 `repository`, single graded Repo Edu `head`, build `anchor`, `tokens`, `runs`,
 `commits`, grouped `rounds` (with the same status, findings and phase compaction
 rules; the current entry is still `in-progress`) and `earlierWatches` of this
-chain.
+chain. `tokens` and `runs` count only the chain's audit corrections, while
+`commits` keeps the build `anchor` as context.
 
 Take topic (or label) and graded head or heads from the view without rereading
 `HEAD`. Automated runs receive this after the fix when glance says watch is due;

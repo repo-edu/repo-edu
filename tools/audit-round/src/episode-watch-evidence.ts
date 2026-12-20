@@ -4,14 +4,12 @@ import { commitShaped } from "./commit-target.js"
 import type { ExecutionContext } from "./context.js"
 import {
   type ChainEpisodeData,
-  type ChainEpisodeInput,
   commitTopic,
   type Episode,
   type EpisodeCommit,
   type EpisodeFinding,
   historyTopic,
   joinedEpisode,
-  readChainEpisode,
   stemCommits,
 } from "./episode.js"
 import { readLog, shortSha } from "./episode-log.js"
@@ -285,16 +283,4 @@ export function formatChainWatchEvidence(
     ),
     head: episode.head,
   }
-}
-
-/** Read and project one seed-try chain's reduced watch evidence from disk. */
-export async function readChainWatchEvidence(
-  input: ChainEpisodeInput & ChainWatchContext,
-): Promise<ChainWatchEvidence> {
-  const data = await readChainEpisode(input)
-  return formatChainWatchEvidence({
-    ...data,
-    seed: input.seed,
-    build: input.build,
-  })
 }

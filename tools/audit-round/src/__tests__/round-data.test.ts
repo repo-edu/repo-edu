@@ -1281,10 +1281,15 @@ test("commit rounds store an admitted watch result once on the fix-owning entry 
       disproved: [],
     }),
   )
+  const { scope: _fileScope, ...fileAuditCommon } = entry("file-a.ts-12345", 1)
+  const fileAuditBase = {
+    ...fileAuditCommon,
+    source: "packages/domain/src/a.ts",
+  }
+  assert.doesNotThrow(() => fileAuditRoundDataSchema.parse(fileAuditBase))
   assert.throws(() =>
     fileAuditRoundDataSchema.parse({
-      ...entry("file-a.ts-12345", 1),
-      source: "packages/domain/src/a.ts",
+      ...fileAuditBase,
       watch: watchResult,
     }),
   )

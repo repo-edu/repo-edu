@@ -1,17 +1,11 @@
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { test } from "node:test"
-import { execa } from "execa"
 import { computeChainEpisode, joinedEpisode } from "../episode.js"
 import type { LogCommit } from "../episode-log.js"
 import {
   formatChainWatchEvidence,
   formatWatchEvidence,
-  readChainWatchEvidence,
 } from "../episode-watch-evidence.js"
-import { runChainGlance } from "../glance.js"
 import type {
   CommitMergeRoundData,
   CommitRoundData,
@@ -20,7 +14,7 @@ import type {
   PlanningMergeRoundData,
   PlanningRoundData,
 } from "../round-data.js"
-import { groupRoundEntries, writeRoundData } from "../round-data-files.js"
+import { groupRoundEntries } from "../round-data-files.js"
 import {
   areas,
   bullet,
@@ -30,7 +24,6 @@ import {
   ratings,
   watchRoundDataFixture,
 } from "./episode-fixture.js"
-import { commitFixture } from "./git-fixture.js"
 import { commitEntry, measured, settings } from "./round-data-fixture.js"
 
 test("the watch view keeps only the reduced repository and commit evidence", () => {
@@ -640,8 +633,19 @@ test("chain watch evidence projects the reduced chain view with the latest fix, 
     },
     {
       ...commit(
-        "gbx growth-none b1 fix(application): initial seed build",
-        bullet("area:area-a", "B"),
+        "gbx growth-low !A1B1 redesign(application): initial seed build",
+        [
+          bullet(
+            "area:area-a",
+            "A",
+            recurring.replace("developer", "end-user"),
+          ),
+          bullet(
+            "area:area-a",
+            "B",
+            recurring.replace("developer", "end-user"),
+          ),
+        ].join("\n"),
       ),
       sha: buildSha,
       committedAt: "2026-12-20T09:00:00+00:00",
@@ -836,6 +840,7 @@ test("chain watch evidence projects the reduced chain view with the latest fix, 
     ["464f3b", "48b4f0", "7b2d18", "cef6fc"],
   )
   assert.equal(view.commits[0].windowStart, "redesign")
+  assert.equal(view.commits[3].findings.length, 2)
   for (const c of view.commits) {
     for (const forbidden of [
       "body",
@@ -847,6 +852,16 @@ test("chain watch evidence projects the reduced chain view with the latest fix, 
       assert.equal(forbidden in c, false, forbidden)
     }
   }
+  assert.deepEqual(view.tokens, {
+    growthPattern: { recurrence: 2 },
+    reach: { developer: 2 },
+    rarity: { ordinary: 2 },
+    harm: {},
+    complexity: { low: 2 },
+    sections: {},
+    areas: { "area-a": 2 },
+    covers: {},
+  })
   assert.deepEqual(view.runs, {
     growthPatterns: [{ label: "recurrence", commits: ["7b2d18", "464f3b"] }],
     complexity: [["7b2d18", "464f3b"]],
@@ -892,92 +907,4 @@ test("chain watch evidence projects the reduced chain view with the latest fix, 
       document: `${label}-01-9-watch.abx.md`,
     },
   ])
-})
-
-test("readChainWatchEvidence shares the exact selected commits and graded copy head with runChainGlance", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "chain-watch-evidence-"))
-  try {
-    const copyRoot = join(dir, "copy")
-    const tryFolder = join(dir, "try")
-    await mkdir(copyRoot)
-    await mkdir(tryFolder)
-    const modelDir = join(copyRoot, "tools/architecture-check/src")
-    await mkdir(modelDir, { recursive: true })
-    await writeFile(
-      join(modelDir, "area-model.json"),
-      JSON.stringify({
-        schemaVersion: 1,
-        areas: [
-          {
-            id: "area-a",
-            kind: "partition",
-            name: "Area A",
-            members: [{ type: "pattern", path: "^src/" }],
-          },
-        ],
-      }),
-    )
-
-    await commitFixture(copyRoot, "ath growth-none c1 fix(x): base")
-    await writeFile(join(copyRoot, "a.ts"), "build\n")
-    await execa("git", ["add", "a.ts"], { cwd: copyRoot })
-    await commitFixture(
-      copyRoot,
-      `gbx growth-none b1 fix(x): build\n\n${bullet("area:area-a", "B")}`,
-    )
-    const buildCommit = (
-      await execa("git", ["rev-parse", "HEAD"], { cwd: copyRoot })
-    ).stdout
-    const label = `commit-${buildCommit.slice(0, 6)}`
-    const roundPath = join(tryFolder, `${label}-rounds.json`)
-
-    await writeFile(join(copyRoot, "noise.ts"), "noise\n")
-    await execa("git", ["add", "noise.ts"], { cwd: copyRoot })
-    await commitFixture(
-      copyRoot,
-      `ath growth-none c1 fix(x): unrelated\n\n${bullet("area:area-a", "C")}`,
-    )
-
-    let latest = buildCommit
-    for (let i = 1; i <= 3; i++) {
-      await writeFile(join(copyRoot, "a.ts"), `fix-${i}\n`)
-      await execa("git", ["add", "a.ts"], { cwd: copyRoot })
-      await commitFixture(
-        copyRoot,
-        `${label}/commit-audit otx growth-none b1 fix(x): fix ${i}\n\n${bullet("area:area-a", "B")}`,
-      )
-      latest = (await execa("git", ["rev-parse", "HEAD"], { cwd: copyRoot }))
-        .stdout
-      writeRoundData(roundPath, {
-        ...commitEntry(label, i, i === 3 ? "in-progress" : "finished"),
-        commits: [{ repository: "repo-edu", sha: latest }],
-      })
-    }
-
-    const glance = await runChainGlance({
-      copyRoot,
-      tryFolder,
-      label,
-      buildCommit,
-    })
-    const watch = await readChainWatchEvidence({
-      copyRoot,
-      tryFolder,
-      label,
-      buildCommit,
-      seed: { name: "sample-seed", scope: "Sample scope." },
-      build: 1,
-    })
-    assert.equal(glance.due, true)
-    assert.equal(watch.head, glance.episode.head)
-    const parsed = JSON.parse(watch.evidence)
-    assert.equal(parsed.commits.length, 4)
-    assert.deepEqual(
-      parsed.commits.map((c: { sha: string }) => c.sha),
-      glance.episode.commits.map((c) => c.sha.slice(0, 6)),
-    )
-    assert.equal(parsed.rounds.at(-1)?.status, "in-progress")
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
 })
