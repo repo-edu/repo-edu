@@ -7,7 +7,6 @@ import type {
   WorkflowHandlerMap,
 } from "@repo-edu/application-contract"
 import type {
-  AnalysisCommit,
   AnalysisResult,
   AnalysisRosterContext,
   GitAuthorIdentity,
@@ -18,6 +17,7 @@ import {
   createPersonDbFromLog,
   validateAnalysisConfig,
 } from "@repo-edu/domain/analysis"
+import { mapConcurrent } from "../command-outcomes.js"
 import { createValidationAppError } from "../core.js"
 import { normalizeProviderError, throwIfAborted } from "../workflow-helpers.js"
 import { createCompiledAnalysisMatchers } from "./analysis-matchers.js"
@@ -45,33 +45,6 @@ import { parseLogOutput } from "./log-parser.js"
 import type { AnalysisWorkflowPorts } from "./ports.js"
 import { resolveAnalysisRepoRoot, validationError } from "./repo-root.js"
 import { verifySnapshotCommitOid } from "./snapshot-engine.js"
-
-// ---------------------------------------------------------------------------
-// Bounded concurrent execution
-// ---------------------------------------------------------------------------
-
-async function mapBounded<T, R>(
-  items: T[],
-  maxConcurrency: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = new Array(items.length)
-  let nextIndex = 0
-
-  async function worker() {
-    while (nextIndex < items.length) {
-      const index = nextIndex++
-      results[index] = await fn(items[index])
-    }
-  }
-
-  const workers = Array.from(
-    { length: Math.min(maxConcurrency, items.length) },
-    () => worker(),
-  )
-  await Promise.all(workers)
-  return results
-}
 
 // ---------------------------------------------------------------------------
 // Handler
@@ -236,6 +209,37 @@ export function createAnalysisRunHandler(
           fileBytes.set(fileToSubfolderedPath(entry.path), entry.size)
         }
 
+        const readLog = async (filePath?: string) => {
+          throwIfAborted(options?.signal)
+          const args =
+            filePath === undefined
+              ? buildRepoWideLogArgs(snapshotCommitOid, config)
+              : buildPerFileLogArgs(snapshotCommitOid, filePath, config)
+          const result = await ports.gitCommand.run({
+            args,
+            cwd: repoRoot,
+            signal: options?.signal,
+          })
+          if (result.exitCode !== 0) {
+            const failure =
+              filePath === undefined
+                ? "Repo-wide git log failed"
+                : `git log failed for '${filePath}'`
+            throw {
+              type: "provider",
+              message: `${failure}: ${result.stderr.trim()}`,
+              provider: "git",
+              operation: "log",
+              retryable: false,
+            } satisfies AppError
+          }
+          return applyCommitExclusions(
+            parseLogOutput(result.stdout),
+            config,
+            matchers,
+          )
+        }
+
         // Phase 4a: Repo-wide git log for author-level aggregates. Path
         // filters (subfolder/extensions/include/exclude) apply, but the
         // `nFiles` cap intentionally does not — author commits/insertions/
@@ -246,30 +250,8 @@ export function createAnalysisRunHandler(
           processedFiles: 0,
           totalFiles,
         })
-        throwIfAborted(options?.signal)
-
-        const repoWideArgs = buildRepoWideLogArgs(snapshotCommitOid, config)
-        const repoWideResult = await ports.gitCommand.run({
-          args: repoWideArgs,
-          cwd: repoRoot,
-          signal: options?.signal,
-        })
-        if (repoWideResult.exitCode !== 0) {
-          throw {
-            type: "provider",
-            message: `Repo-wide git log failed: ${repoWideResult.stderr.trim()}`,
-            provider: "git",
-            operation: "log",
-            retryable: false,
-          } satisfies AppError
-        }
-
         const repoWideCommits = filterCommitsByPathScope(
-          applyCommitExclusions(
-            parseLogOutput(repoWideResult.stdout),
-            config,
-            matchers,
-          ),
+          await readLog(),
           config,
           matchers,
         )
@@ -287,27 +269,12 @@ export function createAnalysisRunHandler(
             totalFiles,
           })
 
-          const maxConcurrency = config.maxConcurrency ?? 1
           let processedFiles = 0
 
-          const perFileResults = await mapBounded(
+          const perFileResults = await mapConcurrent(
             filePaths,
-            maxConcurrency,
             async (filePath) => {
-              throwIfAborted(options?.signal)
-
-              const args = buildPerFileLogArgs(
-                snapshotCommitOid,
-                filePath,
-                config,
-              )
-
-              const result = await ports.gitCommand.run({
-                args,
-                cwd: repoRoot,
-                signal: options?.signal,
-              })
-
+              const commits = await readLog(filePath)
               processedFiles++
               options?.onProgress?.({
                 phase: "log",
@@ -317,19 +284,9 @@ export function createAnalysisRunHandler(
                 currentFile: filePath,
               })
 
-              if (result.exitCode !== 0) {
-                // Non-fatal: skip files that fail (may be deleted in history)
-                options?.onOutput?.({
-                  channel: "warn",
-                  message: `git log failed for '${filePath}': ${result.stderr.trim()}`,
-                })
-                return { filePath, commits: [] as AnalysisCommit[] }
-              }
-
-              const commits = parseLogOutput(result.stdout)
-              const filtered = applyCommitExclusions(commits, config, matchers)
-              return { filePath, commits: filtered }
+              return { filePath, commits }
             },
+            config.maxConcurrency ?? 1,
           )
 
           for (const { filePath, commits } of perFileResults) {

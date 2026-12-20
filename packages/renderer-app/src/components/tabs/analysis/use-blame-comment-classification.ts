@@ -36,55 +36,47 @@ export function classifyBlameComments(
   return included
 }
 
+type Classification = { file: FileBlame; lines: Set<number> }
+
 export function useBlameCommentClassification(
   source: BlameDisplaySource | null,
 ): Set<number> | null {
-  const cacheRef = useRef<WeakMap<FileBlame, Set<number>>>(new WeakMap())
-  const versionRef = useRef(0)
-  const [commentLines, setCommentLines] = useState<Set<number> | null>(null)
+  const cacheRef = useRef<WeakMap<FileBlame, Classification>>(new WeakMap())
+  const [classification, setClassification] = useState<Classification | null>(
+    null,
+  )
 
   useEffect(() => {
-    versionRef.current += 1
-    const localVersion = versionRef.current
-
     if (!source) {
-      setCommentLines(null)
+      setClassification(null)
       return
     }
 
-    const fileBlame = source.file
-    const language = extensionToTokenizerLanguage(
-      getFileExtension(fileBlame.path),
-    )
-    if (!language) {
-      setCommentLines(null)
-      return
-    }
+    const { file } = source
+    const cached = cacheRef.current.get(file)
+    setClassification(cached ?? null)
+    if (cached) return
 
-    const cached = cacheRef.current.get(fileBlame)
-    if (cached) {
-      setCommentLines(cached)
-      return
-    }
-
-    setCommentLines(null)
+    const language = extensionToTokenizerLanguage(getFileExtension(file.path))
+    if (!language) return
+    let active = true
     void (async () => {
       try {
         const loaded = await loadBlameTokenizerLanguage(language)
-        if (versionRef.current !== localVersion) return
-
-        const result = classifyBlameComments(source, loaded)
-        if (versionRef.current !== localVersion) return
-
-        cacheRef.current.set(fileBlame, result)
-        setCommentLines(result)
+        if (!active) return
+        const result = { file, lines: classifyBlameComments(source, loaded) }
+        cacheRef.current.set(file, result)
+        setClassification(result)
       } catch {
-        if (versionRef.current === localVersion) {
-          setCommentLines(null)
-        }
+        // Keep the unfiltered lines when the grammar cannot load.
       }
     })()
+    return () => {
+      active = false
+    }
   }, [source])
 
-  return commentLines
+  return classification && classification.file === source?.file
+    ? classification.lines
+    : null
 }

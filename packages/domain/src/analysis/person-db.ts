@@ -17,6 +17,13 @@ import type {
 // PersonDB construction from log data
 // ---------------------------------------------------------------------------
 
+function identitiesOf(person: PersonRecord): GitAuthorIdentity[] {
+  return [
+    { name: person.canonicalName, email: person.canonicalEmail },
+    ...person.aliases,
+  ]
+}
+
 export function createPersonDbFromLog(
   identities: GitAuthorIdentity[],
   commitCounts: Map<string, number>,
@@ -25,15 +32,8 @@ export function createPersonDbFromLog(
 
   const identityIndex = new Map<string, string>()
   const persons: PersonRecord[] = mergeResult.persons.map((merged) => {
-    const key = buildPersonDbIdentityKey(
-      merged.canonicalName,
-      merged.canonicalEmail,
-    )
-    identityIndex.set(key, merged.id)
-
-    for (const alias of merged.aliases) {
-      const aliasKey = buildPersonDbIdentityKey(alias.name, alias.email)
-      identityIndex.set(aliasKey, merged.id)
+    for (const { name, email } of identitiesOf(merged)) {
+      identityIndex.set(buildPersonDbIdentityKey(name, email), merged.id)
     }
 
     return {
@@ -71,76 +71,77 @@ export function applyBlameToPersonDb(
   snapshot: PersonDbSnapshot,
   blameLines: BlameLine[],
 ): { snapshot: PersonDbSnapshot; delta: PersonDbDelta } {
-  const persons = snapshot.persons.map((p) => ({
-    ...p,
-    aliases: [...p.aliases],
-  }))
-  const identityIndex = new Map(snapshot.identityIndex)
-
+  const { persons, identityIndex } = clonePersonDbSnapshot(snapshot)
   const delta: PersonDbDelta = {
     newPersons: [],
     newAliases: [],
     relinkedIdentities: [],
   }
 
-  for (const line of blameLines) {
-    const key = buildPersonDbIdentityKey(line.authorName, line.authorEmail)
-    const existingPersonId = identityIndex.get(key)
+  const unseen = new Map<string, GitAuthorIdentity>()
+  for (const { authorName: name, authorEmail: email } of blameLines) {
+    const key = buildPersonDbIdentityKey(name, email)
+    if (!identityIndex.has(key) && !unseen.has(key)) {
+      unseen.set(key, { name, email })
+    }
+  }
 
-    if (existingPersonId !== undefined) {
-      continue
+  const byEmail = new Map<string, PersonRecord>()
+  const byName = new Map<string, PersonRecord>()
+  for (const person of persons) {
+    for (const { name, email } of identitiesOf(person)) {
+      const emailKey = normalizePersonEmail(email)
+      const nameKey = normalizePersonName(name)
+      if (emailKey) byEmail.set(emailKey, person)
+      if (nameKey) byName.set(nameKey, person)
+    }
+  }
+
+  // A later line can link two earlier identities. Group them before matching
+  // the log. Use identity key order to break ties independently of file order.
+  const identities = [...unseen]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, identity]) => identity)
+  for (const group of mergePersonIdentities(identities).persons) {
+    const members = identitiesOf(group)
+    let emailMatch: PersonRecord | undefined
+    let nameMatch: PersonRecord | undefined
+    for (const { name, email } of members) {
+      emailMatch ??= byEmail.get(normalizePersonEmail(email))
+      nameMatch ??= byName.get(normalizePersonName(name))
     }
 
-    const emailKey = normalizePersonEmail(line.authorEmail)
-    const nameKey = normalizePersonName(line.authorName)
-
-    let matchedPersonId: string | undefined
-    let matchEvidence: "email-link" | "name-only" = "name-only"
-
-    for (const [existingKey, personId] of identityIndex) {
-      const [existingEmail] = existingKey.split("\0")
-      if (emailKey.length > 0 && existingEmail === emailKey) {
-        matchedPersonId = personId
-        matchEvidence = "email-link"
-        break
-      }
-    }
-
-    if (matchedPersonId === undefined) {
-      for (const [existingKey, personId] of identityIndex) {
-        const existingName = existingKey.split("\0")[1]
-        if (nameKey.length > 0 && existingName === nameKey) {
-          matchedPersonId = personId
-          matchEvidence = "name-only"
-          break
-        }
-      }
-    }
-
-    if (matchedPersonId !== undefined) {
-      identityIndex.set(key, matchedPersonId)
-      const person = persons.find((p) => p.id === matchedPersonId)
-      if (person) {
-        const alias: PersonAlias = {
-          name: line.authorName,
-          email: line.authorEmail,
-          evidence: matchEvidence,
-        }
-        person.aliases.push(alias)
-        delta.newAliases.push({ personId: matchedPersonId, alias })
-      }
-    } else {
-      const newId = `p_${String(persons.length).padStart(4, "0")}`
-      const newPerson: PersonRecord = {
-        id: newId,
-        canonicalName: line.authorName,
-        canonicalEmail: line.authorEmail,
+    // Prefer email if the group links two log people. Keep both IDs because
+    // the log has already counted their commits separately.
+    let person = emailMatch ?? nameMatch
+    let aliases = members
+    if (!person) {
+      person = {
+        id: `p_${String(persons.length).padStart(4, "0")}`,
+        canonicalName: group.canonicalName,
+        canonicalEmail: group.canonicalEmail,
         aliases: [],
         commitCount: 0,
       }
-      persons.push(newPerson)
-      identityIndex.set(key, newId)
-      delta.newPersons.push(newPerson)
+      persons.push(person)
+      delta.newPersons.push(person)
+      identityIndex.set(
+        buildPersonDbIdentityKey(group.canonicalName, group.canonicalEmail),
+        person.id,
+      )
+      aliases = group.aliases
+    }
+
+    const evidence =
+      emailMatch || group.evidence.includes("email-link")
+        ? "email-link"
+        : "name-only"
+    for (const { name, email } of aliases) {
+      const key = buildPersonDbIdentityKey(name, email)
+      identityIndex.set(key, person.id)
+      const alias: PersonAlias = { name, email, evidence }
+      person.aliases.push(alias)
+      delta.newAliases.push({ personId: person.id, alias })
     }
   }
 

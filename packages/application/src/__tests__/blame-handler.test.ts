@@ -383,7 +383,7 @@ describe("analysis.blame handler", () => {
     assert.equal(result.authorSummaries[0].linesPercent, 100)
   })
 
-  it("excludes earlier lines when a later file reveals an excluded alias", async () => {
+  it("excludes earlier lines when a later file links two blame identities", async () => {
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
         "rev-parse --verify": {
@@ -411,6 +411,11 @@ describe("analysis.blame handler", () => {
           exitCode: 0,
           stdout: [
             `${"c".repeat(40)} 1 1 1`,
+            "author B. Jones",
+            "author-mail <bob@school.test>",
+            "filename b.ts",
+            "\t// starter",
+            `${"d".repeat(40)} 2 2 1`,
             "author Bob   Jones",
             "author-mail <bob@school.test>",
             "filename b.ts",
@@ -424,12 +429,24 @@ describe("analysis.blame handler", () => {
     const result = await handlers["analysis.blame"]({
       repositoryAbsolutePath: testRepositoryPath,
       config: { excludeEmails: ["bob@school.test"] },
-      personDbBaseline: emptyPersonDb(),
+      personDbBaseline: createPersonDbFromLog(
+        [{ name: "Ada", email: "ada@example.test" }],
+        new Map(),
+      ),
       files: ["a.ts", "b.ts"],
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
 
-    assert.equal(result.delta.newAliases[0].alias.email, "bob@school.test")
+    assert.equal(result.delta.newPersons.length, 1)
+    const [bob] = result.delta.newPersons
+    assert.equal(bob.aliases.length, 2)
+    assert.deepEqual(
+      result.delta.newAliases,
+      bob.aliases.map((alias) => ({
+        personId: bob.id,
+        alias,
+      })),
+    )
     assert.deepEqual(result.fileBlames[0].excludedLines, [
       { lineNumber: 1, content: "/* starter" },
     ])

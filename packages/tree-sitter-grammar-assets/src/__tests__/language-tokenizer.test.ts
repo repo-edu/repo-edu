@@ -47,6 +47,22 @@ function assertSubstringKind(
 }
 
 describe("tokenizeSource", () => {
+  it("keeps every literal and joins adjacent comments in a large TypeScript array", async () => {
+    const loaded = await loadGrammarForTests("ts")
+    const values = Array.from({ length: 5_000 }, (_, i) => `"// ${i}"`)
+    const source = `const values = [${values.join(",")}]/* first *//* second */`
+    const tokens = tokenizeSource(source, loaded)
+
+    assertExhaustiveCoverage(source, tokens)
+    assert.deepEqual(
+      tokens
+        .filter((token) => token.kind === "string-literal")
+        .map((token) => source.slice(token.start, token.end)),
+      values,
+    )
+    assertSubstringKind(source, tokens, "/* first *//* second */", "comment")
+  })
+
   it("covers JavaScript source and keeps template substitutions executable", async () => {
     const loaded = await loadGrammarForTests("js")
     const source = [

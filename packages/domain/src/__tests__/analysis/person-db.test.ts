@@ -72,6 +72,52 @@ describe("lookupPerson", () => {
 })
 
 describe("applyBlameToPersonDb", () => {
+  it("links a whole group to its log email without joining two existing people", () => {
+    const baseline = createPersonDbFromLog(makeIdentities(), makeCommitCounts())
+    const alice = lookupPerson(baseline, "Alice Smith", "alice@example.com")
+    const bob = lookupPerson(baseline, "Bob Jones", "bob@example.com")
+    assert.ok(alice && bob)
+    const lines = [
+      ["A. Smith", "other@example.com"],
+      ["B. Jones", "bob@example.com"],
+      ["A. Smith", "bob@example.com"],
+      ["A.   SMITH", "BOB@example.com"],
+    ].map(([authorName, authorEmail], index) => ({
+      authorName,
+      authorEmail,
+      lineNumber: index + 1,
+      sha: "abc123",
+      timestamp: 1700000000,
+      content: "code",
+      message: "edit",
+    }))
+
+    for (const order of [lines, lines.toReversed()]) {
+      const { snapshot, delta } = applyBlameToPersonDb(baseline, order)
+      assert.deepEqual(
+        lookupPerson(snapshot, "A. Smith", "alice@example.com"),
+        alice,
+      )
+      const updated = lookupPerson(snapshot, "Bob Jones", "bob@example.com")
+      assert.equal(updated?.id, bob.id)
+      assert.equal(updated?.commitCount, bob.commitCount)
+      for (const line of lines) {
+        assert.equal(
+          lookupPerson(snapshot, line.authorName, line.authorEmail)?.id,
+          bob.id,
+        )
+      }
+      assert.deepEqual(delta.newPersons, [])
+      assert.deepEqual(delta.relinkedIdentities, [])
+      assert.equal(delta.newAliases.length, 3)
+      assert.deepEqual(
+        applyBlameToPersonDb(snapshot, lines).delta.newAliases,
+        [],
+      )
+    }
+    assert.equal(bob.aliases.length, 0)
+  })
+
   it("adds new alias with email-link evidence when blame matches by email", () => {
     const snapshot = createPersonDbFromLog(makeIdentities(), makeCommitCounts())
     const blameLines: BlameLine[] = [

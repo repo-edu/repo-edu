@@ -17,9 +17,12 @@ function getFileExtension(path: string): string {
   return dot >= 0 ? path.slice(dot + 1) : ""
 }
 
-type CacheKey = `${ShikiLangId}:${SyntaxThemeId}`
 export type HighlightedLineTokens = ReadonlyMap<number, ThemedToken[]>
-type LangCache = Map<CacheKey, HighlightedLineTokens>
+type Highlight = {
+  file: FileBlame
+  themeId: SyntaxThemeId
+  tokens: HighlightedLineTokens
+}
 
 export function highlightBlameLines(
   source: BlameDisplaySource,
@@ -41,54 +44,45 @@ export function useBlameHighlightedLines(
   syntaxColorize: boolean,
   themeId: SyntaxThemeId,
 ): HighlightedLineTokens | null {
-  const cacheRef = useRef<WeakMap<FileBlame, LangCache>>(new WeakMap())
-  const versionRef = useRef(0)
-  const [tokens, setTokens] = useState<HighlightedLineTokens | null>(null)
+  const cacheRef = useRef<WeakMap<FileBlame, Map<SyntaxThemeId, Highlight>>>(
+    new WeakMap(),
+  )
+  const [highlight, setHighlight] = useState<Highlight | null>(null)
 
   useEffect(() => {
-    versionRef.current += 1
-    const localVersion = versionRef.current
-
     if (!syntaxColorize || !source) {
-      setTokens(null)
+      setHighlight(null)
       return
     }
 
-    const fileBlame = source.file
-    const langId = extensionToShikiLang(getFileExtension(fileBlame.path))
-    if (!langId) {
-      setTokens(null)
-      return
-    }
+    const { file } = source
+    const cached = cacheRef.current.get(file)?.get(themeId)
+    setHighlight(cached ?? null)
+    if (cached) return
 
-    const cacheKey: CacheKey = `${langId}:${themeId}`
-    const cached = cacheRef.current.get(fileBlame)?.get(cacheKey)
-    if (cached) {
-      setTokens(cached)
-      return
-    }
-
-    setTokens(null)
+    const langId = extensionToShikiLang(getFileExtension(file.path))
+    if (!langId) return
+    let active = true
     void (async () => {
       const ok = await ensureLanguage(langId)
-      if (versionRef.current !== localVersion) return
-      if (!ok) {
-        setTokens(null)
-        return
-      }
-
-      const result = highlightBlameLines(source, langId, themeId)
-      if (versionRef.current !== localVersion) return
-
-      let langCache = cacheRef.current.get(fileBlame)
-      if (!langCache) {
-        langCache = new Map()
-        cacheRef.current.set(fileBlame, langCache)
-      }
-      langCache.set(cacheKey, result)
-      setTokens(result)
+      if (!active || !ok) return
+      const tokens = highlightBlameLines(source, langId, themeId)
+      const result = { file, themeId, tokens }
+      const themes =
+        cacheRef.current.get(file) ?? new Map<SyntaxThemeId, Highlight>()
+      themes.set(themeId, result)
+      cacheRef.current.set(file, themes)
+      setHighlight(result)
     })()
+    return () => {
+      active = false
+    }
   }, [source, syntaxColorize, themeId])
 
-  return tokens
+  return syntaxColorize &&
+    highlight &&
+    highlight.file === source?.file &&
+    highlight.themeId === themeId
+    ? highlight.tokens
+    : null
 }

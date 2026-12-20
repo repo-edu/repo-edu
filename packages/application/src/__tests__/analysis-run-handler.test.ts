@@ -136,6 +136,92 @@ describe("analysis.run handler", () => {
     assert.equal("resolvedAsOfOid" in result, false)
   })
 
+  it("accepts a successful empty file history", async () => {
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand: createMockGitCommandPort({
+        "rev-parse --verify": {
+          exitCode: 0,
+          stdout: SNAPSHOT_COMMIT_OID,
+          stderr: "",
+        },
+        "ls-tree": {
+          exitCode: 0,
+          stdout: "100644 blob abc123 10\tmain.ts",
+          stderr: "",
+        },
+        "--follow": { exitCode: 0, stdout: "", stderr: "" },
+      }),
+      fileSystem: stubFileSystem,
+    })
+    const result = await handlers["analysis.run"]({
+      repositoryAbsolutePath: testRepositoryPath,
+      config: {},
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+    })
+    assert.deepEqual(result.fileStats, [])
+  })
+
+  it("names the failed file and waits for active reads without starting more", async () => {
+    const git = createMockGitCommandPort({
+      "rev-parse --verify": {
+        exitCode: 0,
+        stdout: SNAPSHOT_COMMIT_OID,
+        stderr: "",
+      },
+      "ls-tree": {
+        exitCode: 0,
+        stdout: ["a.ts", "b.ts", "c.ts"]
+          .map((path) => `100644 blob abc123 10\t${path}`)
+          .join("\n"),
+        stderr: "",
+      },
+      "a.ts": { exitCode: 1, stdout: "", stderr: "read error" },
+    })
+    const started: string[] = []
+    const second = Promise.withResolvers<void>()
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand: {
+        cancellation: "cooperative",
+        async run(request) {
+          if (request.args.includes("--follow")) {
+            const path = request.args.at(-1)
+            assert.ok(path)
+            started.push(path)
+            if (path === "b.ts") await second.promise
+          }
+          return git.run(request)
+        },
+      },
+      fileSystem: stubFileSystem,
+    })
+    let ended = false
+    const phases: string[] = []
+    const run = handlers["analysis.run"](
+      {
+        repositoryAbsolutePath: testRepositoryPath,
+        config: { maxConcurrency: 2 },
+        snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+      },
+      { onProgress: (progress) => phases.push(progress.phase) },
+    ).finally(() => {
+      ended = true
+    })
+    const failure = assert.rejects(run, {
+      type: "provider",
+      provider: "git",
+      operation: "log",
+      retryable: false,
+      message: /a\.ts.*read error/,
+    })
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual(started, ["a.ts", "b.ts"])
+    assert.equal(ended, false)
+    second.resolve()
+    await failure
+    assert.deepEqual(started, ["a.ts", "b.ts"])
+    assert.equal(phases.includes("done"), false)
+  })
+
   it("uses subfolder-scoped blob sizes for displayed file stats", async () => {
     const gitCommand = createMockGitCommandPort({
       "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
