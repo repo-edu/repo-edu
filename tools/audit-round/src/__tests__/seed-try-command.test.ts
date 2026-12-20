@@ -319,21 +319,32 @@ test("seed batches share one viewer run and remind about older decisions until k
     [...f.errors, ...f.visible].join("\n"),
   )
   assert.equal(installed.length, 2)
+  const seedNotices = ["Seed 1 of 2: z-priority", "Seed 2 of 2: create-result"]
   assert.deepEqual(
     f.visible.filter((text) => /^Seed \d+ of /.test(text)),
-    ["Seed 1 of 2: z-priority", "Seed 2 of 2: create-result"],
+    seedNotices,
   )
+  for (const text of seedNotices) {
+    assert.ok(
+      events.some(
+        (event) =>
+          event.type === "notice" &&
+          event.laneId === null &&
+          event.text === text,
+      ),
+    )
+  }
   assert.equal(events.filter((event) => event.type === "run-started").length, 1)
   const rounds = events.filter((event) => event.type === "round-started")
   assert.deepEqual(
     rounds.map((event) => event.label),
     [
-      "z-priority build 1",
-      "z-priority R1",
-      "z-priority report",
-      "create-result build 1",
-      "create-result R1",
-      "create-result report",
+      "seed 1 build 1",
+      "seed 1 R1",
+      "seed 1 report",
+      "seed 2 build 1",
+      "seed 2 R1",
+      "seed 2 report",
     ],
   )
   const reminder = f.visible.at(-1) ?? ""

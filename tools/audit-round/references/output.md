@@ -327,8 +327,8 @@ levels:
    commit-series and single-file audit rounds, `file <k> R<n>` for `file-audit run next`, `file <k>`
    for selector-driven splits, `init` for plan init calls, `close` for closes or the run's `span`
    label), target, span label, log/transcript paths and planned phase selections. In
-   `file-audit build next` the build, chain round and report labels start with the seed
-   name so each coder's column can show several seeds in order.
+   `file-audit build next` the build, chain round and report labels start with `seed <k>`,
+   the seed's position in the batch. The section notice pairs that number with the full seed name.
 4. `slot`: individual phase invocations and runner steps (`slot-started`, `session`, `model`,
    `context`, `tokens`, `compaction`, `text`, `tool`, `diagnostic`, `slot-finished`).
 

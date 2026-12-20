@@ -275,14 +275,16 @@ export async function seedTryBuildStage(
     const [seed] =
       index === 0 ? initial : await nextSeedBuilds(context.evidenceRoot, 1)
     if (seed === undefined) break
-    if (call.mode === "build-next") {
-      const line = `Seed ${index + 1} of ${initial.length}: ${seed}`
+    const seedNumber = call.mode === "build-next" ? index + 1 : null
+    if (seedNumber !== null) {
+      const line = `Seed ${seedNumber} of ${initial.length}: ${seed}`
       options.terminal.write(line)
       viewer?.emitNotice(null, null, null, "section", line)
     }
     const outcome = await buildOneSeed(
       context,
       seed,
+      seedNumber,
       call,
       runtime,
       options,
@@ -298,6 +300,7 @@ export async function seedTryBuildStage(
 async function buildOneSeed(
   context: ExecutionContext,
   seedName: string,
+  seedNumber: number | null,
   call: SeedTryBuildCall,
   runtime: AssistantRuntime,
   options: SeedTryStageOptions,
@@ -305,7 +308,7 @@ async function buildOneSeed(
   viewer: ViewerRunEmitter | undefined,
 ): Promise<SeedTryResult["outcome"]> {
   const { settings, now } = options
-  const labelPrefix = call.mode === "build-next" ? `${seedName} ` : ""
+  const labelPrefix = seedNumber === null ? "" : `seed ${seedNumber} `
   const installCopy = options.installCopy ?? installWorktreeCopy
   const multiplexer = multiplexedTerminals(options.terminal)
   const rerun = seedTryRerunCommand(seedName, call.verbose, call.plain)
