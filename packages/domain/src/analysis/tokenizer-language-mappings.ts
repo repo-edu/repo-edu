@@ -24,7 +24,11 @@ const C_FAMILY_MAPPING = {
 } as const
 
 const PYTHON_DOCUMENTATION_QUERY = `
-(expression_statement (string) @documentation)
+[
+  (module (expression_statement) @documentation)
+  (class_definition body: (block (expression_statement) @documentation))
+  (function_definition body: (block (expression_statement) @documentation))
+]
 `
 
 const TOKENIZER_LANGUAGE_MAPPINGS_INTERNAL = {

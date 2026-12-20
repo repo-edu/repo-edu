@@ -144,7 +144,7 @@ export function buildPerFileLogArgs(
   filePath: string,
   config: AnalysisConfig,
 ): string[] {
-  const args = ["log"]
+  const args = ["--literal-pathspecs", "log"]
 
   if (config.since) args.push(`--since=${config.since}`)
   if (config.until) args.push(`--until=${config.until}`)

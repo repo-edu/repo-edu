@@ -69,6 +69,7 @@ function pushRawRange(
 }
 
 function isPythonPlainDocumentationString(node: Node): boolean {
+  if (node.type !== "string") return false
   const text = node.text.trimStart()
   const quoteIndex = text.search(/["']/)
   if (quoteIndex < 0) return false
@@ -86,20 +87,21 @@ function previousNonExtraNamedSibling(node: Node): Node | null {
   return sibling
 }
 
-function isPythonDocumentationPosition(node: Node): boolean {
-  const expression = node.parent
-  if (expression?.type !== "expression_statement") return false
-  if (previousNonExtraNamedSibling(expression) !== null) return false
+function isPythonDocumentationStatement(statement: Node): boolean {
+  if (previousNonExtraNamedSibling(statement) !== null) return false
+  // Even a single string followed by a comma is a tuple.
+  if (statement.childCount !== 1) return false
 
-  const container = expression.parent
-  if (container?.type === "module") return true
-  if (container?.type !== "block") return false
-
-  const definition = container.parent
-  return (
-    definition?.type === "class_definition" ||
-    definition?.type === "function_definition"
-  )
+  let value = statement.firstChild
+  while (value?.type === "parenthesized_expression") {
+    value = value.namedChildren.find((child) => !child.isExtra) ?? null
+  }
+  if (value?.type === "concatenated_string") {
+    return value.namedChildren.every(
+      (part) => part.isExtra || isPythonPlainDocumentationString(part),
+    )
+  }
+  return value !== null && isPythonPlainDocumentationString(value)
 }
 
 function collectDocumentationRanges(
@@ -122,8 +124,7 @@ function collectDocumentationRanges(
       if (capture.name !== "documentation") continue
       if (
         loaded.language === "py" &&
-        (!isPythonPlainDocumentationString(capture.node) ||
-          !isPythonDocumentationPosition(capture.node))
+        !isPythonDocumentationStatement(capture.node)
       ) {
         continue
       }

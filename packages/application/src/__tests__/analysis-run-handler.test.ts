@@ -233,6 +233,13 @@ describe("analysis.run handler", () => {
       "Edit file",
       "\n8\t2\tsrc/old.ts",
       COMMIT_DELIMITER,
+      "bbb1111",
+      "1700000050",
+      "Bob",
+      "bob@example.com",
+      "Start editing",
+      "\n7\t1\tsrc/old.ts",
+      COMMIT_DELIMITER,
       "aaa1111",
       "1700000000",
       "Bob",
@@ -272,14 +279,15 @@ describe("analysis.run handler", () => {
     assert.equal(included.fileStats.length, 1)
     const [file] = included.fileStats
     assert.equal(file.path, "new.ts")
-    assert.equal(file.commits, 2)
-    assert.equal(file.insertions, 8)
-    assert.equal(file.deletions, 2)
+    assert.equal(file.commits, 3)
+    assert.equal(file.insertions, 15)
+    assert.equal(file.deletions, 3)
+    assert.equal(file.authorBreakdown.size, 2)
     const bob = included.authorStats.find((a) => a.canonicalName === "Bob")
     assert.ok(bob)
     assert.deepEqual(
       file.authorBreakdown.get(bob.personId)?.commitShas,
-      new Set(["bbb2222"]),
+      new Set(["bbb1111", "bbb2222"]),
     )
 
     const excluded = await run(["old.ts"])
@@ -878,7 +886,7 @@ describe("analysis.run handler", () => {
     assert.equal(result.authorDailyActivity[0].insertions, 3)
   })
 
-  it("includes commits that touch only non-top-N files in author stats", async () => {
+  it("counts a wildcard filename literally while including smaller files in author stats", async () => {
     // Regression: when nFiles caps the per-file scan, author/commit/insertion
     // totals must still reflect the full repo. Here the snapshot has a large
     // and a small file; nFiles=1 keeps only the large one for per-file work,
@@ -902,39 +910,40 @@ describe("analysis.run handler", () => {
           return {
             exitCode: 0,
             stdout: [
-              "100644 blob deadbeef 500\tlarge.ts",
-              "100644 blob deadbeef 100\tsmall.ts",
+              "100644 blob deadbeef 500\tlab?.ts",
+              "100644 blob deadbeef 100\tlab1.ts",
               "",
             ].join("\n"),
             stderr: "",
             signal: null,
           }
         }
-        // Repo-wide: no `--follow` and no `--` pathspec separator.
-        if (args.includes("--follow")) {
-          // Per-file pass for "large.ts" only (top-1).
+        if (
+          args.startsWith("--literal-pathspecs log") &&
+          args.endsWith("-- lab?.ts")
+        ) {
           return {
             exitCode: 0,
             stdout: [
               `${COMMIT_DELIMITER}`,
               "\0commitL\x001700000200\0Mira\0mira@example.com\0big",
-              "\0" + "20\t0\0large.ts\0",
+              "\0" + "20\t0\0lab?.ts\0",
             ].join(""),
             stderr: "",
             signal: null,
           }
         }
         if (args.startsWith("log")) {
-          // Repo-wide pass returns both commits.
+          // Both the full log and a wildcard search for lab?.ts include lab1.ts.
           return {
             exitCode: 0,
             stdout: [
               `${COMMIT_DELIMITER}`,
               "\0commitL\x001700000200\0Mira\0mira@example.com\0big",
-              "\0" + "20\t0\0large.ts\0",
+              "\0" + "20\t0\0lab?.ts\0",
               `${COMMIT_DELIMITER}`,
               "\0commitS\x001700000100\0Theo\0theo@example.com\0small",
-              "\0" + "7\t0\0small.ts\0",
+              "\0" + "7\t0\0lab1.ts\0",
             ].join(""),
             stderr: "",
             signal: null,
@@ -958,7 +967,9 @@ describe("analysis.run handler", () => {
 
     // fileStats is per-file scoped: only the top-1 file is present.
     assert.equal(result.fileStats.length, 1)
-    assert.equal(result.fileStats[0].path, "large.ts")
+    assert.equal(result.fileStats[0].path, "lab?.ts")
+    assert.equal(result.fileStats[0].commits, 1)
+    assert.equal(result.fileStats[0].insertions, 20)
 
     // authorStats must include both authors despite the nFiles=1 cap.
     const names = result.authorStats.map((s) => s.canonicalName).sort()

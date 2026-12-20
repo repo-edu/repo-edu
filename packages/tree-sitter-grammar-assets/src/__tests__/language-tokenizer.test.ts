@@ -93,6 +93,24 @@ describe("tokenizeSource", () => {
       '    r"""function docs"""',
       "def g():",
       '    f"""not docs {1}"""',
+      "class Grouped:",
+      '    (("class docs"))',
+      '    ("later string")',
+      "def adjacent():",
+      '    "first " u"second"',
+      "def wrapped():",
+      "    (  # header",
+      '        "part one "  # continued',
+      '        r"part two"',
+      "    )",
+      "def formatted():",
+      '    ("prefix " f"{value}")',
+      "def binary():",
+      '    (b"bytes" b" data")',
+      "def addition():",
+      '    ("left" + "right")',
+      "def singleton():",
+      '    "tuple",',
       "# line",
       "",
     ].join("\n")
@@ -104,6 +122,16 @@ describe("tokenizeSource", () => {
     assertSubstringKind(source, tokens, 'r"""function docs"""', "documentation")
     assertSubstringKind(source, tokens, "not docs ", "string-literal")
     assertSubstringKind(source, tokens, "1", "code")
+    assertSubstringKind(source, tokens, '(("class docs"))', "documentation")
+    assertSubstringKind(source, tokens, '"later string"', "string-literal")
+    assertSubstringKind(source, tokens, '"first " u"second"', "documentation")
+    assertSubstringKind(source, tokens, '"part one "', "documentation")
+    assertSubstringKind(source, tokens, 'r"part two"', "documentation")
+    assertSubstringKind(source, tokens, '"prefix "', "string-literal")
+    assertSubstringKind(source, tokens, "value", "code")
+    assertSubstringKind(source, tokens, 'b"bytes"', "string-literal")
+    assertSubstringKind(source, tokens, '"left"', "string-literal")
+    assertSubstringKind(source, tokens, '"tuple"', "string-literal")
     assertSubstringKind(source, tokens, "# line", "comment")
   })
 
