@@ -1608,6 +1608,23 @@ test("a red watch pauses one chain while its sibling finishes, withholds report 
   const pending = await readPendingSeedTries(f.evidenceRoot)
   assert.equal(pending.length, 1)
   assert.equal(pending[0].seed.name, seedName)
+
+  // Confirm the finished try record parses, then replace only coder 2's series with its saved red-watch series.
+  assert.doesNotThrow(() => seedTryRecordSchema.parse(second.record))
+  assert.throws(
+    () =>
+      seedTryRecordSchema.parse({
+        ...second.record,
+        chains: [
+          second.record.chains[0],
+          {
+            ...second.record.chains[1],
+            series: first.record.chains[1].series,
+          },
+        ],
+      }),
+    /A finished try requires every build to have landed, every chain to have finished/,
+  )
 })
 
 test("keeping a finished sibling works while another chain is paused on a red watch, and keeping the paused chain is refused", async (t) => {
@@ -1847,7 +1864,7 @@ test("a failed sibling wins the stopped try outcome over a red-watch chain", asy
   assert.equal(reportCalls, 0)
 })
 
-test("seedTrySeriesSchema and seedTryRecordSchema enforce red-watch invariants", () => {
+test("seedTrySeriesSchema enforces red-watch invariants", () => {
   const baseSeries = {
     label: "commit-111111",
     commits: [],
@@ -1912,48 +1929,5 @@ test("seedTrySeriesSchema and seedTryRecordSchema enforce red-watch invariants",
         watchFile: "nested/commit-111111-03-9-watch.abx.md",
       }),
     /Invalid string|Watch document must be a filename/,
-  )
-
-  // A try record with a red-watch chain cannot have status finished.
-  const sha = "1".repeat(40)
-  assert.throws(
-    () =>
-      seedTryRecordSchema.parse({
-        started: "2026-12-20T10:00:00.000Z",
-        status: "finished",
-        startCommit: sha,
-        seed: {
-          source: seedSource,
-          name: seedName,
-          scope: "scope",
-          files: [seedSource],
-          tier: "B",
-          rarity: "ordinary",
-          brief: "Name: create-result",
-        },
-        chains: [
-          {
-            index: 1,
-            coder: { assistant: "claude", model: "opus", effort: "high" },
-            release: "claude-opus-5",
-            tag: "abh",
-            copy: "repo-edu-try-create-result-1",
-            build: {
-              status: "built",
-              commit: sha,
-              lines: { source: 1, test: 0 },
-              sessionId: "b1",
-              reason: null,
-              rulingFile: null,
-              milliseconds: 1_000,
-            },
-            series: valid,
-            report: null,
-            keptCommits: null,
-          },
-        ],
-        report: null,
-      }),
-    /A finished try requires every build to have landed, every chain to have finished/,
   )
 })

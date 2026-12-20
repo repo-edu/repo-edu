@@ -3690,17 +3690,31 @@ test("two simultaneous watches run in parallel on merged fixes, use the installa
     call.prompt.startsWith("Run the watch phase "),
   )
   assert.equal(watchPrompts.length, 2)
-  for (const call of watchPrompts) {
+  const receivedWatchTargets = watchPrompts.map((call) => {
     assert.ok(call.prompt.includes("CURRENT INSTALL WATCH WORKFLOW"))
     assert.ok(call.prompt.includes("CURRENT INSTALL WATCH READS"))
     assert.doesNotMatch(call.prompt, /STALE COPY WATCH WORKFLOW/)
-    assert.match(
-      call.prompt,
-      new RegExp(
-        `Working directory: .*/${seedTryCopyName(seedName, 1)}|Working directory: .*/${seedTryCopyName(seedName, 2)}`,
-      ),
-    )
-  }
+    const cwdMatch = /^Working directory: (.+)$/m.exec(call.prompt)
+    assert.ok(cwdMatch)
+    const evidenceMarker = "\n\nChain watch evidence:\n"
+    const evidenceStart = call.prompt.indexOf(evidenceMarker)
+    assert.notEqual(evidenceStart, -1)
+    const evidence = JSON.parse(
+      call.prompt.slice(evidenceStart + evidenceMarker.length),
+    ) as { build: number; label: string }
+    return {
+      cwd: cwdMatch[1],
+      build: evidence.build,
+      label: evidence.label,
+    }
+  })
+  assert.deepEqual(
+    receivedWatchTargets.toSorted((left, right) => left.build - right.build),
+    [
+      { cwd: chain1.copyPath, build: 1, label: chain1.label },
+      { cwd: chain2.copyPath, build: 2, label: chain2.label },
+    ],
+  )
   assert.equal(
     await readFile(join(f.options.cacheRoot, "watch.json"), "utf8"),
     watchCacheBefore,

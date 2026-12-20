@@ -102,9 +102,10 @@ worker's question when it needs your decision.
 
 ## What remains
 
-Nothing deletes a round's files. Claims, markers, transcripts, logs, reports, rulings, watches,
-handoffs and round data stay in `../plan-evidence/active/` after a fix, a ruling or a clean audit.
-A manual series' queue stays there too.
+For plan rounds and ordinary commit series, nothing deletes a round's files. Claims, markers,
+transcripts, logs, reports, rulings, watches, handoffs and round data stay in
+`../plan-evidence/active/` after a fix, a ruling or a clean audit. A manual series' queue stays
+there too.
 
 At loop-close, the plan and its plan-scoped round data move into the plan's archive folder. The
 runner then moves every other round file of the plan, the close log included, into
@@ -112,11 +113,18 @@ runner then moves every other round file of the plan, the close log included, in
 for a closed plan's reports by its stem, whether it shipped or was aborted. Briefs stay beside the
 plan.
 
-A commit series has no close. Its files and data stay in `../plan-evidence/active/` while it runs or
-waits for you. Once every requested round has run, on a runner stop or an emptied manual queue, the
-runner moves them all into `../plan-evidence/commits/<commit-label>/`. A failure, a pending ruling
-or the round maximum with listed auditors still due leaves them in place. Auditing the same commits
-again moves the series back first, so it keeps its earlier fixes and continues its round numbers.
+An ordinary commit series has no close. Its files and data stay in `../plan-evidence/active/` while
+it runs or waits for you. Once every requested round has run, on a runner stop or an emptied manual
+queue, the runner moves them all into `../plan-evidence/commits/<commit-label>/`. A failure, a
+pending ruling or the round maximum with listed auditors still due leaves them in place. Auditing
+the same commits again moves the series back first, so it keeps its earlier fixes and continues its
+round numbers.
+
+A seed-try build chain keeps its runner-written round files, including watches and round data, in
+`../plan-evidence/file-audits/tries/<seed>/`. Its handoffs sit in `../plan-evidence/active/` while
+the chain runs or is paused on a red watch and move to that try folder when the chain ends or
+another chain of the try is kept. Continuing an unfinished try keeps those files, and replacing the
+try clears the whole try folder.
 
 ## File split outputs
 
@@ -177,7 +185,8 @@ watch grade beside its fix-owning entry without touching plan `watch.json`). A c
 in `../plan-evidence/active/` while the chain runs or is paused on a red watch and moves to
 `../plan-evidence/file-audits/tries/<seed>/` when the chain ends or when another chain of the try is
 kept. Worktree copies (`../repo-edu-try-<seed>-<n>`) sit beside Repo Edu until `file-audit keep` or
-a new try removes them.
+a new try removes them. Continuing an unfinished try keeps the files in that try folder, including
+its watches and round data. Replacing an earlier try clears the whole try folder.
 
 `file-audit print` and `file-audit print seeds` read `../plan-evidence/file-audits/records.json`,
 `../plan-evidence/file-audits/tries/*/try.json` and the round data for the seeds they show.
