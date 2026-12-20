@@ -7,6 +7,7 @@ import type {
   AppError,
 } from "@repo-edu/application-contract"
 import { isAppError } from "@repo-edu/application-contract"
+import { createPersonDbFromLog } from "@repo-edu/domain/analysis"
 import type { GitCommandPort } from "@repo-edu/host-runtime-contract"
 import { createAnalysisWorkflowHandlers } from "../analysis-workflows/analysis-workflows.js"
 import {
@@ -382,6 +383,87 @@ describe("analysis.blame handler", () => {
     assert.equal(result.authorSummaries[0].linesPercent, 100)
   })
 
+  it("excludes a merged author from progress and summaries but keeps the source", async () => {
+    const personDbBaseline = createPersonDbFromLog(
+      [
+        { name: "Alice", email: "alice@work.test" },
+        { name: "Alice", email: "alice@school.test" },
+        { name: "Bob", email: "bob@example.com" },
+      ],
+      new Map([["alice@work.test\0alice", 2]]),
+    )
+    const bob = personDbBaseline.persons.find(
+      (person) => person.canonicalName === "Bob",
+    )
+    assert.ok(bob)
+    const stdout = [
+      `${"a".repeat(40)} 1 1 1`,
+      "author Alice",
+      "author-mail <alice@work.test>",
+      "filename main.ts",
+      "\t/* private",
+      `${"b".repeat(40)} 2 2 1`,
+      "author Bob",
+      "author-mail <bob@example.com>",
+      "filename main.ts",
+      "\tnotes */ const b = 2",
+      `${"c".repeat(40)} 3 3 1`,
+      "author Alice",
+      "author-mail <alice@home.test>",
+      "filename main.ts",
+      "\tconst c = 3",
+    ].join("\n")
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand: createMockGitCommandPort({
+        "rev-parse --verify": {
+          exitCode: 0,
+          stdout: SNAPSHOT_COMMIT_OID,
+          stderr: "",
+        },
+        blame: { exitCode: 0, stdout, stderr: "" },
+      }),
+      fileSystem: stubFileSystem,
+    })
+    const partials: { personId: string; lines: number }[] = []
+    const result = await handlers["analysis.blame"](
+      {
+        repositoryAbsolutePath: testRepositoryPath,
+        config: { excludeEmails: ["alice@school.test"] },
+        personDbBaseline,
+        files: ["main.ts"],
+        snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+      },
+      {
+        onProgress(progress) {
+          if (progress.partialAuthorLines)
+            partials.push(...progress.partialAuthorLines)
+        },
+      },
+    )
+
+    assert.deepEqual(partials, [{ personId: bob.id, lines: 1 }])
+    assert.deepEqual(
+      result.fileBlames[0].lines.map((line) => line.lineNumber),
+      [2],
+    )
+    assert.deepEqual(result.fileBlames[0].excludedLines, [
+      { lineNumber: 1, content: "/* private" },
+      { lineNumber: 3, content: "const c = 3" },
+    ])
+    assert.deepEqual(result.fileSummaries, [
+      { path: "main.ts", lines: 1, authorLines: new Map([[bob.id, 1]]) },
+    ])
+    assert.deepEqual(result.authorSummaries, [
+      {
+        personId: bob.id,
+        canonicalName: "Bob",
+        canonicalEmail: "bob@example.com",
+        lines: 1,
+        linesPercent: 100,
+      },
+    ])
+  })
+
   it("rejects invalid snapshotCommitOid", async () => {
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
@@ -720,6 +802,53 @@ describe("analysis.blame handler", () => {
     assert.equal(main.authorLines.has(bob.personId), false)
     assert.equal(util.authorLines.get(alice.personId), 1)
     assert.equal(util.authorLines.get(bob.personId), 2)
+  })
+
+  it("waits for active blame work and starts no more files after failure", async () => {
+    const started: string[] = []
+    const second = Promise.withResolvers<void>()
+    const gitCommand: GitCommandPort = {
+      cancellation: "cooperative",
+      async run({ args }) {
+        const success = { exitCode: 0, stdout: "", stderr: "", signal: null }
+        if (args[0] !== "blame")
+          return { ...success, stdout: SNAPSHOT_COMMIT_OID }
+        const path = args.at(-1)
+        assert.ok(path)
+        started.push(path)
+        if (path === "a.ts")
+          return { ...success, exitCode: 1, stderr: "failed" }
+        if (path === "b.ts") await second.promise
+        return success
+      },
+    }
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand,
+      fileSystem: stubFileSystem,
+    })
+    let ended = false
+    const run = handlers["analysis.blame"]({
+      repositoryAbsolutePath: testRepositoryPath,
+      config: { maxConcurrency: 2 },
+      personDbBaseline: emptyPersonDb(),
+      files: ["a.ts", "b.ts", "c.ts"],
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+    }).finally(() => {
+      ended = true
+    })
+    const failure = assert.rejects(
+      run,
+      (error) =>
+        isAppError(error) &&
+        error.type === "provider" &&
+        error.message.includes("a.ts"),
+    )
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual(started, ["a.ts", "b.ts"])
+    assert.equal(ended, false)
+    second.resolve()
+    await failure
+    assert.deepEqual(started, ["a.ts", "b.ts"])
   })
 
   it("fails instead of silently swallowing git blame command errors", async () => {

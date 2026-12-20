@@ -19,9 +19,14 @@ import {
   clonePersonDbSnapshot,
   validateAnalysisBlameConfig,
 } from "@repo-edu/domain/analysis"
+import { mapConcurrent } from "../command-outcomes.js"
 import { createValidationAppError } from "../core.js"
 import { normalizeProviderError, throwIfAborted } from "../workflow-helpers.js"
 import { createCompiledAnalysisMatchers } from "./analysis-matchers.js"
+import {
+  getExcludedPersonIds,
+  toPersonDbIdentityKey,
+} from "./analysis-stats.js"
 import { parseBlameOutput } from "./blame-parser.js"
 import { buildBlameTargets } from "./blame-targets.js"
 import type { AnalysisWorkflowPorts } from "./ports.js"
@@ -38,33 +43,6 @@ import { verifySnapshotCommitOid } from "./snapshot-engine.js"
 // so the renderer re-renders the Authors table at a bounded rate
 // regardless of cohort size.
 const PARTIAL_AUTHOR_LINES_EMIT_INTERVAL_MS = 250
-
-// ---------------------------------------------------------------------------
-// Bounded concurrent execution
-// ---------------------------------------------------------------------------
-
-async function mapBounded<T, R>(
-  items: T[],
-  maxConcurrency: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = new Array(items.length)
-  let nextIndex = 0
-
-  async function worker() {
-    while (nextIndex < items.length) {
-      const index = nextIndex++
-      results[index] = await fn(items[index])
-    }
-  }
-
-  const workers = Array.from(
-    { length: Math.min(maxConcurrency, items.length) },
-    () => worker(),
-  )
-  await Promise.all(workers)
-  return results
-}
 
 // ---------------------------------------------------------------------------
 // git blame argv
@@ -92,18 +70,6 @@ function buildBlameArgs(
   if (!config.whitespace) args.push("-w")
   args.push(commitOid, "--", filePath)
   return args
-}
-
-function normalizeAuthorName(value: string): string {
-  return value.trim().split(/\s+/).join(" ")
-}
-
-function normalizeAuthorEmail(value: string): string {
-  return value.trim()
-}
-
-function toPersonDbIdentityKey(name: string, email: string): string {
-  return `${normalizeAuthorEmail(email).toLowerCase()}\0${normalizeAuthorName(name).toLowerCase()}`
 }
 
 // ---------------------------------------------------------------------------
@@ -206,7 +172,6 @@ export function createAnalysisBlameHandler(
           totalFiles: targets.length,
         })
 
-        const maxConcurrency = config.maxConcurrency ?? 1
         let processedFiles = 0
 
         // Live partial author-line tally streamed via progress so the UI can
@@ -217,6 +182,10 @@ export function createAnalysisBlameHandler(
         // produced enough cross-IPC + React work to roughly double total
         // blame time for large cohorts.
         const baselineIdentityIndex = input.personDbBaseline.identityIndex
+        const excludedPersonIds = getExcludedPersonIds(
+          input.personDbBaseline,
+          matchers,
+        )
         const partialLinesByPerson = new Map<string, number>()
         let lastPartialEmitMs = 0
         let partialsDirty = false
@@ -226,9 +195,8 @@ export function createAnalysisBlameHandler(
             lines,
           }))
 
-        const fileBlames = await mapBounded(
+        const rawBlames = await mapConcurrent(
           targets,
-          maxConcurrency,
           async ({ repoPath, displayPath }) => {
             throwIfAborted(options?.signal)
 
@@ -253,7 +221,11 @@ export function createAnalysisBlameHandler(
             const excludedLines: Pick<BlameLine, "lineNumber" | "content">[] =
               []
             for (const line of parsed.lines) {
+              const personId = baselineIdentityIndex.get(
+                toPersonDbIdentityKey(line.authorName, line.authorEmail),
+              )
               if (
+                (personId !== undefined && excludedPersonIds.has(personId)) ||
                 matchers.excludeAuthors(line.authorName) ||
                 matchers.excludeEmails(line.authorEmail)
               ) {
@@ -264,10 +236,7 @@ export function createAnalysisBlameHandler(
                 continue
               }
               lines.push(line)
-              const personId = baselineIdentityIndex.get(
-                toPersonDbIdentityKey(line.authorName, line.authorEmail),
-              )
-              if (!personId) continue
+              if (personId === undefined) continue
               partialLinesByPerson.set(
                 personId,
                 (partialLinesByPerson.get(personId) ?? 0) + 1,
@@ -298,16 +267,13 @@ export function createAnalysisBlameHandler(
                 : undefined,
             })
 
-            return {
-              path: parsed.path,
-              lines,
-              excludedLines: lines.length === 0 ? [] : excludedLines,
-            }
+            return { path: parsed.path, lines, excludedLines }
           },
+          config.maxConcurrency ?? 1,
         )
 
-        // Phase 3: Build enriched PersonDB from the included lines
-        // Process in deterministic sorted file order
+        // Resolve new identities in file order. A new address can still
+        // belong to an excluded person, so count only after linking aliases.
         throwIfAborted(options?.signal)
         options?.onProgress?.({
           phase: "enrich",
@@ -324,87 +290,57 @@ export function createAnalysisBlameHandler(
           relinkedIdentities: [],
         }
 
-        const authorLineMap = new Map<
-          string,
-          { name: string; email: string; lines: number }
-        >()
-        const fileLineMap = new Map<string, number>()
-        const fileAuthorLineMap = new Map<
-          string,
-          Map<string, { name: string; email: string; lines: number }>
-        >()
+        const fileBlames: BlameResult["fileBlames"] = []
+        const fileSummaries: BlameFileSummary[] = []
+        const authorLinesByPerson = new Map<string, number>()
         let totalLines = 0
 
-        for (const blame of fileBlames) {
-          if (blame.lines.length === 0) {
-            fileLineMap.set(blame.path, 0)
-            fileAuthorLineMap.set(blame.path, new Map())
-            continue
+        for (const { path, lines: candidates, excludedLines } of rawBlames) {
+          if (candidates.length > 0) {
+            const { snapshot, delta } = applyBlameToPersonDb(
+              personDb,
+              candidates,
+            )
+            personDb = snapshot
+            accumulatedDelta.newPersons.push(...delta.newPersons)
+            accumulatedDelta.newAliases.push(...delta.newAliases)
+            accumulatedDelta.relinkedIdentities.push(
+              ...delta.relinkedIdentities,
+            )
           }
 
-          // Enrich PersonDB (deterministic file order)
-          const blameResult = applyBlameToPersonDb(personDb, blame.lines)
-          personDb = blameResult.snapshot
-          accumulatedDelta.newPersons.push(...blameResult.delta.newPersons)
-          accumulatedDelta.newAliases.push(...blameResult.delta.newAliases)
-          accumulatedDelta.relinkedIdentities.push(
-            ...blameResult.delta.relinkedIdentities,
-          )
-
-          let fileAuthors = fileAuthorLineMap.get(blame.path)
-          if (!fileAuthors) {
-            fileAuthors = new Map()
-            fileAuthorLineMap.set(blame.path, fileAuthors)
-          }
-          let fileLineTotal = fileLineMap.get(blame.path) ?? 0
-
-          for (const line of blame.lines) {
-            const key = `${line.authorName}\0${line.authorEmail}`
-            const existing = authorLineMap.get(key)
-            if (existing) {
-              existing.lines++
-            } else {
-              authorLineMap.set(key, {
-                name: line.authorName,
-                email: line.authorEmail,
-                lines: 1,
+          const lines: BlameLine[] = []
+          const authorLines = new Map<string, number>()
+          for (const line of candidates) {
+            const personId = personDb.identityIndex.get(
+              toPersonDbIdentityKey(line.authorName, line.authorEmail),
+            )
+            if (personId === undefined || excludedPersonIds.has(personId)) {
+              excludedLines.push({
+                lineNumber: line.lineNumber,
+                content: line.content,
               })
+              continue
             }
-
-            const fileAuthorEntry = fileAuthors.get(key)
-            if (fileAuthorEntry) {
-              fileAuthorEntry.lines++
-            } else {
-              fileAuthors.set(key, {
-                name: line.authorName,
-                email: line.authorEmail,
-                lines: 1,
-              })
-            }
-            fileLineTotal++
-            totalLines++
+            lines.push(line)
+            authorLines.set(personId, (authorLines.get(personId) ?? 0) + 1)
+            authorLinesByPerson.set(
+              personId,
+              (authorLinesByPerson.get(personId) ?? 0) + 1,
+            )
           }
-
-          fileLineMap.set(blame.path, fileLineTotal)
+          totalLines += lines.length
+          fileBlames.push({
+            path,
+            lines,
+            excludedLines: lines.length === 0 ? [] : excludedLines,
+          })
+          fileSummaries.push({ path, lines: lines.length, authorLines })
         }
 
-        // Phase 4: Compute author summaries from blame after all aliases have
-        // been applied to the overlay PersonDB. This keeps one merged author
-        // row even when blame lines use multiple names/emails for that person.
         const personById = new Map(
           personDb.persons.map((person) => [person.id, person]),
         )
-        const authorLinesByPerson = new Map<string, number>()
-        for (const stat of authorLineMap.values()) {
-          const personId = personDb.identityIndex.get(
-            toPersonDbIdentityKey(stat.name, stat.email),
-          )
-          if (!personId) continue
-          authorLinesByPerson.set(
-            personId,
-            (authorLinesByPerson.get(personId) ?? 0) + stat.lines,
-          )
-        }
         const authorSummaries: BlameAuthorSummary[] = [
           ...authorLinesByPerson.entries(),
         ].map(([personId, lines]) => {
@@ -416,26 +352,6 @@ export function createAnalysisBlameHandler(
             lines,
             linesPercent: totalLines > 0 ? (100 * lines) / totalLines : 0,
           }
-        })
-
-        const fileSummaries: BlameFileSummary[] = [
-          ...fileLineMap.entries(),
-        ].map(([path, lines]) => {
-          const authorLines = new Map<string, number>()
-          const rawAuthorLines = fileAuthorLineMap.get(path)
-          if (rawAuthorLines) {
-            for (const stat of rawAuthorLines.values()) {
-              const personId = personDb.identityIndex.get(
-                toPersonDbIdentityKey(stat.name, stat.email),
-              )
-              if (!personId) continue
-              authorLines.set(
-                personId,
-                (authorLines.get(personId) ?? 0) + stat.lines,
-              )
-            }
-          }
-          return { path, lines, authorLines }
         })
 
         options?.onProgress?.({

@@ -29,47 +29,28 @@ export function buildMemberExcerpts(
   let totalLines = 0
 
   for (const fileBlame of blameResult.fileBlames) {
-    if (excerpts.length >= MAX_EXCERPTS || totalLines >= MAX_TOTAL_LINES) {
-      break
-    }
-
-    let currentStart: number | null = null
-    let currentLines: string[] = []
-    const flushRun = () => {
-      if (currentStart === null || currentLines.length === 0) return
-      const sliced = currentLines.slice(0, MAX_LINES_PER_EXCERPT)
-      excerpts.push({
-        filePath: fileBlame.path,
-        startLine: currentStart,
-        lines: sliced,
-      })
-      totalLines += sliced.length
-      currentStart = null
-      currentLines = []
-    }
-
+    let current: ExaminationCodeExcerpt | undefined
+    let previousLineNumber = 0
     for (const line of fileBlame.lines) {
-      if (excerpts.length >= MAX_EXCERPTS || totalLines >= MAX_TOTAL_LINES) {
-        break
-      }
       const key = identityKey(line.authorName, line.authorEmail)
-      const linePersonId = personDb.identityIndex.get(key)
-      if (linePersonId !== personId) {
-        flushRun()
-        continue
+      if (personDb.identityIndex.get(key) !== personId) continue
+
+      if (!current || line.lineNumber !== previousLineNumber + 1) {
+        if (excerpts.length === MAX_EXCERPTS) return excerpts
+        current = {
+          filePath: fileBlame.path,
+          startLine: line.lineNumber,
+          lines: [],
+        }
+        excerpts.push(current)
       }
-      if (currentStart === null) {
-        currentStart = line.lineNumber
-        currentLines = [line.content]
-      } else if (line.lineNumber === currentStart + currentLines.length) {
-        currentLines.push(line.content)
-      } else {
-        flushRun()
-        currentStart = line.lineNumber
-        currentLines = [line.content]
-      }
+      // A long run contributes only its first excerpt, even across the cap.
+      previousLineNumber = line.lineNumber
+      if (current.lines.length === MAX_LINES_PER_EXCERPT) continue
+      current.lines.push(line.content)
+      totalLines++
+      if (totalLines === MAX_TOTAL_LINES) return excerpts
     }
-    flushRun()
   }
 
   return excerpts

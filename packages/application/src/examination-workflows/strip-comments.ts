@@ -90,31 +90,26 @@ export async function stripCommentsForExcerpt(params: {
     return fallback(params.excerpt)
   }
 
-  // Git counts only LF. Find the original line before converting lone CRs
-  // for the grammar. That last substitution leaves offsets unchanged.
+  // Git counts only LF. Match the excerpt before adapting lone CRs.
   const source = normalizeCrLf(params.fileSource)
   const starts = lineStarts(source)
   const windowStart = starts[params.excerpt.startLine - 1]
   if (windowStart === undefined) {
     return fallback(params.excerpt)
   }
-  const fullSource = source.replaceAll("\r", "\n")
-  const originalText = normalizeCrLf(
-    params.excerpt.lines.join("\n"),
-  ).replaceAll("\r", "\n")
+  const originalText = normalizeCrLf(params.excerpt.lines.join("\n"))
   const windowEnd = windowStart + originalText.length
-  if (
-    windowEnd > fullSource.length ||
-    fullSource.slice(windowStart, windowEnd) !== originalText
-  ) {
+  if (source.slice(windowStart, windowEnd) !== originalText) {
     return fallback(params.excerpt)
   }
 
+  // A lone CR ends a line comment for the grammar but stays on the same
+  // numbered line in the prompt. Both substitutions preserve token offsets.
   const loaded = await params.tokenizer.loadTokenizerLanguage(language)
-  const projected = tokenizeSource(fullSource, loaded)
+  const projected = tokenizeSource(source.replaceAll("\r", "\n"), loaded)
     .map((token) => projectToken({ token, windowStart, windowEnd }))
     .filter((token): token is Token => token !== null)
-  const chars = originalText.split("")
+  const chars = originalText.replaceAll("\r", " ").split("")
   for (const token of projected) {
     if (token.kind === "comment" || token.kind === "documentation") {
       blankRange(chars, token.start, token.end)

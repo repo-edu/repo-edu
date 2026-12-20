@@ -352,12 +352,10 @@ function shouldExcludeIdentity(
   return false
 }
 
-export function applyAuthorExclusions(
-  authorStats: AuthorStats[],
-  fileStats: FileStats[],
-  personDb: AnalysisResult["personDbBaseline"],
+export function getExcludedPersonIds(
+  personDb: PersonDbSnapshot,
   matchers: CompiledAnalysisMatchers,
-): { authorStats: AuthorStats[]; fileStats: FileStats[] } {
+): ReadonlySet<string> {
   const excludedPersonIds = new Set<string>()
   for (const person of personDb.persons) {
     if (
@@ -379,6 +377,16 @@ export function applyAuthorExclusions(
     }
   }
 
+  return excludedPersonIds
+}
+
+export function applyAuthorExclusions(
+  authorStats: AuthorStats[],
+  fileStats: FileStats[],
+  personDb: AnalysisResult["personDbBaseline"],
+  matchers: CompiledAnalysisMatchers,
+): { authorStats: AuthorStats[]; fileStats: FileStats[] } {
+  const excludedPersonIds = getExcludedPersonIds(personDb, matchers)
   const filteredAuthorStats = authorStats.filter(
     (stat) => !excludedPersonIds.has(stat.personId),
   )

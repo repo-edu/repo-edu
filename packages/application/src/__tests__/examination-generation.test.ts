@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, it } from "node:test"
 import {
   buildExaminationGenerationContextFingerprint,
@@ -38,7 +40,7 @@ const stubFileSystem: FileSystemPort = {
   inspect: async () => [],
   stat: async () => ({ kind: "directory", size: null }),
   applyBatch: async () => ({ completed: [] }),
-  createTempDirectory: async () => "/tmp/repo-edu-test",
+  createTempDirectory: async () => join(tmpdir(), "repo-edu-test"),
   listDirectory: async () => [],
   listFiles: async () => [],
   readFileInsideRoot: async () => ({
@@ -167,7 +169,7 @@ function inputWithPathMappedContent(mapping: Record<string, string>) {
 describe("examination.generateQuestions archive behavior", () => {
   it("uses surrounding lines to strip comments without sending that context", async () => {
     const filePath = "src/main.ts"
-    const first = "const n = 1 // my extension was granted\r"
+    const first = "const n = 1 // my extension was granted\rconst m = 2\r"
     const second = "notes */ const y = 2\r"
     const llm = createRecordingLlm(sampleLlmReply(1))
     const handlers = createExaminationWorkflowHandlers({
@@ -183,7 +185,7 @@ describe("examination.generateQuestions archive behavior", () => {
         { filePath, startLine: 4, lines: [second] },
       ],
       excerptFileSources: {
-        // The first Git line contains a lone CR as well as a CRLF ending.
+        // Both the starter and selected code contain a lone CR before CRLF.
         [filePath]: [
           "const x = 1\r// starter\r",
           first,
@@ -196,7 +198,7 @@ describe("examination.generateQuestions archive behavior", () => {
 
     const result = await handlers["examination.generateQuestions"](input)
     const prompt = llm.requests[0].prompt
-    assert.match(prompt, /lines 2-2\):\n2: const n = 1 *$/m)
+    assert.match(prompt, /lines 2-2\):\n2: const n = 1 +const m = 2$/m)
     assert.match(prompt, /lines 4-4\):\n4: +const y = 2$/m)
     assert.doesNotMatch(prompt, /const x|starter|my extension|private|notes/)
     const lookup = await handlers["examination.lookupQuestions"](input)
