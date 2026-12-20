@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { beforeEach, describe, it } from "node:test"
+import { selectEffectiveBlameVisibleAuthors } from "../analysis/analysis-view-models.js"
 import {
   selectActiveBlameFileForScope,
   selectBlameVisibleAuthorsForScope,
@@ -105,6 +106,31 @@ describe("analysis view state", () => {
       }),
       null,
     )
+  })
+
+  it("toggles the displayed blame authors and keeps choices for other files", () => {
+    const store = useAnalysisStore.getState()
+    const first = ["Alice", "Bob"]
+    const second = ["Carol", "David"]
+    function visible(visibleAuthorIds: string[]) {
+      return selectEffectiveBlameVisibleAuthors({
+        storedVisibleAuthors: selectBlameVisibleAuthorsForScope(
+          useAnalysisStore.getState(),
+          "analysis-a",
+        ),
+        visibleAuthorIds,
+      })
+    }
+
+    store.toggleBlameAuthorVisible("analysis-a", "Bob", first)
+    assert.equal(visible(second), null)
+    store.toggleBlameAuthorVisible("analysis-a", "Carol", second)
+    assert.deepEqual(visible(second), new Set(["David"]))
+    assert.deepEqual(visible(first), new Set(["Alice"]))
+
+    store.toggleBlameAuthorVisible("analysis-a", "Carol", second)
+    assert.deepEqual(visible(second), new Set(second))
+    assert.deepEqual(visible(first), new Set(["Alice"]))
   })
 
   it("scopes result-local filters and focus by analysis identity", () => {

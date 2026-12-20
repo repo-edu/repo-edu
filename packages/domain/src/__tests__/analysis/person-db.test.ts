@@ -6,7 +6,11 @@ import {
   createPersonDbFromLog,
   lookupPerson,
 } from "../../analysis/person-db.js"
-import type { BlameLine, GitAuthorIdentity } from "../../analysis/types.js"
+import type {
+  BlameLine,
+  GitAuthorIdentity,
+  MergeEvidence,
+} from "../../analysis/types.js"
 
 function makeIdentities(): GitAuthorIdentity[] {
   return [
@@ -72,25 +76,78 @@ describe("lookupPerson", () => {
 })
 
 describe("applyBlameToPersonDb", () => {
+  function blameLines(pairs: [string, string][]): BlameLine[] {
+    return pairs.map(([authorName, authorEmail], index) => ({
+      authorName,
+      authorEmail,
+      lineNumber: index + 1,
+      sha: `commit-${index}`,
+      timestamp: 1700000000,
+      content: "code",
+      message: "edit",
+    }))
+  }
+
+  function assertSeparateOwners(lines: BlameLine[], evidence: MergeEvidence) {
+    const baseline = createPersonDbFromLog(makeIdentities(), makeCommitCounts())
+    const alice = lookupPerson(baseline, "Alice Smith", "alice@example.com")
+    const bob = lookupPerson(baseline, "Bob Jones", "bob@example.com")
+    assert.ok(alice && bob)
+    const expected = [
+      { line: lines[0], owner: alice },
+      { line: lines[1], owner: bob },
+    ]
+
+    for (const order of [lines, lines.toReversed()]) {
+      const { snapshot, delta } = applyBlameToPersonDb(baseline, order)
+      assert.deepEqual(delta.newPersons, [])
+      assert.equal(delta.newAliases.length, 2)
+      for (const { line, owner } of expected) {
+        const { authorName: name, authorEmail: email } = line
+        const alias = { name, email, evidence }
+        assert.deepEqual(lookupPerson(snapshot, name, email), {
+          ...owner,
+          aliases: [...owner.aliases, alias],
+        })
+        assert.deepEqual(
+          delta.newAliases.find((entry) => entry.personId === owner.id)?.alias,
+          alias,
+        )
+      }
+    }
+  }
+
+  it("keeps each email's owner when two aliases share a name", () => {
+    assertSeparateOwners(
+      blameLines([
+        ["Student", "alice@example.com"],
+        ["Student", "bob@example.com"],
+      ]),
+      "email-link",
+    )
+  })
+
+  it("keeps each name's owner when two aliases share a new email", () => {
+    assertSeparateOwners(
+      blameLines([
+        ["Alice Smith", "lab@example.com"],
+        ["Bob Jones", "lab@example.com"],
+      ]),
+      "name-only",
+    )
+  })
+
   it("links a whole group to its log email without joining two existing people", () => {
     const baseline = createPersonDbFromLog(makeIdentities(), makeCommitCounts())
     const alice = lookupPerson(baseline, "Alice Smith", "alice@example.com")
     const bob = lookupPerson(baseline, "Bob Jones", "bob@example.com")
     assert.ok(alice && bob)
-    const lines = [
+    const lines = blameLines([
       ["A. Smith", "other@example.com"],
       ["B. Jones", "bob@example.com"],
       ["A. Smith", "bob@example.com"],
       ["A.   SMITH", "BOB@example.com"],
-    ].map(([authorName, authorEmail], index) => ({
-      authorName,
-      authorEmail,
-      lineNumber: index + 1,
-      sha: "abc123",
-      timestamp: 1700000000,
-      content: "code",
-      message: "edit",
-    }))
+    ])
 
     for (const order of [lines, lines.toReversed()]) {
       const { snapshot, delta } = applyBlameToPersonDb(baseline, order)

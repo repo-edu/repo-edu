@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import { selectEffectiveBlameVisibleAuthors } from "../analysis/analysis-view-models.js"
 
 export type AnalysisActiveMetric =
   "commits" | "insertions" | "deletions" | "linesOfCode"
@@ -245,10 +246,19 @@ export const useAnalysisStore = create<AnalysisState & AnalysisActions>(
     setBlameHideComments: (blameHideComments) => set({ blameHideComments }),
     toggleBlameAuthorVisible: (scopeKey, personId, allPersonIds) =>
       set((state) => {
-        const current =
-          state.blameVisibleAuthorsByScope.get(scopeKey) ??
-          new Set(allPersonIds)
-        const next = new Set(current)
+        const storedVisibleAuthors = selectBlameVisibleAuthorsForScope(
+          state,
+          scopeKey,
+        )
+        const visible = selectEffectiveBlameVisibleAuthors({
+          storedVisibleAuthors,
+          visibleAuthorIds: allPersonIds,
+        })
+        const next = new Set(storedVisibleAuthors)
+        // Start from the checked boxes without losing choices for other files.
+        if (visible === null) {
+          for (const id of allPersonIds) next.add(id)
+        }
         if (next.has(personId)) {
           next.delete(personId)
         } else {

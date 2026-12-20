@@ -111,32 +111,35 @@ export function applyBlameToPersonDb(
       nameMatch ??= byName.get(normalizePersonName(name))
     }
 
-    // Prefer email if the group links two log people. Keep both IDs because
-    // the log has already counted their commits separately.
-    let person = emailMatch ?? nameMatch
+    let groupPerson = emailMatch ?? nameMatch
     let aliases = members
-    if (!person) {
-      person = {
+    if (!groupPerson) {
+      groupPerson = {
         id: `p_${String(persons.length).padStart(4, "0")}`,
         canonicalName: group.canonicalName,
         canonicalEmail: group.canonicalEmail,
         aliases: [],
         commitCount: 0,
       }
-      persons.push(person)
-      delta.newPersons.push(person)
+      persons.push(groupPerson)
+      delta.newPersons.push(groupPerson)
       identityIndex.set(
         buildPersonDbIdentityKey(group.canonicalName, group.canonicalEmail),
-        person.id,
+        groupPerson.id,
       )
       aliases = group.aliases
     }
 
-    const evidence =
-      emailMatch || group.evidence.includes("email-link")
-        ? "email-link"
-        : "name-only"
     for (const { name, email } of aliases) {
+      // Email wins over name. Within either match, keep the alias's own
+      // log owner so a shared name or email cannot move work between people.
+      const emailOwner = byEmail.get(normalizePersonEmail(email)) ?? emailMatch
+      const nameOwner = byName.get(normalizePersonName(name))
+      const person = emailOwner ?? nameOwner ?? groupPerson
+      const evidence =
+        emailOwner || (!nameOwner && group.evidence.includes("email-link"))
+          ? "email-link"
+          : "name-only"
       const key = buildPersonDbIdentityKey(name, email)
       identityIndex.set(key, person.id)
       const alias: PersonAlias = { name, email, evidence }

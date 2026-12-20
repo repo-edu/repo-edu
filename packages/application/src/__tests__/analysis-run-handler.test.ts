@@ -161,6 +161,59 @@ describe("analysis.run handler", () => {
     assert.deepEqual(result.fileStats, [])
   })
 
+  it("keeps both files when one commit adds one line to each", async () => {
+    const log = (...paths: string[]) => ({
+      exitCode: 0,
+      stdout: [
+        COMMIT_DELIMITER,
+        "abc1234",
+        "1700000000",
+        "Alice",
+        "alice@example.com",
+        "Add two files",
+        ...paths.map((path) => `1\t0\t${path}`),
+        "",
+      ].join("\0"),
+      stderr: "",
+    })
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand: createMockGitCommandPort({
+        "rev-parse --verify": {
+          exitCode: 0,
+          stdout: SNAPSHOT_COMMIT_OID,
+          stderr: "",
+        },
+        "ls-tree": {
+          exitCode: 0,
+          stdout: "100644 blob abc123 10\ta.ts\n100644 blob def456 10\tb.ts",
+          stderr: "",
+        },
+        "a.ts": log("a.ts"),
+        "b.ts": log("b.ts"),
+        log: log("a.ts", "b.ts"),
+      }),
+      fileSystem: stubFileSystem,
+    })
+
+    const result = await handlers["analysis.run"]({
+      repositoryAbsolutePath: testRepositoryPath,
+      config: {},
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+    })
+
+    assert.deepEqual(
+      result.fileStats.map((file) => file.path),
+      ["a.ts", "b.ts"],
+    )
+    const [alice] = result.authorStats
+    assert.equal(alice.commits, 1)
+    assert.equal(alice.insertions, 2)
+    for (const file of result.fileStats) {
+      assert.equal(file.commits, 1)
+      assert.equal(file.authorBreakdown.get(alice.personId)?.insertions, 1)
+    }
+  })
+
   it("names the failed file and waits for active reads without starting more", async () => {
     const git = createMockGitCommandPort({
       "rev-parse --verify": {

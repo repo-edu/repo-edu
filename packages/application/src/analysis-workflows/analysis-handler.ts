@@ -36,11 +36,7 @@ import {
   buildAuthorDailyActivity,
   collapseStatsByPerson,
 } from "./analysis-stats.js"
-import {
-  buildCommitGroups,
-  type CommitGroup,
-  reduceCommitGroupOverlap,
-} from "./commit-groups.js"
+import { buildCommitGroups, type CommitGroup } from "./commit-groups.js"
 import { parseLogOutput } from "./log-parser.js"
 import type { AnalysisWorkflowPorts } from "./ports.js"
 import { resolveAnalysisRepoRoot, validationError } from "./repo-root.js"
@@ -295,18 +291,9 @@ export function createAnalysisRunHandler(
               fileCommitGroupsMap.set(filePath, groups)
             }
           }
-
-          // Phase 5: Overlap reduction (per-file `--follow` rename tails)
-          options?.onProgress?.({
-            phase: "reduce",
-            label: "Reducing commit history overlap.",
-            processedFiles: totalFiles,
-            totalFiles,
-          })
-          reduceCommitGroupOverlap(fileCommitGroupsMap)
         }
 
-        // Phase 6: Aggregate stats
+        // Phase 5: Aggregate stats
         throwIfAborted(options?.signal)
         options?.onProgress?.({
           phase: "aggregate",
@@ -322,7 +309,7 @@ export function createAnalysisRunHandler(
           fileBytes,
         )
 
-        // Phase 7: Build PersonDB from repo-wide log identities so that
+        // Phase 6: Build PersonDB from repo-wide log identities so that
         // person merging never depends on the nFiles cap.
         const identities: GitAuthorIdentity[] = []
         const commitCounts = new Map<string, number>()
@@ -364,7 +351,7 @@ export function createAnalysisRunHandler(
           personDbBaseline,
         ).filter((row) => visibleAuthorIds.has(row.personId))
 
-        // Phase 8: Optional roster bridging
+        // Phase 7: Optional roster bridging
         let rosterMatches: AnalysisResult["rosterMatches"]
         if (rosterContext) {
           rosterMatches = bridgeAuthorsToRoster(
