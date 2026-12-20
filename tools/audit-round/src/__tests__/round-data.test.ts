@@ -7,6 +7,8 @@ import {
   type CommitRoundData,
   commitMergeRoundDataSchema,
   commitRoundFileSchema,
+  fileAuditMergeRoundDataSchema,
+  fileAuditRoundDataSchema,
   type ImplementationMergeRoundData,
   type ImplementationRoundData,
   implementationRoundFileSchema,
@@ -15,6 +17,7 @@ import {
   planningRoundFileSchema,
   type RoundEntry,
   stoppedEarly,
+  storedWatchResultSchema,
 } from "../round-data.js"
 import {
   groupRoundEntries,
@@ -673,7 +676,7 @@ test("multi-entry schemas admit planning, implementation (with watch phase) and 
   })
   assert.equal(parsedPlan.rounds.length, 3)
 
-  // Multi-entry commit round: merge keeps MergedGroup[] in groups, omits commit groups, rejects watch phase.
+  // Multi-entry commit round: merge keeps MergedGroup[] in groups, omits commit groups, admits watch phase and watch result.
   const commitLane1: CommitRoundData = {
     ...commitEntry("commit-abc123", 1, "finished"),
     auditorIndex: 1,
@@ -698,12 +701,18 @@ test("multi-entry schemas admit planning, implementation (with watch phase) and 
     phases: [
       { phase: "merge", ...mergerSelection, ...measured },
       { phase: "fix", ...settings.fix, ...measured },
+      { phase: "watch", ...mergerSelection, ...measured },
       { phase: "judge", ...mergerSelection, ...measured },
     ],
     reports: { merge: true },
     groups,
     findings: [finding],
     commits: [{ repository: "repo-edu", sha: "d".repeat(40) }],
+    watch: {
+      grade: "amber",
+      head: "d".repeat(40),
+      document: "commit-abc123-01-9-watch.abx.md",
+    },
     pool,
     judge: stopAnswer,
   }
@@ -711,12 +720,13 @@ test("multi-entry schemas admit planning, implementation (with watch phase) and 
     rounds: [commitLane1, commitLane2, commitMerge],
   })
   assert.equal(parsedCommit.rounds.length, 3)
-  assert.throws(() =>
-    commitMergeRoundDataSchema.parse({
-      ...commitMerge,
-      phases: [{ phase: "watch", ...mergerSelection, ...measured }],
-    }),
+  const parsedCommitMerge = parsedCommit.rounds[2]
+  assert.ok(parsedCommitMerge && "entryKind" in parsedCommitMerge)
+  assert.deepEqual(
+    parsedCommitMerge.phases.map((phase) => phase.phase),
+    ["merge", "fix", "watch", "judge"],
   )
+  assert.deepEqual(parsedCommitMerge.watch, commitMerge.watch)
   assert.throws(() =>
     commitMergeRoundDataSchema.parse({
       ...commitMerge,
@@ -1219,4 +1229,257 @@ test("writeRoundData rejects indexed entries and groupRoundEntries rejects misma
     // @ts-expect-error groupRoundEntries has no broad unpaired overload.
     groupRoundEntries(kind, entries)
   })
+})
+
+test("commit rounds store an admitted watch result once on the fix-owning entry and ignore bare watch phase measurements", async (t) => {
+  const f = await fixture(t)
+  const path = join(f.runtime.roundRoot, "commit-abc123-rounds.json")
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-opus-5",
+    effort: "xhigh",
+  }
+  const watchPhaseMeasurement = {
+    phase: "watch" as const,
+    ...mergerSelection,
+    ...measured,
+  }
+  const watchResult = {
+    grade: "red" as const,
+    head: "d".repeat(40),
+    document: "commit-abc123-03-9-watch.abx.md",
+  }
+  const finding = {
+    ...reviewedRoundFindings([reportFinding(1, "Repeated defect")])[0],
+    outcome: "kept" as const,
+  }
+
+  // Schema checks for storedWatchResultSchema and exclusion from non-commit schemas.
+  assert.deepEqual(storedWatchResultSchema.parse(watchResult), watchResult)
+  assert.deepEqual(
+    storedWatchResultSchema.parse({ ...watchResult, head: "abcdef" }),
+    { ...watchResult, head: "abcdef" },
+  )
+  for (const invalid of [
+    { ...watchResult, grade: "yellow" },
+    { ...watchResult, head: "abc" },
+    { ...watchResult, document: "" },
+    { ...watchResult, document: "dir/file.md" },
+    { ...watchResult, document: "dir\\file.md" },
+    { ...watchResult, document: ".." },
+    { ...watchResult, document: "." },
+    { ...watchResult, document: " leading.md" },
+    { ...watchResult, document: "trailing.md " },
+  ]) {
+    assert.throws(() => storedWatchResultSchema.parse(invalid))
+  }
+  assert.throws(() =>
+    implementationRoundFileSchema.parse({
+      rounds: [
+        { ...entry("example-impl-audit-01..01", 1), watch: watchResult },
+      ],
+      disproved: [],
+    }),
+  )
+  assert.throws(() =>
+    fileAuditRoundDataSchema.parse({
+      ...entry("file-a.ts-12345", 1),
+      source: "packages/domain/src/a.ts",
+      watch: watchResult,
+    }),
+  )
+  assert.throws(() =>
+    fileAuditMergeRoundDataSchema.parse({
+      entryKind: "merge",
+      target: "file-a.ts-12345",
+      round: 1,
+      tag: "abx",
+      started: "2026-10-01T10:00:00.000Z",
+      status: "finished",
+      source: "packages/domain/src/a.ts",
+      judgedRepos: ["repo-edu"],
+      settings: { merger: mergerSelection, fix: settings.fix },
+      merger: mergerSelection,
+      phases: [watchPhaseMeasurement],
+      reports: { merge: true },
+      groups: [],
+      findings: [],
+      commits: [],
+      judge: null,
+    }),
+  )
+
+  // Round 1: single report with a watch phase measurement alone proves no grade.
+  writeRoundData(path, {
+    ...commitEntry("commit-abc123", 1, "failed"),
+    phases: [watchPhaseMeasurement],
+    findings: [finding],
+  })
+  // Round 2: single report with an admitted watch result.
+  writeRoundData(path, {
+    ...commitEntry("commit-abc123", 2, "finished"),
+    phases: [watchPhaseMeasurement],
+    findings: [finding],
+    watch: {
+      ...watchResult,
+      grade: "amber",
+      document: "commit-abc123-02-9-watch.abx.md",
+    },
+  })
+  // Round 3: multi-lane round where sole non-empty lane owns the fix and watch result.
+  const lane1Empty: CommitRoundData = {
+    ...commitEntry("commit-abc123", 3, "finished"),
+    auditorIndex: 1,
+    findings: [],
+  }
+  const lane2Fix: CommitRoundData = {
+    ...commitEntry("commit-abc123", 3, "finished"),
+    tag: "abh",
+    auditorIndex: 2,
+    phases: [watchPhaseMeasurement],
+    findings: [finding],
+    watch: watchResult,
+  }
+  writeRoundEntries(path, [lane1Empty, lane2Fix])
+  // Round 4: multi-lane finished merge where the merge entry owns the watch result.
+  const mergeLane1: CommitRoundData = {
+    ...commitEntry("commit-abc123", 4, "finished"),
+    auditorIndex: 1,
+    findings: [finding],
+  }
+  const mergeLane2: CommitRoundData = {
+    ...commitEntry("commit-abc123", 4, "finished"),
+    tag: "abh",
+    auditorIndex: 2,
+    findings: [finding],
+  }
+  const mergeEntry: CommitMergeRoundData = {
+    entryKind: "merge",
+    target: "commit-abc123",
+    round: 4,
+    tag: "abx",
+    started: mergeLane1.started,
+    status: "finished",
+    judgedRepos: ["repo-edu"],
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [watchPhaseMeasurement],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Same cause.",
+      },
+    ],
+    findings: [finding],
+    commits: [{ repository: "repo-edu", sha: "d".repeat(40) }],
+    watch: {
+      grade: "green",
+      head: "e".repeat(40),
+      document: "commit-abc123-04-9-watch.abx.md",
+    },
+    judge: null,
+  }
+  writeRoundEntries(path, [mergeLane1, mergeLane2, mergeEntry])
+  // Round 5: finished merge with a watch phase measurement alone proves no grade.
+  writeRoundEntries(path, [
+    { ...mergeLane1, round: 5, status: "failed" },
+    { ...mergeLane2, round: 5, status: "failed" },
+    {
+      ...mergeEntry,
+      round: 5,
+      status: "failed",
+      watch: undefined,
+    },
+  ])
+
+  const grouped = await readSeriesRoundData(f.runtime, "commit-abc123")
+  assert.deepEqual(
+    grouped.map((round) => ({ round: round.round, watch: round.watch })),
+    [
+      { round: 1, watch: null },
+      {
+        round: 2,
+        watch: {
+          grade: "amber",
+          head: "d".repeat(40),
+          document: "commit-abc123-02-9-watch.abx.md",
+        },
+      },
+      { round: 3, watch: watchResult },
+      {
+        round: 4,
+        watch: {
+          grade: "green",
+          head: "e".repeat(40),
+          document: "commit-abc123-04-9-watch.abx.md",
+        },
+      },
+      { round: 5, watch: null },
+    ],
+  )
+
+  // Rejects watch results placed on multiple entries or outside the fix-owning entry.
+  assert.throws(
+    () =>
+      groupRoundEntries("commit", [
+        { ...lane1Empty, watch: watchResult },
+        lane2Fix,
+      ]),
+    /more than one entry with a watch result/,
+  )
+  assert.throws(
+    () =>
+      groupRoundEntries("commit", [
+        { ...lane1Empty, watch: watchResult },
+        { ...lane2Fix, watch: undefined },
+      ]),
+    /outside its fix-owning entry/,
+  )
+  assert.throws(
+    () =>
+      groupRoundEntries("commit", [
+        { ...mergeLane1, watch: watchResult },
+        mergeLane2,
+        { ...mergeEntry, watch: undefined },
+      ]),
+    /outside its fix-owning entry/,
+  )
+  assert.throws(
+    () =>
+      groupRoundEntries("commit", [
+        { ...mergeLane1, status: "failed" },
+        { ...mergeLane2, status: "failed" },
+        {
+          ...mergeEntry,
+          status: "failed",
+          reports: { merge: false },
+          groups: [],
+          findings: [],
+          watch: watchResult,
+        },
+      ]),
+    /outside its fix-owning entry/,
+  )
+  assert.throws(
+    () =>
+      groupRoundEntries("commit", [
+        { ...lane1Empty, watch: watchResult },
+        { ...lane2Fix, findings: [], watch: undefined },
+      ]),
+    /outside its fix-owning entry/,
+  )
+  assert.throws(
+    () =>
+      groupRoundEntries("commit", [
+        { ...mergeLane1, watch: watchResult },
+        mergeLane2,
+      ]),
+    /outside its fix-owning entry/,
+  )
 })

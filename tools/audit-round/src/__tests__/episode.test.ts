@@ -1,6 +1,18 @@
 import assert from "node:assert/strict"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
-import { computeEpisode, joinedEpisode } from "../episode.js"
+import { execa } from "execa"
+import {
+  computeChainEpisode,
+  computeEpisode,
+  joinedEpisode,
+  readChainEpisode,
+} from "../episode.js"
+import type { LogCommit } from "../episode-log.js"
+import type { CommitRoundData } from "../round-data.js"
+import { groupRoundEntries, writeRoundData } from "../round-data-files.js"
 import {
   areas,
   bullet,
@@ -10,6 +22,8 @@ import {
   history,
   ratings,
 } from "./episode-fixture.js"
+import { commitFixture } from "./git-fixture.js"
+import { commitEntry } from "./round-data-fixture.js"
 
 test("membership admits only touched-file rework after the anchor", () => {
   const log = history(
@@ -277,4 +291,205 @@ test("widening candidates require an actual rename back to the widening artifact
     data.commits.find((commit) => commit.sha === "c00003")?.windowStart,
     "widening",
   )
+})
+
+test("chain episodes keep the build and distinct landed Repo Edu records while excluding unrelated history", () => {
+  const buildSha = "1".repeat(40)
+  const fix1Sha = "2".repeat(40)
+  const unrelatedSha = "3".repeat(40)
+  const cleanSha = "4".repeat(40)
+  const fix2Sha = "5".repeat(40)
+  const preBuildSha = "0".repeat(40)
+  const otherChainSha = "6".repeat(40)
+  const label = `commit-${buildSha.slice(0, 6)}`
+  const log: LogCommit[] = [
+    {
+      ...commit(
+        `${label}/commit-audit otx growth-none b1 fix(application): fix two`,
+        bullet("area:area-a", "B"),
+      ),
+      sha: fix2Sha,
+    },
+    {
+      ...commit(`${label}/commit-audit otx clean: round two clean`, "", []),
+      sha: cleanSha,
+    },
+    {
+      ...commit(
+        "ath growth-none c1 fix(x): unrelated intervening commit",
+        bullet("area:area-a", "C"),
+      ),
+      sha: unrelatedSha,
+    },
+    {
+      ...commit(
+        `${label}/commit-audit otx growth-none b1 fix(application): fix one`,
+        bullet("area:area-a", "B"),
+      ),
+      sha: fix1Sha,
+    },
+    {
+      ...commit(
+        "gbx growth-none b1 fix(application): initial seed build",
+        bullet("area:area-b", "B"),
+      ),
+      sha: buildSha,
+    },
+    {
+      ...commit(
+        "ath growth-none c1 fix(x): before the build",
+        bullet("area:area-a", "C"),
+      ),
+      sha: preBuildSha,
+    },
+  ]
+  const lane1: CommitRoundData = {
+    ...commitEntry(label, 1, "finished"),
+    auditorIndex: 1,
+    commits: [
+      { repository: "repo-edu", sha: fix1Sha },
+      { repository: "plan", sha: "9".repeat(40) },
+    ],
+  }
+  const lane2: CommitRoundData = {
+    ...commitEntry(label, 1, "finished"),
+    tag: "abh",
+    auditorIndex: 2,
+    commits: [{ repository: "repo-edu", sha: fix1Sha }],
+  }
+  const round2: CommitRoundData = {
+    ...commitEntry(label, 2, "finished"),
+    commits: [{ repository: "repo-edu", sha: cleanSha }],
+  }
+  const round3: CommitRoundData = {
+    ...commitEntry(label, 3, "in-progress"),
+    commits: [{ repository: "repo-edu", sha: fix2Sha }],
+  }
+  const otherRound: CommitRoundData = {
+    ...commitEntry("commit-999999", 1, "finished"),
+    commits: [{ repository: "repo-edu", sha: otherChainSha }],
+  }
+  const rounds = groupRoundEntries("commit", [
+    lane1,
+    lane2,
+    round2,
+    round3,
+    otherRound,
+  ])
+
+  const data = computeChainEpisode(log, label, buildSha, rounds, areas)
+  assert.equal(data.repository, "repo-edu")
+  assert.equal(data.topic, label)
+  assert.equal(data.head, fix2Sha)
+  assert.equal(data.anchor, buildSha)
+  assert.deepEqual(data.history, [
+    fix2Sha,
+    cleanSha,
+    unrelatedSha,
+    fix1Sha,
+    buildSha,
+  ])
+  assert.deepEqual(
+    data.commits.map((c) => c.sha),
+    [fix2Sha, cleanSha, fix1Sha, buildSha],
+  )
+  assert.equal(data.commits[1]?.parsed?.class, "C2")
+  assert.equal(data.commits[3]?.parsed?.class, "O1")
+  assert.throws(
+    () => computeChainEpisode(log, label, "f".repeat(40), rounds, areas),
+    /Episode anchor.*not on repo-edu's history/,
+  )
+})
+
+test("readChainEpisode reads the copy's bounded history, try rounds and current copy area model", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "chain-episode-"))
+  try {
+    const copyRoot = join(dir, "copy")
+    const tryFolder = join(dir, "try")
+    await mkdir(copyRoot)
+    await mkdir(tryFolder)
+
+    const writeModel = async (ids: readonly string[]) => {
+      const modelDir = join(copyRoot, "tools/architecture-check/src")
+      await mkdir(modelDir, { recursive: true })
+      await writeFile(
+        join(modelDir, "area-model.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          areas: ids.map((id) => ({
+            id,
+            kind: "partition",
+            name: id,
+            members: [{ type: "pattern", path: "^src/" }],
+            ...(id === "pkg-application"
+              ? {}
+              : { splitFrom: "pkg-application" }),
+          })),
+        }),
+      )
+    }
+    await writeModel(["pkg-application"])
+
+    await commitFixture(copyRoot, "ath growth-none c1 fix(x): pre-build")
+    await writeFile(join(copyRoot, "app.ts"), "build\n")
+    await execa("git", ["add", "app.ts"], { cwd: copyRoot })
+    await commitFixture(
+      copyRoot,
+      `gbx growth-none b1 fix(application): initial build\n\n${bullet("area:pkg-application", "B")}`,
+    )
+    const buildFull = (
+      await execa("git", ["rev-parse", "HEAD"], { cwd: copyRoot })
+    ).stdout
+    const label = `commit-${buildFull.slice(0, 6)}`
+
+    await writeFile(join(copyRoot, "unrelated.ts"), "noise\n")
+    await execa("git", ["add", "unrelated.ts"], { cwd: copyRoot })
+    await commitFixture(
+      copyRoot,
+      `ath growth-none c1 fix(x): unrelated noise\n\n${bullet("area:pkg-application", "C")}`,
+    )
+
+    await writeFile(join(copyRoot, "app.ts"), "fix1\n")
+    await execa("git", ["add", "app.ts"], { cwd: copyRoot })
+    await commitFixture(
+      copyRoot,
+      `${label}/commit-audit otx growth-none b1 fix(application): fix one\n\n${bullet("area:pkg-application", "B")}`,
+    )
+    const fix1Full = (
+      await execa("git", ["rev-parse", "HEAD"], { cwd: copyRoot })
+    ).stdout
+
+    writeRoundData(join(tryFolder, `${label}-rounds.json`), {
+      ...commitEntry(label, 1, "in-progress"),
+      commits: [{ repository: "repo-edu", sha: fix1Full }],
+    })
+
+    const before = await readChainEpisode({
+      copyRoot,
+      tryFolder,
+      label,
+      buildCommit: buildFull,
+    })
+    assert.deepEqual(
+      before.episode.commits.map((c) => c.sha),
+      [fix1Full, buildFull],
+    )
+    assert.deepEqual(before.episode.commits[0]?.findings[0]?.areas, [
+      "pkg-application",
+    ])
+
+    await writeModel(["pkg-app-a", "pkg-app-b"])
+    const after = await readChainEpisode({
+      copyRoot,
+      tryFolder,
+      label,
+      buildCommit: buildFull,
+    })
+    assert.deepEqual(after.episode.commits[0]?.findings[0]?.areas, [
+      "pkg-app-a",
+      "pkg-app-b",
+    ])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

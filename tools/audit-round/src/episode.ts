@@ -9,6 +9,10 @@ import { type LogCommit, readLog } from "./episode-log.js"
 import { errorMessage } from "./feedback.js"
 import { type Finding, readFindings } from "./findings.js"
 import {
+  readSeriesRoundData,
+  type StoredCommitRound,
+} from "./round-data-files.js"
+import {
   looseRole,
   parseSubject,
   planForm,
@@ -159,6 +163,30 @@ function readCommit(
   }
 }
 
+function buildEpisode(input: {
+  readonly repository: Repository
+  readonly topic: string | null
+  readonly head: string | null
+  readonly anchor: string | null
+  readonly history: readonly string[]
+  readonly members: readonly LogCommit[]
+  readonly areas: readonly Area[]
+}): Episode {
+  const commits = input.members.map((commit) =>
+    readCommit(commit, input.repository, input.areas),
+  )
+  return {
+    repository: input.repository,
+    topic: input.topic,
+    head: input.head,
+    anchor: input.anchor,
+    history: input.history,
+    commits,
+    tokens: tokenCounts(commits.flatMap((commit) => commit.findings)),
+    runs: runEvidence(commits),
+  }
+}
+
 /** One repository's membership and facts. It neither grades nor stores the episode. */
 export function computeEpisode(
   log: readonly LogCommit[],
@@ -173,17 +201,89 @@ export function computeEpisode(
     topic,
     explicitAnchor,
   )
-  const commits = members.map((commit) => readCommit(commit, repository, areas))
-  return {
+  return buildEpisode({
     repository,
     topic,
     head: log[0]?.sha ?? null,
     anchor: log[anchor]?.sha ?? null,
     history: log.map((commit) => commit.sha),
-    commits,
-    tokens: tokenCounts(commits.flatMap((commit) => commit.findings)),
-    runs: runEvidence(commits),
+    members,
+    areas,
+  })
+}
+
+/**
+ * Select one seed-try chain's history from its copy's Git log: the original
+ * build commit and every distinct Repo Edu commit landed by this label's
+ * grouped rounds on the copy's history at or after the build. Unrelated
+ * intervening commits, other chains and commits before the build are excluded.
+ */
+export function chainMembers(
+  log: readonly LogCommit[],
+  label: string,
+  buildCommit: string,
+  rounds: readonly StoredCommitRound[],
+): {
+  readonly anchor: number
+  readonly history: readonly string[]
+  readonly members: readonly LogCommit[]
+} {
+  const anchor = log.findIndex((commit) => sameHead(commit.sha, buildCommit))
+  if (anchor === -1)
+    throw new Error(
+      `Episode anchor ${buildCommit} is not on repo-edu's history.`,
+    )
+  const sinceAnchor = log.slice(0, anchor + 1)
+  const landedShas = [
+    ...new Set(
+      rounds
+        .filter((round) => round.target === label)
+        .flatMap((round) =>
+          round.landedCommits
+            .filter((commit) => commit.repository === "repo-edu")
+            .map((commit) => commit.sha),
+        ),
+    ),
+  ]
+  const members = sinceAnchor.filter(
+    (commit) =>
+      sameHead(commit.sha, buildCommit) ||
+      landedShas.some((sha) => sameHead(commit.sha, sha)),
+  )
+  return {
+    anchor,
+    history: sinceAnchor.map((commit) => commit.sha),
+    members,
   }
+}
+
+/**
+ * Build one seed-try chain's episode from its copy's Git history, grouped
+ * commit rounds and current area model, sharing finding reads and episode facts
+ * with plan episodes.
+ */
+export function computeChainEpisode(
+  log: readonly LogCommit[],
+  label: string,
+  buildCommit: string,
+  rounds: readonly StoredCommitRound[],
+  areas: readonly Area[],
+): Episode {
+  const { anchor, history, members } = chainMembers(
+    log,
+    label,
+    buildCommit,
+    rounds,
+  )
+  return buildEpisode({
+    repository: "repo-edu",
+    topic: label,
+    head: history[0] ?? null,
+    anchor: log[anchor]?.sha ?? null,
+    history,
+    members,
+    areas,
+  })
 }
 
 /**
@@ -270,4 +370,45 @@ export async function readEpisode(
     topic ?? historyTopic(log),
     loadAreaModel(repoEduRoot).areas,
   )
+}
+
+export type ChainEpisodeInput = {
+  /** The build's worktree copy of Repo Edu, supplying Git history and its area model. */
+  readonly copyRoot: string
+  /** The try folder holding `<label>-rounds.json`. */
+  readonly tryFolder: string
+  /** The original commit-series label identifying this chain. */
+  readonly label: string
+  /** The build commit anchoring this chain in the copy. */
+  readonly buildCommit: string
+}
+
+export type ChainEpisodeData = {
+  readonly episode: Episode
+  readonly rounds: readonly StoredCommitRound[]
+}
+
+/**
+ * Read one seed-try chain's episode and grouped rounds from its worktree copy
+ * and try folder. Uses the copy's current area model and bounds Git history to
+ * the build commit so glance and watch share one selection and head.
+ */
+export async function readChainEpisode(
+  input: ChainEpisodeInput,
+): Promise<ChainEpisodeData> {
+  const [log, rounds] = await Promise.all([
+    readLog(input.copyRoot, { from: input.buildCommit }),
+    readSeriesRoundData({ roundRoot: input.tryFolder }, input.label),
+  ])
+  // A finished fix may have changed the copy's area model since this runner started.
+  return {
+    episode: computeChainEpisode(
+      log,
+      input.label,
+      input.buildCommit,
+      rounds,
+      loadAreaModel(input.copyRoot).areas,
+    ),
+    rounds,
+  }
 }

@@ -3,11 +3,15 @@ import { loadAreaModel } from "../../architecture-check/src/area-model.js"
 import { commitShaped } from "./commit-target.js"
 import type { ExecutionContext } from "./context.js"
 import {
+  type ChainEpisodeData,
+  type ChainEpisodeInput,
   commitTopic,
   type Episode,
+  type EpisodeCommit,
   type EpisodeFinding,
   historyTopic,
   joinedEpisode,
+  readChainEpisode,
   stemCommits,
 } from "./episode.js"
 import { readLog, shortSha } from "./episode-log.js"
@@ -15,8 +19,7 @@ import {
   type PlanRoundData,
   planRoundDataFolder,
   readPlanRoundData,
-  type StoredImplementationRound,
-  type StoredPlanningRound,
+  type StoredSeriesRound,
 } from "./round-data-files.js"
 import type { RoundFinding } from "./round-data-findings.js"
 import type { Repository } from "./subject.js"
@@ -107,6 +110,27 @@ function findingPrefix(finding: EpisodeFinding): string {
   return finding.text.slice(2, finding.text.indexOf(": "))
 }
 
+function watchRuns(runs: Episode["runs"]) {
+  return {
+    growthPatterns: runs.growthPatterns.map(({ label, commits }) => ({
+      label,
+      commits: commits.map(shortSha),
+    })),
+    complexity: runs.complexity.map((commits) => commits.map(shortSha)),
+  }
+}
+
+function watchCommit(commit: EpisodeCommit) {
+  return {
+    sha: shortSha(commit.sha),
+    date: commit.committedAt.slice(0, 10),
+    subject: commit.subject,
+    ...(commit.windowStart === null ? {} : { windowStart: commit.windowStart }),
+    ...(commit.unreadable === null ? {} : { unreadable: commit.unreadable }),
+    findings: commit.findings.map(findingPrefix),
+  }
+}
+
 function watchRepository(episode: Episode) {
   return {
     repository: episode.repository,
@@ -114,31 +138,12 @@ function watchRepository(episode: Episode) {
     head: episode.head === null ? null : shortSha(episode.head),
     anchor: episode.anchor === null ? null : shortSha(episode.anchor),
     tokens: episode.tokens,
-    runs: {
-      growthPatterns: episode.runs.growthPatterns.map(({ label, commits }) => ({
-        label,
-        commits: commits.map(shortSha),
-      })),
-      complexity: episode.runs.complexity.map((commits) =>
-        commits.map(shortSha),
-      ),
-    },
-    commits: episode.commits.map((commit) => ({
-      sha: shortSha(commit.sha),
-      date: commit.committedAt.slice(0, 10),
-      subject: commit.subject,
-      ...(commit.windowStart === null
-        ? {}
-        : { windowStart: commit.windowStart }),
-      ...(commit.unreadable === null ? {} : { unreadable: commit.unreadable }),
-      findings: commit.findings.map(findingPrefix),
-    })),
+    runs: watchRuns(episode.runs),
+    commits: episode.commits.map(watchCommit),
   }
 }
 
-function watchRoundFindings(
-  round: StoredPlanningRound | StoredImplementationRound,
-): readonly RoundFinding[] {
+function watchRoundFindings(round: StoredSeriesRound): readonly RoundFinding[] {
   if (round.status === "finished")
     return (round.effectiveFindings ?? []).filter(
       (finding) => finding.outcome === "dropped",
@@ -147,7 +152,7 @@ function watchRoundFindings(
   return round.lanes.flatMap((lane) => lane.findings)
 }
 
-function watchRound(round: StoredPlanningRound | StoredImplementationRound) {
+function watchRound(round: StoredSeriesRound) {
   return {
     target: round.target,
     round: round.round,
@@ -211,4 +216,85 @@ export function formatWatchEvidence(
     ),
     heads: watchHeads(repositories),
   }
+}
+
+export type ChainWatchContext = {
+  readonly seed: {
+    readonly name: string
+    readonly scope: string
+  }
+  readonly build: number
+}
+
+export type ChainWatchEvidence = {
+  readonly evidence: string
+  /** Graded Repo Edu copy head matching the selected commits in `evidence`. */
+  readonly head: string
+}
+
+/**
+ * Project one seed-try chain's reduced watch evidence from its selected episode
+ * and grouped commit rounds, sharing commit and round compaction rules with
+ * plan watches.
+ */
+export function formatChainWatchEvidence(
+  input: ChainEpisodeData & ChainWatchContext,
+): ChainWatchEvidence {
+  const { episode, rounds, seed, build } = input
+  if (episode.topic === null)
+    throw new Error("Chain watch evidence has no series label")
+  if (episode.head === null)
+    throw new Error("Watch evidence has no repo-edu head")
+  if (episode.anchor === null)
+    throw new Error("Watch evidence has no build anchor")
+  const chainRounds = rounds
+    .filter((round) => round.target === episode.topic)
+    .toSorted((left, right) => left.round - right.round)
+  const earlierWatches = chainRounds.flatMap((round) =>
+    round.watch === null
+      ? []
+      : [
+          {
+            round: round.round,
+            grade: round.watch.grade,
+            head: shortSha(round.watch.head),
+            document: round.watch.document,
+          },
+        ],
+  )
+  return {
+    evidence: JSON.stringify(
+      {
+        seed: {
+          name: seed.name,
+          scope: seed.scope,
+        },
+        build,
+        label: episode.topic,
+        repository: episode.repository,
+        head: shortSha(episode.head),
+        anchor: shortSha(episode.anchor),
+        tokens: episode.tokens,
+        runs: watchRuns(episode.runs),
+        commits: episode.commits.map(watchCommit),
+        rounds: chainRounds.map(watchRound),
+        earlierWatches,
+      },
+      null,
+      2,
+    ),
+    head: episode.head,
+  }
+}
+
+/** Read and project one seed-try chain's reduced watch evidence from disk. */
+export async function readChainWatchEvidence(
+  input: ChainEpisodeInput & ChainWatchContext,
+): Promise<ChainWatchEvidence> {
+  const data = await readChainEpisode(input)
+  return formatChainWatchEvidence({
+    ...data,
+    seed: input.seed,
+    build: input.build,
+  })
 }

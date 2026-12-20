@@ -2,8 +2,25 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { format } from "date-fns"
 import { z } from "zod"
-import { type Episode, readEpisode, sameHead } from "./episode.js"
-import { planForm, type Repository } from "./subject.js"
+import {
+  type ChainEpisodeData,
+  type ChainEpisodeInput,
+  type Episode,
+  type EpisodeCommit,
+  readChainEpisode,
+  readEpisode,
+  sameHead,
+} from "./episode.js"
+import { shortSha } from "./episode-log.js"
+import {
+  type StoredWatchResult,
+  type WatchGrade,
+  watchGradeSchema,
+} from "./round-data.js"
+import type { StoredCommitRound } from "./round-data-files.js"
+import { planForm, type Repository, seriesLabel } from "./subject.js"
+
+export { type WatchGrade, watchGradeSchema }
 
 /**
  * The glance that follows a finished plan round whose audit had findings.
@@ -22,8 +39,6 @@ import { planForm, type Repository } from "./subject.js"
  * that keeps drawing corrections earns its watch one round sooner.
  */
 
-export const watchGradeSchema = z.enum(["green", "amber", "red"])
-
 const watchRecordSchema = z.strictObject({
   heads: z.strictObject({
     "repo-edu": z.string(),
@@ -35,8 +50,6 @@ const watchRecordSchema = z.strictObject({
 
 /** One episode's entry in `watch.json`, as the runner writes it. */
 export type WatchRecord = z.infer<typeof watchRecordSchema>
-
-export type WatchGrade = WatchRecord["grade"]
 
 /** Read one strict watch record and name either missing required head. */
 export function parseWatchRecord(value: unknown): WatchRecord {
@@ -76,6 +89,92 @@ export type GlanceDecision = {
 
 /** Fixed correction-commit limits per area. The watch chooses only the grade. */
 const correctionLimits = { green: 3, amber: 2, red: 2 } as const
+
+type RecordedWatch = {
+  readonly grade: WatchGrade
+  readonly head: string
+  readonly displayHead: string
+}
+
+/**
+ * Shared glance rule for plan episodes and seed-try build chains. Counts each
+ * eligible file-changing commit once per primary area (or plan section) with an
+ * A–C non-deferred correction, strictly after the last graded head on history
+ * or from the episode's anchor on green when no usable grade applies.
+ */
+function evaluateGlance(input: {
+  readonly data: Episode
+  readonly subjectLabel: string
+  readonly anchorNoun: "anchor" | "build"
+  readonly noRecordMessage: string
+  readonly recorded: RecordedWatch | null
+  readonly isEligibleCommit: (commit: EpisodeCommit) => boolean
+}): GlanceDecision {
+  const {
+    data,
+    subjectLabel,
+    anchorNoun,
+    noRecordMessage,
+    recorded,
+    isEligibleCommit,
+  } = input
+  const at =
+    recorded === null
+      ? -1
+      : data.history.findIndex((sha) => sameHead(sha, recorded.head))
+  const anchor =
+    data.anchor === null ? 0 : data.history.indexOf(data.anchor) + 1
+  const window =
+    recorded === null
+      ? {
+          grade: "green" as const,
+          end: anchor,
+          held: noRecordMessage,
+        }
+      : at === -1
+        ? {
+            grade: "green" as const,
+            end: anchor,
+            held: `${subjectLabel} recorded ${recorded.grade} at ${recorded.displayHead}, which is not on HEAD's history; it reads green from its ${anchorNoun}.`,
+          }
+        : {
+            grade: recorded.grade,
+            end: at,
+            held: `${subjectLabel} recorded ${recorded.grade} at ${recorded.displayHead}.`,
+          }
+  const { grade, held } = window
+  const since = new Set(data.history.slice(0, window.end))
+  const counts = new Map<string, number>()
+  for (const commit of data.commits) {
+    if (
+      !since.has(commit.sha) ||
+      commit.files.length === 0 ||
+      commit.unreadable !== null ||
+      !isEligibleCommit(commit)
+    )
+      continue
+    const areas = new Set(
+      commit.findings.flatMap((finding) => {
+        if (finding.deferred || finding.tier === "d") return []
+        return data.repository === "plan"
+          ? [`section:${finding.location.value}`]
+          : finding.areas.map((area) => `area:${area}`)
+      }),
+    )
+    for (const area of areas) counts.set(area, (counts.get(area) ?? 0) + 1)
+  }
+  const limit = correctionLimits[grade]
+  const entries = [...counts].sort(([a], [b]) => a.localeCompare(b))
+  const summary =
+    entries.length === 0
+      ? "No A–C audit correction commits since."
+      : `A–C audit correction commits since: ${entries.map(([area, count]) => `${area} ${count}`).join(", ")}.`
+  const due = entries.some(([, count]) => count >= limit)
+  return {
+    due,
+    text: `${held} ${summary} ${due ? `An area reached the ${grade} limit of ${limit}.` : `No area reached the ${grade} limit of ${limit}.`}`,
+  }
+}
 
 /**
  * The rule. The episode owns membership and finding reads, and
@@ -117,74 +216,80 @@ export function glanceDecision(
     // An unreadable or old-format entry is deliberately treated as no record.
   }
   const head = record?.heads[repository]
-  const recorded =
-    record === null || head === undefined
-      ? null
-      : {
-          grade: record.grade,
-          head,
-          at: data.history.findIndex((sha) => sameHead(sha, head)),
-        }
-  const anchor =
-    data.anchor === null ? 0 : data.history.indexOf(data.anchor) + 1
-  const window =
-    recorded === null
-      ? {
-          grade: "green" as const,
-          end: anchor,
-          held: `${episode} has no watch record for ${repository}; it reads green from its anchor.`,
-        }
-      : recorded.at === -1
-        ? {
-            grade: "green" as const,
-            end: anchor,
-            held: `${episode} recorded ${recorded.grade} at ${recorded.head}, which is not on HEAD's history; it reads green from its anchor.`,
-          }
+  return evaluateGlance({
+    data,
+    subjectLabel: episode,
+    anchorNoun: "anchor",
+    noRecordMessage: `${episode} has no watch record for ${repository}; it reads green from its anchor.`,
+    recorded:
+      record === null || head === undefined
+        ? null
+        : { grade: record.grade, head, displayHead: head },
+    isEligibleCommit: (commit) =>
+      commit.parsed !== null &&
+      planForm(commit.subject)?.stem === stem &&
+      (commit.parsed.class === "P2" || commit.parsed.class === "I2") &&
+      commit.parsed.severity !== null &&
+      commit.parsed.severity !== "clean",
+  })
+}
+
+/**
+ * Latest admitted watch result stored across a chain's grouped commit rounds,
+ * ordered by round number. A watch phase measurement without an admitted watch
+ * result contributes nothing.
+ */
+export function latestChainWatch(
+  rounds: readonly StoredCommitRound[],
+  label?: string,
+): StoredWatchResult | null {
+  const matching =
+    label === undefined
+      ? rounds
+      : rounds.filter((round) => round.target === label)
+  return (
+    matching
+      .filter((round) => round.watch !== null)
+      .toSorted((left, right) => left.round - right.round)
+      .at(-1)?.watch ?? null
+  )
+}
+
+/**
+ * Glance decision for one seed-try build chain. Counts each file-changing
+ * `commit-audit` fix (`C1`) of this series once per primary area with an A–C
+ * non-deferred correction, strictly after the chain's latest admitted watch
+ * head or from the build commit on green when none applies.
+ */
+export function chainGlanceDecision(
+  data: Episode,
+  rounds: readonly StoredCommitRound[],
+): GlanceDecision {
+  const label = data.topic
+  if (label === null)
+    throw new Error("Chain episode is missing its series label")
+  const recorded = latestChainWatch(rounds, label)
+  const chain = `chain ${label}`
+  return evaluateGlance({
+    data,
+    subjectLabel: chain,
+    anchorNoun: "build",
+    noRecordMessage: `${chain} has no watch record; it reads green from its build.`,
+    recorded:
+      recorded === null
+        ? null
         : {
             grade: recorded.grade,
-            end: recorded.at,
-            held: `${episode} recorded ${recorded.grade} at ${recorded.head}.`,
-          }
-  const { grade, held } = window
-  const since = new Set(data.history.slice(0, window.end))
-  const counts = new Map<string, number>()
-  for (const commit of data.commits) {
-    if (
-      !since.has(commit.sha) ||
-      commit.files.length === 0 ||
-      commit.unreadable !== null
-    )
-      continue
-    const subject = commit.parsed
-    if (
-      subject === null ||
-      planForm(commit.subject)?.stem !== stem ||
-      (subject.class !== "P2" && subject.class !== "I2") ||
-      subject.severity === null ||
-      subject.severity === "clean"
-    )
-      continue
-    const areas = new Set(
-      commit.findings.flatMap((finding) => {
-        if (finding.deferred || finding.tier === "d") return []
-        return repository === "plan"
-          ? [`section:${finding.location.value}`]
-          : finding.areas.map((area) => `area:${area}`)
-      }),
-    )
-    for (const area of areas) counts.set(area, (counts.get(area) ?? 0) + 1)
-  }
-  const limit = correctionLimits[grade]
-  const entries = [...counts].sort(([a], [b]) => a.localeCompare(b))
-  const summary =
-    entries.length === 0
-      ? "No A–C audit correction commits since."
-      : `A–C audit correction commits since: ${entries.map(([area, count]) => `${area} ${count}`).join(", ")}.`
-  const due = entries.some(([, count]) => count >= limit)
-  return {
-    due,
-    text: `${held} ${summary} ${due ? `An area reached the ${grade} limit of ${limit}.` : `No area reached the ${grade} limit of ${limit}.`}`,
-  }
+            head: recorded.head,
+            displayHead: shortSha(recorded.head),
+          },
+    isEligibleCommit: (commit) =>
+      commit.parsed !== null &&
+      seriesLabel(commit.subject) === label &&
+      commit.parsed.class === "C1" &&
+      commit.parsed.severity !== null &&
+      commit.parsed.severity !== "clean",
+  })
 }
 
 /**
@@ -246,4 +351,22 @@ export async function runGlance(input: GlanceInput): Promise<GlanceDecision> {
     readWatchRecords(input.cacheRoot),
   ])
   return glanceDecision(episode, records)
+}
+
+export type ChainGlanceResult = GlanceDecision & ChainEpisodeData
+
+/**
+ * Evaluate a seed-try chain's glance from its worktree copy and retained
+ * rounds, returning the selected episode and rounds so a due watch reuses the
+ * exact same selection and graded copy head.
+ */
+export async function runChainGlance(
+  input: ChainEpisodeInput,
+): Promise<ChainGlanceResult> {
+  const { episode, rounds } = await readChainEpisode(input)
+  return {
+    ...chainGlanceDecision(episode, rounds),
+    episode,
+    rounds,
+  }
 }

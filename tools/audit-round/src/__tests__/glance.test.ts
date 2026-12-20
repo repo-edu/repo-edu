@@ -4,16 +4,24 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
+import { computeChainEpisode } from "../episode.js"
 import { type LogCommit, readLog } from "../episode-log.js"
 import {
+  chainGlanceDecision,
   glanceDecision as decide,
+  latestChainWatch,
   readWatchRecord,
   readWatchRecords,
+  runChainGlance,
   runGlance,
   writeWatchRecord,
 } from "../glance.js"
+import type { CommitMergeRoundData, CommitRoundData } from "../round-data.js"
+import { groupRoundEntries, writeRoundEntries } from "../round-data-files.js"
+import { reviewedRoundFindings } from "../round-data-findings.js"
 import type { Repository } from "../subject.js"
 import {
+  areas,
   bullet,
   commit,
   correction,
@@ -22,6 +30,12 @@ import {
   ratings,
 } from "./episode-fixture.js"
 import { commitFixture } from "./git-fixture.js"
+import {
+  commitEntry,
+  measured,
+  reportFinding,
+  settings,
+} from "./round-data-fixture.js"
 import { roundGrammarExamples } from "./round-grammar.js"
 
 const glanceDecision = (
@@ -479,5 +493,631 @@ test("real Git history carries finding bodies and touched files into the decisio
     )
   } finally {
     await rm(directory, { recursive: true, force: true })
+  }
+})
+
+const chainAreas = [
+  ...areas,
+  { id: "pkg-application", kind: "partition" },
+] as const
+
+function chainSha(prefix: string, digit: string): string {
+  return `${prefix}${digit.repeat(40 - prefix.length)}`
+}
+
+function chainFix(
+  label: string,
+  area = "pkg-application",
+  severity = "B1",
+  tier = "B",
+  tokens = ratings.replace("developer", "end-user"),
+  files: string[] = ["packages/application/src/core.ts"],
+) {
+  return commit(
+    `${label}/commit-audit otx growth-none ${severity} fix(application): fix ${area}`,
+    bullet(`area:${area}`, tier, tokens),
+    files,
+  )
+}
+
+function chainBuild(area = "pkg-application") {
+  return commit(
+    "gbx growth-none b1 fix(application): initial seed build",
+    bullet(`area:${area}`, "B"),
+    ["packages/application/src/core.ts"],
+  )
+}
+
+test("chain glance triggers on the recorded three-fix sequence while its two-fix sibling stays not due", () => {
+  const build2 = chainSha("cef6fc", "0")
+  const label2 = "commit-cef6fc"
+  const fix1 = chainSha("7b2d18", "1")
+  const fix2 = chainSha("48b4f0", "2")
+  const fix3 = chainSha("464f3b", "3")
+  const fullLog2: LogCommit[] = [
+    { ...chainFix(label2), sha: fix3 },
+    { ...chainFix(label2), sha: fix2 },
+    { ...chainFix(label2), sha: fix1 },
+    { ...chainBuild(), sha: build2 },
+  ]
+  const rounds2 = groupRoundEntries("commit", [
+    {
+      ...commitEntry(label2, 1, "finished"),
+      commits: [{ repository: "repo-edu", sha: fix1 }],
+    },
+    {
+      ...commitEntry(label2, 2, "finished"),
+      commits: [{ repository: "repo-edu", sha: fix2 }],
+    },
+    {
+      ...commitEntry(label2, 3, "in-progress"),
+      commits: [{ repository: "repo-edu", sha: fix3 }],
+    },
+  ])
+
+  const after1 = chainGlanceDecision(
+    computeChainEpisode(
+      fullLog2.slice(2),
+      label2,
+      build2,
+      rounds2.slice(0, 1),
+      chainAreas,
+    ),
+    rounds2.slice(0, 1),
+  )
+  assert.equal(after1.due, false)
+  assert.match(
+    after1.text,
+    /chain commit-cef6fc has no watch record.*area:pkg-application 1.*green limit of 3/,
+  )
+
+  const after2 = chainGlanceDecision(
+    computeChainEpisode(
+      fullLog2.slice(1),
+      label2,
+      build2,
+      rounds2.slice(0, 2),
+      chainAreas,
+    ),
+    rounds2.slice(0, 2),
+  )
+  assert.equal(after2.due, false)
+  assert.match(after2.text, /area:pkg-application 2/)
+
+  const after3 = chainGlanceDecision(
+    computeChainEpisode(fullLog2, label2, build2, rounds2, chainAreas),
+    rounds2,
+  )
+  assert.equal(after3.due, true)
+  assert.match(
+    after3.text,
+    /chain commit-cef6fc.*area:pkg-application 3\. An area reached the green limit of 3\./,
+  )
+
+  // Sibling chain commit-a07910 finished only two fixes and does not trigger.
+  const build1 = chainSha("a07910", "0")
+  const label1 = "commit-a07910"
+  const sibFix1 = chainSha("111111", "1")
+  const sibFix2 = chainSha("222222", "2")
+  const sibLog: LogCommit[] = [
+    { ...chainFix(label1), sha: sibFix2 },
+    { ...chainFix(label1), sha: sibFix1 },
+    { ...chainBuild(), sha: build1 },
+  ]
+  const sibRounds = groupRoundEntries("commit", [
+    {
+      ...commitEntry(label1, 1, "finished"),
+      commits: [{ repository: "repo-edu", sha: sibFix1 }],
+    },
+    {
+      ...commitEntry(label1, 2, "in-progress"),
+      commits: [{ repository: "repo-edu", sha: sibFix2 }],
+    },
+  ])
+  const sibling = chainGlanceDecision(
+    computeChainEpisode(sibLog, label1, build1, sibRounds, chainAreas),
+    sibRounds,
+  )
+  assert.equal(sibling.due, false)
+  assert.match(sibling.text, /chain commit-a07910.*area:pkg-application 2/)
+})
+
+test("chain glance keeps independent chains separate and ignores other series labels", () => {
+  const buildSha = chainSha("aaaaaa", "0")
+  const label = "commit-aaaaaa"
+  const otherLabel = "commit-bbbbbb"
+  const ownFix1 = chainSha("111111", "a")
+  const ownFix2 = chainSha("222222", "a")
+  const foreignFix = chainSha("333333", "b")
+  const log: LogCommit[] = [
+    { ...chainFix(otherLabel), sha: foreignFix },
+    { ...chainFix(label), sha: ownFix2 },
+    { ...chainFix(label), sha: ownFix1 },
+    { ...chainBuild(), sha: buildSha },
+  ]
+  const rounds = groupRoundEntries("commit", [
+    {
+      ...commitEntry(label, 1, "finished"),
+      commits: [{ repository: "repo-edu", sha: ownFix1 }],
+    },
+    {
+      ...commitEntry(label, 2, "finished"),
+      commits: [{ repository: "repo-edu", sha: ownFix2 }],
+    },
+    {
+      ...commitEntry(label, 3, "in-progress"),
+      commits: [{ repository: "repo-edu", sha: foreignFix }],
+    },
+  ])
+  const decision = chainGlanceDecision(
+    computeChainEpisode(log, label, buildSha, rounds, chainAreas),
+    rounds,
+  )
+  assert.equal(decision.due, false)
+  assert.match(decision.text, /area:pkg-application 2/)
+})
+
+test("chain glance handles mixed areas, tiers, reaches, split and unknown areas, deferrals and empty commits", () => {
+  const buildSha = chainSha("aa0000", "0")
+  const label = "commit-aa0000"
+  const mixedSha = chainSha("aa0001", "1")
+  const multiAreaSha = chainSha("aa0002", "2")
+  const dOnlySha = chainSha("aa0003", "3")
+  const deferredSha = chainSha("aa0004", "4")
+  const emptyDiffSha = chainSha("aa0005", "5")
+  const splitSha = chainSha("aa0006", "6")
+  const split2Sha = chainSha("aa0007", "7")
+
+  const log: LogCommit[] = [
+    {
+      ...commit(
+        `${label}/commit-audit otx growth-high !A1 fix(x): retired second`,
+        bullet("area:retired", "A", ratings.replace("developer", "end-user")),
+      ),
+      sha: split2Sha,
+    },
+    {
+      ...commit(
+        `${label}/commit-audit otx growth-none c2 fix(x): retired and unknown`,
+        [bullet("area:retired", "C"), bullet("area:missing", "C")].join("\n"),
+      ),
+      sha: splitSha,
+    },
+    { ...chainFix(label, "area-a", "c1", "C", ratings, []), sha: emptyDiffSha },
+    {
+      ...commit(
+        `${label}/commit-audit otx growth-none c1 fix(x): deferred`,
+        `- [C] [plan:other] ${ratings} Defer: move to plan.`,
+      ),
+      sha: deferredSha,
+    },
+    {
+      ...commit(
+        `${label}/commit-audit otx growth-none d2 docs(x): wording only`,
+        [bullet("area:area-a", "D"), bullet("area:area-b", "D")].join("\n"),
+      ),
+      sha: dOnlySha,
+    },
+    {
+      ...commit(
+        `${label}/commit-audit otx growth-none c2 fix(x): two areas`,
+        [bullet("area:area-a", "C"), bullet("area:area-b", "C")].join("\n"),
+      ),
+      sha: multiAreaSha,
+    },
+    {
+      ...commit(
+        `${label}/commit-audit otx growth-none !B1c1d1 fix(x): same area twice plus D`,
+        [
+          bullet("area:area-a", "B", ratings.replace("developer", "end-user")),
+          bullet("area:area-a", "C"),
+          bullet("area:area-b", "D"),
+        ].join("\n"),
+      ),
+      sha: mixedSha,
+    },
+    { ...chainBuild("area-a"), sha: buildSha },
+  ]
+  const rounds = groupRoundEntries(
+    "commit",
+    [
+      mixedSha,
+      multiAreaSha,
+      dOnlySha,
+      deferredSha,
+      emptyDiffSha,
+      splitSha,
+      split2Sha,
+    ].map((sha, index) => ({
+      ...commitEntry(label, index + 1, "finished"),
+      commits: [{ repository: "repo-edu" as const, sha }],
+    })),
+  )
+
+  const greenDecision = chainGlanceDecision(
+    computeChainEpisode(log, label, buildSha, rounds, chainAreas),
+    rounds,
+  )
+  assert.equal(greenDecision.due, false)
+  assert.match(
+    greenDecision.text,
+    /area:area-a 2, area:area-b 1, area:child-a 2, area:child-b 2\./,
+  )
+
+  // Under amber (limit 2), area-a and both split children reach 2.
+  const amberRounds = groupRoundEntries("commit", [
+    {
+      ...commitEntry(label, 1, "finished"),
+      watch: {
+        grade: "amber",
+        head: buildSha,
+        document: `${label}-01-9-watch.abx.md`,
+      },
+    },
+    ...[
+      mixedSha,
+      multiAreaSha,
+      dOnlySha,
+      deferredSha,
+      emptyDiffSha,
+      splitSha,
+      split2Sha,
+    ].map((sha, index) => ({
+      ...commitEntry(label, index + 2, "finished"),
+      commits: [{ repository: "repo-edu" as const, sha }],
+    })),
+  ])
+  const amberDecision = chainGlanceDecision(
+    computeChainEpisode(log, label, buildSha, amberRounds, chainAreas),
+    amberRounds,
+  )
+  assert.equal(amberDecision.due, true)
+  assert.match(amberDecision.text, /amber limit of 2/)
+})
+
+test("chain glance counts duplicate lanes once per commit and ignores clean and unreadable records", () => {
+  const buildSha = chainSha("bb0000", "0")
+  const label = "commit-bb0000"
+  const fix1Sha = chainSha("bb0001", "1")
+  const cleanSha = chainSha("bb0002", "2")
+  const unreadableSha = chainSha("bb0003", "3")
+  const fix2Sha = chainSha("bb0004", "4")
+  const finding = {
+    ...reviewedRoundFindings([reportFinding(1, "Shared defect")])[0],
+    outcome: "kept" as const,
+  }
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-opus-5",
+    effort: "xhigh",
+  }
+
+  const log: LogCommit[] = [
+    { ...chainFix(label), sha: fix2Sha },
+    {
+      ...commit(
+        `${label}/commit-audit otx growth-none B1 fix(application): missing bullet`,
+        "",
+      ),
+      sha: unreadableSha,
+    },
+    {
+      ...commit(`${label}/commit-audit otx clean: clean pass`, "", []),
+      sha: cleanSha,
+    },
+    { ...chainFix(label), sha: fix1Sha },
+    { ...chainBuild(), sha: buildSha },
+  ]
+  const lane1: CommitRoundData = {
+    ...commitEntry(label, 1, "finished"),
+    auditorIndex: 1,
+    findings: [finding],
+    commits: [{ repository: "repo-edu", sha: fix1Sha }],
+  }
+  const lane2: CommitRoundData = {
+    ...commitEntry(label, 1, "finished"),
+    tag: "abh",
+    auditorIndex: 2,
+    findings: [finding],
+    commits: [{ repository: "repo-edu", sha: fix1Sha }],
+  }
+  const mergeEntry: CommitMergeRoundData = {
+    entryKind: "merge",
+    target: label,
+    round: 1,
+    tag: "abx",
+    started: lane1.started,
+    status: "finished",
+    judgedRepos: ["repo-edu"],
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [{ phase: "watch", ...mergerSelection, ...measured }],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Same fault.",
+      },
+    ],
+    findings: [finding],
+    commits: [{ repository: "repo-edu", sha: fix1Sha }],
+    judge: null,
+  }
+  const rounds = groupRoundEntries("commit", [
+    lane1,
+    lane2,
+    mergeEntry,
+    {
+      ...commitEntry(label, 2, "finished"),
+      commits: [{ repository: "repo-edu", sha: cleanSha }],
+    },
+    {
+      ...commitEntry(label, 3, "finished"),
+      commits: [{ repository: "repo-edu", sha: unreadableSha }],
+    },
+    {
+      ...commitEntry(label, 4, "in-progress"),
+      commits: [{ repository: "repo-edu", sha: fix2Sha }],
+    },
+  ])
+
+  const ep = computeChainEpisode(log, label, buildSha, rounds, chainAreas)
+  assert.equal(ep.commits.length, 5)
+  assert.notEqual(
+    ep.commits.find((c) => c.sha === unreadableSha)?.unreadable,
+    null,
+  )
+  assert.equal(latestChainWatch(rounds, label), null)
+  const decision = chainGlanceDecision(ep, rounds)
+  assert.equal(decision.due, false)
+  assert.match(decision.text, /has no watch record.*area:pkg-application 2/)
+})
+
+test("chain glance handles both thresholds, strict post-head counting, compacted valid watches and off-history grades", () => {
+  const buildSha = chainSha("cc0000", "0")
+  const preBuildSha = chainSha("ccffff", "f")
+  const label = "commit-cc0000"
+  const fixes = [1, 2, 3, 4, 5, 6].map((n) => chainSha(`cc000${n}`, String(n)))
+  const log: LogCommit[] = [
+    ...fixes
+      .slice()
+      .reverse()
+      .map((sha) => ({ ...chainFix(label), sha })),
+    { ...chainBuild(), sha: buildSha },
+    { ...chainFix(label), sha: preBuildSha },
+  ]
+  const baseRounds = fixes.map((sha, index) => ({
+    ...commitEntry(label, index + 1, "finished"),
+    commits: [{ repository: "repo-edu" as const, sha }],
+  }))
+
+  // Same head incurs no second watch (0 commits strictly after HEAD).
+  const sameHeadRounds = groupRoundEntries("commit", [
+    ...baseRounds.slice(0, 5),
+    {
+      ...baseRounds[5],
+      status: "failed",
+      watch: {
+        grade: "red",
+        head: fixes[5],
+        document: `${label}-06-9-watch.abx.md`,
+      },
+    },
+  ])
+  const sameHeadDecision = chainGlanceDecision(
+    computeChainEpisode(log, label, buildSha, sameHeadRounds, chainAreas),
+    sameHeadRounds,
+  )
+  assert.equal(sameHeadDecision.due, false)
+  assert.match(
+    sameHeadDecision.text,
+    /recorded red at cc0006\. No A–C audit correction commits since\./,
+  )
+
+  // Green requires 3 fixes strictly after the graded head; amber and red require 2.
+  for (const [grade, limit] of [
+    ["green", 3],
+    ["amber", 2],
+    ["red", 2],
+  ] as const) {
+    for (const afterCount of [limit - 1, limit]) {
+      const gradedIndex = 2 // fixes[2] is round 3; fixes[3..] come strictly after it.
+      const sliceRounds = groupRoundEntries("commit", [
+        ...baseRounds.slice(0, gradedIndex),
+        {
+          ...baseRounds[gradedIndex],
+          phases: [
+            {
+              phase: "watch",
+              assistant: "claude",
+              model: "claude-opus-5",
+              effort: "high",
+              ...measured,
+              compactions: 2,
+            },
+          ],
+          watch: {
+            grade,
+            head: fixes[gradedIndex],
+            document: `${label}-03-9-watch.abx.md`,
+          },
+        },
+        ...baseRounds.slice(gradedIndex + 1, gradedIndex + 1 + afterCount),
+      ])
+      const sliceLog = log.slice(fixes.length - (gradedIndex + 1 + afterCount))
+      const decision = chainGlanceDecision(
+        computeChainEpisode(sliceLog, label, buildSha, sliceRounds, chainAreas),
+        sliceRounds,
+      )
+      assert.equal(decision.due, afterCount >= limit, `${grade}/${afterCount}`)
+      assert.match(
+        decision.text,
+        new RegExp(`area:pkg-application ${afterCount}`),
+      )
+      assert.match(decision.text, new RegExp(`${grade} limit of ${limit}`))
+    }
+  }
+
+  // Failed watch phase measurement in a later round leaves the earlier admitted grade intact.
+  const failedLaterWatch = groupRoundEntries("commit", [
+    ...baseRounds.slice(0, 2),
+    {
+      ...baseRounds[2],
+      watch: {
+        grade: "amber",
+        head: fixes[2],
+        document: `${label}-03-9-watch.abx.md`,
+      },
+    },
+    baseRounds[3],
+    {
+      ...baseRounds[4],
+      status: "failed",
+      phases: [
+        {
+          phase: "watch",
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "high",
+          ...measured,
+        },
+      ],
+    },
+  ])
+  const afterFailedWatch = chainGlanceDecision(
+    computeChainEpisode(
+      log.slice(1),
+      label,
+      buildSha,
+      failedLaterWatch,
+      chainAreas,
+    ),
+    failedLaterWatch,
+  )
+  assert.equal(afterFailedWatch.due, true)
+  assert.match(
+    afterFailedWatch.text,
+    /recorded amber at cc0003.*area:pkg-application 2/,
+  )
+
+  // Off-history and pre-build graded heads read green from the build.
+  for (const offHead of ["deadbeef", preBuildSha]) {
+    const offHistoryRounds = groupRoundEntries("commit", [
+      {
+        ...baseRounds[0],
+        watch: {
+          grade: "red",
+          head: offHead,
+          document: `${label}-01-9-watch.abx.md`,
+        },
+      },
+      baseRounds[1],
+    ])
+    const offDecision = chainGlanceDecision(
+      computeChainEpisode(
+        log.slice(4),
+        label,
+        buildSha,
+        offHistoryRounds,
+        chainAreas,
+      ),
+      offHistoryRounds,
+    )
+    assert.equal(offDecision.due, false)
+    assert.match(
+      offDecision.text,
+      /which is not on HEAD's history; it reads green from its build\. A–C audit correction commits since: area:pkg-application 2\. No area reached the green limit of 3\./,
+    )
+  }
+})
+
+test("runChainGlance reads a real copy and try folder and returns the same episode and head", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "chain-glance-"))
+  try {
+    const copyRoot = join(dir, "copy")
+    const tryFolder = join(dir, "try")
+    await mkdir(copyRoot)
+    await mkdir(tryFolder)
+    const modelDir = join(copyRoot, "tools/architecture-check/src")
+    await mkdir(modelDir, { recursive: true })
+    await writeFile(
+      join(modelDir, "area-model.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        areas: [
+          {
+            id: "pkg-application",
+            kind: "partition",
+            name: "Application",
+            members: [{ type: "pattern", path: "^src/" }],
+          },
+        ],
+      }),
+    )
+
+    await commitFixture(copyRoot, "ath growth-none c1 fix(x): base")
+    await writeFile(join(copyRoot, "app.ts"), "v0\n")
+    await execa("git", ["add", "app.ts"], { cwd: copyRoot })
+    await commitFixture(
+      copyRoot,
+      `gbx growth-none b1 fix(application): build\n\n${bullet("area:pkg-application", "B")}`,
+    )
+    const buildCommit = (
+      await execa("git", ["rev-parse", "HEAD"], { cwd: copyRoot })
+    ).stdout
+    const label = `commit-${buildCommit.slice(0, 6)}`
+    const roundPath = join(tryFolder, `${label}-rounds.json`)
+    const body = bullet(
+      "area:pkg-application",
+      "B",
+      ratings.replace("developer", "end-user"),
+    )
+
+    let head = buildCommit
+    for (let i = 1; i <= 3; i++) {
+      await writeFile(join(copyRoot, "app.ts"), `v${i}\n`)
+      await execa("git", ["add", "app.ts"], { cwd: copyRoot })
+      await commitFixture(
+        copyRoot,
+        `${label}/commit-audit otx growth-none B1 fix(application): fix ${i}\n\n${body}`,
+      )
+      head = (await execa("git", ["rev-parse", "HEAD"], { cwd: copyRoot }))
+        .stdout
+      writeRoundEntries(roundPath, [
+        {
+          ...commitEntry(label, i, i === 3 ? "in-progress" : "finished"),
+          commits: [{ repository: "repo-edu", sha: head }],
+        },
+      ])
+    }
+
+    const result = await runChainGlance({
+      copyRoot,
+      tryFolder,
+      label,
+      buildCommit,
+    })
+    assert.equal(result.due, true)
+    assert.equal(result.episode.head, head)
+    assert.equal(result.episode.anchor, buildCommit)
+    assert.equal(result.rounds.length, 3)
+    assert.match(result.text, /area:pkg-application 3.*green limit of 3/)
+
+    await assert.rejects(
+      runChainGlance({
+        copyRoot,
+        tryFolder,
+        label,
+        buildCommit: "deadbeef",
+      }),
+      /not on HEAD's history/,
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
   }
 })

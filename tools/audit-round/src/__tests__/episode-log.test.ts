@@ -95,3 +95,54 @@ test("Git supplies complete bodies, unusual touched paths and both sides of rena
     await rm(cwd, { recursive: true, force: true })
   }
 })
+
+test("readLog with from reads HEAD down to the anchor inclusive, including root commits and HEAD itself", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "episode-log-from-"))
+  try {
+    const root = await commitFixture(cwd, "root commit")
+    await writeFile(join(cwd, "a.ts"), "1\n")
+    await execa("git", ["add", "."], { cwd })
+    const build = await commitFixture(cwd, "build commit")
+    await writeFile(join(cwd, "a.ts"), "2\n")
+    await execa("git", ["add", "."], { cwd })
+    const fix = await commitFixture(cwd, "fix commit")
+
+    const fromBuild = await readLog(cwd, { from: build })
+    assert.equal(fromBuild.length, 2)
+    assert.ok(fromBuild[0].sha.startsWith(fix))
+    assert.ok(fromBuild[1].sha.startsWith(build))
+    assert.deepEqual(fromBuild[0].files, ["a.ts"])
+
+    const fromRoot = await readLog(cwd, { from: root })
+    assert.equal(fromRoot.length, 3)
+    assert.ok(fromRoot[2].sha.startsWith(root))
+
+    const fromHead = await readLog(cwd, { from: fix })
+    assert.equal(fromHead.length, 1)
+    assert.ok(fromHead[0].sha.startsWith(fix))
+
+    // Commit on an unrelated branch is off HEAD's history.
+    await execa("git", ["checkout", "-b", "side", root], { cwd })
+    await writeFile(join(cwd, "side.ts"), "side\n")
+    await execa("git", ["add", "."], { cwd })
+    const side = await commitFixture(cwd, "side commit")
+    await execa("git", ["checkout", "-"], { cwd })
+
+    await assert.rejects(readLog(cwd, { from: side }), /not on HEAD's history/)
+    await assert.rejects(
+      readLog(cwd, { from: "deadbeef" }),
+      /not on HEAD's history/,
+    )
+    const outside = await mkdtemp(join(tmpdir(), "episode-log-non-git-"))
+    try {
+      await assert.rejects(
+        readLog(outside, { from: build }),
+        /not a git repository/i,
+      )
+    } finally {
+      await rm(outside, { recursive: true, force: true })
+    }
+  } finally {
+    await rm(cwd, { recursive: true, force: true })
+  }
+})

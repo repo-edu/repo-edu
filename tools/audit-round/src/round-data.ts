@@ -24,6 +24,25 @@ const effort = z.enum(["low", "medium", "high", "xhigh"])
 const fullCommit = z.string().regex(/^[0-9a-f]{40}$/i)
 const commitHead = z.string().regex(/^[0-9a-f]{6,40}$/i)
 const contentHash = z.string().regex(/^[0-9a-f]{64}$/i)
+export const watchGradeSchema = z.enum(["green", "amber", "red"])
+export type WatchGrade = z.infer<typeof watchGradeSchema>
+const watchDocumentName = z
+  .string()
+  .regex(/^\S[^/\\\r\n]*$/)
+  .refine((name) => name === name.trim() && name !== "." && name !== "..", {
+    message: "Watch document must be a filename",
+  })
+/**
+ * Admitted watch result stored on a commit round's fix-owning entry after the
+ * watch document has been saved. A watch phase measurement without this object
+ * proves no grade.
+ */
+export const storedWatchResultSchema = z.strictObject({
+  grade: watchGradeSchema,
+  head: commitHead,
+  document: watchDocumentName,
+})
+export type StoredWatchResult = z.infer<typeof storedWatchResultSchema>
 const auditedHead = z.strictObject({
   repository,
   head: commitHead,
@@ -198,6 +217,8 @@ export const commitRoundDataSchema = commonRoundData.extend({
   originalGroups: z.array(commitGroup).min(1),
   groups: z.array(auditedCommitGroup).min(1),
   judgedRepos: z.array(repository),
+  /** Admitted watch result for a build chain, recorded only after its watch document is saved. */
+  watch: storedWatchResultSchema.optional(),
 })
 /** One report finding joined into a merged entry, keyed by 1-based auditor position. */
 export const mergedFindingSourceSchema = z.strictObject({
@@ -281,13 +302,8 @@ const commonSeriesMergeRoundData = z.strictObject({
   judge: seriesAnswerSchema,
 })
 
-const planMergePhaseEntry = z.strictObject({
+const seriesMergePhaseEntry = z.strictObject({
   phase: z.enum(["merge", "fix", "watch", "judge"]),
-  ...phaseMeasurement,
-})
-
-const commitMergePhaseEntry = z.strictObject({
-  phase: z.enum(["merge", "fix", "judge"]),
   ...phaseMeasurement,
 })
 
@@ -298,7 +314,7 @@ const commitMergePhaseEntry = z.strictObject({
 export const planningMergeRoundDataSchema = commonSeriesMergeRoundData.extend({
   phase: z.enum(["widening", "detailing"]),
   settling: z.string(),
-  phases: z.array(planMergePhaseEntry),
+  phases: z.array(seriesMergePhaseEntry),
 })
 
 /**
@@ -309,7 +325,7 @@ export const implementationMergeRoundDataSchema =
   commonSeriesMergeRoundData.extend({
     scope: z.string().min(1),
     judgedRepos: z.array(repository),
-    phases: z.array(planMergePhaseEntry),
+    phases: z.array(seriesMergePhaseEntry),
   })
 
 /**
@@ -319,7 +335,9 @@ export const implementationMergeRoundDataSchema =
  */
 export const commitMergeRoundDataSchema = commonSeriesMergeRoundData.extend({
   judgedRepos: z.array(repository),
-  phases: z.array(commitMergePhaseEntry),
+  phases: z.array(seriesMergePhaseEntry),
+  /** Admitted watch result for a build chain, recorded only after its watch document is saved. */
+  watch: storedWatchResultSchema.optional(),
 })
 
 /**

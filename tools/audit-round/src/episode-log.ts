@@ -41,7 +41,45 @@ export async function readCommitTimes(
 }
 
 /** Git supplies rename detection and NUL-delimited paths, including unusual names. */
-export async function readLog(cwd: string): Promise<LogCommit[]> {
+export async function readLog(
+  cwd: string,
+  options?: {
+    /** Include `HEAD` down to this commit inclusive instead of the whole history. */
+    readonly from?: string
+  },
+): Promise<LogCommit[]> {
+  const revisionArgs: string[] = []
+  if (options?.from !== undefined) {
+    const resolved = await execa(
+      "git",
+      [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--end-of-options",
+        `${options.from}^{commit}`,
+      ],
+      { cwd, reject: false },
+    )
+    if (resolved.exitCode !== 0) {
+      if (resolved.stderr.includes("not a git repository"))
+        throw new Error(resolved.stderr.trim())
+      throw new Error(
+        `Episode anchor ${options.from} is not on HEAD's history.`,
+      )
+    }
+    const anchorSha = resolved.stdout.trim()
+    const ancestry = await execa(
+      "git",
+      ["merge-base", "--is-ancestor", anchorSha, "HEAD"],
+      { cwd, reject: false },
+    )
+    if (ancestry.exitCode !== 0)
+      throw new Error(
+        `Episode anchor ${options.from} is not on HEAD's history.`,
+      )
+    revisionArgs.push("HEAD", "--not", `${anchorSha}^@`)
+  }
   const { stdout } = await execa(
     "git",
     [
@@ -51,6 +89,7 @@ export async function readLog(cwd: string): Promise<LogCommit[]> {
       "-z",
       "--find-renames",
       "--diff-merges=first-parent",
+      ...revisionArgs,
     ],
     { cwd, maxBuffer: 256 * 1024 * 1024, stripFinalNewline: false },
   )

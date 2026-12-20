@@ -1,14 +1,26 @@
 import assert from "node:assert/strict"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
-import { joinedEpisode } from "../episode.js"
-import { formatWatchEvidence } from "../episode-watch-evidence.js"
+import { execa } from "execa"
+import { computeChainEpisode, joinedEpisode } from "../episode.js"
+import type { LogCommit } from "../episode-log.js"
+import {
+  formatChainWatchEvidence,
+  formatWatchEvidence,
+  readChainWatchEvidence,
+} from "../episode-watch-evidence.js"
+import { runChainGlance } from "../glance.js"
 import type {
+  CommitMergeRoundData,
+  CommitRoundData,
   ImplementationMergeRoundData,
   ImplementationRoundData,
   PlanningMergeRoundData,
   PlanningRoundData,
 } from "../round-data.js"
-import { groupRoundEntries } from "../round-data-files.js"
+import { groupRoundEntries, writeRoundData } from "../round-data-files.js"
 import {
   areas,
   bullet,
@@ -18,6 +30,8 @@ import {
   ratings,
   watchRoundDataFixture,
 } from "./episode-fixture.js"
+import { commitFixture } from "./git-fixture.js"
+import { commitEntry, measured, settings } from "./round-data-fixture.js"
 
 test("the watch view keeps only the reduced repository and commit evidence", () => {
   const recurring = ratings
@@ -580,4 +594,390 @@ test("the watch view emits one round per multi-lane round and surfaces report fi
       ],
     },
   ])
+})
+
+test("chain watch evidence projects the reduced chain view with the latest fix, earlier watches and no unrelated history", () => {
+  const recurring = ratings
+    .replace("growth-pattern:none", "growth-pattern:recurrence")
+    .replace("complexity:none", "complexity:low")
+  const buildSha = "cef6fc".padEnd(40, "0")
+  const label = "commit-cef6fc"
+  const fix1Sha = "7b2d18".padEnd(40, "1")
+  const unrelatedSha = "999999".padEnd(40, "9")
+  const cleanSha = "48b4f0".padEnd(40, "2")
+  const latestFixSha = "464f3b".padEnd(40, "3")
+  const preBuildSha = "000000".padEnd(40, "0")
+
+  const log: LogCommit[] = [
+    {
+      ...commit(
+        `${label}/commit-audit otx growth-low b1 redesign(application): latest fix`,
+        bullet("area:area-a", "B", recurring),
+      ),
+      sha: latestFixSha,
+      committedAt: "2026-12-20T12:00:00+00:00",
+    },
+    {
+      ...commit(`${label}/commit-audit otx clean: clean check`, "", []),
+      sha: cleanSha,
+      committedAt: "2026-12-20T11:00:00+00:00",
+    },
+    {
+      ...commit(
+        "ath growth-none c1 fix(x): unrelated intervening change",
+        bullet("area:area-b", "C", recurring),
+      ),
+      sha: unrelatedSha,
+      committedAt: "2026-12-20T10:30:00+00:00",
+    },
+    {
+      ...commit(
+        `${label}/commit-audit otx growth-low b1 fix(application): first fix`,
+        bullet("area:area-a", "B", recurring),
+      ),
+      sha: fix1Sha,
+      committedAt: "2026-12-20T10:00:00+00:00",
+    },
+    {
+      ...commit(
+        "gbx growth-none b1 fix(application): initial seed build",
+        bullet("area:area-a", "B"),
+      ),
+      sha: buildSha,
+      committedAt: "2026-12-20T09:00:00+00:00",
+    },
+    {
+      ...commit(
+        "ath growth-none c1 fix(x): pre-build history",
+        bullet("area:area-b", "C"),
+      ),
+      sha: preBuildSha,
+      committedAt: "2026-12-19T09:00:00+00:00",
+    },
+  ]
+
+  const baseFinding =
+    watchRoundDataFixture().implementation?.[0]?.lanes[0]?.findings[0]
+  assert.ok(baseFinding)
+  const droppedFinding = {
+    ...baseFinding,
+    number: 1,
+    title: "Dropped one",
+    outcome: "dropped" as const,
+  }
+  const keptFinding = {
+    ...baseFinding,
+    number: 2,
+    title: "Kept one",
+    outcome: "kept" as const,
+  }
+  const mergedKept = {
+    ...baseFinding,
+    number: 1,
+    title: "Latest merged kept",
+    outcome: "kept" as const,
+  }
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-opus-5",
+    effort: "xhigh",
+  }
+
+  // Round 1: finished single-lane round with an admitted amber watch.
+  const round1: CommitRoundData = {
+    ...commitEntry(label, 1, "finished"),
+    commits: [{ repository: "repo-edu", sha: fix1Sha }],
+    findings: [droppedFinding, keptFinding],
+    phases: [
+      {
+        phase: "audit",
+        assistant: "codex",
+        model: "gpt-6.1-sol",
+        effort: "high",
+        ...measured,
+        compactions: 1,
+      },
+      { phase: "watch", ...mergerSelection, ...measured, compactions: 0 },
+    ],
+    watch: {
+      grade: "amber",
+      head: fix1Sha,
+      document: `${label}-01-9-watch.abx.md`,
+    },
+  }
+  // Round 2: finished clean round with a bare failed watch phase measurement (no admitted watch).
+  const round2: CommitRoundData = {
+    ...commitEntry(label, 2, "finished"),
+    commits: [{ repository: "repo-edu", sha: cleanSha }],
+    findings: [],
+    phases: [
+      { phase: "watch", ...mergerSelection, ...measured, compactions: 0 },
+    ],
+  }
+  // Round 3: current just-settled merged round still in-progress with the latest fix.
+  const r3Lane1: CommitRoundData = {
+    ...commitEntry(label, 3, "in-progress"),
+    auditorIndex: 1,
+    commits: [{ repository: "repo-edu", sha: latestFixSha }],
+    findings: [keptFinding],
+    phases: [
+      {
+        phase: "audit",
+        assistant: "codex",
+        model: "gpt-6.1-sol",
+        effort: "high",
+        ...measured,
+        compactions: 0,
+      },
+    ],
+  }
+  const r3Lane2: CommitRoundData = {
+    ...commitEntry(label, 3, "in-progress"),
+    tag: "abh",
+    auditorIndex: 2,
+    commits: [{ repository: "repo-edu", sha: latestFixSha }],
+    findings: [keptFinding],
+    phases: [
+      {
+        phase: "audit",
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        ...measured,
+        compactions: 2,
+      },
+    ],
+  }
+  const r3Merge: CommitMergeRoundData = {
+    entryKind: "merge",
+    target: label,
+    round: 3,
+    tag: "abx",
+    started: r3Lane1.started,
+    status: "in-progress",
+    judgedRepos: ["repo-edu"],
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [
+      { phase: "merge", ...mergerSelection, ...measured, compactions: 0 },
+    ],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 2 },
+          { auditor: 2, finding: 2 },
+        ],
+        chosen: { auditor: 1, finding: 2 },
+        reason: "Same fault.",
+      },
+    ],
+    findings: [mergedKept],
+    commits: [{ repository: "repo-edu", sha: latestFixSha }],
+    judge: null,
+  }
+  // Other chain round must be excluded from the view.
+  const otherChainRound: CommitRoundData = {
+    ...commitEntry("commit-a07910", 1, "finished"),
+    commits: [{ repository: "repo-edu", sha: unrelatedSha }],
+    watch: {
+      grade: "red",
+      head: unrelatedSha,
+      document: "commit-a07910-01-9-watch.abx.md",
+    },
+  }
+
+  const rounds = groupRoundEntries("commit", [
+    round2,
+    r3Lane1,
+    r3Lane2,
+    r3Merge,
+    round1,
+    otherChainRound,
+  ])
+  const ep = computeChainEpisode(log, label, buildSha, rounds, areas)
+  const formatted = formatChainWatchEvidence({
+    episode: ep,
+    rounds,
+    seed: {
+      name: "repository-examination-source-context",
+      scope: "Keep source context aligned across examination steps.",
+    },
+    build: 2,
+  })
+
+  assert.equal(formatted.head, latestFixSha)
+  const view = JSON.parse(formatted.evidence)
+  assert.deepEqual(Object.keys(view), [
+    "seed",
+    "build",
+    "label",
+    "repository",
+    "head",
+    "anchor",
+    "tokens",
+    "runs",
+    "commits",
+    "rounds",
+    "earlierWatches",
+  ])
+  assert.deepEqual(view.seed, {
+    name: "repository-examination-source-context",
+    scope: "Keep source context aligned across examination steps.",
+  })
+  assert.equal(view.build, 2)
+  assert.equal(view.label, label)
+  assert.equal(view.repository, "repo-edu")
+  assert.equal(view.head, "464f3b")
+  assert.equal(view.anchor, "cef6fc")
+  assert.deepEqual(
+    view.commits.map((c: { sha: string }) => c.sha),
+    ["464f3b", "48b4f0", "7b2d18", "cef6fc"],
+  )
+  assert.equal(view.commits[0].windowStart, "redesign")
+  for (const c of view.commits) {
+    for (const forbidden of [
+      "body",
+      "files",
+      "renames",
+      "parsed",
+      "committedAt",
+    ]) {
+      assert.equal(forbidden in c, false, forbidden)
+    }
+  }
+  assert.deepEqual(view.runs, {
+    growthPatterns: [{ label: "recurrence", commits: ["7b2d18", "464f3b"] }],
+    complexity: [["7b2d18", "464f3b"]],
+  })
+  assert.deepEqual(view.rounds, [
+    {
+      target: label,
+      round: 1,
+      commits: [{ repository: "repo-edu", sha: "7b2d18" }],
+      status: "finished",
+      findings: [droppedFinding],
+      phases: [
+        { phase: "audit", compactions: 1 },
+        { phase: "watch", compactions: 0 },
+      ],
+    },
+    {
+      target: label,
+      round: 2,
+      commits: [{ repository: "repo-edu", sha: "48b4f0" }],
+      status: "finished",
+      findings: [],
+      phases: [{ phase: "watch", compactions: 0 }],
+    },
+    {
+      target: label,
+      round: 3,
+      commits: [{ repository: "repo-edu", sha: "464f3b" }],
+      status: "in-progress",
+      findings: [mergedKept],
+      phases: [
+        { phase: "audit", compactions: 0 },
+        { phase: "audit", compactions: 2 },
+        { phase: "merge", compactions: 0 },
+      ],
+    },
+  ])
+  assert.deepEqual(view.earlierWatches, [
+    {
+      round: 1,
+      grade: "amber",
+      head: "7b2d18",
+      document: `${label}-01-9-watch.abx.md`,
+    },
+  ])
+})
+
+test("readChainWatchEvidence shares the exact selected commits and graded copy head with runChainGlance", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "chain-watch-evidence-"))
+  try {
+    const copyRoot = join(dir, "copy")
+    const tryFolder = join(dir, "try")
+    await mkdir(copyRoot)
+    await mkdir(tryFolder)
+    const modelDir = join(copyRoot, "tools/architecture-check/src")
+    await mkdir(modelDir, { recursive: true })
+    await writeFile(
+      join(modelDir, "area-model.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        areas: [
+          {
+            id: "area-a",
+            kind: "partition",
+            name: "Area A",
+            members: [{ type: "pattern", path: "^src/" }],
+          },
+        ],
+      }),
+    )
+
+    await commitFixture(copyRoot, "ath growth-none c1 fix(x): base")
+    await writeFile(join(copyRoot, "a.ts"), "build\n")
+    await execa("git", ["add", "a.ts"], { cwd: copyRoot })
+    await commitFixture(
+      copyRoot,
+      `gbx growth-none b1 fix(x): build\n\n${bullet("area:area-a", "B")}`,
+    )
+    const buildCommit = (
+      await execa("git", ["rev-parse", "HEAD"], { cwd: copyRoot })
+    ).stdout
+    const label = `commit-${buildCommit.slice(0, 6)}`
+    const roundPath = join(tryFolder, `${label}-rounds.json`)
+
+    await writeFile(join(copyRoot, "noise.ts"), "noise\n")
+    await execa("git", ["add", "noise.ts"], { cwd: copyRoot })
+    await commitFixture(
+      copyRoot,
+      `ath growth-none c1 fix(x): unrelated\n\n${bullet("area:area-a", "C")}`,
+    )
+
+    let latest = buildCommit
+    for (let i = 1; i <= 3; i++) {
+      await writeFile(join(copyRoot, "a.ts"), `fix-${i}\n`)
+      await execa("git", ["add", "a.ts"], { cwd: copyRoot })
+      await commitFixture(
+        copyRoot,
+        `${label}/commit-audit otx growth-none b1 fix(x): fix ${i}\n\n${bullet("area:area-a", "B")}`,
+      )
+      latest = (await execa("git", ["rev-parse", "HEAD"], { cwd: copyRoot }))
+        .stdout
+      writeRoundData(roundPath, {
+        ...commitEntry(label, i, i === 3 ? "in-progress" : "finished"),
+        commits: [{ repository: "repo-edu", sha: latest }],
+      })
+    }
+
+    const glance = await runChainGlance({
+      copyRoot,
+      tryFolder,
+      label,
+      buildCommit,
+    })
+    const watch = await readChainWatchEvidence({
+      copyRoot,
+      tryFolder,
+      label,
+      buildCommit,
+      seed: { name: "sample-seed", scope: "Sample scope." },
+      build: 1,
+    })
+    assert.equal(glance.due, true)
+    assert.equal(watch.head, glance.episode.head)
+    const parsed = JSON.parse(watch.evidence)
+    assert.equal(parsed.commits.length, 4)
+    assert.deepEqual(
+      parsed.commits.map((c: { sha: string }) => c.sha),
+      glance.episode.commits.map((c) => c.sha.slice(0, 6)),
+    )
+    assert.equal(parsed.rounds.at(-1)?.status, "in-progress")
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

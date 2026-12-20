@@ -38,6 +38,7 @@ import {
   roundDataSchema,
   type SeriesAnswer,
   type SeriesPoolEntry,
+  type StoredWatchResult,
 } from "./round-data.js"
 import type { RoundFinding } from "./round-data-findings.js"
 import { activePlan, archivedPlans, type RoundKind } from "./target.js"
@@ -103,7 +104,10 @@ export type StoredCommitRound = StoredRoundBase<
   CommitRoundData,
   CommitMergeRoundData,
   StoredRoundAnswer<CommitRoundEntry> | null
->
+> & {
+  /** Admitted watch result from the round's fix-owning entry, or null when none was admitted. */
+  readonly watch: StoredWatchResult | null
+}
 
 export type StoredFileAuditRound = StoredRoundBase<
   "file",
@@ -260,6 +264,7 @@ function buildStoredRound<
 ): StoredRoundBase<K, R, M, StoredRoundAnswer<R | M> | null> & {
   readonly settlingLines?: StoredSettlingLines
   readonly openedSeriesScope?: string
+  readonly watch?: StoredWatchResult | null
 } {
   const reportEntries: R[] = []
   const mergeEntries: M[] = []
@@ -382,6 +387,33 @@ function buildStoredRound<
       ...base,
       settlingLines,
       ...(openedSeriesScope === undefined ? {} : { openedSeriesScope }),
+    }
+  }
+  if (kind === "commit") {
+    const commitEntries = orderedEntries as readonly CommitRoundEntry[]
+    const watched = commitEntries.filter((entry) => entry.watch !== undefined)
+    if (watched.length > 1)
+      throw new Error(
+        `Round ${target} ${round} has more than one entry with a watch result`,
+      )
+    const fixOwner: CommitRoundEntry | null =
+      merge.kind === "finished"
+        ? (merge.entry as unknown as CommitRoundEntry)
+        : merge.kind === "failed"
+          ? null
+          : lanes.length === 1
+            ? (lanes[0] as unknown as CommitRoundEntry)
+            : nonEmptyLanes.length === 1
+              ? (nonEmptyLanes[0] as unknown as CommitRoundEntry)
+              : null
+    const watchedEntry = watched[0]
+    if (watchedEntry !== undefined && watchedEntry !== fixOwner)
+      throw new Error(
+        `Round ${target} ${round} stores a watch result outside its fix-owning entry`,
+      )
+    return {
+      ...base,
+      watch: watchedEntry?.watch ?? null,
     }
   }
   return base
