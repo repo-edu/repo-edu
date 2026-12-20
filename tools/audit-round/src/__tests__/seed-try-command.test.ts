@@ -11,7 +11,10 @@ import { join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
 import { executionContext } from "../context.js"
-import { writeFileAuditRecord } from "../file-audit-records.js"
+import {
+  readFileAuditRecords,
+  writeFileAuditRecord,
+} from "../file-audit-records.js"
 import { replayRows } from "../replay.js"
 import { readSeriesRoundData } from "../round-data-files.js"
 import {
@@ -23,6 +26,7 @@ import {
   seedTryReportPath,
 } from "../seed-try-records.js"
 import type { RoundSettings } from "../settings.js"
+import type { ViewerEvent } from "../viewer-protocol.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import {
   evidenceSubjects,
@@ -237,6 +241,153 @@ test("file-audit build refuses an unknown seed before startup checks or worktree
   assert.equal(f.releaseLookup.mock.callCount(), 0)
 })
 
+test("seed batches share one viewer run and remind about older decisions until keep, pass or fixed", async (t) => {
+  const { f, startCommit, installed, runBuild } = await seedTryCliFixture(t)
+  const invoke = (...args: string[]) =>
+    runCommand(["file-audit", ...args], f.runtime, f.options)
+  const record = (await readFileAuditRecords(f.evidenceRoot))[seedSource]
+  const seed = record.seeds[0]
+  await writeFileAuditRecord(f.evidenceRoot, seedSource, {
+    ...record,
+    seeds: [
+      { ...seed, name: "already-fixed", tier: "A", fixedBy: [startCommit] },
+      { ...seed, name: "becomes-fixed" },
+      { ...seed, name: "seed" },
+      seed,
+      { ...seed, name: "z-priority", tier: "A" },
+    ],
+  })
+  const settings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        ...testSettings.fileAudit.seedTry,
+        coders: [testSettings.fileAudit.seedTry.coders[0]],
+      },
+    },
+  }
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                roundStamp: false,
+                files: {
+                  [seedSource]: "export const create = () => 'fixed'\n",
+                },
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): fix create result",
+              },
+            ],
+            stream: await phaseStream("gemini", finishedPhase, "g-build"),
+          },
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1]),
+              "report",
+            ),
+          },
+        },
+      },
+    },
+  })
+  const events: ViewerEvent[] = []
+  assert.equal(
+    await runBuild(["next", "2"], {
+      settings,
+      viewer: { emit: (event) => events.push(event) },
+      seedTry: {
+        installCopy: async (path) => {
+          installed.push(path)
+          // The second seed in the original order is fixed during the first try.
+          if (installed.length === 1)
+            assert.equal(await invoke("fixed", "becomes-fixed", "HEAD"), 0)
+        },
+      },
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  assert.equal(installed.length, 2)
+  assert.deepEqual(
+    f.visible.filter((text) => /^Seed \d+ of /.test(text)),
+    ["Seed 1 of 2: z-priority", "Seed 2 of 2: create-result"],
+  )
+  assert.equal(events.filter((event) => event.type === "run-started").length, 1)
+  const rounds = events.filter((event) => event.type === "round-started")
+  assert.deepEqual(
+    rounds.map((event) => event.label),
+    [
+      "z-priority build 1",
+      "z-priority R1",
+      "z-priority report",
+      "create-result build 1",
+      "create-result R1",
+      "create-result report",
+    ],
+  )
+  const reminder = f.visible.at(-1) ?? ""
+  assert.match(reminder, /1\. z-priority[\s\S]*2\. create-result/)
+  assert.match(reminder, /pnpm audit-round file-audit keep z-priority 1/)
+  assert.match(reminder, /pnpm audit-round file-audit pass create-result/)
+  assert.ok(
+    reminder.includes(
+      seedTryReportPath(seedTryFolder(f.evidenceRoot, seedName)),
+    ),
+  )
+  assert.ok(
+    events.some((event) => event.type === "notice" && event.text === reminder),
+  )
+  assert.equal(await invoke("print", "pending"), 0)
+  assert.equal(f.visible.at(-1), reminder)
+
+  assert.equal(await invoke("pass", "z-priority"), 0)
+  assert.equal(
+    (await readSeedTryRecord(f.evidenceRoot, "z-priority"))?.status,
+    "passed",
+  )
+  assert.equal(await invoke("print", "seeds"), 0)
+  assert.match(f.visible.at(-1) ?? "", /State: passed/)
+  assert.equal(await runBuild(["next", "--plain"], { settings }), 0)
+  assert.equal(installed.length, 3)
+  assert.doesNotMatch(f.visible.at(-1) ?? "", /z-priority|already-fixed/)
+  assert.match(f.visible.at(-1) ?? "", /1\. create-result[\s\S]*2\. seed/)
+  assert.equal(await invoke("keep", seedName, "1"), 0, f.errors.join("\n"))
+  assert.match(f.visible.at(-1) ?? "", /file-audit keep seed 1/)
+  assert.doesNotMatch(f.visible.at(-1) ?? "", /create-result/)
+  assert.equal(await invoke("pass", seedName), 1)
+  assert.equal(await invoke("fixed", "seed", "HEAD"), 0)
+  assert.equal(await invoke("print", "pending"), 0)
+  assert.equal(f.visible.at(-1), "No pending keep decisions.")
+  const lookups = f.releaseLookup.mock.callCount()
+  assert.equal(await runBuild(["next", "5"], { settings }), 0)
+  assert.equal(f.releaseLookup.mock.callCount(), lookups)
+  assert.equal(installed.length, 3)
+  assert.match(f.visible.at(-2) ?? "", /No unfinished or untried open seeds/)
+  assert.equal(f.visible.at(-1), "No pending keep decisions.")
+
+  // A named rebuild replaces the passed try, even after the seed left the pending list.
+  assert.equal(
+    await runBuild(["z-priority"], { settings }),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.match(f.visible.at(-1) ?? "", /file-audit keep z-priority 1/)
+  await writeFileAuditRecord(f.evidenceRoot, seedSource, record)
+  assert.equal(await invoke("print", "pending"), 0)
+  assert.match(f.visible.at(-1) ?? "", /file-audit keep z-priority 1/)
+})
+
 test("file-audit build runs two coders side by side, handles a ruling wait and commits evidence outside active/", async (t) => {
   const { f, startCommit, installed, runBuild } = await seedTryCliFixture(t)
   const geminiDone = await phaseStream(
@@ -348,6 +499,8 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
   assert.equal(record.report.file, "report.md")
   assert.equal(record.report.assistant, "claude")
   assert.equal(record.report.parts.length, 1)
+  assert.match(f.visible.at(-1) ?? "", /file-audit keep create-result 1/)
+  assert.match(f.visible.at(-1) ?? "", /file-audit keep create-result 2/)
   assert.ok(record.chains[0].report)
   assert.ok(record.chains[1].report)
 
@@ -494,7 +647,18 @@ test("file-audit build stops on a failed build and continues only the failed ses
     },
   })
 
-  assert.equal(await runBuild([seedName]), 1)
+  const audit = (await readFileAuditRecords(f.evidenceRoot))[seedSource]
+  await writeFileAuditRecord(f.evidenceRoot, seedSource, {
+    ...audit,
+    seeds: [...audit.seeds, { ...audit.seeds[0], name: "later" }],
+  })
+  assert.equal(await runBuild(["next", "2"]), 1)
+  assert.equal(await readSeedTryRecord(f.evidenceRoot, "later"), null)
+  assert.equal(f.visible.at(-1), "No pending keep decisions.")
+  assert.equal(
+    await runCommand(["file-audit", "pass", seedName], f.runtime, f.options),
+    1,
+  )
   const firstPrinted = f.visible.join("\n")
   assert.ok(
     firstPrinted.includes(
@@ -512,8 +676,12 @@ test("file-audit build stops on a failed build and continues only the failed ses
   assert.equal(installed.length, 2)
 
   // Rerun resumes only Claude on claude-build-2 without reinstalling copies or rerunning chain 1.
+  await writeFileAuditRecord(f.evidenceRoot, seedSource, {
+    ...audit,
+    seeds: [...audit.seeds, { ...audit.seeds[0], name: "higher", tier: "A" }],
+  })
   assert.equal(
-    await runBuild([seedName]),
+    await runBuild(["next"]),
     0,
     [...f.errors, ...f.visible].join("\n"),
   )
@@ -1161,6 +1329,7 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
   assert.equal(await runKeep([seedName, "gemini"]), 1)
   assert.match(f.errors.at(-1) ?? "", /nothing landed and local changes remain/)
   assert.match(f.errors.at(-1) ?? "", /local changes.*overwritten/i)
+  assert.match(f.visible.at(-1) ?? "", /file-audit keep create-result 1/)
   assert.equal(
     (await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })).stdout,
     headWithFixFile,
@@ -1201,6 +1370,13 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
   )
   assert.ok((await stat(copyPath)).isDirectory())
 
+  // A pass leaves the copy available if the user later chooses this chain.
+  assert.equal(
+    await runCommand(["file-audit", "pass", seedName], f.runtime, f.options),
+    0,
+  )
+  assert.ok((await stat(copyPath)).isDirectory())
+
   // 3) Reset main HEAD back to headWithFixFile and keep the chain cleanly!
   await execa("git", ["reset", "--hard", headWithFixFile], { cwd: f.repoRoot })
   assert.equal(
@@ -1209,6 +1385,7 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
     [...f.errors, ...f.visible].join("\n"),
   )
   // keep starts no assistant and looks up no releases.
+  assert.equal(f.visible.at(-1), "No pending keep decisions.")
   assert.equal((await f.calls()).length, callsBeforeKeep)
   assert.equal(f.releaseLookup.mock.callCount(), releasesBeforeKeep)
 
@@ -1532,9 +1709,14 @@ test("file-audit build records an interrupted build with exit code 0 and continu
     },
   })
 
+  const audit = (await readFileAuditRecords(f.evidenceRoot))[seedSource]
+  await writeFileAuditRecord(f.evidenceRoot, seedSource, {
+    ...audit,
+    seeds: [...audit.seeds, { ...audit.seeds[0], name: "later" }],
+  })
   const controller = new AbortController()
   const interruptedExit = await runCommand(
-    ["file-audit", "build", seedName],
+    ["file-audit", "build", "next", "2"],
     { ...f.runtime, signal: controller.signal },
     {
       ...f.options,
@@ -1559,6 +1741,7 @@ test("file-audit build records an interrupted build with exit code 0 and continu
   )
 
   assert.equal(interruptedExit, 0, [...f.errors, ...f.visible].join("\n"))
+  assert.equal(await readSeedTryRecord(f.evidenceRoot, "later"), null)
   const stoppedRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
   assert.equal(stoppedRecord?.status, "stopped")
   assert.equal(stoppedRecord?.chains[0].build.status, "interrupted")

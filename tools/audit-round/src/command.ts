@@ -144,10 +144,12 @@ import {
 import { RunClock } from "./run-clock.js"
 import { claimRound } from "./run-files.js"
 import {
+  pendingSeedDecisions,
   type SeedTryStageDependencies,
   seedTryBuildStage,
   seedTryKeepStage,
 } from "./seed-try-output.js"
+import { passSeedTry } from "./seed-try-records.js"
 import {
   type Assistant,
   type AuditorSeat,
@@ -678,6 +680,10 @@ export async function runCommand(
       return 0
     }
     if (invocation.kind === "file-audit-print") {
+      if (invocation.mode === "pending") {
+        options.terminal.write(await pendingSeedDecisions(context.evidenceRoot))
+        return 0
+      }
       if (invocation.mode === "areas") {
         options.terminal.write(fileAuditAreaIds(context.repoEduRoot).join("\n"))
         return 0
@@ -996,6 +1002,11 @@ export async function runCommand(
       return code
     }
     if (invocation.kind === "file-audit") {
+      if (invocation.mode === "pass") {
+        await passSeedTry(context.evidenceRoot, invocation.seed)
+        options.terminal.write(`Passed on ${invocation.seed}. No chain kept.`)
+        return 0
+      }
       if (invocation.mode === "keep") {
         code = await seedTryKeepStage(context, invocation, runtime, {
           terminal: options.terminal,
@@ -1010,7 +1021,7 @@ export async function runCommand(
         return code
       }
       const settings = options.settings ?? (await readSettings())
-      if (invocation.mode === "build") {
+      if (invocation.mode === "build" || invocation.mode === "build-next") {
         code = await seedTryBuildStage(context, invocation, runtime, {
           terminal,
           settings,
@@ -2244,6 +2255,24 @@ export async function runCommand(
         `audit-round: closing run files failed: ${errorMessage(error)}`,
       )
       code = 1
+    }
+    if (
+      evidenceRoot !== undefined &&
+      invocation.kind === "file-audit" &&
+      (invocation.mode === "build" ||
+        invocation.mode === "build-next" ||
+        invocation.mode === "keep")
+    ) {
+      // A reminder failure must not change the result of a build or a landed keep.
+      try {
+        const pending = await pendingSeedDecisions(evidenceRoot)
+        terminal.write(pending)
+        viewer?.emitNotice(null, null, null, "info", pending)
+      } catch (error) {
+        options.emergency(
+          `Warning: Could not list pending keep decisions: ${errorMessage(error)}`,
+        )
+      }
     }
     if (viewer !== undefined) {
       const interrupted = isInterruptedSignal(runtime.signal)

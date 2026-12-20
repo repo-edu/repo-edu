@@ -186,6 +186,7 @@ test("the exported audit contracts omit lookaheads and still check finding text"
     { ...validSeed, complexity: "none" },
     { ...validSeed, correction: "Do not propose a fix." },
     { ...validSeed, seed: { ...validSeed.seed, name: "Not Kebab" } },
+    { ...validSeed, seed: { ...validSeed.seed, name: "next" } },
     { ...validSeed, seed: { ...validSeed.seed, files: [] } },
     {
       ...validSeed,

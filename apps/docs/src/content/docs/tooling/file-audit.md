@@ -3,16 +3,19 @@ title: pnpm audit-round file-audit
 description: Audit standing source files for serious faults, collect redesign seeds and run side-by-side seed tries
 ---
 
-Run a file audit from either checkout. Name one source file relative to the Repo Edu root, use
-`next` to walk unread files across areas, or run a side-by-side try on a stored seed before
-opening a plan.
+Run a file audit from either checkout. Name a source file relative to the Repo Edu root or use
+`run next` to walk unread files across areas. You can try fixes for stored seeds one at a time
+or in a batch before opening a plan.
 
 | Command | What it does |
 | --- | --- |
 | `pnpm audit-round file-audit run <source>` | Run one file audit on the named source file, also when it has a record. The new record replaces the old one. |
 | `pnpm audit-round file-audit run next [n]` | Run one file audit on up to `n` unread due source files one after another (default 1), walking primary areas in turn. |
 | `pnpm audit-round file-audit run next [n] --area <area>` | Audit up to `n` due files in the primary or cover areas that match an ID or prefix. |
-| `pnpm audit-round file-audit build <seed>` | Start or continue a try on the named seed: one build and commit-series chain per coder in `fileAudit.seedTry.coders`, side by side in separate copies of Repo Edu, followed by one try report. Lands nothing in the main checkout. |
+| `pnpm audit-round file-audit build <seed>` | Start or continue a try on the named seed. Coders work side by side in separate copies of Repo Edu. Read the report before choosing a chain to keep. |
+| `pnpm audit-round file-audit build next [n]` | Try up to `n` open seeds one at a time (default 1). Continue unfinished tries first, then take untried seeds in `print seeds` order. |
+| `pnpm audit-round file-audit print pending` | List completed tries awaiting a decision, oldest first, with report paths and the commands to keep a chain or pass. |
+| `pnpm audit-round file-audit pass <seed>` | Dismiss this try from reminders. The seed stays open and the report and copies stay available. |
 | `pnpm audit-round file-audit keep <seed> <coder>` | Apply the chosen coder's build and fix commits to Repo Edu's `HEAD` in order, keeping their messages, record the kept commits and remove the try's copies. Starts no session and runs no checks. |
 | `pnpm audit-round file-audit fixed <seed> <commit>...` | Mark the named seed as fixed by one or more Repo Edu commits, for a seed fixed outside a try. Running it again replaces the list. Starts no session and runs no checks. |
 | `pnpm audit-round file-audit print next [n] [--area <area>]` | List the files `run next` would take, with their primary area, role and line count. Starts no session and writes nothing. |
@@ -22,10 +25,9 @@ opening a plan.
 
 Add `-v` after `run` or `build` to see assistant tool calls, or `--plain` to keep full terminal
 output without attaching to the local viewer, as in `file-audit run -v next 5` or
-`file-audit build --plain create-result`. `keep`, `fixed` and `print` take neither option.
+`file-audit build --plain create-result`. `keep`, `pass`, `fixed` and `print` take neither option.
 `file-audit` alone or `file-audit -h` lists all forms with the steps after a file audit, the
-due rules, records and caveats. `file-audit run -h`, `file-audit build -h`, `file-audit keep -h`,
-`file-audit fixed -h` and `file-audit print -h` show only their own forms. A source belongs to a
+due rules, records and caveats. Add `-h` after a subcommand to see its forms. A source belongs to a
 package under `apps/`, `packages/` or `tools/` and must be committed at `HEAD`.
 
 ## How a file audit works
@@ -102,8 +104,8 @@ step. A result with findings leaves up to three steps, and each is yours to star
 2. **Decide on each seed.** A finding that needs a plan changes no code and is stored as a seed.
    The seed notice names each seed. Run `pnpm audit-round file-audit print seeds` to see the
    scope and files of each open seed. You can then choose what to do with it.
-   1. [Try it](#trying-seeds-before-opening-a-plan) with
-      `pnpm audit-round file-audit build <seed>` and land one chain with `file-audit keep`.
+   1. [Try it](#trying-seeds-before-opening-a-plan) by name or in a batch. Use
+      [the pending list](#deciding-which-builds-to-keep) to choose a chain or pass.
    2. Open a plan from it in a chat in the plan checkout.
    3. Leave it stored.
 
@@ -147,7 +149,7 @@ alone. To preview ten files across all renderer areas, run
 pnpm audit-round file-audit print next 10 --area 'pkg-renderer-*'
 ```
 
-To skip areas on every `next` call, set `excludedAreas` inside `fileAudit` in
+To skip areas on `run next` and `print next`, set `excludedAreas` inside `fileAudit` in
 `tools/audit-round/settings.json`. The list uses the same IDs and prefixes as `--area`.
 Use `["tool-audit-round"]` to skip the runner alone or `["tool-*"]` to skip all tools.
 The default is `[]`.
@@ -244,6 +246,31 @@ same commit and inspect the result.
    or had a chain kept removes the earlier try's copies, clears its try folder and starts a fresh
    try from Repo Edu's current `HEAD` (so each seed counts once in the figures).
 
+### Trying several seeds
+
+Run `pnpm audit-round file-audit build next 3` to try up to three seeds. Omit the count for
+one. The word `next` is reserved. The runner continues unfinished tries first, then takes
+untried seeds. Within each group it follows `print seeds` order.
+It skips fixed seeds and completed tries, including
+those awaiting a decision and those you passed on. Only a named build replaces a completed try.
+
+After each report the runner checks which seed is due next, so a seed fixed during the batch
+can drop out. A failure, an interruption or an unanswered ruling stops the batch.
+Run the batch command again to continue with the unfinished work.
+The count applies to each call. Run one batch at a time so two calls cannot take the same seed.
+
+### Deciding which builds to keep
+
+Every `build` and `keep` ends with the full list of pending decisions, including earlier
+tries. Run `pnpm audit-round file-audit print pending` to see it again. It lists completed
+tries oldest first by start time. Each entry gives the report path and a `keep` command per
+coder using the build number, so repeated coders are easy to tell apart.
+
+Use `pnpm audit-round file-audit pass <seed>` when you want none of the builds. This records
+your decision for this try and removes its reminder. The seed stays open in `print seeds`.
+The report and worktree copies stay available so you can still keep a chain by name.
+Marking a seed [fixed by other commits](#marking-a-seed-as-fixed) also ends reminders.
+
 ### Keeping one chain
 
 Nothing of a try lands in Repo Edu until you choose a chain with:
@@ -303,8 +330,8 @@ seed-bearing source's `<file-label>-rounds.json` and all stored
 import graph. It prints:
 
 1. **Seeds:** every stored seed once, sorted by tier and rarity, with its name, tier, rarity (and
-   harm when non-ordinary), state (`not tried`, `tried with no chain kept`, `fixed by a kept build`
-   or `fixed by commit <short id>` once `file-audit fixed` named the commits, which wins over a
+   harm when non-ordinary), state (untried, unfinished, awaiting a keep decision, passed,
+   fixed by a kept build or fixed by commits named with `file-audit fixed`, which wins over a
    try's state), finding title (when recorded in the source's round data), scope, every file it
    names, its round-files folder path and its contributing report pointers (merge, audit, vet and
    rebuttal filenames with finding numbers), so you can pass over rare ones, try a seed, open its

@@ -326,8 +326,9 @@ levels:
    implementation steps, `S<scope> R<n>` for scoped implementation audits, `R<n>` for
    commit-series and single-file audit rounds, `file <k> R<n>` for `file-audit run next`, `file <k>`
    for selector-driven splits, `init` for plan init calls, `close` for closes or the run's `span`
-   label), target, span label,
-   log/transcript paths and planned phase selections.
+   label), target, span label, log/transcript paths and planned phase selections. In
+   `file-audit build next` the build, chain round and report labels start with the seed
+   name so each coder's column can show several seeds in order.
 4. `slot`: individual phase invocations and runner steps (`slot-started`, `session`, `model`,
    `context`, `tokens`, `compaction`, `text`, `tool`, `diagnostic`, `slot-finished`).
 
@@ -385,8 +386,8 @@ Long-running commands (`run`, `init`, `round`, `round-commits`, `implement`, `cl
 `split print`, `file-audit run` and `file-audit build`) probe `<cacheRoot>/viewer.sock` at startup
 and attach unless `--plain` is passed. Quick read-only and chat-helper commands (`plan`, `models`,
 `replay`, `disprove`, `settle`, `ready`, `mark`, `episode`, `ruling`, `answer`, `split print`,
-`file-audit print`, `file-audit keep` and `file-audit fixed`) never attach, stay plain terminal and
-refuse `--plain`.
+`file-audit print`, `file-audit keep`, `file-audit pass` and `file-audit fixed`) never attach, stay
+plain terminal and refuse `--plain`.
 
 - **Best-effort one-way NDJSON (`viewer-client.ts`).** The CLI writes each event as one JSON line
   to `<cacheRoot>/viewer.sock` and never reads from the socket. If no viewer listens (`ENOENT`,

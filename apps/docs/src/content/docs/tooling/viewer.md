@@ -83,7 +83,9 @@ one minute and hours and minutes (`1:58 h`) from one hour.
 3. **Run round strip, chain strips and Level-2 nested panes.** When a run has two or more rounds
    with output, one horizontally scrollable strip under the run bar lists every round of the run in
    start order (such as `detail R1`, `detail R2`, `S1`, `S2` and `S1-2 R1`) and marks any waiting
-   round on its button. A run with one round and a seed try gain no run strip row. When the shown
+   round on its button. A single round or a single seed try needs no run strip row. In a
+   `file-audit build next` batch, round labels name each seed so you can find its builds,
+   audit rounds and report. When the shown
    round's only pane is the `default` lane, its phase buttons follow the round buttons in that same
    row (keeping four bars in single-lane runs); every other pane keeps its phase buttons in its own
    strip with no round buttons. Seed-try `chain-<n>` columns span the whole run and keep their own

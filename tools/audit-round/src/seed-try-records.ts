@@ -4,6 +4,7 @@ import { dirname, join } from "node:path"
 import { z } from "zod"
 import { reviewDisposition } from "./file-audit-merge.js"
 import {
+  type FileAuditRecords,
   findStoredSeed,
   readFileAuditRecords,
   type StoredFileAuditSeed,
@@ -353,7 +354,7 @@ export type SeedTryChain = z.infer<typeof seedTryChainSchema>
 export const seedTryRecordSchema = z
   .strictObject({
     started: z.string().min(1),
-    status: z.enum(["in-progress", "stopped", "finished"]),
+    status: z.enum(["in-progress", "stopped", "finished", "passed"]),
     startCommit: fullCommit,
     seed: seedTrySeedSchema,
     chains: z.array(seedTryChainSchema).min(1),
@@ -407,7 +408,7 @@ export const seedTryRecordSchema = z
       })
     }
     if (
-      record.status === "finished" &&
+      (record.status === "finished" || record.status === "passed") &&
       (record.report === null ||
         record.chains.some(
           (chain) =>
@@ -425,6 +426,12 @@ export const seedTryRecordSchema = z
     const keptChains = record.chains.filter(
       (chain) => chain.keptCommits !== null,
     )
+    if (record.status === "passed" && keptChains.length > 0)
+      context.addIssue({
+        code: "custom",
+        message: "A passed try cannot also have a kept chain",
+        path: ["status"],
+      })
     if (keptChains.length > 1)
       context.addIssue({
         code: "custom",
@@ -524,7 +531,7 @@ export function keptChainOf(record: SeedTryRecord): SeedTryChain | null {
 export function isContinuingSeedTry(record: SeedTryRecord | null): boolean {
   return (
     record !== null &&
-    record.status !== "finished" &&
+    (record.status === "in-progress" || record.status === "stopped") &&
     keptChainOf(record) === null
   )
 }
@@ -566,6 +573,49 @@ export async function readAllSeedTryRecords(
     if (record !== null) records.set(record.seed.name, record)
   }
   return records
+}
+
+/** A named file re-read can remove a seed while its completed try still awaits a decision. */
+function awaitsSeedDecision(
+  record: SeedTryRecord,
+  records: FileAuditRecords,
+): boolean {
+  const { source, name } = record.seed
+  return (
+    record.status === "finished" &&
+    keptChainOf(record) === null &&
+    !records[source]?.seeds.some(
+      (seed) => seed.name === name && seed.fixedBy !== undefined,
+    )
+  )
+}
+
+export async function readPendingSeedTries(
+  evidenceRoot: string,
+): Promise<SeedTryRecord[]> {
+  const [tries, records] = await Promise.all([
+    readAllSeedTryRecords(evidenceRoot),
+    readFileAuditRecords(evidenceRoot),
+  ])
+  return [...tries.values()]
+    .filter((record) => awaitsSeedDecision(record, records))
+    .sort((a, b) => a.started.localeCompare(b.started))
+}
+
+export async function passSeedTry(
+  evidenceRoot: string,
+  seedName: string,
+): Promise<void> {
+  const record = await readSeedTryRecord(evidenceRoot, seedName)
+  if (record === null) throw new Error(`No seed try recorded for ${seedName}.`)
+  if (!awaitsSeedDecision(record, await readFileAuditRecords(evidenceRoot)))
+    throw new Error(
+      `No completed try of ${seedName} is awaiting a keep decision.`,
+    )
+  await writeSeedTryRecord(evidenceRoot, seedName, {
+    ...record,
+    status: "passed",
+  })
 }
 
 /** Validate and atomically write one seed's try record inside its try folder. */

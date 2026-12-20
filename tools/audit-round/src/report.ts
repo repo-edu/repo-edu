@@ -44,9 +44,14 @@ export const settlingAdvice = z.strictObject({
   reason: oneLine,
 })
 export const fileAuditSeedInput = z.strictObject({
-  name: findingLabelSchema.describe(
-    "Wide kebab-case plan name naming the problem area and never the fix",
-  ),
+  name: findingLabelSchema
+    .refine(
+      (name) => name !== "next",
+      'The seed name "next" is reserved for file-audit build next.',
+    )
+    .describe(
+      'Wide kebab-case plan name naming the problem area and never the fix. The name "next" is reserved.',
+    ),
   scope: oneLine.describe(
     "The part of the code the plan would own, without designing a fix",
   ),

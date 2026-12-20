@@ -269,15 +269,15 @@ rewrites one stored seed's `fixedBy` list and leaves the rest of the record as i
 **Seed tries.** Each seed try keeps its runner-written files directly in
 `plan-evidence/file-audits/tries/<seed>/`, which `seedTryFolder` names, never in `active/` or
 `commits/`. The folder holds the checked try record `try.json` (start commit, seed snapshot,
-per-chain build and series state, runner phase counts, stored report results and `keptCommits` once
-kept, plus report-session metadata), the rendered report `report.md`, `report.log`, each build's
-`build-<n>.md`, `build-<n>.log` and `build-<n>-ruling.<tag>.md` and each chain's runner-written
-`commit-` round files and `<commit-label>-rounds.json`. A chain's handoff
+per-chain build and series state, runner phase counts, stored report results, report-session
+metadata and any `passed` status or `keptCommits`), the rendered report `report.md`, `report.log`,
+each build's `build-<n>.md`, `build-<n>.log` and `build-<n>-ruling.<tag>.md` and each chain's
+runner-written `commit-` round files and `<commit-label>-rounds.json`. A chain's handoff
 (`<label>-handoff.<sha>.md`) sits in `active/` while the chain runs so the next audit can read it,
-and `moveSeriesHandoffs` moves it into `plan-evidence/file-audits/tries/<seed>/` when the chain
-ends or when another chain of the try is kept. Sibling worktree copies (`repo-edu-try-<seed>-<n>`)
-sit beside `repo-edu` until `file-audit keep` or a new try of the same seed removes them. Unkept
-try round data never enters `active/` or `commits/`, so `replay` and `models` ignore them.
+and `moveSeriesHandoffs` moves it into `plan-evidence/file-audits/tries/<seed>/` when the chain ends
+or when another chain of the try is kept. Sibling worktree copies (`repo-edu-try-<seed>-<n>`) sit
+beside `repo-edu` until `file-audit keep` or a new try of the same seed removes them. Unkept try
+round data never enters `active/` or `commits/`, so `replay` and `models` ignore them.
 
 **Split designs.** Each source file's split files live directly in
 `plan-evidence/splits/<source path>/`, which `splitFolder` names, never in the round folder

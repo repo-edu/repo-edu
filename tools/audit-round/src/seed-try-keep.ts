@@ -326,6 +326,7 @@ export async function keepSeedTry(
   )
   const updatedRecord: SeedTryRecord = {
     ...record,
+    status: record.status === "passed" ? "finished" : record.status,
     chains: updatedChains,
   }
   await writeTry(input.context.evidenceRoot, input.seedName, updatedRecord)

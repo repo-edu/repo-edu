@@ -93,10 +93,13 @@ test("file-audit help covers all forms, due rules and caveats within 88 columns"
     "file-audit run <source>",
     "file-audit run next [n] [--area <area>]",
     "file-audit build <seed>",
+    "file-audit build next [n]",
     "file-audit keep <seed> <coder>",
+    "file-audit pass <seed>",
     "file-audit fixed <seed> <commit>...",
     "file-audit print next [n] [--area <area>]",
     "file-audit print areas",
+    "file-audit print pending",
     "file-audit print seeds [n] [--all]",
     "file-audit print",
   ]) {
@@ -125,12 +128,13 @@ test("file-audit help covers all forms, due rules and caveats within 88 columns"
   const buildHelp = await helpFrom(["build", "--help"])
   assert.ok(
     buildHelp.startsWith(
-      "Usage: audit-round file-audit build [options] <seed>\n\n",
+      "Usage: audit-round file-audit build [options] <seed>\n       audit-round file-audit build [options] next [n]\n\n",
     ),
     buildHelp,
   )
   assert.match(buildHelp, /-v, --verbose/)
   assert.match(buildHelp, /--plain/)
+  assert.doesNotMatch(buildHelp, /^Arguments:/m)
   assert.match(buildHelp, /Run audit-round file-audit -h/)
 
   const keepHelp = await helpFrom(["keep", "--help"])
@@ -143,6 +147,12 @@ test("file-audit help covers all forms, due rules and caveats within 88 columns"
   assert.doesNotMatch(keepHelp, /--verbose/)
   assert.doesNotMatch(keepHelp, /--plain/)
   assert.match(keepHelp, /Run audit-round file-audit -h/)
+
+  const passHelp = await helpFrom(["pass", "--help"])
+  assert.ok(
+    passHelp.startsWith("Usage: audit-round file-audit pass <seed>\n\n"),
+  )
+  assert.doesNotMatch(passHelp, /--verbose|--plain/)
 
   const fixedHelp = await helpFrom(["fixed", "--help"])
   assert.ok(
@@ -158,7 +168,7 @@ test("file-audit help covers all forms, due rules and caveats within 88 columns"
   const printHelp = await helpFrom(["print", "--help"])
   assert.ok(
     printHelp.startsWith(
-      "Usage: audit-round file-audit print next [n] [--area <area>]\n       audit-round file-audit print areas\n       audit-round file-audit print seeds [n] [--all]\n       audit-round file-audit print\n\n",
+      "Usage: audit-round file-audit print next [n] [--area <area>]\n       audit-round file-audit print areas\n       audit-round file-audit print pending\n       audit-round file-audit print seeds [n] [--all]\n       audit-round file-audit print\n\n",
     ),
     printHelp,
   )
@@ -168,7 +178,7 @@ test("file-audit help covers all forms, due rules and caveats within 88 columns"
   assert.doesNotMatch(printHelp, /--plain/)
   assert.match(printHelp, /Run audit-round file-audit -h/)
   assert.ok(
-    [overview, runHelp, buildHelp, keepHelp, fixedHelp, printHelp]
+    [overview, runHelp, buildHelp, keepHelp, passHelp, fixedHelp, printHelp]
       .join("\n")
       .split("\n")
       .every((line) => line.length <= 88),
@@ -199,6 +209,8 @@ test("file-audit print forms start no assistant, look up no release and commit n
     f.errors.join("\n"),
   )
   assert.equal(f.visible.at(-1), "No seeds recorded.")
+  assert.equal(await command(["print", "pending"]), 0, f.errors.join("\n"))
+  assert.equal(f.visible.at(-1), "No pending keep decisions.")
 
   assert.equal(await command(["print", "next", "3"]), 0, f.errors.join("\n"))
   const lines = (f.visible.at(-1) ?? "").split("\n")

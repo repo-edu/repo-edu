@@ -5,6 +5,7 @@ import { join as shellJoin } from "shellwords"
 import { type AssistantRuntime, runAssistantPhase } from "./assistant.js"
 import { type ExecutionContext, executionContext } from "./context.js"
 import { type ModelReleases, observedOutput } from "./feedback.js"
+import { nextSeedBuilds } from "./file-audit-due.js"
 import { prepareParallelRound, runMultiFileRound } from "./file-audit-round.js"
 import { auditorText, seriesOpeningLine } from "./judge.js"
 import { type OutputOptions, RoundOutput, type Run } from "./output.js"
@@ -30,6 +31,7 @@ import { keepSeedTry } from "./seed-try-keep.js"
 import {
   isContinuingSeedTry,
   lookupSeedForTry,
+  readPendingSeedTries,
   readSeedTryRecord,
   type SeedTryChain,
   type SeedTryRecord,
@@ -57,9 +59,10 @@ import type { Terminal } from "./terminal.js"
 import { seedTryLaneId, type ViewerRunEmitter } from "./viewer-events.js"
 import type { ViewerLaneStatus } from "./viewer-protocol.js"
 
-export type SeedTryBuildCall = {
-  readonly mode: "build"
-  readonly seed: string
+export type SeedTryBuildCall = (
+  | { readonly mode: "build"; readonly seed: string }
+  | { readonly mode: "build-next"; readonly count: number }
+) & {
   readonly verbose?: boolean
   readonly plain?: boolean
 }
@@ -166,6 +169,28 @@ function withSeedTryChainTitle(
   return `Seed try chain ${chain.index} of ${total} (${coder}): ${title}`
 }
 
+/** The same actionable list appears on request and at the end of a build or keep. */
+export async function pendingSeedDecisions(
+  evidenceRoot: string,
+): Promise<string> {
+  const pending = await readPendingSeedTries(evidenceRoot)
+  if (pending.length === 0) return "No pending keep decisions."
+  const lines = [`Pending keep decisions (${pending.length}), oldest first`]
+  for (const [index, { seed, chains }] of pending.entries()) {
+    lines.push(
+      `${index + 1}. ${seed.name}`,
+      `   Report: ${seedTryReportPath(seedTryFolder(evidenceRoot, seed.name))}`,
+    )
+    for (const chain of chains) {
+      lines.push(
+        `   ${chain.coder.assistant} ${chain.release} ${chain.coder.effort}: pnpm audit-round file-audit keep ${seed.name} ${chain.index}`,
+      )
+    }
+    lines.push(`   pnpm audit-round file-audit pass ${seed.name}`)
+  }
+  return lines.join("\n")
+}
+
 /** Format the closing summary for `file-audit build <seed>`. */
 export function seedTryBuildSummary(
   record: SeedTryRecord,
@@ -212,8 +237,8 @@ export function seedTryBuildSummary(
 }
 
 /**
- * Execute `file-audit build <seed>`, returning 0 on completion, interruption or
- * unanswered ruling and 1 when any build or chain failed.
+ * Prepare once for the call. Only a finished try advances the batch, since
+ * interruption and an unanswered ruling also return a successful exit code.
  */
 export async function seedTryBuildStage(
   context: ExecutionContext,
@@ -221,22 +246,69 @@ export async function seedTryBuildStage(
   runtime: AssistantRuntime,
   options: SeedTryStageOptions,
 ): Promise<number> {
-  const { settings, now } = options
-  const existing = await readSeedTryRecord(context.evidenceRoot, call.seed)
-  if (!isContinuingSeedTry(existing))
-    await lookupSeedForTry(context.evidenceRoot, call.seed)
+  const initial =
+    call.mode === "build"
+      ? [call.seed]
+      : await nextSeedBuilds(context.evidenceRoot, call.count)
+  if (initial.length === 0) {
+    options.terminal.write("No unfinished or untried open seeds.")
+    return 0
+  }
+  if (call.mode === "build") {
+    const existing = await readSeedTryRecord(context.evidenceRoot, call.seed)
+    if (!isContinuingSeedTry(existing))
+      await lookupSeedForTry(context.evidenceRoot, call.seed)
+  }
   runtime.signal?.throwIfAborted()
   const viewer = await options.startRun?.({
     commandKind: "file-audit-build",
-    target: call.seed,
-    title: `Seed try of ${call.seed}`,
+    target: call.mode === "build" ? call.seed : "next",
+    title:
+      call.mode === "build"
+        ? `Seed try of ${call.seed}`
+        : `Seed tries (up to ${initial.length})`,
   })
   const releases = await options.prepare()
-  runtime.signal?.throwIfAborted()
+  for (let index = 0; index < initial.length; index++) {
+    runtime.signal?.throwIfAborted()
+    // A decision made while the previous try ran can change which seed is due.
+    const [seed] =
+      index === 0 ? initial : await nextSeedBuilds(context.evidenceRoot, 1)
+    if (seed === undefined) break
+    if (call.mode === "build-next") {
+      const line = `Seed ${index + 1} of ${initial.length}: ${seed}`
+      options.terminal.write(line)
+      viewer?.emitNotice(null, null, null, "section", line)
+    }
+    const outcome = await buildOneSeed(
+      context,
+      seed,
+      call,
+      runtime,
+      options,
+      releases,
+      viewer,
+    )
+    options.onOutcome?.(outcome)
+    if (outcome !== "finished") return outcome === "failed" ? 1 : 0
+  }
+  return 0
+}
 
+async function buildOneSeed(
+  context: ExecutionContext,
+  seedName: string,
+  call: SeedTryBuildCall,
+  runtime: AssistantRuntime,
+  options: SeedTryStageOptions,
+  releases: Record<Assistant, ModelReleases>,
+  viewer: ViewerRunEmitter | undefined,
+): Promise<SeedTryResult["outcome"]> {
+  const { settings, now } = options
+  const labelPrefix = call.mode === "build-next" ? `${seedName} ` : ""
   const installCopy = options.installCopy ?? installWorktreeCopy
   const multiplexer = multiplexedTerminals(options.terminal)
-  const rerun = seedTryRerunCommand(call.seed, call.verbose, call.plain)
+  const rerun = seedTryRerunCommand(seedName, call.verbose, call.plain)
   const lastLaneState = new Map<number, string>()
   let tryReportRoundId: string | null = null
 
@@ -275,7 +347,7 @@ export async function seedTryBuildStage(
   const result = await runSeedTry(
     {
       context,
-      seedName: call.seed,
+      seedName,
       settings,
       releases,
       now,
@@ -332,6 +404,7 @@ export async function seedTryBuildStage(
           name: "Seed build",
           title: `Seed build of ${seed.name}, coder ${chain.index} of ${total} (${chain.coder.assistant} ${chain.release} ${chain.coder.effort})${resumedSession === null ? "" : `, resuming session ${resumedSession}`}`,
           target: seedTryRulingTarget(seed.name, chain.index),
+          label: `${labelPrefix}build ${chain.index}`,
           span: `build ${chain.index}`,
           phases: [
             { phase: "implement", tag: String(chain.index), ...phaseRun },
@@ -466,6 +539,7 @@ export async function seedTryBuildStage(
                 const run = {
                   ...parallel.run,
                   target: seedTryRulingTarget(seed.name, chain.index),
+                  label: `${labelPrefix}${parallel.run.label ?? `chain ${chain.index}`}`,
                   span: `chain ${chain.index}`,
                   title: withSeedTryChainTitle(
                     parallel.run.title,
@@ -520,6 +594,7 @@ export async function seedTryBuildStage(
               const run: typeof baseRun = {
                 ...baseRun,
                 target: seedTryRulingTarget(seed.name, chain.index),
+                label: `${labelPrefix}${baseRun.label ?? `chain ${chain.index}`}`,
                 span: `chain ${chain.index}`,
                 title: withSeedTryChainTitle(baseRun.title, chain, total),
               }
@@ -583,6 +658,7 @@ export async function seedTryBuildStage(
           name: "Seed try report",
           title: `Seed try report of ${seed.name}`,
           target: `try-${seed.name}-report`,
+          label: `${labelPrefix}report`,
           span: "report",
           phases: [{ phase: "try-report", ...phaseRun }],
           settings,
@@ -660,10 +736,9 @@ export async function seedTryBuildStage(
     },
   )
 
-  options.onOutcome?.(result.outcome)
   if (result.reportMarkdown !== null) {
     const reportPath = seedTryReportPath(
-      seedTryFolder(context.evidenceRoot, call.seed),
+      seedTryFolder(context.evidenceRoot, seedName),
     )
     options.terminal.write(result.reportMarkdown, "markdown")
     viewer?.emitReport(
@@ -692,7 +767,7 @@ export async function seedTryBuildStage(
       summary,
     )
   }
-  return result.outcome === "failed" ? 1 : 0
+  return result.outcome
 }
 
 /**

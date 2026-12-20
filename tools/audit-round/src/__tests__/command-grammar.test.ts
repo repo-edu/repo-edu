@@ -146,6 +146,13 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["file-audit", "build", "bad/seed"],
     ["file-audit", "build", "BadSeed"],
     ["file-audit", "build", "create-result", "extra"],
+    ["file-audit", "build", "create-result", "next"],
+    ["file-audit", "build", "seed", "2"],
+    ["file-audit", "build", "seed", "next"],
+    ["file-audit", "build", "next", "0"],
+    ["file-audit", "build", "next", "-1"],
+    ["file-audit", "build", "next", "1", "2"],
+    ["file-audit", "build", "next", "--area", "pkg-domain"],
     ["file-audit", "keep"],
     ["file-audit", "keep", "create-result"],
     ["file-audit", "keep", "bad/seed", "gemini"],
@@ -153,6 +160,11 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["file-audit", "keep", "create-result", "gemini", "extra"],
     ["file-audit", "keep", "create-result", "gemini", "-v"],
     ["file-audit", "keep", "create-result", "gemini", "--plain"],
+    ["file-audit", "pass"],
+    ["file-audit", "pass", "bad/seed"],
+    ["file-audit", "pass", "create-result", "1"],
+    ["file-audit", "pass", "create-result", "-v"],
+    ["file-audit", "pass", "create-result", "--plain"],
     ["file-audit", "fixed"],
     ["file-audit", "fixed", "create-result"],
     ["file-audit", "fixed", "bad/seed", "8838c7"],
@@ -165,6 +177,9 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["file-audit", "print", "areas", "1"],
     ["file-audit", "print", "areas", "--all"],
     ["file-audit", "print", "areas", "--area", "pkg-domain"],
+    ["file-audit", "print", "pending", "1"],
+    ["file-audit", "print", "pending", "--all"],
+    ["file-audit", "print", "pending", "--area", "pkg-domain"],
     ["file-audit", "print", "seeds", "0"],
     ["file-audit", "print", "seeds", "next"],
     ["file-audit", "print", "seeds", "1", "2"],
@@ -219,6 +234,7 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["file-audit", "run", "--help"],
     ["file-audit", "build", "--help"],
     ["file-audit", "keep", "--help"],
+    ["file-audit", "pass", "--help"],
     ["file-audit", "fixed", "--help"],
     ["file-audit", "print", "--help"],
     ["plan", "--help"],
@@ -251,10 +267,13 @@ test("argument errors and help start no assistant processes", async (t) => {
     "audit-round file-audit run [options] <source>",
     "audit-round file-audit run [options] next [n] [--area <area>]",
     "audit-round file-audit build [options] <seed>",
+    "audit-round file-audit build [options] next [n]",
     "audit-round file-audit keep <seed> <coder>",
+    "audit-round file-audit pass <seed>",
     "audit-round file-audit fixed <seed> <commit>...",
     "audit-round file-audit print next [n] [--area <area>]",
     "audit-round file-audit print areas",
+    "audit-round file-audit print pending",
     "audit-round file-audit print seeds [n] [--all]",
     "audit-round file-audit print",
   ]
@@ -364,6 +383,7 @@ test("argument errors and help start no assistant processes", async (t) => {
   assert.doesNotMatch(helpFor("run"), /Viewer:/)
   assert.match(helpFor("run"), /audit-round:ui\)/)
   assert.doesNotMatch(helpFor("file-audit keep"), /--plain/)
+  assert.doesNotMatch(helpFor("file-audit pass"), /--plain/)
   assert.doesNotMatch(helpFor("file-audit fixed"), /--plain/)
   assert.doesNotMatch(helpFor("file-audit print"), /--plain/)
   assert.doesNotMatch(helpFor("plan"), /--plain/)

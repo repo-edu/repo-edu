@@ -39,6 +39,7 @@ import {
 } from "./round-data-files.js"
 import { phaseFilename } from "./round-paths.js"
 import {
+  isContinuingSeedTry,
   keptChainOf,
   readAllSeedTryRecords,
   type SeedTryRecord,
@@ -591,6 +592,7 @@ function seedStateText(
       fixed: true,
     }
   if (tryRecord === undefined) return { label: "not tried", fixed: false }
+  if (tryRecord.status === "passed") return { label: "passed", fixed: false }
   const kept = keptChainOf(tryRecord)
   if (kept !== null && kept.keptCommits !== null) {
     const coder = `${kept.coder.assistant} ${kept.release} ${kept.coder.effort}`
@@ -603,7 +605,7 @@ function seedStateText(
   return {
     label:
       tryRecord.status === "finished"
-        ? "tried with no chain kept"
+        ? "tried with no chain kept (awaiting a keep decision)"
         : `tried with no chain kept (${tryRecord.status})`,
     fixed: false,
   }
@@ -641,6 +643,27 @@ function sortedSeedRows(
       comparePaths(left.seed.name, right.seed.name) ||
       comparePaths(left.source, right.source),
   )
+}
+
+/** Only a named build may replace an existing try, even if a different source now uses its name. */
+export async function nextSeedBuilds(
+  evidenceRoot: string,
+  count: number,
+): Promise<string[]> {
+  const [records, tries] = await Promise.all([
+    readFileAuditRecords(evidenceRoot),
+    readAllSeedTryRecords(evidenceRoot),
+  ])
+  const continuing: string[] = []
+  const untried: string[] = []
+  for (const { source, seed, state } of sortedSeedRows(records, tries)) {
+    if (state.fixed) continue
+    const record = tries.get(seed.name)
+    if (record === undefined) untried.push(seed.name)
+    else if (record.seed.source === source && isContinuingSeedTry(record))
+      continuing.push(seed.name)
+  }
+  return [...continuing, ...untried].slice(0, count)
 }
 
 type SeedAuditReportRef = {

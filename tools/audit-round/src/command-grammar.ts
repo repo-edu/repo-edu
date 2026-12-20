@@ -185,6 +185,7 @@ export type Invocation =
     }
   | ({ readonly kind: "file-audit-print" } & FileAuditReportView)
   | { readonly kind: "file-audit-print"; readonly mode: "areas" }
+  | { readonly kind: "file-audit-print"; readonly mode: "pending" }
   | {
       readonly kind: "file-audit-print"
       readonly mode: "next"
@@ -203,7 +204,9 @@ export type Invocation =
           readonly area?: string
         }
       | { readonly mode: "build"; readonly seed: string }
+      | { readonly mode: "build-next"; readonly count: number }
       | { readonly mode: "keep"; readonly seed: string; readonly coder: string }
+      | { readonly mode: "pass"; readonly seed: string }
       | {
           readonly mode: "fixed"
           readonly seed: string
@@ -623,7 +626,7 @@ Notes:
   always make fresh designs, even when saved designs for the file exist.
   Use split apply with a saved design's number to carry out one of them.`
 
-type FileAuditFormName = "run" | "build" | "keep" | "fixed" | "print"
+type FileAuditFormName = "run" | "build" | "keep" | "pass" | "fixed" | "print"
 
 /**
  * The file-audit forms in help order. Each form's text appears in the
@@ -653,7 +656,7 @@ direct-fix notice) and stores findings that need a plan as seeds
     text: `Run one file audit on up to n due source files one after another
 (default 1). By default, walk primary areas in turn, taking
 coordinators first and biggest first inside each area. --area limits
-the list to matching areas. Both next commands skip files in
+the list to matching areas. Run next and print next skip files in
 fileAudit.excludedAreas. Stopped files still in scope come first.
 Stops when a round fails, a ruling goes unanswered or no files are
 due. Ends with a count of its results, each direct-fix commit and
@@ -665,7 +668,15 @@ its audit command, each file's seeds and the run time.`,
     text: `Start or continue a try of one stored seed: make one installed copy of
 Repo Edu per coder in fileAudit.seedTry.coders from HEAD, run all builds
 and commit-series chains side by side, then run one report session and
-print the report. Land nothing in the main checkout.`,
+print the report and pending decisions. Land nothing in the main checkout.`,
+  },
+  {
+    name: "build",
+    operands: "next [n]",
+    text: `Try up to n open seeds one at a time (default 1). Continue unfinished
+tries first, then take untried seeds in print seeds order. Skip fixed
+seeds and completed tries. Stop on failure, interruption or an
+unanswered ruling. End with the pending decisions.`,
   },
   {
     name: "keep",
@@ -674,7 +685,13 @@ print the report. Land nothing in the main checkout.`,
 order, keeping their messages, record the kept commits and remove the
 try's worktree copies. <coder> names a chain by assistant, tag, model,
 release or 1-based build number. When Git refuses any commit, nothing
-lands and local changes stay. Starts no session and runs no checks.`,
+lands and local changes stay. End with the pending decisions.`,
+  },
+  {
+    name: "pass",
+    operands: "<seed>",
+    text: `Record that you want no chain from this completed try. Leave the seed
+open and keep the report and copies for a later named keep or rebuild.`,
   },
   {
     name: "fixed",
@@ -696,6 +713,12 @@ report that none are due. Starts no session and writes nothing.`,
     operands: "areas",
     text: `List all primary and cover area IDs in alphabetical order, one per
 line, including excluded areas and areas with no files due.`,
+  },
+  {
+    name: "print",
+    operands: "pending",
+    text: `List completed tries awaiting a decision, oldest first, with each
+report path and the keep and pass commands. Write nothing.`,
   },
   {
     name: "print",
@@ -767,9 +790,10 @@ After a file audit:
      audit-round round-commits <commit>
   2. Decide on each seed. A finding that needs a plan changes no code and
      is stored as a seed. The seed notice names each one. Try it with
-     file-audit build <seed> and land one chain with file-audit keep,
-     open a plan from it in a chat in the plan checkout, or leave it
-     stored. file-audit print seeds shows open seeds and their files. Once
+     file-audit build <seed> or try several with file-audit build next [n].
+     Use file-audit print pending to see which tries still need a
+     keep or pass decision. You can also open a plan from a seed
+     or leave it stored. file-audit print seeds shows open seeds. Once
      commits outside a try fix a seed, name them with file-audit fixed
      <seed> <commit>... so that print stops listing it as open.
   3. Read the next file with file-audit run next.
@@ -815,8 +839,8 @@ Records and saved files:
   them.
 
 Notes:
-  Run one file-audit run next call at a time: two calls at once take the
-  same files and repeat each other's work.`
+  Run one batch of files or seeds at a time. Two calls can take the
+  same files or seeds and repeat each other's work.`
 
 const areaOption = [
   "--area <area>",
@@ -1562,22 +1586,33 @@ Examples (from either checkout):
       },
     )
   fileAuditForm("build")
-    .argument(
-      "<seed>",
-      "the stored seed name from file-audit print",
-      seedNameOperand,
-    )
+    .argument("<seed>")
+    .argument("[n]")
     .option(...verbose)
     .option(...plainOption)
-    .action((seed: string, flags: { verbose?: boolean; plain?: boolean }) => {
-      invocation = {
-        kind: "file-audit",
-        mode: "build",
-        seed,
-        ...(flags.verbose ? { verbose: true } : {}),
-        ...(flags.plain ? { plain: true } : {}),
-      }
-    })
+    .action(
+      (
+        seed: string,
+        n: string | undefined,
+        flags: { verbose?: boolean; plain?: boolean },
+      ) => {
+        if (seed !== "next" && n !== undefined)
+          throw new InvalidArgumentError(
+            "file-audit build takes one seed name or next with an optional count.",
+          )
+        invocation = {
+          kind: "file-audit",
+          ...(seed !== "next"
+            ? { mode: "build" as const, seed: seedNameOperand(seed) }
+            : {
+                mode: "build-next" as const,
+                count: n === undefined ? 1 : positiveInteger(n, "seed count"),
+              }),
+          ...(flags.verbose ? { verbose: true } : {}),
+          ...(flags.plain ? { plain: true } : {}),
+        }
+      },
+    )
   fileAuditForm("keep")
     .argument(
       "<seed>",
@@ -1596,6 +1631,15 @@ Examples (from either checkout):
         seed,
         coder,
       }
+    })
+  fileAuditForm("pass")
+    .argument(
+      "<seed>",
+      "the seed name from file-audit print pending",
+      seedNameOperand,
+    )
+    .action((seed: string) => {
+      invocation = { kind: "file-audit", mode: "pass", seed }
     })
   fileAuditForm("fixed")
     .argument(
@@ -1639,12 +1683,12 @@ Examples (from either checkout):
           invocation = { kind: "file-audit-print", mode: "summary" }
           return
         }
-        if (selector === "areas") {
+        if (selector === "areas" || selector === "pending") {
           if (n !== undefined)
             throw new InvalidArgumentError(
-              "file-audit print areas takes no count.",
+              `file-audit print ${selector} takes no count.`,
             )
-          invocation = { kind: "file-audit-print", mode: "areas" }
+          invocation = { kind: "file-audit-print", mode: selector }
           return
         }
         if (selector === "seeds") {
@@ -1659,7 +1703,7 @@ Examples (from either checkout):
         }
         if (selector !== "next")
           throw new InvalidArgumentError(
-            "Use file-audit print for the summary, print areas for area IDs, print next [n] for files or print seeds [n] [--all] for seeds.",
+            "Use file-audit print for the summary, print areas for area IDs, print next [n] for files, print pending for keep decisions or print seeds [n] [--all] for seeds.",
           )
         const count = n === undefined ? 1 : positiveInteger(n, "file count")
         invocation = {

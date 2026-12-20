@@ -97,13 +97,13 @@ use `fileAudit`. A seed-try chain uses `fileAudit.seedTry.auditors` and
   plan-bound deferral, and every plan-only commit audit. Planning fixes edit the plan and
   contribute no coder evidence.
 - `fileAudit` is a required block. Its optional `excludedAreas` list defaults to `[]` and applies to
-  [both `next` commands](#file-audit). The required fields that follow are non-empty `auditors` and
-  `vetters` lists, a `merger` selection and a nested `seedTry` block. Tracked defaults use Claude's
-  and Gemini's default selections in `auditors` and Claude's default selection in `vetters` and
-  `merger`. Duplicate vetter tags within `fileAudit.vetters` are refused. Repeated entries in
-  `fileAudit.auditors` are allowed (each position keeps its own report files and round entry).
-  `fileAudit` names no `ruler` (every file-audit finding enters at tier A or B) and no `watch`.
-  File-round fixes use the first entry of top-level `coders`.
+  [`run next` and `print next`](#file-audit). The required fields that follow are non-empty
+  `auditors` and `vetters` lists, a `merger` selection and a nested `seedTry` block. Tracked
+  defaults use Claude's and Gemini's default selections in `auditors` and Claude's default selection
+  in `vetters` and `merger`. Duplicate vetter tags within `fileAudit.vetters` are refused. Repeated
+  entries in `fileAudit.auditors` are allowed (each position keeps its own report files and round
+  entry). `fileAudit` names no `ruler` (every file-audit finding enters at tier A or B) and no
+  `watch`. File-round fixes use the first entry of top-level `coders`.
 - `fileAudit.seedTry` is a required block directly after `fileAudit.merger` holding non-empty
   `coders`, `auditors` and `vetters` lists in execution order in the same selection shape. Tracked
   defaults use Gemini's and Claude's default selections in `coders` and Claude's default selection
@@ -177,6 +177,9 @@ pnpm audit-round split try packages/domain/src/roster.ts 1
 pnpm audit-round split apply packages/domain/src/roster.ts 1
 pnpm audit-round file-audit run next 10
 pnpm audit-round file-audit build create-result
+pnpm audit-round file-audit build next 3
+pnpm audit-round file-audit print pending
+pnpm audit-round file-audit pass roster-owner
 pnpm audit-round file-audit keep create-result gemini
 pnpm audit-round file-audit fixed create-result 8838c7
 pnpm audit-round file-audit print areas
@@ -670,7 +673,7 @@ the file it took and keeps its numbers and `--model`.
    prints each commit's short ID and subject. Running the form again on the same seed replaces
    the list, which corrects a wrong mark, and prints the list it replaced. The seed stays in its
    file's record and in the area counts. `lookupKnownSeeds` still hands it to audits of the other
-   files it names, `file-audit build` still tries it and a named re-read of its file still
+   files it names, `file-audit build <seed>` still tries it and a named re-read of its file still
    replaces the record with the mark. Starts no assistant, runs no checks and reads no settings.
 6. `file-audit print next [n] [--area <area>]` prints up to `n` due source files (default 1) in
    the exact order `file-audit run next` would take them, with each file's primary area, role
@@ -685,7 +688,8 @@ the file it took and keeps its numbers and `--model`.
    filtering. The runner reads round data only for sources in the displayed list and skips the area
    model and source inventory. It starts no assistant and writes nothing.
 9. `file-audit print` lists every stored seed once (sorted by tier, rarity and name, showing its
-   tier, rarity, harm when non-ordinary, state — `not tried`, `tried with no chain kept`,
+   tier, rarity, harm when non-ordinary, state — `not tried`, `tried with no chain kept`
+   (unfinished or awaiting a keep decision), `passed`,
    `fixed by a kept build` or `fixed by commit <short id>` for a seed that `file-audit fixed`
    marked, which wins over any try state and reads `fixed by commits` with several — name, finding
    title when recorded in the source's round data, scope, every file in `files`, its round-files
@@ -710,18 +714,33 @@ the file it took and keeps its numbers and `--model`.
    in the closing total. The area table has no rows for cover areas. File audits stay out of
    `pnpm audit-round models`. Starts no assistant, runs no dependency-cruiser graph pass and writes
    or commits nothing.
+10. `file-audit build next [n]` tries up to `n` open seeds sequentially (default 1).
+    The seed input shared by audit and fix reserves the exact name `next` for this command.
+    `nextSeedBuilds` in `file-audit-due.ts` takes unfinished tries before untried seeds, each
+    group in `print seeds` order. It reads the list again after each try to skip seeds fixed
+    or completed during the call. A try belonging to a different source under the same name
+    also stays untouched. Only a named build can replace
+    a try. A failure, an interruption or an unanswered ruling stops the batch. Coders within
+    each try still run side by side. Run one batch at a time to avoid taking the same seeds.
+11. `file-audit print pending` lists completed tries awaiting a decision, oldest start first,
+    with report paths, a numbered `keep` command per coder and the `pass` command. A kept chain,
+    a pass or a matching `fixedBy` mark removes the reminder. The list reads the saved tries
+    even when a later file audit no longer lists their seeds. Every `build` and `keep` ends
+    with the same list, including on an early stop. Reading it starts no session and writes nothing.
+12. `file-audit pass <seed>` records `passed` in the pending try's `status`. The seed stays open.
+    The report and worktrees remain available for a later explicit `keep`, which replaces the pass
+    decision. A named rebuild starts fresh. Passing starts no session and reads no settings.
 
 Each form's first word is a subcommand of `file-audit`. Commander refuses any other first word as an
 unknown command. Only `run` and `build` take `-v` and `--plain`. Only `run next` and `print next`
 take `--area <area>`. Only `print seeds` takes `--all`. `file-audit` alone or `file-audit -h`
 prints all forms with the steps after a file audit, the due rules, records and caveats.
-`file-audit run -h`, `file-audit build -h`, `file-audit keep -h`, `file-audit fixed -h` and
-`file-audit print -h` print only their own forms and point to `file-audit -h`.
+Each subcommand's `-h` prints only its own forms and points to `file-audit -h`.
 
-Both `next` commands accept one `--area` value. It and each entry of `fileAudit.excludedAreas`
-match an exact primary or cover ID or a prefix ending in `*`. Quote the prefix in the shell.
-For example, `--area 'pkg-renderer-*'` selects all renderer areas. In settings, `["tool-*"]`
-skips all tools. A value matching no ID gives exit code 2 and lists the valid IDs.
+`run next` and `print next` accept one `--area` value. It and each entry of
+`fileAudit.excludedAreas` match an exact primary or cover ID or a prefix ending in `*`. Quote the
+prefix in the shell. For example, `--area 'pkg-renderer-*'` selects all renderer areas. In settings,
+`["tool-*"]` skips all tools. A value matching no ID gives exit code 2 and lists the valid IDs.
 
 The runner skips any file whose primary area or any cover matches an exclusion before ranking
 files, even with `--area` or a stopped audit. Exclusions leave named audits and reports unchanged.

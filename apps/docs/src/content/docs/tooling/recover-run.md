@@ -40,6 +40,8 @@ options. Four targets are spelled out instead:
    rebuttal) is missing or the vet panel no longer matches the saved reviews.
 4. A stopped `file-audit build` names its seed as `pnpm audit-round file-audit build <seed>` and
    continues only unfinished builds, chains or the report session without repeating finished work.
+   Rerunning `file-audit build next [n]` gives unfinished tries priority. Use
+   `file-audit print pending` to find earlier completed tries that still need a decision.
 
 The rerun continues the round when the runner saved the audit result and its report still exists.
 The round keeps its number and adds to its transcript and log. A report phase runs in a new session
