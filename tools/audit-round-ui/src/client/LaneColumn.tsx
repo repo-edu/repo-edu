@@ -11,14 +11,12 @@ import {
   ChevronDown,
   ChevronRight,
   GitBranch,
-  Layers,
 } from "@repo-edu/ui/components/icons"
 import { type Dispatch, Fragment, type ReactNode, useState } from "react"
 import { formatContext, formatElapsedMs, pathBasename } from "./format.js"
 import {
   CONVERGING_CONTAINER_KEY,
   type ContainerState,
-  computeActivePhaseLabel,
   computeLaneClockMs,
   computeRunPaneClockMs,
   computeSlotElapsedMs,
@@ -347,6 +345,8 @@ export function LaneColumn({
           ? laneDisplayStatus(runRoundFacts.status, state.status)
           : null
 
+  const showHeader = !hideHeader && lane !== null
+
   const headerTitle =
     chainLane !== null
       ? chainLane.label
@@ -354,7 +354,7 @@ export function LaneColumn({
         ? runIdentity.label
         : "Converging phases"
 
-  const modelMeta = !hideHeader
+  const modelMeta = showHeader
     ? chainLane !== null
       ? [chainLane.assistant, chainLane.model, chainLane.effort]
           .filter((part): part is string => part !== null)
@@ -371,17 +371,7 @@ export function LaneColumn({
       ? chainLane.worktreePath
       : (runIdentity?.worktreePath ?? null)
 
-  const activePhase = !hideHeader
-    ? chainLane !== null
-      ? chainVisible?.isPinned && chainVisible.hasNewer
-        ? computeActivePhaseLabel(state, chainLane.container)
-        : null
-      : runVisible?.isShowingEarlierPhase
-        ? phaseGroupLabel(runVisible.latestGroup, state.slotsById)
-        : null
-    : null
-
-  const laneClockMs = !hideHeader
+  const laneClockMs = showHeader
     ? chainLane !== null
       ? computeLaneClockMs(state, chainLane.container, chainLane.laneId, now)
       : roundId !== null
@@ -389,7 +379,7 @@ export function LaneColumn({
         : null
     : null
 
-  const contextLabel = !hideHeader
+  const contextLabel = showHeader
     ? formatContext(
         chainLane !== null
           ? chainLane.container.latestContext
@@ -521,8 +511,8 @@ export function LaneColumn({
         laneHasWaitingRuling && "ring-1 ring-inset ring-warning/60",
       )}
     >
-      {/* Sticky lane / converging header */}
-      {!hideHeader && (
+      {/* Sticky lane header */}
+      {showHeader && (
         <div
           className={cn(
             "flex shrink-0 flex-col gap-1 border-b px-3 py-2",
@@ -531,9 +521,6 @@ export function LaneColumn({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              {lane === null && (
-                <Layers className="size-3.5 shrink-0 text-primary" />
-              )}
               <h2
                 title={headerTitle}
                 className="truncate text-xs font-semibold text-foreground"
@@ -546,21 +533,22 @@ export function LaneColumn({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
-              {activePhase !== null && (
-                <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-foreground">
-                  {activePhase}
-                </span>
-              )}
               {laneClockMs !== null && (
                 <span
                   data-lane-clock={containerKey}
                   className="font-medium text-foreground"
-                  title="Lane assistant clock"
+                  title={
+                    chainLane !== null
+                      ? "Chain assistant time"
+                      : "Lane assistant time in this round"
+                  }
                 >
                   {formatElapsedMs(laneClockMs)}
                 </span>
               )}
-              {contextLabel !== null && <span>ctx {contextLabel}</span>}
+              {contextLabel !== null && (
+                <span title="Latest phase context">ctx {contextLabel}</span>
+              )}
             </div>
           </div>
 

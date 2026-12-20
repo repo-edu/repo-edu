@@ -2322,9 +2322,9 @@ export function computeSlotElapsedMs(
 }
 
 /**
- * Live clock reading for a run pane in `roundId`: reads that round's pane clock
- * and adds live time only while that round has a running slot in that pane, the
- * run is live and no ruling pauses it.
+ * Live per-round clock reading for a run pane in `roundId`: reads that round's
+ * pane `spanMs` and adds live time only while that round has a running slot in
+ * that pane, the run is live and no ruling pauses it.
  */
 export function computeRunPaneClockMs(
   state: RunViewState,
@@ -2342,9 +2342,9 @@ export function computeRunPaneClockMs(
     isTerminalRunStatus(state.status) ||
     isRulingPausedForLane(state, laneId)
   ) {
-    return pane.lastClock.runMs
+    return pane.lastClock.spanMs
   }
-  return pane.lastClock.runMs + Math.max(0, now - pane.lastClock.atTimestamp)
+  return pane.lastClock.spanMs + Math.max(0, now - pane.lastClock.atTimestamp)
 }
 
 /** Live chain-lane clock reading from the chain container's newest slot event. */
@@ -2369,14 +2369,4 @@ export function computeLaneClockMs(
     return lastClock.runMs
   }
   return lastClock.runMs + Math.max(0, now - lastClock.atTimestamp)
-}
-
-/** Current active phase label for a chain container header. */
-export function computeActivePhaseLabel(
-  state: RunViewState,
-  container: ContainerState,
-): string | null {
-  const latest = findLatestSelection(state, container)
-  if (latest === null) return null
-  return phaseGroupLabel(latest.group, state.slotsById)
 }

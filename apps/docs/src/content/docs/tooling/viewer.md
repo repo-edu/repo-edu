@@ -76,19 +76,22 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    beside converging output (named for the run target or audited file path) render a sticky lane
    header. That header shows the round's review status badge when round lane facts were supplied
    (omitted otherwise, and settling unfinished statuses to `interrupted` or `disconnected` on ended
-   runs), assistant, model and effort on the line below, the per-round assistant clock and context
-   (`ctx`) reading and the active phase badge while showing an earlier phase of the shown round.
+   runs), assistant, model and effort on the line below and that lane's assistant time in the shown
+   round (not cumulative run time) and context (`ctx`) reading.
    Each seed-try `chain-<n>` column renders a sticky header with `Coder <n>`, its chain status badge
    (settling unfinished statuses the same way on ended runs, and showing `interrupted` on a
    red-watch pause while the notice gives the reason and watch path), assistant, model, effort and
-   worktree path (when present) on the line below, the chain-wide assistant clock and context
-   (`ctx`) reading and the active phase badge while pinned to an earlier round or phase. Headers
+   worktree path (when present) on the line below and the chain-wide assistant clock and context
+   (`ctx`) reading. Headers
    omit cumulative `in · cached · out` token totals while keeping context (`ctx`) and compaction
    badges.
 3. **Run round strip, chain strips and Level-2 nested panes.** When a run has two or more rounds
    with output, one horizontally scrollable strip under the run bar lists every round of the run in
    start order (such as `detail R1`, `detail R2`, `S1`, `S2` and `S1-2 R1`) and marks any waiting
-   round on its button. A single round or a single seed try needs no run strip row. In a
+   round on its button. A single round or a single seed try needs no run strip row. The right end
+   of the run round strip shows the selected round's assistant time (excluding ruling waits),
+   labelled with its span (such as `round` or `report`); single-round runs already show it in the
+   run bar's `ai` clock. In a
    `file-audit build next` batch, each seed's number identifies its builds, audit rounds and
    report across all coders. For example, `seed 2 R1` is the first audit round for the second
    seed. **Run log** lists each number with the full seed name. When the shown round's only
@@ -122,9 +125,10 @@ one minute and hours and minutes (`1:58 h`) from one hour.
 4. **Converging phases.** When the shown round has converging output (`merge`, `fix` or `watch` on a
    parallel round outside a chain, or `try-report` below seed-try `chain-<n>` columns), a resizable
    full-width pane opens below the lane columns (or at full width alone when a continued round ran
-   only its shared fix) and never carries over from another round. Inside a seed-try `chain-<n>`
-   column, chain `merge`, `fix` and `watch` stay inside that coder's column rather than opening a
-   shared converging pane.
+   only its shared fix) and never carries over from another round. The converging pane opens
+   directly with its phase strip and slot pane, without a separate `Converging phases` header row.
+   Inside a seed-try `chain-<n>` column, chain `merge`, `fix` and `watch` stay inside that coder's
+   column rather than opening a shared converging pane.
 5. **Waiting-ruling alerts.** A waiting ruling stays above the workspace for every shown round,
    highlights its run in the switcher, its round button on the strip and only the waiting round's
    unified run bar, lane column or converging pane (leaving earlier rounds and finished auditors

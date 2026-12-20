@@ -18,7 +18,6 @@ import {
 import {
   type ChainLaneState,
   CONVERGING_CONTAINER_KEY,
-  computeActivePhaseLabel,
   computeLaneClockMs,
   computeRunPaneClockMs,
   computeSlotElapsedMs,
@@ -353,10 +352,6 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
     "vet (abx gbx)",
   )
   assert.equal(visible1.group.slotIds.length, 2)
-  assert.equal(
-    computeActivePhaseLabel(state, chain1.container),
-    "vet (abx gbx)",
-  )
 
   assert.equal(isRulingPausedForLane(state, "chain-1"), false)
   assert.equal(isRulingPausedForLane(state, "chain-2"), true)
@@ -2824,7 +2819,7 @@ test("run owns one round choice across parallel rounds and steps, keeps per-roun
   )
   assert.equal(
     computeRunPaneClockMs(state, "d2", "auditor-2", t0 + 5_120),
-    115_000,
+    15_000,
   )
   assert.deepEqual(state.runRoundPanes.d1?.["auditor-1"]?.latestContext, {
     tokens: 106_000,
@@ -2848,6 +2843,10 @@ test("run owns one round choice across parallel rounds and steps, keeps per-roun
     tokens: [],
     clock: clock(15_000, 15_000, 115_000),
   })
+  assert.equal(
+    computeRunPaneClockMs(state, "d2", "auditor-2", t0 + 20_000),
+    15_000,
+  )
   feed({
     runId: "mixed-rounds-run",
     timestamp: t0 + 200,

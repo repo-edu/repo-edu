@@ -259,6 +259,25 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     },
     0,
   )
+  const shownRoundSlots =
+    shownRoundId !== null
+      ? Object.values(state.slotsById).filter(
+          (slot) => slot.roundId === shownRoundId,
+        )
+      : []
+  const shownRoundElapsedMs =
+    shownRoundSlots.length > 0
+      ? shownRoundSlots.reduce((longest, slot) => {
+          const liveMs = state.replayed
+            ? computeSlotElapsedMs(state, slot, now) - slot.clock.slotMs
+            : 0
+          return Math.max(longest, slot.clock.spanMs + liveMs)
+        }, 0)
+      : null
+  const shownRoundSpanLabel =
+    shownRoundId !== null
+      ? (state.roundsById[shownRoundId]?.spanLabel ?? "round")
+      : "round"
   const globalElapsedMs =
     state.startedAt === null
       ? null
@@ -538,6 +557,17 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
                     groupKey,
                   })
               : undefined
+          }
+          trailing={
+            shownRoundId !== null && shownRoundElapsedMs !== null ? (
+              <span
+                data-round-clock={shownRoundId}
+                title="Round assistant time"
+                className="whitespace-nowrap font-mono text-[11px] font-medium text-foreground"
+              >
+                {shownRoundSpanLabel} {formatElapsedMs(shownRoundElapsedMs)}
+              </span>
+            ) : undefined
           }
         />
       )}

@@ -79,8 +79,13 @@ class MockEventSource {
   }
 }
 
-function clock(slotMs: number, spanLabel = "round", runMs = slotMs): SlotClock {
-  return { slotMs, spanLabel, spanMs: slotMs, runMs }
+function clock(
+  slotMs: number,
+  spanLabel = "round",
+  runMs = slotMs,
+  spanMs = slotMs,
+): SlotClock {
+  return { slotMs, spanLabel, spanMs, runMs }
 }
 
 async function mountViewer(
@@ -3116,7 +3121,7 @@ test("renders vet finding headings as h3 elements without folding into preceding
   assert.equal(lists[0].querySelectorAll("li").length, 4)
 })
 
-test("unifies single-lane headers, deduplicates target chips, restores headers when converging arrives and shows activePhase only when pinned", async (t) => {
+test("unifies single-lane headers, deduplicates target chips, restores headers when converging arrives and keeps phase badges out of lane headers", async (t) => {
   const { window, container, latestSource } = await mountViewer(
     t,
     "/runs/single-1",
@@ -3273,7 +3278,7 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
   assert.equal(wallClock?.textContent?.trim(), "12 s")
   assert.equal(container.querySelector('[data-lane-id="default"] h2'), null)
 
-  // When a converging phase arrives, both the lane header and converging header appear, and activePhase stays hidden until pinned.
+  // When a converging phase arrives, the lane header restores and shows no phase badge while converging renders without a header row.
   await React.act(async () => {
     runStream.emitMessage(
       SSE_EVENT_VIEWER_EVENT,
@@ -3298,10 +3303,21 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
   const laneHeader = container.querySelector('[data-lane-id="default"] > div')
   assert.ok(laneHeader)
   assert.ok(laneHeader.querySelector("h2"))
-  assert.ok(container.querySelector('[data-lane-id="__converging__"] h2'))
+  const convergingPane = container.querySelector(
+    '[data-lane-id="__converging__"]',
+  )
+  assert.ok(convergingPane)
+  assert.equal(convergingPane.querySelector("h2"), null)
+  assert.equal(
+    convergingPane.querySelector('[data-lane-clock="__converging__"]'),
+    null,
+  )
+  assert.ok(
+    convergingPane.querySelector('button[data-phase-pill="round-1::merge"]'),
+  )
   assert.doesNotMatch(laneHeader.textContent ?? "", /fix \(gbx\)/)
 
-  // Pinning the lane to an earlier phase (`audit`) reveals activePhase (`fix (gbx)`) in its visible header; Follow latest hides it again.
+  // Pinning the lane to an earlier phase (`audit`) reveals Follow latest in the run bar without adding a phase badge to the lane header.
   const auditPill = container.querySelector(
     '[data-lane-id="default"] button[data-phase-pill="round-1::audit"]',
   )
@@ -3309,7 +3325,7 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
   await React.act(async () => {
     auditPill.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
   })
-  assert.match(laneHeader.textContent ?? "", /fix \(gbx\)/)
+  assert.doesNotMatch(laneHeader.textContent ?? "", /fix \(gbx\)/)
 
   const followLatestBtn = [...runBar.querySelectorAll("button")].find(
     (btn) => btn.textContent?.trim() === "Follow latest",
@@ -5406,6 +5422,19 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
   await React.act(async () => {
     emit({
       runId: "mixed-ui-1",
+      timestamp: t0 + 95,
+      type: "slot-finished",
+      laneId: null,
+      roundId: "d1",
+      slotKey: "merge",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(9_000, "round", 90_000, 90_000),
+    })
+    emit({
+      runId: "mixed-ui-1",
       timestamp: t0 + 100,
       type: "lane-updated",
       laneId: "auditor-1",
@@ -5636,7 +5665,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
       selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
       mode: "fresh",
       reportPath: null,
-      clock: clock(0, "round", 3_599_000),
+      clock: clock(0, "round", 3_599_000, 120_000),
     })
   })
 
@@ -5658,7 +5687,19 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
   assert.ok(container.querySelector('[data-lane-id="auditor-1"]'))
   assert.ok(container.querySelector('[data-lane-id="auditor-2"]'))
   assert.ok(container.querySelector('[data-lane-id="auditor-3"]'))
-  assert.ok(container.querySelector('[data-lane-id="__converging__"]'))
+  const implConverging = container.querySelector(
+    '[data-lane-id="__converging__"]',
+  )
+  assert.ok(implConverging)
+  assert.equal(implConverging.querySelector("h2"), null)
+  assert.equal(
+    implConverging.querySelector('[data-lane-clock="__converging__"]'),
+    null,
+  )
+  assert.equal(
+    runStrip.querySelector('[data-round-clock="impl-r1"]')?.textContent?.trim(),
+    "round 2:00 min",
+  )
   assert.equal(container.querySelector('[data-lane-id="default"]'), null)
 
   // Choosing S2 shows one full-width default pane and no auditor column or merge.
@@ -5675,10 +5716,18 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
   assert.equal(container.querySelector('[data-lane-id="__converging__"]'), null)
   assert.match(container.textContent ?? "", /Step 2 work\./)
   assert.equal(assistantClock(), "ai 59:59 min")
+  assert.equal(
+    runStrip.querySelector('[data-round-clock="s2"]')?.textContent?.trim(),
+    "S2 0 s",
+  )
   await React.act(async () => {
     t.mock.timers.tick(1_000)
   })
   assert.equal(assistantClock(), "ai 1:00 h")
+  assert.equal(
+    runStrip.querySelector('[data-round-clock="s2"]')?.textContent?.trim(),
+    "S2 0 s",
+  )
 
   // Auditor 2 keeps its own identity, status, clock and context for each round.
   const d2Btn = runStrip.querySelector('button[data-round-pill="d2"]')
@@ -5692,11 +5741,15 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
     d2A2Header?.querySelector("[data-status]")?.getAttribute("data-status"),
     "in-progress",
   )
+  const d2A2Clock = d2A2Header?.querySelector('[data-lane-clock="auditor-2"]')
+  assert.equal(d2A2Clock?.textContent?.trim(), "12 s")
   assert.equal(
-    d2A2Header
-      ?.querySelector('[data-lane-clock="auditor-2"]')
-      ?.textContent?.trim(),
-    "2:02 min",
+    d2A2Clock?.getAttribute("title"),
+    "Lane assistant time in this round",
+  )
+  assert.equal(
+    runStrip.querySelector('[data-round-clock="d2"]')?.textContent?.trim(),
+    "round 12 s",
   )
   assert.match(d2A2Header?.textContent ?? "", /ctx 30k \(30%\)/)
   assert.equal(container.querySelector('[data-lane-id="auditor-3"]'), null)
@@ -5720,6 +5773,10 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
       ?.textContent?.trim(),
     "1:21 min",
   )
+  assert.equal(
+    runStrip.querySelector('[data-round-clock="d1"]')?.textContent?.trim(),
+    "round 1:30 min",
+  )
   assert.match(d1A2Header?.textContent ?? "", /ctx 124k \(62%\)/)
 
   // Return to live, then a later round with fewer auditors (2 auditors) shows only those 2 columns.
@@ -5742,7 +5799,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
       reason: null,
       outcome: null,
       tokens: [],
-      clock: clock(1_000, "round", 3_600_000),
+      clock: clock(1_000, "round", 3_600_000, 121_000),
     })
     emit({
       runId: "mixed-ui-1",
@@ -5784,8 +5841,20 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
   assert.equal(assistantClock(), "ai 1:58 h")
   assert.equal(
     container.querySelector('[data-lane-clock="auditor-1"]')?.textContent,
-    "1:58 h",
+    "0 s",
   )
+  assert.equal(
+    runStrip.querySelector('[data-round-clock="impl-r2"]')?.textContent?.trim(),
+    "round 0 s",
+  )
+  await React.act(async () => {
+    t.mock.timers.tick(1_000)
+  })
+  assert.equal(
+    runStrip.querySelector('[data-round-clock="impl-r2"]')?.textContent?.trim(),
+    "round 1 s",
+  )
+  assert.equal(assistantClock(), "ai 1:58 h")
 
   // A finished run keeps both totals when the reader returns to an earlier parallel round.
   await React.act(async () => {
@@ -5803,6 +5872,10 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
   })
   assert.equal(d1Btn.getAttribute("aria-pressed"), "true")
   assert.equal(assistantClock(), "ai 1:58 h")
+  assert.equal(
+    runStrip.querySelector('[data-round-clock="d1"]')?.textContent?.trim(),
+    "round 1:30 min",
+  )
   assert.equal(
     runBar.querySelector('[title="Wall-clock duration"]')?.textContent,
     "10:17 h",
@@ -6924,6 +6997,10 @@ test("maximised S1 slot and maximised ruling return to live round via Follow lat
       .querySelector('[data-lane-id="__converging__"]')
       ?.getAttribute("data-awaiting-ruling"),
     "true",
+  )
+  assert.equal(
+    container.querySelector('[data-lane-id="__converging__"] h2'),
+    null,
   )
   assert.equal(
     container
