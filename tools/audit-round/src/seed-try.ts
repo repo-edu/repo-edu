@@ -296,7 +296,12 @@ export type SeedTryInput = {
 
 export type SeedTryResult = {
   readonly status: "finished" | "stopped"
-  readonly outcome: "finished" | "failed" | "awaiting-ruling" | "interrupted"
+  readonly outcome:
+    | "finished"
+    | "failed"
+    | "awaiting-ruling"
+    | "interrupted"
+    | "red-watch"
   readonly continuing: boolean
   readonly record: SeedTryRecord
   /** Rendered Markdown try report when finished, or null when stopped before reporting. */
@@ -781,6 +786,9 @@ export async function runSeedTry(
         chain.build.status === "interrupted" ||
         chain.series.status === "interrupted",
     )
+    const anyRedWatch = chains.some(
+      (chain) => chain.series.status === "red-watch",
+    )
     const record = await persist("stopped")
     const outcome: SeedTryResult["outcome"] = anyFailed
       ? "failed"
@@ -788,7 +796,9 @@ export async function runSeedTry(
         ? "awaiting-ruling"
         : anyInterrupted
           ? "interrupted"
-          : "failed"
+          : anyRedWatch
+            ? "red-watch"
+            : "failed"
     return {
       status: "stopped",
       outcome,

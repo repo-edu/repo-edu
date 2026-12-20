@@ -19,7 +19,11 @@ import {
   harmSchema,
   raritySchema,
 } from "./finding-tokens.js"
-import type { FileAuditRoundData, MergedGroup } from "./round-data.js"
+import {
+  type FileAuditRoundData,
+  type MergedGroup,
+  watchDocumentNameSchema,
+} from "./round-data.js"
 import { readFileAuditRoundData } from "./round-data-files.js"
 import {
   capabilityTag,
@@ -269,6 +273,7 @@ export const seedTrySeriesSchema = z
       "failed",
       "interrupted",
       "awaiting-ruling",
+      "red-watch",
     ]),
     /** Commit series label (`commit-<sha6>`) once the build landed. */
     label: z.string().min(1).nullable(),
@@ -286,6 +291,8 @@ export const seedTrySeriesSchema = z
     milliseconds: z.number().int().nonnegative(),
     /** Failure reason when `status === "failed"`, or ending reason when finished. */
     reason: z.string().min(1).nullable(),
+    /** Watch document filename inside the try folder when paused on `status === "red-watch"`. */
+    watchFile: watchDocumentNameSchema.optional(),
   })
   .superRefine((series, context) => {
     if (series.status === "finished" && series.ending === null)
@@ -305,6 +312,18 @@ export const seedTrySeriesSchema = z
         code: "custom",
         message: "A failed chain series must record its failure reason",
         path: ["reason"],
+      })
+    if (series.status === "red-watch" && series.watchFile === undefined)
+      context.addIssue({
+        code: "custom",
+        message: "A red-watch chain series must record its watch document",
+        path: ["watchFile"],
+      })
+    if (series.status !== "red-watch" && series.watchFile !== undefined)
+      context.addIssue({
+        code: "custom",
+        message: "Only a red-watch chain series carries a watch document",
+        path: ["watchFile"],
       })
     if (series.status === "pending" && series.label !== null)
       context.addIssue({

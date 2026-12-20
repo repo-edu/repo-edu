@@ -1033,7 +1033,9 @@ export async function runCommand(
           startRun: startViewerRun,
           onOutcome: (outcome) => {
             viewerOutcome =
-              outcome === "awaiting-ruling" ? "interrupted" : outcome
+              outcome === "awaiting-ruling" || outcome === "red-watch"
+                ? "interrupted"
+                : outcome
           },
         })
         return code

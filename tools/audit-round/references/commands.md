@@ -650,9 +650,16 @@ the file it took and keeps its numbers and `--model`.
    runner starts one fresh read-only report session on `fileAudit.seedTry.auditors[0]` under
    `tools/audit-round/references/seed-try-report.md`, writes `report.md` beside `try.json` in
    `plan-evidence/file-audits/tries/<seed>/`, prints the Markdown report and lands nothing in the
-   main checkout. Rerunning continues only unfinished builds, chains or the report session;
-   running on a finished or kept try removes old copies, clears the try folder and starts a fresh
-   try from current `HEAD`.
+   main checkout. If a chain round finishes with an admitted red watch grade and no series answer,
+   only that chain pauses with unfinished `red-watch` status (before the round limit), keeping its
+   handoff in `active/` and its copy and printing the seed, coder number, watch path and named
+   build command in the stop notice and stopped-try summary while sibling chains finish; a red-only
+   pause stops the try with exit code `0` (while a failure still exits `1`), withholds the report
+   and `print pending` entry and still allows `file-audit keep` on a finished sibling. Rerunning
+   continues only unfinished builds, chains (opening a red-paused chain normally with its retained
+   fixes without repeating the finished round or stopping again on the old grade) or the report
+   session; running on a finished or kept try removes old copies, clears the try folder and starts
+   a fresh try from current `HEAD`.
 4. `file-audit keep <seed> <coder>` lands the chosen chain's build and fix commits on Repo Edu's
    `HEAD` in order via `git cherry-pick`, keeping their exact messages. `<coder>` selects one
    finished chain of the try by assistant name, capability tag (full or partial), configured model,
@@ -720,8 +727,8 @@ the file it took and keeps its numbers and `--model`.
     group in `print seeds` order. It reads the list again after each try to skip seeds fixed
     or completed during the call. A try belonging to a different source under the same name
     also stays untouched. Only a named build can replace
-    a try. A failure, an interruption or an unanswered ruling stops the batch. Coders within
-    each try still run side by side. Run one batch at a time to avoid taking the same seeds.
+    a try. A failure, an interruption, an unanswered ruling or a red watch stops the batch. Coders
+    within each try still run side by side. Run one batch at a time to avoid taking the same seeds.
 11. `file-audit print pending` lists completed tries awaiting a decision, oldest start first,
     with report paths, a numbered `keep` command per coder and the `pass` command. A kept chain,
     a pass or a matching `fixedBy` mark removes the reminder. The list reads the saved tries

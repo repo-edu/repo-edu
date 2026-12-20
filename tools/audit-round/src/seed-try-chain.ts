@@ -1,4 +1,6 @@
+import { join } from "node:path"
 import { execa } from "execa"
+import { join as shellJoin } from "shellwords"
 import { isInterruptedSignal } from "./assistant-process.js"
 import {
   advanceCommitTarget,
@@ -55,6 +57,11 @@ export type SeedTryChainRoundCall = {
 export type SeedTryChainInput = {
   readonly copyContext: ExecutionContext
   readonly tryFolder: string
+  readonly seedName: string
+  /** One-based coder slot number in `fileAudit.seedTry.coders`. */
+  readonly coderIndex: number
+  /** Named build command printed in stop notices; defaults to `pnpm audit-round file-audit build <seed>`. */
+  readonly rerunCommand?: string
   readonly startCommit: string
   readonly buildCommit: string
   readonly coder: Coder
@@ -150,10 +157,13 @@ export async function seriesFixCommits(
  * `fileAudit.seedTry.vetters` through `auditRoles`,
  * `implementationAudit.ruler`, `implementationAudit.merger` (when two or more
  * parallel audit reports hold findings) and the chain's own coder as fixer
- * through `roundFixer`. Keeps runner-written round files and round data in
+ * through `roundFixer`. Pauses only this chain with unfinished `red-watch`
+ * status when the newly finished round stored a red watch grade (before the
+ * missing-answer check and automatic round limit), keeping its handoff in
+ * `active/` and its copy. Keeps runner-written round files and round data in
  * `tryFolder`, never in `active/` or `commits/`, moves any chain handoffs
  * from `active/` into `tryFolder` when the chain finishes and continues a
- * stopped chain on rerun without rebuilding.
+ * stopped or red-paused chain on rerun without rebuilding.
  */
 export async function runSeedTryChain(
   input: SeedTryChainInput,
@@ -206,7 +216,7 @@ export async function runSeedTryChain(
 
   const snapshot = async (
     rounds: readonly StoredCommitRound[],
-    state: Pick<SeedTrySeries, "status" | "ending" | "reason">,
+    state: Pick<SeedTrySeries, "status" | "ending" | "reason" | "watchFile">,
   ): Promise<SeedTrySeries> => {
     const commits = [
       ...(await fixCommitsFrom(input.copyContext.repoEduRoot, rounds)),
@@ -218,7 +228,10 @@ export async function runSeedTryChain(
       endCommit,
     )
     return {
-      ...state,
+      status: state.status,
+      ending: state.ending,
+      reason: state.reason,
+      ...(state.watchFile === undefined ? {} : { watchFile: state.watchFile }),
       label,
       commits,
       rounds: rounds.filter((round) => round.status === "finished").length,
@@ -286,6 +299,7 @@ export async function runSeedTryChain(
     }),
   )
 
+  let previousRounds: readonly StoredCommitRound[] = initialRounds
   let completed = 0
   for (;;) {
     if (input.signal?.aborted === true) {
@@ -299,6 +313,11 @@ export async function runSeedTryChain(
       return interrupted
     }
 
+    const finishedBefore = new Set(
+      previousRounds
+        .filter((entry) => entry.status === "finished")
+        .map((entry) => entry.round),
+    )
     const { round } = await dependencies.runRound({
       target,
       auditors,
@@ -310,6 +329,7 @@ export async function runSeedTryChain(
     })
     completed += 1
     const latestRounds = await readRounds(input.tryFolder, label)
+    previousRounds = latestRounds
 
     if (round.status !== "finished") {
       const interrupted =
@@ -333,6 +353,39 @@ export async function runSeedTryChain(
             : `Chain ${label}: stopped because this round failed.`,
       )
       return stopped
+    }
+
+    const latestRound = latestRounds
+      .toSorted((left, right) => left.round - right.round)
+      .at(-1)
+    const newlyFinishedWatch =
+      latestRound !== undefined &&
+      latestRound.status === "finished" &&
+      !finishedBefore.has(latestRound.round)
+        ? latestRound.watch
+        : null
+    if (newlyFinishedWatch?.grade === "red") {
+      const paused = await snapshot(latestRounds, {
+        status: "red-watch",
+        ending: null,
+        reason: null,
+        watchFile: newlyFinishedWatch.document,
+      })
+      const watchPath = join(input.tryFolder, newlyFinishedWatch.document)
+      const rerun =
+        input.rerunCommand ??
+        shellJoin([
+          "pnpm",
+          "audit-round",
+          "file-audit",
+          "build",
+          input.seedName,
+        ])
+      await dependencies.onProgress?.(paused)
+      await dependencies.message?.(
+        `Chain ${label} (seed ${input.seedName}, coder ${input.coderIndex}): paused because the watch graded red. Read ${watchPath} before continuing with ${rerun}.`,
+      )
+      return paused
     }
 
     const decision = round.decision

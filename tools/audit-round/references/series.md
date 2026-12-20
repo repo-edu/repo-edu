@@ -118,11 +118,17 @@ A commit series started by a seed try (`seed-try-chain.ts`) runs the same automa
 that build's sibling worktree copy, taking `fileAudit.seedTry.auditors` (running per-auditor lanes
 side by side when two or more auditors are due in that round) and `fileAudit.seedTry.vetters`,
 borrowing `implementationAudit.ruler` and `implementationAudit.merger` (when two or more parallel
-audit reports hold findings) and using the chain's own coder as fixer. Its
-runner-written round files and round data stay in `plan-evidence/file-audits/tries/<seed>/` from the
-start and never move through `active/` or `commits/`. Any handoff sits in `active/` while the chain
-runs and moves to `plan-evidence/file-audits/tries/<seed>/` when the chain ends or when another
-chain of the try is kept.
+audit reports hold findings) and using the chain's own coder as fixer. When a chain round finishes
+with an admitted red watch grade (`StoredWatchResult`) and no series answer, `seed-try-chain.ts`
+handles red before the missing-answer check and the automatic round limit, pauses only that chain
+with unfinished `red-watch` status and no ending (recording `watchFile` in `try.json`), retains
+its handoff and copy and prints the stop notice naming the seed, coder number, watch path and named
+build command. On rerun, the chain opens normally from its retained fixes without repeating the
+finished round or pausing again on the old grade. Its runner-written round files and round data
+stay in `plan-evidence/file-audits/tries/<seed>/` from the start and never move through `active/`
+or `commits/`. Any handoff sits in `active/` while the chain runs or is paused and moves to
+`plan-evidence/file-audits/tries/<seed>/` when the chain ends or when another chain of the try is
+kept.
 
 ### Scope lists
 

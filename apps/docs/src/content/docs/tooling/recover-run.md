@@ -38,9 +38,13 @@ options. Four targets are spelled out instead:
    opens a new round on that file otherwise. On a stopped parallel round that already landed a fix
    commit, the runner instead refuses the rerun if a required report (audit, merge, vet or
    rebuttal) is missing or the vet panel no longer matches the saved reviews.
-4. A stopped `file-audit build` names its seed as `pnpm audit-round file-audit build <seed>` and
-   continues only unfinished builds, chains or the report session without repeating finished work.
-   Rerunning `file-audit build next [n]` gives unfinished tries priority. Use
+4. A stopped `file-audit build` (including one paused by a red watch) names its seed as
+   `pnpm audit-round file-audit build <seed>` and continues only unfinished builds, chains or the
+   report session without repeating finished work. When a chain pauses on a red watch, its stop
+   notice and the stopped-try summary name the seed, coder number, watch path and build command;
+   read the watch before continuing, keep a finished sibling if you prefer or rerun to continue
+   that chain from its retained fixes without repeating the finished round or pausing again on the
+   old grade. Rerunning `file-audit build next [n]` gives unfinished tries priority. Use
    `file-audit print pending` to find earlier completed tries that still need a decision.
 
 The rerun continues the round when the runner saved the audit result and its report still exists.

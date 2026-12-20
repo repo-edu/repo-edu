@@ -668,15 +668,16 @@ its audit command, each file's seeds and the run time.`,
     text: `Start or continue a try of one stored seed: make one installed copy of
 Repo Edu per coder in fileAudit.seedTry.coders from HEAD, run all builds
 and commit-series chains side by side, then run one report session and
-print the report and pending decisions. Land nothing in the main checkout.`,
+print the report and pending decisions. A red watch pauses only that
+chain while siblings finish. Land nothing in the main checkout.`,
   },
   {
     name: "build",
     operands: "next [n]",
     text: `Try up to n open seeds one at a time (default 1). Continue unfinished
 tries first, then take untried seeds in print seeds order. Skip fixed
-seeds and completed tries. Stop on failure, interruption or an
-unanswered ruling. End with the pending decisions.`,
+seeds and completed tries. Stop on failure, interruption, a red watch
+or an unanswered ruling. End with the pending decisions.`,
   },
   {
     name: "keep",

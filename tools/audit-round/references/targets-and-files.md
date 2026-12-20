@@ -269,12 +269,13 @@ rewrites one stored seed's `fixedBy` list and leaves the rest of the record as i
 **Seed tries.** Each seed try keeps its runner-written files directly in
 `plan-evidence/file-audits/tries/<seed>/`, which `seedTryFolder` names, never in `active/` or
 `commits/`. The folder holds the checked try record `try.json` (start commit, seed snapshot,
-per-chain build and series state, runner phase counts, stored report results, report-session
-metadata and any `passed` status or `keptCommits`), the rendered report `report.md`, `report.log`,
-each build's `build-<n>.md`, `build-<n>.log` and `build-<n>-ruling.<tag>.md` and each chain's
-runner-written `commit-` round files and `<commit-label>-rounds.json`. A chain's handoff
-(`<label>-handoff.<sha>.md`) sits in `active/` while the chain runs so the next audit can read it,
-and `moveSeriesHandoffs` moves it into `plan-evidence/file-audits/tries/<seed>/` when the chain ends
+per-chain build and series state including `red-watch` pause state with `watchFile`, runner phase
+counts, stored report results, report-session metadata and any `passed` status or `keptCommits`),
+the rendered report `report.md`, `report.log`, each build's `build-<n>.md`, `build-<n>.log` and
+`build-<n>-ruling.<tag>.md` and each chain's runner-written `commit-` round files and
+`<commit-label>-rounds.json`. A chain's handoff (`<label>-handoff.<sha>.md`) sits in `active/`
+while the chain runs or is paused on a red watch so the next audit can read it, and
+`moveSeriesHandoffs` moves it into `plan-evidence/file-audits/tries/<seed>/` when the chain ends
 or when another chain of the try is kept. Sibling worktree copies (`repo-edu-try-<seed>-<n>`) sit
 beside `repo-edu` until `file-audit keep` or a new try of the same seed removes them. Unkept try
 round data never enters `active/` or `commits/`, so `replay` and `models` ignore them.
@@ -660,8 +661,10 @@ The `Rerun:` line is the command the user typed, built from the parsed command l
   disk, and opens a new round on that file otherwise. On a stopped parallel round that already
   landed a fix commit, the runner instead refuses the rerun if a required report (audit, merge, vet
   or rebuttal) is missing or the vet panel no longer matches the saved reviews.
-- A stopped `file-audit build` prints `Rerun: pnpm audit-round file-audit build <seed>` and
-  continues only unfinished builds, chains or the report session.
+- A stopped `file-audit build` (including one paused by a red watch) prints
+  `Rerun: pnpm audit-round file-audit build <seed>` and continues only unfinished builds, chains
+  (opening a red-paused chain normally with its retained fixes without repeating the finished round
+  or stopping again on the old grade) or the report session.
 
 ## Report lifecycle
 
@@ -733,8 +736,8 @@ A completed commit series moves out of the round folder, so the folder lists liv
 - A completed commit series started by `round-commits` moves out of `active/` into
   `commits/<label>/`. A seed-try chain keeps its runner-written files and round data in
   `plan-evidence/file-audits/tries/<seed>/` from the start and never moves to or from `commits/`.
-  Its handoffs sit in `active/` while the chain runs, and `moveSeriesHandoffs` moves them from
-  `active/` into `plan-evidence/file-audits/tries/<seed>/` when the chain ends (by `stop`, the
-  round maximum or a rerun finding the last round already stopped) or when `file-audit keep` lands
-  another chain of the try.
+  Its handoffs sit in `active/` while the chain runs or is paused on a red watch, and
+  `moveSeriesHandoffs` moves them from `active/` into `plan-evidence/file-audits/tries/<seed>/`
+  when the chain ends (by `stop`, the round maximum or a rerun finding the last round already
+  stopped) or when `file-audit keep` lands another chain of the try.
 - The loose files directly in `commits/` are recovered evidence that no series owns.

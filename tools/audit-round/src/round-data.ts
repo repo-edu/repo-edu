@@ -26,7 +26,7 @@ const commitHead = z.string().regex(/^[0-9a-f]{6,40}$/i)
 const contentHash = z.string().regex(/^[0-9a-f]{64}$/i)
 export const watchGradeSchema = z.enum(["green", "amber", "red"])
 export type WatchGrade = z.infer<typeof watchGradeSchema>
-const watchDocumentName = z
+export const watchDocumentNameSchema = z
   .string()
   .regex(/^\S[^/\\\r\n]*$/)
   .refine((name) => name === name.trim() && name !== "." && name !== "..", {
@@ -40,7 +40,7 @@ const watchDocumentName = z
 export const storedWatchResultSchema = z.strictObject({
   grade: watchGradeSchema,
   head: commitHead,
-  document: watchDocumentName,
+  document: watchDocumentNameSchema,
 })
 export type StoredWatchResult = z.infer<typeof storedWatchResultSchema>
 const auditedHead = z.strictObject({

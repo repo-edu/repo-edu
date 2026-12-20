@@ -105,9 +105,12 @@ export type SeedTryStageOptions = {
   readonly onOutcome?: (outcome: SeedTryResult["outcome"]) => void
 }
 
-function seedTryLaneStatus(chain: SeedTryChain): ViewerLaneStatus {
+/** Map a seed-try chain's build and series states to its viewer lane status. */
+export function seedTryLaneStatus(chain: SeedTryChain): ViewerLaneStatus {
   if (chain.build.status !== "built") return chain.build.status
-  return chain.series.status === "pending" ? "built" : chain.series.status
+  if (chain.series.status === "pending") return "built"
+  if (chain.series.status === "red-watch") return "interrupted"
+  return chain.series.status
 }
 
 /**
@@ -196,6 +199,7 @@ export function seedTryBuildSummary(
   record: SeedTryRecord,
   rerun: string,
   reportReason: string | null = null,
+  tryFolder?: string,
 ): string {
   const lines = [
     `Seed try of ${record.seed.name} at ${record.startCommit.slice(0, 6)}:`,
@@ -210,6 +214,16 @@ export function seedTryBuildSummary(
             fixes === 0 ? "" : `, ${fixes} ${fixes === 1 ? "fix" : "fixes"}`
           const ending = chain.series.ending === "limit" ? "limit" : "stopped"
           return `${chain.index}. finished: ${label} (${buildPart}; ${chain.series.label}, ${roundText}${fixPart}, ${ending})`
+        }
+        if (chain.series.status === "red-watch") {
+          const watchPath =
+            chain.series.watchFile === undefined
+              ? null
+              : tryFolder === undefined
+                ? chain.series.watchFile
+                : join(tryFolder, chain.series.watchFile)
+          const watchLine = watchPath === null ? "" : `\n   Watch: ${watchPath}`
+          return `${chain.index}. red watch: ${label} (${buildPart}; ${chain.series.label}, ${roundText})${watchLine}`
         }
         if (chain.series.status === "awaiting-ruling")
           return `${chain.index}. awaiting ruling: ${label} (${buildPart}; ${chain.series.label}, ${roundText})`
@@ -238,7 +252,8 @@ export function seedTryBuildSummary(
 
 /**
  * Prepare once for the call. Only a finished try advances the batch, since
- * interruption and an unanswered ruling also return a successful exit code.
+ * interruption, an unanswered ruling and a red watch also return a successful
+ * exit code.
  */
 export async function seedTryBuildStage(
   context: ExecutionContext,
@@ -503,6 +518,9 @@ async function buildOneSeed(
           {
             copyContext,
             tryFolder,
+            seedName: seed.name,
+            coderIndex: chain.index,
+            rerunCommand: rerun,
             startCommit,
             buildCommit: chain.build.commit,
             coder: chain.coder,
@@ -760,6 +778,7 @@ async function buildOneSeed(
       result.record,
       rerun,
       result.reportReason,
+      seedTryFolder(context.evidenceRoot, seedName),
     )
     options.terminal.write(summary)
     viewer?.emitNotice(

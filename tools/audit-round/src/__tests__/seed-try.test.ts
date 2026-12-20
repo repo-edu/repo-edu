@@ -34,13 +34,23 @@ import {
   type SeedTryReportRunResult,
   verifySeedBuildCommit,
 } from "../seed-try.js"
+import { keepSeedTry } from "../seed-try-keep.js"
 import {
+  seedTryBuildSummary,
+  seedTryLaneStatus,
+  seedTryRerunCommand,
+} from "../seed-try-output.js"
+import {
+  isContinuingSeedTry,
   lookupSeedForTry,
+  readPendingSeedTries,
   readSeedTryRecord,
   type SeedTrySeries,
   seedTryCopyPath,
   seedTryFolder,
+  seedTryRecordSchema,
   seedTryReportPath,
+  seedTrySeriesSchema,
   writeSeedTryRecord,
 } from "../seed-try-records.js"
 import {
@@ -1414,4 +1424,536 @@ test("a stopped seed build refreshes its model release and tag when its alias re
   const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
   assert.equal(stored?.chains[1].release, "claude-opus-6")
   assert.equal(stored?.chains[1].tag, "ath")
+})
+
+test("a red watch pauses one chain while its sibling finishes, withholds report and pending keep list, formats summary and lane status and continues through the report on rerun", async (t) => {
+  const f = await seedTryFixture(t)
+  const copyModes: CopyMode[] = []
+  const buildCalls: number[] = []
+  const chainCalls: number[] = []
+  let reportCalls = 0
+  let pauseCoder2Red = true
+  let watchDoc = ""
+  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+
+  const makeDeps = () => ({
+    readHead: (cwd: string) => git(cwd, ["rev-parse", "HEAD"]),
+    lookupSeed: lookupSeedForTry,
+    readTry: readSeedTryRecord,
+    writeTry: writeSeedTryRecord,
+    clearTryFolder: (folder: string) =>
+      rm(folder, { recursive: true, force: true }),
+    ensureCopy: (copyPath: string, startCommit: string, mode: CopyMode) => {
+      copyModes.push(mode)
+      return ensureWorktreeCopy(
+        f.repoRoot,
+        copyPath,
+        startCommit,
+        mode,
+        async () => {},
+      )
+    },
+    removeCopy: (copyPath: string) => removeWorktreeCopy(f.repoRoot, copyPath),
+    resolveCopyContext: executionContext,
+    verifyCommit: verifySeedBuildCommit,
+    isCleanWorktree,
+    countDiffLines,
+    readChainRounds: (tryFolder: string, label: string) =>
+      readSeriesRoundData({ roundRoot: tryFolder }, label),
+    writeReportFile: (reportPath: string, markdown: string) =>
+      writeFile(reportPath, `${markdown}\n`, "utf8"),
+    checkFile: async () => {},
+    message: async () => {},
+    openBuild: async ({
+      chain,
+      tryFolder,
+    }: {
+      chain: { index: number; tag: string }
+      tryFolder: string
+    }) => ({
+      rulingFile: join(
+        tryFolder,
+        `build-0${chain.index}-ruling.${chain.tag}.md`,
+      ),
+      requestRuling: async () => null,
+      message: async () => {},
+      close: () => {},
+      runWorker: async (
+        input: SeedBuildInput,
+      ): Promise<PhaseResult<"implement">> => {
+        buildCalls.push(input.number)
+        await f.commitO1(
+          input.cwd,
+          `export const coder = ${input.number}\n`,
+          `${chain.tag} growth-none B1 redesign(pkg-application): coder ${input.number} fix`,
+        )
+        return { status: "finished", sessionId: `session-${input.number}` }
+      },
+    }),
+    runChain: async ({ chain }: RunChainRequest): Promise<SeedTrySeries> => {
+      chainCalls.push(chain.index)
+      const label = `commit-${(chain.build.commit as string).slice(0, 6)}`
+      if (chain.index === 2 && pauseCoder2Red) {
+        pauseCoder2Red = false
+        watchDoc = `${label}-03-9-watch.abx.md`
+        return {
+          status: "red-watch",
+          label,
+          ending: null,
+          commits: [],
+          rounds: 3,
+          findingsByRound: [
+            { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
+            { round: 2, kept: { A: 0, B: 1, C: 0, D: 0 } },
+            { round: 3, kept: { A: 0, B: 1, C: 0, D: 0 } },
+          ],
+          lines: chain.build.lines ?? { source: 1, test: 0 },
+          milliseconds: 9_000,
+          reason: null,
+          watchFile: watchDoc,
+        }
+      }
+      return {
+        status: "finished",
+        label,
+        ending: "complete",
+        commits: [],
+        rounds: chain.index === 2 ? 4 : 1,
+        findingsByRound: [{ round: 1, kept: { A: 0, B: 0, C: 0, D: 0 } }],
+        lines: chain.build.lines ?? { source: 1, test: 0 },
+        milliseconds: 4_000,
+        reason: "Rule 2: stop.",
+      }
+    },
+    runReport: async (request: RunReportRequest) => {
+      reportCalls += 1
+      return fakeReportRun(request)
+    },
+  })
+
+  // Run 1: Coder 1 finishes; Coder 2 pauses on red watch.
+  const first = await runSeedTry(
+    {
+      context: f.context,
+      seedName,
+      settings: testSettings,
+      releases,
+      now: () => Date.parse("2026-12-20T10:00:00.000Z"),
+    },
+    makeDeps(),
+  )
+  assert.equal(first.status, "stopped")
+  assert.equal(first.outcome, "red-watch")
+  assert.equal(first.reportMarkdown, null)
+  assert.equal(first.reportReason, null)
+  assert.equal(first.record.status, "stopped")
+  assert.equal(first.record.report, null)
+  assert.equal(first.record.chains[0].build.status, "built")
+  assert.equal(first.record.chains[0].series.status, "finished")
+  assert.equal(first.record.chains[1].build.status, "built")
+  assert.equal(first.record.chains[1].series.status, "red-watch")
+  assert.equal(first.record.chains[1].series.ending, null)
+  assert.equal(first.record.chains[1].series.watchFile, watchDoc)
+  assert.equal(reportCalls, 0)
+  assert.deepEqual(await readPendingSeedTries(f.evidenceRoot), [])
+  assert.equal(isContinuingSeedTry(first.record), true)
+
+  // Viewer status uses existing interrupted status for the paused coder column.
+  assert.equal(seedTryLaneStatus(first.record.chains[0]), "finished")
+  assert.equal(seedTryLaneStatus(first.record.chains[1]), "interrupted")
+
+  // Stopped-try summary shows seed, coder number, watch path and named build command.
+  const rerun = seedTryRerunCommand(seedName)
+  const summary = seedTryBuildSummary(
+    first.record,
+    rerun,
+    first.reportReason,
+    tryDir,
+  )
+  assert.ok(summary.includes(`Seed try of ${seedName}`), summary)
+  assert.ok(summary.includes("1. finished:"), summary)
+  assert.ok(summary.includes("2. red watch:"), summary)
+  assert.ok(summary.includes(`Watch: ${join(tryDir, watchDoc)}`), summary)
+  assert.ok(
+    summary.includes(`Rerun: pnpm audit-round file-audit build ${seedName}`),
+    summary,
+  )
+
+  // Run 2: Rerun continues only Coder 2 (without rebuilding) and runs the report once.
+  const second = await runSeedTry(
+    {
+      context: f.context,
+      seedName,
+      settings: testSettings,
+      releases,
+      now: () => Date.parse("2026-12-20T10:15:00.000Z"),
+    },
+    makeDeps(),
+  )
+  assert.equal(second.status, "finished")
+  assert.equal(second.outcome, "finished")
+  assert.equal(second.continuing, true)
+  assert.equal(second.record.status, "finished")
+  assert.equal(second.record.chains[1].series.status, "finished")
+  assert.equal(second.record.chains[1].series.watchFile, undefined)
+  assert.equal(reportCalls, 1)
+  assert.equal(buildCalls.length, 2)
+  assert.deepEqual(
+    chainCalls.slice(0, 2).toSorted((a, b) => a - b),
+    [1, 2],
+  )
+  assert.deepEqual(chainCalls.slice(2), [2])
+  assert.equal(copyModes.at(-1), "require")
+  assert.ok(second.reportMarkdown?.includes(`# Seed try report: ${seedName}`))
+  const pending = await readPendingSeedTries(f.evidenceRoot)
+  assert.equal(pending.length, 1)
+  assert.equal(pending[0].seed.name, seedName)
+})
+
+test("keeping a finished sibling works while another chain is paused on a red watch, and keeping the paused chain is refused", async (t) => {
+  const f = await seedTryFixture(t)
+  const activeDir = join(f.evidenceRoot, "active")
+  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+  let pausedHandoff = ""
+
+  const first = await runSeedTry(
+    {
+      context: f.context,
+      seedName,
+      settings: testSettings,
+      releases,
+      now: () => Date.parse("2026-12-20T10:00:00.000Z"),
+    },
+    {
+      readHead: (cwd) => git(cwd, ["rev-parse", "HEAD"]),
+      lookupSeed: lookupSeedForTry,
+      readTry: readSeedTryRecord,
+      writeTry: writeSeedTryRecord,
+      clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
+      ensureCopy: (copyPath, startCommit, mode) =>
+        ensureWorktreeCopy(
+          f.repoRoot,
+          copyPath,
+          startCommit,
+          mode,
+          async () => {},
+        ),
+      removeCopy: (copyPath) => removeWorktreeCopy(f.repoRoot, copyPath),
+      resolveCopyContext: executionContext,
+      verifyCommit: verifySeedBuildCommit,
+      isCleanWorktree,
+      countDiffLines,
+      readChainRounds: (tryFolder, label) =>
+        readSeriesRoundData({ roundRoot: tryFolder }, label),
+      writeReportFile: (reportPath, markdown) =>
+        writeFile(reportPath, `${markdown}\n`, "utf8"),
+      checkFile: async () => {},
+      message: async () => {},
+      openBuild: async ({ chain, tryFolder }) => ({
+        rulingFile: join(
+          tryFolder,
+          `build-0${chain.index}-ruling.${chain.tag}.md`,
+        ),
+        requestRuling: async () => null,
+        message: async () => {},
+        close: () => {},
+        runWorker: async (input) => {
+          await f.commitO1(
+            input.cwd,
+            `export const keptBuild = ${input.number}\n`,
+            `${chain.tag} growth-none B1 redesign(pkg-application): coder ${input.number} fix`,
+          )
+          return { status: "finished", sessionId: `session-${input.number}` }
+        },
+      }),
+      runChain: async ({ chain }): Promise<SeedTrySeries> => {
+        const label = `commit-${(chain.build.commit as string).slice(0, 6)}`
+        if (chain.index === 2) {
+          pausedHandoff = `${label}-handoff.abcdef.md`
+          await writeFile(
+            join(activeDir, pausedHandoff),
+            `${label}\nRetained while red-paused.\n`,
+          )
+          return {
+            status: "red-watch",
+            label,
+            ending: null,
+            commits: [],
+            rounds: 3,
+            findingsByRound: [],
+            lines: chain.build.lines ?? { source: 1, test: 0 },
+            milliseconds: 5_000,
+            reason: null,
+            watchFile: `${label}-03-9-watch.abx.md`,
+          }
+        }
+        return {
+          status: "finished",
+          label,
+          ending: "complete",
+          commits: [],
+          rounds: 1,
+          findingsByRound: [{ round: 1, kept: { A: 0, B: 0, C: 0, D: 0 } }],
+          lines: chain.build.lines ?? { source: 1, test: 0 },
+          milliseconds: 3_000,
+          reason: "Rule 2: stop.",
+        }
+      },
+      runReport: fakeReportRun,
+    },
+  )
+
+  assert.equal(first.status, "stopped")
+  assert.equal(first.outcome, "red-watch")
+  assert.deepEqual(await readdir(activeDir), [pausedHandoff])
+
+  // Keeping the red-watch chain is refused.
+  await assert.rejects(
+    keepSeedTry({
+      context: {
+        repoEduRoot: f.repoRoot,
+        evidenceRoot: f.evidenceRoot,
+        roundRoot: activeDir,
+      },
+      seedName,
+      coder: "2",
+    }),
+    /has not finished its audit chain \(status: red-watch\)/,
+  )
+
+  // Keeping the finished sibling succeeds, moves the paused chain's handoff and removes copies.
+  const kept = await keepSeedTry({
+    context: {
+      repoEduRoot: f.repoRoot,
+      evidenceRoot: f.evidenceRoot,
+      roundRoot: activeDir,
+    },
+    seedName,
+    coder: "1",
+  })
+  assert.equal(kept.status, "kept")
+  if (kept.status !== "kept") return
+  assert.equal(kept.chain.index, 1)
+  assert.equal(kept.removedCopies, 2)
+  assert.equal(
+    await readFile(join(f.repoRoot, seedSource), "utf8"),
+    "export const keptBuild = 1\n",
+  )
+  assert.deepEqual(await readdir(activeDir), [])
+  assert.equal(
+    await readFile(join(tryDir, pausedHandoff), "utf8"),
+    `${first.record.chains[1].series.label}\nRetained while red-paused.\n`,
+  )
+  const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(stored?.status, "stopped")
+  assert.equal(stored?.chains[0].keptCommits?.length, 1)
+  assert.equal(stored?.chains[1].series.status, "red-watch")
+  assert.equal(isContinuingSeedTry(stored), false)
+})
+
+test("a failed sibling wins the stopped try outcome over a red-watch chain", async (t) => {
+  const f = await seedTryFixture(t)
+  let reportCalls = 0
+
+  const result = await runSeedTry(
+    {
+      context: f.context,
+      seedName,
+      settings: testSettings,
+      releases,
+      now: () => Date.parse("2026-12-20T10:00:00.000Z"),
+    },
+    {
+      readHead: (cwd) => git(cwd, ["rev-parse", "HEAD"]),
+      lookupSeed: lookupSeedForTry,
+      readTry: readSeedTryRecord,
+      writeTry: writeSeedTryRecord,
+      clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
+      ensureCopy: (copyPath, startCommit, mode) =>
+        ensureWorktreeCopy(
+          f.repoRoot,
+          copyPath,
+          startCommit,
+          mode,
+          async () => {},
+        ),
+      removeCopy: (copyPath) => removeWorktreeCopy(f.repoRoot, copyPath),
+      resolveCopyContext: executionContext,
+      verifyCommit: verifySeedBuildCommit,
+      isCleanWorktree,
+      countDiffLines,
+      readChainRounds: (tryFolder, label) =>
+        readSeriesRoundData({ roundRoot: tryFolder }, label),
+      writeReportFile: (reportPath, markdown) =>
+        writeFile(reportPath, `${markdown}\n`, "utf8"),
+      checkFile: async () => {},
+      message: async () => {},
+      openBuild: async ({ chain, tryFolder }) => ({
+        rulingFile: join(
+          tryFolder,
+          `build-0${chain.index}-ruling.${chain.tag}.md`,
+        ),
+        requestRuling: async () => null,
+        message: async () => {},
+        close: () => {},
+        runWorker: async (input) => {
+          await f.commitO1(
+            input.cwd,
+            `export const v = ${input.number}\n`,
+            `${chain.tag} growth-none B1 redesign(pkg-application): coder ${input.number} fix`,
+          )
+          return { status: "finished", sessionId: `session-${input.number}` }
+        },
+      }),
+      runChain: async ({ chain }): Promise<SeedTrySeries> => {
+        const label = `commit-${(chain.build.commit as string).slice(0, 6)}`
+        if (chain.index === 1) {
+          return {
+            status: "failed",
+            label,
+            ending: null,
+            commits: [],
+            rounds: 0,
+            findingsByRound: [],
+            lines: chain.build.lines ?? { source: 1, test: 0 },
+            milliseconds: 1_000,
+            reason: "Fix failed.",
+          }
+        }
+        return {
+          status: "red-watch",
+          label,
+          ending: null,
+          commits: [],
+          rounds: 3,
+          findingsByRound: [],
+          lines: chain.build.lines ?? { source: 1, test: 0 },
+          milliseconds: 6_000,
+          reason: null,
+          watchFile: `${label}-03-9-watch.abx.md`,
+        }
+      },
+      runReport: async (request) => {
+        reportCalls += 1
+        return fakeReportRun(request)
+      },
+    },
+  )
+
+  assert.equal(result.status, "stopped")
+  assert.equal(result.outcome, "failed")
+  assert.equal(result.record.chains[0].series.status, "failed")
+  assert.equal(result.record.chains[1].series.status, "red-watch")
+  assert.equal(reportCalls, 0)
+})
+
+test("seedTrySeriesSchema and seedTryRecordSchema enforce red-watch invariants", () => {
+  const baseSeries = {
+    label: "commit-111111",
+    commits: [],
+    rounds: 3,
+    findingsByRound: [],
+    lines: { source: 10, test: 5 },
+    milliseconds: 15_000,
+    reason: null,
+  }
+
+  const valid = seedTrySeriesSchema.parse({
+    ...baseSeries,
+    status: "red-watch",
+    ending: null,
+    watchFile: "commit-111111-03-9-watch.abx.md",
+  })
+  assert.equal(valid.status, "red-watch")
+  assert.equal(valid.watchFile, "commit-111111-03-9-watch.abx.md")
+
+  // Missing watchFile on red-watch is rejected.
+  assert.throws(
+    () =>
+      seedTrySeriesSchema.parse({
+        ...baseSeries,
+        status: "red-watch",
+        ending: null,
+      }),
+    /must record its watch document/,
+  )
+
+  // watchFile on a non-red-watch status is rejected.
+  assert.throws(
+    () =>
+      seedTrySeriesSchema.parse({
+        ...baseSeries,
+        status: "finished",
+        ending: "complete",
+        watchFile: "commit-111111-03-9-watch.abx.md",
+      }),
+    /Only a red-watch chain series carries a watch document/,
+  )
+
+  // Non-null ending on red-watch is rejected.
+  assert.throws(
+    () =>
+      seedTrySeriesSchema.parse({
+        ...baseSeries,
+        status: "red-watch",
+        ending: "limit",
+        watchFile: "commit-111111-03-9-watch.abx.md",
+      }),
+    /Only a finished chain series carries an ending/,
+  )
+
+  // Path separator inside watchFile is rejected.
+  assert.throws(
+    () =>
+      seedTrySeriesSchema.parse({
+        ...baseSeries,
+        status: "red-watch",
+        ending: null,
+        watchFile: "nested/commit-111111-03-9-watch.abx.md",
+      }),
+    /Invalid string|Watch document must be a filename/,
+  )
+
+  // A try record with a red-watch chain cannot have status finished.
+  const sha = "1".repeat(40)
+  assert.throws(
+    () =>
+      seedTryRecordSchema.parse({
+        started: "2026-12-20T10:00:00.000Z",
+        status: "finished",
+        startCommit: sha,
+        seed: {
+          source: seedSource,
+          name: seedName,
+          scope: "scope",
+          files: [seedSource],
+          tier: "B",
+          rarity: "ordinary",
+          brief: "Name: create-result",
+        },
+        chains: [
+          {
+            index: 1,
+            coder: { assistant: "claude", model: "opus", effort: "high" },
+            release: "claude-opus-5",
+            tag: "abh",
+            copy: "repo-edu-try-create-result-1",
+            build: {
+              status: "built",
+              commit: sha,
+              lines: { source: 1, test: 0 },
+              sessionId: "b1",
+              reason: null,
+              rulingFile: null,
+              milliseconds: 1_000,
+            },
+            series: valid,
+            report: null,
+            keptCommits: null,
+          },
+        ],
+        report: null,
+      }),
+    /A finished try requires every build to have landed, every chain to have finished/,
+  )
 })

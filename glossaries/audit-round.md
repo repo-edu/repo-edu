@@ -367,10 +367,14 @@ The runner writes the four round reports from phase results.
   in that build's copy under the three series stop rules with the seed try's
   auditor and vetter lists, the implementation audit level's ruler, the
   implementation audit level's merger when two or more parallel audit reports
-  hold findings and the build's coder as fixer. Its runner-written round files
-  and round data stay in the try's folder outside `active/` and `commits/`; any
-  handoff sits in `active/` while the chain runs and moves to the try's folder
-  when the chain ends or when another chain of the try is kept.
+  hold findings and the build's coder as fixer. When a round finishes with an
+  admitted red watch grade, only that chain pauses with unfinished `red-watch`
+  status and no ending while siblings continue; rerunning opens normally from
+  its retained fixes without repeating the finished round or pausing again on
+  the old grade. Its runner-written round files and round data stay in the
+  try's folder outside `active/` and `commits/`; any handoff sits in `active/`
+  while the chain runs or is paused and moves to the try's folder when the
+  chain ends or when another chain of the try is kept.
 - **Copy**: a detached Git worktree of Repo Edu created beside the main checkout
   at a try's start commit and installed for one coder's build and try chain,
   keeping unkept work out of the main checkout.
@@ -378,8 +382,9 @@ The runner writes the four round reports from phase results.
   which every copy of that try starts so every coder works from the same code.
 - **Try record**: the checked per-seed record in the evidence repo under the
   file audit's tries folder holding the seed as given, the start commit, each
-  coder's build and try-chain state, series label, landed commits, runner phase
-  counts, the report session's results and the kept commits once a chain is kept.
+  coder's build and try-chain state (including `red-watch` pause state with its
+  watch filename), series label, landed commits, runner phase counts, the
+  report session's results and the kept commits once a chain is kept.
 - **Report session**: the fresh read-only session on the seed try's first
   auditor started by the runner after every chain of a try ends, reading every
   copy against the seed and start commit to report six fixed parts (seed steps,

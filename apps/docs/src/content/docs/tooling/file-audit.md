@@ -230,7 +230,13 @@ same commit and inspect the result.
    more parallel audit reports hold findings, and using that chain's own coder as fixer. When two
    or more auditors from `fileAudit.seedTry.auditors` are due in a round, their audit, vet,
    rebuttal and ruler lanes run side by side inside the chain before chain merge and chain fix.
-   While one build or chain waits for a ruling or stops, sibling builds and chains keep running.
+   While one build or chain waits for a ruling, pauses on a red watch or stops, sibling builds and
+   chains keep running. If a chain round finishes with an admitted red watch grade and no series
+   answer, only that chain pauses with unfinished `red-watch` status before the round limit,
+   keeping its handoff and copy and printing the seed, coder number, watch path and named build
+   command. A red-only pause stops the try with exit code `0` (while a failure still exits `1`)
+   without running the report or listing the try under `print pending`; you can still run
+   `file-audit keep` on a finished sibling.
 3. **One try report.** When every chain has ended, the runner pairs its own phase counts (build
    status, rounds, kept findings per tier, added source and test lines and build and chain time)
    with one fresh read-only report session on `fileAudit.seedTry.auditors[0]` under
@@ -242,9 +248,11 @@ same commit and inspect the result.
    `Fixture update`, `Weak`) plus untested fixed parts. The runner writes `report.md` beside
    `try.json`, prints the report and recommends nothing.
 4. **Continue or start fresh.** Rerunning `pnpm audit-round file-audit build <seed>` after a stop
-   continues only unfinished builds, chains or the report session. Running it after a try finished
-   or had a chain kept removes the earlier try's copies, clears its try folder and starts a fresh
-   try from Repo Edu's current `HEAD` (so each seed counts once in the figures).
+   or red-watch pause continues only unfinished builds, chains (opening a red-paused chain normally
+   from its retained fixes without repeating the finished round or stopping again on the old grade)
+   or the report session. Running it after a try finished or had a chain kept removes the earlier
+   try's copies, clears its try folder and starts a fresh try from Repo Edu's current `HEAD` (so
+   each seed counts once in the figures).
 
 ### Trying several seeds
 
@@ -255,7 +263,7 @@ It skips fixed seeds and completed tries, including
 those awaiting a decision and those you passed on. Only a named build replaces a completed try.
 
 After each report the runner checks which seed is due next, so a seed fixed during the batch
-can drop out. A failure, an interruption or an unanswered ruling stops the batch.
+can drop out. A failure, an interruption, an unanswered ruling or a red watch stops the batch.
 Run the batch command again to continue with the unfinished work.
 The count applies to each call. Run one batch at a time so two calls cannot take the same seed.
 
@@ -375,9 +383,9 @@ record file `../plan-evidence/file-audits/records.json` sits beside the source f
 try's record (`try.json`), report (`report.md`), build transcripts and logs and each chain's
 runner-written `commit-` round files and round data live in
 `../plan-evidence/file-audits/tries/<seed>/`, never in `active/` or `commits/`. A chain's handoff
-sits in `../plan-evidence/active/` while the chain runs so the next audit can read it, and moves to
-`../plan-evidence/file-audits/tries/<seed>/` when the chain ends or when another chain of the try is
-kept. Worktree copies (`../repo-edu-try-<seed>-<n>`) stay beside Repo Edu until `keep` or a new try
-of the seed removes them. See
+sits in `../plan-evidence/active/` while the chain runs or is paused on a red watch so the next
+audit can read it, and moves to `../plan-evidence/file-audits/tries/<seed>/` when the chain ends or
+when another chain of the try is kept. Worktree copies (`../repo-edu-try-<seed>-<n>`) stay beside
+Repo Edu until `keep` or a new try of the seed removes them. See
 [Find round outputs](/repo-edu/tooling/find-round-outputs/#file-audit-outputs) and
 [Recover a run](/repo-edu/tooling/recover-run/).

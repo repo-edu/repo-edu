@@ -31,7 +31,11 @@ import type { RoundDependencies } from "../round-dependencies.js"
 import { RunClock } from "../run-clock.js"
 import { ensureWorktreeCopy } from "../seed-try.js"
 import { runSeedTryChain, seriesFixCommits } from "../seed-try-chain.js"
-import { seedTryCopyPath, seedTryFolder } from "../seed-try-records.js"
+import {
+  seedTryCopyPath,
+  seedTryFolder,
+  seedTrySeriesSchema,
+} from "../seed-try-records.js"
 import { listedSeat } from "../selection.js"
 import { readSeriesEvidence } from "../series-evidence.js"
 import type { RoundSettings } from "../settings.js"
@@ -448,6 +452,8 @@ test("a try chain fixes a tier B finding in its copy using fileAudit.seedTry lis
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 1,
       startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
@@ -630,6 +636,8 @@ test("a C-tier contest in a try chain uses implementationAudit.ruler", async (t)
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 1,
       startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
@@ -773,6 +781,8 @@ test("rerunning a stopped try chain continues its stopped round on the kept audi
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 1,
       startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
@@ -797,6 +807,8 @@ test("rerunning a stopped try chain continues its stopped round on the kept audi
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 1,
       startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
@@ -931,6 +943,8 @@ test("a try chain ends with ending limit when maximumAutomaticRounds is reached"
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 1,
       startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
@@ -1076,6 +1090,8 @@ test("a try chain keeps its handoff in active/ while running or stopped and move
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 1,
       startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
@@ -1100,6 +1116,8 @@ test("a try chain keeps its handoff in active/ while running or stopped and move
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 1,
       startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
@@ -1219,6 +1237,8 @@ test("a try chain keeps its handoff in active/ while running or stopped and move
     {
       copyContext: f2.copyContext,
       tryFolder: f2.tryFolder,
+      seedName,
+      coderIndex: 1,
       startCommit: f2.startCommit,
       buildCommit: f2.buildCommit,
       coder,
@@ -1238,6 +1258,8 @@ test("a try chain keeps its handoff in active/ while running or stopped and move
     {
       copyContext: f2.copyContext,
       tryFolder: f2.tryFolder,
+      seedName,
+      coderIndex: 1,
       startCommit: f2.startCommit,
       buildCommit: f2.buildCommit,
       coder,
@@ -1416,6 +1438,8 @@ test("seed-try chain counts grouped multi-lane rounds, deduplicates landedCommit
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 1,
       startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
@@ -1449,6 +1473,8 @@ test("seed-try chain counts grouped multi-lane rounds, deduplicates landedCommit
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 1,
       startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
@@ -1519,6 +1545,8 @@ test("a parallel seed-try chain skips merge when only one auditor reports findin
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 1,
       startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
@@ -1727,6 +1755,8 @@ test("partial-audit stop on a parallel seed-try chain opens a fresh round with a
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 1,
       startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
@@ -1744,6 +1774,8 @@ test("partial-audit stop on a parallel seed-try chain opens a fresh round with a
     {
       copyContext: f.copyContext,
       tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 1,
       startCommit: f.startCommit,
       buildCommit: f.buildCommit,
       coder,
@@ -1771,4 +1803,616 @@ test("partial-audit stop on a parallel seed-try chain opens a fresh round with a
   assert.equal(stored[1].lanes[0]?.auditor.assistant, "claude")
   assert.equal(stored[1].lanes[1]?.auditor.model, "gemini-4-neon")
   assert.equal(stored[1].lanes[2]?.auditor.assistant, "codex")
+})
+
+test("a red watch pauses a chain at the automatic round limit, retains its handoff, emits the stop notice and continues on rerun", async (t) => {
+  const f = await chainFixture(t)
+  const label = `commit-${f.buildCommit.slice(0, 6)}`
+  const coder = f.settings.fileAudit.seedTry.coders[1]
+  const dataPath = join(f.tryFolder, roundDataFilename(label, "series"))
+  const activeDir = join(f.evidenceRoot, "active")
+  const watchDoc = `${label}-01-9-watch.abx.md`
+  const cappedSettings: RoundSettings = {
+    ...f.settings,
+    maximumAutomaticRounds: 1,
+  }
+
+  let fixSha = ""
+  let handoffName = ""
+  const messages: string[] = []
+  const progressStatuses: string[] = []
+
+  const paused = await runSeedTryChain(
+    {
+      copyContext: f.copyContext,
+      tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 2,
+      startCommit: f.startCommit,
+      buildCommit: f.buildCommit,
+      coder,
+      settings: cappedSettings,
+      releases,
+    },
+    {
+      onProgress: async (series) => {
+        progressStatuses.push(series.status)
+      },
+      message: async (text) => {
+        messages.push(text)
+      },
+      runRound: async () => {
+        await writeFile(
+          join(f.copyPath, seedSource),
+          "export function createRepos() { return { created: 1, failed: ['team-a'] } }\n",
+        )
+        await git(f.copyPath, ["add", seedSource])
+        await git(f.copyPath, [
+          "commit",
+          "-q",
+          "-m",
+          `${label}/commit-audit abh growth-low !B1 fix(pkg-application): preserve refused teams`,
+        ])
+        fixSha = await git(f.copyPath, ["rev-parse", "HEAD"])
+        handoffName = `${label}-handoff.${fixSha.slice(0, 6)}.md`
+        await writeFile(join(activeDir, handoffName), `${label}\nHandoff 1.\n`)
+        await writeFile(join(f.tryFolder, watchDoc), "# Watch\n\nGrade: red\n")
+
+        const entry: CommitRoundData = {
+          target: label,
+          round: 1,
+          tag: "abh",
+          started: new Date(Date.now() - 60_000).toISOString(),
+          status: "finished",
+          settings: {
+            vetters: [
+              { assistant: "claude", model: "claude-opus-5", effort: "high" },
+            ],
+            fix: {
+              assistant: "claude",
+              model: "claude-opus-5",
+              effort: "high",
+            },
+          },
+          auditor: {
+            assistant: "claude",
+            model: "claude-opus-5",
+            effort: "high",
+            chosenBy: "settings",
+            seat: { model: "claude-opus-5", effort: "high" },
+          },
+          phases: [
+            {
+              phase: "audit",
+              assistant: "claude",
+              model: "claude-opus-5",
+              effort: "high",
+              milliseconds: 12_000,
+              tokens: [],
+              peakContext: null,
+              compactions: 0,
+            },
+            {
+              phase: "watch",
+              assistant: "claude",
+              model: "claude-opus-5",
+              effort: "high",
+              milliseconds: 8_000,
+              tokens: [],
+              peakContext: null,
+              compactions: 0,
+            },
+          ],
+          commits: [{ repository: "repo-edu", sha: fixSha }],
+          findings: [
+            {
+              number: 1,
+              title: "Refused team dropped",
+              tier: "B",
+              reach: "end-user",
+              rarity: "ordinary",
+              complexity: "low",
+              growthPattern: "none",
+              location: {
+                kind: "repo-edu",
+                area: "pkg-application",
+                covers: [],
+              },
+              reviews: [],
+              outcome: "kept",
+              finalTier: null,
+              finalReach: null,
+              finalRarity: null,
+            },
+          ],
+          judge: null,
+          originalGroups: [
+            {
+              repository: "repo-edu",
+              commits: [f.buildCommit],
+              startingHead: f.buildCommit,
+            },
+          ],
+          groups: [
+            {
+              repository: "repo-edu",
+              commits: [f.buildCommit],
+              startingHead: f.buildCommit,
+            },
+          ],
+          judgedRepos: ["repo-edu"],
+          watch: {
+            grade: "red",
+            head: fixSha,
+            document: watchDoc,
+          },
+        }
+        writeRoundEntries(dataPath, [entry])
+        return {
+          round: {
+            status: "finished",
+            report: join(f.tryFolder, `${label}-01-2-audit.abh.md`),
+            cleanAudit: false,
+            decision: null,
+            watch: "red",
+            deferralChain: "none",
+            commits: [{ repository: "repo-edu", sha: fixSha }],
+            account: {
+              settling: "",
+              judgedRepos: ["repo-edu"],
+              findings: entry.findings,
+            },
+          },
+        }
+      },
+    },
+  )
+
+  // Red wins over maximumAutomaticRounds=1 and missing series answer.
+  assert.equal(paused.status, "red-watch")
+  assert.equal(paused.ending, null)
+  assert.equal(paused.reason, null)
+  assert.equal(paused.watchFile, watchDoc)
+  assert.equal(paused.rounds, 1)
+  assert.deepEqual(paused.commits, [fixSha])
+  assert.deepEqual(paused.findingsByRound, [
+    { round: 1, kept: { A: 0, B: 1, C: 0, D: 0 } },
+  ])
+  assert.equal(paused.milliseconds, 20_000)
+  assert.deepEqual(progressStatuses, ["in-progress", "red-watch"])
+  assert.deepEqual(seedTrySeriesSchema.parse(paused), paused)
+
+  // Handoff stays in active/ and copy remains intact while paused.
+  assert.deepEqual(await readdir(activeDir), [handoffName])
+  assert.ok((await stat(f.copyPath)).isDirectory())
+
+  // Stop notice names seed, coder number, watch path and named build command.
+  assert.equal(messages.length, 1)
+  assert.ok(messages[0].includes(seedName), messages[0])
+  assert.ok(messages[0].includes("coder 2"), messages[0])
+  assert.ok(messages[0].includes(join(f.tryFolder, watchDoc)), messages[0])
+  assert.ok(
+    messages[0].includes(`pnpm audit-round file-audit build ${seedName}`),
+    messages[0],
+  )
+
+  // Rerun uses normal opener with retained fixes, neither repeats round 1 nor stops on the old red grade.
+  const seenCalls: Parameters<
+    Parameters<typeof runSeedTryChain>[1]["runRound"]
+  >[0][] = []
+  const resumed = await runSeedTryChain(
+    {
+      copyContext: f.copyContext,
+      tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 2,
+      startCommit: f.startCommit,
+      buildCommit: f.buildCommit,
+      coder,
+      settings: f.settings,
+      releases,
+    },
+    {
+      runRound: async (call) => {
+        seenCalls.push(call)
+        const cleanEntry: CommitRoundData = {
+          target: label,
+          round: 2,
+          tag: "abh",
+          started: new Date(Date.now() + 60_000).toISOString(),
+          status: "finished",
+          settings: {
+            vetters: [
+              { assistant: "claude", model: "claude-opus-5", effort: "high" },
+            ],
+            fix: {
+              assistant: "claude",
+              model: "claude-opus-5",
+              effort: "high",
+            },
+          },
+          auditor: {
+            assistant: "claude",
+            model: "claude-opus-5",
+            effort: "high",
+            chosenBy: "settings",
+            seat: { model: "claude-opus-5", effort: "high" },
+          },
+          phases: [
+            {
+              phase: "audit",
+              assistant: "claude",
+              model: "claude-opus-5",
+              effort: "high",
+              milliseconds: 5_000,
+              tokens: [],
+              peakContext: null,
+              compactions: 0,
+            },
+          ],
+          commits: [],
+          findings: [],
+          judge: {
+            answer: "stop",
+            reason:
+              "Rule 2: every listed auditor has a current read; the series stops.",
+          },
+          originalGroups: [
+            {
+              repository: "repo-edu",
+              commits: [f.buildCommit],
+              startingHead: f.buildCommit,
+            },
+          ],
+          groups: [
+            {
+              repository: "repo-edu",
+              commits: [f.buildCommit, fixSha],
+              startingHead: fixSha,
+            },
+          ],
+          judgedRepos: ["repo-edu"],
+        }
+        writeRoundEntries(dataPath, [cleanEntry])
+        return {
+          round: {
+            status: "finished",
+            report: join(f.tryFolder, `${label}-02-2-audit.abh.md`),
+            cleanAudit: true,
+            decision: {
+              answer: "stop",
+              reason:
+                "Rule 2: every listed auditor has a current read; the series stops.",
+            },
+            watch: null,
+            deferralChain: "none",
+            commits: [],
+            account: { settling: "", judgedRepos: ["repo-edu"], findings: [] },
+          },
+        }
+      },
+    },
+  )
+
+  assert.equal(seenCalls.length, 1)
+  assert.deepEqual(seenCalls[0].target.groups[0].commits, [
+    f.buildCommit,
+    fixSha,
+  ])
+  assert.match(
+    seenCalls[0].decisionReason ?? "",
+    /Rule 3: claude claude-opus-5 high last read in round 1/,
+  )
+  assert.equal(resumed.status, "finished")
+  assert.equal(resumed.ending, "complete")
+  assert.equal(resumed.watchFile, undefined)
+  assert.equal(resumed.rounds, 2)
+  assert.deepEqual(resumed.commits, [fixSha])
+  assert.equal(resumed.milliseconds, 25_000)
+  // Handoff moved out of active/ into tryFolder once the chain finished.
+  assert.deepEqual(await readdir(activeDir), [])
+  assert.equal(
+    await readFile(join(f.tryFolder, handoffName), "utf8"),
+    `${label}\nHandoff 1.\n`,
+  )
+})
+
+test("a merged round pausing on a red watch takes its grade and document from the merge entry", async (t) => {
+  const f = await chainFixture(t)
+  const label = `commit-${f.buildCommit.slice(0, 6)}`
+  const coder = f.settings.fileAudit.seedTry.coders[0]
+  const dataPath = join(f.tryFolder, roundDataFilename(label, "series"))
+  const watchDoc = `${label}-01-9-watch.abx.md`
+  const messages: string[] = []
+
+  const paused = await runSeedTryChain(
+    {
+      copyContext: f.copyContext,
+      tryFolder: f.tryFolder,
+      seedName,
+      coderIndex: 1,
+      rerunCommand: `pnpm audit-round file-audit build ${seedName} -v`,
+      startCommit: f.startCommit,
+      buildCommit: f.buildCommit,
+      coder,
+      settings: f.settings,
+      releases,
+    },
+    {
+      message: async (text) => {
+        messages.push(text)
+      },
+      runRound: async () => {
+        const finding = {
+          number: 1,
+          title: "Shared fault",
+          tier: "B" as const,
+          reach: "end-user" as const,
+          rarity: "ordinary" as const,
+          complexity: "none" as const,
+          growthPattern: "none",
+          location: {
+            kind: "repo-edu" as const,
+            area: "pkg-application",
+            covers: [],
+          },
+          reviews: [],
+          outcome: "kept" as const,
+          finalTier: null,
+          finalReach: null,
+          finalRarity: null,
+        }
+        const commitGroup = {
+          repository: "repo-edu" as const,
+          commits: [f.buildCommit],
+          startingHead: f.buildCommit,
+        }
+        const lane = (auditorIndex: number): CommitRoundData => ({
+          target: label,
+          round: 1,
+          tag: auditorIndex === 1 ? "abh" : "gbh",
+          started: "2026-12-20T10:00:00.000Z",
+          status: "finished",
+          auditorIndex,
+          settings: {
+            vetters: [
+              { assistant: "claude", model: "claude-opus-5", effort: "high" },
+            ],
+            fix: {
+              assistant: "gemini",
+              model: "gemini-4-neon",
+              effort: "high",
+            },
+          },
+          auditor: {
+            assistant: auditorIndex === 1 ? "claude" : "gemini",
+            model: auditorIndex === 1 ? "claude-opus-5" : "gemini-4-neon",
+            effort: "high",
+            chosenBy: "settings",
+          },
+          phases: [],
+          commits: [],
+          findings: [finding],
+          judge: null,
+          originalGroups: [commitGroup],
+          groups: [commitGroup],
+          judgedRepos: ["repo-edu"],
+        })
+        const mergeEntry: CommitMergeRoundData = {
+          entryKind: "merge",
+          target: label,
+          round: 1,
+          tag: "abh",
+          started: "2026-12-20T10:00:00.000Z",
+          status: "finished",
+          judgedRepos: ["repo-edu"],
+          settings: {
+            merger: {
+              assistant: "claude",
+              model: "claude-opus-5",
+              effort: "high",
+            },
+            fix: {
+              assistant: "gemini",
+              model: "gemini-4-neon",
+              effort: "high",
+            },
+          },
+          merger: {
+            assistant: "claude",
+            model: "claude-opus-5",
+            effort: "high",
+          },
+          phases: [],
+          reports: { merge: true },
+          groups: [
+            {
+              number: 1,
+              sources: [
+                { auditor: 1, finding: 1 },
+                { auditor: 2, finding: 1 },
+              ],
+              chosen: { auditor: 1, finding: 1 },
+              reason: "Same cause.",
+            },
+          ],
+          findings: [finding],
+          commits: [],
+          judge: null,
+          watch: {
+            grade: "red",
+            head: f.buildCommit,
+            document: watchDoc,
+          },
+        }
+        writeRoundEntries(dataPath, [lane(1), lane(2), mergeEntry])
+        return {
+          round: {
+            status: "finished",
+            report: join(f.tryFolder, `${label}-01-5-merge.abh.md`),
+            cleanAudit: false,
+            decision: null,
+            watch: "red",
+            deferralChain: "none",
+            commits: [],
+            account: {
+              settling: "",
+              judgedRepos: ["repo-edu"],
+              findings: [finding],
+            },
+          },
+        }
+      },
+    },
+  )
+
+  assert.equal(paused.status, "red-watch")
+  assert.equal(paused.ending, null)
+  assert.equal(paused.watchFile, watchDoc)
+  assert.ok(
+    messages[0]?.includes(`pnpm audit-round file-audit build ${seedName} -v`),
+    messages[0],
+  )
+})
+
+test("a finished chain round with neither an admitted red watch nor a series answer still fails", async (t) => {
+  const f = await chainFixture(t)
+  const label = `commit-${f.buildCommit.slice(0, 6)}`
+  const coder = f.settings.fileAudit.seedTry.coders[0]
+  const dataPath = join(f.tryFolder, roundDataFilename(label, "series"))
+
+  const makeEntry = (
+    round: number,
+    options: {
+      readonly watch?: CommitRoundData["watch"]
+      readonly watchPhase?: boolean
+    },
+  ): CommitRoundData => ({
+    target: label,
+    round,
+    tag: "abh",
+    started: `2026-12-20T10:0${round}:00.000Z`,
+    status: "finished",
+    settings: {
+      vetters: [
+        { assistant: "claude", model: "claude-opus-5", effort: "high" },
+      ],
+      fix: { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+    },
+    auditor: {
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "high",
+      chosenBy: "settings",
+      seat: { model: "claude-opus-5", effort: "high" },
+    },
+    phases: options.watchPhase
+      ? [
+          {
+            phase: "watch",
+            assistant: "claude",
+            model: "claude-opus-5",
+            effort: "high",
+            milliseconds: 3_000,
+            tokens: [],
+            peakContext: null,
+            compactions: 0,
+          },
+        ]
+      : [],
+    commits: [],
+    findings: [],
+    judge: null,
+    originalGroups: [
+      {
+        repository: "repo-edu",
+        commits: [f.buildCommit],
+        startingHead: f.buildCommit,
+      },
+    ],
+    groups: [
+      {
+        repository: "repo-edu",
+        commits: [f.buildCommit],
+        startingHead: f.buildCommit,
+      },
+    ],
+    judgedRepos: ["repo-edu"],
+    ...(options.watch === undefined ? {} : { watch: options.watch }),
+  })
+
+  const runMissingDecision = (
+    entry: CommitRoundData,
+    roundWatch: "green" | "amber" | "red" | null,
+  ) =>
+    runSeedTryChain(
+      {
+        copyContext: f.copyContext,
+        tryFolder: f.tryFolder,
+        seedName,
+        coderIndex: 1,
+        startCommit: f.startCommit,
+        buildCommit: f.buildCommit,
+        coder,
+        settings: f.settings,
+        releases,
+      },
+      {
+        runRound: async () => {
+          writeRoundEntries(dataPath, [entry])
+          return {
+            round: {
+              status: "finished",
+              report: join(f.tryFolder, "audit.md"),
+              cleanAudit: false,
+              decision: null,
+              watch: roundWatch,
+              deferralChain: "none",
+              commits: [],
+              account: {
+                settling: "",
+                judgedRepos: ["repo-edu"],
+                findings: [],
+              },
+            },
+          }
+        },
+      },
+    )
+
+  // Case 1: bare watch phase measurement without an admitted watch object proves no grade.
+  await assert.rejects(
+    runMissingDecision(makeEntry(1, { watchPhase: true }), "red"),
+    /finished a round without a series answer/,
+  )
+
+  // Case 2: non-red stored watch grade (amber) without a series answer still fails.
+  await assert.rejects(
+    runMissingDecision(
+      makeEntry(1, {
+        watch: {
+          grade: "amber",
+          head: f.buildCommit,
+          document: `${label}-01-9-watch.abx.md`,
+        },
+      }),
+      "amber",
+    ),
+    /finished a round without a series answer/,
+  )
+
+  // Case 3: an earlier finished red round does not excuse a later round finishing without an answer.
+  writeRoundEntries(dataPath, [
+    makeEntry(1, {
+      watch: {
+        grade: "red",
+        head: f.buildCommit,
+        document: `${label}-01-9-watch.abx.md`,
+      },
+    }),
+  ])
+  await assert.rejects(
+    runMissingDecision(makeEntry(2, {}), null),
+    /finished a round without a series answer/,
+  )
 })
