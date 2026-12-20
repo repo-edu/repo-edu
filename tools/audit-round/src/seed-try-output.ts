@@ -260,13 +260,13 @@ export async function seedTryBuildStage(
       await lookupSeedForTry(context.evidenceRoot, call.seed)
   }
   runtime.signal?.throwIfAborted()
+  const limit = initial.length > 1 ? ` (up to ${initial.length} seeds)` : ""
+  const target =
+    call.mode === "build" ? call.seed : `Build · ${initial[0]}${limit}`
   const viewer = await options.startRun?.({
     commandKind: "file-audit-build",
-    target: call.mode === "build" ? call.seed : "next",
-    title:
-      call.mode === "build"
-        ? `Seed try of ${call.seed}`
-        : `Seed tries (up to ${initial.length})`,
+    target,
+    title: call.mode === "build" ? `Seed try of ${call.seed}` : target,
   })
   const releases = await options.prepare()
   for (let index = 0; index < initial.length; index++) {

@@ -1,3 +1,4 @@
+import { basename } from "node:path"
 import { InvalidArgumentError } from "commander"
 import { execa } from "execa"
 import { join as shellJoin } from "shellwords"
@@ -536,13 +537,14 @@ export async function fileAuditStage(
       }
       await requireCommittedFile(context.repoEduRoot, next.path)
       if (releases === undefined) {
+        const limit = call.count > 1 ? ` (up to ${call.count} files)` : ""
         viewer = await options.startRun?.({
           commandKind: "file-audit-run",
-          target: call.area === undefined ? "next" : `next (${call.area})`,
+          target: `Audit · ${basename(next.path)}${limit}`,
           title:
-            call.area === undefined
-              ? "File audit (next)"
-              : `File audit (next, ${call.area})`,
+            call.count === 1
+              ? `File audit of ${next.path}`
+              : `Up to ${call.count} file audits starting with ${next.path}`,
         })
         releases = await options.prepare()
         runtime.signal?.throwIfAborted()

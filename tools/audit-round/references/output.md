@@ -305,6 +305,9 @@ levels:
 1. `run` covers one CLI invocation (`run-started`, `run-finished`) with a unique `runId` and
    wall-clock timestamps. `run-started` carries the invocation's start time so the wall clock
    includes target selection even when the viewer attaches later.
+   For `file-audit run next` and `file-audit build next`, the run target names the operation and
+   the first selected filename or seed. A batch adds its upper limit. The label stays fixed
+   because later selections can change. The title gives the full source path for file audits.
 2. `lane`: level-1 parallel columns (`lane-updated`): coder worktree chains (`chain-1` ..
    `chain-n`) in a seed try, parallel auditors (`auditor-1` .. `auditor-n`) in a multi-auditor
    round or `"default"` on single-lane commands. Every `lane-updated` event carries a required

@@ -55,7 +55,10 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    sit in a right-aligned, muted **History** menu beside the connection indicator so the top bar
    stays on one line and live runs keep primary emphasis. Each active tab and history entry links to
    `/runs/<runId>`, so clicking switches inside one tab and opening in a new window lets you watch
-   two runs side by side.
+   two runs side by side. For `file-audit run next` and `file-audit build next`, the tab and
+   **History** show **Audit** with the filename or **Build** with the seed name. A batch keeps
+   the first name and shows its limit, for example `Audit · validation.ts (up to 2 files)`.
+   Hover over the entry for the command and, for an audit, the full file path.
 2. **Run bar and one round at a time.** The run bar always shows assistant time (`ai`) alongside
    wall-clock duration, even when you select an earlier round. Only the wall clock counts time spent
    waiting for a ruling. Parallel auditors share one run clock. In a seed try, builds, chains and

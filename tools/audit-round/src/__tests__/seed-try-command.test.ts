@@ -334,7 +334,10 @@ test("seed batches share one viewer run and remind about older decisions until k
       ),
     )
   }
-  assert.equal(events.filter((event) => event.type === "run-started").length, 1)
+  const starts = events.filter((event) => event.type === "run-started")
+  assert.equal(starts.length, 1)
+  assert.equal(starts[0].target, "Build · z-priority (up to 2 seeds)")
+  assert.equal(starts[0].command, "audit-round file-audit build next 2")
   const rounds = events.filter((event) => event.type === "round-started")
   assert.deepEqual(
     rounds.map((event) => event.label),
@@ -691,11 +694,17 @@ test("file-audit build stops on a failed build and continues only the failed ses
     ...audit,
     seeds: [...audit.seeds, { ...audit.seeds[0], name: "higher", tier: "A" }],
   })
+  const events: ViewerEvent[] = []
   assert.equal(
-    await runBuild(["next"]),
+    await runBuild(["next"], {
+      viewer: { emit: (event) => events.push(event) },
+    }),
     0,
     [...f.errors, ...f.visible].join("\n"),
   )
+  assert.equal(events[0].type, "run-started")
+  assert.equal(events[0].target, `Build · ${seedName}`)
+  assert.equal(events[0].title, `Build · ${seedName}`)
   assert.equal(installed.length, 2)
   const finalRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
   assert.equal(finalRecord?.status, "finished")

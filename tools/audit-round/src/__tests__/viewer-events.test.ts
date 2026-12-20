@@ -1080,6 +1080,7 @@ Needs a plan: yes. The result shape read by callers must change.
 
   assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
   assert.equal(events[0]?.type, "run-started")
+  assert.equal(events[0].target, seedName)
   assert.equal(events.at(-1)?.type, "run-finished")
   assert.ok(events.every((event) => event.runId === "seed-try-run"))
 
@@ -1387,6 +1388,7 @@ test("parallel multi-auditor file round emits auditor lanes, nested vetters, con
 
   assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
   assert.equal(events[0]?.type, "run-started")
+  assert.equal(events[0].target, target)
   assert.equal(events.at(-1)?.type, "run-finished")
   const multiRoundStarted = events.find(
     (event) => event.type === "round-started",
@@ -1986,6 +1988,7 @@ test("file-audit run next includes selection time and both next commands label r
     "packages/alpha/src/two.ts": linesOf(12),
     "packages/alpha/src/three.ts": linesOf(10),
     "packages/alpha/src/four.ts": linesOf(8),
+    "packages/alpha/src/five.ts": linesOf(6),
   })
   await fileAuditFixture.configure({
     phases: {
@@ -2128,6 +2131,12 @@ test("file-audit run next includes selection time and both next commands label r
   const start = multiFileCollector.events[0]
   assert.equal(start.type, "run-started")
   assert.equal(start.timestamp, startedAt)
+  assert.equal(start.target, "Audit · three.ts (up to 2 files)")
+  assert.equal(
+    start.title,
+    "Up to 2 file audits starting with packages/alpha/src/three.ts",
+  )
+  assert.equal(start.command, "audit-round file-audit run next 2")
   const firstSlot = multiFileCollector.events.find(
     (event) => event.type === "slot-started",
   )
@@ -2158,6 +2167,29 @@ test("file-audit run next includes selection time and both next commands label r
       )
     }
   }
+
+  const lastFile = validatedCollector()
+  assert.equal(
+    await runCommand(
+      ["file-audit", "run", "next", "--area", "pkg-alpha"],
+      fileAuditFixture.runtime,
+      {
+        ...fileAuditFixture.options,
+        settings: singleFileSettings,
+        viewer: lastFile.sink,
+      },
+    ),
+    0,
+    fileAuditFixture.errors.join("\n"),
+  )
+  const lastStart = lastFile.events[0]
+  assert.equal(lastStart.type, "run-started")
+  assert.equal(lastStart.target, "Audit · five.ts")
+  assert.equal(lastStart.title, "File audit of packages/alpha/src/five.ts")
+  assert.equal(
+    lastStart.command,
+    "audit-round file-audit run next --area pkg-alpha",
+  )
 
   // 2. `split run next 2` labels each split round with `file <k>`.
   const { f: splitFixture, config: splitConfig } = await splitNextFixture(
