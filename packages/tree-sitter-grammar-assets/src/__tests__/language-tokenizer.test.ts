@@ -212,6 +212,57 @@ describe("tokenizeSource", () => {
     assertSubstringKind(source, tokens, "... continuation", "comment")
   })
 
+  it("classifies comments between adjacent concatenated strings in C, C++ and Python", async () => {
+    const cLoaded = await loadGrammarForTests("c")
+    const cSource = 'const char *s = "/* not comment */" /* strip c */ "b";\n'
+    const cTokens = tokenizeSource(cSource, cLoaded)
+
+    assertExhaustiveCoverage(cSource, cTokens)
+    assertSubstringKind(
+      cSource,
+      cTokens,
+      '"/* not comment */"',
+      "string-literal",
+    )
+    assertSubstringKind(cSource, cTokens, "/* strip c */", "comment")
+    assertSubstringKind(cSource, cTokens, '"b"', "string-literal")
+
+    const cppLoaded = await loadGrammarForTests("cpp")
+    const cppSource =
+      'const char *s = "/* not comment */" /* strip cpp */ R"(// still string)";\n'
+    const cppTokens = tokenizeSource(cppSource, cppLoaded)
+
+    assertExhaustiveCoverage(cppSource, cppTokens)
+    assertSubstringKind(
+      cppSource,
+      cppTokens,
+      '"/* not comment */"',
+      "string-literal",
+    )
+    assertSubstringKind(cppSource, cppTokens, "/* strip cpp */", "comment")
+    assertSubstringKind(
+      cppSource,
+      cppTokens,
+      'R"(// still string)"',
+      "string-literal",
+    )
+
+    const pyLoaded = await loadGrammarForTests("py")
+    const pySource = [
+      "value = (",
+      '    "# not comment"  # strip py',
+      '    "b"',
+      ")",
+      "",
+    ].join("\n")
+    const pyTokens = tokenizeSource(pySource, pyLoaded)
+
+    assertExhaustiveCoverage(pySource, pyTokens)
+    assertSubstringKind(pySource, pyTokens, '"# not comment"', "string-literal")
+    assertSubstringKind(pySource, pyTokens, "# strip py", "comment")
+    assertSubstringKind(pySource, pyTokens, '"b"', "string-literal")
+  })
+
   it("treats malformed source as code without throwing", async () => {
     const loaded = await loadGrammarForTests("js")
     const source = 'const value = "unterminated\n// recovery'

@@ -66,7 +66,7 @@ export const TOKENIZER_GRAMMAR_ASSETS = {
     runtimeVersion: TREE_SITTER_RUNTIME_VERSION,
     spdxLicense: "MIT",
     licenseTextFile: new URL(
-      "./assets/licenses/vscode-tree-sitter-wasm-MIT.txt",
+      "./assets/licenses/tree-sitter-cpp-MIT.txt",
       import.meta.url,
     ).href,
     acquisition: {
@@ -92,7 +92,7 @@ export const TOKENIZER_GRAMMAR_ASSETS = {
     runtimeVersion: TREE_SITTER_RUNTIME_VERSION,
     spdxLicense: "MIT",
     licenseTextFile: new URL(
-      "./assets/licenses/vscode-tree-sitter-wasm-MIT.txt",
+      "./assets/licenses/tree-sitter-c-sharp-MIT.txt",
       import.meta.url,
     ).href,
     acquisition: {
@@ -116,7 +116,7 @@ export const TOKENIZER_GRAMMAR_ASSETS = {
     runtimeVersion: TREE_SITTER_RUNTIME_VERSION,
     spdxLicense: "MIT",
     licenseTextFile: new URL(
-      "./assets/licenses/vscode-tree-sitter-wasm-MIT.txt",
+      "./assets/licenses/tree-sitter-go-MIT.txt",
       import.meta.url,
     ).href,
     acquisition: {
@@ -168,7 +168,7 @@ export const TOKENIZER_GRAMMAR_ASSETS = {
     runtimeVersion: TREE_SITTER_RUNTIME_VERSION,
     spdxLicense: "MIT",
     licenseTextFile: new URL(
-      "./assets/licenses/vscode-tree-sitter-wasm-MIT.txt",
+      "./assets/licenses/tree-sitter-java-MIT.txt",
       import.meta.url,
     ).href,
     acquisition: {
@@ -194,7 +194,7 @@ export const TOKENIZER_GRAMMAR_ASSETS = {
     runtimeVersion: TREE_SITTER_RUNTIME_VERSION,
     spdxLicense: "MIT",
     licenseTextFile: new URL(
-      "./assets/licenses/vscode-tree-sitter-wasm-MIT.txt",
+      "./assets/licenses/tree-sitter-javascript-MIT.txt",
       import.meta.url,
     ).href,
     acquisition: {
@@ -220,7 +220,7 @@ export const TOKENIZER_GRAMMAR_ASSETS = {
     runtimeVersion: TREE_SITTER_RUNTIME_VERSION,
     spdxLicense: "MIT",
     licenseTextFile: new URL(
-      "./assets/licenses/vscode-tree-sitter-wasm-MIT.txt",
+      "./assets/licenses/tree-sitter-javascript-MIT.txt",
       import.meta.url,
     ).href,
     acquisition: {
@@ -296,7 +296,7 @@ export const TOKENIZER_GRAMMAR_ASSETS = {
     runtimeVersion: TREE_SITTER_RUNTIME_VERSION,
     spdxLicense: "MIT",
     licenseTextFile: new URL(
-      "./assets/licenses/vscode-tree-sitter-wasm-MIT.txt",
+      "./assets/licenses/tree-sitter-php-MIT.txt",
       import.meta.url,
     ).href,
     acquisition: {
@@ -322,7 +322,7 @@ export const TOKENIZER_GRAMMAR_ASSETS = {
     runtimeVersion: TREE_SITTER_RUNTIME_VERSION,
     spdxLicense: "MIT",
     licenseTextFile: new URL(
-      "./assets/licenses/vscode-tree-sitter-wasm-MIT.txt",
+      "./assets/licenses/tree-sitter-python-MIT.txt",
       import.meta.url,
     ).href,
     acquisition: {
@@ -372,7 +372,7 @@ export const TOKENIZER_GRAMMAR_ASSETS = {
     runtimeVersion: TREE_SITTER_RUNTIME_VERSION,
     spdxLicense: "MIT",
     licenseTextFile: new URL(
-      "./assets/licenses/vscode-tree-sitter-wasm-MIT.txt",
+      "./assets/licenses/tree-sitter-ruby-MIT.txt",
       import.meta.url,
     ).href,
     acquisition: {
@@ -424,7 +424,7 @@ export const TOKENIZER_GRAMMAR_ASSETS = {
     runtimeVersion: TREE_SITTER_RUNTIME_VERSION,
     spdxLicense: "MIT",
     licenseTextFile: new URL(
-      "./assets/licenses/vscode-tree-sitter-wasm-MIT.txt",
+      "./assets/licenses/tree-sitter-rust-MIT.txt",
       import.meta.url,
     ).href,
     acquisition: {
@@ -450,7 +450,7 @@ export const TOKENIZER_GRAMMAR_ASSETS = {
     runtimeVersion: TREE_SITTER_RUNTIME_VERSION,
     spdxLicense: "MIT",
     licenseTextFile: new URL(
-      "./assets/licenses/vscode-tree-sitter-wasm-MIT.txt",
+      "./assets/licenses/tree-sitter-bash-MIT.txt",
       import.meta.url,
     ).href,
     acquisition: {
@@ -526,7 +526,7 @@ export const TOKENIZER_GRAMMAR_ASSETS = {
     runtimeVersion: TREE_SITTER_RUNTIME_VERSION,
     spdxLicense: "MIT",
     licenseTextFile: new URL(
-      "./assets/licenses/vscode-tree-sitter-wasm-MIT.txt",
+      "./assets/licenses/tree-sitter-typescript-MIT.txt",
       import.meta.url,
     ).href,
     acquisition: {
@@ -550,7 +550,7 @@ export const TOKENIZER_GRAMMAR_ASSETS = {
     runtimeVersion: TREE_SITTER_RUNTIME_VERSION,
     spdxLicense: "MIT",
     licenseTextFile: new URL(
-      "./assets/licenses/vscode-tree-sitter-wasm-MIT.txt",
+      "./assets/licenses/tree-sitter-typescript-MIT.txt",
       import.meta.url,
     ).href,
     acquisition: {

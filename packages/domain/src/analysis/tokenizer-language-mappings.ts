@@ -19,12 +19,7 @@ const JS_FAMILY_MAPPING = {
 const C_FAMILY_MAPPING = {
   commentNodeKinds: ["comment"],
   documentationNodeKinds: [],
-  stringNodeKinds: [
-    "char_literal",
-    "concatenated_string",
-    "string_literal",
-    "system_lib_string",
-  ],
+  stringNodeKinds: ["char_literal", "string_literal", "system_lib_string"],
   embeddedExpressionNodeKinds: [],
 } as const
 
@@ -43,7 +38,6 @@ const TOKENIZER_LANGUAGE_MAPPINGS_INTERNAL = {
     documentationNodeKinds: [],
     stringNodeKinds: [
       "char_literal",
-      "concatenated_string",
       "raw_string_literal",
       "string_literal",
       "system_lib_string",
@@ -142,7 +136,7 @@ const TOKENIZER_LANGUAGE_MAPPINGS_INTERNAL = {
     assetLanguage: "py",
     commentNodeKinds: ["comment"],
     documentationNodeKinds: [],
-    stringNodeKinds: ["concatenated_string", "string"],
+    stringNodeKinds: ["string"],
     embeddedExpressionNodeKinds: ["interpolation"],
     documentationQuerySource: PYTHON_DOCUMENTATION_QUERY,
   },
