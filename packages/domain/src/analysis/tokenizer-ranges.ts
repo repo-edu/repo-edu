@@ -18,10 +18,10 @@ export type RawRange = {
 type Segment = RawRange
 
 export const PRECEDENCE: Record<InternalKind, number> = {
-  code: 4,
   documentation: 3,
   comment: 2,
   "string-literal": 1,
+  code: 0,
 }
 
 function applyRange(segments: Segment[], range: RawRange): Segment[] {
@@ -85,7 +85,7 @@ export function normaliseRanges(
   if (sourceLength === 0) return []
 
   let segments: Segment[] = [
-    { kind: "code", start: 0, end: sourceLength, precedence: 0 },
+    { kind: "code", start: 0, end: sourceLength, precedence: PRECEDENCE.code },
   ]
 
   const sortedRanges = rawRanges

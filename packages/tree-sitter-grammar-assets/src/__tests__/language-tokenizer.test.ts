@@ -263,12 +263,25 @@ describe("tokenizeSource", () => {
     assertSubstringKind(pySource, pyTokens, '"b"', "string-literal")
   })
 
+  it("keeps a TypeScript comment and string when a lone carriage return separates declarations", async () => {
+    const loaded = await loadGrammarForTests("ts")
+    const source = 'const n = "zero" // private\rconst m = 2'
+    const tokens = tokenizeSource(source, loaded)
+
+    assertExhaustiveCoverage(source, tokens)
+    assertSubstringKind(source, tokens, '"zero"', "string-literal")
+    assertSubstringKind(source, tokens, "// private", "comment")
+    assertSubstringKind(source, tokens, "const m = 2", "code")
+  })
+
   it("treats malformed source as code without throwing", async () => {
     const loaded = await loadGrammarForTests("js")
     const source = 'const value = "unterminated\n// recovery'
     const tokens = tokenizeSource(source, loaded)
 
     assertExhaustiveCoverage(source, tokens)
+    assertSubstringKind(source, tokens, "unterminated", "code")
+    assertSubstringKind(source, tokens, "// recovery", "comment")
   })
 })
 

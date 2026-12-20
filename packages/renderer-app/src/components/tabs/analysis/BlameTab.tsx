@@ -21,6 +21,7 @@ import {
   selectBlameVisibleAuthorsForScope,
   useAnalysisStore,
 } from "../../../stores/analysis-store.js"
+import { buildBlameDisplaySource } from "../../../utils/blame-highlighter.js"
 import {
   AuthorSummary,
   computeAuthorContributions,
@@ -98,19 +99,21 @@ export function BlameTab({ filePath }: { filePath: string }) {
   const setBlameHideComments = useAnalysisStore((s) => s.setBlameHideComments)
 
   const syntaxTheme = useSessionControllerSelector(selectSyntaxTheme)
-  const fileBlame = useMemo(
-    () =>
-      blameResult?.fileBlames.find(
-        (candidate) => candidate.path === filePath,
-      ) ?? null,
-    [blameResult, filePath],
-  )
+  const { fileBlame, source } = useMemo(() => {
+    const fileBlame = blameResult?.fileBlames.find(
+      (candidate) => candidate.path === filePath,
+    )
+    return {
+      fileBlame,
+      source: fileBlame ? buildBlameDisplaySource(fileBlame) : null,
+    }
+  }, [blameResult, filePath])
   const highlightedTokens = useBlameHighlightedLines(
-    fileBlame,
+    source,
     syntaxColorize,
     syntaxTheme,
   )
-  const commentClassification = useBlameCommentClassification(fileBlame)
+  const commentClassification = useBlameCommentClassification(source)
 
   const personDb = blameResult?.personDbOverlay ?? result?.personDbBaseline
   const commitNumberMap = useMemo(() => {

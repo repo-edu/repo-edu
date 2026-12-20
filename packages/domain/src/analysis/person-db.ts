@@ -1,4 +1,9 @@
-import { mergePersonIdentities } from "./person-merge.js"
+import {
+  buildPersonDbIdentityKey,
+  mergePersonIdentities,
+  normalizePersonEmail,
+  normalizePersonName,
+} from "./person-merge.js"
 import type {
   BlameLine,
   GitAuthorIdentity,
@@ -7,22 +12,6 @@ import type {
   PersonDbSnapshot,
   PersonRecord,
 } from "./types.js"
-
-// ---------------------------------------------------------------------------
-// Normalization
-// ---------------------------------------------------------------------------
-
-function normalizeNameForDb(name: string): string {
-  return name.trim().split(/\s+/).join(" ").toLowerCase()
-}
-
-function normalizeEmailForDb(email: string): string {
-  return email.trim().toLowerCase()
-}
-
-export function buildPersonDbIdentityKey(name: string, email: string): string {
-  return `${normalizeEmailForDb(email)}\0${normalizeNameForDb(name)}`
-}
 
 // ---------------------------------------------------------------------------
 // PersonDB construction from log data
@@ -102,8 +91,8 @@ export function applyBlameToPersonDb(
       continue
     }
 
-    const emailKey = normalizeEmailForDb(line.authorEmail)
-    const nameKey = normalizeNameForDb(line.authorName)
+    const emailKey = normalizePersonEmail(line.authorEmail)
+    const nameKey = normalizePersonName(line.authorName)
 
     let matchedPersonId: string | undefined
     let matchEvidence: "email-link" | "name-only" = "name-only"

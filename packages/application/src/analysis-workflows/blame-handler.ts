@@ -12,10 +12,10 @@ import type {
   BlameFileSummary,
   BlameLine,
   BlameResult,
-  PersonDbDelta,
 } from "@repo-edu/domain/analysis"
 import {
   applyBlameToPersonDb,
+  buildPersonDbIdentityKey,
   clonePersonDbSnapshot,
   validateAnalysisBlameConfig,
 } from "@repo-edu/domain/analysis"
@@ -23,10 +23,7 @@ import { mapConcurrent } from "../command-outcomes.js"
 import { createValidationAppError } from "../core.js"
 import { normalizeProviderError, throwIfAborted } from "../workflow-helpers.js"
 import { createCompiledAnalysisMatchers } from "./analysis-matchers.js"
-import {
-  getExcludedPersonIds,
-  toPersonDbIdentityKey,
-} from "./analysis-stats.js"
+import { getExcludedPersonIds } from "./analysis-stats.js"
 import { parseBlameOutput } from "./blame-parser.js"
 import { buildBlameTargets } from "./blame-targets.js"
 import type { AnalysisWorkflowPorts } from "./ports.js"
@@ -182,7 +179,7 @@ export function createAnalysisBlameHandler(
         // produced enough cross-IPC + React work to roughly double total
         // blame time for large cohorts.
         const baselineIdentityIndex = input.personDbBaseline.identityIndex
-        const excludedPersonIds = getExcludedPersonIds(
+        const excludedBaselineIds = getExcludedPersonIds(
           input.personDbBaseline,
           matchers,
         )
@@ -217,26 +214,12 @@ export function createAnalysisBlameHandler(
             }
 
             const parsed = parseBlameOutput(displayPath, result.stdout)
-            const lines: BlameLine[] = []
-            const excludedLines: Pick<BlameLine, "lineNumber" | "content">[] =
-              []
             for (const line of parsed.lines) {
               const personId = baselineIdentityIndex.get(
-                toPersonDbIdentityKey(line.authorName, line.authorEmail),
+                buildPersonDbIdentityKey(line.authorName, line.authorEmail),
               )
-              if (
-                (personId !== undefined && excludedPersonIds.has(personId)) ||
-                matchers.excludeAuthors(line.authorName) ||
-                matchers.excludeEmails(line.authorEmail)
-              ) {
-                excludedLines.push({
-                  lineNumber: line.lineNumber,
-                  content: line.content,
-                })
+              if (personId === undefined || excludedBaselineIds.has(personId))
                 continue
-              }
-              lines.push(line)
-              if (personId === undefined) continue
               partialLinesByPerson.set(
                 personId,
                 (partialLinesByPerson.get(personId) ?? 0) + 1,
@@ -267,13 +250,13 @@ export function createAnalysisBlameHandler(
                 : undefined,
             })
 
-            return { path: parsed.path, lines, excludedLines }
+            return parsed
           },
           config.maxConcurrency ?? 1,
         )
 
-        // Resolve new identities in file order. A new address can still
-        // belong to an excluded person, so count only after linking aliases.
+        // A later file can reveal an excluded alias for an earlier author.
+        // Link every line in file order before deciding which people count.
         throwIfAborted(options?.signal)
         options?.onProgress?.({
           phase: "enrich",
@@ -282,38 +265,24 @@ export function createAnalysisBlameHandler(
           totalFiles: targets.length,
         })
 
-        let personDb = clonePersonDbSnapshot(input.personDbBaseline)
-
-        const accumulatedDelta: PersonDbDelta = {
-          newPersons: [],
-          newAliases: [],
-          relinkedIdentities: [],
-        }
+        const { snapshot: personDb, delta } = applyBlameToPersonDb(
+          input.personDbBaseline,
+          rawBlames.flatMap((file) => file.lines),
+        )
+        const excludedPersonIds = getExcludedPersonIds(personDb, matchers)
 
         const fileBlames: BlameResult["fileBlames"] = []
         const fileSummaries: BlameFileSummary[] = []
         const authorLinesByPerson = new Map<string, number>()
         let totalLines = 0
 
-        for (const { path, lines: candidates, excludedLines } of rawBlames) {
-          if (candidates.length > 0) {
-            const { snapshot, delta } = applyBlameToPersonDb(
-              personDb,
-              candidates,
-            )
-            personDb = snapshot
-            accumulatedDelta.newPersons.push(...delta.newPersons)
-            accumulatedDelta.newAliases.push(...delta.newAliases)
-            accumulatedDelta.relinkedIdentities.push(
-              ...delta.relinkedIdentities,
-            )
-          }
-
+        for (const { path, lines: candidates } of rawBlames) {
           const lines: BlameLine[] = []
+          const excludedLines: Pick<BlameLine, "lineNumber" | "content">[] = []
           const authorLines = new Map<string, number>()
           for (const line of candidates) {
             const personId = personDb.identityIndex.get(
-              toPersonDbIdentityKey(line.authorName, line.authorEmail),
+              buildPersonDbIdentityKey(line.authorName, line.authorEmail),
             )
             if (personId === undefined || excludedPersonIds.has(personId)) {
               excludedLines.push({
@@ -366,7 +335,7 @@ export function createAnalysisBlameHandler(
           authorSummaries,
           fileSummaries,
           personDbOverlay: personDb,
-          delta: accumulatedDelta,
+          delta,
         }
       } catch (error) {
         if (typeof error === "object" && error !== null && "type" in error) {

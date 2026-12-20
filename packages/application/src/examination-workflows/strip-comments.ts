@@ -90,7 +90,7 @@ export async function stripCommentsForExcerpt(params: {
     return fallback(params.excerpt)
   }
 
-  // Git counts only LF. Match the excerpt before adapting lone CRs.
+  // Git counts only LF when numbering lines.
   const source = normalizeCrLf(params.fileSource)
   const starts = lineStarts(source)
   const windowStart = starts[params.excerpt.startLine - 1]
@@ -103,10 +103,10 @@ export async function stripCommentsForExcerpt(params: {
     return fallback(params.excerpt)
   }
 
-  // A lone CR ends a line comment for the grammar but stays on the same
-  // numbered line in the prompt. Both substitutions preserve token offsets.
+  // Each grammar decides whether a lone CR ends a comment. Replace it
+  // only in the prompt to preserve Git line numbers and token offsets.
   const loaded = await params.tokenizer.loadTokenizerLanguage(language)
-  const projected = tokenizeSource(source.replaceAll("\r", "\n"), loaded)
+  const projected = tokenizeSource(source, loaded)
     .map((token) => projectToken({ token, windowStart, windowEnd }))
     .filter((token): token is Token => token !== null)
   const chars = originalText.replaceAll("\r", " ").split("")

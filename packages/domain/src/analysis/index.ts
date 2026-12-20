@@ -15,12 +15,14 @@ export {
 export { tokenizeSource } from "./language-tokenizer.js"
 export {
   applyBlameToPersonDb,
-  buildPersonDbIdentityKey,
   clonePersonDbSnapshot,
   createPersonDbFromLog,
   lookupPerson,
 } from "./person-db.js"
-export { mergePersonIdentities } from "./person-merge.js"
+export {
+  buildPersonDbIdentityKey,
+  mergePersonIdentities,
+} from "./person-merge.js"
 export { personDbSnapshotSchema } from "./person-schemas.js"
 export {
   analysisBlameConfigSchema,

@@ -1,5 +1,7 @@
 import type { ExaminationCodeExcerpt } from "@repo-edu/application-contract"
 import type { BlameResult, PersonDbSnapshot } from "@repo-edu/domain/analysis"
+import { buildPersonDbIdentityKey } from "@repo-edu/domain/analysis"
+import { orderedBlameLines } from "../../../analysis/blame-source.js"
 
 // Per-member excerpt budget. Larger values give the LLM richer context but
 // cost more tokens and wall time; the cap also protects against blame results
@@ -7,18 +9,6 @@ import type { BlameResult, PersonDbSnapshot } from "@repo-edu/domain/analysis"
 const MAX_TOTAL_LINES = 400
 const MAX_EXCERPTS = 30
 const MAX_LINES_PER_EXCERPT = 40
-
-function normalizeNameForKey(name: string): string {
-  return name.trim().split(/\s+/).join(" ").toLowerCase()
-}
-
-function normalizeEmailForKey(email: string): string {
-  return email.trim().toLowerCase()
-}
-
-function identityKey(name: string, email: string): string {
-  return `${normalizeEmailForKey(email)}\0${normalizeNameForKey(name)}`
-}
 
 export function buildMemberExcerpts(
   blameResult: BlameResult,
@@ -32,7 +22,7 @@ export function buildMemberExcerpts(
     let current: ExaminationCodeExcerpt | undefined
     let previousLineNumber = 0
     for (const line of fileBlame.lines) {
-      const key = identityKey(line.authorName, line.authorEmail)
+      const key = buildPersonDbIdentityKey(line.authorName, line.authorEmail)
       if (personDb.identityIndex.get(key) !== personId) continue
 
       if (!current || line.lineNumber !== previousLineNumber + 1) {
@@ -64,10 +54,7 @@ export function buildExcerptFileSources(
   const sources: Record<string, string> = {}
   for (const fileBlame of blameResult.fileBlames) {
     if (!requested.has(fileBlame.path)) continue
-    // A comment can start or end on an excluded line. Restore its context
-    // only in the local source used to tokenise the selected excerpts.
-    sources[fileBlame.path] = [...fileBlame.lines, ...fileBlame.excludedLines]
-      .sort((a, b) => a.lineNumber - b.lineNumber)
+    sources[fileBlame.path] = orderedBlameLines(fileBlame)
       .map((line) => line.content)
       .join("\n")
   }

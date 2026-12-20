@@ -543,6 +543,65 @@ describe("analysis.run handler", () => {
     )
   })
 
+  it("counts spelling variants together and keeps the first spelling of the leading identity", async () => {
+    const names = [
+      "Ada Smith",
+      "Ada Smith",
+      "Ada Smith",
+      "ADA   SMITH",
+      "A. Smith",
+      "A. Smith",
+    ]
+    const stdout = names
+      .map((name, index) =>
+        [
+          COMMIT_DELIMITER,
+          `sha${index}`,
+          "1700000000",
+          name,
+          "ada@example.test",
+          "edit",
+          "1\t0",
+          "main.ts",
+          "",
+        ].join("\0"),
+      )
+      .join("")
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand: createMockGitCommandPort({
+        "rev-parse --verify": {
+          exitCode: 0,
+          stdout: SNAPSHOT_COMMIT_OID,
+          stderr: "",
+        },
+        "ls-tree": {
+          exitCode: 0,
+          stdout: "100644 blob abc123 100\tmain.ts\n",
+          stderr: "",
+        },
+        log: { exitCode: 0, stdout, stderr: "" },
+      }),
+      fileSystem: stubFileSystem,
+    })
+
+    const result = await handlers["analysis.run"]({
+      repositoryAbsolutePath: testRepositoryPath,
+      config: {},
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+    })
+
+    assert.equal(result.authorStats.length, 1)
+    const [author] = result.authorStats
+    assert.equal(author.canonicalName, "Ada Smith")
+    assert.equal(author.commits, 6)
+    assert.equal(result.personDbBaseline.persons[0].commitCount, 6)
+    assert.equal(
+      result.fileStats[0].authorBreakdown.get(author.personId)?.commits,
+      6,
+    )
+    assert.equal(result.authorDailyActivity[0].commits, 6)
+  })
+
   it("assigns person ids and applies author exclusions to file stats", async () => {
     const gitCommand = createMockGitCommandPort({
       "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },

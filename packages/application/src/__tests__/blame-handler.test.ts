@@ -299,7 +299,7 @@ describe("analysis.blame handler", () => {
     const bobOid = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     const blameOutput = [
       `${aliceOid} 1 1 1`,
-      "author Alice",
+      "author Alice   Smith",
       "author-mail <alice@example.com>",
       "author-time 1700000000",
       "author-tz +0000",
@@ -351,7 +351,7 @@ describe("analysis.blame handler", () => {
       course: createMockCourse(),
       repositoryRelativePath: "test-repo",
       config: {
-        excludeAuthors: ["Alice"],
+        excludeAuthors: ["Alice Smith"],
         excludeEmails: ["carol@example.com"],
       },
       personDbBaseline: { persons: [], identityIndex: new Map() },
@@ -374,13 +374,82 @@ describe("analysis.blame handler", () => {
     ])
     assert.deepEqual(
       result.personDbOverlay.persons.map((person) => person.canonicalName),
-      ["Bob"],
+      ["Alice   Smith", "Bob", "Carol"],
     )
     assert.equal(result.fileSummaries[0].lines, 2)
     assert.equal(result.authorSummaries.length, 1)
     assert.equal(result.authorSummaries[0].canonicalName, "Bob")
     assert.equal(result.authorSummaries[0].lines, 2)
     assert.equal(result.authorSummaries[0].linesPercent, 100)
+  })
+
+  it("excludes earlier lines when a later file reveals an excluded alias", async () => {
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand: createMockGitCommandPort({
+        "rev-parse --verify": {
+          exitCode: 0,
+          stdout: SNAPSHOT_COMMIT_OID,
+          stderr: "",
+        },
+        "a.ts": {
+          exitCode: 0,
+          stdout: [
+            `${"a".repeat(40)} 1 1 1`,
+            "author Bob Jones",
+            "author-mail <bob@home.test>",
+            "filename a.ts",
+            "\t/* starter",
+            `${"b".repeat(40)} 2 2 1`,
+            "author Ada",
+            "author-mail <ada@example.test>",
+            "filename a.ts",
+            "\t*/ const x = 1",
+          ].join("\n"),
+          stderr: "",
+        },
+        "b.ts": {
+          exitCode: 0,
+          stdout: [
+            `${"c".repeat(40)} 1 1 1`,
+            "author Bob   Jones",
+            "author-mail <bob@school.test>",
+            "filename b.ts",
+            "\tconst y = 2",
+          ].join("\n"),
+          stderr: "",
+        },
+      }),
+      fileSystem: stubFileSystem,
+    })
+    const result = await handlers["analysis.blame"]({
+      repositoryAbsolutePath: testRepositoryPath,
+      config: { excludeEmails: ["bob@school.test"] },
+      personDbBaseline: emptyPersonDb(),
+      files: ["a.ts", "b.ts"],
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+    })
+
+    assert.equal(result.delta.newAliases[0].alias.email, "bob@school.test")
+    assert.deepEqual(result.fileBlames[0].excludedLines, [
+      { lineNumber: 1, content: "/* starter" },
+    ])
+    assert.deepEqual(result.fileBlames[1], {
+      path: "b.ts",
+      lines: [],
+      excludedLines: [],
+    })
+    assert.deepEqual(
+      result.fileSummaries.map((file) => file.lines),
+      [1, 0],
+    )
+    assert.deepEqual(
+      result.authorSummaries.map((author) => [
+        author.canonicalName,
+        author.lines,
+        author.linesPercent,
+      ]),
+      [["Ada", 1, 100]],
+    )
   })
 
   it("excludes a merged author from progress and summaries but keeps the source", async () => {

@@ -13,10 +13,39 @@ import { bundledLanguagesInfo } from "shiki"
 import { createHighlighterCore, type HighlighterCore } from "shiki/core"
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript"
 import type { ThemedToken } from "shiki/types"
+import { type BlameFile, orderedBlameLines } from "../analysis/blame-source.js"
 import type { ShikiLangId } from "./blame-language-map.js"
 
 export const MAX_HIGHLIGHT_LINES = 5000
 export const MAX_HIGHLIGHT_BYTES = 250_000
+
+export type BlameDisplaySource = {
+  file: BlameFile
+  lines: string[]
+  text: string
+  includedIndices: number[]
+}
+
+export function buildBlameDisplaySource(
+  file: BlameFile,
+): BlameDisplaySource | null {
+  if (file.lines.length + file.excludedLines.length > MAX_HIGHLIGHT_LINES)
+    return null
+
+  const ordered = orderedBlameLines(file)
+  const lines = ordered.map((line) => line.content)
+  const text = lines.join("\n")
+  if (text.length > MAX_HIGHLIGHT_BYTES) return null
+
+  // Both tokenisers return positions in the complete file. Keep only the
+  // positions of the rows with attribution, in display order.
+  const excluded = new Set(file.excludedLines)
+  const includedIndices: number[] = []
+  for (const [index, line] of ordered.entries()) {
+    if (!excluded.has(line)) includedIndices.push(index)
+  }
+  return { file, lines, text, includedIndices }
+}
 
 export const SYNTAX_THEMES: Record<
   SyntaxThemeId,

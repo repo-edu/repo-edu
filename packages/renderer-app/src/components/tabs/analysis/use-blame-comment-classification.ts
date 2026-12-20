@@ -1,5 +1,6 @@
 import type {
   FileBlame,
+  LoadedTokenizerLanguage,
   TokenizerSupportedLanguage,
 } from "@repo-edu/domain/analysis"
 import {
@@ -7,10 +8,7 @@ import {
   extensionToTokenizerLanguage,
 } from "@repo-edu/domain/analysis"
 import { useEffect, useRef, useState } from "react"
-import {
-  MAX_HIGHLIGHT_BYTES,
-  MAX_HIGHLIGHT_LINES,
-} from "../../../utils/blame-highlighter.js"
+import type { BlameDisplaySource } from "../../../utils/blame-highlighter.js"
 
 function getFileExtension(path: string): string {
   const dot = path.lastIndexOf(".")
@@ -26,8 +24,20 @@ async function loadBlameTokenizerLanguage(
   return await loadRendererTokenizerLanguage(language)
 }
 
+export function classifyBlameComments(
+  source: BlameDisplaySource,
+  loaded: LoadedTokenizerLanguage,
+): Set<number> {
+  const comments = classifyCommentLines(source.lines, loaded)
+  const included = new Set<number>()
+  for (const [row, index] of source.includedIndices.entries()) {
+    if (comments.has(index)) included.add(row)
+  }
+  return included
+}
+
 export function useBlameCommentClassification(
-  fileBlame: FileBlame | null,
+  source: BlameDisplaySource | null,
 ): Set<number> | null {
   const cacheRef = useRef<WeakMap<FileBlame, Set<number>>>(new WeakMap())
   const versionRef = useRef(0)
@@ -37,22 +47,12 @@ export function useBlameCommentClassification(
     versionRef.current += 1
     const localVersion = versionRef.current
 
-    if (!fileBlame) {
+    if (!source) {
       setCommentLines(null)
       return
     }
 
-    if (fileBlame.lines.length > MAX_HIGHLIGHT_LINES) {
-      setCommentLines(null)
-      return
-    }
-
-    const source = fileBlame.lines.map((line) => line.content).join("\n")
-    if (source.length > MAX_HIGHLIGHT_BYTES) {
-      setCommentLines(null)
-      return
-    }
-
+    const fileBlame = source.file
     const language = extensionToTokenizerLanguage(
       getFileExtension(fileBlame.path),
     )
@@ -73,10 +73,7 @@ export function useBlameCommentClassification(
         const loaded = await loadBlameTokenizerLanguage(language)
         if (versionRef.current !== localVersion) return
 
-        const result = classifyCommentLines(
-          fileBlame.lines.map((line) => line.content),
-          loaded,
-        )
+        const result = classifyBlameComments(source, loaded)
         if (versionRef.current !== localVersion) return
 
         cacheRef.current.set(fileBlame, result)
@@ -87,7 +84,7 @@ export function useBlameCommentClassification(
         }
       }
     })()
-  }, [fileBlame])
+  }, [source])
 
   return commentLines
 }

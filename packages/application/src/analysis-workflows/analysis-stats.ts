@@ -6,6 +6,7 @@ import type {
   FileStats,
   PersonDbSnapshot,
 } from "@repo-edu/domain/analysis"
+import { buildPersonDbIdentityKey } from "@repo-edu/domain/analysis"
 import type { CompiledAnalysisMatchers } from "./analysis-matchers.js"
 import type { CommitGroup } from "./commit-groups.js"
 
@@ -39,7 +40,10 @@ export function aggregateAuthorStatsFromCommits(
   >()
 
   for (const commit of commits) {
-    const authorKey = `${commit.authorName}\0${commit.authorEmail}`
+    const authorKey = buildPersonDbIdentityKey(
+      commit.authorName,
+      commit.authorEmail,
+    )
     let stat = authorMap.get(authorKey)
     if (!stat) {
       stat = {
@@ -208,7 +212,7 @@ export function collapseStatsByPerson(
   const personById = new Map(personDb.persons.map((p) => [p.id, p]))
 
   const resolvePersonId = (name: string, email: string): string => {
-    const id = personDb.identityIndex.get(toPersonDbIdentityKey(name, email))
+    const id = personDb.identityIndex.get(buildPersonDbIdentityKey(name, email))
     if (!id) {
       throw new Error(
         `PersonDB missing identity for ${name} <${email}> — invariant violated`,
@@ -329,10 +333,6 @@ function normalizeAuthorName(value: string): string {
 
 function normalizeAuthorEmail(value: string): string {
   return value.trim()
-}
-
-export function toPersonDbIdentityKey(name: string, email: string): string {
-  return `${normalizeAuthorEmail(email).toLowerCase()}\0${normalizeAuthorName(name).toLowerCase()}`
 }
 
 function shouldExcludeIdentity(
@@ -473,7 +473,7 @@ export function buildAuthorDailyActivity(
 
   for (const commit of commits) {
     const personId = personDb.identityIndex.get(
-      toPersonDbIdentityKey(commit.authorName, commit.authorEmail),
+      buildPersonDbIdentityKey(commit.authorName, commit.authorEmail),
     )
     if (!personId) continue
 

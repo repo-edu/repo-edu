@@ -205,6 +205,31 @@ describe("examination.generateQuestions archive behavior", () => {
     assert.deepEqual(lookup.availableSets[0]?.key, result.key)
   })
 
+  it("removes the rest of a Go line comment after a lone carriage return", async () => {
+    const llm = createRecordingLlm(sampleLlmReply(1))
+    const handlers = createExaminationWorkflowHandlers({
+      llm,
+      archive: createInMemoryExaminationArchive(),
+      tokenizer: createTokenizerPortForTests(),
+      fileSystem: stubFileSystem,
+    })
+    const filePath = "src/main.go"
+    const lines = [
+      'var n = 1 // note\rvar reason = "extension granted"',
+      "var m = 2",
+    ]
+    await handlers["examination.generateQuestions"]({
+      ...baseInput(),
+      excerpts: [{ filePath, startLine: 1, lines }],
+      excerptFileSources: { [filePath]: lines.join("\n") },
+      questionCount: 1,
+    })
+
+    const prompt = llm.requests[0].prompt
+    assert.match(prompt, /1: var n = 1 *\n2: var m = 2$/m)
+    assert.doesNotMatch(prompt, /\/\/ note|var reason|extension granted/)
+  })
+
   it("enforces the shared question-count bounds at input admission", async () => {
     const handlers = createExaminationWorkflowHandlers({
       llm: createRecordingLlm(sampleLlmReply(1)),

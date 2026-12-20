@@ -7,16 +7,20 @@ import type {
 } from "./types.js"
 
 // ---------------------------------------------------------------------------
-// Normalization (analysis-local, not reusing roster normalization to keep
-// analysis domain self-contained)
+// Git identities use the same key in the log and blame, independently of
+// the rules used to match roster members.
 // ---------------------------------------------------------------------------
 
-function normalizeNameForMerge(name: string): string {
+export function normalizePersonName(name: string): string {
   return name.trim().split(/\s+/).join(" ").toLowerCase()
 }
 
-function normalizeEmailForMerge(email: string): string {
+export function normalizePersonEmail(email: string): string {
   return email.trim().toLowerCase()
+}
+
+export function buildPersonDbIdentityKey(name: string, email: string): string {
+  return `${normalizePersonEmail(email)}\0${normalizePersonName(name)}`
 }
 
 // ---------------------------------------------------------------------------
@@ -67,13 +71,12 @@ function selectCanonical(
   let bestCount = 0
 
   for (const identity of identities) {
-    const key = identityKey(identity)
+    const key = buildPersonDbIdentityKey(identity.name, identity.email)
     const count = commitCounts.get(key) ?? 0
     if (
       count > bestCount ||
       (count === bestCount &&
-        normalizeEmailForMerge(identity.email) <
-          normalizeEmailForMerge(best.email))
+        normalizePersonEmail(identity.email) < normalizePersonEmail(best.email))
     ) {
       best = identity
       bestCount = count
@@ -81,10 +84,6 @@ function selectCanonical(
   }
 
   return best
-}
-
-function identityKey(identity: GitAuthorIdentity): string {
-  return `${normalizeEmailForMerge(identity.email)}\0${normalizeNameForMerge(identity.name)}`
 }
 
 // ---------------------------------------------------------------------------
@@ -121,8 +120,8 @@ export function mergePersonIdentities(
 
   for (let i = 0; i < identities.length; i++) {
     const identity = identities[i]
-    const normEmail = normalizeEmailForMerge(identity.email)
-    const normName = normalizeNameForMerge(identity.name)
+    const normEmail = normalizePersonEmail(identity.email)
+    const normName = normalizePersonName(identity.name)
 
     if (normEmail.length > 0) {
       const existing = emailIndex.get(normEmail)
@@ -172,19 +171,22 @@ export function mergePersonIdentities(
       }
     }
 
-    const aliases: PersonAlias[] = memberIdentities
-      .filter((id) => identityKey(id) !== identityKey(canonical))
-      .map((id) => ({
-        name: id.name,
-        email: id.email,
-        evidence: allEvidence.has("email-link")
-          ? ("email-link" as const)
-          : ("name-only" as const),
-      }))
-
+    const canonicalKey = buildPersonDbIdentityKey(
+      canonical.name,
+      canonical.email,
+    )
+    const aliases: PersonAlias[] = []
     let totalCommits = 0
-    for (const id of memberIdentities) {
-      totalCommits += counts.get(identityKey(id)) ?? 0
+    for (const { name, email } of memberIdentities) {
+      const key = buildPersonDbIdentityKey(name, email)
+      totalCommits += counts.get(key) ?? 0
+      if (key !== canonicalKey) {
+        aliases.push({
+          name,
+          email,
+          evidence: allEvidence.has("email-link") ? "email-link" : "name-only",
+        })
+      }
     }
 
     persons.push({

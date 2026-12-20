@@ -14,6 +14,7 @@ import type {
 } from "@repo-edu/domain/analysis"
 import {
   bridgeAuthorsToRoster,
+  buildPersonDbIdentityKey,
   createPersonDbFromLog,
   validateAnalysisConfig,
 } from "@repo-edu/domain/analysis"
@@ -34,7 +35,6 @@ import {
   applyAuthorExclusions,
   buildAuthorDailyActivity,
   collapseStatsByPerson,
-  toPersonDbIdentityKey,
 } from "./analysis-stats.js"
 import {
   buildCommitGroups,
@@ -371,7 +371,7 @@ export function createAnalysisRunHandler(
         const commitCounts = new Map<string, number>()
 
         for (const stat of rawAuthorStats) {
-          const key = toPersonDbIdentityKey(
+          const key = buildPersonDbIdentityKey(
             stat.canonicalName,
             stat.canonicalEmail,
           )

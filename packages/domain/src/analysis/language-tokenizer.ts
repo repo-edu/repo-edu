@@ -153,11 +153,6 @@ function collectNodeRanges(
   const endByte = node.endIndex
   const nodeType = node.type
 
-  if (endByte > startByte && node.isError) {
-    pushRawRange(ranges, byteToUtf16, "code", startByte, endByte)
-    return
-  }
-
   if (mapping.documentationNodeKinds.includes(nodeType)) {
     pushRawRange(ranges, byteToUtf16, "documentation", startByte, endByte)
     return
@@ -183,6 +178,8 @@ function collectNodeRanges(
     return
   }
 
+  // An error node can still contain recognised comments and strings.
+  // Unrecognised text keeps the default code classification.
   for (const child of node.children) {
     collectNodeRanges(child, loaded, byteToUtf16, ranges)
   }

@@ -3,9 +3,8 @@ import type { SyntaxThemeId } from "@repo-edu/domain/settings"
 import { useEffect, useRef, useState } from "react"
 import type { ThemedToken } from "shiki/types"
 import {
+  type BlameDisplaySource,
   ensureLanguage,
-  MAX_HIGHLIGHT_BYTES,
-  MAX_HIGHLIGHT_LINES,
   tokenizeLines,
 } from "../../../utils/blame-highlighter.js"
 import {
@@ -22,20 +21,23 @@ type CacheKey = `${ShikiLangId}:${SyntaxThemeId}`
 export type HighlightedLineTokens = ReadonlyMap<number, ThemedToken[]>
 type LangCache = Map<CacheKey, HighlightedLineTokens>
 
-export function indexHighlightedTokensByLineNumber(
-  fileBlame: FileBlame,
-  tokens: readonly ThemedToken[][],
+export function highlightBlameLines(
+  source: BlameDisplaySource,
+  langId: ShikiLangId,
+  themeId: SyntaxThemeId,
 ): HighlightedLineTokens {
+  const tokens = tokenizeLines(source.text, langId, themeId)
   const byLineNumber = new Map<number, ThemedToken[]>()
-  for (const [index, line] of fileBlame.lines.entries()) {
+  for (const [row, index] of source.includedIndices.entries()) {
     const lineTokens = tokens[index]
-    if (lineTokens) byLineNumber.set(line.lineNumber, lineTokens)
+    if (lineTokens)
+      byLineNumber.set(source.file.lines[row].lineNumber, lineTokens)
   }
   return byLineNumber
 }
 
 export function useBlameHighlightedLines(
-  fileBlame: FileBlame | null,
+  source: BlameDisplaySource | null,
   syntaxColorize: boolean,
   themeId: SyntaxThemeId,
 ): HighlightedLineTokens | null {
@@ -47,18 +49,14 @@ export function useBlameHighlightedLines(
     versionRef.current += 1
     const localVersion = versionRef.current
 
-    if (!syntaxColorize || !fileBlame) {
+    if (!syntaxColorize || !source) {
       setTokens(null)
       return
     }
 
+    const fileBlame = source.file
     const langId = extensionToShikiLang(getFileExtension(fileBlame.path))
     if (!langId) {
-      setTokens(null)
-      return
-    }
-
-    if (fileBlame.lines.length > MAX_HIGHLIGHT_LINES) {
       setTokens(null)
       return
     }
@@ -70,6 +68,7 @@ export function useBlameHighlightedLines(
       return
     }
 
+    setTokens(null)
     void (async () => {
       const ok = await ensureLanguage(langId)
       if (versionRef.current !== localVersion) return
@@ -78,16 +77,7 @@ export function useBlameHighlightedLines(
         return
       }
 
-      const source = fileBlame.lines.map((l) => l.content).join("\n")
-      if (source.length > MAX_HIGHLIGHT_BYTES) {
-        setTokens(null)
-        return
-      }
-
-      const result = indexHighlightedTokensByLineNumber(
-        fileBlame,
-        tokenizeLines(source, langId, themeId),
-      )
+      const result = highlightBlameLines(source, langId, themeId)
       if (versionRef.current !== localVersion) return
 
       let langCache = cacheRef.current.get(fileBlame)
@@ -98,7 +88,7 @@ export function useBlameHighlightedLines(
       langCache.set(cacheKey, result)
       setTokens(result)
     })()
-  }, [fileBlame, syntaxColorize, themeId])
+  }, [source, syntaxColorize, themeId])
 
   return tokens
 }
