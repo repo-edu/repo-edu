@@ -24,7 +24,7 @@ describe("snapshot-engine buildCommitGroups", () => {
       },
     ]
 
-    const groups = buildCommitGroups(commits, "file.ts")
+    const groups = buildCommitGroups(commits)
     assert.equal(groups.length, 1)
     assert.equal(groups[0].insertions, 15)
     assert.equal(groups[0].deletions, 3)
@@ -51,7 +51,7 @@ describe("snapshot-engine buildCommitGroups", () => {
       },
     ]
 
-    const groups = buildCommitGroups(commits, "file.ts")
+    const groups = buildCommitGroups(commits)
     assert.equal(groups.length, 2)
   })
 })

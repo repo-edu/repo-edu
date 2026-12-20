@@ -192,7 +192,7 @@ export function BlameTab({ filePath }: { filePath: string }) {
     )
   }
 
-  if (!fileBlame || processed.length === 0) {
+  if (!blameResult || processed.length === 0) {
     return (
       <div className="flex h-full items-center justify-center p-8">
         <EmptyState
@@ -273,11 +273,14 @@ export function BlameTab({ filePath }: { filePath: string }) {
             visibleAuthors={effectiveVisibleAuthors}
             onToggle={(personId) => {
               if (analysisScopeKey === null) return
-              toggleAuthor(
-                analysisScopeKey,
+              toggleAuthor({
+                scopeKey: analysisScopeKey,
                 personId,
-                contributions.map((c) => c.personId),
-              )
+                fileAuthorIds: contributions.map((c) => c.personId),
+                resultAuthorIds: blameResult.authorSummaries.map(
+                  (a) => a.personId,
+                ),
+              })
             }}
           />
         )}

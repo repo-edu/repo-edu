@@ -2,7 +2,6 @@ import type { AnalysisCommit } from "@repo-edu/domain/analysis"
 
 export type CommitGroup = {
   author: string
-  path: string
   insertions: number
   deletions: number
   dateSum: number
@@ -11,23 +10,20 @@ export type CommitGroup = {
 }
 
 /**
- * Group consecutive commits by author for this path alone. One commit can
- * make the same number of changes to several unrelated files.
+ * Group consecutive commits by author in one filtered `git log --follow`.
+ * Git lists only the followed file, even when its recorded name changes.
  */
-export function buildCommitGroups(
-  commits: AnalysisCommit[],
-  filePath: string,
-): CommitGroup[] {
+export function buildCommitGroups(commits: AnalysisCommit[]): CommitGroup[] {
   const groups: CommitGroup[] = []
 
   for (const commit of commits) {
-    const fileEntry = commit.files.find((f) => f.path === filePath)
+    const [fileEntry] = commit.files
     if (!fileEntry) continue
 
     const authorKey = `${commit.authorName}\0${commit.authorEmail}`
     const last = groups[groups.length - 1]
 
-    if (last && `${last.author}` === authorKey && last.path === filePath) {
+    if (last?.author === authorKey) {
       last.insertions += fileEntry.insertions
       last.deletions += fileEntry.deletions
       last.dateSum += commit.timestamp * fileEntry.insertions
@@ -39,7 +35,6 @@ export function buildCommitGroups(
     } else {
       groups.push({
         author: authorKey,
-        path: filePath,
         insertions: fileEntry.insertions,
         deletions: fileEntry.deletions,
         dateSum: commit.timestamp * fileEntry.insertions,

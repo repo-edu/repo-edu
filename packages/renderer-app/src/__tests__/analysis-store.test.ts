@@ -108,29 +108,74 @@ describe("analysis view state", () => {
     )
   })
 
+  function blameSelection(resultAuthorIds: string[]) {
+    const scopeKey = "analysis-a"
+    const stored = () =>
+      selectBlameVisibleAuthorsForScope(useAnalysisStore.getState(), scopeKey)
+    return {
+      stored,
+      visible: (visibleAuthorIds: string[]) =>
+        selectEffectiveBlameVisibleAuthors({
+          storedVisibleAuthors: stored(),
+          visibleAuthorIds,
+        }),
+      toggle: (fileAuthorIds: string[], personId: string) =>
+        useAnalysisStore.getState().toggleBlameAuthorVisible({
+          scopeKey,
+          personId,
+          fileAuthorIds,
+          resultAuthorIds,
+        }),
+    }
+  }
+
+  it("keeps a hidden author when all authors in an overlapping file are checked", () => {
+    const { visible, toggle, stored } = blameSelection([
+      "Alice",
+      "Bob",
+      "Carol",
+    ])
+    const first = ["Alice", "Bob"]
+    const second = ["Alice", "Carol"]
+
+    toggle(first, "Bob")
+    assert.deepEqual(visible(second), new Set(second))
+    toggle(second, "Carol")
+    assert.deepEqual(visible(second), new Set(["Alice"]))
+    toggle(second, "Carol")
+    assert.deepEqual(visible(first), new Set(["Alice"]))
+
+    toggle(first, "Bob")
+    assert.equal(stored(), null)
+  })
+
   it("toggles the displayed blame authors and keeps choices for other files", () => {
-    const store = useAnalysisStore.getState()
     const first = ["Alice", "Bob"]
     const second = ["Carol", "David"]
-    function visible(visibleAuthorIds: string[]) {
-      return selectEffectiveBlameVisibleAuthors({
-        storedVisibleAuthors: selectBlameVisibleAuthorsForScope(
-          useAnalysisStore.getState(),
-          "analysis-a",
-        ),
-        visibleAuthorIds,
-      })
-    }
+    const { visible, toggle } = blameSelection([...first, ...second])
 
-    store.toggleBlameAuthorVisible("analysis-a", "Bob", first)
-    assert.equal(visible(second), null)
-    store.toggleBlameAuthorVisible("analysis-a", "Carol", second)
+    toggle(first, "Bob")
+    assert.deepEqual(visible(second), new Set(second))
+    toggle(second, "Carol")
     assert.deepEqual(visible(second), new Set(["David"]))
     assert.deepEqual(visible(first), new Set(["Alice"]))
 
-    store.toggleBlameAuthorVisible("analysis-a", "Carol", second)
+    toggle(second, "Carol")
     assert.deepEqual(visible(second), new Set(second))
     assert.deepEqual(visible(first), new Set(["Alice"]))
+  })
+
+  it("starts from the checked boxes when no stored author appears in a file", () => {
+    const all = ["Alice", "Bob", "Carol", "David"]
+    const { visible, toggle } = blameSelection(all)
+    toggle(all, "Bob")
+    toggle(all, "Carol")
+    toggle(all, "David")
+
+    const file = ["Bob", "Carol"]
+    assert.equal(visible(file), null)
+    toggle(file, "Carol")
+    assert.deepEqual(visible(all), new Set(["Alice", "Bob"]))
   })
 
   it("scopes result-local filters and focus by analysis identity", () => {
@@ -138,7 +183,12 @@ describe("analysis view state", () => {
     store.setSelectedAuthors("analysis-a", new Set(["p_0000"]))
     store.setSelectedFiles("analysis-a", new Set(["src/main.ts"]))
     store.openFileForBlame("analysis-a", "src/main.ts")
-    store.toggleBlameAuthorVisible("analysis-a", "p_0001", ["p_0000", "p_0001"])
+    store.toggleBlameAuthorVisible({
+      scopeKey: "analysis-a",
+      personId: "p_0001",
+      fileAuthorIds: ["p_0000", "p_0001"],
+      resultAuthorIds: ["p_0000", "p_0001"],
+    })
 
     let state = useAnalysisStore.getState()
     assert.deepEqual(
@@ -170,7 +220,12 @@ describe("analysis view state", () => {
     store.setSelectedAuthors("analysis-b", new Set(["p_0002"]))
     store.setSelectedFiles("analysis-b", new Set(["src/other.ts"]))
     store.openFileForBlame("analysis-b", "src/other.ts")
-    store.toggleBlameAuthorVisible("analysis-b", "p_0003", ["p_0002", "p_0003"])
+    store.toggleBlameAuthorVisible({
+      scopeKey: "analysis-b",
+      personId: "p_0003",
+      fileAuthorIds: ["p_0002", "p_0003"],
+      resultAuthorIds: ["p_0002", "p_0003"],
+    })
 
     state = useAnalysisStore.getState()
     assert.deepEqual(

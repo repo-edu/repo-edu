@@ -229,11 +229,14 @@ export function createAnalysisRunHandler(
               retryable: false,
             } satisfies AppError
           }
-          return applyCommitExclusions(
+          const commits = applyCommitExclusions(
             parseLogOutput(result.stdout),
             config,
             matchers,
           )
+          // Both logs must use the name recorded at each commit, including
+          // earlier names that Git finds when following a rename.
+          return filterCommitsByPathScope(commits, config, matchers)
         }
 
         // Phase 4a: Repo-wide git log for author-level aggregates. Path
@@ -246,11 +249,7 @@ export function createAnalysisRunHandler(
           processedFiles: 0,
           totalFiles,
         })
-        const repoWideCommits = filterCommitsByPathScope(
-          await readLog(),
-          config,
-          matchers,
-        )
+        const repoWideCommits = await readLog()
 
         // Phase 4b: Per-file git log --follow with bounded concurrency.
         // Drives only fileStats and per-file author breakdowns (which are
@@ -286,7 +285,7 @@ export function createAnalysisRunHandler(
           )
 
           for (const { filePath, commits } of perFileResults) {
-            const groups = buildCommitGroups(commits, filePath)
+            const groups = buildCommitGroups(commits)
             if (groups.length > 0) {
               fileCommitGroupsMap.set(filePath, groups)
             }

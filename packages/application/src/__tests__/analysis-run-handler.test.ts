@@ -214,6 +214,86 @@ describe("analysis.run handler", () => {
     }
   })
 
+  it("counts earlier names under the current file only when the recorded paths match", async () => {
+    const stdout = [
+      COMMIT_DELIMITER,
+      "ccc3333",
+      "1700000200",
+      "Alice",
+      "alice@example.com",
+      "Rename file",
+      "\n0\t0\t",
+      "src/old.ts",
+      "src/new.ts",
+      COMMIT_DELIMITER,
+      "bbb2222",
+      "1700000100",
+      "Bob",
+      "bob@example.com",
+      "Edit file",
+      "\n8\t2\tsrc/old.ts",
+      COMMIT_DELIMITER,
+      "aaa1111",
+      "1700000000",
+      "Bob",
+      "bob@example.com",
+      "Import template",
+      "\n50\t0\tsrc/old.ts",
+      "",
+    ].join("\0")
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand: createMockGitCommandPort({
+        "rev-parse --verify": {
+          exitCode: 0,
+          stdout: SNAPSHOT_COMMIT_OID,
+          stderr: "",
+        },
+        "ls-tree": {
+          exitCode: 0,
+          stdout: "100644 blob abc123 100\tsrc/new.ts",
+          stderr: "",
+        },
+        log: { exitCode: 0, stdout, stderr: "" },
+      }),
+      fileSystem: stubFileSystem,
+    })
+    const run = (excludeFiles: string[]) =>
+      handlers["analysis.run"]({
+        repositoryAbsolutePath: testRepositoryPath,
+        config: {
+          subfolder: "src",
+          excludeFiles,
+          excludeRevisions: ["aaa1111"],
+        },
+        snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+      })
+
+    const included = await run([])
+    assert.equal(included.fileStats.length, 1)
+    const [file] = included.fileStats
+    assert.equal(file.path, "new.ts")
+    assert.equal(file.commits, 2)
+    assert.equal(file.insertions, 8)
+    assert.equal(file.deletions, 2)
+    const bob = included.authorStats.find((a) => a.canonicalName === "Bob")
+    assert.ok(bob)
+    assert.deepEqual(
+      file.authorBreakdown.get(bob.personId)?.commitShas,
+      new Set(["bbb2222"]),
+    )
+
+    const excluded = await run(["old.ts"])
+    assert.deepEqual(
+      excluded.authorStats.map((a) => a.canonicalName),
+      ["Alice"],
+    )
+    const [rename] = excluded.fileStats
+    assert.equal(rename.path, "new.ts")
+    assert.equal(rename.commits, 1)
+    assert.equal(rename.insertions, 0)
+    assert.equal(rename.deletions, 0)
+  })
+
   it("names the failed file and waits for active reads without starting more", async () => {
     const git = createMockGitCommandPort({
       "rev-parse --verify": {

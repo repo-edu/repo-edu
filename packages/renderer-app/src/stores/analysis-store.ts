@@ -63,11 +63,12 @@ export type AnalysisActions = {
   setBlameSyntaxColorize: (colorize: boolean) => void
   setBlameHideEmpty: (hide: boolean) => void
   setBlameHideComments: (hide: boolean) => void
-  toggleBlameAuthorVisible: (
-    scopeKey: string,
-    personId: string,
-    allPersonIds: string[],
-  ) => void
+  toggleBlameAuthorVisible: (params: {
+    scopeKey: string
+    personId: string
+    fileAuthorIds: readonly string[]
+    resultAuthorIds: readonly string[]
+  }) => void
 
   setSelectedAuthors: (scopeKey: string, authors: Set<string>) => void
   toggleAuthor: (scopeKey: string, personId: string) => void
@@ -244,7 +245,12 @@ export const useAnalysisStore = create<AnalysisState & AnalysisActions>(
       set({ blameSyntaxColorize }),
     setBlameHideEmpty: (blameHideEmpty) => set({ blameHideEmpty }),
     setBlameHideComments: (blameHideComments) => set({ blameHideComments }),
-    toggleBlameAuthorVisible: (scopeKey, personId, allPersonIds) =>
+    toggleBlameAuthorVisible: ({
+      scopeKey,
+      personId,
+      fileAuthorIds,
+      resultAuthorIds,
+    }) =>
       set((state) => {
         const storedVisibleAuthors = selectBlameVisibleAuthorsForScope(
           state,
@@ -252,22 +258,19 @@ export const useAnalysisStore = create<AnalysisState & AnalysisActions>(
         )
         const visible = selectEffectiveBlameVisibleAuthors({
           storedVisibleAuthors,
-          visibleAuthorIds: allPersonIds,
+          visibleAuthorIds: fileAuthorIds,
         })
-        const next = new Set(storedVisibleAuthors)
-        // Start from the checked boxes without losing choices for other files.
-        if (visible === null) {
-          for (const id of allPersonIds) next.add(id)
+        const next = new Set(storedVisibleAuthors ?? resultAuthorIds)
+        // When no selection survives in this file, all its boxes show as checked.
+        if (storedVisibleAuthors !== null && visible === null) {
+          for (const id of fileAuthorIds) next.add(id)
         }
         if (next.has(personId)) {
           next.delete(personId)
         } else {
           next.add(personId)
         }
-        const allVisible =
-          allPersonIds.length > 0 &&
-          next.size === allPersonIds.length &&
-          allPersonIds.every((id) => next.has(id))
+        const allVisible = resultAuthorIds.every((id) => next.has(id))
         return {
           blameVisibleAuthorsByScope: nextScopedMap(
             state.blameVisibleAuthorsByScope,
