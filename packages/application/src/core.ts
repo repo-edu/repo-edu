@@ -5,6 +5,7 @@ import type {
 } from "@repo-edu/application-contract"
 import { packageId as contractPackageId } from "@repo-edu/application-contract"
 import {
+  courseHasRoster,
   packageId as domainPackageId,
   type GitIdentityMode,
   type PersistedCourse,
@@ -69,6 +70,9 @@ export function createValidationAppError(
 export function runValidateRosterForCourse(
   course: PersistedCourse,
 ): RosterValidationResult {
+  if (!courseHasRoster(course)) {
+    return { issues: [] }
+  }
   return validateRoster(course.roster)
 }
 

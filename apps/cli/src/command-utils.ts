@@ -73,13 +73,25 @@ export function resolveAssignmentFromCourse(
   assignmentKey: string,
 ): Assignment | null {
   const normalized = assignmentKey.trim().toLowerCase()
+  const matches = course.roster.assignments.filter(
+    (assignment) =>
+      assignment.id.toLowerCase() === normalized ||
+      assignment.name.toLowerCase() === normalized,
+  )
 
-  return (
-    course.roster.assignments.find(
-      (assignment) =>
-        assignment.id.toLowerCase() === normalized ||
-        assignment.name.toLowerCase() === normalized,
-    ) ?? null
+  if (matches.length === 0) {
+    return null
+  }
+
+  if (matches.length === 1) {
+    return matches[0]
+  }
+
+  const matchedLabels = matches
+    .map((assignment) => `'${assignment.name}' (${assignment.id})`)
+    .join(", ")
+  throw new Error(
+    `Assignment '${assignmentKey}' is ambiguous in course '${course.id}': matches ${matchedLabels}.`,
   )
 }
 

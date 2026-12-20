@@ -26,13 +26,17 @@ const ASSIGNMENT_ISSUE_KINDS: RosterValidationKind[] = [
   "duplicate_group_id_in_assignment",
   "duplicate_group_name_in_assignment",
   "duplicate_repo_name_in_assignment",
+  "missing_git_username",
+  "invalid_git_username",
 ]
 
-const STUDENT_ID_ISSUE_KINDS: RosterValidationKind[] = [
+const MEMBER_ID_ISSUE_KINDS: RosterValidationKind[] = [
   "duplicate_student_id",
   "duplicate_email",
   "invalid_email",
   "missing_email",
+  "missing_git_username",
+  "invalid_git_username",
 ]
 
 function buildMemberMap(members: RosterMember[]): MemberMap {
@@ -86,7 +90,9 @@ export function buildIssueCards(
       : assignment.name
     for (const issue of validation.issues) {
       if (!ASSIGNMENT_ISSUE_KINDS.includes(issue.kind)) continue
-      issueCards.push(buildAssignmentIssueCard(assignment, issue, description))
+      issueCards.push(
+        buildAssignmentIssueCard(assignment, issue, description, memberMap),
+      )
     }
   }
 
@@ -212,7 +218,7 @@ function buildRosterIssueCard(
   memberMap: MemberMap,
 ): IssueCard {
   const count = issue.affectedIds.length
-  const displayItems = STUDENT_ID_ISSUE_KINDS.includes(issue.kind)
+  const displayItems = MEMBER_ID_ISSUE_KINDS.includes(issue.kind)
     ? issue.affectedIds.map((id) => memberMap.get(id)?.name ?? id)
     : issue.affectedIds
 
@@ -233,8 +239,12 @@ function buildAssignmentIssueCard(
   assignment: Assignment,
   issue: RosterValidationIssue,
   description: string,
+  memberMap: MemberMap,
 ): IssueCard {
   const count = issue.affectedIds.length
+  const displayItems = MEMBER_ID_ISSUE_KINDS.includes(issue.kind)
+    ? issue.affectedIds.map((id) => memberMap.get(id)?.name ?? id)
+    : issue.affectedIds
 
   return {
     id: `assignment-${assignment.id}-${issue.kind}`,
@@ -246,8 +256,8 @@ function buildAssignmentIssueCard(
     count,
     issueKind: issue.kind,
     details:
-      issue.affectedIds.length > 0
-        ? [formatDetailsList(issue.affectedIds, 3)]
+      displayItems.length > 0
+        ? [formatDetailsList(displayItems, 3)]
         : undefined,
   }
 }

@@ -14,7 +14,7 @@ import {
   type PersistedAppSettings,
   splitAppSettings,
 } from "@repo-edu/domain/settings"
-import type { PersistedCourse } from "@repo-edu/domain/types"
+import { createBlankCourse, type PersistedCourse } from "@repo-edu/domain/types"
 import { createProgram } from "../cli.js"
 import {
   makeFixtureSeed,
@@ -332,6 +332,121 @@ describe("CLI workflow-backed behaviors", () => {
       assert.equal(result.exitCode, 1)
       assert.match(result.stdout, /Validation found/)
       assert.match(result.stdout, /missing_email/)
+    })
+  })
+
+  it("validate passes for a valid RepoBee course without system group sets", async () => {
+    await withTempCliDataDirectory(async (rootDirectory) => {
+      const course = createBlankCourse(
+        "repobee-course",
+        "2026-03-04T10:00:00Z",
+        {
+          backing: "repobee",
+          displayName: "RepoBee Course",
+        },
+      )
+      course.roster.groupSets.push({
+        id: "gs_0001",
+        name: "Imported Teams",
+        nameMode: "unnamed",
+        teams: [
+          { id: "ut_0001", gitUsernames: ["alice"] },
+          { id: "ut_0002", gitUsernames: ["bob"] },
+        ],
+        connection: null,
+        repoNameTemplate: "{assignment}-{members}",
+        columnVisibility: {},
+        columnSizing: {},
+      })
+      course.roster.assignments.push({
+        id: "a_0001",
+        name: "lab1",
+        groupSetId: "gs_0001",
+        repositories: {},
+      })
+
+      await seedCliDataDirectory(rootDirectory, {
+        course,
+        settings: makeSettings(course.id),
+      })
+
+      const result = await runCli(
+        ["--course", course.id, "validate", "--assignment", "lab1"],
+        { storageRoot: rootDirectory },
+      )
+      assert.equal(result.exitCode, 0)
+      assert.match(result.stdout, /Validation passed for assignment 'lab1'/)
+      assert.equal(result.stderr, "")
+    })
+  })
+
+  it("rejects ambiguous assignment selectors across name and id while allowing self-matching names", async () => {
+    await withTempCliDataDirectory(async (rootDirectory) => {
+      const course = makeProfile()
+      course.roster.assignments = [
+        {
+          id: "a_0001",
+          name: "a_0002",
+          groupSetId: course.roster.groupSets[0].id,
+          repositories: {},
+        },
+        {
+          id: "a_0002",
+          name: "Lab 2",
+          groupSetId: course.roster.groupSets[0].id,
+          repositories: {},
+        },
+        {
+          id: "a_0003",
+          name: "a_0003",
+          groupSetId: course.roster.groupSets[0].id,
+          repositories: {},
+        },
+      ]
+
+      await seedCliDataDirectory(rootDirectory, {
+        course,
+        settings: makeSettings(course.id),
+      })
+
+      const validateAmbiguous = await runCli(
+        ["--course", course.id, "validate", "--assignment", "a_0002"],
+        { storageRoot: rootDirectory },
+      )
+      assert.equal(validateAmbiguous.exitCode, 1)
+      assert.equal(validateAmbiguous.stdout, "")
+      assert.match(validateAmbiguous.stderr, /ambiguous/i)
+
+      const dryRunAmbiguous = await runCli(
+        [
+          "--course",
+          course.id,
+          "repo",
+          "create",
+          "--assignment",
+          "a_0002",
+          "--dry-run",
+        ],
+        { storageRoot: rootDirectory },
+      )
+      assert.equal(dryRunAmbiguous.exitCode, 1)
+      assert.equal(dryRunAmbiguous.stdout, "")
+      assert.match(dryRunAmbiguous.stderr, /ambiguous/i)
+
+      const selfMatched = await runCli(
+        [
+          "--course",
+          course.id,
+          "repo",
+          "create",
+          "--assignment",
+          "a_0003",
+          "--dry-run",
+        ],
+        { storageRoot: rootDirectory },
+      )
+      assert.equal(selfMatched.exitCode, 0)
+      assert.match(selfMatched.stdout, /assignment 'a_0003' \(a_0003\)/)
     })
   })
 

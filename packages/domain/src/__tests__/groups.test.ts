@@ -256,4 +256,72 @@ describe("system group sets", () => {
       true,
     )
   })
+
+  it("removes deleted staff group references from local named sets as well as Staff", () => {
+    const roster = makeRoster({
+      students: [makeMember("s1", "Alice Smith")],
+      staff: [
+        makeMember("t1", "Prof Smith", {
+          enrollmentType: "teacher",
+          status: "dropped",
+        }),
+      ],
+      groups: [
+        {
+          id: "g-staff",
+          name: STAFF_GROUP_NAME,
+          memberIds: ["t1"],
+          origin: ORIGIN_SYSTEM,
+          lmsGroupId: null,
+        },
+        {
+          id: "g-local",
+          name: "project",
+          memberIds: ["s1"],
+          origin: ORIGIN_LOCAL,
+          lmsGroupId: null,
+        },
+      ],
+      groupSets: [
+        {
+          id: "gs-staff",
+          name: "Staff",
+          groupIds: ["g-staff"],
+          connection: {
+            kind: "system",
+            systemType: SYSTEM_TYPE_STAFF,
+          },
+          nameMode: "named",
+          repoNameTemplate: null,
+          columnVisibility: {},
+          columnSizing: {},
+        },
+        {
+          id: "gs-local",
+          name: "Shared With Staff",
+          groupIds: ["g-staff", "g-local"],
+          connection: null,
+          nameMode: "named",
+          repoNameTemplate: null,
+          columnVisibility: {},
+          columnSizing: {},
+        },
+      ],
+    })
+
+    const result = ensureSystemGroupSets(roster, initialIdSequences())
+
+    assert.equal(result.deletedGroupIds.includes("g-staff"), true)
+    assert.equal(
+      roster.groups.some((group) => group.id === "g-staff"),
+      false,
+    )
+    const staffSet = findSystemSet(roster, SYSTEM_TYPE_STAFF)
+    const localSet = roster.groupSets.find((set) => set.id === "gs-local")
+    if (staffSet?.nameMode !== "named" || localSet?.nameMode !== "named") {
+      return assert.fail()
+    }
+    assert.deepStrictEqual(staffSet.groupIds, [])
+    assert.deepStrictEqual(localSet.groupIds, ["g-local"])
+  })
 })

@@ -40,6 +40,27 @@ export function findSystemSet(
   )
 }
 
+function removeSystemGroup(
+  roster: Roster,
+  groupId: string,
+  deletedGroupIds: string[],
+): void {
+  const removedIndex = roster.groups.findIndex((group) => group.id === groupId)
+  if (removedIndex < 0) {
+    return
+  }
+
+  const [removedGroup] = roster.groups.splice(removedIndex, 1)
+  deletedGroupIds.push(removedGroup.id)
+  for (const groupSet of roster.groupSets) {
+    if (groupSet.nameMode === "named") {
+      groupSet.groupIds = groupSet.groupIds.filter(
+        (candidate) => candidate !== removedGroup.id,
+      )
+    }
+  }
+}
+
 export function systemSetsMissing(roster: Roster): boolean {
   return (
     findSystemSet(roster, SYSTEM_TYPE_INDIVIDUAL_STUDENTS) === null ||
@@ -145,22 +166,7 @@ function ensureIndividualStudentsSet(
       continue
     }
 
-    const removedIndex = roster.groups.findIndex(
-      (group) => group.id === groupId,
-    )
-    if (removedIndex < 0) {
-      continue
-    }
-
-    const [removedGroup] = roster.groups.splice(removedIndex, 1)
-    deletedGroupIds.push(removedGroup.id)
-    for (const groupSet of roster.groupSets) {
-      if (groupSet.nameMode === "named") {
-        groupSet.groupIds = groupSet.groupIds.filter(
-          (candidate) => candidate !== removedGroup.id,
-        )
-      }
-    }
+    removeSystemGroup(roster, groupId, deletedGroupIds)
   }
 
   set.groupIds = neededGroupIds
@@ -221,11 +227,7 @@ function ensureStaffSet(
   if (activeStaffIds.length === 0) {
     // No active staff — remove the staff group if it exists
     if (existingGroup !== undefined) {
-      roster.groups = roster.groups.filter(
-        (group) => group.id !== existingGroup.id,
-      )
-      set.groupIds = set.groupIds.filter((id) => id !== existingGroup.id)
-      deletedGroupIds.push(existingGroup.id)
+      removeSystemGroup(roster, existingGroup.id, deletedGroupIds)
     }
   } else if (existingGroup !== undefined) {
     const nameChanged = existingGroup.name !== STAFF_GROUP_NAME

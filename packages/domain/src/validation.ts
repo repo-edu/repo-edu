@@ -1,10 +1,10 @@
 import type {
   Assignment,
-  Group,
   NamedGroupSet,
   Roster,
   UsernameGroupSet,
 } from "./course.js"
+import { slugifyToken } from "./group-naming.js"
 import { resolveAssignmentGroups } from "./group-selection.js"
 import { systemSetsMissing } from "./group-set.js"
 import { normalizeName } from "./name-normalization.js"
@@ -109,7 +109,16 @@ function activeGroupGitUsernameToken(
   ]
 
   usernames.sort((left, right) => left.localeCompare(right))
-  return usernames.map((username) => username.replaceAll("-", ".")).join("-")
+  return usernames.map(slugifyToken).join("-")
+}
+
+function getRecordedRepoName(
+  assignment: Assignment,
+  targetId: string,
+): string | undefined {
+  return Object.hasOwn(assignment.repositories, targetId)
+    ? assignment.repositories[targetId]
+    : undefined
 }
 
 function normalizeGitUsernames(usernames: readonly string[]): string[] {
@@ -130,8 +139,9 @@ function validateUnnamedAssignmentWithTemplate(
   const repoNameMap = new Map<string, string[]>()
 
   for (const team of groupSet.teams) {
+    const recordedName = getRecordedRepoName(assignment, team.id)
     const gitUsernames = normalizeGitUsernames(team.gitUsernames)
-    if (gitUsernames.length === 0) {
+    if (recordedName === undefined && gitUsernames.length === 0) {
       issues.push({
         kind: "empty_group",
         affectedIds: [team.id],
@@ -140,18 +150,24 @@ function validateUnnamedAssignmentWithTemplate(
       continue
     }
 
-    const templateGroup: Group = {
-      id: team.id,
-      name: "",
-      memberIds: [],
-      origin: "local",
-      lmsGroupId: null,
-    }
-    const repoName = computeRepoName(template, assignment, templateGroup, {
-      members: gitUsernames
-        .map((username) => username.replaceAll("-", "."))
-        .join("-"),
-    })
+    const repoName =
+      recordedName ??
+      computeRepoName(
+        template,
+        assignment,
+        {
+          id: team.id,
+          name: "",
+          memberIds: [],
+          origin: "local",
+          lmsGroupId: null,
+        },
+        {
+          members: gitUsernames
+            .map((username) => username.replaceAll("-", "."))
+            .join("-"),
+        },
+      )
     repoNameMap.set(repoName, [...(repoNameMap.get(repoName) ?? []), team.id])
   }
 
@@ -273,6 +289,7 @@ export function validateRoster(roster: Roster): RosterValidationResult {
 
   const duplicateEmails = findDuplicateStrings(
     roster.students
+      .concat(roster.staff)
       .filter((member) => member.email.trim().length > 0)
       .map((member) => normalizeEmail(member.email)),
   )
@@ -375,12 +392,7 @@ export function validateAssignment(
   assignmentId: string,
   identityMode: GitIdentityMode,
 ): RosterValidationResult {
-  return validateAssignmentWithTemplate(
-    roster,
-    assignmentId,
-    identityMode,
-    defaultRepoTemplate,
-  )
+  return validateAssignmentInternal(roster, assignmentId, identityMode)
 }
 
 export function validateAssignmentWithTemplate(
@@ -388,6 +400,20 @@ export function validateAssignmentWithTemplate(
   assignmentId: string,
   identityMode: GitIdentityMode,
   template: string,
+): RosterValidationResult {
+  return validateAssignmentInternal(
+    roster,
+    assignmentId,
+    identityMode,
+    template,
+  )
+}
+
+function validateAssignmentInternal(
+  roster: Roster,
+  assignmentId: string,
+  identityMode: GitIdentityMode,
+  explicitTemplate?: string,
 ): RosterValidationResult {
   const assignment = roster.assignments.find(
     (candidate) => candidate.id === assignmentId,
@@ -399,6 +425,9 @@ export function validateAssignmentWithTemplate(
   const groupSet = roster.groupSets.find(
     (candidate) => candidate.id === assignment.groupSetId,
   )
+  const template =
+    explicitTemplate ?? groupSet?.repoNameTemplate ?? defaultRepoTemplate
+
   if (groupSet?.nameMode === "unnamed") {
     return {
       issues: validateUnnamedAssignmentWithTemplate(
@@ -435,9 +464,7 @@ export function validateAssignmentWithTemplate(
   const assignedActiveStudents = new Set<string>()
 
   for (const group of groups) {
-    if (group.memberIds.length === 0) {
-      emptyGroups.add(group.id)
-    }
+    let hasActiveMember = false
 
     for (const memberId of group.memberIds) {
       const member = memberLookup.get(memberId)
@@ -445,6 +472,7 @@ export function validateAssignmentWithTemplate(
         continue
       }
 
+      hasActiveMember = true
       assignedActiveStudents.add(member.id)
       memberGroupCounts.set(
         member.id,
@@ -460,6 +488,13 @@ export function validateAssignmentWithTemplate(
       } else if (member.gitUsernameStatus === "invalid") {
         invalidGitUsernames.add(member.id)
       }
+    }
+
+    if (
+      getRecordedRepoName(assignment, group.id) === undefined &&
+      !hasActiveMember
+    ) {
+      emptyGroups.add(group.id)
     }
   }
 
@@ -514,9 +549,11 @@ export function validateAssignmentWithTemplate(
 
   const repoNameMap = new Map<string, string[]>()
   for (const group of groups) {
-    const repoName = computeRepoName(template, assignment, group, {
-      members: activeGroupGitUsernameToken(group.memberIds, memberLookup),
-    })
+    const repoName =
+      getRecordedRepoName(assignment, group.id) ??
+      computeRepoName(template, assignment, group, {
+        members: activeGroupGitUsernameToken(group.memberIds, memberLookup),
+      })
     repoNameMap.set(repoName, [...(repoNameMap.get(repoName) ?? []), group.id])
   }
 

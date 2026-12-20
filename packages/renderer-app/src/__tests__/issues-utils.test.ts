@@ -135,4 +135,56 @@ describe("issue utilities", () => {
       true,
     )
   })
+
+  it("builds assignment cards for missing and invalid Git usernames with resolved member names", () => {
+    const roster = makeRoster()
+    const assignmentValidations: Record<string, RosterValidationResult> = {
+      "a-1": {
+        issues: [
+          {
+            kind: "missing_git_username",
+            affectedIds: ["s-2"],
+            context: null,
+          },
+          {
+            kind: "invalid_git_username",
+            affectedIds: ["s-1", "unknown-id"],
+            context: null,
+          },
+        ],
+      },
+    }
+
+    const cards = buildIssueCards(roster, { issues: [] }, assignmentValidations)
+
+    const missingCard = cards.find(
+      (card) => card.issueKind === "missing_git_username",
+    )
+    const invalidCard = cards.find(
+      (card) => card.issueKind === "invalid_git_username",
+    )
+
+    assert.deepStrictEqual(missingCard, {
+      id: "assignment-a-1-missing_git_username",
+      kind: "assignment_validation",
+      assignmentId: "a-1",
+      groupSetId: "gs-1",
+      title: "1 Missing git usernames",
+      description: "Project 1 \u00b7 Project Teams",
+      count: 1,
+      issueKind: "missing_git_username",
+      details: ["Grace"],
+    })
+    assert.deepStrictEqual(invalidCard, {
+      id: "assignment-a-1-invalid_git_username",
+      kind: "assignment_validation",
+      assignmentId: "a-1",
+      groupSetId: "gs-1",
+      title: "2 Invalid git usernames",
+      description: "Project 1 \u00b7 Project Teams",
+      count: 2,
+      issueKind: "invalid_git_username",
+      details: ["Ada, unknown-id"],
+    })
+  })
 })
