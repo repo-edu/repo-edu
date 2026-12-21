@@ -1749,6 +1749,168 @@ test("split emits parallel design slots, pick and design report documents, runne
   assert.equal(finished.exitCode, 0)
 })
 
+test("standalone single-phase splits label round-started with the phase name while multi-phase and zero-phase splits keep split", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+  )
+  await mkdir(join(f.repoRoot, "packages/demo/src"), { recursive: true })
+  await writeFile(
+    join(f.repoRoot, splitSourceFile),
+    "export const a = 1\nexport const b = 2\n",
+  )
+  await commitSplitAll(f.repoRoot, "add source")
+
+  const cli = testSettings.split.picker
+  const config: RoundSettings = {
+    ...testSettings,
+    split: {
+      ...testSettings.split,
+      designers: [
+        { ...cli, density: "normal" },
+        { ...cli, density: "coarse" },
+      ],
+      picker: cli,
+    },
+  }
+  await f.configure({
+    phases: {
+      ...f.phases,
+      design: {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              completed(moveDesign()),
+              "design-1",
+            ),
+          },
+        },
+        results: {
+          claude: [
+            completed(moveDesign("Holds b.")),
+            completed(moveDesign("Holds b helper.")),
+            completed(moveDesign("Holds b alt.")),
+          ],
+        },
+      },
+      pick: {
+        stream: await phaseStream(
+          "claude",
+          completed({
+            ...picked(1),
+            judgements: {
+              1: "Moves b out cleanly.",
+              2: "Leaves b in place.",
+            },
+          }),
+          "pick-1",
+        ),
+      },
+    },
+  })
+
+  // 1. Standalone single-designer `split design` uses `design` as its round label.
+  const singleDesign = validatedCollector()
+  const singleDesignExit = await runCommand(
+    ["split", "design", splitSourceFile, "--models", "claude"],
+    f.runtime,
+    {
+      ...f.options,
+      settings: config,
+      viewer: singleDesign.sink,
+      runId: () => "split-design-one",
+    },
+  )
+  assert.equal(singleDesignExit, 0, [...f.errors, ...f.visible].join("\n"))
+  const singleDesignRound = singleDesign.events.find(
+    (event) => event.type === "round-started",
+  )
+  assert.ok(singleDesignRound && singleDesignRound.type === "round-started")
+  assert.equal(singleDesignRound.label, "design")
+  assert.equal(singleDesignRound.spanLabel, "split")
+  assert.deepEqual(
+    singleDesignRound.phases.map((entry) => entry.phase),
+    ["design"],
+  )
+
+  // 2. Multi-designer `split design` keeps `split` as its round label.
+  const multiDesign = validatedCollector()
+  const multiDesignExit = await runCommand(
+    ["split", "design", splitSourceFile],
+    f.runtime,
+    {
+      ...f.options,
+      settings: config,
+      viewer: multiDesign.sink,
+      runId: () => "split-design-many",
+    },
+  )
+  assert.equal(multiDesignExit, 0, [...f.errors, ...f.visible].join("\n"))
+  const multiDesignRound = multiDesign.events.find(
+    (event) => event.type === "round-started",
+  )
+  assert.ok(multiDesignRound && multiDesignRound.type === "round-started")
+  assert.equal(multiDesignRound.label, "split")
+  assert.deepEqual(
+    multiDesignRound.phases.map((entry) => entry.phase),
+    ["design", "design"],
+  )
+
+  // 3. Standalone `split pick` uses `pick` as its round label.
+  const pickCollector = validatedCollector()
+  const pickExit = await runCommand(
+    ["split", "pick", splitSourceFile, "1", "2"],
+    f.runtime,
+    {
+      ...f.options,
+      settings: config,
+      viewer: pickCollector.sink,
+      runId: () => "split-pick-one",
+    },
+  )
+  assert.equal(pickExit, 0, [...f.errors, ...f.visible].join("\n"))
+  const pickRound = pickCollector.events.find(
+    (event) => event.type === "round-started",
+  )
+  assert.ok(pickRound && pickRound.type === "round-started")
+  assert.equal(pickRound.label, "pick")
+  assert.equal(pickRound.spanLabel, "split")
+  assert.deepEqual(
+    pickRound.phases.map((entry) => entry.phase),
+    ["pick"],
+  )
+
+  // 4. Zero-phase `split try` keeps `split` as its round label.
+  const tryCollector = validatedCollector()
+  const tryExit = await runCommand(
+    ["split", "try", splitSourceFile, "1"],
+    f.runtime,
+    {
+      ...f.options,
+      settings: config,
+      viewer: tryCollector.sink,
+      runId: () => "split-try-one",
+      split: {
+        attempt: async () => clean,
+      },
+    },
+  )
+  assert.equal(tryExit, 0, [...f.errors, ...f.visible].join("\n"))
+  const tryRound = tryCollector.events.find(
+    (event) => event.type === "round-started",
+  )
+  assert.ok(tryRound && tryRound.type === "round-started")
+  assert.equal(tryRound.label, "split")
+  assert.deepEqual(tryRound.phases, [])
+})
+
 test("unanswered rulings in a round and in a nested deferral chain emit interrupted on default lane and run-finished", async (t) => {
   // 1. Direct round ending unanswered without an Interrupted signal.
   const direct = await roundFixture(t, "codex", "repo-edu", true)

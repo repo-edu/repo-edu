@@ -341,8 +341,9 @@ levels:
    rounds, `S<scope> defer` or `defer` for chained deferral planning rounds, `S<n>` for
    implementation steps, `S<scope> R<n>` for scoped implementation audits, `R<n>` for
    commit-series and single-file audit rounds, `file <k> R<n>` for `file-audit run next`, `file <k>`
-   for selector-driven splits, `init` for plan init calls, `close` for closes or the run's `span`
-   label), target, span label, log/transcript paths and planned phase selections. In
+   for selector-driven splits, `design` or `pick` for standalone single-phase splits, `init` for
+   plan init calls, `close` for closes or the run's `span` label), target, span label,
+   log/transcript paths and planned phase selections. In
    `file-audit build next` the build, chain round and report labels start with `seed <k>`,
    the seed's position in the batch. The section notice pairs that number with the full seed name.
 4. `slot`: individual phase invocations, kept audits and runner steps (`slot-kept`, `slot-started`,

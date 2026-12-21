@@ -129,10 +129,16 @@ export async function splitStage(
   const previousModels = namesSavedDesign(call)
     ? []
     : await readPreviousRoundModels(context)
+  const roundLabel =
+    place !== null
+      ? `file ${place.file}`
+      : entries.length === 1
+        ? entries[0].phase
+        : undefined
   const output = new RoundOutput(
     {
       name: "Split",
-      ...(place === null ? {} : { label: `file ${place.file}` }),
+      ...(roundLabel === undefined ? {} : { label: roundLabel }),
       title: `Split of ${source}${place === null ? "" : ` (file ${place.file} of ${place.of})`}`,
       target: label,
       span: "split",
