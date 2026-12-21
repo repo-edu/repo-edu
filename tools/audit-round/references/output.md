@@ -385,8 +385,9 @@ Key emission rules:
 - **Capability tags on `slot-started` and `model`.** Each AI slot carries its three-letter
   capability `tag` inside `selection` (`null` when a runtime `model` event reports an unsupported
   effort; runner `step` slots emit `selection: null`).
-- **Slot clocks.** Every slot event carries `{ slotMs, spanLabel, spanMs, runMs }` in milliseconds
-  from the emitting output's `RunClock` (excluding ruling waits).
+- **Slot clocks.** Every slot event except `slot-kept` carries
+  `{ slotMs, spanLabel, spanMs, runMs }` in milliseconds from the emitting output's `RunClock`
+  (excluding ruling waits). A kept audit did no work in the new run and omits the clock.
 - **Rulings.** `beginRuling` emits `ruling-requested` with `WaitingRuling` and the ruling file's
   text read once when the wait starts (`null` for pre-fix questions with no ruling file).
   `endRuling` emits `ruling-answered` keyed by the ruling's target.

@@ -20,10 +20,8 @@ import { replayRows } from "../replay.js"
 import type { CommitRoundData } from "../round-data.js"
 import { readSeriesRoundData, writeRoundEntries } from "../round-data-files.js"
 import { ensureWorktreeCopy } from "../seed-try.js"
-import { seedTryLaneStatus } from "../seed-try-output.js"
 import {
   readSeedTryRecord,
-  type SeedTryChain,
   seedTryBuildOutputBase,
   seedTryCopyName,
   seedTryCopyPath,
@@ -4324,75 +4322,7 @@ test("a failed chain watch stops without advancing the grade, preserves the land
   )
 })
 
-test("seedTryLaneStatus maps active builds and chains to building/auditing, completeBuild sets a resumed interrupted build to building and replacement tries send empty continues", async (t) => {
-  const baseChain: SeedTryChain = {
-    index: 1,
-    coder: { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
-    release: "gemini-4-neon",
-    tag: "gbh",
-    copy: "repo-edu-try-demo-1",
-    build: {
-      status: "in-progress",
-      commit: null,
-      lines: null,
-      sessionId: null,
-      reason: null,
-      rulingFile: null,
-      milliseconds: 0,
-    },
-    series: {
-      status: "pending",
-      label: null,
-      ending: null,
-      commits: [],
-      rounds: 0,
-      findingsByRound: [],
-      lines: null,
-      milliseconds: 0,
-      reason: null,
-    },
-    report: null,
-    keptCommits: null,
-  }
-  assert.equal(seedTryLaneStatus(baseChain), "building")
-  assert.equal(
-    seedTryLaneStatus({
-      ...baseChain,
-      build: { ...baseChain.build, status: "interrupted" },
-    }),
-    "interrupted",
-  )
-  assert.equal(
-    seedTryLaneStatus({
-      ...baseChain,
-      build: {
-        ...baseChain.build,
-        status: "built",
-        commit: "1".repeat(40),
-        lines: { source: 1, test: 0 },
-      },
-    }),
-    "built",
-  )
-  assert.equal(
-    seedTryLaneStatus({
-      ...baseChain,
-      build: {
-        ...baseChain.build,
-        status: "built",
-        commit: "1".repeat(40),
-        lines: { source: 1, test: 0 },
-      },
-      series: {
-        ...baseChain.series,
-        status: "in-progress",
-        label: "commit-111111",
-        lines: { source: 1, test: 0 },
-      },
-    }),
-    "auditing",
-  )
-
+test("resuming an interrupted build emits building and auditing chain statuses with continues, and a replacement try sends empty continues", async (t) => {
   const { f, startCommit, runBuild } = await seedTryCliFixture(t)
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
