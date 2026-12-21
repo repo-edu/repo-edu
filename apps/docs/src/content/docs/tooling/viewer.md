@@ -89,14 +89,16 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    have output in the shown round (or “Waiting for phase output…” while live and “No phase panes
    were recorded for this run.” once ended before any output arrives). When the shown round's only
    pane is the `default` lane, the run bar and lane header collapse into one unified bar showing
-   that round's lane label and model metadata. Each `auditor-<n>` column in a parallel round
-   (`Auditor <n>`) and any `default` lane beside converging output (named for the run target or
-   audited file path) render a sticky lane header. That header shows the round's review status
-   badge when round lane facts were supplied (omitted otherwise, settling unfinished statuses to
-   `interrupted` or `disconnected` against that round's own run ending status so an earlier
-   disconnected round shows `disconnected` while the restarted run stays live), assistant, model
-   and effort on the line below and that lane's assistant time in the shown round (not cumulative
-   run time) and context (`ctx`) reading.
+   that round's lane label and model metadata.
+   Each parallel audit column has a sticky `Audit lane <n>` header with its review status
+   and assistant time in the shown round. The lane covers `audit`, `vet`, `rebut` and
+   `rule`. The audit chip identifies the auditor by tag. Each phase pane shows its own
+   assistant, model, effort and context (`ctx`) when available.
+   A `default` lane beside converging output keeps the run target or audited file path,
+   status, assistant time, context and model details in its header. Both types of header
+   omit the status badge until the runner supplies a status for that round. Unfinished lanes
+   show `interrupted` or `disconnected` according to how their own run ended, even while a
+   restarted run is live.
    Each seed-try `chain-<n>` column renders a sticky header with `Coder <n>`, its chain status badge
    (`building` while the build runs, `auditing` while its audit rounds run, `awaiting ruling` while
    any waiting ruling names that chain whichever round is shown, omitted when earlier rounds created
@@ -104,8 +106,7 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    on ended runs and showing `interrupted` on a red-watch pause while the notice gives the reason
    and watch path), assistant, model, effort and worktree path (when present) on the line below and
    the current call's chain-wide assistant clock and context (`ctx`) reading. Headers
-   omit cumulative `in · cached · out` token totals while keeping context (`ctx`) and compaction
-   badges.
+   omit cumulative `in · cached · out` token totals.
 3. **Run round strip, chain strips and Level-2 nested panes.** As soon as a run's first round has
    output, one horizontally scrollable strip under the run bar lists every round of the run in start
    order (such as `detail R1`, `detail R2`, `S1`, `S2` and `S1-2 R1`), placing earlier runs' rounds

@@ -488,7 +488,12 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   const lane1 = container.querySelector('[data-lane-id="chain-1"]')
   const lane2 = container.querySelector('[data-lane-id="chain-2"]')
   assert.ok(lane1 && lane2)
-  assert.match(lane1.textContent ?? "", /repo-edu-try-fix-lock-1/)
+  const coderHeader = lane1.querySelector("div")
+  assert.ok(coderHeader)
+  assert.equal(coderHeader.querySelector("h2")?.textContent, "Coder 1")
+  assert.match(coderHeader.textContent ?? "", /claude claude-opus-4-6 high/)
+  assert.match(coderHeader.textContent ?? "", /ctx 24k \(12%\)/)
+  assert.match(coderHeader.textContent ?? "", /repo-edu-try-fix-lock-1/)
   assert.match(lane2.textContent ?? "", /repo-edu-try-fix-lock-2/)
   assert.ok(lane1.querySelector('[data-slot-key="vet abx"]'))
   assert.ok(lane1.querySelector('[data-slot-key="vet gbx"]'))
@@ -3414,7 +3419,8 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
   assert.equal(assistantClock(), "ai 51:09 min")
   const laneHeader = container.querySelector('[data-lane-id="default"] > div')
   assert.ok(laneHeader)
-  assert.ok(laneHeader.querySelector("h2"))
+  assert.equal(laneHeader.querySelector("h2")?.textContent, singleRun.target)
+  assert.match(laneHeader.textContent ?? "", /claude claude-opus-4-6 high/)
   const convergingPane = container.querySelector(
     '[data-lane-id="__converging__"]',
   )
@@ -4409,7 +4415,7 @@ test("omits slotKey on single unmaximised panes, keeps it on parallel and maximi
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run })
   })
 
-  // No in · cached · out token summary appears anywhere in the viewer, while ctx, compaction and the lane clock remain.
+  // The lane keeps the clock. Context and compaction belong to the phase.
   assert.doesNotMatch(container.textContent ?? "", /cached /)
   assert.doesNotMatch(container.textContent ?? "", /40385\.6k/)
 
@@ -4417,7 +4423,8 @@ test("omits slotKey on single unmaximised panes, keeps it on parallel and maximi
     '[data-lane-id="auditor-1"] > div',
   )
   assert.ok(lane1Header)
-  assert.match(lane1Header.textContent ?? "", /ctx 42k \(21%\)/)
+  assert.equal(lane1Header.querySelector("h2")?.textContent, "Audit lane 1")
+  assert.doesNotMatch(lane1Header.textContent ?? "", /ctx/)
   assert.equal(
     lane1Header
       .querySelector('[data-lane-clock="auditor-1"]')
@@ -5017,7 +5024,7 @@ test("renders standard parallel auditor-1..auditor-2 lanes with converging merge
   assert.match(container.textContent ?? "", /Opening parallel round for demo\./)
 })
 
-test("auditor lane header shows the selected historical round's auditor after a later round changes auditor-1", async (t) => {
+test("audit lane keeps its heading while the phase chip and pane identify the selected model across rounds", async (t) => {
   const { window, container, latestSource } = await mountViewer(
     t,
     "/runs/run-history-auditor",
@@ -5213,17 +5220,26 @@ test("auditor lane header shows the selected historical round's auditor after a 
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: runEntry })
   })
 
-  const laneHeader = () =>
-    container.querySelector('[data-lane-id="auditor-1"] > div')
+  const assertPhase = (chip: string, model: RegExp) => {
+    const lane = container.querySelector('[data-lane-id="auditor-1"]')
+    assert.ok(lane)
+    const header = lane.querySelector("div")
+    assert.ok(header)
+    assert.equal(header.querySelector("h2")?.textContent, "Audit lane 1")
+    assert.doesNotMatch(header.textContent ?? "", /claude|gemini|codex|xhigh/)
+    const strip = lane.querySelector(
+      'nav[aria-label="Phase history for Audit lane 1"]',
+    )
+    assert.ok(strip)
+    assert.equal(
+      strip.querySelector('[aria-pressed="true"]')?.textContent?.trim(),
+      chip,
+    )
+    assert.match(lane.querySelector("section header")?.textContent ?? "", model)
+  }
+  assertPhase("audit 1 (gbx)", /gemini gemini-4-neon xhigh/)
 
-  // Live latest round displays role label and Gemini in the lane header.
-  assert.equal(
-    laneHeader()?.querySelector("h2")?.textContent?.trim(),
-    "Auditor 1",
-  )
-  assert.match(laneHeader()?.textContent ?? "", /gemini gemini-4-neon xhigh/)
-
-  // Selecting the earlier planning round from the run strip switches the lane header model line to Claude, even on its vet phase.
+  // The earlier round opens on the vetter while the audit chip still identifies the auditor.
   const planRoundBtn = [
     ...container.querySelectorAll('nav[data-strip-scope="run"] button'),
   ].find((btn) => btn.textContent?.trim() === "detail R1")
@@ -5233,31 +5249,22 @@ test("auditor lane header shows the selected historical round's auditor after a 
       new window.MouseEvent("click", { bubbles: true }),
     )
   })
-  assert.equal(
-    laneHeader()?.querySelector("h2")?.textContent?.trim(),
-    "Auditor 1",
-  )
-  assert.match(laneHeader()?.textContent ?? "", /claude claude-opus-5 xhigh/)
-  assert.doesNotMatch(laneHeader()?.textContent ?? "", /gemini-4-neon/)
+  assertPhase("vet (otx)", /codex gpt-6-sol xhigh/)
 
-  // Selecting the audit phase of the earlier planning round keeps Claude in the lane header.
   const planAuditBtn = container.querySelector(
     'button[data-phase-pill="r-plan::audit 1"]',
   )
   assert.ok(planAuditBtn)
+  assert.equal(planAuditBtn.textContent?.trim(), "audit 1 (abx)")
   await React.act(async () => {
     planAuditBtn.dispatchEvent(
       new window.MouseEvent("click", { bubbles: true }),
     )
   })
-  assert.equal(
-    laneHeader()?.querySelector("h2")?.textContent?.trim(),
-    "Auditor 1",
-  )
-  assert.match(laneHeader()?.textContent ?? "", /claude claude-opus-5 xhigh/)
+  assertPhase("audit 1 (abx)", /claude claude-opus-5 xhigh/)
   assert.match(container.textContent ?? "", /Claude planning audit prose\./)
 
-  // Following latest from the run bar restores Gemini in the lane header.
+  // Following latest restores the implementation audit.
   const runBar = container.querySelector("main > div")
   assert.ok(runBar)
   const followLatestBtn = [...runBar.querySelectorAll("button")].find(
@@ -5269,11 +5276,7 @@ test("auditor lane header shows the selected historical round's auditor after a 
       new window.MouseEvent("click", { bubbles: true }),
     )
   })
-  assert.equal(
-    laneHeader()?.querySelector("h2")?.textContent?.trim(),
-    "Auditor 1",
-  )
-  assert.match(laneHeader()?.textContent ?? "", /gemini gemini-4-neon xhigh/)
+  assertPhase("audit 1 (gbx)", /gemini gemini-4-neon xhigh/)
 })
 
 test("lists parallel rounds and steps in one run strip, shows only the shown round's panes and keeps per-round auditor facts, clocks and context", async (t) => {
@@ -5523,14 +5526,16 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
   })
 
-  // Between detail R2's opening lane update and its round-started, detail R1 keeps Claude, cleared effort, finished status, clock and ctx.
+  // The next round's opening lane update leaves the shown round and its phase details intact.
+  const audit2Details = () =>
+    container.querySelector('section[data-slot-key="audit 2"] header')
+      ?.textContent ?? ""
   const a2HeaderBefore = container.querySelector(
     '[data-lane-id="auditor-2"] > div',
   )
   assert.ok(a2HeaderBefore)
-  assert.match(a2HeaderBefore.textContent ?? "", /claude claude-fable-5-3/)
-  assert.doesNotMatch(a2HeaderBefore.textContent ?? "", /xhigh/)
-  assert.doesNotMatch(a2HeaderBefore.textContent ?? "", /gpt-6\.2-astra/)
+  assert.equal(a2HeaderBefore.querySelector("h2")?.textContent, "Audit lane 2")
+  assert.doesNotMatch(a2HeaderBefore.textContent ?? "", /claude|codex|ctx/)
   assert.equal(
     a2HeaderBefore.querySelector("[data-status]")?.getAttribute("data-status"),
     "finished",
@@ -5541,7 +5546,8 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
       ?.textContent?.trim(),
     "1:21 min",
   )
-  assert.match(a2HeaderBefore.textContent ?? "", /ctx 124k \(62%\)/)
+  assert.match(audit2Details(), /claude claude-fable-5-2 xhigh/)
+  assert.match(audit2Details(), /ctx 124k \(62%\)/)
 
   // Now emit detail R2, S1, S2 and 3-auditor S1-2 R1 with merge.
   await React.act(async () => {
@@ -5854,14 +5860,14 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
     "S2 0 s",
   )
 
-  // Auditor 2 keeps its own identity, status, clock and context for each round.
+  // Lane status and time follow the round. The phase shows its own model and context.
   const d2Btn = runStrip.querySelector('button[data-round-pill="d2"]')
   assert.ok(d2Btn)
   await React.act(async () => {
     d2Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
   })
   const d2A2Header = container.querySelector('[data-lane-id="auditor-2"] > div')
-  assert.match(d2A2Header?.textContent ?? "", /codex gpt-6\.2-astra xhigh/)
+  assert.match(audit2Details(), /codex gpt-6\.2-astra xhigh/)
   assert.equal(
     d2A2Header?.querySelector("[data-status]")?.getAttribute("data-status"),
     "in-progress",
@@ -5876,7 +5882,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
     runStrip.querySelector('[data-round-clock="d2"]')?.textContent?.trim(),
     "round 12 s",
   )
-  assert.match(d2A2Header?.textContent ?? "", /ctx 30k \(30%\)/)
+  assert.match(audit2Details(), /ctx 30k \(30%\)/)
   assert.equal(container.querySelector('[data-lane-id="auditor-3"]'), null)
   assert.equal(container.querySelector('[data-lane-id="__converging__"]'), null)
 
@@ -5886,8 +5892,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
     d1Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
   })
   const d1A2Header = container.querySelector('[data-lane-id="auditor-2"] > div')
-  assert.match(d1A2Header?.textContent ?? "", /claude claude-fable-5-3/)
-  assert.doesNotMatch(d1A2Header?.textContent ?? "", /xhigh/)
+  assert.match(audit2Details(), /claude claude-fable-5-2 xhigh/)
   assert.equal(
     d1A2Header?.querySelector("[data-status]")?.getAttribute("data-status"),
     "finished",
@@ -5902,7 +5907,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
     runStrip.querySelector('[data-round-clock="d1"]')?.textContent?.trim(),
     "round 1:30 min",
   )
-  assert.match(d1A2Header?.textContent ?? "", /ctx 124k \(62%\)/)
+  assert.match(audit2Details(), /ctx 124k \(62%\)/)
 
   // Return to live, then a later round with fewer auditors (2 auditors) shows only those 2 columns.
   const followBtn = [...runBar.querySelectorAll("button")].find(
@@ -7319,14 +7324,14 @@ test("omits status badges for lanes without round lane facts and settles unfinis
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
   })
 
-  // Live run: auditor-1 shows its slot and bare laneId with NO header status badge; auditor-2 shows in-progress.
+  // The lane number is known before the first status arrives.
   const a1Header = () =>
     container.querySelector('[data-lane-id="auditor-1"] > div')
   const a2Header = () =>
     container.querySelector('[data-lane-id="auditor-2"] > div')
   assert.equal(
     a1Header()?.querySelector("h2")?.textContent?.trim(),
-    "auditor-1",
+    "Audit lane 1",
   )
   assert.equal(a1Header()?.querySelector("[data-status]"), null)
   assert.ok(container.querySelector('[data-slot-key="audit 1"]'))

@@ -389,10 +389,6 @@ export function LaneColumn({
     chainLane === null && roundId !== null
       ? state.runRoundPanes[roundId]?.[containerKey]
       : undefined
-  const runIdentity =
-    runLane !== null
-      ? resolveLaneIdentityForRound(state, runLane.laneId, roundId)
-      : null
   const runRoundFacts =
     runLane !== null && roundId !== null
       ? state.roundLaneFactsByRound[roundId]?.[runLane.laneId]
@@ -427,29 +423,24 @@ export function LaneColumn({
 
   const showHeader = !hideHeader && lane !== null
 
+  // An audit lane spans several assistants. Each phase shows its own model and context.
+  const headerDetails =
+    runLane?.kind === "default"
+      ? resolveLaneIdentityForRound(state, runLane.laneId, roundId)
+      : chainLane
   const headerTitle =
-    chainLane !== null
-      ? chainLane.label
-      : runIdentity !== null
-        ? runIdentity.label
-        : "Converging phases"
+    runLane?.kind === "auditor"
+      ? `Audit lane ${runLane.index}`
+      : (headerDetails?.label ?? "Converging phases")
 
-  const modelMeta = showHeader
-    ? chainLane !== null
-      ? [chainLane.assistant, chainLane.model, chainLane.effort]
+  const modelMeta =
+    showHeader && headerDetails !== null
+      ? [headerDetails.assistant, headerDetails.model, headerDetails.effort]
           .filter((part): part is string => part !== null)
           .join(" ")
-      : runIdentity !== null
-        ? [runIdentity.assistant, runIdentity.model, runIdentity.effort]
-            .filter((part): part is string => part !== null)
-            .join(" ")
-        : ""
-    : ""
+      : ""
 
-  const worktreePath =
-    chainLane !== null
-      ? chainLane.worktreePath
-      : (runIdentity?.worktreePath ?? null)
+  const worktreePath = headerDetails?.worktreePath ?? null
 
   const laneClockMs = showHeader
     ? chainLane !== null
@@ -459,13 +450,14 @@ export function LaneColumn({
         : null
     : null
 
-  const contextLabel = showHeader
-    ? formatContext(
-        chainLane !== null
-          ? chainLane.container.latestContext
-          : (runPane?.latestContext ?? null),
-      )
-    : null
+  const contextLabel =
+    showHeader && headerDetails !== null
+      ? formatContext(
+          chainLane !== null
+            ? chainLane.container.latestContext
+            : (runPane?.latestContext ?? null),
+        )
+      : null
 
   const chainVisibleRoundIds =
     chainLane !== null
