@@ -48,6 +48,7 @@ export function RunSwitcher({
   const [historyOpen, setHistoryOpen] = useState(false)
   const activeRuns = runs.filter(isActiveRun)
   const finishedRuns = runs.filter((run) => !isActiveRun(run))
+  const isSelected = (run: ViewerRunEntry) => run.runId === selectedRunId
 
   const handleLinkClick = (
     event: MouseEvent<HTMLAnchorElement>,
@@ -69,7 +70,7 @@ export function RunSwitcher({
   }
 
   const renderRunTab = (run: ViewerRunEntry) => {
-    const selected = run.runId === selectedRunId
+    const selected = isSelected(run)
     const waitingCount = run.waitingRulings.length
     const awaitingRuling = waitingCount > 0 || run.status === "awaiting-ruling"
     const elapsed = formatDurationMs(runGlobalElapsedMs(run, now))
@@ -111,7 +112,7 @@ export function RunSwitcher({
   }
 
   const renderHistoryItem = (run: ViewerRunEntry) => {
-    const selected = run.runId === selectedRunId
+    const selected = isSelected(run)
     const elapsed = formatDurationMs(runGlobalElapsedMs(run, now))
     return (
       <DropdownMenuItem
@@ -204,10 +205,10 @@ export function RunSwitcher({
                     type="button"
                     data-history-trigger="true"
                     className={cn(
-                      "flex shrink-0 items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs font-medium transition-colors",
-                      historyOpen
-                        ? "bg-accent text-foreground"
-                        : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                      "flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition-colors",
+                      finishedRuns.some(isSelected)
+                        ? "border-primary/40 bg-selection/50 text-foreground hover:bg-selection/75 data-[state=open]:bg-selection/75"
+                        : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
                     )}
                   >
                     <List className="size-3.5 shrink-0" />

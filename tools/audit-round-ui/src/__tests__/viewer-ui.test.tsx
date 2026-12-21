@@ -655,11 +655,17 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   )
   assert.match(converging.textContent ?? "", /Comparison summary ready\./)
 
-  // Opening History and clicking a finished run updates the browser URL, opens its stream and closes the menu.
+  // The accent follows the selection between the live tab and the closed History menu.
   const historyTrigger = container.querySelector(
     'button[data-history-trigger="true"]',
   )
   assert.ok(historyTrigger)
+  const liveTab = container.querySelector('a[data-run-id="seed-1"]')
+  assert.ok(liveTab)
+  assert.ok(liveTab.classList.contains("border-primary"))
+  assert.ok(liveTab.classList.contains("bg-selection"))
+  assert.ok(historyTrigger.classList.contains("border-transparent"))
+  assert.ok(historyTrigger.classList.contains("text-muted-foreground"))
   await React.act(async () => {
     historyTrigger.dispatchEvent(
       new window.PointerEvent("pointerdown", {
@@ -680,7 +686,17 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   assert.equal(window.location.pathname, "/runs/older-2")
   assert.ok(latestSource("/api/runs/older-2/events"))
   assert.equal(window.document.querySelector('a[data-run-id="older-2"]'), null)
-  assert.equal(historyTrigger.className.includes("border-primary"), false)
+  assert.ok(historyTrigger.classList.contains("border-primary/40"))
+  assert.ok(historyTrigger.classList.contains("bg-selection/50"))
+
+  await React.act(async () => {
+    liveTab.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true, cancelable: true }),
+    )
+  })
+  assert.equal(window.location.pathname, "/runs/seed-1")
+  assert.ok(historyTrigger.classList.contains("border-transparent"))
+  assert.ok(historyTrigger.classList.contains("text-muted-foreground"))
   assert.equal(historyTrigger.className.includes("bg-selection"), false)
 })
 
@@ -2907,7 +2923,7 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
     globalStream.emitMessage(SSE_EVENT_RUNS, { runs: finishedRuns })
   })
 
-  // Finished runs stay out of the top nav and place the muted History trigger in the right utility cluster.
+  // The first finished run is selected by default, so History already has the lighter accent.
   assert.equal(container.querySelectorAll("header [data-run-id]").length, 0)
   const watchedNav = container.querySelector('nav[aria-label="Watched runs"]')
   assert.ok(watchedNav)
@@ -2921,10 +2937,8 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
   )
   assert.ok(historyTrigger)
   assert.match(historyTrigger.textContent ?? "", /History \(20\)/)
-  assert.ok(historyTrigger.className.includes("border-transparent"))
-  assert.ok(historyTrigger.className.includes("text-muted-foreground"))
-  assert.equal(historyTrigger.className.includes("border-primary"), false)
-  assert.equal(historyTrigger.className.includes("bg-selection"), false)
+  assert.ok(historyTrigger.classList.contains("border-primary/40"))
+  assert.ok(historyTrigger.classList.contains("bg-selection/50"))
 
   const openHistory = async () => {
     await React.act(async () => {
@@ -2941,8 +2955,8 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
 
   await openHistory()
 
-  assert.ok(historyTrigger.className.includes("bg-accent"))
-  assert.ok(historyTrigger.className.includes("text-foreground"))
+  assert.equal(historyTrigger.getAttribute("data-state"), "open")
+  assert.ok(historyTrigger.classList.contains("border-primary/40"))
   const menuContent = window.document.querySelector('[role="menu"]')
   assert.equal(menuContent?.getAttribute("data-align"), "end")
 
