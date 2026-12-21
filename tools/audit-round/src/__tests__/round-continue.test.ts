@@ -539,7 +539,7 @@ test("a continued round asks again for the choice stored with the ruler's winner
   )
 })
 
-test("roundRun names the kept audit on continuation and RoundOutput emits slot-kept right after round-started", async (t) => {
+test("a continued round emits slot-kept right after round-started with the kept audit facts", async (t) => {
   const f = await fixture(t)
   const setup = testSetup(f.root)
   const fresh = await roundRun(
@@ -547,7 +547,6 @@ test("roundRun names the kept audit on continuation and RoundOutput emits slot-k
     Date.now(),
     releases,
   )
-  assert.equal(fresh.keptAudits, undefined)
 
   // Save a stopped round 1 with its audit report on disk so the next roundRun continues it.
   await writeFile(fresh.documents.report, "# Audit report\n")
@@ -573,15 +572,6 @@ test("roundRun names the kept audit on continuation and RoundOutput emits slot-k
     Date.now(),
     releases,
   )
-  assert.deepEqual(continued.keptAudits, [
-    {
-      assistant: "codex",
-      model: "gpt-5.6-sol",
-      effort: "high",
-      tag: "obh",
-      reportPath: continued.documents.report,
-    },
-  ])
 
   const events: ViewerEvent[] = []
   const viewer = new ViewerRunEmitter("run-continue-kept", Date.now, {
@@ -599,6 +589,11 @@ test("roundRun names the kept audit on continuation and RoundOutput emits slot-k
   assert.ok(kept && kept.type === "slot-kept")
   assert.equal(kept.slotKey, "audit")
   assert.equal(kept.phaseGroupKey, "audit")
-  assert.equal(kept.selection.tag, "obh")
+  assert.equal(kept.assistant, "codex")
+  assert.deepEqual(kept.selection, {
+    model: "gpt-5.6-sol",
+    effort: "high",
+    tag: "obh",
+  })
   assert.equal(kept.reportPath, continued.documents.report)
 })

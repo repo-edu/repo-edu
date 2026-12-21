@@ -176,12 +176,13 @@ function keepSelectedRoundVisible(button: HTMLButtonElement | null) {
   if (!button || !rounds || !viewport) return
 
   // The first notification reveals the selection. Later ones cover changes
-  // to the round labels or the space left by the clock.
+  // to the round labels or the space left by the clock and phase buttons.
   const observer = new ResizeObserver(() => {
     button.scrollIntoView({ block: "nearest", inline: "nearest" })
   })
   observer.observe(viewport)
   observer.observe(rounds)
+  observer.observe(button)
   return () => observer.disconnect()
 }
 
@@ -202,6 +203,59 @@ export function RoundPhaseStrip({
   const showPhaseButtons = phaseRoundId !== null && phaseGroups.length > 0
   const visibleKeptSlots = showPhaseButtons ? keptSlots : []
 
+  const phaseButtons = showPhaseButtons ? (
+    <>
+      {visibleKeptSlots.map((kept) => {
+        const selected = selectedGroupKey === kept.slotKey
+        const label = keptSlotLabel(kept)
+        return (
+          <Button
+            key={`kept:${kept.slotId}`}
+            type="button"
+            size="xs"
+            variant={selected ? "selection" : "ghost"}
+            aria-pressed={selected}
+            data-phase-pill={`${phaseRoundId}::${kept.slotKey}`}
+            data-kept-slot={kept.slotId}
+            title={`Kept from an earlier run (${kept.reportPath})`}
+            onClick={() => onSelectPhase?.(phaseRoundId, kept.slotKey)}
+          >
+            <span
+              aria-hidden="true"
+              className="size-1.5 rounded-full bg-success"
+            />
+            <span className="font-mono text-[11px]">{label}</span>
+          </Button>
+        )
+      })}
+
+      {phaseGroups.map((group) => {
+        const selected = selectedGroupKey === group.groupKey
+        const label = phaseGroupLabel(group, state)
+        return (
+          <Button
+            key={group.groupKey}
+            type="button"
+            size="xs"
+            variant={selected ? "selection" : "ghost"}
+            aria-pressed={selected}
+            data-phase-pill={`${phaseRoundId}::${group.groupKey}`}
+            onClick={() => onSelectPhase?.(phaseRoundId, group.groupKey)}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-1.5 rounded-full",
+                phaseGroupDotClass(group, state),
+              )}
+            />
+            <span className="font-mono text-[11px]">{label}</span>
+          </Button>
+        )
+      })}
+    </>
+  ) : null
+
   return (
     <nav
       aria-label={ariaLabel}
@@ -220,8 +274,12 @@ export function RoundPhaseStrip({
         {rounds.length > 0 && (
           <div
             className={cn(
-              "flex items-center gap-1",
-              isRunStrip ? "shrink-0" : "min-w-0 max-w-full overflow-x-auto",
+              "flex items-center gap-1 overflow-x-auto",
+              isRunStrip && showPhaseButtons
+                ? rounds.length > 1
+                  ? "min-w-16"
+                  : "shrink-0"
+                : "min-w-0 max-w-full",
               showPhaseButtons && "mr-1 border-r border-border pr-2",
             )}
           >
@@ -243,11 +301,7 @@ export function RoundPhaseStrip({
                     </span>
                   )}
                   <Button
-                    ref={
-                      isRunStrip && item.selected
-                        ? keepSelectedRoundVisible
-                        : undefined
-                    }
+                    ref={item.selected ? keepSelectedRoundVisible : undefined}
                     type="button"
                     size="xs"
                     variant={item.selected ? "selection" : "ghost"}
@@ -305,56 +359,14 @@ export function RoundPhaseStrip({
           </div>
         )}
 
-        {showPhaseButtons &&
-          visibleKeptSlots.map((kept) => {
-            const selected = selectedGroupKey === kept.slotKey
-            const label = keptSlotLabel(kept)
-            return (
-              <Button
-                key={`kept:${kept.slotId}`}
-                type="button"
-                size="xs"
-                variant={selected ? "selection" : "ghost"}
-                aria-pressed={selected}
-                data-phase-pill={`${phaseRoundId}::${kept.slotKey}`}
-                data-kept-slot={kept.slotId}
-                title={`Kept from an earlier run (${kept.reportPath})`}
-                onClick={() => onSelectPhase?.(phaseRoundId, kept.slotKey)}
-              >
-                <span
-                  aria-hidden="true"
-                  className="size-1.5 rounded-full bg-success"
-                />
-                <span className="font-mono text-[11px]">{label}</span>
-              </Button>
-            )
-          })}
-
-        {showPhaseButtons &&
-          phaseGroups.map((group) => {
-            const selected = selectedGroupKey === group.groupKey
-            const label = phaseGroupLabel(group, state)
-            return (
-              <Button
-                key={group.groupKey}
-                type="button"
-                size="xs"
-                variant={selected ? "selection" : "ghost"}
-                aria-pressed={selected}
-                data-phase-pill={`${phaseRoundId}::${group.groupKey}`}
-                onClick={() => onSelectPhase?.(phaseRoundId, group.groupKey)}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "size-1.5 rounded-full",
-                    phaseGroupDotClass(group, state),
-                  )}
-                />
-                <span className="font-mono text-[11px]">{label}</span>
-              </Button>
-            )
-          })}
+        {phaseButtons !== null &&
+          (isRunStrip ? (
+            <div className="flex shrink-0 items-center gap-1">
+              {phaseButtons}
+            </div>
+          ) : (
+            phaseButtons
+          ))}
       </div>
 
       {trailing !== undefined && (
@@ -393,7 +405,7 @@ export function LaneColumn({
 
   const chainVisible =
     chainLane !== null
-      ? resolveVisibleSelection(state, chainLane.container)
+      ? resolveVisibleSelection(state, chainLane.container, chainLane.laneId)
       : null
   const runVisible =
     chainLane === null && roundId !== null

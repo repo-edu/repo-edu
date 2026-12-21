@@ -1930,7 +1930,7 @@ function applyViewerEvent(
 
 function resolveChainRoundGroup(
   state: RunViewState,
-  laneId: string | null,
+  laneId: string,
   roundId: string,
   groups: readonly PhaseGroup[],
   preferredGroupKey: string | null,
@@ -1949,15 +1949,13 @@ function resolveChainRoundGroup(
       group.slotIds.includes(preferredSlotId),
     )
     if (slotOwner !== undefined) return { group: slotOwner, keptSlot: null }
-    if (laneId !== null) {
-      const keptMatch = getVisibleKeptSlotsForPane(state, roundId, laneId).find(
-        (slot) => slot.slotKey === preferredGroupKey,
-      )
-      if (keptMatch !== undefined) {
-        return {
-          group: syntheticKeptPhaseGroup(keptMatch),
-          keptSlot: keptMatch,
-        }
+    const keptMatch = getVisibleKeptSlotsForPane(state, roundId, laneId).find(
+      (slot) => slot.slotKey === preferredGroupKey,
+    )
+    if (keptMatch !== undefined) {
+      return {
+        group: syntheticKeptPhaseGroup(keptMatch),
+        keptSlot: keptMatch,
       }
     }
   }
@@ -2535,21 +2533,6 @@ export function resolveRulingLaneLabel(
   return lane.facts?.label
 }
 
-function findChainLaneIdForContainer(
-  state: RunViewState,
-  container: ContainerState,
-): string | null {
-  for (const lane of Object.values(state.lanesById)) {
-    if (lane.kind === "chain" && lane.container === container) {
-      return lane.laneId
-    }
-  }
-  const firstRoundId = container.roundIds[0]
-  return firstRoundId !== undefined
-    ? (state.roundsById[firstRoundId]?.laneId ?? null)
-    : null
-}
-
 function findLatestSelection(
   state: RunViewState,
   container: ContainerState,
@@ -2587,12 +2570,12 @@ function findLatestSelection(
 export function resolveVisibleSelection(
   state: RunViewState,
   container: ContainerState,
+  laneId: string,
 ): VisiblePhaseSelection | null {
   const latest = findLatestSelection(state, container)
   const { roundId, preferredGroupKey } = container.selection
   if (roundId !== null) {
     const groups = container.phaseGroupsByRound[roundId] ?? []
-    const laneId = findChainLaneIdForContainer(state, container)
     const matched = resolveChainRoundGroup(
       state,
       laneId,

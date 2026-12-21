@@ -9678,14 +9678,14 @@ test("renders restarted seed try earlier rounds, restart mark, delayed chain sta
       "vet (abx on 2 otx)",
     ],
   )
-  // Verify exact DOM order inside the round list: earlier build 1, earlier R1, restart mark, current R1.
-  const roundContainer = nav.querySelector("div.border-r")
-  assert.ok(roundContainer)
+  // Verify exact DOM order of rounds and restart mark without relying on divider styling.
   assert.deepEqual(
-    [...roundContainer.children].map(
-      (child) =>
-        child.getAttribute("data-round-pill") ??
-        (child.getAttribute("data-restart-mark") === "true"
+    [
+      ...nav.querySelectorAll('[data-round-pill], [data-restart-mark="true"]'),
+    ].map(
+      (element) =>
+        element.getAttribute("data-round-pill") ??
+        (element.getAttribute("data-restart-mark") === "true"
           ? "RESTART"
           : "OTHER"),
     ),
@@ -9696,6 +9696,27 @@ test("renders restarted seed try earlier rounds, restart mark, delayed chain sta
       "chain-1-round-1",
     ],
   )
+
+  const scroll = t.mock.method(
+    window.HTMLButtonElement.prototype,
+    "scrollIntoView",
+  )
+  const checkChainVisibleRound = (roundId: string) => {
+    const round = nav.querySelector(`button[data-round-pill="${roundId}"]`)
+    assert.ok(round)
+    const roundList = round.parentElement
+    assert.ok(roundList)
+    assert.ok(roundList.classList.contains("overflow-x-auto"))
+    scroll.mock.resetCalls()
+    roundList.dispatchEvent(new window.Event("resize"))
+    assert.equal(scroll.mock.callCount(), 1)
+    assert.equal(scroll.mock.calls[0].this, round)
+    scroll.mock.resetCalls()
+    round.dispatchEvent(new window.Event("resize"))
+    assert.equal(scroll.mock.callCount(), 1)
+    assert.equal(scroll.mock.calls[0].this, round)
+  }
+  checkChainVisibleRound("chain-1-round-1")
 
   // Second vet joins: chip updates to vet (abx on 2 otx, otx on 1 abx).
   await React.act(async () => {
@@ -9799,6 +9820,7 @@ test("renders restarted seed try earlier rounds, restart mark, delayed chain sta
     chain1()?.textContent ?? "",
     /Audit 2 compacted once before restart\./,
   )
+  checkChainVisibleRound("restart-seed-1::build-1")
 
   await React.act(async () => {
     earlierR1Btn.dispatchEvent(
@@ -9836,6 +9858,7 @@ test("renders restarted seed try earlier rounds, restart mark, delayed chain sta
       ?.getAttribute("aria-pressed"),
     "true",
   )
+  checkChainVisibleRound("chain-1-round-1")
 })
 
 test("renders kept audit fallback pane without earlier log, resolves waiting-ruling links across kept chips and earlier slots, and applies earlier ending status to auditor headers", async (t) => {
@@ -10473,4 +10496,293 @@ test("hides kept chips in unopened auditor columns and falls back waiting-ruling
   })
   assert.equal(container.querySelector('[data-lane-id="auditor-1"]'), null)
   assert.ok(container.querySelector('[data-lane-id="auditor-2"]'))
+})
+
+test("keeps single-lane audit and vet chips beside the scrollable round list with a pinned clock", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/long-single-lane",
+  )
+  const t0 = 1_700_007_000_000
+  const run: ViewerRunEntry = {
+    runId: "long-single-lane",
+    command: "pnpm audit-round run demo",
+    commandKind: "run",
+    target: "demo",
+    title: "Run of demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/long-single-lane/events")
+  let seq = 0
+  const emit = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seq++))
+  }
+  const emitRound = (
+    offset: number,
+    roundId: string,
+    label: string,
+    spanLabel: string,
+    phases: Extract<ViewerEvent, { type: "round-started" }>["phases"],
+  ) =>
+    emit({
+      runId: run.runId,
+      timestamp: t0 + offset,
+      type: "round-started",
+      laneId: null,
+      roundId,
+      name: `${spanLabel} ${label}`,
+      title: `${spanLabel} ${label}`,
+      label,
+      target: "demo",
+      spanLabel,
+      openingNote: null,
+      logPath: `/tmp/${roundId}.log`,
+      markdownPath: null,
+      phases,
+    })
+  const emitSlot = (
+    offset: number,
+    roundId: string,
+    slotKey: string,
+    phase: Extract<ViewerEvent, { type: "slot-started" }>["phase"],
+    assistant: "claude" | "codex" | "gemini",
+    model: string,
+    tag: string,
+    finished: boolean,
+  ) => {
+    emit({
+      runId: run.runId,
+      timestamp: t0 + offset,
+      type: "slot-started",
+      laneId: "default",
+      roundId,
+      slotKey,
+      phase,
+      assistant,
+      selection: { model, effort: "xhigh", tag },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "round", offset * 10, 0),
+    })
+    if (finished) {
+      emit({
+        runId: run.runId,
+        timestamp: t0 + offset + 30,
+        type: "slot-finished",
+        laneId: "default",
+        roundId,
+        slotKey,
+        status: "finished",
+        reason: null,
+        outcome: null,
+        tokens: [],
+        clock: clock(30, "round", offset * 10 + 30, 30),
+      })
+    }
+  }
+  const auditPhase = {
+    slotKey: "audit",
+    phase: "audit" as const,
+    assistant: "codex" as const,
+    model: "gpt-6.2-astra",
+    effort: "xhigh" as const,
+    source: "settings",
+  }
+  const vetPhase = (slotKey: string, assistant: "claude" | "gemini") => ({
+    slotKey,
+    phase: "vet" as const,
+    assistant,
+    model: assistant === "claude" ? "claude-opus-5" : "gemini-4-neon",
+    effort: "xhigh" as const,
+    source: "settings",
+  })
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [run] })
+    emit({
+      runId: run.runId,
+      timestamp: t0,
+      type: "run-started",
+      command: run.command,
+      commandKind: run.commandKind,
+      target: run.target,
+      title: run.title,
+      continues: [],
+    })
+    emit({
+      runId: run.runId,
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "default",
+      roundId: null,
+      kind: "default",
+      index: 1,
+      label: "demo",
+      assistant: null,
+      model: null,
+      effort: null,
+      worktreePath: null,
+      status: "in-progress",
+    })
+    for (const [offset, stepId, label] of [
+      [100, "s1", "S1"],
+      [200, "s2", "S2"],
+      [300, "s3", "S3"],
+    ] as const) {
+      emitRound(offset, stepId, label, "step", [
+        {
+          slotKey: "implement",
+          phase: "implement",
+          assistant: "gemini",
+          model: "gemini-4-neon",
+          effort: "xhigh",
+          source: "settings",
+        },
+      ])
+      emitSlot(
+        offset + 10,
+        stepId,
+        "implement",
+        "implement",
+        "gemini",
+        "gemini-4-neon",
+        "gbx",
+        true,
+      )
+    }
+    for (const [offset, roundId, label] of [
+      [400, "s1-r1", "S1 R1"],
+      [500, "s2-3-r1", "S2-3 R1"],
+    ] as const) {
+      emitRound(offset, roundId, label, "round", [
+        auditPhase,
+        vetPhase("vet abx", "claude"),
+      ])
+      emitSlot(
+        offset + 10,
+        roundId,
+        "audit",
+        "audit",
+        "codex",
+        "gpt-6.2-astra",
+        "otx",
+        true,
+      )
+    }
+    emitRound(600, "s2-3-r2", "S2-3 R2", "round", [
+      auditPhase,
+      vetPhase("vet abx", "claude"),
+      vetPhase("vet gbx", "gemini"),
+    ])
+    emitSlot(
+      610,
+      "s2-3-r2",
+      "audit",
+      "audit",
+      "codex",
+      "gpt-6.2-astra",
+      "otx",
+      true,
+    )
+    emitSlot(
+      660,
+      "s2-3-r2",
+      "vet abx",
+      "vet",
+      "claude",
+      "claude-opus-5",
+      "abx",
+      false,
+    )
+    emitSlot(
+      670,
+      "s2-3-r2",
+      "vet gbx",
+      "vet",
+      "gemini",
+      "gemini-4-neon",
+      "gbx",
+      false,
+    )
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run })
+  })
+
+  const runStrip = container.querySelector('nav[data-strip-scope="run"]')
+  assert.ok(runStrip)
+  assert.equal(runStrip.classList.contains("flex-wrap"), false)
+
+  const selectedRound = runStrip.querySelector(
+    'button[data-round-pill="s2-3-r2"]',
+  )
+  const auditChip = runStrip.querySelector(
+    'button[data-phase-pill="s2-3-r2::audit"]',
+  )
+  const vetChip = runStrip.querySelector(
+    'button[data-phase-pill="s2-3-r2::vet"]',
+  )
+  assert.ok(selectedRound)
+  assert.ok(auditChip)
+  assert.ok(vetChip)
+  assert.equal(auditChip.textContent?.trim(), "audit (otx)")
+  assert.equal(vetChip.textContent?.trim(), "vet (abx gbx)")
+
+  const roundList = selectedRound.parentElement
+  const outerRow = roundList?.parentElement
+  const phaseList = auditChip.parentElement
+  assert.ok(roundList)
+  assert.ok(outerRow)
+  assert.ok(phaseList)
+
+  // Outer row stays scrollable sideways while keeping the clock pinned outside it.
+  assert.ok(outerRow.classList.contains("overflow-x-auto"))
+  assert.equal(outerRow.querySelector('[data-round-clock="s2-3-r2"]'), null)
+  assert.ok(runStrip.querySelector('[data-round-clock="s2-3-r2"]'))
+
+  // Round list takes remaining scrollable width with a non-zero floor; phase chips stay intact beside it.
+  assert.ok(roundList.classList.contains("overflow-x-auto"))
+  assert.equal(roundList.classList.contains("shrink-0"), false)
+  assert.ok(roundList.classList.contains("min-w-16"))
+  assert.equal(roundList.querySelectorAll("[data-round-pill]").length, 6)
+  assert.equal(roundList.contains(auditChip), false)
+  assert.equal(roundList.contains(vetChip), false)
+  assert.equal(phaseList.parentElement, outerRow)
+  assert.ok(phaseList.classList.contains("shrink-0"))
+  assert.equal(phaseList.contains(vetChip), true)
+
+  // Narrowing the round list or resizing the selected round button keeps it visible.
+  const scroll = t.mock.method(
+    window.HTMLButtonElement.prototype,
+    "scrollIntoView",
+  )
+  roundList.dispatchEvent(new window.Event("resize"))
+  assert.equal(scroll.mock.callCount(), 1)
+  assert.equal(scroll.mock.calls[0].this, selectedRound)
+  scroll.mock.resetCalls()
+  selectedRound.dispatchEvent(new window.Event("resize"))
+  assert.equal(scroll.mock.callCount(), 1)
+  assert.equal(scroll.mock.calls[0].this, selectedRound)
+
+  // Selecting an earlier round scrolls that round into view while keeping its phase chips beside the list.
+  const earlierRound = runStrip.querySelector('button[data-round-pill="s1-r1"]')
+  assert.ok(earlierRound)
+  await React.act(async () => {
+    earlierRound.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  const earlierAudit = runStrip.querySelector(
+    'button[data-phase-pill="s1-r1::audit"]',
+  )
+  assert.ok(earlierAudit)
+  assert.equal(roundList.contains(earlierAudit), false)
+  scroll.mock.resetCalls()
+  roundList.dispatchEvent(new window.Event("resize"))
+  assert.equal(scroll.mock.callCount(), 1)
+  assert.equal(scroll.mock.calls[0].this, earlierRound)
 })

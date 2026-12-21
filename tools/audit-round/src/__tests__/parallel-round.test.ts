@@ -183,14 +183,9 @@ test("parallel widening round with 0 non-empty lanes runs audits concurrently, s
       settings,
       "pnpm audit-round round example",
     )
-    const events: ViewerEvent[] = []
-    const viewer = new ViewerRunEmitter("parallel-resume", () => currentTime, {
-      emit: (event) => events.push(viewerEventSchema.parse(event)),
-    })
     const output = new RoundOutput(run, {
       clock: new RunClock(() => currentTime),
       terminal: { write() {}, status() {}, clear() {} },
-      viewer,
     })
     const base = controlledRound()
     const calls: PhaseInput[] = []
@@ -2154,7 +2149,6 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
   // Partial-audit stop does NOT continue; next run opens fresh round 2.
   const a1 = await runAttempt({ failLane2Audit: true })
   assert.equal(a1.result.status, "failed")
-  assert.equal(a1.run.keptAudits, undefined)
   assert.equal(
     a1.events.filter((event) => event.type === "slot-kept").length,
     0,
@@ -2165,7 +2159,6 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
   const a2 = await runAttempt({ failLane2Vet: true })
   assert.equal(a2.result.status, "failed")
   assert.equal(a2.run.continuedSummary, null)
-  assert.equal(a2.run.keptAudits, undefined)
   assert.equal(
     a2.events.filter((event) => event.type === "slot-kept").length,
     0,
@@ -2183,18 +2176,6 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
     status: "failed",
     reports: 2,
   })
-  assert.deepEqual(
-    a3.run.keptAudits?.map((audit) => [
-      audit.auditorIndex,
-      audit.assistant,
-      audit.tag,
-      audit.reportPath,
-    ]),
-    [
-      [1, "claude", a3.run.slots[0].tag, a3.run.slots[0].documents.report],
-      [2, "gemini", a3.run.slots[1].tag, a3.run.slots[1].documents.report],
-    ],
-  )
   const a3RoundIndex = a3.events.findIndex(
     (event) => event.type === "round-started",
   )
@@ -2208,7 +2189,8 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
               event.laneId,
               event.slotKey,
               event.phaseGroupKey,
-              event.selection.tag,
+              event.assistant,
+              event.selection,
               event.reportPath,
             ]
           : null,
@@ -2218,14 +2200,24 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
         "auditor-1",
         "audit 1",
         "audit 1",
-        a3.run.slots[0].tag,
+        "claude",
+        {
+          model: pool[0].model,
+          effort: pool[0].effort,
+          tag: a3.run.slots[0].tag,
+        },
         a3.run.slots[0].documents.report,
       ],
       [
         "auditor-2",
         "audit 2",
         "audit 2",
-        a3.run.slots[1].tag,
+        "gemini",
+        {
+          model: pool[1].model,
+          effort: pool[1].effort,
+          tag: a3.run.slots[1].tag,
+        },
         a3.run.slots[1].documents.report,
       ],
     ],
@@ -2353,14 +2345,9 @@ test("partial-audit stop on a planning round opens a fresh round passing the cur
       settings,
       "pnpm audit-round round example",
     )
-    const events: ViewerEvent[] = []
-    const viewer = new ViewerRunEmitter("parallel-resume", () => currentTime, {
-      emit: (event) => events.push(viewerEventSchema.parse(event)),
-    })
     const output = new RoundOutput(run, {
       clock: new RunClock(() => currentTime),
       terminal: { write() {}, status() {}, clear() {} },
-      viewer,
     })
     const base = controlledRound()
     const result = await runMultiFileRound(

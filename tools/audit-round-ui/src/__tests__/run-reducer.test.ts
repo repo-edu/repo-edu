@@ -350,7 +350,11 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
   // Chain 1 shows both vetters in one phase group and its clock keeps ticking while chain 2 is paused.
   const chain1 = assertChainLane(state.lanesById["chain-1"])
   const chain2 = assertChainLane(state.lanesById["chain-2"])
-  const visible1 = resolveVisibleSelection(state, chain1.container)
+  const visible1 = resolveVisibleSelection(
+    state,
+    chain1.container,
+    chain1.laneId,
+  )
   assert.ok(visible1)
   assert.equal(visible1.roundId, "chain-1-round-2")
   assert.equal(visible1.group.groupKey, "vet")
@@ -1658,6 +1662,7 @@ test("select-round preserves manual phase selection across rounds with missing-p
     resolveVisibleSelection(
       state,
       assertChainLane(state.lanesById["chain-1"]).container,
+      "chain-1",
     )
 
   // With no manual phase selection, select-round opens the target round's last phase.
@@ -2361,7 +2366,8 @@ test("phaseGroupKey stacks unbarriered parallel audit, vet, rebut and rule slots
   // Newest running group (`vet`) is active while `audit` still holds running audit 2.
   const chain1 = () => assertChainLane(state.lanesById["chain-1"])
   assert.equal(
-    resolveVisibleSelection(state, chain1().container)?.group.groupKey,
+    resolveVisibleSelection(state, chain1().container, "chain-1")?.group
+      .groupKey,
     "vet",
   )
 
@@ -2380,7 +2386,8 @@ test("phaseGroupKey stacks unbarriered parallel audit, vet, rebut and rule slots
     clock: clock(40, 150, 150, "chain 1"),
   })
   assert.equal(
-    resolveVisibleSelection(state, chain1().container)?.group.groupKey,
+    resolveVisibleSelection(state, chain1().container, "chain-1")?.group
+      .groupKey,
     "audit",
   )
 
@@ -2498,7 +2505,8 @@ test("phaseGroupKey stacks unbarriered parallel audit, vet, rebut and rule slots
   state = runViewReducer(state, { type: "focus-slot", locator: audit2Locator })
   assert.equal(state.focusedSlotId, audit2Locator.slotId)
   assert.equal(
-    resolveVisibleSelection(state, chain1().container)?.group.groupKey,
+    resolveVisibleSelection(state, chain1().container, "chain-1")?.group
+      .groupKey,
     "audit",
   )
 
@@ -4140,7 +4148,11 @@ test("reducer prefixes earlier run rounds, applies earlier-run-end, isolates not
     4_000,
   )
 
-  const liveSelection = resolveVisibleSelection(state, chain1.container)
+  const liveSelection = resolveVisibleSelection(
+    state,
+    chain1.container,
+    chain1.laneId,
+  )
   assert.equal(liveSelection?.roundId, "chain-1-round-1")
   assert.equal(liveSelection?.group.groupKey, "vet")
   assert.equal(liveSelection?.keptSlot, null)
@@ -4156,6 +4168,7 @@ test("reducer prefixes earlier run rounds, applies earlier-run-end, isolates not
   const keptSelection = resolveVisibleSelection(
     state,
     assertChainLane(state.lanesById["chain-1"]).container,
+    "chain-1",
   )
   assert.equal(keptSelection?.roundId, "chain-1-round-1")
   assert.equal(keptSelection?.keptSlot?.slotId, keptAudit.slotId)
@@ -4170,6 +4183,7 @@ test("reducer prefixes earlier run rounds, applies earlier-run-end, isolates not
     resolveVisibleSelection(
       state,
       assertChainLane(state.lanesById["chain-1"]).container,
+      "chain-1",
     )?.group.groupKey,
     "vet",
   )
