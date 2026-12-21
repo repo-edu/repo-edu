@@ -9494,6 +9494,31 @@ test("renders restarted seed try earlier rounds, restart mark, delayed chain sta
       tokens: [],
       clock: clock(1_000, "chain 1", 123_000, 2_500),
     })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0 + 11_500,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: "fix",
+      phase: "fix",
+      phaseGroupKey: "fix",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "chain 1", 123_000, 2_500),
+    })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0 + 12_000,
+      type: "text",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: "fix",
+      text: "Earlier fix attempt before stop.",
+      clock: clock(500, "chain 1", 123_500, 3_000),
+    })
     runStream.emitMessage(SSE_EVENT_EARLIER_RUN_END, {
       runId: "restart-seed-1",
       status: "interrupted",
@@ -9715,7 +9740,51 @@ test("renders restarted seed try earlier rounds, restart mark, delayed chain sta
   )
   assert.match(chain1()?.textContent ?? "", /Follow latest/)
 
-  // Switching to earlier build 1 hides audit 2's warning; switching back to earlier R1 keeps audit 2's warning in its pane.
+  // Switching directly to the stopped attempt (which reached fix) keeps the audit group selected rather than falling back to fix.
+  const earlierR1Btn = nav.querySelector(
+    'button[data-round-pill="restart-seed-1::chain-1-round-1"]',
+  )
+  assert.ok(earlierR1Btn)
+  await React.act(async () => {
+    earlierR1Btn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.equal(
+    nav
+      .querySelector(
+        'button[data-phase-pill="restart-seed-1::chain-1-round-1::audit"]',
+      )
+      ?.getAttribute("aria-pressed"),
+    "true",
+  )
+  assert.match(
+    chain1()?.textContent ?? "",
+    /Audit 2 compacted once before restart\./,
+  )
+  assert.doesNotMatch(
+    chain1()?.textContent ?? "",
+    /Earlier fix attempt before stop\./,
+  )
+
+  // Switching back to continued R1 preserves the numbered audit 2 kept-chip selection.
+  const currentR1Btn = nav.querySelector(
+    'button[data-round-pill="chain-1-round-1"]',
+  )
+  assert.ok(currentR1Btn)
+  await React.act(async () => {
+    currentR1Btn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.equal(
+    nav
+      .querySelector('button[data-kept-slot="chain-1-round-1::audit 2"]')
+      ?.getAttribute("aria-pressed"),
+    "true",
+  )
+
+  // Switching to earlier build 1 hides audit 2's warning; switching back to earlier R1 keeps the audit group and its warning in view.
   const earlierBuildBtn = nav.querySelector(
     'button[data-round-pill="restart-seed-1::build-1"]',
   )
@@ -9731,18 +9800,26 @@ test("renders restarted seed try earlier rounds, restart mark, delayed chain sta
     /Audit 2 compacted once before restart\./,
   )
 
-  const earlierR1Btn = nav.querySelector(
-    'button[data-round-pill="restart-seed-1::chain-1-round-1"]',
-  )
-  assert.ok(earlierR1Btn)
   await React.act(async () => {
     earlierR1Btn.dispatchEvent(
       new window.MouseEvent("click", { bubbles: true }),
     )
   })
+  assert.equal(
+    nav
+      .querySelector(
+        'button[data-phase-pill="restart-seed-1::chain-1-round-1::audit"]',
+      )
+      ?.getAttribute("aria-pressed"),
+    "true",
+  )
   assert.match(
     chain1()?.textContent ?? "",
     /Audit 2 compacted once before restart\./,
+  )
+  assert.doesNotMatch(
+    chain1()?.textContent ?? "",
+    /Earlier fix attempt before stop\./,
   )
 
   // Follow latest returns to continued R1's live vet pane.

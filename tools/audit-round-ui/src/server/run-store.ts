@@ -242,12 +242,16 @@ function hasMatchingTarget(
 function resolveLinkedRunIds(
   candidates: Iterable<StoredRun>,
   continues: readonly string[],
+  startedAt: number,
 ): readonly string[] {
   if (continues.length === 0) return []
   const targets = new Set(continues)
   let latest: StoredRun | null = null
   for (const candidate of candidates) {
     if (candidate.live) continue
+    const candidateEndedAt =
+      candidate.summary.endedAt ?? candidate.summary.startedAt
+    if (candidateEndedAt > startedAt) continue
     if (!hasMatchingTarget(candidate.roundTargets, targets)) continue
     if (latest === null || compareFinishedRuns(candidate, latest) < 0) {
       latest = candidate
@@ -433,6 +437,7 @@ export class ViewerRunStore {
       const linkedRunIds = resolveLinkedRunIds(
         this.runs.values(),
         event.continues,
+        event.timestamp,
       )
       const record: StoredRun = {
         summary: createInitialSummary(event),
@@ -618,14 +623,10 @@ export class ViewerRunStore {
     const ordered = [...this.runs.values()].sort(compareRunsByStartOrder)
     const seen: StoredRun[] = []
     for (const record of ordered) {
-      const endedBeforeStart = seen.filter(
-        (candidate) =>
-          (candidate.summary.endedAt ?? candidate.summary.startedAt) <=
-          record.summary.startedAt,
-      )
       record.linkedRunIds = resolveLinkedRunIds(
-        endedBeforeStart,
+        seen,
         record.continues,
+        record.summary.startedAt,
       )
       seen.push(record)
     }

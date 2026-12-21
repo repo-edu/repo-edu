@@ -56,7 +56,7 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   reducer (`run-reducer.ts`) owns all run, round, lane, slot, kept-audit and ruling state from log
   replay followed by live SSE events: events whose `runId` differs from the shown run are read as
   earlier work (prefixing earlier round IDs with their run ID, recording earlier ending statuses
-  and finalizing open earlier slots on `earlier-run-end`, leaving earlier-created chain lanes
+  and closing open earlier slots on `earlier-run-end`, leaving earlier-created chain lanes
   without a status until the shown run's `lane-updated`, keeping run-bar and chain clocks scoped
   to the shown run while earlier rounds keep recorded times, keeping earlier non-slot notices and
   rulings out of the shown run's notices and alerts while keeping slot warnings in their slot and

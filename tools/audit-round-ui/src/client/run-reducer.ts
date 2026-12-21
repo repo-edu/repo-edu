@@ -97,16 +97,13 @@ export type SlotState = {
 /** One finished audit kept from before a restart (`slot-kept`), keyed by round and slot key. */
 export type KeptSlotState = {
   readonly slotId: string
-  readonly sourceRunId: string
   readonly laneId: string | null
   readonly roundId: string
   readonly slotKey: string
-  readonly groupKey: string
   readonly phase: "audit"
   readonly assistant: ViewerAssistant
   readonly selection: ViewerModelSelection
   readonly reportPath: string
-  readonly timestamp: number
 }
 
 export type PhaseGroup = {
@@ -879,10 +876,7 @@ export function getVisibleKeptSlotsForPane(
 }
 
 /** Whether a kept audit chip is currently shown (its pane has at least one phase group of its own). */
-export function isKeptSlotShown(
-  state: RunViewState,
-  kept: KeptSlotState,
-): boolean {
+function isKeptSlotShown(state: RunViewState, kept: KeptSlotState): boolean {
   return getVisibleKeptSlotsForPane(state, kept.roundId, kept.laneId).some(
     (entry) => entry.slotId === kept.slotId,
   )
@@ -1500,16 +1494,13 @@ function applyViewerEvent(
       const slotId = makeSlotId(roundId, event.slotKey)
       const keptSlot: KeptSlotState = {
         slotId,
-        sourceRunId: event.runId,
         laneId: event.laneId,
         roundId,
         slotKey: event.slotKey,
-        groupKey: event.phaseGroupKey,
         phase: event.phase,
         assistant: event.assistant,
         selection: event.selection,
         reportPath: event.reportPath,
-        timestamp: event.timestamp,
       }
       const existingIds = state.keptSlotIdsByRound[roundId] ?? []
       return {
@@ -1919,20 +1910,7 @@ function applyViewerEvent(
       })
 
     case "run-finished":
-      if (isEarlier) {
-        return {
-          ...state,
-          earlierRunStatusById: {
-            ...state.earlierRunStatusById,
-            [event.runId]: event.status,
-          },
-          slotsById: finalizeOpenSlots(
-            state.slotsById,
-            event.status,
-            event.runId,
-          ),
-        }
-      }
+      if (isEarlier) return state
       return {
         ...state,
         status: event.status,
@@ -1966,6 +1944,11 @@ function resolveChainRoundGroup(
       (group) => group.groupKey === preferredGroupKey,
     )
     if (preferred !== undefined) return { group: preferred, keptSlot: null }
+    const preferredSlotId = makeSlotId(roundId, preferredGroupKey)
+    const slotOwner = groups.find((group) =>
+      group.slotIds.includes(preferredSlotId),
+    )
+    if (slotOwner !== undefined) return { group: slotOwner, keptSlot: null }
     if (laneId !== null) {
       const keptMatch = getVisibleKeptSlotsForPane(state, roundId, laneId).find(
         (slot) => slot.slotKey === preferredGroupKey,

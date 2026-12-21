@@ -27,7 +27,6 @@ import {
   hasExpandedRulingDocument,
   hasWaitingRulingInRound,
   isChainLane,
-  isKeptSlotShown,
   isRulingPausedForLane,
   isWaitingRulingOnPane,
   isWaitingRulingOnSlot,
@@ -4022,7 +4021,6 @@ test("reducer prefixes earlier run rounds, applies earlier-run-end, isolates not
     status: "disconnected",
   })
   const prevRoundId = qualifyEarlierRoundId("prev-run", "chain-1-round-1")
-  assert.equal(state.earlierRunStatusById["prev-run"], "disconnected")
   assert.equal(resolveRoundRunStatus(state, prevRoundId), "disconnected")
   assert.equal(
     state.slotsById[makeSlotId(prevRoundId, "audit")]?.status,
@@ -4109,7 +4107,6 @@ test("reducer prefixes earlier run rounds, applies earlier-run-end, isolates not
   const keptAudit = state.keptSlotsById[makeSlotId("chain-1-round-1", "audit")]
   assert.ok(keptAudit)
   assert.equal(keptSlotLabel(keptAudit), "audit (otx)")
-  assert.equal(isKeptSlotShown(state, keptAudit), false)
   assert.deepEqual(
     getVisibleKeptSlotsForPane(state, "chain-1-round-1", "chain-1"),
     [],
@@ -4134,7 +4131,6 @@ test("reducer prefixes earlier run rounds, applies earlier-run-end, isolates not
   const chain1 = assertChainLane(state.lanesById["chain-1"])
   assert.equal(chain1.status, "auditing")
   assert.deepEqual(chain1.container.roundIds, [prevRoundId, "chain-1-round-1"])
-  assert.equal(isKeptSlotShown(state, keptAudit), true)
   assert.equal(
     resolveKeptAuditLinkedSlot(state, keptAudit)?.slotId,
     makeSlotId(prevRoundId, "audit"),

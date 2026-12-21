@@ -1637,7 +1637,7 @@ test("skips pruned and missing earlier logs cleanly and rebuilds links across se
   assert.equal(replayDone?.event, SSE_EVENT_REPLAY_COMPLETE)
   run4Sse.close()
 
-  // End run-4 cleanly so both run-2 and run-4 stay on disk (with maxFinishedRuns = 3 on restart).
+  // End run-4 cleanly before closing the first server.
   run4Socket.end(
     `${JSON.stringify({
       type: "run-finished",

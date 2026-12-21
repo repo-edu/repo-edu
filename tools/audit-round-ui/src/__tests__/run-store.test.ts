@@ -390,6 +390,35 @@ test("links restarted runs to earlier unfinished chains, skips finished and live
   store.ingestEvent(runFinished("run-overlap", 3_600, "interrupted"))
   store.ingestEvent(runFinished("run-live-only", 3_800, "interrupted"))
 
+  // A run whose recorded invocation precedes an overlapping run's ending is not linked, even when it attaches after that run ends.
+  store.ingestEvent(runStarted("run-ended-after-invoke", 3_250, "plan-delayed"))
+  store.ingestEvent(
+    roundStarted("run-ended-after-invoke", "round-1", "plan-delayed", 3_300),
+  )
+  store.ingestEvent(runFinished("run-ended-after-invoke", 3_500, "interrupted"))
+  store.ingestEvent(
+    runStarted("run-delayed-attach", 3_400, "plan-delayed", ["plan-delayed"]),
+  )
+  const subDelayedAttach = store.subscribeRun("run-delayed-attach")
+  assert.ok(subDelayedAttach !== null)
+  assert.deepEqual(subDelayedAttach.earlierRuns, [])
+  subDelayedAttach.unsubscribe()
+  store.ingestEvent(runFinished("run-delayed-attach", 3_550, "interrupted"))
+
+  store.ingestEvent(
+    runStarted("run-sequential-after-end", 3_600, "plan-delayed", [
+      "plan-delayed",
+    ]),
+  )
+  const subSequential = store.subscribeRun("run-sequential-after-end")
+  assert.ok(subSequential !== null)
+  assert.deepEqual(
+    subSequential.earlierRuns.map((entry) => entry.runId),
+    ["run-ended-after-invoke"],
+  )
+  subSequential.unsubscribe()
+  store.ingestEvent(runFinished("run-sequential-after-end", 3_650, "finished"))
+
   // Finish run-3 cleanly: a subsequent run on plan-a starts no link.
   store.ingestEvent(runFinished("run-3", 4_000, "finished"))
   store.ingestEvent(runStarted("run-4", 5_000, "plan-a", ["plan-a"]))
@@ -430,6 +459,19 @@ test("links restarted runs to earlier unfinished chains, skips finished and live
   assert.ok(reloadedOverlap !== null)
   assert.deepEqual(reloadedOverlap.earlierRuns, [])
   reloadedOverlap.unsubscribe()
+
+  const reloadedDelayedAttach = reloaded.subscribeRun("run-delayed-attach")
+  assert.ok(reloadedDelayedAttach !== null)
+  assert.deepEqual(reloadedDelayedAttach.earlierRuns, [])
+  reloadedDelayedAttach.unsubscribe()
+
+  const reloadedSequential = reloaded.subscribeRun("run-sequential-after-end")
+  assert.ok(reloadedSequential !== null)
+  assert.deepEqual(
+    reloadedSequential.earlierRuns.map((entry) => entry.runId),
+    ["run-ended-after-invoke"],
+  )
+  reloadedSequential.unsubscribe()
 })
 
 test("guards linked earlier logs from unlinking while replaying without protecting them from pruning", async (t) => {

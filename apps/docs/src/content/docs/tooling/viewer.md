@@ -44,6 +44,9 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    `round-commits`, `file-audit run` or `implement`), the server finds the latest ended run with a
    round on a continued target and, when that run ended `interrupted`, `failed` or `disconnected`
    (never `finished` and never a still-live run), links the new run to it and to its earlier links.
+   A batch (`file-audit run next` or `file-audit build next`) names only its first file or first
+   seed (when continuing that try). Any stopped file or seed continued later in the batch shows no
+   earlier work, and its original run stays in **History**.
    Those links rebuild in start order when the viewer restarts. Opening or reloading a run replays
    its linked earlier runs' matching rounds oldest first through `GET /api/runs/<runId>/events`
    (including full phase output and phase warnings, while leaving earlier notices outside phases,
