@@ -1,9 +1,11 @@
 import assert from "node:assert/strict"
 import { readdir } from "node:fs/promises"
 import { test } from "node:test"
+import { execa } from "execa"
 import { readPlanRoundData } from "../round-data-files.js"
 import { openRunFiles } from "../run-files.js"
-import { runCommand } from "./configured-runner.js"
+import { type ViewerEvent, viewerEventSchema } from "../viewer-protocol.js"
+import { runCommand, singleAuditorSettings } from "./configured-runner.js"
 import { roundFixture } from "./round-fixture.js"
 
 test("an unavailable writer still prints the known session to the emergency channel", async (t) => {
@@ -140,3 +142,52 @@ for (const target of ["log", "markdown"] as const) {
     assert.ok(f.clears() > 0)
   })
 }
+
+test("startViewerRun fills continues for round, round-commits, implement and run, and sends empty continues for close", async (t) => {
+  const f = await roundFixture(t, "codex", "repo-edu", false, null, true)
+  const head = (await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot }))
+    .stdout
+  const shortHead = head.slice(0, 6)
+
+  const captureStart = async (argv: readonly string[]) => {
+    const events: ViewerEvent[] = []
+    await runCommand(argv, f.runtime, {
+      ...f.options,
+      settings: singleAuditorSettings,
+      viewer: { emit: (event) => events.push(viewerEventSchema.parse(event)) },
+    })
+    const start = events.find((event) => event.type === "run-started")
+    assert.ok(start && start.type === "run-started", argv.join(" "))
+    return start
+  }
+
+  const roundStart = await captureStart([
+    "round",
+    "example.md",
+    "1",
+    "--auditor",
+    "o",
+    "--no-watch",
+  ])
+  assert.deepEqual(roundStart.continues, ["example"])
+
+  const commitStart = await captureStart([
+    "round-commits",
+    shortHead,
+    "--auditor",
+    "o",
+  ])
+  assert.deepEqual(commitStart.continues, [`commit-${shortHead}`])
+
+  const runStart = await captureStart(["run", "example", "--fast"])
+  assert.deepEqual(runStart.continues, ["example"])
+
+  // Mark ready so implement and close pass preflight.
+  assert.equal(await runCommand(["ready", "example"], f.runtime, f.options), 0)
+
+  const implementStart = await captureStart(["implement", "example"])
+  assert.deepEqual(implementStart.continues, ["example"])
+
+  const closeStart = await captureStart(["close", "example"])
+  assert.deepEqual(closeStart.continues, [])
+})

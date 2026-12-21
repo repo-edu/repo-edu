@@ -147,6 +147,126 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
       title: "x",
     }),
   )
+  const legacyRunStarted = viewerEventSchema.parse({
+    type: "run-started",
+    runId: "run-1",
+    timestamp: 1000,
+    command: "audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Audit round of demo",
+  })
+  assert.deepEqual(
+    legacyRunStarted.type === "run-started" ? legacyRunStarted.continues : null,
+    [],
+  )
+  const continuingRunStarted = viewerEventSchema.parse({
+    type: "run-started",
+    runId: "run-2",
+    timestamp: 1000,
+    command: "audit-round file-audit build demo",
+    commandKind: "file-audit-build",
+    target: "demo",
+    title: "Seed try of demo",
+    continues: ["try-demo-1", "try-demo-2"],
+  })
+  assert.deepEqual(
+    continuingRunStarted.type === "run-started"
+      ? continuingRunStarted.continues
+      : null,
+    ["try-demo-1", "try-demo-2"],
+  )
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      type: "run-started",
+      runId: "run-2",
+      timestamp: 1000,
+      command: "audit-round round demo",
+      commandKind: "round",
+      target: "demo",
+      title: "Audit round of demo",
+      continues: [""],
+    }),
+  )
+
+  const keptSlot = viewerEventSchema.parse({
+    type: "slot-kept",
+    runId: "run-2",
+    timestamp: 1010,
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: "audit 2",
+    phase: "audit",
+    phaseGroupKey: "audit",
+    assistant: "codex",
+    selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+    reportPath: "/evidence/audit-2.otx.md",
+  })
+  assert.equal(keptSlot.type, "slot-kept")
+  assert.deepEqual(
+    keptSlot.type === "slot-kept"
+      ? {
+          laneId: keptSlot.laneId,
+          slotKey: keptSlot.slotKey,
+          phaseGroupKey: keptSlot.phaseGroupKey,
+          selection: keptSlot.selection,
+          reportPath: keptSlot.reportPath,
+        }
+      : null,
+    {
+      laneId: "chain-1",
+      slotKey: "audit 2",
+      phaseGroupKey: "audit",
+      selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+      reportPath: "/evidence/audit-2.otx.md",
+    },
+  )
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      ...(keptSlot as object),
+      phase: "vet",
+    }),
+  )
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      ...(keptSlot as object),
+      phaseGroupKey: "",
+    }),
+  )
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      ...(keptSlot as object),
+      reportPath: "",
+    }),
+  )
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      ...(keptSlot as object),
+      extra: true,
+    }),
+  )
+
+  for (const status of ["building", "auditing"] as const) {
+    const chainStatus = viewerEventSchema.parse({
+      type: "lane-updated",
+      runId: "run-2",
+      timestamp: 1020,
+      laneId: "chain-1",
+      roundId: null,
+      kind: "chain",
+      index: 1,
+      label: "Coder 1",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "xhigh",
+      worktreePath: "/tmp/copy-1",
+      status,
+    })
+    assert.equal(
+      chainStatus.type === "lane-updated" ? chainStatus.status : null,
+      status,
+    )
+  }
   assert.throws(() =>
     viewerEventSchema.parse({
       type: "run-finished",
@@ -1081,10 +1201,11 @@ Needs a plan: yes. The result shape read by callers must change.
   assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
   assert.equal(events[0]?.type, "run-started")
   assert.equal(events[0].target, seedName)
+  assert.deepEqual(events[0].continues, [])
   assert.equal(events.at(-1)?.type, "run-finished")
   assert.ok(events.every((event) => event.runId === "seed-try-run"))
 
-  // Both coder chains emitted lane updates with role labels, roundId: null, distinct worktree paths and finished status.
+  // Both coder chains emitted lane updates with building/auditing statuses, role labels, roundId: null, distinct worktree paths and finished status.
   const laneEvents = events.filter((event) => event.type === "lane-updated")
   for (const [offset, laneId] of ["chain-1", "chain-2"].entries()) {
     const lane = laneEvents.filter((event) => event.laneId === laneId)
@@ -1093,6 +1214,9 @@ Needs a plan: yes. The result shape read by callers must change.
     assert.ok(lane.every((event) => event.roundId === null))
     assert.ok(lane.every((event) => event.label === `Coder ${offset + 1}`))
     assert.ok(lane[0]?.worktreePath?.includes("repo-edu-try-"))
+    assert.ok(lane.some((event) => event.status === "building"))
+    assert.ok(lane.some((event) => event.status === "auditing"))
+    assert.ok(lane.every((event) => event.status !== "in-progress"))
     assert.equal(lane.at(-1)?.status, "finished")
   }
 
@@ -1389,6 +1513,7 @@ test("parallel multi-auditor file round emits auditor lanes, nested vetters, con
   assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
   assert.equal(events[0]?.type, "run-started")
   assert.equal(events[0].target, target)
+  assert.deepEqual(events[0].continues, [fileAuditLabel(target)])
   assert.equal(events.at(-1)?.type, "run-finished")
   const multiRoundStarted = events.find(
     (event) => event.type === "round-started",
@@ -1587,6 +1712,8 @@ test("split emits parallel design slots, pick and design report documents, runne
     },
   })
   assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
+  assert.equal(events[0]?.type, "run-started")
+  assert.deepEqual(events[0].continues, [])
 
   const splitRoundStarted = events.find(
     (event) => event.type === "round-started",
@@ -2137,6 +2264,9 @@ test("file-audit run next includes selection time and both next commands label r
     "Up to 2 file audits starting with packages/alpha/src/three.ts",
   )
   assert.equal(start.command, "audit-round file-audit run next 2")
+  assert.deepEqual(start.continues, [
+    fileAuditLabel("packages/alpha/src/three.ts"),
+  ])
   const firstSlot = multiFileCollector.events.find(
     (event) => event.type === "slot-started",
   )
@@ -2190,6 +2320,9 @@ test("file-audit run next includes selection time and both next commands label r
     lastStart.command,
     "audit-round file-audit run next --area pkg-alpha",
   )
+  assert.deepEqual(lastStart.continues, [
+    fileAuditLabel("packages/alpha/src/five.ts"),
+  ])
 
   // 2. `split run next 2` labels each split round with `file <k>`.
   const { f: splitFixture, config: splitConfig } = await splitNextFixture(
@@ -2235,6 +2368,8 @@ test("file-audit run next includes selection time and both next commands label r
     0,
     [...splitFixture.errors, ...splitFixture.visible].join("\n"),
   )
+  assert.equal(splitCollector.events[0]?.type, "run-started")
+  assert.deepEqual(splitCollector.events[0].continues, [])
   assert.deepEqual(
     splitCollector.events
       .filter((event) => event.type === "round-started")
@@ -3553,14 +3688,20 @@ Needs a plan: yes. Callers depend on the return value.
   )
   assert.equal(secondExit, 1)
 
+  assert.equal(firstCollector.events[0]?.type, "run-started")
+  assert.deepEqual(firstCollector.events[0].continues, [])
+  assert.equal(secondCollector.events[0]?.type, "run-started")
+  assert.deepEqual(secondCollector.events[0].continues, [`try-${seedName}-1`])
+
   const chainUpdates = secondCollector.events
     .filter((event) => event.type === "lane-updated")
     .filter((event) => event.laneId === "chain-1")
-  assert.ok(chainUpdates.length >= 2)
+  assert.ok(chainUpdates.length >= 4)
   assert.ok(chainUpdates.every((event) => event.roundId === null))
   assert.ok(chainUpdates.every((event) => event.label === "Coder 1"))
-  // First two updates share every field (including label, worktreePath and status) except model.
-  const [before, after] = chainUpdates
+  // First two updates share every field (including label, worktreePath and status) except model;
+  // then completeBuild sets the resumed failed build to building before the worker runs.
+  const [before, after, resumed, failedAgain] = chainUpdates
   assert.equal(before.model, "claude-opus-5")
   assert.equal(after.model, "claude-opus-6")
   assert.equal(before.status, after.status)
@@ -3569,6 +3710,8 @@ Needs a plan: yes. Callers depend on the return value.
   assert.equal(before.effort, after.effort)
   assert.equal(before.worktreePath, after.worktreePath)
   assert.equal(before.roundId, after.roundId)
+  assert.equal(resumed.status, "building")
+  assert.equal(failedAgain.status, "failed")
 })
 
 test("single-auditor file round closes with the audit phase's reported model and null effort", async (t) => {
@@ -3650,6 +3793,8 @@ test("single-auditor file round closes with the audit phase's reported model and
     runId: () => "single-file-reported-model",
   })
   assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
+  assert.equal(collector.events[0]?.type, "run-started")
+  assert.deepEqual(collector.events[0].continues, [fileAuditLabel(target)])
 
   const laneUpdates = collector.events
     .filter((event) => event.type === "lane-updated")

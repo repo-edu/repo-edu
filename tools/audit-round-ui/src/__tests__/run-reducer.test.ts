@@ -97,6 +97,7 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
       commandKind: "file-audit-build",
       target: "fix-bug",
       title: "Seed try of fix-bug",
+      continues: [],
     },
     {
       runId: "seed-run",
@@ -489,6 +490,7 @@ test("reducer maps multi-auditor report paths, delays converging pane until merg
       commandKind: "file-audit-run",
       target: "src/foo.ts",
       title: "File audit of src/foo.ts",
+      continues: [],
     },
     0,
   )
@@ -697,6 +699,7 @@ test("reducer updates slot fields, items and container clock across all slot eve
       commandKind: "round",
       target: "demo",
       title: "Audit round of demo",
+      continues: [],
     },
     {
       runId: "slot-run",
@@ -837,6 +840,7 @@ test("pre-fix ruling with null slotKey pauses the lane clock without marking fin
       commandKind: "round",
       target: "demo",
       title: "Audit round of demo",
+      continues: [],
     },
     {
       runId: "prefix-ruling-run",
@@ -975,6 +979,7 @@ test("focus-slot follows later phases when targeting the latest phase and pins w
     commandKind: "round",
     target: "demo",
     title: "Audit round of demo",
+    continues: [],
   })
   feed({
     runId: "focus-follow-run",
@@ -1128,6 +1133,7 @@ test("phaseGroupLabel formats capability tags on all AI phases, preserves tags o
     commandKind: "round",
     target: "demo",
     title: "Audit round of demo",
+    continues: [],
   })
   feed({
     runId: "phase-label-run",
@@ -1562,6 +1568,7 @@ test("select-round preserves manual phase selection across rounds with missing-p
     commandKind: "file-audit-build",
     target: "demo",
     title: "Seed try of demo",
+    continues: [],
   })
   feed({
     runId: "sticky-phase-run",
@@ -1871,6 +1878,7 @@ test("manages ruling document visibility and unified slot/ruling maximisation tr
     commandKind: "file-audit-build",
     target: "demo",
     title: "Seed try of demo",
+    continues: [],
   })
   feed({
     runId: "ruling-max-run",
@@ -2155,6 +2163,7 @@ test("tokens events advance slot and container clocks", () => {
     commandKind: "round",
     target: "demo",
     title: "Audit round of demo",
+    continues: [],
   })
   feed({
     runId: "tokens-clock-run",
@@ -2250,6 +2259,7 @@ test("phaseGroupKey stacks unbarriered parallel audit, vet, rebut and rule slots
     commandKind: "file-audit-build",
     target: "demo",
     title: "Seed try of demo",
+    continues: [],
   })
   feed({
     runId: "seed-try-grouped",
@@ -2569,6 +2579,7 @@ test("run owns one round choice across parallel rounds and steps, keeps per-roun
     commandKind: "run",
     target: "demo",
     title: "Run of demo",
+    continues: [],
   })
   feed({
     runId: "mixed-rounds-run",
@@ -3046,6 +3057,7 @@ test("earlier phase holds its round while another pane advances, survives switch
     commandKind: "run",
     target: "demo",
     title: "Run of demo",
+    continues: [],
   })
   feed({
     runId: "hold-rules-run",
@@ -3354,6 +3366,7 @@ test("maximised run slot keeps its round on the run bar, counts as held when new
     commandKind: "run",
     target: "demo",
     title: "Run of demo",
+    continues: [],
   })
   feed({
     runId: "max-follow-run",
@@ -3475,6 +3488,7 @@ test("routes all non-chain notices and answered ruling summaries to runNotices i
     commandKind: "file-audit-run",
     target: "next",
     title: "File audit (next)",
+    continues: [],
   })
   feed({
     runId: "notices-and-labels",
@@ -3603,6 +3617,7 @@ test("continued rounds, clean rounds, slots without slot-started and auditor slo
     commandKind: "run",
     target: "demo",
     title: "Run of demo",
+    continues: [],
   })
   // 1. Continued round keeping every audit: lane updates + planned audits, only converging fix slot.
   feed({
@@ -3715,4 +3730,126 @@ test("continued rounds, clean rounds, slots without slot-started and auditor slo
   assert.deepEqual(Object.keys(state.runRoundPanes["no-start-r"] ?? {}), [
     "auditor-2",
   ])
+})
+
+test("keeps chain building and auditing lane statuses untouched across ruling events and accepts slot-kept", () => {
+  const t0 = 1_700_000_900_000
+  let state = createInitialRunState("chain-status-run")
+  let eventIndex = 0
+  const feed = (event: ViewerEvent) => {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: eventIndex++,
+    })
+  }
+
+  feed({
+    runId: "chain-status-run",
+    timestamp: t0,
+    type: "run-started",
+    command: "pnpm audit-round file-audit build demo",
+    commandKind: "file-audit-build",
+    target: "demo",
+    title: "Seed try of demo",
+    continues: ["try-demo-1", "try-demo-2"],
+  })
+  feed({
+    runId: "chain-status-run",
+    timestamp: t0 + 10,
+    type: "lane-updated",
+    laneId: "chain-1",
+    roundId: null,
+    kind: "chain",
+    index: 1,
+    label: "Coder 1",
+    assistant: "claude",
+    model: "claude-opus-5",
+    effort: "xhigh",
+    worktreePath: "/tmp/repo-edu-try-demo-1",
+    status: "auditing",
+  })
+  feed({
+    runId: "chain-status-run",
+    timestamp: t0 + 20,
+    type: "lane-updated",
+    laneId: "chain-2",
+    roundId: null,
+    kind: "chain",
+    index: 2,
+    label: "Coder 2",
+    assistant: "gemini",
+    model: "gemini-4-neon",
+    effort: "xhigh",
+    worktreePath: "/tmp/repo-edu-try-demo-2",
+    status: "building",
+  })
+  feed({
+    runId: "chain-status-run",
+    timestamp: t0 + 30,
+    type: "round-started",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    name: "Audit round",
+    title: "Seed try chain 1",
+    label: "R1",
+    target: "try-demo-1",
+    spanLabel: "chain 1",
+    openingNote: null,
+    logPath: "/tmp/r1.log",
+    markdownPath: "/tmp/r1.md",
+    phases: [],
+  })
+  feed({
+    runId: "chain-status-run",
+    timestamp: t0 + 31,
+    type: "slot-kept",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: "audit",
+    phase: "audit",
+    phaseGroupKey: "audit",
+    assistant: "codex",
+    selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+    reportPath: "/tmp/audit.otx.md",
+  })
+
+  // Ruling request and answer leave chain statuses at auditing/building rather than overwriting with awaiting-ruling or in-progress.
+  feed({
+    runId: "chain-status-run",
+    timestamp: t0 + 100,
+    type: "ruling-requested",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: null,
+    ruling: {
+      target: "try-demo-1",
+      title: "Seed try chain 1",
+      ruling: null,
+      reports: ["/tmp/audit.otx.md"],
+      fixerSide: "neither",
+      questions: [{ finding: 1, needs: "choice" }],
+      panel: ["abx"],
+    },
+    rulingText: null,
+  })
+  assert.equal(state.status, "awaiting-ruling")
+  assert.equal(state.waitingRulings.length, 1)
+  assert.equal(assertChainLane(state.lanesById["chain-1"]).status, "auditing")
+  assert.equal(assertChainLane(state.lanesById["chain-2"]).status, "building")
+
+  feed({
+    runId: "chain-status-run",
+    timestamp: t0 + 200,
+    type: "ruling-answered",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    target: "try-demo-1",
+    answered: true,
+    summary: "Keep the check.",
+  })
+  assert.equal(state.status, "running")
+  assert.equal(state.waitingRulings.length, 0)
+  assert.equal(assertChainLane(state.lanesById["chain-1"]).status, "auditing")
+  assert.equal(assertChainLane(state.lanesById["chain-2"]).status, "building")
 })

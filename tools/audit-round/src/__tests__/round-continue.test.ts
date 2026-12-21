@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import { test } from "node:test"
 import type { PhaseInput } from "../phase.js"
 import type {
@@ -7,11 +9,15 @@ import type {
   PlanningRoundData,
   RoundAccount,
 } from "../round-data.js"
+import { roundDataFilename, writeRoundData } from "../round-data-files.js"
 import type { RoundFinding } from "../round-data-findings.js"
 import type { RulingRequest } from "../round-dependencies.js"
 import { continuedSetup } from "../round-setup.js"
 import type { RulingInput, RulingQuestion } from "../ruling-wait.js"
-import { releases } from "./configured-runner.js"
+import { RunClock } from "../run-clock.js"
+import { ViewerRunEmitter } from "../viewer-events.js"
+import { type ViewerEvent, viewerEventSchema } from "../viewer-protocol.js"
+import { RoundOutput, releases, roundRun } from "./configured-runner.js"
 import {
   controlledRound,
   files,
@@ -28,6 +34,7 @@ import {
   vetTag,
   vetWins,
 } from "./controlled-round.js"
+import { fixture, testSetup } from "./helpers.js"
 
 /** The entry a stopped round stored, as the runner writes it when the round ends. */
 export function storedEntry(
@@ -530,4 +537,68 @@ test("a continued round asks again for the choice stored with the ruler's winner
     round.rulings.map(({ questions }) => questions),
     [[{ finding: 1, needs: "choice" }], [{ finding: 1, needs: "choice" }]],
   )
+})
+
+test("roundRun names the kept audit on continuation and RoundOutput emits slot-kept right after round-started", async (t) => {
+  const f = await fixture(t)
+  const setup = testSetup(f.root)
+  const fresh = await roundRun(
+    { ...setup, plan: "example.md", scope: "1" },
+    Date.now(),
+    releases,
+  )
+  assert.equal(fresh.keptAudits, undefined)
+
+  // Save a stopped round 1 with its audit report on disk so the next roundRun continues it.
+  await writeFile(fresh.documents.report, "# Audit report\n")
+  const { auditorIndex: _auditorIndex, ...stoppedEntry } = storedEntry(
+    {
+      commits: [],
+      account: {
+        settling: "",
+        judgedRepos: ["repo-edu"],
+        findings: [reviewedFinding],
+        reports: { audit: true, vets: [], rebut: false, rule: false },
+      },
+    },
+    "interrupted",
+  )
+  writeRoundData(
+    join(setup.roundRoot, roundDataFilename("example", "implementation")),
+    stoppedEntry,
+  )
+
+  const continued = await roundRun(
+    { ...setup, plan: "example.md", scope: "1" },
+    Date.now(),
+    releases,
+  )
+  assert.deepEqual(continued.keptAudits, [
+    {
+      assistant: "codex",
+      model: "gpt-5.6-sol",
+      effort: "high",
+      tag: "obh",
+      reportPath: continued.documents.report,
+    },
+  ])
+
+  const events: ViewerEvent[] = []
+  const viewer = new ViewerRunEmitter("run-continue-kept", Date.now, {
+    emit: (event) => events.push(viewerEventSchema.parse(event)),
+  })
+  const output = new RoundOutput(continued, {
+    clock: new RunClock(Date.now),
+    terminal: { write() {}, status() {}, clear() {} },
+    viewer,
+  })
+  output.close()
+  const roundIndex = events.findIndex((event) => event.type === "round-started")
+  assert.ok(roundIndex >= 0)
+  const kept = events[roundIndex + 1]
+  assert.ok(kept && kept.type === "slot-kept")
+  assert.equal(kept.slotKey, "audit")
+  assert.equal(kept.phaseGroupKey, "audit")
+  assert.equal(kept.selection.tag, "obh")
+  assert.equal(kept.reportPath, continued.documents.report)
 })

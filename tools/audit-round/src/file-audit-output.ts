@@ -26,6 +26,7 @@ import {
 import { prepareParallelRound, runMultiFileRound } from "./file-audit-round.js"
 import {
   type FileTarget,
+  fileAuditLabel,
   requireCommittedFile,
   resolveFileTarget,
 } from "./file-target.js"
@@ -108,6 +109,7 @@ export type FileAuditStageOptions = {
     readonly commandKind: string
     readonly target: string
     readonly title: string
+    readonly continues?: readonly string[]
   }) => Promise<ViewerRunEmitter | undefined> | ViewerRunEmitter | undefined
 }
 
@@ -494,6 +496,7 @@ export async function fileAuditStage(
       commandKind: "file-audit-run",
       target: target.source,
       title: `File audit of ${target.source}`,
+      continues: [fileAuditLabel(target.source)],
     })
     const releases = await options.prepare()
     runtime.signal?.throwIfAborted()
@@ -545,6 +548,7 @@ export async function fileAuditStage(
             call.count === 1
               ? `File audit of ${next.path}`
               : `Up to ${call.count} file audits starting with ${next.path}`,
+          continues: [fileAuditLabel(next.path)],
         })
         releases = await options.prepare()
         runtime.signal?.throwIfAborted()

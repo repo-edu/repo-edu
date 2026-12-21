@@ -14,7 +14,12 @@ import type { FileTarget } from "./file-target.js"
 import { seriesOpeningLine } from "./judge.js"
 import { readPreviousRoundModels } from "./model-change.js"
 import type { OpenDeferral } from "./open-deferrals.js"
-import type { ContinuedSlot, MultiFileRoundDataConfig, Run } from "./output.js"
+import type {
+  ContinuedSlot,
+  KeptAuditDescriptor,
+  MultiFileRoundDataConfig,
+  Run,
+} from "./output.js"
 import {
   capabilityTag,
   phaseSelection,
@@ -644,6 +649,7 @@ export async function multiFileRoundRun(
   const slots: MultiFileAuditorSlot[] = []
   const runPhases: RunEntry[] = []
   const continuedSlots: ContinuedSlot[] = []
+  const keptAudits: KeptAuditDescriptor[] = []
   const reportConfigs: MultiFileRoundDataConfig["reports"][number][] = []
 
   const fixSettingsData = {
@@ -794,6 +800,14 @@ export async function multiFileRoundRun(
     })
 
     if (stored !== undefined) {
+      keptAudits.push({
+        auditorIndex: index,
+        assistant: stored.auditor.assistant,
+        model: stored.auditor.model,
+        effort: stored.auditor.effort,
+        tag: auditTag,
+        reportPath,
+      })
       const currentVetTags = new Set(vets.map((vet) => vet.tag))
       for (const recordedPhase of stored.phases) {
         if (recordedPhase.phase === "audit") {
@@ -1032,6 +1046,7 @@ export async function multiFileRoundRun(
     previousModels,
     rerun,
     ...(continuedSlots.length === 0 ? {} : { continuedSlots }),
+    ...(keptAudits.length === 0 ? {} : { keptAudits }),
     ...(multiFileData === undefined ? {} : { multiFileData }),
     auditorLanes: auditorLanesFromReports(reportConfigs),
     releases,

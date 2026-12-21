@@ -34,6 +34,7 @@ function runStarted(
     commandKind: "round",
     target,
     title: `Audit round of ${target}`,
+    continues: [],
   }
 }
 

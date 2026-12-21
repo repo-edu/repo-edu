@@ -27,6 +27,8 @@ function statusClasses(status: AnyViewerStatus): {
   switch (status) {
     case "running":
     case "in-progress":
+    case "building":
+    case "auditing":
       return {
         pill: "border-primary/30 bg-primary/10 text-primary",
         dot: "bg-primary animate-pulse",

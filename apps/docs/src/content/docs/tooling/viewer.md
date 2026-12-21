@@ -83,10 +83,11 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    runs), assistant, model and effort on the line below and that lane's assistant time in the shown
    round (not cumulative run time) and context (`ctx`) reading.
    Each seed-try `chain-<n>` column renders a sticky header with `Coder <n>`, its chain status badge
-   (settling unfinished statuses the same way on ended runs, and showing `interrupted` on a
-   red-watch pause while the notice gives the reason and watch path), assistant, model, effort and
-   worktree path (when present) on the line below and the chain-wide assistant clock and context
-   (`ctx`) reading. Headers
+   (`building` while the build runs, `auditing` while its audit rounds run, `awaiting ruling` while
+   any waiting ruling names that chain whichever round is shown, settling unfinished statuses the
+   same way on ended runs and showing `interrupted` on a red-watch pause while the notice gives the
+   reason and watch path), assistant, model, effort and worktree path (when present) on the line
+   below and the chain-wide assistant clock and context (`ctx`) reading. Headers
    omit cumulative `in · cached · out` token totals while keeping context (`ctx`) and compaction
    badges.
 3. **Run round strip, chain strips and Level-2 nested panes.** When a run has two or more rounds

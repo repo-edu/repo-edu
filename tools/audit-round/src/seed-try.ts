@@ -597,13 +597,16 @@ export async function runSeedTry(
               return false
             }
             rulingReply = reply
-            await setBuild({
-              ...current.build,
-              status: "in-progress",
-              reason: null,
-              rulingFile: null,
-            })
           }
+        }
+
+        if (current.build.status !== "in-progress") {
+          await setBuild({
+            ...current.build,
+            status: "in-progress",
+            reason: null,
+            rulingFile: null,
+          })
         }
 
         const phaseRun = identity.phaseRun

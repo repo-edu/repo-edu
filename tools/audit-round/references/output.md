@@ -292,7 +292,7 @@ terminal.
 The shared contract is exported through two narrow subpaths:
 
 - `@repo-edu/audit-round/viewer-protocol` (`viewer-protocol.ts`): browser-safe Zod schemas (zero
-  `node:*` imports) for all 18 event types, `WaitingRuling`, run-switcher entries
+  `node:*` imports) for all 19 event types, `WaitingRuling`, run-switcher entries
   (`ViewerRunEntry`) and the fixed viewer URL constant (`http://127.0.0.1:4317`).
 - `@repo-edu/audit-round/viewer-host` (`viewer-host.ts`): Node-only wrapper around
   `resolveCacheRoot` (`resolveViewerCacheRoot`) and `<cacheRoot>/viewer.sock` (`viewerSocketPath`).
@@ -304,7 +304,12 @@ levels:
 
 1. `run` covers one CLI invocation (`run-started`, `run-finished`) with a unique `runId` and
    wall-clock timestamps. `run-started` carries the invocation's start time so the wall clock
-   includes target selection even when the viewer attaches later.
+   includes target selection even when the viewer attaches later, plus `continues` (defaulting to
+   `[]`) listing the round targets whose earlier work the run continues: the plan stem for `run`,
+   `round` and `implement`; the commit label for `round-commits`; the file label for
+   `file-audit run` and the first file of `file-audit run next`; the chain targets `try-<seed>-<i>`
+   for `file-audit build` and the first seed of `file-audit build next` when `isContinuingSeedTry`
+   holds; and `[]` for `init`, `split`, `close` and fresh or replacement seed tries.
    For `file-audit run next` and `file-audit build next`, the run target names the operation and
    the first selected filename or seed. A batch adds its upper limit. The label stays fixed
    because later selections can change. The title gives the full source path for file audits.
@@ -316,9 +321,13 @@ levels:
    seed-try `chain-<i>` updates. Auditor and chain lanes carry role-only labels (`Auditor <n>` and
    `Coder <n>`) while assistant, model and effort travel in their own fields (`emitSeedTryLanes`
    compares every sent field before skipping a duplicate update); the `default` lane keeps the run
-   target or audited file path. `RoundOutput` owns emitting `auditor-1` .. `auditor-n` lane updates
-   on open, as each auditor lane's review finishes and on `finish` for any unsettled lane whenever
-   a multi-auditor round runs with `laneId: null` (plan, commit and file targets), routing
+   target or audited file path. Seed-try `chain-<i>` lanes send `building` while the build runs
+   (`completeBuild` sets a resumed unfinished build to `in-progress` before its worker starts,
+   preserving its session and elapsed time while keeping an already landed build or still-waiting
+   ruling unchanged) and `auditing` while the built chain's rounds run, while auditor lanes and the
+   `default` lane keep `in-progress`. `RoundOutput` owns emitting `auditor-1` .. `auditor-n` lane
+   updates on open, as each auditor lane's review finishes and on `finish` for any unsettled lane
+   whenever a multi-auditor round runs with `laneId: null` (plan, commit and file targets), routing
    `audit <n>`, `vet <n> <tag>`, `rebut <n>` and `rule <n>` to `auditor-<n>` while converging
    `merge`, `fix`, `watch` and ruling events emit on `laneId: null`. A multi-auditor round opened
    inside a named lane (such as a seed-try `chain-<i>`) keeps every phase of that round, including
@@ -336,11 +345,19 @@ levels:
    label), target, span label, log/transcript paths and planned phase selections. In
    `file-audit build next` the build, chain round and report labels start with `seed <k>`,
    the seed's position in the batch. The section notice pairs that number with the full seed name.
-4. `slot`: individual phase invocations and runner steps (`slot-started`, `session`, `model`,
-   `context`, `tokens`, `compaction`, `text`, `tool`, `diagnostic`, `slot-finished`).
+4. `slot`: individual phase invocations, kept audits and runner steps (`slot-kept`, `slot-started`,
+   `session`, `model`, `context`, `tokens`, `compaction`, `text`, `tool`, `diagnostic`,
+   `slot-finished`).
 
 Key emission rules:
 
+- **Kept audits (`slot-kept`).** When `roundRun` or `multiFileRoundRun` continues a stopped round,
+  its run names each finished audit that the round keeps and `RoundOutput` emits one `slot-kept`
+  event per kept audit right after `round-started`. Each carries the round, lane (`auditor-<n>` on
+  parallel non-chain rounds, else the output's lane), `slotKey` (`audit` or `audit <n>`, matching
+  `RoundOutput.start`), `phase: "audit"`, `phaseGroupKey` (`slotPhaseGroupKey`), `assistant`,
+  `selection` (`model`, `effort` and capability `tag`) and `reportPath`. Only kept audits emit the
+  event.
 - **Unheld live prose and unconditional tool events.** `RoundOutput` emits `text` events
   immediately even for phases whose plain terminal and `.md` output stays buffered in `held`
   (`vet` and multi-report `audit`/`vet`/`rebut`/`rule`), and emits structured `tool` events

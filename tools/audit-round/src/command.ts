@@ -535,6 +535,7 @@ export async function runCommand(
     readonly target: string
     readonly title: string
     readonly defaultLane?: string
+    readonly continues?: readonly string[]
   }): Promise<ViewerRunEmitter | undefined> => {
     if (plainMode) return undefined
     if (viewer !== undefined) return viewer
@@ -566,6 +567,7 @@ export async function runCommand(
       commandKind: info.commandKind,
       target: info.target,
       title: info.title,
+      continues: info.continues ?? [],
     })
     viewer = new ViewerRunEmitter(runId, now, sink)
     if (info.defaultLane !== undefined) {
@@ -1323,6 +1325,7 @@ export async function runCommand(
       target: runTarget,
       title: runTitle,
       defaultLane: runTarget,
+      continues: prepared.kind === "close" ? [] : [runTarget],
     })
     const releases = await prepare(session.cwd, settings)
     runtime.signal?.throwIfAborted()

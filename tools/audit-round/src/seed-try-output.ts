@@ -101,14 +101,20 @@ export type SeedTryStageOptions = {
     readonly commandKind: string
     readonly target: string
     readonly title: string
+    readonly continues?: readonly string[]
   }) => Promise<ViewerRunEmitter | undefined> | ViewerRunEmitter | undefined
   readonly onOutcome?: (outcome: SeedTryResult["outcome"]) => void
 }
 
 /** Map a seed-try chain's build and series states to its viewer lane status. */
 export function seedTryLaneStatus(chain: SeedTryChain): ViewerLaneStatus {
-  if (chain.build.status !== "built") return chain.build.status
+  if (chain.build.status !== "built") {
+    return chain.build.status === "in-progress"
+      ? "building"
+      : chain.build.status
+  }
   if (chain.series.status === "pending") return "built"
+  if (chain.series.status === "in-progress") return "auditing"
   if (chain.series.status === "red-watch") return "interrupted"
   return chain.series.status
 }
@@ -269,12 +275,20 @@ export async function seedTryBuildStage(
     options.terminal.write("No unfinished or untried open seeds.")
     return 0
   }
-  if (call.mode === "build") {
-    const existing = await readSeedTryRecord(context.evidenceRoot, call.seed)
-    if (!isContinuingSeedTry(existing))
-      await lookupSeedForTry(context.evidenceRoot, call.seed)
+  const firstExisting = await readSeedTryRecord(
+    context.evidenceRoot,
+    initial[0],
+  )
+  if (call.mode === "build" && !isContinuingSeedTry(firstExisting)) {
+    await lookupSeedForTry(context.evidenceRoot, call.seed)
   }
   runtime.signal?.throwIfAborted()
+  const continues =
+    firstExisting !== null && isContinuingSeedTry(firstExisting)
+      ? firstExisting.chains.map((chain) =>
+          seedTryRulingTarget(firstExisting.seed.name, chain.index),
+        )
+      : []
   const limit = initial.length > 1 ? ` (up to ${initial.length} seeds)` : ""
   const target =
     call.mode === "build" ? call.seed : `Build · ${initial[0]}${limit}`
@@ -282,6 +296,7 @@ export async function seedTryBuildStage(
     commandKind: "file-audit-build",
     target,
     title: call.mode === "build" ? `Seed try of ${call.seed}` : target,
+    continues,
   })
   const releases = await options.prepare()
   for (let index = 0; index < initial.length; index++) {

@@ -111,6 +111,7 @@ function sampleRunStarted(runId = "run-1"): ViewerEvent {
     commandKind: "round",
     target: "example",
     title: "Audit round of example",
+    continues: [],
   }
 }
 

@@ -38,6 +38,8 @@ import { listedSeat } from "../selection.js"
 import { roundCommitKey, type SeriesEvidence } from "../series-evidence.js"
 import type { Auditor, RoundSettings } from "../settings.js"
 import type { RoundContext } from "../target.js"
+import { ViewerRunEmitter } from "../viewer-events.js"
+import { type ViewerEvent, viewerEventSchema } from "../viewer-protocol.js"
 import { releases, testSettings } from "./configured-runner.js"
 import { controlledRound } from "./controlled-round.js"
 import { fixtureRepository } from "./git-fixture.js"
@@ -181,9 +183,14 @@ test("parallel widening round with 0 non-empty lanes runs audits concurrently, s
       settings,
       "pnpm audit-round round example",
     )
+    const events: ViewerEvent[] = []
+    const viewer = new ViewerRunEmitter("parallel-resume", () => currentTime, {
+      emit: (event) => events.push(viewerEventSchema.parse(event)),
+    })
     const output = new RoundOutput(run, {
       clock: new RunClock(() => currentTime),
       terminal: { write() {}, status() {}, clear() {} },
+      viewer,
     })
     const base = controlledRound()
     const calls: PhaseInput[] = []
@@ -1897,9 +1904,14 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
       settings,
       `pnpm audit-round round-commits ${commitSha.slice(0, 6)}`,
     )
+    const events: ViewerEvent[] = []
+    const viewer = new ViewerRunEmitter("parallel-resume", () => currentTime, {
+      emit: (event) => events.push(viewerEventSchema.parse(event)),
+    })
     const output = new RoundOutput(run, {
       clock: new RunClock(() => currentTime),
       terminal: { write() {}, status() {}, clear() {} },
+      viewer,
     })
     const base = controlledRound()
     const phasesRan: string[] = []
@@ -2135,19 +2147,29 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
     )
     output.finish(result)
     output.close()
-    return { run, result, phasesRan }
+    return { run, result, phasesRan, events }
   }
 
   // Attempt 1: lane 1 completes (audit -> vet -> rebut -> rule); lane 2 fails in audit.
   // Partial-audit stop does NOT continue; next run opens fresh round 2.
   const a1 = await runAttempt({ failLane2Audit: true })
   assert.equal(a1.result.status, "failed")
+  assert.equal(a1.run.keptAudits, undefined)
+  assert.equal(
+    a1.events.filter((event) => event.type === "slot-kept").length,
+    0,
+  )
   assert.equal(await latestStoppedRoundKind({ ...context, ...target }), "none")
 
   // Attempt 2: opens fresh round 2 (both audits run); lane 1 finishes review, lane 2 finishes audit then fails in vet.
   const a2 = await runAttempt({ failLane2Vet: true })
   assert.equal(a2.result.status, "failed")
   assert.equal(a2.run.continuedSummary, null)
+  assert.equal(a2.run.keptAudits, undefined)
+  assert.equal(
+    a2.events.filter((event) => event.type === "slot-kept").length,
+    0,
+  )
   assert.equal(a2.run.multiFileData?.round, 2)
   assert.ok(a2.phasesRan.includes("audit:1"))
   assert.ok(a2.phasesRan.includes("audit:2"))
@@ -2161,6 +2183,53 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
     status: "failed",
     reports: 2,
   })
+  assert.deepEqual(
+    a3.run.keptAudits?.map((audit) => [
+      audit.auditorIndex,
+      audit.assistant,
+      audit.tag,
+      audit.reportPath,
+    ]),
+    [
+      [1, "claude", a3.run.slots[0].tag, a3.run.slots[0].documents.report],
+      [2, "gemini", a3.run.slots[1].tag, a3.run.slots[1].documents.report],
+    ],
+  )
+  const a3RoundIndex = a3.events.findIndex(
+    (event) => event.type === "round-started",
+  )
+  assert.ok(a3RoundIndex >= 0)
+  assert.deepEqual(
+    a3.events
+      .slice(a3RoundIndex + 1, a3RoundIndex + 3)
+      .map((event) =>
+        event.type === "slot-kept"
+          ? [
+              event.laneId,
+              event.slotKey,
+              event.phaseGroupKey,
+              event.selection.tag,
+              event.reportPath,
+            ]
+          : null,
+      ),
+    [
+      [
+        "auditor-1",
+        "audit 1",
+        "audit 1",
+        a3.run.slots[0].tag,
+        a3.run.slots[0].documents.report,
+      ],
+      [
+        "auditor-2",
+        "audit 2",
+        "audit 2",
+        a3.run.slots[1].tag,
+        a3.run.slots[1].documents.report,
+      ],
+    ],
+  )
   assert.ok(!a3.phasesRan.includes("audit:1"))
   assert.ok(!a3.phasesRan.includes("audit:2"))
   assert.ok(!a3.phasesRan.includes("rule:1"))
@@ -2284,9 +2353,14 @@ test("partial-audit stop on a planning round opens a fresh round passing the cur
       settings,
       "pnpm audit-round round example",
     )
+    const events: ViewerEvent[] = []
+    const viewer = new ViewerRunEmitter("parallel-resume", () => currentTime, {
+      emit: (event) => events.push(viewerEventSchema.parse(event)),
+    })
     const output = new RoundOutput(run, {
       clock: new RunClock(() => currentTime),
       terminal: { write() {}, status() {}, clear() {} },
+      viewer,
     })
     const base = controlledRound()
     const result = await runMultiFileRound(

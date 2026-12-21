@@ -193,6 +193,8 @@ export type ViewerLaneKind = z.infer<typeof viewerLaneKindSchema>
 export const viewerLaneStatusSchema = z.enum([
   "pending",
   "in-progress",
+  "building",
+  "auditing",
   "built",
   "awaiting-ruling",
   "finished",
@@ -249,6 +251,7 @@ export const runStartedEventSchema = z.strictObject({
   commandKind: z.string().min(1),
   target: z.string().min(1),
   title: z.string().min(1),
+  continues: z.array(z.string().min(1)).readonly().default([]),
 })
 
 export const laneUpdatedEventSchema = z.strictObject({
@@ -290,6 +293,19 @@ export const roundStartedEventSchema = z.strictObject({
   logPath: z.string().min(1),
   markdownPath: z.string().min(1).nullable(),
   phases: z.array(roundPlannedPhaseSchema).readonly(),
+})
+
+export const slotKeptEventSchema = z.strictObject({
+  ...eventEnvelope,
+  type: z.literal("slot-kept"),
+  laneId: z.string().min(1).nullable(),
+  roundId: z.string().min(1),
+  slotKey: z.string().min(1),
+  phase: z.literal("audit"),
+  phaseGroupKey: z.string().min(1),
+  assistant: viewerAssistantSchema,
+  selection: viewerModelSelectionSchema,
+  reportPath: z.string().min(1),
 })
 
 export const slotStartedEventSchema = z.strictObject({
@@ -436,6 +452,7 @@ export const viewerEventSchema = z.discriminatedUnion("type", [
   runStartedEventSchema,
   laneUpdatedEventSchema,
   roundStartedEventSchema,
+  slotKeptEventSchema,
   slotStartedEventSchema,
   sessionEventSchema,
   modelEventSchema,

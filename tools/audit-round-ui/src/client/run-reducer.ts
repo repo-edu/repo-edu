@@ -1276,6 +1276,9 @@ function applyViewerEvent(
       }
     }
 
+    case "slot-kept":
+      return state
+
     case "slot-started": {
       const slotId = makeSlotId(event.roundId, event.slotKey)
       const groupKey = phaseGroupKey(
@@ -1591,25 +1594,10 @@ function applyViewerEvent(
         ),
         entry,
       ]
-      let nextLanesById = state.lanesById
-      if (event.laneId !== null) {
-        const lane = state.lanesById[event.laneId]
-        if (
-          lane !== undefined &&
-          lane.kind === "chain" &&
-          (lane.status === "in-progress" || lane.status === "built")
-        ) {
-          nextLanesById = {
-            ...state.lanesById,
-            [event.laneId]: { ...lane, status: "awaiting-ruling" },
-          }
-        }
-      }
       return {
         ...state,
         status: "awaiting-ruling",
         waitingRulings: nextWaiting,
-        lanesById: nextLanesById,
         maximizedPane: reconcileMaximizedPane(state.maximizedPane, nextWaiting),
       }
     }
@@ -1637,23 +1625,6 @@ function applyViewerEvent(
         status: nextStatus,
         waitingRulings: nextWaiting,
         maximizedPane: reconcileMaximizedPane(state.maximizedPane, nextWaiting),
-      }
-      if (event.laneId !== null) {
-        const lane = nextState.lanesById[event.laneId]
-        if (
-          lane !== undefined &&
-          lane.kind === "chain" &&
-          lane.status === "awaiting-ruling" &&
-          !nextWaiting.some((item) => item.laneId === event.laneId)
-        ) {
-          nextState = {
-            ...nextState,
-            lanesById: {
-              ...nextState.lanesById,
-              [event.laneId]: { ...lane, status: "in-progress" },
-            },
-          }
-        }
       }
       if (event.summary !== null && event.summary.trim().length > 0) {
         const noticeItem: RunNoticeItem = {

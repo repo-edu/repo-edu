@@ -274,6 +274,7 @@ test("init runs designers independently from requirements, saves designs togethe
   if (events[0]?.type === "run-started") {
     assert.equal(events[0].commandKind, "init")
     assert.equal(events[0].target, "fresh-topic")
+    assert.deepEqual(events[0].continues, [])
   }
   const slotStarts = events.filter((event) => event.type === "slot-started")
   assert.deepEqual(

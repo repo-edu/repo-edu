@@ -222,6 +222,7 @@ function sampleRunEvents(runId: string): readonly ViewerEvent[] {
       commandKind: "round",
       target: "sample-plan",
       title: "Audit round of sample-plan",
+      continues: [],
     },
     {
       type: "notice",

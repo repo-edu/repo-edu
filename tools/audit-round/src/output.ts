@@ -158,6 +158,17 @@ export type ContinuedSlot = {
   readonly phase: RanPhase
 }
 
+/** One kept finished audit from a continued round, emitted as `slot-kept` when the round opens. */
+export type KeptAuditDescriptor = {
+  /** One-based auditor position on a multi-auditor round; omitted on single-auditor rounds. */
+  readonly auditorIndex?: number
+  readonly assistant: Assistant
+  readonly model: string
+  readonly effort: string | null
+  readonly tag: string
+  readonly reportPath: string
+}
+
 /** Metadata for one Level-1 auditor lane (`auditor-<index>`) of a parallel round. */
 export type AuditorLaneDescriptor = {
   readonly auditorIndex: number
@@ -190,6 +201,8 @@ export type Run = {
   readonly continued?: RoundData["phases"]
   /** Restored keyed phase measurements for a continued multi-auditor file round. */
   readonly continuedSlots?: readonly ContinuedSlot[]
+  /** Kept finished audits from a continued round, emitted as `slot-kept` right after `round-started`. */
+  readonly keptAudits?: readonly KeptAuditDescriptor[]
   /**
    * The command that continues a round when it stops, which every round run
    * carries. A resumed phase session cannot finish the round, so a stopped
@@ -444,6 +457,36 @@ export class RoundOutput<R extends Run = Run> {
           }
         }),
       })
+      for (const kept of run.keptAudits ?? []) {
+        const isMultiReport = kept.auditorIndex !== undefined
+        const key = slotKey(
+          "audit",
+          isMultiReport ? String(kept.auditorIndex) : undefined,
+        )
+        const laneId =
+          this.laneId === null && isMultiReport
+            ? auditorLaneId(kept.auditorIndex)
+            : this.laneId
+        this.emit({
+          type: "slot-kept",
+          laneId,
+          roundId: this.roundId,
+          slotKey: key,
+          phase: "audit",
+          phaseGroupKey: slotPhaseGroupKey(
+            "audit",
+            key,
+            this.laneId !== null && isMultiReport,
+          ),
+          assistant: kept.assistant,
+          selection: {
+            model: kept.model,
+            effort: kept.effort,
+            tag: kept.tag,
+          },
+          reportPath: kept.reportPath,
+        })
+      }
       if (run.phases.length > 0) this.models(run.releases)
     } catch (error) {
       this.files.close()

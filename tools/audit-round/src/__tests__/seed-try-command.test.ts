@@ -20,8 +20,10 @@ import { replayRows } from "../replay.js"
 import type { CommitRoundData } from "../round-data.js"
 import { readSeriesRoundData, writeRoundEntries } from "../round-data-files.js"
 import { ensureWorktreeCopy } from "../seed-try.js"
+import { seedTryLaneStatus } from "../seed-try-output.js"
 import {
   readSeedTryRecord,
+  type SeedTryChain,
   seedTryBuildOutputBase,
   seedTryCopyName,
   seedTryCopyPath,
@@ -32,7 +34,7 @@ import {
 } from "../seed-try-records.js"
 import { chainAssistantMilliseconds } from "../seed-try-report.js"
 import type { RoundSettings } from "../settings.js"
-import type { ViewerEvent } from "../viewer-protocol.js"
+import { type ViewerEvent, viewerEventSchema } from "../viewer-protocol.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import {
   evidenceSubjects,
@@ -345,6 +347,7 @@ test("seed batches share one viewer run and remind about older decisions until k
   assert.equal(starts.length, 1)
   assert.equal(starts[0].target, "Build · z-priority (up to 2 seeds)")
   assert.equal(starts[0].command, "audit-round file-audit build next 2")
+  assert.deepEqual(starts[0].continues, [])
   const rounds = events.filter((event) => event.type === "round-started")
   assert.deepEqual(
     rounds.map((event) => event.label),
@@ -4020,11 +4023,19 @@ test("red watch pauses only the affected chain, stops a build next batch with ex
     visible,
   )
 
-  // Viewer status: chain-2 ends interrupted, run-finished ends interrupted with exitCode 0.
+  // Viewer status: batch continuing `create-result` names both chains in continues;
+  // chain-2 transitions through auditing before ending interrupted on red watch.
+  const runStart = events.find((event) => event.type === "run-started")
+  assert.ok(runStart && runStart.type === "run-started")
+  assert.deepEqual(runStart.continues, [
+    `try-${seedName}-1`,
+    `try-${seedName}-2`,
+  ])
   const chain2Updates = events.filter(
     (event): event is Extract<ViewerEvent, { type: "lane-updated" }> =>
       event.type === "lane-updated" && event.laneId === "chain-2",
   )
+  assert.ok(chain2Updates.some((event) => event.status === "auditing"))
   assert.equal(chain2Updates.at(-1)?.status, "interrupted")
   const runFinished = events.find((event) => event.type === "run-finished")
   assert.ok(runFinished && runFinished.type === "run-finished")
@@ -4311,4 +4322,251 @@ test("a failed chain watch stops without advancing the grade, preserves the land
       .length,
     2,
   )
+})
+
+test("seedTryLaneStatus maps active builds and chains to building/auditing, completeBuild sets a resumed interrupted build to building and replacement tries send empty continues", async (t) => {
+  const baseChain: SeedTryChain = {
+    index: 1,
+    coder: { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+    release: "gemini-4-neon",
+    tag: "gbh",
+    copy: "repo-edu-try-demo-1",
+    build: {
+      status: "in-progress",
+      commit: null,
+      lines: null,
+      sessionId: null,
+      reason: null,
+      rulingFile: null,
+      milliseconds: 0,
+    },
+    series: {
+      status: "pending",
+      label: null,
+      ending: null,
+      commits: [],
+      rounds: 0,
+      findingsByRound: [],
+      lines: null,
+      milliseconds: 0,
+      reason: null,
+    },
+    report: null,
+    keptCommits: null,
+  }
+  assert.equal(seedTryLaneStatus(baseChain), "building")
+  assert.equal(
+    seedTryLaneStatus({
+      ...baseChain,
+      build: { ...baseChain.build, status: "interrupted" },
+    }),
+    "interrupted",
+  )
+  assert.equal(
+    seedTryLaneStatus({
+      ...baseChain,
+      build: {
+        ...baseChain.build,
+        status: "built",
+        commit: "1".repeat(40),
+        lines: { source: 1, test: 0 },
+      },
+    }),
+    "built",
+  )
+  assert.equal(
+    seedTryLaneStatus({
+      ...baseChain,
+      build: {
+        ...baseChain.build,
+        status: "built",
+        commit: "1".repeat(40),
+        lines: { source: 1, test: 0 },
+      },
+      series: {
+        ...baseChain.series,
+        status: "in-progress",
+        label: "commit-111111",
+        lines: { source: 1, test: 0 },
+      },
+    }),
+    "auditing",
+  )
+
+  const { f, startCommit, runBuild } = await seedTryCliFixture(t)
+  const singleCoderSettings: RoundSettings = {
+    ...testSettings,
+    fileAudit: {
+      ...testSettings.fileAudit,
+      seedTry: {
+        coders: [
+          { assistant: "gemini", model: "gemini-4-neon", effort: "high" },
+        ],
+        auditors: [{ assistant: "claude", model: "opus", effort: "high" }],
+        vetters: [{ assistant: "claude", model: "opus", effort: "high" }],
+      },
+    },
+  }
+  const storedRecord = await readFileAuditRecords(f.evidenceRoot)
+  const storedSeed = storedRecord[seedSource].seeds[0]
+  const tryFolder = seedTryFolder(f.evidenceRoot, seedName)
+  const copyName = seedTryCopyName(seedName, 1)
+  await ensureWorktreeCopy(
+    f.repoRoot,
+    seedTryCopyPath(f.repoRoot, copyName),
+    startCommit,
+    "create",
+    async () => {},
+  )
+  await writeSeedTryRecord(f.evidenceRoot, seedName, {
+    started: "2026-12-20T09:00:00.000Z",
+    status: "stopped",
+    startCommit,
+    seed: {
+      source: seedSource,
+      name: storedSeed.name,
+      scope: storedSeed.scope,
+      files: [...storedSeed.files],
+      tier: storedSeed.tier,
+      rarity: storedSeed.rarity,
+      ...(storedSeed.harm === undefined ? {} : { harm: storedSeed.harm }),
+      brief: "# Seed brief\n\nFix create result.\n",
+    },
+    chains: [
+      {
+        index: 1,
+        coder: singleCoderSettings.fileAudit.seedTry.coders[0],
+        release: "gemini-4-neon",
+        tag: "gbh",
+        copy: copyName,
+        build: {
+          status: "interrupted",
+          commit: null,
+          lines: null,
+          sessionId: "interrupted-build-session",
+          reason: null,
+          rulingFile: null,
+          milliseconds: 12_000,
+        },
+        series: {
+          status: "pending",
+          label: null,
+          ending: null,
+          commits: [],
+          rounds: 0,
+          findingsByRound: [],
+          lines: null,
+          milliseconds: 0,
+          reason: null,
+        },
+        report: null,
+        keptCommits: null,
+      },
+    ],
+    report: null,
+  })
+  await f.configure({
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                repository: "repo-edu",
+                file: seedSource,
+                content: "export const fixed = true\n",
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): resumed build fix",
+              },
+            ],
+            stream: await phaseStream(
+              "gemini",
+              finishedPhase,
+              "interrupted-build-session",
+            ),
+          },
+        },
+      },
+      audit: {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              auditFixture([], "Nothing dropped."),
+              "clean-audit",
+            ),
+          },
+        },
+      },
+      "try-report": {
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              tryReportFixture([1]),
+              "resumed-report",
+            ),
+          },
+        },
+      },
+    },
+  })
+
+  const resumedEvents: ViewerEvent[] = []
+  assert.equal(
+    await runBuild([seedName], {
+      settings: singleCoderSettings,
+      viewer: {
+        emit: (event) => resumedEvents.push(viewerEventSchema.parse(event)),
+      },
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  const resumedStart = resumedEvents.find(
+    (event) => event.type === "run-started",
+  )
+  assert.ok(resumedStart && resumedStart.type === "run-started")
+  assert.deepEqual(resumedStart.continues, [`try-${seedName}-1`])
+  const chainStatuses = resumedEvents
+    .filter(
+      (event): event is Extract<ViewerEvent, { type: "lane-updated" }> =>
+        event.type === "lane-updated" && event.laneId === "chain-1",
+    )
+    .map((event) => event.status)
+  assert.deepEqual(chainStatuses, [
+    "interrupted",
+    "building",
+    "built",
+    "auditing",
+    "finished",
+  ])
+  const finishedTry = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.ok(finishedTry)
+  assert.equal(finishedTry.status, "finished")
+  assert.equal(
+    finishedTry.chains[0].build.sessionId,
+    "interrupted-build-session",
+  )
+  assert.ok(finishedTry.chains[0].build.milliseconds >= 12_000)
+
+  // Starting a replacement try after a finished try sends empty continues.
+  const replacementEvents: ViewerEvent[] = []
+  assert.equal(
+    await runBuild([seedName], {
+      settings: singleCoderSettings,
+      viewer: {
+        emit: (event) => replacementEvents.push(viewerEventSchema.parse(event)),
+      },
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  const replacementStart = replacementEvents.find(
+    (event) => event.type === "run-started",
+  )
+  assert.ok(replacementStart && replacementStart.type === "run-started")
+  assert.deepEqual(replacementStart.continues, [])
+  assert.ok((await stat(seedTryReportPath(tryFolder))).isFile())
 })

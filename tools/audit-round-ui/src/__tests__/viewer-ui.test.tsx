@@ -250,6 +250,7 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
       commandKind: seedRun.commandKind,
       target: seedRun.target,
       title: seedRun.title,
+      continues: [],
     },
     {
       runId: "seed-1",
@@ -702,6 +703,7 @@ test("highlights waiting rulings, links matched report paths, leaves earlier-run
       commandKind: faRun.commandKind,
       target: faRun.target,
       title: faRun.title,
+      continues: [],
     },
     {
       runId: "fa-1",
@@ -913,6 +915,7 @@ test("replays a disconnected run from SSE events and closes EventSource cleanly 
         commandKind: disconnectedRun.commandKind,
         target: disconnectedRun.target,
         title: disconnectedRun.title,
+        continues: [],
       } satisfies ViewerEvent,
       "0",
     )
@@ -1031,6 +1034,7 @@ test("the run bar keeps the latest seed name when a batch disconnects during set
       ...batch,
       type: "run-started",
       timestamp: run.startedAt,
+      continues: [],
     } satisfies ViewerEvent)
     stream.emitMessage(SSE_EVENT_VIEWER_EVENT, {
       ...section,
@@ -1111,6 +1115,8 @@ test("settles active lane statuses to interrupted on terminal run-finished while
     readonly index: number
     readonly status:
       | "in-progress"
+      | "building"
+      | "auditing"
       | "awaiting-ruling"
       | "built"
       | "finished"
@@ -1121,6 +1127,8 @@ test("settles active lane statuses to interrupted on terminal run-finished while
     { laneId: "chain-3", index: 3, status: "built" },
     { laneId: "chain-4", index: 4, status: "finished" },
     { laneId: "chain-5", index: 5, status: "failed" },
+    { laneId: "chain-6", index: 6, status: "building" },
+    { laneId: "chain-7", index: 7, status: "auditing" },
   ]
 
   await React.act(async () => {
@@ -1134,6 +1142,7 @@ test("settles active lane statuses to interrupted on terminal run-finished while
         commandKind: runningRun.commandKind,
         target: runningRun.target,
         title: runningRun.title,
+        continues: [],
       } satisfies ViewerEvent,
       "0",
     )
@@ -1178,7 +1187,7 @@ test("settles active lane statuses to interrupted on terminal run-finished while
         },
         rulingText: "Pick one.",
       } satisfies ViewerEvent,
-      "6",
+      "8",
     )
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: runningRun })
   })
@@ -1194,6 +1203,8 @@ test("settles active lane statuses to interrupted on terminal run-finished while
   assert.equal(laneStatus("chain-3"), "built")
   assert.equal(laneStatus("chain-4"), "finished")
   assert.equal(laneStatus("chain-5"), "failed")
+  assert.equal(laneStatus("chain-6"), "building")
+  assert.equal(laneStatus("chain-7"), "auditing")
 
   // When the run ends, still-active lanes settle to interrupted while completed lanes stay unchanged.
   await React.act(async () => {
@@ -1209,7 +1220,7 @@ test("settles active lane statuses to interrupted on terminal run-finished while
         answered: false,
         summary: null,
       } satisfies ViewerEvent,
-      "7",
+      "9",
     )
     runStream.emitMessage(
       SSE_EVENT_VIEWER_EVENT,
@@ -1221,7 +1232,7 @@ test("settles active lane statuses to interrupted on terminal run-finished while
         exitCode: 0,
         elapsedMs: 4_000,
       } satisfies ViewerEvent,
-      "8",
+      "10",
     )
     runStream.emitMessage(SSE_EVENT_RUN_END, { run: interruptedRun })
   })
@@ -1231,6 +1242,8 @@ test("settles active lane statuses to interrupted on terminal run-finished while
   assert.equal(laneStatus("chain-3"), "interrupted")
   assert.equal(laneStatus("chain-4"), "finished")
   assert.equal(laneStatus("chain-5"), "failed")
+  assert.equal(laneStatus("chain-6"), "interrupted")
+  assert.equal(laneStatus("chain-7"), "interrupted")
 })
 
 test("keeps the run header clock ticking in step with the switcher during a ruling wait with no running slots", async (t) => {
@@ -1274,6 +1287,7 @@ test("keeps the run header clock ticking in step with the switcher during a ruli
         commandKind: waitingRun.commandKind,
         target: waitingRun.target,
         title: waitingRun.title,
+        continues: [],
       } satisfies ViewerEvent,
       "0",
     )
@@ -1366,6 +1380,7 @@ test("does not show the copy success check when clipboard write fails", async (t
         commandKind: waitingRun.commandKind,
         target: waitingRun.target,
         title: waitingRun.title,
+        continues: [],
       } satisfies ViewerEvent,
       "0",
     )
@@ -1447,6 +1462,7 @@ test("keeps finished slots finished and focusable during a pre-fix ruling with n
       commandKind: waitingRun.commandKind,
       target: waitingRun.target,
       title: waitingRun.title,
+      continues: [],
     },
     {
       runId: "prefix-1",
@@ -1678,6 +1694,7 @@ test("resets single-slot scroll position across equal-count phase switches and s
       commandKind: liveRun.commandKind,
       target: liveRun.target,
       title: liveRun.title,
+      continues: [],
     },
     {
       runId: "scroll-1",
@@ -1970,6 +1987,7 @@ test("labels round history pills from runner labels across build+chain, continue
       commandKind: liveRun.commandKind,
       target: liveRun.target,
       title: liveRun.title,
+      continues: [],
     },
     // Lane 1: fresh build 1 followed by chain round 1 (R1), plus a newly opened empty round 2 (no slots yet).
     {
@@ -2331,6 +2349,7 @@ test("keeps manual phase selection across round switches, falls back when absent
       commandKind: liveRun.commandKind,
       target: liveRun.target,
       title: liveRun.title,
+      continues: [],
     },
     {
       runId: "sticky-ui",
@@ -2566,6 +2585,7 @@ test("renders open ruling documents in a resizable split, supports Hide/Show and
         commandKind: waitingRun.commandKind,
         target: waitingRun.target,
         title: waitingRun.title,
+        continues: [],
       },
       {
         runId: "ruling-pane-1",
@@ -2971,6 +2991,7 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
         commandKind: finishedRuns[1].commandKind,
         target: finishedRuns[1].target,
         title: finishedRuns[1].title,
+        continues: [],
       },
       {
         runId: "hist-2",
@@ -3104,6 +3125,7 @@ test("renders vet finding headings as h3 elements without folding into preceding
       commandKind: run.commandKind,
       target: run.target,
       title: run.title,
+      continues: [],
     },
     {
       runId: "vet-headings-1",
@@ -3241,6 +3263,7 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
       commandKind: singleRun.commandKind,
       target: singleRun.target,
       title: singleRun.title,
+      continues: [],
     },
     {
       runId: "single-1",
@@ -3450,6 +3473,7 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
         commandKind: runNextFileRun.commandKind,
         target: runNextFileRun.target,
         title: runNextFileRun.title,
+        continues: [],
       } satisfies ViewerEvent,
       "0",
     )
@@ -3563,6 +3587,7 @@ test("folds single-phase rounds onto round buttons in multi-round strips while k
       commandKind: multiRoundRun.commandKind,
       target: multiRoundRun.target,
       title: multiRoundRun.title,
+      continues: [],
     },
     {
       runId: "fold-1",
@@ -4149,6 +4174,7 @@ test("folds single-phase rounds onto round buttons in multi-round strips while k
         commandKind: singleRoundRun.commandKind,
         target: singleRoundRun.target,
         title: singleRoundRun.title,
+        continues: [],
       },
       {
         runId: "fold-single",
@@ -4245,6 +4271,7 @@ test("omits slotKey on single unmaximised panes, keeps it on parallel and maximi
       commandKind: run.commandKind,
       target: run.target,
       title: run.title,
+      continues: [],
     },
     {
       runId: "slot-chrome-1",
@@ -4468,6 +4495,7 @@ test("RulingBanner renders per-finding source and panel badges when a merged ent
       commandKind: faRun.commandKind,
       target: faRun.target,
       title: faRun.title,
+      continues: [],
     },
     {
       runId: "fa-split-1",
@@ -4556,6 +4584,7 @@ test("stacks Level-2 parallel audit, vet, rebut and rule panes inside seed-try c
       commandKind: runEntry.commandKind,
       target: runEntry.target,
       title: runEntry.title,
+      continues: [],
     },
     {
       runId: "seed-parallel-ui",
@@ -4845,6 +4874,7 @@ test("renders standard parallel auditor-1..auditor-2 lanes with converging merge
       commandKind: runEntry.commandKind,
       target: runEntry.target,
       title: runEntry.title,
+      continues: [],
     },
     {
       runId: "std-parallel-ui",
@@ -5002,6 +5032,7 @@ test("auditor lane header shows the selected historical round's auditor after a 
       commandKind: runEntry.commandKind,
       target: runEntry.target,
       title: runEntry.title,
+      continues: [],
     },
     {
       runId: "run-history-auditor",
@@ -5277,6 +5308,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
       commandKind: liveRun.commandKind,
       target: liveRun.target,
       title: liveRun.title,
+      continues: [],
     })
     emit({
       runId: "mixed-ui-1",
@@ -5996,6 +6028,7 @@ test("renders continued fix-only rounds at full width, opens vet-only continuati
       commandKind: liveRun.commandKind,
       target: liveRun.target,
       title: liveRun.title,
+      continues: [],
     })
     // 1. Continued round keeping all audits: lane updates + planned audits, only converging fix.
     for (const idx of [1, 2]) {
@@ -6250,6 +6283,7 @@ test("holds a round on an earlier phase in single-round and multi-round parallel
       commandKind: liveRun.commandKind,
       target: liveRun.target,
       title: liveRun.title,
+      continues: [],
     })
     emit({
       runId: "hold-ui-1",
@@ -6725,6 +6759,7 @@ test("maximised S1 slot and maximised ruling return to live round via Follow lat
       commandKind: liveRun.commandKind,
       target: liveRun.target,
       title: liveRun.title,
+      continues: [],
     })
     emit({
       runId: "max-wait-1",
@@ -7211,6 +7246,7 @@ test("omits status badges for lanes without round lane facts and settles unfinis
       commandKind: liveRun.commandKind,
       target: liveRun.target,
       title: liveRun.title,
+      continues: [],
     })
     // auditor-1 has NO lane-updated for r1; auditor-2 has lane-updated with in-progress.
     emit({
@@ -7341,6 +7377,7 @@ test("in a two-file single-auditor file audit, run bar names file 1, alert names
       commandKind: waitingRun.commandKind,
       target: waitingRun.target,
       title: waitingRun.title,
+      continues: [],
     },
     {
       runId: "two-files-1",
@@ -7545,6 +7582,7 @@ test("seed try keeps chain strips without a run strip, scopes chain Follow lates
       commandKind: seedRun.commandKind,
       target: seedRun.target,
       title: seedRun.title,
+      continues: [],
     },
     {
       runId: "seed-iso-1",
@@ -7878,6 +7916,7 @@ test("single-lane run shows waiting text before first output, keeps four bars wi
       commandKind: liveRun.commandKind,
       target: liveRun.target,
       title: liveRun.title,
+      continues: [],
     })
     emit({
       runId: "single-multi-1",
@@ -8160,6 +8199,7 @@ test("shows the ended empty-workspace message when a run finishes with no phase 
         commandKind: endedRun.commandKind,
         target: endedRun.target,
         title: endedRun.title,
+        continues: [],
       } satisfies ViewerEvent,
       "0",
     )
@@ -8208,6 +8248,7 @@ test("opens Run log notices on click while a slot or ruling document is maximise
       commandKind: liveRun.commandKind,
       target: liveRun.target,
       title: liveRun.title,
+      continues: [],
     },
     {
       runId: "max-log-1",
@@ -8345,4 +8386,288 @@ test("opens Run log notices on click while a slot or ruling document is maximise
     /Prominent warning notice\./,
   )
   assert.match(noticesSection()?.textContent ?? "", /Routine run notice\./)
+})
+
+test("renders building and auditing chain badges, keeps awaiting ruling across chain rounds without tinting earlier rounds and settles both on terminal runs", async (t) => {
+  const { container, latestSource, window } = await mountViewer(
+    t,
+    "/runs/chain-badges-1",
+  )
+  const t0 = 1_700_009_000_000
+
+  const liveRun: ViewerRunEntry = {
+    runId: "chain-badges-1",
+    command: "pnpm audit-round file-audit build fix-lock",
+    commandKind: "file-audit-build",
+    target: "fix-lock",
+    title: "Seed try of fix-lock",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const runStream = latestSource("/api/runs/chain-badges-1/events")
+  let seq = 0
+  const emit = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seq++))
+  }
+
+  await React.act(async () => {
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0,
+      type: "run-started",
+      command: liveRun.command,
+      commandKind: liveRun.commandKind,
+      target: liveRun.target,
+      title: liveRun.title,
+      continues: [],
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "chain-1",
+      roundId: null,
+      kind: "chain",
+      index: 1,
+      label: "Coder 1",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "xhigh",
+      worktreePath: "/tmp/repo-edu-try-fix-lock-1",
+      status: "auditing",
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 10,
+      type: "lane-updated",
+      laneId: "chain-2",
+      roundId: null,
+      kind: "chain",
+      index: 2,
+      label: "Coder 2",
+      assistant: "gemini",
+      model: "gemini-4-neon",
+      effort: "xhigh",
+      worktreePath: "/tmp/repo-edu-try-fix-lock-2",
+      status: "building",
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 20,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      name: "Audit round",
+      title: "Chain 1 round 1",
+      label: "R1",
+      target: "try-fix-lock-1",
+      spanLabel: "chain 1",
+      openingNote: null,
+      logPath: "/tmp/c1-r1.log",
+      markdownPath: "/tmp/c1-r1.md",
+      phases: [],
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 25,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "codex",
+      selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+      mode: "fresh",
+      reportPath: "/tmp/c1-r1-audit.md",
+      clock: { slotMs: 0, spanLabel: "chain 1", spanMs: 0, runMs: 0 },
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 30,
+      type: "slot-finished",
+      laneId: "chain-1",
+      roundId: "chain-1-r1",
+      slotKey: "audit",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: {
+        slotMs: 1_000,
+        spanLabel: "chain 1",
+        spanMs: 1_000,
+        runMs: 1_000,
+      },
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 40,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "chain-1-r2",
+      name: "Audit round",
+      title: "Chain 1 round 2",
+      label: "R2",
+      target: "try-fix-lock-1",
+      spanLabel: "chain 1",
+      openingNote: null,
+      logPath: "/tmp/c1-r2.log",
+      markdownPath: "/tmp/c1-r2.md",
+      phases: [],
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 45,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-r2",
+      slotKey: "vet abx",
+      phase: "vet",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: "/tmp/c1-r2-vet.md",
+      clock: { slotMs: 0, spanLabel: "chain 1", spanMs: 0, runMs: 1_000 },
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 50,
+      type: "slot-finished",
+      laneId: "chain-1",
+      roundId: "chain-1-r2",
+      slotKey: "vet abx",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: { slotMs: 500, spanLabel: "chain 1", spanMs: 500, runMs: 1_500 },
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 55,
+      type: "round-started",
+      laneId: "chain-2",
+      roundId: "build-2",
+      name: "Seed build",
+      title: "Seed build 2",
+      label: "build 2",
+      target: "try-fix-lock-2",
+      spanLabel: "build 2",
+      openingNote: null,
+      logPath: "/tmp/b2.log",
+      markdownPath: "/tmp/b2.md",
+      phases: [],
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 60,
+      type: "slot-started",
+      laneId: "chain-2",
+      roundId: "build-2",
+      slotKey: "implement 2",
+      phase: "implement",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: { slotMs: 0, spanLabel: "build 2", spanMs: 0, runMs: 0 },
+    })
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+
+  const laneEl = (laneId: string) =>
+    container.querySelector(`[data-lane-id="${laneId}"]`)
+  const laneBadge = (laneId: string) =>
+    laneEl(laneId)?.querySelector("[data-status]")
+
+  assert.equal(laneBadge("chain-1")?.getAttribute("data-status"), "auditing")
+  assert.equal(laneBadge("chain-1")?.textContent, "auditing")
+  assert.equal(laneBadge("chain-2")?.getAttribute("data-status"), "building")
+  assert.equal(laneBadge("chain-2")?.textContent, "building")
+
+  // A waiting ruling in chain-1 R2 sets the chain-1 badge and tints chain-1 while R2 is shown.
+  await React.act(async () => {
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 70,
+      type: "ruling-requested",
+      laneId: "chain-1",
+      roundId: "chain-1-r2",
+      slotKey: null,
+      ruling: {
+        target: "try-fix-lock-1",
+        title: "Chain 1 round 2",
+        ruling: null,
+        reports: ["/tmp/c1-r2-vet.md"],
+        fixerSide: "neither",
+        questions: [{ finding: 1, needs: "choice" }],
+        panel: ["abx"],
+      },
+      rulingText: null,
+    })
+  })
+  assert.equal(
+    laneBadge("chain-1")?.getAttribute("data-status"),
+    "awaiting-ruling",
+  )
+  assert.equal(laneBadge("chain-1")?.textContent, "awaiting ruling")
+  assert.equal(laneEl("chain-1")?.getAttribute("data-awaiting-ruling"), "true")
+
+  // Selecting earlier R1 removes pane tint and R1 round mark, while chain-1's header badge stays awaiting ruling.
+  await React.act(async () => {
+    laneEl("chain-1")
+      ?.querySelector('button[data-round-pill="chain-1-r1"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(
+    laneBadge("chain-1")?.getAttribute("data-status"),
+    "awaiting-ruling",
+  )
+  assert.equal(laneEl("chain-1")?.getAttribute("data-awaiting-ruling"), null)
+  assert.equal(
+    laneEl("chain-1")
+      ?.querySelector('button[data-round-pill="chain-1-r1"]')
+      ?.getAttribute("data-awaiting-ruling"),
+    null,
+  )
+  assert.equal(
+    laneEl("chain-1")
+      ?.querySelector('button[data-round-pill="chain-1-r2"]')
+      ?.getAttribute("data-awaiting-ruling"),
+    "true",
+  )
+
+  // Answering the ruling restores chain-1's badge directly to auditing (never running).
+  await React.act(async () => {
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 80,
+      type: "ruling-answered",
+      laneId: "chain-1",
+      roundId: "chain-1-r2",
+      target: "try-fix-lock-1",
+      answered: true,
+      summary: "Keep the check.",
+    })
+  })
+  assert.equal(laneBadge("chain-1")?.getAttribute("data-status"), "auditing")
+  assert.equal(laneBadge("chain-1")?.textContent, "auditing")
+  assert.equal(laneBadge("chain-2")?.getAttribute("data-status"), "building")
+
+  // Ending the run as disconnected settles both auditing and building to disconnected.
+  await React.act(async () => {
+    runStream.emitMessage(SSE_EVENT_RUN_END, {
+      run: { ...liveRun, status: "disconnected", endedAt: t0 + 100 },
+    })
+  })
+  assert.equal(
+    laneBadge("chain-1")?.getAttribute("data-status"),
+    "disconnected",
+  )
+  assert.equal(
+    laneBadge("chain-2")?.getAttribute("data-status"),
+    "disconnected",
+  )
 })

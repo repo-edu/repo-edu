@@ -423,6 +423,15 @@ export async function roundRun(
       ? {}
       : {
           stored,
+          keptAudits: [
+            {
+              assistant: stored.auditor.assistant,
+              model: stored.auditor.model,
+              effort: stored.auditor.effort,
+              tag: auditTag,
+              reportPath: `${named("audit", auditTag)}.md`,
+            },
+          ],
           continued: stored.phases.filter(
             (phase) =>
               phase.phase !== "judge" &&

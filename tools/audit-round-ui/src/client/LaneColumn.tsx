@@ -75,6 +75,8 @@ function laneDisplayStatus(
   if (
     isTerminalRunStatus(runStatus) &&
     (status === "in-progress" ||
+      status === "building" ||
+      status === "auditing" ||
       status === "awaiting-ruling" ||
       status === "built")
   ) {
@@ -325,6 +327,10 @@ export function LaneColumn({
       ? state.roundLaneFactsByRound[roundId]?.[runLane.laneId]
       : undefined
 
+  const chainHasWaitingRuling =
+    chainLane !== null &&
+    state.waitingRulings.some((entry) => entry.laneId === chainLane.laneId)
+
   const laneHasWaitingRuling =
     chainLane !== null
       ? state.waitingRulings.some(
@@ -336,7 +342,7 @@ export function LaneColumn({
 
   const headerStatus: AnyViewerStatus | null =
     chainLane !== null
-      ? laneHasWaitingRuling
+      ? chainHasWaitingRuling
         ? "awaiting-ruling"
         : laneDisplayStatus(chainLane.status, state.status)
       : laneHasWaitingRuling

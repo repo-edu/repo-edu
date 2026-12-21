@@ -4,6 +4,12 @@ import { test } from "node:test"
 import { decodeClaude } from "../claude.js"
 import { decodeCodex } from "../codex.js"
 import { RunClock } from "../run-clock.js"
+import { ViewerRunEmitter } from "../viewer-events.js"
+import {
+  DEFAULT_LANE_ID,
+  type ViewerEvent,
+  viewerEventSchema,
+} from "../viewer-protocol.js"
 import {
   commandText,
   pinned,
@@ -439,4 +445,197 @@ test("shell display decoding retains unrecognised commands without evaluating th
     "bash -c 'printf test'",
   ])
     assert.equal(commandText(value), value)
+})
+
+test("RoundOutput emits slot-kept right after round-started for single, auditor-lane and shared-chain kept audits", async (t) => {
+  const f = await fixture(t)
+  const silentTerminal = { write() {}, status() {}, clear() {} }
+
+  const openAndCollect = (
+    run: Awaited<ReturnType<typeof roundRun>>,
+    laneId?: string | null,
+  ) => {
+    const events: ViewerEvent[] = []
+    const viewer = new ViewerRunEmitter("run-kept", Date.now, {
+      emit: (event) => events.push(viewerEventSchema.parse(event)),
+    })
+    const output = new RoundOutput(run, {
+      clock: new RunClock(Date.now),
+      terminal: silentTerminal,
+      viewer,
+      ...(laneId === undefined ? {} : { laneId }),
+    })
+    output.close()
+    return events
+  }
+
+  // 1. Fresh round with no keptAudits emits zero slot-kept events.
+  const freshRun = await roundRun(
+    { ...testSetup(f.root), plan: "example.md", scope: "1" },
+    Date.now(),
+    releases,
+  )
+  const freshEvents = openAndCollect(freshRun)
+  assert.equal(
+    freshEvents.filter((event) => event.type === "slot-kept").length,
+    0,
+  )
+
+  // 2. Single-auditor kept audit on default lane and inside a seed-try chain lane.
+  const singleKept = {
+    assistant: "codex" as const,
+    model: "gpt-6.2-astra",
+    effort: "xhigh",
+    tag: "otx",
+    reportPath: "/evidence/example-01-2-audit.otx.md",
+  }
+  const singleRun = {
+    ...freshRun,
+    paths: { ...freshRun.paths, claim: null, mode: "a" as const },
+    keptAudits: [singleKept],
+  }
+  const defaultEvents = openAndCollect(singleRun)
+  const roundIndex = defaultEvents.findIndex(
+    (event) => event.type === "round-started",
+  )
+  assert.ok(roundIndex >= 0)
+  const defaultKept = defaultEvents[roundIndex + 1]
+  assert.ok(defaultKept && defaultKept.type === "slot-kept")
+  assert.deepEqual(
+    {
+      laneId: defaultKept.laneId,
+      slotKey: defaultKept.slotKey,
+      phase: defaultKept.phase,
+      phaseGroupKey: defaultKept.phaseGroupKey,
+      assistant: defaultKept.assistant,
+      selection: defaultKept.selection,
+      reportPath: defaultKept.reportPath,
+    },
+    {
+      laneId: DEFAULT_LANE_ID,
+      slotKey: "audit",
+      phase: "audit",
+      phaseGroupKey: "audit",
+      assistant: "codex",
+      selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+      reportPath: "/evidence/example-01-2-audit.otx.md",
+    },
+  )
+
+  const chainSingleEvents = openAndCollect(singleRun, "chain-1")
+  const chainSingleKept = chainSingleEvents.find(
+    (event) => event.type === "slot-kept",
+  )
+  assert.ok(chainSingleKept && chainSingleKept.type === "slot-kept")
+  assert.equal(chainSingleKept.laneId, "chain-1")
+  assert.equal(chainSingleKept.slotKey, "audit")
+  assert.equal(chainSingleKept.phaseGroupKey, "audit")
+
+  // 3. Multi-auditor kept audits on auditor lanes (laneId omitted -> null) vs shared chain lane.
+  const parallelRun = {
+    ...singleRun,
+    auditorLanes: [
+      {
+        auditorIndex: 1,
+        assistant: "claude" as const,
+        model: "claude-opus-5",
+        effort: "xhigh",
+      },
+      {
+        auditorIndex: 2,
+        assistant: "codex" as const,
+        model: "gpt-6.2-astra",
+        effort: "xhigh",
+      },
+    ],
+    keptAudits: [
+      {
+        auditorIndex: 1,
+        assistant: "claude" as const,
+        model: "claude-opus-5",
+        effort: "xhigh",
+        tag: "abx",
+        reportPath: "/evidence/example-01-2-audit-1.abx.md",
+      },
+      {
+        auditorIndex: 2,
+        assistant: "codex" as const,
+        model: "gpt-6.2-astra",
+        effort: "xhigh",
+        tag: "otx",
+        reportPath: "/evidence/example-01-2-audit-2.otx.md",
+      },
+    ],
+  }
+  const auditorEvents = openAndCollect(parallelRun)
+  const auditorRoundIndex = auditorEvents.findIndex(
+    (event) => event.type === "round-started",
+  )
+  assert.deepEqual(
+    auditorEvents
+      .slice(auditorRoundIndex + 1, auditorRoundIndex + 3)
+      .map((event) =>
+        event.type === "slot-kept"
+          ? [
+              event.laneId,
+              event.slotKey,
+              event.phaseGroupKey,
+              event.selection.tag,
+              event.reportPath,
+            ]
+          : null,
+      ),
+    [
+      [
+        "auditor-1",
+        "audit 1",
+        "audit 1",
+        "abx",
+        "/evidence/example-01-2-audit-1.abx.md",
+      ],
+      [
+        "auditor-2",
+        "audit 2",
+        "audit 2",
+        "otx",
+        "/evidence/example-01-2-audit-2.otx.md",
+      ],
+    ],
+  )
+
+  const chainParallelEvents = openAndCollect(parallelRun, "chain-2")
+  const chainRoundIndex = chainParallelEvents.findIndex(
+    (event) => event.type === "round-started",
+  )
+  assert.deepEqual(
+    chainParallelEvents
+      .slice(chainRoundIndex + 1, chainRoundIndex + 3)
+      .map((event) =>
+        event.type === "slot-kept"
+          ? [
+              event.laneId,
+              event.slotKey,
+              event.phaseGroupKey,
+              event.selection.tag,
+              event.reportPath,
+            ]
+          : null,
+      ),
+    [
+      [
+        "chain-2",
+        "audit 1",
+        "audit",
+        "abx",
+        "/evidence/example-01-2-audit-1.abx.md",
+      ],
+      [
+        "chain-2",
+        "audit 2",
+        "audit",
+        "otx",
+        "/evidence/example-01-2-audit-2.otx.md",
+      ],
+    ],
+  )
 })
