@@ -100,11 +100,25 @@ async function mountViewer(
   const copied: string[] = []
   const window = new Window({ url: `http://127.0.0.1:4317${initialPath}` })
 
-  // ResizeObserver stub for react-resizable-panels under happy-dom.
+  // happy-dom has no layout engine. Tests signal a size change on the element.
   class MockResizeObserver {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
+    private readonly targets = new Set<Element>()
+
+    constructor(private readonly notify: () => void) {}
+
+    observe(target: Element) {
+      this.targets.add(target)
+      target.addEventListener("resize", this.notify)
+    }
+
+    unobserve(target: Element) {
+      target.removeEventListener("resize", this.notify)
+      this.targets.delete(target)
+    }
+
+    disconnect() {
+      for (const target of this.targets) this.unobserve(target)
+    }
   }
 
   Object.defineProperty(window.navigator, "clipboard", {
@@ -5809,6 +5823,23 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
     ["detail R1", "detail R2", "S1 (gbx)", "S2 (gbx)", "S1-2 R1"],
   )
 
+  const viewport = runStrip.querySelector(".overflow-x-auto")
+  assert.ok(viewport)
+  assert.equal(viewport.querySelector("[data-round-clock]"), null)
+  const scroll = t.mock.method(
+    window.HTMLButtonElement.prototype,
+    "scrollIntoView",
+  )
+  const checkVisibleRound = (roundId: string) => {
+    const round = viewport.querySelector(`button[data-round-pill="${roundId}"]`)
+    assert.ok(round)
+    scroll.mock.resetCalls()
+    viewport.dispatchEvent(new window.Event("resize"))
+    assert.equal(scroll.mock.callCount(), 1)
+    assert.equal(scroll.mock.calls[0].this, round)
+  }
+  checkVisibleRound("impl-r1")
+
   // Untouched, the newest round S1-2 R1 shows 3 auditor columns + merge and no default column.
   const runBar = container.querySelector("main > div")
   assert.ok(runBar)
@@ -5839,6 +5870,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
   await React.act(async () => {
     s2Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
   })
+  checkVisibleRound("s2")
   assert.ok(container.querySelector('[data-lane-id="default"]'))
   assert.equal(container.querySelector('[data-lane-id="default"] h2'), null)
   assert.equal(container.querySelector('[data-lane-id="auditor-1"]'), null)
@@ -5917,6 +5949,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
   await React.act(async () => {
     followBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
   })
+  checkVisibleRound("impl-r1")
   await React.act(async () => {
     emit({
       runId: "mixed-ui-1",
@@ -5977,6 +6010,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
     runStrip.querySelector('[data-round-clock="impl-r2"]')?.textContent?.trim(),
     "round 0 s",
   )
+  checkVisibleRound("impl-r2")
   await React.act(async () => {
     t.mock.timers.tick(1_000)
   })

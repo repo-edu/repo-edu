@@ -170,6 +170,21 @@ type RoundPhaseStripProps = {
   readonly trailing?: ReactNode
 }
 
+function keepSelectedRoundVisible(button: HTMLButtonElement | null) {
+  const rounds = button?.parentElement
+  const viewport = rounds?.parentElement
+  if (!button || !rounds || !viewport) return
+
+  // The first notification reveals the selection. Later ones cover changes
+  // to the round labels or the space left by the clock.
+  const observer = new ResizeObserver(() => {
+    button.scrollIntoView({ block: "nearest", inline: "nearest" })
+  })
+  observer.observe(viewport)
+  observer.observe(rounds)
+  return () => observer.disconnect()
+}
+
 export function RoundPhaseStrip({
   ariaLabel,
   stripScope,
@@ -183,6 +198,7 @@ export function RoundPhaseStrip({
   onSelectPhase,
   trailing,
 }: RoundPhaseStripProps) {
+  const isRunStrip = stripScope === "run"
   const showPhaseButtons = phaseRoundId !== null && phaseGroups.length > 0
   const visibleKeptSlots = showPhaseButtons ? keptSlots : []
 
@@ -190,13 +206,22 @@ export function RoundPhaseStrip({
     <nav
       aria-label={ariaLabel}
       data-strip-scope={stripScope}
-      className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-2.5 py-1"
+      className={cn(
+        "flex shrink-0 items-center justify-between gap-2 border-b bg-muted/30 px-2.5 py-1",
+        !isRunStrip && "flex-wrap",
+      )}
     >
-      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+      <div
+        className={cn(
+          "flex min-w-0 items-center gap-1",
+          isRunStrip ? "flex-1 overflow-x-auto" : "max-w-full flex-wrap",
+        )}
+      >
         {rounds.length > 0 && (
           <div
             className={cn(
-              "flex min-w-0 max-w-full items-center gap-1 overflow-x-auto",
+              "flex items-center gap-1",
+              isRunStrip ? "shrink-0" : "min-w-0 max-w-full overflow-x-auto",
               showPhaseButtons && "mr-1 border-r border-border pr-2",
             )}
           >
@@ -218,6 +243,11 @@ export function RoundPhaseStrip({
                     </span>
                   )}
                   <Button
+                    ref={
+                      isRunStrip && item.selected
+                        ? keepSelectedRoundVisible
+                        : undefined
+                    }
                     type="button"
                     size="xs"
                     variant={item.selected ? "selection" : "ghost"}
