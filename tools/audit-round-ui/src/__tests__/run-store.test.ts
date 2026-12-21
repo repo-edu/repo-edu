@@ -25,6 +25,7 @@ function runStarted(
   runId: string,
   timestamp = 1_000,
   target = "sample-plan",
+  continues: readonly string[] = [],
 ): ViewerEvent {
   return {
     type: "run-started",
@@ -34,7 +35,31 @@ function runStarted(
     commandKind: "round",
     target,
     title: `Audit round of ${target}`,
-    continues: [],
+    continues,
+  }
+}
+
+function roundStarted(
+  runId: string,
+  roundId: string,
+  target: string,
+  timestamp: number,
+): ViewerEvent {
+  return {
+    type: "round-started",
+    runId,
+    timestamp,
+    laneId: DEFAULT_LANE_ID,
+    roundId,
+    name: "detail R1",
+    title: `Round 1 on ${target}`,
+    label: "R1",
+    target,
+    spanLabel: "round",
+    openingNote: null,
+    logPath: `/tmp/${runId}-${roundId}.log`,
+    markdownPath: null,
+    phases: [],
   }
 }
 
@@ -307,4 +332,137 @@ test("encodes unsafe run identifiers into flat path-safe NDJSON filenames", () =
   }
   const longId = "x".repeat(300)
   assert.ok(runLogFilename(longId).length <= 200)
+})
+
+test("links restarted runs to earlier unfinished chains, skips finished and live runs and rebuilds on reload", async (t) => {
+  const cacheRoot = await tempCacheRoot(t)
+  const store = new ViewerRunStore({ cacheRoot, now: () => 1_500 })
+  await store.init()
+
+  // Run 1 disconnects without run-finished after opening round-1 on plan-a and round-other on plan-b.
+  store.ingestEvent(runStarted("run-1", 1_000, "plan-a"))
+  store.ingestEvent(roundStarted("run-1", "round-1", "plan-a", 1_100))
+  store.ingestEvent(roundStarted("run-1", "round-other", "plan-b", 1_200))
+  store.markDisconnected("run-1")
+
+  // Run 2 continues plan-a, opens round-1 on plan-a and ends interrupted.
+  store.ingestEvent(runStarted("run-2", 2_000, "plan-a", ["plan-a"]))
+  store.ingestEvent(roundStarted("run-2", "round-1", "plan-a", 2_100))
+  store.ingestEvent(runFinished("run-2", 2_500, "interrupted"))
+
+  // Run 3 continues plan-a and stays live while a concurrent run starts on plan-live.
+  store.ingestEvent(runStarted("run-3", 3_000, "plan-a", ["plan-a"]))
+  store.ingestEvent(roundStarted("run-3", "round-1", "plan-a", 3_100))
+
+  const sub3 = store.subscribeRun("run-3")
+  assert.ok(sub3 !== null)
+  assert.deepEqual(
+    sub3.earlierRuns.map((entry) => ({
+      runId: entry.runId,
+      status: entry.status,
+      rounds: [...entry.matchingRoundIds],
+    })),
+    [
+      { runId: "run-1", status: "disconnected", rounds: ["round-1"] },
+      { runId: "run-2", status: "interrupted", rounds: ["round-1"] },
+    ],
+  )
+  sub3.unsubscribe()
+
+  // includeEarlier: false skips earlier runs (used for Last-Event-ID reconnects).
+  const sub3Reconnect = store.subscribeRun("run-3", { includeEarlier: false })
+  assert.ok(sub3Reconnect !== null)
+  assert.deepEqual(sub3Reconnect.earlierRuns, [])
+  sub3Reconnect.unsubscribe()
+
+  // A live run is never linked to, even when another run names its target.
+  store.ingestEvent(runStarted("run-live-only", 3_200, "plan-live"))
+  store.ingestEvent(
+    roundStarted("run-live-only", "round-live", "plan-live", 3_300),
+  )
+  store.ingestEvent(
+    runStarted("run-overlap", 3_400, "plan-live", ["plan-live"]),
+  )
+  const subOverlap = store.subscribeRun("run-overlap")
+  assert.ok(subOverlap !== null)
+  assert.deepEqual(subOverlap.earlierRuns, [])
+  subOverlap.unsubscribe()
+  store.ingestEvent(runFinished("run-overlap", 3_600, "interrupted"))
+  store.ingestEvent(runFinished("run-live-only", 3_800, "interrupted"))
+
+  // Finish run-3 cleanly: a subsequent run on plan-a starts no link.
+  store.ingestEvent(runFinished("run-3", 4_000, "finished"))
+  store.ingestEvent(runStarted("run-4", 5_000, "plan-a", ["plan-a"]))
+  store.ingestEvent(roundStarted("run-4", "round-1", "plan-a", 5_100))
+  store.ingestEvent(runFinished("run-4", 5_500, "interrupted"))
+
+  await store.flushAll()
+
+  // Reloading from disk rebuilds every link in start order and preserves live-overlap exclusion.
+  const reloaded = new ViewerRunStore({ cacheRoot })
+  await reloaded.init()
+
+  const reloadedSub2 = reloaded.subscribeRun("run-2")
+  assert.ok(reloadedSub2 !== null)
+  assert.deepEqual(
+    reloadedSub2.earlierRuns.map((entry) => [entry.runId, entry.status]),
+    [["run-1", "disconnected"]],
+  )
+  reloadedSub2.unsubscribe()
+
+  const reloadedSub3 = reloaded.subscribeRun("run-3")
+  assert.ok(reloadedSub3 !== null)
+  assert.deepEqual(
+    reloadedSub3.earlierRuns.map((entry) => [entry.runId, entry.status]),
+    [
+      ["run-1", "disconnected"],
+      ["run-2", "interrupted"],
+    ],
+  )
+  reloadedSub3.unsubscribe()
+
+  const reloadedSub4 = reloaded.subscribeRun("run-4")
+  assert.ok(reloadedSub4 !== null)
+  assert.deepEqual(reloadedSub4.earlierRuns, [])
+  reloadedSub4.unsubscribe()
+
+  const reloadedOverlap = reloaded.subscribeRun("run-overlap")
+  assert.ok(reloadedOverlap !== null)
+  assert.deepEqual(reloadedOverlap.earlierRuns, [])
+  reloadedOverlap.unsubscribe()
+})
+
+test("guards linked earlier logs from unlinking while replaying without protecting them from pruning", async (t) => {
+  const cacheRoot = await tempCacheRoot(t)
+  const store = new ViewerRunStore({ cacheRoot, maxFinishedRuns: 2 })
+  await store.init()
+
+  store.ingestEvent(runStarted("run-1", 1_000, "plan-p"))
+  store.ingestEvent(roundStarted("run-1", "round-1", "plan-p", 1_100))
+  store.ingestEvent(runFinished("run-1", 1_500, "interrupted"))
+
+  store.ingestEvent(runStarted("run-2", 2_000, "plan-p", ["plan-p"]))
+  store.ingestEvent(roundStarted("run-2", "round-1", "plan-p", 2_100))
+  await store.flushAll()
+
+  const sub = store.subscribeRun("run-2")
+  assert.ok(sub !== null)
+  assert.equal(sub.earlierRuns.length, 1)
+
+  // Finish two other runs so run-1 is pruned while sub still holds its reader guard.
+  store.ingestEvent(runStarted("other-1", 2_200, "other-1"))
+  store.ingestEvent(runFinished("other-1", 2_300, "finished"))
+  store.ingestEvent(runStarted("other-2", 2_400, "other-2"))
+  store.ingestEvent(runFinished("other-2", 2_500, "finished"))
+  await store.flushAll()
+
+  // The guarded earlier log remains on disk until released.
+  const guardedContent = await readFile(sub.earlierRuns[0].logPath, "utf8")
+  assert.ok(guardedContent.includes('"run-1"'))
+
+  sub.unsubscribe()
+  await store.flushAll()
+
+  const remaining = (await readdir(viewerRunsDirectory(cacheRoot))).sort()
+  assert.equal(remaining.includes(runLogFilename("run-1")), false)
 })

@@ -38,12 +38,22 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    keeps writing all durable `.log`, `.md`, round-data and Git files. If a CLI process is killed
    (`SIGKILL`) before sending `run-finished`, socket EOF marks that run `disconnected` in the
    viewer.
-4. **Per-run logs and reload recovery.** The viewer appends each watched run's validated events to
-   one NDJSON log under `<cacheRoot>/viewer-runs/` and holds no pane state in server memory.
-   Opening or reloading a run replays its log through `GET /api/runs/<runId>/events` and then
-   follows live events. The server keeps the 20 newest finished-run logs, never deletes the log of
-   a live run and reads no `plan-evidence` file. Runs executed with `--plain` or while the viewer
-   was stopped stay in `plan-evidence` and do not appear in the viewer's list.
+4. **Per-run logs, restart links and reload recovery.** The viewer appends each watched run's
+   validated events to one NDJSON log under `<cacheRoot>/viewer-runs/` and holds no pane state in
+   server memory. When a command continues stored work (`file-audit build`, `run`, `round`,
+   `round-commits`, `file-audit run` or `implement`), the server finds the latest ended run with a
+   round on a continued target and, when that run ended `interrupted`, `failed` or `disconnected`
+   (never `finished` and never a still-live run), links the new run to it and to its earlier links.
+   Those links rebuild in start order when the viewer restarts. Opening or reloading a run replays
+   its linked earlier runs' matching rounds oldest first through `GET /api/runs/<runId>/events`
+   (including full phase output and phase warnings, while leaving earlier notices outside phases,
+   ruling requests and answers in the original run in **History**), sends an `earlier-run-end`
+   marker after each earlier run and then replays the run's own log and follows live events.
+   Reconnecting with `Last-Event-ID` resumes directly in the run's own log. The server keeps the 20
+   newest finished-run logs, never deletes the log of a live run and reads no `plan-evidence` file.
+   Links do not protect an earlier log from pruning; pruned or missing earlier logs are skipped.
+   Runs executed with `--plain` or while the viewer was stopped stay in `plan-evidence` and do not
+   appear in the viewer's list.
 
 ## Panes and controls
 
@@ -171,7 +181,7 @@ one minute and hours and minutes (`1:58 h`) from one hour.
 | `GET /` and `GET /runs/<runId>` | Serve the viewer web app and per-run deep links |
 | `GET /api/runs` | Return the current active and logged finished run summaries as JSON |
 | `GET /api/events` | Server-Sent Events stream updating the run switcher list |
-| `GET /api/runs/<runId>/events` | Server-Sent Events stream replaying one run's log and then forwarding live events |
+| `GET /api/runs/<runId>/events` | Server-Sent Events stream replaying linked earlier unfinished runs' matching rounds oldest first, then the run's own log and live events (resuming in the run's own log on `Last-Event-ID`) |
 
 All non-`GET` requests receive `405 Method Not Allowed`.
 

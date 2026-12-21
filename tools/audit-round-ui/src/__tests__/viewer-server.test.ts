@@ -18,10 +18,12 @@ import {
   viewerEventSchema,
 } from "@repo-edu/audit-round/viewer-protocol"
 import {
+  SSE_EVENT_EARLIER_RUN_END,
   SSE_EVENT_REPLAY_COMPLETE,
   SSE_EVENT_RUN_END,
   SSE_EVENT_RUNS,
   SSE_EVENT_VIEWER_EVENT,
+  viewerEarlierRunEndSchema,
   viewerReplayCompleteSchema,
   viewerRunEndSchema,
   viewerRunEventsApiPath,
@@ -29,6 +31,7 @@ import {
   viewerRunsApiPath,
 } from "../api-protocol.js"
 import { buildClientAssets } from "../server/build-client.js"
+import { runLogPath } from "../server/run-store.js"
 import { runViewerCli, startViewerServer } from "../server/viewer-server.js"
 
 async function socketSkipReason(): Promise<string | false> {
@@ -664,4 +667,1124 @@ test("builds the React + Tailwind client via Vite programmatic build() and serve
   const cssResponse = await fetch(`${server.url}${cssMatch[1]}`)
   assert.equal(cssResponse.status, 200)
   assert.match(cssResponse.headers.get("content-type") ?? "", /^text\/css/)
+})
+
+async function sendSocketRun(
+  socketPath: string,
+  events: readonly ViewerEvent[],
+  options: { readonly abruptClose?: boolean } = {},
+): Promise<void> {
+  const socket = await connectSocket(socketPath)
+  const payload = `${events.map((event) => JSON.stringify(event)).join("\n")}\n`
+  if (options.abruptClose) {
+    await new Promise<void>((resolve, reject) => {
+      socket.once("error", reject)
+      socket.write(payload, () => {
+        socket.destroy()
+        resolve()
+      })
+    })
+    return
+  }
+  await new Promise<void>((resolve, reject) => {
+    socket.once("error", reject)
+    socket.once("close", () => resolve())
+    socket.end(payload)
+  })
+}
+
+async function readAllSseEvents(
+  url: string,
+  headers: Record<string, string> = {},
+): Promise<readonly ParsedSseMessage[]> {
+  const stream = await openSseStream(url, headers)
+  const messages: ParsedSseMessage[] = []
+  try {
+    while (true) {
+      const next = await stream.nextEvent()
+      if (next === null) break
+      messages.push(next)
+    }
+  } finally {
+    stream.close()
+  }
+  return messages
+}
+
+function testClock(slotMs = 1_000, spanMs = 1_000, runMs = 1_000) {
+  return { slotMs, spanLabel: "round", spanMs, runMs }
+}
+
+test("replays linked earlier runs oldest first with event filtering, earlier-run-end markers and Last-Event-ID reconnects", {
+  skip: socketRequirement,
+}, async (t) => {
+  const cacheRoot = await shortTempRoot(t)
+  const clientDir = await createStubClientDir(t)
+  const server = await startViewerServer({
+    cacheRoot,
+    port: 0,
+    clientDir,
+    heartbeatIntervalMs: 0,
+  })
+  t.after(() => server.close())
+
+  // Run 1: stopped with an unrelated round, a lane update before round-started,
+  // a phase warning (with slotKey), a round warning outside any phase (slotKey null),
+  // a run-level notice, a ruling request and its answer.
+  const run1Events: readonly ViewerEvent[] = [
+    {
+      type: "run-started",
+      runId: "run-1",
+      timestamp: 10_000,
+      command: "audit-round round sample-plan",
+      commandKind: "round",
+      target: "sample-plan",
+      title: "Audit round of sample-plan",
+      continues: [],
+    },
+    {
+      type: "lane-updated",
+      runId: "run-1",
+      timestamp: 10_050,
+      laneId: DEFAULT_LANE_ID,
+      roundId: null,
+      kind: "default",
+      index: 1,
+      label: "sample-plan",
+      assistant: null,
+      model: null,
+      effort: null,
+      worktreePath: null,
+      status: "in-progress",
+    },
+    {
+      type: "round-started",
+      runId: "run-1",
+      timestamp: 10_100,
+      laneId: DEFAULT_LANE_ID,
+      roundId: "round-other",
+      name: "detail R0",
+      title: "Unrelated round",
+      label: "R0",
+      target: "other-plan",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/run-1-other.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      type: "slot-started",
+      runId: "run-1",
+      timestamp: 10_150,
+      laneId: DEFAULT_LANE_ID,
+      roundId: "round-other",
+      slotKey: "audit",
+      clock: testClock(0, 0, 0),
+      phase: "audit",
+      assistant: "codex",
+      selection: { model: "gpt-5.4", effort: "xhigh", tag: "otx" },
+      mode: "fresh",
+      reportPath: "/tmp/other-audit.md",
+    },
+    // Emitted BEFORE round-started for round-1: the store's round map lets it pass.
+    {
+      type: "lane-updated",
+      runId: "run-1",
+      timestamp: 10_200,
+      laneId: "auditor-1",
+      roundId: "round-1",
+      kind: "auditor",
+      index: 1,
+      label: "Auditor 1",
+      assistant: "codex",
+      model: "gpt-5.4",
+      effort: "xhigh",
+      worktreePath: null,
+      status: "in-progress",
+    },
+    {
+      type: "round-started",
+      runId: "run-1",
+      timestamp: 10_250,
+      laneId: null,
+      roundId: "round-1",
+      name: "detail R1",
+      title: "Round 1 on sample-plan",
+      label: "R1",
+      target: "sample-plan",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/run-1-round-1.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      type: "slot-started",
+      runId: "run-1",
+      timestamp: 10_300,
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "audit",
+      clock: testClock(0, 0, 0),
+      phase: "audit",
+      assistant: "codex",
+      selection: { model: "gpt-5.4", effort: "xhigh", tag: "otx" },
+      mode: "fresh",
+      reportPath: "/tmp/sample-plan-audit.md",
+    },
+    {
+      type: "text",
+      runId: "run-1",
+      timestamp: 10_400,
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "audit",
+      clock: testClock(100, 100, 100),
+      text: "Audit body from run 1",
+    },
+    {
+      type: "notice",
+      runId: "run-1",
+      timestamp: 10_450,
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "audit",
+      level: "warning",
+      text: "Context compacted during audit",
+    },
+    {
+      type: "notice",
+      runId: "run-1",
+      timestamp: 10_500,
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: null,
+      level: "warning",
+      text: "Warning outside phase on round-1",
+    },
+    {
+      type: "notice",
+      runId: "run-1",
+      timestamp: 10_520,
+      laneId: null,
+      roundId: null,
+      slotKey: null,
+      level: "info",
+      text: "Run-level note from run 1",
+    },
+    {
+      type: "ruling-requested",
+      runId: "run-1",
+      timestamp: 10_600,
+      laneId: null,
+      roundId: "round-1",
+      slotKey: "fix",
+      ruling: {
+        target: "sample-plan",
+        title: "Round 1 on sample-plan",
+        ruling: "/tmp/ruling.md",
+        reports: ["/tmp/sample-plan-audit.md"],
+        fixerSide: "auditor",
+        questions: [{ finding: 1, needs: "winner" }],
+        panel: ["abx"],
+      },
+      rulingText: "# Ruling\n\nPick a winner.",
+    },
+    {
+      type: "ruling-answered",
+      runId: "run-1",
+      timestamp: 10_700,
+      laneId: null,
+      roundId: "round-1",
+      target: "sample-plan",
+      answered: true,
+      summary: "Picked auditor.",
+    },
+    {
+      type: "slot-finished",
+      runId: "run-1",
+      timestamp: 10_800,
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "audit",
+      clock: testClock(500, 500, 500),
+      status: "finished",
+      reason: null,
+      outcome: "1 finding",
+      tokens: [],
+    },
+    {
+      type: "run-finished",
+      runId: "run-1",
+      timestamp: 11_000,
+      status: "interrupted",
+      exitCode: 0,
+      elapsedMs: 1_000,
+    },
+  ]
+
+  // Run 2 restarts sample-plan and also stops interrupted.
+  const run2Events: readonly ViewerEvent[] = [
+    {
+      type: "run-started",
+      runId: "run-2",
+      timestamp: 20_000,
+      command: "audit-round round sample-plan",
+      commandKind: "round",
+      target: "sample-plan",
+      title: "Audit round of sample-plan",
+      continues: ["sample-plan"],
+    },
+    {
+      type: "round-started",
+      runId: "run-2",
+      timestamp: 20_100,
+      laneId: null,
+      roundId: "round-1",
+      name: "detail R1",
+      title: "Round 1 on sample-plan",
+      label: "R1",
+      target: "sample-plan",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/run-2-round-1.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      type: "slot-kept",
+      runId: "run-2",
+      timestamp: 20_110,
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "audit",
+      phase: "audit",
+      phaseGroupKey: "audit",
+      assistant: "codex",
+      selection: { model: "gpt-5.4", effort: "xhigh", tag: "otx" },
+      reportPath: "/tmp/sample-plan-audit.md",
+    },
+    {
+      type: "slot-started",
+      runId: "run-2",
+      timestamp: 20_200,
+      laneId: "auditor-1",
+      roundId: "round-1",
+      slotKey: "vet abx",
+      clock: testClock(0, 0, 0),
+      phase: "vet",
+      assistant: "claude",
+      selection: { model: "claude-opus-4-7", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: "/tmp/sample-plan-vet.md",
+    },
+    {
+      type: "run-finished",
+      runId: "run-2",
+      timestamp: 21_000,
+      status: "interrupted",
+      exitCode: 0,
+      elapsedMs: 1_000,
+    },
+  ]
+
+  // Run 3 restarts sample-plan again, chaining run-1 -> run-2 -> run-3.
+  const run3Events: readonly ViewerEvent[] = [
+    {
+      type: "run-started",
+      runId: "run-3",
+      timestamp: 30_000,
+      command: "audit-round round sample-plan",
+      commandKind: "round",
+      target: "sample-plan",
+      title: "Audit round of sample-plan",
+      continues: ["sample-plan"],
+    },
+    {
+      type: "round-started",
+      runId: "run-3",
+      timestamp: 30_100,
+      laneId: null,
+      roundId: "round-1",
+      name: "detail R1",
+      title: "Round 1 on sample-plan",
+      label: "R1",
+      target: "sample-plan",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/run-3-round-1.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      type: "run-finished",
+      runId: "run-3",
+      timestamp: 31_000,
+      status: "finished",
+      exitCode: 0,
+      elapsedMs: 1_000,
+    },
+  ]
+
+  await sendSocketRun(server.socketPath, run1Events)
+  await waitForCondition(async () => {
+    const res = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return body.runs.some(
+      (run) => run.runId === "run-1" && run.status === "interrupted",
+    )
+  })
+
+  await sendSocketRun(server.socketPath, run2Events)
+  await waitForCondition(async () => {
+    const res = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return body.runs.some(
+      (run) => run.runId === "run-2" && run.status === "interrupted",
+    )
+  })
+
+  await sendSocketRun(server.socketPath, run3Events)
+  await waitForCondition(async () => {
+    const res = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return body.runs.some(
+      (run) => run.runId === "run-3" && run.status === "finished",
+    )
+  })
+
+  // Replay the same round through original run-1 (History): carries the phase warning,
+  // the warning outside the phase, the ruling request and its answer, and nothing from later runs.
+  const run1Stream = await readAllSseEvents(
+    `${server.url}${viewerRunEventsApiPath("run-1")}`,
+  )
+  assert.equal(
+    run1Stream.some((msg) => msg.event === SSE_EVENT_EARLIER_RUN_END),
+    false,
+  )
+  const run1ViewerEvents = run1Stream
+    .filter((msg) => msg.event === SSE_EVENT_VIEWER_EVENT)
+    .map((msg) => viewerEventSchema.parse(JSON.parse(msg.data)))
+  assert.equal(
+    run1ViewerEvents.every((event) => event.runId === "run-1"),
+    true,
+  )
+  assert.equal(
+    run1ViewerEvents.some(
+      (event) =>
+        event.type === "notice" &&
+        event.slotKey === "audit" &&
+        event.text === "Context compacted during audit",
+    ),
+    true,
+  )
+  assert.equal(
+    run1ViewerEvents.some(
+      (event) =>
+        event.type === "notice" &&
+        event.slotKey === null &&
+        event.text === "Warning outside phase on round-1",
+    ),
+    true,
+  )
+  assert.equal(
+    run1ViewerEvents.some((event) => event.type === "ruling-requested"),
+    true,
+  )
+  assert.equal(
+    run1ViewerEvents.some((event) => event.type === "ruling-answered"),
+    true,
+  )
+
+  // Replay through restarted run-2 (middle run): shows run-1's matching round first
+  // (including pre-round-started lane-updated and phase warning), skips unrelated rounds,
+  // roundless events, non-slot warnings, ruling requests and answers, closes with
+  // earlier-run-end, then sends run-2's own events with SSE IDs and nothing from run-3.
+  const run2Stream = await readAllSseEvents(
+    `${server.url}${viewerRunEventsApiPath("run-2")}`,
+  )
+  const earlierEndIndex = run2Stream.findIndex(
+    (msg) => msg.event === SSE_EVENT_EARLIER_RUN_END,
+  )
+  assert.ok(earlierEndIndex > 0)
+  assert.equal(run2Stream[earlierEndIndex].id, null)
+  assert.deepEqual(
+    viewerEarlierRunEndSchema.parse(
+      JSON.parse(run2Stream[earlierEndIndex].data),
+    ),
+    { runId: "run-1", status: "interrupted" },
+  )
+
+  const run2EarlierMsgs = run2Stream.slice(0, earlierEndIndex)
+  assert.equal(
+    run2EarlierMsgs.every(
+      (msg) => msg.event === SSE_EVENT_VIEWER_EVENT && msg.id === null,
+    ),
+    true,
+  )
+  const run2EarlierEvents = run2EarlierMsgs.map((msg) =>
+    viewerEventSchema.parse(JSON.parse(msg.data)),
+  )
+  assert.deepEqual(
+    run2EarlierEvents.map((event) => `${event.runId}:${event.type}`),
+    [
+      "run-1:lane-updated",
+      "run-1:round-started",
+      "run-1:slot-started",
+      "run-1:text",
+      "run-1:notice",
+      "run-1:slot-finished",
+    ],
+  )
+  assert.equal(
+    run2EarlierEvents.some(
+      (event) =>
+        event.type === "notice" &&
+        event.slotKey === "audit" &&
+        event.text === "Context compacted during audit",
+    ),
+    true,
+  )
+  assert.equal(
+    run2EarlierEvents.some(
+      (event) => event.type === "notice" && event.slotKey === null,
+    ),
+    false,
+  )
+  assert.equal(
+    run2EarlierEvents.some(
+      (event) =>
+        event.type === "ruling-requested" || event.type === "ruling-answered",
+    ),
+    false,
+  )
+
+  const run2OwnMsgs = run2Stream
+    .slice(earlierEndIndex + 1)
+    .filter((msg) => msg.event === SSE_EVENT_VIEWER_EVENT)
+  assert.deepEqual(
+    run2OwnMsgs.map((msg) => msg.id),
+    ["0", "1", "2", "3", "4"],
+  )
+  assert.equal(
+    run2OwnMsgs.every(
+      (msg) => viewerEventSchema.parse(JSON.parse(msg.data)).runId === "run-2",
+    ),
+    true,
+  )
+
+  // Opening run-3 replays run-1 and run-2 oldest first, each closed by earlier-run-end.
+  const run3Stream = await readAllSseEvents(
+    `${server.url}${viewerRunEventsApiPath("run-3")}`,
+  )
+  const run3EarlierEnds = run3Stream
+    .filter((msg) => msg.event === SSE_EVENT_EARLIER_RUN_END)
+    .map((msg) => viewerEarlierRunEndSchema.parse(JSON.parse(msg.data)))
+  assert.deepEqual(run3EarlierEnds, [
+    { runId: "run-1", status: "interrupted" },
+    { runId: "run-2", status: "interrupted" },
+  ])
+
+  // Reconnecting with Last-Event-ID skips earlier runs and resumes in run-2's own log.
+  const run2Reconnect = await readAllSseEvents(
+    `${server.url}${viewerRunEventsApiPath("run-2")}`,
+    { "Last-Event-ID": "1" },
+  )
+  assert.equal(
+    run2Reconnect.some((msg) => msg.event === SSE_EVENT_EARLIER_RUN_END),
+    false,
+  )
+  const reconnectEvents = run2Reconnect.filter(
+    (msg) => msg.event === SSE_EVENT_VIEWER_EVENT,
+  )
+  assert.deepEqual(
+    reconnectEvents.map((msg) => msg.id),
+    ["2", "3", "4"],
+  )
+  assert.equal(
+    reconnectEvents.every(
+      (msg) => viewerEventSchema.parse(JSON.parse(msg.data)).runId === "run-2",
+    ),
+    true,
+  )
+})
+
+test("starts no link after a finished run and never links to a live run", {
+  skip: socketRequirement,
+}, async (t) => {
+  const cacheRoot = await shortTempRoot(t)
+  const clientDir = await createStubClientDir(t)
+  const server = await startViewerServer({
+    cacheRoot,
+    port: 0,
+    clientDir,
+    heartbeatIntervalMs: 0,
+  })
+  t.after(() => server.close())
+
+  // Run 1 stops interrupted, Run 2 finishes cleanly on the same target.
+  await sendSocketRun(server.socketPath, [
+    {
+      type: "run-started",
+      runId: "run-1",
+      timestamp: 10_000,
+      command: "audit-round round plan-done",
+      commandKind: "round",
+      target: "plan-done",
+      title: "Audit round of plan-done",
+      continues: [],
+    },
+    {
+      type: "round-started",
+      runId: "run-1",
+      timestamp: 10_100,
+      laneId: DEFAULT_LANE_ID,
+      roundId: "round-1",
+      name: "detail R1",
+      title: "Round 1",
+      label: "R1",
+      target: "plan-done",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/plan-done-1.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      type: "run-finished",
+      runId: "run-1",
+      timestamp: 10_500,
+      status: "interrupted",
+      exitCode: 0,
+      elapsedMs: 500,
+    },
+  ])
+  await waitForCondition(async () => {
+    const res = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return body.runs.some(
+      (run) => run.runId === "run-1" && run.status === "interrupted",
+    )
+  })
+
+  await sendSocketRun(server.socketPath, [
+    {
+      type: "run-started",
+      runId: "run-2",
+      timestamp: 20_000,
+      command: "audit-round round plan-done",
+      commandKind: "round",
+      target: "plan-done",
+      title: "Audit round of plan-done",
+      continues: ["plan-done"],
+    },
+    {
+      type: "round-started",
+      runId: "run-2",
+      timestamp: 20_100,
+      laneId: DEFAULT_LANE_ID,
+      roundId: "round-1",
+      name: "detail R1",
+      title: "Round 1",
+      label: "R1",
+      target: "plan-done",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/plan-done-2.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      type: "run-finished",
+      runId: "run-2",
+      timestamp: 20_500,
+      status: "finished",
+      exitCode: 0,
+      elapsedMs: 500,
+    },
+  ])
+  await waitForCondition(async () => {
+    const res = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return body.runs.some(
+      (run) => run.runId === "run-2" && run.status === "finished",
+    )
+  })
+
+  // Run 3 follows finished Run 2: starts no link.
+  await sendSocketRun(server.socketPath, [
+    {
+      type: "run-started",
+      runId: "run-3",
+      timestamp: 30_000,
+      command: "audit-round round plan-done",
+      commandKind: "round",
+      target: "plan-done",
+      title: "Audit round of plan-done",
+      continues: ["plan-done"],
+    },
+    {
+      type: "run-finished",
+      runId: "run-3",
+      timestamp: 30_200,
+      status: "finished",
+      exitCode: 0,
+      elapsedMs: 200,
+    },
+  ])
+  await waitForCondition(async () => {
+    const res = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return body.runs.some(
+      (run) => run.runId === "run-3" && run.status === "finished",
+    )
+  })
+
+  const run3Stream = await readAllSseEvents(
+    `${server.url}${viewerRunEventsApiPath("run-3")}`,
+  )
+  assert.equal(
+    run3Stream.some((msg) => msg.event === SSE_EVENT_EARLIER_RUN_END),
+    false,
+  )
+  const run3Events = run3Stream.filter(
+    (msg) => msg.event === SSE_EVENT_VIEWER_EVENT,
+  )
+  assert.deepEqual(
+    run3Events.map((msg) => msg.id),
+    ["0", "1"],
+  )
+  assert.equal(
+    run3Events.every(
+      (msg) => viewerEventSchema.parse(JSON.parse(msg.data)).runId === "run-3",
+    ),
+    true,
+  )
+
+  // Keep a live run open on plan-live: a concurrent run naming plan-live never links to it.
+  const liveSocket = await connectSocket(server.socketPath)
+  t.after(() => liveSocket.destroy())
+  liveSocket.write(
+    `${JSON.stringify({
+      type: "run-started",
+      runId: "run-live",
+      timestamp: 40_000,
+      command: "audit-round round plan-live",
+      commandKind: "round",
+      target: "plan-live",
+      title: "Live run",
+      continues: [],
+    } satisfies ViewerEvent)}\n${JSON.stringify({
+      type: "round-started",
+      runId: "run-live",
+      timestamp: 40_100,
+      laneId: DEFAULT_LANE_ID,
+      roundId: "round-1",
+      name: "detail R1",
+      title: "Round 1",
+      label: "R1",
+      target: "plan-live",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/plan-live.log",
+      markdownPath: null,
+      phases: [],
+    } satisfies ViewerEvent)}\n`,
+  )
+  await waitForCondition(async () => {
+    const res = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return body.runs.some(
+      (run) => run.runId === "run-live" && run.status === "running",
+    )
+  })
+
+  await sendSocketRun(server.socketPath, [
+    {
+      type: "run-started",
+      runId: "run-concurrent",
+      timestamp: 41_000,
+      command: "audit-round round plan-live",
+      commandKind: "round",
+      target: "plan-live",
+      title: "Concurrent run",
+      continues: ["plan-live"],
+    },
+    {
+      type: "run-finished",
+      runId: "run-concurrent",
+      timestamp: 41_200,
+      status: "finished",
+      exitCode: 0,
+      elapsedMs: 200,
+    },
+  ])
+  await waitForCondition(async () => {
+    const res = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return body.runs.some(
+      (run) => run.runId === "run-concurrent" && run.status === "finished",
+    )
+  })
+
+  const concurrentStream = await readAllSseEvents(
+    `${server.url}${viewerRunEventsApiPath("run-concurrent")}`,
+  )
+  assert.equal(
+    concurrentStream.some((msg) => msg.event === SSE_EVENT_EARLIER_RUN_END),
+    false,
+  )
+  assert.equal(
+    concurrentStream
+      .filter((msg) => msg.event === SSE_EVENT_VIEWER_EVENT)
+      .every(
+        (msg) =>
+          viewerEventSchema.parse(JSON.parse(msg.data)).runId ===
+          "run-concurrent",
+      ),
+    true,
+  )
+})
+
+test("skips pruned and missing earlier logs cleanly and rebuilds links across server restarts", {
+  skip: socketRequirement,
+}, async (t) => {
+  const cacheRoot = await shortTempRoot(t)
+  const clientDir = await createStubClientDir(t)
+  const server = await startViewerServer({
+    cacheRoot,
+    port: 0,
+    clientDir,
+    maxFinishedRuns: 2,
+    heartbeatIntervalMs: 0,
+    now: () => 10_500,
+  })
+  let serverClosed = false
+  t.after(async () => {
+    if (!serverClosed) await server.close()
+  })
+
+  // Run 1 disconnects abruptly (no run-finished).
+  await sendSocketRun(
+    server.socketPath,
+    [
+      {
+        type: "run-started",
+        runId: "run-1",
+        timestamp: 10_000,
+        command: "audit-round round plan-prune",
+        commandKind: "round",
+        target: "plan-prune",
+        title: "Audit round of plan-prune",
+        continues: [],
+      },
+      {
+        type: "round-started",
+        runId: "run-1",
+        timestamp: 10_100,
+        laneId: DEFAULT_LANE_ID,
+        roundId: "round-1",
+        name: "detail R1",
+        title: "Round 1",
+        label: "R1",
+        target: "plan-prune",
+        spanLabel: "round",
+        openingNote: null,
+        logPath: "/tmp/prune-1.log",
+        markdownPath: null,
+        phases: [],
+      },
+    ],
+    { abruptClose: true },
+  )
+  await waitForCondition(async () => {
+    const res = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return body.runs.some(
+      (run) => run.runId === "run-1" && run.status === "disconnected",
+    )
+  })
+
+  // Run 2 continues plan-prune and ends interrupted (linked to [run-1]).
+  await sendSocketRun(server.socketPath, [
+    {
+      type: "run-started",
+      runId: "run-2",
+      timestamp: 20_000,
+      command: "audit-round round plan-prune",
+      commandKind: "round",
+      target: "plan-prune",
+      title: "Audit round of plan-prune",
+      continues: ["plan-prune"],
+    },
+    {
+      type: "round-started",
+      runId: "run-2",
+      timestamp: 20_100,
+      laneId: DEFAULT_LANE_ID,
+      roundId: "round-1",
+      name: "detail R1",
+      title: "Round 1",
+      label: "R1",
+      target: "plan-prune",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/prune-2.log",
+      markdownPath: null,
+      phases: [],
+    },
+    {
+      type: "run-finished",
+      runId: "run-2",
+      timestamp: 20_500,
+      status: "interrupted",
+      exitCode: 0,
+      elapsedMs: 500,
+    },
+  ])
+  await waitForCondition(async () => {
+    const res = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return body.runs.some(
+      (run) => run.runId === "run-2" && run.status === "interrupted",
+    )
+  })
+
+  // Run 3 finishes on another target, pushing run-1 past maxFinishedRuns = 2 so run-1 is pruned.
+  await sendSocketRun(server.socketPath, [
+    {
+      type: "run-started",
+      runId: "run-3",
+      timestamp: 25_000,
+      command: "audit-round round other-plan",
+      commandKind: "round",
+      target: "other-plan",
+      title: "Other plan",
+      continues: [],
+    },
+    {
+      type: "run-finished",
+      runId: "run-3",
+      timestamp: 25_500,
+      status: "finished",
+      exitCode: 0,
+      elapsedMs: 500,
+    },
+  ])
+  await waitForCondition(async () => {
+    const res = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return (
+      body.runs.length === 2 && !body.runs.some((run) => run.runId === "run-1")
+    )
+  })
+  await server.store.flushAll()
+
+  // Run 4 continues plan-prune: linked to [run-1, run-2], where run-1 is pruned.
+  const run4Socket = await connectSocket(server.socketPath)
+  t.after(() => run4Socket.destroy())
+  run4Socket.write(
+    `${JSON.stringify({
+      type: "run-started",
+      runId: "run-4",
+      timestamp: 30_000,
+      command: "audit-round round plan-prune",
+      commandKind: "round",
+      target: "plan-prune",
+      title: "Audit round of plan-prune",
+      continues: ["plan-prune"],
+    } satisfies ViewerEvent)}\n`,
+  )
+  await waitForCondition(async () => {
+    const res = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return body.runs.some(
+      (run) => run.runId === "run-4" && run.status === "running",
+    )
+  })
+
+  // Open run-4 live stream: pruned run-1 is skipped cleanly, run-2 replays with its marker,
+  // then run-4's own event and replay-complete arrive.
+  const run4Sse = await openSseStream(
+    `${server.url}${viewerRunEventsApiPath("run-4")}`,
+  )
+  t.after(() => run4Sse.close())
+
+  const firstMsg = await run4Sse.nextEvent()
+  assert.equal(firstMsg?.event, SSE_EVENT_VIEWER_EVENT)
+  assert.equal(firstMsg?.id, null)
+  const firstEvent = viewerEventSchema.parse(JSON.parse(firstMsg.data))
+  assert.equal(firstEvent.runId, "run-2")
+  assert.equal(firstEvent.type, "round-started")
+
+  const secondMsg = await run4Sse.nextEvent()
+  assert.equal(secondMsg?.event, SSE_EVENT_EARLIER_RUN_END)
+  assert.deepEqual(
+    viewerEarlierRunEndSchema.parse(JSON.parse(secondMsg.data)),
+    { runId: "run-2", status: "interrupted" },
+  )
+
+  const thirdMsg = await run4Sse.nextEvent()
+  assert.equal(thirdMsg?.event, SSE_EVENT_VIEWER_EVENT)
+  assert.equal(thirdMsg?.id, "0")
+  assert.equal(
+    viewerEventSchema.parse(JSON.parse(thirdMsg.data)).runId,
+    "run-4",
+  )
+
+  const replayDone = await run4Sse.nextEvent()
+  assert.equal(replayDone?.event, SSE_EVENT_REPLAY_COMPLETE)
+  run4Sse.close()
+
+  // End run-4 cleanly so both run-2 and run-4 stay on disk (with maxFinishedRuns = 3 on restart).
+  run4Socket.end(
+    `${JSON.stringify({
+      type: "run-finished",
+      runId: "run-4",
+      timestamp: 30_500,
+      status: "interrupted",
+      exitCode: 0,
+      elapsedMs: 500,
+    } satisfies ViewerEvent)}\n`,
+  )
+  await waitForCondition(async () => {
+    const res = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return body.runs.some(
+      (run) => run.runId === "run-4" && run.status === "interrupted",
+    )
+  })
+  // Wait for run-4 to finish writing; note run-2 is older than run-3 (25_500) so run-2 would be
+  // pruned under maxFinishedRuns=2 once run-4 finishes. Check ENOENT on a restarted server using
+  // two fresh linked runs with higher retention.
+  await server.close()
+  serverClosed = true
+
+  const restartCacheRoot = await shortTempRoot(t)
+  const server2 = await startViewerServer({
+    cacheRoot: restartCacheRoot,
+    port: 0,
+    clientDir,
+    heartbeatIntervalMs: 0,
+    now: () => 10_500,
+  })
+  let server2Closed = false
+  t.after(async () => {
+    if (!server2Closed) await server2.close()
+  })
+
+  await sendSocketRun(
+    server2.socketPath,
+    [
+      {
+        type: "run-started",
+        runId: "disc-1",
+        timestamp: 10_000,
+        command: "audit-round round plan-reload",
+        commandKind: "round",
+        target: "plan-reload",
+        title: "Reload run 1",
+        continues: [],
+      },
+      {
+        type: "round-started",
+        runId: "disc-1",
+        timestamp: 10_100,
+        laneId: DEFAULT_LANE_ID,
+        roundId: "round-1",
+        name: "detail R1",
+        title: "Round 1",
+        label: "R1",
+        target: "plan-reload",
+        spanLabel: "round",
+        openingNote: null,
+        logPath: "/tmp/reload-1.log",
+        markdownPath: null,
+        phases: [],
+      },
+    ],
+    { abruptClose: true },
+  )
+  await waitForCondition(async () => {
+    const res = await fetch(`${server2.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return body.runs.some(
+      (run) => run.runId === "disc-1" && run.status === "disconnected",
+    )
+  })
+
+  await sendSocketRun(server2.socketPath, [
+    {
+      type: "run-started",
+      runId: "cont-2",
+      timestamp: 20_000,
+      command: "audit-round round plan-reload",
+      commandKind: "round",
+      target: "plan-reload",
+      title: "Reload run 2",
+      continues: ["plan-reload"],
+    },
+    {
+      type: "run-finished",
+      runId: "cont-2",
+      timestamp: 20_500,
+      status: "interrupted",
+      exitCode: 0,
+      elapsedMs: 500,
+    },
+  ])
+  await waitForCondition(async () => {
+    const res = await fetch(`${server2.url}${viewerRunsApiPath()}`)
+    const body = viewerRunListResponseSchema.parse(await res.json())
+    return body.runs.some(
+      (run) => run.runId === "cont-2" && run.status === "interrupted",
+    )
+  })
+  await server2.close()
+  server2Closed = true
+
+  // Restart the viewer server from disk: links rebuild in start order and replay disc-1.
+  const reloadedServer = await startViewerServer({
+    cacheRoot: restartCacheRoot,
+    port: 0,
+    clientDir,
+    heartbeatIntervalMs: 0,
+  })
+  t.after(() => reloadedServer.close())
+
+  const reloadedStream = await readAllSseEvents(
+    `${reloadedServer.url}${viewerRunEventsApiPath("cont-2")}`,
+  )
+  const reloadedEarlierEnd = reloadedStream.find(
+    (msg) => msg.event === SSE_EVENT_EARLIER_RUN_END,
+  )
+  assert.ok(reloadedEarlierEnd !== undefined)
+  assert.deepEqual(
+    viewerEarlierRunEndSchema.parse(JSON.parse(reloadedEarlierEnd.data)),
+    { runId: "disc-1", status: "disconnected" },
+  )
+
+  // If the earlier log disappears on disk (ENOENT), the route skips it cleanly.
+  await rm(runLogPath(restartCacheRoot, "disc-1"), { force: true })
+  const missingStream = await readAllSseEvents(
+    `${reloadedServer.url}${viewerRunEventsApiPath("cont-2")}`,
+  )
+  assert.equal(
+    missingStream.some((msg) => msg.event === SSE_EVENT_EARLIER_RUN_END),
+    false,
+  )
+  const missingEvents = missingStream.filter(
+    (msg) => msg.event === SSE_EVENT_VIEWER_EVENT,
+  )
+  assert.deepEqual(
+    missingEvents.map((msg) => msg.id),
+    ["0", "1"],
+  )
+  assert.equal(
+    missingEvents.every(
+      (msg) => viewerEventSchema.parse(JSON.parse(msg.data)).runId === "cont-2",
+    ),
+    true,
+  )
 })

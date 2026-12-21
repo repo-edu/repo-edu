@@ -11,9 +11,11 @@ import { createInterface } from "node:readline"
 import {
   VIEWER_HOST,
   VIEWER_PORT,
+  type ViewerEvent,
   viewerEventSchema,
 } from "@repo-edu/audit-round/viewer-protocol"
 import {
+  SSE_EVENT_EARLIER_RUN_END,
   SSE_EVENT_REPLAY_COMPLETE,
   SSE_EVENT_RUN_END,
   SSE_EVENT_RUNS,
@@ -96,6 +98,64 @@ function parseLastEventId(request: IncomingMessage): number | null {
   if (raw === undefined || !/^\d+$/.test(raw.trim())) return null
   const parsed = Number.parseInt(raw.trim(), 10)
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null
+}
+
+function shouldReplayEarlierEvent(
+  event: ViewerEvent,
+  matchingRoundIds: ReadonlySet<string>,
+): boolean {
+  switch (event.type) {
+    case "run-started":
+    case "run-finished":
+    case "ruling-requested":
+    case "ruling-answered":
+      return false
+    case "notice":
+      return (
+        event.roundId !== null &&
+        event.slotKey !== null &&
+        matchingRoundIds.has(event.roundId)
+      )
+    case "lane-updated":
+    case "report":
+      return event.roundId !== null && matchingRoundIds.has(event.roundId)
+    default:
+      return matchingRoundIds.has(event.roundId)
+  }
+}
+
+async function readNdjsonLogEvents(
+  logPath: string,
+  shouldStop: () => boolean,
+  onEvent: (event: ViewerEvent) => void,
+): Promise<boolean> {
+  try {
+    const stream = createReadStream(logPath, { encoding: "utf8" })
+    const lines = createInterface({ input: stream, crlfDelay: Infinity })
+    try {
+      for await (const rawLine of lines) {
+        if (shouldStop()) break
+        const trimmed = rawLine.trim()
+        if (trimmed.length === 0) continue
+        let parsedJson: unknown
+        try {
+          parsedJson = JSON.parse(trimmed)
+        } catch {
+          continue
+        }
+        const checked = viewerEventSchema.safeParse(parsedJson)
+        if (!checked.success) continue
+        onEvent(checked.data)
+      }
+    } finally {
+      lines.close()
+      stream.destroy()
+    }
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false
+    throw error
+  }
 }
 
 function isSpaRoute(pathname: string): boolean {
@@ -206,13 +266,15 @@ export async function startViewerHttpServer(
     response: ServerResponse,
     runId: string,
   ): Promise<void> => {
-    const subscription = store.subscribeRun(runId)
+    const lastEventId = parseLastEventId(request)
+    const subscription = store.subscribeRun(runId, {
+      includeEarlier: lastEventId === null,
+    })
     if (subscription === null) {
       writeJson(response, 404, { error: "Run not found" })
       return
     }
 
-    const lastEventId = parseLastEventId(request)
     openSse(response)
     let closed = false
     const cleanup = () => {
@@ -225,46 +287,63 @@ export async function startViewerHttpServer(
     response.once("close", cleanup)
 
     try {
+      for (const earlier of subscription.earlierRuns) {
+        if (closed) break
+        try {
+          await earlier.waitForFlushed()
+          if (closed) break
+          let sentAny = false
+          const found = await readNdjsonLogEvents(
+            earlier.logPath,
+            () => closed,
+            (event) => {
+              if (!shouldReplayEarlierEvent(event, earlier.matchingRoundIds)) {
+                return
+              }
+              writeSseEvent(
+                response,
+                SSE_EVENT_VIEWER_EVENT,
+                JSON.stringify(event),
+              )
+              sentAny = true
+            },
+          )
+          if (found && !closed && sentAny) {
+            writeSseEvent(
+              response,
+              SSE_EVENT_EARLIER_RUN_END,
+              JSON.stringify({
+                runId: earlier.runId,
+                status: earlier.status,
+              }),
+            )
+          }
+        } finally {
+          earlier.release()
+        }
+      }
+
+      if (closed) return
       await subscription.waitForFlushed()
       if (closed) return
 
       if (subscription.replayCutoff > 0) {
         let index = 0
-        try {
-          const stream = createReadStream(subscription.logPath, {
-            encoding: "utf8",
-          })
-          const lines = createInterface({ input: stream, crlfDelay: Infinity })
-          try {
-            for await (const rawLine of lines) {
-              if (closed || index >= subscription.replayCutoff) break
-              const trimmed = rawLine.trim()
-              if (trimmed.length === 0) continue
-              let parsedJson: unknown
-              try {
-                parsedJson = JSON.parse(trimmed)
-              } catch {
-                continue
-              }
-              const checked = viewerEventSchema.safeParse(parsedJson)
-              if (!checked.success) continue
-              if (lastEventId === null || index > lastEventId) {
-                writeSseEvent(
-                  response,
-                  SSE_EVENT_VIEWER_EVENT,
-                  JSON.stringify(checked.data),
-                  index,
-                )
-              }
-              index += 1
+        await readNdjsonLogEvents(
+          subscription.logPath,
+          () => closed || index >= subscription.replayCutoff,
+          (event) => {
+            if (lastEventId === null || index > lastEventId) {
+              writeSseEvent(
+                response,
+                SSE_EVENT_VIEWER_EVENT,
+                JSON.stringify(event),
+                index,
+              )
             }
-          } finally {
-            lines.close()
-            stream.destroy()
-          }
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-        }
+            index += 1
+          },
+        )
       }
 
       if (closed) return

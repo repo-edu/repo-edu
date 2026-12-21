@@ -27,16 +27,26 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   `earlier-run-end` marker payload (`SSE_EVENT_EARLIER_RUN_END`, `viewerEarlierRunEndSchema`)
   closing each replayed earlier run with its ID and ending status.
 - `src/server/run-store.ts`: per-run NDJSON log persistence under `<cacheRoot>/viewer-runs/`,
-  startup reload, live `ViewerRunEntry` summaries, gap-free replay-to-live subscription handoff and
-  pruning to the 20 newest finished runs. Never deletes a live run's log, never reads
-  `plan-evidence` files and never holds pane state or full transcripts in memory.
+  startup reload, live `ViewerRunEntry` summaries, ordered earlier-run linking (recording each
+  run's `continues` targets and `round-started` target map, linking a starting run to the latest
+  ended run on any named target when its ending status is not `finished` plus that run's earlier
+  links, never linking to a live run, rebuilding links in start order on startup reload and
+  guarding linked earlier logs against unlinking during replay without protecting them from
+  pruning), gap-free replay-to-live subscription handoff and pruning to the 20 newest finished
+  runs. Never deletes a live run's log, never reads `plan-evidence` files and never holds pane
+  state or full transcripts in memory.
 - `src/server/socket-server.ts`: `<cacheRoot>/viewer.sock` probe, stale-socket cleanup, one-way
   NDJSON ingestion and `disconnected` transition when an active CLI socket closes before
   `run-finished`.
 - `src/server/http-server.ts`: loopback `node:http` server serving `GET /api/runs`,
-  `GET /api/events` (run-switcher SSE), `GET /api/runs/:runId/events` (disk replay + live SSE with
-  `Last-Event-ID` support), static assets from `dist/client` and SPA fallback for `/` and
-  `/runs/:runId`.
+  `GET /api/events` (run-switcher SSE), `GET /api/runs/:runId/events` (on an initial load without
+  `Last-Event-ID`, replays linked earlier runs' matching rounds oldest first with no SSE `id`,
+  filtering by the store's round map so lane updates before `round-started` pass, skipping
+  roundless events, `ruling-requested`, `ruling-answered`, notices with `slotKey: null` and
+  pruned or missing logs and closing each replayed earlier run with `earlier-run-end`, then
+  replays the run's own disk log with line-index IDs and follows live SSE events; `Last-Event-ID`
+  reconnects resume directly in the run's own log), static assets from `dist/client` and SPA
+  fallback for `/` and `/runs/:runId`.
 - `src/server/build-client.ts`: programmatic Vite + React 19 + Tailwind CSS v4 build into
   `dist/client`, resolving workspace imports with Vite's `tsconfigPaths` option.
 - `src/server/viewer-server.ts` and `src/main.ts`: server composition, CLI startup probe and signal

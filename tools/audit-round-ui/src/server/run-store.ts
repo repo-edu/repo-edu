@@ -6,9 +6,11 @@ import { createInterface } from "node:readline"
 import {
   type ViewerEvent,
   type ViewerRunEntry,
+  type ViewerRunStatus,
   type ViewerWaitingRulingSummary,
   viewerEventSchema,
 } from "@repo-edu/audit-round/viewer-protocol"
+import type { ViewerEarlierRunStatus } from "../api-protocol.js"
 
 export const DEFAULT_MAX_FINISHED_RUNS = 20
 
@@ -19,10 +21,24 @@ export type RunStoreOptions = {
   readonly onError?: (message: string) => void
 }
 
+export type SubscribeRunOptions = {
+  readonly includeEarlier?: boolean
+}
+
+export type EarlierRunReplay = {
+  readonly runId: string
+  readonly logPath: string
+  readonly status: ViewerEarlierRunStatus
+  readonly matchingRoundIds: ReadonlySet<string>
+  readonly waitForFlushed: () => Promise<void>
+  readonly release: () => void
+}
+
 export type RunStreamSubscription = {
   readonly runId: string
   readonly logPath: string
   readonly replayCutoff: number
+  readonly earlierRuns: readonly EarlierRunReplay[]
   readonly waitForFlushed: () => Promise<void>
   readonly getCurrentSummary: () => ViewerRunEntry
   readonly isLive: () => boolean
@@ -49,6 +65,9 @@ type StoredRun = {
   summary: ViewerRunEntry
   live: boolean
   readonly logPath: string
+  readonly continues: readonly string[]
+  readonly roundTargets: Map<string, string>
+  linkedRunIds: readonly string[]
   totalEvents: number
   readonly pendingLines: string[]
   flushing: boolean
@@ -185,11 +204,70 @@ function compareLiveRuns(a: StoredRun, b: StoredRun): number {
   return a.summary.runId.localeCompare(b.summary.runId)
 }
 
+function compareRunsByStartOrder(a: StoredRun, b: StoredRun): number {
+  if (a.summary.startedAt !== b.summary.startedAt) {
+    return a.summary.startedAt - b.summary.startedAt
+  }
+  const aEnd = a.summary.endedAt ?? a.summary.startedAt
+  const bEnd = b.summary.endedAt ?? b.summary.startedAt
+  if (aEnd !== bEnd) return aEnd - bEnd
+  return a.summary.runId.localeCompare(b.summary.runId)
+}
+
+function toEarlierRunStatus(
+  status: ViewerRunStatus,
+): ViewerEarlierRunStatus | null {
+  switch (status) {
+    case "finished":
+    case "failed":
+    case "interrupted":
+    case "disconnected":
+      return status
+    case "running":
+    case "awaiting-ruling":
+      return null
+  }
+}
+
+function hasMatchingTarget(
+  roundTargets: ReadonlyMap<string, string>,
+  targets: ReadonlySet<string>,
+): boolean {
+  for (const target of roundTargets.values()) {
+    if (targets.has(target)) return true
+  }
+  return false
+}
+
+function resolveLinkedRunIds(
+  candidates: Iterable<StoredRun>,
+  continues: readonly string[],
+): readonly string[] {
+  if (continues.length === 0) return []
+  const targets = new Set(continues)
+  let latest: StoredRun | null = null
+  for (const candidate of candidates) {
+    if (candidate.live) continue
+    if (!hasMatchingTarget(candidate.roundTargets, targets)) continue
+    if (latest === null || compareFinishedRuns(candidate, latest) < 0) {
+      latest = candidate
+    }
+  }
+  if (latest === null || latest.summary.status === "finished") {
+    return []
+  }
+  return [...latest.linkedRunIds, latest.summary.runId]
+}
+
 async function readRunLogSummary(logPath: string): Promise<{
   readonly summary: ViewerRunEntry
+  readonly continues: readonly string[]
+  readonly roundTargets: Map<string, string>
   readonly totalEvents: number
 } | null> {
   let summary: ViewerRunEntry | null = null
+  let continues: readonly string[] = []
+  const roundTargets = new Map<string, string>()
   let totalEvents = 0
   let lastTimestamp = 0
   let finished = false
@@ -214,10 +292,14 @@ async function readRunLogSummary(logPath: string): Promise<{
       if (event.type === "run-started") {
         if (summary === null) {
           summary = createInitialSummary(event)
+          continues = event.continues
         }
         continue
       }
       if (summary === null) continue
+      if (event.type === "round-started") {
+        roundTargets.set(event.roundId, event.target)
+      }
       const updated = applyEventToSummary(summary, event)
       summary = updated.summary
       if (event.type === "run-finished") {
@@ -238,7 +320,7 @@ async function readRunLogSummary(logPath: string): Promise<{
       waitingRulings: [],
     }
   }
-  return { summary, totalEvents }
+  return { summary, continues, roundTargets, totalEvents }
 }
 
 /**
@@ -293,6 +375,9 @@ export class ViewerRunStore {
           summary: loaded.summary,
           live: false,
           logPath: fullPath,
+          continues: loaded.continues,
+          roundTargets: loaded.roundTargets,
+          linkedRunIds: [],
           totalEvents: loaded.totalEvents,
           pendingLines: [],
           flushing: false,
@@ -307,6 +392,7 @@ export class ViewerRunStore {
       }
     }
     this.pruneFinishedRuns()
+    this.rebuildLinks()
     await this.pruneChain
   }
 
@@ -344,10 +430,17 @@ export class ViewerRunStore {
       if (this.runs.has(event.runId)) {
         return false
       }
+      const linkedRunIds = resolveLinkedRunIds(
+        this.runs.values(),
+        event.continues,
+      )
       const record: StoredRun = {
         summary: createInitialSummary(event),
         live: true,
         logPath: runLogPath(this.cacheRoot, event.runId),
+        continues: event.continues,
+        roundTargets: new Map(),
+        linkedRunIds,
         totalEvents: 1,
         pendingLines: [`${rawLine}\n`],
         flushing: false,
@@ -369,6 +462,9 @@ export class ViewerRunStore {
 
     const index = record.totalEvents
     record.totalEvents += 1
+    if (event.type === "round-started") {
+      record.roundTargets.set(event.roundId, event.target)
+    }
     const updated = applyEventToSummary(record.summary, event)
     record.summary = updated.summary
     record.pendingLines.push(`${rawLine}\n`)
@@ -414,7 +510,10 @@ export class ViewerRunStore {
    * Open a gap-free replay-to-live subscription for one run (`GET /api/runs/:runId/events`).
    * Returns `null` when the run is unknown.
    */
-  subscribeRun(runId: string): RunStreamSubscription | null {
+  subscribeRun(
+    runId: string,
+    options?: SubscribeRunOptions,
+  ): RunStreamSubscription | null {
     const record = this.runs.get(runId)
     if (record === undefined) return null
     const replayCutoff = record.totalEvents
@@ -422,10 +521,18 @@ export class ViewerRunStore {
     const flushPromise = record.writeChain
     record.activeReaders += 1
 
+    const earlierRuns =
+      options?.includeEarlier === false
+        ? []
+        : this.buildEarlierRunReplays(record)
+
     let readerReleased = false
     const releaseReader = () => {
       if (readerReleased) return
       readerReleased = true
+      for (const earlier of earlierRuns) {
+        earlier.release()
+      }
       record.activeReaders = Math.max(0, record.activeReaders - 1)
       if (record.pendingUnlink && record.activeReaders === 0) {
         this.enqueueUnlink(record)
@@ -450,6 +557,7 @@ export class ViewerRunStore {
       runId,
       logPath: record.logPath,
       replayCutoff,
+      earlierRuns,
       waitForFlushed: () => flushPromise,
       getCurrentSummary: () => record.summary,
       isLive: () => record.live,
@@ -504,6 +612,67 @@ export class ViewerRunStore {
     )
     await Promise.all(pendingWrites)
     await this.pruneChain
+  }
+
+  private rebuildLinks(): void {
+    const ordered = [...this.runs.values()].sort(compareRunsByStartOrder)
+    const seen: StoredRun[] = []
+    for (const record of ordered) {
+      const endedBeforeStart = seen.filter(
+        (candidate) =>
+          (candidate.summary.endedAt ?? candidate.summary.startedAt) <=
+          record.summary.startedAt,
+      )
+      record.linkedRunIds = resolveLinkedRunIds(
+        endedBeforeStart,
+        record.continues,
+      )
+      seen.push(record)
+    }
+  }
+
+  private buildEarlierRunReplays(
+    record: StoredRun,
+  ): readonly EarlierRunReplay[] {
+    if (record.continues.length === 0 || record.linkedRunIds.length === 0) {
+      return []
+    }
+    const targetSet = new Set(record.continues)
+    const replays: EarlierRunReplay[] = []
+    for (const earlierRunId of record.linkedRunIds) {
+      const earlier = this.runs.get(earlierRunId)
+      if (earlier === undefined || earlier.live) continue
+      const status = toEarlierRunStatus(earlier.summary.status)
+      if (status === null) continue
+      const matchingRoundIds = new Set<string>()
+      for (const [roundId, target] of earlier.roundTargets) {
+        if (targetSet.has(target)) {
+          matchingRoundIds.add(roundId)
+        }
+      }
+      if (matchingRoundIds.size === 0) continue
+      this.scheduleFlush(earlier)
+      const earlierFlush = earlier.writeChain
+      earlier.activeReaders += 1
+      let released = false
+      const release = () => {
+        if (released) return
+        released = true
+        earlier.activeReaders = Math.max(0, earlier.activeReaders - 1)
+        if (earlier.pendingUnlink && earlier.activeReaders === 0) {
+          this.enqueueUnlink(earlier)
+        }
+      }
+      replays.push({
+        runId: earlier.summary.runId,
+        logPath: earlier.logPath,
+        status,
+        matchingRoundIds,
+        waitForFlushed: () => earlierFlush,
+        release,
+      })
+    }
+    return replays
   }
 
   private finishSubscribers(record: StoredRun): void {
