@@ -399,7 +399,7 @@ export function LaneColumn({
           (id) => (chainLane.container.phaseGroupsByRound[id]?.length ?? 0) > 0,
         )
       : []
-  const hasChainRoundStrip = chainVisibleRoundIds.length > 1
+  const hasChainRoundStrip = chainVisibleRoundIds.length > 0
   const chainSelectedFolded =
     chainLane !== null && hasChainRoundStrip && visibleRoundId !== null
       ? resolveChainFoldedSinglePhase(

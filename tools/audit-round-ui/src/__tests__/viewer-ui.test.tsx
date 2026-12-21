@@ -1593,26 +1593,35 @@ test("keeps finished slots finished and focusable during a pre-fix ruling with n
   const lane = container.querySelector('[data-lane-id="default"]')
   assert.ok(lane)
   assert.equal(lane.querySelector("h2"), null)
+  assert.equal(lane.querySelector("nav"), null)
   assert.equal(lane.getAttribute("data-awaiting-ruling"), "true")
   assert.ok(lane.className.includes("ring-warning/60"))
 
+  const runStrip = container.querySelector('nav[data-strip-scope="run"]')
+  assert.ok(runStrip)
   assert.equal(
-    lane
+    runStrip
+      .querySelector('button[data-round-pill="round-1"]')
+      ?.getAttribute("data-awaiting-ruling"),
+    "true",
+  )
+  assert.equal(
+    runStrip
       .querySelector('button[data-phase-pill="round-1::audit"]')
       ?.textContent?.trim(),
     "audit (gbx)",
   )
   assert.equal(
-    lane
+    runStrip
       .querySelector('button[data-phase-pill="round-1::rebut"]')
       ?.textContent?.trim(),
     "rebut (gbx)",
   )
 
-  const auditPillDot = lane.querySelector(
+  const auditPillDot = runStrip.querySelector(
     '[data-phase-pill="round-1::audit"] span',
   )
-  const rebutPillDot = lane.querySelector(
+  const rebutPillDot = runStrip.querySelector(
     '[data-phase-pill="round-1::rebut"] span',
   )
   assert.ok(auditPillDot?.className.includes("bg-success"))
@@ -2021,7 +2030,7 @@ test("labels round history pills from runner labels across build+chain, continue
       worktreePath: "/tmp/try-2",
       status: "in-progress",
     },
-    // Lane 3: one visible round (R2) plus a second round with no phase groups yet (must render no round strip).
+    // Lane 3: one visible round (R2) plus a second round with no phase groups yet (shows R2 and omits empty R3).
     {
       runId: "round-labels",
       timestamp: t0 + 10,
@@ -2317,8 +2326,8 @@ test("labels round history pills from runner labels across build+chain, continue
   })
   assert.match(lane2.textContent ?? "", /Continued round 2 fix prose\./)
 
-  // Lane 3 has only one round with phase groups (plus one empty round), so no round pill strip renders.
-  assert.deepEqual(roundStripLabels("chain-3"), [])
+  // Lane 3 has one round with phase groups (plus one empty round), so R2 shows from the first round and empty R3 stays omitted.
+  assert.deepEqual(roundStripLabels("chain-3"), ["R2"])
 })
 
 test("keeps manual phase selection across round switches, falls back when absent and resets on Follow latest", async (t) => {
@@ -3534,7 +3543,7 @@ test("unifies single-lane headers, deduplicates target chips, restores headers w
   assert.equal(container.querySelector('[data-lane-id="default"] h2'), null)
 })
 
-test("folds single-phase rounds onto round buttons in multi-round strips while keeping multi-phase, parallel and single-round strips unfolded", async (t) => {
+test("folds single-phase rounds onto round buttons from the first round while keeping multi-phase and parallel rounds unfolded", async (t) => {
   const { window, container, latestSource } = await mountViewer(
     t,
     "/runs/fold-1",
@@ -4140,7 +4149,7 @@ test("folds single-phase rounds onto round buttons in multi-round strips while k
   })
   assert.match(lane.textContent ?? "", /D1 audit prose\./)
 
-  // Single-round container with one planned phase keeps its separate phase button and renders no round strip.
+  // Single-round run with one planned phase folds onto its round button in the run strip and omits the lane's inner strip.
   const historyTrigger = container.querySelector(
     'button[data-history-trigger="true"]',
   )
@@ -4229,15 +4238,19 @@ test("folds single-phase rounds onto round buttons in multi-round strips while k
       run: singleRoundRun,
     })
   })
-  const singleNav = container.querySelector('[data-lane-id="default"] nav')
+  assert.equal(container.querySelector('[data-lane-id="default"] nav'), null)
+  const singleNav = container.querySelector('nav[data-strip-scope="run"]')
   assert.ok(singleNav)
   assert.equal(singleNav.querySelector("div.border-r"), null)
-  assert.equal(
-    singleNav
-      .querySelector('button[data-phase-pill="close-only::close"]')
-      ?.textContent?.trim(),
-    "close (gbx)",
+  const singleButtons = [...singleNav.querySelectorAll("button")].map((btn) =>
+    btn.textContent?.trim(),
   )
+  assert.deepEqual(singleButtons, ["close (gbx)"])
+  const closeOnlyBtn = singleNav.querySelector(
+    'button[data-round-pill="close-only"][data-phase-pill="close-only::close"]',
+  )
+  assert.ok(closeOnlyBtn)
+  assert.equal(closeOnlyBtn.textContent?.trim(), "close (gbx)")
 })
 
 test("omits slotKey on single unmaximised panes, keeps it on parallel and maximised panes and omits token totals while keeping ctx and compaction", async (t) => {
@@ -6399,8 +6412,13 @@ test("holds a round on an earlier phase in single-round and multi-round parallel
     )
   }
 
-  // Parallel run of one round: holding an earlier phase shows Follow latest in the run bar without adding a run strip row.
-  assert.equal(container.querySelector('nav[data-strip-scope="run"]'), null)
+  // Parallel run of one round: R1 shows in the run strip from the first round and holding an earlier phase shows Follow latest in the run bar.
+  assert.equal(
+    container
+      .querySelector('nav[data-strip-scope="run"] button[data-round-pill="r1"]')
+      ?.textContent?.trim(),
+    "R1",
+  )
   const a1AuditPill = container.querySelector(
     'button[data-phase-pill="r1::audit 1"]',
   )
@@ -6408,7 +6426,12 @@ test("holds a round on an earlier phase in single-round and multi-round parallel
   await React.act(async () => {
     a1AuditPill.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
   })
-  assert.equal(container.querySelector('nav[data-strip-scope="run"]'), null)
+  assert.equal(
+    container
+      .querySelector('nav[data-strip-scope="run"] button[data-round-pill="r1"]')
+      ?.textContent?.trim(),
+    "R1",
+  )
   assert.ok(findFollowLatestInRunBar())
   assert.match(
     container.querySelector('[data-lane-id="auditor-1"]')?.textContent ?? "",
@@ -8669,5 +8692,541 @@ test("renders building and auditing chain badges, keeps awaiting ruling across c
   assert.equal(
     laneBadge("chain-2")?.getAttribute("data-status"),
     "disconnected",
+  )
+})
+
+test("shows round buttons and applies single-phase folding from the first round on run and chain strips while keeping the two-round rule for a seed try's run strip", async (t) => {
+  const t0 = 1_700_010_000_000
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/first-round-audit",
+  )
+
+  const auditRun: ViewerRunEntry = {
+    runId: "first-round-audit",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Audit round of demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const stepRun: ViewerRunEntry = {
+    runId: "first-round-step",
+    command: "pnpm audit-round implement demo",
+    commandKind: "implement",
+    target: "demo",
+    title: "Implementation of demo, step 1",
+    status: "running",
+    startedAt: t0 - 10_000,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const seedTryRun: ViewerRunEntry = {
+    runId: "first-round-seed",
+    command: "pnpm audit-round file-audit build next 2",
+    commandKind: "file-audit-build",
+    target: "Build · fix-lock (up to 2 seeds)",
+    title: "Build · fix-lock (up to 2 seeds)",
+    status: "running",
+    startedAt: t0 - 20_000,
+    endedAt: null,
+    waitingRulings: [],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const auditStream = latestSource("/api/runs/first-round-audit/events")
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, {
+      runs: [auditRun, stepRun, seedTryRun],
+    })
+    auditStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: auditRun.runId,
+        timestamp: t0,
+        type: "run-started",
+        command: auditRun.command,
+        commandKind: auditRun.commandKind,
+        target: auditRun.target,
+        title: auditRun.title,
+        continues: [],
+      } satisfies ViewerEvent,
+      "0",
+    )
+    auditStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: auditRun.runId,
+        timestamp: t0 + 10,
+        type: "lane-updated",
+        laneId: "default",
+        roundId: null,
+        kind: "default",
+        index: 1,
+        label: "demo",
+        assistant: null,
+        model: null,
+        effort: null,
+        worktreePath: null,
+        status: "in-progress",
+      } satisfies ViewerEvent,
+      "1",
+    )
+    auditStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: auditRun.runId,
+        timestamp: t0 + 20,
+        type: "round-started",
+        laneId: "default",
+        roundId: "r1",
+        name: "Audit round",
+        title: "Audit round 1",
+        label: "R1",
+        target: "demo",
+        spanLabel: "round",
+        openingNote: null,
+        logPath: "/tmp/r1.log",
+        markdownPath: null,
+        phases: [
+          {
+            slotKey: "audit",
+            phase: "audit",
+            assistant: "claude",
+            model: "claude-opus-5",
+            effort: "xhigh",
+            source: "settings",
+          },
+          {
+            slotKey: "vet gbx",
+            phase: "vet",
+            assistant: "gemini",
+            model: "gemini-4-neon",
+            effort: "xhigh",
+            source: "settings",
+          },
+        ],
+      } satisfies ViewerEvent,
+      "2",
+    )
+    auditStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: auditRun })
+  })
+
+  // Before the first slot starts, round-started alone adds no run strip row.
+  assert.equal(container.querySelector('nav[data-strip-scope="run"]'), null)
+
+  // As soon as the first audit slot starts, R1 and audit (abx) appear together in one run strip row with no inner lane strip.
+  await React.act(async () => {
+    auditStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: auditRun.runId,
+        timestamp: t0 + 30,
+        type: "slot-started",
+        laneId: "default",
+        roundId: "r1",
+        slotKey: "audit",
+        phase: "audit",
+        assistant: "claude",
+        selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0),
+      } satisfies ViewerEvent,
+      "3",
+    )
+  })
+  const auditRunStrip = container.querySelector('nav[data-strip-scope="run"]')
+  assert.ok(auditRunStrip)
+  assert.ok(auditRunStrip.querySelector("div.border-r"))
+  assert.deepEqual(
+    [...auditRunStrip.querySelectorAll("button")].map((btn) =>
+      btn.textContent?.trim(),
+    ),
+    ["R1", "audit (abx)"],
+  )
+  assert.equal(container.querySelector('[data-lane-id="default"] h2'), null)
+  assert.equal(container.querySelector('[data-lane-id="default"] nav'), null)
+
+  // Switch to the single-step implement run: S1 stays hidden at round-started and folds to S1 (gbx) when implement starts.
+  const stepTab = container.querySelector('a[data-run-id="first-round-step"]')
+  assert.ok(stepTab)
+  await React.act(async () => {
+    stepTab.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true, cancelable: true }),
+    )
+  })
+  const stepStream = latestSource("/api/runs/first-round-step/events")
+  await React.act(async () => {
+    stepStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: stepRun.runId,
+        timestamp: t0 - 10_000,
+        type: "run-started",
+        command: stepRun.command,
+        commandKind: stepRun.commandKind,
+        target: stepRun.target,
+        title: stepRun.title,
+        continues: [],
+      } satisfies ViewerEvent,
+      "0",
+    )
+    stepStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: stepRun.runId,
+        timestamp: t0 - 9_990,
+        type: "lane-updated",
+        laneId: "default",
+        roundId: null,
+        kind: "default",
+        index: 1,
+        label: "demo",
+        assistant: null,
+        model: null,
+        effort: null,
+        worktreePath: null,
+        status: "in-progress",
+      } satisfies ViewerEvent,
+      "1",
+    )
+    stepStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: stepRun.runId,
+        timestamp: t0 - 9_980,
+        type: "round-started",
+        laneId: "default",
+        roundId: "s1",
+        name: "Implement",
+        title: "Step 1",
+        label: "S1",
+        target: "demo",
+        spanLabel: "S1",
+        openingNote: null,
+        logPath: "/tmp/s1.log",
+        markdownPath: null,
+        phases: [
+          {
+            slotKey: "implement",
+            phase: "implement",
+            assistant: "gemini",
+            model: "gemini-4-neon",
+            effort: "xhigh",
+            source: "settings",
+          },
+        ],
+      } satisfies ViewerEvent,
+      "2",
+    )
+    stepStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: stepRun })
+  })
+  assert.equal(container.querySelector('nav[data-strip-scope="run"]'), null)
+
+  await React.act(async () => {
+    stepStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: stepRun.runId,
+        timestamp: t0 - 9_970,
+        type: "slot-started",
+        laneId: "default",
+        roundId: "s1",
+        slotKey: "implement",
+        phase: "implement",
+        assistant: "gemini",
+        selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0, "S1"),
+      } satisfies ViewerEvent,
+      "3",
+    )
+  })
+  const stepRunStrip = container.querySelector('nav[data-strip-scope="run"]')
+  assert.ok(stepRunStrip)
+  assert.equal(stepRunStrip.querySelector("div.border-r"), null)
+  assert.deepEqual(
+    [...stepRunStrip.querySelectorAll("button")].map((btn) =>
+      btn.textContent?.trim(),
+    ),
+    ["S1 (gbx)"],
+  )
+  assert.ok(
+    stepRunStrip.querySelector(
+      'button[data-round-pill="s1"][data-phase-pill="s1::implement"]',
+    ),
+  )
+  assert.equal(container.querySelector('[data-lane-id="default"] h2'), null)
+  assert.equal(container.querySelector('[data-lane-id="default"] nav'), null)
+
+  // Switch to the seed try: chain strips show from their first round (folding build 1 and keeping R1 unfolded),
+  // while the seed try's run strip stays hidden for a single try-report and appears once a second seed's report starts.
+  const seedTab = container.querySelector('a[data-run-id="first-round-seed"]')
+  assert.ok(seedTab)
+  await React.act(async () => {
+    seedTab.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true, cancelable: true }),
+    )
+  })
+  const seedStream = latestSource("/api/runs/first-round-seed/events")
+  let seedSeq = 0
+  const emitSeed = (event: ViewerEvent) => {
+    seedStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seedSeq++))
+  }
+  await React.act(async () => {
+    emitSeed({
+      runId: seedTryRun.runId,
+      timestamp: t0 - 20_000,
+      type: "run-started",
+      command: seedTryRun.command,
+      commandKind: seedTryRun.commandKind,
+      target: seedTryRun.target,
+      title: seedTryRun.title,
+      continues: [],
+    })
+    emitSeed({
+      runId: seedTryRun.runId,
+      timestamp: t0 - 19_990,
+      type: "lane-updated",
+      laneId: "chain-1",
+      roundId: null,
+      kind: "chain",
+      index: 1,
+      label: "Coder 1",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "high",
+      worktreePath: "/tmp/try-1",
+      status: "building",
+    })
+    emitSeed({
+      runId: seedTryRun.runId,
+      timestamp: t0 - 19_990,
+      type: "lane-updated",
+      laneId: "chain-2",
+      roundId: null,
+      kind: "chain",
+      index: 2,
+      label: "Coder 2",
+      assistant: "codex",
+      model: "gpt-6.2-astra",
+      effort: "xhigh",
+      worktreePath: "/tmp/try-2",
+      status: "auditing",
+    })
+    emitSeed({
+      runId: seedTryRun.runId,
+      timestamp: t0 - 19_980,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "b1",
+      name: "Seed build",
+      title: "Seed build 1",
+      label: "build 1",
+      target: "try-fix-lock-1",
+      spanLabel: "build 1",
+      openingNote: null,
+      logPath: "/tmp/b1.log",
+      markdownPath: null,
+      phases: [
+        {
+          slotKey: "implement 1",
+          phase: "implement",
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "high",
+          source: "audit-round seed-try coders",
+        },
+      ],
+    })
+    seedStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: seedTryRun })
+  })
+
+  // Chain 1 has round-started for build 1 with no slots yet: no round strip renders.
+  const chain1 = () => container.querySelector('[data-lane-id="chain-1"]')
+  const chain2 = () => container.querySelector('[data-lane-id="chain-2"]')
+  assert.equal(chain1()?.querySelector("nav"), null)
+
+  // Start chain 1's single-phase build and chain 2's first multi-phase audit round, plus the first try-report.
+  await React.act(async () => {
+    emitSeed({
+      runId: seedTryRun.runId,
+      timestamp: t0 - 19_970,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "b1",
+      slotKey: "implement 1",
+      phase: "implement",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "high", tag: "abh" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "build 1"),
+    })
+    emitSeed({
+      runId: seedTryRun.runId,
+      timestamp: t0 - 19_960,
+      type: "round-started",
+      laneId: "chain-2",
+      roundId: "c2-r1",
+      name: "Audit round",
+      title: "Chain 2 round 1",
+      label: "R1",
+      target: "try-fix-lock-2",
+      spanLabel: "chain 2",
+      openingNote: null,
+      logPath: "/tmp/c2-r1.log",
+      markdownPath: null,
+      phases: [
+        {
+          slotKey: "audit",
+          phase: "audit",
+          assistant: "codex",
+          model: "gpt-6.2-astra",
+          effort: "xhigh",
+          source: "settings",
+        },
+        {
+          slotKey: "vet abx",
+          phase: "vet",
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "xhigh",
+          source: "settings",
+        },
+      ],
+    })
+    emitSeed({
+      runId: seedTryRun.runId,
+      timestamp: t0 - 19_950,
+      type: "slot-started",
+      laneId: "chain-2",
+      roundId: "c2-r1",
+      slotKey: "audit",
+      phase: "audit",
+      assistant: "codex",
+      selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "chain 2"),
+    })
+    emitSeed({
+      runId: seedTryRun.runId,
+      timestamp: t0 - 19_940,
+      type: "round-started",
+      laneId: null,
+      roundId: "report-1",
+      name: "Try report",
+      title: "Seed 1 report",
+      label: "seed 1 report",
+      target: "fix-lock",
+      spanLabel: "report",
+      openingNote: null,
+      logPath: "/tmp/report-1.log",
+      markdownPath: null,
+      phases: [
+        {
+          slotKey: "try-report",
+          phase: "try-report",
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "high",
+          source: "settings",
+        },
+      ],
+    })
+    emitSeed({
+      runId: seedTryRun.runId,
+      timestamp: t0 - 19_930,
+      type: "slot-started",
+      laneId: null,
+      roundId: "report-1",
+      slotKey: "try-report",
+      phase: "try-report",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "high", tag: "abh" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "report"),
+    })
+  })
+
+  // Chain 1 shows folded build 1 (abh); chain 2 shows R1 beside audit (otx); seed try run strip stays hidden for one report.
+  assert.equal(chain1()?.querySelector("nav div.border-r"), null)
+  assert.deepEqual(
+    [...(chain1()?.querySelectorAll("nav button") ?? [])].map((btn) =>
+      btn.textContent?.trim(),
+    ),
+    ["build 1 (abh)"],
+  )
+  assert.ok(
+    chain1()?.querySelector(
+      'button[data-round-pill="b1"][data-phase-pill="b1::implement 1"]',
+    ),
+  )
+  assert.ok(chain2()?.querySelector("nav div.border-r"))
+  assert.deepEqual(
+    [...(chain2()?.querySelectorAll("nav button") ?? [])].map((btn) =>
+      btn.textContent?.trim(),
+    ),
+    ["R1", "audit (otx)"],
+  )
+  assert.equal(container.querySelector('nav[data-strip-scope="run"]'), null)
+
+  // A second seed's try-report opens the seed try's run strip with both report buttons.
+  await React.act(async () => {
+    emitSeed({
+      runId: seedTryRun.runId,
+      timestamp: t0 - 19_920,
+      type: "round-started",
+      laneId: null,
+      roundId: "report-2",
+      name: "Try report",
+      title: "Seed 2 report",
+      label: "seed 2 report",
+      target: "next-seed",
+      spanLabel: "report",
+      openingNote: null,
+      logPath: "/tmp/report-2.log",
+      markdownPath: null,
+      phases: [
+        {
+          slotKey: "try-report",
+          phase: "try-report",
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "high",
+          source: "settings",
+        },
+      ],
+    })
+    emitSeed({
+      runId: seedTryRun.runId,
+      timestamp: t0 - 19_910,
+      type: "slot-started",
+      laneId: null,
+      roundId: "report-2",
+      slotKey: "try-report",
+      phase: "try-report",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "high", tag: "abh" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "report"),
+    })
+  })
+  const seedRunStrip = container.querySelector('nav[data-strip-scope="run"]')
+  assert.ok(seedRunStrip)
+  assert.deepEqual(
+    [...seedRunStrip.querySelectorAll("button")].map((btn) =>
+      btn.textContent?.trim(),
+    ),
+    ["seed 1 report (abh)", "seed 2 report (abh)"],
   )
 })

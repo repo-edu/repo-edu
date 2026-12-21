@@ -49,9 +49,12 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   formats clocks, context and routes; `App.tsx`, `RunSwitcher.tsx`, `RunView.tsx`, `LaneColumn.tsx`
   (including the shared round/phase strip), `SlotPane.tsx`, `RulingBanner.tsx`,
   `MarkdownContent.tsx` and `StatusBadge.tsx` render the run switcher, run bar with **Follow
-  latest**, run-level round strip, per-round resizable panes (`react-resizable-panels` via
-  `@repo-edu/ui`), live GFM Markdown (`react-markdown` + `remark-gfm`), live tool toggles and
-  waiting-ruling alerts.
+  latest**, run-level round strip (shown from the first round with output, folding single-phase
+  rounds onto their round button from the first round, while a seed try's run strip keeps the
+  two-round rule so a lone `try-report` adds no row above the coder columns; each `chain-<i>`
+  strip shows round buttons and applies the fold from its first round with output too), per-round
+  resizable panes (`react-resizable-panels` via `@repo-edu/ui`), live GFM Markdown
+  (`react-markdown` + `remark-gfm`), live tool toggles and waiting-ruling alerts.
 
 This package consumes only `@repo-edu/audit-round/viewer-protocol` and
 `@repo-edu/audit-round/viewer-host`. `tools/audit-round` must never import `tools/audit-round-ui`.

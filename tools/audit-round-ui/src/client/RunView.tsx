@@ -169,11 +169,15 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
   const runView = resolveRunView(state)
   const { shownRoundId } = runView
   const visibleRunRoundIds = getVisibleRunRoundIds(state)
-  const hasRunRoundStrip = visibleRunRoundIds.length > 1
 
   const allLanes = state.laneOrder
     .map((id) => state.lanesById[id])
     .filter((lane) => lane !== undefined)
+  const isSeedBuild = state.commandKind === "file-audit-build"
+  const hasRunRoundStrip =
+    isSeedBuild || allLanes.some(isChainLane)
+      ? visibleRunRoundIds.length > 1
+      : visibleRunRoundIds.length > 0
   const shownRoundPanes =
     shownRoundId !== null ? state.runRoundPanes[shownRoundId] : undefined
   const lanes = allLanes.filter(
@@ -203,7 +207,6 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
       : null
   // The switcher identifies a batch by its first seed. Each run-wide section
   // names the seed that actually started, even if it stopped before a round.
-  const isSeedBuild = state.commandKind === "file-audit-build"
   const runHeading = isSeedBuild
     ? (state.runNotices.findLast(
         (notice) =>

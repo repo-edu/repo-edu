@@ -90,38 +90,37 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    below and the chain-wide assistant clock and context (`ctx`) reading. Headers
    omit cumulative `in · cached · out` token totals while keeping context (`ctx`) and compaction
    badges.
-3. **Run round strip, chain strips and Level-2 nested panes.** When a run has two or more rounds
-   with output, one horizontally scrollable strip under the run bar lists every round of the run in
-   start order (such as `detail R1`, `detail R2`, `S1`, `S2` and `S1-2 R1`) and marks any waiting
-   round on its button. A single round or a single seed try needs no run strip row. The right end
-   of the run round strip shows the selected round's assistant time (excluding ruling waits),
-   labelled with its span (such as `round` or `report`); single-round runs already show it in the
-   run bar's `ai` clock. In a
-   `file-audit build next` batch, each seed's number identifies its builds, audit rounds and
-   report across all coders. For example, `seed 2 R1` is the first audit round for the second
-   seed. **Run log** lists each number with the full seed name. When the shown round's only
-   pane is the `default` lane, its phase buttons follow the round buttons in the same row,
-   keeping four bars in single-lane runs. Every other pane keeps its phase buttons in its own
-   strip with no round buttons. Seed-try `chain-<n>` columns span the whole run and keep their own
-   round and phase strips, **Follow latest** and **Notices** controls, sharing the same strip
-   rendering. Choosing an earlier round or an earlier phase holds the run's round while other panes
-   of that round keep advancing; switching rounds keeps each pane's phase choice with fallback to
-   its newest phase when absent, and **Follow latest** in the run bar returns to the newest round,
-   clears every phase choice and exits any maximised pane or ruling document. In multi-round strips,
-   single-phase rounds (such as `S1`, `build 1` or `close`, with one planned phase, one phase group
-   and one slot across their panes) fold their status dot and capability tag directly onto the round
-   button and omit the divider and duplicate phase button while selected. Multi-phase rounds and
-   single-round strips keep separate phase buttons with capability tags in parentheses (for example
-   `audit (abx)`, `vet (gbx otx)`, `implement (gbx)` and `fix (otx)`), while runner steps stay
-   plain. Parallel sibling slots sharing a phase group (`vet <tag>`, `design <n>`,
-   `plan-design <n>` or parallel
-   `audit`, `vet`, `rebut` and `rule` slots grouped by `phaseGroupKey` inside a seed-try `chain-<n>`
-   column) render together inside nested resizable panes (stacked vertically in multi-column views
-   with no cross-auditor execution barrier) and display their slot key in each slot header; a single
-   unmaximised slot pane omits the repeated slot key heading while keeping it when maximised. Each
-   slot pane streams live GitHub Flavoured Markdown (including tables) without holding concurrent
-   prose back, scrolls independently, shows context (`ctx`) and compaction badges without cumulative
-   token totals and provides per-pane controls:
+3. **Run round strip, chain strips and Level-2 nested panes.** As soon as a run's first round has
+   output, one horizontally scrollable strip under the run bar lists every round of the run in start
+   order (such as `detail R1`, `detail R2`, `S1`, `S2` and `S1-2 R1`) and marks any waiting round on
+   its button. A seed try's run strip still needs two or more rounds with output so a lone
+   `try-report` adds no row above the coder columns. The right end of the run round strip shows the
+   selected round's assistant time (excluding ruling waits), labelled with its span (such as `round`
+   or `report`). In a `file-audit build next` batch, each seed's number identifies its builds, audit
+   rounds and report across all coders. For example, `seed 2 R1` is the first audit round for the
+   second seed. **Run log** lists each number with the full seed name. When the shown round's only
+   pane is the `default` lane, its phase buttons follow the round buttons in the same row, keeping
+   four bars in single-lane runs. Every other pane keeps its phase buttons in its own strip with no
+   round buttons. Seed-try `chain-<n>` columns span the whole run and keep their own round and phase
+   strips (showing round buttons from each coder's first round with output), **Follow latest** and
+   **Notices** controls, sharing the same strip rendering. Choosing an earlier round or an earlier
+   phase holds the run's round while other panes of that round keep advancing; switching rounds
+   keeps each pane's phase choice with fallback to its newest phase when absent, and
+   **Follow latest** in the run bar returns to the newest round, clears every phase choice and exits
+   any maximised pane or ruling document. From the first round onwards, single-phase rounds (such as
+   `S1`, `build 1` or `close`, with one planned phase, one phase group and one slot across their
+   panes) fold their status dot and capability tag directly onto the round button and omit the
+   divider and duplicate phase button while selected. Multi-phase rounds keep separate phase buttons
+   with capability tags in parentheses (for example `audit (abx)`, `vet (gbx otx)` and `fix (otx)`),
+   while runner steps stay plain. Parallel sibling slots sharing a phase group (`vet <tag>`,
+   `design <n>`, `plan-design <n>` or parallel `audit`, `vet`, `rebut` and `rule` slots grouped by
+   `phaseGroupKey` inside a seed-try `chain-<n>` column) render together inside nested resizable
+   panes (stacked vertically in multi-column views with no cross-auditor execution barrier) and
+   display their slot key in each slot header; a single unmaximised slot pane omits the repeated
+   slot key heading while keeping it when maximised. Each slot pane streams live GitHub Flavoured
+   Markdown (including tables) without holding concurrent prose back, scrolls independently, shows
+   context (`ctx`) and compaction badges without cumulative token totals and provides per-pane
+   controls:
    - **Tools** toggles structured tool invocations on or off live without choosing `-v` at startup.
    - **Follow** pins scrolling to the bottom as output streams in and pauses when you scroll up.
    - **Maximise** / **Restore** expands one pane across the whole workspace (`Escape` restores;
