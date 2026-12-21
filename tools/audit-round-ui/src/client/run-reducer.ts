@@ -16,6 +16,7 @@ import {
   type ViewerSlotStatus,
   type WaitingRuling,
 } from "@repo-edu/audit-round/viewer-protocol"
+import type { ViewerEarlierRunStatus } from "../api-protocol.js"
 
 /** Sentinel container key for full-width converging phases (`laneId === null`). */
 export const CONVERGING_CONTAINER_KEY = "__converging__"
@@ -70,6 +71,7 @@ export type SlotRuntimeStatus = "running" | ViewerSlotStatus | "disconnected"
 
 export type SlotState = {
   readonly slotId: string
+  readonly sourceRunId: string
   readonly laneId: string | null
   readonly roundId: string
   readonly slotKey: string
@@ -92,6 +94,21 @@ export type SlotState = {
   readonly toolCount: number
 }
 
+/** One finished audit kept from before a restart (`slot-kept`), keyed by round and slot key. */
+export type KeptSlotState = {
+  readonly slotId: string
+  readonly sourceRunId: string
+  readonly laneId: string | null
+  readonly roundId: string
+  readonly slotKey: string
+  readonly groupKey: string
+  readonly phase: "audit"
+  readonly assistant: ViewerAssistant
+  readonly selection: ViewerModelSelection
+  readonly reportPath: string
+  readonly timestamp: number
+}
+
 export type PhaseGroup = {
   readonly groupKey: string
   readonly phase: ViewerPhase
@@ -100,6 +117,7 @@ export type PhaseGroup = {
 
 export type RoundViewState = {
   readonly roundId: string
+  readonly sourceRunId: string
   readonly laneId: string | null
   readonly name: string
   readonly title: string
@@ -186,7 +204,7 @@ export type ChainLaneState = {
   readonly model: string | null
   readonly effort: string | null
   readonly worktreePath: string | null
-  readonly status: ViewerLaneStatus
+  readonly status: ViewerLaneStatus | null
   readonly container: ContainerState
 }
 
@@ -259,6 +277,11 @@ export type RunViewState = {
   readonly lanesById: Readonly<Record<string, LaneState>>
   readonly laneOrder: readonly string[]
   readonly slotsById: Readonly<Record<string, SlotState>>
+  readonly keptSlotsById: Readonly<Record<string, KeptSlotState>>
+  readonly keptSlotIdsByRound: Readonly<Record<string, readonly string[]>>
+  readonly earlierRunStatusById: Readonly<
+    Record<string, ViewerEarlierRunStatus>
+  >
   readonly reportPathToSlot: Readonly<Record<string, SlotLocator>>
   readonly waitingRulings: readonly ActiveRuling[]
   readonly runNotices: readonly RunNoticeItem[]
@@ -274,6 +297,11 @@ export type RunViewAction =
       readonly type: "viewer-event"
       readonly event: ViewerEvent
       readonly eventIndex?: number
+    }
+  | {
+      readonly type: "earlier-run-end"
+      readonly runId: string
+      readonly status: ViewerEarlierRunStatus
     }
   | {
       readonly type: "replay-complete"
@@ -341,6 +369,7 @@ export type RunViewAction =
 export type VisiblePhaseSelection = {
   readonly roundId: string
   readonly group: PhaseGroup
+  readonly keptSlot: KeptSlotState | null
   readonly isPinned: boolean
   readonly hasNewer: boolean
 }
@@ -359,6 +388,7 @@ export type ResolvedRunView = {
 export type VisibleRunPaneSelection = {
   readonly roundId: string
   readonly group: PhaseGroup
+  readonly keptSlot: KeptSlotState | null
   readonly latestGroup: PhaseGroup
   readonly isShowingEarlierPhase: boolean
 }
@@ -369,6 +399,21 @@ export function isChainLane(lane: LaneState): lane is ChainLaneState {
 
 export function paneKeyForLaneId(laneId: string | null): string {
   return laneId ?? CONVERGING_CONTAINER_KEY
+}
+
+/** Prefix an earlier run's round ID with its run ID so repeated per-call IDs never collide. */
+export function qualifyEarlierRoundId(runId: string, roundId: string): string {
+  return `${runId}::${roundId}`
+}
+
+function roundIdForEvent(
+  state: RunViewState,
+  eventRunId: string,
+  roundId: string,
+): string {
+  return eventRunId === state.runId
+    ? roundId
+    : qualifyEarlierRoundId(eventRunId, roundId)
 }
 
 export function makeSlotId(roundId: string, slotKey: string): string {
@@ -383,16 +428,73 @@ export function phaseGroupKey(
   return explicitGroupKey ?? defaultPhaseGroupKey(phase, slotKey)
 }
 
+/** Display label for a kept audit chip (`audit (otx)` or `audit 2 (otx)`). */
+export function keptSlotLabel(slot: KeptSlotState): string {
+  const tag = slot.selection.tag
+  return tag === null ? slot.slotKey : `${slot.slotKey} (${tag})`
+}
+
+function syntheticKeptPhaseGroup(slot: KeptSlotState): PhaseGroup {
+  return {
+    groupKey: slot.slotKey,
+    phase: slot.phase,
+    slotIds: [slot.slotId],
+  }
+}
+
+function checkedAuditLabel(
+  state: RunViewState,
+  slot: SlotState,
+): string | null {
+  if (
+    slot.phase !== "vet" ||
+    slot.laneId === null ||
+    !isChainLaneId(state, slot.laneId)
+  ) {
+    return null
+  }
+  const match = /^vet\s+(\d+)\b/.exec(slot.slotKey)
+  if (match === null) return null
+  const reportNumber = match[1]
+  const auditSlotId = makeSlotId(slot.roundId, `audit ${reportNumber}`)
+  const auditTag =
+    state.slotsById[auditSlotId]?.selection?.tag ??
+    state.keptSlotsById[auditSlotId]?.selection.tag ??
+    null
+  if (auditTag === null) return null
+  return `${reportNumber} ${auditTag}`
+}
+
 export function phaseGroupLabel(
   group: PhaseGroup,
-  slotsById: Readonly<Record<string, SlotState>>,
+  state: RunViewState,
 ): string {
+  const { slotsById } = state
   if (group.groupKey === group.phase || group.slotIds.length > 1) {
-    const tags = group.slotIds
-      .map((id) => slotsById[id]?.selection?.tag ?? null)
-      .filter((tag): tag is string => tag !== null)
-    if (tags.length === group.slotIds.length && tags.length > 0) {
-      return `${group.phase} (${tags.join(" ")})`
+    const entries = group.slotIds
+      .map((id) => {
+        const slot = slotsById[id]
+        const tag = slot?.selection?.tag ?? null
+        if (slot === undefined || tag === null) return null
+        const checkedAudit = checkedAuditLabel(state, slot)
+        return {
+          text: checkedAudit === null ? tag : `${tag} on ${checkedAudit}`,
+          hasCheckedAudit: checkedAudit !== null,
+        }
+      })
+      .filter(
+        (
+          entry,
+        ): entry is {
+          readonly text: string
+          readonly hasCheckedAudit: boolean
+        } => entry !== null,
+      )
+    if (entries.length === group.slotIds.length && entries.length > 0) {
+      const separator = entries.some((entry) => entry.hasCheckedAudit)
+        ? ", "
+        : " "
+      return `${group.phase} (${entries.map((entry) => entry.text).join(separator)})`
     }
     if (group.slotIds.length > 1)
       return `${group.phase} (${group.slotIds.length})`
@@ -452,6 +554,9 @@ export function createInitialRunState(
     lanesById: {},
     laneOrder: [],
     slotsById: {},
+    keptSlotsById: {},
+    keptSlotIdsByRound: {},
+    earlierRunStatusById: {},
     reportPathToSlot: {},
     waitingRulings: [],
     runNotices: [],
@@ -525,6 +630,11 @@ function sortLaneOrder(
   })
 }
 
+function inferredChainLabel(laneId: string): string {
+  const match = /^chain-(\d+)$/.exec(laneId)
+  return match !== null ? `Coder ${match[1]}` : laneId
+}
+
 function ensureChainLane(
   state: RunViewState,
   laneId: string,
@@ -546,12 +656,12 @@ function ensureChainLane(
     kind: "chain",
     index:
       existing?.index ?? inferredLaneIndex(laneId, state.laneOrder.length + 1),
-    label: laneId,
+    label: inferredChainLabel(laneId),
     assistant: null,
     model: null,
     effort: null,
     worktreePath: null,
-    status: "in-progress",
+    status: null,
     container: emptyContainer(),
   }
   const nextLanesById = { ...state.lanesById, [laneId]: created }
@@ -596,6 +706,7 @@ function ensureRunLane(
 function ensureRound(
   state: RunViewState,
   roundId: string,
+  sourceRunId: string,
   laneId: string | null,
   timestamp: number,
 ): {
@@ -607,6 +718,7 @@ function ensureRound(
   }
   const synthetic: RoundViewState = {
     roundId,
+    sourceRunId,
     laneId,
     name: roundId,
     title: roundId,
@@ -736,19 +848,81 @@ function findLatestPhaseGroup(
   return groups.length > 0 ? groups[groups.length - 1] : null
 }
 
+/** Kept audits attached to one pane (`roundId` + `laneId`) once that pane has a phase group of its own. */
+export function getVisibleKeptSlotsForPane(
+  state: RunViewState,
+  roundId: string,
+  laneId: string | null,
+): readonly KeptSlotState[] {
+  const hasOutput =
+    laneId !== null && isChainLaneId(state, laneId)
+      ? state.lanesById[laneId]?.kind === "chain" &&
+        (state.lanesById[laneId].container.phaseGroupsByRound[roundId]
+          ?.length ?? 0) > 0
+      : (state.runRoundPanes[roundId]?.[paneKeyForLaneId(laneId)]?.phaseGroups
+          .length ?? 0) > 0
+  if (!hasOutput) return []
+  const ids = state.keptSlotIdsByRound[roundId]
+  if (ids === undefined || ids.length === 0) return []
+  const result: KeptSlotState[] = []
+  for (const id of ids) {
+    const kept = state.keptSlotsById[id]
+    if (
+      kept !== undefined &&
+      kept.laneId === laneId &&
+      state.slotsById[kept.slotId] === undefined
+    ) {
+      result.push(kept)
+    }
+  }
+  return result
+}
+
+/** Whether a kept audit chip is currently shown (its pane has at least one phase group of its own). */
+export function isKeptSlotShown(
+  state: RunViewState,
+  kept: KeptSlotState,
+): boolean {
+  return getVisibleKeptSlotsForPane(state, kept.roundId, kept.laneId).some(
+    (entry) => entry.slotId === kept.slotId,
+  )
+}
+
+/** Resolve a kept audit chip to its loaded earlier audit slot by report path, or `null` when absent. */
+export function resolveKeptAuditLinkedSlot(
+  state: RunViewState,
+  kept: KeptSlotState,
+): SlotState | null {
+  const locator = state.reportPathToSlot[kept.reportPath]
+  if (locator === undefined) return null
+  return state.slotsById[locator.slotId] ?? null
+}
+
 function resolvePaneGroup(
   state: RunViewState,
+  roundId: string,
+  laneId: string | null,
   groups: readonly PhaseGroup[],
   preferredGroupKey: string | null,
-): PhaseGroup | null {
+): {
+  readonly group: PhaseGroup
+  readonly keptSlot: KeptSlotState | null
+} | null {
   if (groups.length === 0) return null
   if (preferredGroupKey !== null) {
     const preferred = groups.find(
       (group) => group.groupKey === preferredGroupKey,
     )
-    if (preferred !== undefined) return preferred
+    if (preferred !== undefined) return { group: preferred, keptSlot: null }
+    const keptMatch = getVisibleKeptSlotsForPane(state, roundId, laneId).find(
+      (slot) => slot.slotKey === preferredGroupKey,
+    )
+    if (keptMatch !== undefined) {
+      return { group: syntheticKeptPhaseGroup(keptMatch), keptSlot: keptMatch }
+    }
   }
-  return findLatestPhaseGroup(state, groups)
+  const latest = findLatestPhaseGroup(state, groups)
+  return latest !== null ? { group: latest, keptSlot: null } : null
 }
 
 function findLatestRunRound(state: RunViewState): string | null {
@@ -759,7 +933,14 @@ function findLatestRunRound(state: RunViewState): string | null {
     for (const pane of Object.values(panes)) {
       if (
         pane.phaseGroups.some((group) =>
-          group.slotIds.some((id) => state.slotsById[id]?.status === "running"),
+          group.slotIds.some((id) => {
+            const slot = state.slotsById[id]
+            return (
+              slot !== undefined &&
+              slot.sourceRunId === state.runId &&
+              slot.status === "running"
+            )
+          }),
         )
       ) {
         return roundId
@@ -796,9 +977,11 @@ function isPaneShowingEarlierPhase(
   const groups = state.runRoundPanes[roundId]?.[paneKey]?.phaseGroups ?? []
   if (groups.length === 0) return false
   const latest = findLatestPhaseGroup(state, groups)
-  const displayed = resolvePaneGroup(state, groups, preferred)
+  const laneId = paneKey === CONVERGING_CONTAINER_KEY ? null : paneKey
+  const displayed = resolvePaneGroup(state, roundId, laneId, groups, preferred)
   if (latest === null || displayed === null) return false
-  return displayed.groupKey !== latest.groupKey
+  if (displayed.keptSlot !== null) return true
+  return displayed.group.groupKey !== latest.groupKey
 }
 
 function isAnyPaneShowingEarlierPhase(
@@ -951,6 +1134,7 @@ function updateRunPaneClock(
 function ensureSlotForEvent(
   state: RunViewState,
   params: {
+    readonly sourceRunId: string
     readonly laneId: string | null
     readonly roundId: string
     readonly slotKey: string
@@ -964,16 +1148,19 @@ function ensureSlotForEvent(
   if (existing !== undefined) {
     return { state, slot: existing }
   }
+  const isCurrentRun = params.sourceRunId === state.runId
   const phase: ViewerPhase = params.phase ?? "step"
   const groupKey = phaseGroupKey(phase, params.slotKey)
   const roundUpdate = ensureRound(
     state,
     params.roundId,
+    params.sourceRunId,
     params.laneId,
     params.timestamp,
   )
   const created: SlotState = {
     slotId,
+    sourceRunId: params.sourceRunId,
     laneId: params.laneId,
     roundId: params.roundId,
     slotKey: params.slotKey,
@@ -1001,13 +1188,18 @@ function ensureSlotForEvent(
     slotsById: { ...state.slotsById, [slotId]: created },
   }
   if (params.laneId !== null && isChainLaneId(nextState, params.laneId)) {
-    nextState = updateChainContainer(nextState, params.laneId, (container) =>
-      updateContainerClock(
-        addSlotToContainer(container, params.roundId, groupKey, phase, slotId),
-        params.clock,
-        params.timestamp,
-      ),
-    )
+    nextState = updateChainContainer(nextState, params.laneId, (container) => {
+      const withSlot = addSlotToContainer(
+        container,
+        params.roundId,
+        groupKey,
+        phase,
+        slotId,
+      )
+      return isCurrentRun
+        ? updateContainerClock(withSlot, params.clock, params.timestamp)
+        : withSlot
+    })
   } else {
     nextState = addSlotToRunRound(
       nextState,
@@ -1024,6 +1216,7 @@ function ensureSlotForEvent(
 }
 
 type SlotClockEvent = {
+  readonly runId: string
   readonly laneId: string | null
   readonly roundId: string
   readonly slotKey: string
@@ -1040,7 +1233,16 @@ function applySlotEvent(
     readonly containerContext?: ViewerContext | null
   },
 ): RunViewState {
-  const ensured = ensureSlotForEvent(state, event)
+  const qualifiedRoundId = roundIdForEvent(state, event.runId, event.roundId)
+  const isCurrentRun = event.runId === state.runId
+  const ensured = ensureSlotForEvent(state, {
+    sourceRunId: event.runId,
+    laneId: event.laneId,
+    roundId: qualifiedRoundId,
+    slotKey: event.slotKey,
+    clock: event.clock,
+    timestamp: event.timestamp,
+  })
   const item =
     options.item !== undefined
       ? options.item(`item-${ensured.state.nextItemSeq}`)
@@ -1064,6 +1266,7 @@ function applySlotEvent(
     updatedSlot.laneId !== null &&
     isChainLaneId(nextState, updatedSlot.laneId)
   ) {
+    if (!isCurrentRun) return nextState
     return updateChainContainer(nextState, updatedSlot.laneId, (container) =>
       updateContainerClock(
         container,
@@ -1106,13 +1309,17 @@ function reconcileMaximizedPane(
 function finalizeOpenSlots(
   slotsById: Readonly<Record<string, SlotState>>,
   runStatus: ViewerRunStatus,
+  onlyRunId?: string,
 ): Readonly<Record<string, SlotState>> {
   const fallbackStatus: SlotRuntimeStatus =
     runStatus === "disconnected" ? "disconnected" : "interrupted"
   let changed = false
   const next: Record<string, SlotState> = {}
   for (const [slotId, slot] of Object.entries(slotsById)) {
-    if (slot.status === "running") {
+    if (
+      slot.status === "running" &&
+      (onlyRunId === undefined || slot.sourceRunId === onlyRunId)
+    ) {
       changed = true
       next[slotId] = { ...slot, status: fallbackStatus }
     } else {
@@ -1126,8 +1333,10 @@ function applyViewerEvent(
   state: RunViewState,
   event: ViewerEvent,
 ): RunViewState {
+  const isEarlier = event.runId !== state.runId
   switch (event.type) {
     case "run-started":
+      if (isEarlier) return state
       return {
         ...state,
         runId: event.runId,
@@ -1140,6 +1349,9 @@ function applyViewerEvent(
       }
 
     case "lane-updated": {
+      if (isEarlier && event.roundId === null) {
+        return state
+      }
       const facts: LaneFacts = {
         label: event.label,
         assistant: event.assistant,
@@ -1189,6 +1401,11 @@ function applyViewerEvent(
         }
       }
 
+      const qualifiedRoundId = roundIdForEvent(
+        state,
+        event.runId,
+        event.roundId,
+      )
       let nextLanesById = state.lanesById
       let nextLaneOrder = state.laneOrder
       if (
@@ -1204,12 +1421,12 @@ function applyViewerEvent(
                   laneId: event.laneId,
                   kind: "chain",
                   index: event.index,
-                  label: event.laneId,
+                  label: inferredChainLabel(event.laneId),
                   assistant: null,
                   model: null,
                   effort: null,
                   worktreePath: null,
-                  status: "in-progress",
+                  status: null,
                   container: emptyContainer(),
                 }
             : {
@@ -1226,14 +1443,14 @@ function applyViewerEvent(
       }
 
       const existingRoundFacts =
-        state.roundLaneFactsByRound[event.roundId] ?? {}
+        state.roundLaneFactsByRound[qualifiedRoundId] ?? {}
       return {
         ...state,
         lanesById: nextLanesById,
         laneOrder: nextLaneOrder,
         roundLaneFactsByRound: {
           ...state.roundLaneFactsByRound,
-          [event.roundId]: {
+          [qualifiedRoundId]: {
             ...existingRoundFacts,
             [event.laneId]: facts,
           },
@@ -1242,8 +1459,10 @@ function applyViewerEvent(
     }
 
     case "round-started": {
+      const roundId = roundIdForEvent(state, event.runId, event.roundId)
       const round: RoundViewState = {
-        roundId: event.roundId,
+        roundId,
+        sourceRunId: event.runId,
         laneId: event.laneId,
         name: event.name,
         title: event.title,
@@ -1258,29 +1477,56 @@ function applyViewerEvent(
       }
       const nextState: RunViewState = {
         ...state,
-        roundsById: { ...state.roundsById, [event.roundId]: round },
-        roundOrder: state.roundOrder.includes(event.roundId)
+        roundsById: { ...state.roundsById, [roundId]: round },
+        roundOrder: state.roundOrder.includes(roundId)
           ? state.roundOrder
-          : [...state.roundOrder, event.roundId],
+          : [...state.roundOrder, roundId],
       }
       if (event.laneId !== null && isChainLaneId(nextState, event.laneId)) {
         return updateChainContainer(nextState, event.laneId, (container) =>
-          addRoundToContainer(container, event.roundId),
+          addRoundToContainer(container, roundId),
         )
       }
       return {
         ...nextState,
-        runRoundIds: nextState.runRoundIds.includes(event.roundId)
+        runRoundIds: nextState.runRoundIds.includes(roundId)
           ? nextState.runRoundIds
-          : [...nextState.runRoundIds, event.roundId],
+          : [...nextState.runRoundIds, roundId],
       }
     }
 
-    case "slot-kept":
-      return state
+    case "slot-kept": {
+      const roundId = roundIdForEvent(state, event.runId, event.roundId)
+      const slotId = makeSlotId(roundId, event.slotKey)
+      const keptSlot: KeptSlotState = {
+        slotId,
+        sourceRunId: event.runId,
+        laneId: event.laneId,
+        roundId,
+        slotKey: event.slotKey,
+        groupKey: event.phaseGroupKey,
+        phase: event.phase,
+        assistant: event.assistant,
+        selection: event.selection,
+        reportPath: event.reportPath,
+        timestamp: event.timestamp,
+      }
+      const existingIds = state.keptSlotIdsByRound[roundId] ?? []
+      return {
+        ...state,
+        keptSlotsById: { ...state.keptSlotsById, [slotId]: keptSlot },
+        keptSlotIdsByRound: {
+          ...state.keptSlotIdsByRound,
+          [roundId]: existingIds.includes(slotId)
+            ? existingIds
+            : [...existingIds, slotId],
+        },
+      }
+    }
 
     case "slot-started": {
-      const slotId = makeSlotId(event.roundId, event.slotKey)
+      const roundId = roundIdForEvent(state, event.runId, event.roundId)
+      const slotId = makeSlotId(roundId, event.slotKey)
       const groupKey = phaseGroupKey(
         event.phase,
         event.slotKey,
@@ -1289,7 +1535,8 @@ function applyViewerEvent(
       const existing = state.slotsById[slotId]
       const roundUpdate = ensureRound(
         state,
-        event.roundId,
+        roundId,
+        event.runId,
         event.laneId,
         event.timestamp,
       )
@@ -1307,8 +1554,9 @@ function applyViewerEvent(
           : (existing?.items ?? [])
       const nextSlot: SlotState = {
         slotId,
+        sourceRunId: event.runId,
         laneId: event.laneId,
-        roundId: event.roundId,
+        roundId,
         slotKey: event.slotKey,
         groupKey,
         phase: event.phase,
@@ -1352,23 +1600,22 @@ function applyViewerEvent(
         reportPathToSlot,
       }
       if (event.laneId !== null && isChainLaneId(nextState, event.laneId)) {
-        return updateChainContainer(nextState, event.laneId, (container) =>
-          updateContainerClock(
-            addSlotToContainer(
-              container,
-              event.roundId,
-              groupKey,
-              event.phase,
-              slotId,
-            ),
-            event.clock,
-            event.timestamp,
-          ),
-        )
+        return updateChainContainer(nextState, event.laneId, (container) => {
+          const withSlot = addSlotToContainer(
+            container,
+            roundId,
+            groupKey,
+            event.phase,
+            slotId,
+          )
+          return isEarlier
+            ? withSlot
+            : updateContainerClock(withSlot, event.clock, event.timestamp)
+        })
       }
       return addSlotToRunRound(
         nextState,
-        event.roundId,
+        roundId,
         event.laneId,
         groupKey,
         event.phase,
@@ -1459,14 +1706,16 @@ function applyViewerEvent(
     case "report": {
       const itemId = `item-${state.nextItemSeq}`
       if (event.roundId !== null && event.slotKey !== null) {
-        const slotId = makeSlotId(event.roundId, event.slotKey)
+        const roundId = roundIdForEvent(state, event.runId, event.roundId)
+        const slotId = makeSlotId(roundId, event.slotKey)
         const existing = state.slotsById[slotId]
         const ensured =
           existing !== undefined
             ? { state, slot: existing }
             : ensureSlotForEvent(state, {
+                sourceRunId: event.runId,
                 laneId: event.laneId,
-                roundId: event.roundId,
+                roundId,
                 slotKey: event.slotKey,
                 phase: phaseFromReportKind(event.kind),
                 timestamp: event.timestamp,
@@ -1501,6 +1750,7 @@ function applyViewerEvent(
           },
         }
       }
+      if (isEarlier) return state
       return {
         ...state,
         nextItemSeq: state.nextItemSeq + 1,
@@ -1522,7 +1772,8 @@ function applyViewerEvent(
     case "notice": {
       const itemId = `item-${state.nextItemSeq}`
       if (event.roundId !== null && event.slotKey !== null) {
-        const slotId = makeSlotId(event.roundId, event.slotKey)
+        const roundId = roundIdForEvent(state, event.runId, event.roundId)
+        const slotId = makeSlotId(roundId, event.slotKey)
         const existing = state.slotsById[slotId]
         if (existing !== undefined) {
           const updatedSlot: SlotState = {
@@ -1548,6 +1799,7 @@ function applyViewerEvent(
           }
         }
       }
+      if (isEarlier) return state
       const noticeItem: RunNoticeItem = {
         id: itemId,
         laneId: event.laneId,
@@ -1574,6 +1826,7 @@ function applyViewerEvent(
     }
 
     case "ruling-requested": {
+      if (isEarlier) return state
       const entry: ActiveRuling = {
         id: `${event.ruling.target}::${event.roundId}`,
         laneId: event.laneId,
@@ -1603,6 +1856,7 @@ function applyViewerEvent(
     }
 
     case "ruling-answered": {
+      if (isEarlier) return state
       const byRound = state.waitingRulings.filter(
         (item) =>
           !(
@@ -1665,6 +1919,20 @@ function applyViewerEvent(
       })
 
     case "run-finished":
+      if (isEarlier) {
+        return {
+          ...state,
+          earlierRunStatusById: {
+            ...state.earlierRunStatusById,
+            [event.runId]: event.status,
+          },
+          slotsById: finalizeOpenSlots(
+            state.slotsById,
+            event.status,
+            event.runId,
+          ),
+        }
+      }
       return {
         ...state,
         status: event.status,
@@ -1673,23 +1941,44 @@ function applyViewerEvent(
         elapsedMs: event.elapsedMs,
         waitingRulings: [],
         maximizedPane: reconcileMaximizedPane(state.maximizedPane, []),
-        slotsById: finalizeOpenSlots(state.slotsById, event.status),
+        slotsById: finalizeOpenSlots(
+          state.slotsById,
+          event.status,
+          state.runId,
+        ),
       }
   }
 }
 
-function resolveRoundGroup(
+function resolveChainRoundGroup(
+  state: RunViewState,
+  laneId: string | null,
+  roundId: string,
   groups: readonly PhaseGroup[],
   preferredGroupKey: string | null,
-): PhaseGroup | undefined {
-  if (groups.length === 0) return undefined
+): {
+  readonly group: PhaseGroup
+  readonly keptSlot: KeptSlotState | null
+} | null {
+  if (groups.length === 0) return null
   if (preferredGroupKey !== null) {
     const preferred = groups.find(
       (group) => group.groupKey === preferredGroupKey,
     )
-    if (preferred !== undefined) return preferred
+    if (preferred !== undefined) return { group: preferred, keptSlot: null }
+    if (laneId !== null) {
+      const keptMatch = getVisibleKeptSlotsForPane(state, roundId, laneId).find(
+        (slot) => slot.slotKey === preferredGroupKey,
+      )
+      if (keptMatch !== undefined) {
+        return {
+          group: syntheticKeptPhaseGroup(keptMatch),
+          keptSlot: keptMatch,
+        }
+      }
+    }
   }
-  return groups[groups.length - 1]
+  return { group: groups[groups.length - 1], keptSlot: null }
 }
 
 function selectChainPhase(
@@ -1699,8 +1988,18 @@ function selectChainPhase(
   groupKey: string,
 ): RunViewState {
   return updateChainContainer(state, laneId, (container) => {
+    const groups = container.phaseGroupsByRound[roundId] ?? []
+    if (groups.length === 0) return container
+    const hasLiveGroup = groups.some((group) => group.groupKey === groupKey)
+    const hasKeptSlot =
+      !hasLiveGroup &&
+      getVisibleKeptSlotsForPane(state, roundId, laneId).some(
+        (slot) => slot.slotKey === groupKey,
+      )
+    if (!hasLiveGroup && !hasKeptSlot) return container
     const latest = findLatestSelection(state, container)
     const isLatest =
+      hasLiveGroup &&
       latest !== null &&
       latest.roundId === roundId &&
       latest.group.groupKey === groupKey
@@ -1721,16 +2020,20 @@ function selectChainRound(
 ): RunViewState {
   return updateChainContainer(state, laneId, (container) => {
     const groups = container.phaseGroupsByRound[roundId] ?? []
-    const targetGroup = resolveRoundGroup(
+    const resolved = resolveChainRoundGroup(
+      state,
+      laneId,
+      roundId,
       groups,
       container.selection.preferredGroupKey,
     )
-    if (targetGroup === undefined) return container
+    if (resolved === null) return container
     const latest = findLatestSelection(state, container)
     const isLatest =
+      resolved.keptSlot === null &&
       latest !== null &&
       latest.roundId === roundId &&
-      latest.group.groupKey === targetGroup.groupKey
+      latest.group.groupKey === resolved.group.groupKey
     return {
       ...container,
       selection: {
@@ -1748,7 +2051,17 @@ function selectRunPhase(
   groupKey: string,
 ): RunViewState {
   const groups = state.runRoundPanes[roundId]?.[paneKey]?.phaseGroups ?? []
-  if (!groups.some((group) => group.groupKey === groupKey)) {
+  if (groups.length === 0) {
+    return state
+  }
+  const laneId = paneKey === CONVERGING_CONTAINER_KEY ? null : paneKey
+  const hasLiveGroup = groups.some((group) => group.groupKey === groupKey)
+  const hasKeptSlot =
+    !hasLiveGroup &&
+    getVisibleKeptSlotsForPane(state, roundId, laneId).some(
+      (slot) => slot.slotKey === groupKey,
+    )
+  if (!hasLiveGroup && !hasKeptSlot) {
     return state
   }
   const nextPreferred: Readonly<Record<string, string>> = {
@@ -1757,6 +2070,7 @@ function selectRunPhase(
   }
   const latestRoundId = findLatestRunRound(state)
   const shouldFollow =
+    hasLiveGroup &&
     latestRoundId === roundId &&
     !isAnyPaneShowingEarlierPhase(state, roundId, nextPreferred)
   return {
@@ -1793,16 +2107,34 @@ export function runViewReducer(
 ): RunViewState {
   switch (action.type) {
     case "viewer-event": {
+      const isEarlier = action.event.runId !== state.runId
       if (
+        !isEarlier &&
         action.eventIndex !== undefined &&
         action.eventIndex <= state.lastEventIndex
       ) {
         return state
       }
       const next = applyViewerEvent(state, action.event)
-      return action.eventIndex !== undefined
+      return !isEarlier && action.eventIndex !== undefined
         ? { ...next, lastEventIndex: action.eventIndex }
         : next
+    }
+
+    case "earlier-run-end": {
+      if (action.runId === state.runId) return state
+      return {
+        ...state,
+        earlierRunStatusById: {
+          ...state.earlierRunStatusById,
+          [action.runId]: action.status,
+        },
+        slotsById: finalizeOpenSlots(
+          state.slotsById,
+          action.status,
+          action.runId,
+        ),
+      }
     }
 
     case "replay-complete": {
@@ -1824,7 +2156,7 @@ export function runViewReducer(
           ? reconcileMaximizedPane(state.maximizedPane, [])
           : state.maximizedPane,
         slotsById: terminal
-          ? finalizeOpenSlots(state.slotsById, run.status)
+          ? finalizeOpenSlots(state.slotsById, run.status, state.runId)
           : state.slotsById,
       }
     }
@@ -1838,7 +2170,7 @@ export function runViewReducer(
         endedAt: run.endedAt ?? state.endedAt,
         waitingRulings: [],
         maximizedPane: reconcileMaximizedPane(state.maximizedPane, []),
-        slotsById: finalizeOpenSlots(state.slotsById, run.status),
+        slotsById: finalizeOpenSlots(state.slotsById, run.status, state.runId),
       }
     }
 
@@ -2064,7 +2396,7 @@ export function resolveRunView(state: RunViewState): ResolvedRunView {
   }
 }
 
-/** Resolve which phase group a run pane (auditor, default or converging) shows in `roundId`. */
+/** Resolve which phase group (or kept audit chip) a run pane shows in `roundId`. */
 export function resolveVisibleRunPane(
   state: RunViewState,
   roundId: string,
@@ -2076,13 +2408,78 @@ export function resolveVisibleRunPane(
   const latestGroup = findLatestPhaseGroup(state, groups)
   if (latestGroup === null) return null
   const preferred = state.runSelection.preferredGroupKeyByPane[paneKey] ?? null
-  const group = resolvePaneGroup(state, groups, preferred) ?? latestGroup
+  const resolved = resolvePaneGroup(state, roundId, laneId, groups, preferred)
+  if (resolved === null) return null
   return {
     roundId,
-    group,
+    group: resolved.group,
+    keptSlot: resolved.keptSlot,
     latestGroup,
-    isShowingEarlierPhase: group.groupKey !== latestGroup.groupKey,
+    isShowingEarlierPhase:
+      resolved.keptSlot !== null ||
+      resolved.group.groupKey !== latestGroup.groupKey,
   }
+}
+
+/**
+ * Resolve the run status governing `roundId`'s auditor headers: the shown run's
+ * status for current rounds and the earlier run's ending status for earlier rounds.
+ */
+export function resolveRoundRunStatus(
+  state: RunViewState,
+  roundId: string | null,
+): ViewerRunStatus {
+  if (roundId === null) return state.status
+  const round = state.roundsById[roundId]
+  if (round === undefined || round.sourceRunId === state.runId) {
+    return state.status
+  }
+  return state.earlierRunStatusById[round.sourceRunId] ?? "running"
+}
+
+/**
+ * Resolve a waiting ruling's report link:
+ * 1. A live slot of the shown run writing that report path.
+ * 2. A kept audit of the ruling's round whose chip is currently shown.
+ * 3. A loaded slot from an earlier run writing that report path.
+ * Returns `null` when none exists (the path stays plain text).
+ */
+export function resolveRulingReportLocator(
+  state: RunViewState,
+  entry: ActiveRuling,
+  reportPath: string,
+): SlotLocator | null {
+  const direct = state.reportPathToSlot[reportPath]
+  const directSlot =
+    direct !== undefined ? state.slotsById[direct.slotId] : undefined
+  if (
+    direct !== undefined &&
+    directSlot !== undefined &&
+    directSlot.sourceRunId === state.runId
+  ) {
+    return direct
+  }
+  const keptIds = state.keptSlotIdsByRound[entry.roundId] ?? []
+  for (const keptId of keptIds) {
+    const kept = state.keptSlotsById[keptId]
+    if (
+      kept !== undefined &&
+      kept.reportPath === reportPath &&
+      isKeptSlotShown(state, kept)
+    ) {
+      return {
+        laneId: kept.laneId,
+        roundId: kept.roundId,
+        groupKey: kept.slotKey,
+        slotKey: kept.slotKey,
+        slotId: kept.slotId,
+      }
+    }
+  }
+  if (direct !== undefined && directSlot !== undefined) {
+    return direct
+  }
+  return null
 }
 
 /**
@@ -2155,6 +2552,21 @@ export function resolveRulingLaneLabel(
   return lane.facts?.label
 }
 
+function findChainLaneIdForContainer(
+  state: RunViewState,
+  container: ContainerState,
+): string | null {
+  for (const lane of Object.values(state.lanesById)) {
+    if (lane.kind === "chain" && lane.container === container) {
+      return lane.laneId
+    }
+  }
+  const firstRoundId = container.roundIds[0]
+  return firstRoundId !== undefined
+    ? (state.roundsById[firstRoundId]?.laneId ?? null)
+    : null
+}
+
 function findLatestSelection(
   state: RunViewState,
   container: ContainerState,
@@ -2165,7 +2577,14 @@ function findLatestSelection(
     for (let j = groups.length - 1; j >= 0; j -= 1) {
       const group = groups[j]
       if (
-        group.slotIds.some((id) => state.slotsById[id]?.status === "running")
+        group.slotIds.some((id) => {
+          const slot = state.slotsById[id]
+          return (
+            slot !== undefined &&
+            slot.sourceRunId === state.runId &&
+            slot.status === "running"
+          )
+        })
       ) {
         return { roundId, group }
       }
@@ -2181,7 +2600,7 @@ function findLatestSelection(
   return null
 }
 
-/** Resolve which round and phase group a chain lane container currently displays. */
+/** Resolve which round and phase group (or kept audit chip) a chain lane container currently displays. */
 export function resolveVisibleSelection(
   state: RunViewState,
   container: ContainerState,
@@ -2190,15 +2609,24 @@ export function resolveVisibleSelection(
   const { roundId, preferredGroupKey } = container.selection
   if (roundId !== null) {
     const groups = container.phaseGroupsByRound[roundId] ?? []
-    const matched = resolveRoundGroup(groups, preferredGroupKey)
-    if (matched !== undefined) {
+    const laneId = findChainLaneIdForContainer(state, container)
+    const matched = resolveChainRoundGroup(
+      state,
+      laneId,
+      roundId,
+      groups,
+      preferredGroupKey,
+    )
+    if (matched !== null) {
       const hasNewer =
         latest !== null &&
-        (latest.roundId !== roundId ||
-          latest.group.groupKey !== matched.groupKey)
+        (matched.keptSlot !== null ||
+          latest.roundId !== roundId ||
+          latest.group.groupKey !== matched.group.groupKey)
       return {
         roundId,
-        group: matched,
+        group: matched.group,
+        keptSlot: matched.keptSlot,
         isPinned: true,
         hasNewer,
       }
@@ -2208,6 +2636,7 @@ export function resolveVisibleSelection(
   return {
     roundId: latest.roundId,
     group: latest.group,
+    keptSlot: null,
     isPinned: false,
     hasNewer: false,
   }
@@ -2276,13 +2705,14 @@ export function isWaitingRulingOnSlot(
   )
 }
 
-/** Live slot elapsed reading (adds wall time only while running and unpaused). */
+/** Live slot elapsed reading (adds wall time only while running in the shown run and unpaused). */
 export function computeSlotElapsedMs(
   state: RunViewState,
   slot: SlotState,
   now: number,
 ): number {
   if (
+    slot.sourceRunId !== state.runId ||
     slot.status !== "running" ||
     isTerminalRunStatus(state.status) ||
     isRulingPausedForLane(state, slot.laneId)
@@ -2294,8 +2724,8 @@ export function computeSlotElapsedMs(
 
 /**
  * Live per-round clock reading for a run pane in `roundId`: reads that round's
- * pane `spanMs` and adds live time only while that round has a running slot in
- * that pane, the run is live and no ruling pauses it.
+ * pane `spanMs` and adds live time only while that round belongs to the shown
+ * run, has a running slot in that pane, the run is live and no ruling pauses it.
  */
 export function computeRunPaneClockMs(
   state: RunViewState,
@@ -2305,9 +2735,21 @@ export function computeRunPaneClockMs(
 ): number | null {
   const pane = state.runRoundPanes[roundId]?.[paneKeyForLaneId(laneId)]
   if (pane === undefined || pane.lastClock === null) return null
-  const paneHasRunning = pane.phaseGroups.some((group) =>
-    group.slotIds.some((id) => state.slotsById[id]?.status === "running"),
-  )
+  const round = state.roundsById[roundId]
+  const isEarlierRound =
+    round !== undefined && round.sourceRunId !== state.runId
+  const paneHasRunning =
+    !isEarlierRound &&
+    pane.phaseGroups.some((group) =>
+      group.slotIds.some((id) => {
+        const slot = state.slotsById[id]
+        return (
+          slot !== undefined &&
+          slot.sourceRunId === state.runId &&
+          slot.status === "running"
+        )
+      }),
+    )
   if (
     !paneHasRunning ||
     isTerminalRunStatus(state.status) ||
@@ -2318,7 +2760,7 @@ export function computeRunPaneClockMs(
   return pane.lastClock.spanMs + Math.max(0, now - pane.lastClock.atTimestamp)
 }
 
-/** Live chain-lane clock reading from the chain container's newest slot event. */
+/** Live chain-lane clock reading from the chain container's newest current-run slot event. */
 export function computeLaneClockMs(
   state: RunViewState,
   container: ContainerState,
@@ -2329,7 +2771,14 @@ export function computeLaneClockMs(
   if (lastClock === null) return null
   const containerHasRunning = container.roundIds.some((roundId) =>
     (container.phaseGroupsByRound[roundId] ?? []).some((group) =>
-      group.slotIds.some((id) => state.slotsById[id]?.status === "running"),
+      group.slotIds.some((id) => {
+        const slot = state.slotsById[id]
+        return (
+          slot !== undefined &&
+          slot.sourceRunId === state.runId &&
+          slot.status === "running"
+        )
+      }),
     ),
   )
   if (

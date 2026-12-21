@@ -23,7 +23,9 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
 ## Ownership and boundaries
 
 - `src/api-protocol.ts`: browser-safe Zod schemas and path helpers for HTTP/SSE payloads
-  built on `@repo-edu/audit-round/viewer-protocol` (zero `node:*` imports).
+  built on `@repo-edu/audit-round/viewer-protocol` (zero `node:*` imports), including the
+  `earlier-run-end` marker payload (`SSE_EVENT_EARLIER_RUN_END`, `viewerEarlierRunEndSchema`)
+  closing each replayed earlier run with its ID and ending status.
 - `src/server/run-store.ts`: per-run NDJSON log persistence under `<cacheRoot>/viewer-runs/`,
   startup reload, live `ViewerRunEntry` summaries, gap-free replay-to-live subscription handoff and
   pruning to the 20 newest finished runs. Never deletes a live run's log, never reads
@@ -41,20 +43,32 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   shutdown.
 - `src/client/`: React 19 + Tailwind CSS v4 + `@repo-edu/ui` browser client. Must import only
   browser-safe modules (`src/api-protocol.ts` and `@repo-edu/audit-round/viewer-protocol`). One pure
-  reducer (`run-reducer.ts`) owns all run, round, lane, slot and ruling state from log replay
-  followed by live SSE events: the run owns one round choice for its own rounds, each run round owns
-  its per-pane phase groups, lane facts, clocks and context readings, each run pane keeps only a
-  phase choice, non-chain non-slot notices go to **Run log** and seed-try `chain-<i>` lanes keep
-  their own container, round list, round choice and notices across the whole try. `format.ts`
-  formats clocks, context and routes; `App.tsx`, `RunSwitcher.tsx`, `RunView.tsx`, `LaneColumn.tsx`
-  (including the shared round/phase strip), `SlotPane.tsx`, `RulingBanner.tsx`,
-  `MarkdownContent.tsx` and `StatusBadge.tsx` render the run switcher, run bar with **Follow
-  latest**, run-level round strip (shown from the first round with output, folding single-phase
-  rounds onto their round button from the first round, while a seed try's run strip keeps the
-  two-round rule so a lone `try-report` adds no row above the coder columns; each `chain-<i>`
-  strip shows round buttons and applies the fold from its first round with output too), per-round
-  resizable panes (`react-resizable-panels` via `@repo-edu/ui`), live GFM Markdown
-  (`react-markdown` + `remark-gfm`), live tool toggles and waiting-ruling alerts.
+  reducer (`run-reducer.ts`) owns all run, round, lane, slot, kept-audit and ruling state from log
+  replay followed by live SSE events: events whose `runId` differs from the shown run are read as
+  earlier work (prefixing earlier round IDs with their run ID, recording earlier ending statuses
+  and finalizing open earlier slots on `earlier-run-end`, leaving earlier-created chain lanes
+  without a status until the shown run's `lane-updated`, keeping run-bar and chain clocks scoped
+  to the shown run while earlier rounds keep recorded times, keeping earlier non-slot notices and
+  rulings out of the shown run's notices and alerts while keeping slot warnings in their slot and
+  keying `slot-kept` audits by round and slot key without adding rounds or columns on their own);
+  the run owns one round choice for its own rounds, each run round owns its per-pane phase groups,
+  lane facts (auditor headers of earlier rounds read their earlier run's ending status), clocks and
+  context readings, each run pane keeps only a phase choice, non-chain non-slot notices go to
+  **Run log** and seed-try `chain-<i>` lanes keep their own container, round list, round choice and
+  notices across the whole try. `format.ts` formats clocks, context and routes; `App.tsx`,
+  `RunSwitcher.tsx`, `RunView.tsx`, `LaneColumn.tsx` (including the shared round/phase strip with
+  restart marks at run boundaries, kept audit chips with their slot keys shown before live phases
+  once their pane has a phase group and shared chain vet chips naming the report number and checked
+  auditor), `SlotPane.tsx` (including `KeptSlotPane` when no earlier log is loaded for a kept audit
+  chip), `RulingBanner.tsx` (resolving report links to live current-run slots, then shown kept audit
+  chips, then loaded earlier slots, else plain text), `MarkdownContent.tsx` and `StatusBadge.tsx`
+  render the run switcher, run bar with **Follow latest**, run-level round strip (shown from the
+  first round with output, folding single-phase rounds without kept chips onto their round button
+  from the first round, while a seed try's run strip keeps the two-round rule so a lone
+  `try-report` adds no row above the coder columns; each `chain-<i>` strip shows round buttons and
+  applies the fold from its first round with output too), per-round resizable panes
+  (`react-resizable-panels` via `@repo-edu/ui`), live GFM Markdown (`react-markdown` +
+  `remark-gfm`), live tool toggles and waiting-ruling alerts.
 
 This package consumes only `@repo-edu/audit-round/viewer-protocol` and
 `@repo-edu/audit-round/viewer-host`. `tools/audit-round` must never import `tools/audit-round-ui`.

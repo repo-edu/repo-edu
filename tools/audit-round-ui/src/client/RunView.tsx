@@ -17,10 +17,12 @@ import {
 } from "@repo-edu/ui/components/icons"
 import { Fragment, useEffect, useReducer, useState } from "react"
 import {
+  SSE_EVENT_EARLIER_RUN_END,
   SSE_EVENT_REPLAY_COMPLETE,
   SSE_EVENT_RUN_END,
   SSE_EVENT_VIEWER_EVENT,
   type ViewerRunEntry,
+  viewerEarlierRunEndSchema,
   viewerEventSchema,
   viewerReplayCompleteSchema,
   viewerRunEndSchema,
@@ -37,9 +39,11 @@ import {
 import { MarkdownContent } from "./MarkdownContent.js"
 import { RulingBanner } from "./RulingBanner.js"
 import {
+  type ActiveRuling,
   CONVERGING_CONTAINER_KEY,
   computeSlotElapsedMs,
   createInitialRunState,
+  getVisibleKeptSlotsForPane,
   getVisibleRunRoundIds,
   hasExpandedRulingDocument,
   hasWaitingRulingInRound,
@@ -49,6 +53,7 @@ import {
   isWaitingRulingOnSlot,
   resolveLaneIdentityForRound,
   resolveRulingLaneLabel,
+  resolveRulingReportLocator,
   resolveRunView,
   resolveVisibleRunPane,
   runViewReducer,
@@ -102,6 +107,23 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
       }
     }
 
+    const onEarlierRunEnd = (message: MessageEvent<string>) => {
+      try {
+        const parsed = viewerEarlierRunEndSchema.safeParse(
+          JSON.parse(message.data),
+        )
+        if (parsed.success) {
+          dispatch({
+            type: "earlier-run-end",
+            runId: parsed.data.runId,
+            status: parsed.data.status,
+          })
+        }
+      } catch {
+        // Ignore malformed payloads on the stream.
+      }
+    }
+
     const onReplayComplete = (message: MessageEvent<string>) => {
       try {
         const parsed = viewerReplayCompleteSchema.safeParse(
@@ -141,6 +163,10 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     source.addEventListener(
       SSE_EVENT_VIEWER_EVENT,
       onViewerEvent as EventListener,
+    )
+    source.addEventListener(
+      SSE_EVENT_EARLIER_RUN_END,
+      onEarlierRunEnd as EventListener,
     )
     source.addEventListener(
       SSE_EVENT_REPLAY_COMPLETE,
@@ -265,9 +291,10 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
   }
 
   // Parallel auditors share a cumulative clock. Take the longest reading
-  // across all rounds, including independent clocks in a seed try.
+  // across the shown run's rounds, including independent clocks in a seed try.
   const assistantElapsedMs = Object.values(state.slotsById).reduce(
     (longest, slot) => {
+      if (slot.sourceRunId !== state.runId) return longest
       const liveMs = state.replayed
         ? computeSlotElapsedMs(state, slot, now) - slot.clock.slotMs
         : 0
@@ -322,11 +349,20 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
   const defaultPhaseGroups = showDefaultPhasesInRunStrip
     ? (shownRoundPanes?.[singleDefaultLane.laneId]?.phaseGroups ?? [])
     : []
+  const defaultKeptSlots =
+    showDefaultPhasesInRunStrip && defaultPhaseGroups.length > 0
+      ? getVisibleKeptSlotsForPane(
+          state,
+          shownRoundId,
+          singleDefaultLane.laneId,
+        )
+      : []
   const runRoundItems: readonly RoundStripItem[] = hasRunRoundStrip
     ? visibleRunRoundIds.map((id) => {
         const round = state.roundsById[id]
         return {
           roundId: id,
+          sourceRunId: round?.sourceRunId ?? state.runId,
           label: roundPillLabel(round, id),
           title: round?.title ?? id,
           selected: id === shownRoundId,
@@ -335,6 +371,8 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         }
       })
     : []
+  const resolveReportLink = (entry: ActiveRuling, reportPath: string) =>
+    resolveRulingReportLocator(state, entry, reportPath)
 
   const laneMinSize =
     lanes.length > 0
@@ -567,6 +605,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
           state={state}
           rounds={runRoundItems}
           phaseRoundId={showDefaultPhasesInRunStrip ? shownRoundId : null}
+          keptSlots={defaultKeptSlots}
           phaseGroups={defaultPhaseGroups}
           selectedGroupKey={defaultVisiblePane?.group.groupKey ?? null}
           onSelectRound={(id) =>
@@ -647,7 +686,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         {maximizedRuling !== undefined ? (
           <RulingBanner
             rulings={[maximizedRuling]}
-            reportPathToSlot={state.reportPathToSlot}
+            resolveReportLink={resolveReportLink}
             slotsById={state.slotsById}
             rulingLaneLabels={rulingLaneLabels}
             maximizedRulingId={maximizedRuling.id}
@@ -681,7 +720,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             >
               <RulingBanner
                 rulings={state.waitingRulings}
-                reportPathToSlot={state.reportPathToSlot}
+                resolveReportLink={resolveReportLink}
                 slotsById={state.slotsById}
                 rulingLaneLabels={rulingLaneLabels}
                 maximizedRulingId={null}
@@ -702,7 +741,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         ) : state.waitingRulings.length > 0 && expandedRuling ? (
           <RulingBanner
             rulings={state.waitingRulings}
-            reportPathToSlot={state.reportPathToSlot}
+            resolveReportLink={resolveReportLink}
             slotsById={state.slotsById}
             rulingLaneLabels={rulingLaneLabels}
             maximizedRulingId={null}
@@ -713,7 +752,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
           <>
             <RulingBanner
               rulings={state.waitingRulings}
-              reportPathToSlot={state.reportPathToSlot}
+              resolveReportLink={resolveReportLink}
               slotsById={state.slotsById}
               rulingLaneLabels={rulingLaneLabels}
               maximizedRulingId={null}

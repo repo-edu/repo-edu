@@ -60,67 +60,83 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    the first name and shows its limit, for example `Audit · validation.ts (up to 2 files)`.
    Hover over the entry for the command and, for an audit, the full file path.
 2. **Run bar and one round at a time.** The run bar always shows assistant time (`ai`) alongside
-   wall-clock duration, even when you select an earlier round. Only the wall clock counts time spent
-   waiting for a ruling. Parallel auditors share one run clock. In a seed try, builds, chains and
-   the report have separate clocks, so the bar shows the longest reading. The bar also shows the run
-   title (hover for the full CLI command), live status badge and target or shown-round `default`
-   label when the title does not already include it. In a `file-audit build next` batch, the
-   heading shows the number and full name of the latest seed started. The name stays visible
-   after a stop or disconnection so you can use it with `build` or `keep`. Selecting an earlier
-   round in a coder's column leaves the heading on the latest seed.
+   wall-clock duration for the current command call, even when you select an earlier round (earlier
+   rounds keep their recorded times and never tick). Only the wall clock counts time spent waiting
+   for a ruling. Parallel auditors share one run clock. In a seed try, builds, chains and the
+   report have separate clocks, so the bar shows the longest reading from the current call. The bar
+   also shows the run title (hover for the full CLI command), live status badge and target or
+   shown-round `default` label when the title does not already include it. In a
+   `file-audit build next` batch, the heading shows the number and full name of the latest seed
+   started. The name stays visible after a stop or disconnection so you can use it with `build` or
+   `keep`. Selecting an earlier round in a coder's column leaves the heading on the latest seed.
    **Follow latest** appears whenever the run is held, even beside a maximised slot or
    ruling document. **Run log** appears when routine notices
-   exist. It lists notices outside seed-try chains and slots in event order, including answered
-   ruling summaries. Warnings and direct-fix notices stay prominent above the workspace. The viewer
-   shows one round of the run at a time and opens only the panes that have output in the shown round
-   (or “Waiting for phase output…” while live and “No phase panes were recorded for this run.” once
-   ended before any output arrives). When the shown round's only pane is the `default` lane, the run
-   bar and lane header collapse into one unified bar showing that round's lane label and model
-   metadata. Each `auditor-<n>` column in a parallel round (`Auditor <n>`) and any `default` lane
-   beside converging output (named for the run target or audited file path) render a sticky lane
-   header. That header shows the round's review status badge when round lane facts were supplied
-   (omitted otherwise, and settling unfinished statuses to `interrupted` or `disconnected` on ended
-   runs), assistant, model and effort on the line below and that lane's assistant time in the shown
-   round (not cumulative run time) and context (`ctx`) reading.
+   exist in the shown run. It lists notices outside seed-try chains and slots in event order,
+   including answered ruling summaries (earlier run notices and ruling answers stay in the original
+   run in **History**, while phase warnings such as compaction notices stay inside their slot pane
+   when switching rounds). Warnings and direct-fix notices from the shown run stay prominent above
+   the workspace. The viewer shows one round of the run at a time and opens only the panes that
+   have output in the shown round (or “Waiting for phase output…” while live and “No phase panes
+   were recorded for this run.” once ended before any output arrives). When the shown round's only
+   pane is the `default` lane, the run bar and lane header collapse into one unified bar showing
+   that round's lane label and model metadata. Each `auditor-<n>` column in a parallel round
+   (`Auditor <n>`) and any `default` lane beside converging output (named for the run target or
+   audited file path) render a sticky lane header. That header shows the round's review status
+   badge when round lane facts were supplied (omitted otherwise, settling unfinished statuses to
+   `interrupted` or `disconnected` against that round's own run ending status so an earlier
+   disconnected round shows `disconnected` while the restarted run stays live), assistant, model
+   and effort on the line below and that lane's assistant time in the shown round (not cumulative
+   run time) and context (`ctx`) reading.
    Each seed-try `chain-<n>` column renders a sticky header with `Coder <n>`, its chain status badge
    (`building` while the build runs, `auditing` while its audit rounds run, `awaiting ruling` while
-   any waiting ruling names that chain whichever round is shown, settling unfinished statuses the
-   same way on ended runs and showing `interrupted` on a red-watch pause while the notice gives the
-   reason and watch path), assistant, model, effort and worktree path (when present) on the line
-   below and the chain-wide assistant clock and context (`ctx`) reading. Headers
+   any waiting ruling names that chain whichever round is shown, omitted when earlier rounds created
+   the column before the shown run sends its lane update, settling unfinished statuses the same way
+   on ended runs and showing `interrupted` on a red-watch pause while the notice gives the reason
+   and watch path), assistant, model, effort and worktree path (when present) on the line below and
+   the current call's chain-wide assistant clock and context (`ctx`) reading. Headers
    omit cumulative `in · cached · out` token totals while keeping context (`ctx`) and compaction
    badges.
 3. **Run round strip, chain strips and Level-2 nested panes.** As soon as a run's first round has
    output, one horizontally scrollable strip under the run bar lists every round of the run in start
-   order (such as `detail R1`, `detail R2`, `S1`, `S2` and `S1-2 R1`) and marks any waiting round on
-   its button. A seed try's run strip still needs two or more rounds with output so a lone
-   `try-report` adds no row above the coder columns. The right end of the run round strip shows the
-   selected round's assistant time (excluding ruling waits), labelled with its span (such as `round`
-   or `report`). In a `file-audit build next` batch, each seed's number identifies its builds, audit
-   rounds and report across all coders. For example, `seed 2 R1` is the first audit round for the
-   second seed. **Run log** lists each number with the full seed name. When the shown round's only
-   pane is the `default` lane, its phase buttons follow the round buttons in the same row, keeping
-   four bars in single-lane runs. Every other pane keeps its phase buttons in its own strip with no
-   round buttons. Seed-try `chain-<n>` columns span the whole run and keep their own round and phase
-   strips (showing round buttons from each coder's first round with output), **Follow latest** and
-   **Notices** controls, sharing the same strip rendering. Choosing an earlier round or an earlier
-   phase holds the run's round while other panes of that round keep advancing; switching rounds
-   keeps each pane's phase choice with fallback to its newest phase when absent, and
-   **Follow latest** in the run bar returns to the newest round, clears every phase choice and exits
-   any maximised pane or ruling document. From the first round onwards, single-phase rounds (such as
-   `S1`, `build 1` or `close`, with one planned phase, one phase group and one slot across their
-   panes) fold their status dot and capability tag directly onto the round button and omit the
-   divider and duplicate phase button while selected. Multi-phase rounds keep separate phase buttons
-   with capability tags in parentheses (for example `audit (abx)`, `vet (gbx otx)` and `fix (otx)`),
-   while runner steps stay plain. Parallel sibling slots sharing a phase group (`vet <tag>`,
-   `design <n>`, `plan-design <n>` or parallel `audit`, `vet`, `rebut` and `rule` slots grouped by
-   `phaseGroupKey` inside a seed-try `chain-<n>` column) render together inside nested resizable
-   panes (stacked vertically in multi-column views with no cross-auditor execution barrier) and
-   display their slot key in each slot header; a single unmaximised slot pane omits the repeated
-   slot key heading while keeping it when maximised. Each slot pane streams live GitHub Flavoured
-   Markdown (including tables) without holding concurrent prose back, scrolls independently, shows
-   context (`ctx`) and compaction badges without cumulative token totals and provides per-pane
-   controls:
+   order (such as `detail R1`, `detail R2`, `S1`, `S2` and `S1-2 R1`), placing earlier runs' rounds
+   first, a `restart` mark at each run boundary and then the current run's rounds, and marks any
+   waiting round on its button. A seed try's run strip still needs two or more rounds with output
+   so a lone `try-report` adds no row above the coder columns. The right end of the run round strip
+   shows the selected round's assistant time (excluding ruling waits), labelled with its span (such
+   as `round` or `report`). In a `file-audit build next` batch, each seed's number identifies its
+   builds, audit rounds and report across all coders. For example, `seed 2 R1` is the first audit
+   round for the second seed. **Run log** lists each number with the full seed name. When the shown
+   round's only pane is the `default` lane, its kept audit chips and phase buttons follow the round
+   buttons in the same row, keeping four bars in single-lane runs. Every other pane keeps its kept
+   audit chips and phase buttons in its own strip with no round buttons. Seed-try `chain-<n>`
+   columns span the whole run and keep their own round and phase strips (showing round buttons from
+   each coder's first round with output, with earlier builds and rounds before each `restart` mark),
+   **Follow latest** and **Notices** controls, sharing the same strip rendering. Choosing an
+   earlier round or an earlier phase (including a kept audit chip) holds the run's round while
+   other panes of that round keep advancing; switching rounds keeps each pane's phase choice with
+   fallback to its newest phase when absent, and **Follow latest** in the run bar returns to the
+   newest round of the current run, clears every phase choice and exits any maximised pane or
+   ruling document. From the first round onwards, single-phase rounds without kept audit chips
+   (such as `S1`, `build 1` or `close`, with one planned phase, one phase group and one slot across
+   their panes) fold their status dot and capability tag directly onto the round button and omit the
+   divider and duplicate phase button while selected. On a continued round, each kept finished
+   audit (`slot-kept`) appears as a finished chip with its slot key and tag (`audit (otx)` or
+   `audit 2 (otx)`) before the round's new phases once its pane has a phase group of its own (a
+   kept audit alone adds no round button and opens no column); clicking it opens the earlier
+   audit's pane when the earlier run is loaded, or a summary pane with the kept facts and report
+   path otherwise. Multi-phase rounds keep separate phase buttons with capability tags in
+   parentheses (for example `audit (abx)`, `vet (gbx otx)` and `fix (otx)`), while runner steps
+   stay plain; inside a shared seed-try chain pane, a numbered live vet chip names the report
+   number and tag of the audit it checks (for example `vet (abx on 2 otx)` or
+   `vet (abx on 2 otx, otx on 1 abx)`) when that live or kept audit is held. Parallel sibling slots
+   sharing a phase group (`vet <tag>`, `design <n>`, `plan-design <n>` or parallel `audit`, `vet`,
+   `rebut` and `rule` slots grouped by `phaseGroupKey` inside a seed-try `chain-<n>` column) render
+   together inside nested resizable panes (stacked vertically in multi-column views with no
+   cross-auditor execution barrier) and display their slot key in each slot header; a single
+   unmaximised slot pane omits the repeated slot key heading while keeping it when maximised. Each
+   slot pane streams live GitHub Flavoured Markdown (including tables) without holding concurrent
+   prose back, scrolls independently, shows context (`ctx`) and compaction badges without
+   cumulative token totals and provides per-pane controls:
    - **Tools** toggles structured tool invocations on or off live without choosing `-v` at startup.
    - **Follow** pins scrolling to the bottom as output streams in and pauses when you scroll up.
    - **Maximise** / **Restore** expands one pane across the whole workspace (`Escape` restores;
@@ -144,8 +160,9 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    workspace panes, collapses to a compact strip when hidden or absent and provides a **Maximise** /
    **Restore** toggle (`Escape` restores, and **Follow latest** exits it too when the run is held)
    to read the ruling document in full. Report paths written in the current run link straight to
-   their round, pane and phase (leaving other panes' phase choices intact); reports carried over
-   from an earlier stopped run stay plain text.
+   their round, pane and phase (leaving other panes' phase choices intact); paths naming a kept
+   audit open its chip when shown, or else the matching slot of a loaded earlier run (which also
+   handles other kept reports), and stay plain text when neither exists.
 
 ## HTTP routes
 

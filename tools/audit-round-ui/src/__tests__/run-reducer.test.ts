@@ -22,17 +22,24 @@ import {
   computeRunPaneClockMs,
   computeSlotElapsedMs,
   createInitialRunState,
+  getVisibleKeptSlotsForPane,
   getVisibleRunRoundIds,
   hasExpandedRulingDocument,
   hasWaitingRulingInRound,
   isChainLane,
+  isKeptSlotShown,
   isRulingPausedForLane,
   isWaitingRulingOnPane,
   isWaitingRulingOnSlot,
+  keptSlotLabel,
   makeSlotId,
   phaseGroupLabel,
+  qualifyEarlierRoundId,
+  resolveKeptAuditLinkedSlot,
   resolveLaneIdentityForRound,
+  resolveRoundRunStatus,
   resolveRulingLaneLabel,
+  resolveRulingReportLocator,
   resolveRunView,
   resolveVisibleRunPane,
   resolveVisibleSelection,
@@ -348,10 +355,7 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
   assert.ok(visible1)
   assert.equal(visible1.roundId, "chain-1-round-2")
   assert.equal(visible1.group.groupKey, "vet")
-  assert.equal(
-    phaseGroupLabel(visible1.group, state.slotsById),
-    "vet (abx gbx)",
-  )
+  assert.equal(phaseGroupLabel(visible1.group, state), "vet (abx gbx)")
   assert.equal(visible1.group.slotIds.length, 2)
 
   assert.equal(isRulingPausedForLane(state, "chain-1"), false)
@@ -1122,7 +1126,7 @@ test("phaseGroupLabel formats capability tags on all AI phases, preserves tags o
   const latestLabel = (roundId: string, laneId: string | null = "default") => {
     const visible = resolveVisibleRunPane(state, roundId, laneId)
     assert.ok(visible)
-    return phaseGroupLabel(visible.latestGroup, state.slotsById)
+    return phaseGroupLabel(visible.latestGroup, state)
   }
 
   feed({
@@ -1314,7 +1318,7 @@ test("phaseGroupLabel formats capability tags on all AI phases, preserves tags o
 
   const defaultGroups = state.runRoundPanes["round-1"].default.phaseGroups
   assert.deepEqual(
-    defaultGroups.map((group) => phaseGroupLabel(group, state.slotsById)),
+    defaultGroups.map((group) => phaseGroupLabel(group, state)),
     [
       "audit (abx)",
       "vet (gbx otx)",
@@ -1329,13 +1333,13 @@ test("phaseGroupLabel formats capability tags on all AI phases, preserves tags o
   )
   assert.deepEqual(
     state.runRoundPanes["round-2"]["auditor-1"].phaseGroups.map((group) =>
-      phaseGroupLabel(group, state.slotsById),
+      phaseGroupLabel(group, state),
     ),
     ["audit 1 (abx)"],
   )
   assert.deepEqual(
     state.runRoundPanes["round-2"][CONVERGING_CONTAINER_KEY].phaseGroups.map(
-      (group) => phaseGroupLabel(group, state.slotsById),
+      (group) => phaseGroupLabel(group, state),
     ),
     ["merge (abx)", "try-report (otx)"],
   )
@@ -1445,7 +1449,7 @@ test("phaseGroupLabel formats capability tags on all AI phases, preserves tags o
   })
   assert.deepEqual(
     state.runRoundPanes["round-3"].default.phaseGroups.map((group) =>
-      phaseGroupLabel(group, state.slotsById),
+      phaseGroupLabel(group, state),
     ),
     ["audit", "vet gbx", "fix", "design 1", "pnpm check"],
   )
@@ -1479,7 +1483,7 @@ test("phaseGroupLabel formats capability tags on all AI phases, preserves tags o
   })
   assert.deepEqual(
     state.runRoundPanes["round-3"].default.phaseGroups.map((group) =>
-      phaseGroupLabel(group, state.slotsById),
+      phaseGroupLabel(group, state),
     ),
     ["audit", "vet (2)", "fix", "design (2)", "pnpm check"],
   )
@@ -2471,11 +2475,11 @@ test("phaseGroupKey stacks unbarriered parallel audit, vet, rebut and rule slots
     groups.map((group) => [
       group.groupKey,
       group.slotIds.length,
-      phaseGroupLabel(group, state.slotsById),
+      phaseGroupLabel(group, state),
     ]),
     [
       ["audit", 2, "audit (abh gbh)"],
-      ["vet", 2, "vet (gbh abh)"],
+      ["vet", 2, "vet (gbh on 1 abh, abh on 2 gbh)"],
       ["rebut", 2, "rebut (abh gbh)"],
       ["rule", 2, "rule (2)"],
       ["merge", 1, "merge (obh)"],
@@ -3852,4 +3856,723 @@ test("keeps chain building and auditing lane statuses untouched across ruling ev
   assert.equal(state.waitingRulings.length, 0)
   assert.equal(assertChainLane(state.lanesById["chain-1"]).status, "auditing")
   assert.equal(assertChainLane(state.lanesById["chain-2"]).status, "building")
+})
+
+test("reducer prefixes earlier run rounds, applies earlier-run-end, isolates notices/rulings/clocks and leaves earlier-created chain lanes without status", () => {
+  const t0 = 1_700_002_000_000
+  let state = createInitialRunState("curr-run")
+  const feedEarlier = (event: ViewerEvent) => {
+    state = runViewReducer(state, { type: "viewer-event", event })
+  }
+  let currentIndex = 0
+  const feedCurrent = (event: ViewerEvent) => {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: currentIndex++,
+    })
+  }
+
+  // Earlier run events: chain-1 runs build-1 and round-1 (still open when disconnected), plus a slot warning and filtered run-level events.
+  feedEarlier({
+    runId: "prev-run",
+    timestamp: t0,
+    type: "run-started",
+    command: "pnpm audit-round file-audit build next",
+    commandKind: "file-audit-build",
+    target: "next",
+    title: "Earlier title that must not replace shown run",
+    continues: [],
+  })
+  feedEarlier({
+    runId: "prev-run",
+    timestamp: t0 + 10,
+    type: "lane-updated",
+    laneId: "chain-1",
+    roundId: null,
+    kind: "chain",
+    index: 1,
+    label: "Coder 1",
+    assistant: "claude",
+    model: "claude-opus-5",
+    effort: "xhigh",
+    worktreePath: "/tmp/old-worktree",
+    status: "building",
+  })
+  feedEarlier({
+    runId: "prev-run",
+    timestamp: t0 + 20,
+    type: "round-started",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    name: "Audit round",
+    title: "Earlier round 1",
+    label: "R1",
+    target: "try-demo-1",
+    spanLabel: "chain 1",
+    openingNote: null,
+    logPath: "/tmp/prev-r1.log",
+    markdownPath: null,
+    phases: [],
+  })
+  feedEarlier({
+    runId: "prev-run",
+    timestamp: t0 + 30,
+    type: "slot-started",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: "audit",
+    phase: "audit",
+    assistant: "codex",
+    selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+    mode: "fresh",
+    reportPath: "/evidence/r1-audit.otx.md",
+    clock: clock(0, 0, 120_000, "chain 1"),
+  })
+  feedEarlier({
+    runId: "prev-run",
+    timestamp: t0 + 40,
+    type: "notice",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: "audit",
+    level: "warning",
+    text: "Context compacted during earlier audit.",
+  })
+  feedEarlier({
+    runId: "prev-run",
+    timestamp: t0 + 45,
+    type: "notice",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: null,
+    level: "warning",
+    text: "Earlier chain-level warning that must not appear in current notices.",
+  })
+  feedEarlier({
+    runId: "prev-run",
+    timestamp: t0 + 50,
+    type: "ruling-requested",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: null,
+    ruling: {
+      target: "try-demo-1",
+      title: "Earlier wait",
+      ruling: null,
+      reports: [],
+      fixerSide: null,
+      questions: [{ finding: 1, needs: "choice" }],
+      panel: [],
+    },
+    rulingText: null,
+  })
+  feedEarlier({
+    runId: "prev-run",
+    timestamp: t0 + 55,
+    type: "ruling-answered",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    target: "try-demo-1",
+    answered: true,
+    summary: "Earlier answer that must not enter current notices.",
+  })
+  feedEarlier({
+    runId: "prev-run",
+    timestamp: t0 + 60,
+    type: "slot-finished",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: "audit",
+    status: "finished",
+    reason: null,
+    outcome: null,
+    tokens: [],
+    clock: clock(10_000, 10_000, 130_000, "chain 1"),
+  })
+  feedEarlier({
+    runId: "prev-run",
+    timestamp: t0 + 70,
+    type: "slot-started",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: "vet abx",
+    phase: "vet",
+    assistant: "claude",
+    selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+    mode: "fresh",
+    reportPath: "/evidence/r1-vet.abx.md",
+    clock: clock(5_000, 15_000, 135_000, "chain 1"),
+  })
+
+  // Before the shown run sends lane-updated, the chain created from earlier rounds has no status and no current-call clock.
+  const chainBeforeMarker = assertChainLane(state.lanesById["chain-1"])
+  assert.equal(chainBeforeMarker.status, null)
+  assert.equal(chainBeforeMarker.label, "Coder 1")
+  assert.equal(chainBeforeMarker.container.lastClock, null)
+  assert.equal(chainBeforeMarker.container.notices.length, 0)
+  assert.equal(state.runNotices.length, 0)
+  assert.equal(state.waitingRulings.length, 0)
+  assert.equal(state.title, "curr-run")
+
+  // Marker ends prev-run's open vet slot as disconnected and records prev-run's ending status.
+  state = runViewReducer(state, {
+    type: "earlier-run-end",
+    runId: "prev-run",
+    status: "disconnected",
+  })
+  const prevRoundId = qualifyEarlierRoundId("prev-run", "chain-1-round-1")
+  assert.equal(state.earlierRunStatusById["prev-run"], "disconnected")
+  assert.equal(resolveRoundRunStatus(state, prevRoundId), "disconnected")
+  assert.equal(
+    state.slotsById[makeSlotId(prevRoundId, "audit")]?.status,
+    "finished",
+  )
+  assert.equal(
+    state.slotsById[makeSlotId(prevRoundId, "vet abx")]?.status,
+    "disconnected",
+  )
+  // Earlier slot warning stays inside its slot's items.
+  assert.deepEqual(
+    state.slotsById[makeSlotId(prevRoundId, "audit")]?.items.map((item) =>
+      item.kind === "notice" ? `${item.level}:${item.text}` : item.kind,
+    ),
+    ["warning:Context compacted during earlier audit."],
+  )
+  // Earlier slots keep recorded time and never tick.
+  assert.equal(
+    computeSlotElapsedMs(
+      state,
+      state.slotsById[makeSlotId(prevRoundId, "vet abx")],
+      t0 + 60_000,
+    ),
+    5_000,
+  )
+
+  // Shown run starts with the SAME raw roundId ("chain-1-round-1"); prefixed earlier round stays distinct.
+  feedCurrent({
+    runId: "curr-run",
+    timestamp: t0 + 1_000,
+    type: "run-started",
+    command: "pnpm audit-round file-audit build demo",
+    commandKind: "file-audit-build",
+    target: "demo",
+    title: "Seed try of demo",
+    continues: ["try-demo-1"],
+  })
+  feedCurrent({
+    runId: "curr-run",
+    timestamp: t0 + 1_100,
+    type: "lane-updated",
+    laneId: "chain-1",
+    roundId: null,
+    kind: "chain",
+    index: 1,
+    label: "Coder 1",
+    assistant: "claude",
+    model: "claude-opus-5",
+    effort: "xhigh",
+    worktreePath: "/tmp/curr-worktree",
+    status: "auditing",
+  })
+  feedCurrent({
+    runId: "curr-run",
+    timestamp: t0 + 1_200,
+    type: "round-started",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    name: "Audit round",
+    title: "Continued round 1",
+    label: "R1",
+    target: "try-demo-1",
+    spanLabel: "chain 1",
+    openingNote: null,
+    logPath: "/tmp/curr-r1.log",
+    markdownPath: null,
+    phases: [],
+  })
+  feedCurrent({
+    runId: "curr-run",
+    timestamp: t0 + 1_210,
+    type: "slot-kept",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: "audit",
+    phase: "audit",
+    phaseGroupKey: "audit",
+    assistant: "codex",
+    selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+    reportPath: "/evidence/r1-audit.otx.md",
+  })
+
+  // Kept audit alone is not shown and adds no output to the continued round yet.
+  const keptAudit = state.keptSlotsById[makeSlotId("chain-1-round-1", "audit")]
+  assert.ok(keptAudit)
+  assert.equal(keptSlotLabel(keptAudit), "audit (otx)")
+  assert.equal(isKeptSlotShown(state, keptAudit), false)
+  assert.deepEqual(
+    getVisibleKeptSlotsForPane(state, "chain-1-round-1", "chain-1"),
+    [],
+  )
+
+  // Live vet starts in chain-1-round-1: kept audit chip now shows and Follow latest follows the current round.
+  feedCurrent({
+    runId: "curr-run",
+    timestamp: t0 + 1_300,
+    type: "slot-started",
+    laneId: "chain-1",
+    roundId: "chain-1-round-1",
+    slotKey: "vet atx",
+    phase: "vet",
+    assistant: "claude",
+    selection: { model: "claude-opus-5", effort: "xhigh", tag: "atx" },
+    mode: "fresh",
+    reportPath: "/evidence/r1-vet.atx.md",
+    clock: clock(0, 0, 0, "chain 1"),
+  })
+
+  const chain1 = assertChainLane(state.lanesById["chain-1"])
+  assert.equal(chain1.status, "auditing")
+  assert.deepEqual(chain1.container.roundIds, [prevRoundId, "chain-1-round-1"])
+  assert.equal(isKeptSlotShown(state, keptAudit), true)
+  assert.equal(
+    resolveKeptAuditLinkedSlot(state, keptAudit)?.slotId,
+    makeSlotId(prevRoundId, "audit"),
+  )
+  assert.equal(
+    computeLaneClockMs(state, chain1.container, "chain-1", t0 + 5_300),
+    4_000,
+  )
+
+  const liveSelection = resolveVisibleSelection(state, chain1.container)
+  assert.equal(liveSelection?.roundId, "chain-1-round-1")
+  assert.equal(liveSelection?.group.groupKey, "vet")
+  assert.equal(liveSelection?.keptSlot, null)
+  assert.equal(liveSelection?.isPinned, false)
+
+  // Selecting the kept audit chip holds the chain on the kept chip and Follow latest returns to live vet.
+  state = runViewReducer(state, {
+    type: "select-phase",
+    containerKey: "chain-1",
+    roundId: "chain-1-round-1",
+    groupKey: "audit",
+  })
+  const keptSelection = resolveVisibleSelection(
+    state,
+    assertChainLane(state.lanesById["chain-1"]).container,
+  )
+  assert.equal(keptSelection?.roundId, "chain-1-round-1")
+  assert.equal(keptSelection?.keptSlot?.slotId, keptAudit.slotId)
+  assert.equal(keptSelection?.isPinned, true)
+  assert.equal(keptSelection?.hasNewer, true)
+
+  state = runViewReducer(state, {
+    type: "follow-latest",
+    containerKey: "chain-1",
+  })
+  assert.equal(
+    resolveVisibleSelection(
+      state,
+      assertChainLane(state.lanesById["chain-1"]).container,
+    )?.group.groupKey,
+    "vet",
+  )
+})
+
+test("reducer names checked audits on shared chain vet chips and resolves ruling report links across kept chips and loaded earlier runs", () => {
+  const t0 = 1_700_002_500_000
+  let state = createInitialRunState("vet-label-run")
+  let eventIndex = 0
+  const feedEarlier = (event: ViewerEvent) => {
+    state = runViewReducer(state, { type: "viewer-event", event })
+  }
+  const feedCurrent = (event: ViewerEvent) => {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: eventIndex++,
+    })
+  }
+
+  // Earlier run ran parallel audit 1 (auh), audit 2 (otx) and vet 1 otx in chain-1, plus parallel auditor-1 on a plan round.
+  feedEarlier({
+    runId: "old-1",
+    timestamp: t0,
+    type: "round-started",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    name: "Audit round",
+    title: "Chain 1 round 1",
+    label: "R1",
+    target: "try-demo-1",
+    spanLabel: "chain 1",
+    openingNote: null,
+    logPath: "/tmp/old-c1.log",
+    markdownPath: null,
+    phases: [],
+  })
+  feedEarlier({
+    runId: "old-1",
+    timestamp: t0 + 10,
+    type: "slot-started",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    slotKey: "audit 1",
+    phase: "audit",
+    phaseGroupKey: "audit",
+    assistant: "claude",
+    selection: { model: "claude-sonnet-4", effort: "high", tag: "auh" },
+    mode: "fresh",
+    reportPath: "/evidence/c1-audit-1.md",
+    clock: clock(0),
+  })
+  feedEarlier({
+    runId: "old-1",
+    timestamp: t0 + 20,
+    type: "slot-finished",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    slotKey: "audit 1",
+    status: "finished",
+    reason: null,
+    outcome: null,
+    tokens: [],
+    clock: clock(10),
+  })
+  feedEarlier({
+    runId: "old-1",
+    timestamp: t0 + 30,
+    type: "slot-started",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    slotKey: "vet 1 otx",
+    phase: "vet",
+    phaseGroupKey: "vet",
+    assistant: "codex",
+    selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+    mode: "fresh",
+    reportPath: "/evidence/c1-vet-1.md",
+    clock: clock(0),
+  })
+  feedEarlier({
+    runId: "old-1",
+    timestamp: t0 + 40,
+    type: "slot-finished",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    slotKey: "vet 1 otx",
+    status: "finished",
+    reason: null,
+    outcome: null,
+    tokens: [],
+    clock: clock(10),
+  })
+  feedEarlier({
+    runId: "old-1",
+    timestamp: t0 + 50,
+    type: "lane-updated",
+    laneId: "auditor-1",
+    roundId: "plan-r1",
+    kind: "auditor",
+    index: 1,
+    label: "Auditor 1",
+    assistant: "claude",
+    model: "claude-opus-5",
+    effort: "xhigh",
+    worktreePath: null,
+    status: "in-progress",
+  })
+  feedEarlier({
+    runId: "old-1",
+    timestamp: t0 + 60,
+    type: "slot-started",
+    laneId: "auditor-1",
+    roundId: "plan-r1",
+    slotKey: "audit 1",
+    phase: "audit",
+    assistant: "claude",
+    selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+    mode: "fresh",
+    reportPath: "/evidence/plan-audit-1.md",
+    clock: clock(15),
+  })
+  state = runViewReducer(state, {
+    type: "earlier-run-end",
+    runId: "old-1",
+    status: "disconnected",
+  })
+
+  // Shown run continues chain-1 with two kept audits (duplicate unlisted tag auh on audit 1 & audit 2) and runs vet 2 abx + vet 1 otx + vet 3 gbx (missing audit 3).
+  feedCurrent({
+    runId: "vet-label-run",
+    timestamp: t0 + 1_000,
+    type: "run-started",
+    command: "pnpm audit-round file-audit build demo",
+    commandKind: "file-audit-build",
+    target: "demo",
+    title: "Seed try of demo",
+    continues: ["try-demo-1"],
+  })
+  feedCurrent({
+    runId: "vet-label-run",
+    timestamp: t0 + 1_010,
+    type: "round-started",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    name: "Audit round",
+    title: "Continued chain 1 round 1",
+    label: "R1",
+    target: "try-demo-1",
+    spanLabel: "chain 1",
+    openingNote: null,
+    logPath: "/tmp/curr-c1.log",
+    markdownPath: null,
+    phases: [],
+  })
+  feedCurrent({
+    runId: "vet-label-run",
+    timestamp: t0 + 1_020,
+    type: "slot-kept",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    slotKey: "audit 1",
+    phase: "audit",
+    phaseGroupKey: "audit",
+    assistant: "claude",
+    selection: { model: "claude-sonnet-4", effort: "high", tag: "auh" },
+    reportPath: "/evidence/c1-audit-1.md",
+  })
+  feedCurrent({
+    runId: "vet-label-run",
+    timestamp: t0 + 1_021,
+    type: "slot-kept",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    slotKey: "audit 2",
+    phase: "audit",
+    phaseGroupKey: "audit",
+    assistant: "claude",
+    selection: { model: "claude-haiku-4", effort: "high", tag: "auh" },
+    reportPath: "/evidence/c1-audit-2.md",
+  })
+  feedCurrent({
+    runId: "vet-label-run",
+    timestamp: t0 + 1_030,
+    type: "slot-started",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    slotKey: "vet 2 abx",
+    phase: "vet",
+    phaseGroupKey: "vet",
+    assistant: "claude",
+    selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+    mode: "fresh",
+    reportPath: "/evidence/c1-vet-2.md",
+    clock: clock(0),
+  })
+
+  const chain1Groups = () =>
+    assertChainLane(state.lanesById["chain-1"]).container.phaseGroupsByRound[
+      "c1-r1"
+    ]
+  assert.equal(phaseGroupLabel(chain1Groups()[0], state), "vet (abx on 2 auh)")
+
+  feedCurrent({
+    runId: "vet-label-run",
+    timestamp: t0 + 1_040,
+    type: "slot-started",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    slotKey: "vet 1 otx",
+    phase: "vet",
+    phaseGroupKey: "vet",
+    assistant: "codex",
+    selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  assert.equal(
+    phaseGroupLabel(chain1Groups()[0], state),
+    "vet (abx on 2 auh, otx on 1 auh)",
+  )
+
+  // A vet whose audit slot is not held keeps its own tag without `on ...`.
+  feedCurrent({
+    runId: "vet-label-run",
+    timestamp: t0 + 1_050,
+    type: "slot-started",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    slotKey: "vet 3 gbx",
+    phase: "vet",
+    phaseGroupKey: "vet",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  assert.equal(
+    phaseGroupLabel(chain1Groups()[0], state),
+    "vet (abx on 2 auh, otx on 1 auh, gbx)",
+  )
+
+  // Waiting ruling on c1-r1 resolves:
+  // - live vet 2 -> live slot
+  // - kept audit 1 & 2 (shown chips!) -> their kept chips in c1-r1
+  // - kept vet 1 (no kept chip, earlier run loaded) -> earlier run's slot
+  // - missing report -> null (plain text)
+  feedCurrent({
+    runId: "vet-label-run",
+    timestamp: t0 + 1_060,
+    type: "ruling-requested",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    slotKey: null,
+    ruling: {
+      target: "try-demo-1",
+      title: "Chain 1 round 1",
+      ruling: null,
+      reports: [
+        "/evidence/c1-audit-1.md",
+        "/evidence/c1-audit-2.md",
+        "/evidence/c1-vet-1.md",
+        "/evidence/c1-vet-2.md",
+        "/evidence/missing.md",
+      ],
+      fixerSide: "neither",
+      questions: [{ finding: 1, needs: "choice" }],
+      panel: ["abx", "otx"],
+    },
+    rulingText: null,
+  })
+  const chainRuling = state.waitingRulings[0]
+  assert.equal(
+    resolveRulingReportLocator(state, chainRuling, "/evidence/c1-audit-1.md")
+      ?.slotId,
+    makeSlotId("c1-r1", "audit 1"),
+  )
+  assert.equal(
+    resolveRulingReportLocator(state, chainRuling, "/evidence/c1-audit-2.md")
+      ?.slotId,
+    makeSlotId("c1-r1", "audit 2"),
+  )
+  assert.equal(
+    resolveRulingReportLocator(state, chainRuling, "/evidence/c1-vet-1.md")
+      ?.slotId,
+    makeSlotId(qualifyEarlierRoundId("old-1", "c1-r1"), "vet 1 otx"),
+  )
+  assert.equal(
+    resolveRulingReportLocator(state, chainRuling, "/evidence/c1-vet-2.md")
+      ?.slotId,
+    makeSlotId("c1-r1", "vet 2 abx"),
+  )
+  assert.equal(
+    resolveRulingReportLocator(state, chainRuling, "/evidence/missing.md"),
+    null,
+  )
+
+  // Parallel plan round continuing at pre-fix wait (kept audit 1 NOT shown because auditor-1 has no live phase group):
+  // report link falls back to the loaded earlier run's audit 1 slot, while an unshown kept audit with no earlier run stays null.
+  feedCurrent({
+    runId: "vet-label-run",
+    timestamp: t0 + 1_100,
+    type: "round-started",
+    laneId: null,
+    roundId: "plan-r1",
+    name: "Audit round",
+    title: "Continued plan round",
+    label: "R1",
+    target: "demo",
+    spanLabel: "round",
+    openingNote: null,
+    logPath: "/tmp/curr-plan.log",
+    markdownPath: null,
+    phases: [],
+  })
+  feedCurrent({
+    runId: "vet-label-run",
+    timestamp: t0 + 1_110,
+    type: "slot-kept",
+    laneId: "auditor-1",
+    roundId: "plan-r1",
+    slotKey: "audit 1",
+    phase: "audit",
+    phaseGroupKey: "audit 1",
+    assistant: "claude",
+    selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+    reportPath: "/evidence/plan-audit-1.md",
+  })
+  feedCurrent({
+    runId: "vet-label-run",
+    timestamp: t0 + 1_111,
+    type: "slot-kept",
+    laneId: "auditor-2",
+    roundId: "plan-r1",
+    slotKey: "audit 2",
+    phase: "audit",
+    phaseGroupKey: "audit 2",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+    reportPath: "/evidence/plan-audit-2-unloaded.md",
+  })
+  feedCurrent({
+    runId: "vet-label-run",
+    timestamp: t0 + 1_120,
+    type: "ruling-requested",
+    laneId: null,
+    roundId: "plan-r1",
+    slotKey: null,
+    ruling: {
+      target: "demo",
+      title: "Continued plan round",
+      ruling: null,
+      reports: [
+        "/evidence/plan-audit-1.md",
+        "/evidence/plan-audit-2-unloaded.md",
+      ],
+      fixerSide: "neither",
+      questions: [{ finding: 1, needs: "choice" }],
+      panel: ["abx"],
+    },
+    rulingText: null,
+  })
+  const planRuling = state.waitingRulings[1]
+  assert.equal(
+    resolveRulingReportLocator(state, planRuling, "/evidence/plan-audit-1.md")
+      ?.slotId,
+    makeSlotId(qualifyEarlierRoundId("old-1", "plan-r1"), "audit 1"),
+  )
+  assert.equal(
+    resolveRulingReportLocator(
+      state,
+      planRuling,
+      "/evidence/plan-audit-2-unloaded.md",
+    ),
+    null,
+  )
+  // Auditor column (not a shared chain pane) keeps plain `vet (<tag>)` without `on <n>`.
+  feedCurrent({
+    runId: "vet-label-run",
+    timestamp: t0 + 1_200,
+    type: "slot-started",
+    laneId: "auditor-1",
+    roundId: "plan-r1",
+    slotKey: "vet 1 gbx",
+    phase: "vet",
+    phaseGroupKey: "vet",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  assert.equal(
+    phaseGroupLabel(
+      state.runRoundPanes["plan-r1"]["auditor-1"].phaseGroups[0],
+      state,
+    ),
+    "vet (gbx)",
+  )
 })

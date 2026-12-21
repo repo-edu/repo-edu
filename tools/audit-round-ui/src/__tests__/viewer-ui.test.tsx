@@ -8,6 +8,7 @@ import type {
 import { Window } from "happy-dom"
 import React from "react"
 import {
+  SSE_EVENT_EARLIER_RUN_END,
   SSE_EVENT_REPLAY_COMPLETE,
   SSE_EVENT_RUN_END,
   SSE_EVENT_RUNS,
@@ -9229,4 +9230,1131 @@ test("shows round buttons and applies single-phase folding from the first round 
     ),
     ["seed 1 report (abh)", "seed 2 report (abh)"],
   )
+})
+
+test("renders restarted seed try earlier rounds, restart mark, delayed chain status badge, shared-chain kept chips, checked-audit vet labels and persistent earlier phase warnings", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/restart-seed-2",
+  )
+  const t0 = 1_700_005_000_000
+  const currRun: ViewerRunEntry = {
+    runId: "restart-seed-2",
+    command: "pnpm audit-round file-audit build demo-seed",
+    commandKind: "file-audit-build",
+    target: "demo-seed",
+    title: "Seed try of demo-seed",
+    status: "running",
+    startedAt: t0 + 60_000,
+    endedAt: null,
+    waitingRulings: [],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/restart-seed-2/events")
+  let currSeq = 0
+  const emitEarlier = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event)
+  }
+  const emitCurrent = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(currSeq++))
+  }
+
+  // Feed earlier run's build 1 and parallel R1 (with phase warning inside audit 2) BEFORE any current-run lane-updated.
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [currRun] })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "build-1",
+      name: "Seed build",
+      title: "Seed build 1",
+      label: "build 1",
+      target: "try-demo-seed-1",
+      spanLabel: "build 1",
+      openingNote: null,
+      logPath: "/tmp/prev-b1.log",
+      markdownPath: null,
+      phases: [
+        {
+          slotKey: "implement 1",
+          phase: "implement",
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "xhigh",
+          source: "settings",
+        },
+      ],
+    })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0 + 100,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "build-1",
+      slotKey: "implement 1",
+      phase: "implement",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "build 1", 0, 0),
+    })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0 + 5_000,
+      type: "text",
+      laneId: "chain-1",
+      roundId: "build-1",
+      slotKey: "implement 1",
+      text: "Earlier build 1 prose.",
+      clock: clock(4_900, "build 1", 4_900, 4_900),
+    })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0 + 6_000,
+      type: "slot-finished",
+      laneId: "chain-1",
+      roundId: "build-1",
+      slotKey: "implement 1",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(5_900, "build 1", 5_900, 5_900),
+    })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0 + 7_000,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      name: "Audit round",
+      title: "Earlier chain 1 round 1",
+      label: "R1",
+      target: "try-demo-seed-1",
+      spanLabel: "chain 1",
+      openingNote: null,
+      logPath: "/tmp/prev-r1.log",
+      markdownPath: null,
+      phases: [
+        {
+          slotKey: "audit 1",
+          phase: "audit",
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "xhigh",
+          source: "settings",
+        },
+        {
+          slotKey: "audit 2",
+          phase: "audit",
+          assistant: "codex",
+          model: "gpt-6.2-astra",
+          effort: "xhigh",
+          source: "settings",
+        },
+      ],
+    })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0 + 8_000,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: "audit 1",
+      phase: "audit",
+      phaseGroupKey: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: "/evidence/seed-audit-1.abx.md",
+      clock: clock(0, "chain 1", 120_000, 0),
+    })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0 + 9_000,
+      type: "text",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: "audit 1",
+      text: "Earlier audit 1 full findings.",
+      clock: clock(1_000, "chain 1", 121_000, 1_000),
+    })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0 + 9_500,
+      type: "slot-finished",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: "audit 1",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(1_500, "chain 1", 121_500, 1_500),
+    })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0 + 10_000,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: "audit 2",
+      phase: "audit",
+      phaseGroupKey: "audit",
+      assistant: "codex",
+      selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+      mode: "fresh",
+      reportPath: "/evidence/seed-audit-2.otx.md",
+      clock: clock(0, "chain 1", 122_000, 1_500),
+    })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0 + 10_500,
+      type: "text",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: "audit 2",
+      text: "Earlier audit 2 full findings.",
+      clock: clock(500, "chain 1", 122_500, 2_000),
+    })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0 + 10_600,
+      type: "notice",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: "audit 2",
+      level: "warning",
+      text: "Audit 2 compacted once before restart.",
+    })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0 + 10_700,
+      type: "notice",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: null,
+      level: "warning",
+      text: "Earlier chain notice that must stay in History.",
+    })
+    emitEarlier({
+      runId: "restart-seed-1",
+      timestamp: t0 + 11_000,
+      type: "slot-finished",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: "audit 2",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(1_000, "chain 1", 123_000, 2_500),
+    })
+    runStream.emitMessage(SSE_EVENT_EARLIER_RUN_END, {
+      runId: "restart-seed-1",
+      status: "interrupted",
+    })
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 60_000,
+      type: "run-started",
+      command: currRun.command,
+      commandKind: currRun.commandKind,
+      target: currRun.target,
+      title: currRun.title,
+      continues: ["try-demo-seed-1"],
+    })
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: currRun })
+  })
+
+  // Chain 1 created from earlier rounds renders immediately with no status badge and no earlier-run clock.
+  const chain1 = () => container.querySelector('[data-lane-id="chain-1"]')
+  assert.ok(chain1())
+  assert.equal(chain1()?.querySelector("h2")?.textContent?.trim(), "Coder 1")
+  assert.equal(
+    chain1()
+      ?.querySelector("h2")
+      ?.parentElement?.querySelector("[data-status]"),
+    null,
+  )
+  assert.equal(chain1()?.querySelector('[data-lane-clock="chain-1"]'), null)
+  assert.doesNotMatch(
+    container.textContent ?? "",
+    /Earlier chain notice that must stay in History/,
+  )
+  // Run bar ai clock counts only the current call (0 s, not 2:03 min from earlier run).
+  assert.match(container.textContent ?? "", /ai 0 s/)
+
+  // Now the shown run sends lane-updated (`auditing`), opens continued R1 with two kept audits and starts vet 2 abx and vet 1 otx.
+  await React.act(async () => {
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 63_000,
+      type: "lane-updated",
+      laneId: "chain-1",
+      roundId: null,
+      kind: "chain",
+      index: 1,
+      label: "Coder 1",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "xhigh",
+      worktreePath: "/tmp/repo-edu-try-demo-seed-1",
+      status: "auditing",
+    })
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 63_100,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      name: "Audit round",
+      title: "Continued chain 1 round 1",
+      label: "R1",
+      target: "try-demo-seed-1",
+      spanLabel: "chain 1",
+      openingNote: null,
+      logPath: "/tmp/curr-r1.log",
+      markdownPath: null,
+      phases: [
+        {
+          slotKey: "audit 1",
+          phase: "audit",
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "xhigh",
+          source: "settings",
+        },
+        {
+          slotKey: "audit 2",
+          phase: "audit",
+          assistant: "codex",
+          model: "gpt-6.2-astra",
+          effort: "xhigh",
+          source: "settings",
+        },
+      ],
+    })
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 63_110,
+      type: "slot-kept",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: "audit 1",
+      phase: "audit",
+      phaseGroupKey: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      reportPath: "/evidence/seed-audit-1.abx.md",
+    })
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 63_120,
+      type: "slot-kept",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: "audit 2",
+      phase: "audit",
+      phaseGroupKey: "audit",
+      assistant: "codex",
+      selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+      reportPath: "/evidence/seed-audit-2.otx.md",
+    })
+  })
+
+  // Before any live phase starts in continued R1, kept audits alone add no second R1 button or restart mark.
+  assert.equal(
+    chain1()?.querySelectorAll('nav [data-restart-mark="true"]').length,
+    0,
+  )
+  assert.equal(
+    chain1()
+      ?.querySelector("h2")
+      ?.parentElement?.querySelector('[data-status="auditing"]')
+      ?.textContent?.trim(),
+    "auditing",
+  )
+
+  // Live vet 2 abx starts: restart mark appears between earlier R1 and continued R1, kept chips precede vet (abx on 2 otx).
+  await React.act(async () => {
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 64_000,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: "vet 2 abx",
+      phase: "vet",
+      phaseGroupKey: "vet",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: "/evidence/seed-vet-2.abx.md",
+      clock: clock(0, "chain 1", 0, 0),
+    })
+  })
+
+  const nav = chain1()?.querySelector("nav")
+  assert.ok(nav)
+  assert.equal(nav.querySelectorAll('[data-restart-mark="true"]').length, 1)
+  assert.deepEqual(
+    [...nav.querySelectorAll("button")].map((btn) => btn.textContent?.trim()),
+    [
+      "build 1 (abx)",
+      "R1",
+      "R1",
+      "audit 1 (abx)",
+      "audit 2 (otx)",
+      "vet (abx on 2 otx)",
+    ],
+  )
+  // Verify exact DOM order inside the round list: earlier build 1, earlier R1, restart mark, current R1.
+  const roundContainer = nav.querySelector("div.border-r")
+  assert.ok(roundContainer)
+  assert.deepEqual(
+    [...roundContainer.children].map(
+      (child) =>
+        child.getAttribute("data-round-pill") ??
+        (child.getAttribute("data-restart-mark") === "true"
+          ? "RESTART"
+          : "OTHER"),
+    ),
+    [
+      "restart-seed-1::build-1",
+      "restart-seed-1::chain-1-round-1",
+      "RESTART",
+      "chain-1-round-1",
+    ],
+  )
+
+  // Second vet joins: chip updates to vet (abx on 2 otx, otx on 1 abx).
+  await React.act(async () => {
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 65_000,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: "vet 1 otx",
+      phase: "vet",
+      phaseGroupKey: "vet",
+      assistant: "codex",
+      selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+      mode: "fresh",
+      reportPath: "/evidence/seed-vet-1.otx.md",
+      clock: clock(0, "chain 1", 1_000, 1_000),
+    })
+  })
+  assert.equal(
+    nav
+      .querySelector('button[data-phase-pill="chain-1-round-1::vet"]')
+      ?.textContent?.trim(),
+    "vet (abx on 2 otx, otx on 1 abx)",
+  )
+
+  // Clicking kept chip `audit 2 (otx)` stays on continued R1 and opens the earlier audit 2's full pane with its warning.
+  const keptAudit2Btn = nav.querySelector(
+    'button[data-kept-slot="chain-1-round-1::audit 2"]',
+  )
+  assert.ok(keptAudit2Btn)
+  await React.act(async () => {
+    keptAudit2Btn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.equal(keptAudit2Btn.getAttribute("aria-pressed"), "true")
+  assert.match(chain1()?.textContent ?? "", /Earlier audit 2 full findings\./)
+  assert.match(
+    chain1()?.textContent ?? "",
+    /Audit 2 compacted once before restart\./,
+  )
+  assert.match(chain1()?.textContent ?? "", /Follow latest/)
+
+  // Switching to earlier build 1 hides audit 2's warning; switching back to earlier R1 keeps audit 2's warning in its pane.
+  const earlierBuildBtn = nav.querySelector(
+    'button[data-round-pill="restart-seed-1::build-1"]',
+  )
+  assert.ok(earlierBuildBtn)
+  await React.act(async () => {
+    earlierBuildBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.match(chain1()?.textContent ?? "", /Earlier build 1 prose\./)
+  assert.doesNotMatch(
+    chain1()?.textContent ?? "",
+    /Audit 2 compacted once before restart\./,
+  )
+
+  const earlierR1Btn = nav.querySelector(
+    'button[data-round-pill="restart-seed-1::chain-1-round-1"]',
+  )
+  assert.ok(earlierR1Btn)
+  await React.act(async () => {
+    earlierR1Btn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.match(
+    chain1()?.textContent ?? "",
+    /Audit 2 compacted once before restart\./,
+  )
+
+  // Follow latest returns to continued R1's live vet pane.
+  const followBtn = [...(chain1()?.querySelectorAll("button") ?? [])].find(
+    (btn) => btn.textContent?.trim() === "Follow latest",
+  )
+  assert.ok(followBtn)
+  await React.act(async () => {
+    followBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(
+    nav
+      .querySelector('button[data-phase-pill="chain-1-round-1::vet"]')
+      ?.getAttribute("aria-pressed"),
+    "true",
+  )
+})
+
+test("renders kept audit fallback pane without earlier log, resolves waiting-ruling links across kept chips and earlier slots, and applies earlier ending status to auditor headers", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/restart-plan-3",
+  )
+  const t0 = 1_700_006_000_000
+  const currRun: ViewerRunEntry = {
+    runId: "restart-plan-3",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Planning round of demo",
+    status: "running",
+    startedAt: t0 + 50_000,
+    endedAt: null,
+    waitingRulings: [],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/restart-plan-3/events")
+  let seq = 0
+  const emitEarlier = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event)
+  }
+  const emitCurrent = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seq++))
+  }
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [currRun] })
+    // Earlier run 1 ended disconnected with two auditors left in-progress on detail R2 (like log e3052733).
+    for (const idx of [1, 2]) {
+      emitEarlier({
+        runId: "restart-plan-1",
+        timestamp: t0 + idx,
+        type: "lane-updated",
+        laneId: `auditor-${idx}`,
+        roundId: "r2",
+        kind: "auditor",
+        index: idx,
+        label: `Auditor ${idx}`,
+        assistant: idx === 1 ? "claude" : "gemini",
+        model: idx === 1 ? "claude-opus-5" : "gemini-4-neon",
+        effort: "xhigh",
+        worktreePath: null,
+        status: "in-progress",
+      })
+    }
+    emitEarlier({
+      runId: "restart-plan-1",
+      timestamp: t0 + 10,
+      type: "round-started",
+      laneId: null,
+      roundId: "r2",
+      name: "Audit round",
+      title: "Detailing round 2",
+      label: "detail R2",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/p1-r2.log",
+      markdownPath: null,
+      phases: [],
+    })
+    emitEarlier({
+      runId: "restart-plan-1",
+      timestamp: t0 + 20,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "r2",
+      slotKey: "audit 1",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: "/evidence/p1-audit-1.md",
+      clock: clock(0),
+    })
+    emitEarlier({
+      runId: "restart-plan-1",
+      timestamp: t0 + 25,
+      type: "text",
+      laneId: "auditor-1",
+      roundId: "r2",
+      slotKey: "audit 1",
+      text: "Disconnected auditor 1 prose.",
+      clock: clock(5_000, "round", 5_000, 5_000),
+    })
+    emitEarlier({
+      runId: "restart-plan-1",
+      timestamp: t0 + 30,
+      type: "slot-started",
+      laneId: "auditor-2",
+      roundId: "r2",
+      slotKey: "audit 2",
+      phase: "audit",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: "/evidence/p1-audit-2.md",
+      clock: clock(0),
+    })
+    runStream.emitMessage(SSE_EVENT_EARLIER_RUN_END, {
+      runId: "restart-plan-1",
+      status: "disconnected",
+    })
+
+    // Earlier run 2 ran a single-auditor round R3 that finished its audit and was interrupted during vet.
+    emitEarlier({
+      runId: "restart-plan-2",
+      timestamp: t0 + 10_000,
+      type: "round-started",
+      laneId: "default",
+      roundId: "r3",
+      name: "Audit round",
+      title: "Detailing round 3",
+      label: "detail R3",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/p2-r3.log",
+      markdownPath: null,
+      phases: [],
+    })
+    emitEarlier({
+      runId: "restart-plan-2",
+      timestamp: t0 + 10_100,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "r3",
+      slotKey: "vet abx",
+      phase: "vet",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: "/evidence/p2-vet.abx.md",
+      clock: clock(2_000, "round", 2_000, 2_000),
+    })
+    emitEarlier({
+      runId: "restart-plan-2",
+      timestamp: t0 + 10_200,
+      type: "text",
+      laneId: "default",
+      roundId: "r3",
+      slotKey: "vet abx",
+      text: "Earlier run 2 vet prose.",
+      clock: clock(2_100, "round", 2_100, 2_100),
+    })
+    runStream.emitMessage(SSE_EVENT_EARLIER_RUN_END, {
+      runId: "restart-plan-2",
+      status: "interrupted",
+    })
+
+    // Shown run 3 continues detail R3 on default lane with a kept audit whose earlier log is NOT loaded, plus live vet gbx.
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 50_000,
+      type: "run-started",
+      command: currRun.command,
+      commandKind: currRun.commandKind,
+      target: currRun.target,
+      title: currRun.title,
+      continues: ["demo"],
+    })
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 50_010,
+      type: "lane-updated",
+      laneId: "default",
+      roundId: null,
+      kind: "default",
+      index: 1,
+      label: "demo",
+      assistant: null,
+      model: null,
+      effort: null,
+      worktreePath: null,
+      status: "in-progress",
+    })
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 50_020,
+      type: "round-started",
+      laneId: "default",
+      roundId: "r3",
+      name: "Audit round",
+      title: "Continued detailing round 3",
+      label: "detail R3",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/p3-r3.log",
+      markdownPath: null,
+      phases: [
+        {
+          slotKey: "audit",
+          phase: "audit",
+          assistant: "codex",
+          model: "gpt-6.2-astra",
+          effort: "xhigh",
+          source: "settings",
+        },
+      ],
+    })
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 50_025,
+      type: "slot-kept",
+      laneId: "default",
+      roundId: "r3",
+      slotKey: "audit",
+      phase: "audit",
+      phaseGroupKey: "audit",
+      assistant: "codex",
+      selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+      reportPath: "/evidence/unloaded-audit.otx.md",
+    })
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 50_030,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "r3",
+      slotKey: "vet gbx",
+      phase: "vet",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: "/evidence/p3-vet.gbx.md",
+      clock: clock(0),
+    })
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 50_040,
+      type: "ruling-requested",
+      laneId: "default",
+      roundId: "r3",
+      slotKey: null,
+      ruling: {
+        target: "demo",
+        title: "Continued detailing round 3",
+        ruling: null,
+        reports: [
+          "/evidence/unloaded-audit.otx.md",
+          "/evidence/p2-vet.abx.md",
+          "/evidence/not-loaded-anywhere.md",
+        ],
+        fixerSide: "neither",
+        questions: [{ finding: 1, needs: "choice" }],
+        panel: ["abx", "gbx"],
+      },
+      rulingText: null,
+    })
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: currRun })
+  })
+
+  // Run strip renders two restart marks (run 1 -> run 2 -> run 3) and default lane's kept chip before vet (gbx).
+  const runStrip = container.querySelector('nav[data-strip-scope="run"]')
+  assert.ok(runStrip)
+  assert.equal(
+    runStrip.querySelectorAll('[data-restart-mark="true"]').length,
+    2,
+  )
+  assert.deepEqual(
+    [...runStrip.querySelectorAll("button")].map((btn) =>
+      btn.textContent?.trim(),
+    ),
+    ["detail R2", "detail R3", "detail R3", "audit (otx)", "vet (gbx)"],
+  )
+
+  // Waiting ruling links: unloaded kept audit opens its kept-facts pane, earlier vet opens earlier run 2's slot, unknown path stays plain.
+  const keptAuditLink = container.querySelector(
+    'button[data-report-link="/evidence/unloaded-audit.otx.md"]',
+  )
+  const earlierVetLink = container.querySelector(
+    'button[data-report-link="/evidence/p2-vet.abx.md"]',
+  )
+  const missingPlain = container.querySelector(
+    'span[data-report-plain="/evidence/not-loaded-anywhere.md"]',
+  )
+  assert.ok(keptAuditLink)
+  assert.ok(earlierVetLink)
+  assert.ok(missingPlain)
+
+  await React.act(async () => {
+    keptAuditLink.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  const keptPane = container.querySelector('[data-kept-pane="r3::audit"]')
+  assert.ok(keptPane)
+  assert.equal(keptPane.getAttribute("data-focused"), "true")
+  assert.match(keptPane.textContent ?? "", /codex gpt-6\.2-astra xhigh/)
+  assert.equal(
+    keptPane
+      .querySelector(
+        '[data-kept-report-path="/evidence/unloaded-audit.otx.md"]',
+      )
+      ?.textContent?.trim(),
+    "/evidence/unloaded-audit.otx.md",
+  )
+
+  await React.act(async () => {
+    earlierVetLink.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.match(container.textContent ?? "", /Earlier run 2 vet prose\./)
+
+  // Selecting earlier run 1's detail R2 shows both auditor headers as `disconnected` while the run bar stays `awaiting ruling`.
+  const r2Btn = runStrip.querySelector(
+    'button[data-round-pill="restart-plan-1::r2"]',
+  )
+  assert.ok(r2Btn)
+  await React.act(async () => {
+    r2Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  const auditor1 = container.querySelector('[data-lane-id="auditor-1"]')
+  const auditor2 = container.querySelector('[data-lane-id="auditor-2"]')
+  assert.ok(auditor1)
+  assert.ok(auditor2)
+  assert.equal(
+    auditor1
+      .querySelector("h2")
+      ?.parentElement?.querySelector('[data-status="disconnected"]')
+      ?.textContent?.trim(),
+    "disconnected",
+  )
+  assert.equal(
+    auditor2
+      .querySelector("h2")
+      ?.parentElement?.querySelector('[data-status="disconnected"]')
+      ?.textContent?.trim(),
+    "disconnected",
+  )
+  assert.equal(
+    container
+      .querySelector("main h1")
+      ?.parentElement?.querySelector('[data-status="awaiting-ruling"]')
+      ?.textContent?.trim(),
+    "awaiting ruling",
+  )
+})
+
+test("hides kept chips in unopened auditor columns and falls back waiting-ruling links to loaded earlier slots", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/par-cont-2",
+  )
+  const t0 = 1_700_007_000_000
+  const currRun: ViewerRunEntry = {
+    runId: "par-cont-2",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Parallel round of demo",
+    status: "running",
+    startedAt: t0 + 30_000,
+    endedAt: null,
+    waitingRulings: [],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/par-cont-2/events")
+  let seq = 0
+  const emitEarlier = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event)
+  }
+  const emitCurrent = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seq++))
+  }
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [currRun] })
+    // Earlier run loaded audit 1 only (audit 2's earlier log is absent).
+    emitEarlier({
+      runId: "par-cont-1",
+      timestamp: t0,
+      type: "lane-updated",
+      laneId: "auditor-1",
+      roundId: "r1",
+      kind: "auditor",
+      index: 1,
+      label: "Auditor 1",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "xhigh",
+      worktreePath: null,
+      status: "finished",
+    })
+    emitEarlier({
+      runId: "par-cont-1",
+      timestamp: t0 + 5,
+      type: "round-started",
+      laneId: null,
+      roundId: "r1",
+      name: "Audit round",
+      title: "Earlier round 1",
+      label: "R1",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/par1.log",
+      markdownPath: null,
+      phases: [],
+    })
+    emitEarlier({
+      runId: "par-cont-1",
+      timestamp: t0 + 10,
+      type: "slot-started",
+      laneId: "auditor-1",
+      roundId: "r1",
+      slotKey: "audit 1",
+      phase: "audit",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: "/evidence/par-audit-1.md",
+      clock: clock(0),
+    })
+    emitEarlier({
+      runId: "par-cont-1",
+      timestamp: t0 + 15,
+      type: "text",
+      laneId: "auditor-1",
+      roundId: "r1",
+      slotKey: "audit 1",
+      text: "Loaded earlier auditor 1 prose.",
+      clock: clock(100),
+    })
+    emitEarlier({
+      runId: "par-cont-1",
+      timestamp: t0 + 20,
+      type: "slot-finished",
+      laneId: "auditor-1",
+      roundId: "r1",
+      slotKey: "audit 1",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(200),
+    })
+    runStream.emitMessage(SSE_EVENT_EARLIER_RUN_END, {
+      runId: "par-cont-1",
+      status: "interrupted",
+    })
+
+    // Continued run keeps both audit 1 and audit 2, runs no auditor phases yet and hits a pre-fix ruling wait.
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 30_000,
+      type: "run-started",
+      command: currRun.command,
+      commandKind: currRun.commandKind,
+      target: currRun.target,
+      title: currRun.title,
+      continues: ["demo"],
+    })
+    for (const idx of [1, 2]) {
+      emitCurrent({
+        runId: currRun.runId,
+        timestamp: t0 + 30_000 + idx,
+        type: "lane-updated",
+        laneId: `auditor-${idx}`,
+        roundId: "r-fix-only",
+        kind: "auditor",
+        index: idx,
+        label: `Auditor ${idx}`,
+        assistant: idx === 1 ? "claude" : "gemini",
+        model: idx === 1 ? "claude-opus-5" : "gemini-4-neon",
+        effort: "xhigh",
+        worktreePath: null,
+        status: "finished",
+      })
+    }
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 30_010,
+      type: "round-started",
+      laneId: null,
+      roundId: "r-fix-only",
+      name: "Audit round",
+      title: "Continued pre-fix round",
+      label: "R1",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/par2.log",
+      markdownPath: null,
+      phases: [],
+    })
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 30_011,
+      type: "slot-kept",
+      laneId: "auditor-1",
+      roundId: "r-fix-only",
+      slotKey: "audit 1",
+      phase: "audit",
+      phaseGroupKey: "audit 1",
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      reportPath: "/evidence/par-audit-1.md",
+    })
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 30_012,
+      type: "slot-kept",
+      laneId: "auditor-2",
+      roundId: "r-fix-only",
+      slotKey: "audit 2",
+      phase: "audit",
+      phaseGroupKey: "audit 2",
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      reportPath: "/evidence/par-audit-2-absent.md",
+    })
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 30_020,
+      type: "ruling-requested",
+      laneId: null,
+      roundId: "r-fix-only",
+      slotKey: null,
+      ruling: {
+        target: "demo",
+        title: "Continued pre-fix round",
+        ruling: null,
+        reports: [
+          "/evidence/par-audit-1.md",
+          "/evidence/par-audit-2-absent.md",
+        ],
+        fixerSide: "neither",
+        questions: [{ finding: 1, needs: "choice" }],
+        panel: ["abx", "gbx"],
+      },
+      rulingText: null,
+    })
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: currRun })
+  })
+
+  // Kept audits alone add no r-fix-only round button and open no auditor-2 column.
+  const runStrip = container.querySelector('nav[data-strip-scope="run"]')
+  assert.ok(runStrip)
+  assert.deepEqual(
+    [...runStrip.querySelectorAll("button")].map((btn) =>
+      btn.textContent?.trim(),
+    ),
+    ["R1"],
+  )
+  assert.equal(
+    runStrip.querySelector('button[data-round-pill="r-fix-only"]'),
+    null,
+  )
+  assert.equal(container.querySelector('[data-lane-id="auditor-2"]'), null)
+
+  // Unshown kept audit 1 links to the loaded earlier run's slot; unloaded unshown kept audit 2 stays plain text.
+  const audit1Link = container.querySelector(
+    'button[data-report-link="/evidence/par-audit-1.md"]',
+  )
+  const audit2Plain = container.querySelector(
+    'span[data-report-plain="/evidence/par-audit-2-absent.md"]',
+  )
+  assert.ok(audit1Link)
+  assert.ok(audit2Plain)
+
+  await React.act(async () => {
+    audit1Link.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.match(container.textContent ?? "", /Loaded earlier auditor 1 prose\./)
+
+  // Once auditor-2 opens a live vet phase, the view automatically follows the new live round r-fix-only,
+  // opening auditor-2 with kept chip `audit 2 (gbx)` before plain `vet (otx)` (not a chain pane), while auditor-1 stays closed.
+  await React.act(async () => {
+    emitCurrent({
+      runId: currRun.runId,
+      timestamp: t0 + 30_030,
+      type: "slot-started",
+      laneId: "auditor-2",
+      roundId: "r-fix-only",
+      slotKey: "vet 2 otx",
+      phase: "vet",
+      assistant: "codex",
+      selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+  })
+  assert.equal(container.querySelector('[data-lane-id="auditor-1"]'), null)
+  const auditor2 = container.querySelector('[data-lane-id="auditor-2"]')
+  assert.ok(auditor2)
+  assert.deepEqual(
+    [...auditor2.querySelectorAll("nav button")].map((btn) =>
+      btn.textContent?.trim(),
+    ),
+    ["audit 2 (gbx)", "vet (otx)"],
+  )
+  // Now audit 2's kept chip IS shown, so its ruling link becomes clickable (opening its kept fallback pane),
+  // while unshown audit 1 still falls back to the loaded earlier run's slot and holds the run with Follow latest.
+  const audit2LinkNow = container.querySelector(
+    'button[data-report-link="/evidence/par-audit-2-absent.md"]',
+  )
+  assert.ok(audit2LinkNow)
+  await React.act(async () => {
+    audit2LinkNow.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.ok(container.querySelector('[data-kept-pane="r-fix-only::audit 2"]'))
+
+  const audit1LinkStillEarlier = container.querySelector(
+    'button[data-report-link="/evidence/par-audit-1.md"]',
+  )
+  assert.ok(audit1LinkStillEarlier)
+  await React.act(async () => {
+    audit1LinkStillEarlier.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.match(container.textContent ?? "", /Loaded earlier auditor 1 prose\./)
+  const followLatestBtn = [...container.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "Follow latest",
+  )
+  assert.ok(followLatestBtn)
+  await React.act(async () => {
+    followLatestBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  assert.equal(container.querySelector('[data-lane-id="auditor-1"]'), null)
+  assert.ok(container.querySelector('[data-lane-id="auditor-2"]'))
 })

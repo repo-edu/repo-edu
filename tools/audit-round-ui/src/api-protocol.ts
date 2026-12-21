@@ -9,8 +9,27 @@ import { z } from "zod"
 /** SSE event names shared between the viewer server and the browser client. */
 export const SSE_EVENT_RUNS = "runs"
 export const SSE_EVENT_VIEWER_EVENT = "viewer-event"
+export const SSE_EVENT_EARLIER_RUN_END = "earlier-run-end"
 export const SSE_EVENT_REPLAY_COMPLETE = "replay-complete"
 export const SSE_EVENT_RUN_END = "run-end"
+
+/** Terminal status carried by an `earlier-run-end` marker on a restarted run's stream. */
+export const viewerEarlierRunStatusSchema = z.enum([
+  "finished",
+  "failed",
+  "interrupted",
+  "disconnected",
+])
+export type ViewerEarlierRunStatus = z.infer<
+  typeof viewerEarlierRunStatusSchema
+>
+
+/** Payload sent after replaying one linked earlier run's matching rounds on `GET /api/runs/:runId/events`. */
+export const viewerEarlierRunEndSchema = z.strictObject({
+  runId: z.string().min(1),
+  status: viewerEarlierRunStatusSchema,
+})
+export type ViewerEarlierRunEnd = z.infer<typeof viewerEarlierRunEndSchema>
 
 /** Payload returned by `GET /api/runs` and sent on `GET /api/events` (`runs`). */
 export const viewerRunListResponseSchema = z.strictObject({

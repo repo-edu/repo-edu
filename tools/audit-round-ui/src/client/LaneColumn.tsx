@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
   GitBranch,
+  RotateCcw,
 } from "@repo-edu/ui/components/icons"
 import { type Dispatch, Fragment, type ReactNode, useState } from "react"
 import { formatContext, formatElapsedMs, pathBasename } from "./format.js"
@@ -20,23 +21,28 @@ import {
   computeLaneClockMs,
   computeRunPaneClockMs,
   computeSlotElapsedMs,
+  getVisibleKeptSlotsForPane,
   hasChainWaitingRulingInRound,
   isChainLane,
   isTerminalRunStatus,
   isWaitingRulingOnPane,
   isWaitingRulingOnSlot,
+  type KeptSlotState,
+  keptSlotLabel,
   type LaneState,
   type PhaseGroup,
   phaseGroupLabel,
   type RoundViewState,
   type RunViewAction,
   type RunViewState,
+  resolveKeptAuditLinkedSlot,
   resolveLaneIdentityForRound,
+  resolveRoundRunStatus,
   resolveVisibleRunPane,
   resolveVisibleSelection,
   type SlotState,
 } from "./run-reducer.js"
-import { SlotPane } from "./SlotPane.js"
+import { KeptSlotPane, SlotPane } from "./SlotPane.js"
 import { type AnyViewerStatus, StatusBadge } from "./StatusBadge.js"
 
 export function roundPillLabel(
@@ -94,9 +100,13 @@ export function resolveChainFoldedSinglePhase(
   state: RunViewState,
   container: ContainerState,
   roundId: string,
+  laneId: string,
 ): FoldedSinglePhase | null {
   const round = state.roundsById[roundId]
   if (round === undefined || round.phases.length !== 1) return null
+  if (getVisibleKeptSlotsForPane(state, roundId, laneId).length > 0) {
+    return null
+  }
   const groups = container.phaseGroupsByRound[roundId]
   if (groups === undefined || groups.length !== 1) return null
   const group = groups[0]
@@ -115,13 +125,22 @@ export function resolveRunRoundFoldedSinglePhase(
   const panes = state.runRoundPanes[roundId]
   if (panes === undefined) return null
   let onlyGroup: PhaseGroup | null = null
-  for (const pane of Object.values(panes)) {
+  let onlyPaneKey: string | null = null
+  for (const [paneKey, pane] of Object.entries(panes)) {
     for (const group of pane.phaseGroups) {
       if (onlyGroup !== null) return null
       onlyGroup = group
+      onlyPaneKey = paneKey
     }
   }
   if (onlyGroup === null || onlyGroup.slotIds.length !== 1) return null
+  const onlyLaneId =
+    onlyPaneKey === null || onlyPaneKey === CONVERGING_CONTAINER_KEY
+      ? null
+      : onlyPaneKey
+  if (getVisibleKeptSlotsForPane(state, roundId, onlyLaneId).length > 0) {
+    return null
+  }
   const slot = state.slotsById[onlyGroup.slotIds[0]]
   if (slot === undefined) return null
   return { group: onlyGroup, slot }
@@ -129,6 +148,7 @@ export function resolveRunRoundFoldedSinglePhase(
 
 export type RoundStripItem = {
   readonly roundId: string
+  readonly sourceRunId: string
   readonly label: string
   readonly title: string
   readonly selected: boolean
@@ -142,6 +162,7 @@ type RoundPhaseStripProps = {
   readonly state: RunViewState
   readonly rounds: readonly RoundStripItem[]
   readonly phaseRoundId: string | null
+  readonly keptSlots?: readonly KeptSlotState[]
   readonly phaseGroups: readonly PhaseGroup[]
   readonly selectedGroupKey: string | null
   readonly onSelectRound?: (roundId: string) => void
@@ -155,6 +176,7 @@ export function RoundPhaseStrip({
   state,
   rounds,
   phaseRoundId,
+  keptSlots = [],
   phaseGroups,
   selectedGroupKey,
   onSelectRound,
@@ -162,6 +184,7 @@ export function RoundPhaseStrip({
   trailing,
 }: RoundPhaseStripProps) {
   const showPhaseButtons = phaseRoundId !== null && phaseGroups.length > 0
+  const visibleKeptSlots = showPhaseButtons ? keptSlots : []
 
   return (
     <nav
@@ -177,70 +200,110 @@ export function RoundPhaseStrip({
               showPhaseButtons && "mr-1 border-r border-border pr-2",
             )}
           >
-            {rounds.map((item) => {
+            {rounds.map((item, index) => {
               const foldedTag = item.folded?.slot.selection?.tag ?? null
+              const isEarlier = item.sourceRunId !== state.runId
+              const showRestartMark =
+                index > 0 && rounds[index - 1].sourceRunId !== item.sourceRunId
               return (
-                <Button
-                  key={item.roundId}
-                  type="button"
-                  size="xs"
-                  variant={item.selected ? "selection" : "ghost"}
-                  aria-pressed={item.selected}
-                  data-round-pill={item.roundId}
-                  data-phase-pill={
-                    item.folded !== null
-                      ? `${item.roundId}::${item.folded.group.groupKey}`
-                      : undefined
-                  }
-                  data-awaiting-ruling={
-                    item.isWaitingRuling ? "true" : undefined
-                  }
-                  className={
-                    item.isWaitingRuling
-                      ? "ring-1 ring-inset ring-warning/70"
-                      : undefined
-                  }
-                  title={item.title}
-                  onClick={() => onSelectRound?.(item.roundId)}
-                >
-                  {item.folded !== null ? (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          "size-1.5 rounded-full",
-                          item.isWaitingRuling
-                            ? "bg-warning animate-pulse"
-                            : phaseGroupDotClass(item.folded.group, state),
-                        )}
-                      />
-                      <span className="font-mono text-[11px]">
-                        {foldedTag === null
-                          ? item.label
-                          : `${item.label} (${foldedTag})`}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      {item.isWaitingRuling && (
+                <Fragment key={item.roundId}>
+                  {showRestartMark && (
+                    <span
+                      data-restart-mark="true"
+                      title="Restarted run"
+                      className="mx-0.5 inline-flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground select-none"
+                    >
+                      <RotateCcw aria-hidden="true" className="size-2.5" />
+                      <span>restart</span>
+                    </span>
+                  )}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant={item.selected ? "selection" : "ghost"}
+                    aria-pressed={item.selected}
+                    data-round-pill={item.roundId}
+                    data-earlier-round={isEarlier ? "true" : undefined}
+                    data-phase-pill={
+                      item.folded !== null
+                        ? `${item.roundId}::${item.folded.group.groupKey}`
+                        : undefined
+                    }
+                    data-awaiting-ruling={
+                      item.isWaitingRuling ? "true" : undefined
+                    }
+                    className={
+                      item.isWaitingRuling
+                        ? "ring-1 ring-inset ring-warning/70"
+                        : undefined
+                    }
+                    title={item.title}
+                    onClick={() => onSelectRound?.(item.roundId)}
+                  >
+                    {item.folded !== null ? (
+                      <>
                         <span
                           aria-hidden="true"
-                          className="size-1.5 rounded-full bg-warning animate-pulse"
+                          className={cn(
+                            "size-1.5 rounded-full",
+                            item.isWaitingRuling
+                              ? "bg-warning animate-pulse"
+                              : phaseGroupDotClass(item.folded.group, state),
+                          )}
                         />
-                      )}
-                      {item.label}
-                    </>
-                  )}
-                </Button>
+                        <span className="font-mono text-[11px]">
+                          {foldedTag === null
+                            ? item.label
+                            : `${item.label} (${foldedTag})`}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        {item.isWaitingRuling && (
+                          <span
+                            aria-hidden="true"
+                            className="size-1.5 rounded-full bg-warning animate-pulse"
+                          />
+                        )}
+                        {item.label}
+                      </>
+                    )}
+                  </Button>
+                </Fragment>
               )
             })}
           </div>
         )}
 
         {showPhaseButtons &&
+          visibleKeptSlots.map((kept) => {
+            const selected = selectedGroupKey === kept.slotKey
+            const label = keptSlotLabel(kept)
+            return (
+              <Button
+                key={`kept:${kept.slotId}`}
+                type="button"
+                size="xs"
+                variant={selected ? "selection" : "ghost"}
+                aria-pressed={selected}
+                data-phase-pill={`${phaseRoundId}::${kept.slotKey}`}
+                data-kept-slot={kept.slotId}
+                title={`Kept from an earlier run (${kept.reportPath})`}
+                onClick={() => onSelectPhase?.(phaseRoundId, kept.slotKey)}
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 rounded-full bg-success"
+                />
+                <span className="font-mono text-[11px]">{label}</span>
+              </Button>
+            )
+          })}
+
+        {showPhaseButtons &&
           phaseGroups.map((group) => {
             const selected = selectedGroupKey === group.groupKey
-            const label = phaseGroupLabel(group, state.slotsById)
+            const label = phaseGroupLabel(group, state)
             return (
               <Button
                 key={group.groupKey}
@@ -313,6 +376,14 @@ export function LaneColumn({
     chainLane !== null
       ? (chainVisible?.group ?? null)
       : (runVisible?.group ?? null)
+  const visibleKeptSlot =
+    chainLane !== null
+      ? (chainVisible?.keptSlot ?? null)
+      : (runVisible?.keptSlot ?? null)
+  const keptLinkedSlot =
+    visibleKeptSlot !== null
+      ? resolveKeptAuditLinkedSlot(state, visibleKeptSlot)
+      : null
 
   const runPane =
     chainLane === null && roundId !== null
@@ -326,6 +397,7 @@ export function LaneColumn({
     runLane !== null && roundId !== null
       ? state.roundLaneFactsByRound[roundId]?.[runLane.laneId]
       : undefined
+  const roundRunStatus = resolveRoundRunStatus(state, roundId)
 
   const chainHasWaitingRuling =
     chainLane !== null &&
@@ -344,11 +416,13 @@ export function LaneColumn({
     chainLane !== null
       ? chainHasWaitingRuling
         ? "awaiting-ruling"
-        : laneDisplayStatus(chainLane.status, state.status)
+        : chainLane.status !== null
+          ? laneDisplayStatus(chainLane.status, state.status)
+          : null
       : laneHasWaitingRuling
         ? "awaiting-ruling"
         : runRoundFacts !== undefined
-          ? laneDisplayStatus(runRoundFacts.status, state.status)
+          ? laneDisplayStatus(runRoundFacts.status, roundRunStatus)
           : null
 
   const showHeader = !hideHeader && lane !== null
@@ -406,6 +480,7 @@ export function LaneColumn({
           state,
           chainLane.container,
           visibleRoundId,
+          chainLane.laneId,
         ) !== null
       : false
 
@@ -415,6 +490,7 @@ export function LaneColumn({
           const round = state.roundsById[id]
           return {
             roundId: id,
+            sourceRunId: round?.sourceRunId ?? state.runId,
             label: roundPillLabel(round, id),
             title: round?.title ?? id,
             selected: id === visibleRoundId,
@@ -422,6 +498,7 @@ export function LaneColumn({
               state,
               chainLane.container,
               id,
+              chainLane.laneId,
             ),
             isWaitingRuling: hasChainWaitingRulingInRound(
               state,
@@ -439,8 +516,13 @@ export function LaneColumn({
         : []
       : (runPane?.phaseGroups ?? [])
 
+  const visibleKeptSlots =
+    visibleRoundId !== null && visibleGroups.length > 0
+      ? getVisibleKeptSlotsForPane(state, visibleRoundId, laneId)
+      : []
+
   const visibleSlots =
-    visibleGroup !== null
+    visibleKeptSlot === null && visibleGroup !== null
       ? visibleGroup.slotIds
           .map((id) => state.slotsById[id])
           .filter((slot) => slot !== undefined)
@@ -591,6 +673,9 @@ export function LaneColumn({
           phaseRoundId={
             chainLane !== null && chainSelectedFolded ? null : visibleRoundId
           }
+          keptSlots={
+            chainLane !== null && chainSelectedFolded ? [] : visibleKeptSlots
+          }
           phaseGroups={
             chainLane !== null && chainSelectedFolded ? [] : visibleGroups
           }
@@ -649,7 +734,31 @@ export function LaneColumn({
 
       {/* Level-2 nested slot panes */}
       <div className="flex min-h-0 flex-1 flex-col">
-        {visibleSlots.length === 0 ? (
+        {visibleKeptSlot !== null ? (
+          keptLinkedSlot !== null ? (
+            <SlotPane
+              key={keptLinkedSlot.slotId}
+              slot={keptLinkedSlot}
+              elapsedMs={computeSlotElapsedMs(state, keptLinkedSlot, now)}
+              showTools={state.showToolsBySlot[keptLinkedSlot.slotId] ?? false}
+              autoFollow={state.autoFollowBySlot[keptLinkedSlot.slotId] ?? true}
+              isMaximized={maximizedSlotId === keptLinkedSlot.slotId}
+              isWaitingRuling={isWaitingRulingOnSlot(state, keptLinkedSlot)}
+              isFocused={
+                state.focusedSlotId === keptLinkedSlot.slotId ||
+                state.focusedSlotId === visibleKeptSlot.slotId
+              }
+              hideTitle
+              dispatch={dispatch}
+            />
+          ) : (
+            <KeptSlotPane
+              key={visibleKeptSlot.slotId}
+              kept={visibleKeptSlot}
+              isFocused={state.focusedSlotId === visibleKeptSlot.slotId}
+            />
+          )
+        ) : visibleSlots.length === 0 ? (
           <div className="flex flex-1 items-center justify-center p-4 text-xs text-muted-foreground">
             Waiting for phase output…
           </div>

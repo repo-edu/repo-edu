@@ -65,7 +65,10 @@ async function copyText(value: string): Promise<boolean> {
 
 type RulingBannerProps = {
   readonly rulings: readonly ActiveRuling[]
-  readonly reportPathToSlot: Readonly<Record<string, SlotLocator>>
+  readonly resolveReportLink: (
+    entry: ActiveRuling,
+    reportPath: string,
+  ) => SlotLocator | null
   readonly slotsById: Readonly<Record<string, SlotState>>
   readonly rulingLaneLabels: Readonly<Record<string, string>>
   readonly maximizedRulingId: string | null
@@ -75,7 +78,7 @@ type RulingBannerProps = {
 
 export function RulingBanner({
   rulings,
-  reportPathToSlot,
+  resolveReportLink,
   slotsById,
   rulingLaneLabels,
   maximizedRulingId,
@@ -304,8 +307,8 @@ export function RulingBanner({
                       Reports:
                     </span>
                     {ruling.reports.map((reportPath) => {
-                      const locator = reportPathToSlot[reportPath]
-                      if (locator !== undefined) {
+                      const locator = resolveReportLink(entry, reportPath)
+                      if (locator !== null) {
                         return (
                           <button
                             key={reportPath}
