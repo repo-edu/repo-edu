@@ -72,6 +72,7 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    **History** show **Audit** with the filename or **Build** with the seed name. A batch keeps
    the first name and shows its limit, for example `Audit · validation.ts (up to 2 files)`.
    Hover over the entry for the command and, for an audit, the full file path.
+
 2. **Run bar and one round at a time.** The run bar always shows assistant time (`ai`) alongside
    wall-clock duration for the current command call, even when you select an earlier round (earlier
    rounds keep their recorded times and never tick). Only the wall clock counts time spent waiting
@@ -110,6 +111,7 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    and watch path), assistant, model, effort and worktree path (when present) on the line below and
    the current call's chain-wide assistant clock and context (`ctx`) reading. Headers
    omit cumulative `in · cached · out` token totals.
+
 3. **Run round strip, chain strips and Level-2 nested panes.** As soon as a run's first round has
    output, one horizontally scrollable strip under the run bar lists every round of the run in start
    order (such as `detail R1`, `detail R2`, `S1`, `S2` and `S1-2 R1`), placing earlier runs' rounds
@@ -119,26 +121,29 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    shows the selected round's assistant time (excluding ruling waits), labelled with its span (such
    as `round` or `report`). In a `file-audit build next` batch, each seed's number identifies its
    builds, audit rounds and report across all coders. For example, `seed 2 R1` is the first audit
-   round for the second seed. **Run log** lists each number with the full seed name. When the shown
-   round's only pane is the `default` lane, its kept audit chips and phase buttons follow the round
-   buttons in the same row, keeping four bars in single-lane runs. Every other pane keeps its kept
-   audit chips and phase buttons in its own strip with no round buttons. Seed-try `chain-<n>`
-   columns span the whole run and keep their own round and phase strips (showing round buttons from
-   each coder's first round with output, with earlier builds and rounds before each `restart` mark),
-   **Follow latest** and **Notices** controls, sharing the same strip rendering. Choosing an
-   earlier round or an earlier phase (including a kept audit chip) holds the run's round while
-   other panes of that round keep advancing; switching rounds keeps each pane's phase choice with
-   fallback to its newest phase when absent, and **Follow latest** in the run bar returns to the
-   newest round of the current run, clears every phase choice and exits any maximised pane or
-   ruling document. From the first round onwards, single-phase rounds without kept audit chips
-   (such as `S1`, `build 1` or `close`, with one planned phase, one phase group and one slot across
-   their panes) fold their status dot and capability tag directly onto the round button and omit the
-   divider and duplicate phase button while selected. On a continued round, each kept finished
-   audit (`slot-kept`) appears as a finished chip with its slot key and tag (`audit (otx)` or
-   `audit 2 (otx)`) before the round's new phases once its pane has a phase group of its own (a
-   kept audit alone adds no round button and opens no column); clicking it opens the earlier
-   audit's pane when the earlier run is loaded, or a summary pane with the kept facts and report
-   path otherwise. Multi-phase rounds keep separate phase buttons with capability tags in
+   round for the second seed. **Run log** lists each number with the full seed name.
+
+   Phase buttons and kept audits have their own row below the rounds. In a single-lane run,
+   the two rows scroll sideways independently. Each parallel pane has its own phase row.
+   Seed-try `chain-<n>` columns span the whole run. Each coder has separate round and phase
+   rows, **Follow latest** and **Notices**. Round buttons appear from the coder's first round
+   with output, with earlier builds and rounds before each `restart` mark. A single-phase round
+   such as `S1` or `build 1` with one planned phase, one phase group, one slot and no kept audits
+   shows its status dot and capability tag on the round button alone.
+
+   Choosing an earlier round or phase (including a kept audit) holds the run's round while
+   other panes of that round keep advancing. Switching rounds keeps each pane's phase choice
+   or selects its newest phase if that choice is absent. **Follow latest** in the run bar
+   returns to the newest round of the current run, clears every phase choice and exits any
+   maximised pane or ruling document.
+
+   In a continued round, kept audits (`slot-kept`) appear before the new phases once the pane
+   has a phase group of its own. A kept audit alone adds no round button and opens no column.
+   Its chip shows the finished status, slot key and tag, such as `audit (otx)` or `audit 2 (otx)`.
+   Select it to open the earlier audit's pane if the earlier run is loaded. Otherwise the viewer
+   shows a summary with the kept facts and report path.
+
+   Multi-phase rounds keep separate phase buttons with capability tags in
    parentheses (for example `audit (abx)`, `vet (gbx otx)` and `fix (otx)`), while runner steps
    stay plain; inside a shared seed-try chain pane, a numbered live vet chip names the report
    number and tag of the audit it checks (for example `vet (abx on 2 otx)` or
@@ -156,6 +161,7 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    - **Maximise** / **Restore** expands one pane across the whole workspace (`Escape` restores;
      while a slot of the run is maximised, its round stays on the run bar and counts as held once
      newer work starts).
+
 4. **Converging phases.** When the shown round has converging output (`merge`, `fix` or `watch` on a
    parallel round outside a chain, or `try-report` below seed-try `chain-<n>` columns), a resizable
    full-width pane opens below the lane columns (or at full width alone when a continued round ran
@@ -163,6 +169,7 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    directly with its phase strip and slot pane, without a separate `Converging phases` header row.
    Inside a seed-try `chain-<n>` column, chain `merge`, `fix` and `watch` stay inside that coder's
    column rather than opening a shared converging pane.
+
 5. **Waiting-ruling alerts.** A waiting ruling stays above the workspace for every shown round,
    highlights its run in the switcher, its round button on the strip and only the waiting round's
    unified run bar, lane column or converging pane (leaving earlier rounds and finished auditors

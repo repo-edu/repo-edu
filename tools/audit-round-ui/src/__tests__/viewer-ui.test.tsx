@@ -575,7 +575,7 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
     )
   })
   assert.match(lane1.textContent ?? "", /Earlier build prose on coder 1\./)
-  assert.equal(lane1.querySelector("nav div.border-r"), null)
+  assert.equal(lane1.querySelector('nav [aria-label="Phases"]'), null)
   assert.equal(
     lane1.querySelectorAll('button[data-phase-pill="build-1-1::implement 1"]')
       .length,
@@ -2338,9 +2338,7 @@ test("labels round history pills from runner labels across build+chain, continue
   const roundStripLabels = (laneId: string) => {
     const lane = container.querySelector(`[data-lane-id="${laneId}"]`)
     assert.ok(lane, `expected lane ${laneId}`)
-    const strip = lane.querySelector("nav div.border-r")
-    if (strip === null) return []
-    return [...strip.querySelectorAll("button")].map(
+    return [...lane.querySelectorAll("nav button[data-round-pill]")].map(
       (btn) => btn.textContent?.trim() ?? "",
     )
   }
@@ -2353,9 +2351,9 @@ test("labels round history pills from runner labels across build+chain, continue
   const lane2 = container.querySelector('[data-lane-id="chain-2"]')
   assert.ok(lane2)
   assert.match(lane2.textContent ?? "", /Round 3 audit prose\./)
-  const r2Button = [...lane2.querySelectorAll("nav div.border-r button")].find(
-    (btn) => btn.textContent?.trim() === "R2",
-  )
+  const r2Button = [
+    ...lane2.querySelectorAll("nav button[data-round-pill]"),
+  ].find((btn) => btn.textContent?.trim() === "R2")
   assert.ok(r2Button)
   await React.act(async () => {
     r2Button.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
@@ -2568,7 +2566,7 @@ test("keeps manual phase selection across round switches, falls back when absent
   assert.match(container.textContent ?? "", /R2 fix prose\./)
   await clickRound("build 1 (gbx)")
   assert.match(container.textContent ?? "", /Build 1 implement prose\./)
-  assert.equal(container.querySelector("nav div.border-r"), null)
+  assert.equal(container.querySelector('nav [aria-label="Phases"]'), null)
   await clickRound("R1")
   assert.match(container.textContent ?? "", /R1 rebut prose\./)
 
@@ -4090,8 +4088,8 @@ test("folds single-phase rounds onto round buttons from the first round while ke
   const nav = container.querySelector('nav[data-strip-scope="run"]')
   assert.ok(nav)
 
-  // Selected single-phase `close` folds onto its round button and omits the divider and separate phase button list.
-  assert.equal(nav.querySelector("div.border-r"), null)
+  // The selected single-phase close round needs no separate phase row.
+  assert.equal(nav.querySelector('[aria-label="Phases"]'), null)
   const stripButtons = [...nav.querySelectorAll("button")].map((btn) =>
     btn.textContent?.trim(),
   )
@@ -4115,14 +4113,14 @@ test("folds single-phase rounds onto round buttons from the first round while ke
   assert.ok(s2Btn)
   assert.equal(s2Btn.textContent?.trim(), "S2")
 
-  // Selecting folded S1 keeps divider and separate phase buttons omitted.
+  // Selecting folded S1 keeps the phase row hidden.
   await React.act(async () => {
     s1Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
   })
-  assert.equal(nav.querySelector("div.border-r"), null)
+  assert.equal(nav.querySelector('[aria-label="Phases"]'), null)
   assert.match(lane.textContent ?? "", /Step 1 implement prose\./)
 
-  // Selecting R1 (multi-phase planned, only audit started) keeps divider and separate audit pill.
+  // R1 has several planned phases. The audit gets its own row from the start.
   const findNavBtn = (text: string) => {
     const button = [...nav.querySelectorAll("button")].find(
       (btn) => btn.textContent?.trim() === text,
@@ -4135,24 +4133,26 @@ test("folds single-phase rounds onto round buttons from the first round while ke
       new window.MouseEvent("click", { bubbles: true }),
     )
   })
-  assert.ok(nav.querySelector("div.border-r"))
   assert.equal(
     nav
-      .querySelector('button[data-phase-pill="r1::audit"]')
+      .querySelector(
+        '[aria-label="Phases"] button[data-phase-pill="r1::audit"]',
+      )
       ?.textContent?.trim(),
     "audit (abx)",
   )
 
-  // Selecting P1 (parallel sibling vet slots) keeps divider and separate vet (abx gbx) pill.
+  // P1 shows parallel vet slots together on the phase row.
   await React.act(async () => {
     findNavBtn("P1").dispatchEvent(
       new window.MouseEvent("click", { bubbles: true }),
     )
   })
-  assert.ok(nav.querySelector("div.border-r"))
   assert.equal(
     nav
-      .querySelector('button[data-phase-pill="par-1::vet"]')
+      .querySelector(
+        '[aria-label="Phases"] button[data-phase-pill="par-1::vet"]',
+      )
       ?.textContent?.trim(),
     "vet (abx gbx)",
   )
@@ -4276,7 +4276,7 @@ test("folds single-phase rounds onto round buttons from the first round while ke
   assert.equal(container.querySelector('[data-lane-id="default"] nav'), null)
   const singleNav = container.querySelector('nav[data-strip-scope="run"]')
   assert.ok(singleNav)
-  assert.equal(singleNav.querySelector("div.border-r"), null)
+  assert.equal(singleNav.querySelector('[aria-label="Phases"]'), null)
   const singleButtons = [...singleNav.querySelectorAll("button")].map((btn) =>
     btn.textContent?.trim(),
   )
@@ -7957,7 +7957,7 @@ test("seed try keeps chain strips without a run strip, scopes chain Follow lates
   assert.match(c2.textContent ?? "", /Chain 2 build prose\./)
 })
 
-test("single-lane run shows waiting text before first output, keeps four bars with folded buttons and sibling slots, and collects all notices and ruling summaries in Run log in order", async (t) => {
+test("single-lane run shows waiting text, groups sibling slots and collects notices and ruling summaries in Run log in order", async (t) => {
   const { window, container, latestSource } = await mountViewer(
     t,
     "/runs/single-multi-1",
@@ -8193,7 +8193,7 @@ test("single-lane run shows waiting text before first output, keeps four bars wi
     })
   })
 
-  // Four bars: RunSwitcher header, run bar, run strip (folded S1 (gbx)), SlotPane header — no lane h2 and no inner lane nav.
+  // The default lane shares the run header and navigation.
   const defaultLane = container.querySelector('[data-lane-id="default"]')
   assert.ok(defaultLane)
   assert.equal(defaultLane.querySelector("h2"), null)
@@ -8207,7 +8207,7 @@ test("single-lane run shows waiting text before first output, keeps four bars wi
     ["W1", "S1 (gbx)"],
   )
 
-  // Selecting W1 shows its sibling vet slots in one phase group right in the run strip.
+  // Selecting W1 shows its sibling vet slots together on the phase row.
   await React.act(async () => {
     runStrip
       .querySelector('button[data-round-pill="w1"]')
@@ -8873,7 +8873,7 @@ test("shows round buttons and applies single-phase folding from the first round 
   // Before the first slot starts, round-started alone adds no run strip row.
   assert.equal(container.querySelector('nav[data-strip-scope="run"]'), null)
 
-  // As soon as the first audit slot starts, R1 and audit (abx) appear together in one run strip row with no inner lane strip.
+  // The first audit opens separate round and phase rows under the run bar.
   await React.act(async () => {
     auditStream.emitMessage(
       SSE_EVENT_VIEWER_EVENT,
@@ -8896,12 +8896,13 @@ test("shows round buttons and applies single-phase folding from the first round 
   })
   const auditRunStrip = container.querySelector('nav[data-strip-scope="run"]')
   assert.ok(auditRunStrip)
-  assert.ok(auditRunStrip.querySelector("div.border-r"))
-  assert.deepEqual(
-    [...auditRunStrip.querySelectorAll("button")].map((btn) =>
-      btn.textContent?.trim(),
-    ),
-    ["R1", "audit (abx)"],
+  assert.equal(
+    auditRunStrip.querySelector('[aria-label="Rounds"]')?.textContent?.trim(),
+    "R1",
+  )
+  assert.equal(
+    auditRunStrip.querySelector('[aria-label="Phases"]')?.textContent?.trim(),
+    "audit (abx)",
   )
   assert.equal(container.querySelector('[data-lane-id="default"] h2'), null)
   assert.equal(container.querySelector('[data-lane-id="default"] nav'), null)
@@ -9004,7 +9005,7 @@ test("shows round buttons and applies single-phase folding from the first round 
   })
   const stepRunStrip = container.querySelector('nav[data-strip-scope="run"]')
   assert.ok(stepRunStrip)
-  assert.equal(stepRunStrip.querySelector("div.border-r"), null)
+  assert.equal(stepRunStrip.querySelector('[aria-label="Phases"]'), null)
   assert.deepEqual(
     [...stepRunStrip.querySelectorAll("button")].map((btn) =>
       btn.textContent?.trim(),
@@ -9211,8 +9212,8 @@ test("shows round buttons and applies single-phase folding from the first round 
     })
   })
 
-  // Chain 1 shows folded build 1 (abh); chain 2 shows R1 beside audit (otx); seed try run strip stays hidden for one report.
-  assert.equal(chain1()?.querySelector("nav div.border-r"), null)
+  // Chain 1 folds the build. Chain 2 shows audit below R1. One report adds no run strip.
+  assert.equal(chain1()?.querySelector('nav [aria-label="Phases"]'), null)
   assert.deepEqual(
     [...(chain1()?.querySelectorAll("nav button") ?? [])].map((btn) =>
       btn.textContent?.trim(),
@@ -9224,12 +9225,13 @@ test("shows round buttons and applies single-phase folding from the first round 
       'button[data-round-pill="b1"][data-phase-pill="b1::implement 1"]',
     ),
   )
-  assert.ok(chain2()?.querySelector("nav div.border-r"))
-  assert.deepEqual(
-    [...(chain2()?.querySelectorAll("nav button") ?? [])].map((btn) =>
-      btn.textContent?.trim(),
-    ),
-    ["R1", "audit (otx)"],
+  assert.equal(
+    chain2()?.querySelector('nav [aria-label="Rounds"]')?.textContent?.trim(),
+    "R1",
+  )
+  assert.equal(
+    chain2()?.querySelector('nav [aria-label="Phases"]')?.textContent?.trim(),
+    "audit (otx)",
   )
   assert.equal(container.querySelector('nav[data-strip-scope="run"]'), null)
 
@@ -10132,18 +10134,26 @@ test("renders kept audit fallback pane without earlier log, resolves waiting-rul
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: currRun })
   })
 
-  // Run strip renders two restart marks (run 1 -> run 2 -> run 3) and default lane's kept chip before vet (gbx).
+  // Restart marks stay with the rounds. The kept audit precedes the live vet below.
   const runStrip = container.querySelector('nav[data-strip-scope="run"]')
   assert.ok(runStrip)
   assert.equal(
-    runStrip.querySelectorAll('[data-restart-mark="true"]').length,
+    runStrip.querySelectorAll(
+      '[aria-label="Rounds"] [data-restart-mark="true"]',
+    ).length,
     2,
   )
   assert.deepEqual(
-    [...runStrip.querySelectorAll("button")].map((btn) =>
+    [...runStrip.querySelectorAll('[aria-label="Rounds"] button')].map((btn) =>
       btn.textContent?.trim(),
     ),
-    ["detail R2", "detail R3", "detail R3", "audit (otx)", "vet (gbx)"],
+    ["detail R2", "detail R3", "detail R3"],
+  )
+  assert.deepEqual(
+    [...runStrip.querySelectorAll('[aria-label="Phases"] button')].map((btn) =>
+      btn.textContent?.trim(),
+    ),
+    ["audit (otx)", "vet (gbx)"],
   )
 
   // Waiting ruling links: unloaded kept audit opens its kept-facts pane, earlier vet opens earlier run 2's slot, unknown path stays plain.
@@ -10512,7 +10522,7 @@ test("hides kept chips in unopened auditor columns and falls back waiting-ruling
   assert.ok(container.querySelector('[data-lane-id="auditor-2"]'))
 })
 
-test("keeps single-lane audit and vet chips beside the scrollable round list with a pinned clock", async (t) => {
+test("shows single-lane phases below the scrollable rounds and keeps the clock with the rounds", async (t) => {
   const { window, container, latestSource } = await mountViewer(
     t,
     "/runs/long-single-lane",
@@ -10729,15 +10739,17 @@ test("keeps single-lane audit and vet chips beside the scrollable round list wit
 
   const runStrip = container.querySelector('nav[data-strip-scope="run"]')
   assert.ok(runStrip)
-  assert.equal(runStrip.classList.contains("flex-wrap"), false)
-
-  const selectedRound = runStrip.querySelector(
+  const roundList = runStrip.querySelector('[aria-label="Rounds"]')
+  const phaseList = runStrip.querySelector('[aria-label="Phases"]')
+  assert.ok(roundList)
+  assert.ok(phaseList)
+  const selectedRound = roundList.querySelector(
     'button[data-round-pill="s2-3-r2"]',
   )
-  const auditChip = runStrip.querySelector(
+  const auditChip = phaseList.querySelector(
     'button[data-phase-pill="s2-3-r2::audit"]',
   )
-  const vetChip = runStrip.querySelector(
+  const vetChip = phaseList.querySelector(
     'button[data-phase-pill="s2-3-r2::vet"]',
   )
   assert.ok(selectedRound)
@@ -10746,28 +10758,16 @@ test("keeps single-lane audit and vet chips beside the scrollable round list wit
   assert.equal(auditChip.textContent?.trim(), "audit (otx)")
   assert.equal(vetChip.textContent?.trim(), "vet (abx gbx)")
 
-  const roundList = selectedRound.parentElement
-  const outerRow = roundList?.parentElement
-  const phaseList = auditChip.parentElement
-  assert.ok(roundList)
-  assert.ok(outerRow)
-  assert.ok(phaseList)
-
-  // Outer row stays scrollable sideways while keeping the clock pinned outside it.
-  assert.ok(outerRow.classList.contains("overflow-x-auto"))
-  assert.equal(outerRow.querySelector('[data-round-clock="s2-3-r2"]'), null)
-  assert.ok(runStrip.querySelector('[data-round-clock="s2-3-r2"]'))
-
-  // Round list takes remaining scrollable width with a non-zero floor; phase chips stay intact beside it.
+  // The two rows scroll independently. The clock stays outside both scroll areas.
+  const roundClock = runStrip.querySelector('[data-round-clock="s2-3-r2"]')
+  assert.ok(roundClock)
+  assert.ok(runStrip.classList.contains("flex-col"))
   assert.ok(roundList.classList.contains("overflow-x-auto"))
-  assert.equal(roundList.classList.contains("shrink-0"), false)
-  assert.ok(roundList.classList.contains("min-w-16"))
+  assert.ok(phaseList.classList.contains("overflow-x-auto"))
+  assert.equal(roundList.contains(roundClock), false)
+  assert.equal(phaseList.contains(roundClock), false)
   assert.equal(roundList.querySelectorAll("[data-round-pill]").length, 6)
-  assert.equal(roundList.contains(auditChip), false)
-  assert.equal(roundList.contains(vetChip), false)
-  assert.equal(phaseList.parentElement, outerRow)
-  assert.ok(phaseList.classList.contains("shrink-0"))
-  assert.equal(phaseList.contains(vetChip), true)
+  assert.equal(phaseList.querySelectorAll("[data-phase-pill]").length, 2)
 
   // Narrowing the round list or resizing the selected round button keeps it visible.
   const scroll = t.mock.method(
@@ -10782,8 +10782,10 @@ test("keeps single-lane audit and vet chips beside the scrollable round list wit
   assert.equal(scroll.mock.callCount(), 1)
   assert.equal(scroll.mock.calls[0].this, selectedRound)
 
-  // Selecting an earlier round scrolls that round into view while keeping its phase chips beside the list.
-  const earlierRound = runStrip.querySelector('button[data-round-pill="s1-r1"]')
+  // Selecting an earlier round brings it into view and replaces the phase row.
+  const earlierRound = roundList.querySelector(
+    'button[data-round-pill="s1-r1"]',
+  )
   assert.ok(earlierRound)
   await React.act(async () => {
     earlierRound.dispatchEvent(
@@ -10791,10 +10793,10 @@ test("keeps single-lane audit and vet chips beside the scrollable round list wit
     )
   })
   const earlierAudit = runStrip.querySelector(
-    'button[data-phase-pill="s1-r1::audit"]',
+    '[aria-label="Phases"] button[data-phase-pill="s1-r1::audit"]',
   )
   assert.ok(earlierAudit)
-  assert.equal(roundList.contains(earlierAudit), false)
+  assert.equal(runStrip.contains(vetChip), false)
   scroll.mock.resetCalls()
   roundList.dispatchEvent(new window.Event("resize"))
   assert.equal(scroll.mock.callCount(), 1)

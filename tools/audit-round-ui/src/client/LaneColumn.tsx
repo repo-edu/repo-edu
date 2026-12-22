@@ -172,15 +172,13 @@ type RoundPhaseStripProps = {
 
 function keepSelectedRoundVisible(button: HTMLButtonElement | null) {
   const rounds = button?.parentElement
-  const viewport = rounds?.parentElement
-  if (!button || !rounds || !viewport) return
+  if (!button || !rounds) return
 
   // The first notification reveals the selection. Later ones cover changes
-  // to the round labels or the space left by the clock and phase buttons.
+  // to the selected label or the width available for rounds.
   const observer = new ResizeObserver(() => {
     button.scrollIntoView({ block: "nearest", inline: "nearest" })
   })
-  observer.observe(viewport)
   observer.observe(rounds)
   observer.observe(button)
   return () => observer.disconnect()
@@ -201,11 +199,16 @@ export function RoundPhaseStrip({
 }: RoundPhaseStripProps) {
   const isRunStrip = stripScope === "run"
   const showPhaseButtons = phaseRoundId !== null && phaseGroups.length > 0
-  const visibleKeptSlots = showPhaseButtons ? keptSlots : []
 
-  const phaseButtons = showPhaseButtons ? (
-    <>
-      {visibleKeptSlots.map((kept) => {
+  const phaseRow = showPhaseButtons ? (
+    <fieldset
+      aria-label="Phases"
+      className={cn(
+        "flex min-w-0 items-center gap-1 px-2.5 py-1",
+        isRunStrip ? "overflow-x-auto" : "flex-wrap",
+      )}
+    >
+      {keptSlots.map((kept) => {
         const selected = selectedGroupKey === kept.slotKey
         const label = keptSlotLabel(kept)
         return (
@@ -253,35 +256,21 @@ export function RoundPhaseStrip({
           </Button>
         )
       })}
-    </>
+    </fieldset>
   ) : null
 
-  return (
-    <nav
-      aria-label={ariaLabel}
-      data-strip-scope={stripScope}
-      className={cn(
-        "flex shrink-0 items-center justify-between gap-2 border-b bg-muted/30 px-2.5 py-1",
-        !isRunStrip && "flex-wrap",
-      )}
-    >
+  const roundRow =
+    rounds.length > 0 || trailing !== undefined ? (
       <div
         className={cn(
-          "flex min-w-0 items-center gap-1",
-          isRunStrip ? "flex-1 overflow-x-auto" : "max-w-full flex-wrap",
+          "flex min-w-0 items-center justify-between gap-2 px-2.5 py-1",
+          !isRunStrip && "flex-wrap",
         )}
       >
         {rounds.length > 0 && (
-          <div
-            className={cn(
-              "flex items-center gap-1 overflow-x-auto",
-              isRunStrip && showPhaseButtons
-                ? rounds.length > 1
-                  ? "min-w-16"
-                  : "shrink-0"
-                : "min-w-0 max-w-full",
-              showPhaseButtons && "mr-1 border-r border-border pr-2",
-            )}
+          <fieldset
+            aria-label="Rounds"
+            className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto"
           >
             {rounds.map((item, index) => {
               const foldedTag = item.folded?.slot.selection?.tag ?? null
@@ -356,22 +345,22 @@ export function RoundPhaseStrip({
                 </Fragment>
               )
             })}
-          </div>
+          </fieldset>
         )}
-
-        {phaseButtons !== null &&
-          (isRunStrip ? (
-            <div className="flex shrink-0 items-center gap-1">
-              {phaseButtons}
-            </div>
-          ) : (
-            phaseButtons
-          ))}
+        {trailing !== undefined && (
+          <div className="flex shrink-0 items-center gap-1">{trailing}</div>
+        )}
       </div>
+    ) : null
 
-      {trailing !== undefined && (
-        <div className="flex shrink-0 items-center gap-1">{trailing}</div>
-      )}
+  return (
+    <nav
+      aria-label={ariaLabel}
+      data-strip-scope={stripScope}
+      className="flex shrink-0 flex-col divide-y border-b bg-muted/30"
+    >
+      {roundRow}
+      {phaseRow}
     </nav>
   )
 }
