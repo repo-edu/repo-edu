@@ -11,7 +11,6 @@ import {
   Separator,
 } from "@repo-edu/ui"
 import {
-  AlertTriangle,
   Check,
   ChevronDown,
   List,
@@ -49,6 +48,7 @@ export function RunSwitcher({
   const activeRuns = runs.filter(isActiveRun)
   const finishedRuns = runs.filter((run) => !isActiveRun(run))
   const isSelected = (run: ViewerRunEntry) => run.runId === selectedRunId
+  const connectionLabel = connected ? "Connected" : "Reconnecting…"
 
   const handleLinkClick = (
     event: MouseEvent<HTMLAnchorElement>,
@@ -71,9 +71,8 @@ export function RunSwitcher({
 
   const renderRunTab = (run: ViewerRunEntry) => {
     const selected = isSelected(run)
-    const waitingCount = run.waitingRulings.length
-    const awaitingRuling = waitingCount > 0 || run.status === "awaiting-ruling"
-    const elapsed = formatDurationMs(runGlobalElapsedMs(run, now))
+    const awaitingRuling =
+      run.waitingRulings.length > 0 || run.status === "awaiting-ruling"
     return (
       <a
         key={run.runId}
@@ -84,7 +83,7 @@ export function RunSwitcher({
         title={`${run.title}\nTarget: ${run.target}\nCommand: ${run.command}`}
         onClick={(event) => handleLinkClick(event, run.runId)}
         className={cn(
-          "flex shrink-0 items-center gap-2 rounded-md border px-2.5 py-1 text-xs transition-colors",
+          "flex max-w-full shrink-0 items-center gap-1 rounded-md border px-1.5 py-1 text-xs whitespace-nowrap transition-colors sm:gap-2 sm:px-2.5",
           selected
             ? "border-primary bg-selection text-foreground shadow-xs"
             : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -96,17 +95,6 @@ export function RunSwitcher({
         <span className="max-w-52 truncate font-medium text-foreground">
           {run.target || run.title}
         </span>
-        <span className="font-mono text-[11px] text-muted-foreground">
-          {elapsed}
-        </span>
-        {awaitingRuling && (
-          <span className="inline-flex items-center gap-1 rounded bg-warning px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warning-foreground">
-            <AlertTriangle className="size-3" />
-            <span>
-              {waitingCount > 1 ? `Rulings (${waitingCount})` : "Ruling"}
-            </span>
-          </span>
-        )}
       </a>
     )
   }
@@ -159,19 +147,24 @@ export function RunSwitcher({
 
   return (
     <header className="flex shrink-0 flex-col border-b bg-card">
-      <div className="flex items-center gap-3 px-3 py-1.5">
-        <div className="flex shrink-0 items-center gap-2">
+      <div className="flex items-center gap-2 px-2 py-1.5 sm:gap-3 sm:px-3">
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-2",
+            activeRuns.length > 0 && "max-md:hidden",
+          )}
+        >
           <Monitor className="size-4 text-primary" />
           <span className="text-sm font-semibold tracking-tight text-foreground">
             Audit-round Viewer
           </span>
-          <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
+          <span className="hidden font-mono text-[11px] text-muted-foreground xl:inline">
             {VIEWER_URL}
           </span>
         </div>
 
         {(runs.length === 0 || activeRuns.length > 0) && (
-          <Separator orientation="vertical" className="h-4" />
+          <Separator orientation="vertical" className="hidden h-4 md:block" />
         )}
 
         <nav
@@ -183,12 +176,14 @@ export function RunSwitcher({
               No runs attached yet
             </span>
           ) : activeRuns.length > 0 ? (
-            <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
-              <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <>
+              <span className="hidden shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground lg:inline">
                 Active
               </span>
-              {activeRuns.map(renderRunTab)}
-            </div>
+              <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
+                {activeRuns.map(renderRunTab)}
+              </div>
+            </>
           ) : null}
         </nav>
 
@@ -211,9 +206,14 @@ export function RunSwitcher({
                         : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
                     )}
                   >
-                    <List className="size-3.5 shrink-0" />
-                    <span>History ({finishedRuns.length})</span>
-                    <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                    <List className="hidden size-3.5 shrink-0 sm:block" />
+                    <span>
+                      History{" "}
+                      <span className="max-sm:sr-only">
+                        ({finishedRuns.length})
+                      </span>
+                    </span>
+                    <ChevronDown className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
@@ -236,7 +236,10 @@ export function RunSwitcher({
             </>
           )}
 
-          <div className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+          <div
+            title={connectionLabel}
+            className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground"
+          >
             <span
               aria-hidden="true"
               className={cn(
@@ -244,7 +247,7 @@ export function RunSwitcher({
                 connected ? "bg-success" : "bg-warning animate-pulse",
               )}
             />
-            <span>{connected ? "Connected" : "Reconnecting…"}</span>
+            <span className="max-lg:sr-only">{connectionLabel}</span>
           </div>
         </div>
       </div>

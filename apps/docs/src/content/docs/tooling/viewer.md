@@ -63,10 +63,10 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
 All viewer clocks show seconds (`s`) below a minute, minutes and seconds (`8:39 min`) from
 one minute and hours and minutes (`1:58 h`) from one hour.
 
-1. **Run switcher and per-run links.** The left and centre of the top bar list active runs as tabs
-   with live status badges, wall-clock run duration and waiting-ruling badges. Recent finished runs
-   sit in a right-aligned, muted **History** menu beside the connection indicator so the top bar
-   stays on one line and live runs keep primary emphasis. Each active tab and history entry links to
+1. **Run switcher and per-run links.** Each active tab shows the run status and target.
+   The run bar below shows elapsed time. **History** lists recent finished runs and their durations
+   beside the connection indicator. As the window narrows, the top bar hides secondary labels
+   to keep the active run and **History** visible. Each active tab and history entry links to
    `/runs/<runId>`, so clicking switches inside one tab and opening in a new window lets you watch
    two runs side by side. For `file-audit run next` and `file-audit build next`, the tab and
    **History** show **Audit** with the filename or **Build** with the seed name. A batch keeps

@@ -252,7 +252,10 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   assert.match(container.textContent ?? "", /Connected/)
   assert.match(container.textContent ?? "", /Active/)
   assert.match(container.textContent ?? "", /History \(1\)/)
-  assert.ok(container.querySelector('[data-run-id="seed-1"]'))
+  assert.match(
+    container.querySelector('[data-run-id="seed-1"]')?.textContent ?? "",
+    /^running\s*fix-lock$/,
+  )
   assert.equal(container.querySelector('[data-run-id="older-2"]'), null)
 
   const runStream = latestSource("/api/runs/seed-1/events")
@@ -1282,7 +1285,7 @@ test("settles active lane statuses to interrupted on terminal run-finished while
   assert.equal(laneStatus("chain-7"), "interrupted")
 })
 
-test("keeps the run header clock ticking in step with the switcher during a ruling wait with no running slots", async (t) => {
+test("keeps the clock in the run bar while the active tab shows only status and target during a ruling wait", async (t) => {
   const t0 = 1_700_000_500_000
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: t0 + 5_000 })
 
@@ -1352,16 +1355,17 @@ test("keeps the run header clock ticking in step with the switcher during a ruli
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: waitingRun })
   })
 
-  const switcherTab = container.querySelector('[data-run-id="ruling-1"]')
+  const tabText = () =>
+    container.querySelector('[data-run-id="ruling-1"]')?.textContent ?? ""
   const runHeader = container.querySelector("main > div")
-  assert.match(switcherTab?.textContent ?? "", /5 s/)
+  assert.match(tabText(), /^awaiting ruling\s*demo$/)
   assert.match(runHeader?.textContent ?? "", /5 s/)
 
   await React.act(async () => {
     t.mock.timers.tick(3_000)
   })
 
-  assert.match(switcherTab?.textContent ?? "", /8 s/)
+  assert.match(tabText(), /^awaiting ruling\s*demo$/)
   assert.match(runHeader?.textContent ?? "", /8 s/)
   assert.equal(
     runHeader?.querySelector('[title="Assistant time"]')?.textContent,
