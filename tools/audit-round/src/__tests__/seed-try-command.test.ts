@@ -4017,6 +4017,10 @@ test("red watch pauses only the affected chain, stops a build next batch with ex
   )
   assert.ok(visible.includes(`Watch: ${watchPath}`), visible)
   assert.ok(
+    visible.includes(`Keep: pnpm audit-round file-audit keep ${seedName} 2`),
+    visible,
+  )
+  assert.ok(
     visible.includes(`Rerun: pnpm audit-round file-audit build ${seedName}`),
     visible,
   )

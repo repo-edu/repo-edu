@@ -16,7 +16,7 @@ or in a batch before opening a plan.
 | `pnpm audit-round file-audit build next [n]` | Try up to `n` open seeds one at a time (default 1). Continue unfinished tries first, then take untried seeds in `print seeds` order. |
 | `pnpm audit-round file-audit print pending` | List completed tries awaiting a decision, oldest first, with report paths and the commands to keep a chain or pass. |
 | `pnpm audit-round file-audit pass <seed>` | Dismiss this try from reminders. The seed stays open and the report and copies stay available. |
-| `pnpm audit-round file-audit keep <seed> <coder>` | Apply the chosen coder's build and fix commits to Repo Edu's `HEAD` in order, keeping their messages, record the kept commits and remove the try's copies. Starts no session and runs no checks. |
+| `pnpm audit-round file-audit keep <seed> <coder>` | Apply the chosen coder's build and fix commits to Repo Edu's `HEAD` in order, keeping their messages, record the kept commits and remove the try's copies. Takes a finished or stopped chain once the try's run has stopped. Starts no session and runs no checks. |
 | `pnpm audit-round file-audit fixed <seed> <commit>...` | Mark the named seed as fixed by one or more Repo Edu commits, for a seed fixed outside a try. Running it again replaces the list. Starts no session and runs no checks. |
 | `pnpm audit-round file-audit print next [n] [--area <area>]` | List the files `run next` would take, with their primary area, role and line count. Starts no session and writes nothing. |
 | `pnpm audit-round file-audit print areas` | List every primary and cover area ID in alphabetical order, one per line. |
@@ -242,7 +242,8 @@ same commit and inspect the result.
    unfinished `red-watch` status, keeping its handoff and copy and printing the seed, coder number,
    watch path and named build command while sibling builds and chains finish. A red-only pause stops
    the try with exit code `0` (while a failure still exits `1`) without running the report or
-   listing the try under `print pending`; you can still run `file-audit keep` on a finished sibling.
+   listing the try under `print pending`. The stopped-try summary names the paused chain's `keep`
+   command, and you can [keep any chain](#keeping-one-chain) of the stopped try as it stands.
    Unlike a build chain, `file-audit run` runs one round on a standing source file with no glance or
    watch.
 3. **One try report.** When every chain has ended, the runner pairs its own phase counts (build
@@ -295,10 +296,16 @@ Nothing of a try lands in Repo Edu until you choose a chain with:
 pnpm audit-round file-audit keep <seed> <coder>
 ```
 
-`<coder>` selects one finished chain by assistant name (`gemini`, `claude`, `codex`), capability
+`<coder>` selects one chain by assistant name (`gemini`, `claude`, `codex`), capability
 tag (`gbx`, `abx` or a partial tag), configured model, resolved release, full coder label or
 1-based build number (use the build number when `fileAudit.seedTry.coders` lists a coder twice).
 
+- The chain's build must have landed and the try must have stopped. While a `build` run still
+  works on the try, `keep` refuses, because it removes the copies that run works in.
+- The chain does not need to have finished its rounds. You can keep a chain that was interrupted,
+  that failed, that waits for a ruling or that paused on a red watch. It lands the build and the
+  fixes it has. No audit has read its last fix, and no try report compares the builds. A red
+  watch asks you to stop adding rounds, so keeping never requires more of them.
 - The runner applies the chain's build commit and each fix commit to Repo Edu's `HEAD` in order
   with `git cherry-pick`, keeping their exact messages.
 - If Git refuses any commit (because Repo Edu moved on and conflicts or because a touched file has

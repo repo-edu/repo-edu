@@ -1562,7 +1562,7 @@ test("a red watch pauses one chain while its sibling finishes, withholds report 
   assert.equal(seedTryLaneStatus(first.record.chains[0]), "finished")
   assert.equal(seedTryLaneStatus(first.record.chains[1]), "interrupted")
 
-  // Stopped-try summary shows seed, coder number, watch path and named build command.
+  // Stopped-try summary shows seed, coder number, watch path, keep command and named build command.
   const rerun = seedTryRerunCommand(seedName)
   const summary = seedTryBuildSummary(
     first.record,
@@ -1574,6 +1574,10 @@ test("a red watch pauses one chain while its sibling finishes, withholds report 
   assert.ok(summary.includes("1. finished:"), summary)
   assert.ok(summary.includes("2. red watch:"), summary)
   assert.ok(summary.includes(`Watch: ${join(tryDir, watchDoc)}`), summary)
+  assert.ok(
+    summary.includes(`Keep: pnpm audit-round file-audit keep ${seedName} 2`),
+    summary,
+  )
   assert.ok(
     summary.includes(`Rerun: pnpm audit-round file-audit build ${seedName}`),
     summary,
@@ -1627,7 +1631,7 @@ test("a red watch pauses one chain while its sibling finishes, withholds report 
   )
 })
 
-test("keeping a finished sibling works while another chain is paused on a red watch, and keeping the paused chain is refused", async (t) => {
+test("keeping a finished sibling works while another chain is paused on a red watch", async (t) => {
   const f = await seedTryFixture(t)
   const activeDir = join(f.evidenceRoot, "active")
   const tryDir = seedTryFolder(f.evidenceRoot, seedName)
@@ -1723,20 +1727,6 @@ test("keeping a finished sibling works while another chain is paused on a red wa
   assert.equal(first.status, "stopped")
   assert.equal(first.outcome, "red-watch")
   assert.deepEqual(await readdir(activeDir), [pausedHandoff])
-
-  // Keeping the red-watch chain is refused.
-  await assert.rejects(
-    keepSeedTry({
-      context: {
-        repoEduRoot: f.repoRoot,
-        evidenceRoot: f.evidenceRoot,
-        roundRoot: activeDir,
-      },
-      seedName,
-      coder: "2",
-    }),
-    /has not finished its audit chain \(status: red-watch\)/,
-  )
 
   // Keeping the finished sibling succeeds, moves the paused chain's handoff and removes copies.
   const kept = await keepSeedTry({

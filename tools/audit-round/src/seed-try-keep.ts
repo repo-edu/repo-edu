@@ -269,6 +269,10 @@ export async function cherryPickChainCommits(
  * the try's chains from `active/` into the try folder and remove every worktree
  * copy of the try. Leaves `HEAD`, local changes, `try.json`, handoffs and
  * copies untouched when Git refuses to apply the commits.
+ *
+ * Any chain with a landed build can be kept once the try's run has stopped,
+ * whether its series finished or stopped early. A running try is refused
+ * because keeping removes the copies its sessions work in.
  */
 export async function keepSeedTry(
   input: KeepSeedTryInput,
@@ -290,14 +294,15 @@ export async function keepSeedTry(
       `Try of ${input.seedName} already kept chain ${alreadyKept.index} (${alreadyKept.coder.assistant} ${alreadyKept.release} ${alreadyKept.coder.effort}). Start a new try with pnpm audit-round file-audit build ${input.seedName} to try again.`,
     )
 
+  if (record.status === "in-progress")
+    throw new Error(
+      `Try of ${input.seedName} is still running. Keep a chain after its run has stopped. If no run is active, continue it with pnpm audit-round file-audit build ${input.seedName}.`,
+    )
+
   const chain = resolveKeepChain(record, input.coder)
   if (chain.build.status !== "built" || chain.build.commit === null)
     throw new Error(
       `Chain ${chain.index} (${chain.coder.assistant} ${chain.release} ${chain.coder.effort}) of ${input.seedName} has not finished building (status: ${chain.build.status}).`,
-    )
-  if (chain.series.status !== "finished")
-    throw new Error(
-      `Chain ${chain.index} (${chain.coder.assistant} ${chain.release} ${chain.coder.effort}) of ${input.seedName} has not finished its audit chain (status: ${chain.series.status}).`,
     )
 
   const sourceCommits = [chain.build.commit, ...chain.series.commits]

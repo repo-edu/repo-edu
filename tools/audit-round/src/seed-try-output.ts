@@ -169,6 +169,18 @@ export function seedTryRerunCommand(
   ])
 }
 
+/** The command that keeps one chain of a try by its build number. */
+function seedTryKeepCommand(seedName: string, index: number): string {
+  return shellJoin([
+    "pnpm",
+    "audit-round",
+    "file-audit",
+    "keep",
+    seedName,
+    String(index),
+  ])
+}
+
 function withSeedTryChainTitle(
   title: string,
   chain: SeedTryChain,
@@ -192,7 +204,7 @@ export async function pendingSeedDecisions(
     )
     for (const chain of chains) {
       lines.push(
-        `   ${chain.coder.assistant} ${chain.release} ${chain.coder.effort}: pnpm audit-round file-audit keep ${seed.name} ${chain.index}`,
+        `   ${chain.coder.assistant} ${chain.release} ${chain.coder.effort}: ${seedTryKeepCommand(seed.name, chain.index)}`,
       )
     }
     lines.push(`   pnpm audit-round file-audit pass ${seed.name}`)
@@ -229,7 +241,8 @@ export function seedTryBuildSummary(
                 ? chain.series.watchFile
                 : join(tryFolder, chain.series.watchFile)
           const watchLine = watchPath === null ? "" : `\n   Watch: ${watchPath}`
-          return `${chain.index}. red watch: ${label} (${buildPart}; ${chain.series.label}, ${roundText})${watchLine}`
+          const keepLine = `\n   Keep: ${seedTryKeepCommand(record.seed.name, chain.index)}`
+          return `${chain.index}. red watch: ${label} (${buildPart}; ${chain.series.label}, ${roundText})${watchLine}${keepLine}`
         }
         if (chain.series.status === "awaiting-ruling")
           return `${chain.index}. awaiting ruling: ${label} (${buildPart}; ${chain.series.label}, ${roundText})`

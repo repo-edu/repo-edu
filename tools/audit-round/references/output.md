@@ -335,7 +335,8 @@ levels:
    `try-report` on `laneId: null`.
    A seed-try chain paused on `red-watch` maps to the existing `interrupted` status on its
    `chain-<i>` column and on the run (when no failure occurred), with the chain notice and
-   stopped-try summary naming the seed, coder number, watch path and named build command.
+   stopped-try summary naming the seed, coder number, watch path and named build command. The
+   summary also names the paused chain's `keep` command.
 3. `round`: one opened `RoundOutput` (`round-started`) carrying its title, short strip `label`
    (`widen R<n>` or `detail R<n>` counting from the latest settle or reopen marker for planning
    rounds, `S<scope> defer` or `defer` for chained deferral planning rounds, `S<n>` for

@@ -688,8 +688,10 @@ or an unanswered ruling. End with the pending decisions.`,
     text: `Apply the chosen coder's build and fix commits to Repo Edu's HEAD in
 order, keeping their messages, record the kept commits and remove the
 try's worktree copies. <coder> names a chain by assistant, tag, model,
-release or 1-based build number. When Git refuses any commit, nothing
-lands and local changes stay. End with the pending decisions.`,
+release or 1-based build number. The try must have stopped. The chain
+may have stopped before finishing its rounds, as after a red watch.
+When Git refuses any commit, nothing lands and local changes stay. End
+with the pending decisions.`,
   },
   {
     name: "pass",

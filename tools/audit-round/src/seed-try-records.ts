@@ -459,14 +459,10 @@ export const seedTryRecordSchema = z
       })
     record.chains.forEach((chain, chainIndex) => {
       if (chain.keptCommits === null) return
-      if (
-        chain.build.status !== "built" ||
-        chain.series.status !== "finished"
-      ) {
+      if (chain.build.status !== "built") {
         context.addIssue({
           code: "custom",
-          message:
-            "Only a finished chain with a landed build may record kept commits",
+          message: "Only a chain with a landed build may record kept commits",
           path: ["chains", chainIndex, "keptCommits"],
         })
         return

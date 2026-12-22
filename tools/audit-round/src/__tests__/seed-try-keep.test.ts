@@ -20,6 +20,7 @@ import {
   resolveKeepChain,
 } from "../seed-try-keep.js"
 import {
+  isContinuingSeedTry,
   readSeedTryRecord,
   type SeedTryRecord,
   seedTryCopyPath,
@@ -498,6 +499,96 @@ test("keepSeedTry lands nothing and preserves both unstaged and staged local edi
   assert.ok((await stat(f.copy1Path)).isDirectory())
 })
 
+test("keepSeedTry keeps a chain whose series stopped before finishing and refuses a try that is still running", async (t) => {
+  for (const status of ["red-watch", "interrupted"] as const) {
+    const f = await keepFixture(t)
+    const [chain1, chain2] = f.record.chains
+    const stopped: SeedTryRecord = {
+      ...f.record,
+      status: "stopped",
+      report: null,
+      chains: [
+        {
+          ...chain1,
+          report: null,
+          series: {
+            ...chain1.series,
+            status,
+            ending: null,
+            reason: null,
+            ...(status === "red-watch"
+              ? { watchFile: `${chain1.series.label}-02-9-watch.abx.md` }
+              : {}),
+          },
+        },
+        { ...chain2, report: null },
+      ],
+    }
+    await writeSeedTryRecord(f.evidenceRoot, seedName, stopped)
+
+    const kept = await keepSeedTry({
+      context: { repoEduRoot: f.repoEduRoot, evidenceRoot: f.evidenceRoot },
+      seedName,
+      coder: "1",
+    })
+    assert.equal(kept.status, "kept", status)
+    if (kept.status !== "kept") return
+
+    // The build and the fix landed so far reach Repo Edu, and both copies are gone.
+    assert.equal(kept.commits.length, 2)
+    assert.equal(
+      await readFile(join(f.repoEduRoot, fileA), "utf8"),
+      "export const a = 1\n",
+    )
+    assert.equal(
+      await readFile(join(f.repoEduRoot, fileB), "utf8"),
+      "export const b = 1\n",
+    )
+    await assert.rejects(stat(f.copy1Path), { code: "ENOENT" })
+    await assert.rejects(stat(f.copy2Path), { code: "ENOENT" })
+
+    // The record keeps the stopped state, and a later build no longer continues this try.
+    const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+    assert.equal(stored?.status, "stopped")
+    assert.equal(stored?.chains[0].series.status, status)
+    assert.equal(stored?.chains[0].keptCommits?.length, 2)
+    assert.equal(isContinuingSeedTry(stored), false)
+  }
+
+  // A try whose run is still working is refused before anything lands.
+  const f = await keepFixture(t)
+  const [chain1, chain2] = f.record.chains
+  await writeSeedTryRecord(f.evidenceRoot, seedName, {
+    ...f.record,
+    status: "in-progress",
+    report: null,
+    chains: [
+      { ...chain1, report: null },
+      {
+        ...chain2,
+        report: null,
+        series: {
+          ...chain2.series,
+          status: "in-progress",
+          ending: null,
+          reason: null,
+        },
+      },
+    ],
+  })
+  await assert.rejects(
+    keepSeedTry({
+      context: { repoEduRoot: f.repoEduRoot, evidenceRoot: f.evidenceRoot },
+      seedName,
+      coder: "1",
+    }),
+    /Try of create-result is still running/,
+  )
+  assert.equal(await git(f.repoEduRoot, ["rev-parse", "HEAD"]), f.startCommit)
+  assert.ok((await stat(f.copy1Path)).isDirectory())
+  assert.ok((await stat(f.copy2Path)).isDirectory())
+})
+
 test("seedTryRecordSchema rejects multiple kept chains or mismatched kept commit counts, and cherryPickChainCommits leaves pre-existing cherry-picks untouched", async (t) => {
   const f = await keepFixture(t)
   const sha = "a".repeat(40)
@@ -524,6 +615,32 @@ test("seedTryRecordSchema rejects multiple kept chains or mismatched kept commit
         chains: [{ ...f.record.chains[0], keptCommits: [sha] }],
       }),
     /Kept commit count \(1\) must match.*\(2\)/,
+  )
+
+  // Kept commits need a landed build, whatever state the chain's series is in.
+  assert.throws(
+    () =>
+      seedTryRecordSchema.parse({
+        ...f.record,
+        status: "stopped",
+        report: null,
+        chains: [
+          {
+            ...f.record.chains[0],
+            report: null,
+            build: {
+              ...f.record.chains[0].build,
+              status: "failed",
+              commit: null,
+              lines: null,
+              reason: "Build failed.",
+            },
+            keptCommits: [sha, sha2],
+          },
+          { ...f.record.chains[1], report: null },
+        ],
+      }),
+    /Only a chain with a landed build may record kept commits/,
   )
 
   // Pre-existing cherry-pick state is NOT aborted by cherryPickChainCommits.

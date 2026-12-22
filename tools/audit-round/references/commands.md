@@ -659,23 +659,29 @@ the file it took and keeps its numbers and `--model`.
    main checkout. If a chain round finishes with an admitted red watch grade and no series answer,
    only that chain pauses with unfinished `red-watch` status (before the round limit), keeping its
    handoff in `active/` and its copy and printing the seed, coder number, watch path and named
-   build command in the stop notice and stopped-try summary while sibling chains finish; a red-only
-   pause stops the try with exit code `0` (while a failure still exits `1`), withholds the report
-   and `print pending` entry and still allows `file-audit keep` on a finished sibling. Rerunning
+   build command in the stop notice and stopped-try summary (which also names that chain's `keep`
+   command) while sibling chains finish; a red-only pause stops the try with exit code `0` (while a
+   failure still exits `1`) and withholds the report and `print pending` entry. Rerunning
    continues only unfinished builds, chains (opening a red-paused chain normally with its retained
    fixes without repeating the finished round or stopping again on the old grade) or the report
    session; running on a finished or kept try removes old copies, clears the try folder and starts
    a fresh try from current `HEAD`.
 4. `file-audit keep <seed> <coder>` lands the chosen chain's build and fix commits on Repo Edu's
-   `HEAD` in order via `git cherry-pick`, keeping their exact messages. `<coder>` selects one
-   finished chain of the try by assistant name, capability tag (full or partial), configured model,
-   resolved release, full coder label or 1-based build number (use the build number when
-   `fileAudit.seedTry.coders` lists a coder twice). When Git refuses any commit (conflict or dirty
-   file), nothing lands, local staged and unstaged changes stay intact, Git's message prints and
-   the copies and `try.json` remain unchanged. When the commits land, the runner stores the new
-   main checkout commit SHAs in `try.json`, moves any remaining handoffs of the try's chains from
-   `active/` into the try's folder and removes every worktree copy of the try. Starts no
-   assistant, runs no checks and reads no settings.
+   `HEAD` in order via `git cherry-pick`, keeping their exact messages. `<coder>` selects one chain
+   of the try by assistant name, capability tag (full or partial), configured model, resolved
+   release, full coder label or 1-based build number (use the build number when
+   `fileAudit.seedTry.coders` lists a coder twice). The chain needs a landed build and the try must
+   not be running (`try.json` status `in-progress`), because keeping removes the copies its sessions
+   work in. The chain's series may have stopped before finishing (`interrupted`, `failed`,
+   `awaiting-ruling` or `red-watch`): the commits it has land as they stand, its last fix has had no
+   audit and no report session runs. A finished series gives no stronger proof, since a chain that
+   ends at the round limit also leaves its last fix unread. A red watch asks the user to stop adding
+   rounds, so `keep` must not require more of them. When Git refuses any commit (conflict or dirty
+   file), nothing lands, local staged and unstaged changes stay intact, Git's message prints and the
+   copies and `try.json` remain unchanged. When the commits land, the runner stores the new main
+   checkout commit SHAs in `try.json`, moves any remaining handoffs of the try's chains from
+   `active/` into the try's folder and removes every worktree copy of the try. Starts no assistant,
+   runs no checks and reads no settings.
 5. `file-audit fixed <seed> <commit>...` marks the stored seed named `<seed>` as fixed by one or
    more Repo Edu commits. It serves a seed fixed outside a seed try, by a hand commit, a plan or a
    commit audit, which no try record can show. `findStoredSeed` in `file-audit-records.ts` refuses
