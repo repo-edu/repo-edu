@@ -113,6 +113,11 @@ export function AuthorPanel() {
               <span className="truncate">
                 {display?.name ?? row.original.canonicalName}
               </span>
+              {display?.groupedByName ? (
+                <span className="shrink-0 rounded px-1 py-0.5 text-[10px] font-medium leading-none bg-amber-500/15 text-amber-700 dark:text-amber-400">
+                  Grouped by name
+                </span>
+              ) : null}
             </div>
           )
         },

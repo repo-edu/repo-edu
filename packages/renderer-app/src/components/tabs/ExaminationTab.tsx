@@ -77,7 +77,7 @@ export function RepositoryAnalysisExaminationTab() {
             rosterPopulated,
             rosterMemberId,
           })
-            ? "This author is not in the course roster; verify they belong to this course before sharing the questions."
+            ? "Analysis shows no roster match for this author. Check who wrote the code before sharing the questions."
             : null,
         )
         const excerpts = buildMemberExcerpts(

@@ -1,7 +1,6 @@
 import type { RosterMember } from "../course.js"
 import type {
   IdentityBridgeResult,
-  IdentityConfidence,
   IdentityMatch,
   PersonDbSnapshot,
 } from "./types.js"
@@ -13,6 +12,8 @@ import type {
 function normalizeForBridge(value: string): string {
   return value.trim().split(/\s+/).join(" ").toLowerCase()
 }
+
+type NameIndexEntry = RosterMember | "ambiguous"
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -27,7 +28,7 @@ export function bridgeAuthorsToRoster(
   const matchedMemberIds = new Set<string>()
 
   const memberByEmail = new Map<string, RosterMember>()
-  const memberByName = new Map<string, RosterMember>()
+  const memberByName = new Map<string, NameIndexEntry>()
 
   for (const member of members) {
     const normEmail = normalizeForBridge(member.email)
@@ -35,8 +36,13 @@ export function bridgeAuthorsToRoster(
       memberByEmail.set(normEmail, member)
     }
     const normName = normalizeForBridge(member.name)
-    if (normName.length > 0 && !memberByName.has(normName)) {
-      memberByName.set(normName, member)
+    if (normName.length > 0) {
+      const existing = memberByName.get(normName)
+      if (existing === undefined) {
+        memberByName.set(normName, member)
+      } else if (existing !== "ambiguous" && existing.id !== member.id) {
+        memberByName.set(normName, "ambiguous")
+      }
     }
   }
 
@@ -48,6 +54,27 @@ export function bridgeAuthorsToRoster(
       .map(normalizeForBridge)
       .filter((e) => e.length > 0)
 
+    for (const email of allEmails) {
+      const member = memberByEmail.get(email)
+      if (member && !matchedMemberIds.has(member.id)) {
+        matches.push({
+          personId: person.id,
+          canonicalName: person.canonicalName,
+          canonicalEmail: person.canonicalEmail,
+          memberId: member.id,
+          memberName: member.name,
+          confidence: "exact-email",
+        })
+        matchedPersonIds.add(person.id)
+        matchedMemberIds.add(member.id)
+        break
+      }
+    }
+  }
+
+  for (const person of personDb.persons) {
+    if (matchedPersonIds.has(person.id)) continue
+
     const allNames = [
       person.canonicalName,
       ...person.aliases.map((a) => a.name),
@@ -55,40 +82,39 @@ export function bridgeAuthorsToRoster(
       .map(normalizeForBridge)
       .filter((n) => n.length > 0)
 
-    let matched: RosterMember | undefined
-    let confidence: IdentityConfidence = "unmatched"
+    let candidate: RosterMember | undefined
+    let ambiguous = false
 
-    for (const email of allEmails) {
-      const member = memberByEmail.get(email)
-      if (member && !matchedMemberIds.has(member.id)) {
-        matched = member
-        confidence = "exact-email"
+    for (const name of allNames) {
+      const entry = memberByName.get(name)
+      if (entry === undefined) continue
+      if (entry === "ambiguous") {
+        ambiguous = true
+        break
+      }
+      if (candidate === undefined) {
+        candidate = entry
+      } else if (candidate.id !== entry.id) {
+        ambiguous = true
         break
       }
     }
 
-    if (!matched) {
-      for (const name of allNames) {
-        const member = memberByName.get(name)
-        if (member && !matchedMemberIds.has(member.id)) {
-          matched = member
-          confidence = "fuzzy-name"
-          break
-        }
-      }
-    }
-
-    if (matched) {
+    if (
+      !ambiguous &&
+      candidate !== undefined &&
+      !matchedMemberIds.has(candidate.id)
+    ) {
       matches.push({
         personId: person.id,
         canonicalName: person.canonicalName,
         canonicalEmail: person.canonicalEmail,
-        memberId: matched.id,
-        memberName: matched.name,
-        confidence,
+        memberId: candidate.id,
+        memberName: candidate.name,
+        confidence: "fuzzy-name",
       })
       matchedPersonIds.add(person.id)
-      matchedMemberIds.add(matched.id)
+      matchedMemberIds.add(candidate.id)
     }
   }
 

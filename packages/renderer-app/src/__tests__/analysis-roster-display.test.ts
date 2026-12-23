@@ -42,7 +42,7 @@ describe("analysis roster match display", () => {
 
     assert.match(exact, />email</)
     assert.match(exact, /text-emerald-700/)
-    assert.match(fuzzy, />fuzzy</)
+    assert.match(fuzzy, />name</)
     assert.match(fuzzy, /text-amber-700/)
   })
 

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { buildPersonDbIdentityKey } from "@repo-edu/domain/analysis"
+import {
+  buildPersonDbIdentityKey,
+  createPersonDbFromLog,
+} from "@repo-edu/domain/analysis"
 import {
   buildAuthorColorsByPersonId,
   buildAuthorDisplayByPersonId,
@@ -421,6 +424,93 @@ describe("analysis view models", () => {
     assert.equal(
       display.get("p_0000")?.email,
       "alice@uni.example.com | alice.smith@uni.example.com",
+    )
+    assert.equal(display.get("p_0000")?.groupedByName, true)
+    assert.equal(display.get("p_0001")?.groupedByName, false)
+  })
+
+  it("marks authors grouped by a shared name across different emails", () => {
+    const personDb = createPersonDbFromLog(
+      [
+        // 1. Joined only by name.
+        { name: "Alice", email: "alice@uni.example.test" },
+        { name: "Alice", email: "alice@home.example.test" },
+        // 2. Joined by both name and email.
+        { name: "Bob", email: "bob@uni.example.test" },
+        { name: "Bob", email: "bob@home.example.test" },
+        { name: "B. Jones", email: "bob@home.example.test" },
+        // 3. Joined by name where one entry has a blank email.
+        { name: "Carol", email: "carol@uni.example.test" },
+        { name: "Carol", email: "" },
+        // 4. Single address under two names.
+        { name: "Dan", email: "dan@uni.example.test" },
+        { name: "D. Lee", email: "DAN@uni.example.test" },
+      ],
+      new Map(),
+    )
+    assert.equal(personDb.persons.length, 4)
+
+    const result = {
+      ...makeBaseResult(),
+      // Leave Carol out of authorStats to confirm baseline-only authors
+      // shown from line history still receive the mark.
+      authorStats: personDb.persons
+        .filter((person) => person.canonicalName !== "Carol")
+        .map((person) => ({
+          personId: person.id,
+          canonicalName: person.canonicalName,
+          canonicalEmail: person.canonicalEmail,
+          commits: 1,
+          insertions: 1,
+          deletions: 0,
+          lines: 1,
+          linesPercent: 25,
+          insertionsPercent: 25,
+          weightedActivityTimestamp: 1_700_000_000,
+          commitShas: new Set(["sha1"]),
+        })),
+      personDbBaseline: personDb,
+    }
+
+    for (const showRenames of [true, false]) {
+      const display = buildAuthorDisplayByPersonId({ result, showRenames })
+      assert.equal(display.get(personDb.persons[0].id)?.groupedByName, true)
+      assert.equal(display.get(personDb.persons[1].id)?.groupedByName, true)
+      assert.equal(display.get(personDb.persons[2].id)?.groupedByName, true)
+      assert.equal(display.get(personDb.persons[3].id)?.groupedByName, false)
+    }
+
+    const withRenames = buildAuthorDisplayByPersonId({
+      result,
+      showRenames: true,
+    })
+    assert.equal(
+      withRenames.get(personDb.persons[2].id)?.email,
+      "carol@uni.example.test",
+    )
+
+    // Also verify when the filled address is canonical and the blank address is an alias.
+    const filledCanonicalDb = createPersonDbFromLog(
+      [
+        { name: "Carol", email: "carol@uni.example.test" },
+        { name: "Carol", email: "" },
+      ],
+      new Map([
+        [buildPersonDbIdentityKey("Carol", "carol@uni.example.test"), 3],
+      ]),
+    )
+    assert.equal(
+      filledCanonicalDb.persons[0].canonicalEmail,
+      "carol@uni.example.test",
+    )
+    const filledCanonicalDisplay = buildAuthorDisplayByPersonId({
+      result: { ...result, personDbBaseline: filledCanonicalDb },
+      showRenames: true,
+    })
+    assert.equal(
+      filledCanonicalDisplay.get(filledCanonicalDb.persons[0].id)
+        ?.groupedByName,
+      true,
     )
   })
 })

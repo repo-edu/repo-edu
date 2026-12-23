@@ -11,7 +11,7 @@ export const confidenceStyles: Record<IdentityConfidence, string> = {
 
 const confidenceLabels: Record<IdentityConfidence, string> = {
   "exact-email": "email",
-  "fuzzy-name": "fuzzy",
+  "fuzzy-name": "name",
   unmatched: "",
 }
 

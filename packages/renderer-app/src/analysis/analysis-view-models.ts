@@ -6,6 +6,7 @@ import {
   type IdentityMatch,
   lookupPerson,
   type PersonDbSnapshot,
+  type PersonRecord,
 } from "@repo-edu/domain/analysis"
 import { authorColorMap } from "../utils/author-colors.js"
 
@@ -14,6 +15,7 @@ export type AnalysisFileSelectionMode = "all" | "subset"
 export type AuthorDisplayIdentity = {
   name: string
   email: string
+  groupedByName: boolean
 }
 
 const EMPTY_AUTHOR_STATS: AuthorStats[] = []
@@ -303,6 +305,13 @@ function uniqueNormalized(values: readonly string[]): string[] {
   return out
 }
 
+function isGroupedByName(person: PersonRecord): boolean {
+  const canonicalEmail = person.canonicalEmail.trim().toLowerCase()
+  return person.aliases.some(
+    (alias) => alias.email.trim().toLowerCase() !== canonicalEmail,
+  )
+}
+
 export function buildAuthorDisplayByPersonId(params: {
   result: AnalysisResult | null
   showRenames: boolean
@@ -310,16 +319,14 @@ export function buildAuthorDisplayByPersonId(params: {
   const { result, showRenames } = params
   if (!result) return EMPTY_AUTHOR_DISPLAY_BY_PERSON_ID
 
-  const personById = new Map(
-    result.personDbBaseline.persons.map((person) => [person.id, person]),
-  )
   const displayById = new Map<string, AuthorDisplayIdentity>()
-  for (const stat of result.authorStats) {
-    const person = personById.get(stat.personId)
-    if (!person || !showRenames) {
-      displayById.set(stat.personId, {
-        name: stat.canonicalName,
-        email: stat.canonicalEmail,
+  for (const person of result.personDbBaseline.persons) {
+    const groupedByName = isGroupedByName(person)
+    if (!showRenames) {
+      displayById.set(person.id, {
+        name: person.canonicalName,
+        email: person.canonicalEmail,
+        groupedByName,
       })
       continue
     }
@@ -332,11 +339,23 @@ export function buildAuthorDisplayByPersonId(params: {
       person.canonicalEmail,
       ...person.aliases.map((alias) => alias.email),
     ])
-    displayById.set(stat.personId, {
+    displayById.set(person.id, {
       name: names.join(" | "),
       email: emails.join(" | "),
+      groupedByName,
     })
   }
+
+  for (const stat of result.authorStats) {
+    if (!displayById.has(stat.personId)) {
+      displayById.set(stat.personId, {
+        name: stat.canonicalName,
+        email: stat.canonicalEmail,
+        groupedByName: false,
+      })
+    }
+  }
+
   return displayById
 }
 
