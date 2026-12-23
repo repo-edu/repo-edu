@@ -138,7 +138,7 @@ test("init runs designers independently from requirements, saves designs togethe
   const { codexTag, claudeTag } = await configureInitPhases(f)
   const reqB = join(f.roundRoot, "fresh-topic.requirements.codex.md")
   const reqA = join(f.roundRoot, "fresh-topic.requirements.claude.md")
-  const stmtA = join(f.roundRoot, "fresh-topic-statements.claude.md")
+  const stmtA = join(f.roundRoot, "fresh-topic.statements.claude.md")
   const otherReq = join(f.roundRoot, "fresh-topic-two.requirements.claude.md")
   await writeFile(reqB, "# Requirements B\n")
   await writeFile(reqA, "# Requirements A\n")
@@ -542,7 +542,7 @@ test("init refuses missing requirements, existing active plans and uncommitted t
 
   // Other topics, statements and the old hyphenated name do not supply requirements.
   await writeFile(
-    join(f.roundRoot, "lonely-statements.claude.md"),
+    join(f.roundRoot, "lonely.statements.claude.md"),
     "# Statement\n",
   )
   await writeFile(

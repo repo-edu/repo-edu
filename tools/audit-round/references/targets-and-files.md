@@ -218,7 +218,7 @@ rebuttal and ruler reports and merge reports) or queue of its plan or implementa
 transcript, log or ruling, a close log, a handoff, a yield report, a plan init call log or saved
 independent design (`<stem>-init-<call>.log` and `<stem>-init-<call>-design-<n>.<tag>.md`) or a
 contributing chat's requirements or original-statements file (`<stem>.requirements.<chat>.md` and
-`<stem>-statements.<chat>.md`, where `<chat>` is lowercase letters and digits only). Matching the
+`<stem>.statements.<chat>.md`, where `<chat>` is lowercase letters and digits only). Matching the
 complete suffix keeps files of a longer stem with their own plan. Yield reports match the four
 number and style pairs under **Saved reports** in
 `../plan/home/agents/skills/yield/references/workflow.md`.

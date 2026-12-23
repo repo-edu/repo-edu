@@ -55,7 +55,7 @@ settle and reopen markers, the handoff and the queue carry no tag.
 | `<commit-label>-rounds.json` | Machine-owned retained data for one commit series |
 | `<target>-queue.md` | Remaining manually requested auditors, editable between rounds |
 | `<stem>.requirements.<chat>.md` | One contributing chat's current requirements file for a topic (short lowercase alphanumeric `<chat>` label) |
-| `<stem>-statements.<chat>.md` | One contributing chat's picker-only original-statements file holding solution-naming statements or evidence |
+| `<stem>.statements.<chat>.md` | One contributing chat's picker-only original-statements file holding solution-naming statements or evidence |
 | `<stem>-init-<call>.log` | Log of one [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) call (two-digit call number) |
 | `<stem>-init-<call>-design-<n>.<tag>.md` | One designer's saved four-question Markdown design from that `init` call (`<n>` is the designer's 1-based position in `planDesign.designers`) |
 
@@ -73,7 +73,7 @@ hand.
 
 Each [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) call writes its call log and saved
 independent designs in `../plan-evidence/active/` beside the contributing chats'
-`<stem>.requirements.<chat>.md` and `<stem>-statements.<chat>.md` files.
+`<stem>.requirements.<chat>.md` and `<stem>.statements.<chat>.md` files.
 
 ```text
 <stem>-init-<call>.log

@@ -36,7 +36,7 @@ when the call ends.
 
 - `<stem>.requirements.<chat>.md` describes the problem, wanted behaviour and limits. It can include
   solution-free examples. Every designer and the picker read this file.
-- `<stem>-statements.<chat>.md` is optional. It holds user statements or evidence that name a
+- `<stem>.statements.<chat>.md` is optional. It holds user statements or evidence that name a
   solution. Only the picker receives this file, after all designs are saved.
 
 Choose a fresh `<stem>` that no earlier plan has used, including plans under `../plan/archive/`.

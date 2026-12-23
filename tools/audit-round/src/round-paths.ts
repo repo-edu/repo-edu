@@ -132,11 +132,11 @@ function readPlanDesignInputFilename(name: string): {
   readonly stem: string
   readonly kind: PlanDesignInputKind
 } | null {
-  const match = /^(.+)(\.requirements|-statements)\.[a-z0-9]+\.md$/.exec(name)
+  const match = /^(.+)\.(requirements|statements)\.[a-z0-9]+\.md$/.exec(name)
   if (match === null) return null
   return {
     stem: match[1],
-    kind: match[2] === ".requirements" ? "requirements" : "statements",
+    kind: match[2] as PlanDesignInputKind,
   }
 }
 

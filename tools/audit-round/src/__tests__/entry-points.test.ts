@@ -126,7 +126,7 @@ for (const working of ["repo-edu", "plan"] as const) {
             "abh",
             "claude-opus-5 high",
             ["/plan-evidence/active/example.requirements.1.md"],
-            ["/plan-evidence/active/example-statements.1.md"],
+            ["/plan-evidence/active/example.statements.1.md"],
             ["/plan-evidence/active/example-design-01.abh.md"],
           ],
         })

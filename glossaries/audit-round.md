@@ -233,7 +233,7 @@ The runner writes the four round reports from phase results.
   wanted behaviour and limits without proposing a solution, updated in place so
   the topic keeps one current set.
 - **Original-statements file**: one contributing chat's picker-only
-  `<stem>-statements.<chat>.md` in the round folder holding solution-naming
+  `<stem>.statements.<chat>.md` in the round folder holding solution-naming
   user statements or evidence kept apart from plan designers and handed to the
   plan picker alone.
 - **Plan designer**: one entry in `planDesign.designers` and its fresh
