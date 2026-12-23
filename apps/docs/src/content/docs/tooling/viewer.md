@@ -169,9 +169,10 @@ one minute and hours and minutes (`1:58 h`) from one hour.
 
    Multi-phase rounds keep separate phase buttons with capability tags in
    parentheses (for example `audit (abx)`, `vet (gbx otx)` and `fix (otx)`), while runner steps
-   stay plain; finished `watch` rounds also mark their round button with a grade dot (and red ring
-   on red) and show colour-coded watch grades on their `watch` phase chip (such as `watch (atx) ·
-   red`), slot header (`watch: green`, `watch: amber` or `watch: red`) and watch report card; inside
+   stay plain; finished `watch` rounds also mark their round button and `watch` phase chip with a
+   grade dot, tint the finished `watch` slot header without repeating a status pill and show a
+   colour-coded grade badge (`watch: green`, `watch: amber` or `watch: red`) on the watch report
+   card; inside
    a shared seed-try chain pane, a numbered live vet chip names the report
    number and tag of the audit it checks (for example `vet (abx on 2 otx)` or
    `vet (abx on 2 otx, otx on 1 abx)`) when that live or kept audit is held. Parallel sibling slots

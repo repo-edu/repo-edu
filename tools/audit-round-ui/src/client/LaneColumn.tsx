@@ -271,8 +271,6 @@ export function RoundPhaseStrip({
         const selected = selectedGroupKey === group.groupKey
         const label = phaseGroupLabel(group, state)
         const watchGrade = resolvePhaseGroupWatchGrade(state, group)
-        const gradeStyle =
-          watchGrade !== null ? watchGradeStyles(watchGrade) : null
         return (
           <Button
             key={group.groupKey}
@@ -282,7 +280,6 @@ export function RoundPhaseStrip({
             aria-pressed={selected}
             data-phase-pill={`${phaseRoundId}::${group.groupKey}`}
             data-watch-grade={watchGrade ?? undefined}
-            className={gradeStyle?.chipRing || undefined}
             onClick={() => onSelectPhase?.(phaseRoundId, group.groupKey)}
           >
             <span
@@ -292,14 +289,7 @@ export function RoundPhaseStrip({
                 phaseGroupDotClass(group, state),
               )}
             />
-            <span className="font-mono text-[11px]">
-              {label}
-              {watchGrade !== null && gradeStyle !== null && (
-                <span className={cn("ml-1 font-semibold", gradeStyle.text)}>
-                  · {watchGrade}
-                </span>
-              )}
-            </span>
+            <span className="font-mono text-[11px]">{label}</span>
           </Button>
         )
       })}
@@ -365,9 +355,7 @@ export function RoundPhaseStrip({
                     className={
                       item.isWaitingRuling
                         ? "ring-1 ring-inset ring-warning/70"
-                        : item.watchGrade === "red"
-                          ? "ring-1 ring-inset ring-destructive/60"
-                          : undefined
+                        : undefined
                     }
                     title={
                       item.watchGrade !== null

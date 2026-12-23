@@ -92,12 +92,13 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   `Stop requested` while no eligible round is open, staying on the live round's status even while
   viewing an earlier round or awaiting a ruling, any failed-`POST` error beside the button
   without retrying, and red-accent styling for red-watch stop warnings), `LaneColumn.tsx`
-  (including the shared round/phase strip with watch-grade dots/labels and restart marks at run
+  (including the shared round/phase strip with watch-grade dots and restart marks at run
   boundaries, kept audit chips with their slot keys shown before live phases once their pane has a
   phase group, shared chain vet chips naming the report number and checked auditor, and red-accent
   styling for chain red-watch warning notices),
-  `SlotPane.tsx` (including `WatchGradeBadge` in finished watch slot headers and watch report cards,
-  and `KeptSlotPane` when no earlier log is loaded for a kept audit chip),
+  `SlotPane.tsx` (including `WatchGradeBadge` on watch report cards and tinted finished watch slot
+  headers without a status pill, and `KeptSlotPane` when no earlier log is loaded for a kept audit
+  chip),
   `RulingBanner.tsx` (resolving report links to live current-run slots, then shown kept audit chips,
   then loaded earlier slots, else plain text), `MarkdownContent.tsx` and `StatusBadge.tsx`
   (including `red-watch` status styling, `statusLabel`, `WatchGradeBadge` and `watchGradeStyles`)

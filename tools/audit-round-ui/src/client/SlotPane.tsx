@@ -258,9 +258,7 @@ export function SlotPane({
               {slot.slotKey}
             </span>
           )}
-          {watchGrade !== null && !isWaitingRuling ? (
-            <WatchGradeBadge grade={watchGrade} compact />
-          ) : (
+          {(watchGrade === null || isWaitingRuling) && (
             <StatusBadge
               status={isWaitingRuling ? "needs-ruling" : slot.status}
               compact

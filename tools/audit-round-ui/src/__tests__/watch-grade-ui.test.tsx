@@ -455,40 +455,44 @@ test("watch slot header, phase chip, round pill, report card and red-watch notic
   )
   assert.equal(historyRowBadge?.textContent, "red watch")
 
-  // Round pills mark amber and red grades across rounds.
+  // Round pills mark amber and red grades across rounds without red ring strokes.
   const round1Pill = container.querySelector('[data-round-pill="round-1"]')
   const round2Pill = container.querySelector('[data-round-pill="round-2"]')
   assert.equal(round1Pill?.getAttribute("data-watch-grade"), "amber")
   assert.equal(round2Pill?.getAttribute("data-watch-grade"), "red")
+  assert.ok(!/ring-destructive/.test(round2Pill?.className ?? ""))
 
-  // Watch phase chip carries red grade badge and text without clicking.
+  // Watch phase chip carries red dot metadata without outline rings or inline grade word.
   const watchChip = container.querySelector(
     '[data-phase-pill="round-2::watch"]',
   )
   assert.equal(watchChip?.getAttribute("data-watch-grade"), "red")
-  assert.match(watchChip?.textContent ?? "", /watch \(atx\)\s*·\s*red/)
+  assert.equal(watchChip?.textContent, "watch (atx)")
+  assert.ok(!/ring-destructive/.test(watchChip?.className ?? ""))
 
-  // Watch slot header shows WatchGradeBadge instead of FINISHED, and leaves Follow off.
+  // Finished watch slot header omits status and grade pills while leaving Follow off.
   const watchSection = container.querySelector('section[data-slot-key="watch"]')
   assert.equal(watchSection?.getAttribute("data-watch-grade"), "red")
   const slotHeader = watchSection?.querySelector("header")
-  assert.equal(slotHeader?.querySelector('[data-status="finished"]'), null)
-  const headerBadge = slotHeader?.querySelector('[data-watch-grade="red"]')
-  assert.equal(headerBadge?.textContent, "watch: red")
+  assert.equal(slotHeader?.querySelector("[data-status]"), null)
+  assert.equal(slotHeader?.querySelector("[data-watch-grade]"), null)
 
   const followButton = watchSection?.querySelector(
     'button[aria-label="Auto-follow watch"]',
   )
   assert.equal(followButton?.getAttribute("aria-pressed"), "false")
 
-  // Watch report card displays grade badge.
+  // Watch report card displays a borderless grade badge.
   const reportCard = watchSection?.querySelector(
     '[data-item-kind="report"][data-report-kind="watch"]',
   )
   assert.equal(reportCard?.getAttribute("data-watch-grade"), "red")
-  assert.equal(
-    reportCard?.querySelector('[data-watch-grade="red"]')?.textContent,
-    "watch: red",
+  const reportBadge = reportCard?.querySelector('[data-watch-grade="red"]')
+  assert.equal(reportBadge?.textContent, "watch: red")
+  assert.ok(
+    !(reportBadge?.className ?? "")
+      .split(/\s+/)
+      .some((token) => token === "border" || token.startsWith("border-")),
   )
 
   // Red-watch warning notice renders prominently above the workspace without expanding Run log.
@@ -671,14 +675,21 @@ test("green watch renders green badge while failed watch keeps FAILED status wit
     '[data-phase-pill="round-1::watch"]',
   )
   assert.equal(greenChip?.getAttribute("data-watch-grade"), "green")
-  assert.match(greenChip?.textContent ?? "", /watch \(atx\)\s*·\s*green/)
+  assert.equal(greenChip?.textContent, "watch (atx)")
   const greenWatchSection = container.querySelector(
     'section[data-slot-key="watch"]',
   )
-  assert.equal(
-    greenWatchSection?.querySelector('header [data-watch-grade="green"]')
-      ?.textContent,
-    "watch: green",
+  const greenSlotHeader = greenWatchSection?.querySelector("header")
+  assert.equal(greenSlotHeader?.querySelector("[data-status]"), null)
+  assert.equal(greenSlotHeader?.querySelector("[data-watch-grade]"), null)
+  const greenReportBadge = greenWatchSection?.querySelector(
+    '[data-item-kind="report"][data-report-kind="watch"] [data-watch-grade="green"]',
+  )
+  assert.equal(greenReportBadge?.textContent, "watch: green")
+  assert.ok(
+    !(greenReportBadge?.className ?? "")
+      .split(/\s+/)
+      .some((token) => token === "border" || token.startsWith("border-")),
   )
 })
 
@@ -858,9 +869,14 @@ test("seed-try chain red-watch warning renders prominently in the chain column w
       ?.getAttribute("data-watch-grade"),
     "red",
   )
+  const chainSlotHeader = lane.querySelector(
+    'section[data-slot-key="watch"] header',
+  )
+  assert.equal(chainSlotHeader?.querySelector("[data-status]"), null)
+  assert.equal(chainSlotHeader?.querySelector("[data-watch-grade]"), null)
   assert.equal(
     lane.querySelector(
-      'section[data-slot-key="watch"] header [data-watch-grade="red"]',
+      'section[data-slot-key="watch"] [data-item-kind="report"][data-report-kind="watch"] [data-watch-grade="red"]',
     )?.textContent,
     "watch: red",
   )
