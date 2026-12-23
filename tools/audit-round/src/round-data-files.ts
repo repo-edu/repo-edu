@@ -30,6 +30,7 @@ import {
   type PlanRoundDataFile,
   planningRoundEntrySchema,
   planningRoundFileSchema,
+  type RequestedStop,
   type RoundData,
   type RoundDataFile,
   type RoundEntry,
@@ -97,7 +98,10 @@ export type StoredImplementationRound = StoredRoundBase<
   ImplementationRoundData,
   ImplementationMergeRoundData,
   StoredRoundAnswer<ImplementationRoundEntry> | null
->
+> & {
+  /** Where a viewer stop-after-round request ended a range run after this round, or null when none. */
+  readonly requestedStop: RequestedStop | null
+}
 
 export type StoredCommitRound = StoredRoundBase<
   "commit",
@@ -264,6 +268,7 @@ function buildStoredRound<
 ): StoredRoundBase<K, R, M, StoredRoundAnswer<R | M> | null> & {
   readonly settlingLines?: StoredSettlingLines
   readonly openedSeriesScope?: string
+  readonly requestedStop?: RequestedStop | null
   readonly watch?: StoredWatchResult | null
 } {
   const reportEntries: R[] = []
@@ -387,6 +392,31 @@ function buildStoredRound<
       ...base,
       settlingLines,
       ...(openedSeriesScope === undefined ? {} : { openedSeriesScope }),
+    }
+  }
+  if (kind === "implementation") {
+    const implEntries = orderedEntries as readonly ImplementationRoundEntry[]
+    const marked = implEntries.filter(
+      (entry) => entry.requestedStop !== undefined,
+    )
+    if (marked.length > 1)
+      throw new Error(
+        `Round ${target} ${round} has more than one entry with a requested stop`,
+      )
+    const markedEntry = marked[0]
+    if (markedEntry !== undefined) {
+      if (answerEntry === undefined)
+        throw new Error(
+          `Round ${target} ${round} stores a requested stop without a series answer`,
+        )
+      if (markedEntry !== (answerEntry as unknown as ImplementationRoundEntry))
+        throw new Error(
+          `Round ${target} ${round} stores a requested stop outside its answer-owning entry`,
+        )
+    }
+    return {
+      ...base,
+      requestedStop: markedEntry?.requestedStop ?? null,
     }
   }
   if (kind === "commit") {

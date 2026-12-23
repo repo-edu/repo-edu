@@ -73,10 +73,13 @@ the close.
 The run keeps no state of its own. Each stage prints its own lines and keeps its own files, and the
 run adds one line per stage start and one ending line naming the stage it ended in and the stages it
 completed. Running the same command again reads both repos again and continues from where the plan
-stands. In the audit range series it starts at the range where the run met a stop that needs the
-user (a failed, interrupted or ruling-waiting round, a red watch, a plan phase change or a stopped
-chained deferral round), so the ranges before it are not audited again, and the full range at the
-end still reads every step.
+stands. In the audit range series it starts at the range where the run met a stop (a failed,
+interrupted or ruling-waiting round, a red watch, a plan phase change, a stopped chained deferral
+round or a stop-after-round request): at the stopped range when stopped inside a range or after the
+full range reached the round maximum before close, at the next range when stopped between ranges
+until a later round runs there, or straight at close after the full range ended on `stop`. The
+ranges before the restart point are not audited again, and the full range at the end still reads
+every step.
 
 `--resume` attaches the printed implementer session only when the run starts in the implementation
 and that step is still pending. Otherwise the run prints that the session stays unused and continues
@@ -154,5 +157,8 @@ Later stages print their own recovery commands.
    its fix, watch, ruling wait and series answer). The run then stops before the next round, next
    scope, post-round chained deferral round, `settle` or `ready` call or next stage, exits cleanly
    with status 0 and prints the usual `run` ending line. Run `pnpm audit-round run <stem>` again to
-   continue. After a stop on a `settle` or `ready` answer, typing the printed `settle` or `ready`
-   command first avoids one extra planning round.
+   continue: in the audit range series, a rerun resumes at the same range when stopped mid-range or
+   after the full range reached the round maximum, at the next range when stopped between ranges
+   (until a later round runs there) and straight at close after the full range ended on `stop`.
+   After a stop on a `settle` or `ready` answer, typing the printed `settle` or `ready` command
+   first avoids one extra planning round.

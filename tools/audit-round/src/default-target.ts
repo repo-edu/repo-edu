@@ -16,6 +16,7 @@ import { stoppedEarly } from "./round-data.js"
 import {
   readPlanRoundData,
   type StoredImplementationRound,
+  type StoredPlanningRound,
 } from "./round-data-files.js"
 import { newestRound, targetLabel } from "./round-paths.js"
 import {
@@ -177,13 +178,35 @@ function isAutomaticRound(round: StoredImplementationRound): boolean {
   )
 }
 
-/** Whether a range's newest implementation round shows a stop that needs the user. */
+/** Whether a range's newest implementation round shows a stop that restarts at this range. */
 function implementationRoundStopped(round: StoredImplementationRound): boolean {
   return (
     stoppedEarly(round) ||
     (round.status === "finished" &&
-      round.answer === null &&
-      isAutomaticRound(round))
+      ((round.answer === null && isAutomaticRound(round)) ||
+        round.requestedStop === "in-range"))
+  )
+}
+
+/** Whether a range has any stored implementation or opening chained round started after `after`. */
+function hasRoundStartedAfter(
+  range: ImplementationTarget,
+  after: number,
+  implementation: readonly StoredImplementationRound[],
+  planning: readonly StoredPlanningRound[],
+): boolean {
+  const target = targetLabel(range)
+  return (
+    implementation.some(
+      (candidate) =>
+        candidate.target === target && Date.parse(candidate.started) > after,
+    ) ||
+    planning.some(
+      (candidate) =>
+        candidate.openedSeriesScope !== undefined &&
+        sameStepScope(candidate.openedSeriesScope, range.scope) &&
+        Date.parse(candidate.started) > after,
+    )
   )
 }
 
@@ -194,11 +217,14 @@ function implementationRoundStopped(round: StoredImplementationRound): boolean {
  * does. A range's newest round is its newest implementation round or the
  * newest chained planning round that opened its series, whichever started
  * later. A range holds a stop when that newest round stopped early, finished
- * in an automatic series with no series answer or is the chained round that
- * opened its series. A restart does not redo finished work, so the ranges
- * before it are not audited again; the full range that ends the list still
- * reads every step's current code. A killed implementation round keeps a claim
- * with no stored entry and leaves its range with no stop.
+ * in an automatic series with no series answer, is the chained round that
+ * opened its series or finished with a `requestedStop` mark (`in-range` starts
+ * at that range; `after-range` starts at the next range while that next range
+ * has no round started after the marked round). A restart does not redo
+ * finished work, so the ranges before it are not audited again; the full range
+ * that ends the list still reads every step's current code. A killed
+ * implementation round keeps a claim with no stored entry and leaves its range
+ * with no stop.
  */
 async function stoppedRange(
   roots: Pick<ExecutionContext, "roundRoot">,
@@ -235,17 +261,28 @@ async function stoppedRange(
       storedImplementation === undefined
         ? Number.NEGATIVE_INFINITY
         : Date.parse(storedImplementation.started)
-    let stoppingStarted: number | null = null
+    let stopping: { readonly index: number; readonly started: number } | null =
+      null
     if (newestChainedStarted > implStarted) {
-      stoppingStarted = newestChainedStarted
-    } else if (
-      storedImplementation !== undefined &&
-      implementationRoundStopped(storedImplementation)
-    ) {
-      stoppingStarted = implStarted
+      stopping = { index, started: newestChainedStarted }
+    } else if (storedImplementation !== undefined) {
+      if (implementationRoundStopped(storedImplementation)) {
+        stopping = { index, started: implStarted }
+      } else if (
+        storedImplementation.status === "finished" &&
+        storedImplementation.requestedStop === "after-range" &&
+        index + 1 < ranges.length &&
+        !hasRoundStartedAfter(
+          ranges[index + 1],
+          implStarted,
+          implementation,
+          planning,
+        )
+      ) {
+        stopping = { index: index + 1, started: implStarted }
+      }
     }
-    if (stoppingStarted !== null && stoppingStarted > start.started)
-      start = { index, started: stoppingStarted }
+    if (stopping !== null && stopping.started > start.started) start = stopping
   }
   return start.index
 }

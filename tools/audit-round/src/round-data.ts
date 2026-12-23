@@ -26,6 +26,13 @@ const commitHead = z.string().regex(/^[0-9a-f]{6,40}$/i)
 const contentHash = z.string().regex(/^[0-9a-f]{64}$/i)
 export const watchGradeSchema = z.enum(["green", "amber", "red"])
 export type WatchGrade = z.infer<typeof watchGradeSchema>
+/**
+ * Where a viewer stop-after-round request ended a range run after a finished
+ * implementation round: inside the range's series (`in-range`) or after the
+ * range's series ended with another scope due (`after-range`).
+ */
+export const requestedStopSchema = z.enum(["in-range", "after-range"])
+export type RequestedStop = z.infer<typeof requestedStopSchema>
 export const watchDocumentNameSchema = z
   .string()
   .regex(/^\S[^/\\\r\n]*$/)
@@ -212,6 +219,12 @@ export const implementationRoundDataSchema = commonRoundData.extend({
    * included, which its fix receives when the round continues.
    */
   deferrals: z.array(openDeferral).optional(),
+  /**
+   * Where a viewer stop-after-round request ended a range run after this
+   * finished round. Stored once on the entry that owns the round's series
+   * answer.
+   */
+  requestedStop: requestedStopSchema.optional(),
 })
 export const commitRoundDataSchema = commonRoundData.extend({
   originalGroups: z.array(commitGroup).min(1),
@@ -326,6 +339,12 @@ export const implementationMergeRoundDataSchema =
     scope: z.string().min(1),
     judgedRepos: z.array(repository),
     phases: z.array(seriesMergePhaseEntry),
+    /**
+     * Where a viewer stop-after-round request ended a range run after this
+     * finished round. Stored once on the entry that owns the round's series
+     * answer.
+     */
+    requestedStop: requestedStopSchema.optional(),
   })
 
 /**

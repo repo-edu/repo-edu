@@ -68,23 +68,37 @@ subject reads find the hosted steps and newest marker in each repo's own Git ord
 ### Where a range list starts
 
 A finished implementation-audit record skips no range. A rerun after a stop that needs the user
-goes on at the range where the run stopped.
+goes on at the range where the run stopped (or the next range after a requested stop between
+ranges).
 
 - For each listed range, the rule checks the newest claimed implementation round in the round
   folder, as `roundRun` reads it. When that round has no stored entry, the range holds no stop
   (a killed runner leaves a claim and no entry).
 - Otherwise the range's newest round is its newest implementation round or the newest chained
   planning round whose `openedSeriesScope` matches its step range, whichever started later.
-- That newest round marks a stop that needs the user when any of three conditions holds:
+- That newest round marks a stop when any of four conditions holds:
   1. It stopped early (`failed`, `interrupted` or `awaiting-ruling`), as `stoppedEarly` in
      `round-data.ts` reads it.
   2. It is an implementation round that finished in an automatic series (holding a stored `pool` on
      one of its lanes or its merge entry) and holds no series answer (`answer` is null), covering a
-     red watch, a plan phase change or an unfinished chained deferral round after that round.
+     red watch, a plan phase change or a withheld or unfinished chained deferral round after that
+     round.
   3. It is the chained planning round that opened the range's series (`openedSeriesScope`),
-     covering a chained round that stopped before the range's first audit.
-- Of several ranges holding a stop, the list starts at the one whose stopping round started last.
-  With no such range the list starts at its first range.
+     covering a chained round that stopped or was followed by a stop-after-round request before the
+     range's first audit.
+  4. It is a finished implementation round carrying a `requestedStop` mark written by
+     `RoundOutput.recordRequestedStop` when a stop-after-round request ended a range run:
+     - `in-range` starts the list at that range. It is written when the range's series had another
+       round due or when `run` stopped before close after the full range reached the round maximum
+       with auditors still due.
+     - `after-range` starts the list at the next range, provided that next range exists and has no
+       stored implementation round or opening chained planning round (`openedSeriesScope`) that
+       started after the marked round. It is written when the range's series ended on `stop` or the
+       round maximum and a later scope was due.
+- Stopping before close after the full range ended on `stop` writes no mark, because
+  `fullRangeSettled` in `lifecycle-stage.ts` already sends the rerun of `run` straight to close.
+- Of several ranges holding a stop, the list starts at the range pointed to by the stopping round
+  that started last. With no such range the list starts at its first range.
 - The read takes the plan's implementation and planning round data once through
   `readPlanRoundData` and reads no commit.
 - The ranges before the start range are not audited again, because a restart does not redo finished
@@ -417,15 +431,19 @@ never edited by hand.
   the chained call opened that range's series before its first audit (carried on the grouped
   planning round as `openedSeriesScope`);
 - for a plan-scoped implementation round, the deferral list into Repo Edu its audit received, an
-  empty one included;
+  empty one included, and an optional `requestedStop` (`"in-range"` or `"after-range"`) stored once
+  on the answer-owning entry (report or merge) when a stop-after-round request ended a range run,
+  exposed on the grouped `StoredImplementationRound` as `requestedStop` (`null` when absent);
 - On a multi-lane plan, implementation or commit round, every report entry records the round's
-  landed `commits`. The round's one `judge`, `pool` and fix `settling` line sit once on the
-  fix-owning entry (the finished merge entry or the sole lane holding findings). On a clean round,
-  `judge` and `pool` sit once on the first lane while each lane keeps its own audit `settling` line.
-  `groupRoundEntries` refuses rounds with zero report entries, more than one merge entry, missing or
-  duplicate `auditorIndex` across two or more lanes, more than one non-null `judge` or a finished
-  merge with fewer than two lanes holding findings. When a fix settles a merged list, it updates
-  every joined report finding with the accepted grade encoded against that finding's own `tier`:
+  landed `commits`. The round's one `judge`, `pool`, fix `settling` line and implementation
+  `requestedStop` sit once on the answer-owning entry (the finished merge entry, the sole lane
+  holding findings or the first lane on a clean round; each clean lane keeps its own audit
+  `settling` line). `groupRoundEntries` refuses rounds with zero report entries, more than one merge
+  entry, missing or duplicate `auditorIndex` across two or more lanes, more than one non-null
+  `judge`, a finished merge with fewer than two lanes holding findings or a `requestedStop` stored
+  more than once, without a series answer or outside the answer-owning entry. When a fix settles a
+  merged list, it updates every joined report finding with the accepted grade encoded against that
+  finding's own `tier`:
   1. Copy the merged `outcome`.
   2. Take the accepted grade as `merged.finalTier ?? merged.tier`.
   3. When `outcome` is `kept` or `seed`, store `finalTier` as `null` if the accepted grade equals
@@ -486,8 +504,10 @@ implementation round data and names no retained audit finding.
 | `vetters: ["<tag>", …]` in place of `side` | The named vetters' verdicts were right, as a round winner that lists them says. |
 
 **Writes.** `RoundOutput` writes the settled findings as `in-progress` before later phases, then
-replaces the entry with its final state. The writer checks the whole object and publishes a
-complete replacement by temporary file rename.
+replaces the entry with its final state. When a stop-after-round request cuts a range run short
+after a finished answered implementation round, `RoundOutput.recordRequestedStop` rewrites that
+round's entries with `requestedStop` set on the answer-owning entry. The writer checks the whole
+object and publishes a complete replacement by temporary file rename.
 
 ### Step logs
 

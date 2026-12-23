@@ -82,9 +82,14 @@ With `--auditor`, continuing a stopped round is the call's one round; running th
 the chosen auditor.
 
 When a stop that needs the user (a failed, interrupted or ruling-waiting round, a red watch, a plan
-phase change or a stopped chained deferral round) ends a plan's audit range series, a rerun of the
-plan name starts at that range. The ranges before it are not audited again, and the full range at
-the end still reads every step. A list of scopes you typed runs as typed.
+phase change, a stopped chained deferral round or a stop-after-round request) ends a plan's audit
+range series, a rerun of the plan name starts at the right range. Stopping inside a range (with
+another round due, a withheld chained deferral round or the full range reaching the round maximum
+before close) restarts at that range. Stopping after a range finished before a later range restarts
+at the next range, until a later round starts on that next range. Stopping after the full range
+ended on `stop` sends a `run` rerun straight to close. The ranges before the restart point are not
+audited again, and the full range at the end still reads every step. A list of scopes you typed
+runs as typed.
 
 When a stop-after-round request ends `round` or `round-commits` with work still remaining, the
 current round finishes normally and the runner prints a `Rerun:` line that goes on from there: the

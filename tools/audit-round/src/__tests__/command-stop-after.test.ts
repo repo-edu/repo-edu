@@ -267,7 +267,7 @@ test("stop-after-round stops before the next automatic round, keeps the series a
     1,
   )
 
-  // Round 1 still finished normally and kept its stored series answer naming the due auditor.
+  // Round 1 still finished normally, kept its series answer naming the due auditor and recorded in-range.
   const { implementation = [] } = await readPlanRoundData(
     f.roundRoot,
     "example",
@@ -276,6 +276,7 @@ test("stop-after-round stops before the next automatic round, keeps the series a
   assert.equal(implementation[0].status, "finished")
   assert.ok(Array.isArray(implementation[0].answer?.judge.answer))
   assert.equal(implementation[0].answer.judge.answer.length, 1)
+  assert.equal(implementation[0].requestedStop, "in-range")
 
   const visible = f.visible.join("\n")
   assert.match(
@@ -429,6 +430,7 @@ test("stop-after-round withholds a post-round chained planning round, leaves the
   assert.equal(implementation.length, 1)
   assert.equal(implementation[0].status, "finished")
   assert.equal(implementation[0].answer, null)
+  assert.equal(implementation[0].requestedStop, null)
 
   const finished = collector.events.at(-1)
   assert.ok(finished && finished.type === "run-finished")
@@ -1149,4 +1151,408 @@ test("non-series commands emit stopAfter false and register no viewer request ha
   )
   assert.ok(closeStart && closeStart.type === "round-started")
   assert.equal(closeStart.stopAfter, false)
+})
+
+test("bare plan range rerun starts at the stopped range after in-range and at the next range after after-range, until outlived", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    "b",
+    false,
+    "repo-edu",
+    false,
+    true,
+  )
+  await seedThreeStepPlan(f)
+  const now = advancingClock()
+
+  // Pass 1: scope 1 finishes cleanly; stop requested during scope 1 -> after-range on scope 1.
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...(f.phases.audit as Record<string, unknown>),
+        result: undefined,
+        results: {
+          codex: [
+            // Run 1: scope 1 clean -> stop -> Check 2 writes after-range.
+            auditFixture(),
+            // Run 2: resumes at scope 2 -> bug fixed -> due codex -> Check 1 writes in-range.
+            repoEduBugReport(),
+            // Run 3: resumes at scope 2 -> clean -> scope 3 clean -> 1-3 clean.
+            auditFixture(),
+            auditFixture(),
+            auditFixture(),
+            // Run 4: after-range on scope 1 is outlived by scope 2's rounds -> starts back at scope 1.
+            auditFixture(),
+            auditFixture(),
+            auditFixture(),
+            auditFixture(),
+          ],
+        },
+      },
+      fix: {
+        ...(f.phases.fix as Record<string, unknown>),
+        commits: [
+          {
+            cwd: f.repoRoot,
+            subject:
+              "example/impl-audit-2 oth growth-none b1 fix(audit-round): fix step 2",
+            body: `- [B] [finding:1] [area:tool-audit-round] ${ratings} Fixture finding: fix step 2.`,
+          },
+        ],
+      },
+    },
+  })
+
+  const run1Collector = viewerCollector((event, send) => {
+    if (event.type === "round-started" && event.label === "S1 R1")
+      send({ type: "stop-after-round" })
+  })
+  assert.equal(
+    await runCommand(["round", "example", "--no-watch"], f.runtime, {
+      ...f.options,
+      settings: singleAuditorSettings,
+      now,
+      viewer: run1Collector.sink,
+    }),
+    0,
+    f.errors.join("\n"),
+  )
+  const afterRun1 = await readPlanRoundData(f.roundRoot, "example")
+  assert.deepEqual(
+    afterRun1.implementation?.map((round) => [
+      round.target,
+      round.round,
+      round.requestedStop,
+    ]),
+    [["example-impl-audit-01..01", 1, "after-range"]],
+  )
+
+  // Run 2: bare plan skips scope 1, opens at scope 2, stops mid-range on scope 2 -> in-range.
+  const run2Collector = viewerCollector((event, send) => {
+    if (event.type === "round-started" && event.label === "S2 R1")
+      send({ type: "stop-after-round" })
+  })
+  assert.equal(
+    await runCommand(["round", "example", "--no-watch"], f.runtime, {
+      ...f.options,
+      settings: singleAuditorSettings,
+      now,
+      viewer: run2Collector.sink,
+    }),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.deepEqual(
+    run2Collector.events
+      .filter((event) => event.type === "round-started")
+      .map((event) => event.label),
+    ["S2 R1"],
+  )
+  const afterRun2 = await readPlanRoundData(f.roundRoot, "example")
+  assert.deepEqual(
+    afterRun2.implementation?.map((round) => [
+      round.target,
+      round.round,
+      round.requestedStop,
+    ]),
+    [
+      ["example-impl-audit-01..01", 1, "after-range"],
+      ["example-impl-audit-02..02", 1, "in-range"],
+    ],
+  )
+
+  // Run 3: bare plan resumes at scope 2 (round 2) and finishes scope 3 and 1-3.
+  const run3Collector = viewerCollector()
+  assert.equal(
+    await runCommand(["round", "example", "--no-watch"], f.runtime, {
+      ...f.options,
+      settings: singleAuditorSettings,
+      now,
+      viewer: run3Collector.sink,
+    }),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.deepEqual(
+    run3Collector.events
+      .filter((event) => event.type === "round-started")
+      .map((event) => event.label),
+    ["S2 R2", "S3 R1", "S1-3 R1"],
+  )
+
+  // Run 4: scope 1's after-range mark was outlived by scope 2, so a new pass starts at scope 1.
+  const run4Collector = viewerCollector()
+  assert.equal(
+    await runCommand(["round", "example", "--no-watch"], f.runtime, {
+      ...f.options,
+      settings: singleAuditorSettings,
+      now,
+      viewer: run4Collector.sink,
+    }),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.deepEqual(
+    run4Collector.events
+      .filter((event) => event.type === "round-started")
+      .map((event) => event.label),
+    ["S1 R2", "S2 R3", "S3 R2", "S1-3 R2"],
+  )
+})
+
+test("run after a requested stop before close goes straight to close after full-range stop and reopens full range after round maximum", async (t) => {
+  // Case 1: full range ends on stop -> requested stop before close writes no mark -> rerun goes straight to close.
+  const settled = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    null,
+    false,
+    "repo-edu",
+    true,
+  )
+  await seedThreeStepPlan(settled)
+  await commitWithBody(
+    settled.planRoot,
+    "example/ready: declare ready",
+    "Coder: codex gpt-5.6-sol xhigh",
+  )
+  const settledNow = advancingClock()
+  await settled.configure({
+    phases: {
+      ...settled.phases,
+      audit: {
+        ...(settled.phases.audit as Record<string, unknown>),
+        result: auditFixture(),
+      },
+    },
+  })
+  const settledRun1 = viewerCollector((event, send) => {
+    if (event.type === "round-started" && event.label === "S1-3 R1")
+      send({ type: "stop-after-round" })
+  })
+  assert.equal(
+    await runCommand(["run", "example"], settled.runtime, {
+      ...settled.options,
+      settings: runSettings,
+      now: settledNow,
+      viewer: settledRun1.sink,
+    }),
+    0,
+    [...settled.errors, ...settled.visible].join("\n"),
+  )
+  const settledData = await readPlanRoundData(settled.roundRoot, "example")
+  const settledFull = settledData.implementation?.find(
+    (round) => round.target === "example-impl-audit-01..03",
+  )
+  assert.equal(settledFull?.answer?.judge.answer, "stop")
+  assert.equal(settledFull?.requestedStop, null)
+
+  // Rerun of `run example` goes straight to close with no new audit round.
+  const settledRun2 = viewerCollector()
+  assert.equal(
+    await runCommand(["run", "example"], settled.runtime, {
+      ...settled.options,
+      settings: runSettings,
+      now: settledNow,
+      viewer: settledRun2.sink,
+    }),
+    0,
+    [...settled.errors, ...settled.visible].join("\n"),
+  )
+  assert.deepEqual(
+    settledRun2.events
+      .filter((event) => event.type === "round-started")
+      .map((event) => event.label),
+    ["close"],
+  )
+
+  // Case 2: full range reaches maximumAutomaticRounds with auditors still due -> requested stop before close
+  // writes in-range -> rerun reopens directly at 1-3 (not scope 1), finishes 1-3 cleanly and closes.
+  const limited = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    "b",
+    false,
+    "repo-edu",
+    false,
+    true,
+  )
+  await seedThreeStepPlan(limited)
+  await commitWithBody(
+    limited.planRoot,
+    "example/ready: declare ready",
+    "Coder: codex gpt-5.6-sol xhigh",
+  )
+  const limitedSettings = {
+    ...runSettings,
+    maximumAutomaticRounds: 1,
+  }
+  const limitedNow = advancingClock()
+  await limited.configure({
+    phases: {
+      ...limited.phases,
+      audit: {
+        ...(limited.phases.audit as Record<string, unknown>),
+        result: undefined,
+        results: {
+          codex: [
+            // Run 1: scope 1 clean, scope 2 clean, scope 3 clean, 1-3 bug -> limit reached.
+            auditFixture(),
+            auditFixture(),
+            auditFixture(),
+            repoEduBugReport(),
+            // Run 2: resumes directly at 1-3 -> clean -> close.
+            auditFixture(),
+          ],
+        },
+      },
+      fix: {
+        ...(limited.phases.fix as Record<string, unknown>),
+        commits: [
+          {
+            cwd: limited.repoRoot,
+            subject:
+              "example/impl-audit-1-3 oth growth-none b1 fix(audit-round): fix full range",
+            body: `- [B] [finding:1] [area:tool-audit-round] ${ratings} Fixture finding: fix full range.`,
+          },
+        ],
+      },
+    },
+  })
+  const limitedRun1 = viewerCollector((event, send) => {
+    if (event.type === "round-started" && event.label === "S1-3 R1")
+      send({ type: "stop-after-round" })
+  })
+  assert.equal(
+    await runCommand(["run", "example"], limited.runtime, {
+      ...limited.options,
+      settings: limitedSettings,
+      now: limitedNow,
+      viewer: limitedRun1.sink,
+    }),
+    0,
+    [...limited.errors, ...limited.visible].join("\n"),
+  )
+  const limitedData = await readPlanRoundData(limited.roundRoot, "example")
+  const limitedFull = limitedData.implementation?.find(
+    (round) => round.target === "example-impl-audit-01..03",
+  )
+  assert.ok(Array.isArray(limitedFull?.answer?.judge.answer))
+  assert.equal(limitedFull?.requestedStop, "in-range")
+  await access(join(limited.activeRoot, "example.md"))
+
+  // Rerun skips scopes 1, 2 and 3, runs 1-3 R2 cleanly and closes the plan.
+  const limitedRun2 = viewerCollector()
+  assert.equal(
+    await runCommand(["run", "example"], limited.runtime, {
+      ...limited.options,
+      settings: limitedSettings,
+      now: limitedNow,
+      viewer: limitedRun2.sink,
+    }),
+    0,
+    [...limited.errors, ...limited.visible].join("\n"),
+  )
+  assert.deepEqual(
+    limitedRun2.events
+      .filter((event) => event.type === "round-started")
+      .map((event) => event.label),
+    ["S1-3 R2", "close"],
+  )
+  await assert.rejects(access(join(limited.activeRoot, "example.md")), {
+    code: "ENOENT",
+  })
+})
+
+test("after-range mark written when a range hits maximumAutomaticRounds before a later scope resumes at the next scope", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    "b",
+    false,
+    "repo-edu",
+    false,
+    true,
+  )
+  await seedThreeStepPlan(f)
+  const now = advancingClock()
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...(f.phases.audit as Record<string, unknown>),
+        result: undefined,
+        results: {
+          codex: [
+            // Run 1: scope 1 finds a bug and hits maximumAutomaticRounds: 1 -> Check 2 writes after-range.
+            repoEduBugReport(),
+            // Run 2: resumes at scope 2 (skipping scope 1) -> clean -> scope 3 clean -> 1-3 clean.
+            auditFixture(),
+            auditFixture(),
+            auditFixture(),
+          ],
+        },
+      },
+      fix: {
+        ...(f.phases.fix as Record<string, unknown>),
+        commits: [
+          {
+            cwd: f.repoRoot,
+            subject:
+              "example/impl-audit-1 oth growth-none b1 fix(audit-round): fix step 1",
+            body: `- [B] [finding:1] [area:tool-audit-round] ${ratings} Fixture finding: fix step 1.`,
+          },
+        ],
+      },
+    },
+  })
+
+  const limitSettings = {
+    ...singleAuditorSettings,
+    maximumAutomaticRounds: 1,
+  }
+  const run1Collector = viewerCollector((event, send) => {
+    if (event.type === "round-started" && event.label === "S1 R1")
+      send({ type: "stop-after-round" })
+  })
+  assert.equal(
+    await runCommand(["round", "example", "--no-watch"], f.runtime, {
+      ...f.options,
+      settings: limitSettings,
+      now,
+      viewer: run1Collector.sink,
+    }),
+    0,
+    f.errors.join("\n"),
+  )
+  const afterRun1 = await readPlanRoundData(f.roundRoot, "example")
+  assert.equal(afterRun1.implementation?.[0]?.requestedStop, "after-range")
+
+  const run2Collector = viewerCollector()
+  assert.equal(
+    await runCommand(["round", "example", "--no-watch"], f.runtime, {
+      ...f.options,
+      settings: limitSettings,
+      now,
+      viewer: run2Collector.sink,
+    }),
+    0,
+    f.errors.join("\n"),
+  )
+  assert.deepEqual(
+    run2Collector.events
+      .filter((event) => event.type === "round-started")
+      .map((event) => event.label),
+    ["S2 R1", "S3 R1", "S1-3 R1"],
+  )
 })

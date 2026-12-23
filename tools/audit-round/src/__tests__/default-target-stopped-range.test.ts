@@ -7,6 +7,7 @@ import type {
   ImplementationMergeRoundData,
   ImplementationRoundData,
   PlanningRoundData,
+  RequestedStop,
   SeriesAnswer,
   SeriesPoolEntry,
 } from "../round-data.js"
@@ -61,6 +62,7 @@ function rangeRound(
     readonly pool?: readonly SeriesPoolEntry[]
     readonly judge?: SeriesAnswer | null
     readonly chosenBy?: ImplementationRoundData["auditor"]["chosenBy"]
+    readonly requestedStop?: RequestedStop
   },
 ): SingleRoundData<ImplementationRoundData> {
   return {
@@ -88,6 +90,9 @@ function rangeRound(
     judge: options?.judge ?? null,
     scope,
     judgedRepos: ["repo-edu"],
+    ...(options?.requestedStop === undefined
+      ? {}
+      : { requestedStop: options.requestedStop }),
   }
 }
 
@@ -506,4 +511,184 @@ test("stoppedRange handles two-lane rounds across stopped-early and missing-answ
   await claim(cleanFinished[0].target, cleanFinished[0].round)
   writeRoundEntries(implData, cleanFinished)
   assert.deepEqual(await resolved(), ["3", "1-3"])
+})
+
+test("stoppedRange reads requestedStop in-range and after-range marks and drops outlived after-range marks", async (t) => {
+  const root = await planRoots(t)
+  const { keepImpl, keepPlan } = makeHelpers(root.roundRoot)
+  const resolved = async () =>
+    scopes(await selectTargets(implemented, root, named))
+
+  // in-range on range 3 starts at range 3.
+  await keepImpl(
+    rangeRound("1-2", 1, 10, "finished", { pool, judge: stopAnswer }),
+  )
+  await keepImpl(
+    rangeRound("3", 1, 20, "finished", {
+      pool,
+      judge: continueAnswer,
+      requestedStop: "in-range",
+    }),
+  )
+  assert.deepEqual(await resolved(), ["3", "1-3"])
+
+  // in-range on full range (e.g. round maximum before close) starts at 1-3.
+  await keepImpl(
+    rangeRound("3", 2, 30, "finished", { pool, judge: stopAnswer }),
+  )
+  await keepImpl(
+    rangeRound("1-3", 1, 40, "finished", {
+      pool,
+      judge: continueAnswer,
+      requestedStop: "in-range",
+    }),
+  )
+  assert.deepEqual(await resolved(), ["1-3"])
+
+  // Clearing 1-3 with normal stop returns to the first range.
+  await keepImpl(
+    rangeRound("1-3", 2, 50, "finished", { pool, judge: stopAnswer }),
+  )
+  assert.deepEqual(await resolved(), ["1-2", "3", "1-3"])
+
+  // after-range on 1-2 (at t=60) starts at range 3 even though range 3 has an older round from t=30.
+  await keepImpl(
+    rangeRound("1-2", 2, 60, "finished", {
+      pool,
+      judge: stopAnswer,
+      requestedStop: "after-range",
+    }),
+  )
+  assert.deepEqual(await resolved(), ["3", "1-3"])
+
+  // Once range 3 runs a later round (t=70 > 60) and finishes normally, the after-range mark on 1-2 is outlived.
+  await keepImpl(
+    rangeRound("3", 3, 70, "finished", { pool, judge: stopAnswer }),
+  )
+  assert.deepEqual(await resolved(), ["1-2", "3", "1-3"])
+
+  // after-range on range 3 (from round maximum, t=80) starts at 1-3.
+  await keepImpl(
+    rangeRound("3", 4, 80, "finished", {
+      pool,
+      judge: continueAnswer,
+      requestedStop: "after-range",
+    }),
+  )
+  assert.deepEqual(await resolved(), ["1-3"])
+
+  // Latest stopping round started timestamp wins across marks: an earlier failed 1-2 does not beat t=80,
+  // while a later failed 1-2 (t=90) does.
+  await keepImpl(rangeRound("1-2", 3, 75, "failed", { pool }))
+  assert.deepEqual(await resolved(), ["1-3"])
+  await keepImpl(rangeRound("1-2", 4, 90, "failed", { pool }))
+  assert.deepEqual(await resolved(), ["1-2", "3", "1-3"])
+
+  // Clearing 1-2 falls back to range 3's after-range -> 1-3.
+  await keepImpl(
+    rangeRound("1-2", 5, 95, "finished", { pool, judge: stopAnswer }),
+  )
+  assert.deepEqual(await resolved(), ["1-3"])
+
+  // An opening chained planning round on 1-3 (t=100 > 80) outlives range 3's after-range and holds its own mark.
+  await keepPlan(chainedPlanningRound(1, 100, "finished", "1-3"))
+  assert.deepEqual(await resolved(), ["1-3"])
+  await keepImpl(
+    rangeRound("1-3", 3, 110, "finished", { pool, judge: stopAnswer }),
+  )
+  assert.deepEqual(await resolved(), ["1-2", "3", "1-3"])
+
+  // after-range on the last range (no next range) cannot overflow and starts at the first range.
+  await keepImpl(
+    rangeRound("1-3", 4, 120, "finished", {
+      pool,
+      judge: stopAnswer,
+      requestedStop: "after-range",
+    }),
+  )
+  assert.deepEqual(await resolved(), ["1-2", "3", "1-3"])
+})
+
+test("stoppedRange reads requestedStop from multi-lane merge and answer-owning lane entries", async (t) => {
+  const root = await planRoots(t)
+  const { implData, claim } = makeHelpers(root.roundRoot)
+  const resolved = async () =>
+    scopes(await selectTargets(implemented, root, named))
+  const finding = {
+    number: 1,
+    title: "Finding 1",
+    tier: "B" as const,
+    reach: "developer" as const,
+    rarity: "ordinary" as const,
+    complexity: "none" as const,
+    growthPattern: "none",
+    location: {
+      kind: "repo-edu" as const,
+      area: "tool-audit-round",
+      covers: [],
+    },
+    reviews: [],
+    outcome: "kept" as const,
+    finalTier: null,
+    finalReach: null,
+    finalRarity: null,
+  }
+
+  // Merged two-lane round on 1-2 with after-range on its merge entry -> starts at range 3.
+  const base1 = rangeRound("1-2", 1, 10, "finished")
+  await claim(base1.target, base1.round)
+  const merge1: ImplementationMergeRoundData = {
+    entryKind: "merge",
+    target: base1.target,
+    round: base1.round,
+    tag: "abh",
+    started: base1.started,
+    status: "finished",
+    scope: base1.scope,
+    judgedRepos: base1.judgedRepos,
+    settings: {
+      merger: { assistant: "claude", model: "claude-opus-5", effort: "high" },
+      fix: base1.settings.fix,
+    },
+    merger: { assistant: "claude", model: "claude-opus-5", effort: "high" },
+    phases: [],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Same fault.",
+      },
+    ],
+    findings: [finding],
+    commits: [],
+    pool: [...pool],
+    judge: stopAnswer,
+    requestedStop: "after-range",
+  }
+  writeRoundEntries(implData, [
+    { ...base1, auditorIndex: 1, findings: [finding] },
+    { ...base1, tag: "abh", auditorIndex: 2, findings: [finding] },
+    merge1,
+  ])
+  assert.deepEqual(await resolved(), ["3", "1-3"])
+
+  // Clean two-lane round on 3 with after-range on lane 1 -> starts at 1-3.
+  const base2 = rangeRound("3", 1, 20, "finished")
+  await claim(base2.target, base2.round)
+  writeRoundEntries(implData, [
+    {
+      ...base2,
+      auditorIndex: 1,
+      pool: [...pool],
+      judge: stopAnswer,
+      requestedStop: "after-range",
+    },
+    { ...base2, tag: "abh", auditorIndex: 2 },
+  ])
+  assert.deepEqual(await resolved(), ["1-3"])
 })

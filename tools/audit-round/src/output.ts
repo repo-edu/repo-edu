@@ -42,17 +42,23 @@ import type {
   FileAuditRoundData,
   ImplementationMergeRoundData,
   ImplementationRoundData,
+  ImplementationRoundEntry,
   MergeRoundData,
   ModelTokenUsage,
   PlanningMergeRoundData,
   PlanningRoundData,
+  RequestedStop,
   RoundAccount,
   RoundData,
   RoundEntry,
   SeriesAnswer,
   StoredWatchResult,
 } from "./round-data.js"
-import { writeRoundData, writeRoundEntries } from "./round-data-files.js"
+import {
+  type SingleRoundData,
+  writeRoundData,
+  writeRoundEntries,
+} from "./round-data-files.js"
 import type { KnownFileAuditSeed } from "./round-data-findings.js"
 import { documentTag } from "./round-paths.js"
 import type { MultiFileRoundState, RoundResult } from "./round-setup.js"
@@ -377,6 +383,14 @@ export class RoundOutput<R extends Run = Run> {
   private commitCredit = slotKey("audit")
   /** Published review outcomes for Level-1 auditor lanes so later shared phases never overwrite them. */
   private readonly auditorLaneStatuses = new Map<number, ViewerLaneStatus>()
+  /**
+   * Entries published for a finished answered implementation round so a
+   * stop-after-round request can add its range mark on the answer-owning entry.
+   */
+  private finishedImplementationRound: {
+    readonly path: string
+    readonly entries: readonly ImplementationRoundEntry[]
+  } | null = null
 
   constructor(
     private readonly run: R,
@@ -1447,6 +1461,32 @@ export class RoundOutput<R extends Run = Run> {
   }
 
   /**
+   * Record where a viewer stop-after-round request ended a range run after this
+   * finished implementation round, on the entry that owns its series answer.
+   */
+  recordRequestedStop(mark: RequestedStop): void {
+    const saved = this.finishedImplementationRound
+    if (saved === null) {
+      if (this.run.data === undefined && this.run.multiFileData === undefined)
+        return
+      throw new Error(
+        "Cannot record a requested stop without a finished answered implementation round",
+      )
+    }
+    const answered = saved.entries.filter((entry) => entry.judge !== null)
+    if (answered.length !== 1)
+      throw new Error(
+        "Cannot record a requested stop without a single answer-owning entry",
+      )
+    const updated: readonly ImplementationRoundEntry[] = saved.entries.map(
+      (entry) =>
+        entry.judge !== null ? { ...entry, requestedStop: mark } : entry,
+    )
+    writeRoundEntries(saved.path, updated)
+    this.finishedImplementationRound = { path: saved.path, entries: updated }
+  }
+
+  /**
    * What a failed or stopped run prints after its outcome. A round names the
    * command that continues it, because a resumed phase session cannot finish
    * the round: only the runner saves the reports and stores the entry. A close
@@ -1517,6 +1557,7 @@ export class RoundOutput<R extends Run = Run> {
     decision: ComputedSeriesAnswer | SeriesAnswer | null,
     storedWatch: StoredWatchResult | null = null,
   ): void {
+    this.finishedImplementationRound = null
     const config = this.run.multiFileData
     if (config === undefined) return
     const storedDecision = storedSeriesAnswer(decision)
@@ -1725,6 +1766,16 @@ export class RoundOutput<R extends Run = Run> {
       }
     }
     writeRoundEntries(config.path, entries)
+    if ("scope" in config && status === "finished" && storedDecision !== null) {
+      const implementationEntries = entries.filter(
+        (entry): entry is ImplementationRoundEntry => "scope" in entry,
+      )
+      if (implementationEntries.length === entries.length)
+        this.finishedImplementationRound = {
+          path: config.path,
+          entries: implementationEntries,
+        }
+    }
   }
 
   private mergeEntryPhases(includeWatch: true): PlanningMergeRoundData["phases"]
@@ -1753,11 +1804,12 @@ export class RoundOutput<R extends Run = Run> {
     decision: ComputedSeriesAnswer | SeriesAnswer | null,
     storedWatch: StoredWatchResult | null = null,
   ): void {
+    this.finishedImplementationRound = null
     const data = this.run.data
     if (data === undefined) return
     const auditor = this.auditSelection() ?? data.auditor
     const storedDecision = storedSeriesAnswer(decision)
-    writeRoundData(data.path, {
+    const base = {
       target: data.target,
       round: data.round,
       tag: data.tag,
@@ -1796,53 +1848,62 @@ export class RoundOutput<R extends Run = Run> {
         : { reports: { ...account.reports, vets: [...account.reports.vets] } }),
       ...(data.pool === undefined ? {} : { pool: [...data.pool] }),
       judge: storedDecision,
-      ...("phase" in data
-        ? {
-            phase: data.phase,
-            settling: account.settling,
-            ...(data.deferrals === undefined
-              ? {}
-              : { deferrals: [...data.deferrals] }),
-            ...(data.openedSeriesScope === undefined
-              ? {}
-              : { openedSeriesScope: data.openedSeriesScope }),
-          }
-        : "scope" in data
-          ? {
-              scope: data.scope,
-              judgedRepos: [...account.judgedRepos],
-              ...(data.deferrals === undefined
-                ? {}
-                : { deferrals: [...data.deferrals] }),
-            }
-          : "source" in data
-            ? {
-                source: data.source,
-                judgedRepos: [...account.judgedRepos],
-                ...(data.knownSeeds === undefined
-                  ? {}
-                  : { knownSeeds: [...data.knownSeeds] }),
-              }
-            : {
-                originalGroups: data.originalGroups.map(
-                  ({ repository, commits, startingHead }) => ({
-                    repository,
-                    commits: [...commits],
-                    startingHead,
-                  }),
-                ),
-                groups: data.groups.map((group) => ({
-                  repository: group.repository,
-                  commits: [...group.commits],
-                  startingHead: group.startingHead,
-                  ...(group.references === undefined
-                    ? {}
-                    : { references: [...group.references] }),
-                })),
-                judgedRepos: [...account.judgedRepos],
-                ...(storedWatch === null ? {} : { watch: storedWatch }),
-              }),
-    })
+    }
+    if ("phase" in data) {
+      writeRoundData(data.path, {
+        ...base,
+        phase: data.phase,
+        settling: account.settling,
+        ...(data.deferrals === undefined
+          ? {}
+          : { deferrals: [...data.deferrals] }),
+        ...(data.openedSeriesScope === undefined
+          ? {}
+          : { openedSeriesScope: data.openedSeriesScope }),
+      })
+    } else if ("scope" in data) {
+      const entry: SingleRoundData<ImplementationRoundData> = {
+        ...base,
+        scope: data.scope,
+        judgedRepos: [...account.judgedRepos],
+        ...(data.deferrals === undefined
+          ? {}
+          : { deferrals: [...data.deferrals] }),
+      }
+      writeRoundData(data.path, entry)
+      if (status === "finished" && storedDecision !== null)
+        this.finishedImplementationRound = { path: data.path, entries: [entry] }
+    } else if ("source" in data) {
+      writeRoundData(data.path, {
+        ...base,
+        source: data.source,
+        judgedRepos: [...account.judgedRepos],
+        ...(data.knownSeeds === undefined
+          ? {}
+          : { knownSeeds: [...data.knownSeeds] }),
+      })
+    } else {
+      writeRoundData(data.path, {
+        ...base,
+        originalGroups: data.originalGroups.map(
+          ({ repository, commits, startingHead }) => ({
+            repository,
+            commits: [...commits],
+            startingHead,
+          }),
+        ),
+        groups: data.groups.map((group) => ({
+          repository: group.repository,
+          commits: [...group.commits],
+          startingHead: group.startingHead,
+          ...(group.references === undefined
+            ? {}
+            : { references: [...group.references] }),
+        })),
+        judgedRepos: [...account.judgedRepos],
+        ...(storedWatch === null ? {} : { watch: storedWatch }),
+      })
+    }
   }
 }
 

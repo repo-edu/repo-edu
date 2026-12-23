@@ -16,6 +16,7 @@ import {
   type PlanningRoundData,
   planningRoundFileSchema,
   type RoundEntry,
+  requestedStopSchema,
   stoppedEarly,
   storedWatchResultSchema,
 } from "../round-data.js"
@@ -1486,5 +1487,185 @@ test("commit rounds store an admitted watch result once on the fix-owning entry 
         mergeLane2,
       ]),
     /outside its fix-owning entry/,
+  )
+})
+
+test("implementation round data admits requestedStop on the answer-owning entry and rejects misplaced marks", async (t) => {
+  const f = await fixture(t)
+  const path = join(f.runtime.roundRoot, "example-impl-rounds.json")
+  const mergerSelection = {
+    assistant: "claude" as const,
+    model: "claude-opus-5",
+    effort: "xhigh",
+  }
+  const pool = [
+    {
+      assistant: "codex" as const,
+      model: "gpt-6.1-sol",
+      effort: "high" as const,
+    },
+    {
+      assistant: "claude" as const,
+      model: "claude-opus-5",
+      effort: "xhigh" as const,
+    },
+  ]
+  const stopAnswer = {
+    answer: "stop" as const,
+    reason: "Rule 2: every listed auditor has a current read.",
+  }
+  const continueAnswer = {
+    answer: [pool[0]],
+    reason: "Rule 3: listed auditor still needs a current read.",
+  }
+  const finding = {
+    ...reviewedRoundFindings([reportFinding(1, "Shared defect")])[0],
+    outcome: "kept" as const,
+  }
+
+  assert.equal(requestedStopSchema.parse("in-range"), "in-range")
+  assert.equal(requestedStopSchema.parse("after-range"), "after-range")
+  assert.throws(() => requestedStopSchema.parse("before-range"))
+  assert.throws(() =>
+    commitRoundFileSchema.parse({
+      rounds: [
+        {
+          ...commitEntry("commit-abc123", 1),
+          judge: stopAnswer,
+          requestedStop: "in-range",
+        },
+      ],
+    }),
+  )
+
+  // Round 1: single-lane round without requestedStop reads null.
+  writeRoundData(path, {
+    ...entry("example-impl-audit-01..01", 1, "finished"),
+    pool,
+    judge: stopAnswer,
+  })
+  // Round 2: single-lane round with in-range mark.
+  writeRoundData(path, {
+    ...entry("example-impl-audit-01..01", 2, "finished"),
+    pool,
+    judge: continueAnswer,
+    requestedStop: "in-range",
+  })
+  // Round 3: two-lane sole-non-empty round with after-range on the answer-owning lane 2.
+  const lane1Clean: ImplementationRoundData = {
+    ...entry("example-impl-audit-01..01", 3, "finished"),
+    auditorIndex: 1,
+    findings: [],
+    judge: null,
+  }
+  const lane2Fix: ImplementationRoundData = {
+    ...entry("example-impl-audit-01..01", 3, "finished"),
+    tag: "abx",
+    auditorIndex: 2,
+    findings: [finding],
+    pool,
+    judge: stopAnswer,
+    requestedStop: "after-range",
+  }
+  writeRoundEntries(path, [lane1Clean, lane2Fix])
+  // Round 4: two-lane finished merge with in-range on the merge entry.
+  const mergeLane1: ImplementationRoundData = {
+    ...entry("example-impl-audit-01..01", 4, "finished"),
+    auditorIndex: 1,
+    findings: [finding],
+    judge: null,
+  }
+  const mergeLane2: ImplementationRoundData = {
+    ...entry("example-impl-audit-01..01", 4, "finished"),
+    tag: "abx",
+    auditorIndex: 2,
+    findings: [finding],
+    judge: null,
+  }
+  const mergeEntry: ImplementationMergeRoundData = {
+    entryKind: "merge",
+    target: "example-impl-audit-01..01",
+    round: 4,
+    tag: "abx",
+    started: mergeLane1.started,
+    status: "finished",
+    scope: "1",
+    judgedRepos: ["repo-edu"],
+    settings: { merger: mergerSelection, fix: settings.fix },
+    merger: mergerSelection,
+    phases: [],
+    reports: { merge: true },
+    groups: [
+      {
+        number: 1,
+        sources: [
+          { auditor: 1, finding: 1 },
+          { auditor: 2, finding: 1 },
+        ],
+        chosen: { auditor: 1, finding: 1 },
+        reason: "Same defect.",
+      },
+    ],
+    findings: [finding],
+    commits: [],
+    pool,
+    judge: continueAnswer,
+    requestedStop: "in-range",
+  }
+  writeRoundEntries(path, [mergeLane1, mergeLane2, mergeEntry])
+
+  const { implementation = [] } = await readPlanRoundData(
+    f.runtime.roundRoot,
+    "example",
+  )
+  assert.deepEqual(
+    implementation.map((round) => ({
+      round: round.round,
+      requestedStop: round.requestedStop,
+    })),
+    [
+      { round: 1, requestedStop: null },
+      { round: 2, requestedStop: "in-range" },
+      { round: 3, requestedStop: "after-range" },
+      { round: 4, requestedStop: "in-range" },
+    ],
+  )
+
+  // Rejects requestedStop without a series answer, on multiple entries or outside the answer-owning entry.
+  assert.throws(
+    () =>
+      groupRoundEntries("implementation", [
+        {
+          ...entry("example-impl-audit-01..01", 5, "finished"),
+          judge: null,
+          requestedStop: "in-range",
+        },
+      ]),
+    /without a series answer/,
+  )
+  assert.throws(
+    () =>
+      groupRoundEntries("implementation", [
+        { ...lane1Clean, requestedStop: "in-range" },
+        lane2Fix,
+      ]),
+    /more than one entry with a requested stop/,
+  )
+  assert.throws(
+    () =>
+      groupRoundEntries("implementation", [
+        { ...lane1Clean, requestedStop: "in-range" },
+        { ...lane2Fix, requestedStop: undefined },
+      ]),
+    /outside its answer-owning entry/,
+  )
+  assert.throws(
+    () =>
+      groupRoundEntries("implementation", [
+        { ...mergeLane1, requestedStop: "in-range" },
+        mergeLane2,
+        { ...mergeEntry, requestedStop: undefined },
+      ]),
+    /outside its answer-owning entry/,
   )
 })

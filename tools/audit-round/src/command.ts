@@ -1841,6 +1841,8 @@ export async function runCommand(
           )
         }
         const stopBeforeNextRound = async (): Promise<SeriesRunResult> => {
+          if (completed > 0 && "scope" in target)
+            output?.recordRequestedStop("in-range")
           viewerOutcome = "interrupted"
           code = 0
           const due = dueAuditors.map(auditorText).join(", ")
@@ -2170,6 +2172,7 @@ export async function runCommand(
         }
         // Every ending but stopped lets the next scope run unless a stop was requested.
         if (later.length > 0 && stopAfterRound) {
+          if ("scope" in target) output?.recordRequestedStop("after-range")
           viewerOutcome = "interrupted"
           code = 0
           ending = "stopped"
@@ -2293,6 +2296,7 @@ export async function runCommand(
             const ending = await seriesStage(targets, defaults)
             if (ending === "stopped") break
             if (stopAfterRound) {
+              if (ending === "limit") output?.recordRequestedStop("in-range")
               await stopBeforeStage("close")
               break
             }

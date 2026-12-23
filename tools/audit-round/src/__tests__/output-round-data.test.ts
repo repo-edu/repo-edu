@@ -1004,3 +1004,244 @@ test("single-lane settled resume keeps saved phase assistants when settings chan
     ],
   )
 })
+
+test("RoundOutput.recordRequestedStop writes the mark on the answer-owning entry for single- and multi-lane implementation rounds", async (t) => {
+  const f = await fixture(t)
+  const pool = testSettings.implementationAudit.auditors
+  const account = {
+    settling: "",
+    judgedRepos: ["repo-edu"] as const,
+    findings: [],
+  }
+
+  // Case 1: single-lane finished answered implementation round.
+  const singleRun = await buildRoundRun(
+    {
+      ...testSetup(f.root),
+      plan: "example.md",
+      scope: "1",
+      pool,
+    },
+    Date.now(),
+    releases,
+    testSettings,
+    "pnpm audit-round round example",
+  )
+  const singleOutput = new RoundOutput(singleRun, {
+    clock: new RunClock(Date.now),
+    terminal: { write: () => {}, status: () => {}, clear: () => {} },
+  })
+  t.after(() => singleOutput.close())
+  singleOutput.writeSettledRound([], account)
+  // Cannot mark an in-progress round before finish writes its series answer.
+  assert.throws(
+    () => singleOutput.recordRequestedStop("in-range"),
+    /finished answered implementation round/,
+  )
+  singleOutput.finish({
+    status: "finished",
+    report: "REPORT.md",
+    cleanAudit: true,
+    decision: {
+      answer: [pool[0]],
+      reason: "Rule 3: auditor still needs a current read.",
+    },
+    watch: null,
+    deferralChain: "none",
+    commits: [],
+    account,
+  })
+  singleOutput.recordRequestedStop("in-range")
+  assert.ok(singleRun.data)
+  const storedSingle = await readStoredRound(
+    singleRun.data.path,
+    singleRun.data.target,
+    singleRun.data.round,
+  )
+  assert.ok(storedSingle && storedSingle.kind === "implementation")
+  assert.equal(storedSingle.requestedStop, "in-range")
+  assert.equal(storedSingle.lanes[0].requestedStop, "in-range")
+
+  // Case 2: multi-lane finished merged implementation round puts requestedStop only on the merge entry.
+  const finding = {
+    number: 1,
+    title: "Shared fault",
+    tier: "B" as const,
+    reach: "developer" as const,
+    rarity: "ordinary" as const,
+    complexity: "none" as const,
+    growthPattern: "none",
+    location: {
+      kind: "repo-edu" as const,
+      area: "tool-audit-round",
+      covers: [],
+    },
+    reviews: [],
+    outcome: "kept" as const,
+    finalTier: null,
+    finalReach: null,
+    finalRarity: null,
+  }
+  const multiPath = join(f.runtime.roundRoot, "example-impl-rounds.json")
+  const multiOutput = new RoundOutput(
+    {
+      ...singleRun,
+      data: undefined,
+      multiFileData: {
+        path: multiPath,
+        target: "example-impl-audit-02..02",
+        round: 1,
+        started: new Date().toISOString(),
+        scope: "2",
+        pool,
+        reports: [
+          {
+            auditorIndex: 1,
+            tag: "obx",
+            settings: singleRun.data.settings,
+            auditor: singleRun.data.auditor,
+          },
+          {
+            auditorIndex: 2,
+            tag: "abh",
+            settings: singleRun.data.settings,
+            auditor: {
+              assistant: "claude",
+              model: "claude-opus-5",
+              effort: "high",
+              chosenBy: "settings",
+            },
+          },
+        ],
+        merge: {
+          tag: "abh",
+          settings: {
+            merger: {
+              assistant: "claude",
+              model: "claude-opus-5",
+              effort: "high",
+            },
+            fix: singleRun.data.settings.fix,
+          },
+          merger: {
+            assistant: "claude",
+            model: "claude-opus-5",
+            effort: "high",
+          },
+        },
+      },
+      paths: {
+        claim: null,
+        log: join(f.runtime.roundRoot, "multi.log"),
+        markdown: join(f.runtime.roundRoot, "multi.md"),
+        mode: "w",
+      },
+    },
+    {
+      clock: new RunClock(Date.now),
+      terminal: { write: () => {}, status: () => {}, clear: () => {} },
+    },
+  )
+  t.after(() => multiOutput.close())
+  const laneAccount = {
+    settling: "",
+    judgedRepos: ["repo-edu"] as const,
+    findings: [finding],
+  }
+  multiOutput.finish({
+    status: "finished",
+    report: "MERGE.md",
+    cleanAudit: false,
+    decision: {
+      answer: "stop",
+      reason: "Rule 2: every listed auditor has a current read.",
+    },
+    watch: null,
+    deferralChain: "none",
+    commits: [],
+    account: laneAccount,
+    multiFile: {
+      reports: [
+        {
+          auditorIndex: 1,
+          tag: "obx",
+          ownsFix: false,
+          commits: [],
+          account: laneAccount,
+        },
+        {
+          auditorIndex: 2,
+          tag: "abh",
+          ownsFix: false,
+          commits: [],
+          account: laneAccount,
+        },
+      ],
+      merge: {
+        tag: "abh",
+        written: true,
+        groups: [
+          {
+            number: 1,
+            sources: [
+              { auditor: 1, finding: 1 },
+              { auditor: 2, finding: 1 },
+            ],
+            chosen: { auditor: 1, finding: 1 },
+            reason: "Same fault.",
+          },
+        ],
+        findings: [finding],
+        judgedRepos: ["repo-edu"],
+        commits: [],
+      },
+    },
+  })
+  multiOutput.recordRequestedStop("after-range")
+  const storedMulti = await readStoredRound(
+    multiPath,
+    "example-impl-audit-02..02",
+    1,
+  )
+  assert.ok(storedMulti && storedMulti.kind === "implementation")
+  assert.equal(storedMulti.requestedStop, "after-range")
+  assert.equal(storedMulti.lanes[0].requestedStop, undefined)
+  assert.equal(storedMulti.lanes[1].requestedStop, undefined)
+  assert.ok(storedMulti.merge.kind === "finished")
+  assert.equal(storedMulti.merge.entry.requestedStop, "after-range")
+
+  // Case 3: a planning round refuses recordRequestedStop.
+  const planRun = await buildRoundRun(
+    {
+      ...testSetup(f.root, "planning"),
+      plan: "example.md",
+      pool: testSettings.planningAudit.auditors,
+    },
+    Date.now(),
+    releases,
+    testSettings,
+    "pnpm audit-round round example",
+  )
+  const planOutput = new RoundOutput(planRun, {
+    clock: new RunClock(Date.now),
+    terminal: { write: () => {}, status: () => {}, clear: () => {} },
+  })
+  t.after(() => planOutput.close())
+  planOutput.finish({
+    status: "finished",
+    report: "REPORT.md",
+    cleanAudit: true,
+    decision: {
+      answer: "ready",
+      reason: "Rule 2: detailing ready.",
+    },
+    watch: null,
+    deferralChain: "none",
+    commits: [],
+    account: { settling: "", judgedRepos: ["plan"], findings: [] },
+  })
+  assert.throws(
+    () => planOutput.recordRequestedStop("in-range"),
+    /finished answered implementation round/,
+  )
+})
