@@ -16,17 +16,98 @@ import {
   List,
   Monitor,
 } from "@repo-edu/ui/components/icons"
-import { type MouseEvent, useState } from "react"
+import {
+  type MouseEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 import { formatDurationMs, runRoutePath } from "./format.js"
 import { StatusBadge } from "./StatusBadge.js"
+import {
+  computeSwitcherLayout,
+  createFullSwitcherLayout,
+  DEFAULT_MIN_CENTER_GAP_PX,
+  DEFAULT_OVERFLOW_BUTTON_WIDTH_PX,
+  DEFAULT_TAB_GAP_PX,
+  estimateActiveTabMetric,
+  layoutsEqual,
+  type SwitcherLayout,
+  TAB_MIN_WIDTH_PX,
+} from "./switcher-layout.js"
 
 function isActiveRun(run: ViewerRunEntry): boolean {
   return run.status === "running" || run.status === "awaiting-ruling"
 }
 
+function isAwaitingRuling(run: ViewerRunEntry): boolean {
+  return run.waitingRulings.length > 0 || run.status === "awaiting-ruling"
+}
+
 function runGlobalElapsedMs(run: ViewerRunEntry, now: number): number {
   const end = isActiveRun(run) ? now : (run.endedAt ?? run.startedAt)
   return Math.max(0, end - run.startedAt)
+}
+
+function readMeasuredWidth(
+  root: HTMLElement,
+  key: string,
+  fallback: number,
+): number {
+  const el = root.querySelector<HTMLElement>(`[data-switcher-measure="${key}"]`)
+  if (el === null) return 0
+  return Math.max(el.scrollWidth, el.offsetWidth) || fallback
+}
+
+function findTabLabelElement(
+  root: HTMLElement,
+  runId: string,
+): HTMLElement | null {
+  for (const el of root.querySelectorAll<HTMLElement>("[data-tab-label]")) {
+    if (el.getAttribute("data-tab-label") === runId) {
+      return el
+    }
+  }
+  return null
+}
+
+type CollapsibleSlotProps = {
+  readonly visible: boolean
+  readonly measureKey: string
+  readonly className?: string
+  readonly children: ReactNode
+}
+
+function CollapsibleSlot({
+  visible,
+  measureKey,
+  className,
+  children,
+}: CollapsibleSlotProps) {
+  return (
+    <span
+      aria-hidden={!visible || undefined}
+      data-collapsed={visible ? undefined : "true"}
+      data-switcher-slot={measureKey}
+      className={cn(
+        "inline-grid shrink-0 transition-[grid-template-columns,opacity] duration-150 ease-out motion-reduce:transition-none",
+        visible
+          ? "grid-cols-[1fr] opacity-100"
+          : "pointer-events-none grid-cols-[0fr] opacity-0",
+        className,
+      )}
+    >
+      <span className="min-w-0 overflow-hidden">
+        <span
+          data-switcher-measure={measureKey}
+          className="inline-flex items-center whitespace-nowrap"
+        >
+          {children}
+        </span>
+      </span>
+    </span>
+  )
 }
 
 type RunSwitcherProps = {
@@ -44,11 +125,125 @@ export function RunSwitcher({
   now,
   onSelectRun,
 }: RunSwitcherProps) {
-  const [historyOpen, setHistoryOpen] = useState(false)
+  const [openMenu, setOpenMenu] = useState<"history" | "overflow" | null>(null)
   const activeRuns = runs.filter(isActiveRun)
   const finishedRuns = runs.filter((run) => !isActiveRun(run))
+  const [layout, setLayout] = useState<SwitcherLayout>(() =>
+    createFullSwitcherLayout(
+      activeRuns.map((run) => run.runId),
+      runs.length > 0,
+      activeRuns.length > 0,
+    ),
+  )
+  const headerRef = useRef<HTMLDivElement | null>(null)
   const isSelected = (run: ViewerRunEntry) => run.runId === selectedRunId
   const connectionLabel = connected ? "Connected" : "Reconnecting…"
+
+  useLayoutEffect(() => {
+    const headerEl = headerRef.current
+    if (headerEl === null) return
+
+    const measure = () => {
+      const currentActiveRuns = runs.filter(isActiveRun)
+      const availableWidth = headerEl.clientWidth
+      const hasRuns = runs.length > 0
+      const hasFinishedRuns = currentActiveRuns.length < runs.length
+      const historyLabelWidth = hasFinishedRuns
+        ? readMeasuredWidth(headerEl, "history-label", 78) + 18
+        : 0
+      const rightDividerWidth = hasFinishedRuns
+        ? readMeasuredWidth(headerEl, "right-divider", 17)
+        : 0
+      const historyIconsWidth = hasFinishedRuns
+        ? readMeasuredWidth(headerEl, "history-icon-left", 20) +
+          readMeasuredWidth(headerEl, "history-icon-right", 20)
+        : 0
+      const connDotWidth = readMeasuredWidth(headerEl, "conn-dot", 8)
+      const rightBaseWidth =
+        historyLabelWidth + rightDividerWidth + connDotWidth
+      const activeTabs = currentActiveRuns.map((run) => {
+        const label = run.target || run.title
+        const awaitingRuling = isAwaitingRuling(run)
+        const labelEl = findTabLabelElement(headerEl, run.runId)
+        const measuredLabelWidth =
+          labelEl !== null
+            ? Math.max(labelEl.scrollWidth, labelEl.offsetWidth)
+            : undefined
+        const badgeEl = labelEl?.parentElement?.querySelector("[data-status]")
+        const measuredFullBadgeWidth =
+          badgeEl && !badgeEl.hasAttribute("data-dot-only")
+            ? Math.max(
+                badgeEl.scrollWidth,
+                (badgeEl as HTMLElement).offsetWidth,
+              )
+            : undefined
+        return estimateActiveTabMetric(
+          run.runId,
+          label,
+          awaitingRuling,
+          measuredLabelWidth,
+          measuredFullBadgeWidth,
+        )
+      })
+      const overflowTriggerEl = headerEl.querySelector<HTMLElement>(
+        '[data-active-overflow-trigger="true"]',
+      )
+      const overflowButtonWidth =
+        overflowTriggerEl !== null
+          ? Math.max(
+              overflowTriggerEl.scrollWidth,
+              overflowTriggerEl.offsetWidth,
+            ) || DEFAULT_OVERFLOW_BUTTON_WIDTH_PX
+          : DEFAULT_OVERFLOW_BUTTON_WIDTH_PX
+
+      const measurements = {
+        availableWidth,
+        hasRuns,
+        hasFinishedRuns,
+        connected,
+        urlWidth: readMeasuredWidth(headerEl, "url", 140),
+        activeLabelWidth: readMeasuredWidth(headerEl, "active-label", 48),
+        connectedLabelWidth: readMeasuredWidth(
+          headerEl,
+          "connected-label",
+          connected ? 68 : 92,
+        ),
+        brandTitleWidth: readMeasuredWidth(headerEl, "brand-title", 134),
+        brandIconWidth: readMeasuredWidth(headerEl, "brand-icon", 24),
+        brandDividerWidth: readMeasuredWidth(headerEl, "brand-divider", 21),
+        historyIconsWidth,
+        rightBaseWidth,
+        emptyLabelWidth: !hasRuns
+          ? readMeasuredWidth(headerEl, "empty-label", 120)
+          : 0,
+        minCenterGap: DEFAULT_MIN_CENTER_GAP_PX,
+        overflowButtonWidth,
+        tabGap: DEFAULT_TAB_GAP_PX,
+        activeTabs,
+        selectedRunId,
+      }
+
+      setLayout((previous) => {
+        const next = computeSwitcherLayout(measurements, previous)
+        return layoutsEqual(previous, next) ? previous : next
+      })
+    }
+
+    measure()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(measure)
+    observer.observe(headerEl)
+    return () => observer.disconnect()
+  }, [runs, selectedRunId, connected])
+
+  const overflowIdSet = new Set(layout.overflowRunIds)
+  const visibleActiveRuns = activeRuns.filter(
+    (run) => !overflowIdSet.has(run.runId),
+  )
+  const overflowActiveRuns = activeRuns.filter((run) =>
+    overflowIdSet.has(run.runId),
+  )
+  const overflowHasWaitingRuling = overflowActiveRuns.some(isAwaitingRuling)
 
   const handleLinkClick = (
     event: MouseEvent<HTMLAnchorElement>,
@@ -66,13 +261,21 @@ export function RunSwitcher({
     }
     event.preventDefault()
     onSelectRun(runId)
-    setHistoryOpen(false)
+    setOpenMenu(null)
   }
 
   const renderRunTab = (run: ViewerRunEntry) => {
     const selected = isSelected(run)
-    const awaitingRuling =
-      run.waitingRulings.length > 0 || run.status === "awaiting-ruling"
+    const awaitingRuling = isAwaitingRuling(run)
+    const label = run.target || run.title
+    const tabMinWidth =
+      visibleActiveRuns.length > 1 && layout.stage >= 5
+        ? Math.min(
+            estimateActiveTabMetric(run.runId, label, awaitingRuling)
+              .compactWidth,
+            TAB_MIN_WIDTH_PX,
+          )
+        : undefined
     return (
       <a
         key={run.runId}
@@ -82,8 +285,13 @@ export function RunSwitcher({
         data-awaiting-ruling={awaitingRuling ? "true" : undefined}
         title={`${run.title}\nTarget: ${run.target}\nCommand: ${run.command}`}
         onClick={(event) => handleLinkClick(event, run.runId)}
+        style={
+          tabMinWidth !== undefined
+            ? { minWidth: `${tabMinWidth}px` }
+            : undefined
+        }
         className={cn(
-          "flex max-w-full shrink-0 items-center gap-1 rounded-md border px-1.5 py-1 text-xs whitespace-nowrap transition-colors sm:gap-2 sm:px-2.5",
+          "flex min-w-0 shrink items-center gap-1.5 rounded-md border px-2 py-1 text-xs whitespace-nowrap transition-colors",
           selected
             ? "border-primary bg-selection text-foreground shadow-xs"
             : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -91,16 +299,24 @@ export function RunSwitcher({
             "border-warning/70 ring-1 ring-warning/40 bg-warning-muted/60 text-foreground",
         )}
       >
-        <StatusBadge status={run.status} compact />
-        <span className="max-w-52 truncate font-medium text-foreground">
-          {run.target || run.title}
+        <StatusBadge
+          status={run.status}
+          compact
+          dotOnly={layout.compactBadges}
+        />
+        <span
+          data-tab-label={run.runId}
+          className="min-w-0 max-w-52 truncate font-medium text-foreground"
+        >
+          {label}
         </span>
       </a>
     )
   }
 
-  const renderHistoryItem = (run: ViewerRunEntry) => {
+  const renderMenuRunItem = (run: ViewerRunEntry) => {
     const selected = isSelected(run)
+    const awaitingRuling = isAwaitingRuling(run)
     const elapsed = formatDurationMs(runGlobalElapsedMs(run, now))
     return (
       <DropdownMenuItem
@@ -110,13 +326,16 @@ export function RunSwitcher({
           "flex w-full flex-col items-stretch gap-0.5 rounded-md border px-2.5 py-2 text-left",
           selected
             ? "border-primary/40 bg-selection text-foreground focus:bg-selection"
-            : "border-transparent text-muted-foreground",
+            : awaitingRuling
+              ? "border-warning/60 bg-warning-muted/40 text-foreground"
+              : "border-transparent text-muted-foreground",
         )}
       >
         <a
           href={runRoutePath(run.runId)}
           aria-current={selected ? "page" : undefined}
           data-run-id={run.runId}
+          data-awaiting-ruling={awaitingRuling ? "true" : undefined}
           title={`${run.title}\nTarget: ${run.target}\nCommand: ${run.command}`}
           onClick={(event) => handleLinkClick(event, run.runId)}
           className="no-underline"
@@ -146,74 +365,166 @@ export function RunSwitcher({
   }
 
   return (
-    <header className="flex shrink-0 flex-col border-b bg-card">
-      <div className="flex items-center gap-2 px-2 py-1.5 sm:gap-3 sm:px-3">
+    <header className="shrink-0 border-b bg-card px-3 py-1.5">
+      <div ref={headerRef} className="flex w-full min-w-0 items-center">
         <div
-          className={cn(
-            "flex shrink-0 items-center gap-2",
-            activeRuns.length > 0 && "max-md:hidden",
-          )}
+          title={`Audit-round Viewer — ${VIEWER_URL}`}
+          className="flex shrink-0 items-center"
         >
-          <Monitor className="size-4 text-primary" />
-          <span className="text-sm font-semibold tracking-tight text-foreground">
-            Audit-round Viewer
-          </span>
-          <span className="hidden font-mono text-[11px] text-muted-foreground xl:inline">
-            {VIEWER_URL}
-          </span>
+          <CollapsibleSlot
+            visible={layout.showBrandIcon}
+            measureKey="brand-icon"
+          >
+            <span className="inline-flex items-center pr-2">
+              <Monitor className="size-4 text-primary" />
+            </span>
+          </CollapsibleSlot>
+          <CollapsibleSlot
+            visible={layout.showBrandTitle}
+            measureKey="brand-title"
+          >
+            <span className="text-sm font-semibold tracking-tight text-foreground">
+              Audit-round Viewer
+            </span>
+          </CollapsibleSlot>
+          <CollapsibleSlot visible={layout.showUrl} measureKey="url">
+            <span className="pl-2 font-mono text-[11px] text-muted-foreground">
+              {VIEWER_URL}
+            </span>
+          </CollapsibleSlot>
+          {(runs.length === 0 || activeRuns.length > 0) && (
+            <CollapsibleSlot
+              visible={layout.showBrandDivider}
+              measureKey="brand-divider"
+            >
+              <span className="inline-flex items-center px-2.5">
+                <Separator orientation="vertical" className="h-4" />
+              </span>
+            </CollapsibleSlot>
+          )}
         </div>
-
-        {(runs.length === 0 || activeRuns.length > 0) && (
-          <Separator orientation="vertical" className="hidden h-4 md:block" />
-        )}
 
         <nav
           aria-label="Watched runs"
-          className="flex min-w-0 flex-1 items-center gap-2 py-0.5"
+          className="flex min-w-0 flex-1 items-center py-0.5 pr-2"
         >
           {runs.length === 0 ? (
-            <span className="text-xs text-muted-foreground">
+            <span
+              data-switcher-measure="empty-label"
+              className="truncate text-xs text-muted-foreground"
+            >
               No runs attached yet
             </span>
           ) : activeRuns.length > 0 ? (
             <>
-              <span className="hidden shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground lg:inline">
-                Active
-              </span>
-              <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
-                {activeRuns.map(renderRunTab)}
+              <CollapsibleSlot
+                visible={layout.showActiveLabel}
+                measureKey="active-label"
+              >
+                <span className="pr-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Active
+                </span>
+              </CollapsibleSlot>
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                {visibleActiveRuns.map(renderRunTab)}
+                {overflowActiveRuns.length > 0 && (
+                  <DropdownMenu
+                    modal={false}
+                    open={
+                      openMenu === "overflow" && overflowActiveRuns.length > 0
+                    }
+                    onOpenChange={(open) =>
+                      setOpenMenu(open ? "overflow" : null)
+                    }
+                  >
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        data-active-overflow-trigger="true"
+                        data-awaiting-ruling={
+                          overflowHasWaitingRuling ? "true" : undefined
+                        }
+                        aria-label={`${overflowActiveRuns.length} more active ${overflowActiveRuns.length === 1 ? "run" : "runs"}`}
+                        title={`${overflowActiveRuns.length} more active ${overflowActiveRuns.length === 1 ? "run" : "runs"}`}
+                        className={cn(
+                          "flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors",
+                          overflowHasWaitingRuling
+                            ? "border-warning/70 ring-1 ring-warning/40 bg-warning-muted/60 text-foreground hover:bg-warning-muted"
+                            : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
+                        )}
+                      >
+                        {overflowHasWaitingRuling && (
+                          <span
+                            aria-hidden="true"
+                            className="size-1.5 rounded-full bg-warning animate-pulse"
+                          />
+                        )}
+                        <span>+{overflowActiveRuns.length}</span>
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="start"
+                      onEscapeKeyDown={(event) => event.stopPropagation()}
+                      className="w-[24rem] max-w-[calc(100vw-1.5rem)] p-0"
+                    >
+                      <div className="flex items-center justify-between border-b px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        <span>More active runs</span>
+                        <span className="font-mono font-normal">
+                          {overflowActiveRuns.length}
+                        </span>
+                      </div>
+                      <div className="max-h-[65vh] overflow-y-auto p-1">
+                        {overflowActiveRuns.map(renderMenuRunItem)}
+                      </div>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
               </div>
             </>
           ) : null}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center">
           {finishedRuns.length > 0 && (
             <>
               <DropdownMenu
                 modal={false}
-                open={historyOpen && finishedRuns.length > 0}
-                onOpenChange={setHistoryOpen}
+                open={openMenu === "history" && finishedRuns.length > 0}
+                onOpenChange={(open) => setOpenMenu(open ? "history" : null)}
               >
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
                     data-history-trigger="true"
                     className={cn(
-                      "flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition-colors",
+                      "flex shrink-0 items-center rounded-md border px-2 py-1 text-xs font-medium transition-colors",
                       finishedRuns.some(isSelected)
                         ? "border-primary/40 bg-selection/50 text-foreground hover:bg-selection/75 data-[state=open]:bg-selection/75"
                         : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
                     )}
                   >
-                    <List className="hidden size-3.5 shrink-0 sm:block" />
-                    <span>
-                      History{" "}
-                      <span className="max-sm:sr-only">
-                        ({finishedRuns.length})
+                    <CollapsibleSlot
+                      visible={layout.showHistoryIcons}
+                      measureKey="history-icon-left"
+                    >
+                      <span className="inline-flex items-center pr-1.5">
+                        <List className="size-3.5 shrink-0" />
                       </span>
+                    </CollapsibleSlot>
+                    <span
+                      data-switcher-measure="history-label"
+                      className="whitespace-nowrap"
+                    >
+                      History ({finishedRuns.length})
                     </span>
-                    <ChevronDown className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" />
+                    <CollapsibleSlot
+                      visible={layout.showHistoryIcons}
+                      measureKey="history-icon-right"
+                    >
+                      <span className="inline-flex items-center pl-1.5">
+                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                      </span>
+                    </CollapsibleSlot>
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
@@ -228,27 +539,39 @@ export function RunSwitcher({
                     </span>
                   </div>
                   <div className="max-h-[65vh] overflow-y-auto p-1">
-                    {finishedRuns.map(renderHistoryItem)}
+                    {finishedRuns.map(renderMenuRunItem)}
                   </div>
                 </DropdownMenuContent>
               </DropdownMenu>
-              <Separator orientation="vertical" className="h-4 shrink-0" />
+              <span
+                data-switcher-measure="right-divider"
+                className="inline-flex shrink-0 items-center px-2"
+              >
+                <Separator orientation="vertical" className="h-4 shrink-0" />
+              </span>
             </>
           )}
 
-          <div
+          <output
             title={connectionLabel}
-            className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground"
+            aria-label={connectionLabel}
+            className="flex shrink-0 items-center text-[11px] text-muted-foreground"
           >
             <span
+              data-switcher-measure="conn-dot"
               aria-hidden="true"
               className={cn(
-                "size-2 rounded-full",
+                "size-2 shrink-0 rounded-full",
                 connected ? "bg-success" : "bg-warning animate-pulse",
               )}
             />
-            <span className="max-lg:sr-only">{connectionLabel}</span>
-          </div>
+            <CollapsibleSlot
+              visible={layout.showConnectedLabel}
+              measureKey="connected-label"
+            >
+              <span className="pl-1.5">{connectionLabel}</span>
+            </CollapsibleSlot>
+          </output>
         </div>
       </div>
     </header>

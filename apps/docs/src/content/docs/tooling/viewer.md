@@ -65,12 +65,17 @@ one minute and hours and minutes (`1:58 h`) from one hour.
 
 1. **Run switcher and per-run links.** Each active tab shows the run status and target.
    The run bar below shows elapsed time. **History** lists recent finished runs and their durations
-   beside the connection indicator. As the window narrows, the top bar hides secondary labels
-   to keep the active run and **History** visible. Each active tab and history entry links to
-   `/runs/<runId>`, so clicking switches inside one tab and opening in a new window lets you watch
-   two runs side by side. For `file-audit run next` and `file-audit build next`, the tab and
-   **History** show **Audit** with the filename or **Build** with the seed name. A batch keeps
-   the first name and shows its limit, for example `Audit · validation.ts (up to 2 files)`.
+   beside the connection indicator. While free space remains, the top bar keeps every item visible;
+   as the bar fills, it smoothly collapses secondary labels (`http://127.0.0.1:4317`, `Active` and
+   `Connected`, the viewer title beside its monitor icon), reduces active status pills to pulsing
+   dots, narrows active target names, and hides decorative icons only at tight widths to keep active
+   runs and **History** visible. When concurrent active runs still exceed the row, excess runs move
+   into a `+N` menu that keeps the selected run and awaiting-ruling runs visible first and takes an
+   amber highlight if an overflowed run awaits a ruling. Each active tab, overflow entry and history
+   entry links to `/runs/<runId>`, so clicking switches inside one tab and opening in a new window
+   lets you watch two runs side by side. For `file-audit run next` and `file-audit build next`,
+   the tab and **History** show **Audit** with the filename or **Build** with the seed name. A batch
+   keeps the first name and shows its limit, for example `Audit · validation.ts (up to 2 files)`.
    Hover over the entry for the command and, for an audit, the full file path.
 
 2. **Run bar and one round at a time.** The run bar always shows assistant time (`ai`) alongside

@@ -63,15 +63,32 @@ function statusClasses(status: AnyViewerStatus): {
 type StatusBadgeProps = {
   readonly status: AnyViewerStatus
   readonly compact?: boolean
+  readonly dotOnly?: boolean
   readonly className?: string
 }
 
 export function StatusBadge({
   status,
   compact = false,
+  dotOnly = false,
   className,
 }: StatusBadgeProps) {
   const styles = statusClasses(status)
+  if (dotOnly) {
+    return (
+      <span
+        data-status={status}
+        data-dot-only="true"
+        className={cn("inline-flex shrink-0 items-center", className)}
+      >
+        <span
+          aria-hidden="true"
+          className={cn("size-2 rounded-full", styles.dot)}
+        />
+        <span className="sr-only">{statusLabel(status)}</span>
+      </span>
+    )
+  }
   return (
     <span
       data-status={status}

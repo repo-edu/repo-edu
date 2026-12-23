@@ -10806,3 +10806,260 @@ test("shows single-lane phases below the scrollable rounds and keeps the clock w
   assert.equal(scroll.mock.callCount(), 1)
   assert.equal(scroll.mock.calls[0].this, earlierRound)
 })
+
+test("sheds secondary top-bar labels gradually by available width instead of fixed breakpoints", async (t) => {
+  const { window, container, latestSource } = await mountViewer(t, "/")
+  const t0 = 1_700_000_900_000
+
+  const activeRun: ViewerRunEntry = {
+    runId: "active-1",
+    command: "pnpm audit-round round viewer-header-cleanup",
+    commandKind: "round",
+    target: "viewer-header-cleanup",
+    title: "Planning round of viewer-header-cleanup",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const finishedRun: ViewerRunEntry = {
+    runId: "done-1",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Planning round of demo",
+    status: "finished",
+    startedAt: t0 - 60_000,
+    endedAt: t0 - 30_000,
+    waitingRulings: [],
+  }
+
+  const globalStream = latestSource("/api/events")
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, {
+      runs: [activeRun, finishedRun],
+    })
+  })
+
+  const headerInner = container.querySelector("header > div")
+  assert.ok(headerInner)
+  let width = 900
+  Object.defineProperty(headerInner, "clientWidth", {
+    configurable: true,
+    get: () => width,
+  })
+  const resizeTo = async (nextWidth: number) => {
+    width = nextWidth
+    await React.act(async () => {
+      headerInner.dispatchEvent(new window.Event("resize"))
+    })
+  }
+  const isCollapsed = (key: string) =>
+    headerInner
+      .querySelector(`[data-switcher-slot="${key}"]`)
+      ?.getAttribute("data-collapsed") === "true"
+  const isDotOnly = (runId: string) =>
+    headerInner
+      .querySelector(`[data-run-id="${runId}"] [data-status]`)
+      ?.getAttribute("data-dot-only") === "true"
+
+  // At 900px (narrower than old 1280px/1024px breakpoints), spare space keeps every label visible.
+  await resizeTo(900)
+  assert.equal(isCollapsed("url"), false)
+  assert.equal(isCollapsed("active-label"), false)
+  assert.equal(isCollapsed("connected-label"), false)
+  assert.equal(isCollapsed("brand-title"), false)
+  assert.equal(isCollapsed("brand-icon"), false)
+  assert.equal(isCollapsed("history-icon-left"), false)
+  assert.equal(isDotOnly("active-1"), false)
+
+  // Sheds URL first.
+  await resizeTo(750)
+  assert.equal(isCollapsed("url"), true)
+  assert.equal(isCollapsed("active-label"), false)
+  assert.equal(isCollapsed("connected-label"), false)
+  assert.equal(isCollapsed("brand-title"), false)
+
+  // Sheds Active and Connected labels next while keeping the title.
+  await resizeTo(620)
+  assert.equal(isCollapsed("active-label"), true)
+  assert.equal(isCollapsed("connected-label"), true)
+  assert.equal(isCollapsed("brand-title"), false)
+  assert.equal(isDotOnly("active-1"), false)
+
+  // Sheds the brand title and divider next while keeping the monitor icon and full badge.
+  await resizeTo(460)
+  assert.equal(isCollapsed("brand-title"), true)
+  assert.equal(isCollapsed("brand-divider"), true)
+  assert.equal(isCollapsed("brand-icon"), false)
+  assert.equal(isDotOnly("active-1"), false)
+
+  // Compacts active status badge to a dot before hiding decorative icons.
+  await resizeTo(390)
+  assert.equal(isDotOnly("active-1"), true)
+  assert.equal(isCollapsed("brand-icon"), false)
+  assert.equal(isCollapsed("history-icon-left"), false)
+
+  // Hides brand icon, then History icons at ultra-narrow widths while keeping History (1) visible.
+  await resizeTo(280)
+  assert.equal(isCollapsed("brand-icon"), true)
+  assert.equal(isCollapsed("history-icon-left"), false)
+
+  await resizeTo(240)
+  assert.equal(isCollapsed("history-icon-left"), true)
+  assert.equal(isCollapsed("history-icon-right"), true)
+  assert.ok(headerInner.querySelector('[data-history-trigger="true"]'))
+  assert.match(
+    headerInner.querySelector('[data-history-trigger="true"]')?.textContent ??
+      "",
+    /History \(1\)/,
+  )
+
+  // Keeps "Reconnecting…" text visible past normal connected-label hiding when disconnected.
+  await React.act(async () => {
+    globalStream.emitClosedError()
+  })
+  await resizeTo(690)
+  assert.equal(isCollapsed("active-label"), true)
+  assert.equal(isCollapsed("connected-label"), false)
+  assert.match(container.textContent ?? "", /Reconnecting…/)
+
+  // Re-widening restores every collapsed element and full status badge.
+  await React.act(async () => {
+    globalStream.emitOpen()
+  })
+  await resizeTo(900)
+  assert.equal(isCollapsed("url"), false)
+  assert.equal(isCollapsed("active-label"), false)
+  assert.equal(isCollapsed("brand-title"), false)
+  assert.equal(isDotOnly("active-1"), false)
+})
+
+test("moves excess simultaneous active runs into a +N overflow menu while keeping selected and waiting-ruling runs prioritised", async (t) => {
+  const { window, container, latestSource } = await mountViewer(t, "/")
+  const t0 = 1_700_001_000_000
+
+  const makeRun = (
+    runId: string,
+    target: string,
+    status: ViewerRunEntry["status"] = "running",
+  ): ViewerRunEntry => ({
+    runId,
+    command: `pnpm audit-round round ${target}`,
+    commandKind: "round",
+    target,
+    title: `Planning round of ${target}`,
+    status,
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings:
+      status === "awaiting-ruling"
+        ? [
+            {
+              target,
+              title: `Ruling for ${target}`,
+              laneId: null,
+              roundId: "r1",
+              slotKey: null,
+            },
+          ]
+        : [],
+  })
+
+  const runs: ViewerRunEntry[] = [
+    makeRun("plan-1", "alpha-plan-work", "running"),
+    makeRun("plan-2", "beta-plan-work", "running"),
+    makeRun("plan-3", "gamma-plan-work", "running"),
+    makeRun("plan-4", "delta-plan-work", "awaiting-ruling"),
+    makeRun("plan-5", "epsilon-work", "awaiting-ruling"),
+    {
+      runId: "hist-1",
+      command: "pnpm audit-round round done",
+      commandKind: "round",
+      target: "done",
+      title: "Done run",
+      status: "finished",
+      startedAt: t0 - 60_000,
+      endedAt: t0 - 30_000,
+      waitingRulings: [],
+    },
+  ]
+
+  const globalStream = latestSource("/api/events")
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs })
+  })
+
+  const headerInner = container.querySelector("header > div")
+  assert.ok(headerInner)
+  let width = 1100
+  Object.defineProperty(headerInner, "clientWidth", {
+    configurable: true,
+    get: () => width,
+  })
+  const resizeTo = async (nextWidth: number) => {
+    width = nextWidth
+    await React.act(async () => {
+      headerInner.dispatchEvent(new window.Event("resize"))
+    })
+  }
+
+  // At 1100px, secondary chrome yields so all 5 simultaneous runs stay visible with compact dot badges.
+  await resizeTo(1100)
+  assert.equal(headerInner.querySelectorAll("nav a[data-run-id]").length, 5)
+  assert.equal(
+    headerInner.querySelector('[data-active-overflow-trigger="true"]'),
+    null,
+  )
+  assert.equal(
+    headerInner
+      .querySelector('[data-run-id="plan-1"] [data-status]')
+      ?.getAttribute("data-dot-only"),
+    "true",
+  )
+
+  // At 480px, excess runs move to +3 while selected plan-1 and awaiting-ruling plan-4 stay visible,
+  // and +3 gets the waiting-ruling highlight because plan-5 overflowed.
+  await resizeTo(480)
+  const visibleIds = [
+    ...headerInner.querySelectorAll("nav a[data-run-id]"),
+  ].map((el) => el.getAttribute("data-run-id"))
+  assert.deepEqual(visibleIds, ["plan-1", "plan-4"])
+
+  const overflowTrigger = headerInner.querySelector(
+    '[data-active-overflow-trigger="true"]',
+  )
+  assert.ok(overflowTrigger)
+  assert.equal(overflowTrigger.textContent?.trim(), "+3")
+  assert.equal(overflowTrigger.getAttribute("data-awaiting-ruling"), "true")
+
+  // Opening +3 lists overflowed runs and clicking one selects and promotes it into the visible bar.
+  await React.act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    overflowTrigger.dispatchEvent(
+      new window.PointerEvent("pointerdown", {
+        button: 0,
+        ctrlKey: false,
+        bubbles: true,
+      }),
+    )
+  })
+  assert.match(window.document.body.textContent ?? "", /More active runs/)
+  const gammaLink = window.document.querySelector('a[data-run-id="plan-3"]')
+  assert.ok(gammaLink)
+  assert.ok(window.document.querySelector('a[data-run-id="plan-5"]'))
+
+  await React.act(async () => {
+    gammaLink.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true, cancelable: true }),
+    )
+  })
+  assert.equal(window.location.pathname, "/runs/plan-3")
+  assert.ok(latestSource("/api/runs/plan-3/events"))
+  const visibleAfterClick = [
+    ...headerInner.querySelectorAll("nav a[data-run-id]"),
+  ].map((el) => el.getAttribute("data-run-id"))
+  assert.deepEqual(visibleAfterClick, ["plan-3", "plan-4"])
+})
