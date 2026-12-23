@@ -12,8 +12,8 @@ parsed step form.
 arguments. Every stem names a plan, including a stem that looks like a commit ID.
 
 - A plan's scope is the word `plan` for its planning round, or step scopes in audit order. Each
-  step scope is a step or an increasing range, and scopes are separated by commas or spaces as
-  auditor entries are.
+  step scope is a step or an increasing range, and scopes are separated by commas or spaces under
+  the shared entry splitter.
 - `planningScope` is the one spelling of the word `plan`. It stands alone, because a planning
   round and a step series share nothing a list could sequence.
 - Plan arguments drop `.md` and `-widen` and refuse paths with a stem example.
@@ -203,7 +203,7 @@ Skipped phases leave gaps.
 
 **Tags.**
 
-- The claim, settle and reopen marker files, handoff, target-wide [queue](series.md#manual-queue),
+- The claim, settle and reopen marker files, handoff,
   step transcript and log and a [split call's log](commands.md#split) omit the tag. The plan
   doctrine owns the handoff's six-character commit name.
 - Later phases preserve the audit report's target and round. Their tag names their own writer
@@ -213,8 +213,8 @@ Skipped phases leave gaps.
 - The runner resolves every file-writing phase's tag before opening output.
 
 **One plan's files.** `planRoundFile` says whether a file in the round folder belongs to one plan: a
-claim, marker, phase file (including multi-lane tagless transcripts and logs, indexed audit, vet,
-rebuttal and ruler reports and merge reports) or queue of its plan or implementation audits, a step
+claim, marker or phase file (including multi-lane tagless transcripts and logs, indexed audit, vet,
+rebuttal and ruler reports and merge reports) of its plan or implementation audits, a step
 transcript, log or ruling, a close log, a handoff, a yield report, a plan init call log or saved
 independent design (`<stem>-init-<call>.log` and `<stem>-init-<call>-design-<n>.<tag>.md`) or a
 contributing chat's requirements or original-statements file (`<stem>.requirements.<chat>.md` and
@@ -315,7 +315,7 @@ same moment can share a number, and the form keeps their names apart. The call t
 outside the split lock, because a trial holds that lock for minutes and a waiting call logs its
 wait. A rerun after a failure is a new call with a new log, because a split session never resumes.
 
-**Files under a label.** `seriesFile` matches a commit series' claim, phase files, queue, handoff
+**Files under a label.** `seriesFile` matches a commit series' claim, phase files, handoff
 and round data. It reads each name past the full label so a neighbouring label never matches.
 `seriesArchiveFolder` names the folder under `commits/` of the evidence checkout.
 
@@ -633,11 +633,11 @@ A continued round whose fix or clean completion already ended runs only what fol
 
 ### Auditor options on a rerun
 
-An `--auditor` option applies to the rounds after a continued one, or directly to the new round
-when a stopped round did not finish every lane's audit and opens fresh. When continuing, the series
-prints that it continues the round (naming the auditor on a single-lane round, or the kept audit
-report count on a multi-auditor round), and the `--auditor` list's first entry returns to the head
-of the queue.
+When a target's newest round stopped early with every required audit report on disk, an `--auditor`
+call finishes that round as its one round and prints that it continues it (naming the auditor on a
+single-lane round, or the kept audit report count on a multi-auditor round). Running the command
+again runs the chosen auditor. When the stopped round did not finish every lane's audit and opens
+fresh, `--auditor` applies directly to that new round.
 
 ### The lines a stopped round prints
 
@@ -728,14 +728,14 @@ A completed commit series moves out of the round folder, so the folder lists liv
 `command.ts` moves commit series through `evidence.ts`.
 
 - **When.** A commit series completes when every requested round has run: an automatic `stop`
-  answer or a manual queue that runs out after a finished round. A failure, an unanswered ruling and
+  answer or a finished `--auditor` round. A failure, an unanswered ruling and
   the round maximum with listed auditors still due leave it in the round folder. The series' ending
   keeps the maximum apart from completion, because both end the series without the user.
 - **What.** `archiveSeries` moves the [files under a label](#round-files) into
   `commits/<label>/`. Each file keeps its name and contents. Renaming an open log keeps its handle
   valid, so the move's own line lands in the moved log. The command's evidence commit takes the
   move.
-- **Rerun.** Before a series reads its history, picks an auditor, writes a queue or claims a round,
+- **Rerun.** Before a series reads its history, picks an auditor or claims a round,
   `restoreSeries` moves any archived file of that label back and removes the emptied folder. The
   series then keeps its earlier fixes and its next number, and every later write uses the round
   folder.

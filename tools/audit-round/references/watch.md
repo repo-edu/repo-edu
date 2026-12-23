@@ -71,10 +71,10 @@ reuses the settled account and starts a fresh watch if due. If a chain watch suc
 later series decision failed, rerunning carries the saved `StoredWatchResult` through the rewrite
 of the same round without running a second watch on the same head.
 
-A finished round reports the returned grade. On a plan target, the command runner ends the auditor
-sequence on red so no queued round starts before the user acts on the watch. On a seed-try build
-chain, a red round finishes without a series answer and `seed-try-chain.ts` pauses only that chain
-as `red-watch` while sibling chains finish.
+A finished round reports the returned grade. On a plan target, the command runner ends the series
+on red so no further round starts before the user acts on the watch. On a seed-try build chain, a
+red round finishes without a series answer and `seed-try-chain.ts` pauses only that chain as
+`red-watch` while sibling chains finish.
 
 ### Glance
 

@@ -1074,7 +1074,7 @@ test("plans whose first complete planning round ran several lanes have no opener
   }
 
   // One plan whose round 1 was a failed merge (incomplete) followed by a complete
-  // single-lane round 2 by audit-alpha (for example via a one-entry --auditor queue).
+  // single-lane round 2 by audit-alpha (for example via --auditor).
   const singleAfterFailPath = join(
     f.roundRoot,
     "single-after-fail-plan-rounds.json",

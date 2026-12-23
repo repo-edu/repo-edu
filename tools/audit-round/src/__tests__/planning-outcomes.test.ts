@@ -14,7 +14,7 @@ import { roundFixture } from "./round-fixture.js"
 
 for (const auditor of ["codex", "claude"] as const) {
   for (const tier of ["a", "b", "c", "d", null] as const) {
-    test(`planning chain with ${auditor} and ${tier ?? "clean"} follows the requested sequence regardless of landed severity`, async (t) => {
+    test(`--auditor ${auditor} with ${tier ?? "clean"} runs one planning round regardless of landed severity`, async (t) => {
       const f = await roundFixture(
         t,
         auditor,
@@ -30,7 +30,7 @@ for (const auditor of ["codex", "claude"] as const) {
             "round",
             "example-widen.md",
             "--auditor",
-            auditor === "codex" ? "o,a,a" : "a,o,o",
+            auditor === "codex" ? "o" : "a",
           ],
           f.runtime,
           f.options,
@@ -38,30 +38,21 @@ for (const auditor of ["codex", "claude"] as const) {
         0,
         f.errors.join("\n"),
       )
-      const rounds = 3
       const files = (await f.roundFiles())
         .filter((name) => name.endsWith(".log"))
         .sort()
-      assert.equal(files.length, rounds)
-      for (const [index, file] of files.entries()) {
-        const writer =
-          index === 0 ? auditor : auditor === "codex" ? "claude" : "codex"
-        assert.equal(
-          file,
-          `example-plan-audit-0${index + 1}-1-round.${writer === "codex" ? "obh" : "abh"}.log`,
-        )
-        const log = await readFile(join(f.roundRoot, file), "utf8")
-        assert.match(log, /Plan audit of .*example\.md/)
-        assert.ok(
-          log.includes(
-            `Phase arguments (JSON array): ${JSON.stringify([join(f.roundRoot, file.replace("-1-round.", "-2-audit.").replace(".log", ".md")), join(f.activeRoot, "example.md")])}`,
-          ),
-        )
-        assert.match(log, /\[glance\] not due: episode example recorded green/)
-        assert.doesNotMatch(log, /\[(?:rule|watch)\] starting/)
-      }
-      const visible = f.visible.join("\n")
-      assert.match(visible, /Auditor sequence finished after 3 rounds/)
+      assert.deepEqual(files, [
+        `example-plan-audit-01-1-round.${auditor === "codex" ? "obh" : "abh"}.log`,
+      ])
+      const log = await readFile(join(f.roundRoot, files[0]), "utf8")
+      assert.match(log, /Plan audit of .*example\.md/)
+      assert.ok(
+        log.includes(
+          `Phase arguments (JSON array): ${JSON.stringify([join(f.roundRoot, files[0].replace("-1-round.", "-2-audit.").replace(".log", ".md")), join(f.activeRoot, "example.md")])}`,
+        ),
+      )
+      assert.match(log, /\[glance\] not due: episode example recorded green/)
+      assert.doesNotMatch(log, /\[(?:rule|watch)\] starting/)
       const calls = await f.calls()
       // One startup: one release read per model the settings may pin.
       assert.equal(
@@ -76,14 +67,12 @@ for (const auditor of ["codex", "claude"] as const) {
       )
       assert.deepEqual(
         fixes.map((call) => call.auditor),
-        files.map((name) =>
-          recordedTag(name.includes(".obh.") ? "codex" : "claude"),
-        ),
+        [recordedTag(auditor)],
       )
     })
   }
 
-  test(`a chained ${auditor} premise stop names the rerun without a vet or watch`, async (t) => {
+  test(`a ${auditor} premise stop names the rerun without a vet or watch`, async (t) => {
     const f = await roundFixture(t, auditor, "plan", false, null, false, "plan")
     await f.configure({
       phases: {
@@ -105,12 +94,7 @@ for (const auditor of ["codex", "claude"] as const) {
     })
     assert.equal(
       await runCommand(
-        [
-          "round",
-          "example.md",
-          "--auditor",
-          auditor === "codex" ? "o,a" : "a,o",
-        ],
+        ["round", "example.md", "--auditor", auditor === "codex" ? "o" : "a"],
         f.runtime,
         f.options,
       ),
@@ -125,7 +109,7 @@ for (const auditor of ["codex", "claude"] as const) {
     assert.match(log, /^Session: audit-session$/m)
     assert.equal(
       log.match(/^Rerun: (.+)$/m)?.[1],
-      `pnpm audit-round round example.md --auditor ${auditor === "codex" ? "o,a" : "a,o"}`,
+      `pnpm audit-round round example.md --auditor ${auditor === "codex" ? "o" : "a"}`,
     )
     assert.doesNotMatch(log, /^Resume:/m)
     assert.match(
@@ -134,16 +118,11 @@ for (const auditor of ["codex", "claude"] as const) {
     )
   })
 
-  test(`planning ruling with ${auditor} stops the chain after the fix writes its ruling`, async (t) => {
+  test(`planning ruling with ${auditor} stops after the fix writes its ruling`, async (t) => {
     const f = await roundFixture(t, auditor, "plan", true, null, true, "plan")
     assert.equal(
       await runCommand(
-        [
-          "round",
-          "example.md",
-          "--auditor",
-          auditor === "codex" ? "o,a" : "a,o",
-        ],
+        ["round", "example.md", "--auditor", auditor === "codex" ? "o" : "a"],
         f.runtime,
         f.options,
       ),
@@ -175,13 +154,13 @@ for (const auditor of ["codex", "claude"] as const) {
 }
 
 for (const phase of ["vet", "rebut", "fix", "watch"] as const) {
-  test(`planning ${phase} failure ends the chain in the plan repository`, async (t) => {
+  test(`planning ${phase} failure ends the round in the plan repository`, async (t) => {
     const f = await roundFixture(t, "codex", "plan", false, null, true, "plan")
     f.phases[phase] = { stream: "", exitCode: 7 }
     await f.configure({ phases: f.phases })
     assert.equal(
       await runCommand(
-        ["round", "example.md", "--auditor", "codex,claude"],
+        ["round", "example.md", "--auditor", "codex"],
         f.runtime,
         f.options,
       ),

@@ -33,7 +33,7 @@ phase's start line. The title includes the file round number. For a planning rou
 from the plan's latest settle or reopen marker, as `(detailing round 3, file round 6)`.
 The order number places the phases in reading order, and a skipped phase leaves a gap. The
 three-letter tag identifies the assistant, model tier and effort that wrote the file. The claim, the
-settle and reopen markers, the handoff and the queue carry no tag.
+settle and reopen markers and the handoff carry no tag.
 
 ## Which file to open
 
@@ -53,7 +53,6 @@ settle and reopen markers, the handoff and the queue carry no tag.
 | `<stem>-plan-rounds.json` | Machine-owned retained data for planning rounds |
 | `<stem>-impl-rounds.json` | Machine-owned retained data for implementation rounds |
 | `<commit-label>-rounds.json` | Machine-owned retained data for one commit series |
-| `<target>-queue.md` | Remaining manually requested auditors, editable between rounds |
 | `<stem>.requirements.<chat>.md` | One contributing chat's current requirements file for a topic (short lowercase alphanumeric `<chat>` label) |
 | `<stem>.statements.<chat>.md` | One contributing chat's picker-only original-statements file holding solution-naming statements or evidence |
 | `<stem>-init-<call>.log` | Log of one [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) call (two-digit call number) |
@@ -104,8 +103,7 @@ worker's question when it needs your decision.
 
 For plan rounds and ordinary commit series, nothing deletes a round's files. Claims, markers,
 transcripts, logs, reports, rulings, watches, handoffs and round data stay in
-`../plan-evidence/active/` after a fix, a ruling or a clean audit. A manual series' queue stays
-there too.
+`../plan-evidence/active/` after a fix, a ruling or a clean audit.
 
 At loop-close, the plan and its plan-scoped round data move into the plan's archive folder. The
 runner then moves every other round file of the plan, the close log included, into
@@ -114,11 +112,11 @@ for a closed plan's reports by its stem, whether it shipped or was aborted. Brie
 plan.
 
 An ordinary commit series has no close. Its files and data stay in `../plan-evidence/active/` while
-it runs or waits for you. Once every requested round has run, on a runner stop or an emptied manual
-queue, the runner moves them all into `../plan-evidence/commits/<commit-label>/`. A failure, a
-pending ruling or the round maximum with listed auditors still due leaves them in place. Auditing
-the same commits again moves the series back first, so it keeps its earlier fixes and continues its
-round numbers.
+it runs or waits for you. Once every requested round has run, on a runner stop or a finished
+`--auditor` round, the runner moves them all into `../plan-evidence/commits/<commit-label>/`. A
+failure, a pending ruling or the round maximum with listed auditors still due leaves them in place.
+Auditing the same commits again moves the series back first, so it keeps its earlier fixes and
+continues its round numbers.
 
 A seed-try build chain keeps its runner-written round files, including watches and round data, in
 `../plan-evidence/file-audits/tries/<seed>/`. Its handoffs sit in `../plan-evidence/active/` while

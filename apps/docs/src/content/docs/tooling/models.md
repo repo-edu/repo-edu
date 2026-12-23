@@ -149,11 +149,10 @@ followed by excluded plans. Each auditor section prints its main table, then a s
    reports a model whose first-round count differs from its even share by more than a tenth of its
    shared plans and by at least two, in both planning sections. A plan whose first complete planning
    round ran two or more lanes has no opener and enters neither the opened count nor the even share;
-   a single-lane first round (such as a one-entry `--auditor` queue or `--fast`) still marks its
-   opener. A current auditor gets a bullet above the main table, where a one-entry `--auditor` queue
-   on the first round of a later plan can correct the count (a manual queue applies no automatic
-   decision, so you start the automatic series with the next command). Other models share one line
-   below the last table.
+   a single-lane first round (such as `--auditor` or `--fast`) still marks its opener. A current
+   auditor gets a bullet above the main table, where `--auditor` on the first round of a later plan
+   can correct the count (an `--auditor` call applies no automatic decision, so you start the
+   automatic series with the next command). Other models share one line below the last table.
 2. **Paired auditor tables** stand beside the same-plan comparison tables for complete parallel plan
    and implementation rounds with two or more included lanes on the same head. Each table prints one
    row per auditor sorted by net solo catches minus misses per paired read, then by audit plus

@@ -158,8 +158,6 @@ The runner writes the four round reports from phase results.
 - **Listed auditor**: one entry on the target's auditor list; on a series target
   each needs a current read before an automatic series ends, and in a file audit
   each reads the file side by side in the same round.
-- **Auditor entry**: one entry in a user-typed manual queue, distinct from a
-  listed auditor.
 - **Tier**: two senses. A finding's tier is its grade (A to D). A model tier is
   the base, top or unlisted letter in a commit capability tag.
 
@@ -168,7 +166,7 @@ The runner writes the four round reports from phase results.
 - **Automatic series**: consecutive rounds on a plan or commit target where
   fixed series rules pick the next round's listed auditors (every listed
   auditor without a current read, side by side) or end the series. It runs
-  whenever no manual queue is typed.
+  whenever `--auditor` is not passed.
 - **Commit series**: a series targeting commits rather than a plan, adding
   landed fixes each round. It has no close (files move to `commits/` and return
   on re-audit), and its `commit-` label of initial short IDs names its files and

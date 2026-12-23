@@ -54,10 +54,9 @@ which fixer.
   a tag spells none.
 
 **The capability tag.** `phase.ts` owns the tag's whole vocabulary in both directions: the letters
-a subject spells a phase with, and `parseAuditor`, which reads each assistant name or partial tag
-in the `--auditor` list and a split call's `--models` and `--model`. The
-three alphabets share no letter, so a
-partial tag says which fields it named.
+a subject spells a phase with, and `parseAuditor`, which reads the assistant name or partial tag in
+`--auditor` and each entry in a split call's `--models` and `--model`. The three alphabets share no
+letter, so a partial tag says which fields it named.
 
 **Overrides.** `--auditor` overrides each field it names, using the configured tier
 table for its model, and a field nothing names reads the assistant's defaults. An assistant name

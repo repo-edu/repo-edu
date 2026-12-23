@@ -31,6 +31,7 @@ import {
   defaultPlan,
   resolveTargets,
 } from "./default-target.js"
+import { auditorSetting } from "./entries.js"
 import { readLog } from "./episode-log.js"
 import { readWatchEvidence } from "./episode-watch-evidence.js"
 import {
@@ -96,12 +97,6 @@ import type { Pager } from "./pager.js"
 import { roundFixer, targetAuditors } from "./phase-runs.js"
 import { planInitStage, preparePlanInit } from "./plan-init.js"
 import { readPlanSteps } from "./plan-steps.js"
-import {
-  type AuditorEntry,
-  auditorSetting,
-  takeNext,
-  writeQueue,
-} from "./queue.js"
 import { replayReport } from "./replay.js"
 import { recoveryCommand } from "./requests.js"
 import { runRound } from "./round.js"
@@ -124,7 +119,6 @@ import {
   commitTargetLabel,
   markerPath,
   planTargetKind,
-  queueFile,
   roundSubject,
   targetLabel,
 } from "./round-paths.js"
@@ -229,8 +223,7 @@ function requestedTarget(
 
 /**
  * A resolved target list runs one automatic series per target. It joins no
- * `--auditor` list, whose editable queue belongs to one target and whose
- * pairing with several targets would need a second reading.
+ * `--auditor` option, which runs one round on one target.
  */
 function requireSingleTarget(
   invocation: Extract<Invocation, { kind: "round" }>,
@@ -308,8 +301,7 @@ function watchEvidencePage(evidence: string, range: LineRange): string {
 /**
  * How one auditor series ended. `settle` and `ready` carry the runner's
  * lifecycle answer and `complete` says every requested round ran: a stop
- * answer, an exhausted manual queue or the one round a target without a
- * series asked for.
+ * answer or a finished `--auditor` round.
  * `limit` is the round maximum reached with another auditor due, and `stopped`
  * an ending that needs the user: a failure, an unanswered ruling, a red watch,
  * a phase change or a chained deferral round that ended the series.
@@ -1584,10 +1576,7 @@ export async function runCommand(
         ...(invocation.fast ? ["--fast"] : []),
         ...(invocation.auditor === undefined
           ? []
-          : [
-              "--auditor",
-              invocation.auditor.map((entry) => entry.text).join(","),
-            ]),
+          : ["--auditor", invocation.auditor.text]),
         ...(invocation.watch ? [] : ["--no-watch"]),
         ...(invocation.verbose === true ? ["-v"] : []),
         ...(invocation.plain === true ? ["--plain"] : []),
@@ -1603,8 +1592,8 @@ export async function runCommand(
       series: SeriesOptions,
     ): Promise<SeriesEnding> => {
       const seriesSession = roundContext(context, targets[0].roundKind)
-      const [first, ...queued] = series.auditor ?? []
-      const automatic = first === undefined
+      const explicitAuditor = series.auditor
+      const automatic = explicitAuditor === undefined
       const coin =
         options.coin ?? ((count: number) => Math.floor(Math.random() * count))
       const cacheRoot = resolveCacheRoot(runtime, options.cacheRoot)
@@ -1725,29 +1714,20 @@ export async function runCommand(
       /**
        * One auditor series on one target. Each scope of a list opens as its
        * own series, so the opener is chosen again and the round count starts
-       * over. A settle or ready answer names that lifecycle call; stop,
-       * the maximum or an exhausted queue ends the series; an ending that
-       * needs the user stops the whole list.
+       * over. A settle or ready answer names that lifecycle call; stop, the
+       * maximum or a finished `--auditor` round ends the series; an ending
+       * that needs the user stops the whole list.
        */
       const runSeries = async (
         initial: SeriesTarget,
       ): Promise<SeriesEnding> => {
-        // Only an `--auditor` sequence owns an editable queue. Automatic
-        // series keep their next auditor in this invocation.
-        const queue =
-          first !== undefined
-            ? await queueFile({ ...seriesSession, ...initial })
-            : null
-        let rest: readonly AuditorEntry[] = queued
-        if (queue !== null) await writeQueue(queue, rest)
         let target = initial
         let completed = 0
         // The reason behind the rule answer that chose the next auditors, printed
         // with the next round's opening line so the log carries it.
         let decisionReason: string | null = null
         let currentAuditors: readonly [Auditor, ...Auditor[]] | null = null
-        let manualSeat: AuditorSeat | null = null
-        if (first === undefined) {
+        if (automatic) {
           const opening = openingAuditors(
             await readSeriesEvidence({ ...seriesSession, target: initial }),
             targetLabel(initial),
@@ -1759,8 +1739,6 @@ export async function runCommand(
             poolAuditors,
             classAuditors,
           )
-        } else {
-          manualSeat = first
         }
         const seriesName = (value: SeriesTarget): string =>
           "plan" in value
@@ -1806,10 +1784,6 @@ export async function runCommand(
             return stopForChain(outcome)
         }
         for (;;) {
-          if (completed > 0 && !automatic && "plan" in target) {
-            const plan = await resolvePlan(context, planStem(target.plan))
-            target = { ...target, plan }
-          }
           const repoEduDeferrals =
             seriesSession.roundKind === "implementation" && "plan" in target
               ? (await deferralsInto(target.plan, "repo-edu")).deferrals
@@ -1848,9 +1822,7 @@ export async function runCommand(
           let prepared: {
             readonly run: Run
             readonly openingLine: string | null
-            readonly continued: boolean
             readonly watchPath: string | null
-            readonly ranSeat: AuditorSeat | null
             readonly execute: (
               dependencies: RoundDependencies,
             ) => Promise<RoundResult>
@@ -1860,18 +1832,17 @@ export async function runCommand(
             prepared = {
               run,
               openingLine,
-              continued: run.continuedSummary !== null,
               watchPath: run.watch,
-              ranSeat: null,
               execute: (dependencies) =>
                 runMultiFileRound(runInput, dependencies, releases, settings),
             }
           } else {
-            const seat: AuditorSeat = automatic
-              ? listedSeat(
-                  (currentAuditors as readonly [Auditor, ...Auditor[]])[0],
-                )
-              : (manualSeat as AuditorSeat)
+            const seat: AuditorSeat =
+              explicitAuditor !== undefined
+                ? explicitAuditor
+                : listedSeat(
+                    (currentAuditors as readonly [Auditor, ...Auditor[]])[0],
+                  )
             const setup = {
               ...seriesSession,
               ...target,
@@ -1895,7 +1866,7 @@ export async function runCommand(
               rerunCommand(target),
             )
             // A continued round runs on the auditor its kept audit report
-            // fixes, so the seat this call chose waits for the round after it.
+            // fixes, so the opening line names that stored auditor.
             const ranSeat: AuditorSeat =
               run.stored === undefined
                 ? seat
@@ -1917,9 +1888,7 @@ export async function runCommand(
             prepared = {
               run,
               openingLine,
-              continued: run.stored !== undefined,
               watchPath: run.watch,
-              ranSeat,
               execute: (dependencies) =>
                 runRound(
                   {
@@ -1940,22 +1909,8 @@ export async function runCommand(
           }
           if (prepared.openingLine !== null)
             await writeRunNotice(prepared.openingLine)
-          if (
-            prepared.continued &&
-            queue !== null &&
-            first !== undefined &&
-            completed === 0
-          ) {
-            rest = [first, ...rest]
-            await writeQueue(queue, rest)
-          }
           const active = open(prepared.run)
-          if (queue !== null)
-            await active.message(
-              `Queued after this round: ${rest.map((entry) => entry.text).join(", ") || "none"}. Edit ${queue} to add or remove rounds.`,
-            )
           const watchPath = prepared.watchPath
-          const { ranSeat } = prepared
           const round = await prepared.execute(
             dependenciesFor(active, seriesSession, (parent) =>
               runDeferralRound(parent, true),
@@ -1993,7 +1948,7 @@ export async function runCommand(
               return "stopped"
             }
           }
-          // A red watch asks the user to act now, so no queued round starts first.
+          // A red watch asks the user to act now, so no further round starts first.
           if (round.watch === "red") {
             await active.message(
               `Auditor sequence stopped: the watch graded red. Read ${watchPath} before running more rounds.`,
@@ -2001,81 +1956,55 @@ export async function runCommand(
             if (automatic) await printDeferrals()
             return "stopped"
           }
-          if (automatic) {
-            const series = seriesName(target)
-            const decision = round.decision
-            if (decision === null)
-              throw new Error(
-                "Automatic round finished without a series answer",
-              )
-            if (decision.answer === "stop") {
-              await active.message(
-                `${series} stopped after ${completed} round${completed === 1 ? "" : "s"}. ${decision.reason}`,
-              )
-              await printDeferrals()
-              return "complete"
-            }
-            if (decision.answer === "settle") {
-              if (!("plan" in target))
-                throw new Error(
-                  "Commit series returned the plan-only settle answer",
-                )
-              await active.message(
-                `${series} ended after ${completed} round${completed === 1 ? "" : "s"}. Widening is done: run pnpm audit-round settle ${planStem(target.plan)}. ${decision.reason}`,
-              )
-              await printDeferrals()
-              return "settle"
-            }
-            if (decision.answer === "ready") {
-              if (!("plan" in target))
-                throw new Error(
-                  "Commit series returned the plan-only ready answer",
-                )
-              await active.message(
-                `${series} ended after ${completed} round${completed === 1 ? "" : "s"}. Detailing is done: run pnpm audit-round ready ${planStem(target.plan)}. ${decision.reason}`,
-              )
-              await printDeferrals()
-              return "ready"
-            }
-            if (completed >= settings.maximumAutomaticRounds) {
-              await active.message(
-                `${series} reached its maximum of ${settings.maximumAutomaticRounds} round${settings.maximumAutomaticRounds === 1 ? "" : "s"}. ${decision.reason}`,
-              )
-              await printDeferrals()
-              return "limit"
-            }
-            currentAuditors = configuredAuditorsFor(
-              decision.answer,
-              poolAuditors,
-              classAuditors,
-            )
-            decisionReason = decision.reason
-            if ("groups" in target)
-              target = await advanceCommitTarget(target, round.commits, context)
-            continue
-          }
-          const ending =
-            round.cleanAudit && ranSeat !== null ? "Clean audit" : null
-          const ended =
-            ending === null || ranSeat === null
-              ? null
-              : auditorSetting(ranSeat, releases, settings)
-          if (queue === null) return "complete"
-          const taken = await takeNext(queue, ended, releases, settings)
-          if (taken.skipped > 0)
+          if (!automatic) return "complete"
+          const name = seriesName(target)
+          const decision = round.decision
+          if (decision === null)
+            throw new Error("Automatic round finished without a series answer")
+          if (decision.answer === "stop") {
             await active.message(
-              `${ending} by ${ended?.assistant} on ${ended?.model} ${ended?.effort ?? "effort unavailable"}; skipped ${taken.skipped} queued ${taken.skipped === 1 ? "entry" : "entries"} with the same setting.`,
+              `${name} stopped after ${completed} round${completed === 1 ? "" : "s"}. ${decision.reason}`,
             )
-          manualSeat = taken.next
-          rest = taken.rest
-          if (manualSeat !== null && "groups" in target)
-            target = await advanceCommitTarget(target, round.commits, context)
-          await active.message(
-            manualSeat === null
-              ? `Auditor sequence finished after ${completed} round${completed === 1 ? "" : "s"}.`
-              : `Next round: ${manualSeat.assistant}; ${rest.length + 1} auditor entries remain.`,
+            await printDeferrals()
+            return "complete"
+          }
+          if (decision.answer === "settle") {
+            if (!("plan" in target))
+              throw new Error(
+                "Commit series returned the plan-only settle answer",
+              )
+            await active.message(
+              `${name} ended after ${completed} round${completed === 1 ? "" : "s"}. Widening is done: run pnpm audit-round settle ${planStem(target.plan)}. ${decision.reason}`,
+            )
+            await printDeferrals()
+            return "settle"
+          }
+          if (decision.answer === "ready") {
+            if (!("plan" in target))
+              throw new Error(
+                "Commit series returned the plan-only ready answer",
+              )
+            await active.message(
+              `${name} ended after ${completed} round${completed === 1 ? "" : "s"}. Detailing is done: run pnpm audit-round ready ${planStem(target.plan)}. ${decision.reason}`,
+            )
+            await printDeferrals()
+            return "ready"
+          }
+          if (completed >= settings.maximumAutomaticRounds) {
+            await active.message(
+              `${name} reached its maximum of ${settings.maximumAutomaticRounds} round${settings.maximumAutomaticRounds === 1 ? "" : "s"}. ${decision.reason}`,
+            )
+            await printDeferrals()
+            return "limit"
+          }
+          currentAuditors = configuredAuditorsFor(
+            decision.answer,
+            poolAuditors,
+            classAuditors,
           )
-          if (manualSeat === null) return "complete"
+          decisionReason = decision.reason
+          if ("groups" in target)
+            target = await advanceCommitTarget(target, round.commits, context)
         }
       }
       const say = async (text: string | null) => {

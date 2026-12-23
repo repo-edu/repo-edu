@@ -6,18 +6,18 @@ import {
 } from "commander"
 import { format, isValid, parse } from "date-fns"
 import { planRepositoryPrefix } from "./commit-target.js"
+import {
+  type AuditorEntry,
+  type EntryRole,
+  parseEntries,
+  splitEntries,
+} from "./entries.js"
 import { errorMessage } from "./feedback.js"
 import type { FileAuditReportView } from "./file-audit-due.js"
 import { findingLabelSchema } from "./finding-tokens.js"
 import type { WorkerResume } from "./implement.js"
 import type { ModelsReportOptions } from "./models.js"
 import type { OutputOptions } from "./output.js"
-import {
-  type AuditorEntry,
-  type EntryRole,
-  parseEntries,
-  splitEntries,
-} from "./queue.js"
 import type { DisprovedFinding } from "./round-data.js"
 import type { MarkerKind } from "./round-paths.js"
 import type { SelectionOption, SplitOption } from "./selection.js"
@@ -26,7 +26,7 @@ import { VIEWER_URL } from "./viewer-protocol.js"
 
 /** Both round commands use these options. The full plan run supplies the defaults. */
 export type SeriesOptions = {
-  readonly auditor?: readonly [AuditorEntry, ...AuditorEntry[]]
+  readonly auditor?: AuditorEntry
   readonly fast?: boolean
   readonly watch: boolean
   readonly verbose?: boolean
@@ -69,7 +69,7 @@ type DisproveOptions = {
   implementation?: "A" | "B" | "C" | "D"
 }
 
-/** The vetter tags of one option, in the queue's entry grammar. */
+/** The vetter tags of one option, in the shared entry grammar. */
 function vetterTags(value: string): string[] {
   const tags = splitEntries(value)
   if (tags.length === 0)
@@ -382,7 +382,7 @@ Viewer:
   --plain, or with no viewer running, a command prints its full output to the
   terminal.`
 
-/** One option's entries in the queue's grammar; an empty list is refused. */
+/** One option's entries in the shared entry grammar; an empty list is refused. */
 function optionEntries<Option extends SelectionOption>(
   value: string,
   option: Option,
@@ -895,19 +895,17 @@ function withAuditorOptions(command: Command): Command {
   return command
     .addOption(
       new Option(
-        "--auditor <selections>",
-        "auditors in round order (see below)",
-      ).argParser((value) => optionEntries(value, "--auditor", "Auditor")),
+        "--auditor <selection>",
+        "one auditor for one round (see below)",
+      ).argParser((value) => optionEntry(value, "--auditor", "Auditor")),
     )
     .option(...fastOption)
     .option("-v, --verbose", "show tool calls as well as assistant text")
     .option(...plainOption)
 }
 
-const auditorSelectionHelp = `Auditor selection (--auditor <selections>):
-  <selections> is a list of names or tags, separated by commas or spaces.
-  Each entry runs one round, from left to right: --auditor a,o runs a round
-  audited by Claude, then a round audited by Codex. Each entry is one of:
+const auditorSelectionHelp = `Auditor selection (--auditor <selection>):
+  <selection> names one auditor and runs one round. It is one of:
 
     claude | codex | gemini
       Use that assistant's default selection in settings.json.
@@ -919,14 +917,13 @@ const auditorSelectionHelp = `Auditor selection (--auditor <selections>):
       <effort>     l = low, m = medium, h = high, x = xhigh
       Omitted fields use the assistant's default selection in settings.json.
 
-  Quote the whole --auditor value if it contains spaces.
-  Each selection applies to both audit and rebuttal. Other phases keep their settings.
+  The selection applies to both audit and rebuttal. Other phases keep their settings.
   Without --auditor, the runner starts an automatic series over the target work
   class's auditor list in settings.json. It opens with every listed auditor
   without a current read, side by side, or every listed auditor when all are
   already current.
-  With --fast, an automatic series reads only the first listed auditor.
-  A manual queue keeps its order. Both use the first eligible vetter per round.
+  With --fast, an automatic series reads only the first listed auditor, and
+  both modes use the first eligible vetter per round.
   Settings file: tools/audit-round/settings.json in the Repo Edu checkout.`
 
 /** Resolve a yearless local date backwards, including 29 February across non-leap years. */
@@ -1089,7 +1086,6 @@ Round sequence:
       clean round only when every report recommends settling; detailing answers
       ready before its marker and every other case stops. Otherwise rule 3 sends
       every listed auditor without a current read side by side in the next round.
-    - No queue file is written.
     - settings.json sets the maximum round count, including the first round.
     - A plan phase change ends the series.
 
@@ -1099,20 +1095,13 @@ Round sequence:
     - A stop answer or the maximum ends only that scope.
     - A failure, an unanswered ruling, a red watch or a plan phase change
       ends the whole list and names the scopes that did not run.
-    - A scope list is refused beside --auditor, whose queue belongs to one scope.
+    - A scope list is refused beside --auditor, which runs one round on one scope.
 
-  Manual order (--auditor):
-    - Every round runs on the same plan scope.
-    - Repeat a name or tag to run another round with that auditor.
-
-  Queue file (manual series):
-    - The entries after the current round wait in <target>-queue.md at the
-      active folder. Each round prints its path and what it holds.
-    - Edit it at any time to add, remove or reorder rounds. It takes the same
-      names and tags, separated by commas, spaces or line breaks. The runner
-      reads it between rounds, so an edit applies from the next round on.
-    - An empty or deleted file ends the sequence after the current round.
-    - The file stays in the active folder until the close moves it.
+  Explicit auditor (--auditor):
+    - Runs one round on the named plan scope with that auditor and applies no
+      automatic decision.
+    - If the target's newest round stopped early with kept audit reports, this
+      call finishes that round as its one round.
 
   Phases within a round:
     1. Audit     Each due auditor runs its lane (audit, vet, rebuttal, ruler)
@@ -1137,34 +1126,26 @@ Round sequence:
     - The runner's answer and reason print after the round, stay in its retained
       data and repeat in the line that stops the series or opens the next round.
       A settle or ready answer ends the series with that command to run.
-    - In a manual queue, a clean audit skips entries that resolve to the same
-      assistant, model and effort. Other settings still run.
-    - A fix that records a clean result does not skip later rounds.
-    - A failure stops the sequence. A decision asks for your reply in the runner.
-      A submitted reply resumes the fix and sequence. Leaving without a reply
+    - A failure stops the series. A decision asks for your reply in the runner.
+      A submitted reply resumes the fix and series. Leaving without a reply
       stops both.
 
   Trajectory watch:
     - After a completed plan round with findings, the glance decides if a watch is due.
-    - A red watch stops the sequence, so you act on it before more rounds run.
+    - A red watch stops the series, so you act on it before more rounds run.
     - --no-watch skips both the glance and the watch.
 
 Examples (from either checkout):
 
-  1. Audit steps 1-3, first with Codex and then with Claude.
+  1. Run one round on step 3 with Claude's top model at xhigh effort (atx).
 
-     $ pnpm audit-round round example 1-3 --auditor codex,claude
+     $ pnpm audit-round round example 3 --auditor atx
 
-  2. Audit step 3 with Claude's top model at xhigh effort (atx),
-     then Codex's base model at medium effort (obm).
-
-     $ pnpm audit-round round example 3 --auditor atx,obm
-
-  3. Run the audit the newest plan calls for with Codex.
+  2. Run one round on the audit the newest plan calls for with Codex.
 
      $ pnpm audit-round round --auditor codex
 
-  4. Run an automatic series on step 2, then on steps 3-5, then on steps 6-7.
+  3. Run an automatic series on step 2, then on steps 3-5, then on steps 6-7.
 
      $ pnpm audit-round round example 2,3-5,6-7
 
@@ -1211,9 +1192,10 @@ ${auditorSelectionHelp}
 
 Round sequence:
   Each round audits the selected commits together. Later rounds in the same series
-  also audit fixes landed by earlier rounds. With --auditor, the entries run in
-  the given order. Without it, the automatic series ends when every listed auditor
-  has a current read or the configured round limit is reached.
+  also audit fixes landed by earlier rounds. With --auditor, one round runs on the
+  chosen auditor and completes the series. Without it, the automatic series ends
+  when every listed auditor has a current read or the configured round limit is
+  reached.
 
 Examples (from either checkout):
 

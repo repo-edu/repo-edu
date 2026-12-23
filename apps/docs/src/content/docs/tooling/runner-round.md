@@ -6,8 +6,8 @@ description: Run one audit round or series on a plan scope or commit set
 Use `pnpm audit-round round` to audit a plan or its steps. Use `pnpm audit-round round-commits`
 to audit Git commits. Both run the audit, vet, rebuttal, ruler, optional merge (when two or more
 reports hold findings) and fix sequence. The runner's series rules decide whether an automatic
-series ends or which listed auditors read next, while a manual `--auditor` queue runs its listed
-auditors in order.
+series ends or which listed auditors read next, while `--auditor` runs one round on one chosen
+auditor.
 
 | Fact | Detail |
 | --- | --- |
@@ -23,7 +23,7 @@ pnpm audit-round round <stem> plan                     audit the plan document w
 pnpm audit-round round <stem> <step>|<first>-<last>    audit implemented steps
 pnpm audit-round round <stem> 2,3-5,6-7                one automatic series per scope, in order
 pnpm audit-round round <stem> --fast                   use the first listed auditor and first eligible vetter
-pnpm audit-round round <stem> --auditor <list>         run a manual series in this auditor order
+pnpm audit-round round <stem> --auditor <selection>    run one round on this auditor
 pnpm audit-round round <stem> --no-watch               skip the trajectory glance and watch
 pnpm audit-round round <stem> --verbose                also show assistant tool calls
 pnpm audit-round round <stem> --plain                  keep full terminal output without attaching to the viewer
@@ -37,7 +37,7 @@ pnpm audit-round round-commits -h                      show commit audit help
 
 ```text
 pnpm audit-round round tooling-help-pages 3-5
-pnpm audit-round round tooling-help-pages 3 --auditor atx,obm
+pnpm audit-round round tooling-help-pages 3 --auditor atx
 pnpm audit-round round-commits HEAD plan@HEAD
 pnpm audit-round round-commits HEAD-2..HEAD
 ```
@@ -48,7 +48,7 @@ respectively. A tag can also specify the base or top model (`b` or `t`) and effo
 `x`). Omitted fields use that assistant's defaults in `tools/audit-round/settings.json`. For
 example, `--auditor gbx` selects the Gemini base model at xhigh effort. A top-tier tag requires a
 configured top model. The tracked Gemini settings specify only a base model, `gemini-4-neon`.
-Separate list entries with commas or spaces and quote a list that holds spaces.
+`--auditor` accepts one selection and runs one round.
 
 ## Behaviour
 
@@ -79,7 +79,7 @@ The first line of every round names the target it resolved.
 ### Phases of a round
 
 1. **Audit.** Each due listed auditor reads the target side by side (or one auditor runs on a
-   single-lane re-read, `--fast` or a manual `--auditor` queue) and reports findings.
+   single-lane re-read, `--fast` or `--auditor`) and reports findings.
 2. **Vet.** Each non-empty report's vetters check its findings side by side. On implementation
    targets, the runner removes the auditing assistant when it appears in
    `implementationSelfVetExclusions`. An empty panel stops the round before startup. With
@@ -156,12 +156,10 @@ rules.
    first round.
 2. **Scope list.** Each scope runs its own automatic series in list order. A runner stop or the
    maximum ends only that scope.
-3. **Manual series**, with `--auditor`. The entries run left to right on the same target, including
-   with `--fast`. The ones
-   after the current round wait in `../plan-evidence/active/<target>-queue.md`, which each round
-   prints. Edit it at any time to add, remove or reorder entries; the runner reads it between
-   rounds, and an empty or deleted file ends the series after the current round. A clean audit
-   removes queued entries that resolve to the same assistant, model and effort.
+3. **Explicit auditor**, with `--auditor`. One round runs on the chosen auditor, including with
+   `--fast`, with no automatic series decision. If the target's newest round stopped early with kept
+   audit reports, the call finishes that round as its one round; running the command again runs the
+   chosen auditor.
 
 A settle or ready answer ends the series and prints the `settle` or `ready` command to run; the
 plan itself is left unchanged for your call. A commit series' later rounds read the original commits
@@ -205,7 +203,6 @@ All files live in `../plan-evidence/active/`:
    adds `-9-watch.<tag>.md`.
 4. **Round data** goes to `<stem>-plan-rounds.json` or `<stem>-impl-rounds.json` for a plan target
    and to `<commit-label>-rounds.json` for a commit target.
-5. **A manual series** keeps `<target>-queue.md` until the close moves it.
 
 A finished fix lands its local records only in the judged repos whose files took accepted findings.
 A finding whose correction belongs outside the judged repo set is carried as a deferral record in
@@ -231,7 +228,8 @@ and any other with status 1.
    [Two ways to start](/repo-edu/tooling/plan-lifecycle/#two-ways-to-start) says who makes that
    commit.
 6. **A commit reference names no commit, or a range is not an increasing ancestry range.**
-7. **Options conflict.** A scope list cannot run with `--auditor`, whose queue belongs to one scope.
+7. **Options conflict.** A scope list cannot run with `--auditor`, which runs one round on one
+   scope.
 
 ## Stop and recovery
 

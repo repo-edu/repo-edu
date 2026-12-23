@@ -206,10 +206,10 @@ function escapedPattern(text: string): string {
 }
 
 /**
- * Whether a file in the round folder belongs to one plan: a claim, marker,
- * phase file or queue of its plan or implementation audits, a step log,
- * transcript or ruling, a close log, a handoff, a yield report, an init call
- * log or saved independent design, or a contributing chat's requirements or
+ * Whether a file in the round folder belongs to one plan: a claim, marker or
+ * phase file of its plan or implementation audits, a step log, transcript or
+ * ruling, a close log, a handoff, a yield report, an init call log or saved
+ * independent design, or a contributing chat's requirements or
  * original-statements file. Matching the complete suffix keeps files of a
  * longer stem with their own plan.
  * The plan's round data is no such file, because the close archives it beside
@@ -226,7 +226,6 @@ export function planRoundFile(stem: string, name: string): boolean {
   return new RegExp(
     `^(?:${[
       `${target}-\\d{2,}-0-(?:claim|settle|reopen)\\.md`,
-      `${target}-queue\\.md`,
       `${prefix}-impl-\\d{2,}-implement(?:\\.(?:log|md)|-ruling\\.${tagPatternSource}\\.md)`,
       `${prefix}-close\\.${tagPatternSource}\\.log`,
       `${prefix}-handoff\\.[0-9a-f]{6,}\\.md`,
@@ -247,7 +246,7 @@ export function seriesFile(label: string, name: string): boolean {
   if (phase !== null)
     return new RegExp(`^${prefix}-\\d{2,}$`).test(phase.nameStart)
   return new RegExp(
-    `^${prefix}-(?:\\d{2,}-0-claim|queue|handoff\\.[0-9a-f]{6,})\\.md$`,
+    `^${prefix}-(?:\\d{2,}-0-claim|handoff\\.[0-9a-f]{6,})\\.md$`,
   ).test(name)
 }
 
@@ -480,14 +479,6 @@ export async function markerPath(
     plan,
   })
   return join(context.roundRoot, `${nameStart}-0-${kind}.md`)
-}
-
-/** The editable list of auditors still to run on this target, beside its rounds. */
-export async function queueFile(setup: NamingTarget): Promise<string> {
-  return join(
-    targetRoundFolder(setup),
-    `${(await targetDescription(setup)).label}-queue.md`,
-  )
 }
 
 /** The transcript's target and round number, which start every file of its round. */

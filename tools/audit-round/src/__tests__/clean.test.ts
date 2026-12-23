@@ -311,49 +311,6 @@ test("clean deferral citations stay in one bullet list", async (t) => {
   )
 })
 
-test("a clean audit prunes its resolved setting and preserves another setting", async (t) => {
-  const f = await roundFixture(
-    t,
-    "codex",
-    "plan",
-    false,
-    null,
-    true,
-    "plan",
-    true,
-  )
-  assert.equal(
-    await runCommand(
-      ["round", "example.md", "--auditor", "codex,o,otl,codex"],
-      f.runtime,
-      f.options,
-    ),
-    0,
-  )
-  const calls = (await f.calls()).filter(
-    (call) =>
-      call.args[0] === "exec" ||
-      (call.args[0] === "-p" &&
-        !call.args.includes("--no-session-persistence")),
-  )
-  assert.deepEqual(
-    calls.map((call) => call.assistant),
-    ["codex", "codex"],
-  )
-  for (const argument of [
-    "-m",
-    "gpt-6-astra",
-    "-c",
-    "model_reasoning_effort=low",
-  ])
-    assert.ok(calls[1].args.includes(argument), calls[1].args.join(" "))
-  assert.equal((await f.roundFiles()).length, 4)
-  assert.match(
-    f.visible.join("\n"),
-    /Clean audit by codex on gpt-5.6-sol high; skipped 2 queued entries with the same setting\./,
-  )
-})
-
 test("a refused clean commit fails without starting a fix or deleting the evidence", async (t) => {
   const f = await roundFixture(
     t,
@@ -373,7 +330,7 @@ test("a refused clean commit fails without starting a fix or deleting the eviden
   await execa("git", ["config", "core.hooksPath", hooks], { cwd: f.planRoot })
   assert.equal(
     await runCommand(
-      ["round", "example.md", "--auditor", "codex,otl,claude,atx,codex"],
+      ["round", "example.md", "--auditor", "codex"],
       f.runtime,
       f.options,
     ),

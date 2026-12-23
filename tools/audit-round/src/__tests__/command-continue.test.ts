@@ -724,7 +724,7 @@ test("a stopped commit round names its commits by ID and its rerun continues it 
   assert.deepEqual(stored.rounds[0]?.groups[0]?.references, ["HEAD"])
 })
 
-test("an --auditor rerun continues the stopped round before its first entry runs", async (t) => {
+test("an --auditor rerun finishes the stopped round as its one round and a second call runs the chosen auditor", async (t) => {
   const f = await roundFixture(t)
   const command = [
     "round",
@@ -772,8 +772,19 @@ test("an --auditor rerun continues the stopped round before its first entry runs
     visible,
     /Continuing round 1, which ended failed, on its kept audit report by codex /,
   )
-  assert.match(visible, /Next round: codex; 1 auditor entries remain\./)
-  assert.match(visible, /Auditor sequence finished after 2 rounds\./)
+  assert.doesNotMatch(visible, /Next round:|Auditor sequence finished/)
+  const afterContinue = JSON.parse(
+    await readFile(join(f.roundRoot, "example-impl-rounds.json"), "utf8"),
+  ) as { rounds: { round: number; status: string }[] }
+  assert.deepEqual(
+    afterContinue.rounds.map(({ round, status }) => ({ round, status })),
+    [{ round: 1, status: "finished" }],
+  )
+  assert.equal(
+    await runCommand(command, f.runtime, f.options),
+    0,
+    `${f.errors.join("\n")}\n${f.visible.join("\n")}`,
+  )
   const stored = JSON.parse(
     await readFile(join(f.roundRoot, "example-impl-rounds.json"), "utf8"),
   ) as { rounds: { round: number; status: string }[] }

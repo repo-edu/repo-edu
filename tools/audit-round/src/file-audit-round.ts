@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises"
 import { join } from "node:path"
+import { auditorSetting } from "./entries.js"
 import { errorMessage, type ModelReleases } from "./feedback.js"
 import {
   applyMergedWinners,
@@ -47,7 +48,6 @@ import {
   targetAuditLevel,
   watchPhase,
 } from "./phase-runs.js"
-import { auditorSetting } from "./queue.js"
 import {
   type CompletionInput,
   concludeClean,
@@ -195,7 +195,7 @@ export type MultiFileRoundRun = Run & {
 }
 
 export type ParallelRoundRouting = {
-  /** Series state used for `Opening round: …` and `Next round: …`; omit for file audits and manual queues. */
+  /** Series state used for `Opening round: …` and `Next round: …`; omit for file audits and `--auditor` rounds. */
   readonly series?: {
     readonly completed: number
     readonly maximumAutomaticRounds: number

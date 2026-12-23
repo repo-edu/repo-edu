@@ -33,7 +33,7 @@ the section for the behaviour that changes and add a row only for a new file. A
 | [Targets and round files](references/targets-and-files.md) | Plan, commit and file targets, filenames, round data, stopped rounds and archiving |
 | [Commands](references/commands.md) | Command grammar, settings, examples and per-command behaviour |
 | [Rounds](references/rounds.md) | One round's phase sequence, its report results, the winner rule and a ruling's wait |
-| [Series](references/series.md) | The automatic series and its fixed rules, scope lists, open deferrals and the manual queue |
+| [Series](references/series.md) | The automatic series and its fixed rules, scope lists, open deferrals and `--auditor` |
 | [Watch](references/watch.md) | The glance, the watch record and the episode evidence |
 | [Sessions](references/sessions.md) | Who runs each phase, startup, prompts and one assistant invocation |
 | [Commit hooks](references/commit-hooks.md) | The commit-message hook both repositories run |

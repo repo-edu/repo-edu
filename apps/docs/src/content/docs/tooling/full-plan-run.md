@@ -33,8 +33,8 @@ Ready still assigns the next coder in rotation. On a normal run, each series ope
 listed auditor without a current read, side by side in list order, or every listed auditor when all
 already have current reads.
 Every series also runs the glance and the watch. Use
-[`pnpm audit-round round`](/repo-edu/tooling/runner-round/) for a manual auditor queue, no watch or
-a single scope, and the stage commands when you want to read between stages.
+[`pnpm audit-round round`](/repo-edu/tooling/runner-round/) for one explicitly selected auditor, no
+watch or a single scope, and the stage commands when you want to read between stages.
 
 The run needs a plan file that a commit in the plan checkout already holds. A chat that wrote the
 plan commits it as `<stem>/init`. To start from requirements files instead, run

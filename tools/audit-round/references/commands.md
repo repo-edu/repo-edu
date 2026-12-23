@@ -67,8 +67,9 @@ Its tracked base is `gemini-4-neon`, so `gbx` selects Neon at extra high effort.
 `t` requires a configured top model. A family alias such as `opus` follows the assistant's current
 release, while a full model name pins it. The settings header shows the resolved release.
 For `--auditor`, an assistant name selects its defaults. A letter tag selects
-the fields it names and takes omitted fields from those defaults. Each entry resolves
-independently and selects the audit and rebuttal together. Other phases keep their settings.
+the fields it names and takes omitted fields from those defaults. The selection
+applies to the audit and rebuttal together for one round. Other phases keep
+their settings.
 
 **Audit levels.** Planning targets and plan-only commit targets use `planningAudit`. Implementation
 targets and ordinary commit targets with a Repo Edu group use `implementationAudit`. File targets
@@ -171,7 +172,7 @@ loading, generation and validation.
 ```bash
 pnpm audit-round init example
 pnpm audit-round round example 2,3-5,6-7
-pnpm audit-round round example plan --auditor "atx, obm"
+pnpm audit-round round example plan --auditor atx
 pnpm audit-round round-commits HEAD-2..HEAD plan@HEAD
 pnpm audit-round disprove example example-plan-audit 2 1 --revision abx "The smaller correction was enough."
 pnpm audit-round split design packages/domain/src/roster.ts --models atx,gbx
@@ -250,8 +251,8 @@ With `--fast`, each series uses its first listed auditor and first eligible vett
 chained planning rounds. Ready still rotates through the full coder list. Every series runs the
 glance and the watch as usual. The run also accepts `-v`, `--plain` and `--resume`. A
 resumed session attaches only when the run starts in the implementation; a run starting in another
-stage says the session stays unused. A user who wants a manual auditor queue, no watch or a read
-between stages runs the stage commands.
+stage says the session stays unused. A user who wants one explicitly selected auditor, no watch or
+a read between stages runs the stage commands.
 
 ## init
 

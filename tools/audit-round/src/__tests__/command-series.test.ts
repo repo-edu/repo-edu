@@ -1,10 +1,11 @@
 import assert from "node:assert/strict"
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rename, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 import { replayRows } from "../replay.js"
 import { readPlanRoundData } from "../round-data-files.js"
 import {
+  namedModels,
   runCommand,
   singleAuditorSettings,
   splitAuditorSettings,
@@ -20,15 +21,22 @@ import {
   vetFixture,
 } from "./round-fixture.js"
 
-test("a ruling resumes the fix and the remaining auditor sequence without replaying internal prompts", async (t) => {
+test("a ruling resumes the fix and the remaining automatic series without replaying internal prompts", async (t) => {
   const f = await roundFixture(t, "codex", "repo-edu", true)
   const reply = "Choose option 1.\nKeep the existing range."
   let requests = 0
+  let clockOffsetMs = 10_000
+  const now = () => {
+    clockOffsetMs += 5_000
+    return Date.now() + clockOffsetMs
+  }
   const code = await runCommand(
-    ["round", "example.md", "1", "--auditor", "codex,claude", "--no-watch"],
+    ["round", "example.md", "1", "--no-watch"],
     f.runtime,
     {
       ...f.options,
+      settings: singleAuditorSettings,
+      now,
       awaitAnswer: async () => {
         requests++
         // The notice names the ruling; the chat, not the terminal, shows its text.
@@ -52,6 +60,11 @@ test("a ruling resumes the fix and the remaining auditor sequence without replay
         await f.configure({
           phases: {
             ...f.phases,
+            audit: {
+              ...(f.phases.audit as Record<string, unknown>),
+              result: auditFixture(),
+              results: undefined,
+            },
             fix: {
               ...(f.phases.fix as Record<string, unknown>),
               assistants: { codex: { stream } },
@@ -59,7 +72,8 @@ test("a ruling resumes the fix and the remaining auditor sequence without replay
                 {
                   cwd: f.repoRoot,
                   subject:
-                    "example/impl-audit-1 oth growth-none c1 fix(audit-round): apply ruling",
+                    "example/impl-audit-1 oth growth-none b1 fix(audit-round): apply ruling",
+                  body: "- [B] [finding:1] [area:tool-audit-round] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: apply ruling.",
                 },
               ],
             },
@@ -77,17 +91,21 @@ test("a ruling resumes the fix and the remaining auditor sequence without replay
     visible,
     /Run the .* phase|Phase arguments|SKILL\.md|OpenAI Codex/,
   )
-  assert.match(visible, /Next round: claude; 1 auditor entries remain\./)
-  assert.match(visible, /Auditor sequence finished after 2 rounds\./)
+  assert.match(visible, /automatic auditor series stopped after 2 rounds\./)
   assert.doesNotMatch(visible, /Auditor sequence stopped/)
   const stored = JSON.parse(
     await readFile(join(f.roundRoot, "example-impl-rounds.json"), "utf8"),
   ) as { rounds: { auditor: { chosenBy: string } }[] }
   assert.deepEqual(
     stored.rounds.map((entry) => entry.auditor.chosenBy),
-    ["--auditor", "--auditor"],
+    ["settings", "settings"],
   )
   const calls = await f.calls()
+  assert.equal(
+    calls.filter((call) => call.args.includes("--no-session-persistence"))
+      .length,
+    namedModels("claude", singleAuditorSettings).size,
+  )
   assert.equal(
     calls.some((call) => call.args[0] === "resume"),
     false,
@@ -113,13 +131,7 @@ test("a ruling resumes the fix and the remaining auditor sequence without replay
   assert.match(log, /Run the fix phase .* resumed session/)
 })
 
-/** The ruling pause lets a test act as the user editing the queue mid-round. */
-async function finishFixOnReply(
-  f: Awaited<ReturnType<typeof roundFixture>>,
-  _judgeAnswers?: readonly string[],
-  /** The advice from the widening fix that follows the resumed one. */
-  settling?: { recommendation: "settle" | "keep open"; reason: string },
-) {
+async function finishFixOnReply(f: Awaited<ReturnType<typeof roundFixture>>) {
   const stream = await phaseStream(
     "codex",
     {
@@ -130,29 +142,12 @@ async function finishFixOnReply(
     },
     "fix-session",
   )
-  const streams =
-    settling === undefined
-      ? undefined
-      : [
-          stream,
-          await phaseStream(
-            "codex",
-            {
-              status: "finished",
-              reason: null,
-              closingNote: "Applied the corrections.",
-              settling,
-            },
-            "fix-session",
-          ),
-        ]
   await f.configure({
     phases: {
       ...f.phases,
       fix: {
         ...(f.phases.fix as Record<string, unknown>),
         assistants: { codex: { stream } },
-        ...(streams === undefined ? {} : { streams }),
         commits: [
           {
             cwd: f.repoRoot,
@@ -164,83 +159,6 @@ async function finishFixOnReply(
     },
   })
 }
-
-for (const { auditors, seeded, edit, rounds } of [
-  // Extending a single round.
-  { auditors: "codex", seeded: "", edit: "claude\n", rounds: 2 },
-  // Emptying the queue ends the sequence after this round.
-  {
-    auditors: "codex,claude,atx",
-    seeded: "claude\natx\n",
-    edit: "",
-    rounds: 1,
-  },
-  // Deleting the file does the same.
-  { auditors: "codex claude", seeded: "claude\n", edit: null, rounds: 1 },
-  // Entries may share a line, as in --auditor.
-  { auditors: "codex", seeded: "", edit: "claude, a\n", rounds: 3 },
-]) {
-  test(`the queue file seeded with ${JSON.stringify(seeded)} takes ${JSON.stringify(edit)} before the next round`, async (t) => {
-    const f = await roundFixture(t, "codex", "repo-edu", true)
-    const queue = join(f.roundRoot, "example-impl-audit-01..01-queue.md")
-    const code = await runCommand(
-      ["round", "example.md", "1", "--auditor", auditors, "--no-watch"],
-      f.runtime,
-      {
-        ...f.options,
-        awaitAnswer: async () => {
-          assert.equal(await readFile(queue, "utf8"), seeded)
-          if (edit === null) await rm(queue)
-          else await writeFile(queue, edit)
-          await finishFixOnReply(f)
-          return { rulings: [], choices: [], reply: "Choose option 1." }
-        },
-      },
-    )
-    assert.equal(code, 0, f.errors.join("\n"))
-    assert.equal((await f.roundFiles()).length, rounds * 2)
-    const visible = f.visible.join("\n")
-    assert.ok(
-      visible.includes(
-        `Queued after this round: ${seeded.trim().split("\n").join(", ") || "none"}. Edit ${queue} to add or remove rounds.`,
-      ),
-    )
-    assert.match(
-      visible,
-      new RegExp(
-        `Auditor sequence finished after ${rounds} round${rounds === 1 ? "" : "s"}\\.`,
-      ),
-    )
-    // The finished sequence keeps its emptied queue as a round file.
-    assert.equal(await readFile(queue, "utf8"), "")
-  })
-}
-
-test("a malformed queue edit stops the sequence and names the entry", async (t) => {
-  const f = await roundFixture(t, "codex", "repo-edu", true)
-  const queue = join(f.roundRoot, "example-impl-audit-01..01-queue.md")
-  const code = await runCommand(
-    ["round", "example.md", "1", "--auditor", "codex,claude", "--no-watch"],
-    f.runtime,
-    {
-      ...f.options,
-      awaitAnswer: async () => {
-        await writeFile(queue, "claude\nclaud\n")
-        await finishFixOnReply(f)
-        return { rulings: [], choices: [], reply: "Choose option 1." }
-      },
-    },
-  )
-  assert.equal(code, 1)
-  assert.ok(
-    f.errors
-      .join("\n")
-      .includes(`${queue}: Auditor entry 2 (claud): expected claude, codex`),
-  )
-  assert.equal((await f.roundFiles()).length, 2)
-  // The stopped sequence keeps the edit it refused.
-  assert.equal(await readFile(queue, "utf8"), "claude\nclaud\n")
-})
 
 test("a commit audit keeps no queue file", async (t) => {
   const f = await roundFixture(t)
@@ -533,7 +451,7 @@ test("a fast implementation series uses each class's first selection and replays
   )
 })
 
-test("a fast manual queue keeps a stopped round's auditor and selects its eligible vetter", async (t) => {
+test("a fast --auditor rerun finishes a stopped round as its one round and selects its eligible vetter", async (t) => {
   const f = await roundFixture(
     t,
     "claude",
@@ -575,6 +493,21 @@ test("a fast manual queue keeps a stopped round's auditor and selects its eligib
     /^Rerun: pnpm audit-round round example\.md 1 --fast --auditor claude --no-watch$/m,
   )
   await f.configure({ phases: f.phases })
+  assert.equal(
+    await runCommand([...command, "codex"], f.runtime, options),
+    0,
+    f.errors.join("\n"),
+  )
+  const afterContinue = await readPlanRoundData(f.roundRoot, "example")
+  assert.deepEqual(
+    afterContinue.implementation?.map((round) => [
+      round.round,
+      round.status,
+      round.lanes[0].auditor.assistant,
+      round.lanes[0].settings.vetters.map((vet) => vet.assistant),
+    ]),
+    [[1, "finished", "claude", ["codex"]]],
+  )
   assert.equal(
     await runCommand([...command, "codex"], f.runtime, options),
     0,
@@ -1181,58 +1114,6 @@ test("an automatic series stops when its fix reopens the plan", async (t) => {
   assert.equal(stored.planning?.length, 1)
   assert.equal(stored.planning?.[0].status, "finished")
   assert.equal(stored.planning?.[0].answer, null)
-})
-
-test("a manual queue follows a plan reopened by its fix", async (t) => {
-  const f = await roundFixture(
-    t,
-    "codex",
-    "plan",
-    true,
-    "b",
-    false,
-    "plan",
-    false,
-    true,
-    false,
-  )
-  const settled = join(f.activeRoot, "example.md")
-  const widening = join(f.activeRoot, "example-widen.md")
-
-  assert.equal(
-    await runCommand(
-      ["round", "example.md", "--auditor", "codex,claude", "--no-watch"],
-      f.runtime,
-      {
-        ...f.options,
-        awaitAnswer: async () => {
-          await rm(widening)
-          await rename(settled, widening)
-          f.auditSettling(
-            "keep open",
-            "The reopened decision still needs evidence.",
-          )
-          await finishFixOnReply(f, undefined, {
-            recommendation: "keep open",
-            reason: "The reopened decision still needs evidence.",
-          })
-          return { rulings: [], choices: [], reply: "Reopen the plan." }
-        },
-      },
-    ),
-    0,
-    f.errors.join("\n"),
-  )
-
-  const audits = (await f.prompts()).filter((call) =>
-    call.prompt.startsWith("Run the audit phase "),
-  )
-  assert.equal(audits.length, 2)
-  const argumentsLine = /^Phase arguments \(JSON array\): (.+)$/m.exec(
-    audits[1].prompt,
-  )
-  assert.ok(argumentsLine)
-  assert.equal((JSON.parse(argumentsLine[1]) as string[])[1], widening)
 })
 
 test("an automatic series stops at its configured maximum", async (t) => {

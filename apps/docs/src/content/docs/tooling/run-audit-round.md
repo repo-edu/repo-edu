@@ -16,7 +16,7 @@ One reading by one assistant can be wrong in a confident voice. The round theref
 work so no phase checks itself:
 
 1. **Audit.** Each due listed auditor reads the bounded target side by side (or one auditor runs on
-   a single-lane re-read, `--fast` or a manual `--auditor` queue) and returns any findings. The
+   a single-lane re-read, `--fast` or `--auditor`) and returns any findings. The
    runner writes each audit report. When every audit report is empty, the runner records a clean
    result and skips the remaining phases.
 2. **Vet.** For each non-empty audit report, the runner

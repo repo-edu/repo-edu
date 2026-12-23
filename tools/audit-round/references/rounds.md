@@ -310,9 +310,9 @@ shared commit hook refuses a commit while that value is non-empty, and the coord
 finished fix while any remain.
 
 A completed fix follows the same commit checks and watch as an uninterrupted fix. A submitted
-answer lets a completed round continue any remaining auditor entries. Ending a wait with Ctrl-C
-retains the round files and ends the auditor sequence. A continued round asks only its open
-questions, and its fresh fix starts with the stored winners and the commits the stopped fix landed.
+answer lets a completed round continue an automatic series. Ending a wait with Ctrl-C retains the
+round files and ends the series. A continued round asks only its open questions, and its fresh fix
+starts with the stored winners and the commits the stopped fix landed.
 
 ### Ruling wait
 

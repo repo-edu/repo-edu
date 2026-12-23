@@ -83,38 +83,29 @@ for (const { auditor, tag, model, pin } of [
   })
 }
 
-test("a commit target accepts two explicit auditors and advances their shared scope", async (t) => {
-  const f = await roundFixture(t, "codex", "repo-edu", false, "c")
+test("--auditor runs one round and ends without a series decision or queue file", async (t) => {
+  const f = await roundFixture(t, "codex", "repo-edu", false, "b")
   assert.equal(
     await runCommand(
-      ["round-commits", "HEAD", "--auditor", "codex,claude"],
+      ["round", "example.md", "1", "--auditor", "codex", "--no-watch"],
       f.runtime,
       f.options,
     ),
     0,
     f.errors.join("\n"),
   )
-  const prompts = await f.prompts()
-  const audits = prompts.filter((call) =>
+  const audits = (await f.prompts()).filter((call) =>
     call.prompt.startsWith("Run the audit phase "),
   )
   assert.deepEqual(
     audits.map((call) => call.assistant),
-    ["codex", "claude"],
+    ["codex"],
   )
-  assert.equal(
-    prompts.some((call) => call.prompt.startsWith("Run the judge phase ")),
-    false,
+  assert.equal((await f.roundFiles()).length, 2)
+  assert.doesNotMatch(
+    f.visible.join("\n"),
+    /Queued after this round|Next round:|Auditor sequence/,
   )
-  const secondArguments = /^Phase arguments \(JSON array\): (.+)$/m.exec(
-    audits[1].prompt,
-  )
-  assert.ok(secondArguments)
-  const [, secondGroup] = JSON.parse(secondArguments[1]) as [
-    string,
-    { commits: string[] },
-  ]
-  assert.equal(secondGroup.commits.length, 2)
 })
 
 for (const auditor of ["codex", "claude"] as const) {
@@ -175,7 +166,7 @@ for (const auditor of ["codex", "claude"] as const) {
   })
 }
 
-test("auditor lists keep each entry's model and effort independent", async (t) => {
+test("--auditor keeps each call's model and effort independent", async (t) => {
   const f = await roundFixture(t, "claude")
   await f.steps(3)
   const settings = structuredClone(testSettings)
@@ -183,22 +174,17 @@ test("auditor lists keep each entry's model and effort independent", async (t) =
     { assistant: "claude", model: "pinned-claude", effort: "low" },
     { assistant: "codex", model: "pinned-codex", effort: "high" },
   ]
-  assert.equal(
-    await runCommand(
-      [
-        "round",
-        "example.md",
-        "2-3",
-        "--auditor",
-        " atx, obm, claude, otl ",
-        "--no-watch",
-      ],
-      f.runtime,
-      { ...f.options, settings },
-    ),
-    0,
-    f.errors.join("\n"),
-  )
+  for (const selection of ["atx", "obm", "claude", "otl"]) {
+    assert.equal(
+      await runCommand(
+        ["round", "example.md", "2-3", "--auditor", selection, "--no-watch"],
+        f.runtime,
+        { ...f.options, settings },
+      ),
+      0,
+      f.errors.join("\n"),
+    )
+  }
   const prompts = await f.prompts()
   const expected = [
     {

@@ -54,12 +54,12 @@ test("a series file is read whole past its label, so a neighbouring label never 
     "commit-abcdef-01-1-round.obx.log",
     "commit-abcdef-12-3-vet.abx.md",
     "commit-abcdef-12-3-vet.gbx.md",
-    "commit-abcdef-queue.md",
     "commit-abcdef-handoff.123abc.md",
     "commit-abcdef-rounds.json",
   ])
     assert.equal(seriesFile(label, name), true, name)
   for (const name of [
+    "commit-abcdef-queue.md",
     "commit-abcdef+123456-01-0-claim.md",
     "commit-abcdef..123456-rounds.json",
     "commit-abcdef+123456-queue.md",
@@ -74,13 +74,13 @@ test("archive and restore move only the labelled commit files, even when cut sho
   const { evidenceRoot, roundRoot } = f.runtime
   const label = "commit-abcdef"
   const neighbour = "commit-abcdef+123456-01-0-claim.md"
+  const staleQueue = `${label}-queue.md`
   const own = [
     `${label}-01-0-claim.md`,
     `${label}-01-2-audit.obx.md`,
-    `${label}-queue.md`,
     `${label}-rounds.json`,
   ]
-  for (const name of [...own, neighbour])
+  for (const name of [...own, neighbour, staleQueue])
     await writeFile(join(roundRoot, name), name)
 
   const archived = await archiveSeries(evidenceRoot, roundRoot, label)
@@ -89,7 +89,10 @@ test("archive and restore move only the labelled commit files, even when cut sho
   assert.equal(archived.folder, folder)
   assert.deepEqual(archived.names, own)
   assert.deepEqual(await seriesFiles(folder, label), own)
-  assert.deepEqual(await readdir(roundRoot), [neighbour])
+  assert.deepEqual(
+    (await readdir(roundRoot)).sort(),
+    [neighbour, staleQueue].sort(),
+  )
 
   // A move cut short leaves part of the series in each folder.
   for (const name of own.slice(0, 2))
@@ -139,7 +142,7 @@ test("an automatic stop archives the whole series and its evidence commit record
   assert.equal(stdout.split("\n").length, archived.length)
 })
 
-test("a manual queue that runs out archives the series with its queue", async (t) => {
+test("a finished --auditor commit round archives the series without a queue", async (t) => {
   const f = await roundFixture(t, "codex", "repo-edu", false, "c")
   const label = await headLabel(f)
   assert.equal(
@@ -152,10 +155,16 @@ test("a manual queue that runs out archives the series with its queue", async (t
     `${f.errors.join("\n")}\n${f.visible.join("\n")}`,
   )
   assert.deepEqual(await seriesFiles(f.roundRoot, label), [])
-  assert.ok(
-    (
-      await seriesFiles(seriesArchiveFolder(f.evidenceRoot, label), label)
-    ).includes(`${label}-queue.md`),
+  const archived = await seriesFiles(
+    seriesArchiveFolder(f.evidenceRoot, label),
+    label,
+  )
+  assert.ok(archived.includes(`${label}-rounds.json`))
+  assert.ok(archived.includes(`${label}-01-0-claim.md`))
+  assert.equal(archived.includes(`${label}-queue.md`), false)
+  assert.equal(
+    (await readdir(f.roundRoot)).includes(`${label}-queue.md`),
+    false,
   )
 })
 

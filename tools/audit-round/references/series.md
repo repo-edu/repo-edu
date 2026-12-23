@@ -1,15 +1,15 @@
 # Series
 
 This file describes the rounds that follow one another on a target: the automatic series and its
-fixed rules, scope lists, open deferrals and the manual queue. Read
+fixed rules, scope lists, open deferrals and single-round `--auditor` runs. Read
 [`glossaries/audit-round.md`](../../../glossaries/audit-round.md) and the runner's
 [CLAUDE.md](../CLAUDE.md) first. See [Ownership](ownership.md) for the source files.
 
 ## Series
 
 `command.ts` owns the round sequence on one target and its counter. Without `--auditor`, an active
-plan or commit target runs an [automatic series](#automatic-series). With `--auditor`, it runs a
-[manual queue](#manual-queue), which applies no automatic decision.
+plan or commit target runs an [automatic series](#automatic-series). With `--auditor`, it runs one
+round on the chosen auditor and applies no automatic decision.
 
 - Each round records its own file pair. The command runner opens one output per round, retires the
   previous one first, and reads updates and settings once for the whole run before opening any
@@ -18,29 +18,39 @@ plan or commit target runs an [automatic series](#automatic-series). With `--aud
   first round names the round its data records.
 - Required write failures stop phase progression. If recording itself fails, the emergency channel
   still reports the known session and the same `Rerun:` line as the round's ending.
-- Failure or leaving a ruling without a reply stops either kind of sequence. A submitted reply
-  resumes the fix, then the sequence after the round completes.
+- Failure or leaving a ruling without a reply stops a series or an `--auditor` round. A submitted
+  reply resumes the fix, then continues an automatic series after the round completes.
 - The series returns its ending as a value, so a reader never parses the printed lines: `settle` or
-  `ready` for the runner's lifecycle answer, `complete` for a runner stop or an emptied manual
-  queue, `limit` for the maximum and `stopped` for an ending that needs the user. A complete
+  `ready` for the runner's lifecycle answer, `complete` for a runner stop or a finished `--auditor`
+  round, `limit` for the maximum and `stopped` for an ending that needs the user. A complete
   commit series moves under [The series move](targets-and-files.md#the-series-move).
 
 ### Auditor options
 
-`command.ts` reads the `--auditor` value with the queue's entry grammar and refuses
-a list with no entries. [Selections](sessions.md#selections) says how an entry resolves.
+`command.ts` reads `--auditor` through `optionEntry` in the shared entry grammar (`entries.ts`) and
+refuses an empty value or more than one entry. [Selections](sessions.md#selections) says how an
+entry resolves.
 
-- `--auditor` accepts one selection or a sequence on the named plan scope or commit series.
-  Repeated entries request separate single-lane rounds.
+- `--auditor` names one auditor (`claude`, `codex`, `gemini` or a capability tag) and runs one
+  single-lane round on the named plan scope or commit target, with no automatic series decision.
+  When the target's newest round stopped early with kept audit reports, the call finishes that
+  round as its one round; running the command again runs the chosen auditor.
 - `--fast` uses only the first listed auditor in an automatic series, so a fast series runs one
-  lane. A manual `--auditor` queue keeps its order. Both use the first eligible vetter in each
-  round. The printed rerun command keeps `--fast`. A continued round keeps its saved auditor and
-  takes the panel from the current call.
+  lane. Both automatic series and `--auditor` calls use the first eligible vetter in each round.
+  The printed rerun command keeps `--fast`. A continued round keeps its saved auditor and takes
+  the panel from the current call.
+
+`entries.ts` owns the shared entry splitter (`splitEntries`), command-option entry parser
+(`parseEntries`) and startup-resolved auditor lookup (`auditorSetting`). Commit references, plan
+scopes, `disprove --vetters`, `--auditor` and a split call's `--models` and `--model` share this
+grammar, where entries are separated by commas, spaces or line breaks. Each parsed selection keeps
+the user's spelling in `text` for rerun commands, and `auditorSetting` resolves an auditor through
+the same phase settings and startup releases as the round.
 
 ### Automatic series
 
 The series reads the target's auditor list (`planningAudit.auditors`,
-`implementationAudit.auditors` or `fileAudit.seedTry.auditors`). It writes no queue. Whenever two
+`implementationAudit.auditors` or `fileAudit.seedTry.auditors`). Whenever two
 or more listed auditors are due for a round, the series runs them side by side through
 [Multi-auditor rounds](rounds.md#multi-auditor-rounds); when only one listed auditor is due (or
 `--fast` selects one entry), it runs a single-lane round.
@@ -141,8 +151,8 @@ series per scope in list order, each scope on its own target.
 - Every ending but `stopped` ends only that scope, and the next one is announced.
 - A failure, an unanswered ruling, a red watch or a plan phase change ends the whole list and names
   the scopes that did not run.
-- After target resolution, the list is refused beside `--auditor`, whose queue belongs to one
-  target and whose pairing with the scopes would need a second reading.
+- After target resolution, the list is refused beside `--auditor`, which runs one round on one
+  target.
 
 ### Open deferrals
 
@@ -184,29 +194,3 @@ open deferrals into Repo Edu to its audit and fix phases.
   the missing items.
 - A clean round cites satisfied items. A fix reads both audit report parts and cites each item it
   applies or drops.
-
-### Manual queue
-
-With `--auditor`, the first entry runs first and the remaining entries seed an editable queue.
-`queueFile` names the queue `<target>-queue.md`, beside the target's rounds in the round folder.
-The name carries no round number because the file belongs to the whole sequence: one path stays
-valid across rounds, so an editor holding it open keeps editing the file the runner reads.
-
-- Each manual round prints the queue's path and contents when it opens.
-- Edit the file to add, remove or reorder rounds. The runner reads it only between rounds, so an
-  edit made during a round applies from the next one.
-- A missing or empty file reads as an empty queue, which ends the sequence after the current
-  round.
-- A malformed entry stops the sequence with an error naming the file and the entry.
-- A clean audit removes queued entries that resolve to that round's assistant, model and effort.
-  Other settings remain. A fix that lands a clean record removes none.
-- Failure, a round requiring a ruling, a red watch or an empty queue stops the manual sequence.
-  The queue file stays until the close moves it, or a completed commit series moves it with the
-  series.
-
-`queue.ts` owns the shared entry splitter and the queue file's contents. Commit references, plan
-scopes, `--auditor` and queue files admit entries separated by commas, spaces or line
-breaks. Auditor entries are each read by `parseAuditor` and keep the user's spelling, so a rewrite
-changes only which entries remain. `queue.ts` resolves each entry through the same phase settings
-and startup model selection as the round, so ending signals compare the exact assistant, model and
-effort rather than the entry's spelling.

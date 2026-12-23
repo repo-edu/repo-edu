@@ -8,6 +8,9 @@ import { roundFixture } from "./round-fixture.js"
 test("argument errors and help start no assistant processes", async (t) => {
   const f = await roundFixture(t)
   for (const argv of [
+    ["round", "example.md", "1", "--auditor", "codex,claude"],
+    ["round", "example.md", "1", "--auditor", "codex claude"],
+    ["round-commits", "HEAD", "--auditor", "codex,claude"],
     ["round-commits", "HEAD-2..HEAD", "--auditor", "codex,claude"],
     ["round-commits", "23674f", "--auditor", "codex,claude"],
     ["round-commits"],
@@ -193,6 +196,7 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["file-audit", "--plain", "print"],
   ])
     assert.equal(await runCommand(argv, f.runtime, f.options), 2)
+  assert.match(f.errors.join("\n"), /Expected one auditor\./)
   assert.match(f.errors.join("\n"), /Auditor entry 2 \(other\): expected/)
   assert.match(f.errors.join("\n"), /Designer entry 1 \(nope\): expected/)
   assert.match(f.errors.join("\n"), /Expected at least one designer\./)
@@ -411,7 +415,7 @@ test("argument errors and help start no assistant processes", async (t) => {
   )
   assert.match(visible, /HEAD-<n>/)
   assert.match(visible, /assistant set in settings\.json\s+fixes/)
-  assert.match(visible, /--auditor <selections>\s+auditors in round order/)
+  assert.match(visible, /--auditor <selection>\s+one auditor for one round/)
   assert.doesNotMatch(visible, /--chain/)
   assert.match(visible, /<effort>\s+l = low, m = medium, h = high, x = xhigh/)
   assert.doesNotMatch(visible, /--first/)
@@ -427,13 +431,16 @@ test("argument errors and help start no assistant processes", async (t) => {
     visible,
     /audit pair|alternate default|member of the pair/,
   )
-  assert.match(visible, /Auditor selection \(--auditor <selections>\):/)
-  assert.match(visible, /Each entry runs\s+one round, from left to right/)
+  assert.match(visible, /Auditor selection \(--auditor <selection>\):/)
+  assert.match(visible, /<selection> names one auditor and runs one round\./)
   assert.match(visible, /<assistant>\[<tier>\]\[<effort>\]/)
-  assert.match(visible, /--auditor atx,obm/)
+  assert.match(visible, /--auditor atx/)
   assert.match(visible, /Round sequence:/)
   assert.match(visible, /Scope list \(2,3-5,6-7\):/)
-  assert.match(visible, /<target>-queue\.md at the\s+active folder/)
+  assert.doesNotMatch(
+    visible,
+    /--auditor atx,obm|--auditor codex,claude|<target>-queue\.md/,
+  )
   assert.match(visible, /Examples \(from either checkout\):/)
   assert.ok(visible.split("\n").every((line) => line.length <= 88))
   // Each command carries its own help.

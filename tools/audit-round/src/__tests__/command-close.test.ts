@@ -86,6 +86,8 @@ const closedPlanFiles = [
 
 /** Round files of a plan whose stem extends `example` and of a commit series. */
 const otherRoundFiles = [
+  "example-plan-audit-queue.md",
+  "example-impl-audit-01..02-queue.md",
   "example-two-plan-audit-01-2-audit.obh.md",
   "example-two-handoff.abc123.md",
   "example-two-impl-01-implement.log",

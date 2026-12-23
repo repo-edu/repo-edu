@@ -9,11 +9,11 @@ import {
   resolveCommitGroup,
 } from "./commit-target.js"
 import type { ExecutionContext } from "./context.js"
+import { auditorSetting } from "./entries.js"
 import { type MovedSeriesFiles, moveSeriesHandoffs } from "./evidence.js"
 import type { ModelReleases } from "./feedback.js"
 import { configuredAuditorsFor, openingAuditors } from "./judge.js"
 import { type RoundFixer, roundFixer, targetAuditors } from "./phase-runs.js"
-import { auditorSetting } from "./queue.js"
 import type { LandedCommit } from "./round-data.js"
 import {
   readSeriesRoundData,

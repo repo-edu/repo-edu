@@ -154,11 +154,11 @@ Planning also reports an opener count for a row when the count differs from its 
 than a tenth of the row's shared plans and by at least two. The count reads plans rather than
 findings, so both planning sections print the same opener lines. A plan whose first complete
 planning round ran two or more lanes has no opener and enters neither the opened count nor the even
-share. A first round with one lane still marks its opener, whether a one-entry `--auditor` queue or
-`--fast` started it. A current auditor, one that `planningAudit.auditors` can run, gets a
-correctable bullet above the main table, corrected by running a one-entry `--auditor` queue on the
-first round of a later plan (a manual queue applies no automatic decision, so the next command
-starts the automatic series). Other auditors share one line below the last table.
+share. A first round with one lane still marks its opener, whether `--auditor` or `--fast` started
+it. A current auditor, one that `planningAudit.auditors` can run, gets a correctable bullet above
+the main table, corrected by running `--auditor` on the first round of a later plan (an `--auditor`
+call applies no automatic decision, so the next command starts the automatic series). Other
+auditors share one line below the last table.
 
 ## Paired auditors
 

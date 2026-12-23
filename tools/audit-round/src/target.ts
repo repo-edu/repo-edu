@@ -3,8 +3,8 @@ import { basename, dirname, join, resolve } from "node:path"
 import { InvalidArgumentError } from "commander"
 import type { CommitTarget, CommitTargetRequest } from "./commit-target.js"
 import type { ExecutionContext, PlanRoots } from "./context.js"
+import { splitEntries } from "./entries.js"
 import type { FileTarget } from "./file-target.js"
-import { splitEntries } from "./queue.js"
 
 /** The round kind selects the working checkout and workflow. */
 export type RoundKind = "planning" | "implementation"

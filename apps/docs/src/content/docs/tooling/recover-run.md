@@ -78,7 +78,8 @@ and rounds kept before structured results. This is
 also how a premise stop is answered: record the decision in the plan or in `BOUNDARIES.md`, then
 run the printed command, and the new audit reads the changed text.
 
-An `--auditor` option on the rerun applies to the rounds after the continued one.
+With `--auditor`, continuing a stopped round is the call's one round; running the command again runs
+the chosen auditor.
 
 When a stop that needs the user (a failed, interrupted or ruling-waiting round, a red watch, a plan
 phase change or a stopped chained deferral round) ends a plan's audit range series, a rerun of the

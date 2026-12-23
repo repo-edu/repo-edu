@@ -4,20 +4,33 @@ import { basename, join } from "node:path"
 import { test } from "node:test"
 import { readPlanRoundData } from "../round-data-files.js"
 import { seriesArchiveFolder } from "../round-paths.js"
-import { runCommand } from "./configured-runner.js"
+import { runCommand, singleAuditorSettings } from "./configured-runner.js"
 import { recorded } from "./helpers.js"
 import { roundFixture } from "./round-fixture.js"
 
-test("a red watch stops the auditor sequence before the next queued round", async (t) => {
+test("a red watch stops an automatic series before the next round", async (t) => {
   // The fixture's record is red, and the watch leaves it red.
-  const f = await roundFixture(t, "codex", "repo-edu", false, null, true)
-  const queue = join(f.roundRoot, "example-impl-audit-01..01-queue.md")
+  const f = await roundFixture(t, "codex", "repo-edu", false, "b", true)
+  await f.configure({
+    phases: {
+      ...f.phases,
+      fix: {
+        ...(f.phases.fix as Record<string, unknown>),
+        commits: [
+          {
+            ...((f.phases.fix as { commits: Record<string, unknown>[] })
+              .commits[0] ?? {}),
+            body: "- [B] [finding:1] [area:tool-audit-round] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: fix the bug.",
+          },
+        ],
+      },
+    },
+  })
   assert.equal(
-    await runCommand(
-      ["round", "example.md", "1", "--auditor", "codex,claude"],
-      f.runtime,
-      f.options,
-    ),
+    await runCommand(["round", "example.md", "1"], f.runtime, {
+      ...f.options,
+      settings: singleAuditorSettings,
+    }),
     0,
     f.errors.join("\n"),
   )
@@ -28,8 +41,6 @@ test("a red watch stops the auditor sequence before the next queued round", asyn
   )
   assert.doesNotMatch(visible, /Next round:/)
   assert.equal((await f.roundFiles()).length, 2)
-  // The stopped sequence keeps the entries it did not run.
-  assert.equal(await readFile(queue, "utf8"), "claude\n")
 })
 
 test("a compacted watch publishes its final document and grade and records the compaction", async (t) => {
@@ -141,15 +152,12 @@ for (const target of ["implementation", "planning", "commits"] as const) {
     const args =
       target === "commits"
         ? ["round-commits", "HEAD", "--no-watch"]
-        : [
-            "round",
-            "example.md",
-            ...(target === "planning" ? [] : ["1"]),
-            "--auditor",
-            "codex,claude",
-          ]
+        : ["round", "example.md", ...(target === "planning" ? [] : ["1"])]
     assert.equal(
-      await runCommand(args, f.runtime, f.options),
+      await runCommand(args, f.runtime, {
+        ...f.options,
+        settings: singleAuditorSettings,
+      }),
       0,
       f.errors.join("\n"),
     )

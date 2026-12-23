@@ -192,11 +192,18 @@ test("a commit series keeps its clean record out of the next round's audited set
   const label = `commit-${original.slice(0, 6)}`
 
   assert.equal(
-    await runCommand(
-      ["round-commits", "HEAD", "--auditor", "codex,claude", "--no-watch"],
-      f.runtime,
-      f.options,
-    ),
+    await runCommand(["round-commits", "HEAD", "--no-watch"], f.runtime, {
+      ...f.options,
+      settings: singleAuditorSettings,
+    }),
+    0,
+    `${f.errors.join("\n")}\n${f.visible.join("\n")}`,
+  )
+  assert.equal(
+    await runCommand(["round-commits", original, "--no-watch"], f.runtime, {
+      ...f.options,
+      settings: singleAuditorSettings,
+    }),
     0,
     `${f.errors.join("\n")}\n${f.visible.join("\n")}`,
   )

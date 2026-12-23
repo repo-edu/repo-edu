@@ -129,7 +129,7 @@ export type SplitRoles = {
 /**
  * The single owner of who runs a split call's phases. The settings name the
  * designers and the picker. `--models` replaces the designer list and
- * `--model` the picker for one call, each entry read as an auditor entry is.
+ * `--model` the picker for one call, each entry read as `--auditor` is.
  * A tag spells no density, so a command-line designer designs at `normal`.
  */
 export function splitRoles(

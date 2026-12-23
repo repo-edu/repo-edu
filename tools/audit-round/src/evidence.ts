@@ -182,9 +182,9 @@ export async function moveSeriesHandoffs(
 
 /**
  * Move an archived series back into the round folder before a rerun reads it,
- * so its numbering, earlier fixes and queue are read where every round writes
- * them. A series that was never archived moves nothing. The emptied archive
- * folder goes, so the archive root holds finished series only.
+ * so its numbering and earlier fixes are read where every round writes them.
+ * A series that was never archived moves nothing. The emptied archive folder
+ * goes, so the archive root holds finished series only.
  */
 export async function restoreSeries(
   evidenceRoot: string,
