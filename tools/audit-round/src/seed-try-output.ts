@@ -115,7 +115,7 @@ export function seedTryLaneStatus(chain: SeedTryChain): ViewerLaneStatus {
   }
   if (chain.series.status === "pending") return "built"
   if (chain.series.status === "in-progress") return "auditing"
-  if (chain.series.status === "red-watch") return "interrupted"
+  if (chain.series.status === "red-watch") return "red-watch"
   return chain.series.status
 }
 

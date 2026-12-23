@@ -1320,6 +1320,7 @@ function applySlotEvent(
 export function isTerminalRunStatus(status: ViewerRunStatus): boolean {
   return (
     status === "finished" ||
+    status === "red-watch" ||
     status === "failed" ||
     status === "interrupted" ||
     status === "disconnected"

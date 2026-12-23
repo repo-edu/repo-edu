@@ -16,6 +16,7 @@ export const SSE_EVENT_RUN_END = "run-end"
 /** Terminal status carried by an `earlier-run-end` marker on a restarted run's stream. */
 export const viewerEarlierRunStatusSchema = z.enum([
   "finished",
+  "red-watch",
   "failed",
   "interrupted",
   "disconnected",

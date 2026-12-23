@@ -4026,7 +4026,7 @@ test("red watch pauses only the affected chain, stops a build next batch with ex
   )
 
   // Viewer status: batch continuing `create-result` names both chains in continues;
-  // chain-2 transitions through auditing before ending interrupted on red watch.
+  // chain-2 transitions through auditing before ending `red-watch` on red watch.
   const runStart = events.find((event) => event.type === "run-started")
   assert.ok(runStart && runStart.type === "run-started")
   assert.deepEqual(runStart.continues, [
@@ -4038,10 +4038,10 @@ test("red watch pauses only the affected chain, stops a build next batch with ex
       event.type === "lane-updated" && event.laneId === "chain-2",
   )
   assert.ok(chain2Updates.some((event) => event.status === "auditing"))
-  assert.equal(chain2Updates.at(-1)?.status, "interrupted")
+  assert.equal(chain2Updates.at(-1)?.status, "red-watch")
   const runFinished = events.find((event) => event.type === "run-finished")
   assert.ok(runFinished && runFinished.type === "run-finished")
-  assert.equal(runFinished.status, "interrupted")
+  assert.equal(runFinished.status, "red-watch")
   assert.equal(runFinished.exitCode, 0)
   assert.ok(
     events.some(

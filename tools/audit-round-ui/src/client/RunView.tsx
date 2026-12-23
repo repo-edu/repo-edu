@@ -717,7 +717,9 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         >
           {(showAllRunNotices ? allRunNotices : prominentNotices).map(
             (notice) => {
-              const isRedWatch = notice.text.includes("watch graded red")
+              const isRedWatch =
+                notice.text.includes("watch graded red") ||
+                notice.text.includes("ended with red watch")
               return (
                 <div
                   key={notice.id}

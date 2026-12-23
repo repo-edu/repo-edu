@@ -34,8 +34,9 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
 - `src/server/run-store.ts`: per-run NDJSON log persistence under `<cacheRoot>/viewer-runs/`,
   startup reload, live `ViewerRunEntry` summaries, ordered earlier-run linking (recording each
   run's `continues` targets and `round-started` target map, linking a starting run to the latest
-  ended run on any named target when its ending status is not `finished` plus that run's earlier
-  links, never linking to a live run, rebuilding links in start order on startup reload and
+  ended run on any named target when its ending status is not `finished` (covering `red-watch`,
+  `failed`, `interrupted` and `disconnected`) plus that run's earlier links, never linking to a
+  live run, rebuilding links in start order on startup reload and
   guarding linked earlier logs against unlinking during replay without protecting them from
   pruning), gap-free replay-to-live subscription handoff and pruning to the 20 newest finished
   runs. Never deletes a live run's log, never reads `plan-evidence` files and never holds pane
@@ -84,7 +85,9 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   watch grades on phase chips and round buttons, non-chain non-slot notices go to
   **Run log** and seed-try `chain-<i>` lanes keep their own container, round list, round choice and
   notices across the whole try. `format.ts` formats clocks, context and routes; `App.tsx`,
-  `RunSwitcher.tsx`, `RunView.tsx` (including **Stop after round**, the confirmed
+  `RunSwitcher.tsx` (including the closed **History** button dot, `#N/total` position and hover
+  tooltip showing ending status, title, target and command), `RunView.tsx` (including **Stop after
+  round**, the confirmed
   `Stopping after <live round label>` badge while the live round carries `stopAfter: true` or
   `Stop requested` while no eligible round is open, staying on the live round's status even while
   viewing an earlier round or awaiting a ruling, any failed-`POST` error beside the button
@@ -97,7 +100,8 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   and `KeptSlotPane` when no earlier log is loaded for a kept audit chip),
   `RulingBanner.tsx` (resolving report links to live current-run slots, then shown kept audit chips,
   then loaded earlier slots, else plain text), `MarkdownContent.tsx` and `StatusBadge.tsx`
-  (including `WatchGradeBadge` and `watchGradeStyles`) render
+  (including `red-watch` status styling, `statusLabel`, `WatchGradeBadge` and `watchGradeStyles`)
+  render
   the run switcher, run bar with **Follow latest**, run-level round strip (shown from the first
   round with output, folding single-phase rounds without kept chips onto their round button from the
   first round, while a seed try's run strip keeps the two-round rule so a lone `try-report` adds no

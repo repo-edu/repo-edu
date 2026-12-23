@@ -50,8 +50,9 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    validated events to one NDJSON log under `<cacheRoot>/viewer-runs/` and holds no pane state in
    server memory. When a command continues stored work (`file-audit build`, `run`, `round`,
    `round-commits`, `file-audit run` or `implement`), the server finds the latest ended run with a
-   round on a continued target and, when that run ended `interrupted`, `failed` or `disconnected`
-   (never `finished` and never a still-live run), links the new run to it and to its earlier links.
+   round on a continued target and, when that run ended `red-watch`, `interrupted`, `failed` or
+   `disconnected` (never `finished` and never a still-live run), links the new run to it and to its
+   earlier links.
    A batch (`file-audit run next` or `file-audit build next`) names only its first file or first
    seed (when continuing that try). Any stopped file or seed continued later in the batch shows no
    earlier work, and its original run stays in **History**.
@@ -74,9 +75,10 @@ one minute and hours and minutes (`1:58 h`) from one hour.
 1. **Run switcher and per-run links.** Each active tab shows the run status and target.
    The run bar below shows elapsed time. **History** lists recent finished runs numbered from `#1`
    with their durations beside the connection indicator; when a history run is selected, the closed
-   **History** button takes the active selection accent and shows the selected run's status dot and
-   position (for example `History · #1/20`), with its title, target and command in the hover
-   tooltip. While free space remains, the top bar keeps every item visible;
+   **History** button takes the active selection accent and shows the selected run's status dot
+   (including red for `red-watch` and `failed`) and position (for example `History · #1/20`), with
+   its ending status, title, target and command in the hover tooltip. While free space remains, the
+   top bar keeps every item visible;
    as the bar fills, it smoothly collapses secondary labels (`http://127.0.0.1:4317`, `Active` and
    `Connected`, the viewer title beside its monitor icon), reduces active status pills to pulsing
    dots, narrows active target names, and hides decorative icons only at tight widths to keep active
@@ -129,7 +131,7 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    status badge (`building` while the build runs, `auditing` while its audit rounds run,
    `awaiting ruling` while any waiting ruling names that chain whichever round is shown, omitted
    when earlier rounds created the column before the shown run sends its lane update, settling
-   unfinished statuses the same way on ended runs and showing `interrupted` on a red-watch pause
+   unfinished statuses the same way on ended runs and showing `red watch` on a red-watch pause
    while the notice gives the reason and watch path), assistant, model, effort and worktree path
    (when present) on the line below and the current call's chain-wide assistant clock and context
    (`ctx`) reading. Headers omit cumulative `in · cached · out` token totals.

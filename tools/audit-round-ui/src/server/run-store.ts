@@ -219,6 +219,7 @@ function toEarlierRunStatus(
 ): ViewerEarlierRunStatus | null {
   switch (status) {
     case "finished":
+    case "red-watch":
     case "failed":
     case "interrupted":
     case "disconnected":

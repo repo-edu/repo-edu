@@ -24,7 +24,7 @@ import {
   useState,
 } from "react"
 import { formatDurationMs, runRoutePath } from "./format.js"
-import { StatusBadge } from "./StatusBadge.js"
+import { StatusBadge, statusLabel } from "./StatusBadge.js"
 import {
   computeSwitcherLayout,
   createFullSwitcherLayout,
@@ -528,7 +528,7 @@ export function RunSwitcher({
                     }
                     title={
                       selectedFinishedRun !== null
-                        ? `Viewing History #${selectedFinishedIndex + 1} of ${finishedRuns.length}\n${selectedFinishedRun.title}\nTarget: ${selectedFinishedRun.target}\nCommand: ${selectedFinishedRun.command}`
+                        ? `Viewing History #${selectedFinishedIndex + 1} of ${finishedRuns.length}\nStatus: ${statusLabel(selectedFinishedRun.status)}\n${selectedFinishedRun.title}\nTarget: ${selectedFinishedRun.target}\nCommand: ${selectedFinishedRun.command}`
                         : `History (${finishedRuns.length})`
                     }
                     className={cn(

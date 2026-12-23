@@ -9,13 +9,15 @@ import type { SlotRuntimeStatus } from "./run-reducer.js"
 export type AnyViewerStatus =
   ViewerRunStatus | ViewerLaneStatus | SlotRuntimeStatus
 
-function statusLabel(status: AnyViewerStatus): string {
+export function statusLabel(status: AnyViewerStatus): string {
   switch (status) {
     case "awaiting-ruling":
     case "needs-ruling":
       return "awaiting ruling"
     case "in-progress":
       return "running"
+    case "red-watch":
+      return "red watch"
     default:
       return status
   }
@@ -45,6 +47,11 @@ function statusClasses(status: AnyViewerStatus): {
       return {
         pill: "border-success/30 bg-success/10 text-success",
         dot: "bg-success",
+      }
+    case "red-watch":
+      return {
+        pill: "border-destructive/45 bg-destructive/15 text-destructive",
+        dot: "bg-destructive",
       }
     case "failed":
       return {

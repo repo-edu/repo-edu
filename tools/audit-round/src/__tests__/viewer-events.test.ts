@@ -4083,6 +4083,35 @@ test("reportEventSchema accepts optional grade on watch reports and rejects grad
       .success,
     false,
   )
+  assert.equal(
+    viewerEventSchema.safeParse({
+      runId: "r1",
+      timestamp: 1_700_000_000_000,
+      type: "run-finished",
+      status: "red-watch",
+      exitCode: 0,
+      elapsedMs: 1_000,
+    }).success,
+    true,
+  )
+  assert.equal(
+    viewerEventSchema.safeParse({
+      runId: "r1",
+      timestamp: 1_700_000_000_000,
+      type: "lane-updated",
+      laneId: "default",
+      roundId: null,
+      kind: "default",
+      index: 1,
+      label: "demo",
+      assistant: null,
+      model: null,
+      effort: null,
+      worktreePath: null,
+      status: "red-watch",
+    }).success,
+    true,
+  )
 })
 
 test("a red watch on a plan run emits its stop notice at warning level and attaches grade to the watch report", async (t) => {
@@ -4142,4 +4171,20 @@ test("a red watch on a plan run emits its stop notice at warning level and attac
         entry.text === "[watch] grade: red" && entry.mode === "grade:red",
     ),
   )
+
+  const defaultLaneEnd = collector.events
+    .filter(
+      (event) =>
+        event.type === "lane-updated" &&
+        event.laneId === DEFAULT_LANE_ID &&
+        event.roundId === null,
+    )
+    .at(-1)
+  assert.ok(defaultLaneEnd && defaultLaneEnd.type === "lane-updated")
+  assert.equal(defaultLaneEnd.status, "red-watch")
+
+  const finished = collector.events.at(-1)
+  assert.ok(finished && finished.type === "run-finished")
+  assert.equal(finished.status, "red-watch")
+  assert.equal(finished.exitCode, 0)
 })

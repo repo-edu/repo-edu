@@ -191,7 +191,10 @@ async function mountViewer(
 }
 
 test("watch slot header, phase chip, round pill, report card and red-watch notice render grade colours and keep scroll at top", async (t) => {
-  const { container, latestSource } = await mountViewer(t, "/runs/watch-plan")
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/watch-plan",
+  )
   const t0 = 1_700_100_000_000
 
   const runSummary: ViewerRunEntry = {
@@ -200,7 +203,7 @@ test("watch slot header, phase chip, round pill, report card and red-watch notic
     commandKind: "round",
     target: "demo",
     title: "Planning round of demo",
-    status: "finished",
+    status: "red-watch",
     startedAt: t0,
     endedAt: t0 + 120_000,
     waitingRulings: [],
@@ -401,6 +404,14 @@ test("watch slot header, phase chip, round pill, report card and red-watch notic
       level: "warning",
       text: "Auditor sequence stopped: the watch graded red. Read /evidence/demo-02-9-watch.atx.md before running more rounds.",
     },
+    {
+      runId: "watch-plan",
+      timestamp: t0 + 83_000,
+      type: "run-finished",
+      status: "red-watch",
+      exitCode: 0,
+      elapsedMs: 83_000,
+    },
   ]
 
   await React.act(async () => {
@@ -410,6 +421,39 @@ test("watch slot header, phase chip, round pill, report card and red-watch notic
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: runSummary })
     runStream.emitMessage(SSE_EVENT_RUN_END, { run: runSummary })
   })
+
+  // Closed History button shows the red-watch dot beside #1/1 and includes status in tooltip.
+  const historyTrigger = container.querySelector(
+    '[data-history-trigger="true"]',
+  )
+  assert.ok(historyTrigger)
+  assert.equal(
+    historyTrigger
+      .querySelector('[data-status="red-watch"]')
+      ?.getAttribute("data-dot-only"),
+    "true",
+  )
+  assert.match(historyTrigger.textContent ?? "", /History.*#1\/1/)
+  assert.match(historyTrigger.getAttribute("title") ?? "", /Status: red watch/)
+
+  // Run bar displays RED WATCH status badge.
+  const runBarBadge = container.querySelector('main [data-status="red-watch"]')
+  assert.equal(runBarBadge?.textContent, "red watch")
+
+  // History dropdown row displays RED WATCH status badge.
+  await React.act(async () => {
+    historyTrigger.dispatchEvent(
+      new window.PointerEvent("pointerdown", {
+        button: 0,
+        ctrlKey: false,
+        bubbles: true,
+      }),
+    )
+  })
+  const historyRowBadge = window.document.querySelector(
+    'a[data-run-id="watch-plan"] [data-status="red-watch"]',
+  )
+  assert.equal(historyRowBadge?.textContent, "red watch")
 
   // Round pills mark amber and red grades across rounds.
   const round1Pill = container.querySelector('[data-round-pill="round-1"]')
@@ -648,7 +692,7 @@ test("seed-try chain red-watch warning renders prominently in the chain column w
     commandKind: "file-audit-build",
     target: "fix-lock",
     title: "Seed try of fix-lock",
-    status: "interrupted",
+    status: "red-watch",
     startedAt: t0,
     endedAt: t0 + 90_000,
     waitingRulings: [],
@@ -685,7 +729,7 @@ test("seed-try chain red-watch warning renders prominently in the chain column w
       model: "gemini-4-neon",
       effort: "high",
       worktreePath: "/tmp/repo-edu-try-fix-lock-1",
-      status: "interrupted",
+      status: "red-watch",
     },
     {
       runId: "seed-red",
@@ -792,6 +836,16 @@ test("seed-try chain red-watch warning renders prominently in the chain column w
 
   const lane = container.querySelector('[data-lane-id="chain-1"]')
   assert.ok(lane)
+  assert.equal(
+    lane.querySelector('[data-status="red-watch"]')?.textContent,
+    "red watch",
+  )
+  assert.equal(
+    container
+      .querySelector('[data-history-trigger="true"] [data-status="red-watch"]')
+      ?.getAttribute("data-dot-only"),
+    "true",
+  )
   assert.equal(
     lane
       .querySelector('[data-round-pill="chain-1-round-1"]')

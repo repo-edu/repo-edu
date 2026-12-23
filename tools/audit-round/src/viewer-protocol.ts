@@ -198,6 +198,7 @@ export const viewerLaneStatusSchema = z.enum([
   "built",
   "awaiting-ruling",
   "finished",
+  "red-watch",
   "failed",
   "interrupted",
 ])
@@ -207,6 +208,7 @@ export const viewerRunStatusSchema = z.enum([
   "running",
   "awaiting-ruling",
   "finished",
+  "red-watch",
   "failed",
   "interrupted",
   "disconnected",
@@ -470,7 +472,7 @@ export const stopRequestedEventSchema = z.strictObject({
 export const runFinishedEventSchema = z.strictObject({
   ...eventEnvelope,
   type: z.literal("run-finished"),
-  status: z.enum(["finished", "failed", "interrupted"]),
+  status: z.enum(["finished", "red-watch", "failed", "interrupted"]),
   exitCode: z.number().int(),
   elapsedMs: z.number().int().nonnegative(),
 })

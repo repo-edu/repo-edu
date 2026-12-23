@@ -509,3 +509,43 @@ test("guards linked earlier logs from unlinking while replaying without protecti
   const remaining = (await readdir(viewerRunsDirectory(cacheRoot))).sort()
   assert.equal(remaining.includes(runLogFilename("run-1")), false)
 })
+
+test("reloads red-watch runs with red-watch status and links them to continuing runs", async (t) => {
+  const cacheRoot = await tempCacheRoot(t)
+  const store = new ViewerRunStore({ cacheRoot })
+  await store.init()
+
+  store.ingestEvent(runStarted("run-red", 1_000, "plan-r"))
+  store.ingestEvent(roundStarted("run-red", "round-1", "plan-r", 1_100))
+  store.ingestEvent({
+    runId: "run-red",
+    timestamp: 1_500,
+    type: "run-finished",
+    status: "red-watch",
+    exitCode: 0,
+    elapsedMs: 500,
+  })
+  await store.flushAll()
+
+  const reloaded = new ViewerRunStore({ cacheRoot })
+  await reloaded.init()
+  const redEntry = reloaded
+    .listRuns()
+    .find((entry) => entry.runId === "run-red")
+  assert.equal(redEntry?.status, "red-watch")
+
+  reloaded.ingestEvent(runStarted("run-next", 2_000, "plan-r", ["plan-r"]))
+  reloaded.ingestEvent(roundStarted("run-next", "round-1", "plan-r", 2_100))
+  await reloaded.flushAll()
+
+  const sub = reloaded.subscribeRun("run-next")
+  assert.ok(sub !== null)
+  assert.deepEqual(
+    sub.earlierRuns.map((entry) => ({
+      runId: entry.runId,
+      status: entry.status,
+    })),
+    [{ runId: "run-red", status: "red-watch" }],
+  )
+  sub.unsubscribe()
+})

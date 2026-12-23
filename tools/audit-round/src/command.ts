@@ -189,6 +189,7 @@ import { ViewerRunEmitter } from "./viewer-events.js"
 import { viewerSocketPath } from "./viewer-host.js"
 import {
   DEFAULT_LANE_ID,
+  type ViewerNoticeLevel,
   type ViewerRequest,
   type ViewerSink,
   viewerRunUrl,
@@ -537,7 +538,12 @@ export async function runCommand(
   let viewer: ViewerRunEmitter | undefined
   let viewerClient: ViewerClient | undefined
   let defaultLaneLabel: string | null = null
-  let viewerOutcome: "finished" | "failed" | "interrupted" | null = null
+  let viewerOutcome:
+    | "finished"
+    | "red-watch"
+    | "failed"
+    | "interrupted"
+    | null = null
   let stopAfterRound = false
   let runClosing = false
   const plainMode = "plain" in invocation && invocation.plain === true
@@ -547,13 +553,16 @@ export async function runCommand(
     status: (text) => activeTerminal.status(text),
     clear: () => activeTerminal.clear(),
   }
-  const writeRunNotice = async (text: string) => {
+  const writeRunNotice = async (
+    text: string,
+    level: ViewerNoticeLevel = "info",
+  ) => {
     const active = nestedOutput ?? output
     if (active === undefined) {
       terminal.write(text)
-      viewer?.emitNotice(DEFAULT_LANE_ID, null, null, "info", text)
+      viewer?.emitNotice(DEFAULT_LANE_ID, null, null, level, text)
     } else {
-      await active.message(text)
+      await active.message(text, level)
     }
   }
   const handleViewerRequest = (request: ViewerRequest): void => {
@@ -1045,9 +1054,7 @@ export async function runCommand(
           startRun: startViewerRun,
           onOutcome: (outcome) => {
             viewerOutcome =
-              outcome === "awaiting-ruling" || outcome === "red-watch"
-                ? "interrupted"
-                : outcome
+              outcome === "awaiting-ruling" ? "interrupted" : outcome
           },
         })
         return code
@@ -1891,6 +1898,7 @@ export async function runCommand(
           code = outcome === "failed" ? 1 : 0
           if (outcome === "awaiting-ruling" || outcome === "stop-requested")
             viewerOutcome = "interrupted"
+          else if (outcome === "red-watch") viewerOutcome = "red-watch"
           const series =
             "plan" in initial
               ? roundSubject(initial, planStem(initial.plan))
@@ -1899,6 +1907,7 @@ export async function runCommand(
             outcome === "stop-requested"
               ? `${series}: automatic auditor series stopped at your request before starting the chained deferral round.`
               : `${series}: automatic auditor series stopped because the chained deferral round ended with ${outcome.replace("-", " ")}.`,
+            outcome === "red-watch" ? "warning" : "info",
           )
           await printDeferrals()
           return {
@@ -2095,6 +2104,7 @@ export async function runCommand(
           }
           // A red watch asks the user to act now, so no further round starts first.
           if (round.watch === "red") {
+            viewerOutcome = "red-watch"
             await active.message(
               `Auditor sequence stopped: the watch graded red. Read ${watchPath} before running more rounds.`,
               "warning",
