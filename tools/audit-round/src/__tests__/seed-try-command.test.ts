@@ -4049,7 +4049,17 @@ test("red watch pauses only the affected chain, stops a build next batch with ex
         event.type === "report" &&
         event.laneId === "chain-2" &&
         event.kind === "watch" &&
-        event.path === watchPath,
+        event.path === watchPath &&
+        event.grade === "red",
+    ),
+  )
+  assert.ok(
+    events.some(
+      (event) =>
+        event.type === "notice" &&
+        event.laneId === "chain-2" &&
+        event.level === "warning" &&
+        event.text.includes("paused because the watch graded red"),
     ),
   )
 

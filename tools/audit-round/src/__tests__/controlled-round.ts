@@ -209,7 +209,11 @@ export function controlledRound(
   const glances: GlanceInput[] = []
   const chainGlances: ChainEpisodeInput[] = []
   const watchEvidence: WatchEvidenceInput[] = []
-  const watchDocuments: { file: string; document: string }[] = []
+  const watchDocuments: {
+    file: string
+    document: string
+    grade: WatchGrade
+  }[] = []
   const watchRecords: Parameters<RoundDependencies["writeWatchRecord"]>[0][] =
     []
   const rulings: RulingRequest[] = []
@@ -362,8 +366,8 @@ export function controlledRound(
         heads: { "repo-edu": "def4567", plan: "abc1234" },
       }
     },
-    writeWatchDocument: async (file, document) => {
-      watchDocuments.push({ file, document })
+    writeWatchDocument: async (file, document, grade) => {
+      watchDocuments.push({ file, document, grade })
     },
     writeWatchRecord: async (input) => {
       assert.equal(watchDocuments.length, watchRecords.length + 1)

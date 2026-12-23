@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
+import { stripVTControlCharacters } from "node:util"
 import { execa } from "execa"
 import { runAssistantPhase } from "../assistant.js"
 import { interruptedMessage } from "../assistant-process.js"
@@ -754,8 +755,11 @@ test("RoundOutput classifies terminal line kinds, streams unheld vet text and un
   assert.equal(stepFinished.clock.spanMs, 10_000)
   assert.equal(stepFinished.clock.runMs, 10_000)
 
-  // Watch document is detail on terminal and emits a `report` event.
-  output.watchDocument("# Watch\n\nGreen.", "/evidence/watch.md")
+  // Watch document logs a plain grade line, emits a coloured grade milestone before detail Markdown, and attaches grade to `report`.
+  output.watchDocument("# Watch\n\nGreen.", "/evidence/watch.md", "red")
+  assert.equal(writes.at(-2)?.text, "[watch] grade: red")
+  assert.equal(writes.at(-2)?.mode, "grade:red")
+  assert.equal(terminalLineKind(writes.at(-2)?.mode), "milestone")
   assert.equal(terminalLineKind(writes.at(-1)?.mode), "detail")
   const watchReport = events.find(
     (event) => event.type === "report" && event.kind === "watch",
@@ -763,6 +767,10 @@ test("RoundOutput classifies terminal line kinds, streams unheld vet text and un
   assert.ok(watchReport && watchReport.type === "report")
   assert.equal(watchReport.path, "/evidence/watch.md")
   assert.equal(watchReport.content, "# Watch\n\nGreen.")
+  assert.equal(watchReport.grade, "red")
+  const logAfterWatch = await readFile(run.paths.log, "utf8")
+  assert.ok(logAfterWatch.includes("[watch] grade: red"))
+  assert.equal(stripVTControlCharacters(logAfterWatch), logAfterWatch)
 })
 
 test("RoundOutput emits capability tags on audit slot-started and model feedback events", async (t) => {
@@ -4048,4 +4056,90 @@ test("single-auditor file round closes with the audit phase's reported model and
   assert.equal(roundData.length, 1)
   assert.equal(roundData[0]?.lanes[0]?.auditor.model, "claude-opus-6-reported")
   assert.equal(roundData[0]?.lanes[0]?.auditor.effort, null)
+})
+
+test("reportEventSchema accepts optional grade on watch reports and rejects grade on non-watch reports", () => {
+  const base = {
+    runId: "r1",
+    timestamp: 1_700_000_000_000,
+    type: "report" as const,
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "watch",
+    path: "/evidence/watch.md",
+    content: "# Watch",
+  }
+  assert.equal(
+    viewerEventSchema.safeParse({ ...base, kind: "watch", grade: "amber" })
+      .success,
+    true,
+  )
+  assert.equal(
+    viewerEventSchema.safeParse({ ...base, kind: "watch" }).success,
+    true,
+  )
+  assert.equal(
+    viewerEventSchema.safeParse({ ...base, kind: "design", grade: "red" })
+      .success,
+    false,
+  )
+})
+
+test("a red watch on a plan run emits its stop notice at warning level and attaches grade to the watch report", async (t) => {
+  const f = await roundFixture(t, "codex", "repo-edu", false, "b", true)
+  await f.configure({
+    phases: {
+      ...f.phases,
+      fix: {
+        ...(f.phases.fix as Record<string, unknown>),
+        commits: [
+          {
+            ...((f.phases.fix as { commits: Record<string, unknown>[] })
+              .commits[0] ?? {}),
+            body: "- [B] [finding:1] [area:tool-audit-round] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: fix the bug.",
+          },
+        ],
+      },
+    },
+  })
+
+  const collector = validatedCollector()
+  const modes: { readonly text: string; readonly mode?: TerminalWriteMode }[] =
+    []
+  const exit = await runCommand(["round", "example.md", "1"], f.runtime, {
+    ...f.options,
+    settings: singleAuditorSettings,
+    viewer: collector.sink,
+    runId: () => "plan-red-watch-run",
+    terminal: {
+      write(text, mode) {
+        modes.push({ text, mode })
+        f.options.terminal.write(text)
+      },
+      status: f.options.terminal.status,
+      clear: f.options.terminal.clear,
+    },
+  })
+
+  assert.equal(exit, 0, f.errors.join("\n"))
+  const watchReport = collector.events.find(
+    (event) => event.type === "report" && event.kind === "watch",
+  )
+  assert.ok(watchReport && watchReport.type === "report")
+  assert.equal(watchReport.grade, "red")
+
+  const redNotice = collector.events.find(
+    (event) =>
+      event.type === "notice" &&
+      event.text.includes("Auditor sequence stopped: the watch graded red."),
+  )
+  assert.ok(redNotice && redNotice.type === "notice")
+  assert.equal(redNotice.level, "warning")
+
+  assert.ok(
+    modes.some(
+      (entry) =>
+        entry.text === "[watch] grade: red" && entry.mode === "grade:red",
+    ),
+  )
 })

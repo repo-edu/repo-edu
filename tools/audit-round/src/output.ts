@@ -89,7 +89,9 @@ import {
   type SlotClock,
   type ViewerLaneStatus,
   type ViewerModelSelection,
+  type ViewerNoticeLevel,
   type ViewerReportKind,
+  type ViewerWatchGrade,
 } from "./viewer-protocol.js"
 
 /** The rule that sets a phase start or a glance off from what came before. */
@@ -511,14 +513,17 @@ export class RoundOutput<R extends Run = Run> {
     }
   }
 
-  message = async (text: string): Promise<void> => {
+  message = async (
+    text: string,
+    level: ViewerNoticeLevel = "info",
+  ): Promise<void> => {
     this.say(text)
     this.emit({
       type: "notice",
       laneId: this.laneId,
       roundId: this.roundId,
       slotKey: null,
-      level: "info",
+      level,
       text,
     })
   }
@@ -552,6 +557,7 @@ export class RoundOutput<R extends Run = Run> {
     path: string | null,
     content: string,
     slotKey: string | null,
+    grade?: ViewerWatchGrade,
   ): void {
     this.emit({
       type: "report",
@@ -561,13 +567,23 @@ export class RoundOutput<R extends Run = Run> {
       kind,
       path,
       content,
+      ...(grade === undefined ? {} : { grade }),
     })
   }
 
-  watchDocument(document: string, path?: string): void {
+  watchDocument(
+    document: string,
+    path?: string,
+    grade?: ViewerWatchGrade,
+  ): void {
+    if (grade !== undefined) {
+      const line = `[watch] grade: ${grade}`
+      this.files.log(line)
+      this.options.terminal.write(line, `grade:${grade}`)
+    }
     this.transcribe(`## Watch\n\n${document}\n`)
     this.options.terminal.write(document, "markdown")
-    this.reportDocument("watch", path ?? null, document, "watch")
+    this.reportDocument("watch", path ?? null, document, "watch", grade)
   }
   /**
    * One piece of the runner's own work, shown the way a phase is: a start

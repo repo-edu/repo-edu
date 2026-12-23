@@ -113,7 +113,11 @@ async function runPlanWatch(
     if (watch.status === "failed")
       return { ...watch, phase: "watch", ...phases.watch, ...context }
     try {
-      await dependencies.writeWatchDocument(target.file, watch.document)
+      await dependencies.writeWatchDocument(
+        target.file,
+        watch.document,
+        watch.grade,
+      )
       await dependencies.writeWatchRecord({
         cacheRoot: target.cacheRoot,
         stem,
@@ -208,7 +212,11 @@ async function runChainWatch(
     if (watch.status === "failed")
       return { ...watch, phase: "watch", ...watchRun, ...context }
     try {
-      await dependencies.writeWatchDocument(target.file, watch.document)
+      await dependencies.writeWatchDocument(
+        target.file,
+        watch.document,
+        watch.grade,
+      )
       const storedWatch: StoredWatchResult = {
         grade: watch.grade,
         head,

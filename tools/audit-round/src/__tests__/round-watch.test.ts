@@ -202,7 +202,7 @@ test("a due glance completes the watch in one fresh session", async () => {
   // The watch reads retained evidence, so it receives none of the round's session files.
   assert.equal(round.glances.length, 1)
   assert.deepEqual(round.watchDocuments, [
-    { file: watch, document: "# Example: trajectory watch" },
+    { file: watch, document: "# Example: trajectory watch", grade: "green" },
   ])
   assert.deepEqual(round.watchRecords, [
     {
@@ -235,6 +235,9 @@ test("a red watch reaches the round result for the sequence to stop on", async (
   )
 
   assert.equal(result.status === "finished" && result.watch, "red")
+  assert.deepEqual(round.watchDocuments, [
+    { file: watch, document: "# Example: trajectory watch", grade: "red" },
+  ])
 })
 test("a watch document failure skips the cadence record", async () => {
   const round = controlledRound()
@@ -273,7 +276,7 @@ test("a watch record failure keeps the admitted document", async () => {
     "Record write failed. The next watch must start fresh.",
   )
   assert.deepEqual(round.watchDocuments, [
-    { file: watch, document: "# Example: trajectory watch" },
+    { file: watch, document: "# Example: trajectory watch", grade: "green" },
   ])
   assert.deepEqual(round.watchRecords, [])
 })
@@ -535,7 +538,11 @@ test("a seed-try chain runs chainGlance, passes workflowRoot and chain evidence,
     },
   ])
   assert.deepEqual(round.watchDocuments, [
-    { file: chainWatchDoc, document: "# Example: trajectory watch" },
+    {
+      file: chainWatchDoc,
+      document: "# Example: trajectory watch",
+      grade: "green",
+    },
   ])
   assert.equal(round.settledWrites.length, 2)
   assert.equal(round.settledWrites[0]?.watch, undefined)
@@ -618,9 +625,9 @@ test("a chain watch document or publication failure stops without advancing stor
       },
       {
         ...round.dependencies,
-        writeWatchDocument: async (file, document) => {
+        writeWatchDocument: async (file, document, grade) => {
           if (failAt === "document") throw new Error("Disk full writing watch")
-          await round.dependencies.writeWatchDocument(file, document)
+          await round.dependencies.writeWatchDocument(file, document, grade)
         },
         writeSettledRound: (commits, account, multiFile, storedWatch) => {
           settledCalls += 1

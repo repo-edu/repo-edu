@@ -3,11 +3,28 @@ import { Markdown, type MarkdownTheme } from "@earendil-works/pi-tui"
 import { createLogUpdate } from "log-update"
 
 export type TerminalLineKind = "milestone" | "detail"
-export type TerminalWriteMode = "markdown" | TerminalLineKind
+export type TerminalGradeTone = "green" | "amber" | "red"
+export type TerminalWriteMode =
+  "markdown" | TerminalLineKind | `grade:${TerminalGradeTone}`
 
 /** Resolve whether a terminal write is a milestone or detail line; Markdown is always detail. */
 export function terminalLineKind(mode?: TerminalWriteMode): TerminalLineKind {
   return mode === "markdown" || mode === "detail" ? "detail" : "milestone"
+}
+
+function gradeToneAnsiColor(
+  mode?: TerminalWriteMode,
+): "green" | "yellow" | "red" | null {
+  switch (mode) {
+    case "grade:green":
+      return "green"
+    case "grade:amber":
+      return "yellow"
+    case "grade:red":
+      return "red"
+    default:
+      return null
+  }
 }
 
 export type Terminal = {
@@ -91,12 +108,15 @@ export function createTerminal(
     : undefined
   return {
     write(text, mode) {
+      const gradeColor = update !== undefined ? gradeToneAnsiColor(mode) : null
       const rendered =
         update !== undefined && mode === "markdown"
           ? trimRenderedPadding(
               render(text, stream.columns > 0 ? stream.columns : 80),
             )
-          : text
+          : gradeColor !== null
+            ? styleText(["bold", gradeColor], text, { stream })
+            : text
       update?.clear()
       // Do not pass permanent text through log-update's hard wrapping again.
       stream.write(`${rendered}\n`)

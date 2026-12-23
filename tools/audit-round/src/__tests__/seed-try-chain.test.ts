@@ -1835,7 +1835,10 @@ test("a red watch pauses a chain at the automatic round limit, retains its hando
 
   let fixSha = ""
   let handoffName = ""
-  const messages: string[] = []
+  const messages: {
+    readonly text: string
+    readonly level: "info" | "warning" | undefined
+  }[] = []
   const progressStatuses: string[] = []
 
   const paused = await runSeedTryChain(
@@ -1855,8 +1858,8 @@ test("a red watch pauses a chain at the automatic round limit, retains its hando
       onProgress: async (series) => {
         progressStatuses.push(series.status)
       },
-      message: async (text) => {
-        messages.push(text)
+      message: async (text, level) => {
+        messages.push({ text, level })
       },
       runRound: async () => {
         await writeFile(
@@ -2002,14 +2005,18 @@ test("a red watch pauses a chain at the automatic round limit, retains its hando
   assert.deepEqual(await readdir(activeDir), [handoffName])
   assert.ok((await stat(f.copyPath)).isDirectory())
 
-  // Stop notice names seed, coder number, watch path and named build command.
+  // Stop notice names seed, coder number, watch path and named build command at warning level.
   assert.equal(messages.length, 1)
-  assert.ok(messages[0].includes(seedName), messages[0])
-  assert.ok(messages[0].includes("coder 2"), messages[0])
-  assert.ok(messages[0].includes(join(f.tryFolder, watchDoc)), messages[0])
+  assert.equal(messages[0].level, "warning")
+  assert.ok(messages[0].text.includes(seedName), messages[0].text)
+  assert.ok(messages[0].text.includes("coder 2"), messages[0].text)
   assert.ok(
-    messages[0].includes(`pnpm audit-round file-audit build ${seedName}`),
-    messages[0],
+    messages[0].text.includes(join(f.tryFolder, watchDoc)),
+    messages[0].text,
+  )
+  assert.ok(
+    messages[0].text.includes(`pnpm audit-round file-audit build ${seedName}`),
+    messages[0].text,
   )
 
   // Rerun uses normal opener with retained fixes, neither repeats round 1 nor stops on the old red grade.
@@ -2139,7 +2146,10 @@ test("a merged round pausing on a red watch takes its grade and document from th
   const coder = f.settings.fileAudit.seedTry.coders[0]
   const dataPath = join(f.tryFolder, roundDataFilename(label, "series"))
   const watchDoc = `${label}-01-9-watch.abx.md`
-  const messages: string[] = []
+  const messages: {
+    readonly text: string
+    readonly level: "info" | "warning" | undefined
+  }[] = []
 
   const paused = await runSeedTryChain(
     {
@@ -2156,8 +2166,8 @@ test("a merged round pausing on a red watch takes its grade and document from th
       releases,
     },
     {
-      message: async (text) => {
-        messages.push(text)
+      message: async (text, level) => {
+        messages.push({ text, level })
       },
       runRound: async () => {
         const finding = {
@@ -2285,9 +2295,12 @@ test("a merged round pausing on a red watch takes its grade and document from th
   assert.equal(paused.status, "red-watch")
   assert.equal(paused.ending, null)
   assert.equal(paused.watchFile, watchDoc)
+  assert.equal(messages[0]?.level, "warning")
   assert.ok(
-    messages[0]?.includes(`pnpm audit-round file-audit build ${seedName} -v`),
-    messages[0],
+    messages[0]?.text.includes(
+      `pnpm audit-round file-audit build ${seedName} -v`,
+    ),
+    messages[0]?.text,
   )
 })
 

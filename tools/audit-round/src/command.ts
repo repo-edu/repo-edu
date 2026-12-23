@@ -928,9 +928,9 @@ export async function runCommand(
       chainDeferrals: RoundDependencies["chainDeferrals"] = async () => "none",
     ): RoundDependencies => ({
       watchEvidence: readWatchEvidence,
-      writeWatchDocument: async (file, document) => {
+      writeWatchDocument: async (file, document, grade) => {
         await writeFile(file, `${document}\n`, "utf8")
-        active.watchDocument(document, file)
+        active.watchDocument(document, file, grade)
       },
       writeWatchRecord,
       checkFile: async (file) => {
@@ -2097,6 +2097,7 @@ export async function runCommand(
           if (round.watch === "red") {
             await active.message(
               `Auditor sequence stopped: the watch graded red. Read ${watchPath} before running more rounds.`,
+              "warning",
             )
             if (automatic) await printDeferrals()
             return { ending: "stopped", stoppedByRequest: false }

@@ -78,19 +78,26 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   the current stage has no eligible round, only from the runner's `stop-requested` event); the run
   owns one round choice for its own rounds, each run round owns its per-pane phase groups, lane
   facts (auditor headers of earlier rounds read their earlier run's ending status), clocks and
-  context readings, each run pane keeps only a phase choice, non-chain non-slot notices go to
+  context readings, each run pane keeps only a phase choice, watch slots record `watchGrade` from
+  `report` events, `isSlotAutoFollow` keeps watch slots at the top by default unless the user
+  toggles **Follow**, `resolvePhaseGroupWatchGrade` and `resolveRoundWatchGrade` surface finished
+  watch grades on phase chips and round buttons, non-chain non-slot notices go to
   **Run log** and seed-try `chain-<i>` lanes keep their own container, round list, round choice and
   notices across the whole try. `format.ts` formats clocks, context and routes; `App.tsx`,
   `RunSwitcher.tsx`, `RunView.tsx` (including **Stop after round**, the confirmed
   `Stopping after <live round label>` badge while the live round carries `stopAfter: true` or
   `Stop requested` while no eligible round is open, staying on the live round's status even while
-  viewing an earlier round or awaiting a ruling, and any failed-`POST` error beside the button
-  without retrying), `LaneColumn.tsx` (including the shared round/phase strip with restart marks at
-  run boundaries, kept audit chips with their slot keys shown before live phases once their pane has
-  a phase group and shared chain vet chips naming the report number and checked auditor),
-  `SlotPane.tsx` (including `KeptSlotPane` when no earlier log is loaded for a kept audit chip),
+  viewing an earlier round or awaiting a ruling, any failed-`POST` error beside the button
+  without retrying, and red-accent styling for red-watch stop warnings), `LaneColumn.tsx`
+  (including the shared round/phase strip with watch-grade dots/labels and restart marks at run
+  boundaries, kept audit chips with their slot keys shown before live phases once their pane has a
+  phase group, shared chain vet chips naming the report number and checked auditor, and red-accent
+  styling for chain red-watch warning notices),
+  `SlotPane.tsx` (including `WatchGradeBadge` in finished watch slot headers and watch report cards,
+  and `KeptSlotPane` when no earlier log is loaded for a kept audit chip),
   `RulingBanner.tsx` (resolving report links to live current-run slots, then shown kept audit chips,
-  then loaded earlier slots, else plain text), `MarkdownContent.tsx` and `StatusBadge.tsx` render
+  then loaded earlier slots, else plain text), `MarkdownContent.tsx` and `StatusBadge.tsx`
+  (including `WatchGradeBadge` and `watchGradeStyles`) render
   the run switcher, run bar with **Follow latest**, run-level round strip (shown from the first
   round with output, folding single-phase rounds without kept chips onto their round button from the
   first round, while a seed try's run strip keeps the two-round rule so a lone `try-report` adds no

@@ -123,7 +123,11 @@ export type RoundDependencies = {
     status: "finished" | "failed",
   ) => void
   /** Save an admitted watch document before its cadence record. */
-  readonly writeWatchDocument: (file: string, document: string) => Promise<void>
+  readonly writeWatchDocument: (
+    file: string,
+    document: string,
+    grade: WatchGrade,
+  ) => Promise<void>
   /** Replace only this episode's cadence entry after its document is durable. */
   readonly writeWatchRecord: (input: {
     readonly cacheRoot: string

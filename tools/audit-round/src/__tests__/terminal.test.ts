@@ -4,7 +4,11 @@ import { test } from "node:test"
 import { WriteStream } from "node:tty"
 import { stripVTControlCharacters } from "node:util"
 import { visibleWidth } from "@earendil-works/pi-tui"
-import { createAttachedTerminal, createTerminal } from "../terminal.js"
+import {
+  createAttachedTerminal,
+  createTerminal,
+  terminalLineKind,
+} from "../terminal.js"
 
 function capture(tty: boolean) {
   const chunks: string[] = []
@@ -234,4 +238,38 @@ test("attached terminal keeps milestone writes unchanged and drops detail, Markd
   terminal.status("[audit] 00:02")
   terminal.clear()
   assert.equal(chunks.join(""), "Opening milestone\nExplicit milestone\n")
+})
+
+test("grade modes are milestones, colour TTY output, honour NO_COLOR and stay plain when redirected", (t) => {
+  t.mock.property(process, "env", { TERM: "xterm-256color" })
+
+  for (const mode of ["grade:green", "grade:amber", "grade:red"] as const) {
+    assert.equal(terminalLineKind(mode), "milestone")
+  }
+
+  const renderGrade = (tty: boolean) => {
+    const { stream, chunks } = capture(tty)
+    const terminal = createTerminal(stream)
+    terminal.write("[watch] grade: green", "grade:green")
+    terminal.write("[watch] grade: amber", "grade:amber")
+    terminal.write("[watch] grade: red", "grade:red")
+    terminal.clear()
+    return chunks.join("")
+  }
+
+  const styled = renderGrade(true)
+  const expectedPlain =
+    "[watch] grade: green\n[watch] grade: amber\n[watch] grade: red\n"
+  assert.equal(stripVTControlCharacters(styled), expectedPlain)
+  assert.notEqual(styled, expectedPlain)
+  assert.equal(renderGrade(false), expectedPlain)
+
+  // Attached terminal preserves grade milestone lines without dropping them.
+  const { stream: attachedStream, chunks: attachedChunks } = capture(false)
+  const attached = createAttachedTerminal(createTerminal(attachedStream))
+  attached.write("[watch] grade: red", "grade:red")
+  assert.equal(attachedChunks.join(""), "[watch] grade: red\n")
+
+  process.env.NO_COLOR = "1"
+  assert.equal(renderGrade(true), expectedPlain)
 })

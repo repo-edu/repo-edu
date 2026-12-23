@@ -1,4 +1,7 @@
-import type { ViewerLaneStatus } from "@repo-edu/audit-round/viewer-protocol"
+import type {
+  ViewerLaneStatus,
+  ViewerWatchGrade,
+} from "@repo-edu/audit-round/viewer-protocol"
 import {
   Button,
   cn,
@@ -24,6 +27,7 @@ import {
   getVisibleKeptSlotsForPane,
   hasChainWaitingRulingInRound,
   isChainLane,
+  isSlotAutoFollow,
   isTerminalRunStatus,
   isWaitingRulingOnPane,
   isWaitingRulingOnSlot,
@@ -37,13 +41,19 @@ import {
   type RunViewState,
   resolveKeptAuditLinkedSlot,
   resolveLaneIdentityForRound,
+  resolvePhaseGroupWatchGrade,
   resolveRoundRunStatus,
+  resolveRoundWatchGrade,
   resolveVisibleRunPane,
   resolveVisibleSelection,
   type SlotState,
 } from "./run-reducer.js"
 import { KeptSlotPane, SlotPane } from "./SlotPane.js"
-import { type AnyViewerStatus, StatusBadge } from "./StatusBadge.js"
+import {
+  type AnyViewerStatus,
+  StatusBadge,
+  watchGradeStyles,
+} from "./StatusBadge.js"
 
 export function roundPillLabel(
   round: RoundViewState | undefined,
@@ -67,6 +77,10 @@ function phaseGroupDotClass(group: PhaseGroup, state: RunViewState): string {
   }
   if (slots.some((slot) => slot.status === "needs-ruling")) {
     return "bg-warning"
+  }
+  const watchGrade = resolvePhaseGroupWatchGrade(state, group)
+  if (watchGrade !== null) {
+    return watchGradeStyles(watchGrade).dot
   }
   if (slots.length > 0 && slots.every((slot) => slot.status === "finished")) {
     return "bg-success"
@@ -172,6 +186,7 @@ export type RoundStripItem = {
   readonly selected: boolean
   readonly folded: FoldedSinglePhase | null
   readonly isWaitingRuling: boolean
+  readonly watchGrade: ViewerWatchGrade | null
 }
 
 type RoundPhaseStripProps = {
@@ -255,6 +270,9 @@ export function RoundPhaseStrip({
       {phaseGroups.map((group) => {
         const selected = selectedGroupKey === group.groupKey
         const label = phaseGroupLabel(group, state)
+        const watchGrade = resolvePhaseGroupWatchGrade(state, group)
+        const gradeStyle =
+          watchGrade !== null ? watchGradeStyles(watchGrade) : null
         return (
           <Button
             key={group.groupKey}
@@ -263,6 +281,8 @@ export function RoundPhaseStrip({
             variant={selected ? "selection" : "ghost"}
             aria-pressed={selected}
             data-phase-pill={`${phaseRoundId}::${group.groupKey}`}
+            data-watch-grade={watchGrade ?? undefined}
+            className={gradeStyle?.chipRing || undefined}
             onClick={() => onSelectPhase?.(phaseRoundId, group.groupKey)}
           >
             <span
@@ -272,7 +292,14 @@ export function RoundPhaseStrip({
                 phaseGroupDotClass(group, state),
               )}
             />
-            <span className="font-mono text-[11px]">{label}</span>
+            <span className="font-mono text-[11px]">
+              {label}
+              {watchGrade !== null && gradeStyle !== null && (
+                <span className={cn("ml-1 font-semibold", gradeStyle.text)}>
+                  · {watchGrade}
+                </span>
+              )}
+            </span>
           </Button>
         )
       })}
@@ -334,12 +361,19 @@ export function RoundPhaseStrip({
                     data-awaiting-ruling={
                       item.isWaitingRuling ? "true" : undefined
                     }
+                    data-watch-grade={item.watchGrade ?? undefined}
                     className={
                       item.isWaitingRuling
                         ? "ring-1 ring-inset ring-warning/70"
-                        : undefined
+                        : item.watchGrade === "red"
+                          ? "ring-1 ring-inset ring-destructive/60"
+                          : undefined
                     }
-                    title={item.title}
+                    title={
+                      item.watchGrade !== null
+                        ? `${item.title} · watch ${item.watchGrade}`
+                        : item.title
+                    }
                     onClick={() => onSelectRound?.(item.roundId)}
                   >
                     {item.folded !== null ? (
@@ -365,6 +399,15 @@ export function RoundPhaseStrip({
                           <span
                             aria-hidden="true"
                             className="size-1.5 rounded-full bg-warning animate-pulse"
+                          />
+                        )}
+                        {!item.isWaitingRuling && item.watchGrade !== null && (
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "size-1.5 rounded-full",
+                              watchGradeStyles(item.watchGrade).dot,
+                            )}
                           />
                         )}
                         {item.label}
@@ -557,6 +600,7 @@ export function LaneColumn({
               chainLane.laneId,
               id,
             ),
+            watchGrade: resolveRoundWatchGrade(state, id, chainLane.laneId),
           }
         })
       : []
@@ -758,16 +802,47 @@ export function LaneColumn({
       )}
 
       {/* Prominent chain lane warnings or expanded chain notices */}
-      {!showNotices && warningNotices.length > 0 && (
-        <div className="flex shrink-0 flex-col gap-1 border-b border-warning/30 bg-warning-muted/40 px-2.5 py-1.5 text-xs">
-          {warningNotices.map((notice) => (
-            <div key={notice.id} className="flex items-start gap-1.5">
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
-              <span className="whitespace-pre-wrap">{notice.text}</span>
+      {!showNotices &&
+        warningNotices.length > 0 &&
+        (() => {
+          const allRedWatch = warningNotices.every((notice) =>
+            notice.text.includes("watch graded red"),
+          )
+          return (
+            <div
+              className={cn(
+                "flex shrink-0 flex-col gap-1 border-b px-2.5 py-1.5 text-xs",
+                allRedWatch
+                  ? "border-destructive/40 bg-destructive/10"
+                  : "border-warning/30 bg-warning-muted/40",
+              )}
+            >
+              {warningNotices.map((notice) => {
+                const isRedWatch = notice.text.includes("watch graded red")
+                return (
+                  <div
+                    key={notice.id}
+                    data-red-watch-notice={isRedWatch ? "true" : undefined}
+                    className={cn(
+                      "flex items-start gap-1.5",
+                      !allRedWatch &&
+                        isRedWatch &&
+                        "rounded border border-destructive/40 bg-destructive/10 px-2 py-1",
+                    )}
+                  >
+                    <AlertTriangle
+                      className={cn(
+                        "mt-0.5 size-3.5 shrink-0",
+                        isRedWatch ? "text-destructive" : "text-warning",
+                      )}
+                    />
+                    <span className="whitespace-pre-wrap">{notice.text}</span>
+                  </div>
+                )
+              })}
             </div>
-          ))}
-        </div>
-      )}
+          )
+        })()}
 
       {showNotices && chainNotices.length > 0 && (
         <div className="flex max-h-36 shrink-0 flex-col gap-1 overflow-y-auto border-b bg-muted/20 px-2.5 py-1.5 text-xs">
@@ -796,7 +871,7 @@ export function LaneColumn({
               slot={keptLinkedSlot}
               elapsedMs={computeSlotElapsedMs(state, keptLinkedSlot, now)}
               showTools={state.showToolsBySlot[keptLinkedSlot.slotId] ?? false}
-              autoFollow={state.autoFollowBySlot[keptLinkedSlot.slotId] ?? true}
+              autoFollow={isSlotAutoFollow(state, keptLinkedSlot)}
               isMaximized={maximizedSlotId === keptLinkedSlot.slotId}
               isWaitingRuling={isWaitingRulingOnSlot(state, keptLinkedSlot)}
               isFocused={
@@ -823,7 +898,7 @@ export function LaneColumn({
             slot={visibleSlots[0]}
             elapsedMs={computeSlotElapsedMs(state, visibleSlots[0], now)}
             showTools={state.showToolsBySlot[visibleSlots[0].slotId] ?? false}
-            autoFollow={state.autoFollowBySlot[visibleSlots[0].slotId] ?? true}
+            autoFollow={isSlotAutoFollow(state, visibleSlots[0])}
             isMaximized={maximizedSlotId === visibleSlots[0].slotId}
             isWaitingRuling={isWaitingRulingOnSlot(state, visibleSlots[0])}
             isFocused={state.focusedSlotId === visibleSlots[0].slotId}
@@ -848,7 +923,7 @@ export function LaneColumn({
                     slot={slot}
                     elapsedMs={computeSlotElapsedMs(state, slot, now)}
                     showTools={state.showToolsBySlot[slot.slotId] ?? false}
-                    autoFollow={state.autoFollowBySlot[slot.slotId] ?? true}
+                    autoFollow={isSlotAutoFollow(state, slot)}
                     isMaximized={maximizedSlotId === slot.slotId}
                     isWaitingRuling={isWaitingRulingOnSlot(state, slot)}
                     isFocused={state.focusedSlotId === slot.slotId}

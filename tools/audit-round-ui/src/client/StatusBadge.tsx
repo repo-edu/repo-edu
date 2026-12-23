@@ -1,6 +1,7 @@
 import type {
   ViewerLaneStatus,
   ViewerRunStatus,
+  ViewerWatchGrade,
 } from "@repo-edu/audit-round/viewer-protocol"
 import { cn } from "@repo-edu/ui"
 import type { SlotRuntimeStatus } from "./run-reducer.js"
@@ -104,6 +105,86 @@ export function StatusBadge({
         className={cn("size-1.5 rounded-full", styles.dot)}
       />
       <span>{statusLabel(status)}</span>
+    </span>
+  )
+}
+
+export type WatchGradeStyle = {
+  readonly label: ViewerWatchGrade
+  readonly pill: string
+  readonly dot: string
+  readonly text: string
+  readonly headerTint: string
+  readonly chipRing: string
+  readonly cardBorder: string
+  readonly cardHeader: string
+}
+
+export function watchGradeStyles(grade: ViewerWatchGrade): WatchGradeStyle {
+  switch (grade) {
+    case "green":
+      return {
+        label: "green",
+        pill: "border-success/35 bg-success/10 text-success",
+        dot: "bg-success",
+        text: "text-success",
+        headerTint: "bg-success/10",
+        chipRing: "",
+        cardBorder: "border-success/40",
+        cardHeader: "border-success/25 bg-success/10",
+      }
+    case "amber":
+      return {
+        label: "amber",
+        pill: "border-warning/45 bg-warning-muted text-warning",
+        dot: "bg-warning",
+        text: "text-warning",
+        headerTint: "bg-warning-muted/50",
+        chipRing: "ring-1 ring-inset ring-warning/60",
+        cardBorder: "border-warning/50",
+        cardHeader: "border-warning/30 bg-warning-muted/50",
+      }
+    case "red":
+      return {
+        label: "red",
+        pill: "border-destructive/45 bg-destructive/15 text-destructive",
+        dot: "bg-destructive",
+        text: "text-destructive",
+        headerTint: "bg-destructive/15",
+        chipRing: "ring-1 ring-inset ring-destructive/65",
+        cardBorder: "border-destructive/55",
+        cardHeader: "border-destructive/35 bg-destructive/15",
+      }
+  }
+}
+
+type WatchGradeBadgeProps = {
+  readonly grade: ViewerWatchGrade
+  readonly compact?: boolean
+  readonly className?: string
+}
+
+export function WatchGradeBadge({
+  grade,
+  compact = false,
+  className,
+}: WatchGradeBadgeProps) {
+  const styles = watchGradeStyles(grade)
+  return (
+    <span
+      data-watch-grade={grade}
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1.5 rounded-full border font-semibold uppercase tracking-wide",
+        compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]",
+        styles.pill,
+        className,
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn("size-1.5 rounded-full", styles.dot)}
+      />
+      <span>watch: {styles.label}</span>
     </span>
   )
 }

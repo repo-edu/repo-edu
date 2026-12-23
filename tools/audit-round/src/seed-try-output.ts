@@ -559,10 +559,10 @@ async function buildOneSeed(
           },
           {
             onProgress,
-            message: async (text) => {
+            message: async (text, level = "info") => {
               const line = `${chainPrefix}: ${text}`
               options.terminal.write(line)
-              viewer?.emitNotice(chainLane, null, null, "info", line)
+              viewer?.emitNotice(chainLane, null, null, level, line)
             },
             runRound: async (roundCall) => {
               const parallel = await prepareParallelRound(

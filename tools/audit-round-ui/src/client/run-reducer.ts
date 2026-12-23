@@ -14,6 +14,7 @@ import {
   type ViewerRunEntry,
   type ViewerRunStatus,
   type ViewerSlotStatus,
+  type ViewerWatchGrade,
   type WaitingRuling,
 } from "@repo-edu/audit-round/viewer-protocol"
 import type { ViewerEarlierRunStatus } from "../api-protocol.js"
@@ -59,6 +60,7 @@ export type SlotItem =
       readonly reportKind: ViewerReportKind
       readonly path: string | null
       readonly content: string
+      readonly grade: ViewerWatchGrade | null
       readonly timestamp: number
     }
   | {
@@ -83,6 +85,7 @@ export type SlotState = {
   readonly mode: "fresh" | "resumed" | null
   readonly sessionId: string | null
   readonly reportPath: string | null
+  readonly watchGrade: ViewerWatchGrade | null
   readonly clock: SlotClock
   readonly lastClockAt: number
   readonly context: ViewerContext | null
@@ -145,6 +148,7 @@ export type StandaloneReportItem = {
   readonly reportKind: ViewerReportKind
   readonly path: string | null
   readonly content: string
+  readonly grade: ViewerWatchGrade | null
   readonly timestamp: number
 }
 
@@ -1198,6 +1202,7 @@ function ensureSlotForEvent(
     mode: null,
     sessionId: null,
     reportPath: null,
+    watchGrade: null,
     clock: params.clock,
     lastClockAt: params.timestamp,
     context: null,
@@ -1594,6 +1599,7 @@ function applyViewerEvent(
         mode: event.mode,
         sessionId: existing?.sessionId ?? null,
         reportPath: event.reportPath ?? existing?.reportPath ?? null,
+        watchGrade: existing?.watchGrade ?? null,
         clock: event.clock,
         lastClockAt: event.timestamp,
         context: existing?.context ?? null,
@@ -1733,6 +1739,7 @@ function applyViewerEvent(
 
     case "report": {
       const itemId = `item-${state.nextItemSeq}`
+      const grade = event.grade ?? null
       if (event.roundId !== null && event.slotKey !== null) {
         const roundId = roundIdForEvent(state, event.runId, event.roundId)
         const slotId = makeSlotId(roundId, event.slotKey)
@@ -1757,6 +1764,7 @@ function applyViewerEvent(
         const updatedSlot: SlotState = {
           ...ensured.slot,
           status: existing === undefined ? "finished" : ensured.slot.status,
+          watchGrade: grade ?? ensured.slot.watchGrade,
           items: [
             ...ensured.slot.items,
             {
@@ -1765,6 +1773,7 @@ function applyViewerEvent(
               reportKind: event.kind,
               path: event.path,
               content: event.content,
+              grade,
               timestamp: event.timestamp,
             },
           ],
@@ -1791,6 +1800,7 @@ function applyViewerEvent(
             reportKind: event.kind,
             path: event.path,
             content: event.content,
+            grade,
             timestamp: event.timestamp,
           },
         ],
@@ -2870,4 +2880,63 @@ export function computeLaneClockMs(
     return lastClock.runMs
   }
   return lastClock.runMs + Math.max(0, now - lastClock.atTimestamp)
+}
+
+/**
+ * Whether a slot pane pins scroll to the bottom on new output. Watch slots
+ * publish one finished report at phase end and stay at the top by default
+ * unless the user explicitly enables Follow.
+ */
+export function isSlotAutoFollow(
+  state: RunViewState,
+  slot: SlotState,
+): boolean {
+  return state.autoFollowBySlot[slot.slotId] ?? slot.phase !== "watch"
+}
+
+/** Admitted watch grade for a finished `watch` phase group, or `null` otherwise. */
+export function resolvePhaseGroupWatchGrade(
+  state: RunViewState,
+  group: PhaseGroup,
+): ViewerWatchGrade | null {
+  if (group.phase !== "watch") return null
+  for (let i = group.slotIds.length - 1; i >= 0; i -= 1) {
+    const slot = state.slotsById[group.slotIds[i]]
+    if (
+      slot !== undefined &&
+      slot.status === "finished" &&
+      slot.watchGrade !== null
+    ) {
+      return slot.watchGrade
+    }
+  }
+  return null
+}
+
+/** Admitted watch grade for `roundId` (inside `chainLaneId` when given, else across run panes). */
+export function resolveRoundWatchGrade(
+  state: RunViewState,
+  roundId: string,
+  chainLaneId?: string,
+): ViewerWatchGrade | null {
+  if (chainLaneId !== undefined) {
+    const lane = state.lanesById[chainLaneId]
+    if (lane === undefined || lane.kind !== "chain") return null
+    const groups = lane.container.phaseGroupsByRound[roundId] ?? []
+    for (let i = groups.length - 1; i >= 0; i -= 1) {
+      const grade = resolvePhaseGroupWatchGrade(state, groups[i])
+      if (grade !== null) return grade
+    }
+    return null
+  }
+  const panes = state.runRoundPanes[roundId]
+  if (panes === undefined) return null
+  let latest: ViewerWatchGrade | null = null
+  for (const pane of Object.values(panes)) {
+    for (const group of pane.phaseGroups) {
+      const grade = resolvePhaseGroupWatchGrade(state, group)
+      if (grade !== null) latest = grade
+    }
+  }
+  return latest
 }

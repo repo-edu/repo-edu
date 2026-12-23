@@ -116,7 +116,7 @@ export type SeedTryChainDependencies = {
   /** Persist intermediate and final series state into `try.json`. */
   readonly onProgress?: (series: SeedTrySeries) => Promise<void>
   /** Optional message sink for chain ending lines. */
-  readonly message?: (text: string) => Promise<void>
+  readonly message?: (text: string, level?: "info" | "warning") => Promise<void>
 }
 
 async function readCommitSubject(cwd: string, sha: string): Promise<string> {
@@ -390,6 +390,7 @@ export async function runSeedTryChain(
       await dependencies.onProgress?.(paused)
       await dependencies.message?.(
         `Chain ${label} (seed ${input.seedName}, coder ${input.coderIndex}): paused because the watch graded red. Read ${watchPath} before continuing with ${rerun}.`,
+        "warning",
       )
       return paused
     }

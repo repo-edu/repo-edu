@@ -50,10 +50,12 @@ import {
   hasExpandedRulingDocument,
   hasWaitingRulingInRound,
   isChainLane,
+  isSlotAutoFollow,
   isTerminalRunStatus,
   isWaitingRulingOnPane,
   isWaitingRulingOnSlot,
   resolveLaneIdentityForRound,
+  resolveRoundWatchGrade,
   resolveRulingLaneLabel,
   resolveRulingReportLocator,
   resolveRunView,
@@ -62,7 +64,7 @@ import {
   runViewReducer,
 } from "./run-reducer.js"
 import { SlotPane } from "./SlotPane.js"
-import { StatusBadge } from "./StatusBadge.js"
+import { StatusBadge, WatchGradeBadge } from "./StatusBadge.js"
 
 function isProminentNotice(text: string, level: string): boolean {
   return (
@@ -405,6 +407,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
           selected: id === shownRoundId,
           folded: resolveRunRoundFoldedSinglePhase(state, id),
           isWaitingRuling: hasWaitingRulingInRound(state, id),
+          watchGrade: resolveRoundWatchGrade(state, id),
         }
       })
     : []
@@ -713,25 +716,36 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
           className="flex max-h-44 shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-muted/20 px-3 py-2 text-xs"
         >
           {(showAllRunNotices ? allRunNotices : prominentNotices).map(
-            (notice) => (
-              <div
-                key={notice.id}
-                className={cn(
-                  "flex items-start gap-2 rounded border px-2.5 py-1.5 font-mono text-[11px]",
-                  notice.level === "warning" ||
-                    notice.text.includes("Direct fix landed:")
-                    ? "border-warning/40 bg-warning-muted/50 text-foreground"
-                    : "border-border bg-card text-foreground",
-                )}
-              >
-                {notice.level === "warning" ? (
-                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
-                ) : (
-                  <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
-                )}
-                <span className="whitespace-pre-wrap">{notice.text}</span>
-              </div>
-            ),
+            (notice) => {
+              const isRedWatch = notice.text.includes("watch graded red")
+              return (
+                <div
+                  key={notice.id}
+                  data-red-watch-notice={isRedWatch ? "true" : undefined}
+                  className={cn(
+                    "flex items-start gap-2 rounded border px-2.5 py-1.5 font-mono text-[11px]",
+                    isRedWatch
+                      ? "border-destructive/45 bg-destructive/10 text-foreground"
+                      : notice.level === "warning" ||
+                          notice.text.includes("Direct fix landed:")
+                        ? "border-warning/40 bg-warning-muted/50 text-foreground"
+                        : "border-border bg-card text-foreground",
+                  )}
+                >
+                  {notice.level === "warning" ? (
+                    <AlertTriangle
+                      className={cn(
+                        "mt-0.5 size-3.5 shrink-0",
+                        isRedWatch ? "text-destructive" : "text-warning",
+                      )}
+                    />
+                  ) : (
+                    <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                  )}
+                  <span className="whitespace-pre-wrap">{notice.text}</span>
+                </div>
+              )
+            },
           )}
         </section>
       )}
@@ -743,7 +757,12 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
           className="flex max-h-60 shrink-0 flex-col gap-2 overflow-y-auto border-b bg-card px-3 py-2"
         >
           {state.standaloneReports.map((report) => (
-            <div key={report.id}>
+            <div key={report.id} className="flex flex-col gap-2">
+              {report.reportKind === "watch" && report.grade !== null && (
+                <div>
+                  <WatchGradeBadge grade={report.grade} compact />
+                </div>
+              )}
               <MarkdownContent content={report.content} />
             </div>
           ))}
@@ -767,7 +786,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             slot={maximizedSlot}
             elapsedMs={computeSlotElapsedMs(state, maximizedSlot, now)}
             showTools={state.showToolsBySlot[maximizedSlot.slotId] ?? false}
-            autoFollow={state.autoFollowBySlot[maximizedSlot.slotId] ?? true}
+            autoFollow={isSlotAutoFollow(state, maximizedSlot)}
             isMaximized
             isWaitingRuling={isWaitingRulingOnSlot(state, maximizedSlot)}
             isFocused={state.focusedSlotId === maximizedSlot.slotId}

@@ -373,11 +373,15 @@ Key emission rules:
   regardless of `-v`.
 - **Runner-written documents.** `report` events carry the Markdown of documents that send no
   `text` event: the watch document, split design and pick documents, plan design documents and the
-  seed-try report. Their path field is a display label only.
+  seed-try report. Watch `report` events also carry `grade` (`green`, `amber` or `red`) when
+  admitted (rejected on non-watch reports, omitted on older logs), and `watchDocument` logs plain
+  `[watch] grade: <grade>` while writing a `grade:<grade>` milestone to the terminal before the
+  Markdown document. Their path field is a display label only.
 - **Runner messages.** `notice` events carry every runner message (`info`, `warning` or `section`),
   whether printed through `RoundOutput` (`message`, `section`, `warning`, `cleanCompletion`,
   `dialogFailed`, model-change/compaction warnings, closing lines) or straight to the terminal by
-  `command.ts` or a stage output.
+  `command.ts` or a stage output. Red-watch stop notices in `command.ts` and `seed-try-chain.ts`
+  emit at `warning` level so the viewer keeps them prominent.
 - **Phase grouping (`phaseGroupKey`) on `slot-started`.** `defaultPhaseGroupKey` in
   `viewer-protocol.ts` owns the default grouping rule shared by the runner and the viewer: parallel
   vetters share `"vet"`, split designers share `"design"`, plan designers share `"plan-design"`,
@@ -410,7 +414,8 @@ always `detail`.
 - `detail` writes: the models table, session and model lines, the stamp before a text, assistant
   Markdown prose, the watch document, diagnostics, tool lines and the try report's Markdown.
 - `milestone` writes: everything else (the opening box, phase start blocks, closing stamps,
-  `[<slot>] <status>` lines, runner step lines, `Warning:` lines, ruling notices, direct-fix
+  `[<slot>] <status>` lines, `[watch] grade: <grade>` lines styled on a TTY via `grade:<tone>`
+  and honouring `NO_COLOR`, runner step lines, `Warning:` lines, ruling notices, direct-fix
   notices, seed notices, failure/`Session:`/`Rerun:` lines, closing summaries including
   `Report: <path>` and runner messages).
 

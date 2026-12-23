@@ -23,7 +23,11 @@ import type {
   SlotItem,
   SlotState,
 } from "./run-reducer.js"
-import { StatusBadge } from "./StatusBadge.js"
+import {
+  StatusBadge,
+  WatchGradeBadge,
+  watchGradeStyles,
+} from "./StatusBadge.js"
 
 function renderSlotItem(item: SlotItem): ReactNode {
   switch (item.kind) {
@@ -34,18 +38,39 @@ function renderSlotItem(item: SlotItem): ReactNode {
         </div>
       )
 
-    case "report":
+    case "report": {
+      const grade = item.reportKind === "watch" ? item.grade : null
+      const gradeStyle = grade !== null ? watchGradeStyles(grade) : null
       return (
         <article
           key={item.id}
           data-item-kind="report"
           data-report-kind={item.reportKind}
-          className="rounded-md border border-border bg-background/60 p-2.5"
+          data-watch-grade={grade ?? undefined}
+          className={cn(
+            "rounded-md border bg-background/60 p-2.5",
+            gradeStyle !== null
+              ? ["border-l-4", gradeStyle.cardBorder]
+              : "border-border",
+          )}
         >
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-1.5 text-[11px] text-muted-foreground">
+          <div
+            className={cn(
+              "mb-2 flex flex-wrap items-center justify-between gap-2 border-b pb-1.5 text-[11px] text-muted-foreground",
+              gradeStyle !== null
+                ? ["rounded-t px-2 py-1.5", gradeStyle.cardHeader]
+                : "border-border/70",
+            )}
+          >
             <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wide text-foreground">
-              <FileText className="size-3.5 text-primary" />
+              <FileText
+                className={cn(
+                  "size-3.5",
+                  gradeStyle !== null ? gradeStyle.text : "text-primary",
+                )}
+              />
               <span>{item.reportKind} report</span>
+              {grade !== null && <WatchGradeBadge grade={grade} compact />}
             </span>
             {item.path !== null && (
               <span
@@ -59,6 +84,7 @@ function renderSlotItem(item: SlotItem): ReactNode {
           <MarkdownContent content={item.content} />
         </article>
       )
+    }
 
     case "tool": {
       const ctx = formatContext(item.context)
@@ -193,11 +219,21 @@ export function SlotPane({
           .join(" ")
       : null
 
+  const watchGrade =
+    slot.phase === "watch" && slot.status === "finished"
+      ? slot.watchGrade
+      : null
+  const watchGradeStyle =
+    !isWaitingRuling && watchGrade !== null
+      ? watchGradeStyles(watchGrade)
+      : null
+
   return (
     <section
       aria-label={`Slot ${slot.slotKey}`}
       data-slot-id={slot.slotId}
       data-slot-key={slot.slotKey}
+      data-watch-grade={watchGrade ?? undefined}
       data-awaiting-ruling={isWaitingRuling ? "true" : undefined}
       data-focused={isFocused ? "true" : undefined}
       className={cn(
@@ -209,7 +245,11 @@ export function SlotPane({
       <header
         className={cn(
           "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-2.5 py-1.5",
-          isWaitingRuling ? "bg-warning-muted/50" : "bg-muted/40",
+          isWaitingRuling
+            ? "bg-warning-muted/50"
+            : watchGradeStyle !== null
+              ? watchGradeStyle.headerTint
+              : "bg-muted/40",
         )}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -218,10 +258,14 @@ export function SlotPane({
               {slot.slotKey}
             </span>
           )}
-          <StatusBadge
-            status={isWaitingRuling ? "needs-ruling" : slot.status}
-            compact
-          />
+          {watchGrade !== null && !isWaitingRuling ? (
+            <WatchGradeBadge grade={watchGrade} compact />
+          ) : (
+            <StatusBadge
+              status={isWaitingRuling ? "needs-ruling" : slot.status}
+              compact
+            />
+          )}
           {slot.mode === "resumed" && (
             <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
               resumed

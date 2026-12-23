@@ -111,8 +111,9 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    retrying. **Run log** appears when routine notices exist in the shown run. It lists notices
    outside seed-try chains and slots in event order, including answered ruling summaries (earlier
    run notices and ruling answers stay in the original run in **History**, while phase warnings such
-   as compaction notices stay inside their slot pane when switching rounds). Warnings and direct-fix
-   notices from the shown run stay prominent above the workspace. The viewer shows one round of the
+   as compaction notices stay inside their slot pane when switching rounds). Warnings, red-watch
+   stop notices (styled in red) and direct-fix notices from the shown run stay prominent above the
+   workspace. The viewer shows one round of the
    run at a time and opens only the panes that have output in the shown round (or “Waiting for phase
    output…” while live and “No phase panes were recorded for this run.” once ended before any output
    arrives). When the shown round's only pane is the `default` lane, the run bar and lane header
@@ -166,7 +167,10 @@ one minute and hours and minutes (`1:58 h`) from one hour.
 
    Multi-phase rounds keep separate phase buttons with capability tags in
    parentheses (for example `audit (abx)`, `vet (gbx otx)` and `fix (otx)`), while runner steps
-   stay plain; inside a shared seed-try chain pane, a numbered live vet chip names the report
+   stay plain; finished `watch` rounds also mark their round button with a grade dot (and red ring
+   on red) and show colour-coded watch grades on their `watch` phase chip (such as `watch (atx) ·
+   red`), slot header (`watch: green`, `watch: amber` or `watch: red`) and watch report card; inside
+   a shared seed-try chain pane, a numbered live vet chip names the report
    number and tag of the audit it checks (for example `vet (abx on 2 otx)` or
    `vet (abx on 2 otx, otx on 1 abx)`) when that live or kept audit is held. Parallel sibling slots
    sharing a phase group (`vet <tag>`, `design <n>`, `plan-design <n>` or parallel `audit`, `vet`,
@@ -178,7 +182,8 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    prose back, scrolls independently, shows context (`ctx`) and compaction badges without
    cumulative token totals and provides per-pane controls:
    - **Tools** toggles structured tool invocations on or off live without choosing `-v` at startup.
-   - **Follow** pins scrolling to the bottom as output streams in and pauses when you scroll up.
+   - **Follow** pins scrolling to the bottom as output streams in and pauses when you scroll up
+     (off by default on `watch` slots so the finished report stays at the top until toggled on).
    - **Maximise** / **Restore** expands one pane across the whole workspace (`Escape` restores;
      while a slot of the run is maximised, its round stays on the run bar and counts as held once
      newer work starts).

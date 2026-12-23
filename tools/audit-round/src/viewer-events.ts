@@ -5,6 +5,7 @@ import {
   type ViewerPhase,
   type ViewerReportKind,
   type ViewerSink,
+  type ViewerWatchGrade,
 } from "./viewer-protocol.js"
 
 /** Distributive Omit so discriminated union payloads keep every branch's exact fields. */
@@ -96,6 +97,7 @@ export class ViewerRunEmitter {
     kind: ViewerReportKind,
     path: string | null,
     content: string,
+    grade?: ViewerWatchGrade,
   ): void {
     this.emit({
       type: "report",
@@ -105,6 +107,7 @@ export class ViewerRunEmitter {
       kind,
       path,
       content,
+      ...(grade === undefined ? {} : { grade }),
     })
   }
 }

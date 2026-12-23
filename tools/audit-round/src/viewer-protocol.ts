@@ -229,6 +229,9 @@ export const viewerReportKindSchema = z.enum([
 ])
 export type ViewerReportKind = z.infer<typeof viewerReportKindSchema>
 
+export const viewerWatchGradeSchema = z.enum(["green", "amber", "red"])
+export type ViewerWatchGrade = z.infer<typeof viewerWatchGradeSchema>
+
 export const viewerNoticeLevelSchema = z.enum(["info", "warning", "section"])
 export type ViewerNoticeLevel = z.infer<typeof viewerNoticeLevelSchema>
 
@@ -387,17 +390,29 @@ export const toolEventSchema = z.strictObject({
   contextDelta: z.number().int().nullable(),
 })
 
-export const reportEventSchema = z.strictObject({
-  ...eventEnvelope,
-  type: z.literal("report"),
-  laneId: z.string().min(1).nullable(),
-  roundId: z.string().min(1).nullable(),
-  slotKey: z.string().min(1).nullable(),
-  kind: viewerReportKindSchema,
-  /** File path as a display label only; null when none exists. */
-  path: z.string().min(1).nullable(),
-  content: z.string(),
-})
+export const reportEventSchema = z
+  .strictObject({
+    ...eventEnvelope,
+    type: z.literal("report"),
+    laneId: z.string().min(1).nullable(),
+    roundId: z.string().min(1).nullable(),
+    slotKey: z.string().min(1).nullable(),
+    kind: viewerReportKindSchema,
+    /** File path as a display label only; null when none exists. */
+    path: z.string().min(1).nullable(),
+    content: z.string(),
+    /** Admitted watch grade when `kind === "watch"`; omitted on other reports and older logs. */
+    grade: viewerWatchGradeSchema.optional(),
+  })
+  .superRefine((event, context) => {
+    if (event.grade !== undefined && event.kind !== "watch") {
+      context.addIssue({
+        code: "custom",
+        message: "Only watch reports carry a watch grade",
+        path: ["grade"],
+      })
+    }
+  })
 
 export const noticeEventSchema = z.strictObject({
   ...eventEnvelope,

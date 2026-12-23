@@ -28,6 +28,7 @@ import {
   hasWaitingRulingInRound,
   isChainLane,
   isRulingPausedForLane,
+  isSlotAutoFollow,
   isWaitingRulingOnPane,
   isWaitingRulingOnSlot,
   keptSlotLabel,
@@ -37,7 +38,9 @@ import {
   resolveKeptAuditLinkedSlot,
   resolveLaneIdentityForRound,
   resolveLiveRunRound,
+  resolvePhaseGroupWatchGrade,
   resolveRoundRunStatus,
+  resolveRoundWatchGrade,
   resolveRulingLaneLabel,
   resolveRulingReportLocator,
   resolveRunView,
@@ -4904,4 +4907,322 @@ test("reducer tracks stopAfter per round, stop-requested confirmation, live-roun
     kind: "stopping",
     roundLabel: null,
   })
+})
+
+test("watch report events populate slot and round watch grades and disable default auto-follow on watch slots", () => {
+  const t0 = 1_700_000_900_000
+  let state = createInitialRunState("watch-run")
+  const feed = (index: number, event: ViewerEvent) => {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: index,
+    })
+  }
+
+  feed(0, {
+    runId: "watch-run",
+    timestamp: t0,
+    type: "run-started",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Audit round of demo",
+    continues: [],
+  })
+  feed(1, {
+    runId: "watch-run",
+    timestamp: t0 + 10,
+    type: "round-started",
+    laneId: "default",
+    roundId: "round-1",
+    name: "detail R1",
+    title: "Round 1",
+    label: "detail R1",
+    target: "demo",
+    spanLabel: "round",
+    openingNote: null,
+    logPath: "/tmp/w-r1.log",
+    markdownPath: null,
+    phases: [],
+    stopAfter: true,
+  })
+  feed(2, {
+    runId: "watch-run",
+    timestamp: t0 + 20,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "audit",
+    phase: "audit",
+    assistant: "codex",
+    selection: { model: "gpt-6.3-astra", effort: "xhigh", tag: "obx" },
+    mode: "fresh",
+    reportPath: "/evidence/audit.md",
+    clock: clock(0),
+  })
+  feed(3, {
+    runId: "watch-run",
+    timestamp: t0 + 30,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "watch",
+    phase: "watch",
+    assistant: "claude",
+    selection: { model: "claude-fable-5-2", effort: "xhigh", tag: "atx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  // Watch slots keep auto-follow off by default, while non-watch slots follow by default.
+  const auditSlot = state.slotsById[makeSlotId("round-1", "audit")]
+  const watchSlotBefore = state.slotsById[makeSlotId("round-1", "watch")]
+  assert.equal(isSlotAutoFollow(state, auditSlot), true)
+  assert.equal(isSlotAutoFollow(state, watchSlotBefore), false)
+
+  feed(4, {
+    runId: "watch-run",
+    timestamp: t0 + 40,
+    type: "report",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "watch",
+    kind: "watch",
+    path: "/evidence/demo-01-9-watch.atx.md",
+    content: "# Demo: trajectory watch\n\nRed.",
+    grade: "red",
+  })
+
+  // Still running -> round/group selectors do not show finished watch grade yet.
+  assert.equal(resolveRoundWatchGrade(state, "round-1"), null)
+
+  feed(5, {
+    runId: "watch-run",
+    timestamp: t0 + 50,
+    type: "slot-finished",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "watch",
+    status: "finished",
+    reason: null,
+    outcome: null,
+    tokens: [],
+    clock: clock(10_000),
+  })
+
+  const watchSlot = state.slotsById[makeSlotId("round-1", "watch")]
+  assert.equal(watchSlot.watchGrade, "red")
+  const reportItem = watchSlot.items.find((item) => item.kind === "report")
+  assert.ok(reportItem && reportItem.kind === "report")
+  assert.equal(reportItem.grade, "red")
+
+  const defaultGroups =
+    state.runRoundPanes["round-1"]?.default?.phaseGroups ?? []
+  assert.equal(resolvePhaseGroupWatchGrade(state, defaultGroups[0]), null)
+  assert.equal(resolvePhaseGroupWatchGrade(state, defaultGroups[1]), "red")
+  assert.equal(resolveRoundWatchGrade(state, "round-1"), "red")
+
+  // Explicit Follow toggle overrides the watch-slot default.
+  state = runViewReducer(state, {
+    type: "set-auto-follow",
+    slotId: watchSlot.slotId,
+    enabled: true,
+  })
+  assert.equal(isSlotAutoFollow(state, watchSlot), true)
+
+  // Chain lane watch grades resolve per chain and round; failed watch returns null; legacy report without grade returns null.
+  feed(6, {
+    runId: "watch-run",
+    timestamp: t0 + 60,
+    type: "round-started",
+    laneId: "chain-1",
+    roundId: "chain-1-r1",
+    name: "R1",
+    title: "Chain 1 R1",
+    label: "R1",
+    target: "try-demo-1",
+    spanLabel: "chain 1",
+    openingNote: null,
+    logPath: "/tmp/c1-r1.log",
+    markdownPath: null,
+    phases: [],
+    stopAfter: false,
+  })
+  feed(7, {
+    runId: "watch-run",
+    timestamp: t0 + 70,
+    type: "slot-started",
+    laneId: "chain-1",
+    roundId: "chain-1-r1",
+    slotKey: "watch",
+    phase: "watch",
+    assistant: "claude",
+    selection: { model: "claude-fable-5-2", effort: "xhigh", tag: "atx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  feed(8, {
+    runId: "watch-run",
+    timestamp: t0 + 80,
+    type: "report",
+    laneId: "chain-1",
+    roundId: "chain-1-r1",
+    slotKey: "watch",
+    kind: "watch",
+    path: "/evidence/chain-watch.atx.md",
+    content: "# Chain Watch\n\nAmber.",
+    grade: "amber",
+  })
+  feed(9, {
+    runId: "watch-run",
+    timestamp: t0 + 90,
+    type: "slot-finished",
+    laneId: "chain-1",
+    roundId: "chain-1-r1",
+    slotKey: "watch",
+    status: "finished",
+    reason: null,
+    outcome: null,
+    tokens: [],
+    clock: clock(5_000),
+  })
+  assert.equal(resolveRoundWatchGrade(state, "chain-1-r1", "chain-1"), "amber")
+
+  // Failed watch round and gradeless legacy watch round resolve to null.
+  feed(10, {
+    runId: "watch-run",
+    timestamp: t0 + 100,
+    type: "round-started",
+    laneId: "default",
+    roundId: "round-2",
+    name: "detail R2",
+    title: "Round 2",
+    label: "detail R2",
+    target: "demo",
+    spanLabel: "round",
+    openingNote: null,
+    logPath: "/tmp/w-r2.log",
+    markdownPath: null,
+    phases: [],
+    stopAfter: true,
+  })
+  feed(11, {
+    runId: "watch-run",
+    timestamp: t0 + 110,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-2",
+    slotKey: "watch",
+    phase: "watch",
+    assistant: "claude",
+    selection: { model: "claude-fable-5-2", effort: "xhigh", tag: "atx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  feed(12, {
+    runId: "watch-run",
+    timestamp: t0 + 120,
+    type: "report",
+    laneId: "default",
+    roundId: "round-2",
+    slotKey: "watch",
+    kind: "watch",
+    path: "/evidence/demo-02-9-watch.atx.md",
+    content: "# Legacy",
+  })
+  feed(13, {
+    runId: "watch-run",
+    timestamp: t0 + 130,
+    type: "slot-finished",
+    laneId: "default",
+    roundId: "round-2",
+    slotKey: "watch",
+    status: "finished",
+    reason: null,
+    outcome: null,
+    tokens: [],
+    clock: clock(5_000),
+  })
+  assert.equal(resolveRoundWatchGrade(state, "round-2"), null)
+
+  // Standalone watch report keeps grade.
+  feed(14, {
+    runId: "watch-run",
+    timestamp: t0 + 140,
+    type: "report",
+    laneId: null,
+    roundId: null,
+    slotKey: null,
+    kind: "watch",
+    path: "/evidence/standalone.md",
+    content: "# Standalone",
+    grade: "green",
+  })
+  assert.equal(state.standaloneReports.at(-1)?.grade, "green")
+
+  // Live runner order emits `slot-finished` before `report`: watchGrade and round grade still resolve cleanly.
+  feed(15, {
+    runId: "watch-run",
+    timestamp: t0 + 150,
+    type: "round-started",
+    laneId: "default",
+    roundId: "round-3",
+    name: "detail R3",
+    title: "Round 3",
+    label: "detail R3",
+    target: "demo",
+    spanLabel: "round",
+    openingNote: null,
+    logPath: "/tmp/w-r3.log",
+    markdownPath: null,
+    phases: [],
+    stopAfter: true,
+  })
+  feed(16, {
+    runId: "watch-run",
+    timestamp: t0 + 160,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-3",
+    slotKey: "watch",
+    phase: "watch",
+    assistant: "claude",
+    selection: { model: "claude-fable-5-2", effort: "xhigh", tag: "atx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  feed(17, {
+    runId: "watch-run",
+    timestamp: t0 + 170,
+    type: "slot-finished",
+    laneId: "default",
+    roundId: "round-3",
+    slotKey: "watch",
+    status: "finished",
+    reason: null,
+    outcome: null,
+    tokens: [],
+    clock: clock(4_000),
+  })
+  assert.equal(resolveRoundWatchGrade(state, "round-3"), null)
+  feed(18, {
+    runId: "watch-run",
+    timestamp: t0 + 180,
+    type: "report",
+    laneId: "default",
+    roundId: "round-3",
+    slotKey: "watch",
+    kind: "watch",
+    path: "/evidence/demo-03-9-watch.atx.md",
+    content: "# Live order",
+    grade: "green",
+  })
+  const liveWatchSlot = state.slotsById[makeSlotId("round-3", "watch")]
+  assert.equal(liveWatchSlot.status, "finished")
+  assert.equal(liveWatchSlot.watchGrade, "green")
+  assert.equal(resolveRoundWatchGrade(state, "round-3"), "green")
 })
