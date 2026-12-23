@@ -55,7 +55,7 @@ settle and reopen markers and the handoff carry no tag.
 | `<commit-label>-rounds.json` | Machine-owned retained data for one commit series |
 | `<stem>.requirements.<chat>.md` | One contributing chat's current requirements file for a topic (short lowercase alphanumeric `<chat>` label) |
 | `<stem>.statements.<chat>.md` | One contributing chat's picker-only original-statements file holding solution-naming statements or evidence |
-| `<stem>-init-<call>.log` | Log of one [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) call (two-digit call number) |
+| `<stem>-init-<call>.log` | Log of one [init stage](/repo-edu/tooling/init/) under `run` or `init` (two-digit call number) |
 | `<stem>-init-<call>-design-<n>.<tag>.md` | One designer's saved four-question Markdown design from that `init` call (`<n>` is the designer's 1-based position in `planDesign.designers`) |
 
 The audit report opening is the quickest authority for what was judged. It names the resolved
@@ -70,7 +70,7 @@ hand.
 
 ## Plan init files
 
-Each [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) call writes its call log and saved
+Each init stage, standalone or under `run`, writes its call log and saved
 independent designs in `../plan-evidence/active/` beside the contributing chats'
 `<stem>.requirements.<chat>.md` and `<stem>.statements.<chat>.md` files.
 

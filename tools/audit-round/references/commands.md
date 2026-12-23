@@ -10,7 +10,7 @@
 
 | Command | Purpose | Help |
 | --- | --- | --- |
-| [`run`](#the-run) | Take an active plan from its current stage through its close | Listed |
+| [`run`](#the-run) | Start from requirements or an active plan and continue through close | Listed |
 | [`round`](#round) | Audit a plan or its steps | Listed |
 | [`round-commits`](targets-and-files.md#commit-targets) | Audit a set of Git commits | Listed |
 | [`init`](#init) | Turn a topic's requirements files into one committed `init` plan | Listed |
@@ -207,12 +207,17 @@ the first eligible vetter in each round.
 
 ## The run
 
-`run <stem> [--fast] [-v] [--plain] [--resume <step>:<session-id>]` takes an active plan from the
-stage its state calls for through its close. Invoking it is the user's settle, ready and close
-call, given in advance.
+`run <stem> [--fast] [-v] [--plain] [--resume <step>:<session-id>]` takes a topic through close.
+Invoking it grants plan creation when needed and the user's settle, ready and close calls in
+advance.
 
-`lifecycleStage` in `default-target.ts` reads the stage the run starts at, from the same state a
-[bare plan name](targets-and-files.md#a-bare-plan-name) reads:
+An active plan takes precedence over its requirements. Without one, the run refuses an archived
+stem because a close can leave requirements behind until it finishes moving evidence. For a new
+stem it starts with [init](#init), including every designer even with `--fast`. Only a successful
+pick with a verified `<stem>/init` commit advances to the first audit.
+
+For an existing or newly committed plan, `lifecycleStage` in `lifecycle-stage.ts` reads the same
+state a [bare plan name](targets-and-files.md#a-bare-plan-name) reads:
 
 | Plan state | Stage |
 | --- | --- |
@@ -228,9 +233,8 @@ round's own. That stop judged every step's current code, so the listed ranges ha
 read, and empty clean records change no code. Without the check, a rerun after a finished range
 series audits every range again before the close.
 
-The run resolves its named active plan and its stage before startup, then reads settings and
-releases once. It calls the stage functions the single commands use, in lifecycle order: the
-series, `settlePlan`, the series, `readyPlan`, the implementation, the range series and the close.
+The run resolves its starting stage and inputs before startup. It reads settings and releases
+once and calls the same stage functions as the standalone commands.
 
 - The run settles on the runner's widening `settle` answer, marks the plan ready on the runner's
   detailing `ready` answer and closes after a range series that ended without needing the user. It
@@ -243,9 +247,10 @@ series, `settlePlan`, the series, `readyPlan`, the implementation, the range ser
 - Each stage keeps its own files, logs and printed lines. The run adds one line per stage start
   and one ending line naming the stage it ended in, the stages it completed and that a rerun
   continues from the plan's state.
-- Running the same command again continues from where the plan stands; no run file or cursor
-  keeps a second copy of that state. In the audit range series it goes on at the range where the
-  run stopped, under [Where a range list starts](targets-and-files.md#where-a-range-list-starts).
+- Repeating the command runs the designers again only while there is no plan. Once the picker
+  commits, even a lost final response leaves an active plan for the next run. No run file or cursor
+  keeps a second copy of that state. The audit range series resumes at the range where the run
+  stopped, under [Where a range list starts](targets-and-files.md#where-a-range-list-starts).
 
 With `--fast`, each series uses its first listed auditor and first eligible vetter, including
 chained planning rounds. Ready still rotates through the full coder list. Every series runs the
@@ -257,8 +262,9 @@ a read between stages runs the stage commands.
 ## init
 
 `init <stem> [-v] [--plain]` turns a topic's requirements files in `plan-evidence/active/` into one
-committed initial plan in the plan checkout. `plan-init.ts` owns its preflight, call log claiming,
-parallel design run, joint design save, pick run and commit verification.
+committed initial plan in the plan checkout and stops there. The [full run](#the-run) uses the
+same stage and continues automatically. `plan-init.ts` owns the preflight, call log claiming,
+parallel design run, joint design save, pick run and commit verification for both.
 
 **Preflight (before starting any assistant).**
 
@@ -281,8 +287,8 @@ parallel design run, joint design save, pick run and commit verification.
   order as `<stem>-init-<call>-design-<n>.<tag>.md` (emitting each saved design to the viewer as a
   `design` report document).
 - If any designer fails or reports no model, the run stops before the picker, prints any saved
-  design paths alongside the failure reason, session ID and `Rerun: pnpm audit-round init <stem>`
-  line (preserving `-v` and `--plain`) and exits 1.
+  design paths alongside the failure reason, session ID and original `init` or `run` command
+  (preserving `--fast`, `-v` and `--plain` where given) and exits 1.
 - Every call runs all designers again from scratch, including after a failed designer or a product
   question. Earlier calls' designs stay in `plan-evidence/active/` as evidence only; the picker
   receives only the designs of its own call.
@@ -297,19 +303,14 @@ parallel design run, joint design save, pick run and commit verification.
   and `COMMIT_SERIES`).
 - If the picker meets an unresolved product choice, it stops before writing any plan and returns
   `status: "failed"` with the question as `reason` and context in `closingNote`. The user answers
-  in a contributing chat (which updates its requirements file in place) and reruns
-  `pnpm audit-round init <stem>`.
+  in a contributing chat, which updates its requirements file in place, and repeats the command.
 - On `status: "finished"`, the runner checks that `active/<stem>.md` or `active/<stem>-widen.md`
   exists, is committed as it stands at `HEAD` and landed an `<stem>/init` commit during the
   session, printing `Committed <sha>: <subject>`, `Plan: <path>`, the call's time line and
-  `Plan init finished.`. If a picker commits the plan and then fails before its final response,
-  the landed `init` commit still hands the topic to ordinary planning and the runner adds no check
-  for that case; a picker failure prints conditional recovery advice to continue with
-  `pnpm audit-round round <stem>` if `<stem>/init` landed, or to resolve the blocker or answer the
-  product question before rerunning `init` (preserving `-v` and `--plain`).
-- `init` joins the commands whose [evidence commit](targets-and-files.md#the-evidence-commit) runs
-  at their end, committing the requirements files, original-statements files, call log and saved
-  designs in `plan-evidence` whatever the outcome.
+  `Plan init finished.`. A picker failure stops either command. If the commit landed before the
+  failure, repeat `run` or continue from standalone `init` with `pnpm audit-round round <stem>`.
+- The [evidence commit](targets-and-files.md#the-evidence-commit) belongs to the enclosing command.
+  It includes the requirements files, original-statements files, call log and saved designs.
 
 ## settle
 

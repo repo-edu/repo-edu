@@ -38,6 +38,15 @@ export type LineRange = {
   readonly last: number
 }
 
+/** A run and a standalone init select the same topic and input filenames. */
+function topicStem(value: string): string {
+  refusePath(value)
+  const stem = planStem(value).trim()
+  if (stem.length === 0 || /\s/.test(stem))
+    throw new InvalidArgumentError("Name a plan stem.")
+  return stem
+}
+
 type RulingModel = Extract<DisprovedFinding, { auditor: unknown }>["auditor"]
 
 function rulingModel(value: string): RulingModel {
@@ -980,8 +989,10 @@ export function parseInvocation(
     .exitOverride()
   command
     .command("run")
-    .description("Run an active plan from its current stage through its close.")
-    .argument("<stem>", "the active plan to run")
+    .description(
+      "Start from requirements or an active plan and run through close.",
+    )
+    .argument("<stem>", "the topic to design or the active plan to continue")
     .option(...fastOption)
     .option("-v, --verbose", "show tool calls as well as assistant text")
     .option(...plainOption)
@@ -989,8 +1000,15 @@ export function parseInvocation(
     .addHelpText(
       "after",
       `
-The run takes the named active plan from the stage its state calls for through
-its close: the widening series, settle, the detailing series, ready, the
+An active plan takes precedence over its requirements. A chat that wrote the
+plan commits it as <stem>/init before the first audit. For a new topic, supply
+one or more plan-evidence/active/<stem>.requirements.<chat>.md files. The run
+starts all configured designers, even with --fast. The picker commits the plan
+and its filename determines whether widening or detailing starts. To stop
+after the commit, use audit-round init <stem>. Archived plans stay closed.
+
+The run takes the plan from its current stage through close, including any
+remaining widening rounds, settle, the detailing series, ready, the
 implementation, the audit range series and the close. Invoking it is your settle,
 ready and close call. Any other ending stops the run with the stage's own lines,
 and the same command continues from where the plan stands. Once the full step
@@ -1000,18 +1018,14 @@ listed auditor without a current read, side by side, or every listed auditor
 when all are already current. With --fast, each series uses its first listed
 auditor and first eligible vetter. It runs the glance and the watch.
 A failed implementation worker prints this command with --resume, which resumes
-that worker's session on its step before the run continues.
-
-The plan file must already be committed in the plan repo. A chat that wrote
-the plan commits it as <stem>/init. To start from requirements files instead,
-run audit-round init <stem> first: it writes the plan and commits it.`,
+that worker's session on its step before the run continues.`,
     )
     .action(
       (
         stem: string,
         flags: Omit<Extract<Invocation, { kind: "run" }>, "kind" | "stem">,
       ) => {
-        invocation = { kind: "run", stem, ...flags }
+        invocation = { kind: "run", stem: topicStem(stem), ...flags }
       },
     )
   withAuditorOptions(command.command("round"))
@@ -1782,15 +1796,11 @@ Sequence:
   audit-round init <stem> again. Every call runs all designers from scratch;
   earlier calls' designs remain in plan-evidence/active/ as evidence only.
 
-  The committed plan can then go to audit-round round <stem> or
-  audit-round run <stem>.`,
+  This command stops after the commit. To continue automatically through
+  close, use audit-round run <stem> from the start.`,
     )
     .action((stem: string, flags: { verbose?: boolean; plain?: boolean }) => {
-      refusePath(stem)
-      const normalized = planStem(stem).trim()
-      if (normalized.length === 0 || /\s/.test(normalized))
-        throw new InvalidArgumentError("Name a plan stem.")
-      invocation = { kind: "init", stem: normalized, ...flags }
+      invocation = { kind: "init", stem: topicStem(stem), ...flags }
     })
   for (const kind of ["settle", "ready"] as const) {
     command

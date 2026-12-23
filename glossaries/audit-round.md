@@ -9,8 +9,8 @@ report kind is named in full; bare "report" means any kind.
 
 - **Run**: one execution of a runner command, from its start in a terminal until
   the runner exits. The `run` time in a status stamp is its assistant time. The
-  `run` command's run takes a plan through every stage it still needs: series,
-  settle, ready, implementation, audit ranges and close.
+  `run` command takes a topic from requirements or an active plan through
+  the remaining stages up to close.
 - **Phase**: two senses. A round phase is one assistant session or runner
   command (audit, vet, rebuttal, merge, ruler, fix, watch, implementation step,
   plan design, plan pick, design, pick, close or try report). A plan's phase is
@@ -221,7 +221,8 @@ The runner writes the four round reports from phase results.
 
 ## Plan design from requirements
 
-- **Plan init**: one run of `pnpm audit-round init <stem>`, which selects the
+- **Plan init**: the stage that creates a plan from requirements, on its own
+  with `pnpm audit-round init <stem>` or at the start of `run`. It selects the
   topic's current requirements and original-statements files once from the
   round folder, runs every configured plan designer side by side, saves all
   finished designs together under `<stem>-init-<call>-design-<n>.<tag>.md` and

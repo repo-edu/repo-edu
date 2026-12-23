@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { access, readFile, rm, writeFile } from "node:fs/promises"
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
@@ -387,8 +387,9 @@ test("run continues a plan reopened after ready from its state once it settles",
   )
 })
 
-test("run refuses a plan without an active artifact before any assistant starts", async (t) => {
+test("run refuses missing requirements and archived plans with leftover inputs before startup", async (t) => {
   const f = await roundFixture(t)
+  await writeFile(join(f.roundRoot, "missing.statements.1.md"), "Statement")
   // A trailing -v is the run's own option, so it reaches the plan lookup.
   for (const argv of [
     ["run", "missing"],
@@ -397,7 +398,19 @@ test("run refuses a plan without an active artifact before any assistant starts"
     assert.equal(await runCommand(argv, f.runtime, f.options), 1)
   assert.match(
     f.errors.join("\n"),
-    /No active plan named missing .+ The run command requires an active plan\./,
+    /No requirements files found for missing .*missing\.requirements\.<chat>\.md/,
+  )
+  const archive = join(f.planRoot, "archive", "closed")
+  await mkdir(archive, { recursive: true })
+  await writeFile(join(archive, "plan.md"), "# Closed plan")
+  await writeFile(
+    join(f.roundRoot, "closed.requirements.1.md"),
+    "Previous request",
+  )
+  assert.equal(await runCommand(["run", "closed"], f.runtime, f.options), 1)
+  assert.match(
+    f.errors.join("\n"),
+    /closed is archived.*audit-round close closed/,
   )
   await assert.rejects(readFile(join(f.root, "calls.jsonl")), {
     code: "ENOENT",
@@ -407,6 +420,10 @@ test("run refuses a plan without an active artifact before any assistant starts"
 test("run refuses a plan no commit holds before any assistant starts", async (t) => {
   const f = await roundFixture(t)
   await writeFile(join(f.activeRoot, "draft-widen.md"), "# Draft plan\n")
+  await writeFile(
+    join(f.roundRoot, "draft.requirements.1.md"),
+    "Earlier request",
+  )
   assert.equal(await runCommand(["run", "draft"], f.runtime, f.options), 1)
   assert.match(
     f.errors.join("\n"),

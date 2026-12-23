@@ -16,8 +16,10 @@ import { claimPlanInitLog, runPlanInit } from "../plan-init.js"
 import type { ViewerEvent } from "../viewer-protocol.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import {
+  codexWorkerUsage,
   evidencePending,
   evidenceSubjects,
+  finishedPhase,
   phaseStream,
   recorded,
   recordedSelections,
@@ -118,6 +120,9 @@ async function configureInitPhases(
           claudeResult,
           "design-claude-session",
         ),
+      },
+      gemini: {
+        stream: await phaseStream("gemini", designB, "design-gemini-session"),
       },
     },
   }
@@ -305,6 +310,201 @@ test("init runs designers independently from requirements, saves designs togethe
     assert.equal(finishedEvent.status, "finished")
 })
 
+test("run --fast keeps all designers and takes the picker's widening plan through close in one run", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "plan",
+    false,
+    null,
+    false,
+    "plan",
+    true,
+  )
+  const settings = structuredClone(testSettings)
+  settings.planDesign.designers.push({
+    assistant: "gemini",
+    ...settings.defaults.gemini,
+  })
+  settings.coders[0].effort = "xhigh"
+  const requirements = "fresh-topic.requirements.1.md"
+  await writeFile(join(f.roundRoot, requirements), "# Requirements\n")
+  f.phases.implement = {
+    commits: [
+      {
+        cwd: f.repoRoot,
+        subject: "fresh-topic/impl-1 obx feat(audit-round): implement fixture",
+      },
+    ],
+    stream: await phaseStream("codex", finishedPhase, "implementation-session"),
+    usage: {
+      path: join(f.root, "rollout-implementation-session.jsonl"),
+      text: await codexWorkerUsage(),
+    },
+  }
+  f.phases.close = {
+    ...(f.phases.close as object),
+    moves: [
+      {
+        from: join(f.activeRoot, "fresh-topic.md"),
+        to: join(f.planRoot, "archive/fresh-topic/plan.md"),
+        cwd: f.planRoot,
+        subject: "fresh-topic/closed obh: archive the completed plan",
+      },
+    ],
+  }
+  await configureInitPhases(f, {
+    pickerCommits: [
+      {
+        cwd: f.planRoot,
+        roundStamp: false,
+        subject: "fresh-topic/init abh: design the fixture",
+        files: {
+          "active/fresh-topic-widen.md": await readFile(
+            join(f.activeRoot, "example.md"),
+            "utf8",
+          ),
+        },
+      },
+    ],
+  })
+
+  const events: ViewerEvent[] = []
+  assert.equal(
+    await runCommand(["run", "fresh-topic.md", "--fast"], f.runtime, {
+      ...f.options,
+      settings,
+      viewer: { emit: (event) => events.push(event) },
+    }),
+    0,
+    [...f.errors, ...f.visible].join("\n"),
+  )
+  assert.deepEqual(
+    events
+      .filter((event) => event.type === "run-started")
+      .map((event) => [event.commandKind, event.target]),
+    [["run", "fresh-topic"]],
+  )
+  assert.deepEqual(
+    events
+      .filter((event) => event.type === "round-started")
+      .map((event) => event.label),
+    ["init", "widen R1", "detail R1", "S1", "S1 R1", "close"],
+  )
+  assert.equal(
+    events.filter((event) => event.type === "run-finished").length,
+    1,
+  )
+  const prompts = await f.prompts()
+  assert.deepEqual(
+    prompts
+      .slice(0, 3)
+      .map((call) => call.assistant)
+      .sort(),
+    ["claude", "codex", "gemini"],
+  )
+  assert.deepEqual(
+    prompts.map((call) => /^Run the ([\w-]+) phase/.exec(call.prompt)?.[1]),
+    [
+      "plan-design",
+      "plan-design",
+      "plan-design",
+      "plan-pick",
+      "audit",
+      "audit",
+      "implement",
+      "audit",
+      "close",
+    ],
+  )
+  const archive = join(f.evidenceRoot, "archive/fresh-topic")
+  await access(join(archive, requirements))
+  await access(join(archive, "fresh-topic-init-01.log"))
+  assert.equal(
+    (await readdir(archive)).filter((name) => name.includes("-init-01-design-"))
+      .length,
+    3,
+  )
+  assert.deepEqual(await evidencePending(f.evidenceRoot), [])
+  assert.match(
+    f.visible.join("\n"),
+    /Run of fresh-topic finished: the plan is closed/,
+  )
+})
+
+test("run retries a product question from requirements but continues from the plan after a committed pick", async (t) => {
+  const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
+  const request = join(f.roundRoot, "fresh-topic.requirements.1.md")
+  await writeFile(request, "# Requirements\n")
+  const command = ["run", "fresh-topic", "--fast", "-v", "--plain"]
+  await configureInitPhases(f, {
+    pickerStatus: "failed",
+    pickerReason: "Which action?",
+  })
+  assert.equal(await runCommand(command, f.runtime, f.options), 1)
+  assert.match(f.visible.join("\n"), /Which action\?/)
+  assert.ok(
+    f.visible.join("\n").includes(`pnpm audit-round ${command.join(" ")}`),
+  )
+  assert.deepEqual(await evidencePending(f.evidenceRoot), [])
+
+  await writeFile(request, "# Answered requirements\n")
+  await configureInitPhases(f, {
+    pickerStatus: "failed",
+    pickerReason: "Lost the final response.",
+    pickerCommits: [
+      {
+        cwd: f.planRoot,
+        subject: "fresh-topic/init abh: start in detailing",
+        files: { "active/fresh-topic.md": "# Settled plan\n" },
+      },
+    ],
+  })
+  assert.equal(await runCommand(command, f.runtime, f.options), 1)
+  await access(join(f.roundRoot, "fresh-topic-init-02.log"))
+  assert.deepEqual(await f.roundFiles(), [])
+  f.phases.audit = {
+    ...(f.phases.audit as object),
+    result: {
+      status: "failed",
+      reason: "Stop at the first audit.",
+      report: null,
+    },
+  }
+  await f.configure({ phases: f.phases })
+  assert.equal(await runCommand(command, f.runtime, f.options), 1)
+  assert.match(f.visible.join("\n"), /starting the detailing series/)
+  assert.deepEqual(
+    (await f.prompts()).map(
+      (call) => /^Run the ([\w-]+) phase/.exec(call.prompt)?.[1],
+    ),
+    [
+      "plan-design",
+      "plan-design",
+      "plan-pick",
+      "plan-design",
+      "plan-design",
+      "plan-pick",
+      "audit",
+    ],
+  )
+})
+
+test("run stops before the first audit when the picker's commit is missing", async (t) => {
+  const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
+  await writeFile(
+    join(f.roundRoot, "fresh-topic.requirements.1.md"),
+    "# Requirements\n",
+  )
+  await configureInitPhases(f, { pickerCommits: [] })
+  assert.equal(
+    await runCommand(["run", "fresh-topic"], f.runtime, f.options),
+    1,
+  )
+  assert.match(f.visible.join("\n"), /left no active plan for fresh-topic/)
+  assert.deepEqual(await f.roundFiles(), [])
+})
+
 test("init waits for every designer before saving, stops before picker on designer failure, and a second call passes only its own designs", async (t) => {
   const f = await roundFixture(t, "codex", "plan", false, null, false, "plan")
   const req = join(f.roundRoot, "retry-topic.requirements.1.md")
@@ -435,7 +635,7 @@ test("init stops cleanly when picker returns an unresolved product choice", asyn
   assert.ok(visible.includes("Session: pick-claude-session"))
   assert.ok(
     visible.includes(
-      "If product-choice/init already landed, continue with: pnpm audit-round round product-choice",
+      "After standalone init, continue with: pnpm audit-round round product-choice",
     ),
   )
   assert.ok(

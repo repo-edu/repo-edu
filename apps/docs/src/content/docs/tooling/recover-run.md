@@ -104,20 +104,17 @@ have it; it writes its ruling again when the decision is still open.
 
 ## A stopped plan init
 
-When [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) stops because a designer failed, it
-prints the failure reason, session ID and `Rerun: pnpm audit-round init <stem>`. When the picker
-fails, it prints the failure reason, session ID and conditional recovery advice: continue with
-`pnpm audit-round round <stem>` if `<stem>/init` already landed, or resolve the blocker or answer
-the product question and rerun `pnpm audit-round init <stem>`.
+The [full run](/repo-edu/tooling/full-plan-run/) and [standalone init](/repo-edu/tooling/init/)
+both print the failure reason and session ID when a designer or the picker fails.
 
 - If the picker stopped on a product choice, answer in a contributing chat so it updates its
-  `<stem>.requirements.<chat>.md` file in place, then run the printed `init` command again.
-- Every rerun starts a fresh call and runs all configured designers again from scratch so every
-  design reflects the current requirements and settings. Earlier calls' designs remain in
+  `<stem>.requirements.<chat>.md` file in place.
+- If no plan exists, resolve the failure and repeat the original command. It runs all configured
+  designers again so each design reflects the current inputs. Earlier calls' designs remain in
   `../plan-evidence/active/` as evidence only.
-- If the picker already committed `<stem>/init` before failing prior to its final response, the
-  plan is already active and committed; continue directly with ordinary planning rounds
-  (`pnpm audit-round round <stem>` or `pnpm audit-round run <stem>`).
+- If the picker committed `<stem>/init` before it failed, repeat `pnpm audit-round run <stem>`
+  to continue from that plan. After standalone `init`, use `pnpm audit-round round <stem>` to
+  start the planning audits.
 
 ## A failed implementation worker
 

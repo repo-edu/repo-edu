@@ -36,7 +36,7 @@ A reversal is cheapest while the shape is open, before detail stacks on top of i
 
 | Stage | What changes | What ends the stage |
 | --- | --- | --- |
-| Init | A chat writes the initial plan, or [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) runs `planDesign.designers` for independent four-question designs from requirements files and `planDesign.picker` (both in `tools/audit-round/settings.json`) to choose, complete and outline the plan | The `init` commit lands as `<stem>-widen.md` or `<stem>.md` (or the picker stops with a product question before writing any plan) |
+| Init | A chat writes the initial plan, or `run` or `init` starts the configured designers and picker from requirements files | The `init` commit lands as `<stem>-widen.md` or `<stem>.md` (or the picker stops with a product question before writing any plan) |
 | Widen | Audits challenge the problem, scope and load-bearing decisions while the filename ends in `-widen.md` | You run [`pnpm audit-round settle [stem]`](/repo-edu/tooling/settle/) or grant settle through the [full-plan run](/repo-edu/tooling/full-plan-run/) |
 | Settle | The runner renames the committed plan onto `<stem>.md` and records the phase marker | The rename commit lands |
 | Detail | Audits complete the decisions, implementation steps and checks | You run [`pnpm audit-round ready [stem]`](/repo-edu/tooling/ready/) or grant ready through the full-plan run |
@@ -57,12 +57,11 @@ begin with, the folder it lives in and who commits it.
 | Start | First file | Folder | Who commits it | Next command |
 | --- | --- | --- | --- | --- |
 | A plan written in a chat | The plan, `<stem>-widen.md` or `<stem>.md` | `active/` in the plan checkout, `../plan/` | The chat, as `<stem>/init`, before any round | `pnpm audit-round round <stem>` or `pnpm audit-round run <stem>` |
-| Requirements files | One `<stem>.requirements.<chat>.md` per contributing chat | `active/` in the evidence repo, `../plan-evidence/` | Nobody beforehand. The runner commits them when `init` ends | [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/), which writes the plan and commits `<stem>/init` |
+| Requirements files | One `<stem>.requirements.<chat>.md` per contributing chat | `active/` in the evidence repo, `../plan-evidence/` | The runner commits the evidence | [`pnpm audit-round run <stem>`](/repo-edu/tooling/full-plan-run/) to continue through close or [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) to stop after the plan commit |
 
 A planning round refuses a plan file that no commit holds, because its fix lands the round's
-record after the plan's `init` commit. `round` and `run` therefore need that commit first.
-Requirements files need no commit. No round judges them, and only the runner commits the
-evidence repo.
+record after the plan's `init` commit. When starting from requirements, `run` verifies the
+picker's commit before the first audit. An existing active plan always takes precedence.
 
 ## Your calls
 
@@ -77,7 +76,7 @@ pnpm audit-round ready [stem]
 pnpm audit-round close [stem]
 ```
 
-Running `pnpm audit-round run <stem>` grants settle, ready and close in advance for an active plan.
+Running `pnpm audit-round run <stem>` grants settle, ready and close in advance for either start.
 It still stops when a ruling, failure, red watch or open close decision needs you. Run the stage
 commands instead when you want to read the plan between stages.
 

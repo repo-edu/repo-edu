@@ -391,33 +391,45 @@ async function preparedClose(
 type PreparedClose = Awaited<ReturnType<typeof preparedClose>>
 
 /**
- * The plan a run takes and the stage its state calls for, resolved before any
- * assistant starts, so a refused plan starts nothing.
+ * Requirements stay beside an active plan until close. Only a new topic
+ * starts with them, even if a close moved the plan before moving its evidence.
  */
 async function preparedRun(
   context: ExecutionContext,
-  invocation: Extract<Invocation, { kind: "run" }>,
+  invocation: Extract<Invocation, { kind: "run" | "init" }>,
 ) {
-  const plan = await requiredActivePlan(
-    context.activeRoot,
-    invocation.stem,
-    "run",
-  )
-  const stage = await lifecycleStage(context, plan)
-  if (stage === "widening" || stage === "detailing")
-    await requirePlanAtHead(context.planRoot, plan)
-  return { ...invocation, stem: planStem(plan), stage }
+  const { stem } = invocation
+  if (invocation.kind === "run") {
+    const plan = await activePlan(context.activeRoot, stem)
+    if (plan !== null) {
+      const stage = await lifecycleStage(context, plan)
+      if (stage === "widening" || stage === "detailing")
+        await requirePlanAtHead(context.planRoot, plan)
+      return { ...invocation, stage }
+    }
+    if ((await archivedPlans(context.planRoot, stem)).length > 0)
+      throw new Error(
+        `The plan ${stem} is archived. If its close left files behind, run ${shellJoin(["pnpm", "audit-round", "close", stem])} to finish the move.`,
+      )
+  }
+  return {
+    ...invocation,
+    stage: "init" as const,
+    init: await preparePlanInit(context, stem),
+  }
 }
 
 type PreparedRun = Awaited<ReturnType<typeof preparedRun>>
 
-function planRunCommand(run: Extract<Invocation, { kind: "run" }>): string[] {
+function planRunCommand(
+  run: Extract<Invocation, { kind: "run" | "init" }>,
+): string[] {
   return [
     "pnpm",
     "audit-round",
     run.kind,
     run.stem,
-    ...(run.fast ? ["--fast"] : []),
+    ...(run.kind === "run" && run.fast ? ["--fast"] : []),
     ...(run.verbose ? ["-v"] : []),
     ...(run.plain ? ["--plain"] : []),
   ]
@@ -436,7 +448,8 @@ async function readLandedRecord(
   return { repository, sha, subject: subject.stdout, message: message.stdout }
 }
 
-const runStageNames: Readonly<Record<LifecycleStage, string>> = {
+const runStageNames: Readonly<Record<PreparedRun["stage"], string>> = {
+  init: "plan design and selection",
   widening: "widening series",
   detailing: "detailing series",
   implement: "implementation",
@@ -444,11 +457,11 @@ const runStageNames: Readonly<Record<LifecycleStage, string>> = {
   close: "close",
 }
 
-/** The close works in the plan checkout, as the planning stages do. */
-function stageRoundKind(stage: LifecycleStage): RoundKind {
-  return stage === "widening" || stage === "detailing" || stage === "close"
-    ? "planning"
-    : "implementation"
+/** Only implementation and its audit ranges start in Repo Edu. */
+function stageRoundKind(stage: PreparedRun["stage"]): RoundKind {
+  return stage === "implement" || stage === "ranges"
+    ? "implementation"
+    : "planning"
 }
 
 /** What a settle reports, from the settle command and from the run. */
@@ -961,47 +974,6 @@ export async function runCommand(
         return decision
       },
     })
-    if (invocation.kind === "init") {
-      const prepared = await preparePlanInit(context, invocation.stem)
-      const settings = options.settings ?? (await readSettings())
-      runtime.signal?.throwIfAborted()
-      await startViewerRun({
-        commandKind: "init",
-        target: prepared.stem,
-        title: `Plan init of ${prepared.stem}`,
-        defaultLane: prepared.stem,
-      })
-      const releases = await prepare(context.planRoot, settings)
-      runtime.signal?.throwIfAborted()
-      const rerun = shellJoin([
-        "pnpm",
-        "audit-round",
-        "init",
-        prepared.stem,
-        ...(invocation.verbose ? ["-v"] : []),
-        ...(invocation.plain ? ["--plain"] : []),
-      ])
-      const stage = await planInitStage(
-        context,
-        prepared,
-        runtime,
-        {
-          ...options,
-          terminal,
-          clock,
-          verbose: invocation.verbose,
-          viewer,
-          laneId: DEFAULT_LANE_ID,
-          signal: runtime.signal,
-        },
-        settings,
-        releases,
-        now(),
-        rerun,
-      )
-      code = stage.code
-      return code
-    }
     if (invocation.kind === "file-audit") {
       if (invocation.mode === "pass") {
         await passSeedTry(context.evidenceRoot, invocation.seed)
@@ -1268,7 +1240,7 @@ export async function runCommand(
           }
         : invocation.kind === "close"
           ? await preparedClose(context, invocation)
-          : invocation.kind === "run"
+          : invocation.kind === "run" || invocation.kind === "init"
             ? await preparedRun(context, invocation)
             : {
                 ...invocation,
@@ -1286,14 +1258,16 @@ export async function runCommand(
         ? "implementation"
         : prepared.kind === "close"
           ? "planning"
-          : prepared.kind === "run"
+          : prepared.kind === "run" || prepared.kind === "init"
             ? stageRoundKind(prepared.stage)
             : prepared.targets[0].roundKind,
     )
     const settings = options.settings ?? (await readSettings())
     runtime.signal?.throwIfAborted()
     const runTarget =
-      prepared.kind === "implement" || prepared.kind === "run"
+      prepared.kind === "implement" ||
+      prepared.kind === "run" ||
+      prepared.kind === "init"
         ? prepared.stem
         : prepared.kind === "close"
           ? "leftover" in prepared
@@ -1309,15 +1283,20 @@ export async function runCommand(
           ? `Close of ${runTarget}`
           : prepared.kind === "run"
             ? `Run of ${runTarget}`
-            : prepared.kind === "round-commits"
-              ? `Commit audit of ${runTarget}`
-              : `Audit round of ${runTarget}`
+            : prepared.kind === "init"
+              ? `Plan init of ${runTarget}`
+              : prepared.kind === "round-commits"
+                ? `Commit audit of ${runTarget}`
+                : `Audit round of ${runTarget}`
     await startViewerRun({
       commandKind: prepared.kind,
       target: runTarget,
       title: runTitle,
       defaultLane: runTarget,
-      continues: prepared.kind === "close" ? [] : [runTarget],
+      continues:
+        prepared.kind === "close" || prepared.kind === "init"
+          ? []
+          : [runTarget],
     })
     const releases = await prepare(session.cwd, settings)
     runtime.signal?.throwIfAborted()
@@ -1330,6 +1309,35 @@ export async function runCommand(
       } else {
         await output.message(text)
       }
+    }
+
+    const initStage = async (
+      entry: Extract<PreparedRun, { stage: "init" }>,
+    ) => {
+      const outcome = await planInitStage(
+        context,
+        entry.init,
+        runtime,
+        {
+          ...options,
+          terminal,
+          clock,
+          verbose,
+          viewer,
+          laneId: DEFAULT_LANE_ID,
+          signal: runtime.signal,
+        },
+        settings,
+        releases,
+        now(),
+        shellJoin(planRunCommand(entry)),
+      )
+      code = outcome.code
+      return outcome.status
+    }
+    if (prepared.kind === "init") {
+      await initStage(prepared)
+      return code
     }
 
     /**
@@ -2068,7 +2076,9 @@ export async function runCommand(
      * through the lifecycle owner's functions. Every other ending ends the
      * run with the stage's own lines; a rerun reads the plan's state again.
      */
-    const runStages = async (run: PreparedRun): Promise<void> => {
+    const runStages = async (
+      run: Extract<PreparedRun, { kind: "run" }>,
+    ): Promise<void> => {
       const { stem } = run
       const completed: string[] = []
       const say = writeRunNotice
@@ -2088,10 +2098,19 @@ export async function runCommand(
         await say(
           `${stem} starts in the ${runStageNames[run.stage]}, so session ${run.resume.sessionId} stays unused.`,
         )
-      let stage: LifecycleStage = run.stage
-      let current: string = runStageNames[stage]
+      let current = runStageNames[run.stage]
       let closed = false
       try {
+        let stage: LifecycleStage
+        if (run.stage === "init") {
+          await say(`Run of ${stem}: starting the ${current}.`)
+          if ((await initStage(run)) === "failed") return ended(current)
+          completed.push(current)
+          stage = await lifecycleStage(
+            context,
+            await resolvePlan(context, stem),
+          )
+        } else stage = run.stage
         for (;;) {
           current = runStageNames[stage]
           await say(`Run of ${stem}: starting the ${current}.`)

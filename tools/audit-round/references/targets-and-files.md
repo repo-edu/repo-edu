@@ -224,15 +224,15 @@ number and style pairs under **Saved reports** in
 `../plan/home/agents/skills/yield/references/workflow.md`.
 The close archives the plan's round data separately beside the plan.
 
-**Plan init files.** Each `pnpm audit-round init <stem>` call claims the next two-digit call number
-in `plan-evidence/active/` by creating `<stem>-init-<call>.log` exclusively (reading existing
+**Plan init files.** Each init stage, standalone or under `run`, claims the next two-digit call
+number in `plan-evidence/active/` by creating `<stem>-init-<call>.log` exclusively (reading existing
 `<stem>-init-<call>.log` and `<stem>-init-<call>-design-<n>.<tag>.md` files so numbers never
 collide) and saves each finished designer's four-question Markdown design together once all
 designers have ended as `<stem>-init-<call>-design-<n>.<tag>.md` (where `<n>` is the designer's
-1-based position in `planDesign.designers` and `<tag>` is its reported capability tag). Designs
-from earlier calls stay in `plan-evidence/active/` as evidence only; the picker receives only its
-own call's designs. All requirements files, original-statements files, init logs and saved designs
-stay in `plan-evidence/active/` until loop-close moves them to `plan-evidence/archive/<stem>/`.
+1-based position in `planDesign.designers` and `<tag>` is its reported capability tag). Designs from
+earlier calls stay in `plan-evidence/active/` as evidence only; the picker receives only its own
+call's designs. All requirements files, original-statements files, init logs and saved designs stay
+in `plan-evidence/active/` until loop-close moves them to `plan-evidence/archive/<stem>/`.
 
 **Multi-auditor rounds.** On any multi-auditor round (plan, commit or file), the shared transcript
 and log omit the tag (`-1-round.md` and `-1-round.log`), each auditor's report files carry its

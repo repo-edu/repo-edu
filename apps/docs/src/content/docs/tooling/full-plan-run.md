@@ -1,10 +1,10 @@
 ---
 title: "pnpm audit-round run <stem>"
-description: Take one active plan from its current stage through its close with pnpm audit-round run
+description: Start from requirements or an active plan and continue through close with pnpm audit-round run
 ---
 
-`pnpm audit-round run <stem>` takes one active plan from the stage it stands at through its close,
-by running the same stages the single runner commands run, in lifecycle order.
+`pnpm audit-round run <stem>` takes a topic through close. It continues an active plan from its
+current stage. For a new topic, it first turns your requirements into a committed plan.
 
 | Fact | Detail |
 | --- | --- |
@@ -14,7 +14,7 @@ by running the same stages the single runner commands run, in lifecycle order.
 ## Usage
 
 ```text
-pnpm audit-round run <stem>                               run the plan from its current stage to close
+pnpm audit-round run <stem>                               start from requirements or continue an active plan
 pnpm audit-round run <stem> --fast                        use one auditor and one eligible vetter per series
 pnpm audit-round run <stem> -v | --verbose                also show assistant tool calls
 pnpm audit-round run <stem> --plain                       keep full terminal output without attaching to the viewer
@@ -36,10 +36,16 @@ Every series also runs the glance and the watch. Use
 [`pnpm audit-round round`](/repo-edu/tooling/runner-round/) for one explicitly selected auditor, no
 watch or a single scope, and the stage commands when you want to read between stages.
 
-The run needs a plan file that a commit in the plan checkout already holds. A chat that wrote the
-plan commits it as `<stem>/init`. To start from requirements files instead, run
-[`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) first, which writes the plan and commits
-it. [Two ways to start](/repo-edu/tooling/plan-lifecycle/#two-ways-to-start) compares them.
+## Starting files
+
+1. **Active plan.** A chat that wrote `../plan/active/<stem>-widen.md` or `../plan/active/<stem>.md`
+   commits it as `<stem>/init`. The plan takes precedence even while its requirements are present.
+2. **New topic.** Put one or more `<stem>.requirements.<chat>.md` files in
+   `../plan-evidence/active/`. All configured designers work independently, even with `--fast`.
+   The picker chooses or combines their designs and commits the plan. The runner verifies the
+   commit and starts widening or detailing according to the filename.
+
+Use [`pnpm audit-round init <stem>`](/repo-edu/tooling/init/) to stop after the picker commits.
 
 ## Behaviour
 
@@ -49,7 +55,7 @@ read floor and closes it after a range series that needed nobody, through the sa
 commit forms as [`settle`](/repo-edu/tooling/settle/), [`ready`](/repo-edu/tooling/ready/) and
 [`close`](/repo-edu/tooling/runner-close/).
 
-The start comes from the plan filename and both Git histories:
+Once a plan exists, its filename and both Git histories determine the next stage.
 
 | Plan state | Stage that starts |
 | --- | --- |
@@ -78,7 +84,10 @@ with fresh workers.
 
 ## Output
 
-The run leaves what its stages leave:
+When starting from requirements the run saves the
+[init log and independent designs](/repo-edu/tooling/find-round-outputs/#plan-init-files) alongside
+the requirements. The picker commits `<stem>/init` in the plan checkout. Both starts then produce
+the same records.
 
 1. **Each audit round** leaves its claim, transcript, log and round data in
    `../plan-evidence/active/`, as [`pnpm audit-round round`](/repo-edu/tooling/runner-round/#output)
@@ -98,8 +107,9 @@ The runner prints `audit-round: <reason>` and starts nothing. A refusal from the
 prints its own line without that prefix. An argument refusal exits with status 2 and any other
 refusal with status 1.
 
-1. **No active plan has that stem.** `No active plan named <stem> at <active folder>. The run
-   command requires an active plan.` An archived plan gives the same refusal.
+1. **No active plan has that stem and the topic cannot start.** A new topic needs a requirements
+   file and clean target paths. An archived plan stays closed even if its requirements are still
+   in the active folder. Use `pnpm audit-round close <stem>` to finish an interrupted move.
 2. **No commit holds the plan file.** `<file> has no commit, so a planning round cannot start.
    Commit it first as <stem>/init <tag>: <sentence>.` The widening and detailing stages refuse
    before any assistant starts.
@@ -109,9 +119,12 @@ refusal with status 1.
 
 ## Stop and recovery
 
-Any ending other than the stages' own progress ends the run with that stage's lines and recovery
-command. Each recovery ends with running `pnpm audit-round run <stem>` again unless a resume command
-continues the run itself.
+If the picker asks a product question, answer it in a contributing chat and repeat the command.
+Until a plan exists, each attempt starts fresh designs. If the picker committed before it failed,
+the next run continues from the committed plan. See
+[A stopped plan init](/repo-edu/tooling/recover-run/#a-stopped-plan-init).
+
+Later stages print their own recovery commands.
 
 1. **A ruling needs your answer.** Before an audit fix the runner asks for the decisions the round's
    reviews leave to you; a fix or an implementation worker writes its own question. The terminal

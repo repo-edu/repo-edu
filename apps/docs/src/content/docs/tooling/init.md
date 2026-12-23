@@ -9,6 +9,8 @@ description: Turn a topic's requirements files into one committed initial plan
 checkout `../plan/`, in its `active/` folder. Independent designers each propose a
 solution without seeing each other's work, and one fresh picker chooses or combines compatible
 parts, completes the plan at A/B precision with an outlined implementation plan and commits it.
+This command stops after the commit. To continue automatically through the first audit and on to
+close, start with [`pnpm audit-round run <stem>`](/repo-edu/tooling/full-plan-run/).
 
 | Fact | Detail |
 | --- | --- |

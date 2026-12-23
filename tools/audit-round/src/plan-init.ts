@@ -357,7 +357,7 @@ export async function runPlanInit(
   }
 }
 
-/** Run the full `init` command stage with its output, log and viewer events. */
+/** Both entry points keep the design log and viewer events in one init stage. */
 export async function planInitStage(
   context: ExecutionContext,
   prepared: PreparedPlanInit,
@@ -527,7 +527,7 @@ export async function planInitStage(
       await output.message(output.timeLine())
       const recovery =
         outcome.phase === "plan-pick"
-          ? `If ${prepared.stem}/init already landed, continue with: ${shellJoin(["pnpm", "audit-round", "round", prepared.stem])}\nOtherwise resolve the blocker or answer the product question, then rerun: ${rerun}`
+          ? `If ${prepared.stem}/init already landed, repeat the full run command. After standalone init, continue with: ${shellJoin(["pnpm", "audit-round", "round", prepared.stem])}\nOtherwise resolve the blocker or answer the product question, then rerun: ${rerun}`
           : `Rerun: ${rerun}`
       await output.message(
         `[${outcome.phase}] failed: ${outcome.reason}\nSession: ${outcome.sessionId ?? "unavailable"}\n${recovery}`,

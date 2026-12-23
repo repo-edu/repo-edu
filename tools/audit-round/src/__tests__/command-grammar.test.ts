@@ -53,6 +53,9 @@ test("argument errors and help start no assistant processes", async (t) => {
     ["close", "example", "--aborted"],
     ["close", "example", "--aborted", " "],
     ["run"],
+    ["run", "../example"],
+    ["run", " "],
+    ["run", "two words"],
     ["run", "example", "extra"],
     ["run", "example", "--auditor", "codex"],
     ["run", "example", "--first", "codex"],
@@ -370,6 +373,7 @@ test("argument errors and help start no assistant processes", async (t) => {
     assert.match(helpFor(name), /--plain\s+keep full terminal output/)
   }
   assert.ok(helpFor("init").includes("<stem>.requirements.<chat>.md"))
+  assert.ok(helpFor("run").includes("<stem>.requirements.<chat>.md"))
   assert.match(helpFor("file-audit run"), /--plain\s+keep full terminal output/)
   assert.match(
     helpFor("file-audit build"),
