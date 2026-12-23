@@ -125,6 +125,7 @@ export type RoundViewState = {
   readonly logPath: string | null
   readonly markdownPath: string | null
   readonly phases: readonly RoundPlannedPhase[]
+  readonly stopAfter: boolean
   readonly startedAt: number
 }
 
@@ -246,6 +247,22 @@ export type SlotLocator = {
   readonly slotId: string
 }
 
+export type StopRequestState =
+  | { readonly kind: "idle" }
+  | { readonly kind: "sending" }
+  | { readonly kind: "error"; readonly message: string }
+
+export type StopAfterControl =
+  | {
+      readonly kind: "stopping"
+      readonly roundLabel: string | null
+    }
+  | {
+      readonly kind: "available"
+      readonly sending: boolean
+      readonly error: string | null
+    }
+
 export type RunViewState = {
   readonly runId: string
   readonly title: string
@@ -253,6 +270,8 @@ export type RunViewState = {
   readonly command: string
   readonly commandKind: string
   readonly status: ViewerRunStatus
+  readonly stopRequested: boolean
+  readonly stopRequest: StopRequestState
   readonly startedAt: number | null
   readonly endedAt: number | null
   readonly exitCode: number | null
@@ -310,6 +329,16 @@ export type RunViewAction =
     }
   | {
       readonly type: "stream-error"
+      readonly message: string
+    }
+  | {
+      readonly type: "stop-request-started"
+    }
+  | {
+      readonly type: "stop-request-sent"
+    }
+  | {
+      readonly type: "stop-request-failed"
       readonly message: string
     }
   | {
@@ -534,6 +563,8 @@ export function createInitialRunState(
     command: summary?.command ?? "",
     commandKind: summary?.commandKind ?? "",
     status: summary?.status ?? "running",
+    stopRequested: false,
+    stopRequest: { kind: "idle" },
     startedAt: summary?.startedAt ?? null,
     endedAt: summary?.endedAt ?? null,
     exitCode: null,
@@ -726,6 +757,7 @@ function ensureRound(
     logPath: null,
     markdownPath: null,
     phases: [],
+    stopAfter: false,
     startedAt: timestamp,
   }
   return {
@@ -1467,6 +1499,7 @@ function applyViewerEvent(
         logPath: event.logPath,
         markdownPath: event.markdownPath,
         phases: event.phases,
+        stopAfter: event.stopAfter,
         startedAt: event.timestamp,
       }
       const nextState: RunViewState = {
@@ -1475,6 +1508,10 @@ function applyViewerEvent(
         roundOrder: state.roundOrder.includes(roundId)
           ? state.roundOrder
           : [...state.roundOrder, roundId],
+        stopRequest:
+          !isEarlier && state.stopRequest.kind === "error"
+            ? { kind: "idle" }
+            : state.stopRequest,
       }
       if (event.laneId !== null && isChainLaneId(nextState, event.laneId)) {
         return updateChainContainer(nextState, event.laneId, (container) =>
@@ -1910,13 +1947,19 @@ function applyViewerEvent(
       })
 
     case "stop-requested":
-      return state
+      if (isEarlier) return state
+      return {
+        ...state,
+        stopRequested: true,
+        stopRequest: { kind: "idle" },
+      }
 
     case "run-finished":
       if (isEarlier) return state
       return {
         ...state,
         status: event.status,
+        stopRequest: { kind: "idle" },
         endedAt: event.timestamp,
         exitCode: event.exitCode,
         elapsedMs: event.elapsedMs,
@@ -2134,6 +2177,7 @@ export function runViewReducer(
         commandKind: state.commandKind || run.commandKind,
         startedAt: state.startedAt ?? run.startedAt,
         status: terminal ? run.status : state.status,
+        stopRequest: terminal ? { kind: "idle" } : state.stopRequest,
         endedAt: terminal ? (run.endedAt ?? state.endedAt) : state.endedAt,
         waitingRulings: terminal ? [] : state.waitingRulings,
         maximizedPane: terminal
@@ -2151,6 +2195,7 @@ export function runViewReducer(
         ...state,
         replayed: true,
         status: run.status,
+        stopRequest: { kind: "idle" },
         endedAt: run.endedAt ?? state.endedAt,
         waitingRulings: [],
         maximizedPane: reconcileMaximizedPane(state.maximizedPane, []),
@@ -2162,6 +2207,31 @@ export function runViewReducer(
       return {
         ...state,
         streamError: action.message,
+      }
+
+    case "stop-request-started":
+      if (state.stopRequested || isTerminalRunStatus(state.status)) {
+        return state
+      }
+      return {
+        ...state,
+        stopRequest: { kind: "sending" },
+      }
+
+    case "stop-request-sent":
+      if (state.stopRequest.kind !== "sending") return state
+      return {
+        ...state,
+        stopRequest: { kind: "idle" },
+      }
+
+    case "stop-request-failed":
+      if (state.stopRequested || isTerminalRunStatus(state.status)) {
+        return state
+      }
+      return {
+        ...state,
+        stopRequest: { kind: "error", message: action.message },
       }
 
     case "select-run-round":
@@ -2324,6 +2394,47 @@ export function getVisibleRunRoundIds(state: RunViewState): readonly string[] {
   return state.runRoundIds.filter((roundId) =>
     hasRunRoundOutput(state, roundId),
   )
+}
+
+/** Newest round opened by the shown run itself, or `null` before one opens. */
+export function resolveLiveRunRound(
+  state: RunViewState,
+): RoundViewState | null {
+  for (let i = state.roundOrder.length - 1; i >= 0; i -= 1) {
+    const round = state.roundsById[state.roundOrder[i]]
+    if (round !== undefined && round.sourceRunId === state.runId) {
+      return round
+    }
+  }
+  return null
+}
+
+/**
+ * Resolve the run bar's stop-after-round control for the live run:
+ * - `"stopping"` once the runner confirmed `stop-requested` while still live;
+ * - `"available"` while live and the newest round opened by this run has `stopAfter: true`;
+ * - `null` otherwise (ended runs, earlier-only replay or rounds with `stopAfter: false`).
+ */
+export function resolveStopAfterControl(
+  state: RunViewState,
+): StopAfterControl | null {
+  if (isTerminalRunStatus(state.status)) return null
+  const liveRound = resolveLiveRunRound(state)
+  if (state.stopRequested) {
+    return {
+      kind: "stopping",
+      roundLabel: liveRound?.label ?? null,
+    }
+  }
+  if (liveRound?.stopAfter) {
+    return {
+      kind: "available",
+      sending: state.stopRequest.kind === "sending",
+      error:
+        state.stopRequest.kind === "error" ? state.stopRequest.message : null,
+    }
+  }
+  return null
 }
 
 /** Resolve the run's shown round and held state across workspace and maximised views. */

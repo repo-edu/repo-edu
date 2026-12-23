@@ -49,6 +49,20 @@ export const viewerRunEndSchema = z.strictObject({
 })
 export type ViewerRunEnd = z.infer<typeof viewerRunEndSchema>
 
+/** Payload returned by `POST /api/runs/:runId/stop-after-round` when the line was written. */
+export const viewerStopAfterRoundResponseSchema = z.strictObject({
+  ok: z.literal(true),
+})
+export type ViewerStopAfterRoundResponse = z.infer<
+  typeof viewerStopAfterRoundResponseSchema
+>
+
+/** Error payload returned by JSON API routes on failure. */
+export const viewerApiErrorSchema = z.strictObject({
+  error: z.string().min(1),
+})
+export type ViewerApiError = z.infer<typeof viewerApiErrorSchema>
+
 export function viewerRunsApiPath(): string {
   return "/api/runs"
 }
@@ -59,6 +73,10 @@ export function viewerEventsApiPath(): string {
 
 export function viewerRunEventsApiPath(runId: string): string {
   return `/api/runs/${encodeURIComponent(runId)}/events`
+}
+
+export function viewerRunStopAfterRoundApiPath(runId: string): string {
+  return `/api/runs/${encodeURIComponent(runId)}/stop-after-round`
 }
 
 export type { ViewerEvent, ViewerRunEntry }

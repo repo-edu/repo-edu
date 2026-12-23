@@ -11,7 +11,11 @@ import {
 import { buildClientAssets, defaultClientOutDir } from "./build-client.js"
 import { startViewerHttpServer } from "./http-server.js"
 import { DEFAULT_MAX_FINISHED_RUNS, ViewerRunStore } from "./run-store.js"
-import { probeViewerSocket, startViewerSocketServer } from "./socket-server.js"
+import {
+  probeViewerSocket,
+  startViewerSocketServer,
+  type ViewerSocketServer,
+} from "./socket-server.js"
 
 export type StartViewerServerOptions = {
   readonly cacheRoot?: string
@@ -57,15 +61,17 @@ export async function startViewerServer(
   })
   await store.init()
 
+  let socketServer: ViewerSocketServer | undefined
   const httpServer = await startViewerHttpServer({
     host: options.host ?? VIEWER_HOST,
     port: options.port ?? VIEWER_PORT,
     clientDir,
     store,
+    sendRequest: (runId, request) =>
+      socketServer?.sendRequest(runId, request) ?? Promise.resolve(false),
     heartbeatIntervalMs: options.heartbeatIntervalMs,
   })
 
-  let socketServer: Awaited<ReturnType<typeof startViewerSocketServer>>
   try {
     socketServer = await startViewerSocketServer({
       socketPath,
@@ -76,11 +82,12 @@ export async function startViewerServer(
     await httpServer.close()
     throw error
   }
+  const activeSocketServer = socketServer
 
   let closePromise: Promise<void> | undefined
   const close = (): Promise<void> => {
     closePromise ??= (async () => {
-      await socketServer.close()
+      await activeSocketServer.close()
       await httpServer.close()
       await store.flushAll()
     })()

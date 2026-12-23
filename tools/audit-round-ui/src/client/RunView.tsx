@@ -22,11 +22,13 @@ import {
   SSE_EVENT_RUN_END,
   SSE_EVENT_VIEWER_EVENT,
   type ViewerRunEntry,
+  viewerApiErrorSchema,
   viewerEarlierRunEndSchema,
   viewerEventSchema,
   viewerReplayCompleteSchema,
   viewerRunEndSchema,
   viewerRunEventsApiPath,
+  viewerRunStopAfterRoundApiPath,
 } from "../api-protocol.js"
 import { formatDurationMs, formatElapsedMs } from "./format.js"
 import {
@@ -55,6 +57,7 @@ import {
   resolveRulingLaneLabel,
   resolveRulingReportLocator,
   resolveRunView,
+  resolveStopAfterControl,
   resolveVisibleRunPane,
   runViewReducer,
 } from "./run-reducer.js"
@@ -193,8 +196,42 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
   }, [isMaximized])
 
   const runView = resolveRunView(state)
+  const stopAfterControl = state.replayed
+    ? resolveStopAfterControl(state)
+    : null
   const { shownRoundId } = runView
   const visibleRunRoundIds = getVisibleRunRoundIds(state)
+
+  const handleStopAfterRound = async () => {
+    if (stopAfterControl?.kind !== "available" || stopAfterControl.sending) {
+      return
+    }
+    dispatch({ type: "stop-request-started" })
+    try {
+      const response = await fetch(viewerRunStopAfterRoundApiPath(runId), {
+        method: "POST",
+      })
+      if (response.ok) {
+        dispatch({ type: "stop-request-sent" })
+        return
+      }
+      let message = `Stop request failed (${response.status}).`
+      try {
+        const parsed = viewerApiErrorSchema.safeParse(await response.json())
+        if (parsed.success) {
+          message = parsed.data.error
+        }
+      } catch {
+        // Fall back to status text when the error response is not JSON.
+      }
+      dispatch({ type: "stop-request-failed", message })
+    } catch {
+      dispatch({
+        type: "stop-request-failed",
+        message: "Could not reach viewer server.",
+      })
+    }
+  }
 
   const allLanes = state.laneOrder
     .map((id) => state.lanesById[id])
@@ -552,6 +589,38 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             >
               Follow latest
             </Button>
+          )}
+          {stopAfterControl?.kind === "stopping" && (
+            <span
+              data-stop-after-status="stopping"
+              className="inline-flex items-center rounded border border-warning/40 bg-warning-muted px-2 py-0.5 text-[11px] font-medium text-warning"
+            >
+              {stopAfterControl.roundLabel !== null
+                ? `Stopping after ${stopAfterControl.roundLabel}`
+                : "Stopping after round"}
+            </span>
+          )}
+          {stopAfterControl?.kind === "available" && (
+            <span className="inline-flex items-center gap-1.5">
+              {stopAfterControl.error !== null && (
+                <span
+                  role="alert"
+                  data-stop-after-error="true"
+                  className="text-[11px] font-medium text-destructive"
+                >
+                  {stopAfterControl.error}
+                </span>
+              )}
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={stopAfterControl.sending}
+                onClick={() => void handleStopAfterRound()}
+              >
+                Stop after round
+              </Button>
+            </span>
           )}
           <span
             title="Assistant time"

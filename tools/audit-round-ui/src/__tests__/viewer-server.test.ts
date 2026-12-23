@@ -16,6 +16,7 @@ import {
   VIEWER_URL,
   type ViewerEvent,
   viewerEventSchema,
+  viewerRequestSchema,
 } from "@repo-edu/audit-round/viewer-protocol"
 import {
   SSE_EVENT_EARLIER_RUN_END,
@@ -23,12 +24,15 @@ import {
   SSE_EVENT_RUN_END,
   SSE_EVENT_RUNS,
   SSE_EVENT_VIEWER_EVENT,
+  viewerApiErrorSchema,
   viewerEarlierRunEndSchema,
   viewerReplayCompleteSchema,
   viewerRunEndSchema,
   viewerRunEventsApiPath,
   viewerRunListResponseSchema,
+  viewerRunStopAfterRoundApiPath,
   viewerRunsApiPath,
+  viewerStopAfterRoundResponseSchema,
 } from "../api-protocol.js"
 import { buildClientAssets } from "../server/build-client.js"
 import { runLogPath } from "../server/run-store.js"
@@ -1797,4 +1801,338 @@ test("skips pruned and missing earlier logs cleanly and rebuilds links across se
     ),
     true,
   )
+})
+
+test("forwards POST stop-after-round over a real socket to only the targeted run, streams confirmation and skips stop-requested on earlier-run replay", {
+  skip: socketRequirement,
+}, async (t) => {
+  const cacheRoot = await shortTempRoot(t)
+  const clientDir = await createStubClientDir(t)
+  const server = await startViewerServer({
+    cacheRoot,
+    port: 0,
+    clientDir,
+    heartbeatIntervalMs: 0,
+  })
+  t.after(() => server.close())
+
+  const socketA = await connectSocket(server.socketPath)
+  const socketB = await connectSocket(server.socketPath)
+  t.after(() => {
+    socketA.destroy()
+    socketB.destroy()
+  })
+
+  const receivedA: string[] = []
+  const receivedB: string[] = []
+  let bufferA = ""
+  let bufferB = ""
+  socketA.on("data", (chunk: Buffer) => {
+    bufferA += chunk.toString("utf8")
+    let newline = bufferA.indexOf("\n")
+    while (newline !== -1) {
+      receivedA.push(bufferA.slice(0, newline))
+      bufferA = bufferA.slice(newline + 1)
+      newline = bufferA.indexOf("\n")
+    }
+  })
+  socketB.on("data", (chunk: Buffer) => {
+    bufferB += chunk.toString("utf8")
+    let newline = bufferB.indexOf("\n")
+    while (newline !== -1) {
+      receivedB.push(bufferB.slice(0, newline))
+      bufferB = bufferB.slice(newline + 1)
+      newline = bufferB.indexOf("\n")
+    }
+  })
+
+  const startEvents = (
+    runId: string,
+    target: string,
+  ): readonly ViewerEvent[] => [
+    {
+      type: "run-started",
+      runId,
+      timestamp: 10_000,
+      command: `audit-round round ${target}`,
+      commandKind: "round",
+      target,
+      title: `Audit round of ${target}`,
+      continues: [],
+    },
+    {
+      type: "round-started",
+      runId,
+      timestamp: 10_100,
+      laneId: DEFAULT_LANE_ID,
+      roundId: "round-2",
+      name: "detail R2",
+      title: `Round 2 of ${target}`,
+      label: "R2",
+      target,
+      spanLabel: "round",
+      openingNote: null,
+      logPath: `/tmp/${runId}-r2.log`,
+      markdownPath: null,
+      phases: [],
+      stopAfter: true,
+    },
+  ]
+
+  for (const event of startEvents("run-a", "plan-a")) {
+    socketA.write(`${JSON.stringify(event)}\n`)
+  }
+  for (const event of startEvents("run-b", "plan-b")) {
+    socketB.write(`${JSON.stringify(event)}\n`)
+  }
+
+  await waitForCondition(async () => {
+    const response = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const payload = viewerRunListResponseSchema.parse(await response.json())
+    return payload.runs.length === 2
+  })
+
+  // Open SSE streams for both live runs and drain up to replay-complete.
+  const sseA = await openSseStream(
+    `${server.url}${viewerRunEventsApiPath("run-a")}`,
+  )
+  const sseB = await openSseStream(
+    `${server.url}${viewerRunEventsApiPath("run-b")}`,
+  )
+  t.after(() => {
+    sseA.close()
+    sseB.close()
+  })
+  while ((await sseA.nextEvent())?.event !== SSE_EVENT_REPLAY_COMPLETE) {}
+  while ((await sseB.nextEvent())?.event !== SSE_EVENT_REPLAY_COMPLETE) {}
+
+  // Duplicate runId connection must not disturb run-a's bound live socket.
+  const dupSocket = await connectSocket(server.socketPath)
+  t.after(() => dupSocket.destroy())
+  dupSocket.end(`${JSON.stringify(startEvents("run-a", "plan-a")[0])}\n`)
+
+  const postResponse = await fetch(
+    `${server.url}${viewerRunStopAfterRoundApiPath("run-a")}`,
+    { method: "POST" },
+  )
+  assert.equal(postResponse.status, 202)
+  assert.equal(postResponse.headers.get("access-control-allow-origin"), null)
+  assert.deepEqual(
+    viewerStopAfterRoundResponseSchema.parse(await postResponse.json()),
+    { ok: true },
+  )
+
+  await waitForCondition(async () => receivedA.length === 1)
+  assert.deepEqual(viewerRequestSchema.parse(JSON.parse(receivedA[0])), {
+    type: "stop-after-round",
+  })
+
+  // Confirm from run-a over the same socket; run-b receives nothing.
+  const stopConfirmed: ViewerEvent = {
+    type: "stop-requested",
+    runId: "run-a",
+    timestamp: 10_500,
+  }
+  const stopNotice: ViewerEvent = {
+    type: "notice",
+    runId: "run-a",
+    timestamp: 10_510,
+    laneId: DEFAULT_LANE_ID,
+    roundId: "round-2",
+    slotKey: null,
+    level: "info",
+    text: "Stop requested: this run will end after the current round.",
+  }
+  socketA.write(`${JSON.stringify(stopConfirmed)}\n`)
+  socketA.write(`${JSON.stringify(stopNotice)}\n`)
+
+  const liveStop = await sseA.nextEvent()
+  assert.equal(liveStop?.event, SSE_EVENT_VIEWER_EVENT)
+  assert.deepEqual(
+    viewerEventSchema.parse(JSON.parse(liveStop.data)),
+    stopConfirmed,
+  )
+  const liveNotice = await sseA.nextEvent()
+  assert.equal(liveNotice?.event, SSE_EVENT_VIEWER_EVENT)
+  assert.deepEqual(
+    viewerEventSchema.parse(JSON.parse(liveNotice.data)),
+    stopNotice,
+  )
+
+  // Verify run-b is untouched by checking a follow-up event on run-b arrives with no stop request on socketB.
+  const bMarker: ViewerEvent = {
+    type: "notice",
+    runId: "run-b",
+    timestamp: 10_600,
+    laneId: DEFAULT_LANE_ID,
+    roundId: "round-2",
+    slotKey: null,
+    level: "info",
+    text: "Run B continues unaffected.",
+  }
+  socketB.write(`${JSON.stringify(bMarker)}\n`)
+  const bEvent = await sseB.nextEvent()
+  assert.equal(bEvent?.event, SSE_EVENT_VIEWER_EVENT)
+  assert.deepEqual(viewerEventSchema.parse(JSON.parse(bEvent.data)), bMarker)
+  assert.deepEqual(receivedB, [])
+  assert.equal(bufferB, "")
+
+  // Reloading live run-a replays stop-requested and its notice before replay-complete.
+  const reloadA = await openSseStream(
+    `${server.url}${viewerRunEventsApiPath("run-a")}`,
+  )
+  t.after(() => reloadA.close())
+  const replayedTypes: string[] = []
+  while (true) {
+    const msg = await reloadA.nextEvent()
+    if (msg === null || msg.event === SSE_EVENT_REPLAY_COMPLETE) break
+    if (msg.event === SSE_EVENT_VIEWER_EVENT) {
+      replayedTypes.push(viewerEventSchema.parse(JSON.parse(msg.data)).type)
+    }
+  }
+  assert.deepEqual(replayedTypes, [
+    "run-started",
+    "round-started",
+    "stop-requested",
+    "notice",
+  ])
+
+  // End run-a as interrupted (exitCode 0); a subsequent rerun skips stop-requested in earlier-run replay.
+  socketA.end(
+    `${JSON.stringify({
+      type: "run-finished",
+      runId: "run-a",
+      timestamp: 11_000,
+      status: "interrupted",
+      exitCode: 0,
+      elapsedMs: 1_000,
+    } satisfies ViewerEvent)}\n`,
+  )
+  await waitForCondition(async () => {
+    const response = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const payload = viewerRunListResponseSchema.parse(await response.json())
+    return payload.runs.some(
+      (run) => run.runId === "run-a" && run.status === "interrupted",
+    )
+  })
+
+  await sendSocketRun(server.socketPath, [
+    {
+      type: "run-started",
+      runId: "run-a-rerun",
+      timestamp: 12_000,
+      command: "audit-round round plan-a",
+      commandKind: "round",
+      target: "plan-a",
+      title: "Audit round of plan-a",
+      continues: ["plan-a"],
+    },
+    {
+      type: "run-finished",
+      runId: "run-a-rerun",
+      timestamp: 12_500,
+      status: "finished",
+      exitCode: 0,
+      elapsedMs: 500,
+    },
+  ])
+  const rerunEvents = await readAllSseEvents(
+    `${server.url}${viewerRunEventsApiPath("run-a-rerun")}`,
+  )
+  const earlierEvents = rerunEvents
+    .filter((msg) => msg.event === SSE_EVENT_VIEWER_EVENT && msg.id === null)
+    .map((msg) => viewerEventSchema.parse(JSON.parse(msg.data)))
+  assert.deepEqual(
+    earlierEvents.map((event) => event.type),
+    ["round-started"],
+  )
+})
+
+test("rejects stop-after-round for runs without a live connection and enforces route methods", {
+  skip: socketRequirement,
+}, async (t) => {
+  const cacheRoot = await shortTempRoot(t)
+  const clientDir = await createStubClientDir(t)
+  const server = await startViewerServer({
+    cacheRoot,
+    port: 0,
+    clientDir,
+    heartbeatIntervalMs: 0,
+  })
+  t.after(() => server.close())
+
+  // Unknown run returns 409.
+  const unknownRes = await fetch(
+    `${server.url}${viewerRunStopAfterRoundApiPath("unknown-run")}`,
+    { method: "POST" },
+  )
+  assert.equal(unknownRes.status, 409)
+  assert.deepEqual(viewerApiErrorSchema.parse(await unknownRes.json()), {
+    error: "Run is not connected.",
+  })
+
+  // Malformed percent-encoding returns 400.
+  const invalidIdRes = await fetch(
+    `${server.url}/api/runs/%E0%A4%A/stop-after-round`,
+    { method: "POST" },
+  )
+  assert.equal(invalidIdRes.status, 400)
+  assert.deepEqual(viewerApiErrorSchema.parse(await invalidIdRes.json()), {
+    error: "Invalid run identifier",
+  })
+
+  // Non-POST methods on stop-after-round return 405 with Allow: POST.
+  for (const method of ["GET", "PUT", "DELETE"]) {
+    const methodRes = await fetch(
+      `${server.url}${viewerRunStopAfterRoundApiPath("any-run")}`,
+      { method },
+    )
+    assert.equal(methodRes.status, 405)
+    assert.equal(methodRes.headers.get("allow"), "POST")
+  }
+
+  // Finished run returns 409.
+  await sendSocketRun(server.socketPath, sampleRunEvents("finished-run"))
+  await waitForCondition(async () => {
+    const response = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const payload = viewerRunListResponseSchema.parse(await response.json())
+    return payload.runs.some(
+      (run) => run.runId === "finished-run" && run.status === "finished",
+    )
+  })
+  const finishedRes = await fetch(
+    `${server.url}${viewerRunStopAfterRoundApiPath("finished-run")}`,
+    { method: "POST" },
+  )
+  assert.equal(finishedRes.status, 409)
+  assert.deepEqual(viewerApiErrorSchema.parse(await finishedRes.json()), {
+    error: "Run is not connected.",
+  })
+
+  // Disconnected run returns 409 after abrupt socket close.
+  const liveSocket = await connectSocket(server.socketPath)
+  liveSocket.write(`${JSON.stringify(sampleRunEvents("gone-run")[0])}\n`)
+  await waitForCondition(async () => {
+    const response = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const payload = viewerRunListResponseSchema.parse(await response.json())
+    return payload.runs.some(
+      (run) => run.runId === "gone-run" && run.status === "running",
+    )
+  })
+  liveSocket.destroy()
+  await waitForCondition(async () => {
+    const response = await fetch(`${server.url}${viewerRunsApiPath()}`)
+    const payload = viewerRunListResponseSchema.parse(await response.json())
+    return payload.runs.some(
+      (run) => run.runId === "gone-run" && run.status === "disconnected",
+    )
+  })
+  const disconnectedRes = await fetch(
+    `${server.url}${viewerRunStopAfterRoundApiPath("gone-run")}`,
+    { method: "POST" },
+  )
+  assert.equal(disconnectedRes.status, 409)
+  assert.deepEqual(viewerApiErrorSchema.parse(await disconnectedRes.json()), {
+    error: "Run is not connected.",
+  })
 })

@@ -36,10 +36,12 @@ import {
   qualifyEarlierRoundId,
   resolveKeptAuditLinkedSlot,
   resolveLaneIdentityForRound,
+  resolveLiveRunRound,
   resolveRoundRunStatus,
   resolveRulingLaneLabel,
   resolveRulingReportLocator,
   resolveRunView,
+  resolveStopAfterControl,
   resolveVisibleRunPane,
   resolveVisibleSelection,
   runViewReducer,
@@ -4606,4 +4608,285 @@ test("reducer names checked audits on shared chain vet chips and resolves ruling
     ),
     "vet (gbx)",
   )
+})
+
+test("reducer tracks stopAfter per round, stop-requested confirmation, live-round label and POST request state", () => {
+  const t0 = 1_700_000_900_000
+  let state = createInitialRunState("curr-run")
+  let seq = 0
+
+  const feedEarlier = (event: ViewerEvent) => {
+    state = runViewReducer(state, { type: "viewer-event", event })
+  }
+  const feedCurrent = (event: ViewerEvent) => {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: seq++,
+    })
+  }
+
+  // Replayed earlier-run rounds (even with stopAfter: true) and earlier stop-requested do not enable stop on the current run.
+  feedEarlier({
+    runId: "prev-run",
+    timestamp: t0 - 5_000,
+    type: "round-started",
+    laneId: "default",
+    roundId: "round-1",
+    name: "detail R1",
+    title: "Earlier round 1",
+    label: "detail R1",
+    target: "demo",
+    spanLabel: "round",
+    openingNote: null,
+    logPath: "/tmp/prev-r1.log",
+    markdownPath: null,
+    phases: [],
+    stopAfter: true,
+  })
+  feedEarlier({
+    runId: "prev-run",
+    timestamp: t0 - 4_000,
+    type: "stop-requested",
+  })
+  state = runViewReducer(state, {
+    type: "earlier-run-end",
+    runId: "prev-run",
+    status: "interrupted",
+  })
+
+  feedCurrent({
+    runId: "curr-run",
+    timestamp: t0,
+    type: "run-started",
+    command: "pnpm audit-round run demo",
+    commandKind: "run",
+    target: "demo",
+    title: "Run demo",
+    continues: ["demo"],
+  })
+  assert.equal(resolveLiveRunRound(state), null)
+  assert.equal(state.stopRequested, false)
+  assert.equal(resolveStopAfterControl(state), null)
+
+  // Opening a round with stopAfter: true enables the control.
+  feedCurrent({
+    runId: "curr-run",
+    timestamp: t0 + 100,
+    type: "round-started",
+    laneId: "default",
+    roundId: "round-1",
+    name: "detail R1",
+    title: "Round 1",
+    label: "detail R1",
+    target: "demo",
+    spanLabel: "round",
+    openingNote: null,
+    logPath: "/tmp/curr-r1.log",
+    markdownPath: null,
+    phases: [],
+    stopAfter: true,
+  })
+  feedCurrent({
+    runId: "curr-run",
+    timestamp: t0 + 110,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-1",
+    slotKey: "audit",
+    phase: "audit",
+    assistant: "claude",
+    selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  assert.deepEqual(resolveStopAfterControl(state), {
+    kind: "available",
+    sending: false,
+    error: null,
+  })
+
+  // POST lifecycle never flips to stopping on its own; failed POST exposes the error beside the button.
+  state = runViewReducer(state, { type: "stop-request-started" })
+  assert.deepEqual(resolveStopAfterControl(state), {
+    kind: "available",
+    sending: true,
+    error: null,
+  })
+  state = runViewReducer(state, { type: "stop-request-sent" })
+  assert.deepEqual(resolveStopAfterControl(state), {
+    kind: "available",
+    sending: false,
+    error: null,
+  })
+  state = runViewReducer(state, {
+    type: "stop-request-failed",
+    message: "Run is not connected.",
+  })
+  assert.deepEqual(resolveStopAfterControl(state), {
+    kind: "available",
+    sending: false,
+    error: "Run is not connected.",
+  })
+
+  // Opening round 2 clears the stale error and updates the live round label even while viewing round 1.
+  feedCurrent({
+    runId: "curr-run",
+    timestamp: t0 + 500,
+    type: "round-started",
+    laneId: "default",
+    roundId: "round-2",
+    name: "detail R2",
+    title: "Round 2",
+    label: "detail R2",
+    target: "demo",
+    spanLabel: "round",
+    openingNote: null,
+    logPath: "/tmp/curr-r2.log",
+    markdownPath: null,
+    phases: [],
+    stopAfter: true,
+  })
+  feedCurrent({
+    runId: "curr-run",
+    timestamp: t0 + 510,
+    type: "slot-started",
+    laneId: "default",
+    roundId: "round-2",
+    slotKey: "audit",
+    phase: "audit",
+    assistant: "gemini",
+    selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0, 0, 500),
+  })
+  assert.deepEqual(resolveStopAfterControl(state), {
+    kind: "available",
+    sending: false,
+    error: null,
+  })
+
+  state = runViewReducer(state, {
+    type: "select-run-round",
+    roundId: "round-1",
+  })
+  assert.equal(resolveRunView(state).shownRoundId, "round-1")
+  assert.equal(resolveLiveRunRound(state)?.label, "detail R2")
+
+  // Runner stop-requested confirms with the live round's label, survives awaiting-ruling and ignores late POST errors.
+  feedCurrent({
+    runId: "curr-run",
+    timestamp: t0 + 700,
+    type: "stop-requested",
+  })
+  assert.deepEqual(resolveStopAfterControl(state), {
+    kind: "stopping",
+    roundLabel: "detail R2",
+  })
+  state = runViewReducer(state, {
+    type: "stop-request-failed",
+    message: "Stale error",
+  })
+  assert.deepEqual(resolveStopAfterControl(state), {
+    kind: "stopping",
+    roundLabel: "detail R2",
+  })
+
+  feedCurrent({
+    runId: "curr-run",
+    timestamp: t0 + 800,
+    type: "ruling-requested",
+    laneId: "default",
+    roundId: "round-2",
+    slotKey: null,
+    ruling: {
+      target: "demo",
+      title: "Round 2",
+      ruling: null,
+      reports: [],
+      fixerSide: "neither",
+      questions: [{ finding: 1, needs: "choice" }],
+      panel: ["abx"],
+    },
+    rulingText: null,
+  })
+  assert.equal(state.status, "awaiting-ruling")
+  assert.deepEqual(resolveStopAfterControl(state), {
+    kind: "stopping",
+    roundLabel: "detail R2",
+  })
+
+  // Ending the run removes the control.
+  feedCurrent({
+    runId: "curr-run",
+    timestamp: t0 + 1_000,
+    type: "run-finished",
+    status: "interrupted",
+    exitCode: 0,
+    elapsedMs: 1_000,
+  })
+  assert.equal(resolveStopAfterControl(state), null)
+
+  // Moving from a stopAfter: true round into a stopAfter: false stage (such as implement S1) removes the button.
+  let stageState = createInitialRunState("stage-run")
+  stageState = runViewReducer(stageState, {
+    type: "viewer-event",
+    eventIndex: 0,
+    event: {
+      runId: "stage-run",
+      timestamp: t0,
+      type: "run-started",
+      command: "pnpm audit-round run demo",
+      commandKind: "run",
+      target: "demo",
+      title: "Run demo",
+      continues: [],
+    },
+  })
+  stageState = runViewReducer(stageState, {
+    type: "viewer-event",
+    eventIndex: 1,
+    event: {
+      runId: "stage-run",
+      timestamp: t0 + 100,
+      type: "round-started",
+      laneId: "default",
+      roundId: "round-1",
+      name: "detail R1",
+      title: "Round 1",
+      label: "detail R1",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/s-r1.log",
+      markdownPath: null,
+      phases: [],
+      stopAfter: true,
+    },
+  })
+  assert.equal(resolveStopAfterControl(stageState)?.kind, "available")
+  stageState = runViewReducer(stageState, {
+    type: "viewer-event",
+    eventIndex: 2,
+    event: {
+      runId: "stage-run",
+      timestamp: t0 + 500,
+      type: "round-started",
+      laneId: "default",
+      roundId: "step-1",
+      name: "Implement step 1",
+      title: "Implement step 1",
+      label: "S1",
+      target: "demo",
+      spanLabel: "step",
+      openingNote: null,
+      logPath: "/tmp/s-1.log",
+      markdownPath: null,
+      phases: [],
+      stopAfter: false,
+    },
+  })
+  assert.equal(resolveStopAfterControl(stageState), null)
 })

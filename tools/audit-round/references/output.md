@@ -428,7 +428,12 @@ plain terminal and refuse `--plain`.
   when supplied, the client reads newline-delimited JSON via `node:readline`, validates each line
   against `viewerRequestSchema`, drops every other line and detaches on read faults as on write
   faults. Commands without a handler drain the socket without reading, so they never confirm a
-  request they would not act on. If no viewer listens (`ENOENT`, `ECONNREFUSED` or probe timeout),
+  request they would not act on. The standing viewer (`tools/audit-round-ui/CLAUDE.md`) keeps each
+  bound run's live socket, accepts `POST /api/runs/<runId>/stop-after-round` to write
+  `{"type":"stop-after-round"}` to that run's socket alone (`202` when written, `409` when no live
+  connection exists) and renders **Stop after round** or `Stopping after <live round label>` in
+  the run bar solely from `round-started.stopAfter` and the runner's `stop-requested` event. If no
+  viewer listens (`ENOENT`, `ECONNREFUSED` or probe timeout),
   the command runs with plain terminal output. If the viewer stops, fails a socket read or write or
   falls behind the client buffer cap mid-run, the client detaches cleanly without dropping or
   delaying execution or durable `.log`, `.md`, round-data or Git writes. Normal exit and Ctrl-C

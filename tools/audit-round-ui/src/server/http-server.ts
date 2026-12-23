@@ -12,6 +12,7 @@ import {
   VIEWER_HOST,
   VIEWER_PORT,
   type ViewerEvent,
+  type ViewerRequest,
   viewerEventSchema,
 } from "@repo-edu/audit-round/viewer-protocol"
 import {
@@ -44,6 +45,10 @@ export type ViewerHttpServerOptions = {
   readonly port?: number
   readonly clientDir: string
   readonly store: ViewerRunStore
+  readonly sendRequest?: (
+    runId: string,
+    request: ViewerRequest,
+  ) => Promise<boolean>
   readonly heartbeatIntervalMs?: number
 }
 
@@ -203,9 +208,10 @@ async function serveStaticFile(
 }
 
 /**
- * Loopback `node:http` server serving static viewer assets and read-only `GET`
- * JSON/SSE routes (`GET /api/runs`, `GET /api/events`,
- * `GET /api/runs/:runId/events`). Non-`GET` methods are rejected with `405`.
+ * Loopback `node:http` server serving static viewer assets, `GET` JSON/SSE
+ * routes (`GET /api/runs`, `GET /api/events`, `GET /api/runs/:runId/events`)
+ * and one `POST` route (`POST /api/runs/:runId/stop-after-round`). Other
+ * methods on those routes are rejected with `405`.
  */
 export async function startViewerHttpServer(
   options: ViewerHttpServerOptions,
@@ -214,6 +220,7 @@ export async function startViewerHttpServer(
   const port = options.port ?? VIEWER_PORT
   const clientRoot = resolve(options.clientDir)
   const { store } = options
+  const sendRequest = options.sendRequest ?? (() => Promise.resolve(false))
   const heartbeatIntervalMs =
     options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_MS
 
@@ -384,19 +391,53 @@ export async function startViewerHttpServer(
 
   const server: Server = createServer((request, response) => {
     void (async () => {
+      const parsedUrl = new URL(request.url ?? "/", `http://${host}:${port}`)
+      const rawPathname = parsedUrl.pathname
+
+      const stopAfterMatch = /^\/api\/runs\/([^/]+)\/stop-after-round$/.exec(
+        rawPathname,
+      )
+      if (stopAfterMatch !== null) {
+        request.resume()
+        if (request.method !== "POST") {
+          writeText(
+            response,
+            405,
+            "Stop-after-round accepts POST requests only.",
+            { allow: "POST" },
+          )
+          return
+        }
+        let runId: string
+        try {
+          runId = decodeURIComponent(stopAfterMatch[1])
+        } catch {
+          writeJson(response, 400, { error: "Invalid run identifier" })
+          return
+        }
+        if (runId.length === 0) {
+          writeJson(response, 400, { error: "Invalid run identifier" })
+          return
+        }
+        const sent = await sendRequest(runId, { type: "stop-after-round" })
+        if (!sent) {
+          writeJson(response, 409, { error: "Run is not connected." })
+          return
+        }
+        writeJson(response, 202, { ok: true })
+        return
+      }
+
       if (request.method !== "GET") {
         request.resume()
         writeText(
           response,
           405,
-          "The audit-round viewer serves GET routes only.",
+          "This audit-round viewer route serves GET requests only.",
           { allow: "GET" },
         )
         return
       }
-
-      const parsedUrl = new URL(request.url ?? "/", `http://${host}:${port}`)
-      const rawPathname = parsedUrl.pathname
 
       if (rawPathname === "/api/runs") {
         writeJson(response, 200, { runs: store.listRuns() })

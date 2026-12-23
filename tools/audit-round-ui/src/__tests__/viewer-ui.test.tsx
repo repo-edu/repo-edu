@@ -94,6 +94,7 @@ async function mountViewer(
   initialPath = "/",
   options: {
     readonly writeText?: (text: string) => Promise<void>
+    readonly fetch?: typeof globalThis.fetch
   } = {},
 ) {
   MockEventSource.instances = []
@@ -153,6 +154,7 @@ async function mountViewer(
     SVGElement: window.SVGElement,
     NodeFilter: window.NodeFilter,
     EventSource: MockEventSource,
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     getComputedStyle: window.getComputedStyle.bind(window),
     requestAnimationFrame: (callback: FrameRequestCallback) =>
       setTimeout(() => callback(Date.now()), 0),
@@ -167,6 +169,12 @@ async function mountViewer(
     configurable: true,
     value: MockEventSource,
   })
+  if (options.fetch !== undefined) {
+    Object.defineProperty(window, "fetch", {
+      configurable: true,
+      value: options.fetch,
+    })
+  }
 
   const descriptors = Object.getOwnPropertyDescriptors(globalThis)
   for (const [key, value] of Object.entries(globals)) {
@@ -11123,4 +11131,457 @@ test("moves excess simultaneous active runs into a +N overflow menu while keepin
     ...headerInner.querySelectorAll("nav a[data-run-id]"),
   ].map((el) => el.getAttribute("data-run-id"))
   assert.deepEqual(visibleAfterClick, ["plan-3", "plan-4"])
+})
+
+test("renders Stop after round in the run bar, confirms only on runner event with live round label and clears on run end", async (t) => {
+  const fetchCalls: Array<{
+    readonly url: string
+    readonly method: string | undefined
+  }> = []
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/stop-run-1",
+    {
+      fetch: async (input, init) => {
+        fetchCalls.push({ url: String(input), method: init?.method })
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 202,
+          headers: { "content-type": "application/json" },
+        })
+      },
+    },
+  )
+  const t0 = 1_700_001_000_000
+  const liveRun: ViewerRunEntry = {
+    runId: "stop-run-1",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Planning round of demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/stop-run-1/events")
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
+    const events: ViewerEvent[] = [
+      {
+        runId: "stop-run-1",
+        timestamp: t0,
+        type: "run-started",
+        command: liveRun.command,
+        commandKind: liveRun.commandKind,
+        target: liveRun.target,
+        title: liveRun.title,
+        continues: [],
+      },
+      {
+        runId: "stop-run-1",
+        timestamp: t0 + 100,
+        type: "round-started",
+        laneId: "default",
+        roundId: "round-1",
+        name: "detail R1",
+        title: "Round 1",
+        label: "R1",
+        target: "demo",
+        spanLabel: "round",
+        openingNote: null,
+        logPath: "/tmp/r1.log",
+        markdownPath: null,
+        phases: [],
+        stopAfter: true,
+      },
+      {
+        runId: "stop-run-1",
+        timestamp: t0 + 110,
+        type: "slot-started",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: "audit",
+        phase: "audit",
+        assistant: "claude",
+        selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0),
+      },
+      {
+        runId: "stop-run-1",
+        timestamp: t0 + 200,
+        type: "slot-finished",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: "audit",
+        status: "finished",
+        reason: null,
+        outcome: null,
+        tokens: [],
+        clock: clock(100),
+      },
+      {
+        runId: "stop-run-1",
+        timestamp: t0 + 300,
+        type: "round-started",
+        laneId: "default",
+        roundId: "round-2",
+        name: "detail R2",
+        title: "Round 2",
+        label: "R2",
+        target: "demo",
+        spanLabel: "round",
+        openingNote: null,
+        logPath: "/tmp/r2.log",
+        markdownPath: null,
+        phases: [],
+        stopAfter: true,
+      },
+      {
+        runId: "stop-run-1",
+        timestamp: t0 + 310,
+        type: "slot-started",
+        laneId: "default",
+        roundId: "round-2",
+        slotKey: "audit",
+        phase: "audit",
+        assistant: "gemini",
+        selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0, "round", 100, 0),
+      },
+    ]
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+
+  // Before click, the run bar shows Stop after round without naming a round.
+  const findStopButton = () =>
+    [...container.querySelectorAll("button")].find(
+      (btn) => btn.textContent?.trim() === "Stop after round",
+    )
+  const stopButton = findStopButton()
+  assert.ok(stopButton, "expected Stop after round button in run bar")
+  assert.equal(
+    container.querySelector('[data-stop-after-status="stopping"]'),
+    null,
+  )
+
+  // Clicking sends POST once and does not claim Stopping until the runner emits stop-requested.
+  await React.act(async () => {
+    stopButton.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+    await Promise.resolve()
+  })
+  assert.deepEqual(fetchCalls, [
+    { url: "/api/runs/stop-run-1/stop-after-round", method: "POST" },
+  ])
+  assert.equal(
+    container.querySelector('[data-stop-after-status="stopping"]'),
+    null,
+  )
+  assert.ok(findStopButton())
+
+  // Switch to earlier round R1 before runner confirms; confirmation still names live round R2.
+  const r1Button = container.querySelector('button[data-round-pill="round-1"]')
+  assert.ok(r1Button)
+  await React.act(async () => {
+    r1Button.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stop-run-1",
+        timestamp: t0 + 400,
+        type: "stop-requested",
+      } satisfies ViewerEvent,
+      "6",
+    )
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stop-run-1",
+        timestamp: t0 + 405,
+        type: "notice",
+        laneId: "default",
+        roundId: "round-2",
+        slotKey: null,
+        level: "info",
+        text: "Stop requested: this run will end after the current round.",
+      } satisfies ViewerEvent,
+      "7",
+    )
+  })
+  assert.equal(findStopButton(), undefined)
+  assert.equal(
+    container
+      .querySelector('[data-stop-after-status="stopping"]')
+      ?.textContent?.trim(),
+    "Stopping after R2",
+  )
+
+  // Stopping status stays visible while a ruling waits and clears once the run ends.
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stop-run-1",
+        timestamp: t0 + 500,
+        type: "ruling-requested",
+        laneId: "default",
+        roundId: "round-2",
+        slotKey: null,
+        ruling: {
+          target: "demo",
+          title: "Round 2",
+          ruling: null,
+          reports: [],
+          fixerSide: "neither",
+          questions: [{ finding: 1, needs: "choice" }],
+          panel: ["abx"],
+        },
+        rulingText: null,
+      } satisfies ViewerEvent,
+      "8",
+    )
+  })
+  assert.equal(
+    container
+      .querySelector('[data-stop-after-status="stopping"]')
+      ?.textContent?.trim(),
+    "Stopping after R2",
+  )
+
+  const endedRun: ViewerRunEntry = {
+    ...liveRun,
+    status: "interrupted",
+    endedAt: t0 + 900,
+  }
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stop-run-1",
+        timestamp: t0 + 900,
+        type: "run-finished",
+        status: "interrupted",
+        exitCode: 0,
+        elapsedMs: 900,
+      } satisfies ViewerEvent,
+      "9",
+    )
+    runStream.emitMessage(SSE_EVENT_RUN_END, { run: endedRun })
+  })
+  assert.equal(
+    container.querySelector('[data-stop-after-status="stopping"]'),
+    null,
+  )
+  assert.equal(findStopButton(), undefined)
+})
+
+test("shows a short error beside Stop after round on failed POST without retrying and hides for stopAfter false", async (t) => {
+  let postCount = 0
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/stop-err-1",
+    {
+      fetch: async () => {
+        postCount += 1
+        return new Response(
+          JSON.stringify({ error: "Run is not connected." }),
+          {
+            status: 409,
+            headers: { "content-type": "application/json" },
+          },
+        )
+      },
+    },
+  )
+  const t0 = 1_700_002_000_000
+  const liveRun: ViewerRunEntry = {
+    runId: "stop-err-1",
+    command: "pnpm audit-round run demo",
+    commandKind: "run",
+    target: "demo",
+    title: "Run demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/stop-err-1/events")
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stop-err-1",
+        timestamp: t0,
+        type: "run-started",
+        command: liveRun.command,
+        commandKind: liveRun.commandKind,
+        target: liveRun.target,
+        title: liveRun.title,
+        continues: [],
+      } satisfies ViewerEvent,
+      "0",
+    )
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stop-err-1",
+        timestamp: t0 + 100,
+        type: "round-started",
+        laneId: "default",
+        roundId: "round-1",
+        name: "detail R1",
+        title: "Round 1",
+        label: "R1",
+        target: "demo",
+        spanLabel: "round",
+        openingNote: null,
+        logPath: "/tmp/err-r1.log",
+        markdownPath: null,
+        phases: [],
+        stopAfter: true,
+      } satisfies ViewerEvent,
+      "1",
+    )
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+
+  const stopButton = [...container.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "Stop after round",
+  )
+  assert.ok(stopButton)
+  await React.act(async () => {
+    stopButton.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+    await Promise.resolve()
+  })
+  assert.equal(postCount, 1)
+  assert.equal(
+    container.querySelector('[data-stop-after-status="stopping"]'),
+    null,
+  )
+  assert.equal(
+    container
+      .querySelector('[data-stop-after-error="true"]')
+      ?.textContent?.trim(),
+    "Run is not connected.",
+  )
+  assert.doesNotMatch(container.textContent ?? "", /Stopping/)
+
+  // Moving to a stage whose round has stopAfter: false hides the button and error.
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stop-err-1",
+        timestamp: t0 + 300,
+        type: "round-started",
+        laneId: "default",
+        roundId: "step-1",
+        name: "Implement step 1",
+        title: "Implement step 1",
+        label: "S1",
+        target: "demo",
+        spanLabel: "step",
+        openingNote: null,
+        logPath: "/tmp/err-s1.log",
+        markdownPath: null,
+        phases: [],
+        stopAfter: false,
+      } satisfies ViewerEvent,
+      "2",
+    )
+  })
+  assert.equal(container.querySelector('[data-stop-after-error="true"]'), null)
+  assert.equal(
+    [...container.querySelectorAll("button")].find(
+      (btn) => btn.textContent?.trim() === "Stop after round",
+    ),
+    undefined,
+  )
+})
+
+test("restores Stopping after <label> directly when reloading a live run whose log has stop-requested", async (t) => {
+  const t0 = 1_700_002_500_000
+  const reloadMount = await mountViewer(t, "/runs/stop-reload-1")
+  const reloadRun: ViewerRunEntry = {
+    runId: "stop-reload-1",
+    command: "pnpm audit-round run demo",
+    commandKind: "run",
+    target: "demo",
+    title: "Run demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const reloadStream = reloadMount.latestSource(
+    "/api/runs/stop-reload-1/events",
+  )
+  await React.act(async () => {
+    reloadStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stop-reload-1",
+        timestamp: t0,
+        type: "run-started",
+        command: reloadRun.command,
+        commandKind: reloadRun.commandKind,
+        target: reloadRun.target,
+        title: reloadRun.title,
+        continues: [],
+      } satisfies ViewerEvent,
+      "0",
+    )
+    reloadStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stop-reload-1",
+        timestamp: t0 + 100,
+        type: "round-started",
+        laneId: "default",
+        roundId: "round-2",
+        name: "detail R2",
+        title: "Round 2",
+        label: "R2",
+        target: "demo",
+        spanLabel: "round",
+        openingNote: null,
+        logPath: "/tmp/reload-r2.log",
+        markdownPath: null,
+        phases: [],
+        stopAfter: true,
+      } satisfies ViewerEvent,
+      "1",
+    )
+    reloadStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stop-reload-1",
+        timestamp: t0 + 200,
+        type: "stop-requested",
+      } satisfies ViewerEvent,
+      "2",
+    )
+    reloadStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: reloadRun })
+  })
+  assert.equal(
+    reloadMount.container
+      .querySelector('[data-stop-after-status="stopping"]')
+      ?.textContent?.trim(),
+    "Stopping after R2",
+  )
 })

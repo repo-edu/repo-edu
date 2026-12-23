@@ -7,7 +7,10 @@ import {
 } from "node:net"
 import { dirname } from "node:path"
 import { StringDecoder } from "node:string_decoder"
-import { viewerEventSchema } from "@repo-edu/audit-round/viewer-protocol"
+import {
+  type ViewerRequest,
+  viewerEventSchema,
+} from "@repo-edu/audit-round/viewer-protocol"
 import type { ViewerRunStore } from "./run-store.js"
 
 const DEFAULT_PROBE_TIMEOUT_MS = 1000
@@ -78,6 +81,10 @@ export function probeViewerSocket(
 
 export type ViewerSocketServer = {
   readonly socketPath: string
+  readonly sendRequest: (
+    runId: string,
+    request: ViewerRequest,
+  ) => Promise<boolean>
   readonly close: () => Promise<void>
 }
 
@@ -88,10 +95,12 @@ export type ViewerSocketServerOptions = {
 }
 
 /**
- * Listen on `<cacheRoot>/viewer.sock` for one-way NDJSON run-event streams from
- * CLI invocations. Removes any stale socket file first (caller probes for live
- * instances beforehand). Empty probe connections close silently; an active run
- * whose socket closes without `run-finished` is marked `disconnected`.
+ * Listen on `<cacheRoot>/viewer.sock` for NDJSON run-event streams from CLI
+ * invocations and keep each bound run's live connection so validated viewer
+ * requests can be written back to that run alone. Removes any stale socket file
+ * first (caller probes for live instances beforehand). Empty probe connections
+ * close silently; an active run whose socket closes without `run-finished` is
+ * marked `disconnected`.
  */
 export async function startViewerSocketServer(
   options: ViewerSocketServerOptions,
@@ -102,6 +111,7 @@ export async function startViewerSocketServer(
   await rm(socketPath, { force: true })
 
   const openSockets = new Set<Socket>()
+  const runSockets = new Map<string, Socket>()
 
   const server: Server = createServer((socket) => {
     openSockets.add(socket)
@@ -110,6 +120,12 @@ export async function startViewerSocketServer(
     let boundRunId: string | null = null
     let finished = false
     let rejected = false
+
+    const unbindSocket = (): void => {
+      if (boundRunId !== null && runSockets.get(boundRunId) === socket) {
+        runSockets.delete(boundRunId)
+      }
+    }
 
     const handleLine = (rawLine: string): void => {
       if (rejected || finished) return
@@ -148,6 +164,9 @@ export async function startViewerSocketServer(
           return
         }
         boundRunId = event.runId
+        if (!socket.destroyed && socket.writable && !socket.writableEnded) {
+          runSockets.set(boundRunId, socket)
+        }
         return
       }
 
@@ -161,6 +180,7 @@ export async function startViewerSocketServer(
       store.ingestEvent(event)
       if (event.type === "run-finished") {
         finished = true
+        unbindSocket()
       }
     }
 
@@ -170,6 +190,7 @@ export async function startViewerSocketServer(
         onError(
           "Closed viewer socket after exceeding maximum NDJSON line size.",
         )
+        unbindSocket()
         socket.destroy()
         return
       }
@@ -188,16 +209,20 @@ export async function startViewerSocketServer(
         handleLine(buffer)
       }
       buffer = ""
+      unbindSocket()
     })
 
     socket.on("close", () => {
+      unbindSocket()
       openSockets.delete(socket)
       if (boundRunId !== null && !finished && !rejected) {
         store.markDisconnected(boundRunId)
       }
     })
 
-    socket.on("error", () => {})
+    socket.on("error", () => {
+      unbindSocket()
+    })
   })
 
   await new Promise<void>((resolve, reject) => {
@@ -208,9 +233,48 @@ export async function startViewerSocketServer(
     })
   })
 
+  const sendRequest = (
+    runId: string,
+    request: ViewerRequest,
+  ): Promise<boolean> => {
+    const socket = runSockets.get(runId)
+    if (
+      socket === undefined ||
+      socket.destroyed ||
+      !socket.writable ||
+      socket.writableEnded
+    ) {
+      if (socket !== undefined) runSockets.delete(runId)
+      return Promise.resolve(false)
+    }
+    const line = `${JSON.stringify(request)}\n`
+    return new Promise<boolean>((resolve) => {
+      let settled = false
+      const finish = (ok: boolean) => {
+        if (settled) return
+        settled = true
+        socket.off("close", onClose)
+        if (!ok && runSockets.get(runId) === socket) {
+          runSockets.delete(runId)
+        }
+        resolve(ok)
+      }
+      const onClose = () => finish(false)
+      socket.once("close", onClose)
+      try {
+        socket.write(line, "utf8", (error) => {
+          finish(error === null || error === undefined)
+        })
+      } catch {
+        finish(false)
+      }
+    })
+  }
+
   let closePromise: Promise<void> | undefined
   const close = (): Promise<void> => {
     closePromise ??= (async () => {
+      runSockets.clear()
       for (const socket of openSockets) {
         socket.destroy()
       }
@@ -220,5 +284,5 @@ export async function startViewerSocketServer(
     return closePromise
   }
 
-  return { socketPath, close }
+  return { socketPath, sendRequest, close }
 }

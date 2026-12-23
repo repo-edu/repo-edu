@@ -32,12 +32,17 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    Each attached terminal prints `Viewer: http://127.0.0.1:4317/runs/<runId>` and keeps terminal
    output to milestone lines, warnings, ruling notices, direct-fix notices and closing summaries.
    Quick commands stay plain terminal and never attach.
-3. **Watch only and fault isolation.** The viewer serves read-only `GET` routes and never stops or
-   changes a run. Stop a run with Ctrl-C in its own terminal tab. Closing or refreshing the browser
-   tab, or stopping the viewer server, never stops or fails a CLI run: the CLI detaches cleanly and
-   keeps writing all durable `.log`, `.md`, round-data and Git files. If a CLI process is killed
-   (`SIGKILL`) before sending `run-finished`, socket EOF marks that run `disconnected` in the
-   viewer.
+3. **Stop after round and fault isolation.** The viewer serves `GET` routes and one `POST` route
+   (`POST /api/runs/<runId>/stop-after-round`). Pressing **Stop after round** on an attached `run`,
+   `round` or `round-commits` run writes `{"type":"stop-after-round"}` to that run's live socket
+   alone. The runner confirms with a `stop-requested` event and notice, finishes the current round
+   normally and stops before another round, scope, lifecycle call or stage starts. Other runs are
+   untouched and the request has no undo; typing the printed command continues the series.
+   Immediate interruption stays with Ctrl-C in the run's own terminal tab. Closing or refreshing
+   the browser tab, or stopping the viewer server, never stops or fails a CLI run: the CLI detaches
+   cleanly and keeps writing all durable `.log`, `.md`, round-data and Git files. If a CLI process
+   is killed (`SIGKILL`) before sending `run-finished`, socket EOF marks that run `disconnected` in
+   the viewer.
 4. **Per-run logs, restart links and reload recovery.** The viewer appends each watched run's
    validated events to one NDJSON log under `<cacheRoot>/viewer-runs/` and holds no pane state in
    server memory. When a command continues stored work (`file-audit build`, `run`, `round`,
@@ -89,7 +94,14 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    started. The name stays visible after a stop or disconnection so you can use it with `build` or
    `keep`. Selecting an earlier round in a coder's column leaves the heading on the latest seed.
    **Follow latest** appears whenever the run is held, even beside a maximised slot or
-   ruling document. **Run log** appears when routine notices
+   ruling document. While a run is live and its newest round accepts a stop request (rounds opened
+   by `run`, `round` and `round-commits`, excluding seed tries, file audits, `implement`, `split`,
+   `init` and `close`), the run bar shows a **Stop after round** button naming no round before the
+   click. Once the runner confirms via `stop-requested`, the button switches to
+   `Stopping after <live round label>` (staying on the live round's label even while you read an
+   earlier round or a ruling waits, and surviving reloads or second windows) and clears when the
+   run ends. If the run's connection is gone when clicked, a short error appears beside the button
+   without claiming `Stopping` or retrying. **Run log** appears when routine notices
    exist in the shown run. It lists notices outside seed-try chains and slots in event order,
    including answered ruling summaries (earlier run notices and ruling answers stay in the original
    run in **History**, while phase warnings such as compaction notices stay inside their slot pane
@@ -198,8 +210,10 @@ one minute and hours and minutes (`1:58 h`) from one hour.
 | `GET /api/runs` | Return the current active and logged finished run summaries as JSON |
 | `GET /api/events` | Server-Sent Events stream updating the run switcher list |
 | `GET /api/runs/<runId>/events` | Server-Sent Events stream replaying linked earlier unfinished runs' matching rounds oldest first, then the run's own log and live events (resuming in the run's own log on `Last-Event-ID`) |
+| `POST /api/runs/<runId>/stop-after-round` | Write `{"type":"stop-after-round"}` to that run's live socket (`202` when written, `409` when no live connection exists) |
 
-All non-`GET` requests receive `405 Method Not Allowed`.
+Requests using any other HTTP method on these routes receive `405 Method Not Allowed` (`Allow: POST`
+on stop-after-round and `Allow: GET` elsewhere).
 
 ## Refuses when
 
