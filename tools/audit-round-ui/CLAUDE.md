@@ -73,15 +73,18 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   `slot-kept` audits by round and slot key without adding rounds or columns on their own, and
   recording per-round `stopAfter`, current-run `stopRequested` and stop-request `POST` state so
   `resolveLiveRunRound` and `resolveStopAfterControl` expose **Stop after round** only while the run
-  is live and its newest current-run round carries `stopAfter: true` and switch to confirmed
-  `Stopping after <label>` only from the runner's `stop-requested` event); the run owns one round
-  choice for its own rounds, each run round owns its per-pane phase groups, lane facts (auditor
-  headers of earlier rounds read their earlier run's ending status), clocks and context readings,
-  each run pane keeps only a phase choice, non-chain non-slot notices go to **Run log** and seed-try
-  `chain-<i>` lanes keep their own container, round list, round choice and notices across the whole
-  try. `format.ts` formats clocks, context and routes; `App.tsx`, `RunSwitcher.tsx`, `RunView.tsx`
-  (including **Stop after round**, the confirmed `Stopping after <live round label>` badge even
-  while viewing an earlier round or awaiting a ruling and any failed-`POST` error beside the button
+  is live and its newest current-run round carries `stopAfter: true`, and switch to confirmed
+  `Stopping after <label>` when that live round carries `stopAfter: true` or `Stop requested` when
+  the current stage has no eligible round, only from the runner's `stop-requested` event); the run
+  owns one round choice for its own rounds, each run round owns its per-pane phase groups, lane
+  facts (auditor headers of earlier rounds read their earlier run's ending status), clocks and
+  context readings, each run pane keeps only a phase choice, non-chain non-slot notices go to
+  **Run log** and seed-try `chain-<i>` lanes keep their own container, round list, round choice and
+  notices across the whole try. `format.ts` formats clocks, context and routes; `App.tsx`,
+  `RunSwitcher.tsx`, `RunView.tsx` (including **Stop after round**, the confirmed
+  `Stopping after <live round label>` badge while the live round carries `stopAfter: true` or
+  `Stop requested` while no eligible round is open, staying on the live round's status even while
+  viewing an earlier round or awaiting a ruling, and any failed-`POST` error beside the button
   without retrying), `LaneColumn.tsx` (including the shared round/phase strip with restart marks at
   run boundaries, kept audit chips with their slot keys shown before live phases once their pane has
   a phase group and shared chain vet chips naming the report number and checked auditor),

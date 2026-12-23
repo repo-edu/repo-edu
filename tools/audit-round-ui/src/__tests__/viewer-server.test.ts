@@ -715,6 +715,23 @@ async function readAllSseEvents(
   return messages
 }
 
+async function readSseUntilReplayComplete(
+  stream: Awaited<ReturnType<typeof openSseStream>>,
+): Promise<readonly ParsedSseMessage[]> {
+  const messages: ParsedSseMessage[] = []
+  while (true) {
+    const next = await stream.nextEvent()
+    assert.ok(
+      next !== null,
+      `SSE stream ended before ${SSE_EVENT_REPLAY_COMPLETE}`,
+    )
+    if (next.event === SSE_EVENT_REPLAY_COMPLETE) {
+      return messages
+    }
+    messages.push(next)
+  }
+}
+
 function testClock(slotMs = 1_000, spanMs = 1_000, runMs = 1_000) {
   return { slotMs, spanLabel: "round", spanMs, runMs }
 }
@@ -1903,8 +1920,8 @@ test("forwards POST stop-after-round over a real socket to only the targeted run
     sseA.close()
     sseB.close()
   })
-  while ((await sseA.nextEvent())?.event !== SSE_EVENT_REPLAY_COMPLETE) {}
-  while ((await sseB.nextEvent())?.event !== SSE_EVENT_REPLAY_COMPLETE) {}
+  await readSseUntilReplayComplete(sseA)
+  await readSseUntilReplayComplete(sseB)
 
   // Duplicate runId connection must not disturb run-a's bound live socket.
   const dupSocket = await connectSocket(server.socketPath)
@@ -1982,14 +1999,9 @@ test("forwards POST stop-after-round over a real socket to only the targeted run
     `${server.url}${viewerRunEventsApiPath("run-a")}`,
   )
   t.after(() => reloadA.close())
-  const replayedTypes: string[] = []
-  while (true) {
-    const msg = await reloadA.nextEvent()
-    if (msg === null || msg.event === SSE_EVENT_REPLAY_COMPLETE) break
-    if (msg.event === SSE_EVENT_VIEWER_EVENT) {
-      replayedTypes.push(viewerEventSchema.parse(JSON.parse(msg.data)).type)
-    }
-  }
+  const replayedTypes = (await readSseUntilReplayComplete(reloadA))
+    .filter((msg) => msg.event === SSE_EVENT_VIEWER_EVENT)
+    .map((msg) => viewerEventSchema.parse(JSON.parse(msg.data)).type)
   assert.deepEqual(replayedTypes, [
     "run-started",
     "round-started",

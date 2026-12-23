@@ -2411,7 +2411,8 @@ export function resolveLiveRunRound(
 
 /**
  * Resolve the run bar's stop-after-round control for the live run:
- * - `"stopping"` once the runner confirmed `stop-requested` while still live;
+ * - `"stopping"` once the runner confirmed `stop-requested` while still live (naming the live
+ *   round only when it has `stopAfter: true`, else `roundLabel: null`);
  * - `"available"` while live and the newest round opened by this run has `stopAfter: true`;
  * - `null` otherwise (ended runs, earlier-only replay or rounds with `stopAfter: false`).
  */
@@ -2423,7 +2424,7 @@ export function resolveStopAfterControl(
   if (state.stopRequested) {
     return {
       kind: "stopping",
-      roundLabel: liveRound?.label ?? null,
+      roundLabel: liveRound?.stopAfter ? liveRound.label : null,
     }
   }
   if (liveRound?.stopAfter) {

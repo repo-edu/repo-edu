@@ -4889,4 +4889,19 @@ test("reducer tracks stopAfter per round, stop-requested confirmation, live-roun
     },
   })
   assert.equal(resolveStopAfterControl(stageState), null)
+
+  // A late stop-requested arriving after an ineligible stage opened must not name that step.
+  stageState = runViewReducer(stageState, {
+    type: "viewer-event",
+    eventIndex: 3,
+    event: {
+      runId: "stage-run",
+      timestamp: t0 + 600,
+      type: "stop-requested",
+    },
+  })
+  assert.deepEqual(resolveStopAfterControl(stageState), {
+    kind: "stopping",
+    roundLabel: null,
+  })
 })

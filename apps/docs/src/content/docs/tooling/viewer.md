@@ -37,7 +37,10 @@ pnpm audit-round:ui -h | --help  show usage and the fixed viewer URL
    `round` or `round-commits` run writes `{"type":"stop-after-round"}` to that run's live socket
    alone. The runner confirms with a `stop-requested` event and notice, finishes the current round
    normally and stops before another round, scope, lifecycle call or stage starts. Other runs are
-   untouched and the request has no undo; typing the printed command continues the series.
+   untouched and the request has no undo. When the request cuts work short, `round` and
+   `round-commits` print a `Rerun:` command and `run` prints its own ending line to continue from
+   where the run stopped. A call that ends naturally has nothing to continue and prints no
+   continuation command.
    Immediate interruption stays with Ctrl-C in the run's own terminal tab. Closing or refreshing
    the browser tab, or stopping the viewer server, never stops or fails a CLI run: the CLI detaches
    cleanly and keeps writing all durable `.log`, `.md`, round-data and Git files. If a CLI process
@@ -86,48 +89,46 @@ one minute and hours and minutes (`1:58 h`) from one hour.
 2. **Run bar and one round at a time.** The run bar always shows assistant time (`ai`) alongside
    wall-clock duration for the current command call, even when you select an earlier round (earlier
    rounds keep their recorded times and never tick). Only the wall clock counts time spent waiting
-   for a ruling. Parallel auditors share one run clock. In a seed try, builds, chains and the
-   report have separate clocks, so the bar shows the longest reading from the current call. The bar
-   also shows the run title (hover for the full CLI command), live status badge and target or
-   shown-round `default` label when the title does not already include it. In a
-   `file-audit build next` batch, the heading shows the number and full name of the latest seed
-   started. The name stays visible after a stop or disconnection so you can use it with `build` or
-   `keep`. Selecting an earlier round in a coder's column leaves the heading on the latest seed.
-   **Follow latest** appears whenever the run is held, even beside a maximised slot or
-   ruling document. While a run is live and its newest round accepts a stop request (rounds opened
-   by `run`, `round` and `round-commits`, excluding seed tries, file audits, `implement`, `split`,
-   `init` and `close`), the run bar shows a **Stop after round** button naming no round before the
-   click. Once the runner confirms via `stop-requested`, the button switches to
-   `Stopping after <live round label>` (staying on the live round's label even while you read an
-   earlier round or a ruling waits, and surviving reloads or second windows) and clears when the
-   run ends. If the run's connection is gone when clicked, a short error appears beside the button
-   without claiming `Stopping` or retrying. **Run log** appears when routine notices
-   exist in the shown run. It lists notices outside seed-try chains and slots in event order,
-   including answered ruling summaries (earlier run notices and ruling answers stay in the original
-   run in **History**, while phase warnings such as compaction notices stay inside their slot pane
-   when switching rounds). Warnings and direct-fix notices from the shown run stay prominent above
-   the workspace. The viewer shows one round of the run at a time and opens only the panes that
-   have output in the shown round (or “Waiting for phase output…” while live and “No phase panes
-   were recorded for this run.” once ended before any output arrives). When the shown round's only
-   pane is the `default` lane, the run bar and lane header collapse into one unified bar showing
-   that round's lane label and model metadata.
-   Each parallel audit column has a sticky `Audit lane <n>` header with its review status
-   and assistant time in the shown round. The lane covers `audit`, `vet`, `rebut` and
-   `rule`. The audit chip identifies the auditor by tag. Each phase pane shows its own
-   assistant, model, effort and context (`ctx`) when available.
-   A `default` lane beside converging output keeps the run target or audited file path,
-   status, assistant time, context and model details in its header. Both types of header
-   omit the status badge until the runner supplies a status for that round. Unfinished lanes
-   show `interrupted` or `disconnected` according to how their own run ended, even while a
-   restarted run is live.
-   Each seed-try `chain-<n>` column renders a sticky header with `Coder <n>`, its chain status badge
-   (`building` while the build runs, `auditing` while its audit rounds run, `awaiting ruling` while
-   any waiting ruling names that chain whichever round is shown, omitted when earlier rounds created
-   the column before the shown run sends its lane update, settling unfinished statuses the same way
-   on ended runs and showing `interrupted` on a red-watch pause while the notice gives the reason
-   and watch path), assistant, model, effort and worktree path (when present) on the line below and
-   the current call's chain-wide assistant clock and context (`ctx`) reading. Headers
-   omit cumulative `in · cached · out` token totals.
+   for a ruling. Parallel auditors share one run clock. In a seed try, builds, chains and the report
+   have separate clocks, so the bar shows the longest reading from the current call. The bar also
+   shows the run title (hover for the full CLI command), live status badge and target or shown-round
+   `default` label when the title does not already include it. In a `file-audit build next` batch,
+   the heading shows the number and full name of the latest seed started. The name stays visible
+   after a stop or disconnection so you can use it with `build` or `keep`. Selecting an earlier
+   round in a coder's column leaves the heading on the latest seed. **Follow latest** appears
+   whenever the run is held, even beside a maximised slot or ruling document. While a run is live
+   and its newest round accepts a stop request (rounds opened by `run`, `round` and `round-commits`,
+   excluding seed tries, file audits, `implement`, `split`, `init` and `close`), the run bar shows a
+   **Stop after round** button naming no round before the click. Once the runner confirms via
+   `stop-requested`, the button switches to `Stopping after <live round label>` while the live round
+   accepts a stop request, or `Stop requested` while the current stage has no eligible round
+   (staying on the live round's status even while you read an earlier round or a ruling waits, and
+   surviving reloads or second windows), and clears when the run ends. If the run's connection is
+   gone when clicked, a short error appears beside the button without claiming `Stopping` or
+   retrying. **Run log** appears when routine notices exist in the shown run. It lists notices
+   outside seed-try chains and slots in event order, including answered ruling summaries (earlier
+   run notices and ruling answers stay in the original run in **History**, while phase warnings such
+   as compaction notices stay inside their slot pane when switching rounds). Warnings and direct-fix
+   notices from the shown run stay prominent above the workspace. The viewer shows one round of the
+   run at a time and opens only the panes that have output in the shown round (or “Waiting for phase
+   output…” while live and “No phase panes were recorded for this run.” once ended before any output
+   arrives). When the shown round's only pane is the `default` lane, the run bar and lane header
+   collapse into one unified bar showing that round's lane label and model metadata. Each parallel
+   audit column has a sticky `Audit lane <n>` header with its review status and assistant time in
+   the shown round. The lane covers `audit`, `vet`, `rebut` and `rule`. The audit chip identifies
+   the auditor by tag. Each phase pane shows its own assistant, model, effort and context (`ctx`)
+   when available. A `default` lane beside converging output keeps the run target or audited file
+   path, status, assistant time, context and model details in its header. Both types of header omit
+   the status badge until the runner supplies a status for that round. Unfinished lanes show
+   `interrupted` or `disconnected` according to how their own run ended, even while a restarted run
+   is live. Each seed-try `chain-<n>` column renders a sticky header with `Coder <n>`, its chain
+   status badge (`building` while the build runs, `auditing` while its audit rounds run,
+   `awaiting ruling` while any waiting ruling names that chain whichever round is shown, omitted
+   when earlier rounds created the column before the shown run sends its lane update, settling
+   unfinished statuses the same way on ended runs and showing `interrupted` on a red-watch pause
+   while the notice gives the reason and watch path), assistant, model, effort and worktree path
+   (when present) on the line below and the current call's chain-wide assistant clock and context
+   (`ctx`) reading. Headers omit cumulative `in · cached · out` token totals.
 
 3. **Run round strip, chain strips and Level-2 nested panes.** As soon as a run's first round has
    output, one horizontally scrollable strip under the run bar lists every round of the run in start

@@ -11636,3 +11636,100 @@ test("restores Stopping after <label> directly when reloading a live run whose l
     "Stopping after R2",
   )
 })
+
+test("shows Stop requested instead of an implementation step label when stop-requested arrives after a stopAfter false stage opens", async (t) => {
+  const t0 = 1_700_003_000_000
+  const { container, latestSource } = await mountViewer(t, "/runs/stop-stage-1")
+  const liveRun: ViewerRunEntry = {
+    runId: "stop-stage-1",
+    command: "pnpm audit-round run demo",
+    commandKind: "run",
+    target: "demo",
+    title: "Run demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const runStream = latestSource("/api/runs/stop-stage-1/events")
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stop-stage-1",
+        timestamp: t0,
+        type: "run-started",
+        command: liveRun.command,
+        commandKind: liveRun.commandKind,
+        target: liveRun.target,
+        title: liveRun.title,
+        continues: [],
+      } satisfies ViewerEvent,
+      "0",
+    )
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stop-stage-1",
+        timestamp: t0 + 100,
+        type: "round-started",
+        laneId: "default",
+        roundId: "round-1",
+        name: "detail R1",
+        title: "Round 1",
+        label: "detail R1",
+        target: "demo",
+        spanLabel: "round",
+        openingNote: null,
+        logPath: "/tmp/stage-r1.log",
+        markdownPath: null,
+        phases: [],
+        stopAfter: true,
+      } satisfies ViewerEvent,
+      "1",
+    )
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stop-stage-1",
+        timestamp: t0 + 200,
+        type: "round-started",
+        laneId: "default",
+        roundId: "step-1",
+        name: "Implement step 1",
+        title: "Implement step 1",
+        label: "S1",
+        target: "demo",
+        spanLabel: "step",
+        openingNote: null,
+        logPath: "/tmp/stage-s1.log",
+        markdownPath: null,
+        phases: [],
+        stopAfter: false,
+      } satisfies ViewerEvent,
+      "2",
+    )
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "stop-stage-1",
+        timestamp: t0 + 250,
+        type: "stop-requested",
+      } satisfies ViewerEvent,
+      "3",
+    )
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+  assert.equal(
+    container
+      .querySelector('[data-stop-after-status="stopping"]')
+      ?.textContent?.trim(),
+    "Stop requested",
+  )
+  assert.equal(
+    [...container.querySelectorAll("button")].find(
+      (btn) => btn.textContent?.trim() === "Stop after round",
+    ),
+    undefined,
+  )
+})

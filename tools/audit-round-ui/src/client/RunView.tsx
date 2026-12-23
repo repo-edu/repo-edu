@@ -597,7 +597,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             >
               {stopAfterControl.roundLabel !== null
                 ? `Stopping after ${stopAfterControl.roundLabel}`
-                : "Stopping after round"}
+                : "Stop requested"}
             </span>
           )}
           {stopAfterControl?.kind === "available" && (
