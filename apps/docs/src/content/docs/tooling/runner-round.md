@@ -142,7 +142,10 @@ rules.
    with every listed auditor without a current read, side by side in list order, so a rerun after a
    failed round continues where the series stood; when every listed auditor already has a current
    read, every listed auditor opens side by side. After each round that is not red, the runner
-   applies three rules. A listed auditor's read is current only after the latest init, settle,
+   applies three rules, unless a request from the viewer to stop after the current round prevents a
+   post-round planning round for an open plan correction. In that case the open correction waits for
+   the rerun and the implementation round receives no series answer. A listed auditor's read is
+   current only after the latest init, settle,
    reopen, plan step or plan edit outside a round, and after that auditor's own latest real-bug fix
    on the scope (where a kept merged entry of real-bug tier counts as a real bug for every auditor
    with a finding joined in it, leaving other listed auditors current). Each listed auditor needs
@@ -173,9 +176,11 @@ Before an automatic implementation series, and again after each finished impleme
 the runner checks for an open deferral into the plan repo. When one exists and the series would
 continue to its decision, it chains one planning round for those deferrals on the default entry
 from `planningAudit.auditors`, including that entry's model and effort. That round does not count
-against the series maximum. Each plan-scoped
-implementation audit also receives the open deferrals into Repo Edu. Every automatic series ending
-prints the remaining open deferrals or says there are none.
+against the series maximum. If you asked in the viewer to stop after the current round, the runner
+withholds that post-round planning round: the open correction waits for the rerun and the
+implementation round receives no series answer. Each plan-scoped implementation audit also receives
+the open deferrals into Repo Edu. Every automatic series ending prints the remaining open deferrals
+or says there are none.
 
 ### Replay the rules
 

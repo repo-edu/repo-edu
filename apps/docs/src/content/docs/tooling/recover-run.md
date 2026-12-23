@@ -87,9 +87,11 @@ range series, a rerun of the plan name starts at the right range. Stopping insid
 another round due, a withheld chained deferral round or the full range reaching the round maximum
 before close) restarts at that range. Stopping after a range finished before a later range restarts
 at the next range, until a later round starts on that next range. Stopping after the full range
-ended on `stop` sends a `run` rerun straight to close. The ranges before the restart point are not
-audited again, and the full range at the end still reads every step. A list of scopes you typed
-runs as typed.
+ended on `stop` sends a `run` rerun straight to close when the full range still meets the close
+condition in [the full run's stage table](/repo-edu/tooling/full-plan-run/#behaviour) (no other
+file-changing stem commit has landed in either repo since that round started). The ranges before the
+restart point are not audited again, and the full range at the end still reads every step. A list of
+scopes you typed runs as typed.
 
 When a stop-after-round request ends `round` or `round-commits` with work still remaining, the
 current round finishes normally and the runner prints a `Rerun:` line that goes on from there: the

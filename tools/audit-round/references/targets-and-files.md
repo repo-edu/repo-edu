@@ -96,7 +96,8 @@ ranges).
        started after the marked round. It is written when the range's series ended on `stop` or the
        round maximum and a later scope was due.
 - Stopping before close after the full range ended on `stop` writes no mark, because
-  `fullRangeSettled` in `lifecycle-stage.ts` already sends the rerun of `run` straight to close.
+  `fullRangeSettled` in `lifecycle-stage.ts` already sends the rerun of `run` straight to close
+  while the full range stays settled under [The run](commands.md#the-run).
 - Of several ranges holding a stop, the list starts at the range pointed to by the stopping round
   that started last. With no such range the list starts at its first range.
 - The read takes the plan's implementation and planning round data once through

@@ -1305,172 +1305,226 @@ test("bare plan range rerun starts at the stopped range after in-range and at th
   )
 })
 
-test("run after a requested stop before close goes straight to close after full-range stop and reopens full range after round maximum", async (t) => {
-  // Case 1: full range ends on stop -> requested stop before close writes no mark -> rerun goes straight to close.
-  const settled = await roundFixture(
-    t,
-    "codex",
-    "repo-edu",
-    false,
-    null,
-    false,
-    "repo-edu",
-    true,
-  )
-  await seedThreeStepPlan(settled)
-  await commitWithBody(
-    settled.planRoot,
-    "example/ready: declare ready",
-    "Coder: codex gpt-5.6-sol xhigh",
-  )
-  const settledNow = advancingClock()
-  await settled.configure({
-    phases: {
-      ...settled.phases,
-      audit: {
-        ...(settled.phases.audit as Record<string, unknown>),
-        result: auditFixture(),
+test("run after a requested stop during the full range or on starting the close goes straight to close after full-range stop and reopens full range after round maximum", async (t) => {
+  const requestBeforeClose = (
+    trigger: "full-range-round" | "starting-close",
+    onTriggered: () => void,
+  ) =>
+    viewerCollector((event, send) => {
+      if (
+        (trigger === "full-range-round" &&
+          event.type === "round-started" &&
+          event.label === "S1-3 R1") ||
+        (trigger === "starting-close" &&
+          event.type === "notice" &&
+          event.text === "Run of example: starting the close.")
+      ) {
+        onTriggered()
+        send({ type: "stop-after-round" })
+      }
+    })
+
+  for (const trigger of ["full-range-round", "starting-close"] as const) {
+    // Case 1: full range ends on stop -> requested stop before close writes no mark -> rerun goes straight to close.
+    const settled = await roundFixture(
+      t,
+      "codex",
+      "repo-edu",
+      false,
+      null,
+      false,
+      "repo-edu",
+      true,
+    )
+    await seedThreeStepPlan(settled)
+    await commitWithBody(
+      settled.planRoot,
+      "example/ready: declare ready",
+      "Coder: codex gpt-5.6-sol xhigh",
+    )
+    const settledNow = advancingClock()
+    await settled.configure({
+      phases: {
+        ...settled.phases,
+        audit: {
+          ...(settled.phases.audit as Record<string, unknown>),
+          result: auditFixture(),
+        },
       },
-    },
-  })
-  const settledRun1 = viewerCollector((event, send) => {
-    if (event.type === "round-started" && event.label === "S1-3 R1")
-      send({ type: "stop-after-round" })
-  })
-  assert.equal(
-    await runCommand(["run", "example"], settled.runtime, {
-      ...settled.options,
-      settings: runSettings,
-      now: settledNow,
-      viewer: settledRun1.sink,
-    }),
-    0,
-    [...settled.errors, ...settled.visible].join("\n"),
-  )
-  const settledData = await readPlanRoundData(settled.roundRoot, "example")
-  const settledFull = settledData.implementation?.find(
-    (round) => round.target === "example-impl-audit-01..03",
-  )
-  assert.equal(settledFull?.answer?.judge.answer, "stop")
-  assert.equal(settledFull?.requestedStop, null)
+    })
+    let settledTriggered = false
+    const settledRun1 = requestBeforeClose(trigger, () => {
+      settledTriggered = true
+    })
+    assert.equal(
+      await runCommand(["run", "example"], settled.runtime, {
+        ...settled.options,
+        settings: runSettings,
+        now: settledNow,
+        viewer: settledRun1.sink,
+      }),
+      0,
+      [...settled.errors, ...settled.visible].join("\n"),
+    )
+    assert.equal(settledTriggered, true)
+    await access(join(settled.activeRoot, "example.md"))
+    assert.deepEqual(
+      settledRun1.events
+        .filter((event) => event.type === "round-started")
+        .map((event) => event.label),
+      ["S1 R1", "S2 R1", "S3 R1", "S1-3 R1"],
+    )
+    assert.match(
+      settled.visible.join("\n"),
+      /Run of example stopped at your request before close\./,
+    )
+    const settledEnd = settledRun1.events.at(-1)
+    assert.ok(settledEnd && settledEnd.type === "run-finished")
+    assert.equal(settledEnd.status, "interrupted")
+    assert.equal(settledEnd.exitCode, 0)
+    const settledData = await readPlanRoundData(settled.roundRoot, "example")
+    const settledFull = settledData.implementation?.find(
+      (round) => round.target === "example-impl-audit-01..03",
+    )
+    assert.equal(settledFull?.answer?.judge.answer, "stop")
+    assert.equal(settledFull?.requestedStop, null)
 
-  // Rerun of `run example` goes straight to close with no new audit round.
-  const settledRun2 = viewerCollector()
-  assert.equal(
-    await runCommand(["run", "example"], settled.runtime, {
-      ...settled.options,
-      settings: runSettings,
-      now: settledNow,
-      viewer: settledRun2.sink,
-    }),
-    0,
-    [...settled.errors, ...settled.visible].join("\n"),
-  )
-  assert.deepEqual(
-    settledRun2.events
-      .filter((event) => event.type === "round-started")
-      .map((event) => event.label),
-    ["close"],
-  )
+    // Rerun of `run example` goes straight to close with no new audit round.
+    const settledRun2 = viewerCollector()
+    assert.equal(
+      await runCommand(["run", "example"], settled.runtime, {
+        ...settled.options,
+        settings: runSettings,
+        now: settledNow,
+        viewer: settledRun2.sink,
+      }),
+      0,
+      [...settled.errors, ...settled.visible].join("\n"),
+    )
+    assert.deepEqual(
+      settledRun2.events
+        .filter((event) => event.type === "round-started")
+        .map((event) => event.label),
+      ["close"],
+    )
+    await assert.rejects(access(join(settled.activeRoot, "example.md")), {
+      code: "ENOENT",
+    })
 
-  // Case 2: full range reaches maximumAutomaticRounds with auditors still due -> requested stop before close
-  // writes in-range -> rerun reopens directly at 1-3 (not scope 1), finishes 1-3 cleanly and closes.
-  const limited = await roundFixture(
-    t,
-    "codex",
-    "repo-edu",
-    false,
-    "b",
-    false,
-    "repo-edu",
-    false,
-    true,
-  )
-  await seedThreeStepPlan(limited)
-  await commitWithBody(
-    limited.planRoot,
-    "example/ready: declare ready",
-    "Coder: codex gpt-5.6-sol xhigh",
-  )
-  const limitedSettings = {
-    ...runSettings,
-    maximumAutomaticRounds: 1,
-  }
-  const limitedNow = advancingClock()
-  await limited.configure({
-    phases: {
-      ...limited.phases,
-      audit: {
-        ...(limited.phases.audit as Record<string, unknown>),
-        result: undefined,
-        results: {
-          codex: [
-            // Run 1: scope 1 clean, scope 2 clean, scope 3 clean, 1-3 bug -> limit reached.
-            auditFixture(),
-            auditFixture(),
-            auditFixture(),
-            repoEduBugReport(),
-            // Run 2: resumes directly at 1-3 -> clean -> close.
-            auditFixture(),
+    // Case 2: full range reaches maximumAutomaticRounds with auditors still due -> requested stop before close
+    // writes in-range -> rerun reopens directly at 1-3 (not scope 1), finishes 1-3 cleanly and closes.
+    const limited = await roundFixture(
+      t,
+      "codex",
+      "repo-edu",
+      false,
+      "b",
+      false,
+      "repo-edu",
+      false,
+      true,
+    )
+    await seedThreeStepPlan(limited)
+    await commitWithBody(
+      limited.planRoot,
+      "example/ready: declare ready",
+      "Coder: codex gpt-5.6-sol xhigh",
+    )
+    const limitedSettings = {
+      ...runSettings,
+      maximumAutomaticRounds: 1,
+    }
+    const limitedNow = advancingClock()
+    await limited.configure({
+      phases: {
+        ...limited.phases,
+        audit: {
+          ...(limited.phases.audit as Record<string, unknown>),
+          result: undefined,
+          results: {
+            codex: [
+              // Run 1: scope 1 clean, scope 2 clean, scope 3 clean, 1-3 bug -> limit reached.
+              auditFixture(),
+              auditFixture(),
+              auditFixture(),
+              repoEduBugReport(),
+              // Run 2: resumes directly at 1-3 -> clean -> close.
+              auditFixture(),
+            ],
+          },
+        },
+        fix: {
+          ...(limited.phases.fix as Record<string, unknown>),
+          commits: [
+            {
+              cwd: limited.repoRoot,
+              subject:
+                "example/impl-audit-1-3 oth growth-none b1 fix(audit-round): fix full range",
+              body: `- [B] [finding:1] [area:tool-audit-round] ${ratings} Fixture finding: fix full range.`,
+            },
           ],
         },
       },
-      fix: {
-        ...(limited.phases.fix as Record<string, unknown>),
-        commits: [
-          {
-            cwd: limited.repoRoot,
-            subject:
-              "example/impl-audit-1-3 oth growth-none b1 fix(audit-round): fix full range",
-            body: `- [B] [finding:1] [area:tool-audit-round] ${ratings} Fixture finding: fix full range.`,
-          },
-        ],
-      },
-    },
-  })
-  const limitedRun1 = viewerCollector((event, send) => {
-    if (event.type === "round-started" && event.label === "S1-3 R1")
-      send({ type: "stop-after-round" })
-  })
-  assert.equal(
-    await runCommand(["run", "example"], limited.runtime, {
-      ...limited.options,
-      settings: limitedSettings,
-      now: limitedNow,
-      viewer: limitedRun1.sink,
-    }),
-    0,
-    [...limited.errors, ...limited.visible].join("\n"),
-  )
-  const limitedData = await readPlanRoundData(limited.roundRoot, "example")
-  const limitedFull = limitedData.implementation?.find(
-    (round) => round.target === "example-impl-audit-01..03",
-  )
-  assert.ok(Array.isArray(limitedFull?.answer?.judge.answer))
-  assert.equal(limitedFull?.requestedStop, "in-range")
-  await access(join(limited.activeRoot, "example.md"))
+    })
+    let limitedTriggered = false
+    const limitedRun1 = requestBeforeClose(trigger, () => {
+      limitedTriggered = true
+    })
+    assert.equal(
+      await runCommand(["run", "example"], limited.runtime, {
+        ...limited.options,
+        settings: limitedSettings,
+        now: limitedNow,
+        viewer: limitedRun1.sink,
+      }),
+      0,
+      [...limited.errors, ...limited.visible].join("\n"),
+    )
+    assert.equal(limitedTriggered, true)
+    await access(join(limited.activeRoot, "example.md"))
+    assert.deepEqual(
+      limitedRun1.events
+        .filter((event) => event.type === "round-started")
+        .map((event) => event.label),
+      ["S1 R1", "S2 R1", "S3 R1", "S1-3 R1"],
+    )
+    assert.match(
+      limited.visible.join("\n"),
+      /Run of example stopped at your request before close\./,
+    )
+    const limitedEnd = limitedRun1.events.at(-1)
+    assert.ok(limitedEnd && limitedEnd.type === "run-finished")
+    assert.equal(limitedEnd.status, "interrupted")
+    assert.equal(limitedEnd.exitCode, 0)
+    const limitedData = await readPlanRoundData(limited.roundRoot, "example")
+    const limitedFull = limitedData.implementation?.find(
+      (round) => round.target === "example-impl-audit-01..03",
+    )
+    assert.ok(Array.isArray(limitedFull?.answer?.judge.answer))
+    assert.equal(limitedFull?.requestedStop, "in-range")
 
-  // Rerun skips scopes 1, 2 and 3, runs 1-3 R2 cleanly and closes the plan.
-  const limitedRun2 = viewerCollector()
-  assert.equal(
-    await runCommand(["run", "example"], limited.runtime, {
-      ...limited.options,
-      settings: limitedSettings,
-      now: limitedNow,
-      viewer: limitedRun2.sink,
-    }),
-    0,
-    [...limited.errors, ...limited.visible].join("\n"),
-  )
-  assert.deepEqual(
-    limitedRun2.events
-      .filter((event) => event.type === "round-started")
-      .map((event) => event.label),
-    ["S1-3 R2", "close"],
-  )
-  await assert.rejects(access(join(limited.activeRoot, "example.md")), {
-    code: "ENOENT",
-  })
+    // Rerun skips scopes 1, 2 and 3, runs 1-3 R2 cleanly and closes the plan.
+    const limitedRun2 = viewerCollector()
+    assert.equal(
+      await runCommand(["run", "example"], limited.runtime, {
+        ...limited.options,
+        settings: limitedSettings,
+        now: limitedNow,
+        viewer: limitedRun2.sink,
+      }),
+      0,
+      [...limited.errors, ...limited.visible].join("\n"),
+    )
+    assert.deepEqual(
+      limitedRun2.events
+        .filter((event) => event.type === "round-started")
+        .map((event) => event.label),
+      ["S1-3 R2", "close"],
+    )
+    await assert.rejects(access(join(limited.activeRoot, "example.md")), {
+      code: "ENOENT",
+    })
+  }
 })
 
 test("after-range mark written when a range hits maximumAutomaticRounds before a later scope resumes at the next scope", async (t) => {
@@ -1656,201 +1710,6 @@ test("a request sent on Next scope or during the next scope's round preparation 
     assert.equal(end.status, "interrupted")
     assert.equal(end.exitCode, 0)
   }
-})
-
-test("a request sent on starting the close stops before archiving and preserves in-range after a full-range round maximum", async (t) => {
-  // Case 1: full range ended on stop -> stop on starting the close keeps requestedStop null -> rerun goes straight to close.
-  const settled = await roundFixture(
-    t,
-    "codex",
-    "repo-edu",
-    false,
-    null,
-    false,
-    "repo-edu",
-    true,
-  )
-  await seedThreeStepPlan(settled)
-  await commitWithBody(
-    settled.planRoot,
-    "example/ready: declare ready",
-    "Coder: codex gpt-5.6-sol xhigh",
-  )
-  const settledNow = advancingClock()
-  await settled.configure({
-    phases: {
-      ...settled.phases,
-      audit: {
-        ...(settled.phases.audit as Record<string, unknown>),
-        result: auditFixture(),
-      },
-    },
-  })
-  const settledRun1 = viewerCollector((event, send) => {
-    if (
-      event.type === "notice" &&
-      event.text === "Run of example: starting the close."
-    ) {
-      send({ type: "stop-after-round" })
-    }
-  })
-  assert.equal(
-    await runCommand(["run", "example"], settled.runtime, {
-      ...settled.options,
-      settings: runSettings,
-      now: settledNow,
-      viewer: settledRun1.sink,
-    }),
-    0,
-    [...settled.errors, ...settled.visible].join("\n"),
-  )
-  await access(join(settled.activeRoot, "example.md"))
-  assert.deepEqual(
-    settledRun1.events
-      .filter((event) => event.type === "round-started")
-      .map((event) => event.label),
-    ["S1 R1", "S2 R1", "S3 R1", "S1-3 R1"],
-  )
-  assert.match(
-    settled.visible.join("\n"),
-    /Run of example stopped at your request before close\./,
-  )
-  const settledEnd = settledRun1.events.at(-1)
-  assert.ok(settledEnd && settledEnd.type === "run-finished")
-  assert.equal(settledEnd.status, "interrupted")
-  assert.equal(settledEnd.exitCode, 0)
-  const settledData = await readPlanRoundData(settled.roundRoot, "example")
-  const settledFull = settledData.implementation?.find(
-    (round) => round.target === "example-impl-audit-01..03",
-  )
-  assert.equal(settledFull?.requestedStop, null)
-
-  const settledRun2 = viewerCollector()
-  assert.equal(
-    await runCommand(["run", "example"], settled.runtime, {
-      ...settled.options,
-      settings: runSettings,
-      now: settledNow,
-      viewer: settledRun2.sink,
-    }),
-    0,
-    [...settled.errors, ...settled.visible].join("\n"),
-  )
-  assert.deepEqual(
-    settledRun2.events
-      .filter((event) => event.type === "round-started")
-      .map((event) => event.label),
-    ["close"],
-  )
-
-  // Case 2: full range reached round maximum -> stop on starting the close writes in-range -> rerun reopens 1-3 and closes.
-  const limited = await roundFixture(
-    t,
-    "codex",
-    "repo-edu",
-    false,
-    "b",
-    false,
-    "repo-edu",
-    false,
-    true,
-  )
-  await seedThreeStepPlan(limited)
-  await commitWithBody(
-    limited.planRoot,
-    "example/ready: declare ready",
-    "Coder: codex gpt-5.6-sol xhigh",
-  )
-  const limitedSettings = {
-    ...runSettings,
-    maximumAutomaticRounds: 1,
-  }
-  const limitedNow = advancingClock()
-  await limited.configure({
-    phases: {
-      ...limited.phases,
-      audit: {
-        ...(limited.phases.audit as Record<string, unknown>),
-        result: undefined,
-        results: {
-          codex: [
-            auditFixture(),
-            auditFixture(),
-            auditFixture(),
-            repoEduBugReport(),
-            auditFixture(),
-          ],
-        },
-      },
-      fix: {
-        ...(limited.phases.fix as Record<string, unknown>),
-        commits: [
-          {
-            cwd: limited.repoRoot,
-            subject:
-              "example/impl-audit-1-3 oth growth-none b1 fix(audit-round): fix full range",
-            body: `- [B] [finding:1] [area:tool-audit-round] ${ratings} Fixture finding: fix full range.`,
-          },
-        ],
-      },
-    },
-  })
-  const limitedRun1 = viewerCollector((event, send) => {
-    if (
-      event.type === "notice" &&
-      event.text === "Run of example: starting the close."
-    ) {
-      send({ type: "stop-after-round" })
-    }
-  })
-  assert.equal(
-    await runCommand(["run", "example"], limited.runtime, {
-      ...limited.options,
-      settings: limitedSettings,
-      now: limitedNow,
-      viewer: limitedRun1.sink,
-    }),
-    0,
-    [...limited.errors, ...limited.visible].join("\n"),
-  )
-  await access(join(limited.activeRoot, "example.md"))
-  assert.deepEqual(
-    limitedRun1.events
-      .filter((event) => event.type === "round-started")
-      .map((event) => event.label),
-    ["S1 R1", "S2 R1", "S3 R1", "S1-3 R1"],
-  )
-  assert.match(
-    limited.visible.join("\n"),
-    /Run of example stopped at your request before close\./,
-  )
-  const limitedEnd = limitedRun1.events.at(-1)
-  assert.ok(limitedEnd && limitedEnd.type === "run-finished")
-  assert.equal(limitedEnd.status, "interrupted")
-  assert.equal(limitedEnd.exitCode, 0)
-  const limitedData = await readPlanRoundData(limited.roundRoot, "example")
-  const limitedFull = limitedData.implementation?.find(
-    (round) => round.target === "example-impl-audit-01..03",
-  )
-  assert.equal(limitedFull?.requestedStop, "in-range")
-
-  const limitedRun2 = viewerCollector()
-  assert.equal(
-    await runCommand(["run", "example"], limited.runtime, {
-      ...limited.options,
-      settings: limitedSettings,
-      now: limitedNow,
-      viewer: limitedRun2.sink,
-    }),
-    0,
-    [...limited.errors, ...limited.visible].join("\n"),
-  )
-  assert.deepEqual(
-    limitedRun2.events
-      .filter((event) => event.type === "round-started")
-      .map((event) => event.label),
-    ["S1-3 R2", "close"],
-  )
 })
 
 test("a request sent during post-stage preparation in run stops before opening detailing, implementation or ranges", async (t) => {

@@ -77,9 +77,9 @@ stands. In the audit range series it starts at the range where the run met a sto
 interrupted or ruling-waiting round, a red watch, a plan phase change, a stopped chained deferral
 round or a stop-after-round request): at the stopped range when stopped inside a range or after the
 full range reached the round maximum before close, at the next range when stopped between ranges
-until a later round runs there, or straight at close after the full range ended on `stop`. The
-ranges before the restart point are not audited again, and the full range at the end still reads
-every step.
+until a later round runs there, or straight at close after the full range ended on `stop` while the
+close condition in the stage table above still holds. The ranges before the restart point are not
+audited again, and the full range at the end still reads every step.
 
 `--resume` attaches the printed implementer session only when the run starts in the implementation
 and that step is still pending. Otherwise the run prints that the session stays unused and continues
@@ -162,6 +162,7 @@ Later stages print their own recovery commands.
    rerun starts with that planning round. Run `pnpm audit-round run <stem>` again to continue: in
    the audit range series, a rerun resumes at the same range when stopped mid-range or after the
    full range reached the round maximum, at the next range when stopped between ranges (until a
-   later round runs there) and straight at close after the full range ended on `stop`. After a stop
-   on a `settle` or `ready` answer, typing the printed `settle` or `ready` command first avoids one
-   extra planning round.
+   later round runs there) and straight at close after the full range ended on `stop` while the
+   close condition in the [stage table](#behaviour) still holds. After a stop on a `settle` or
+   `ready` answer, typing the printed `settle` or `ready` command first avoids one extra planning
+   round.

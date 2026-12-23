@@ -1093,7 +1093,10 @@ Round sequence:
   Automatic series (without --auditor):
     - Each series opens with every listed auditor without a current read, side
       by side, or every listed auditor when all already have a current read.
-    - After each non-red round, the runner applies fixed rules. A listed
+    - After each non-red round, the runner applies fixed rules unless a request
+      from the viewer to stop after the round prevents a post-round planning
+      round for an open plan correction. In that case the correction waits for
+      the rerun and the implementation round receives no series answer. A listed
       auditor's read is current when it started after the latest init, settle,
       reopen, plan step or outside plan edit, and after that auditor's own
       latest real-bug fix on the scope (a kept merged real bug counts for every

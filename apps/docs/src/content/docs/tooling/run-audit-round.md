@@ -115,9 +115,10 @@ and keeps its series answer unless a post-round chained deferral round is withhe
 stops before another round, another scope, a post-round chained deferral round or the next stage of
 `run` starts. When the request stops before a post-round chained deferral round, the deferred plan
 correction stays open, the implementation round holds no series answer and the rerun starts with
-that planning round. Commit series stopped this way stay in `plan-evidence/active/`. For `round`
-and `round-commits`, the runner prints the `Rerun:` command that continues from there. Immediate
-interruption stays with Ctrl-C.
+that planning round. When the request cuts work short, an active commit series stays in
+`plan-evidence/active/` and `round` and `round-commits` print the `Rerun:` command that continues
+from there. A call that ends naturally archives a finished commit series as usual and prints no
+continuation command. Immediate interruption stays with Ctrl-C.
 
 A round that stops early prints a `Rerun:` line. Run that command to pick up
 from the saved audit result and report, when both exist. See
