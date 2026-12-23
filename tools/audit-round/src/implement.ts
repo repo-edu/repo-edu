@@ -134,6 +134,8 @@ export type ImplementationInput = PreparedImplementation &
     readonly effort: Coder["effort"]
     /** The one session a recovery resumes, bound to the step it served. */
     readonly resume: ImplementerResume | null
+    /** Initial repository progress already read by the caller before opening the stage. */
+    readonly initialProgress?: ImplementationProgress
   }
 
 export type ImplementationResult =
@@ -196,7 +198,7 @@ export async function runImplementation(
     ...input.phaseRun,
     sessionId,
   })
-  let progress = await dependencies.readProgress()
+  let progress = input.initialProgress ?? (await dependencies.readProgress())
   const { resume } = input
   if (
     resume !== null &&

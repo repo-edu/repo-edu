@@ -68,6 +68,7 @@ import {
   implementationIdentity,
   implementationRun,
 } from "./implement-output.js"
+import type { ImplementationProgress } from "./implementation-progress.js"
 import {
   auditorText,
   configuredAuditorsFor,
@@ -516,8 +517,12 @@ export async function runCommand(
     readonly viewer?: ViewerSink
     /** Supplies deterministic run IDs in tests; defaults to `randomUUID`. */
     readonly runId?: () => string
+    /** Supplies implementation progress reads in place of Git logs, in tests. */
+    readonly readImplementationProgress?: typeof readImplementationProgress
   },
 ): Promise<number> {
+  const loadImplementationProgress =
+    options.readImplementationProgress ?? readImplementationProgress
   const now = options.now ?? Date.now
   // One clock per invocation, so the run reading spans every output it opens.
   const clock = new RunClock(now)
@@ -1382,6 +1387,7 @@ export async function runCommand(
         readonly command: readonly string[]
         readonly resume: ImplementerResume | null
       },
+      initialProgress?: ImplementationProgress,
     ): Promise<ImplementationResult["status"]> => {
       const implementationSession = roundContext(context, "implementation")
       const identity = implementationIdentity(
@@ -1401,10 +1407,11 @@ export async function runCommand(
           release: identity.release,
           effort: identity.effort,
           resume: entry.resume,
+          ...(initialProgress === undefined ? {} : { initialProgress }),
         },
         {
           readProgress: () =>
-            readImplementationProgress(
+            loadImplementationProgress(
               context,
               implementation.stem,
               implementation.steps,
@@ -2348,14 +2355,23 @@ export async function runCommand(
             }
           } else if (stage === "implement") {
             const implementation = await prepareImplementation(context, stem)
+            const initialProgress = await loadImplementationProgress(
+              context,
+              implementation.stem,
+              implementation.steps,
+            )
             if (completed.length > 0 && stopAfterRound) {
               await stopBeforeCurrentStage(stage)
               break
             }
-            const status = await implementStage(implementation, {
-              command: planRunCommand(run),
-              resume: run.stage === "implement" ? (run.resume ?? null) : null,
-            })
+            const status = await implementStage(
+              implementation,
+              {
+                command: planRunCommand(run),
+                resume: run.stage === "implement" ? (run.resume ?? null) : null,
+              },
+              initialProgress,
+            )
             if (status !== "finished") break
             stage = "ranges"
             if (stopAfterRound) {

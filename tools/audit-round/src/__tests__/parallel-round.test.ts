@@ -21,7 +21,7 @@ import { RoundOutput } from "../output.js"
 import { roundRun } from "../output-runs.js"
 import { type PhaseInput, phaseWorkflow } from "../phase.js"
 import { runRound } from "../round.js"
-import type { CommitRoundData } from "../round-data.js"
+import type { CommitRoundData, ImplementationRoundData } from "../round-data.js"
 import {
   type PlanRoundData,
   readPlanRoundData,
@@ -3221,5 +3221,111 @@ test("resuming a settled seed-try chain round after a failed series decision car
       .flatMap((entry) => entry.allPhases)
       .reduce((sum, phase) => sum + phase.milliseconds, 0)
     assert.equal(chainAssistantMilliseconds(rounds), expectedMs)
+  }
+})
+
+test("latestStoppedRoundKind and multiFileRoundRun continue a stopped parallel implementation round across equivalent single-step spellings", async (t) => {
+  for (const [storedScope, rerunScope] of [
+    ["3", "3-3"],
+    ["3-3", "3"],
+  ] as const) {
+    const roots = await createTempRoots(t)
+    const settings = parallelSettings()
+    const plan = join(roots.activeRoot, "example.md")
+    await writeFile(plan, "# Example\n")
+    const context: RoundContext = {
+      ...roots,
+      roundKind: "implementation",
+      cwd: roots.repoEduRoot,
+    }
+    const target = "example-impl-audit-03..03"
+    const dataPath = join(roots.roundRoot, "example-impl-rounds.json")
+    const baseLane = (
+      auditorIndex: number,
+      tag: string,
+      auditor: ImplementationRoundData["auditor"],
+    ): ImplementationRoundData => ({
+      target,
+      round: 1,
+      auditorIndex,
+      tag,
+      started: "2026-12-23T12:00:00.000Z",
+      status: "awaiting-ruling",
+      settings: {
+        vetters: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
+        fix: { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+      },
+      auditor,
+      phases: [],
+      reports: { audit: true, vets: [], rebut: false, rule: false },
+      commits: [],
+      findings: [],
+      judge: null,
+      scope: storedScope,
+      judgedRepos: ["repo-edu"],
+    })
+    writeRoundEntries(dataPath, [
+      baseLane(1, "abh", {
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "high",
+        chosenBy: "settings",
+      }),
+      baseLane(2, "gbh", {
+        assistant: "gemini",
+        model: "gemini-4-neon",
+        effort: "high",
+        chosenBy: "settings",
+      }),
+    ])
+    await writeFile(join(roots.roundRoot, `${target}-01-0-claim.md`), "")
+    await writeFile(
+      join(roots.roundRoot, `${target}-01-2-audit-1.abh.md`),
+      "# Audit 1\n",
+    )
+    await writeFile(
+      join(roots.roundRoot, `${target}-01-2-audit-2.gbh.md`),
+      "# Audit 2\n",
+    )
+
+    assert.equal(
+      await latestStoppedRoundKind({
+        ...roots,
+        roundKind: "implementation",
+        plan,
+        scope: rerunScope,
+      }),
+      "multi",
+    )
+    assert.equal(
+      await latestStoppedRoundKind({
+        ...roots,
+        roundKind: "implementation",
+        plan,
+        scope: "2",
+      }),
+      "none",
+    )
+
+    const run = await multiFileRoundRun(
+      {
+        ...context,
+        roundKind: "implementation",
+        plan,
+        scope: rerunScope,
+        fixer: settings.coders[0],
+        fixerSource: "ready assignment",
+        auditors: [],
+      },
+      Date.parse("2026-12-23T12:05:00.000Z"),
+      releases,
+      settings,
+      `pnpm audit-round round example ${rerunScope}`,
+    )
+    assert.equal(run.stored?.round, 1)
+    assert.equal(run.continuedSummary?.round, 1)
+    assert.equal(run.continuedSummary?.reports, 2)
+    assert.equal(run.paths.claim, null)
+    assert.equal(run.slots.length, 2)
   }
 })

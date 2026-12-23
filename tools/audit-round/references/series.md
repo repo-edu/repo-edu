@@ -29,9 +29,9 @@ round on the chosen auditor and applies no automatic decision.
 
 ### Auditor options
 
-`command.ts` reads `--auditor` through `optionEntry` in the shared entry grammar (`entries.ts`) and
-refuses an empty value or more than one entry. [Selections](sessions.md#selections) says how an
-entry resolves.
+`command-grammar.ts` reads `--auditor` in `withAuditorOptions` through `optionEntry`, backed by
+`parseEntries` in `entries.ts`. It refuses an empty value or more than one entry.
+[Selections](sessions.md#selections) says how an entry resolves.
 
 - `--auditor` names one auditor (`claude`, `codex`, `gemini` or a capability tag) and runs one
   single-lane round on the named plan scope or commit target, with no automatic series decision.
@@ -39,8 +39,9 @@ entry resolves.
   round as its one round; running the command again runs the chosen auditor.
 - `--fast` uses only the first listed auditor in an automatic series, so a fast series runs one
   lane. Both automatic series and `--auditor` calls use the first eligible vetter in each round.
-  The printed rerun command keeps `--fast`. A continued round keeps its saved auditor and takes
-  the panel from the current call.
+  The printed rerun command keeps `--fast`. See
+  [What the continued round keeps](targets-and-files.md#what-the-continued-round-keeps) for the
+  auditor and panel a continued round uses.
 
 `entries.ts` owns the shared entry splitter (`splitEntries`), command-option entry parser
 (`parseEntries`) and startup-resolved auditor lookup (`auditorSetting`). Commit references, plan

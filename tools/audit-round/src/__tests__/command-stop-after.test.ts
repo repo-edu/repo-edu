@@ -3,6 +3,7 @@ import { access, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
+import { readImplementationProgress } from "../implement.js"
 import { readPlanRoundData, readSeriesRoundData } from "../round-data-files.js"
 import { seriesArchiveFolder } from "../round-paths.js"
 import {
@@ -2075,4 +2076,160 @@ test("a request sent during post-stage preparation in run stops before opening d
   assert.ok(rangesEnd && rangesEnd.type === "run-finished")
   assert.equal(rangesEnd.status, "interrupted")
   assert.equal(rangesEnd.exitCode, 0)
+})
+
+test("a request arriving during the initial implementation progress read stops run before any step starts", async (t) => {
+  // Case 1: stop request arrives while reading initial implementation progress -> stops before step 1 opens.
+  const stopped = await roundFixture(
+    t,
+    "codex",
+    "plan",
+    false,
+    null,
+    false,
+    "plan",
+    true,
+    false,
+    false,
+  )
+  await rm(join(stopped.activeRoot, "example-widen.md"))
+  await commitPlan(stopped, "example.md")
+  stopped.phases.implement = {
+    commits: [
+      {
+        cwd: stopped.repoRoot,
+        subject: "example/impl-1 obx feat(audit-round): implement fixture",
+      },
+    ],
+    stream: await phaseStream("codex", finishedPhase, "implementation-session"),
+    usage: {
+      path: `${stopped.root}/rollout-implementation-session.jsonl`,
+      text: await codexImplementerUsage(),
+    },
+  }
+  await stopped.configure({
+    phases: {
+      ...stopped.phases,
+      audit: {
+        ...(stopped.phases.audit as Record<string, unknown>),
+        result: auditFixture(),
+      },
+    },
+  })
+  let stoppedReads = 0
+  const stoppedCollector = viewerCollector()
+  const stoppedCode = await runCommand(["run", "example"], stopped.runtime, {
+    ...stopped.options,
+    settings: runSettings,
+    now: advancingClock(),
+    viewer: stoppedCollector.sink,
+    readImplementationProgress: async (context, stem, steps) => {
+      stoppedReads += 1
+      const progress = await readImplementationProgress(context, stem, steps)
+      stoppedCollector.send({ type: "stop-after-round" })
+      return progress
+    },
+  })
+  assert.equal(
+    stoppedCode,
+    0,
+    [...stopped.errors, ...stopped.visible].join("\n"),
+  )
+  assert.equal(stoppedReads, 1)
+  assert.deepEqual(
+    stoppedCollector.events
+      .filter((event) => event.type === "round-started")
+      .map((event) => event.label),
+    ["detail R1"],
+  )
+  assert.equal(
+    (await stopped.prompts()).some((call) =>
+      call.prompt.startsWith("Run the implement phase"),
+    ),
+    false,
+  )
+  const repoSubjects = (
+    await execa("git", ["log", "--format=%s"], { cwd: stopped.repoRoot })
+  ).stdout.split("\n")
+  assert.equal(
+    repoSubjects.some((subject) => subject.startsWith("example/impl-1")),
+    false,
+  )
+  assert.match(
+    stopped.visible.join("\n"),
+    /Run of example stopped at your request before the implementation\./,
+  )
+  const stoppedEnd = stoppedCollector.events.at(-1)
+  assert.ok(stoppedEnd && stoppedEnd.type === "run-finished")
+  assert.equal(stoppedEnd.status, "interrupted")
+  assert.equal(stoppedEnd.exitCode, 0)
+
+  // Case 2: without a request during that read, step 1 opens directly from the initial read without a second read first.
+  const continued = await roundFixture(
+    t,
+    "codex",
+    "plan",
+    false,
+    null,
+    false,
+    "plan",
+    true,
+    false,
+    false,
+  )
+  await rm(join(continued.activeRoot, "example-widen.md"))
+  await commitPlan(continued, "example.md")
+  continued.phases.implement = {
+    commits: [
+      {
+        cwd: continued.repoRoot,
+        subject: "example/impl-1 obx feat(audit-round): implement fixture",
+      },
+    ],
+    stream: await phaseStream("codex", finishedPhase, "implementation-session"),
+    usage: {
+      path: `${continued.root}/rollout-implementation-session.jsonl`,
+      text: await codexImplementerUsage(),
+    },
+  }
+  await continued.configure({
+    phases: {
+      ...continued.phases,
+      audit: {
+        ...(continued.phases.audit as Record<string, unknown>),
+        results: {
+          codex: [auditFixture(), auditFixture()],
+        },
+      },
+    },
+  })
+  let continuedReads = 0
+  let readsAtStepOpen: number | null = null
+  const continuedCollector = viewerCollector((event, send) => {
+    if (event.type === "round-started" && event.label === "S1") {
+      readsAtStepOpen = continuedReads
+    } else if (event.type === "round-started" && event.label === "S1 R1") {
+      send({ type: "stop-after-round" })
+    }
+  })
+  const continuedCode = await runCommand(
+    ["run", "example"],
+    continued.runtime,
+    {
+      ...continued.options,
+      settings: runSettings,
+      now: advancingClock(),
+      viewer: continuedCollector.sink,
+      readImplementationProgress: async (context, stem, steps) => {
+        continuedReads += 1
+        return readImplementationProgress(context, stem, steps)
+      },
+    },
+  )
+  assert.equal(
+    continuedCode,
+    0,
+    [...continued.errors, ...continued.visible].join("\n"),
+  )
+  assert.equal(readsAtStepOpen, 1)
 })

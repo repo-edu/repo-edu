@@ -4,7 +4,11 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { readPlanRoundData } from "../round-data-files.js"
 import { documentTag, seriesArchiveFolder } from "../round-paths.js"
-import { runCommand, singleAuditorSettings } from "./configured-runner.js"
+import {
+  runCommand,
+  singleAuditorSettings,
+  testSettings,
+} from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
 import { phaseStream } from "./helpers.js"
 import { rebutFixture, roundFixture, vetFixture } from "./round-fixture.js"
@@ -795,4 +799,132 @@ test("an --auditor rerun finishes the stopped round as its one round and a secon
       { round: 2, status: "finished" },
     ],
   )
+})
+
+test("an --auditor or automatic rerun continues a stopped parallel implementation round under an equivalent step spelling", async (t) => {
+  for (const mode of ["auditor", "automatic"] as const) {
+    const f = await roundFixture(t, "codex", "repo-edu", false, "b")
+    await f.steps(3)
+    const settings = structuredClone(testSettings)
+    settings.maximumAutomaticRounds = 1
+    settings.implementationSelfVetExclusions = []
+    settings.implementationAudit.auditors = [
+      { assistant: "codex", model: "gpt-5.6-sol", effort: "high" },
+      { assistant: "claude", model: "opus", effort: "high" },
+    ]
+    settings.implementationAudit.vetters = [
+      { assistant: "claude", model: "opus", effort: "high" },
+    ]
+    const options = { ...f.options, settings }
+    const failing = await phaseStream(
+      "codex",
+      {
+        status: "failed",
+        reason: "Selected model is at capacity.",
+        closingNote: "Fix turn.",
+        settling: null,
+      },
+      "fix-session",
+    )
+    await f.configure({
+      phases: {
+        ...f.phases,
+        vet: {
+          ...(f.phases.vet as Record<string, unknown>),
+          result: vetFixture("accept"),
+        },
+        fix: {
+          ...(f.phases.fix as Record<string, unknown>),
+          stream: failing,
+          assistants: { codex: { stream: failing } },
+          commits: [],
+        },
+      },
+    })
+
+    const initialScope = mode === "auditor" ? "3" : "3-3"
+    const rerunScope = mode === "auditor" ? "3-3" : "3"
+    assert.equal(
+      await runCommand(
+        ["round", "example.md", initialScope, "--no-watch"],
+        f.runtime,
+        options,
+      ),
+      1,
+    )
+    const afterFail = (await readPlanRoundData(f.roundRoot, "example"))
+      .implementation
+    assert.equal(afterFail?.length, 1)
+    assert.equal(afterFail[0].round, 1)
+    assert.equal(afterFail[0].status, "failed")
+    assert.equal(afterFail[0].lanes.length, 2)
+
+    const priorAudits = (await f.prompts()).filter((call) =>
+      call.prompt.startsWith("Run the audit phase "),
+    ).length
+    assert.equal(priorAudits, 2)
+
+    const finishedFix = await phaseStream(
+      "codex",
+      {
+        status: "finished",
+        reason: null,
+        closingNote: "Applied the merged fix.",
+        settling: null,
+      },
+      "fix-session",
+    )
+    await f.configure({
+      phases: {
+        ...f.phases,
+        vet: {
+          ...(f.phases.vet as Record<string, unknown>),
+          result: vetFixture("accept"),
+        },
+        fix: {
+          ...(f.phases.fix as Record<string, unknown>),
+          stream: finishedFix,
+          assistants: { codex: { stream: finishedFix } },
+          commits: [
+            {
+              cwd: f.repoRoot,
+              subject: `example/impl-audit-${rerunScope} abh growth-none b1 fix(audit-round): finish parallel round`,
+              body: "- [B] [finding:1] [area:tool-audit-round] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: finish parallel round.",
+            },
+          ],
+        },
+      },
+    })
+    f.visible.length = 0
+
+    const rerunArgs =
+      mode === "auditor"
+        ? [
+            "round",
+            "example.md",
+            rerunScope,
+            "--auditor",
+            "codex",
+            "--no-watch",
+          ]
+        : ["round", "example.md", rerunScope, "--no-watch"]
+    assert.equal(
+      await runCommand(rerunArgs, f.runtime, options),
+      0,
+      `${f.errors.join("\n")}\n${f.visible.join("\n")}`,
+    )
+    assert.match(
+      f.visible.join("\n"),
+      /Continuing round 1, which ended failed, with 2 kept audit reports\./,
+    )
+    const afterAudits = (await f.prompts()).filter((call) =>
+      call.prompt.startsWith("Run the audit phase "),
+    ).length
+    assert.equal(afterAudits, priorAudits)
+    const afterRerun = (await readPlanRoundData(f.roundRoot, "example"))
+      .implementation
+    assert.equal(afterRerun?.length, 1)
+    assert.equal(afterRerun[0].round, 1)
+    assert.equal(afterRerun[0].status, "finished")
+  }
 })

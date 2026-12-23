@@ -499,3 +499,43 @@ test("the implement phase uses Repo Edu's implementer workflow", async (t) => {
   assert.match(resumed, /Continue this implement session/)
   assert.doesNotMatch(resumed, /Source file:/)
 })
+
+test("supplied initialProgress serves the first pass without a duplicate progress read before opening step 1", async () => {
+  const steps: PlanStep[] = [{ number: 1, repositories: ["repo-edu"] }]
+  const history = mutableProgress(steps)
+  let readCalls = 0
+  let readCallsAtOpen: number | null = null
+  const markers: Repository[] = []
+  const result = await runImplementation(
+    { ...input(steps), initialProgress: history.read() },
+    {
+      readProgress: async () => {
+        readCalls += 1
+        return history.read()
+      },
+      openStep: async () => {
+        readCallsAtOpen = readCalls
+        return { rulingFile: "/ruling.md" }
+      },
+      runImplementer: async (phase) => {
+        for (const repository of phase.arguments[2])
+          history.land(repository, phase.arguments[1])
+        return { status: "finished", sessionId: "step-1" }
+      },
+      checkFile: async () => {},
+      requestRuling: async () => null,
+      markImplemented: async (repository) => {
+        markers.push(repository)
+        return {
+          sha: `${repository}-marker`,
+          subject: `example/implemented obx: ${repository}`,
+        }
+      },
+      message: async () => {},
+    },
+  )
+  assert.equal(result.status, "finished")
+  assert.equal(readCallsAtOpen, 0)
+  assert.equal(readCalls, 2)
+  assert.deepEqual(markers, ["repo-edu"])
+})

@@ -253,9 +253,8 @@ function matchesRoundCall(
       chainedEntry(stored.lanes[0]) === chainedCall(call)
     )
   }
-  return (
-    stored.kind === "implementation" && stored.lanes[0].scope === call.scope
-  )
+  // Implementation rounds already matched the padded targetLabel (`3` and `3-3` share `03..03`).
+  return stored.kind === "implementation"
 }
 
 /**
