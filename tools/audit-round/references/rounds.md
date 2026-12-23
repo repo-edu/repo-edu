@@ -317,7 +317,7 @@ starts with the stored winners and the commits the stopped fix landed.
 ### Ruling wait
 
 `ruling-wait.ts` owns a ruling's wait under the ruling-answer plan's Decisions 2 and 3. It serves
-the questions before a fix, a fix and an implementation worker alike.
+the questions before a fix, a fix and an implementer alike.
 
 **The socket.** While a run waits for a ruling, it listens on one
 Unix domain socket in the `rulings` folder under the cache root. It serves two `node:http`
@@ -331,14 +331,14 @@ requests: what is open, and the answer.
   one removes the later one's file. That outcome is accepted.
 
 **The answer.** One `zod` schema covers the waiting ruling and the answer document. The waiting
-ruling names the ruling file when a fix or worker wrote one, the round's reports and each finding
-that needs a winner, a choice or both. The winner words are `round-data.ts`'s list. The waiting
-ruling carries the round-level panel tags once (the sole report's panel tags on a single-report
-round, or the deduplicated union of non-empty slots' panel tags on a merged round). Any winner
-question whose own panel differs from that union (and every per-finding `source` winner question
-when a merged entry's disputed findings had different panels) carries its own `panel` on the
-question; the notice and `ruling` then print winner words per finding instead of one shared line.
-The module owns the one check for a complete answer:
+ruling names the ruling file when a fix or implementer wrote one, the round's reports and each
+finding that needs a winner, a choice or both. The winner words are `round-data.ts`'s list. The
+waiting ruling carries the round-level panel tags once (the sole report's panel tags on a
+single-report round, or the deduplicated union of non-empty slots' panel tags on a merged round).
+Any winner question whose own panel differs from that union (and every per-finding `source` winner
+question when a merged entry's disputed findings had different panels) carries its own `panel` on
+the question; the notice and `ruling` then print winner words per finding instead of one shared
+line. The module owns the one check for a complete answer:
 
 - Each question that needs a winner gets one with a one-line reason, and may add a choice unless
   that merged entry already asks for its choice separately (at most one choice per finding).

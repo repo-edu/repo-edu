@@ -4,7 +4,7 @@ import type { RulingQuestion, WaitingRuling } from "../ruling-wait.js"
 
 /**
  * A round's questions before the fix, which have no ruling document, or an
- * implementation worker's ruling, which asks about no finding.
+ * implementer's ruling, which asks about no finding.
  */
 export function waiting(
   target: string,
@@ -13,17 +13,17 @@ export function waiting(
     { finding: 2, needs: "choice" },
   ],
 ): WaitingRuling {
-  const worker = questions.length === 0
+  const implementer = questions.length === 0
   return {
     target,
     title: `Implementation audit of ${target}.md, step 1 (round 1)`,
-    ruling: worker ? `/active/${target}-ruling.md` : null,
-    reports: worker
+    ruling: implementer ? `/active/${target}-ruling.md` : null,
+    reports: implementer
       ? []
       : [`/active/${target}-audit.md`, `/active/${target}-vet.abh.md`],
-    fixerSide: worker ? null : "auditor",
+    fixerSide: implementer ? null : "auditor",
     questions,
-    panel: worker ? [] : ["abh", "oth"],
+    panel: implementer ? [] : ["abh", "oth"],
   }
 }
 

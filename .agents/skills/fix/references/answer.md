@@ -9,7 +9,7 @@ reads:
 Claude and Antigravity start the ruling chat with `/ruling [target]` and Codex
 uses `$ruling [target]`. A run in the terminal waits for the user's
 answer: to the questions the runner asks before an audit fix starts, or to a
-ruling that a fix or an implementation worker wrote. The chat reads the
+ruling that a fix or an implementer wrote. The chat reads the
 evidence itself, explains each open item and what its options cost, proposes
 the answer its own reading supports, takes the user's decision and sends it to
 the waiting run.
@@ -62,7 +62,7 @@ proposed record, and that yes grants no permission to run a command.
 1. **Ask what is open.** Run `ruling` with the user's target, or with none when
    the user named none. It prints:
    1. the round or step and its target
-   2. the ruling file, when a fix or a worker wrote one
+   2. the ruling file, when a fix or an implementer wrote one
    3. the round's reports: the audit report, every vet report and any rebuttal
       and ruler report
    4. the findings that need a winner and the findings that need a choice
@@ -73,28 +73,24 @@ proposed record, and that yes grants no permission to run a command.
    When several runs wait, it names their targets. Ask the user which one.
    When none waits, say so and stop.
 
-2. **Read the evidence yourself.** Read the ruling file whole when `ruling`
-   names one. For each finding that needs an answer, read its part of every
-   round report: the audit report's finding, each vet verdict, the rebuttal's
-   answers and any ruler entry with its open choice. For an entry of a merged
-   list, read the merge report and every report finding (with its reviews) that
-   the entry joins. When a merged entry's disputed findings had different vet
-   panels, `ruling` asks one winner per disputed finding with its `source` and
-   own panel tags, plus any choice on the merged entry. An implementation
-   worker's ruling has no finding; read the plan step it names.
+2. **Read the evidence yourself.** Read the ruling file whole when `ruling` names one. For each
+   finding that needs an answer, read its part of every round report: the audit report's finding,
+   each vet verdict, the rebuttal's answers and any ruler entry with its open choice. For an entry
+   of a merged list, read the merge report and every report finding (with its reviews) that the
+   entry joins. When a merged entry's disputed findings had different vet panels, `ruling` asks one
+   winner per disputed finding with its `source` and own panel tags, plus any choice on the merged
+   entry. An implementer's ruling has no finding; read the plan step it names.
 
-   Then follow the [Reading order](ruling.md#reading-order) for each open item
-   and build your own evidence record. Take the points from the round's
-   reports, never from a ruling's record. On a worker's ruling, take them from
-   the options the ruling weighs. Open every source a ruling's record names
-   beside the sources the reading order adds. Read the open items only and
-   reopen no settled finding.
+   Then follow the [Reading order](ruling.md#reading-order) for each open item and build your own
+   evidence record. Take the points from the round's reports, never from a ruling's record. On an
+   implementer's ruling, take them from the options the ruling weighs. Open every source a ruling's
+   record names beside the sources the reading order adds. Read the open items only and reopen no
+   settled finding.
 
-   Before you recommend, read the paragraph on ruling requests in the shared
-   protocol's **Mechanism cases** and its **Real choices**, through the links
-   `ruling.md` holds. Apply **Real choices** to each open item and price each
-   option under that paragraph. A serious contest or split still needs the
-   user's winner when **Real choices** settles the recommendation.
+   Before you recommend, read the paragraph on ruling requests in the shared protocol's
+   **Mechanism cases** and its **Real choices**, through the links `ruling.md` holds. Apply
+   **Real choices** to each open item and price each option under that paragraph. A serious contest
+   or split still needs the user's winner when **Real choices** settles the recommendation.
 
 3. **Explain and propose the record.** The first message shows what the user
    needs to decide and keeps the rest of the record for a request. It holds
@@ -134,7 +130,7 @@ proposed record, and that yes grants no permission to run a command.
    claim the sides differ on, the source the chat opened with the place in it
    and what that source settles. A claim the chat could not check keeps its
    place, and its entry says what could not be opened. On an open item with no
-   dispute, such as a referred choice or a worker's question, the points are
+   dispute, such as a referred choice or an implementer's question, the points are
    the claims an option rests on. The shown point leaves out each side's claim
    in full and the passage read. A claim on which all sides agree is not
    listed; when the chat finds such a claim false, it says so. An example:
@@ -228,7 +224,7 @@ proposed record, and that yes grants no permission to run a command.
    tool. Send it with `answer`, naming the target `ruling` printed. Relay the
    run's response:
    1. Accepted: the run starts the fix with the answer, or resumes the fix or
-      worker session that wrote the ruling, in its terminal, and this chat's
+      implementer session that wrote the ruling, in its terminal, and this chat's
       work ends.
    2. Refused: the response names what is missing. Ask the user for it, show the
       corrected record and send again after the yes.
@@ -239,7 +235,7 @@ Before the fix, the chat answers the user's questions itself, and a finding it
 cannot settle waits for the user's own words. A fact the fix finds later
 reaches the user through a ruling of its own.
 
-On a ruling that a fix or worker wrote, this chat is a fresh session and does
+On a ruling that a fix or implementer wrote, this chat is a fresh session and does
 not hold what that session read. A question only that session can answer, such
 as why it weighed an option as it did, goes to it in the reply. So does a point
 that decides the ruling when this chat could not open its source. The session

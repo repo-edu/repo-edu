@@ -15,12 +15,12 @@ The phase arguments are exactly:
 1. the absolute plan path
 2. the one-based step number
 3. the remaining hosting repo shares, in plan grammar order
-4. the resolved model release this worker runs
-5. the launched effort this worker runs
+4. the resolved model release this implementer runs
+5. the launched effort this implementer runs
 
 The runner has already passed the ready gate, parsed the step list, scanned
 both Git histories and selected the plan's assigned coder. Implement only the
-named step and remaining shares. Do not coordinate another worker, scan for
+named step and remaining shares. Do not coordinate another implementer, scan for
 other steps or write an `implemented` marker. The runner owns those duties.
 
 ## Scope
@@ -70,7 +70,7 @@ Where code proves the plan wrong, implement what is right and record the reason
 in the step commit body. Check any deviation against the supplied boundaries.
 A departure that would cross one stops for the user instead of landing. Change
 the plan file only when the user directs it; that directed fix lands as its own
-plan-repo step commit in this worker.
+plan-repo step commit in this session.
 
 ## Verification and commits
 
@@ -103,7 +103,7 @@ reading after a check bounds work a later failure could otherwise leave out.
 No session file supplies time.
 
 For a step hosted in both repos, the first commit records active time since the
-worker's first turn. Reset the accumulator at that commit. The second commit
+implementer's first turn. Reset the accumulator at that commit. The second commit
 records only active time after the first commit, so the records count the step
 once when added.
 

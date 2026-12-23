@@ -223,7 +223,7 @@ ruling's text. The notice names:
 
 - the round or step;
 - the target;
-- the ruling file, when a fix or worker wrote one;
+- the ruling file, when a fix or implementer wrote one;
 - the round's reports, when the runner asks before the fix;
 - the findings that need a winner and the findings that need a choice;
 - whose model runs the fix;
@@ -322,7 +322,7 @@ levels:
    `Coder <n>`) while assistant, model and effort travel in their own fields (`emitSeedTryLanes`
    compares every sent field before skipping a duplicate update); the `default` lane keeps the run
    target or audited file path. Seed-try `chain-<i>` lanes send `building` while the build runs
-   (`completeBuild` sets a resumed unfinished build to `in-progress` before its worker starts,
+   (`completeBuild` sets a resumed unfinished build to `in-progress` before its implementer starts,
    preserving its session and elapsed time while keeping an already landed build or still-waiting
    ruling unchanged) and `auditing` while the built chain's rounds run, while auditor lanes and the
    `default` lane keep `in-progress`. `RoundOutput` owns emitting `auditor-1` .. `auditor-n` lane

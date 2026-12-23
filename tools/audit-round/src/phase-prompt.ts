@@ -68,8 +68,8 @@ function phaseOpening(input: PhaseInput, session: "fresh" | "resumed"): string {
               ? `Run the try-report phase, the unattended comparison report of one seed try, in this ${session} session.`
               : phase === "implement"
                 ? input.seedBuild === true
-                  ? `Run the implement phase, one unattended seed-build worker, in this ${session} session.`
-                  : `Run the implement phase, one unattended plan-step worker, in this ${session} session.`
+                  ? `Run the implement phase, one unattended seed-build implementer, in this ${session} session.`
+                  : `Run the implement phase, one unattended plan-step implementer, in this ${session} session.`
                 : phase === "watch" && input.chain === true
                   ? `Run the watch phase of an unattended seed-try build chain round in this ${session} session.`
                   : `Run the ${phase} phase of an unattended ${(phase === "merge" && input.fileAudit === true) || (phase === "audit" && input.reportScope?.fileAudit === true) ? "file-audit" : roundNames[input.roundKind]} round in this ${session} session.`

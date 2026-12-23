@@ -560,7 +560,7 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
   // Prompts ran inside each coder's sibling worktree copy with the seed-build workflow.
   const prompts = allPrompts.filter((call) =>
     call.prompt.startsWith(
-      "Run the implement phase, one unattended seed-build worker",
+      "Run the implement phase, one unattended seed-build implementer",
     ),
   )
   assert.equal(prompts.length, 3)
@@ -723,7 +723,7 @@ test("file-audit build stops on a failed build and continues only the failed ses
 
   const prompts = (await f.prompts()).filter((call) =>
     call.prompt.startsWith(
-      "Run the implement phase, one unattended seed-build worker",
+      "Run the implement phase, one unattended seed-build implementer",
     ),
   )
   assert.equal(prompts.length, 3)
@@ -1818,7 +1818,7 @@ test("file-audit build records an interrupted build with exit code 0 and continu
   assert.equal(finalRecord?.chains[0].series.status, "finished")
   const buildPrompts = (await f.prompts()).filter((call) =>
     call.prompt.startsWith(
-      "Run the implement phase, one unattended seed-build worker",
+      "Run the implement phase, one unattended seed-build implementer",
     ),
   )
   assert.equal(buildPrompts.length, 2)

@@ -23,7 +23,8 @@ The `/refactor` command is specific to Claude.
 3. **Settle.** Record that the shape is fixed and remove `-widen` from the filename.
 4. **Detail.** Complete the decisions, steps and checks that implementation needs.
 5. **Ready.** Record that the plan may be implemented and assign its coder.
-6. **Implement.** Run one fresh worker for each plan step and commit each hosting-repository share.
+6. **Implement.** Run one fresh implementer for each plan step and commit each hosting-repository
+   share.
 7. **Audit the implementation.** Check the finished step ranges, vet findings and apply accepted
    corrections.
 8. **Close.** Move the finished plan and its round records into the archive.
@@ -70,7 +71,7 @@ Each automatic series uses one listed auditor. The first eligible vetter checks 
 
 | Your situation | What to run | What you see and decide |
 | --- | --- | --- |
-| I want to implement a ready plan | [`pnpm audit-round implement <stem> [scope]`](/repo-edu/tooling/implement/) | One fresh worker per remaining step, checked commits and completion markers |
+| I want to implement a ready plan | [`pnpm audit-round implement <stem> [scope]`](/repo-edu/tooling/implement/) | One fresh implementer per remaining step, checked commits and completion markers |
 | I want to see which plan an omitted stem selects | [`pnpm audit-round plan`](/repo-edu/tooling/plan/) | The active plan with the newest stem commit; nothing is written |
 
 ### Waiting and recovery
@@ -79,7 +80,7 @@ Each automatic series uses one listed auditor. The first eligible vetter checks 
 | --- | --- | --- |
 | I want to watch concurrent runs in one browser tab | [`pnpm audit-round:ui`](/repo-edu/tooling/viewer/) | One standing local viewer at `http://127.0.0.1:4317` that receives live streams from attached terminal runs |
 | The runner is waiting for a ruling | [`/ruling [stem]`](/repo-edu/tooling/answer-ruling/) in Claude or Antigravity, or `$ruling [stem]` in Codex | The chat explains what is open and sends your confirmed answer. The fix starts or the same session resumes |
-| A phase failed or I left without replying | [Follow the recovery](/repo-edu/tooling/recover-run/) printed by the runner | The rerun uses saved round results and their reports. A worker or close resumes its session. |
+| A phase failed or I left without replying | [Follow the recovery](/repo-edu/tooling/recover-run/) printed by the runner | The rerun uses saved round results and their reports. An implementer or close resumes its session. |
 
 ### Source upkeep
 

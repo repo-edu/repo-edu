@@ -163,15 +163,15 @@ export const waitingRulingSchema = z.strictObject({
   /** The round or step, as the run's own title names it. */
   title: z.string().min(1),
   /**
-   * The ruling a fix or an implementation worker wrote; null for the questions
+   * The ruling a fix or an implementer wrote; null for the questions
    * the runner asks before the fix starts, which have no ruling document.
    */
   ruling: z.string().min(1).nullable(),
-  /** The round's reports the chat reads; an implementation worker has none. */
+  /** The round's reports the chat reads; an implementer has none. */
   reports: z.array(z.string().min(1)).readonly(),
   /**
    * Which reviewed roles run on the fix's model and effort; null for an
-   * implementation worker.
+   * implementer.
    */
   fixerSide: fixerSideSchema.nullable(),
   /** The findings the user answers, each with what it needs. */
@@ -181,7 +181,7 @@ export const waitingRulingSchema = z.strictObject({
    * `panel` of its own. On a single-report round these are that report's panel
    * tags; on a merged multi-auditor round they are the deduplicated union of
    * non-empty slots' panel tags, while any winner question whose own panel
-   * differs carries its own `panel`. An implementation worker has none.
+   * differs carries its own `panel`. An implementer has none.
    */
   panel: z.array(capabilityTagSchema).readonly(),
 })

@@ -454,7 +454,7 @@ test("two coders build and run their chains concurrently in sibling worktrees fr
         requestRuling: async () => null,
         message: async () => {},
         close: () => {},
-        runWorker: async (input) => {
+        runImplementer: async (input) => {
           receivedInputs.push(input)
           startedSlots.push(input.number)
           activeBuilds += 1
@@ -529,16 +529,16 @@ test("two coders build and run their chains concurrently in sibling worktrees fr
     assert.ok(chain.report)
     assert.notEqual(chain.build.commit, f.startCommit)
     assert.equal(await git(copyPath, ["rev-parse", "HEAD^"]), f.startCommit)
-    const workerInput = receivedInputs.find(
+    const implementerInput = receivedInputs.find(
       (candidate) => candidate.number === chain.index,
     )
-    assert.ok(workerInput)
-    assert.equal(workerInput.cwd, await realpath(copyPath))
-    assert.equal(workerInput.repoEduRoot, await realpath(copyPath))
-    assert.equal(workerInput.planRoot, f.context.planRoot)
-    assert.equal(workerInput.evidenceRoot, f.context.evidenceRoot)
-    assert.equal(workerInput.seedBuild, true)
-    assert.deepEqual(workerInput.arguments, [
+    assert.ok(implementerInput)
+    assert.equal(implementerInput.cwd, await realpath(copyPath))
+    assert.equal(implementerInput.repoEduRoot, await realpath(copyPath))
+    assert.equal(implementerInput.planRoot, f.context.planRoot)
+    assert.equal(implementerInput.evidenceRoot, f.context.evidenceRoot)
+    assert.equal(implementerInput.seedBuild, true)
+    assert.deepEqual(implementerInput.arguments, [
       seedName,
       chain.release,
       chain.coder.effort,
@@ -629,7 +629,7 @@ test("a build waiting for a ruling does not block the sibling coder or its chain
             timeline.push(`wait-end-${chain.index}`)
             return reply
           },
-          runWorker: async (input): Promise<PhaseResult<"implement">> => {
+          runImplementer: async (input): Promise<PhaseResult<"implement">> => {
             const list = callsBySlot.get(input.number) ?? []
             list.push(input)
             callsBySlot.set(input.number, list)
@@ -758,7 +758,7 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
       requestRuling: async () => null,
       message: async () => {},
       close: () => {},
-      runWorker: async (
+      runImplementer: async (
         input: SeedBuildInput,
       ): Promise<PhaseResult<"implement">> => {
         runCalls.push(input)
@@ -1099,7 +1099,7 @@ test("interrupting a running seed build records interrupted with null reason and
           buildMessages.push(text)
         },
         close: () => {},
-        runWorker: async () => {
+        runImplementer: async () => {
           controller.abort(new Error("Interrupted"))
           return {
             status: "failed",
@@ -1171,7 +1171,7 @@ test("a failed fresh-try copy setup over a finished try leaves the earlier try.j
       requestRuling: async () => null,
       message: async () => {},
       close: () => {},
-      runWorker: async (
+      runImplementer: async (
         input: SeedBuildInput,
       ): Promise<PhaseResult<"implement">> => {
         await f.commitO1(
@@ -1271,7 +1271,7 @@ test("a stopped seed build refreshes its model release and tag when its alias re
     readonly release: string
     readonly tag: string
   }[] = []
-  const workerArgs: {
+  const implementerArgs: {
     readonly index: number
     readonly release: string
     readonly effort: string
@@ -1323,10 +1323,10 @@ test("a stopped seed build refreshes its model release and tag when its alias re
         requestRuling: async () => null,
         message: async () => {},
         close: () => {},
-        runWorker: async (
+        runImplementer: async (
           input: SeedBuildInput,
         ): Promise<PhaseResult<"implement">> => {
-          workerArgs.push({
+          implementerArgs.push({
             index: input.number,
             release: input.arguments[1],
             effort: input.arguments[2],
@@ -1341,7 +1341,7 @@ test("a stopped seed build refreshes its model release and tag when its alias re
           }
           if (input.arguments[1] !== activeClaudeRelease) {
             throw new Error(
-              `Seed build worker reported ${activeClaudeRelease} ${input.arguments[2]}; the runner launched claude on ${input.arguments[1]} ${input.arguments[2]}.`,
+              `Seed build implementer reported ${activeClaudeRelease} ${input.arguments[2]}; the runner launched claude on ${input.arguments[1]} ${input.arguments[2]}.`,
             )
           }
           if (failClaudeOnce) {
@@ -1415,7 +1415,7 @@ test("a stopped seed build refreshes its model release and tag when its alias re
     release: "claude-opus-6",
     tag: "ath",
   })
-  assert.deepEqual(workerArgs.at(-1), {
+  assert.deepEqual(implementerArgs.at(-1), {
     index: 2,
     release: "claude-opus-6",
     effort: "high",
@@ -1478,7 +1478,7 @@ test("a red watch pauses one chain while its sibling finishes, withholds report 
       requestRuling: async () => null,
       message: async () => {},
       close: () => {},
-      runWorker: async (
+      runImplementer: async (
         input: SeedBuildInput,
       ): Promise<PhaseResult<"implement">> => {
         buildCalls.push(input.number)
@@ -1678,7 +1678,7 @@ test("keeping a finished sibling works while another chain is paused on a red wa
         requestRuling: async () => null,
         message: async () => {},
         close: () => {},
-        runWorker: async (input) => {
+        runImplementer: async (input) => {
           await f.commitO1(
             input.cwd,
             `export const keptBuild = ${input.number}\n`,
@@ -1803,7 +1803,7 @@ test("a failed sibling wins the stopped try outcome over a red-watch chain", asy
         requestRuling: async () => null,
         message: async () => {},
         close: () => {},
-        runWorker: async (input) => {
+        runImplementer: async (input) => {
           await f.commitO1(
             input.cwd,
             `export const v = ${input.number}\n`,

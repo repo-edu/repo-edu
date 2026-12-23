@@ -350,39 +350,39 @@ as `settle`. It reads settings but starts no assistant process or release lookup
 
 `implement <stem> [scope] [-v] [--plain] [--resume <step>:<session-id>]` requires an active plan
 with an assigned `ready` marker, checked before assistant startup. `implement.ts` owns that gate,
-the optional step scope, the per-repo landed-share scan and the sequential worker loop.
+the optional step scope, the per-repo landed-share scan and the sequential implementer loop.
 
 - It parses the plan's implementation steps and scans each hosting repo's log independently. It
   reuses the per-repo progress reader of [Plan targets](targets-and-files.md#plan-targets) without
   applying bare-plan audit selection.
-- It starts one fresh worker per selected step that still has a missing share, in step order, on
-  the assigned coder's resolved release and effort. `implement-output.ts` resolves the assigned
+- It starts one fresh implementer per selected step that still has a missing share, in step order,
+  on the assigned coder's resolved release and effort. `implement-output.ts` resolves the assigned
   coder's release, effort, tag and model record once.
-- It verifies the landed share subjects after each worker before continuing.
-- A ruling reply resumes only that worker, without adding a time argument.
-- A failed worker, an unanswered ruling or a missing landed share stops before the next step and
-  retains its recovery session.
+- It verifies the landed share subjects after each implementer before continuing.
+- A ruling reply resumes only that implementer, without adding a time argument.
+- A failed implementer, an unanswered ruling or a missing landed share stops before the next step
+  and retains its recovery session.
 - After the loop, each hosting repo with every share landed receives its current `implemented`
   marker, which the runner writes through `lifecycle.ts`. The marker carries the assigned coder's
   resolved model record and capability tag.
 - Each started step retains its transcript and log under
   [Step logs](targets-and-files.md#step-logs).
 
-**Recovery.** No recovery file exists, and the runner never retries a failed worker on its own.
+**Recovery.** No recovery file exists, and the runner never retries a failed implementer on its own.
 
-- A failed worker or missing landed share with a known session prints the entry that owned the
-  worker, with `--resume <step>:<session-id>` naming the step and its session. That entry is
+- A failed implementer or missing landed share with a known session prints the entry that owned the
+  implementer, with `--resume <step>:<session-id>` naming the step and its session. That entry is
   `pnpm audit-round implement <stem> [scope]` or `pnpm audit-round run <stem>`, with `-v` and
   `--plain` when they were typed. Recovery commands for `run` also keep `--fast` when supplied.
 - A failure without a session prints no runner command, and the ordinary rerun remains.
-- An unanswered ruling prints the worker's assistant recovery command instead: the user answers in
-  that session and reruns the runner.
+- An unanswered ruling prints the implementer's assistant recovery command instead: the user answers
+  in that session and reruns the runner.
 - The printed command reads Git first and resumes the session with the generic continuation, on
-  the same coder and release a fresh worker would get.
+  the same coder and release a fresh implementer would get.
 - A recovery binds at most one resumed session to the step it served. It uses the session only
   while Git shows that step selected and with a pending share. Otherwise it says the session stays
   unused.
-- Fresh workers then take the remaining pending steps, and the entry continues as typed.
+- Fresh implementers then take the remaining pending steps, and the entry continues as typed.
 
 ## close
 

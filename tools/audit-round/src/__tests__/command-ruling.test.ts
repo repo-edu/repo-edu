@@ -8,7 +8,7 @@ import { runCommand } from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
 import {
   shortCacheRoot as cacheRoot,
-  codexWorkerUsage,
+  codexImplementerUsage,
   phaseStream,
   socketRequirement,
 } from "./helpers.js"
@@ -314,7 +314,7 @@ test("an implementation ruling waits with no finding and no panel", async (t) =>
     ),
     usage: {
       path: `${f.root}/rollout-implementation-session.jsonl`,
-      text: await codexWorkerUsage(),
+      text: await codexImplementerUsage(),
     },
   }
   await f.configure({ phases: f.phases })

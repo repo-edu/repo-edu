@@ -159,7 +159,7 @@ test("a Claude child of the five reviewing phases keeps its cache for five minut
   assert.deepEqual(runtime.env, { CLAUDE_CODE_PROMPT_CACHE_TTL: "1h" })
 })
 
-test("a Codex child and a concurrent Claude worker inherit the caller's cache lifetime", async (t) => {
+test("a Codex child and a concurrent Claude session inherit the caller's cache lifetime", async (t) => {
   const f = await fixture(t)
   const vet = {
     status: "finished",

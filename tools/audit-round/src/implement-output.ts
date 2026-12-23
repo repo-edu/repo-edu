@@ -16,7 +16,7 @@ export type ImplementationIdentity = {
   readonly record: string
 }
 
-/** Resolve one coder selection once for worker launches, records and markers. */
+/** Resolve one coder selection once for implementer launches, records and markers. */
 export function implementationIdentity(
   coder: Coder,
   releases: Record<Assistant, ModelReleases>,

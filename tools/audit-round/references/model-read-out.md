@@ -280,7 +280,7 @@ A plan is admitted under these rules:
   reasons, because the read-out names what it found and never rewrites the archive.
 - Records admit a plan without a ready assignment when they name one model and effort.
 - An assignment, when present, must match on assistant and effort. Its model may be a family alias
-  the implement worker resolved at run time, so the records' release is not compared with it. A
+  the implementer resolved at run time, so the records' release is not compared with it. A
   mismatch is its own exclusion reason.
 - A readable step record without active time falls back to the span from the ready marker or the
   previous step to that step's later share commit. A two-repo span counts once.

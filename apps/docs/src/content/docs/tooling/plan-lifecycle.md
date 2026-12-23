@@ -41,7 +41,7 @@ A reversal is cheapest while the shape is open, before detail stacks on top of i
 | Settle | The runner renames the committed plan onto `<stem>.md` and records the phase marker | The rename commit lands |
 | Detail | Audits complete the decisions, implementation steps and checks | You run [`pnpm audit-round ready [stem]`](/repo-edu/tooling/ready/) or grant ready through the full-plan run |
 | Ready | The runner records the assigned coder without starting implementation | The ready marker lands |
-| Implement | [One fresh worker](/repo-edu/tooling/implement/) implements and commits each remaining step share in order | Every hosting repository has every step share and a current `implemented` marker |
+| Implement | [One fresh implementer](/repo-edu/tooling/implement/) implements and commits each remaining step share in order | Every hosting repository has every step share and a current `implemented` marker |
 | Audit implementation | [Series](/repo-edu/tooling/runner-round/) inspect the plan's listed audit ranges, then the full step range | The fixed series rules stop after every available assistant has a current read and the user accepts that state |
 | Close | [Loop-close](/repo-edu/tooling/runner-close/) moves the plan from `active/` and its retained round data from `../plan-evidence/active/` into an archive folder | Each hosting repository and the plan repository carry their closing record |
 
@@ -84,7 +84,7 @@ commands instead when you want to read the plan between stages.
 
 The plan's first ordered list under **Implementation plan** defines the steps and their hosting
 repositories. The fixed `Audit ranges:` sentence defines the implementation scopes to inspect.
-Implementation starts one fresh worker per pending step and never combines the commits of two
+Implementation starts one fresh implementer per pending step and never combines the commits of two
 hosting repositories.
 
 After the shares and markers land, the runner audits each listed range in order and then the full

@@ -14,8 +14,8 @@ except the two differences below, which follow from having no plan.
 The phase arguments are:
 
 1. the seed name
-2. the resolved model release this worker runs
-3. the launched effort this worker runs
+2. the resolved model release this implementer runs
+3. the launched effort this implementer runs
 
 The prompt supplies the seed under `Seed (as given):`.
 

@@ -135,13 +135,13 @@ test("only a file-audit fix schema carries a seeds list and leaves plan and comm
   )
 })
 
-test("implementation workers may request a ruling but close may not", () => {
+test("implementers may request a ruling but close may not", () => {
   const result = { ...finishedPhase, status: "needs-ruling" }
   assert.deepEqual(
-    structuredPhaseResult("implement", "worker-session", result).result,
+    structuredPhaseResult("implement", "implementer-session", result).result,
     {
       status: "needs-ruling",
-      sessionId: "worker-session",
+      sessionId: "implementer-session",
     },
   )
   assert.throws(() => structuredPhaseResult("close", "session", result))

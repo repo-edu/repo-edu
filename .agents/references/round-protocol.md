@@ -359,7 +359,7 @@ ruling time. AI writing time is excluded. Without a case, reflex rules impose
 standing costs unseen until much later. Case:
 `mechanism-cases` in `../plan/CASES.md`.
 
-Whoever puts a ruling to the user (fix or worker in a ruling, ruling chat before
+Whoever puts a ruling to the user (fix or implementer in a ruling, ruling chat before
 the fix) prices the question first: how rare the defended event is, what the
 mechanism costs to build and own, the cheapest alternative and what the user
 notices in each case. An unpriced ruling request is not ready: an unpriced
@@ -506,7 +506,7 @@ reference or runner option changes.
 Every unattended phase returns its result in the supplied schema on every
 ending, including early stops. The runner writes Markdown from report, watch,
 design and pick results. It displays the report and watch Markdown and prints
-the paths of the design and pick files. Fix, implementation worker and close put
+the paths of the design and pick files. Fix, implementer and close put
 their Markdown in `closingNote`. A finished widening fix returns `settling`
 (recommendation and one-line reason); other fixes use `null`.
 
@@ -520,7 +520,7 @@ its own readers returned `failed` and stopped its run. Case:
 `waiting-turn-result` in `../plan/CASES.md`.
 
 - `finished`: all required work is complete.
-- `needs-ruling`: only fix or implementation worker, after writing the final
+- `needs-ruling`: only fix or implementer, after writing the final
   ruling for an open decision. The runner displays it, collects the reply and
   resumes the session.
 - `failed`: required work remains incomplete. Give a short non-empty `reason`;

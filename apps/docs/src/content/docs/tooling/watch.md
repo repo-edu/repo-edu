@@ -22,7 +22,7 @@ response.
 ```
 
 A commit match wins over a stem match, and `HEAD` forms mean Repo Edu. Claude runs the watch in a
-fresh background worker, so the chat stays free while it reads. Antigravity's `/watch` and
+fresh background session, so the chat stays free while it reads. Antigravity's `/watch` and
 Codex's `$watch` run in the invoking chat. If that chat did the work, start a fresh chat
 to run the watch so it can judge the work independently. An automatic
 runner series on a plan also runs a watch after a round with findings when its glance says one is

@@ -250,7 +250,7 @@ single-model, step and round forms.
 The runner supplies the committing phase with the round record because only the runner observed
 every phase. A later implementation audit treats audit, vet and rebuttal time as the round's cost
 on that scope. The watch writes a document and contributes no commit record. A standalone close
-receives its one-line record. An implement worker receives its reported release and launched
+receives its one-line record. An implementer receives its reported release and launched
 effort and adds `Implementation took <n> min.` under the implementation workflow's active-time
 and two-repo split rules. For a hand-run commit, read the current session's reported model and
 effort with the lookup for [Claude](.agents/references/claude-desktop-settings.md),

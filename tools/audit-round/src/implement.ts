@@ -90,11 +90,11 @@ export async function readImplementationProgress(
 }
 
 /**
- * A failed worker's session and the step it served, as the user pastes them
+ * A failed implementer's session and the step it served, as the user pastes them
  * back through `--resume`. Git cannot say which step a session served, so the
  * pair travels together and attaches only to that step.
  */
-export type WorkerResume = {
+export type ImplementerResume = {
   readonly step: number
   readonly sessionId: string
 }
@@ -115,11 +115,11 @@ export type ImplementationDependencies = {
     shares: readonly Repository[],
     resumedSession: string | null,
   ) => Promise<OpenStep>
-  readonly runWorker: (
+  readonly runImplementer: (
     input: PlanImplementInput,
   ) => Promise<PhaseResult<"implement">>
   readonly checkFile: (file: string) => Promise<void>
-  /** Waits for the user's reply to the worker's ruling; null when the wait ends unanswered. */
+  /** Waits for the user's reply to the implementer's ruling; null when the wait ends unanswered. */
   readonly requestRuling: (request: {
     readonly document: string
   }) => Promise<string | null>
@@ -133,7 +133,7 @@ export type ImplementationInput = PreparedImplementation &
     readonly release: string
     readonly effort: Coder["effort"]
     /** The one session a recovery resumes, bound to the step it served. */
-    readonly resume: WorkerResume | null
+    readonly resume: ImplementerResume | null
   }
 
 export type ImplementationResult =
@@ -173,7 +173,7 @@ function repositoryNames(repositories: readonly Repository[]): string {
 }
 
 /**
- * Run selected missing shares in plan order, one fresh worker per step. A
+ * Run selected missing shares in plan order, one fresh implementer per step. A
  * recovery resumes its session only on the step it served while Git still
  * shows that step selected and pending; otherwise the session stays unused.
  */
@@ -238,7 +238,7 @@ export async function runImplementation(
         rulingFile: opened.rulingFile,
       }
       // A resumed session without a reply receives the generic continuation.
-      const result = await dependencies.runWorker(
+      const result = await dependencies.runImplementer(
         sessionId === null
           ? { ...common, sessionId: null }
           : {
@@ -288,7 +288,7 @@ export async function runImplementation(
         return {
           status: "failed",
           step: step.number,
-          reason: `Worker finished without landing step ${step.number} in ${repositoryNames(missing)}.`,
+          reason: `Implementer finished without landing step ${step.number} in ${repositoryNames(missing)}.`,
           session: interactive(result.sessionId),
         }
       await dependencies.message(

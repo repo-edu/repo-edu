@@ -5,7 +5,7 @@ description: Answer a waiting run in Claude, Codex or Antigravity and send your 
 
 `/ruling` in Claude or Antigravity and `$ruling` in Codex answer a waiting run. Before an audit fix
 starts, the runner asks for every decision the round's reviews leave to you. During a fix or a plan
-step, the fix or implementation worker may write a ruling: its saved explanation of a decision it
+step, the fix or implementer may write a ruling: its saved explanation of a decision it
 cannot make for you. The chat reads the evidence itself, explains each open item and what its
 options cost, proposes the answer its own reading supports, takes your decision and sends it to the
 run in the terminal.
@@ -45,7 +45,7 @@ An audit round asks you once, after its reviews and before its fix starts:
    its own panel while keeping any choice on the merged entry; when they shared one panel, it asks
    one winner for the entry. See [pnpm audit-round file-audit](/repo-edu/tooling/file-audit/).
 
-A fix or an implementation worker writes a ruling only for a decision it meets in its own work: a
+A fix or an implementer writes a ruling only for a decision it meets in its own work: a
 real product or cost choice that remains after the plan, code, boundaries and earlier decisions
 have been checked.
 
@@ -85,7 +85,7 @@ wait ends. On Linux the terminal notice asks for your answer.
    gives evidence for any difference from the ruling's record that changes the answer. Other
    differences get one line each.
 5. **The record it proposes to send.** Each finding's winner and reason or its choice, and any free
-   text for a fix or worker that wrote a ruling, in the words that will be sent. It is the last
+   text for a fix or implementer that wrote a ruling, in the words that will be sent. It is the last
    part of the first message; only the request for your yes and the line of item 6 follow it. When
    the chat could not open a source that decides a finding, it proposes nothing for that finding
    and says what is missing. Nothing is sent before your yes.
@@ -98,21 +98,21 @@ wait ends. On Linux the terminal notice asks for your answer.
 
 1. **Yes to the proposed record.** The chat sends it through the hidden `pnpm audit-round answer`
    command and relays the run's response. An accepted answer starts the fix, or resumes the fix or
-   worker session that wrote the ruling, in the terminal. A refused answer names what is missing;
-   the chat asks for it and shows the record again.
+   implementer session that wrote the ruling, in the terminal. A refused answer names what is
+   missing; the chat asks for it and shows the record again.
 2. **Your own decision.** Give a finding that needs a winner `report`, the tags of the vetters that
    were right or `neither` with a reason in your own words, and a choice when the winning side
    leaves one (when a merged entry asks one winner per disputed finding, give the entry at most one
    choice: use its separate choice question when present, or attach an optional choice to only one
-   winner). Give a finding that needs a choice what the fix should do. An implementation ruling
-   has no finding; your decision is the text for the worker. Your words replace that part of the
+   winner). Give a finding that needs a choice what the fix should do. An implementation ruling has
+   no finding; your decision is the text for the implementer. Your words replace that part of the
    proposal. The chat asks when a winner, reason or choice is unclear, shows the new record and
    waits for your yes.
 3. **A question for the chat.** It answers from the round's files and the sources they cite, and
    shows the record again.
-4. **A question only the writer of a ruling can answer.** Put it in the text for the fix or worker.
-   It answers and writes a new ruling while the decision stays open; you then answer with `/ruling`
-   or `$ruling` again.
+4. **A question only the writer of a ruling can answer.** Put it in the text for the fix or
+   implementer. It answers and writes a new ruling while the decision stays open; you then answer
+   with `/ruling` or `$ruling` again.
 
 Before the fix every asked finding needs its answer, and the free text stays empty because no
 session reads it. A winner you gave is stored and not asked again. A choice is passed to the fix in
@@ -137,14 +137,14 @@ runner's work timing.
 A round left at its questions or at a fix's ruling prints its `Rerun:` command. Running it
 continues from the saved results and reports. It asks the questions still open,
 then starts a fresh fix.
-An implementation worker left at a ruling prints the assistant's recovery command. Answer there,
+An implementer left at a ruling prints the assistant's recovery command. Answer there,
 then rerun the original `pnpm audit-round implement ...` or full-plan command so the runner can
 read Git and continue. See [Recover a run](/repo-edu/tooling/recover-run/).
 
 ## Ruling files
 
 An audit fix writes `<target>-<round>-7-ruling.<tag>.md` in `../plan-evidence/active/`. An
-implementation worker writes `<stem>-impl-<step>-implement-ruling.<tag>.md`. The file is replaced
+implementer writes `<stem>-impl-<step>-implement-ruling.<tag>.md`. The file is replaced
 when the same session needs another decision and remains after the work finishes. The runner
 commits the evidence repository before each wait, so its Git log keeps every version. The questions
 before a fix have no ruling file; the round's reports hold their evidence.

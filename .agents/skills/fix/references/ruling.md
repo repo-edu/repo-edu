@@ -1,6 +1,6 @@
 # Writing a ruling
 
-A fix session or implementation worker writes a ruling only for an open decision
+A fix session or implementer writes a ruling only for an open decision
 met during its own work (the runner asks the questions the reviews leave before the fix).
 Write to the supplied ruling path
 ([Phase routing](../../../../tools/audit-round/CLAUDE.md#phase-routing)) and
@@ -24,7 +24,7 @@ Every judging session (ruling writer, ruling chat and ruler) works each open
 item in five steps:
 
 1. List every point on which sides differ (audit report, vetters and rebuttal
-   for a contest or split; option claims for a choice or worker question).
+   for a contest or split; option claims for a choice or implementer question).
 2. List the sources that can settle each point: every source named plus the
    governing text (plan decision or step, boundary, doctrine rule, or code and
    covering test).

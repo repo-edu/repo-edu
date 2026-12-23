@@ -1,10 +1,10 @@
 ---
 title: Recover a run
-description: Continue a stopped round, implementation worker or close after a failure or unanswered ruling
+description: Continue a stopped round, implementer or close after a failure or unanswered ruling
 ---
 
 Recovery finishes the open work from its existing files. A stopped round is continued by typing
-the same runner command again, and the runner prints that command. An implementation worker and a
+the same runner command again, and the runner prints that command. An implementer and a
 close keep their own recovery.
 
 | Fact | Detail |
@@ -116,9 +116,9 @@ both print the failure reason and session ID when a designer or the picker fails
   to continue from that plan. After standalone `init`, use `pnpm audit-round round <stem>` to
   start the planning audits.
 
-## A failed implementation worker
+## A failed implementer
 
-A worker failure prints the runner entry that started it with this option added:
+An implementer failure prints the runner entry that started it with this option added:
 
 ```text
 --resume <step>:<session-id>
@@ -132,12 +132,12 @@ pnpm audit-round run <stem> --resume 3:<session-id>
 ```
 
 The runner reads Git first. It resumes the session only if that step is selected and still has a
-pending repository share. If the share already landed, the session stays unused and fresh workers
-take the remaining steps. The step's existing log gains the recovered turn.
+pending repository share. If the share already landed, the session stays unused and fresh
+implementers take the remaining steps. The step's existing log gains the recovered turn.
 
-An implementation worker left at a ruling prints the worker's assistant recovery command instead
+An implementer left at a ruling prints the implementer's assistant recovery command instead
 of `--resume`. Answer in that session, then rerun the original runner command without attaching a
-second worker. Git shows the runner which shares remain.
+second implementer. Git shows the runner which shares remain.
 
 ## A failed close
 
@@ -156,8 +156,8 @@ A continued round is complete when the runner ends it as finished, which it reco
 data like any other round.
 
 For an implementation `--resume <step>:<session-id>` route, recovery is complete only when the
-worker reports success and the runner verifies its landed commit. A known session by itself proves
-neither.
+implementer reports success and the runner verifies its landed commit. A known session by itself
+proves neither.
 
 For an assistant recovery command, read the final session's result. The stopped runner does not
 verify it. If the command fails again, use the newest printed command because it carries the

@@ -58,11 +58,11 @@ import { commitOnly } from "./git-commit.js"
 import { runChainGlance, runGlance, writeWatchRecord } from "./glance.js"
 import {
   type ImplementationResult,
+  type ImplementerResume,
   type PreparedImplementation,
   prepareImplementation,
   readImplementationProgress,
   runImplementation,
-  type WorkerResume,
 } from "./implement.js"
 import {
   implementationIdentity,
@@ -1341,15 +1341,15 @@ export async function runCommand(
     }
 
     /**
-     * One implementation stage: a worker per pending step, then the markers
+     * One implementation stage: an implementer per pending step, then the markers
      * due. The entry is the typed runner command that owns the stage, so a
-     * failed worker's recovery re-enters it with the same authority.
+     * failed implementer's recovery re-enters it with the same authority.
      */
     const implementStage = async (
       implementation: PreparedImplementation,
       entry: {
         readonly command: readonly string[]
-        readonly resume: WorkerResume | null
+        readonly resume: ImplementerResume | null
       },
     ): Promise<ImplementationResult["status"]> => {
       const implementationSession = roundContext(context, "implementation")
@@ -1392,10 +1392,10 @@ export async function runCommand(
             open(run)
             return { rulingFile: run.ruling }
           },
-          runWorker: async (input) => {
+          runImplementer: async (input) => {
             const active = output
             if (active === undefined)
-              throw new Error("Implementation worker has no active output")
+              throw new Error("Implementer has no active output")
             const expected = {
               model: input.arguments[3],
               effort: input.arguments[4],
@@ -1409,10 +1409,10 @@ export async function runCommand(
                 feedback.selection.effort !== expected.effort
               )
                 throw new Error(
-                  `Implement worker reported ${feedback.selection.model} ${feedback.selection.effort ?? "effort unavailable"}; the runner launched ${input.assistant} on ${expected.model} ${expected.effort}.`,
+                  `Implementer reported ${feedback.selection.model} ${feedback.selection.effort ?? "effort unavailable"}; the runner launched ${input.assistant} on ${expected.model} ${expected.effort}.`,
                 )
             })
-            const worker = await runAssistantPhase(input, phaseOutput, {
+            const implementer = await runAssistantPhase(input, phaseOutput, {
               ...runtime,
               cwd: implementationSession.cwd,
               env: {
@@ -1422,14 +1422,14 @@ export async function runCommand(
                 COMMIT_SERIES: "",
               },
             })
-            if (worker.status !== "failed" && !reported)
+            if (implementer.status !== "failed" && !reported)
               return {
                 status: "failed" as const,
-                sessionId: worker.sessionId,
+                sessionId: implementer.sessionId,
                 reason:
-                  "Implement worker finished without reporting its model and effort.",
+                  "Implementer finished without reporting its model and effort.",
               }
-            return worker
+            return implementer
           },
           checkFile: async (file) => {
             if (!(await readFile(file, "utf8")).trim())
@@ -1474,8 +1474,8 @@ export async function runCommand(
             ? `Step ${outcome.step} failed: ${outcome.reason}`
             : `Step ${outcome.step} stopped without a ruling reply.`
         await writeRunNotice(line)
-        // A failed worker returns through its runner entry; an unanswered
-        // ruling is answered in the worker's own session.
+        // A failed implementer returns through its runner entry; an unanswered
+        // ruling is answered in the implementer's own session.
         if (outcome.session !== null) {
           const resume = `Resume: ${
             outcome.status === "failed"
@@ -2093,7 +2093,7 @@ export async function runCommand(
         watch: true,
         ...(run.fast ? { fast: true } : {}),
       }
-      // A worker's session belongs to the implementation the run starts in.
+      // An implementer's session belongs to the implementation the run starts in.
       if (run.resume !== undefined && run.stage !== "implement")
         await say(
           `${stem} starts in the ${runStageNames[run.stage]}, so session ${run.resume.sessionId} stays unused.`,

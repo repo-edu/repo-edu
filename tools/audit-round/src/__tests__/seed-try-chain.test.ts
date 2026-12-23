@@ -746,7 +746,7 @@ test("rerunning a stopped try chain continues its stopped round on the kept audi
             return {
               status: "failed",
               sessionId: "fix-failed",
-              reason: "Fix worker lost connection.",
+              reason: "Fix session lost connection.",
             }
           }
           await writeFile(
@@ -803,7 +803,7 @@ test("rerunning a stopped try chain continues its stopped round on the kept audi
   assert.deepEqual(first.commits, [])
   assert.deepEqual(first.findingsByRound, [])
   assert.deepEqual(first.lines, { source: 1, test: 0 })
-  assert.match(first.reason ?? "", /Fix worker lost connection/)
+  assert.match(first.reason ?? "", /Fix session lost connection/)
   assert.equal(auditCalls, 1)
   assert.equal(vetCalls, 1)
   assert.equal(fixCalls, 1)

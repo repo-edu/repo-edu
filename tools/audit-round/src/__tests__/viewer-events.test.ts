@@ -3862,7 +3862,7 @@ Needs a plan: yes. Callers depend on the return value.
   assert.ok(chainUpdates.every((event) => event.roundId === null))
   assert.ok(chainUpdates.every((event) => event.label === "Coder 1"))
   // First two updates share every field (including label, worktreePath and status) except model;
-  // then completeBuild sets the resumed failed build to building before the worker runs.
+  // then completeBuild sets the resumed failed build to building before the implementer runs.
   const [before, after, resumed, failedAgain] = chainUpdates
   assert.equal(before.model, "claude-opus-5")
   assert.equal(after.model, "claude-opus-6")

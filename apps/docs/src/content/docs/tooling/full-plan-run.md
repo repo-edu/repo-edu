@@ -18,7 +18,7 @@ pnpm audit-round run <stem>                               start from requirement
 pnpm audit-round run <stem> --fast                        use one auditor and one eligible vetter per series
 pnpm audit-round run <stem> -v | --verbose                also show assistant tool calls
 pnpm audit-round run <stem> --plain                       keep full terminal output without attaching to the viewer
-pnpm audit-round run <stem> --resume <step>:<session-id>  resume the failed worker the runner printed
+pnpm audit-round run <stem> --resume <step>:<session-id>  resume the failed implementer the runner printed
 pnpm audit-round run -h | --help                          show help for the run command
 ```
 
@@ -61,7 +61,7 @@ Once a plan exists, its filename and both Git histories determine the next stage
 | --- | --- |
 | The filename ends in `-widen` | The widening series, which challenges the plan's shape |
 | Settled, with no `ready` marker in the plan repo | The detailing series, which completes the brief |
-| Ready, with a pending step share or a missing or stale `implemented` marker | The [implementation](/repo-edu/tooling/implement/), one fresh worker per pending step |
+| Ready, with a pending step share or a missing or stale `implemented` marker | The [implementation](/repo-edu/tooling/implement/), one fresh implementer per pending step |
 | Every share landed with current markers | The audit range series: each listed range, then the full range |
 | The full range's newest round ended on a runner stop and no file-changing stem commit landed in either repo since it started, other than the round's own | The close |
 
@@ -78,9 +78,9 @@ user (a failed, interrupted or ruling-waiting round, a red watch, a plan phase c
 chained deferral round), so the ranges before it are not audited again, and the full range at the
 end still reads every step.
 
-`--resume` attaches the printed worker session only when the run starts in the implementation and
-that step is still pending. Otherwise the run prints that the session stays unused and continues
-with fresh workers.
+`--resume` attaches the printed implementer session only when the run starts in the implementation
+and that step is still pending. Otherwise the run prints that the session stays unused and continues
+with fresh implementers.
 
 ## Output
 
@@ -127,18 +127,18 @@ the next run continues from the committed plan. See
 Later stages print their own recovery commands.
 
 1. **A ruling needs your answer.** Before an audit fix the runner asks for the decisions the round's
-   reviews leave to you; a fix or an implementation worker writes its own question. The terminal
+   reviews leave to you; a fix or an implementer writes its own question. The terminal
    prints a notice and, on macOS, a dialog window that stays until you click OK. You answer in a
    Claude or Antigravity chat with `/ruling <stem>` or a Codex chat with `$ruling <stem>`. Once the
    chat sends your answer, the fix starts or the same session resumes, and the run continues. Ctrl-C
    in the terminal leaves the question unanswered and ends the run. A round prints the `Rerun:`
-   command that continues it; an implementation worker prints its session's recovery command. See
+   command that continues it; an implementer prints its session's recovery command. See
    [Answer a ruling](/repo-edu/tooling/answer-ruling/).
-2. **A phase or worker failed.** Fix any outside problem the failure names, then run the printed
-   `Rerun:` command, which is `pnpm audit-round run <stem>`, or the printed `--resume` form of it
-   for a failed worker. Both commands keep `--fast` if you used it. The rerun can continue a
-   stopped round from its saved results and reports.
-   See [Recover a run](/repo-edu/tooling/recover-run/).
+2. **A phase or implementer failed.** Fix any outside problem the failure names, then run the
+   printed `Rerun:` command, which is `pnpm audit-round run <stem>`, or the printed `--resume` form
+   of it for a failed implementer. Both commands keep `--fast` if you used it. The rerun can
+   continue a stopped round from its saved results and reports. See
+   [Recover a run](/repo-edu/tooling/recover-run/).
 3. **The watch grades the episode red.** Read the named `-watch.md` file and act on it before you
    rerun.
 4. **A fix changed the plan's phase.** For example an implementation-audit fix renamed the plan to

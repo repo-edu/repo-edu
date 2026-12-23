@@ -172,8 +172,8 @@ export function recordedFixStamp(
   return `${auditRoles}: ${audit}\nvet: ${vet}\nfix: ${fix}\n${time} took 0 min.`
 }
 
-/** Worker tests pin the ready assignment independently of the latest recording. */
-export async function codexWorkerUsage(): Promise<string> {
+/** Implementer tests pin the ready assignment independently of the latest recording. */
+export async function codexImplementerUsage(): Promise<string> {
   const events = await recordedEvents("codex-rollout.jsonl")
   for (const event of events)
     if (event.type === "turn_context")

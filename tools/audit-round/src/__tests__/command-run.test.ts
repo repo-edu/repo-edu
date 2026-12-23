@@ -18,7 +18,7 @@ import {
 import { runCommand, testSettings } from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
 import {
-  codexWorkerUsage,
+  codexImplementerUsage,
   finishedPhase,
   phaseStream,
   recordedTag,
@@ -61,7 +61,7 @@ async function configureRun(
   })
 }
 
-/** The test worker reports the ready assignment. */
+/** The test implementer reports the ready assignment. */
 const runSettings = {
   ...testSettings,
   defaultAuditor: "first" as const,
@@ -108,7 +108,7 @@ test("run marks a detailing plan ready, implements it, audits its ranges and clo
     stream: await phaseStream("codex", finishedPhase, "implementation-session"),
     usage: {
       path: `${f.root}/rollout-implementation-session.jsonl`,
-      text: await codexWorkerUsage(),
+      text: await codexImplementerUsage(),
     },
   }
   await configureRun(f, {
@@ -170,7 +170,7 @@ test("run marks a detailing plan ready, implements it, audits its ranges and clo
   )
 })
 
-test("a fast plan run keeps its selections through widening, detailing, worker recovery and the audit ranges", async (t) => {
+test("a fast plan run keeps its selections through widening, detailing, implementer recovery and the audit ranges", async (t) => {
   const f = await roundFixture(
     t,
     "codex",
@@ -195,7 +195,7 @@ test("a fast plan run keeps its selections through widening, detailing, worker r
   const command = ["run", "example", "--fast"]
   const usage = {
     path: `${f.root}/rollout-implementation-session.jsonl`,
-    text: await codexWorkerUsage(),
+    text: await codexImplementerUsage(),
   }
   f.phases.implement = {
     stream: await phaseStream(

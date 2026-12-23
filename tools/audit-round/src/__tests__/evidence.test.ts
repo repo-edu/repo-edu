@@ -6,7 +6,7 @@ import { execa } from "execa"
 import { runCommand } from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
 import {
-  codexWorkerUsage,
+  codexImplementerUsage,
   evidencePending,
   evidenceSubjects,
   finishedPhase,
@@ -135,7 +135,7 @@ test("a step run commits its log and transcript", async (t) => {
     stream: await phaseStream("codex", finishedPhase, "implementation-session"),
     usage: {
       path: `${f.root}/rollout-implementation-session.jsonl`,
-      text: await codexWorkerUsage(),
+      text: await codexImplementerUsage(),
     },
   }
   await f.configure({ phases: f.phases })

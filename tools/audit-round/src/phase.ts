@@ -370,7 +370,7 @@ type PhaseArguments = {
       | { readonly sessionId: null; readonly rulingReply?: never }
       | {
           readonly sessionId: string
-          /** Absent when a failed worker resumes on the generic continuation. */
+          /** Absent when a failed implementer resumes on the generic continuation. */
           readonly rulingReply?: string
         }
     )
@@ -431,13 +431,13 @@ type PhaseInputs = {
 
 export type PhaseInput<P extends Phase = Phase> = PhaseInputs[P]
 
-/** A plan-step implementation worker input. */
+/** A plan-step implementer input. */
 export type PlanImplementInput = Extract<
   PhaseInput<"implement">,
   { readonly seedBuild?: false }
 >
 
-/** A seed-try build worker input. */
+/** A seed-try build implementer input. */
 export type SeedBuildInput = Extract<
   PhaseInput<"implement">,
   { readonly seedBuild: true }

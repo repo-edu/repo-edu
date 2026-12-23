@@ -55,7 +55,7 @@ Hand-run watches use `/watch` (Claude, Antigravity) or `$watch` (Codex).
 Automated watches run after a planning, plan-scoped implementation or seed-try
 build-chain round with findings finishes; clean audits skip them even if due
 (hand-run watches remain available). Watches are never serial gates: Claude's
-`/watch` runs in a background worker (green lets the round finish; red lets the
+`/watch` runs in a background session (green lets the round finish; red lets the
 user stop or pause it), while the runner's watch runs after the round ends and a
 red grade stops queued rounds (or pauses only that build chain in a seed try)
 until the user decides. Under `/watch`, cadence is advice (look sooner on amber,

@@ -81,7 +81,7 @@ workflow selector.
 - The watch uses Repo Edu's workflow (loading `.agents/skills/watch/references/workflow.md` and
   its `reads` from the runner installation on seed-try build chains, even when the worktree copy
   predates the workflow, while keeping working directory, code, Git history and area model in the
-  copy), implement uses Repo Edu's worker-only workflow (with
+  copy), implement uses Repo Edu's implementer-only workflow (with
   `.agents/skills/implement/references/seed-build.md` for a seed-try build) and the seed-try
   report session loads `tools/audit-round/references/seed-try-report.md` outside `.agents/skills/`.
 - The close's workflow and the `plan-design` and `plan-pick` workflows live in the plan checkout

@@ -477,7 +477,7 @@ async function buildOneSeed(
         })
         return {
           rulingFile,
-          runWorker: async (input) => {
+          runImplementer: async (input) => {
             const expected = {
               model: input.arguments[1],
               effort: input.arguments[2],
@@ -491,10 +491,10 @@ async function buildOneSeed(
                 feedback.selection.effort !== expected.effort
               )
                 throw new Error(
-                  `Seed build worker reported ${feedback.selection.model} ${feedback.selection.effort ?? "effort unavailable"}; the runner launched ${input.assistant} on ${expected.model} ${expected.effort}.`,
+                  `Seed build implementer reported ${feedback.selection.model} ${feedback.selection.effort ?? "effort unavailable"}; the runner launched ${input.assistant} on ${expected.model} ${expected.effort}.`,
                 )
             })
-            const worker = await runAssistantPhase(input, phaseOutput, {
+            const implementer = await runAssistantPhase(input, phaseOutput, {
               ...runtime,
               cwd: input.cwd,
               env: {
@@ -504,14 +504,14 @@ async function buildOneSeed(
                 COMMIT_SERIES: "",
               },
             })
-            if (worker.status !== "failed" && !reported)
+            if (implementer.status !== "failed" && !reported)
               return {
                 status: "failed" as const,
-                sessionId: worker.sessionId,
+                sessionId: implementer.sessionId,
                 reason:
-                  "Seed build worker finished without reporting its model and effort.",
+                  "Seed build implementer finished without reporting its model and effort.",
               }
-            return worker
+            return implementer
           },
           requestRuling: async ({ document }) => {
             const answer = await options.awaitRuling(active, {

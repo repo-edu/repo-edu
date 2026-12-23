@@ -111,7 +111,7 @@ export function stepOutputName(stem: string, step: number): string {
   return `${stem}-impl-${String(step).padStart(2, "0")}-implement`
 }
 
-/** The ruling one implementation worker writes for its step. */
+/** The ruling one implementer writes for its step. */
 export function stepRulingFilename(
   stem: string,
   step: number,

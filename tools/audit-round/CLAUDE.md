@@ -108,7 +108,7 @@ merge and ruler reports from checked results to the output paths above. A report
 only when its output exists and is non-empty. The runner displays the report or closing note at
 phase end. See [One invocation](references/sessions.md#one-invocation).
 
-A fix or implement worker gets its ruling path separately and reuses it on resume. An implement
+A fix or implementer gets its ruling path separately and reuses it on resume. An implement
 resume carries the user's reply after a ruling or the generic continuation after failure. Neither
 supplies a time value.
 

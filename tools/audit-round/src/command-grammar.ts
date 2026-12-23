@@ -15,7 +15,7 @@ import {
 import { errorMessage } from "./feedback.js"
 import type { FileAuditReportView } from "./file-audit-due.js"
 import { findingLabelSchema } from "./finding-tokens.js"
-import type { WorkerResume } from "./implement.js"
+import type { ImplementerResume } from "./implement.js"
 import type { ModelsReportOptions } from "./models.js"
 import type { OutputOptions } from "./output.js"
 import type { DisprovedFinding } from "./round-data.js"
@@ -151,8 +151,8 @@ export type Invocation =
       readonly scope?: string
       readonly verbose?: boolean
       readonly plain?: boolean
-      /** A failed worker's step and session, which this entry resumes. */
-      readonly resume?: WorkerResume
+      /** A failed implementer's step and session, which this entry resumes. */
+      readonly resume?: ImplementerResume
     }
   | {
       readonly kind: "mark"
@@ -184,8 +184,8 @@ export type Invocation =
       readonly fast?: boolean
       readonly verbose?: boolean
       readonly plain?: boolean
-      /** A failed worker's step and session, which this entry resumes. */
-      readonly resume?: WorkerResume
+      /** A failed implementer's step and session, which this entry resumes. */
+      readonly resume?: ImplementerResume
     }
   | {
       readonly kind: "split-print"
@@ -354,12 +354,12 @@ function lineRange(value: string): LineRange {
 }
 
 /** One value keeps a session with the step it served; a session ID holds no colon. */
-function workerResume(value: string): WorkerResume {
+function implementerResume(value: string): ImplementerResume {
   const match = /^([1-9]\d*):([^:\s]+)$/.exec(value)
   const step = Number(match?.[1])
   if (match === null || !Number.isSafeInteger(step))
     throw new InvalidArgumentError(
-      "Expected <step>:<session-id>, as a failed implementation worker prints it.",
+      "Expected <step>:<session-id>, as a failed implementer prints it.",
     )
   return { step, sessionId: match[2] }
 }
@@ -367,8 +367,8 @@ function workerResume(value: string): WorkerResume {
 const resumeOption = () =>
   new Option(
     "--resume <step:session-id>",
-    "resume a failed implementation worker's session on its step",
-  ).argParser(workerResume)
+    "resume a failed implementer's session on its step",
+  ).argParser(implementerResume)
 
 const plainOption = [
   "--plain",
@@ -1017,8 +1017,8 @@ file since, the run goes straight to the close. Each series opens with every
 listed auditor without a current read, side by side, or every listed auditor
 when all are already current. With --fast, each series uses its first listed
 auditor and first eligible vetter. It runs the glance and the watch.
-A failed implementation worker prints this command with --resume, which resumes
-that worker's session on its step before the run continues.`,
+A failed implementer prints this command with --resume, which resumes
+that implementer's session on its step before the run continues.`,
     )
     .action(
       (
@@ -1280,7 +1280,7 @@ Examples (from either checkout):
   command
     .command("implement")
     .description(
-      "Implement a ready plan's remaining shares, one fresh assigned-coder worker per step.",
+      "Implement a ready plan's remaining shares, one fresh assigned-coder implementer per step.",
     )
     .argument("<stem>", "the active ready plan to implement")
     .argument("[scope]", "one step or an inclusive increasing step range")
@@ -1291,7 +1291,11 @@ Examples (from either checkout):
       (
         stem: string,
         scope: string | undefined,
-        flags: { verbose?: boolean; plain?: boolean; resume?: WorkerResume },
+        flags: {
+          verbose?: boolean
+          plain?: boolean
+          resume?: ImplementerResume
+        },
       ) => {
         invocation = { kind: "implement", stem, scope, ...flags }
       },

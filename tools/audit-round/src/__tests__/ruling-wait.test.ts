@@ -94,9 +94,9 @@ test("the notice names the round reports and what each finding needs", () => {
     text,
     /^Winner words: report, neither or one or more of the vetter tags abh, oth$/m,
   )
-  const worker = waitingRulingText(waiting("example", []))
-  assert.match(worker, /^Ruling: \/active\/example-ruling\.md$/m)
-  assert.doesNotMatch(worker, /^Round reports:|^Winner words:/m)
+  const implementer = waitingRulingText(waiting("example", []))
+  assert.match(implementer, /^Ruling: \/active\/example-ruling\.md$/m)
+  assert.doesNotMatch(implementer, /^Round reports:|^Winner words:/m)
 })
 
 test("the answer form writes vetter tags as a list and an implementation ruling as its reply", () => {

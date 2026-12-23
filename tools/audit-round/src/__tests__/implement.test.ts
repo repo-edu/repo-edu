@@ -4,9 +4,9 @@ import { test } from "node:test"
 import type { LogCommit } from "../episode-log.js"
 import {
   type ImplementationDependencies,
+  type ImplementerResume,
   prepareImplementation,
   runImplementation,
-  type WorkerResume,
 } from "../implement.js"
 import {
   type ImplementationProgress,
@@ -53,7 +53,10 @@ function mutableProgress(steps: readonly PlanStep[]) {
   return { logs, read, land }
 }
 
-function input(steps: readonly PlanStep[], resume: WorkerResume | null = null) {
+function input(
+  steps: readonly PlanStep[],
+  resume: ImplementerResume | null = null,
+) {
   const context = testContext("/repo-edu")
   return {
     ...context,
@@ -69,12 +72,12 @@ function input(steps: readonly PlanStep[], resume: WorkerResume | null = null) {
   }
 }
 
-/** Dependencies that land each worker's shares unless its call is told to fail. */
+/** Dependencies that land each implementer's shares unless its call is told to fail. */
 function recoveryDependencies(
   history: ReturnType<typeof mutableProgress>,
   failing: (call: number) => boolean = () => false,
 ) {
-  const workers: PlanImplementInput[] = []
+  const implementers: PlanImplementInput[] = []
   const opened: [number, string | null][] = []
   const messages: string[] = []
   const markers: Repository[] = []
@@ -84,9 +87,9 @@ function recoveryDependencies(
       opened.push([step.number, resumedSession])
       return { rulingFile: "/ruling.md" }
     },
-    runWorker: async (phase) => {
-      workers.push(phase)
-      if (failing(workers.length))
+    runImplementer: async (phase) => {
+      implementers.push(phase)
+      if (failing(implementers.length))
         return {
           status: "failed",
           sessionId: phase.sessionId ?? `step-${phase.arguments[1]}`,
@@ -112,10 +115,10 @@ function recoveryDependencies(
       messages.push(text)
     },
   }
-  return { dependencies, workers, opened, messages, markers }
+  return { dependencies, implementers, opened, messages, markers }
 }
 
-test("implementation requires an assigned ready marker before workers start", async (t) => {
+test("implementation requires an assigned ready marker before implementers start", async (t) => {
   const f = await roundFixture(t)
   const context = {
     ...f.runtime,
@@ -181,13 +184,13 @@ test("remaining shares run in step order and markers follow the last hosted shar
   ]
   const history = mutableProgress(steps)
   history.land("repo-edu", 1)
-  const workers: PlanImplementInput[] = []
+  const implementers: PlanImplementInput[] = []
   const markers: Repository[] = []
   const result = await runImplementation(input(steps), {
     readProgress: async () => history.read(),
     openStep: async () => ({ rulingFile: "/ruling.md" }),
-    runWorker: async (phase) => {
-      workers.push(phase)
+    runImplementer: async (phase) => {
+      implementers.push(phase)
       for (const repository of phase.arguments[2])
         history.land(repository, phase.arguments[1])
       return {
@@ -208,10 +211,10 @@ test("remaining shares run in step order and markers follow the last hosted shar
   })
   assert.equal(result.status, "finished")
   assert.deepEqual(
-    workers.map((worker) => [
-      worker.arguments[1],
-      worker.arguments[2],
-      worker.sessionId,
+    implementers.map((implementer) => [
+      implementer.arguments[1],
+      implementer.arguments[2],
+      implementer.sessionId,
     ]),
     [
       [1, ["plan"], null],
@@ -221,7 +224,7 @@ test("remaining shares run in step order and markers follow the last hosted shar
   assert.deepEqual(markers, ["repo-edu", "plan"])
 })
 
-test("a failed worker stops before the next step and retains its recovery command", async () => {
+test("a failed implementer stops before the next step and retains its recovery command", async () => {
   const steps: PlanStep[] = [
     { number: 1, repositories: ["repo-edu"] },
     { number: 2, repositories: ["repo-edu"] },
@@ -231,12 +234,12 @@ test("a failed worker stops before the next step and retains its recovery comman
   const result = await runImplementation(input(steps), {
     readProgress: async () => history.read(),
     openStep: async () => ({ rulingFile: "/ruling.md" }),
-    runWorker: async () => {
+    runImplementer: async () => {
       calls += 1
       return {
         status: "failed",
         sessionId: "failed-session",
-        reason: "worker failed",
+        reason: "implementer failed",
       }
     },
     checkFile: async () => {},
@@ -250,7 +253,7 @@ test("a failed worker stops before the next step and retains its recovery comman
   assert.equal(result.status, "failed")
   if (result.status !== "failed") throw new Error("Expected a failed result")
   assert.equal(result.step, 1)
-  assert.equal(result.reason, "worker failed")
+  assert.equal(result.reason, "implementer failed")
   assert.ok(result.session)
   assert.match(
     recoveryCommand(result.session),
@@ -258,7 +261,7 @@ test("a failed worker stops before the next step and retains its recovery comman
   )
 })
 
-test("a finished worker without every requested share stops the sequence", async () => {
+test("a finished implementer without every requested share stops the sequence", async () => {
   const steps: PlanStep[] = [
     { number: 1, repositories: ["plan", "repo-edu"] },
     { number: 2, repositories: ["repo-edu"] },
@@ -268,7 +271,7 @@ test("a finished worker without every requested share stops the sequence", async
   const result = await runImplementation(input(steps), {
     readProgress: async () => history.read(),
     openStep: async () => ({ rulingFile: "/ruling.md" }),
-    runWorker: async () => {
+    runImplementer: async () => {
       calls += 1
       history.land("repo-edu", 1)
       return { status: "finished", sessionId: "incomplete-session" }
@@ -284,7 +287,7 @@ test("a finished worker without every requested share stops the sequence", async
   assert.deepEqual(result, {
     status: "failed",
     step: 1,
-    reason: "Worker finished without landing step 1 in the plan repo.",
+    reason: "Implementer finished without landing step 1 in the plan repo.",
     session: {
       ...testContext("/repo-edu"),
       ...implementationPhase(coder),
@@ -293,7 +296,7 @@ test("a finished worker without every requested share stops the sequence", async
   })
 })
 
-test("a ruling reply resumes the same worker without adding a time argument", async () => {
+test("a ruling reply resumes the same implementer without adding a time argument", async () => {
   const steps: PlanStep[] = [{ number: 1, repositories: ["repo-edu"] }]
   const history = mutableProgress(steps)
   const calls: PlanImplementInput[] = []
@@ -301,7 +304,7 @@ test("a ruling reply resumes the same worker without adding a time argument", as
   const dependencies: ImplementationDependencies = {
     readProgress: async () => history.read(),
     openStep: async () => ({ rulingFile: "/implementation-ruling.md" }),
-    runWorker: async (phase) => {
+    runImplementer: async (phase) => {
       calls.push(phase)
       if (calls.length === 1)
         return { status: "needs-ruling", sessionId: "ruling-session" }
@@ -345,14 +348,17 @@ test("a recovery resumes the failed session on its step without inventing a repl
   )
   assert.equal(result.status, "finished")
   assert.deepEqual(
-    run.workers.map((worker) => [worker.arguments[1], worker.sessionId]),
+    run.implementers.map((implementer) => [
+      implementer.arguments[1],
+      implementer.sessionId,
+    ]),
     [
       [1, "failed-session"],
       [2, null],
     ],
   )
-  assert.equal(run.workers[0].rulingReply, undefined)
-  assert.equal("rulingReply" in run.workers[0], false)
+  assert.equal(run.implementers[0].rulingReply, undefined)
+  assert.equal("rulingReply" in run.implementers[0], false)
   assert.deepEqual(run.opened, [
     [1, "failed-session"],
     [2, null],
@@ -362,7 +368,7 @@ test("a recovery resumes the failed session on its step without inventing a repl
     /Step 1: resuming session failed-session for the remaining share in Repo Edu\./,
   )
   assert.deepEqual(run.markers, ["repo-edu"])
-  const prompt = phasePrompt(run.workers[0]).text
+  const prompt = phasePrompt(run.implementers[0]).text
   assert.match(prompt, /in this resumed session/)
   assert.match(prompt, /Continue the supplied workflow in this resumed session/)
   assert.doesNotMatch(prompt, /User reply|Source file:/)
@@ -379,7 +385,10 @@ test("a recovered two-repo step resumes only its unproved share", async () => {
   )
   assert.equal(result.status, "finished")
   assert.deepEqual(
-    run.workers.map((worker) => [worker.arguments[2], worker.sessionId]),
+    run.implementers.map((implementer) => [
+      implementer.arguments[2],
+      implementer.sessionId,
+    ]),
     [[["plan"], "failed-session"]],
   )
   assert.deepEqual(run.markers, ["repo-edu", "plan"])
@@ -404,7 +413,10 @@ test("a landed named step leaves its session unused and later steps start fresh"
     "Step 1 has no pending selected share, so session landed-session stays unused.",
   )
   assert.deepEqual(
-    run.workers.map((worker) => [worker.arguments[1], worker.sessionId]),
+    run.implementers.map((implementer) => [
+      implementer.arguments[1],
+      implementer.sessionId,
+    ]),
     [
       [2, null],
       [3, null],
@@ -416,7 +428,7 @@ test("a landed named step leaves its session unused and later steps start fresh"
   ])
 })
 
-test("a recovered worker that fails again keeps its step and latest session", async () => {
+test("a recovered implementer that fails again keeps its step and latest session", async () => {
   const steps: PlanStep[] = [
     { number: 1, repositories: ["repo-edu"] },
     { number: 2, repositories: ["repo-edu"] },
@@ -427,7 +439,7 @@ test("a recovered worker that fails again keeps its step and latest session", as
     input(steps, { step: 1, sessionId: "failed-session" }),
     run.dependencies,
   )
-  assert.equal(run.workers.length, 1)
+  assert.equal(run.implementers.length, 1)
   assert.equal(result.status, "failed")
   if (result.status !== "failed") throw new Error("Expected a failed result")
   assert.equal(result.step, 1)
@@ -441,7 +453,7 @@ test("a sessionless failure retains no session to resume", async () => {
   const run = recoveryDependencies(history)
   const result = await runImplementation(input(steps), {
     ...run.dependencies,
-    runWorker: async () => ({
+    runImplementer: async () => ({
       status: "failed",
       sessionId: null,
       reason: "the assistant reported no session",
@@ -452,7 +464,7 @@ test("a sessionless failure retains no session to resume", async () => {
   assert.equal(result.session, null)
 })
 
-test("the implement phase uses Repo Edu's worker workflow", async (t) => {
+test("the implement phase uses Repo Edu's implementer workflow", async (t) => {
   const f = await fixture(t)
   const context = testContext(f.root)
   const phase: PlanImplementInput = {

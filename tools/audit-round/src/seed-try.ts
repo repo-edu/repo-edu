@@ -146,12 +146,13 @@ export async function verifySeedBuildCommit(
   if (shas.length === 0)
     return {
       ok: false,
-      reason: "Build worker finished without landing a commit in its copy.",
+      reason:
+        "Build implementer finished without landing a commit in its copy.",
     }
   if (shas.length > 1)
     return {
       ok: false,
-      reason: `Build worker landed ${shas.length} commits after ${startCommit.slice(0, 6)}; expected one off-plan O1 commit.`,
+      reason: `Build implementer landed ${shas.length} commits after ${startCommit.slice(0, 6)}; expected one off-plan O1 commit.`,
     }
   const sha = shas[0]
   const subject = (
@@ -186,7 +187,7 @@ export async function isCleanWorktree(copyPath: string): Promise<boolean> {
 
 export type BuildSessionHandle = {
   readonly rulingFile: string
-  readonly runWorker: (
+  readonly runImplementer: (
     input: SeedBuildInput,
   ) => Promise<PhaseResult<"implement">>
   readonly requestRuling: (request: {
@@ -610,11 +611,11 @@ export async function runSeedTry(
         }
 
         const phaseRun = identity.phaseRun
-        const workerContext = roundContext(copyContext, "implementation")
+        const implementerContext = roundContext(copyContext, "implementation")
 
         while (true) {
           const common = {
-            ...workerContext,
+            ...implementerContext,
             ...phaseRun,
             phase: "implement" as const,
             seedBuild: true as const,
@@ -632,31 +633,31 @@ export async function runSeedTry(
                   ...(rulingReply === undefined ? {} : { rulingReply }),
                 }
           const turnStarted = now()
-          const worker = await handle.runWorker(turnInput)
+          const implementer = await handle.runImplementer(turnInput)
           const elapsed = Math.max(0, Math.round(now() - turnStarted))
           const milliseconds = current.build.milliseconds + elapsed
           rulingReply = undefined
 
-          if (worker.status === "failed") {
+          if (implementer.status === "failed") {
             const interrupted = isInterruptedSignal(signal)
             await setBuild({
               status: interrupted ? "interrupted" : "failed",
               commit: null,
               lines: null,
-              sessionId: worker.sessionId ?? sessionId,
-              reason: interrupted ? null : worker.reason,
+              sessionId: implementer.sessionId ?? sessionId,
+              reason: interrupted ? null : implementer.reason,
               rulingFile: null,
               milliseconds,
             })
             await handle.message(
               interrupted
                 ? `Build ${current.index} interrupted.`
-                : `Build ${current.index} failed: ${worker.reason}`,
+                : `Build ${current.index} failed: ${implementer.reason}`,
             )
             return false
           }
 
-          if (worker.status === "needs-ruling") {
+          if (implementer.status === "needs-ruling") {
             try {
               await dependencies.checkFile(handle.rulingFile)
             } catch (error) {
@@ -665,7 +666,7 @@ export async function runSeedTry(
                 status: "failed",
                 commit: null,
                 lines: null,
-                sessionId: worker.sessionId,
+                sessionId: implementer.sessionId,
                 reason,
                 rulingFile: null,
                 milliseconds,
@@ -673,7 +674,7 @@ export async function runSeedTry(
               await handle.message(`Build ${current.index} failed: ${reason}`)
               return false
             }
-            sessionId = worker.sessionId
+            sessionId = implementer.sessionId
             await setBuild({
               status: "awaiting-ruling",
               commit: null,
@@ -708,7 +709,7 @@ export async function runSeedTry(
               status: "failed",
               commit: null,
               lines: null,
-              sessionId: worker.sessionId,
+              sessionId: implementer.sessionId,
               reason: verified.reason,
               rulingFile: null,
               milliseconds,
@@ -728,7 +729,7 @@ export async function runSeedTry(
             status: "built",
             commit: verified.sha,
             lines,
-            sessionId: worker.sessionId,
+            sessionId: implementer.sessionId,
             reason: null,
             rulingFile: null,
             milliseconds,

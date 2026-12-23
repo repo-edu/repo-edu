@@ -5,10 +5,10 @@ import { test } from "node:test"
 import { execa } from "execa"
 import { runCommand, testSettings } from "./configured-runner.js"
 import { commitFixture } from "./git-fixture.js"
-import { codexWorkerUsage, finishedPhase, phaseStream } from "./helpers.js"
+import { codexImplementerUsage, finishedPhase, phaseStream } from "./helpers.js"
 import { roundFixture } from "./round-fixture.js"
 
-test("the command launches the assigned worker, verifies its share and writes the marker", async (t) => {
+test("the command launches the assigned implementer, verifies its share and writes the marker", async (t) => {
   const f = await roundFixture(
     t,
     "codex",
@@ -35,7 +35,7 @@ test("the command launches the assigned worker, verifies its share and writes th
     stream: await phaseStream("codex", finishedPhase, "implementation-session"),
     usage: {
       path: `${f.root}/rollout-implementation-session.jsonl`,
-      text: await codexWorkerUsage(),
+      text: await codexImplementerUsage(),
     },
   }
   await f.configure({ phases: f.phases })
@@ -51,15 +51,17 @@ test("the command launches the assigned worker, verifies its share and writes th
     0,
     [...f.errors, ...f.visible].join("\n"),
   )
-  const worker = (await f.prompts()).find((call) =>
+  const implementer = (await f.prompts()).find((call) =>
     call.prompt.startsWith("Run the implement phase"),
   )
-  assert.ok(worker)
-  assert.equal(worker.assistant, "codex")
-  assert.ok(worker.args.includes("gpt-5.6-sol"))
-  assert.ok(worker.args.some((argument: string) => argument.includes("xhigh")))
+  assert.ok(implementer)
+  assert.equal(implementer.assistant, "codex")
+  assert.ok(implementer.args.includes("gpt-5.6-sol"))
   assert.ok(
-    worker.prompt.includes(
+    implementer.args.some((argument: string) => argument.includes("xhigh")),
+  )
+  assert.ok(
+    implementer.prompt.includes(
       `Phase arguments (JSON array): ${JSON.stringify([
         join(f.activeRoot, "example.md"),
         1,
@@ -130,7 +132,7 @@ Audit ranges: 1-2.
   )
   const usage = {
     path: `${f.root}/rollout-implementation-session.jsonl`,
-    text: await codexWorkerUsage(),
+    text: await codexImplementerUsage(),
   }
   const failed = await phaseStream(
     "codex",
@@ -191,11 +193,11 @@ test("a standalone recovery appends to both step files after a tag change and st
     0,
     [...f.errors, ...f.visible].join("\n"),
   )
-  const workers = (await f.prompts()).filter((call) =>
+  const implementers = (await f.prompts()).filter((call) =>
     call.prompt.startsWith("Run the implement phase"),
   )
-  assert.equal(workers.length, 2)
-  const resumed = workers[1]
+  assert.equal(implementers.length, 2)
+  const resumed = implementers[1]
   assert.match(resumed.prompt, /^Run the implement phase, .* resumed session\./)
   assert.doesNotMatch(resumed.prompt, /User reply/)
   // The ready marker's coder runs the resumed session, as it ran the fresh one.

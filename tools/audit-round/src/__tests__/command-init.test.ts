@@ -16,7 +16,7 @@ import { claimPlanInitLog, runPlanInit } from "../plan-init.js"
 import type { ViewerEvent } from "../viewer-protocol.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import {
-  codexWorkerUsage,
+  codexImplementerUsage,
   evidencePending,
   evidenceSubjects,
   finishedPhase,
@@ -339,7 +339,7 @@ test("run --fast keeps all designers and takes the picker's widening plan throug
     stream: await phaseStream("codex", finishedPhase, "implementation-session"),
     usage: {
       path: join(f.root, "rollout-implementation-session.jsonl"),
-      text: await codexWorkerUsage(),
+      text: await codexImplementerUsage(),
     },
   }
   f.phases.close = {
