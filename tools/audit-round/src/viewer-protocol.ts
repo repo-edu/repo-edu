@@ -279,6 +279,12 @@ export const roundPlannedPhaseSchema = z.strictObject({
 })
 export type RoundPlannedPhase = z.infer<typeof roundPlannedPhaseSchema>
 
+export const stopAfterRoundRequestSchema = z.strictObject({
+  type: z.literal("stop-after-round"),
+})
+export const viewerRequestSchema = stopAfterRoundRequestSchema
+export type ViewerRequest = z.infer<typeof viewerRequestSchema>
+
 export const roundStartedEventSchema = z.strictObject({
   ...eventEnvelope,
   type: z.literal("round-started"),
@@ -293,6 +299,7 @@ export const roundStartedEventSchema = z.strictObject({
   logPath: z.string().min(1),
   markdownPath: z.string().min(1).nullable(),
   phases: z.array(roundPlannedPhaseSchema).readonly(),
+  stopAfter: z.boolean().default(false),
 })
 
 export const slotKeptEventSchema = z.strictObject({
@@ -440,6 +447,11 @@ export const slotFinishedEventSchema = z.strictObject({
   tokens: z.array(viewerTokenUsageSchema).readonly(),
 })
 
+export const stopRequestedEventSchema = z.strictObject({
+  ...eventEnvelope,
+  type: z.literal("stop-requested"),
+})
+
 export const runFinishedEventSchema = z.strictObject({
   ...eventEnvelope,
   type: z.literal("run-finished"),
@@ -467,6 +479,7 @@ export const viewerEventSchema = z.discriminatedUnion("type", [
   rulingRequestedEventSchema,
   rulingAnsweredEventSchema,
   slotFinishedEventSchema,
+  stopRequestedEventSchema,
   runFinishedEventSchema,
 ])
 export type ViewerEvent = z.infer<typeof viewerEventSchema>
@@ -500,4 +513,5 @@ export type ViewerRunEntry = z.infer<typeof viewerRunEntrySchema>
 /** Event sink passed beside the terminal in `tools/audit-round`. */
 export type ViewerSink = {
   readonly emit: (event: ViewerEvent) => void
+  readonly onRequest?: (handler: (request: ViewerRequest) => void) => void
 }

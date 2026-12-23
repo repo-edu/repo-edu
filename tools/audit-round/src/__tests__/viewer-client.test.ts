@@ -12,12 +12,13 @@ import { viewerSocketPath } from "../viewer-host.js"
 import {
   VIEWER_URL,
   type ViewerEvent,
+  type ViewerRequest,
   viewerEventSchema,
   viewerRunUrl,
 } from "../viewer-protocol.js"
 import { runCommand, singleAuditorSettings } from "./configured-runner.js"
 import { shortCacheRoot, socketRequirement } from "./helpers.js"
-import { roundFixture } from "./round-fixture.js"
+import { auditFixture, fixtureFinding, roundFixture } from "./round-fixture.js"
 
 type RecordedSocketServer = {
   readonly socketPath: string
@@ -183,7 +184,44 @@ test("connectViewerClient returns null for absent socket, stale socket or aborte
   assert.equal(await connectViewerClient(socketPath), null)
 })
 
-test("connectViewerClient streams NDJSON one-way, flushes on close and detaches cleanly on server stop", {
+test("connectViewerClient reads validated requests across split chunks, ignores other lines and detaches on read faults", {
+  skip: socketRequirement,
+}, async (t) => {
+  const cache = await shortCacheRoot(t)
+  let accepted: Socket | undefined
+  const server = await startNdjsonServer(t, cache, {
+    onConnection(socket) {
+      accepted = socket
+    },
+  })
+
+  const received: ViewerRequest[] = []
+  const client = await connectViewerClient(server.socketPath, {
+    onRequest: (request) => received.push(request),
+  })
+  assert.notEqual(client, null)
+  if (client === null) return
+
+  // Ignore blank lines, bad JSON, unknown types and extra keys; accept split valid JSON line.
+  accepted?.write("\nnot-json\n")
+  accepted?.write('{"type":"unknown"}\n')
+  accepted?.write('{"type":"stop-after-round","extra":true}\n')
+  accepted?.write('{"type":"stop-')
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  accepted?.write('after-round"}\n')
+  await new Promise((resolve) => setTimeout(resolve, 30))
+
+  assert.deepEqual(received, [{ type: "stop-after-round" }])
+  assert.equal(client.connected, true)
+
+  // Abrupt close detaches cleanly without throwing.
+  accepted?.destroy()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.equal(client.connected, false)
+  await client.close()
+})
+
+test("connectViewerClient streams NDJSON, flushes on close and ignores server bytes when no handler is given", {
   skip: socketRequirement,
 }, async (t) => {
   const cache = await shortCacheRoot(t)
@@ -486,6 +524,105 @@ test("mid-run viewer disconnect never fails or interrupts CLI execution or durab
   const { log, markdown } = await f.records()
   assert.match(log, /Audit round finished\./)
   assert.match(markdown, /Complete fix text\./)
+})
+
+test("runCommand attached to viewer.sock accepts stop-after-round over the socket and ends interrupted with exit 0", {
+  skip: socketRequirement,
+}, async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "repo-edu",
+    false,
+    "b",
+    false,
+    "repo-edu",
+    false,
+    true,
+  )
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...(f.phases.audit as Record<string, unknown>),
+        result: undefined,
+        results: {
+          codex: [
+            auditFixture([
+              {
+                ...fixtureFinding,
+                title: "Socket stop finding",
+                tier: "B",
+                location: {
+                  kind: "repo-edu",
+                  area: "tool-audit-round",
+                  covers: [],
+                },
+              },
+            ]),
+            auditFixture(),
+          ],
+        },
+      },
+      fix: {
+        ...(f.phases.fix as Record<string, unknown>),
+        commits: [
+          {
+            cwd: f.repoRoot,
+            subject:
+              "example/impl-audit-1 oth growth-none b1 fix(audit-round): fix socket test",
+            body: "- [B] [finding:1] [area:tool-audit-round] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Socket stop finding: fix it.",
+          },
+        ],
+      },
+    },
+  })
+  const cache = await shortCacheRoot(t)
+  let sentStop = false
+  const server = await startNdjsonServer(t, cache, {
+    onConnection(socket) {
+      socket.on("data", () => {
+        if (
+          !sentStop &&
+          server.events.some((event) => event.type === "round-started")
+        ) {
+          sentStop = true
+          socket.write('{"type":"stop-after-round"}\n')
+        }
+      })
+    },
+  })
+
+  let offsetMs = 10_000
+  const exit = await runCommand(
+    ["round", "example.md", "1", "--no-watch"],
+    f.runtime,
+    {
+      ...f.options,
+      cacheRoot: cache,
+      settings: singleAuditorSettings,
+      now: () => {
+        offsetMs += 5_000
+        return Date.now() + offsetMs
+      },
+      runId: () => "socket-stop-run",
+    },
+  )
+  await server.waitUntilClosed()
+
+  assert.equal(exit, 0, f.errors.join("\n"))
+  assert.equal(sentStop, true)
+  assert.ok(server.events.some((event) => event.type === "stop-requested"))
+  const finished = server.events.at(-1)
+  assert.ok(finished && finished.type === "run-finished")
+  assert.equal(finished.status, "interrupted")
+  assert.equal(finished.exitCode, 0)
+  assert.equal(
+    (await f.prompts()).filter((call) =>
+      call.prompt.startsWith("Run the audit phase "),
+    ).length,
+    1,
+  )
 })
 
 test("stopped round preserves --plain in its Rerun line", async (t) => {

@@ -107,6 +107,7 @@ function shouldReplayEarlierEvent(
   switch (event.type) {
     case "run-started":
     case "run-finished":
+    case "stop-requested":
     case "ruling-requested":
     case "ruling-answered":
       return false

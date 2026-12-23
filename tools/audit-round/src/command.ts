@@ -188,6 +188,7 @@ import { ViewerRunEmitter } from "./viewer-events.js"
 import { viewerSocketPath } from "./viewer-host.js"
 import {
   DEFAULT_LANE_ID,
+  type ViewerRequest,
   type ViewerSink,
   viewerRunUrl,
 } from "./viewer-protocol.js"
@@ -304,9 +305,15 @@ function watchEvidencePage(evidence: string, range: LineRange): string {
  * answer or a finished `--auditor` round.
  * `limit` is the round maximum reached with another auditor due, and `stopped`
  * an ending that needs the user: a failure, an unanswered ruling, a red watch,
- * a phase change or a chained deferral round that ended the series.
+ * a phase change, a user stop request or a chained deferral round that ended
+ * the series.
  */
 type SeriesEnding = "settle" | "ready" | "complete" | "limit" | "stopped"
+
+type SeriesRunResult = {
+  readonly ending: SeriesEnding
+  readonly stoppedByRequest: boolean
+}
 
 type DeferralState = {
   readonly deferrals: readonly OpenDeferral[]
@@ -516,6 +523,7 @@ export async function runCommand(
   const invocation = parseInvocation(argv, clock.invocation.instant, options)
   if (typeof invocation === "number") return invocation
   let output: RoundOutput | undefined
+  let nestedOutput: RoundOutput | undefined
   let result: RoundResult | CloseResult | undefined
   let code = 1
   /** Set once the context resolves, so the command's evidence commit knows its checkout. */
@@ -524,12 +532,32 @@ export async function runCommand(
   let viewerClient: ViewerClient | undefined
   let defaultLaneLabel: string | null = null
   let viewerOutcome: "finished" | "failed" | "interrupted" | null = null
+  let stopAfterRound = false
+  let runClosing = false
   const plainMode = "plain" in invocation && invocation.plain === true
   let activeTerminal: Terminal = options.terminal
   const terminal: Terminal = {
     write: (text, mode) => activeTerminal.write(text, mode),
     status: (text) => activeTerminal.status(text),
     clear: () => activeTerminal.clear(),
+  }
+  const writeRunNotice = async (text: string) => {
+    const active = nestedOutput ?? output
+    if (active === undefined) {
+      terminal.write(text)
+      viewer?.emitNotice(DEFAULT_LANE_ID, null, null, "info", text)
+    } else {
+      await active.message(text)
+    }
+  }
+  const handleViewerRequest = (request: ViewerRequest): void => {
+    if (runClosing || stopAfterRound || request.type !== "stop-after-round")
+      return
+    stopAfterRound = true
+    viewer?.emit({ type: "stop-requested" })
+    void writeRunNotice(
+      "Stop requested: this run will end after the current round.",
+    ).catch(() => {})
   }
   const commandText = shellJoin(["audit-round", ...argv])
   /** A finished or interrupted outcome exits clean; only a failure exits 1. */
@@ -541,6 +569,7 @@ export async function runCommand(
     readonly title: string
     readonly defaultLane?: string
     readonly continues?: readonly string[]
+    readonly onRequest?: (request: ViewerRequest) => void
   }): Promise<ViewerRunEmitter | undefined> => {
     if (plainMode) return undefined
     if (viewer !== undefined) return viewer
@@ -552,6 +581,7 @@ export async function runCommand(
       )
       const client = await connectViewerClient(socketPath, {
         signal: runtime.signal,
+        ...(info.onRequest === undefined ? {} : { onRequest: info.onRequest }),
       })
       if (client === null) return undefined
       viewerClient = client
@@ -590,6 +620,9 @@ export async function runCommand(
         worktreePath: null,
         status: "in-progress",
       })
+    }
+    if (!attachedToSocket && info.onRequest !== undefined) {
+      sink.onRequest?.(info.onRequest)
     }
     return viewer
   }
@@ -1288,6 +1321,10 @@ export async function runCommand(
               : prepared.kind === "round-commits"
                 ? `Commit audit of ${runTarget}`
                 : `Audit round of ${runTarget}`
+    const acceptsStopAfter =
+      prepared.kind === "run" ||
+      prepared.kind === "round" ||
+      prepared.kind === "round-commits"
     await startViewerRun({
       commandKind: prepared.kind,
       target: runTarget,
@@ -1297,19 +1334,12 @@ export async function runCommand(
         prepared.kind === "close" || prepared.kind === "init"
           ? []
           : [runTarget],
+      ...(acceptsStopAfter ? { onRequest: handleViewerRequest } : {}),
     })
     const releases = await prepare(session.cwd, settings)
     runtime.signal?.throwIfAborted()
     const { verbose } = prepared
     const open = (run: Run): RoundOutput => openOutput(run, verbose)
-    const writeRunNotice = async (text: string) => {
-      if (output === undefined) {
-        terminal.write(text)
-        viewer?.emitNotice(DEFAULT_LANE_ID, null, null, "info", text)
-      } else {
-        await output.message(text)
-      }
-    }
 
     const initStage = async (
       entry: Extract<PreparedRun, { stage: "init" }>,
@@ -1560,7 +1590,10 @@ export async function runCommand(
      * omitted plan is named explicitly because another plan may have gained
      * the newest stem commit since the series started.
      */
-    const rerunCommand = (target: SeriesTarget): string => {
+    const rerunCommand = (
+      target: SeriesTarget,
+      remainingScopes?: readonly string[],
+    ): string => {
       if (invocation.kind === "run")
         return shellJoin(planRunCommand(invocation))
       if (invocation.kind !== "round" && invocation.kind !== "round-commits")
@@ -1574,7 +1607,7 @@ export async function runCommand(
               ),
             )
           : invocation.kind === "round" && invocation.stem !== undefined
-            ? [invocation.stem, ...invocation.scopes]
+            ? [invocation.stem, ...(remainingScopes ?? invocation.scopes)]
             : [planStem(target.plan)]
       return shellJoin([
         "pnpm",
@@ -1589,6 +1622,30 @@ export async function runCommand(
         ...(invocation.verbose === true ? ["-v"] : []),
         ...(invocation.plain === true ? ["--plain"] : []),
       ])
+    }
+    const typedRemainingScopes = (
+      remainingTargets: readonly SeriesTarget[],
+    ): readonly string[] | undefined => {
+      if (
+        invocation.kind !== "round" ||
+        invocation.stem === undefined ||
+        invocation.scopes.length === 0
+      )
+        return undefined
+      const scopes = remainingTargets.flatMap((entry) =>
+        "scope" in entry ? [entry.scope] : [],
+      )
+      return scopes.length > 0 ? scopes : undefined
+    }
+    const printRequestedStopRerun = async (
+      target: SeriesTarget,
+      remainingTargets: readonly SeriesTarget[],
+    ): Promise<void> => {
+      if (invocation.kind !== "round" && invocation.kind !== "round-commits")
+        return
+      await writeRunNotice(
+        `Rerun: ${rerunCommand(target, typedRemainingScopes(remainingTargets))}`,
+      )
     }
     /**
      * The audit series a resolved target list asks for, one per target in
@@ -1650,6 +1707,7 @@ export async function runCommand(
       ): Promise<DeferralChainOutcome> => {
         const { deferrals } = await deferralsInto(parent.plan, "plan")
         if (deferrals.length === 0) return "none"
+        if (nested && stopAfterRound) return "stop-requested"
         const currentPlan = await resolvePlan(context, planStem(parent.plan))
         const target = { roundKind: "planning" as const, plan: currentPlan }
         const seat = settingsOpener(
@@ -1666,17 +1724,21 @@ export async function runCommand(
           override: seat.override,
           deferrals,
         }
-        const chainedRun = await roundRun(
-          {
-            ...setup,
-            implementationSeriesScope: parent.scope,
-            ...(nested ? {} : { openedSeriesScope: parent.scope }),
-          },
-          now(),
-          releases,
-          settings,
-          rerunCommand(setup),
-        )
+        const chainedRun = {
+          ...(await roundRun(
+            {
+              ...setup,
+              implementationSeriesScope: parent.scope,
+              ...(nested ? {} : { openedSeriesScope: parent.scope }),
+            },
+            now(),
+            releases,
+            settings,
+            rerunCommand(setup),
+          )),
+          stopAfter: true,
+        }
+        if (nested && stopAfterRound) return "stop-requested"
         const active = nested
           ? new RoundOutput(chainedRun, {
               ...options,
@@ -1688,6 +1750,7 @@ export async function runCommand(
               signal: runtime.signal,
             })
           : open(chainedRun)
+        if (nested) nestedOutput = active
         try {
           const chained = await runRound(
             {
@@ -1716,7 +1779,10 @@ export async function runCommand(
           if (chained.watch === "red") return "red-watch"
           return "finished"
         } finally {
-          if (nested) active.close()
+          if (nested) {
+            nestedOutput = undefined
+            active.close()
+          }
         }
       }
       /**
@@ -1728,12 +1794,14 @@ export async function runCommand(
        */
       const runSeries = async (
         initial: SeriesTarget,
-      ): Promise<SeriesEnding> => {
+      ): Promise<SeriesRunResult> => {
         let target = initial
         let completed = 0
+        let openedWithChainedRound = false
         // The reason behind the rule answer that chose the next auditors, printed
         // with the next round's opening line so the log carries it.
         let decisionReason: string | null = null
+        let dueAuditors: readonly Auditor[] = []
         let currentAuditors: readonly [Auditor, ...Auditor[]] | null = null
         if (automatic) {
           const opening = openingAuditors(
@@ -1742,6 +1810,7 @@ export async function runCommand(
             poolAuditors,
           )
           decisionReason = opening.reason
+          dueAuditors = opening.answer
           currentAuditors = configuredAuditorsFor(
             opening.answer,
             poolAuditors,
@@ -1767,31 +1836,57 @@ export async function runCommand(
         const printDeferrals = async () => {
           if (!("plan" in target)) return
           const state = await deferralState(context, planStem(target.plan))
-          await output?.message(
+          await writeRunNotice(
             openDeferralText(planStem(target.plan), state.deferrals),
           )
         }
+        const stopBeforeNextRound = async (): Promise<SeriesRunResult> => {
+          viewerOutcome = "interrupted"
+          code = 0
+          const due = dueAuditors.map(auditorText).join(", ")
+          const after =
+            completed === 0
+              ? "after the opening chained deferral round"
+              : `after ${completed} round${completed === 1 ? "" : "s"}`
+          await writeRunNotice(
+            `${seriesName(target)} stopped ${after} at your request.${due.length === 0 ? "" : ` Next due: ${due}.`}${decisionReason === null ? "" : ` ${decisionReason}`}`,
+          )
+          await printDeferrals()
+          return { ending: "stopped", stoppedByRequest: true }
+        }
         const stopForChain = async (
           outcome: Exclude<DeferralChainOutcome, "none" | "finished">,
-        ): Promise<"stopped"> => {
+        ): Promise<SeriesRunResult> => {
           code = outcome === "failed" ? 1 : 0
-          if (outcome === "awaiting-ruling") viewerOutcome = "interrupted"
+          if (outcome === "awaiting-ruling" || outcome === "stop-requested")
+            viewerOutcome = "interrupted"
           const series =
             "plan" in initial
               ? roundSubject(initial, planStem(initial.plan))
               : "Commit audit"
-          await output?.message(
-            `${series}: automatic auditor series stopped because the chained deferral round ended with ${outcome.replace("-", " ")}.`,
+          await writeRunNotice(
+            outcome === "stop-requested"
+              ? `${series}: automatic auditor series stopped at your request before starting the chained deferral round.`
+              : `${series}: automatic auditor series stopped because the chained deferral round ended with ${outcome.replace("-", " ")}.`,
           )
           await printDeferrals()
-          return "stopped"
+          return {
+            ending: "stopped",
+            stoppedByRequest: outcome === "stop-requested",
+          }
         }
         if (automatic && "scope" in target) {
           const outcome = await runDeferralRound(target, false)
           if (outcome !== "none" && outcome !== "finished")
             return stopForChain(outcome)
+          if (outcome === "finished") {
+            openedWithChainedRound = true
+            if (stopAfterRound) return stopBeforeNextRound()
+          }
         }
         for (;;) {
+          if ((completed > 0 || openedWithChainedRound) && stopAfterRound)
+            return stopBeforeNextRound()
           const repoEduDeferrals =
             seriesSession.roundKind === "implementation" && "plan" in target
               ? (await deferralsInto(target.plan, "repo-edu")).deferrals
@@ -1915,9 +2010,11 @@ export async function runCommand(
                 ),
             }
           }
+          if ((completed > 0 || openedWithChainedRound) && stopAfterRound)
+            return stopBeforeNextRound()
           if (prepared.openingLine !== null)
             await writeRunNotice(prepared.openingLine)
-          const active = open(prepared.run)
+          const active = open({ ...prepared.run, stopAfter: true })
           const watchPath = prepared.watchPath
           const round = await prepared.execute(
             dependenciesFor(active, seriesSession, (parent) =>
@@ -1941,7 +2038,7 @@ export async function runCommand(
                 : "Auditor sequence stopped: this round required your ruling.",
             )
             if (automatic) await printDeferrals()
-            return "stopped"
+            return { ending: "stopped", stoppedByRequest: false }
           }
           if (automatic && "plan" in target) {
             const previousPhase = planPhase(target.plan)
@@ -1953,7 +2050,7 @@ export async function runCommand(
                 `${roundSubject(target, planStem(plan))}: automatic auditor series stopped after ${completed} round${completed === 1 ? "" : "s"} because the plan changed from ${previousPhase} to ${currentPhase}.`,
               )
               await printDeferrals()
-              return "stopped"
+              return { ending: "stopped", stoppedByRequest: false }
             }
           }
           // A red watch asks the user to act now, so no further round starts first.
@@ -1962,9 +2059,9 @@ export async function runCommand(
               `Auditor sequence stopped: the watch graded red. Read ${watchPath} before running more rounds.`,
             )
             if (automatic) await printDeferrals()
-            return "stopped"
+            return { ending: "stopped", stoppedByRequest: false }
           }
-          if (!automatic) return "complete"
+          if (!automatic) return { ending: "complete", stoppedByRequest: false }
           const name = seriesName(target)
           const decision = round.decision
           if (decision === null)
@@ -1974,7 +2071,7 @@ export async function runCommand(
               `${name} stopped after ${completed} round${completed === 1 ? "" : "s"}. ${decision.reason}`,
             )
             await printDeferrals()
-            return "complete"
+            return { ending: "complete", stoppedByRequest: false }
           }
           if (decision.answer === "settle") {
             if (!("plan" in target))
@@ -1985,7 +2082,7 @@ export async function runCommand(
               `${name} ended after ${completed} round${completed === 1 ? "" : "s"}. Widening is done: run pnpm audit-round settle ${planStem(target.plan)}. ${decision.reason}`,
             )
             await printDeferrals()
-            return "settle"
+            return { ending: "settle", stoppedByRequest: false }
           }
           if (decision.answer === "ready") {
             if (!("plan" in target))
@@ -1996,21 +2093,23 @@ export async function runCommand(
               `${name} ended after ${completed} round${completed === 1 ? "" : "s"}. Detailing is done: run pnpm audit-round ready ${planStem(target.plan)}. ${decision.reason}`,
             )
             await printDeferrals()
-            return "ready"
+            return { ending: "ready", stoppedByRequest: false }
           }
           if (completed >= settings.maximumAutomaticRounds) {
             await active.message(
               `${name} reached its maximum of ${settings.maximumAutomaticRounds} round${settings.maximumAutomaticRounds === 1 ? "" : "s"}. ${decision.reason}`,
             )
             await printDeferrals()
-            return "limit"
+            return { ending: "limit", stoppedByRequest: false }
           }
+          dueAuditors = decision.answer
           currentAuditors = configuredAuditorsFor(
             decision.answer,
             poolAuditors,
             classAuditors,
           )
           decisionReason = decision.reason
+          if (stopAfterRound) return stopBeforeNextRound()
           if ("groups" in target)
             target = await advanceCommitTarget(target, round.commits, context)
         }
@@ -2023,7 +2122,7 @@ export async function runCommand(
       for (const [index, target] of targets.entries()) {
         const later = targets.slice(index + 1)
         if (index > 0 && "plan" in target)
-          await output?.message(
+          await writeRunNotice(
             `Next scope: ${roundSubject(target, planStem(target.plan))}; ${later.length} scope${later.length === 1 ? "" : "s"} remain after it.`,
           )
         // A finished commit series waits in its archive folder. A rerun
@@ -2041,7 +2140,8 @@ export async function runCommand(
               ),
             ),
           )
-        ending = await runSeries(target)
+        const seriesResult = await runSeries(target)
+        ending = seriesResult.ending
         // A series is finished when the rules stop it. The maximum and every
         // ending that needs the user leave it in the round folder, where its
         // rerun reads it.
@@ -2056,16 +2156,33 @@ export async function runCommand(
               ),
             ),
           )
-        // Every ending but stopped lets the next scope run.
-        if (ending !== "stopped") continue
-        const unrun = later.flatMap((scope) =>
-          "scope" in scope ? [scope.scope] : [],
-        )
-        if (unrun.length > 0)
-          await output?.message(
-            `Scope list stopped before ${unrun.join(", ")}.`,
+        if (ending === "stopped") {
+          const unrun = later.flatMap((scope) =>
+            "scope" in scope ? [scope.scope] : [],
           )
-        break
+          if (unrun.length > 0)
+            await writeRunNotice(
+              `Scope list stopped before ${unrun.join(", ")}.`,
+            )
+          if (seriesResult.stoppedByRequest)
+            await printRequestedStopRerun(target, targets.slice(index))
+          break
+        }
+        // Every ending but stopped lets the next scope run unless a stop was requested.
+        if (later.length > 0 && stopAfterRound) {
+          viewerOutcome = "interrupted"
+          code = 0
+          ending = "stopped"
+          const unrun = later.flatMap((scope) =>
+            "scope" in scope ? [scope.scope] : [],
+          )
+          if (unrun.length > 0)
+            await writeRunNotice(
+              `Scope list stopped at your request before ${unrun.join(", ")}.`,
+            )
+          await printRequestedStopRerun(target, later)
+          break
+        }
       }
       return ending
     }
@@ -2098,6 +2215,11 @@ export async function runCommand(
         await say(
           `${stem} starts in the ${runStageNames[run.stage]}, so session ${run.resume.sessionId} stays unused.`,
         )
+      const stopBeforeStage = async (next: string): Promise<void> => {
+        viewerOutcome = "interrupted"
+        code = 0
+        await say(`Run of ${stem} stopped at your request before ${next}.`)
+      }
       let current = runStageNames[run.stage]
       let closed = false
       try {
@@ -2105,11 +2227,15 @@ export async function runCommand(
         if (run.stage === "init") {
           await say(`Run of ${stem}: starting the ${current}.`)
           if ((await initStage(run)) === "failed") return ended(current)
-          completed.push(current)
           stage = await lifecycleStage(
             context,
             await resolvePlan(context, stem),
           )
+          if (stopAfterRound) {
+            await stopBeforeStage(`the ${runStageNames[stage]}`)
+            return ended(current)
+          }
+          completed.push(current)
         } else stage = run.stage
         for (;;) {
           current = runStageNames[stage]
@@ -2122,6 +2248,10 @@ export async function runCommand(
               defaults,
             )
             if (ending !== call) break
+            if (stopAfterRound) {
+              await stopBeforeStage(call)
+              break
+            }
             completed.push(current)
             current = call
             if (call === "settle") {
@@ -2136,6 +2266,10 @@ export async function runCommand(
               context,
               await resolvePlan(context, stem),
             )
+            if (stopAfterRound) {
+              await stopBeforeStage(`the ${runStageNames[stage]}`)
+              break
+            }
           } else if (stage === "implement") {
             const status = await implementStage(
               await prepareImplementation(context, stem),
@@ -2146,13 +2280,22 @@ export async function runCommand(
             )
             if (status !== "finished") break
             stage = "ranges"
+            if (stopAfterRound) {
+              await stopBeforeStage(`the ${runStageNames[stage]}`)
+              break
+            }
           } else if (stage === "ranges") {
             viewerOutcome = null
             const targets = await resolveTargets(context, {
               plan: stem,
               scope: null,
             })
-            if ((await seriesStage(targets, defaults)) === "stopped") break
+            const ending = await seriesStage(targets, defaults)
+            if (ending === "stopped") break
+            if (stopAfterRound) {
+              await stopBeforeStage("close")
+              break
+            }
             stage = "close"
           } else {
             viewerOutcome = null
@@ -2208,6 +2351,7 @@ export async function runCommand(
       if (recovery !== null) options.emergency(recovery)
     }
   } finally {
+    runClosing = true
     try {
       output?.close()
     } catch (error) {
@@ -2215,6 +2359,8 @@ export async function runCommand(
         `audit-round: closing run files failed: ${errorMessage(error)}`,
       )
       code = 1
+    } finally {
+      output = undefined
     }
     if (
       evidenceRoot !== undefined &&

@@ -22,8 +22,10 @@ round on the chosen auditor and applies no automatic decision.
   reply resumes the fix, then continues an automatic series after the round completes.
 - The series returns its ending as a value, so a reader never parses the printed lines: `settle` or
   `ready` for the runner's lifecycle answer, `complete` for a runner stop or a finished `--auditor`
-  round, `limit` for the maximum and `stopped` for an ending that needs the user. A complete
-  commit series moves under [The series move](targets-and-files.md#the-series-move).
+  round, `limit` for the maximum and `stopped` for an ending that needs the user (including a
+  stop-after-round request that cut further work short). A complete commit series moves under
+  [The series move](targets-and-files.md#the-series-move); a stop-after-round request with work
+  still due leaves a commit series in the round folder.
 
 ### Auditor options
 
@@ -106,13 +108,22 @@ series or opens the next round, so the log and the terminal's last lines both ca
 recommendation.
 
 **Endings.** The series ends on settle, ready or stop, the configured maximum, a failure, an
-unanswered ruling, a red watch or a phase change.
+unanswered ruling, a red watch, a phase change or a stop-after-round request.
 
 - A settle answer ends the series with the settle command to run and leaves the widening plan
   unchanged, for the user to settle or keep widening. Its reason stays in the round.
 - A detailing ready answer ends the series with the ready command to run and leaves the settled
   plan unchanged, for the user to mark ready or keep detailing.
-- Under [the run](commands.md#the-run) both lines still print and the run records the call itself.
+- Under [the run](commands.md#the-run) both lines still print and the run records the call itself,
+  unless a stop-after-round request is set, in which case the run stops before that call or before
+  any next stage.
+- A stop-after-round request changes nothing inside the current round (its fix, watch, ruling wait
+  and series answer finish normally). Before starting the next round, next scope, chained deferral
+  round or next stage of `run`, the runner ends the run as `stopped` with exit code `0` and
+  `interrupted` viewer status, naming the due auditors and printing `Rerun:` for `round` and
+  `round-commits`. Existing endings (failure, waiting ruling, red watch, phase change and Ctrl-C)
+  keep their own lines, and when the round ends the command anyway nothing is cut short and the
+  run ends as `finished`.
 - Every automatic series ending on a plan prints the remaining open deferrals or says there are
   none.
 
@@ -148,9 +159,11 @@ series per scope in list order, each scope on its own target.
 
 - Each scope opens as its own series: the due opening auditors are chosen again and the round count
   starts over.
-- Every ending but `stopped` ends only that scope, and the next one is announced.
-- A failure, an unanswered ruling, a red watch or a plan phase change ends the whole list and names
-  the scopes that did not run.
+- Every ending but `stopped` lets the next scope run unless a stop-after-round request is set, in
+  which case the list stops before the next scope, reports `interrupted` with exit code `0` and
+  names the scopes that did not run.
+- A failure, an unanswered ruling, a red watch, a plan phase change or a stop-after-round request
+  ends the whole list and names the scopes that did not run.
 - After target resolution, the list is refused beside `--auditor`, which runs one round on one
   target.
 
@@ -174,8 +187,11 @@ them:
   when the set holds a deferral into the plan repo.
 - After each finished implementation-audit round, it computes the set again. It chains the
   planning round only when the series remains eligible to continue to its decision.
-- A red implementation watch or a plan phase change caused by the implementation fix leaves the
-  deferral open, prints it and stops the series.
+- A red implementation watch, a plan phase change caused by the implementation fix or a
+  stop-after-round request leaves the deferral open, prints it and stops the series without
+  starting the chained planning round (leaving the implementation round with no series answer). A
+  chained planning round that is already running when the request arrives finishes normally, and
+  the run stops before the next round.
 - The chained round receives only those deferrals. It runs before the implementation series
   decision, takes no implementation-series turn and does not count against that series' maximum.
 - The chain uses the entry that `defaultAuditor` selects from `planningAudit.auditors`, including

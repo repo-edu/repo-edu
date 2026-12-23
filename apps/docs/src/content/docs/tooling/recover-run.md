@@ -86,6 +86,14 @@ phase change or a stopped chained deferral round) ends a plan's audit range seri
 plan name starts at that range. The ranges before it are not audited again, and the full range at
 the end still reads every step. A list of scopes you typed runs as typed.
 
+When a stop-after-round request ends `round` or `round-commits` with work still remaining, the
+current round finishes normally and the runner prints a `Rerun:` line that goes on from there: the
+original commit IDs for a commit audit (so a landed fix that moved `HEAD` does not start a new
+series), the plan name for a targetless or bare-plan `round`, or only the remaining scopes of a
+typed scope list (keeping the current scope when its series still has work and omitting it when
+stopped between scopes). `run` prints its usual ending line naming `pnpm audit-round run <stem>`
+and adds no second `Rerun:` line.
+
 The `Session:` line names the stopped session, so you can still open it and ask what went wrong.
 A resumed session cannot finish the round, because only the runner saves the reports and stores
 the round's data.

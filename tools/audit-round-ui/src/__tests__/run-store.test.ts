@@ -60,6 +60,7 @@ function roundStarted(
     logPath: `/tmp/${runId}-${roundId}.log`,
     markdownPath: null,
     phases: [],
+    stopAfter: false,
   }
 }
 

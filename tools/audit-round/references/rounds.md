@@ -146,11 +146,12 @@ asked. A fix outside widening must return none.
 Before the watch, `round-completion.ts` publishes the settled findings as the current `in-progress`
 round-data entry (carrying any previously saved `StoredWatchResult` on rerun after a failed series
 decision). On a plan target or a seed-try build chain, the [watch](watch.md#watch) then runs, and
-an automatic series applies its [decision](series.md#automatic-series) unless the watch graded red
-(or, on a plan target, the fix changed the plan's phase). Ordinary `round-commits` targets run no
-watch. File targets (`file-audit run`) run neither a watch nor an automatic series decision. On a
-plan target, the watch still runs when the fix changed the plan's phase, while the series decision
-does not.
+an automatic series applies its [decision](series.md#automatic-series) unless the watch graded red,
+the fix changed the plan's phase or a chained deferral round did not finish (including
+`stop-requested` in `DeferralChainOutcome`, when a stop-after-round request withheld the chained
+planning round). Ordinary `round-commits` targets run no watch. File targets (`file-audit run`) run
+neither a watch nor an automatic series decision. On a plan target, the watch still runs when the
+fix changed the plan's phase, while the series decision does not.
 
 ## Report results
 

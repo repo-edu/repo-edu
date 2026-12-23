@@ -151,6 +151,7 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
       logPath: "/tmp/build-1.log",
       markdownPath: "/tmp/build-1.md",
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "seed-run",
@@ -219,6 +220,7 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
       logPath: "/tmp/chain-1-r1.log",
       markdownPath: "/tmp/chain-1-r1.md",
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "seed-run",
@@ -274,6 +276,7 @@ test("reducer tracks parallel seed-try lanes, nested vetters, per-lane ruling cl
       logPath: "/tmp/build-2.log",
       markdownPath: "/tmp/build-2.md",
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "seed-run",
@@ -554,6 +557,7 @@ test("reducer maps multi-auditor report paths, delays converging pane until merg
       logPath: "/tmp/fa.log",
       markdownPath: "/tmp/fa.md",
       phases: [],
+      stopAfter: false,
     },
     3,
   )
@@ -1520,6 +1524,7 @@ test("select-round preserves manual phase selection across rounds with missing-p
       logPath: `/tmp/${roundId}.log`,
       markdownPath: `/tmp/${roundId}.md`,
       phases: [],
+      stopAfter: false,
     })
   }
 
@@ -2299,6 +2304,7 @@ test("phaseGroupKey stacks unbarriered parallel audit, vet, rebut and rule slots
     logPath: "/tmp/r1.log",
     markdownPath: "/tmp/r1.md",
     phases: [],
+    stopAfter: false,
   })
 
   // Both parallel audits start in the shared `audit` phaseGroupKey.
@@ -2658,6 +2664,7 @@ test("run owns one round choice across parallel rounds and steps, keeps per-roun
     logPath: "/tmp/d1.log",
     markdownPath: null,
     phases: [],
+    stopAfter: false,
   })
   // Round-started without slots still adds no visible round button.
   assert.deepEqual(getVisibleRunRoundIds(state), [])
@@ -2809,6 +2816,7 @@ test("run owns one round choice across parallel rounds and steps, keeps per-roun
     logPath: "/tmp/d2.log",
     markdownPath: null,
     phases: [],
+    stopAfter: false,
   })
   feed({
     runId: "mixed-rounds-run",
@@ -2884,6 +2892,7 @@ test("run owns one round choice across parallel rounds and steps, keeps per-roun
     logPath: "/tmp/s1.log",
     markdownPath: null,
     phases: [],
+    stopAfter: false,
   })
   feed({
     runId: "mixed-rounds-run",
@@ -2927,6 +2936,7 @@ test("run owns one round choice across parallel rounds and steps, keeps per-roun
     logPath: "/tmp/s2.log",
     markdownPath: null,
     phases: [],
+    stopAfter: false,
   })
   feed({
     runId: "mixed-rounds-run",
@@ -2970,6 +2980,7 @@ test("run owns one round choice across parallel rounds and steps, keeps per-roun
     logPath: "/tmp/impl-r1.log",
     markdownPath: null,
     phases: [],
+    stopAfter: false,
   })
   for (const idx of [1, 2, 3]) {
     feed({
@@ -3085,6 +3096,7 @@ test("earlier phase holds its round while another pane advances, survives switch
     logPath: "/tmp/r1.log",
     markdownPath: null,
     phases: [],
+    stopAfter: false,
   })
   for (const [laneId, slotKey, reportPath] of [
     ["auditor-1", "audit 1", "/evidence/r1-a1.md"],
@@ -3282,6 +3294,7 @@ test("earlier phase holds its round while another pane advances, survives switch
     logPath: "/tmp/r2.log",
     markdownPath: null,
     phases: [],
+    stopAfter: false,
   })
   for (const [laneId, slotKey, phase, reportPath] of [
     ["auditor-1", "audit 1", "audit", "/evidence/r2-a1.md"],
@@ -3670,6 +3683,7 @@ test("continued rounds, clean rounds, slots without slot-started and auditor slo
         source: "settings",
       },
     ],
+    stopAfter: false,
   })
   feed({
     runId: "edge-rounds",
@@ -3705,6 +3719,7 @@ test("continued rounds, clean rounds, slots without slot-started and auditor slo
     logPath: "/tmp/clean.log",
     markdownPath: null,
     phases: [],
+    stopAfter: false,
   })
   feed({
     runId: "edge-rounds",
@@ -3810,6 +3825,7 @@ test("keeps chain building and auditing lane statuses untouched across ruling ev
     logPath: "/tmp/r1.log",
     markdownPath: "/tmp/r1.md",
     phases: [],
+    stopAfter: false,
   })
   feed({
     runId: "chain-status-run",
@@ -3921,6 +3937,7 @@ test("reducer prefixes earlier run rounds, applies earlier-run-end, isolates not
     logPath: "/tmp/prev-r1.log",
     markdownPath: null,
     phases: [],
+    stopAfter: false,
   })
   feedEarlier({
     runId: "prev-run",
@@ -4096,6 +4113,7 @@ test("reducer prefixes earlier run rounds, applies earlier-run-end, isolates not
     logPath: "/tmp/curr-r1.log",
     markdownPath: null,
     phases: [],
+    stopAfter: false,
   })
   feedCurrent({
     runId: "curr-run",
@@ -4220,6 +4238,7 @@ test("reducer names checked audits on shared chain vet chips and resolves ruling
     logPath: "/tmp/old-c1.log",
     markdownPath: null,
     phases: [],
+    stopAfter: false,
   })
   feedEarlier({
     runId: "old-1",
@@ -4338,6 +4357,7 @@ test("reducer names checked audits on shared chain vet chips and resolves ruling
     logPath: "/tmp/curr-c1.log",
     markdownPath: null,
     phases: [],
+    stopAfter: false,
   })
   feedCurrent({
     runId: "vet-label-run",
@@ -4500,6 +4520,7 @@ test("reducer names checked audits on shared chain vet chips and resolves ruling
     logPath: "/tmp/curr-plan.log",
     markdownPath: null,
     phases: [],
+    stopAfter: false,
   })
   feedCurrent({
     runId: "vet-label-run",

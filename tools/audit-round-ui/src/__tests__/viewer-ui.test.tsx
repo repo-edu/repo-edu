@@ -324,6 +324,7 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
           source: "audit-round seed-try coders",
         },
       ],
+      stopAfter: false,
     },
     {
       runId: "seed-1",
@@ -378,6 +379,7 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
       logPath: "/tmp/chain-1-r1.log",
       markdownPath: "/tmp/chain-1-r1.md",
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "seed-1",
@@ -465,6 +467,7 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
           source: "audit-round seed-try coders",
         },
       ],
+      stopAfter: false,
     },
     {
       runId: "seed-1",
@@ -2111,6 +2114,7 @@ test("labels round history pills from runner labels across build+chain, continue
           source: "audit-round seed-try coders",
         },
       ],
+      stopAfter: false,
     },
     {
       runId: "round-labels",
@@ -2155,6 +2159,7 @@ test("labels round history pills from runner labels across build+chain, continue
       logPath: "/tmp/c1-r1.log",
       markdownPath: "/tmp/c1-r1.md",
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "round-labels",
@@ -2186,6 +2191,7 @@ test("labels round history pills from runner labels across build+chain, continue
       logPath: "/tmp/c1-r2.log",
       markdownPath: "/tmp/c1-r2.md",
       phases: [],
+      stopAfter: false,
     },
     // Lane 2 continued chain starting at R2, then R3
     {
@@ -2203,6 +2209,7 @@ test("labels round history pills from runner labels across build+chain, continue
       logPath: "/tmp/c2-r2.log",
       markdownPath: "/tmp/c2-r2.md",
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "round-labels",
@@ -2256,6 +2263,7 @@ test("labels round history pills from runner labels across build+chain, continue
       logPath: "/tmp/c2-r3.log",
       markdownPath: "/tmp/c2-r3.md",
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "round-labels",
@@ -2297,6 +2305,7 @@ test("labels round history pills from runner labels across build+chain, continue
       logPath: "/tmp/c3-r2.log",
       markdownPath: "/tmp/c3-r2.md",
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "round-labels",
@@ -2327,6 +2336,7 @@ test("labels round history pills from runner labels across build+chain, continue
       logPath: "/tmp/c3-r3.log",
       markdownPath: "/tmp/c3-r3.md",
       phases: [],
+      stopAfter: false,
     },
   ]
 
@@ -2447,6 +2457,7 @@ test("keeps manual phase selection across round switches, falls back when absent
         effort: "xhigh",
         source: "settings",
       })),
+      stopAfter: false,
     })
     for (const [idx, slot] of slots.entries()) {
       const slotStart = offset + 20 + idx * 40
@@ -3666,6 +3677,7 @@ test("folds single-phase rounds onto round buttons from the first round while ke
       logPath: "/tmp/w1.log",
       markdownPath: "/tmp/w1.md",
       phases: [planned("audit", "audit"), planned("fix", "fix")],
+      stopAfter: false,
     },
     {
       runId: "fold-1",
@@ -3757,6 +3769,7 @@ test("folds single-phase rounds onto round buttons from the first round while ke
       logPath: "/tmp/d1.log",
       markdownPath: "/tmp/d1.md",
       phases: [planned("audit", "audit"), planned("fix", "fix")],
+      stopAfter: false,
     },
     {
       runId: "fold-1",
@@ -3848,6 +3861,7 @@ test("folds single-phase rounds onto round buttons from the first round while ke
       logPath: "/tmp/s1.log",
       markdownPath: "/tmp/s1.md",
       phases: [planned("implement", "implement")],
+      stopAfter: false,
     },
     {
       runId: "fold-1",
@@ -3902,6 +3916,7 @@ test("folds single-phase rounds onto round buttons from the first round while ke
       logPath: "/tmp/s2.log",
       markdownPath: "/tmp/s2.md",
       phases: [planned("implement", "implement")],
+      stopAfter: false,
     },
     {
       runId: "fold-1",
@@ -3946,6 +3961,7 @@ test("folds single-phase rounds onto round buttons from the first round while ke
       logPath: "/tmp/r1.log",
       markdownPath: "/tmp/r1.md",
       phases: [planned("audit", "audit"), planned("vet", "vet abx")],
+      stopAfter: false,
     },
     {
       runId: "fold-1",
@@ -3990,6 +4006,7 @@ test("folds single-phase rounds onto round buttons from the first round while ke
       logPath: "/tmp/p1.log",
       markdownPath: "/tmp/p1.md",
       phases: [planned("vet", "vet abx")],
+      stopAfter: false,
     },
     {
       runId: "fold-1",
@@ -4035,6 +4052,7 @@ test("folds single-phase rounds onto round buttons from the first round while ke
       logPath: "/tmp/close.log",
       markdownPath: "/tmp/close.md",
       phases: [planned("close", "close")],
+      stopAfter: false,
     },
     {
       runId: "fold-1",
@@ -4254,6 +4272,7 @@ test("folds single-phase rounds onto round buttons from the first round while ke
         logPath: "/tmp/close-only.log",
         markdownPath: "/tmp/close-only.md",
         phases: [planned("close", "close")],
+        stopAfter: false,
       },
       {
         runId: "fold-single",
@@ -4684,6 +4703,7 @@ test("stacks Level-2 parallel audit, vet, rebut and rule panes inside seed-try c
       logPath: "/tmp/c1-r1.log",
       markdownPath: "/tmp/c1-r1.md",
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "seed-parallel-ui",
@@ -5117,6 +5137,7 @@ test("audit lane keeps its heading while the phase chip and pane identify the se
       logPath: "/evidence/r-plan.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "run-history-auditor",
@@ -5215,6 +5236,7 @@ test("audit lane keeps its heading while the phase chip and pane identify the se
       logPath: "/evidence/r-impl.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "run-history-auditor",
@@ -5419,6 +5441,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
       logPath: "/tmp/d1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     emit({
       runId: "mixed-ui-1",
@@ -5626,6 +5649,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
       logPath: "/tmp/d2.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     emit({
       runId: "mixed-ui-1",
@@ -5710,6 +5734,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
         logPath: `/tmp/${roundId}.log`,
         markdownPath: null,
         phases: [planned("implement", "implement")],
+        stopAfter: false,
       })
       emit({
         runId: "mixed-ui-1",
@@ -5786,6 +5811,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
       logPath: "/tmp/impl-r1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     for (const idx of [1, 2, 3]) {
       emit({
@@ -5997,6 +6023,7 @@ test("lists parallel rounds and steps in one run strip, shows only the shown rou
       logPath: "/tmp/impl-r2.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     for (const idx of [1, 2]) {
       emit({
@@ -6151,6 +6178,7 @@ test("renders continued fix-only rounds at full width, opens vet-only continuati
           source: "settings",
         },
       ],
+      stopAfter: false,
     })
     emit({
       runId: "cont-ui-1",
@@ -6195,6 +6223,7 @@ test("renders continued fix-only rounds at full width, opens vet-only continuati
       logPath: "/tmp/r2.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     emit({
       runId: "cont-ui-1",
@@ -6239,6 +6268,7 @@ test("renders continued fix-only rounds at full width, opens vet-only continuati
       logPath: "/tmp/r3.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     emit({
       runId: "cont-ui-1",
@@ -6371,6 +6401,7 @@ test("holds a round on an earlier phase in single-round and multi-round parallel
       logPath: "/tmp/r1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     emit({
       runId: "hold-ui-1",
@@ -6608,6 +6639,7 @@ test("holds a round on an earlier phase in single-round and multi-round parallel
       logPath: "/tmp/s1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     emit({
       runId: "hold-ui-1",
@@ -6697,6 +6729,7 @@ test("holds a round on an earlier phase in single-round and multi-round parallel
       logPath: "/tmp/r2.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     for (const [laneId, slotKey, phase, reportPath] of [
       ["auditor-1", "audit 1", "audit", "/evidence/r2-a1.md"],
@@ -6872,6 +6905,7 @@ test("maximised S1 slot and maximised ruling return to live round via Follow lat
       logPath: "/tmp/s1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     emit({
       runId: "max-wait-1",
@@ -7034,6 +7068,7 @@ test("maximised S1 slot and maximised ruling return to live round via Follow lat
       logPath: "/tmp/r1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     for (const [offset, slot] of auditorReportSlots.entries()) {
       emit({
@@ -7475,6 +7510,7 @@ test("in a two-file single-auditor file audit, run bar names file 1, alert names
       logPath: "/tmp/f1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "two-files-1",
@@ -7533,6 +7569,7 @@ test("in a two-file single-auditor file audit, run bar names file 1, alert names
       logPath: "/tmp/f2.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "two-files-1",
@@ -7711,6 +7748,7 @@ test("seed try keeps chain strips without a run strip, scopes chain Follow lates
       logPath: "/tmp/b1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "seed-iso-1",
@@ -7764,6 +7802,7 @@ test("seed try keeps chain strips without a run strip, scopes chain Follow lates
       logPath: "/tmp/c1-r1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "seed-iso-1",
@@ -7805,6 +7844,7 @@ test("seed try keeps chain strips without a run strip, scopes chain Follow lates
       logPath: "/tmp/b2.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "seed-iso-1",
@@ -7858,6 +7898,7 @@ test("seed try keeps chain strips without a run strip, scopes chain Follow lates
       logPath: "/tmp/c2-r1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       runId: "seed-iso-1",
@@ -8063,6 +8104,7 @@ test("single-lane run shows waiting text, groups sibling slots and collects noti
           source: "settings",
         },
       ],
+      stopAfter: false,
     })
     emit({
       runId: "single-multi-1",
@@ -8180,6 +8222,7 @@ test("single-lane run shows waiting text, groups sibling slots and collects noti
           source: "settings",
         },
       ],
+      stopAfter: false,
     })
     emit({
       runId: "single-multi-1",
@@ -8549,6 +8592,7 @@ test("renders building and auditing chain badges, keeps awaiting ruling across c
       logPath: "/tmp/c1-r1.log",
       markdownPath: "/tmp/c1-r1.md",
       phases: [],
+      stopAfter: false,
     })
     emit({
       runId: liveRun.runId,
@@ -8597,6 +8641,7 @@ test("renders building and auditing chain badges, keeps awaiting ruling across c
       logPath: "/tmp/c1-r2.log",
       markdownPath: "/tmp/c1-r2.md",
       phases: [],
+      stopAfter: false,
     })
     emit({
       runId: liveRun.runId,
@@ -8640,6 +8685,7 @@ test("renders building and auditing chain badges, keeps awaiting ruling across c
       logPath: "/tmp/b2.log",
       markdownPath: "/tmp/b2.md",
       phases: [],
+      stopAfter: false,
     })
     emit({
       runId: liveRun.runId,
@@ -8868,6 +8914,7 @@ test("shows round buttons and applies single-phase folding from the first round 
             source: "settings",
           },
         ],
+        stopAfter: false,
       } satisfies ViewerEvent,
       "2",
     )
@@ -8980,6 +9027,7 @@ test("shows round buttons and applies single-phase folding from the first round 
             source: "settings",
           },
         ],
+        stopAfter: false,
       } satisfies ViewerEvent,
       "2",
     )
@@ -9103,6 +9151,7 @@ test("shows round buttons and applies single-phase folding from the first round 
           source: "audit-round seed-try coders",
         },
       ],
+      stopAfter: false,
     })
     seedStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: seedTryRun })
   })
@@ -9160,6 +9209,7 @@ test("shows round buttons and applies single-phase folding from the first round 
           source: "settings",
         },
       ],
+      stopAfter: false,
     })
     emitSeed({
       runId: seedTryRun.runId,
@@ -9199,6 +9249,7 @@ test("shows round buttons and applies single-phase folding from the first round 
           source: "settings",
         },
       ],
+      stopAfter: false,
     })
     emitSeed({
       runId: seedTryRun.runId,
@@ -9265,6 +9316,7 @@ test("shows round buttons and applies single-phase folding from the first round 
           source: "settings",
         },
       ],
+      stopAfter: false,
     })
     emitSeed({
       runId: seedTryRun.runId,
@@ -9347,6 +9399,7 @@ test("renders restarted seed try earlier rounds, restart mark, delayed chain sta
           source: "settings",
         },
       ],
+      stopAfter: false,
     })
     emitEarlier({
       runId: "restart-seed-1",
@@ -9417,6 +9470,7 @@ test("renders restarted seed try earlier rounds, restart mark, delayed chain sta
           source: "settings",
         },
       ],
+      stopAfter: false,
     })
     emitEarlier({
       runId: "restart-seed-1",
@@ -9623,6 +9677,7 @@ test("renders restarted seed try earlier rounds, restart mark, delayed chain sta
           source: "settings",
         },
       ],
+      stopAfter: false,
     })
     emitCurrent({
       runId: currRun.runId,
@@ -9945,6 +10000,7 @@ test("renders kept audit fallback pane without earlier log, resolves waiting-rul
       logPath: "/tmp/p1-r2.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     emitEarlier({
       runId: "restart-plan-1",
@@ -10005,6 +10061,7 @@ test("renders kept audit fallback pane without earlier log, resolves waiting-rul
       logPath: "/tmp/p2-r3.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     emitEarlier({
       runId: "restart-plan-2",
@@ -10085,6 +10142,7 @@ test("renders kept audit fallback pane without earlier log, resolves waiting-rul
           source: "settings",
         },
       ],
+      stopAfter: false,
     })
     emitCurrent({
       runId: currRun.runId,
@@ -10296,6 +10354,7 @@ test("hides kept chips in unopened auditor columns and falls back waiting-ruling
       logPath: "/tmp/par1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     emitEarlier({
       runId: "par-cont-1",
@@ -10382,6 +10441,7 @@ test("hides kept chips in unopened auditor columns and falls back waiting-ruling
       logPath: "/tmp/par2.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     })
     emitCurrent({
       runId: currRun.runId,
@@ -10572,6 +10632,7 @@ test("shows single-lane phases below the scrollable rounds and keeps the clock w
       logPath: `/tmp/${roundId}.log`,
       markdownPath: null,
       phases,
+      stopAfter: false,
     })
   const emitSlot = (
     offset: number,

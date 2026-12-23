@@ -34,6 +34,7 @@ import {
   type ViewerEvent,
   type ViewerSink,
   viewerEventSchema,
+  viewerRequestSchema,
   viewerRunEntrySchema,
 } from "../viewer-protocol.js"
 import { input as assistantInput } from "./assistant-fixture.js"
@@ -188,6 +189,75 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
       continues: [""],
     }),
   )
+
+  const legacyRoundStarted = viewerEventSchema.parse({
+    type: "round-started",
+    runId: "run-1",
+    timestamp: 1005,
+    laneId: "default",
+    roundId: "round-1",
+    name: "Audit round",
+    title: "Plan audit of demo",
+    label: "detail R1",
+    target: "demo",
+    spanLabel: "round",
+    openingNote: null,
+    logPath: "/tmp/round-1.log",
+    markdownPath: "/tmp/round-1.md",
+    phases: [],
+  })
+  assert.equal(
+    legacyRoundStarted.type === "round-started"
+      ? legacyRoundStarted.stopAfter
+      : null,
+    false,
+  )
+  const stoppableRoundStarted = viewerEventSchema.parse({
+    type: "round-started",
+    runId: "run-1",
+    timestamp: 1006,
+    laneId: "default",
+    roundId: "round-2",
+    name: "Audit round",
+    title: "Plan audit of demo",
+    label: "detail R2",
+    target: "demo",
+    spanLabel: "round",
+    openingNote: null,
+    logPath: "/tmp/round-2.log",
+    markdownPath: "/tmp/round-2.md",
+    phases: [],
+    stopAfter: true,
+  })
+  assert.equal(
+    stoppableRoundStarted.type === "round-started"
+      ? stoppableRoundStarted.stopAfter
+      : null,
+    true,
+  )
+
+  const stopRequested = viewerEventSchema.parse({
+    type: "stop-requested",
+    runId: "run-1",
+    timestamp: 1007,
+  })
+  assert.equal(stopRequested.type, "stop-requested")
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      type: "stop-requested",
+      runId: "run-1",
+      timestamp: 1007,
+      roundId: "round-1",
+    }),
+  )
+
+  assert.deepEqual(viewerRequestSchema.parse({ type: "stop-after-round" }), {
+    type: "stop-after-round",
+  })
+  assert.throws(() =>
+    viewerRequestSchema.parse({ type: "stop-after-round", extra: true }),
+  )
+  assert.throws(() => viewerRequestSchema.parse({ type: "cancel" }))
 
   const keptSlot = viewerEventSchema.parse({
     type: "slot-kept",

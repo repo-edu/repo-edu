@@ -150,3 +150,9 @@ Later stages print their own recovery commands.
    uncommitted changes. Resolve the named condition and rerun.
 7. **The close needs your word.** It asks, for example, to archive with an open deferral, and fails
    with the question. Run its printed `Resume:` command and answer in that session.
+8. **You requested a stop after the current round.** The current round finishes normally (including
+   its fix, watch, ruling wait and series answer). The run then stops before the next round, next
+   scope, post-round chained deferral round, `settle` or `ready` call or next stage, exits cleanly
+   with status 0 and prints the usual `run` ending line. Run `pnpm audit-round run <stem>` again to
+   continue. After a stop on a `settle` or `ready` answer, typing the printed `settle` or `ready`
+   command first avoids one extra planning round.

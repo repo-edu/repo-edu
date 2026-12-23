@@ -144,3 +144,4 @@ export type DeferralChainOutcome =
   | "awaiting-ruling"
   | "phase-change"
   | "red-watch"
+  | "stop-requested"

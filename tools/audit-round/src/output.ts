@@ -249,6 +249,8 @@ export type Run = {
   readonly multiFileData?: MultiFileRoundDataConfig
   /** Present for multi-auditor rounds, naming each parallel Level-1 auditor lane (`auditor-<n>`). */
   readonly auditorLanes?: readonly AuditorLaneDescriptor[]
+  /** Whether this round sits in a loop that honours a viewer stop-after-round request. */
+  readonly stopAfter?: boolean
   /** The reading that dates the run files. */
   readonly started: number
 }
@@ -456,6 +458,7 @@ export class RoundOutput<R extends Run = Run> {
             source,
           }
         }),
+        stopAfter: run.stopAfter === true,
       })
       for (const kept of run.keptAudits ?? []) {
         const isMultiReport = kept.auditorIndex !== undefined

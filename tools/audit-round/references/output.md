@@ -18,8 +18,8 @@ The runner documentation owns the neighbouring subjects: file names and round da
 - `terminal.ts` renders assistant Markdown for the terminal, classifies writes as `milestone` or
   `detail` and supplies the attached milestone-only terminal adapter (`createAttachedTerminal`).
 - `viewer-protocol.ts`, `viewer-host.ts`, `viewer-events.ts` and `viewer-client.ts` own the typed
-  hierarchical run-event stream, run-switcher entry schemas, fixed viewer URL, cache-root/socket
-  path helpers and best-effort one-way NDJSON Unix-socket client.
+  hierarchical run-event stream, viewer-to-runner request schema, run-switcher entry schemas, fixed
+  viewer URL, cache-root/socket path helpers and best-effort NDJSON Unix-socket client.
 - `model-change.ts` owns the non-blocking model and effort notice.
 - `run-files.ts` completes each required write before returning to its caller. No complete
   transcript accumulates in memory.
@@ -292,8 +292,9 @@ terminal.
 The shared contract is exported through two narrow subpaths:
 
 - `@repo-edu/audit-round/viewer-protocol` (`viewer-protocol.ts`): browser-safe Zod schemas (zero
-  `node:*` imports) for all 19 event types, `WaitingRuling`, run-switcher entries
-  (`ViewerRunEntry`) and the fixed viewer URL constant (`http://127.0.0.1:4317`).
+  `node:*` imports) for all 20 event types, the viewer-to-runner request schema
+  (`viewerRequestSchema`, accepting `{"type":"stop-after-round"}`), `WaitingRuling`, run-switcher
+  entries (`ViewerRunEntry`) and the fixed viewer URL constant (`http://127.0.0.1:4317`).
 - `@repo-edu/audit-round/viewer-host` (`viewer-host.ts`): Node-only wrapper around
   `resolveCacheRoot` (`resolveViewerCacheRoot`) and `<cacheRoot>/viewer.sock` (`viewerSocketPath`).
 
@@ -302,10 +303,10 @@ The shared contract is exported through two narrow subpaths:
 Events model every long-running command (see [Viewer attachment](#viewer-attachment)) across four
 levels:
 
-1. `run` covers one CLI invocation (`run-started`, `run-finished`) with a unique `runId` and
-   wall-clock timestamps. `run-started` carries the invocation's start time so the wall clock
-   includes target selection even when the viewer attaches later, plus `continues` (defaulting to
-   `[]`) listing the round targets whose earlier work the run continues: the plan stem for `run`,
+1. `run` covers one CLI invocation (`run-started`, `stop-requested`, `run-finished`) with a unique
+   `runId` and wall-clock timestamps. `run-started` carries the invocation's start time so the wall
+   clock includes target selection even when the viewer attaches later, plus `continues` (defaulting
+   to `[]`) listing the round targets whose earlier work the run continues: the plan stem for `run`,
    `round` and `implement`; the commit label for `round-commits`; the file label for
    `file-audit run` and the first file of `file-audit run next`; the chain targets `try-<seed>-<i>`
    for `file-audit build` and the first seed of `file-audit build next` when `isContinuingSeedTry`
@@ -313,6 +314,9 @@ levels:
    For `file-audit run next` and `file-audit build next`, the run target names the operation and
    the first selected filename or seed. A batch adds its upper limit. The label stays fixed
    because later selections can change. The title gives the full source path for file audits.
+   `stop-requested` carries no round; the runner emits it once, beside an ordinary `notice`, when
+   an attached `run`, `round` or `round-commits` run accepts `{"type":"stop-after-round"}` (later
+   requests are ignored, and earlier-run replay skips it because it names no round).
 2. `lane`: level-1 parallel columns (`lane-updated`): coder worktree chains (`chain-1` ..
    `chain-n`) in a seed try, parallel auditors (`auditor-1` .. `auditor-n`) in a multi-auditor
    round or `"default"` on single-lane commands. Every `lane-updated` event carries a required
@@ -344,7 +348,10 @@ levels:
    commit-series and single-file audit rounds, `file <k> R<n>` for `file-audit run next`, `file <k>`
    for selector-driven splits, `design` or `pick` for standalone single-phase splits, `init` for
    plan init calls, `close` for closes or the run's `span` label), target, span label,
-   log/transcript paths and planned phase selections. In
+   log/transcript paths, planned phase selections and `stopAfter` (defaulting to `false`, and
+   `true` on every round that `run`, `round` and `round-commits` open, including chained deferral
+   planning rounds and `--auditor` rounds, while `implement`, `init`, `close`, `split`, file audits
+   and seed tries send `false`). In
    `file-audit build next` the build, chain round and report labels start with `seed <k>`,
    the seed's position in the batch. The section notice pairs that number with the full seed name.
 4. `slot`: individual phase invocations, kept audits and runner steps (`slot-kept`, `slot-started`,
@@ -416,13 +423,19 @@ and attach unless `--plain` is passed. Quick read-only and chat-helper commands 
 `file-audit print`, `file-audit keep`, `file-audit pass` and `file-audit fixed`) never attach, stay
 plain terminal and refuse `--plain`.
 
-- **Best-effort one-way NDJSON (`viewer-client.ts`).** The CLI writes each event as one JSON line
-  to `<cacheRoot>/viewer.sock` and never reads from the socket. If no viewer listens (`ENOENT`,
-  `ECONNREFUSED` or probe timeout), the command runs with plain terminal output. If the viewer
-  stops, fails a socket write or falls behind the client buffer cap mid-run, the client detaches
-  cleanly without dropping or delaying execution or durable `.log`, `.md`, round-data or Git
-  writes. Normal exit and Ctrl-C emit `run-finished` and flush the socket within a bounded timeout;
-  `SIGKILL` closes the socket at OS exit without `run-finished`.
+- **Best-effort NDJSON client (`viewer-client.ts`).** The CLI writes each event as one JSON line
+  to `<cacheRoot>/viewer.sock`. Only `run`, `round` and `round-commits` supply a request handler;
+  when supplied, the client reads newline-delimited JSON via `node:readline`, validates each line
+  against `viewerRequestSchema`, drops every other line and detaches on read faults as on write
+  faults. Commands without a handler drain the socket without reading, so they never confirm a
+  request they would not act on. If no viewer listens (`ENOENT`, `ECONNREFUSED` or probe timeout),
+  the command runs with plain terminal output. If the viewer stops, fails a socket read or write or
+  falls behind the client buffer cap mid-run, the client detaches cleanly without dropping or
+  delaying execution or durable `.log`, `.md`, round-data or Git writes. Normal exit and Ctrl-C
+  emit `run-finished` and flush the socket within a bounded timeout; a run cut short by a
+  stop-after-round request emits `run-finished` with `interrupted` and exit code `0` (while a round
+  that ends the command anyway still emits `finished`); `SIGKILL` closes the socket at OS exit
+  without `run-finished`.
 - **Attached terminal output (`createAttachedTerminal`).** While attached, the CLI prints
   `Viewer: http://127.0.0.1:4317/runs/<runId>` (reading `VIEWER_URL` from `viewer-protocol.ts`) as
   its opening line, passes `milestone` writes unchanged and drops `detail` writes (see

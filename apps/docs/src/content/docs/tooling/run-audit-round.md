@@ -104,10 +104,17 @@ command again.
 ## When a series stops
 
 An automatic series stops when every listed auditor has a current read, the configured round maximum
-is reached, a phase fails, a ruling is left unanswered, a watch grades red or a fix changes the
-plan's phase. Before the fix the runner asks once for every winner and choice the reviews leave to
-you and says whether the fix uses the auditor's model, a vetter's model or neither. A fix's own
-ruling resumes the same fix on your reply before the series continues.
+is reached, a phase fails, a ruling is left unanswered, a watch grades red, a fix changes the
+plan's phase or you request a stop after the current round. Before the fix the runner asks once for
+every winner and choice the reviews leave to you and says whether the fix uses the auditor's model,
+a vetter's model or neither. A fix's own ruling resumes the same fix on your reply before the
+series continues.
+
+A stop-after-round request lets the current round finish normally (including its fix, watch, ruling
+wait and series answer) and then stops before another round, another scope, a post-round chained
+deferral round or the next stage of `run` starts. Commit series stopped this way stay in
+`plan-evidence/active/`. For `round` and `round-commits`, the runner prints the `Rerun:` command
+that continues from there. Immediate interruption stays with Ctrl-C.
 
 A round that stops early prints a `Rerun:` line. Run that command to pick up
 from the saved audit result and report, when both exist. See

@@ -772,6 +772,7 @@ test("replays linked earlier runs oldest first with event filtering, earlier-run
       logPath: "/tmp/run-1-other.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       type: "slot-started",
@@ -818,6 +819,7 @@ test("replays linked earlier runs oldest first with event filtering, earlier-run
       logPath: "/tmp/run-1-round-1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       type: "slot-started",
@@ -951,6 +953,7 @@ test("replays linked earlier runs oldest first with event filtering, earlier-run
       logPath: "/tmp/run-2-round-1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       type: "slot-kept",
@@ -1016,6 +1019,7 @@ test("replays linked earlier runs oldest first with event filtering, earlier-run
       logPath: "/tmp/run-3-round-1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       type: "run-finished",
@@ -1250,6 +1254,7 @@ test("starts no link after a finished run and never links to a live run", {
       logPath: "/tmp/plan-done-1.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       type: "run-finished",
@@ -1294,6 +1299,7 @@ test("starts no link after a finished run and never links to a live run", {
       logPath: "/tmp/plan-done-2.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       type: "run-finished",
@@ -1390,6 +1396,7 @@ test("starts no link after a finished run and never links to a live run", {
       logPath: "/tmp/plan-live.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     } satisfies ViewerEvent)}\n`,
   )
   await waitForCondition(async () => {
@@ -1494,6 +1501,7 @@ test("skips pruned and missing earlier logs cleanly and rebuilds links across se
         logPath: "/tmp/prune-1.log",
         markdownPath: null,
         phases: [],
+        stopAfter: false,
       },
     ],
     { abruptClose: true },
@@ -1533,6 +1541,7 @@ test("skips pruned and missing earlier logs cleanly and rebuilds links across se
       logPath: "/tmp/prune-2.log",
       markdownPath: null,
       phases: [],
+      stopAfter: false,
     },
     {
       type: "run-finished",
@@ -1702,6 +1711,7 @@ test("skips pruned and missing earlier logs cleanly and rebuilds links across se
         logPath: "/tmp/reload-1.log",
         markdownPath: null,
         phases: [],
+        stopAfter: false,
       },
     ],
     { abruptClose: true },

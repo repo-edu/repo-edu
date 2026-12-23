@@ -1,5 +1,11 @@
 import { createConnection, type Socket } from "node:net"
-import type { ViewerEvent, ViewerSink } from "./viewer-protocol.js"
+import { createInterface, type Interface } from "node:readline"
+import {
+  type ViewerEvent,
+  type ViewerRequest,
+  type ViewerSink,
+  viewerRequestSchema,
+} from "./viewer-protocol.js"
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 500
 const DEFAULT_CLOSE_TIMEOUT_MS = 500
@@ -17,13 +23,18 @@ export type ViewerClientOptions = {
   readonly connectTimeoutMs?: number
   readonly closeTimeoutMs?: number
   readonly maxBufferedBytes?: number
+  /** Receives validated JSON request lines written back on this run's socket. */
+  readonly onRequest?: (request: ViewerRequest) => void
 }
 
 /**
- * Probe `<cacheRoot>/viewer.sock` and attach a best-effort, one-way NDJSON
- * writer when the standing viewer server listens. Returns `null` when no
- * viewer responds, the platform cannot use Unix sockets, the signal aborts or
- * connecting fails. Never reads from the socket and never throws into a run.
+ * Probe `<cacheRoot>/viewer.sock` and attach a best-effort NDJSON client when
+ * the standing viewer server listens. Returns `null` when no viewer responds,
+ * the platform cannot use Unix sockets, the signal aborts or connecting fails.
+ * When `onRequest` is supplied, reads newline-delimited JSON requests, validates
+ * each against `viewerRequestSchema`, drops every other line and detaches on
+ * read faults as on write faults; without `onRequest`, drains without reading.
+ * Never throws into a run.
  */
 export function connectViewerClient(
   socketPath: string,
@@ -53,7 +64,11 @@ export function connectViewerClient(
       settled = true
       cleanupProbe()
       resolve(
-        createConnectedClient(socket, { closeTimeoutMs, maxBufferedBytes }),
+        createConnectedClient(
+          socket,
+          { closeTimeoutMs, maxBufferedBytes },
+          options.onRequest,
+        ),
       )
     }
     const onFail = () => {
@@ -87,19 +102,47 @@ function createConnectedClient(
     readonly closeTimeoutMs: number
     readonly maxBufferedBytes: number
   },
+  onRequest?: (request: ViewerRequest) => void,
 ): ViewerClient {
   let detached = false
   // Do not let an unclosed or idle viewer socket keep the CLI process alive.
   socket.unref()
-  // Drain without reading so server EOF fires `close` promptly on a one-way socket.
-  socket.resume()
+  let lines: Interface | undefined
 
   const detach = () => {
     if (detached) return
     detached = true
+    lines?.close()
+    lines = undefined
     socket.off("error", detach)
     socket.off("close", detach)
     socket.destroy()
+  }
+
+  if (onRequest === undefined) {
+    // Drain without reading so server EOF fires `close` promptly when no requests are read.
+    socket.resume()
+  } else {
+    lines = createInterface({ input: socket, crlfDelay: Infinity })
+    lines.on("line", (rawLine) => {
+      if (detached) return
+      const trimmed = rawLine.trim()
+      if (trimmed.length === 0) return
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(trimmed)
+      } catch {
+        return
+      }
+      const checked = viewerRequestSchema.safeParse(parsed)
+      if (!checked.success) return
+      try {
+        onRequest(checked.data)
+      } catch {
+        // Best-effort viewer client never throws into a run.
+      }
+    })
+    lines.on("error", detach)
   }
 
   socket.on("error", detach)
@@ -124,12 +167,18 @@ function createConnectedClient(
     close(): Promise<void> {
       if (detached || socket.destroyed) {
         detached = true
+        lines?.close()
+        lines = undefined
         return Promise.resolve()
       }
       detached = true
+      lines?.close()
+      lines = undefined
       socket.off("error", detach)
       socket.off("close", detach)
       socket.ref()
+      // Resume after closing readline so server FIN triggers `close` promptly.
+      socket.resume()
       return new Promise<void>((resolve) => {
         let done = false
         const finish = () => {

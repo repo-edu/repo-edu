@@ -136,7 +136,11 @@ command list, fallback rules and attached output.
 process group can exit successfully on them. The round stops its phase process, confirms it
 has gone and records `interrupted`. Failed writes to standard output or error also abort the
 run. Both streams need error listeners for the process lifetime so a closed terminal can still
-leave the ending on disk. Killing the runner leaves no round entry.
+leave the ending on disk. Killing the runner leaves no round entry. An attached `run`, `round` or
+`round-commits` run also accepts `{"type":"stop-after-round"}` on its viewer socket
+(`viewer-client.ts`): it confirms once with a `stop-requested` event and a notice, lets the
+current round finish normally, ends before further work starts and reports `interrupted` with exit
+code 0 when work was cut short. Immediate interruption stays with Ctrl-C.
 
 **From a chat.** Claude and Antigravity use `/ruling` and `/watch`. Codex uses
 `$ruling` and `$watch`. The ruling chat's Unix sockets require the bare commands

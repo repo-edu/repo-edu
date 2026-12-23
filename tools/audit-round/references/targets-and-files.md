@@ -675,6 +675,19 @@ The `Rerun:` line is the command the user typed, built from the parsed command l
   (opening a red-paused chain normally with its retained fixes without repeating the finished round
   or stopping again on the old grade) or the report session.
 
+When a stop-after-round request ends `round` or `round-commits` with work still remaining, the
+runner also prints a `Rerun:` line built from `rerunCommand`:
+
+- `round-commits` names its original commits by their six-character IDs (because a landed fix moves
+  `HEAD`).
+- A `round` typed without a target or with a bare plan name prints the plan name alone.
+- A typed scope list prints only the remaining scopes in typed order: the current scope stays when
+  its series still has work (stopped before a further round or before a chained deferral round) and
+  is left out when stopped between scopes.
+- `run` prints no second `Rerun:` line because its ending line already names
+  `pnpm audit-round run <stem>`. A call that finished everything anyway prints no `Rerun:` line,
+  and a failed or ruling-waiting round keeps its own line.
+
 ## Report lifecycle
 
 The coordinator keeps every round file after a fix, failure, ruling or clean audit. Files stay

@@ -1909,6 +1909,9 @@ function applyViewerEvent(
         }),
       })
 
+    case "stop-requested":
+      return state
+
     case "run-finished":
       if (isEarlier) return state
       return {
