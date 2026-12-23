@@ -1726,6 +1726,13 @@ export async function runCommand(
           ),
         }
       }
+      const finishSeriesRound = (active: RoundOutput, round: RoundResult) => {
+        active.finish(round, runtime.signal)
+        // A fix can also change the plan's phase. The run must keep the red
+        // grade whichever stop notice the series prints.
+        if (round.status === "finished" && round.watch === "red")
+          viewerOutcome = "red-watch"
+      }
       const runDeferralRound = async (
         parent: Extract<SeriesTarget, { scope: string }>,
         nested: boolean,
@@ -1798,7 +1805,7 @@ export async function runCommand(
             settings,
           )
           if (!nested) result = chained
-          active.finish(chained, runtime.signal)
+          finishSeriesRound(active, chained)
           if (chained.status === "failed") return "failed"
           if (chained.status === "awaiting-ruling") return "awaiting-ruling"
           const landedPlan = await resolvePlan(context, planStem(currentPlan))
@@ -1898,7 +1905,6 @@ export async function runCommand(
           code = outcome === "failed" ? 1 : 0
           if (outcome === "awaiting-ruling" || outcome === "stop-requested")
             viewerOutcome = "interrupted"
-          else if (outcome === "red-watch") viewerOutcome = "red-watch"
           const series =
             "plan" in initial
               ? roundSubject(initial, planStem(initial.plan))
@@ -2072,7 +2078,7 @@ export async function runCommand(
           )
           result = round
           code = exitCode(round)
-          active.finish(round, runtime.signal)
+          finishSeriesRound(active, round)
           completed += 1
           if (
             round.status === "finished" &&
@@ -2104,7 +2110,6 @@ export async function runCommand(
           }
           // A red watch asks the user to act now, so no further round starts first.
           if (round.watch === "red") {
-            viewerOutcome = "red-watch"
             await active.message(
               `Auditor sequence stopped: the watch graded red. Read ${watchPath} before running more rounds.`,
               "warning",

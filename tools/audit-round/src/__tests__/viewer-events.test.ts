@@ -50,6 +50,7 @@ import {
   testFixer,
   testSettings,
 } from "./configured-runner.js"
+import { commitFixture } from "./git-fixture.js"
 import {
   finishedFix,
   finishedPhase,
@@ -4114,6 +4115,108 @@ test("reportEventSchema accepts optional grade on watch reports and rejects grad
   )
 })
 
+function assertRedWatchEnd(events: readonly ViewerEvent[]) {
+  const lane = events.findLast(
+    (event) =>
+      event.type === "lane-updated" &&
+      event.laneId === DEFAULT_LANE_ID &&
+      event.roundId === null,
+  )
+  assert.ok(lane?.type === "lane-updated")
+  assert.equal(lane.status, "red-watch")
+  const end = events.at(-1)
+  assert.ok(end?.type === "run-finished")
+  assert.equal(end.status, "red-watch")
+  assert.equal(end.exitCode, 0)
+}
+
+for (const reopen of [false, true]) {
+  test(`run ends red-watch after settling when the detail fix ${reopen ? "reopens the plan" : "keeps the plan settled"}`, async (t) => {
+    const f = await roundFixture(t, "codex", "plan", false, null, true, "plan")
+    await execa("git", ["rm", "active/example.md"], { cwd: f.planRoot })
+    await commitFixture(f.planRoot, "example/init ath: start in widening")
+    const audit = f.phases.audit as { result: unknown }
+    await f.configure({
+      phases: {
+        ...f.phases,
+        audit: { ...audit, result: [auditFixture(), audit.result] },
+        fix: {
+          ...(f.phases.fix as Record<string, unknown>),
+          moves: reopen
+            ? [
+                {
+                  from: join(f.activeRoot, "example.md"),
+                  to: join(f.activeRoot, "example-widen.md"),
+                },
+              ]
+            : [],
+        },
+      },
+    })
+
+    const { events, sink } = validatedCollector()
+    const exit = await runCommand(["run", "example"], f.runtime, {
+      ...f.options,
+      viewer: sink,
+    })
+    assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
+    assert.deepEqual(
+      events
+        .filter((event) => event.type === "round-started")
+        .map((event) => event.label),
+      ["widen R1", "detail R1"],
+    )
+    if (reopen)
+      assert.match(f.visible.join("\n"), /changed from detailing to widening/)
+    assertRedWatchEnd(events)
+  })
+}
+
+test("a red watch ends the implementation series when a chained planning fix reopens the plan", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "plan",
+    false,
+    null,
+    true,
+    "plan",
+    false,
+    true,
+    true,
+  )
+  await commitFixture(
+    f.repoRoot,
+    "example/impl-audit-1 oth c1: defer the plan decision\n\n- [C] [plan:../plan/example.md#decisions] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Plan decision: the plan needs a decision.",
+  )
+  await f.configure({
+    phases: {
+      ...f.phases,
+      fix: {
+        ...(f.phases.fix as Record<string, unknown>),
+        moves: [
+          {
+            from: join(f.activeRoot, "example.md"),
+            to: join(f.activeRoot, "example-widen.md"),
+          },
+        ],
+      },
+    },
+  })
+
+  const { events, sink } = validatedCollector()
+  const exit = await runCommand(["round", "example", "1"], f.runtime, {
+    ...f.options,
+    viewer: sink,
+  })
+  assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
+  assert.match(
+    f.visible.join("\n"),
+    /chained deferral round ended with phase change/,
+  )
+  assertRedWatchEnd(events)
+})
+
 test("a red watch on a plan run emits its stop notice at warning level and attaches grade to the watch report", async (t) => {
   const f = await roundFixture(t, "codex", "repo-edu", false, "b", true)
   await f.configure({
@@ -4172,19 +4275,5 @@ test("a red watch on a plan run emits its stop notice at warning level and attac
     ),
   )
 
-  const defaultLaneEnd = collector.events
-    .filter(
-      (event) =>
-        event.type === "lane-updated" &&
-        event.laneId === DEFAULT_LANE_ID &&
-        event.roundId === null,
-    )
-    .at(-1)
-  assert.ok(defaultLaneEnd && defaultLaneEnd.type === "lane-updated")
-  assert.equal(defaultLaneEnd.status, "red-watch")
-
-  const finished = collector.events.at(-1)
-  assert.ok(finished && finished.type === "run-finished")
-  assert.equal(finished.status, "red-watch")
-  assert.equal(finished.exitCode, 0)
+  assertRedWatchEnd(collector.events)
 })
