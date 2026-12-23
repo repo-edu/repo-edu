@@ -5,6 +5,7 @@ import {
   type FileStats,
   type IdentityMatch,
   lookupPerson,
+  normalizePersonEmail,
   type PersonDbSnapshot,
   type PersonRecord,
 } from "@repo-edu/domain/analysis"
@@ -306,9 +307,9 @@ function uniqueNormalized(values: readonly string[]): string[] {
 }
 
 function isGroupedByName(person: PersonRecord): boolean {
-  const canonicalEmail = person.canonicalEmail.trim().toLowerCase()
+  const canonicalEmail = normalizePersonEmail(person.canonicalEmail)
   return person.aliases.some(
-    (alias) => alias.email.trim().toLowerCase() !== canonicalEmail,
+    (alias) => normalizePersonEmail(alias.email) !== canonicalEmail,
   )
 }
 
@@ -344,16 +345,6 @@ export function buildAuthorDisplayByPersonId(params: {
       email: emails.join(" | "),
       groupedByName,
     })
-  }
-
-  for (const stat of result.authorStats) {
-    if (!displayById.has(stat.personId)) {
-      displayById.set(stat.personId, {
-        name: stat.canonicalName,
-        email: stat.canonicalEmail,
-        groupedByName: false,
-      })
-    }
   }
 
   return displayById

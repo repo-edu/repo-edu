@@ -59,7 +59,7 @@ function parseRepositoryAuthorsLogOutput(
 function orderRepositoryAuthorCommits(
   commits: readonly RepositoryAuthorCommit[],
 ): RepositoryAuthorCommit[] {
-  const ordered = [...commits].sort((left, right) =>
+  return [...commits].sort((left, right) =>
     left.timestamp !== right.timestamp
       ? left.timestamp - right.timestamp
       : left.sha < right.sha
@@ -68,14 +68,6 @@ function orderRepositoryAuthorCommits(
           ? 1
           : 0,
   )
-  const unique: RepositoryAuthorCommit[] = []
-  let previousSha: string | undefined
-  for (const commit of ordered) {
-    if (commit.sha === previousSha) continue
-    previousSha = commit.sha
-    unique.push(commit)
-  }
-  return unique
 }
 
 function computeRepositoryAuthorsChecksum(

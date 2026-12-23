@@ -38,12 +38,17 @@ validation for:
   `repo.bulkClone`
 - user-file workflow entries: `userFile.inspectSelection`, `userFile.exportPreview`
 - validation workflow entries: `validation.roster`, `validation.assignment`
-- analysis workflow entries: `analysis.run` (log-based stats using the PersonDB baseline, with
-  optional run-only course roster enrichment), `analysis.blame` (per-file blame attributed against
-  the PersonDB baseline) and `analysis.discoverRepos` (filesystem repo discovery for active course
-  or folder analysis surfaces); repository inputs are a strict union of course-relative paths with
-  clone-target source data or absolute repository paths without course data. All analysis workflows
-  use `delivery: ["desktop"]`, `progress: "granular"`, cooperative cancellation.
+- analysis workflow entries: `analysis.resolveSnapshotHead` (resolves the snapshot commit OID),
+  `analysis.readRepositoryAuthors` (builds the repository PersonDB baseline and its checksum),
+  `analysis.run` (log-based stats using the PersonDB baseline, with optional run-only course roster
+  enrichment), `analysis.blame` (per-file blame attributed against the PersonDB baseline),
+  `analysis.discoverRepos` (filesystem repo discovery taking `searchFolder`) and
+  `analysis.listFolderFiles` (submission-folder file listing taking `folderPath`). The four
+  repository workflows (`analysis.resolveSnapshotHead`, `analysis.readRepositoryAuthors`,
+  `analysis.run` and `analysis.blame`) take a strict union of course-relative paths with
+  clone-target source data or absolute repository paths without course data. All six analysis
+  workflows use `delivery: ["desktop"]`; see `workflowCatalog` in `src/workflow-catalog.ts` for each
+  workflow's progress and cancellation metadata.
 - examination workflow entries: `examination.generateQuestions` (LLM-generated oral exam questions
   per repository author from blame-attributed code), `examination.lookupQuestions` (read-only
   archive lookup returning the requested key and available archived sets for the same excerpts,

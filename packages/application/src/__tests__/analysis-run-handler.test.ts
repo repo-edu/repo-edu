@@ -1397,4 +1397,77 @@ describe("analysis.run handler", () => {
       )
     }
   })
+
+  it("fails with an error naming the author when commit history finds an author missing from the baseline", async () => {
+    const cases = [
+      {
+        name: "Ada",
+        email: "ada@example.test",
+        expected: "Ada <ada@example.test>",
+      },
+      {
+        name: "Ada",
+        email: "",
+        expected: "Ada",
+      },
+      {
+        name: "",
+        email: "ada@example.test",
+        expected: "<ada@example.test>",
+      },
+      {
+        name: "",
+        email: "",
+        expected: "(blank author)",
+      },
+    ]
+
+    for (const missing of cases) {
+      const stdout = [
+        COMMIT_DELIMITER,
+        SNAPSHOT_COMMIT_OID,
+        "1700000000",
+        missing.name,
+        missing.email,
+        "Edit file",
+        "\n1\t0\tsrc/main.ts",
+        "",
+      ].join("\0")
+
+      const handlers = createAnalysisWorkflowHandlers({
+        gitCommand: createMockGitCommandPort({
+          "rev-parse --verify": {
+            exitCode: 0,
+            stdout: SNAPSHOT_COMMIT_OID,
+            stderr: "",
+          },
+          "ls-tree": {
+            exitCode: 0,
+            stdout: snapshotTree({ "src/main.ts": 100 }),
+            stderr: "",
+          },
+          log: { exitCode: 0, stdout, stderr: "" },
+        }),
+        fileSystem: stubFileSystem,
+      })
+
+      await assert.rejects(
+        handlers["analysis.run"]({
+          repositoryAbsolutePath: testRepositoryPath,
+          config: {},
+          personDbBaseline: alicePersonDb,
+          snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+        }),
+        (error: unknown) => {
+          assert.ok(isAppError(error))
+          assert.equal(error.type, "provider")
+          assert.equal(
+            error.message,
+            `Commit history found author ${missing.expected}, who is missing from the repository author list. Run the analysis again.`,
+          )
+          return true
+        },
+      )
+    }
+  })
 })

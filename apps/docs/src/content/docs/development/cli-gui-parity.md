@@ -63,6 +63,8 @@ The matrix below defines the CLI-vs-GUI split for workflow delivery:
 | `userFile.inspectSelection` | yes | — | yes | File picker dependent |
 | `userFile.exportPreview` | yes | — | yes | File save target dependent |
 | `analysis.run` | yes | — | yes | Interactive repository analysis |
+| `analysis.resolveSnapshotHead` | yes | — | yes | Snapshot commit resolution for interactive analysis |
+| `analysis.readRepositoryAuthors` | yes | — | yes | Repository author list baseline for interactive analysis |
 | `analysis.blame` | yes | — | yes | Interactive per-file blame analysis |
 | `analysis.discoverRepos` | yes | — | yes | Folder/repository browser support |
 | `analysis.listFolderFiles` | yes | — | yes | Folder/repository browser support |

@@ -204,6 +204,15 @@ export function aggregateFileStatsFromGroups(
 // Collapse per-identity stats by personId (after PersonDB merge)
 // ---------------------------------------------------------------------------
 
+export function formatGitAuthor(name: string, email: string): string {
+  const trimmedName = name.trim()
+  const trimmedEmail = email.trim()
+  if (trimmedName && trimmedEmail) return `${trimmedName} <${trimmedEmail}>`
+  if (trimmedName) return trimmedName
+  if (trimmedEmail) return `<${trimmedEmail}>`
+  return "(blank author)"
+}
+
 export function collapseStatsByPerson(
   rawAuthorStats: AuthorStats[],
   rawFileStats: FileStats[],
@@ -215,7 +224,7 @@ export function collapseStatsByPerson(
     const id = personDb.identityIndex.get(buildPersonDbIdentityKey(name, email))
     if (!id) {
       throw new Error(
-        `PersonDB missing identity for ${name} <${email}> — invariant violated`,
+        `Commit history found author ${formatGitAuthor(name, email)}, who is missing from the repository author list. Run the analysis again.`,
       )
     }
     return id

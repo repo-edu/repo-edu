@@ -10,7 +10,7 @@ import type {
 // the rules used to match roster members.
 // ---------------------------------------------------------------------------
 
-export function normalizePersonName(name: string): string {
+function normalizePersonName(name: string): string {
   return name.trim().split(/\s+/).join(" ").toLowerCase()
 }
 

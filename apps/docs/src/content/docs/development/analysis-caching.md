@@ -38,8 +38,10 @@ The renderer resolves a stable Git snapshot before running log or blame workflow
 3. Otherwise, repository `HEAD` is used.
 
 The resolved OID is an input to `analysis.readRepositoryAuthors`, `analysis.run`, `analysis.blame`
-and repository examination identity. Pinning `asOfCommit` gives repeatable analysis across later
-upstream pushes, but it does not create a persistent cache hit.
+and repository examination identity. Pinning `asOfCommit` fixes the commit history and files being
+analysed, though it does not create a persistent cache hit. Author grouping still depends on the
+current repository-wide author list and `.mailmap`, so a later fetched commit on another branch or a
+changed `.mailmap` can change how authors are grouped at the same pinned commit.
 
 ## Renderer State
 

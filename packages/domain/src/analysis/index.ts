@@ -14,13 +14,13 @@ export {
 } from "./language-catalog.js"
 export { tokenizeSource } from "./language-tokenizer.js"
 export {
-  clonePersonDbSnapshot,
   createPersonDbFromLog,
   lookupPerson,
 } from "./person-db.js"
 export {
   buildPersonDbIdentityKey,
   mergePersonIdentities,
+  normalizePersonEmail,
 } from "./person-merge.js"
 export { personDbSnapshotSchema } from "./person-schemas.js"
 export {

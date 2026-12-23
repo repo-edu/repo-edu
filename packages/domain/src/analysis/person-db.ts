@@ -57,19 +57,3 @@ export function lookupPerson(
   if (personId === undefined) return undefined
   return snapshot.persons.find((p) => p.id === personId)
 }
-
-// ---------------------------------------------------------------------------
-// Snapshot cloning
-// ---------------------------------------------------------------------------
-
-export function clonePersonDbSnapshot(
-  snapshot: PersonDbSnapshot,
-): PersonDbSnapshot {
-  return {
-    persons: snapshot.persons.map((p) => ({
-      ...p,
-      aliases: [...p.aliases],
-    })),
-    identityIndex: new Map(snapshot.identityIndex),
-  }
-}

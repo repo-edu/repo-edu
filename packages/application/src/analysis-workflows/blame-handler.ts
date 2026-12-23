@@ -21,7 +21,7 @@ import { mapConcurrent } from "../command-outcomes.js"
 import { createValidationAppError } from "../core.js"
 import { normalizeProviderError, throwIfAborted } from "../workflow-helpers.js"
 import { createCompiledAnalysisMatchers } from "./analysis-matchers.js"
-import { getExcludedPersonIds } from "./analysis-stats.js"
+import { formatGitAuthor, getExcludedPersonIds } from "./analysis-stats.js"
 import { parseBlameOutput } from "./blame-parser.js"
 import { buildBlameTargets } from "./blame-targets.js"
 import type { AnalysisWorkflowPorts } from "./ports.js"
@@ -67,19 +67,10 @@ function buildBlameArgs(
   return args
 }
 
-function formatBlameAuthor(name: string, email: string): string {
-  const trimmedName = name.trim()
-  const trimmedEmail = email.trim()
-  if (trimmedName && trimmedEmail) return `${trimmedName} <${trimmedEmail}>`
-  if (trimmedName) return trimmedName
-  if (trimmedEmail) return `<${trimmedEmail}>`
-  return "(blank author)"
-}
-
 function unknownBlameAuthorError(name: string, email: string): AppError {
   return {
     type: "provider",
-    message: `Line history found author ${formatBlameAuthor(name, email)}, who is missing from the repository author list. Run the analysis again.`,
+    message: `Line history found author ${formatGitAuthor(name, email)}, who is missing from the repository author list. Run the analysis again.`,
     provider: "git",
     operation: "blame",
     retryable: true,

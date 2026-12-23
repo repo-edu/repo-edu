@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
-  clonePersonDbSnapshot,
   createPersonDbFromLog,
   lookupPerson,
 } from "../../analysis/person-db.js"
@@ -67,20 +66,5 @@ describe("lookupPerson", () => {
     const snapshot = createPersonDbFromLog(makeIdentities(), makeCommitCounts())
     const person = lookupPerson(snapshot, "Unknown", "unknown@example.com")
     assert.equal(person, undefined)
-  })
-})
-
-describe("clonePersonDbSnapshot", () => {
-  it("creates independent copy", () => {
-    const snapshot = createPersonDbFromLog(makeIdentities(), makeCommitCounts())
-    const clone = clonePersonDbSnapshot(snapshot)
-    clone.persons.push({
-      id: "p_9999",
-      canonicalName: "Test",
-      canonicalEmail: "test@example.com",
-      aliases: [],
-      commitCount: 0,
-    })
-    assert.notEqual(snapshot.persons.length, clone.persons.length)
   })
 })
