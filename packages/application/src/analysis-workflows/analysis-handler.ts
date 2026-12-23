@@ -9,12 +9,9 @@ import type {
 import type {
   AnalysisResult,
   AnalysisRosterContext,
-  GitAuthorIdentity,
 } from "@repo-edu/domain/analysis"
 import {
   bridgeAuthorsToRoster,
-  buildPersonDbIdentityKey,
-  createPersonDbFromLog,
   validateAnalysisConfig,
 } from "@repo-edu/domain/analysis"
 import { mapConcurrent } from "../command-outcomes.js"
@@ -308,27 +305,10 @@ export function createAnalysisRunHandler(
           fileBytes,
         )
 
-        // Phase 6: Build PersonDB from repo-wide log identities so that
-        // person merging never depends on the nFiles cap.
-        const identities: GitAuthorIdentity[] = []
-        const commitCounts = new Map<string, number>()
-
-        for (const stat of rawAuthorStats) {
-          const key = buildPersonDbIdentityKey(
-            stat.canonicalName,
-            stat.canonicalEmail,
-          )
-          identities.push({
-            name: stat.canonicalName,
-            email: stat.canonicalEmail,
-          })
-          commitCounts.set(key, stat.commits)
-        }
-
-        const personDbBaseline = createPersonDbFromLog(identities, commitCounts)
-
-        // Collapse per-identity author stats and file breakdowns into one row
-        // per merged person, and re-key breakdowns by personId.
+        // Phase 6: Collapse per-identity author stats and file breakdowns into
+        // one row per person from the repository author baseline, and re-key
+        // breakdowns by personId.
+        const personDbBaseline = input.personDbBaseline
         const { authorStats, fileStats } = collapseStatsByPerson(
           rawAuthorStats,
           rawFileStats,

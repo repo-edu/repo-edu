@@ -169,6 +169,11 @@ export const workflowCatalog: Record<WorkflowId, WorkflowMetadata> = {
     progress: "none",
     cancellation: "cooperative",
   },
+  "analysis.readRepositoryAuthors": {
+    delivery: ["desktop"],
+    progress: "none",
+    cancellation: "cooperative",
+  },
   "analysis.blame": {
     delivery: ["desktop"],
     progress: "granular",

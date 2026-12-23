@@ -56,6 +56,7 @@ describe("application-contract workflow catalog", () => {
       "userFile.exportPreview",
       "analysis.run",
       "analysis.resolveSnapshotHead",
+      "analysis.readRepositoryAuthors",
       "analysis.blame",
       "analysis.discoverRepos",
       "analysis.listFolderFiles",
@@ -187,11 +188,16 @@ describe("application-contract workflow catalog", () => {
     }
   })
 
-  it("analysis snapshot-head workflow excludes CLI delivery and has no progress", () => {
-    const meta = workflowCatalog["analysis.resolveSnapshotHead"]
-    assert.ok(!meta.delivery.includes("cli"))
-    assert.equal(meta.progress, "none")
-    assert.equal(meta.cancellation, "cooperative")
+  it("analysis snapshot-head and repository-authors workflows exclude CLI delivery and have no progress", () => {
+    for (const id of [
+      "analysis.resolveSnapshotHead",
+      "analysis.readRepositoryAuthors",
+    ] as const) {
+      const meta = workflowCatalog[id]
+      assert.ok(!meta.delivery.includes("cli"))
+      assert.equal(meta.progress, "none")
+      assert.equal(meta.cancellation, "cooperative")
+    }
   })
 
   it("setup-phase workflows exclude CLI delivery", () => {

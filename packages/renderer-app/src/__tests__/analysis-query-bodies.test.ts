@@ -39,6 +39,7 @@ const analysis = buildAnalysisQueryIdentity({
   source,
   repoPath: "/repos/one",
   snapshotCommitOid: "head",
+  authorsChecksum: "checksum-1",
   config: {},
   rosterContext: undefined,
 })
@@ -220,6 +221,11 @@ describe("discovery and blame bodies", () => {
           kind === "discovery" ? discoveryResult : makeBlameResult()
         const { controller, client } = await setup(t, async (id, signal) => {
           if (id === "analysis.resolveSnapshotHead") return "head"
+          if (id === "analysis.readRepositoryAuthors")
+            return {
+              personDbBaseline: makeBaseResult().personDbBaseline,
+              checksum: "checksum-1",
+            }
           if (id === "analysis.run")
             return {
               ...makeBaseResult(),

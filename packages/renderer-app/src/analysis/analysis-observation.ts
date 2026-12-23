@@ -1,4 +1,7 @@
-import type { AnalysisDiscoverReposResult } from "@repo-edu/application-contract"
+import type {
+  AnalysisDiscoverReposResult,
+  AnalysisReadRepositoryAuthorsResult,
+} from "@repo-edu/application-contract"
 import type {
   AnalysisBlameConfig,
   AnalysisResult,
@@ -38,12 +41,14 @@ function toAppErrorMessage(error: unknown, fallback: string): string {
 
 export function selectCurrentAnalysisResult(params: {
   snapshotCommitOid: string | null
+  authorsChecksum: string | null
   analysisIsFetching: boolean
   analysisIsError: boolean
   data: AnalysisResult | undefined
 }): AnalysisResult | null {
   if (
     params.snapshotCommitOid === null ||
+    params.authorsChecksum === null ||
     params.analysisIsFetching ||
     params.analysisIsError
   ) {
@@ -138,11 +143,29 @@ export function useAnalysisObservation({
     ? null
     : (selectedSnapshotQuery.data ?? null)
 
+  const selectedRepositoryAuthorsQueryKey =
+    selectedRepoPath === null || input.config === null
+      ? (["analysis", "repository-authors", "disabled"] as const)
+      : analysisQueryKeys.repositoryAuthors({
+          source: input.source,
+          repoPath: selectedRepoPath,
+        })
+  const selectedRepositoryAuthorsQuery =
+    useQuery<AnalysisReadRepositoryAuthorsResult>({
+      queryKey: selectedRepositoryAuthorsQueryKey,
+      enabled: false,
+      queryFn: skipToken,
+    })
+  const selectedAuthorsChecksum = selectedRepositoryAuthorsQuery.isError
+    ? null
+    : (selectedRepositoryAuthorsQuery.data?.checksum ?? null)
+
   const selectedAnalysisIdentity = useMemo<AnalysisQueryIdentity | null>(() => {
     if (
       selectedRepoPath === null ||
       input.config === null ||
-      selectedSnapshotCommitOid === null
+      selectedSnapshotCommitOid === null ||
+      selectedAuthorsChecksum === null
     ) {
       return null
     }
@@ -150,10 +173,16 @@ export function useAnalysisObservation({
       source: input.source,
       repoPath: selectedRepoPath,
       snapshotCommitOid: selectedSnapshotCommitOid,
+      authorsChecksum: selectedAuthorsChecksum,
       config: input.config,
       rosterContext: input.rosterContext,
     })
-  }, [input, selectedRepoPath, selectedSnapshotCommitOid])
+  }, [
+    input,
+    selectedAuthorsChecksum,
+    selectedRepoPath,
+    selectedSnapshotCommitOid,
+  ])
   const analysisScopeKey = useMemo(
     () =>
       selectedAnalysisIdentity === null
@@ -176,21 +205,31 @@ export function useAnalysisObservation({
   )
   const result = selectCurrentAnalysisResult({
     snapshotCommitOid: selectedSnapshotCommitOid,
+    authorsChecksum: selectedAuthorsChecksum,
     analysisIsFetching: selectedAnalysisQuery.isFetching,
     analysisIsError: selectedAnalysisQuery.isError,
     data: selectedAnalysisQuery.data,
   })
   const analysisStatus: AnalysisWorkflowStatus =
-    selectedSnapshotQuery.isFetching || selectedAnalysisQuery.isFetching
+    selectedSnapshotQuery.isFetching ||
+    selectedRepositoryAuthorsQuery.isFetching ||
+    selectedAnalysisQuery.isFetching
       ? "running"
-      : selectedSnapshotQuery.isError || selectedAnalysisQuery.isError
+      : selectedSnapshotQuery.isError ||
+          selectedRepositoryAuthorsQuery.isError ||
+          selectedAnalysisQuery.isError
         ? "error"
         : "idle"
   const analysisErrorMessage = selectedSnapshotQuery.isError
     ? toAppErrorMessage(selectedSnapshotQuery.error, "Snapshot failed")
-    : selectedAnalysisQuery.isError
-      ? toAppErrorMessage(selectedAnalysisQuery.error, "Analysis failed")
-      : null
+    : selectedRepositoryAuthorsQuery.isError
+      ? toAppErrorMessage(
+          selectedRepositoryAuthorsQuery.error,
+          "Author list failed",
+        )
+      : selectedAnalysisQuery.isError
+        ? toAppErrorMessage(selectedAnalysisQuery.error, "Analysis failed")
+        : null
 
   const selectedBlameIdentity = useMemo(() => {
     if (

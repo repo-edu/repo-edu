@@ -47,6 +47,7 @@ export type AnalysisQueryIdentity = {
   readonly source: AnalysisSourceKeyParts
   readonly repoPath: string
   readonly snapshotCommitOid: string
+  readonly authorsChecksum: string
   readonly config: AnalysisOutputConfigKey
   readonly roster: RosterOutputContextKey
 }
@@ -176,6 +177,7 @@ export function buildAnalysisQueryIdentity(params: {
   source: AnalysisSourceKeyParts
   repoPath: string
   snapshotCommitOid: string
+  authorsChecksum: string
   config: AnalysisConfig
   rosterContext: AnalysisRosterContext | undefined
 }): AnalysisQueryIdentity {
@@ -183,6 +185,7 @@ export function buildAnalysisQueryIdentity(params: {
     source: params.source,
     repoPath: params.repoPath,
     snapshotCommitOid: params.snapshotCommitOid,
+    authorsChecksum: params.authorsChecksum,
     config: buildAnalysisOutputConfigKey(params.config),
     roster: buildRosterOutputContextKey(params.rosterContext),
   }
@@ -218,6 +221,18 @@ export const analysisQueryKeys = {
       params.repoPath,
       "snapshot-head",
       params.until,
+    ] as const,
+  repositoryAuthors: (params: {
+    source: AnalysisSourceKeyParts
+    repoPath: string
+  }) =>
+    [
+      "analysis",
+      "source",
+      params.source,
+      "repo",
+      params.repoPath,
+      "repository-authors",
     ] as const,
   result: (identity: AnalysisQueryIdentity) =>
     [

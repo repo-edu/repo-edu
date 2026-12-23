@@ -89,18 +89,20 @@ defines body, session, surface and worker.
   hooks.
 - `src/analysis/analysis-source-input.ts`: owns the memoised analysis input set, runner factory and
   effective blame configuration.
-- `src/analysis/analysis-observation.ts`: observes discovery, analysis and blame queries and derives
-  their current results, status and errors.
+- `src/analysis/analysis-observation.ts`: observes discovery, snapshot-head, repository-authors,
+  analysis and blame queries and derives their current results, status and errors.
 - `src/analysis/analysis-commands.ts`: binds Start, Search, Run, repository selection and Cancel to
   the session operation gateway.
 - `src/analysis/analysis-views.ts`: derives the author and file projections from observed results
   and current view choices.
-- `src/analysis/analysis-source-runner.ts`: owns snapshot-head, repository analysis and blame
-  fetches. One body covers the requested repositories and the selected repository's line
-  authorship. It keeps its turn until completion or Cancel and freezes input while admitted.
+- `src/analysis/analysis-source-runner.ts`: owns snapshot-head, repository-authors, repository
+  analysis and blame fetches. One body covers the requested repositories and the selected
+  repository's line authorship. Before each run it refreshes the kept snapshot head and repository
+  author list, keeping its turn until completion or Cancel and freezing input while admitted.
   A later run reuses matching cached results.
 - `src/analysis/analysis-query-bodies.ts`: owns the discovery fetch body.
-- `src/analysis/analysis-query-keys.ts`: keys cached results by input identity.
+- `src/analysis/analysis-query-keys.ts`: keys cached results by input identity, including the
+  repository author checksum.
 - `src/analysis/analysis-transient-store.ts`: holds live progress.
 - `src/analysis/analysis-view-models.ts`: derives the displayed analysis results.
 - `src/analysis/analysis-workflow-inputs.ts`: prepares workflow inputs.

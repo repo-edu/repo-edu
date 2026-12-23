@@ -61,13 +61,18 @@ export class AnalysisSourceRunner {
           ]
     await this.operations.execute(start, "analysis.run", async (scope) => {
       await Promise.all(
-        ordered.map((repoPath) =>
+        ordered.flatMap((repoPath) => [
           this.queryClient.invalidateQueries({
             queryKey: this.snapshotHeadQueryKey(repoPath),
             exact: true,
             refetchType: "none",
           }),
-        ),
+          this.queryClient.invalidateQueries({
+            queryKey: this.repositoryAuthorsQueryKey(repoPath),
+            exact: true,
+            refetchType: "none",
+          }),
+        ]),
       )
       let nextIndex = 0
       const worker = async () => {
@@ -152,10 +157,20 @@ export class AnalysisSourceRunner {
         }),
       ),
     })
+    const repositoryAuthors = await this.queryClient.fetchQuery({
+      queryKey: this.repositoryAuthorsQueryKey(repoPath),
+      ...scopedSessionQueryOptions(scope, () =>
+        scope.run("analysis.readRepositoryAuthors", {
+          repositoryAbsolutePath: repoPath,
+          snapshotCommitOid,
+        }),
+      ),
+    })
     const identity = buildAnalysisQueryIdentity({
       source,
       repoPath,
       snapshotCommitOid,
+      authorsChecksum: repositoryAuthors.checksum,
       config,
       rosterContext,
     })
@@ -173,6 +188,7 @@ export class AnalysisSourceRunner {
             {
               repositoryAbsolutePath: repoPath,
               config,
+              personDbBaseline: repositoryAuthors.personDbBaseline,
               snapshotCommitOid,
               analysisSource:
                 kind === "course"
@@ -223,6 +239,13 @@ export class AnalysisSourceRunner {
       source: this.input.source,
       repoPath,
       until: this.input.config.until ?? null,
+    })
+  }
+
+  private repositoryAuthorsQueryKey(repoPath: string) {
+    return analysisQueryKeys.repositoryAuthors({
+      source: this.input.source,
+      repoPath,
     })
   }
 }

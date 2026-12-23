@@ -78,7 +78,8 @@ It composes:
   any write.
 - Analysis workflows are in `src/analysis-workflows/`, assembled by `analysis-workflows.ts`
   (`createAnalysisWorkflowHandlers`): `analysis-handler.ts` (`analysis.run`),
-  `snapshot-head-handler.ts` (`analysis.resolveSnapshotHead`), `blame-handler.ts`
+  `snapshot-head-handler.ts` (`analysis.resolveSnapshotHead`),
+  `repository-authors-handler.ts` (`analysis.readRepositoryAuthors`), `blame-handler.ts`
   (`analysis.blame`), `discover-repos-handler.ts` (`analysis.discoverRepos`),
   `submission-folder-handler.ts` (`analysis.listFolderFiles`), plus
   `log-parser.ts`, `blame-parser.ts`, `snapshot-engine.ts`, `analysis-matchers.ts`, `repo-root.ts`,

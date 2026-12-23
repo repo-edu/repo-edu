@@ -40,6 +40,7 @@ export const desktopWorkflowStarts = {
   "userFile.exportPreview": "exclusive",
   "analysis.run": "ordinary",
   "analysis.resolveSnapshotHead": "ordinary",
+  "analysis.readRepositoryAuthors": "ordinary",
   "analysis.blame": "ordinary",
   "analysis.discoverRepos": "ordinary",
   "analysis.listFolderFiles": "ordinary",

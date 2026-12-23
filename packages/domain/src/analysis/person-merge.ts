@@ -155,11 +155,9 @@ export function mergePersonIdentities(
     }
   }
 
-  const sortedRoots = [...groups.keys()].sort((a, b) => a - b)
   const persons: MergedPerson[] = []
 
-  for (const root of sortedRoots) {
-    const memberIndices = groups.get(root) ?? []
+  for (const [root, memberIndices] of groups) {
     const memberIdentities = memberIndices.map((i) => identities[i])
     const canonical = selectCanonical(memberIdentities, counts)
 

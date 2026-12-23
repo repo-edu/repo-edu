@@ -8,6 +8,14 @@ import type {
   AppError,
 } from "@repo-edu/application-contract"
 import { isAppError } from "@repo-edu/application-contract"
+import type {
+  GitAuthorIdentity,
+  PersonDbSnapshot,
+} from "@repo-edu/domain/analysis"
+import {
+  buildPersonDbIdentityKey,
+  createPersonDbFromLog,
+} from "@repo-edu/domain/analysis"
 import type { GitCommandPort } from "@repo-edu/host-runtime-contract"
 import { createAnalysisWorkflowHandlers } from "../analysis-workflows/analysis-workflows.js"
 import { COMMIT_DELIMITER } from "../analysis-workflows/log-parser.js"
@@ -15,6 +23,7 @@ import {
   assertValidationError,
   createMockCourse,
   createMockGitCommandPort,
+  emptyPersonDb,
   stubFileSystem,
 } from "./analysis-test-helpers.js"
 
@@ -24,6 +33,24 @@ const absoluteRepositoryPath = join(
   "repo-edu-analysis-absolute-repository",
 )
 const testRepositoryPath = join(tmpdir(), "repo-edu-analysis-test-repository")
+
+function personDbFor(
+  ...identities: readonly GitAuthorIdentity[]
+): PersonDbSnapshot {
+  const counts = new Map<string, number>()
+  const unique: GitAuthorIdentity[] = []
+  for (const identity of identities) {
+    const key = buildPersonDbIdentityKey(identity.name, identity.email)
+    if (!counts.has(key)) unique.push(identity)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return createPersonDbFromLog(unique, counts)
+}
+
+const alicePersonDb = personDbFor({
+  name: "Alice",
+  email: "alice@example.com",
+})
 
 function snapshotTree(files: Record<string, number>): string {
   return Object.entries(files)
@@ -51,6 +78,7 @@ describe("analysis.run handler", () => {
         course: createMockCourse(),
         repositoryRelativePath: "test-repo",
         config: { includeFiles: ["[z-a]"] },
+        personDbBaseline: emptyPersonDb(),
         snapshotCommitOid: SNAPSHOT_COMMIT_OID,
       }),
       (error: unknown) => {
@@ -77,6 +105,7 @@ describe("analysis.run handler", () => {
       config: {
         since: "invalid-date",
       },
+      personDbBaseline: emptyPersonDb(),
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     }
 
@@ -101,6 +130,7 @@ describe("analysis.run handler", () => {
       }),
       repositoryRelativePath: "test-repo",
       config: {},
+      personDbBaseline: emptyPersonDb(),
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     }
 
@@ -133,6 +163,7 @@ describe("analysis.run handler", () => {
       course: createMockCourse(),
       repositoryRelativePath: "test-repo",
       config: {},
+      personDbBaseline: emptyPersonDb(),
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
 
@@ -162,6 +193,7 @@ describe("analysis.run handler", () => {
     const result = await handlers["analysis.run"]({
       repositoryAbsolutePath: testRepositoryPath,
       config: {},
+      personDbBaseline: emptyPersonDb(),
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
     assert.deepEqual(result.fileStats, [])
@@ -206,6 +238,7 @@ describe("analysis.run handler", () => {
     const result = await handlers["analysis.run"]({
       repositoryAbsolutePath: testRepositoryPath,
       config: {},
+      personDbBaseline: alicePersonDb,
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
 
@@ -276,6 +309,7 @@ describe("analysis.run handler", () => {
     const input = {
       repositoryAbsolutePath: testRepositoryPath,
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+      personDbBaseline: alicePersonDb,
       config: { subfolder: "src", extensions: ["ts"], includeFiles: [] },
     }
     const analysis = await handlers["analysis.run"](input)
@@ -334,6 +368,7 @@ describe("analysis.run handler", () => {
     const result = await handlers["analysis.run"]({
       repositoryAbsolutePath: testRepositoryPath,
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+      personDbBaseline: alicePersonDb,
       config: {
         excludeRevisions: [excludedById, excludedByPrefix.slice(0, 7)],
       },
@@ -377,6 +412,7 @@ describe("analysis.run handler", () => {
     const result = await handlers["analysis.run"]({
       repositoryAbsolutePath: testRepositoryPath,
       config: { subfolder: "src" },
+      personDbBaseline: alicePersonDb,
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
 
@@ -444,6 +480,10 @@ describe("analysis.run handler", () => {
       }),
       fileSystem: stubFileSystem,
     })
+    const personDbBaseline = personDbFor(
+      { name: "Bob", email: "bob@example.com" },
+      { name: "Alice", email: "alice@example.com" },
+    )
     const run = (excludeFiles: string[]) =>
       handlers["analysis.run"]({
         repositoryAbsolutePath: testRepositoryPath,
@@ -452,6 +492,7 @@ describe("analysis.run handler", () => {
           excludeFiles,
           excludeRevisions: ["aaa1111"],
         },
+        personDbBaseline,
         snapshotCommitOid: SNAPSHOT_COMMIT_OID,
       })
 
@@ -519,6 +560,7 @@ describe("analysis.run handler", () => {
       {
         repositoryAbsolutePath: testRepositoryPath,
         config: { maxConcurrency: 2 },
+        personDbBaseline: emptyPersonDb(),
         snapshotCommitOid: SNAPSHOT_COMMIT_OID,
       },
       { onProgress: (progress) => phases.push(progress.phase) },
@@ -574,6 +616,7 @@ describe("analysis.run handler", () => {
       course: createMockCourse(),
       repositoryRelativePath: "test-repo",
       config: { subfolder: "a", includeFiles: ["*.ts"] },
+      personDbBaseline: alicePersonDb,
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
 
@@ -614,6 +657,7 @@ describe("analysis.run handler", () => {
     const result = await handlers["analysis.run"]({
       repositoryAbsolutePath: absoluteRepositoryPath,
       config: {},
+      personDbBaseline: emptyPersonDb(),
       analysisSource: { kind: "folder" },
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
@@ -657,6 +701,7 @@ describe("analysis.run handler", () => {
         course: createMockCourse(),
         repositoryRelativePath: "test-repo",
         config: {},
+        personDbBaseline: alicePersonDb,
         snapshotCommitOid: SNAPSHOT_COMMIT_OID,
       },
       {
@@ -707,6 +752,7 @@ describe("analysis.run handler", () => {
         course: createMockCourse(),
         repositoryRelativePath: "test-repo",
         config: {},
+        personDbBaseline: alicePersonDb,
         snapshotCommitOid: SNAPSHOT_COMMIT_OID,
       })
 
@@ -715,6 +761,7 @@ describe("analysis.run handler", () => {
         course: createMockCourse(),
         repositoryRelativePath: "test-repo",
         config: {},
+        personDbBaseline: alicePersonDb,
         snapshotCommitOid: SNAPSHOT_COMMIT_OID,
       })
 
@@ -761,6 +808,7 @@ describe("analysis.run handler", () => {
       course: createMockCourse(),
       repositoryRelativePath: "test-repo",
       config: {},
+      personDbBaseline: alicePersonDb,
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
 
@@ -784,6 +832,7 @@ describe("analysis.run handler", () => {
           course: createMockCourse(),
           repositoryRelativePath: "test-repo",
           config: {},
+          personDbBaseline: emptyPersonDb(),
           snapshotCommitOid: SNAPSHOT_COMMIT_OID,
         },
         { signal: controller.signal },
@@ -828,6 +877,7 @@ describe("analysis.run handler", () => {
       course: createMockCourse(),
       repositoryRelativePath: "test-repo",
       config: {},
+      personDbBaseline: alicePersonDb,
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
       analysisSource: {
         kind: "course",
@@ -869,6 +919,7 @@ describe("analysis.run handler", () => {
         course: createMockCourse(),
         repositoryRelativePath: "../outside",
         config: {},
+        personDbBaseline: emptyPersonDb(),
         snapshotCommitOid: SNAPSHOT_COMMIT_OID,
       })
       assert.fail("Should have thrown validation error")
@@ -888,6 +939,7 @@ describe("analysis.run handler", () => {
       handlers["analysis.run"]({
         repositoryRelativePath: "test-repo",
         config: {},
+        personDbBaseline: emptyPersonDb(),
         snapshotCommitOid: SNAPSHOT_COMMIT_OID,
       } as unknown as AnalysisRunInput),
     )
@@ -905,6 +957,7 @@ describe("analysis.run handler", () => {
         repositoryRelativePath: "test-repo",
         repositoryAbsolutePath: testRepositoryPath,
         config: {},
+        personDbBaseline: emptyPersonDb(),
         snapshotCommitOid: SNAPSHOT_COMMIT_OID,
       } as unknown as AnalysisRunInput),
     )
@@ -920,6 +973,7 @@ describe("analysis.run handler", () => {
       handlers["analysis.run"]({
         repositoryAbsolutePath: testRepositoryPath,
         config: {},
+        personDbBaseline: emptyPersonDb(),
         snapshotCommitOid: SNAPSHOT_COMMIT_OID,
         rosterContext: { members: [] },
       } as unknown as AnalysisRunInput),
@@ -936,6 +990,7 @@ describe("analysis.run handler", () => {
       handlers["analysis.run"]({
         repositoryAbsolutePath: testRepositoryPath,
         config: {},
+        personDbBaseline: emptyPersonDb(),
         snapshotCommitOid: SNAPSHOT_COMMIT_OID,
         analysisSource: {
           kind: "folder",
@@ -954,6 +1009,14 @@ describe("analysis.run handler", () => {
       "A. Smith",
       "A. Smith",
     ]
+    const authorLogStdout = names
+      .flatMap((name, index) => [
+        `sha${index}`,
+        "1700000000",
+        name,
+        "ada@example.test",
+      ])
+      .join("\0")
     const stdout = names
       .map((name, index) =>
         [
@@ -980,14 +1043,22 @@ describe("analysis.run handler", () => {
           stdout: snapshotTree({ "main.ts": 100 }),
           stderr: "",
         },
+        "--branches": { exitCode: 0, stdout: authorLogStdout, stderr: "" },
         log: { exitCode: 0, stdout, stderr: "" },
       }),
       fileSystem: stubFileSystem,
     })
 
+    const { personDbBaseline } = await handlers[
+      "analysis.readRepositoryAuthors"
+    ]({
+      repositoryAbsolutePath: testRepositoryPath,
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+    })
     const result = await handlers["analysis.run"]({
       repositoryAbsolutePath: testRepositoryPath,
       config: {},
+      personDbBaseline,
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
 
@@ -1041,6 +1112,11 @@ describe("analysis.run handler", () => {
       course: createMockCourse(),
       repositoryRelativePath: "test-repo",
       config: { excludeAuthors: ["alice"] },
+      personDbBaseline: personDbFor(
+        { name: "Alice", email: "alice@school.example.com" },
+        { name: "Alice", email: "alice@work.example.com" },
+        { name: "Bob", email: "bob@example.com" },
+      ),
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
 
@@ -1132,6 +1208,10 @@ describe("analysis.run handler", () => {
       course: createMockCourse(),
       repositoryRelativePath: "test-repo",
       config: { nFiles: 1 },
+      personDbBaseline: personDbFor(
+        { name: "Theo", email: "theo@example.com" },
+        { name: "Mira", email: "mira@example.com" },
+      ),
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
 
@@ -1155,5 +1235,166 @@ describe("analysis.run handler", () => {
     )
     assert.equal(theoActivity.length, 1)
     assert.equal(theoActivity[0].insertions, 7)
+  })
+
+  it("keeps Alice and Bob as one person under date, exclusion and file filters that hide linking Student commits", async () => {
+    const commits = [
+      {
+        sha: "1".repeat(40),
+        timestamp: 1_768_046_400, // 2026-01-10
+        name: "Alice",
+        email: "alice@example.test",
+        file: "src/main.ts",
+        insertions: 5,
+      },
+      {
+        sha: "2".repeat(40),
+        timestamp: 1_768_132_800, // 2026-01-11
+        name: "Bob",
+        email: "bob@example.test",
+        file: "src/main.ts",
+        insertions: 4,
+      },
+      {
+        sha: "3".repeat(40),
+        timestamp: 1_768_910_400, // 2026-01-20
+        name: "Student",
+        email: "alice@example.test",
+        file: "notes/draft.md",
+        insertions: 3,
+      },
+      {
+        sha: "4".repeat(40),
+        timestamp: 1_768_996_800, // 2026-01-21
+        name: "Student",
+        email: "bob@example.test",
+        file: "notes/draft.md",
+        insertions: 2,
+      },
+    ]
+
+    const encodeNumstatLog = (rows: typeof commits) =>
+      rows
+        .map((row) =>
+          [
+            COMMIT_DELIMITER,
+            row.sha,
+            String(row.timestamp),
+            row.name,
+            row.email,
+            `Edit ${row.file}`,
+            `\n${row.insertions}\t0\t${row.file}`,
+            "",
+          ].join("\0"),
+        )
+        .join("\0")
+
+    const gitCommand: GitCommandPort = {
+      cancellation: "cooperative",
+      async run({ args }) {
+        const ok = { exitCode: 0, stderr: "", signal: null }
+        if (args[0] === "rev-parse") {
+          return {
+            ...ok,
+            stdout: args.includes("--git-dir") ? ".git" : SNAPSHOT_COMMIT_OID,
+          }
+        }
+        if (args[0] === "ls-tree") {
+          return {
+            ...ok,
+            stdout: snapshotTree({ "src/main.ts": 100, "notes/draft.md": 50 }),
+          }
+        }
+        if (args.includes("--branches")) {
+          return {
+            ...ok,
+            stdout: commits
+              .flatMap((row) => [
+                row.sha,
+                String(row.timestamp),
+                row.name,
+                row.email,
+              ])
+              .join("\0"),
+          }
+        }
+        if (args.includes("log")) {
+          const untilArg = args.find((arg) => arg.startsWith("--until="))
+          let matching = commits
+          if (untilArg === "--until=2026-01-15 23:59:59") {
+            matching = matching.filter((row) => row.timestamp <= 1_768_521_599)
+          }
+          if (args.includes("--follow")) {
+            const path = args.at(-1)
+            matching = matching.filter((row) => row.file === path)
+          }
+          return { ...ok, stdout: encodeNumstatLog(matching) }
+        }
+        throw new Error(`Unexpected Git request: ${args.join(" ")}`)
+      },
+    }
+
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand,
+      fileSystem: stubFileSystem,
+    })
+
+    const { personDbBaseline } = await handlers[
+      "analysis.readRepositoryAuthors"
+    ]({
+      repositoryAbsolutePath: testRepositoryPath,
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+    })
+
+    const unfiltered = await handlers["analysis.run"]({
+      repositoryAbsolutePath: testRepositoryPath,
+      config: {},
+      personDbBaseline,
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+    })
+    const dateFiltered = await handlers["analysis.run"]({
+      repositoryAbsolutePath: testRepositoryPath,
+      config: { until: "2026-01-15" },
+      personDbBaseline,
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+    })
+    const excludedCommits = await handlers["analysis.run"]({
+      repositoryAbsolutePath: testRepositoryPath,
+      config: { excludeRevisions: [commits[2].sha, commits[3].sha] },
+      personDbBaseline,
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+    })
+    const fileFiltered = await handlers["analysis.run"]({
+      repositoryAbsolutePath: testRepositoryPath,
+      config: { extensions: ["ts"] },
+      personDbBaseline,
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+    })
+
+    assert.equal(unfiltered.authorStats.length, 1)
+    assert.equal(unfiltered.authorStats[0].commits, 4)
+
+    for (const filtered of [dateFiltered, excludedCommits, fileFiltered]) {
+      assert.equal(filtered.authorStats.length, 1)
+      assert.equal(filtered.authorStats[0].commits, 2)
+      assert.equal(
+        filtered.authorStats[0].personId,
+        unfiltered.authorStats[0].personId,
+      )
+      assert.deepEqual(
+        filtered.personDbBaseline.persons.map((person) => ({
+          id: person.id,
+          canonicalName: person.canonicalName,
+          canonicalEmail: person.canonicalEmail,
+          aliases: person.aliases,
+        })),
+        unfiltered.personDbBaseline.persons.map((person) => ({
+          id: person.id,
+          canonicalName: person.canonicalName,
+          canonicalEmail: person.canonicalEmail,
+          aliases: person.aliases,
+        })),
+      )
+    }
   })
 })

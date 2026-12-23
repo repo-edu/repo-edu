@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import type { TestContext } from "node:test"
 import type {
   AnalysisDiscoverReposResult,
+  AnalysisReadRepositoryAuthorsResult,
   WorkflowClient,
   WorkflowId,
   WorkflowInput,
@@ -37,6 +38,7 @@ import { WorkflowClientProvider } from "../contexts/workflow-client.js"
 import { analysisSourceKeyFromSurface } from "../session/analysis-source-key.js"
 import { SessionControllerProvider } from "../session/session-controller-context.js"
 import { useAnalysisStore } from "../stores/analysis-store.js"
+import { makeBaseResult } from "./analysis.test-support.js"
 import {
   makeCourse,
   makeSettings,
@@ -103,6 +105,10 @@ export async function mountCoordinator(
       signal: AbortSignal,
       input: WorkflowInput<"analysis.resolveSnapshotHead">,
     ) => Promise<string>
+    readRepositoryAuthors?: (
+      signal: AbortSignal,
+      input: WorkflowInput<"analysis.readRepositoryAuthors">,
+    ) => Promise<AnalysisReadRepositoryAuthorsResult>
   } = {},
 ) {
   const { discover, repoParallelism = 1 } = options
@@ -189,6 +195,19 @@ export async function mountCoordinator(
           return await options.resolveSnapshotHead(
             runOptions.signal,
             _input as WorkflowInput<"analysis.resolveSnapshotHead">,
+          )
+        }
+        if (id === "analysis.readRepositoryAuthors") {
+          if (options.readRepositoryAuthors === undefined) {
+            return {
+              personDbBaseline: makeBaseResult().personDbBaseline,
+              checksum: "authors-checksum",
+            }
+          }
+          assert.ok(runOptions?.signal)
+          return await options.readRepositoryAuthors(
+            runOptions.signal,
+            _input as WorkflowInput<"analysis.readRepositoryAuthors">,
           )
         }
         if (id === "analysis.discoverRepos") {

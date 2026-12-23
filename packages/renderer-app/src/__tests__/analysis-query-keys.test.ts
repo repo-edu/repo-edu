@@ -88,13 +88,14 @@ describe("analysis query keys", () => {
     )
   })
 
-  it("nests analysis result and blame keys under the repository prefix", () => {
+  it("nests analysis result, repository authors and blame keys under the repository prefix", () => {
     const source = ["folder", "/courses"] as const
     const repoPath = "/courses/repo-a"
     const analysis = buildAnalysisQueryIdentity({
       source,
       repoPath,
       snapshotCommitOid: "abc123",
+      authorsChecksum: "checksum-1",
       config: { includeFiles: ["*"], whitespace: false },
       rosterContext: undefined,
     })
@@ -113,6 +114,10 @@ describe("analysis query keys", () => {
     ] as const
 
     assert.deepEqual(
+      analysisQueryKeys.repositoryAuthors({ source, repoPath }),
+      [...repositoryPrefix, "repository-authors"],
+    )
+    assert.deepEqual(
       analysisQueryKeys.result(analysis).slice(0, 5),
       repositoryPrefix,
     )
@@ -121,6 +126,30 @@ describe("analysis query keys", () => {
       repositoryPrefix,
     )
     assert.equal("files" in blame, false)
+
+    const changedAuthors = buildAnalysisQueryIdentity({
+      source,
+      repoPath,
+      snapshotCommitOid: "abc123",
+      authorsChecksum: "checksum-2",
+      config: { includeFiles: ["*"], whitespace: false },
+      rosterContext: undefined,
+    })
+    assert.notEqual(
+      analysisResultScopeKey(analysis),
+      analysisResultScopeKey(changedAuthors),
+    )
+    assert.notEqual(
+      blameResultScopeKey(blame),
+      blameResultScopeKey(
+        buildBlameQueryIdentity({
+          source,
+          repoPath,
+          analysis: changedAuthors,
+          config: { includeFiles: ["*"], copyMove: 1 },
+        }),
+      ),
+    )
   })
 
   it("excludes execution-only controls from analysis and blame identities", () => {
@@ -130,6 +159,7 @@ describe("analysis query keys", () => {
       source,
       repoPath,
       snapshotCommitOid: "abc123",
+      authorsChecksum: "checksum-1",
       config: { extensions: ["ts"], maxConcurrency: 4, blameSkip: false },
       rosterContext: undefined,
     })
@@ -137,6 +167,7 @@ describe("analysis query keys", () => {
       source,
       repoPath,
       snapshotCommitOid: "abc123",
+      authorsChecksum: "checksum-1",
       config: { extensions: ["ts"], maxConcurrency: 16, blameSkip: true },
       rosterContext: undefined,
     })

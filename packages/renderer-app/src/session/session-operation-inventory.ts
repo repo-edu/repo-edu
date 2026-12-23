@@ -38,6 +38,7 @@ export const sessionWorkflowClasses = {
   "userFile.exportPreview": "command",
   "analysis.run": "session-changing",
   "analysis.resolveSnapshotHead": "session-changing",
+  "analysis.readRepositoryAuthors": "session-changing",
   "analysis.blame": "session-changing",
   "analysis.discoverRepos": "session-changing",
   "analysis.listFolderFiles": "session-changing",

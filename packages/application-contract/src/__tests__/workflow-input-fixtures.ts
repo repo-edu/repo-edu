@@ -163,6 +163,24 @@ export const workflowInputs = {
       maxConcurrency: 1,
       blameSkip: false,
     },
+    personDbBaseline: {
+      persons: [
+        {
+          id: "p1",
+          canonicalName: "Teacher",
+          canonicalEmail: "teacher@example.test",
+          aliases: [
+            {
+              name: "Teacher",
+              email: "teacher@example.test",
+              evidence: "email-link",
+            },
+          ],
+          commitCount: 1,
+        },
+      ],
+      identityIndex: new Map([["teacher", "p1"]]),
+    },
     analysisSource: { kind: "course", rosterContext: { members: [] } },
     snapshotCommitOid: "head",
   },
@@ -171,6 +189,11 @@ export const workflowInputs = {
     course: { repositoryCloneTargetDirectory: "/courses" },
     asOfCommit: "head",
     until: "2026-09-06",
+  },
+  "analysis.readRepositoryAuthors": {
+    repositoryRelativePath: "lab-1",
+    course: { repositoryCloneTargetDirectory: "/courses" },
+    snapshotCommitOid: "head",
   },
   "analysis.blame": {
     repositoryAbsolutePath: "/courses/lab-1",

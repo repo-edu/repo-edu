@@ -95,6 +95,34 @@ describe("mergePersonIdentities", () => {
     assert.equal(result.persons[2].id, "p_0002")
   })
 
+  it("numbers persons by earliest entry when a later entry joins an earlier person", () => {
+    const before = mergePersonIdentities([
+      { name: "Alice", email: "alice1@example.test" },
+      { name: "Bob", email: "bob@example.test" },
+    ])
+    const after = mergePersonIdentities([
+      { name: "Alice", email: "alice1@example.test" },
+      { name: "Bob", email: "bob@example.test" },
+      { name: "Alice", email: "alice2@example.test" },
+    ])
+
+    assert.deepEqual(
+      before.persons.map((person) => [person.id, person.canonicalName]),
+      [
+        ["p_0000", "Alice"],
+        ["p_0001", "Bob"],
+      ],
+    )
+    assert.deepEqual(
+      after.persons.map((person) => [person.id, person.canonicalName]),
+      [
+        ["p_0000", "Alice"],
+        ["p_0001", "Bob"],
+      ],
+    )
+    assert.equal(after.persons[0].aliases.length, 1)
+  })
+
   it("handles transitive merge through shared email and name", () => {
     const result = mergePersonIdentities([
       { name: "Alice", email: "alice@personal.example.com" },

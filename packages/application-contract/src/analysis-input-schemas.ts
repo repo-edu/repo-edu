@@ -28,6 +28,7 @@ function repositoryInput<T extends z.ZodRawShape>(fields: T) {
 
 export const analysisRunInputSchema = repositoryInput({
   config: analysisConfigSchema,
+  personDbBaseline: personDbSnapshotSchema,
   analysisSource: z
     .discriminatedUnion("kind", [
       z.strictObject({
@@ -52,4 +53,8 @@ export const analysisBlameInputSchema = repositoryInput({
 export const analysisResolveSnapshotHeadInputSchema = repositoryInput({
   asOfCommit: z.string().optional(),
   until: z.string().optional(),
+})
+
+export const analysisReadRepositoryAuthorsInputSchema = repositoryInput({
+  snapshotCommitOid: z.string(),
 })

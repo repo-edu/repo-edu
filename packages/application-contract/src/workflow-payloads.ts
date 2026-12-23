@@ -22,6 +22,8 @@ import type {
   AnalysisListFolderFilesInput,
   AnalysisListFolderFilesResult,
   AnalysisProgress,
+  AnalysisReadRepositoryAuthorsInput,
+  AnalysisReadRepositoryAuthorsResult,
   AnalysisResolveSnapshotHeadInput,
   AnalysisRunInput,
   DiscoverReposProgress,
@@ -283,6 +285,12 @@ export type WorkflowPayloads = {
     progress: never
     output: never
     result: string
+  }
+  "analysis.readRepositoryAuthors": {
+    input: AnalysisReadRepositoryAuthorsInput
+    progress: never
+    output: never
+    result: AnalysisReadRepositoryAuthorsResult
   }
   "analysis.blame": {
     input: AnalysisBlameInput

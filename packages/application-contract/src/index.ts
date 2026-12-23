@@ -12,6 +12,8 @@ export type {
   AnalysisListFolderFilesInput,
   AnalysisListFolderFilesResult,
   AnalysisProgress,
+  AnalysisReadRepositoryAuthorsInput,
+  AnalysisReadRepositoryAuthorsResult,
   AnalysisRepositoryInput,
   AnalysisResolveSnapshotHeadInput,
   AnalysisRunInput,

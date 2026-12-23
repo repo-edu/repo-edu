@@ -165,8 +165,8 @@ describe("runtime workflow inputs", () => {
     }
   })
 
-  it("has exactly the catalogue's 41 workflow keys", () => {
-    assert.equal(Object.keys(workflowInputSchemas).length, 41)
+  it("has exactly the catalogue's 42 workflow keys", () => {
+    assert.equal(Object.keys(workflowInputSchemas).length, 42)
     assert.deepEqual(
       Object.keys(workflowInputSchemas).sort(),
       Object.keys(workflowCatalog).sort(),
@@ -259,6 +259,7 @@ describe("runtime workflow inputs", () => {
     const parsed = workflowInputSchemas["analysis.run"].parse({
       repositoryRelativePath: "lab-1",
       course: { repositoryCloneTargetDirectory: "/courses" },
+      personDbBaseline: workflowInputs["analysis.run"].personDbBaseline,
       snapshotCommitOid: "head",
       config: { extensions: [".TS", "ts"], maxConcurrency: 2 },
       analysisSource: { kind: "folder" },
@@ -268,6 +269,29 @@ describe("runtime workflow inputs", () => {
       workflowInputSchemas["analysis.run"].safeParse({
         ...workflowInputs["analysis.run"],
         config: { since: "2026-09-07", until: "2026-09-06" },
+      }).success,
+      false,
+    )
+    assert.equal(
+      workflowInputSchemas["analysis.run"].safeParse({
+        ...workflowInputs["analysis.run"],
+        personDbBaseline: { persons: [], identityIndex: {} },
+      }).success,
+      false,
+    )
+    assert.deepEqual(
+      workflowInputSchemas["analysis.readRepositoryAuthors"].parse({
+        repositoryAbsolutePath: "/courses/lab-1",
+        snapshotCommitOid: "head",
+      }),
+      {
+        repositoryAbsolutePath: "/courses/lab-1",
+        snapshotCommitOid: "head",
+      },
+    )
+    assert.equal(
+      workflowInputSchemas["analysis.readRepositoryAuthors"].safeParse({
+        repositoryAbsolutePath: "/courses/lab-1",
       }).success,
       false,
     )

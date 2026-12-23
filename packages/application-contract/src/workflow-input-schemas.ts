@@ -18,6 +18,7 @@ import {
 import { z } from "zod"
 import {
   analysisBlameInputSchema,
+  analysisReadRepositoryAuthorsInputSchema,
   analysisResolveSnapshotHeadInputSchema,
   analysisRunInputSchema,
 } from "./analysis-input-schemas.js"
@@ -151,6 +152,7 @@ export const workflowInputSchemas = {
   "userFile.exportPreview": target,
   "analysis.run": analysisRunInputSchema,
   "analysis.resolveSnapshotHead": analysisResolveSnapshotHeadInputSchema,
+  "analysis.readRepositoryAuthors": analysisReadRepositoryAuthorsInputSchema,
   "analysis.blame": analysisBlameInputSchema,
   "analysis.discoverRepos": z.strictObject({
     searchFolder: z.string(),

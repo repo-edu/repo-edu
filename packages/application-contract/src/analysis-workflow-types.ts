@@ -75,6 +75,7 @@ export type AnalysisRunSource =
 
 export type AnalysisRunInput = AnalysisRepositoryInput & {
   config: AnalysisConfig
+  personDbBaseline: PersonDbSnapshot
   analysisSource?: AnalysisRunSource
   snapshotCommitOid: string
 }
@@ -89,4 +90,13 @@ export type AnalysisBlameInput = AnalysisRepositoryInput & {
 export type AnalysisResolveSnapshotHeadInput = AnalysisRepositoryInput & {
   asOfCommit?: string
   until?: string
+}
+
+export type AnalysisReadRepositoryAuthorsInput = AnalysisRepositoryInput & {
+  snapshotCommitOid: string
+}
+
+export type AnalysisReadRepositoryAuthorsResult = {
+  personDbBaseline: PersonDbSnapshot
+  checksum: string
 }

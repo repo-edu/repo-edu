@@ -744,4 +744,43 @@ describe("analysis runner lifetime in React", () => {
     })
     assert.deepEqual(depths, [7])
   })
+
+  it("reports running and error states while reading the repository author list", {
+    timeout: 3000,
+  }, async (t) => {
+    const entered = deferred<void>()
+    const release = deferred<void>()
+    t.after(() => release.resolve())
+    const { controller, read } = await mountCoordinator(
+      t,
+      async () =>
+        assert.fail("Analysis must not start after author-list error"),
+      undefined,
+      {
+        requestAnalysis: false,
+        readRepositoryAuthors: async () => {
+          entered.resolve()
+          await release.promise
+          throw new Error("Author list read failed")
+        },
+      },
+    )
+
+    await React.act(async () => {
+      read().analyseSelectedRepository()
+      await entered.promise
+      await flushQueries()
+    })
+    assert.equal(read().analysisStatus, "running")
+    assert.equal(read().result, null)
+
+    await React.act(async () => {
+      release.resolve()
+      await controller.waitForIdle()
+      await flushQueries()
+    })
+    assert.equal(read().analysisStatus, "error")
+    assert.equal(read().analysisErrorMessage, "Author list read failed")
+    assert.equal(read().result, null)
+  })
 })

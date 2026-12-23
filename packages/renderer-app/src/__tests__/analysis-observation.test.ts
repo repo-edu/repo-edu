@@ -13,8 +13,24 @@ describe("analysis query value projection", () => {
     assert.equal(
       selectCurrentAnalysisResult({
         snapshotCommitOid: "a".repeat(40),
+        authorsChecksum: "checksum-1",
         analysisIsFetching: false,
         analysisIsError: true,
+        data: result,
+      }),
+      null,
+    )
+  })
+
+  it("hides previous analysis data when the repository author checksum is unavailable", () => {
+    const result = makeBaseResult()
+
+    assert.equal(
+      selectCurrentAnalysisResult({
+        snapshotCommitOid: "a".repeat(40),
+        authorsChecksum: null,
+        analysisIsFetching: false,
+        analysisIsError: false,
         data: result,
       }),
       null,
