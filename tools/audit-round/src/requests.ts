@@ -28,20 +28,6 @@ function claudePin(model: ModelRequest): string[] {
   ]
 }
 
-/**
- * How Codex names them. A pin precedes any subcommand, where `codex exec` and
- * `codex resume` take their own options, so a resumed session keeps it.
- */
-function codexPin(model: ModelRequest): string[] {
-  return [
-    "-m",
-    model.model.value,
-    ...(model.effort === null
-      ? []
-      : ["-c", `model_reasoning_effort=${model.effort.value}`]),
-  ]
-}
-
 export function claudeArguments(
   directories: readonly string[],
   sessionId: string | null,
@@ -67,7 +53,11 @@ export function codexArguments(
   model: ModelRequest,
   schemaPath?: string,
 ): string[] {
-  const pin = codexPin(model)
+  const pin = [
+    "-m",
+    model.model.value,
+    ...(model.effort === null ? [] : ["--effort", model.effort.value]),
+  ]
   const options = [
     "--json",
     ...(schemaPath === undefined ? [] : ["--output-schema", schemaPath]),
@@ -116,8 +106,12 @@ export function interactiveArguments(session: InteractiveSession): string[] {
   const { model } = session
   switch (session.assistant) {
     case "codex":
+      // Interactive `codex resume` rejects the --effort flag used by `codex exec`.
       return [
-        ...codexPin(model),
+        "-m",
+        model.model.value,
+        "-c",
+        `model_reasoning_effort=${model.effort.value}`,
         "resume",
         "--approve-for-me",
         session.sessionId,

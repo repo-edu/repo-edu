@@ -210,8 +210,8 @@ test("phase fields read the assistant's defaults and apply partial auditor overr
     "--approve-for-me",
     "-m",
     "listed-watch",
-    "-c",
-    "model_reasoning_effort=low",
+    "--effort",
+    "low",
     "--json",
   ])
   assert.deepEqual(phases.fix.model, {

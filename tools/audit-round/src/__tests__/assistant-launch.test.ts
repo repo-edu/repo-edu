@@ -252,7 +252,7 @@ test("Gemini sends the prompt on stdin and resumes interactively with normal per
 
 test("fresh and resumed Codex fix requests carry the schema by path and large prompts on stdin", () => {
   const prompt = "Evidence: é\n".repeat(30000)
-  const pin = ["-m", "gpt-5.6-sol", "-c", "model_reasoning_effort=high"]
+  const pin = ["-m", "gpt-5.6-sol", "--effort", "high"]
   for (const sessionId of [null, "fix-session"]) {
     const request = phaseRequest(
       {

@@ -120,8 +120,9 @@ start no LLM turn.
 `requests.ts` owns the headless and manual recovery arguments.
 
 - Every Codex phase and resume command carries `--approve-for-me`.
-- Every phase carries its model and reasoning effort. Codex takes them before any subcommand, so a
-  resumed phase keeps them, and Claude takes `--model` and `--effort`.
+- Every phase carries its model and reasoning effort. `codex exec` takes `-m` and `--effort` before
+  the optional `resume` subcommand. Interactive recovery uses `-c model_reasoning_effort=<level>`
+  because `codex resume` rejects `--effort`. Claude takes `--model` and `--effort`.
 - Claude uses `--permission-mode auto` in release resolution and every session entry.
 - Gemini puts the effort in the model name, for example `--model gemini-4-neon-high`.
   Its unattended invocations use `--dangerously-skip-permissions` and disable slash commands.

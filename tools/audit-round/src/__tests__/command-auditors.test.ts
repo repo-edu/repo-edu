@@ -14,7 +14,7 @@ for (const { auditor, tag, model, pin } of [
     auditor: "codex",
     tag: "otx",
     model: "gpt-6-astra",
-    pin: ["-m", "gpt-6-astra", "-c", "model_reasoning_effort=xhigh"],
+    pin: ["-m", "gpt-6-astra", "--effort", "xhigh"],
   },
   {
     auditor: "claude",
@@ -148,7 +148,7 @@ for (const auditor of ["codex", "claude"] as const) {
       assert.ok(call)
       assert.equal(call.assistant, auditor)
       for (const argument of auditor === "codex"
-        ? ["-m", "gpt-5.6-sol", "-c", "model_reasoning_effort=high"]
+        ? ["-m", "gpt-5.6-sol", "--effort", "high"]
         : ["--model", "opus", "--effort", "high"])
         assert.ok(call.args.includes(argument), call.args.join(" "))
       assert.equal(call.args.includes("pinned-auditor"), false)
@@ -157,7 +157,7 @@ for (const auditor of ["codex", "claude"] as const) {
       call.prompt.startsWith("Run the fix phase "),
     )
     assert.ok(fix?.args.includes("pinned-fix"))
-    assert.ok(fix?.args.includes("model_reasoning_effort=medium"))
+    assert.equal(fix.args[fix.args.indexOf("--effort") + 1], "medium")
     const { log, transcript } = await f.records()
     for (const phase of ["audit", "rebut"])
       assert.match(
@@ -199,12 +199,12 @@ test("--auditor keeps each call's model and effort independent", async (t) => {
     },
     {
       assistant: "codex",
-      pin: ["-m", "gpt-5.6-sol", "-c", "model_reasoning_effort=medium"],
+      pin: ["-m", "gpt-5.6-sol", "--effort", "medium"],
     },
     { assistant: "claude", pin: ["--model", "opus", "--effort", "high"] },
     {
       assistant: "codex",
-      pin: ["-m", "gpt-6-astra", "-c", "model_reasoning_effort=low"],
+      pin: ["-m", "gpt-6-astra", "--effort", "low"],
     },
   ]
   for (const phase of ["audit", "rebut"]) {
@@ -368,7 +368,7 @@ test("one supplied configuration controls auditor phase arguments and output tag
       call.assistant === "codex" && /^Run the watch phase /.test(call.prompt),
   )
   assert.ok(watchCall.args.includes("chosen-watch"))
-  assert.ok(watchCall.args.includes("model_reasoning_effort=medium"))
+  assert.equal(watchCall.args[watchCall.args.indexOf("--effort") + 1], "medium")
   assert.ok(watchCall.prompt.includes("Phase arguments (JSON array): []"))
   assert.doesNotMatch(watchCall.prompt, /-9-watch\.otm\.md/)
 })
@@ -431,9 +431,6 @@ for (const route of [
         : { assistant: "claude", model: "claude-first", effort: "low" }
     assert.equal(fix.assistant, expected.assistant)
     assert.ok(fix.args.includes(expected.model), fix.args.join(" "))
-    assert.ok(
-      fix.args.some((argument: string) => argument.includes(expected.effort)),
-      fix.args.join(" "),
-    )
+    assert.equal(fix.args[fix.args.indexOf("--effort") + 1], expected.effort)
   })
 }

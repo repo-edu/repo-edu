@@ -1735,24 +1735,11 @@ test("partial-audit stop on a parallel plan round opens a fresh round with every
   assert.ok(geminiAudits[1]?.args.includes("gemini-4-neon-high"))
 
   // Codex ran once in failed Round 2 (high) and twice in fresh Round 3 (high and xhigh).
-  const codexAudits = audits.filter((call) => call.assistant === "codex")
-  assert.equal(codexAudits.length, 3)
-  assert.ok(
-    codexAudits[0]?.args.includes("model_reasoning_effort=high"),
-    codexAudits[0]?.args.join(" "),
-  )
-  assert.equal(
-    codexAudits.filter((call) =>
-      call.args.includes("model_reasoning_effort=high"),
-    ).length,
-    2,
-  )
-  assert.equal(
-    codexAudits.filter((call) =>
-      call.args.includes("model_reasoning_effort=xhigh"),
-    ).length,
-    1,
-  )
+  const codexEfforts = audits
+    .filter((call) => call.assistant === "codex")
+    .map(({ args }) => args[args.indexOf("--effort") + 1])
+  assert.equal(codexEfforts[0], "high")
+  assert.deepEqual(codexEfforts.slice(1).sort(), ["high", "xhigh"])
 
   const stored = (await readPlanRoundData(f.roundRoot, "example"))
     .implementation
