@@ -287,7 +287,6 @@ test("parallel widening round with 0 non-empty lanes runs audits concurrently, s
   const round1 = await runCleanWidening("keep open. Need evidence on split.")
   assert.equal(round1.parallelObserved, true)
   assert.equal(round1.result.status, "finished")
-  assert.equal(round1.result.cleanAudit, true)
   assert.deepEqual(
     round1.calls.map((call) => call.phase),
     ["audit", "audit"],
@@ -476,7 +475,6 @@ test("parallel implementation round with 1 non-empty lane skips merge, credits s
   output.close()
 
   assert.equal(result.status, "finished")
-  assert.equal(result.cleanAudit, false)
   // No merge ran; fix ran directly from lane 2's report.
   assert.ok(!calls.some((call) => call.phase === "merge"))
   assert.equal(fixStamps?.auditor, "gbh")
@@ -1007,7 +1005,6 @@ test("parallel detailing round whose reviews drop every finding still runs merge
   output.close()
 
   assert.equal(result.status, "finished")
-  assert.equal(result.cleanAudit, false)
   assert.ok(calls.some((call) => call.phase === "merge"))
   assert.ok(calls.some((call) => call.phase === "fix"))
   assert.equal(result.decision?.answer, "ready")

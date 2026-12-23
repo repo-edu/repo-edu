@@ -1510,7 +1510,6 @@ test("seed-try chain counts grouped multi-lane rounds, deduplicates landedCommit
           round: {
             status: "finished",
             report: join(f.tryFolder, "audit.md"),
-            cleanAudit: true,
             decision: { answer: "stop", reason: "Clean after retry." },
             watch: null,
             deferralChain: "none",
@@ -1970,7 +1969,6 @@ test("a red watch pauses a chain at the automatic round limit, retains its hando
           round: {
             status: "finished",
             report: join(f.tryFolder, `${label}-01-2-audit.abh.md`),
-            cleanAudit: false,
             decision: null,
             watch: "red",
             deferralChain: "none",
@@ -2097,7 +2095,6 @@ test("a red watch pauses a chain at the automatic round limit, retains its hando
           round: {
             status: "finished",
             report: join(f.tryFolder, `${label}-02-2-audit.abh.md`),
-            cleanAudit: true,
             decision: {
               answer: "stop",
               reason:
@@ -2270,7 +2267,6 @@ test("a merged round pausing on a red watch takes its grade and document from th
           round: {
             status: "finished",
             report: join(f.tryFolder, `${label}-01-5-merge.abh.md`),
-            cleanAudit: false,
             decision: null,
             watch: "red",
             deferralChain: "none",
@@ -2385,7 +2381,6 @@ test("a finished chain round with neither an admitted red watch nor a series ans
             round: {
               status: "finished",
               report: join(f.tryFolder, "audit.md"),
-              cleanAudit: false,
               decision: null,
               watch: roundWatch,
               deferralChain: "none",

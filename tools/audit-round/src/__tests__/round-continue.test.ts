@@ -452,8 +452,6 @@ for (const ended of ["fix", "clean completion"] as const) {
       round.dependencies,
     )
     assert.equal(result.status, "finished")
-    assert.ok(result.status === "finished")
-    assert.equal(result.cleanAudit, ended === "clean completion")
     assert.deepEqual(result.commits, landed)
     assert.deepEqual(round.calls, [])
     assert.deepEqual(round.completions, [])

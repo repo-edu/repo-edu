@@ -927,6 +927,8 @@ const auditorSelectionHelp = `Auditor selection (--auditor <selection>):
       Omitted fields use the assistant's default selection in settings.json.
 
   The selection applies to both audit and rebuttal. Other phases keep their settings.
+  If the target's newest round stopped early with kept audit reports, --auditor
+  finishes that saved round as its one round instead of running the chosen auditor.
   Without --auditor, the runner starts an automatic series over the target work
   class's auditor list in settings.json. It opens with every listed auditor
   without a current read, side by side, or every listed auditor when all are
@@ -1112,10 +1114,8 @@ Round sequence:
     - A scope list is refused beside --auditor, which runs one round on one scope.
 
   Explicit auditor (--auditor):
-    - Runs one round on the named plan scope with that auditor and applies no
-      automatic decision.
-    - If the target's newest round stopped early with kept audit reports, this
-      call finishes that round as its one round.
+    - Runs one round on the named plan scope (on the chosen auditor, or
+      finishing a stopped round as above) and applies no automatic decision.
 
   Phases within a round:
     1. Audit     Each due auditor runs its lane (audit, vet, rebuttal, ruler)
@@ -1207,9 +1207,9 @@ ${auditorSelectionHelp}
 Round sequence:
   Each round audits the selected commits together. Later rounds in the same series
   also audit fixes landed by earlier rounds. With --auditor, one round runs on the
-  chosen auditor and completes the series. Without it, the automatic series ends
-  when every listed auditor has a current read or the configured round limit is
-  reached.
+  chosen auditor (or finishes a stopped round as above) and completes the series.
+  Without it, the automatic series ends when every listed auditor has a current
+  read or the configured round limit is reached.
 
 Examples (from either checkout):
 

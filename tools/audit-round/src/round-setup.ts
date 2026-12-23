@@ -226,8 +226,6 @@ export type RoundResult = (
   | {
       readonly status: "finished"
       readonly report: string
-      /** True only when the audit report itself contained no findings. */
-      readonly cleanAudit: boolean
       /** The runner's series answer; manual, red-watch and phase-change rounds have none. */
       readonly decision: ComputedSeriesAnswer | null
       /** The grade the watch that followed the round recorded; null when none ran. */

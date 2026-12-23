@@ -536,6 +536,5 @@ test("supplied initialProgress serves the first pass without a duplicate progres
   )
   assert.equal(result.status, "finished")
   assert.equal(readCallsAtOpen, 0)
-  assert.equal(readCalls, 2)
   assert.deepEqual(markers, ["repo-edu"])
 })

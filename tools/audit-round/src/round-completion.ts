@@ -309,7 +309,6 @@ export async function concludeClean(
     return {
       status: "finished",
       report: input.report,
-      cleanAudit: true,
       decision: decided.answer,
       watch: null,
       deferralChain,
@@ -428,7 +427,6 @@ export async function concludeFixed(
   return {
     status: "finished",
     report: input.report,
-    cleanAudit: false,
     decision: decided.answer,
     watch: watched.grade,
     deferralChain,

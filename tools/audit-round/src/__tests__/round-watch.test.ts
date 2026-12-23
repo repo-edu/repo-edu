@@ -192,7 +192,6 @@ test("a due glance completes the watch in one fresh session", async () => {
   assert.deepEqual(result, {
     status: "finished",
     report: `${repoRoot}/AUDIT-example.md`,
-    cleanAudit: false,
     decision: null,
     watch: "green",
     deferralChain: "none",
@@ -325,7 +324,6 @@ test("a round asked for no watch consults no glance, whatever the record says", 
   assert.deepEqual(result, {
     status: "finished",
     report: `${repoRoot}/AUDIT-example.md`,
-    cleanAudit: false,
     decision: null,
     watch: null,
     deferralChain: "none",

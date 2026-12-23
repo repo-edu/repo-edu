@@ -146,7 +146,6 @@ for (const auditor of ["claude", "codex"] as const) {
       assert.deepEqual(result, {
         status: "finished",
         report,
-        cleanAudit: false,
         decision: null,
         watch: null,
         deferralChain: "none",
@@ -550,7 +549,6 @@ for (const auditor of ["claude", "codex"] as const) {
     assert.deepEqual(result, {
       status: "finished",
       report,
-      cleanAudit: false,
       decision: null,
       watch: null,
       deferralChain: "none",

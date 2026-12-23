@@ -383,7 +383,6 @@ test("controlled file round with no finding skips vet, rebut, fix and watch and 
 
   assert.equal(result.status, "finished")
   if (result.status !== "finished") return
-  assert.equal(result.cleanAudit, true)
   assert.equal(result.decision, null)
   assert.equal(result.watch, null)
   assert.deepEqual(result.commits, [])
@@ -447,7 +446,6 @@ test("controlled file round applies a finding that needs no plan and lands a fil
 
   assert.equal(result.status, "finished")
   if (result.status !== "finished") return
-  assert.equal(result.cleanAudit, false)
   assert.equal(result.decision, null)
   assert.equal(result.watch, null)
   assert.deepEqual(result.commits, [

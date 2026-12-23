@@ -65,7 +65,6 @@ test("round data attributes the auditor to the audit phase's reported model", as
   output.finish({
     status: "finished",
     report: "REPORT.md",
-    cleanAudit: true,
     decision: null,
     watch: null,
     deferralChain: "none",
@@ -189,7 +188,6 @@ test("the final retained write stores the series answer and resolved auditor lis
   output.finish({
     status: "finished",
     report: "REPORT.md",
-    cleanAudit: true,
     decision: {
       answer: [testSettings.implementationAudit.auditors[1]],
       reason: "Cross-check the retained result.",
@@ -361,7 +359,6 @@ for (const assistant of ["claude", "codex"] as const) {
     output.finish({
       status: "finished",
       report: "REPORT.md",
-      cleanAudit: false,
       decision: null,
       watch: null,
       deferralChain: "none",
@@ -483,7 +480,6 @@ for (const assistant of ["claude", "codex"] as const) {
     output.finish({
       status: "finished",
       report: "REPORT.md",
-      cleanAudit: false,
       decision: null,
       watch: null,
       deferralChain: "none",
@@ -621,7 +617,6 @@ test("two vetters' mixed events keep their own slots and records, each vetter's 
   output.finish({
     status: "finished",
     report: "REPORT.md",
-    cleanAudit: false,
     decision: null,
     watch: null,
     deferralChain: "none",
@@ -688,7 +683,6 @@ test("a clean commit audit records its complete commit scope", async (t) => {
   output.finish({
     status: "finished",
     report: "REPORT.md",
-    cleanAudit: true,
     decision: null,
     watch: null,
     deferralChain: "none",
@@ -909,7 +903,6 @@ test("single-lane settled resume keeps saved phase assistants when settings chan
   reusedOutput.finish({
     status: "finished",
     report: reusedRun.documents.report,
-    cleanAudit: false,
     decision: null,
     watch: null,
     deferralChain: "none",
@@ -975,7 +968,6 @@ test("single-lane settled resume keeps saved phase assistants when settings chan
   rerunOutput.finish({
     status: "finished",
     report: rerunRun.documents.report,
-    cleanAudit: false,
     decision: null,
     watch: "green",
     deferralChain: "none",
@@ -1041,7 +1033,6 @@ test("RoundOutput.recordRequestedStop writes the mark on the answer-owning entry
   singleOutput.finish({
     status: "finished",
     report: "REPORT.md",
-    cleanAudit: true,
     decision: {
       answer: [pool[0]],
       reason: "Rule 3: auditor still needs a current read.",
@@ -1151,7 +1142,6 @@ test("RoundOutput.recordRequestedStop writes the mark on the answer-owning entry
   multiOutput.finish({
     status: "finished",
     report: "MERGE.md",
-    cleanAudit: false,
     decision: {
       answer: "stop",
       reason: "Rule 2: every listed auditor has a current read.",
@@ -1230,7 +1220,6 @@ test("RoundOutput.recordRequestedStop writes the mark on the answer-owning entry
   planOutput.finish({
     status: "finished",
     report: "REPORT.md",
-    cleanAudit: true,
     decision: {
       answer: "ready",
       reason: "Rule 2: detailing ready.",

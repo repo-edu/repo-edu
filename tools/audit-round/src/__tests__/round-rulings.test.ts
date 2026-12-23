@@ -68,7 +68,6 @@ test("a fix's own ruling waits for a reply then resumes the fix through normal c
   assert.deepEqual(await running, {
     status: "finished",
     report: files.documents.report,
-    cleanAudit: false,
     decision: null,
     watch: "green",
     deferralChain: "none",

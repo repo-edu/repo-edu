@@ -296,7 +296,6 @@ test("an automatic round publishes its settled entry before the series decision"
   assert.deepEqual(result, {
     status: "finished",
     report: files.documents.report,
-    cleanAudit: false,
     decision: answer,
     watch: null,
     deferralChain: "none",
@@ -349,7 +348,6 @@ for (const auditor of ["claude", "codex"] as const) {
     assert.deepEqual(result, {
       status: "finished",
       report,
-      cleanAudit: true,
       decision: null,
       watch: null,
       deferralChain: "none",
@@ -463,7 +461,6 @@ test("the round captures judged heads before the audit and both heads before the
   assert.deepEqual(result, {
     status: "finished",
     report: `${repoRoot}/AUDIT-example.md`,
-    cleanAudit: false,
     decision: null,
     watch: null,
     deferralChain: "none",
@@ -478,25 +475,6 @@ test("the round captures judged heads before the audit and both heads before the
       ]),
     ].map(({ repository, sha }) => ({ repository, sha })),
   })
-})
-test("landed plan corrections do not make an audit clean", async () => {
-  const round = controlledRound()
-  const result = await runRound(
-    { ...files, plan: "example.md", scope: "1" },
-    {
-      ...round.dependencies,
-      readRecords: async (root, _before, repository) =>
-        landedRecords(
-          repository,
-          root === repoRoot
-            ? [
-                "example/impl-audit-1 oth growth-none d1 fix(audit-round): polish",
-              ]
-            : ["example/plan-audit ath growth-none A1C2: correct the plan"],
-        ),
-    },
-  )
-  assert.equal(result.status === "finished" && result.cleanAudit, false)
 })
 test("a finished fix on a plan target requires a landed commit; clean audits use direct completion", async () => {
   for (const target of [

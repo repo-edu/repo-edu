@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
-import { basename } from "node:path"
+import { readFile } from "node:fs/promises"
+import { basename, join } from "node:path"
 import { test } from "node:test"
 import { execa } from "execa"
+import { readPlanRoundData } from "../round-data-files.js"
 import { runCommand, testSettings } from "./configured-runner.js"
 import { commitFixture, shortCommit } from "./git-fixture.js"
 import { recordedFixStamp, recordedTag } from "./helpers.js"
@@ -102,9 +104,13 @@ test("--auditor runs one round and ends without a series decision or queue file"
     ["codex"],
   )
   assert.equal((await f.roundFiles()).length, 2)
-  assert.doesNotMatch(
-    f.visible.join("\n"),
-    /Queued after this round|Next round:|Auditor sequence/,
+  const stored = await readPlanRoundData(f.roundRoot, "example")
+  assert.equal(stored.implementation?.length, 1)
+  assert.equal(stored.implementation?.[0].status, "finished")
+  assert.equal(stored.implementation?.[0].answer, null)
+  await assert.rejects(
+    readFile(join(f.roundRoot, "example-impl-audit-01..01-queue.md")),
+    { code: "ENOENT" },
   )
 })
 

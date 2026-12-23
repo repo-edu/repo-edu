@@ -1374,7 +1374,6 @@ export async function runMultiFileRound(
       return {
         status: "finished",
         report: reports[0],
-        cleanAudit: true,
         decision: null,
         watch: null,
         deferralChain: "none",
@@ -1465,7 +1464,6 @@ export async function runMultiFileRound(
       return {
         status: "finished",
         report: sole.slot.documents.report,
-        cleanAudit: false,
         decision: null,
         watch: null,
         deferralChain: "none",
@@ -1694,7 +1692,6 @@ export async function runMultiFileRound(
     return {
       status: "finished",
       report: input.documents.merge,
-      cleanAudit: false,
       decision: null,
       watch: null,
       deferralChain: "none",
