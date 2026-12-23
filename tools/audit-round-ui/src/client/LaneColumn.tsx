@@ -74,6 +74,24 @@ function phaseGroupDotClass(group: PhaseGroup, state: RunViewState): string {
   return "bg-muted-foreground"
 }
 
+function phaseTotalMs(
+  state: RunViewState,
+  groups: readonly PhaseGroup[],
+  now: number,
+): number {
+  // The round clock also includes the parallel work above this row.
+  let total = 0
+  for (const group of groups) {
+    for (const id of group.slotIds) {
+      const slot = state.slotsById[id]
+      total += state.replayed
+        ? computeSlotElapsedMs(state, slot, now)
+        : slot.clock.slotMs
+    }
+  }
+  return total
+}
+
 function laneDisplayStatus(
   status: ViewerLaneStatus,
   runStatus: RunViewState["status"],
@@ -164,6 +182,7 @@ type RoundPhaseStripProps = {
   readonly phaseRoundId: string | null
   readonly keptSlots?: readonly KeptSlotState[]
   readonly phaseGroups: readonly PhaseGroup[]
+  readonly phaseElapsedMs?: number
   readonly selectedGroupKey: string | null
   readonly onSelectRound?: (roundId: string) => void
   readonly onSelectPhase?: (roundId: string, groupKey: string) => void
@@ -192,6 +211,7 @@ export function RoundPhaseStrip({
   phaseRoundId,
   keptSlots = [],
   phaseGroups,
+  phaseElapsedMs,
   selectedGroupKey,
   onSelectRound,
   onSelectPhase,
@@ -256,6 +276,15 @@ export function RoundPhaseStrip({
           </Button>
         )
       })}
+      {phaseElapsedMs !== undefined && (
+        <span
+          data-phase-clock={phaseRoundId}
+          title="Total assistant time for these phases"
+          className="ml-auto shrink-0 whitespace-nowrap font-mono text-[11px] font-medium text-foreground"
+        >
+          total {formatElapsedMs(phaseElapsedMs)}
+        </span>
+      )}
     </fieldset>
   ) : null
 
@@ -701,6 +730,9 @@ export function LaneColumn({
           }
           phaseGroups={
             chainLane !== null && chainSelectedFolded ? [] : visibleGroups
+          }
+          phaseElapsedMs={
+            lane === null ? phaseTotalMs(state, visibleGroups, now) : undefined
           }
           selectedGroupKey={visibleGroup?.groupKey ?? null}
           onSelectRound={

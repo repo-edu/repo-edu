@@ -4926,12 +4926,13 @@ test("stacks Level-2 parallel audit, vet, rebut and rule panes inside seed-try c
   assert.match(audit2Pane.textContent ?? "", /Gemini audit 2 prose\./)
 })
 
-test("renders standard parallel auditor-1..auditor-2 lanes with converging merge and hides an empty default placeholder lane while preserving its notices", async (t) => {
+test("shows the merge and fix total below parallel auditors and keeps the hidden default lane's notices", async (t) => {
+  const t0 = 1_700_000_950_000
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: t0 + 125_000 })
   const { window, container, latestSource } = await mountViewer(
     t,
     "/runs/std-parallel-ui",
   )
-  const t0 = 1_700_000_950_000
   const runEntry: ViewerRunEntry = {
     runId: "std-parallel-ui",
     command: "pnpm audit-round round demo",
@@ -5044,7 +5045,7 @@ test("renders standard parallel auditor-1..auditor-2 lanes with converging merge
     },
     {
       runId: "std-parallel-ui",
-      timestamp: t0 + 100,
+      timestamp: t0 + 60_000,
       type: "slot-started",
       laneId: null,
       roundId: "r1",
@@ -5055,7 +5056,34 @@ test("renders standard parallel auditor-1..auditor-2 lanes with converging merge
       selection: { model: "claude-opus-5", effort: "high", tag: "abh" },
       mode: "fresh",
       reportPath: "/evidence/merge.md",
-      clock: clock(0),
+      clock: clock(0, "round", 60_000, 60_000),
+    },
+    {
+      runId: "std-parallel-ui",
+      timestamp: t0 + 90_500,
+      type: "slot-finished",
+      laneId: null,
+      roundId: "r1",
+      slotKey: "merge",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(30_500, "round", 90_500, 90_500),
+    },
+    {
+      runId: "std-parallel-ui",
+      timestamp: t0 + 90_500,
+      type: "slot-started",
+      laneId: null,
+      roundId: "r1",
+      slotKey: "fix",
+      phase: "fix",
+      assistant: "codex",
+      selection: { model: "gpt-5.4", effort: "high", tag: "obh" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "round", 90_500, 90_500),
     },
   ]
 
@@ -5071,7 +5099,27 @@ test("renders standard parallel auditor-1..auditor-2 lanes with converging merge
   assert.equal(container.querySelector('[data-lane-id="default"]'), null)
   assert.ok(container.querySelector('[data-lane-id="auditor-1"]'))
   assert.ok(container.querySelector('[data-lane-id="auditor-2"]'))
-  assert.ok(container.querySelector('[data-lane-id="__converging__"]'))
+  const phases = container.querySelector(
+    '[data-lane-id="__converging__"] [aria-label="Phases"]',
+  )
+  assert.ok(phases)
+  const total = () => phases.querySelector("[data-phase-clock]")?.textContent
+  assert.equal(total(), "total 1:05 min")
+  assert.equal(container.querySelectorAll("[data-phase-clock]").length, 1)
+  assert.equal(
+    container.querySelector("[data-round-clock]")?.textContent,
+    "round 2:05 min",
+  )
+
+  // Selecting the finished merge leaves the running fix in the total.
+  const merge = phases.querySelector('button[data-phase-pill="r1::merge"]')
+  assert.ok(merge)
+  await React.act(async () => {
+    merge.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+    t.mock.timers.tick(1_000)
+  })
+  assert.equal(merge.getAttribute("aria-pressed"), "true")
+  assert.equal(total(), "total 1:06 min")
 
   // Notice emitted onto the hidden placeholder default lane remains accessible in Run log.
   const runLogBtn = [...container.querySelectorAll("button")].find((btn) =>
