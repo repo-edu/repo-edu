@@ -669,7 +669,7 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   )
   assert.match(converging.textContent ?? "", /Comparison summary ready\./)
 
-  // The accent follows the selection between the live tab and the closed History menu.
+  // The accent and element indicator follow the selection between the live tab and the closed History menu.
   const historyTrigger = container.querySelector(
     'button[data-history-trigger="true"]',
   )
@@ -680,6 +680,9 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   assert.ok(liveTab.classList.contains("bg-selection"))
   assert.ok(historyTrigger.classList.contains("border-transparent"))
   assert.ok(historyTrigger.classList.contains("text-muted-foreground"))
+  assert.equal(historyTrigger.getAttribute("data-history-selected-index"), null)
+  assert.equal(historyTrigger.querySelector("[data-status]"), null)
+  assert.match(historyTrigger.textContent ?? "", /History \(1\)/)
   await React.act(async () => {
     historyTrigger.dispatchEvent(
       new window.PointerEvent("pointerdown", {
@@ -700,8 +703,24 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   assert.equal(window.location.pathname, "/runs/older-2")
   assert.ok(latestSource("/api/runs/older-2/events"))
   assert.equal(window.document.querySelector('a[data-run-id="older-2"]'), null)
-  assert.ok(historyTrigger.classList.contains("border-primary/40"))
-  assert.ok(historyTrigger.classList.contains("bg-selection/50"))
+  assert.ok(historyTrigger.classList.contains("border-primary"))
+  assert.ok(historyTrigger.classList.contains("bg-selection"))
+  assert.equal(historyTrigger.getAttribute("data-history-selected-index"), "1")
+  assert.equal(
+    historyTrigger
+      .querySelector('[data-status="finished"]')
+      ?.getAttribute("data-dot-only"),
+    "true",
+  )
+  assert.match(historyTrigger.textContent ?? "", /History.*#1\/1/)
+  assert.match(
+    historyTrigger.getAttribute("title") ?? "",
+    /Viewing History #1 of 1/,
+  )
+  assert.match(
+    historyTrigger.getAttribute("title") ?? "",
+    /Planning round of demo/,
+  )
 
   await React.act(async () => {
     liveTab.dispatchEvent(
@@ -712,6 +731,9 @@ test("renders run switcher, two-level parallel seed-try panes, GFM Markdown, rou
   assert.ok(historyTrigger.classList.contains("border-transparent"))
   assert.ok(historyTrigger.classList.contains("text-muted-foreground"))
   assert.equal(historyTrigger.className.includes("bg-selection"), false)
+  assert.equal(historyTrigger.getAttribute("data-history-selected-index"), null)
+  assert.equal(historyTrigger.querySelector("[data-status]"), null)
+  assert.match(historyTrigger.textContent ?? "", /History \(1\)/)
 })
 
 test("highlights waiting rulings, links matched report paths, leaves earlier-run reports plain, copies commands and clears on answer", async (t) => {
@@ -2944,7 +2966,7 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
     globalStream.emitMessage(SSE_EVENT_RUNS, { runs: finishedRuns })
   })
 
-  // The first finished run is selected by default, so History already has the lighter accent.
+  // The first finished run is selected by default, so History shows the active selection indicator.
   assert.equal(container.querySelectorAll("header [data-run-id]").length, 0)
   const watchedNav = container.querySelector('nav[aria-label="Watched runs"]')
   assert.ok(watchedNav)
@@ -2957,9 +2979,16 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
     'button[data-history-trigger="true"]',
   )
   assert.ok(historyTrigger)
-  assert.match(historyTrigger.textContent ?? "", /History \(20\)/)
-  assert.ok(historyTrigger.classList.contains("border-primary/40"))
-  assert.ok(historyTrigger.classList.contains("bg-selection/50"))
+  assert.ok(historyTrigger.classList.contains("border-primary"))
+  assert.ok(historyTrigger.classList.contains("bg-selection"))
+  assert.equal(historyTrigger.getAttribute("data-history-selected-index"), "1")
+  assert.equal(
+    historyTrigger
+      .querySelector('[data-status="finished"]')
+      ?.getAttribute("data-dot-only"),
+    "true",
+  )
+  assert.match(historyTrigger.textContent ?? "", /History.*#1\/20/)
 
   const openHistory = async () => {
     await React.act(async () => {
@@ -2977,7 +3006,7 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
   await openHistory()
 
   assert.equal(historyTrigger.getAttribute("data-state"), "open")
-  assert.ok(historyTrigger.classList.contains("border-primary/40"))
+  assert.ok(historyTrigger.classList.contains("border-primary"))
   const menuContent = window.document.querySelector('[role="menu"]')
   assert.equal(menuContent?.getAttribute("data-align"), "end")
 
@@ -2987,6 +3016,10 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
   assert.equal(menuLinks.length, 20)
   assert.equal(menuLinks[0]?.getAttribute("data-run-id"), "hist-1")
   assert.equal(menuLinks[0]?.getAttribute("aria-current"), "page")
+  assert.equal(
+    menuLinks[0]?.querySelector('[data-history-index="1"]')?.textContent,
+    "#1",
+  )
   assert.match(
     menuLinks[0]?.textContent ?? "",
     /packages\/renderer-app\/src\/components\/long-path\/file-1\.ts/,
@@ -2998,6 +3031,10 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
   assert.match(menuLinks[0]?.textContent ?? "", /finished/)
   assert.match(menuLinks[0]?.textContent ?? "", /6 s/)
   assert.equal(menuLinks[1]?.getAttribute("aria-current"), null)
+  assert.equal(
+    menuLinks[1]?.querySelector('[data-history-index="2"]')?.textContent,
+    "#2",
+  )
 
   // Modifier click leaves default link navigation intact and keeps the current route.
   const secondLink = menuLinks[1]
@@ -3032,7 +3069,7 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
     false,
   )
 
-  // Plain left-click switches to hist-2, opens its stream and closes the popover.
+  // Plain left-click switches to hist-2, updates the closed History button, opens its stream and closes the popover.
   await openHistory()
   const plainTarget = window.document.querySelector('a[data-run-id="hist-2"]')
   assert.ok(plainTarget)
@@ -3043,6 +3080,22 @@ test("renders 20 finished runs inside the History popover, preserves modifier cl
   })
   assert.equal(window.location.pathname, "/runs/hist-2")
   assert.equal(window.document.querySelector('a[data-run-id="hist-2"]'), null)
+  assert.equal(historyTrigger.getAttribute("data-history-selected-index"), "2")
+  assert.equal(
+    historyTrigger
+      .querySelector('[data-status="failed"]')
+      ?.getAttribute("data-dot-only"),
+    "true",
+  )
+  assert.match(historyTrigger.textContent ?? "", /History.*#2\/20/)
+  assert.match(
+    historyTrigger.getAttribute("title") ?? "",
+    /Viewing History #2 of 20/,
+  )
+  assert.match(
+    historyTrigger.getAttribute("title") ?? "",
+    /File audit of file-2\.ts/,
+  )
 
   const hist2Stream = latestSource("/api/runs/hist-2/events")
   await React.act(async () => {
@@ -11167,6 +11220,7 @@ test("moves excess simultaneous active runs into a +N overflow menu while keepin
     )
   })
   assert.match(window.document.body.textContent ?? "", /More active runs/)
+  assert.equal(window.document.querySelector("[data-history-index]"), null)
   const gammaLink = window.document.querySelector('a[data-run-id="plan-3"]')
   assert.ok(gammaLink)
   assert.ok(window.document.querySelector('a[data-run-id="plan-5"]'))

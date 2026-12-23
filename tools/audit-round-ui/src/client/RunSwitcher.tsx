@@ -137,6 +137,9 @@ export function RunSwitcher({
   )
   const headerRef = useRef<HTMLDivElement | null>(null)
   const isSelected = (run: ViewerRunEntry) => run.runId === selectedRunId
+  const selectedFinishedIndex = finishedRuns.findIndex(isSelected)
+  const selectedFinishedRun =
+    selectedFinishedIndex >= 0 ? finishedRuns[selectedFinishedIndex] : null
   const connectionLabel = connected ? "Connected" : "Reconnecting…"
 
   useLayoutEffect(() => {
@@ -148,8 +151,15 @@ export function RunSwitcher({
       const availableWidth = headerEl.clientWidth
       const hasRuns = runs.length > 0
       const hasFinishedRuns = currentActiveRuns.length < runs.length
+      const hasSelectedFinishedRun = runs.some(
+        (run) => !isActiveRun(run) && run.runId === selectedRunId,
+      )
       const historyLabelWidth = hasFinishedRuns
-        ? readMeasuredWidth(headerEl, "history-label", 78) + 18
+        ? readMeasuredWidth(
+            headerEl,
+            "history-label",
+            hasSelectedFinishedRun ? 104 : 78,
+          ) + 18
         : 0
       const rightDividerWidth = hasFinishedRuns
         ? readMeasuredWidth(headerEl, "right-divider", 17)
@@ -314,7 +324,7 @@ export function RunSwitcher({
     )
   }
 
-  const renderMenuRunItem = (run: ViewerRunEntry) => {
+  const renderMenuRunItem = (run: ViewerRunEntry, position?: number) => {
     const selected = isSelected(run)
     const awaitingRuling = isAwaitingRuling(run)
     const elapsed = formatDurationMs(runGlobalElapsedMs(run, now))
@@ -342,6 +352,19 @@ export function RunSwitcher({
         >
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 flex-1 items-start gap-2">
+              {position !== undefined && (
+                <span
+                  data-history-index={position}
+                  className={cn(
+                    "mt-0.5 shrink-0 font-mono text-[11px] tabular-nums",
+                    selected
+                      ? "font-semibold text-primary"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  #{position}
+                </span>
+              )}
               <StatusBadge status={run.status} compact className="mt-0.5" />
               <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] font-medium text-foreground">
                 {run.target || run.title}
@@ -474,7 +497,9 @@ export function RunSwitcher({
                         </span>
                       </div>
                       <div className="max-h-[65vh] overflow-y-auto p-1">
-                        {overflowActiveRuns.map(renderMenuRunItem)}
+                        {overflowActiveRuns.map((run) =>
+                          renderMenuRunItem(run),
+                        )}
                       </div>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -496,10 +521,20 @@ export function RunSwitcher({
                   <button
                     type="button"
                     data-history-trigger="true"
+                    data-history-selected-index={
+                      selectedFinishedRun !== null
+                        ? String(selectedFinishedIndex + 1)
+                        : undefined
+                    }
+                    title={
+                      selectedFinishedRun !== null
+                        ? `Viewing History #${selectedFinishedIndex + 1} of ${finishedRuns.length}\n${selectedFinishedRun.title}\nTarget: ${selectedFinishedRun.target}\nCommand: ${selectedFinishedRun.command}`
+                        : `History (${finishedRuns.length})`
+                    }
                     className={cn(
                       "flex shrink-0 items-center rounded-md border px-2 py-1 text-xs font-medium transition-colors",
-                      finishedRuns.some(isSelected)
-                        ? "border-primary/40 bg-selection/50 text-foreground hover:bg-selection/75 data-[state=open]:bg-selection/75"
+                      selectedFinishedRun !== null
+                        ? "border-primary bg-selection text-foreground shadow-xs hover:bg-selection/85 data-[state=open]:bg-selection/85"
                         : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
                     )}
                   >
@@ -513,9 +548,29 @@ export function RunSwitcher({
                     </CollapsibleSlot>
                     <span
                       data-switcher-measure="history-label"
-                      className="whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap"
                     >
-                      History ({finishedRuns.length})
+                      {selectedFinishedRun !== null ? (
+                        <>
+                          <span>History</span>
+                          <span
+                            aria-hidden="true"
+                            className="text-muted-foreground"
+                          >
+                            ·
+                          </span>
+                          <StatusBadge
+                            status={selectedFinishedRun.status}
+                            compact
+                            dotOnly
+                          />
+                          <span className="font-mono text-[11px] tabular-nums">
+                            #{selectedFinishedIndex + 1}/{finishedRuns.length}
+                          </span>
+                        </>
+                      ) : (
+                        <>History ({finishedRuns.length})</>
+                      )}
                     </span>
                     <CollapsibleSlot
                       visible={layout.showHistoryIcons}
@@ -539,7 +594,9 @@ export function RunSwitcher({
                     </span>
                   </div>
                   <div className="max-h-[65vh] overflow-y-auto p-1">
-                    {finishedRuns.map(renderMenuRunItem)}
+                    {finishedRuns.map((run, index) =>
+                      renderMenuRunItem(run, index + 1),
+                    )}
                   </div>
                 </DropdownMenuContent>
               </DropdownMenu>

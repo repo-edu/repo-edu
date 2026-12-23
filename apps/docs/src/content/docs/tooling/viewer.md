@@ -72,8 +72,11 @@ All viewer clocks show seconds (`s`) below a minute, minutes and seconds (`8:39 
 one minute and hours and minutes (`1:58 h`) from one hour.
 
 1. **Run switcher and per-run links.** Each active tab shows the run status and target.
-   The run bar below shows elapsed time. **History** lists recent finished runs and their durations
-   beside the connection indicator. While free space remains, the top bar keeps every item visible;
+   The run bar below shows elapsed time. **History** lists recent finished runs numbered from `#1`
+   with their durations beside the connection indicator; when a history run is selected, the closed
+   **History** button takes the active selection accent and shows the selected run's status dot and
+   position (for example `History · #1/20`), with its title, target and command in the hover
+   tooltip. While free space remains, the top bar keeps every item visible;
    as the bar fills, it smoothly collapses secondary labels (`http://127.0.0.1:4317`, `Active` and
    `Connected`, the viewer title beside its monitor icon), reduces active status pills to pulsing
    dots, narrows active target names, and hides decorative icons only at tight widths to keep active
