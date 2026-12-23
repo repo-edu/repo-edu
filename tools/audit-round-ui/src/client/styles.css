@@ -266,3 +266,12 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* Hide native scrollbars on compact horizontal button strips */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}

@@ -225,7 +225,7 @@ export function RoundPhaseStrip({
       aria-label="Phases"
       className={cn(
         "flex min-w-0 items-center gap-1 px-2.5 py-1",
-        isRunStrip ? "overflow-x-auto" : "flex-wrap",
+        isRunStrip ? "overflow-x-auto scrollbar-none" : "flex-wrap",
       )}
     >
       {keptSlots.map((kept) => {
@@ -299,7 +299,7 @@ export function RoundPhaseStrip({
         {rounds.length > 0 && (
           <fieldset
             aria-label="Rounds"
-            className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto"
+            className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto scrollbar-none"
           >
             {rounds.map((item, index) => {
               const foldedTag = item.folded?.slot.selection?.tag ?? null

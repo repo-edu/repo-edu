@@ -9838,6 +9838,7 @@ test("renders restarted seed try earlier rounds, restart mark, delayed chain sta
     const roundList = round.parentElement
     assert.ok(roundList)
     assert.ok(roundList.classList.contains("overflow-x-auto"))
+    assert.ok(roundList.classList.contains("scrollbar-none"))
     scroll.mock.resetCalls()
     roundList.dispatchEvent(new window.Event("resize"))
     assert.equal(scroll.mock.callCount(), 1)
@@ -10884,7 +10885,9 @@ test("shows single-lane phases below the scrollable rounds and keeps the clock w
   assert.ok(roundClock)
   assert.ok(runStrip.classList.contains("flex-col"))
   assert.ok(roundList.classList.contains("overflow-x-auto"))
+  assert.ok(roundList.classList.contains("scrollbar-none"))
   assert.ok(phaseList.classList.contains("overflow-x-auto"))
+  assert.ok(phaseList.classList.contains("scrollbar-none"))
   assert.equal(roundList.contains(roundClock), false)
   assert.equal(phaseList.contains(roundClock), false)
   assert.equal(roundList.querySelectorAll("[data-round-pill]").length, 6)
