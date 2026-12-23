@@ -117,13 +117,16 @@ unanswered ruling, a red watch, a phase change or a stop-after-round request.
 - Under [the run](commands.md#the-run) both lines still print and the run records the call itself,
   unless a stop-after-round request is set, in which case the run stops before that call or before
   any next stage.
-- A stop-after-round request changes nothing inside the current round (its fix, watch, ruling wait
-  and series answer finish normally). Before starting the next round, next scope, chained deferral
-  round or next stage of `run`, the runner ends the run as `stopped` with exit code `0` and
-  `interrupted` viewer status, naming the due auditors and printing `Rerun:` for `round` and
-  `round-commits`. Existing endings (failure, waiting ruling, red watch, phase change and Ctrl-C)
-  keep their own lines, and when the round ends the command anyway nothing is cut short and the
-  run ends as `finished`.
+- A stop-after-round request changes nothing inside the current round: its fix, watch and ruling
+  wait finish normally, and it keeps its series answer unless a post-round chained deferral round
+  is withheld. Before starting the next round, next scope, post-round chained deferral round or
+  next stage of `run`, the runner ends the run as `stopped` with exit code `0` and `interrupted`
+  viewer status, naming the due auditors and printing `Rerun:` for `round` and `round-commits`.
+  When the request stops before a post-round chained deferral round, the deferral stays open with
+  no series answer on the implementation round and the rerun starts with that planning round.
+  Existing endings (failure, waiting ruling, red watch, phase change and Ctrl-C) keep their own
+  lines, and when the round ends the command anyway nothing is cut short and the run ends as
+  `finished`.
 - Every automatic series ending on a plan prints the remaining open deferrals or says there are
   none.
 

@@ -153,12 +153,15 @@ Later stages print their own recovery commands.
    uncommitted changes. Resolve the named condition and rerun.
 7. **The close needs your word.** It asks, for example, to archive with an open deferral, and fails
    with the question. Run its printed `Resume:` command and answer in that session.
-8. **You requested a stop after the current round.** The current round finishes normally (including
-   its fix, watch, ruling wait and series answer). The run then stops before the next round, next
-   scope, post-round chained deferral round, `settle` or `ready` call or next stage, exits cleanly
-   with status 0 and prints the usual `run` ending line. Run `pnpm audit-round run <stem>` again to
-   continue: in the audit range series, a rerun resumes at the same range when stopped mid-range or
-   after the full range reached the round maximum, at the next range when stopped between ranges
-   (until a later round runs there) and straight at close after the full range ended on `stop`.
-   After a stop on a `settle` or `ready` answer, typing the printed `settle` or `ready` command
-   first avoids one extra planning round.
+8. **You requested a stop after the current round.** The current round finishes its fix, watch and
+   ruling wait normally, and keeps its series answer unless a post-round chained deferral round is
+   withheld. The run then stops before the next round, next scope, post-round chained deferral
+   round, `settle` or `ready` call or next stage, exits cleanly with status 0 and prints the usual
+   `run` ending line. When the request stops before a post-round chained deferral round, the
+   deferred plan correction stays open, the implementation round holds no series answer and the
+   rerun starts with that planning round. Run `pnpm audit-round run <stem>` again to continue: in
+   the audit range series, a rerun resumes at the same range when stopped mid-range or after the
+   full range reached the round maximum, at the next range when stopped between ranges (until a
+   later round runs there) and straight at close after the full range ended on `stop`. After a stop
+   on a `settle` or `ready` answer, typing the printed `settle` or `ready` command first avoids one
+   extra planning round.

@@ -110,11 +110,14 @@ every winner and choice the reviews leave to you and says whether the fix uses t
 a vetter's model or neither. A fix's own ruling resumes the same fix on your reply before the
 series continues.
 
-A stop-after-round request lets the current round finish normally (including its fix, watch, ruling
-wait and series answer) and then stops before another round, another scope, a post-round chained
-deferral round or the next stage of `run` starts. Commit series stopped this way stay in
-`plan-evidence/active/`. For `round` and `round-commits`, the runner prints the `Rerun:` command
-that continues from there. Immediate interruption stays with Ctrl-C.
+A stop-after-round request lets the current round finish its fix, watch and ruling wait normally,
+and keeps its series answer unless a post-round chained deferral round is withheld. The run then
+stops before another round, another scope, a post-round chained deferral round or the next stage of
+`run` starts. When the request stops before a post-round chained deferral round, the deferred plan
+correction stays open, the implementation round holds no series answer and the rerun starts with
+that planning round. Commit series stopped this way stay in `plan-evidence/active/`. For `round`
+and `round-commits`, the runner prints the `Rerun:` command that continues from there. Immediate
+interruption stays with Ctrl-C.
 
 A round that stops early prints a `Rerun:` line. Run that command to pick up
 from the saved audit result and report, when both exist. See

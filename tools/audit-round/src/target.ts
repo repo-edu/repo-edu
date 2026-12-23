@@ -120,9 +120,9 @@ function stepScope(value: string): string {
 }
 
 /**
- * Scope entries arrive as separate arguments or joined by commas, as auditor
- * entries do. The planning word stands alone: a planning round and a step
- * series share nothing a list could sequence.
+ * Scope entries arrive as separate arguments or joined by commas. The planning
+ * word stands alone: a planning round and a step series share nothing a list
+ * could sequence.
  */
 function planScope(values: readonly [string, ...string[]]): ScopeRequest {
   const [first, ...more] = values
