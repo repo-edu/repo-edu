@@ -14,7 +14,6 @@ export {
 } from "./language-catalog.js"
 export { tokenizeSource } from "./language-tokenizer.js"
 export {
-  applyBlameToPersonDb,
   clonePersonDbSnapshot,
   createPersonDbFromLog,
   lookupPerson,
@@ -58,9 +57,7 @@ export type {
   IdentityConfidence,
   IdentityMatch,
   MergedPerson,
-  MergeEvidence,
   PersonAlias,
-  PersonDbDelta,
   PersonDbSnapshot,
   PersonMergeResult,
   PersonRecord,

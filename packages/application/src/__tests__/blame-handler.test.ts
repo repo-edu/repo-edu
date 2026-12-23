@@ -85,7 +85,7 @@ describe("analysis.blame handler", () => {
 
     assert.equal(result.fileBlames.length, 0)
     assert.equal(result.authorSummaries.length, 0)
-    assert.deepEqual(result.delta.newPersons, [])
+    assert.equal(result.fileSummaries.length, 0)
   })
 
   it("accepts absolute repository paths without course source data", async () => {
@@ -194,7 +194,10 @@ describe("analysis.blame handler", () => {
       course: createMockCourse(),
       repositoryRelativePath: "test-repo",
       config: {},
-      personDbBaseline: { persons: [], identityIndex: new Map() },
+      personDbBaseline: createPersonDbFromLog(
+        [{ name: "Alice", email: "alice@example.com" }],
+        new Map([["alice@example.com\0alice", 1]]),
+      ),
       files: ["src/main.ts"],
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
@@ -277,7 +280,18 @@ describe("analysis.blame handler", () => {
       course: createMockCourse(),
       repositoryRelativePath: "test-repo",
       config: {},
-      personDbBaseline: emptyPersonDb(),
+      personDbBaseline: createPersonDbFromLog(
+        [
+          { name: "Alice", email: "alice@example.com" },
+          { name: "Alice S.", email: "alice@example.com" },
+          { name: "Bob Jones", email: "bob@example.com" },
+          { name: "Bob   Jones", email: "robert@example.com" },
+        ],
+        new Map([
+          ["alice@example.com\0alice", 2],
+          ["bob@example.com\0bob jones", 2],
+        ]),
+      ),
       files: ["src/main.ts"],
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
@@ -354,7 +368,14 @@ describe("analysis.blame handler", () => {
         excludeAuthors: ["Alice Smith"],
         excludeEmails: ["carol@example.com"],
       },
-      personDbBaseline: { persons: [], identityIndex: new Map() },
+      personDbBaseline: createPersonDbFromLog(
+        [
+          { name: "Alice   Smith", email: "alice@example.com" },
+          { name: "Bob", email: "bob@example.com" },
+          { name: "Carol", email: "carol@example.com" },
+        ],
+        new Map(),
+      ),
       files: ["src/main.ts"],
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
@@ -372,10 +393,6 @@ describe("analysis.blame handler", () => {
       { lineNumber: 1, content: "const x = 1" },
       { lineNumber: 3, content: "/* private" },
     ])
-    assert.deepEqual(
-      result.personDbOverlay.persons.map((person) => person.canonicalName),
-      ["Alice   Smith", "Bob", "Carol"],
-    )
     assert.equal(result.fileSummaries[0].lines, 2)
     assert.equal(result.authorSummaries.length, 1)
     assert.equal(result.authorSummaries[0].canonicalName, "Bob")
@@ -383,7 +400,24 @@ describe("analysis.blame handler", () => {
     assert.equal(result.authorSummaries[0].linesPercent, 100)
   })
 
-  it("excludes earlier lines when a later file links two blame identities", async () => {
+  it("attributes lines for a baseline author without commits in filtered views and adds no person", async () => {
+    const personDbBaseline = createPersonDbFromLog(
+      [
+        { name: "Alice", email: "alice@example.com" },
+        { name: "Bob Jones", email: "bob@example.com" },
+        { name: "B. Jones", email: "bob@example.com" },
+      ],
+      new Map([
+        ["alice@example.com\0alice", 3],
+        ["bob@example.com\0bob jones", 1],
+      ]),
+    )
+    const bob = personDbBaseline.persons.find(
+      (person) => person.canonicalName === "Bob Jones",
+    )
+    assert.ok(bob)
+    const beforePersons = structuredClone(personDbBaseline.persons)
+
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
         "rev-parse --verify": {
@@ -391,82 +425,116 @@ describe("analysis.blame handler", () => {
           stdout: SNAPSHOT_COMMIT_OID,
           stderr: "",
         },
-        "a.ts": {
+        blame: {
           exitCode: 0,
           stdout: [
             `${"a".repeat(40)} 1 1 1`,
-            "author Bob Jones",
-            "author-mail <bob@home.test>",
-            "filename a.ts",
-            "\t/* starter",
-            `${"b".repeat(40)} 2 2 1`,
-            "author Ada",
-            "author-mail <ada@example.test>",
-            "filename a.ts",
-            "\t*/ const x = 1",
-          ].join("\n"),
-          stderr: "",
-        },
-        "b.ts": {
-          exitCode: 0,
-          stdout: [
-            `${"c".repeat(40)} 1 1 1`,
             "author B. Jones",
-            "author-mail <bob@school.test>",
-            "filename b.ts",
-            "\t// starter",
-            `${"d".repeat(40)} 2 2 1`,
-            "author Bob   Jones",
-            "author-mail <bob@school.test>",
-            "filename b.ts",
-            "\tconst y = 2",
+            "author-mail <bob@example.com>",
+            "filename src/main.ts",
+            "\tconst legacy = 1",
+            `${"b".repeat(40)} 2 2 1`,
+            "author Bob Jones",
+            "author-mail <bob@example.com>",
+            "filename src/main.ts",
+            "\tconst kept = 2",
           ].join("\n"),
           stderr: "",
         },
       }),
       fileSystem: stubFileSystem,
     })
+
     const result = await handlers["analysis.blame"]({
       repositoryAbsolutePath: testRepositoryPath,
-      config: { excludeEmails: ["bob@school.test"] },
-      personDbBaseline: createPersonDbFromLog(
-        [{ name: "Ada", email: "ada@example.test" }],
-        new Map(),
-      ),
-      files: ["a.ts", "b.ts"],
+      config: {},
+      personDbBaseline,
+      files: ["src/main.ts"],
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
 
-    assert.equal(result.delta.newPersons.length, 1)
-    const [bob] = result.delta.newPersons
-    assert.equal(bob.aliases.length, 2)
-    assert.deepEqual(
-      result.delta.newAliases,
-      bob.aliases.map((alias) => ({
+    assert.deepEqual(result.authorSummaries, [
+      {
         personId: bob.id,
-        alias,
-      })),
-    )
-    assert.deepEqual(result.fileBlames[0].excludedLines, [
-      { lineNumber: 1, content: "/* starter" },
+        canonicalName: "Bob Jones",
+        canonicalEmail: "bob@example.com",
+        lines: 2,
+        linesPercent: 100,
+      },
     ])
-    assert.deepEqual(result.fileBlames[1], {
-      path: "b.ts",
-      lines: [],
-      excludedLines: [],
-    })
-    assert.deepEqual(
-      result.fileSummaries.map((file) => file.lines),
-      [1, 0],
+    assert.deepEqual(result.fileSummaries, [
+      {
+        path: "src/main.ts",
+        lines: 2,
+        authorLines: new Map([[bob.id, 2]]),
+      },
+    ])
+    assert.deepEqual(personDbBaseline.persons, beforePersons)
+    assert.deepEqual(Object.keys(result).sort(), [
+      "authorSummaries",
+      "fileBlames",
+      "fileSummaries",
+    ])
+  })
+
+  it("fails with an error naming the author when line history finds an author missing from the baseline", async () => {
+    const personDbBaseline = createPersonDbFromLog(
+      [{ name: "Alice", email: "alice@example.com" }],
+      new Map([["alice@example.com\0alice", 1]]),
     )
-    assert.deepEqual(
-      result.authorSummaries.map((author) => [
-        author.canonicalName,
-        author.lines,
-        author.linesPercent,
-      ]),
-      [["Ada", 1, 100]],
-    )
+
+    const cases = [
+      {
+        name: "Charlie",
+        email: "charlie@example.com",
+      },
+      {
+        name: "Alice",
+        email: "alice-new@example.com",
+      },
+    ]
+
+    for (const missing of cases) {
+      const handlers = createAnalysisWorkflowHandlers({
+        gitCommand: createMockGitCommandPort({
+          "rev-parse --verify": {
+            exitCode: 0,
+            stdout: SNAPSHOT_COMMIT_OID,
+            stderr: "",
+          },
+          blame: {
+            exitCode: 0,
+            stdout: [
+              `${"c".repeat(40)} 1 1 1`,
+              `author ${missing.name}`,
+              `author-mail <${missing.email}>`,
+              "filename src/main.ts",
+              "\tconst x = 1",
+            ].join("\n"),
+            stderr: "",
+          },
+        }),
+        fileSystem: stubFileSystem,
+      })
+
+      await assert.rejects(
+        handlers["analysis.blame"]({
+          repositoryAbsolutePath: testRepositoryPath,
+          config: {},
+          personDbBaseline,
+          files: ["src/main.ts"],
+          snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+        }),
+        (error: unknown) => {
+          assert.ok(isAppError(error))
+          assert.equal(error.type, "provider")
+          assert.ok(error.message.includes(missing.name))
+          assert.ok(error.message.includes(missing.email))
+          assert.match(error.message, /run the analysis again/i)
+          return true
+        },
+      )
+    }
   })
 
   it("excludes a merged author from progress and summaries but keeps the source", async () => {
@@ -474,6 +542,7 @@ describe("analysis.blame handler", () => {
       [
         { name: "Alice", email: "alice@work.test" },
         { name: "Alice", email: "alice@school.test" },
+        { name: "Alice", email: "alice@home.test" },
         { name: "Bob", email: "bob@example.com" },
       ],
       new Map([["alice@work.test\0alice", 2]]),
@@ -704,7 +773,10 @@ describe("analysis.blame handler", () => {
         extensions: ["ts"],
         includeFiles: ["*.ts"],
       },
-      personDbBaseline: { persons: [], identityIndex: new Map() },
+      personDbBaseline: createPersonDbFromLog(
+        [{ name: "Alice", email: "alice@example.com" }],
+        new Map(),
+      ),
       files: ["main.ts", "main.md"],
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
@@ -743,7 +815,10 @@ describe("analysis.blame handler", () => {
     const result = await handlers["analysis.blame"]({
       repositoryAbsolutePath: testRepositoryPath,
       config: { subfolder: "src" },
-      personDbBaseline: emptyPersonDb(),
+      personDbBaseline: createPersonDbFromLog(
+        [{ name: "Alice", email: "alice@example.com" }],
+        new Map(),
+      ),
       files: [...files, "main.ts"],
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
@@ -839,7 +914,10 @@ describe("analysis.blame handler", () => {
       course: createMockCourse(),
       repositoryRelativePath: "test-repo",
       config: { subfolder: "src" },
-      personDbBaseline: emptyPersonDb(),
+      personDbBaseline: createPersonDbFromLog(
+        [{ name: "Alice", email: "alice@example.com" }],
+        new Map(),
+      ),
       files: ["src/main.ts"],
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })
@@ -940,7 +1018,13 @@ describe("analysis.blame handler", () => {
       course: createMockCourse(),
       repositoryRelativePath: "test-repo",
       config: {},
-      personDbBaseline: { persons: [], identityIndex: new Map() },
+      personDbBaseline: createPersonDbFromLog(
+        [
+          { name: "Alice", email: "alice@example.com" },
+          { name: "Bob", email: "bob@example.com" },
+        ],
+        new Map(),
+      ),
       files: ["src/main.ts", "src/util.ts"],
       snapshotCommitOid: SNAPSHOT_COMMIT_OID,
     })

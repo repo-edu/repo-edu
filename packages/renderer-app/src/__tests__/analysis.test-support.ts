@@ -124,8 +124,6 @@ export function makeBlameResult(): BlameResult {
         ]),
       },
     ],
-    personDbOverlay: { persons: [], identityIndex: new Map() },
-    delta: { newPersons: [], newAliases: [], relinkedIdentities: [] },
   }
 }
 
@@ -188,7 +186,5 @@ export function makeBlameForFiles(
       lines,
       authorLines: new Map([["p_0000", lines]]),
     })),
-    personDbOverlay: { persons: [], identityIndex: new Map() },
-    delta: { newPersons: [], newAliases: [], relinkedIdentities: [] },
   }
 }

@@ -44,14 +44,16 @@ export function RepositoryAnalysisExaminationTab() {
   const source = useMemo<RepositoryAnalysisExaminationSource | null>(() => {
     if (
       selectedRepoPath === null ||
+      analysisResult === null ||
       blameResult === null ||
       authorSummaries.length === 0 ||
       commitOid.length === 0
     ) {
       return null
     }
+    const personDb = analysisResult.personDbBaseline
     const rosterMemberIdByPersonId = new Map<string, string>()
-    const matches = analysisResult?.rosterMatches?.matches ?? []
+    const matches = analysisResult.rosterMatches?.matches ?? []
     for (const match of matches) {
       rosterMemberIdByPersonId.set(match.personId, match.memberId)
     }
@@ -80,7 +82,7 @@ export function RepositoryAnalysisExaminationTab() {
         )
         const excerpts = buildMemberExcerpts(
           blameResult,
-          blameResult.personDbOverlay,
+          personDb,
           summary.personId,
         )
         const excerptFileSources = buildExcerptFileSources(
@@ -108,7 +110,7 @@ export function RepositoryAnalysisExaminationTab() {
       commitOid,
       subjects,
       localIdentityContext: buildExaminationLocalIdentityContext({
-        personDb: blameResult.personDbOverlay,
+        personDb,
         roster: analysisContext.course?.roster ?? null,
       }),
       rosterWarningBySubjectId,

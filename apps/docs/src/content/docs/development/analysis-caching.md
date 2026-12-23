@@ -16,8 +16,9 @@ case and a full correctness plan for key normalization, schema versioning, and i
 `analysis.readRepositoryAuthors` reads every commit reachable from branches, tags, remote branches,
 `HEAD` and that snapshot OID without filters, builds the repository's PersonDB baseline and
 computes its SHA-256 checksum. `analysis.run` computes log-based repository statistics from that
-fixed OID and baseline. `analysis.blame` computes per-file blame output from the same fixed OID and
-applies the PersonDB overlay. `analysis.discoverRepos` and `analysis.listFolderFiles` provide the
+fixed OID and baseline. `analysis.blame` computes per-file blame output from the same fixed OID
+and looks every line's author up in that baseline, failing if an author is missing.
+`analysis.discoverRepos` and `analysis.listFolderFiles` provide the
 folder/repository browsing support used by the renderer.
 
 Repository inputs are a strict union:

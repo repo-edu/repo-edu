@@ -49,7 +49,7 @@ from the analysis glossary.
   - `person-merge.ts` — union-find identity merging (email OR normalized name), canonical selection
     by commit count
   - `person-db.ts` — stable PersonDB model with deterministic ids, `createPersonDbFromLog()` and
-    incremental `applyBlameToPersonDb()`
+    `lookupPerson()`
   - `identity-bridge.ts` — read-only git-author-to-roster-member matching (`exact-email` |
     `fuzzy-name` | `unmatched`)
   - `comment-detector.ts` — language-aware full-line comment classification for blame filtering

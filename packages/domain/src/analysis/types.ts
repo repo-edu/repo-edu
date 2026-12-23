@@ -98,12 +98,9 @@ export type BlameFileSummary = {
 // Person merging
 // ---------------------------------------------------------------------------
 
-export type MergeEvidence = "email-link" | "name-only"
-
 export type PersonAlias = {
   name: string
   email: string
-  evidence: MergeEvidence
 }
 
 export type MergedPerson = {
@@ -112,7 +109,6 @@ export type MergedPerson = {
   canonicalEmail: string
   aliases: PersonAlias[]
   commitCount: number
-  evidence: MergeEvidence[]
 }
 
 export type PersonMergeResult = {
@@ -134,16 +130,6 @@ export type PersonRecord = {
 export type PersonDbSnapshot = {
   persons: PersonRecord[]
   identityIndex: Map<string, string>
-}
-
-export type PersonDbDelta = {
-  newPersons: PersonRecord[]
-  newAliases: { personId: string; alias: PersonAlias }[]
-  relinkedIdentities: {
-    identity: string
-    fromPersonId: string
-    toPersonId: string
-  }[]
 }
 
 // ---------------------------------------------------------------------------
@@ -195,8 +181,6 @@ export type BlameResult = {
   })[]
   authorSummaries: BlameAuthorSummary[]
   fileSummaries: BlameFileSummary[]
-  personDbOverlay: PersonDbSnapshot
-  delta: PersonDbDelta
 }
 
 export type AuthorDailyActivity = {

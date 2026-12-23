@@ -16,8 +16,7 @@ export type AnalysisProgress = {
   currentFile?: string
   // Running per-author line tally emitted during blame phase 2 so the
   // Authors view can show Lines of Code progressing live. Keyed by personId
-  // resolved against the input person DB; identities not yet in the baseline
-  // are omitted and only appear in the final result.
+  // resolved against the repository author list baseline.
   partialAuthorLines?: ReadonlyArray<{ personId: string; lines: number }>
 }
 

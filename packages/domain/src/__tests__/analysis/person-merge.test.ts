@@ -25,7 +25,6 @@ describe("mergePersonIdentities", () => {
     ])
     assert.equal(result.persons.length, 1)
     assert.equal(result.persons[0].aliases.length, 1)
-    assert.ok(result.persons[0].evidence.includes("email-link"))
   })
 
   it("merges identities sharing normalized name (different email)", () => {
@@ -35,7 +34,6 @@ describe("mergePersonIdentities", () => {
     ])
     assert.equal(result.persons.length, 1)
     assert.equal(result.persons[0].aliases.length, 1)
-    assert.ok(result.persons[0].evidence.includes("name-only"))
   })
 
   it("merges same normalized name + different email + empty roster", () => {

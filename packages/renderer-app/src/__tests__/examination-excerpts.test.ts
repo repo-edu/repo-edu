@@ -30,17 +30,16 @@ function excerptsForRuns(lengths: number[]) {
       })
     }
   }
+  const personDb: PersonDbSnapshot = {
+    persons: [],
+    identityIndex: new Map([["bob@example.com\0bob", "p_1"]]),
+  }
   const blame: BlameResult = {
-    delta: { newPersons: [], newAliases: [], relinkedIdentities: [] },
     authorSummaries: [],
     fileSummaries: [],
-    personDbOverlay: {
-      persons: [],
-      identityIndex: new Map([["bob@example.com\0bob", "p_1"]]),
-    },
     fileBlames: [{ path: "main.ts", lines, excludedLines }],
   }
-  return buildMemberExcerpts(blame, blame.personDbOverlay, "p_1")
+  return buildMemberExcerpts(blame, personDb, "p_1")
 }
 
 describe("examination excerpt selection", () => {
@@ -78,14 +77,13 @@ describe("examination excerpt selection", () => {
     }
     const first = "const n = 1 // my extension was granted"
     const second = "notes */ const y = 2"
+    const personDb: PersonDbSnapshot = {
+      persons: [],
+      identityIndex: new Map([["bob@example.com\0bob", "p_1"]]),
+    }
     const blame: BlameResult = {
-      delta: { newPersons: [], newAliases: [], relinkedIdentities: [] },
       authorSummaries: [],
       fileSummaries: [],
-      personDbOverlay: {
-        persons: [],
-        identityIndex: new Map([["bob@example.com\0bob", "p_1"]]),
-      },
       fileBlames: [
         {
           path: filePath,
@@ -101,7 +99,7 @@ describe("examination excerpt selection", () => {
       ],
     }
 
-    const excerpts = buildMemberExcerpts(blame, blame.personDbOverlay, "p_1")
+    const excerpts = buildMemberExcerpts(blame, personDb, "p_1")
 
     assert.deepEqual(excerpts, [
       { filePath, startLine: 2, lines: [first] },
@@ -123,7 +121,6 @@ describe("examination excerpt selection", () => {
             {
               name: "Alice S.",
               email: "alice@example.com",
-              evidence: "email-link",
             },
           ],
           commitCount: 0,
@@ -135,8 +132,6 @@ describe("examination excerpt selection", () => {
       ]),
     }
     const blameResult: BlameResult = {
-      personDbOverlay: personDb,
-      delta: { newPersons: [], newAliases: [], relinkedIdentities: [] },
       authorSummaries: [],
       fileSummaries: [],
       fileBlames: [

@@ -406,7 +406,7 @@ describe("analysis runner lifetime in React", () => {
       timeout: 3000,
     }, async (t) => {
       let blameCalls = 0
-      const { controller, read } = await mountCoordinator(
+      const { controller, container, read } = await mountCoordinator(
         t,
         async () => ({
           ...makeBaseResult(),
@@ -417,7 +417,7 @@ describe("analysis runner lifetime in React", () => {
           if (outcome === "error") throw new Error("Blame failed")
           return makeBlameResult()
         },
-        { sidebar: false },
+        { sidebar: true },
       )
       // The body includes line authorship, so its retirement settles both results.
       await React.act(async () => {
@@ -427,6 +427,11 @@ describe("analysis runner lifetime in React", () => {
       })
       assert.equal(blameCalls, 1)
       assert.equal(read().blameStatus, outcome === "error" ? "error" : "idle")
+      if (outcome === "error") {
+        assert.match(container.textContent ?? "", /Blame failed/)
+      } else {
+        assert.doesNotMatch(container.textContent ?? "", /Blame failed/)
+      }
       const execute = t.mock.method(controller.operations, "execute")
       const identity = read().analysisIdentity
       await React.act(async () => {

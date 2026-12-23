@@ -14,9 +14,7 @@ import type {
   BlameResult,
 } from "@repo-edu/domain/analysis"
 import {
-  applyBlameToPersonDb,
   buildPersonDbIdentityKey,
-  clonePersonDbSnapshot,
   validateAnalysisBlameConfig,
 } from "@repo-edu/domain/analysis"
 import { mapConcurrent } from "../command-outcomes.js"
@@ -67,6 +65,25 @@ function buildBlameArgs(
   if (!config.whitespace) args.push("-w")
   args.push(commitOid, "--", filePath)
   return args
+}
+
+function formatBlameAuthor(name: string, email: string): string {
+  const trimmedName = name.trim()
+  const trimmedEmail = email.trim()
+  if (trimmedName && trimmedEmail) return `${trimmedName} <${trimmedEmail}>`
+  if (trimmedName) return trimmedName
+  if (trimmedEmail) return `<${trimmedEmail}>`
+  return "(blank author)"
+}
+
+function unknownBlameAuthorError(name: string, email: string): AppError {
+  return {
+    type: "provider",
+    message: `Line history found author ${formatBlameAuthor(name, email)}, who is missing from the repository author list. Run the analysis again.`,
+    provider: "git",
+    operation: "blame",
+    retryable: true,
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -144,13 +161,10 @@ export function createAnalysisBlameHandler(
         const targets = buildBlameTargets(input.files, config, matchers)
 
         if (targets.length === 0) {
-          const snapshot = clonePersonDbSnapshot(input.personDbBaseline)
           return {
             fileBlames: [],
             authorSummaries: [],
             fileSummaries: [],
-            personDbOverlay: snapshot,
-            delta: { newPersons: [], newAliases: [], relinkedIdentities: [] },
           }
         }
 
@@ -173,16 +187,25 @@ export function createAnalysisBlameHandler(
 
         // Live partial author-line tally streamed via progress so the UI can
         // update Lines of Code while blame is still running. Identities are
-        // resolved against the baseline person DB; ones discovered only via
-        // blame surface in the final result. Emission cadence is governed by
+        // resolved against the repository author list baseline; a missing
+        // author fails the run immediately. Emission cadence is governed by
         // PARTIAL_AUTHOR_LINES_EMIT_INTERVAL_MS — emitting on every file
         // produced enough cross-IPC + React work to roughly double total
         // blame time for large cohorts.
-        const baselineIdentityIndex = input.personDbBaseline.identityIndex
-        const excludedBaselineIds = getExcludedPersonIds(
-          input.personDbBaseline,
-          matchers,
+        const personDb = input.personDbBaseline
+        const personById = new Map(
+          personDb.persons.map((person) => [person.id, person]),
         )
+        const resolvePersonId = (name: string, email: string): string => {
+          const personId = personDb.identityIndex.get(
+            buildPersonDbIdentityKey(name, email),
+          )
+          if (personId === undefined || !personById.has(personId)) {
+            throw unknownBlameAuthorError(name, email)
+          }
+          return personId
+        }
+        const excludedPersonIds = getExcludedPersonIds(personDb, matchers)
         const partialLinesByPerson = new Map<string, number>()
         let lastPartialEmitMs = 0
         let partialsDirty = false
@@ -215,11 +238,11 @@ export function createAnalysisBlameHandler(
 
             const parsed = parseBlameOutput(displayPath, result.stdout)
             for (const line of parsed.lines) {
-              const personId = baselineIdentityIndex.get(
-                buildPersonDbIdentityKey(line.authorName, line.authorEmail),
+              const personId = resolvePersonId(
+                line.authorName,
+                line.authorEmail,
               )
-              if (personId === undefined || excludedBaselineIds.has(personId))
-                continue
+              if (excludedPersonIds.has(personId)) continue
               partialLinesByPerson.set(
                 personId,
                 (partialLinesByPerson.get(personId) ?? 0) + 1,
@@ -255,21 +278,7 @@ export function createAnalysisBlameHandler(
           config.maxConcurrency ?? 1,
         )
 
-        // A later file can reveal an excluded alias for an earlier author.
-        // Link every line in file order before deciding which people count.
         throwIfAborted(options?.signal)
-        options?.onProgress?.({
-          phase: "enrich",
-          label: "Enriching person database from blame.",
-          processedFiles: targets.length,
-          totalFiles: targets.length,
-        })
-
-        const { snapshot: personDb, delta } = applyBlameToPersonDb(
-          input.personDbBaseline,
-          rawBlames.flatMap((file) => file.lines),
-        )
-        const excludedPersonIds = getExcludedPersonIds(personDb, matchers)
 
         const fileBlames: BlameResult["fileBlames"] = []
         const fileSummaries: BlameFileSummary[] = []
@@ -281,10 +290,8 @@ export function createAnalysisBlameHandler(
           const excludedLines: Pick<BlameLine, "lineNumber" | "content">[] = []
           const authorLines = new Map<string, number>()
           for (const line of candidates) {
-            const personId = personDb.identityIndex.get(
-              buildPersonDbIdentityKey(line.authorName, line.authorEmail),
-            )
-            if (personId === undefined || excludedPersonIds.has(personId)) {
+            const personId = resolvePersonId(line.authorName, line.authorEmail)
+            if (excludedPersonIds.has(personId)) {
               excludedLines.push({
                 lineNumber: line.lineNumber,
                 content: line.content,
@@ -307,9 +314,6 @@ export function createAnalysisBlameHandler(
           fileSummaries.push({ path, lines: lines.length, authorLines })
         }
 
-        const personById = new Map(
-          personDb.persons.map((person) => [person.id, person]),
-        )
         const authorSummaries: BlameAuthorSummary[] = [
           ...authorLinesByPerson.entries(),
         ].map(([personId, lines]) => {
@@ -334,8 +338,6 @@ export function createAnalysisBlameHandler(
           fileBlames,
           authorSummaries,
           fileSummaries,
-          personDbOverlay: personDb,
-          delta,
         }
       } catch (error) {
         if (typeof error === "object" && error !== null && "type" in error) {

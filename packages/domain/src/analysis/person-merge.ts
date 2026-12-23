@@ -1,7 +1,6 @@
 import type {
   GitAuthorIdentity,
   MergedPerson,
-  MergeEvidence,
   PersonAlias,
   PersonMergeResult,
 } from "./types.js"
@@ -103,20 +102,6 @@ export function mergePersonIdentities(
 
   const emailIndex = new Map<string, number>()
   const nameIndex = new Map<string, number>()
-  const evidenceMap = new Map<string, Set<MergeEvidence>>()
-
-  function addEvidence(a: number, b: number, evidence: MergeEvidence) {
-    const rootA = uf.find(a)
-    const rootB = uf.find(b)
-    if (rootA === rootB) return
-    const pairKey = [Math.min(a, b), Math.max(a, b)].join(",")
-    const existing = evidenceMap.get(pairKey)
-    if (existing) {
-      existing.add(evidence)
-    } else {
-      evidenceMap.set(pairKey, new Set([evidence]))
-    }
-  }
 
   for (let i = 0; i < identities.length; i++) {
     const identity = identities[i]
@@ -126,7 +111,6 @@ export function mergePersonIdentities(
     if (normEmail.length > 0) {
       const existing = emailIndex.get(normEmail)
       if (existing !== undefined) {
-        addEvidence(i, existing, "email-link")
         uf.union(i, existing)
       } else {
         emailIndex.set(normEmail, i)
@@ -136,7 +120,6 @@ export function mergePersonIdentities(
     if (normName.length > 0) {
       const existing = nameIndex.get(normName)
       if (existing !== undefined) {
-        addEvidence(i, existing, "name-only")
         uf.union(i, existing)
       } else {
         nameIndex.set(normName, i)
@@ -157,17 +140,9 @@ export function mergePersonIdentities(
 
   const persons: MergedPerson[] = []
 
-  for (const [root, memberIndices] of groups) {
+  for (const memberIndices of groups.values()) {
     const memberIdentities = memberIndices.map((i) => identities[i])
     const canonical = selectCanonical(memberIdentities, counts)
-
-    const allEvidence = new Set<MergeEvidence>()
-    for (const [pairKey, evidenceSet] of evidenceMap) {
-      const [a, _b] = pairKey.split(",").map(Number)
-      if (uf.find(a) === root) {
-        for (const e of evidenceSet) allEvidence.add(e)
-      }
-    }
 
     const canonicalKey = buildPersonDbIdentityKey(
       canonical.name,
@@ -179,11 +154,7 @@ export function mergePersonIdentities(
       const key = buildPersonDbIdentityKey(name, email)
       totalCommits += counts.get(key) ?? 0
       if (key !== canonicalKey) {
-        aliases.push({
-          name,
-          email,
-          evidence: allEvidence.has("email-link") ? "email-link" : "name-only",
-        })
+        aliases.push({ name, email })
       }
     }
 
@@ -193,7 +164,6 @@ export function mergePersonIdentities(
       canonicalEmail: canonical.email,
       aliases,
       commitCount: totalCommits,
-      evidence: [...allEvidence],
     })
   }
 

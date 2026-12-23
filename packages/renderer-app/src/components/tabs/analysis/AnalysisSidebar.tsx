@@ -9,6 +9,7 @@ import {
 } from "@repo-edu/ui/components/icons"
 import { useCallback, useState } from "react"
 import {
+  useAnalysisBlameStatus,
   useAnalysisDiscovery,
   useAnalysisResult,
   useAnalysisSelection,
@@ -45,6 +46,7 @@ export function AnalysisSidebar() {
     selectedRepoPath,
   } = useAnalysisSelection()
   const { result, analysisProgress, analysisErrorMessage } = useAnalysisResult()
+  const { blameErrorMessage } = useAnalysisBlameStatus()
   const { searchFolder, setAnalysisInputs } = useAnalysisContext()
 
   const expandAll = useCallback(
@@ -182,6 +184,11 @@ export function AnalysisSidebar() {
         {analysisErrorMessage && (
           <div className="rounded border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive">
             {analysisErrorMessage}
+          </div>
+        )}
+        {blameErrorMessage && (
+          <div className="rounded border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive">
+            {blameErrorMessage}
           </div>
         )}
       </div>

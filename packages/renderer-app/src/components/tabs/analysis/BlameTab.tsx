@@ -32,43 +32,6 @@ import { processBlameLines } from "./process-blame-lines.js"
 import { useBlameCommentClassification } from "./use-blame-comment-classification.js"
 import { useBlameHighlightedLines } from "./use-blame-highlighted-lines.js"
 
-function PersonDbDeltaDisplay() {
-  const { blameResult } = useAnalysisBlameResult()
-  const delta = blameResult?.delta
-  if (!delta) return null
-
-  const hasChanges =
-    delta.newPersons.length > 0 ||
-    delta.newAliases.length > 0 ||
-    delta.relinkedIdentities.length > 0
-
-  if (!hasChanges) return null
-
-  return (
-    <div className="border-t px-3 py-2 space-y-0.5">
-      <Text className="text-xs font-medium">PersonDB changes</Text>
-      {delta.newPersons.length > 0 && (
-        <Text className="text-xs text-muted-foreground">
-          {delta.newPersons.length} new person
-          {delta.newPersons.length !== 1 ? "s" : ""} discovered
-        </Text>
-      )}
-      {delta.newAliases.length > 0 && (
-        <Text className="text-xs text-muted-foreground">
-          {delta.newAliases.length} new alias
-          {delta.newAliases.length !== 1 ? "es" : ""} linked
-        </Text>
-      )}
-      {delta.relinkedIdentities.length > 0 && (
-        <Text className="text-xs text-muted-foreground">
-          {delta.relinkedIdentities.length} identit
-          {delta.relinkedIdentities.length !== 1 ? "ies" : "y"} relinked
-        </Text>
-      )}
-    </div>
-  )
-}
-
 // ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
@@ -115,7 +78,7 @@ export function BlameTab({ filePath }: { filePath: string }) {
   )
   const commentClassification = useBlameCommentClassification(source)
 
-  const personDb = blameResult?.personDbOverlay ?? result?.personDbBaseline
+  const personDb = result?.personDbBaseline
   const commitNumberMap = useMemo(() => {
     return buildBlameCommitNumberMap(blameResult?.fileBlames ?? [])
   }, [blameResult])
@@ -293,9 +256,6 @@ export function BlameTab({ filePath }: { filePath: string }) {
           tokens={highlightedTokens}
         />
       </div>
-
-      {/* PersonDB delta */}
-      <PersonDbDeltaDisplay />
     </div>
   )
 }

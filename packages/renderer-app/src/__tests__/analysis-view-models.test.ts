@@ -126,6 +126,22 @@ describe("analysis view models", () => {
   it("keeps blame-only authors in merged author and file LOC views", () => {
     const result = makeBaseResult()
     result.fileStats = makeFileStatsWithBreakdown()
+    result.personDbBaseline = {
+      persons: [
+        ...result.personDbBaseline.persons,
+        {
+          id: "p_0002",
+          canonicalName: "Carol",
+          canonicalEmail: "carol@uni.example.com",
+          aliases: [],
+          commitCount: 0,
+        },
+      ],
+      identityIndex: new Map([
+        ...result.personDbBaseline.identityIndex,
+        [buildPersonDbIdentityKey("Carol", "carol@uni.example.com"), "p_0002"],
+      ]),
+    }
     const blameResult = {
       ...makeBlameResult(),
       authorSummaries: [
@@ -179,23 +195,6 @@ describe("analysis view models", () => {
           ],
         },
       ],
-      personDbOverlay: {
-        persons: [
-          {
-            id: "p_0002",
-            canonicalName: "Carol",
-            canonicalEmail: "carol@uni.example.com",
-            aliases: [],
-            commitCount: 0,
-          },
-        ],
-        identityIndex: new Map([
-          [
-            buildPersonDbIdentityKey("Carol", "carol@uni.example.com"),
-            "p_0002",
-          ],
-        ]),
-      },
     }
 
     const authors = mergeAuthorStats({
@@ -410,7 +409,6 @@ describe("analysis view models", () => {
         {
           name: "Alice Smith",
           email: "alice.smith@uni.example.com",
-          evidence: "email-link",
         },
       ],
     }

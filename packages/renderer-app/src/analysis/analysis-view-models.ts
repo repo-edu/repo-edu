@@ -5,6 +5,7 @@ import {
   type FileStats,
   type IdentityMatch,
   lookupPerson,
+  type PersonDbSnapshot,
 } from "@repo-edu/domain/analysis"
 import { authorColorMap } from "../utils/author-colors.js"
 
@@ -34,7 +35,10 @@ type BlameAuthorLineStats = {
 type FileAuthorBreakdownEntry =
   FileStats["authorBreakdown"] extends Map<string, infer Entry> ? Entry : never
 
-function buildBlameAuthorLineStats(blameResult: BlameResult): {
+function buildBlameAuthorLineStats(
+  blameResult: BlameResult,
+  personDb: PersonDbSnapshot,
+): {
   linesByPerson: Map<string, BlameAuthorLineStats>
   totalLines: number
 } {
@@ -60,11 +64,7 @@ function buildBlameAuthorLineStats(blameResult: BlameResult): {
 
   for (const fileBlame of blameResult.fileBlames) {
     for (const line of fileBlame.lines) {
-      const person = lookupPerson(
-        blameResult.personDbOverlay,
-        line.authorName,
-        line.authorEmail,
-      )
+      const person = lookupPerson(personDb, line.authorName, line.authorEmail)
       if (!person) continue
 
       const lineStats = linesByPerson.get(person.id)
@@ -140,7 +140,10 @@ export function mergeAuthorStats(params: {
     })
   }
 
-  const { linesByPerson, totalLines } = buildBlameAuthorLineStats(blameResult)
+  const { linesByPerson, totalLines } = buildBlameAuthorLineStats(
+    blameResult,
+    result.personDbBaseline,
+  )
   const mergedStats: AuthorStats[] = []
 
   for (const stat of result.authorStats) {

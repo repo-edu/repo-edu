@@ -173,7 +173,6 @@ export const workflowInputs = {
             {
               name: "Teacher",
               email: "teacher@example.test",
-              evidence: "email-link",
             },
           ],
           commitCount: 1,
@@ -213,7 +212,6 @@ export const workflowInputs = {
             {
               name: "Teacher",
               email: "teacher@example.test",
-              evidence: "email-link",
             },
           ],
           commitCount: 1,
