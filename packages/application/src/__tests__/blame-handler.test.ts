@@ -432,11 +432,13 @@ describe("analysis.blame handler", () => {
             `${"a".repeat(40)} 1 1 1`,
             "author B. Jones",
             "author-mail <bob@example.com>",
+            "author-time 1700000000",
             "filename src/main.ts",
             "\tconst legacy = 1",
             `${"b".repeat(40)} 2 2 1`,
             "author Bob Jones",
             "author-mail <bob@example.com>",
+            "author-time 1700000100",
             "filename src/main.ts",
             "\tconst kept = 2",
           ].join("\n"),
@@ -510,6 +512,7 @@ describe("analysis.blame handler", () => {
               `${"c".repeat(40)} 1 1 1`,
               `author ${missing.name}`,
               `author-mail <${missing.email}>`,
+              "author-time 1700000000",
               "filename src/main.ts",
               "\tconst x = 1",
             ].join("\n"),
@@ -557,16 +560,19 @@ describe("analysis.blame handler", () => {
       `${"a".repeat(40)} 1 1 1`,
       "author Alice",
       "author-mail <alice@work.test>",
+      "author-time 1700000000",
       "filename main.ts",
       "\t/* private",
       `${"b".repeat(40)} 2 2 1`,
       "author Bob",
       "author-mail <bob@example.com>",
+      "author-time 1700000100",
       "filename main.ts",
       "\tnotes */ const b = 2",
       `${"c".repeat(40)} 3 3 1`,
       "author Alice",
       "author-mail <alice@home.test>",
+      "author-time 1700000200",
       "filename main.ts",
       "\tconst c = 3",
     ].join("\n")
@@ -812,6 +818,7 @@ describe("analysis.blame handler", () => {
               `${SNAPSHOT_COMMIT_OID} 1 1 1`,
               "author Alice",
               "author-mail <alice@example.com>",
+              "author-time 1700000000",
               `filename ${path}`,
               "\tline",
             ].join("\n"),
@@ -1138,6 +1145,70 @@ describe("analysis.blame handler", () => {
     } catch (error) {
       assert.ok(isAppError(error))
       assert.equal((error as AppError).type, "provider")
+    }
+  })
+
+  it("refuses malformed blame records with a Git provider error naming the file", async () => {
+    const malformedOutputs: [string, string][] = [
+      ["orphan code line", "\tconst x = 1\n"],
+      [
+        "line number gap",
+        [
+          `${SNAPSHOT_COMMIT_OID} 1 1 1`,
+          "author Alice",
+          "author-mail <alice@example.com>",
+          "author-time 1700000000",
+          "\tline one",
+          `${SNAPSHOT_COMMIT_OID} 3 3 1`,
+          "\tline three",
+        ].join("\n"),
+      ],
+      [
+        "missing author-time on first commit block",
+        [
+          `${SNAPSHOT_COMMIT_OID} 1 1 1`,
+          "author Alice",
+          "author-mail <alice@example.com>",
+          "filename src/main.ts",
+          "\tline one",
+        ].join("\n"),
+      ],
+    ]
+
+    for (const [label, stdout] of malformedOutputs) {
+      const handlers = createAnalysisWorkflowHandlers({
+        gitCommand: createMockGitCommandPort({
+          ...TOP_WORK_TREE_CHECK,
+          "rev-parse --verify": {
+            exitCode: 0,
+            stdout: SNAPSHOT_COMMIT_OID,
+            stderr: "",
+          },
+          blame: { exitCode: 0, stdout, stderr: "" },
+        }),
+        fileSystem: stubFileSystem,
+      })
+
+      await assert.rejects(
+        handlers["analysis.blame"]({
+          repositoryAbsolutePath: testRepositoryPath,
+          config: {},
+          personDbBaseline: createPersonDbFromLog(
+            [{ name: "Alice", email: "alice@example.com" }],
+            new Map([["alice@example.com\0alice", 1]]),
+          ),
+          files: ["src/main.ts"],
+          snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+        }),
+        (error: unknown) =>
+          isAppError(error) &&
+          error.type === "provider" &&
+          error.provider === "git" &&
+          error.operation === "blame" &&
+          error.retryable === false &&
+          error.message.includes("src/main.ts"),
+        label,
+      )
     }
   })
 })

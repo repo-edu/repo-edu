@@ -7,6 +7,7 @@ import type { PersistedCourse } from "@repo-edu/domain/types"
 import type {
   FileSystemPort,
   GitCommandPort,
+  ProcessOutputEncoding,
 } from "@repo-edu/host-runtime-contract"
 
 export function createMockCourse(
@@ -32,10 +33,22 @@ export const TOP_WORK_TREE_CHECK = {
   },
 } as const
 
+export function encodeMockStdout(
+  stdout: string | Buffer,
+  encoding: ProcessOutputEncoding = "utf8",
+): string {
+  if (Buffer.isBuffer(stdout)) {
+    return stdout.toString(encoding)
+  }
+  return encoding === "base64"
+    ? Buffer.from(stdout, "utf8").toString("base64")
+    : stdout
+}
+
 export function createMockGitCommandPort(
   responses: Record<
     string,
-    { exitCode: number; stdout: string; stderr: string }
+    { exitCode: number; stdout: string | Buffer; stderr: string }
   >,
 ): GitCommandPort {
   return {
@@ -50,7 +63,12 @@ export function createMockGitCommandPort(
       // Match by prefix for flexibility.
       for (const [pattern, response] of Object.entries(responses)) {
         if (key.startsWith(pattern) || key.includes(pattern)) {
-          return { ...response, signal: null }
+          return {
+            exitCode: response.exitCode,
+            stdout: encodeMockStdout(response.stdout, request.stdoutEncoding),
+            stderr: response.stderr,
+            signal: null,
+          }
         }
       }
 

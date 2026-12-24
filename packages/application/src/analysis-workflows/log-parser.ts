@@ -11,40 +11,175 @@ export const COMMIT_DELIMITER = "---commit-boundary---"
  */
 export const LOG_PRETTY_FORMAT = `${COMMIT_DELIMITER}%x00%H%x00%ct%x00%aN%x00%aE%x00%B%x00`
 
+const FULL_COMMIT_OID_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+const WHOLE_NUMBER_RE = /^\d+$/
+
+const strictUtf8Decoder = new TextDecoder("utf-8", {
+  fatal: true,
+  ignoreBOM: true,
+})
+const lenientUtf8Decoder = new TextDecoder("utf-8", {
+  fatal: false,
+  ignoreBOM: true,
+})
+const COMMIT_DELIMITER_BYTES = new TextEncoder().encode(COMMIT_DELIMITER)
+
+export function splitNullBytes(bytes: Uint8Array): Uint8Array[] {
+  const parts: Uint8Array[] = []
+  let start = 0
+  for (let index = 0; index < bytes.length; index++) {
+    if (bytes[index] === 0x00) {
+      parts.push(bytes.subarray(start, index))
+      start = index + 1
+    }
+  }
+  parts.push(bytes.subarray(start))
+  return parts
+}
+
+export function decodeStrictUtf8Path(bytes: Uint8Array): string {
+  try {
+    return strictUtf8Decoder.decode(bytes)
+  } catch {
+    throw new Error("File path contains bytes that are not valid UTF-8.")
+  }
+}
+
+function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) return false
+  for (let index = 0; index < left.length; index++) {
+    if (left[index] !== right[index]) return false
+  }
+  return true
+}
+
+function decodeStrictField(bytes: Uint8Array, label: string): string {
+  try {
+    return strictUtf8Decoder.decode(bytes)
+  } catch {
+    throw new Error(`Invalid UTF-8 in ${label} field of git log output.`)
+  }
+}
+
+function parseWholeNumber(value: string, label: string): number {
+  if (!WHOLE_NUMBER_RE.test(value)) {
+    throw new Error(`Invalid ${label} '${value}' in git log output.`)
+  }
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`Out-of-range ${label} '${value}' in git log output.`)
+  }
+  return parsed
+}
+
 /** Read Git's NUL-delimited headers and `--numstat -z` records in order. */
-export function parseLogOutput(stdout: string): AnalysisCommit[] {
+export function parseLogOutput(stdout: Uint8Array): AnalysisCommit[] {
+  if (stdout.length === 0) return []
+
   const commits: AnalysisCommit[] = []
-  const fields = stdout.split("\0")
+  const fields = splitNullBytes(stdout)
   let index = 0
 
   while (index < fields.length) {
-    if (fields[index++] !== COMMIT_DELIMITER) continue
-    const sha = fields[index++]
-    const timestamp = Number.parseInt(fields[index++], 10)
-    const authorName = fields[index++]
-    const authorEmail = fields[index++]
-    const message = fields[index++]
-    if (!sha || Number.isNaN(timestamp) || message === undefined) continue
+    const boundary = fields[index++]
+    if (!bytesEqual(boundary, COMMIT_DELIMITER_BYTES)) {
+      throw new Error("Unexpected commit boundary marker in git log output.")
+    }
+
+    // Five header fields plus the field following the header's trailing NUL.
+    if (index + 5 >= fields.length) {
+      throw new Error("Truncated commit header in git log output.")
+    }
+
+    const sha = decodeStrictField(fields[index++], "commit OID")
+    if (!FULL_COMMIT_OID_RE.test(sha)) {
+      throw new Error(`Invalid commit OID '${sha}' in git log output.`)
+    }
+    const timestampRaw = decodeStrictField(fields[index++], "timestamp")
+    const timestamp = parseWholeNumber(timestampRaw, "commit timestamp")
+    const authorName = lenientUtf8Decoder.decode(fields[index++])
+    const authorEmail = lenientUtf8Decoder.decode(fields[index++])
+    const message = lenientUtf8Decoder.decode(fields[index++])
 
     const files: AnalysisCommit["files"] = []
-    while (index < fields.length && fields[index] !== COMMIT_DELIMITER) {
-      // Git adds a newline before the first count. Everything after
-      // the second tab belongs to the path, including tabs and newlines.
-      const match = /^\n?(\d+|-)\t(\d+|-)\t(.*)$/s.exec(fields[index++])
-      if (!match) continue
-      const [, added, removed, inlinePath] = match
-      let path = inlinePath
-      if (path === "") {
-        // A rename or copy gives the old and new names in separate fields.
-        index++
-        path = fields[index++]
+    if (fields[index].length === 0) {
+      // Commit has no numstat entries; consume the empty field after `%B%x00`
+      // (EOF trailing NUL or `-z` separator before the next commit).
+      index++
+    } else {
+      let isFirstFile = true
+      while (index < fields.length && fields[index].length > 0) {
+        let entryBytes = fields[index++]
+        if (isFirstFile) {
+          if (entryBytes[0] !== 0x0a) {
+            throw new Error(
+              "Expected newline before first numstat entry in git log output.",
+            )
+          }
+          entryBytes = entryBytes.subarray(1)
+          isFirstFile = false
+        }
+
+        const firstTab = entryBytes.indexOf(0x09)
+        if (firstTab === -1) {
+          throw new Error("Missing first tab in git log numstat entry.")
+        }
+        const secondTab = entryBytes.indexOf(0x09, firstTab + 1)
+        if (secondTab === -1) {
+          throw new Error("Missing second tab in git log numstat entry.")
+        }
+
+        const addedRaw = decodeStrictField(
+          entryBytes.subarray(0, firstTab),
+          "insertions",
+        )
+        const removedRaw = decodeStrictField(
+          entryBytes.subarray(firstTab + 1, secondTab),
+          "deletions",
+        )
+        let insertions: number
+        let deletions: number
+        if (addedRaw === "-" && removedRaw === "-") {
+          insertions = 0
+          deletions = 0
+        } else if (
+          WHOLE_NUMBER_RE.test(addedRaw) &&
+          WHOLE_NUMBER_RE.test(removedRaw)
+        ) {
+          insertions = parseWholeNumber(addedRaw, "insertions")
+          deletions = parseWholeNumber(removedRaw, "deletions")
+        } else {
+          throw new Error(
+            `Invalid numstat counts '${addedRaw}\t${removedRaw}' in git log output.`,
+          )
+        }
+
+        const inlinePathBytes = entryBytes.subarray(secondTab + 1)
+        let path: string
+        if (inlinePathBytes.length > 0) {
+          path = decodeStrictUtf8Path(inlinePathBytes)
+        } else {
+          // A rename or copy gives the old and new names in separate fields.
+          if (index + 1 >= fields.length) {
+            throw new Error("Truncated rename record in git log output.")
+          }
+          const oldPathBytes = fields[index++]
+          const newPathBytes = fields[index++]
+          if (oldPathBytes.length === 0 || newPathBytes.length === 0) {
+            throw new Error("Empty file path in git log rename record.")
+          }
+          decodeStrictUtf8Path(oldPathBytes)
+          path = decodeStrictUtf8Path(newPathBytes)
+        }
+
+        files.push({ path, insertions, deletions })
       }
-      if (!path) continue
-      files.push({
-        path,
-        insertions: added === "-" ? 0 : Number(added),
-        deletions: removed === "-" ? 0 : Number(removed),
-      })
+
+      if (index >= fields.length) {
+        throw new Error("Missing NUL terminator after git log numstat records.")
+      }
+      // Consume the empty field after the final numstat entry's trailing NUL.
+      index++
     }
 
     commits.push({
@@ -56,5 +191,6 @@ export function parseLogOutput(stdout: string): AnalysisCommit[] {
       files,
     })
   }
+
   return commits
 }

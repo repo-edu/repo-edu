@@ -4,7 +4,28 @@ import type { BlameLine, FileBlame } from "@repo-edu/domain/analysis"
 // Porcelain blame parsing
 // ---------------------------------------------------------------------------
 
-const OID_LINE_RE = /^([a-f0-9]{40}|[a-f0-9]{64}) (\d+) (\d+)/
+const OID_LINE_RE =
+  /^([0-9a-f]{40}|[0-9a-f]{64}) ([1-9]\d*) ([1-9]\d*)(?: ([1-9]\d*))?$/
+const WHOLE_NUMBER_RE = /^\d+$/
+const HEADER_LINE_RE = /^[a-z][a-z0-9_-]*(?: .*)?$/s
+
+type CommitBlameMeta = {
+  authorName: string
+  authorEmail: string
+  timestamp: number
+  message: string
+}
+
+function parseWholeNumber(value: string, label: string): number {
+  if (!WHOLE_NUMBER_RE.test(value)) {
+    throw new Error(`Invalid ${label} '${value}' in git blame output.`)
+  }
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`Out-of-range ${label} '${value}' in git blame output.`)
+  }
+  return parsed
+}
 
 /**
  * Parses `git blame --porcelain` output into a {@link FileBlame}.
@@ -22,107 +43,157 @@ const OID_LINE_RE = /^([a-f0-9]{40}|[a-f0-9]{64}) (\d+) (\d+)/
  * ```
  *
  * For subsequent lines from the same commit, only the OID line and code
- * line are emitted (no metadata block). We cache metadata by OID.
+ * line are emitted (no metadata block). Unknown header lines stay allowed
+ * because Git's porcelain specification reserves them for future additions.
  */
 export function parseBlameOutput(filePath: string, stdout: string): FileBlame {
   const lines: BlameLine[] = []
 
-  if (stdout.trim().length === 0) {
+  if (stdout.length === 0) {
     return { path: filePath, lines }
   }
 
-  const rawLines = stdout.split("\n")
-
-  // Cache metadata by OID to handle repeated OID blocks
-  const oidMeta = new Map<
-    string,
-    {
-      authorName: string
-      authorEmail: string
-      timestamp: number
-      message: string
-    }
-  >()
-
-  let currentOid = ""
-  let currentLineNumber = 0
-  let meta: {
-    authorName: string
-    authorEmail: string
-    timestamp: number
-    message: string
-  } = {
-    authorName: "",
-    authorEmail: "",
-    timestamp: 0,
-    message: "",
+  const body = stdout.endsWith("\n") ? stdout.slice(0, -1) : stdout
+  if (body.length === 0) {
+    throw new Error("Unexpected empty line in git blame output.")
   }
-  let isNewOid = false
 
-  for (const line of rawLines) {
-    // OID header line
-    const oidMatch = OID_LINE_RE.exec(line)
-    if (oidMatch) {
-      currentOid = oidMatch[1]
-      currentLineNumber = Number.parseInt(oidMatch[3], 10)
+  // Split strictly on LF so CRLF/CR line endings in source lines stay intact.
+  const rawLines = body.split("\n")
+  const oidMeta = new Map<string, CommitBlameMeta>()
+  let index = 0
+  let expectedLineNumber = 1
 
-      const cached = oidMeta.get(currentOid)
-      if (cached) {
-        meta = cached
-        isNewOid = false
-      } else {
-        meta = {
-          authorName: "",
-          authorEmail: "",
-          timestamp: 0,
-          message: "",
+  while (index < rawLines.length) {
+    const headerLine = rawLines[index++]
+    const oidMatch = OID_LINE_RE.exec(headerLine)
+    if (!oidMatch) {
+      throw new Error(
+        `Expected commit header for line ${expectedLineNumber} in git blame output.`,
+      )
+    }
+
+    const currentOid = oidMatch[1]
+    parseWholeNumber(oidMatch[2], "original line number")
+    const finalLine = parseWholeNumber(oidMatch[3], "final line number")
+    if (oidMatch[4] !== undefined) {
+      parseWholeNumber(oidMatch[4], "group line count")
+    }
+    if (finalLine !== expectedLineNumber) {
+      throw new Error(
+        `Expected blame line ${expectedLineNumber}, found ${finalLine}.`,
+      )
+    }
+
+    const cached = oidMeta.get(currentOid)
+    const meta: CommitBlameMeta = cached ?? {
+      authorName: "",
+      authorEmail: "",
+      timestamp: 0,
+      message: "",
+    }
+    let hasAuthorName = cached !== undefined
+    let hasAuthorEmail = cached !== undefined
+    let hasAuthorTime = cached !== undefined
+    let content: string | undefined
+
+    while (index < rawLines.length) {
+      const line = rawLines[index++]
+      if (line.startsWith("\t")) {
+        content = line.slice(1)
+        break
+      }
+
+      if (OID_LINE_RE.test(line)) {
+        throw new Error(
+          `Unexpected commit header before content of line ${expectedLineNumber} in git blame output.`,
+        )
+      }
+
+      if (line.startsWith("author ")) {
+        if (!cached) {
+          meta.authorName = line.slice(7)
+          hasAuthorName = true
         }
-        isNewOid = true
+        continue
       }
-      continue
-    }
 
-    // Metadata lines (only present for first occurrence of each OID)
-    if (line.startsWith("author ")) {
-      meta.authorName = line.slice(7)
-      continue
-    }
-    if (line.startsWith("author-mail ")) {
-      // Strip angle brackets: <email> → email
-      meta.authorEmail = line.slice(12).replace(/^<|>$/g, "")
-      continue
-    }
-    if (line.startsWith("author-time ")) {
-      meta.timestamp = Number.parseInt(line.slice(12), 10)
-      continue
-    }
-    if (line.startsWith("summary ")) {
-      meta.message = line.slice(8)
-      continue
-    }
-    if (line.startsWith("filename ")) {
-      // Last metadata line before code — cache the metadata
-      if (isNewOid) {
-        oidMeta.set(currentOid, { ...meta })
-        isNewOid = false
+      if (line.startsWith("author-mail ")) {
+        const rawMail = line.slice(12)
+        if (!rawMail.startsWith("<") || !rawMail.endsWith(">")) {
+          throw new Error(
+            `Malformed author-mail header '${line}' in git blame output.`,
+          )
+        }
+        if (!cached) {
+          meta.authorEmail = rawMail.slice(1, -1)
+          hasAuthorEmail = true
+        }
+        continue
       }
-      continue
+
+      if (line.startsWith("author-time ")) {
+        const timestamp = parseWholeNumber(line.slice(12), "author-time")
+        if (!cached) {
+          meta.timestamp = timestamp
+          hasAuthorTime = true
+        }
+        continue
+      }
+
+      if (line.startsWith("summary ")) {
+        if (!cached) {
+          meta.message = line.slice(8)
+        }
+        continue
+      }
+
+      if (
+        line === "author" ||
+        line === "author-mail" ||
+        line === "author-time"
+      ) {
+        throw new Error(
+          `Malformed '${line}' header without value in git blame output.`,
+        )
+      }
+
+      if (!HEADER_LINE_RE.test(line)) {
+        throw new Error(
+          `Unexpected header line '${line}' for line ${expectedLineNumber} in git blame output.`,
+        )
+      }
     }
 
-    // Code line: starts with a tab character
-    if (line.startsWith("\t")) {
-      lines.push({
-        sha: currentOid,
-        authorName: meta.authorName,
-        authorEmail: meta.authorEmail,
-        timestamp: meta.timestamp,
-        lineNumber: currentLineNumber,
-        content: line.slice(1), // strip leading tab
-        message: meta.message,
-      })
+    if (content === undefined) {
+      throw new Error(
+        `Truncated git blame block for line ${expectedLineNumber}: missing content line.`,
+      )
     }
 
-    // Skip other metadata lines (committer-*, boundary, previous, etc.)
+    if (!cached) {
+      const missing: string[] = []
+      if (!hasAuthorName) missing.push("author")
+      if (!hasAuthorEmail) missing.push("author-mail")
+      if (!hasAuthorTime) missing.push("author-time")
+      if (missing.length > 0) {
+        throw new Error(
+          `Missing ${missing.join(", ")} for commit ${currentOid} in git blame output.`,
+        )
+      }
+      oidMeta.set(currentOid, meta)
+    }
+
+    lines.push({
+      sha: currentOid,
+      authorName: meta.authorName,
+      authorEmail: meta.authorEmail,
+      timestamp: meta.timestamp,
+      lineNumber: finalLine,
+      content,
+      message: meta.message,
+    })
+    expectedLineNumber++
   }
 
   return { path: filePath, lines }

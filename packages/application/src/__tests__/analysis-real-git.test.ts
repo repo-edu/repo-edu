@@ -6,7 +6,26 @@ import { isAppError } from "@repo-edu/application-contract"
 import {
   createRealAnalysisHandlers,
   createTestGitRepo,
+  type TestGitRepo,
 } from "./analysis-real-git-helpers.js"
+
+async function stageTextBlob(
+  repo: TestGitRepo,
+  path: string,
+  content: string,
+): Promise<void> {
+  const blobOid = await repo.hashBlob(content)
+  await repo.git(
+    [
+      "-c",
+      "core.precomposeUnicode=false",
+      "update-index",
+      "-z",
+      "--index-info",
+    ],
+    { stdinText: `100644 ${blobOid}\t${path}\0` },
+  )
+}
 
 describe("analysis workflows with real Git", () => {
   it("reads the first commit and renames consistently with log.showRoot=false and diff.renames=false", async (t) => {
@@ -554,5 +573,438 @@ describe("analysis workflows with real Git", () => {
     )
     assert.equal(blameByAuthor.get("Alice"), 2)
     assert.equal(blameByAuthor.get("Bob"), 3)
+  })
+
+  it("handles file names with tabs, line breaks, non-ASCII letters and the replacement character", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    const tabPath = "src/tab\tname.ts"
+    const newlinePath = "src/line\nbreak.ts"
+    const nonAsciiPath = "src/café.ts"
+    const replacementPath = "src/bad\ufffd.ts"
+
+    await stageTextBlob(repo, tabPath, "const t1 = 1\nconst t2 = 2\n")
+    await stageTextBlob(
+      repo,
+      newlinePath,
+      "const n1 = 1\nconst n2 = 2\nconst n3 = 3\n",
+    )
+    await stageTextBlob(repo, nonAsciiPath, "const c1 = 1\nconst c2 = 2\n")
+    await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      message: "Add special filenames",
+      skipStage: true,
+    })
+
+    await stageTextBlob(
+      repo,
+      tabPath,
+      "const t1 = 1\nconst t2 = 2\nconst t3 = 3\n",
+    )
+    await stageTextBlob(
+      repo,
+      replacementPath,
+      "const r1 = 1\nconst r2 = 2\nconst r3 = 3\nconst r4 = 4\n",
+    )
+    const headOid = await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      message: "Edit tab file and add U+FFFD file",
+      skipStage: true,
+    })
+
+    const handlers = createRealAnalysisHandlers(repo.gitPort)
+    const authors = await handlers["analysis.readRepositoryAuthors"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+    })
+    const analysis = await handlers["analysis.run"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: {},
+    })
+
+    const fileByPath = new Map(analysis.fileStats.map((f) => [f.path, f]))
+    assert.deepEqual(
+      [...fileByPath.keys()].sort(),
+      [newlinePath, replacementPath, nonAsciiPath, tabPath].sort(),
+    )
+    assert.equal(fileByPath.get(tabPath)?.commits, 2)
+    assert.equal(fileByPath.get(tabPath)?.insertions, 3)
+    assert.equal(fileByPath.get(newlinePath)?.commits, 1)
+    assert.equal(fileByPath.get(newlinePath)?.insertions, 3)
+    assert.equal(fileByPath.get(nonAsciiPath)?.commits, 1)
+    assert.equal(fileByPath.get(nonAsciiPath)?.insertions, 2)
+    assert.equal(fileByPath.get(replacementPath)?.commits, 1)
+    assert.equal(fileByPath.get(replacementPath)?.insertions, 4)
+
+    const blame = await handlers["analysis.blame"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: {},
+      files: [tabPath, newlinePath, nonAsciiPath, replacementPath],
+    })
+    const blameByPath = new Map(blame.fileBlames.map((b) => [b.path, b]))
+    assert.equal(blameByPath.get(tabPath)?.lines.length, 3)
+    assert.equal(blameByPath.get(newlinePath)?.lines.length, 3)
+    assert.equal(blameByPath.get(nonAsciiPath)?.lines.length, 2)
+    assert.equal(blameByPath.get(replacementPath)?.lines.length, 4)
+
+    const blameByAuthor = new Map(
+      blame.authorSummaries.map((s) => [s.canonicalName, s.lines]),
+    )
+    assert.equal(blameByAuthor.get("Alice"), 7)
+    assert.equal(blameByAuthor.get("Bob"), 5)
+  })
+
+  it("handles numstat-shaped messages, empty commits, binary files, renames and merges", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    const binaryBytes = Buffer.from([0x00, 0x01, 0x02, 0xff, 0xfe])
+    await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      message: [
+        "Initial import",
+        "",
+        "9\t4\tsrc/old.ts",
+        "50\t10\tassets/logo.bin",
+        "---commit-boundary---",
+      ].join("\n"),
+      files: {
+        "src/old.ts": "const a = 1\nconst b = 2\nconst c = 3\n",
+        "assets/logo.bin": binaryBytes,
+      },
+    })
+    await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      message: "Empty checkpoint",
+      allowEmpty: true,
+    })
+
+    await repo.git(["checkout", "-b", "feature"])
+    await repo.commit({
+      authorName: "Carol",
+      authorEmail: "carol@example.test",
+      message: "Add feature module",
+      files: { "src/feature.ts": "export const f1 = 1\nexport const f2 = 2\n" },
+    })
+
+    await repo.git(["checkout", "main"])
+    await repo.git(["mv", "src/old.ts", "src/renamed.ts"])
+    await repo.writeFile(
+      "src/renamed.ts",
+      "const a = 1\nconst b = 2\nconst c = 3\nconst d = 4\n",
+    )
+    await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      message: "Rename and extend source",
+    })
+
+    await repo.git(["merge", "--no-ff", "feature", "-m", "Merge feature"], {
+      env: {
+        GIT_AUTHOR_NAME: "Dana",
+        GIT_AUTHOR_EMAIL: "dana@example.test",
+        GIT_COMMITTER_NAME: "Dana",
+        GIT_COMMITTER_EMAIL: "dana@example.test",
+        GIT_AUTHOR_DATE: "1768479000 +0000",
+        GIT_COMMITTER_DATE: "1768479000 +0000",
+      },
+    })
+    const headOid = (await repo.git(["rev-parse", "HEAD"])).trim()
+
+    const handlers = createRealAnalysisHandlers(repo.gitPort)
+    const authors = await handlers["analysis.readRepositoryAuthors"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+    })
+    assert.deepEqual(
+      authors.personDbBaseline.persons.map((p) => p.canonicalName).sort(),
+      ["Alice", "Bob", "Carol", "Dana"],
+    )
+
+    const analysis = await handlers["analysis.run"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: {},
+    })
+
+    const authorByName = new Map(
+      analysis.authorStats.map((a) => [a.canonicalName, a]),
+    )
+    assert.deepEqual([...authorByName.keys()].sort(), ["Alice", "Bob", "Carol"])
+    assert.equal(authorByName.get("Alice")?.commits, 1)
+    assert.equal(authorByName.get("Alice")?.insertions, 3)
+    assert.equal(authorByName.get("Alice")?.deletions, 0)
+    assert.equal(authorByName.get("Bob")?.commits, 1)
+    assert.equal(authorByName.get("Bob")?.insertions, 1)
+    assert.equal(authorByName.get("Bob")?.deletions, 0)
+    assert.equal(authorByName.get("Carol")?.commits, 1)
+    assert.equal(authorByName.get("Carol")?.insertions, 2)
+    assert.equal(authorByName.get("Carol")?.deletions, 0)
+
+    const fileByPath = new Map(analysis.fileStats.map((f) => [f.path, f]))
+    assert.deepEqual([...fileByPath.keys()].sort(), [
+      "assets/logo.bin",
+      "src/feature.ts",
+      "src/renamed.ts",
+    ])
+    assert.equal(fileByPath.get("assets/logo.bin")?.bytes, binaryBytes.length)
+    assert.equal(fileByPath.get("assets/logo.bin")?.commits, 1)
+    assert.equal(fileByPath.get("assets/logo.bin")?.insertions, 0)
+    assert.equal(fileByPath.get("assets/logo.bin")?.deletions, 0)
+    assert.equal(fileByPath.get("src/renamed.ts")?.commits, 2)
+    assert.equal(fileByPath.get("src/renamed.ts")?.insertions, 4)
+    assert.equal(fileByPath.get("src/renamed.ts")?.deletions, 0)
+    assert.equal(fileByPath.get("src/feature.ts")?.commits, 1)
+    assert.equal(fileByPath.get("src/feature.ts")?.insertions, 2)
+
+    const blame = await handlers["analysis.blame"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: {},
+      files: ["src/renamed.ts", "src/feature.ts"],
+    })
+    const blameByAuthor = new Map(
+      blame.authorSummaries.map((s) => [s.canonicalName, s.lines]),
+    )
+    assert.equal(blameByAuthor.get("Alice"), 3)
+    assert.equal(blameByAuthor.get("Bob"), 1)
+    assert.equal(blameByAuthor.get("Carol"), 2)
+  })
+
+  it("reads repositories with 64-character SHA-256 commit IDs", async (t) => {
+    const repo = await createTestGitRepo({ objectFormat: "sha256" })
+    t.after(() => repo.cleanup())
+
+    const firstOid = await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      message: "Initial SHA-256 commit",
+      files: { "src/app.ts": "const a = 1\nconst b = 2\n" },
+    })
+    const headOid = await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      message: "Second SHA-256 commit",
+      files: {
+        "src/app.ts": "const a = 1\nconst b = 2\nconst c = 3\n",
+        "src/helper.ts": "export const h = 1\n",
+      },
+    })
+
+    assert.match(firstOid, /^[0-9a-f]{64}$/)
+    assert.match(headOid, /^[0-9a-f]{64}$/)
+
+    const handlers = createRealAnalysisHandlers(repo.gitPort)
+    const resolved = await handlers["analysis.resolveSnapshotHead"]({
+      repositoryAbsolutePath: repo.repoPath,
+    })
+    assert.equal(resolved, headOid)
+
+    const authors = await handlers["analysis.readRepositoryAuthors"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: resolved,
+    })
+    assert.deepEqual(
+      authors.personDbBaseline.persons.map((p) => p.canonicalName),
+      ["Alice", "Bob"],
+    )
+
+    const analysis = await handlers["analysis.run"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: resolved,
+      personDbBaseline: authors.personDbBaseline,
+      config: {},
+    })
+    const appFile = analysis.fileStats.find((f) => f.path === "src/app.ts")
+    assert.ok(appFile)
+    assert.deepEqual(appFile.commitShas, new Set([firstOid, headOid]))
+    assert.equal(appFile.insertions, 3)
+
+    const blame = await handlers["analysis.blame"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: resolved,
+      personDbBaseline: authors.personDbBaseline,
+      config: {},
+      files: ["src/app.ts", "src/helper.ts"],
+    })
+    const appBlame = blame.fileBlames.find((b) => b.path === "src/app.ts")
+    assert.ok(appBlame)
+    assert.deepEqual(
+      appBlame.lines.map((line) => [
+        line.lineNumber,
+        line.sha,
+        line.authorName,
+      ]),
+      [
+        [1, firstOid, "Alice"],
+        [2, firstOid, "Alice"],
+        [3, headOid, "Bob"],
+      ],
+    )
+  })
+
+  it("keeps main.ts and U+FEFF-prefixed main.ts distinct with their own histories and blame", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    const plainPath = "main.ts"
+    const bomPath = "\ufeffmain.ts"
+
+    await stageTextBlob(repo, plainPath, "const plain = 1\nconst plain2 = 2\n")
+    await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      message: "Add plain main.ts",
+      skipStage: true,
+    })
+
+    await stageTextBlob(
+      repo,
+      bomPath,
+      "const bom = 1\nconst bom2 = 2\nconst bom3 = 3\n",
+    )
+    await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      message: "Add BOM-prefixed main.ts",
+      skipStage: true,
+    })
+
+    await stageTextBlob(
+      repo,
+      bomPath,
+      "const bom = 1\nconst bom2 = 2\nconst bom3 = 3\nconst bom4 = 4\nconst bom5 = 5\n",
+    )
+    const headOid = await repo.commit({
+      authorName: "Carol",
+      authorEmail: "carol@example.test",
+      message: "Extend BOM-prefixed main.ts",
+      skipStage: true,
+    })
+
+    const handlers = createRealAnalysisHandlers(repo.gitPort)
+    const authors = await handlers["analysis.readRepositoryAuthors"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+    })
+    const analysis = await handlers["analysis.run"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: {},
+    })
+
+    const alice = analysis.authorStats.find((a) => a.canonicalName === "Alice")
+    const bob = analysis.authorStats.find((a) => a.canonicalName === "Bob")
+    const carol = analysis.authorStats.find((a) => a.canonicalName === "Carol")
+    assert.ok(alice && bob && carol)
+
+    const plainStats = analysis.fileStats.find((f) => f.path === plainPath)
+    const bomStats = analysis.fileStats.find((f) => f.path === bomPath)
+    assert.ok(plainStats && bomStats)
+
+    assert.equal(plainStats.commits, 1)
+    assert.equal(plainStats.insertions, 2)
+    assert.equal(plainStats.authorBreakdown.size, 1)
+    assert.equal(plainStats.authorBreakdown.get(alice.personId)?.insertions, 2)
+
+    assert.equal(bomStats.commits, 2)
+    assert.equal(bomStats.insertions, 5)
+    assert.equal(bomStats.authorBreakdown.size, 2)
+    assert.equal(bomStats.authorBreakdown.has(alice.personId), false)
+    assert.equal(bomStats.authorBreakdown.get(bob.personId)?.insertions, 3)
+    assert.equal(bomStats.authorBreakdown.get(carol.personId)?.insertions, 2)
+
+    const blame = await handlers["analysis.blame"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: {},
+      files: [plainPath, bomPath],
+    })
+    const plainBlame = blame.fileBlames.find((b) => b.path === plainPath)
+    const bomBlame = blame.fileBlames.find((b) => b.path === bomPath)
+    assert.ok(plainBlame && bomBlame)
+
+    assert.deepEqual(
+      plainBlame.lines.map((line) => [line.authorName, line.content]),
+      [
+        ["Alice", "const plain = 1"],
+        ["Alice", "const plain2 = 2"],
+      ],
+    )
+    assert.deepEqual(
+      bomBlame.lines.map((line) => [line.authorName, line.content]),
+      [
+        ["Bob", "const bom = 1"],
+        ["Bob", "const bom2 = 2"],
+        ["Bob", "const bom3 = 3"],
+        ["Carol", "const bom4 = 4"],
+        ["Carol", "const bom5 = 5"],
+      ],
+    )
+  })
+
+  it("keeps the line endings of a source file in Blame as they are", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    await stageTextBlob(repo, "src/endings.ts", "const a = 1\r\nconst b = 2\n")
+    await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      message: "Commit mixed CRLF and LF lines",
+      skipStage: true,
+    })
+
+    await stageTextBlob(
+      repo,
+      "src/endings.ts",
+      "const a = 1\r\nconst b = 2\nconst c = 3\r\n",
+    )
+    const headOid = await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      message: "Append CRLF line",
+      skipStage: true,
+    })
+
+    const handlers = createRealAnalysisHandlers(repo.gitPort)
+    const authors = await handlers["analysis.readRepositoryAuthors"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+    })
+    const blame = await handlers["analysis.blame"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: {},
+      files: ["src/endings.ts"],
+    })
+
+    assert.equal(blame.fileBlames.length, 1)
+    assert.deepEqual(
+      blame.fileBlames[0].lines.map((line) => [
+        line.lineNumber,
+        line.authorName,
+        line.content,
+      ]),
+      [
+        [1, "Alice", "const a = 1\r"],
+        [2, "Alice", "const b = 2"],
+        [3, "Bob", "const c = 3\r"],
+      ],
+    )
   })
 })

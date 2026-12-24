@@ -318,4 +318,58 @@ describe("analysis.readRepositoryAuthors handler", () => {
         isAppError(error) && (error as AppError).type === "cancelled",
     )
   })
+
+  it("refuses malformed author-list records", async () => {
+    const validSha = "1".repeat(40)
+    const malformedOutputs: [string, string][] = [
+      ["incomplete group of four fields", `${validSha}\x001700000000\0Alice`],
+      [
+        "extra trailing NUL",
+        `${validSha}\x001700000000\0Alice\0alice@example.test\0`,
+      ],
+      [
+        "abbreviated commit OID",
+        "abc1234\x001700000000\0Alice\0alice@example.test",
+      ],
+      [
+        "signature text prepended to OID",
+        `gpg: Signature made\n${validSha}\x001700000000\0Alice\0alice@example.test`,
+      ],
+      [
+        "non-numeric timestamp",
+        `${validSha}\0not-a-ts\0Alice\0alice@example.test`,
+      ],
+      ["negative timestamp", `${validSha}\0-10\0Alice\0alice@example.test`],
+      ["whitespace-only output", "   "],
+    ]
+
+    for (const [label, stdout] of malformedOutputs) {
+      const handlers = createAnalysisWorkflowHandlers({
+        gitCommand: createMockGitCommandPort({
+          ...TOP_WORK_TREE_CHECK,
+          "rev-parse --verify": {
+            exitCode: 0,
+            stdout: SNAPSHOT_COMMIT_OID,
+            stderr: "",
+          },
+          log: { exitCode: 0, stdout, stderr: "" },
+        }),
+        fileSystem: stubFileSystem,
+      })
+
+      await assert.rejects(
+        handlers["analysis.readRepositoryAuthors"]({
+          repositoryAbsolutePath: testRepositoryPath,
+          snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+        }),
+        (error: unknown) =>
+          isAppError(error) &&
+          error.type === "provider" &&
+          error.provider === "git" &&
+          error.operation === "log" &&
+          error.retryable === false,
+        label,
+      )
+    }
+  })
 })

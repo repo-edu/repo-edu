@@ -11,9 +11,24 @@ import {
   runGit,
 } from "../repository-workflows/git-helpers.js"
 import { parseBlameOutput } from "./blame-parser.js"
-import { LOG_PRETTY_FORMAT, parseLogOutput } from "./log-parser.js"
+import {
+  decodeStrictUtf8Path,
+  LOG_PRETTY_FORMAT,
+  parseLogOutput,
+  splitNullBytes,
+} from "./log-parser.js"
 
 const REPOSITORY_AUTHORS_LOG_FORMAT = "%H%x00%ct%x00%aN%x00%aE"
+const FULL_COMMIT_OID_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+const WHOLE_NUMBER_RE = /^\d+$/
+const LS_TREE_META_RE =
+  /^([0-7]{6}) (blob|tree|commit) ([0-9a-f]{40}|[0-9a-f]{64}) +(\d+|-)$/
+const BASE64_BODY_RE = /^[A-Za-z0-9+/]*={0,2}$/
+
+const strictUtf8Decoder = new TextDecoder("utf-8", {
+  fatal: true,
+  ignoreBOM: true,
+})
 
 // Copy-move flag mapping (Python parity):
 // 0 = no detection, 1 = -M, 2 = -C, 3 = -C -C, 4 = -C -C -C
@@ -190,34 +205,96 @@ export function buildBlameArgs(
   return args
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function decodeBase64Stdout(stdout: string): Uint8Array {
+  if (stdout.length === 0) return new Uint8Array(0)
+  if (stdout.length % 4 !== 0 || !BASE64_BODY_RE.test(stdout)) {
+    throw new Error("Git output is not valid base64.")
+  }
+  return Buffer.from(stdout, "base64")
+}
+
+function parseWholeNumber(value: string, label: string): number {
+  if (!WHOLE_NUMBER_RE.test(value)) {
+    throw new Error(`Invalid ${label} '${value}'.`)
+  }
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`Out-of-range ${label} '${value}'.`)
+  }
+  return parsed
+}
+
 function parseRepositoryAuthorsLogOutput(
   stdout: string,
 ): RepositoryAuthorCommit[] {
   if (stdout.length === 0) return []
   const fields = stdout.split("\0")
+  if (fields.length % 4 !== 0) {
+    throw new Error(
+      `Expected groups of 4 fields, found ${fields.length} fields.`,
+    )
+  }
   const commits: RepositoryAuthorCommit[] = []
-  for (let index = 0; index + 3 < fields.length; index += 4) {
+  for (let index = 0; index < fields.length; index += 4) {
     const sha = fields[index]
-    const timestamp = Number.parseInt(fields[index + 1], 10)
+    if (!FULL_COMMIT_OID_RE.test(sha)) {
+      throw new Error(`Invalid commit OID '${sha}'.`)
+    }
+    const timestamp = parseWholeNumber(fields[index + 1], "commit timestamp")
     const authorName = fields[index + 2]
     const authorEmail = fields[index + 3]
-    if (!sha || Number.isNaN(timestamp)) continue
     commits.push({ sha, timestamp, authorName, authorEmail })
   }
   return commits
 }
 
-function parseSnapshotTreeOutput(stdout: string): SnapshotTreeEntry[] {
+function parseSnapshotTreeOutput(stdout: Uint8Array): SnapshotTreeEntry[] {
+  if (stdout.length === 0) return []
+  const records = splitNullBytes(stdout)
+  if (records[records.length - 1].length !== 0) {
+    throw new Error("Missing trailing NUL terminator in git ls-tree output.")
+  }
   const entries: SnapshotTreeEntry[] = []
   // With -z Git leaves the path after the first tab unquoted.
-  for (const record of stdout.split("\0")) {
-    const tabIndex = record.indexOf("\t")
-    if (tabIndex === -1) continue
-    const metaParts = record.slice(0, tabIndex).split(/\s+/)
-    const path = record.slice(tabIndex + 1)
-    if (metaParts[1] !== "blob") continue
-    const size = Number.parseInt(metaParts[3], 10)
-    entries.push({ path, size: Number.isNaN(size) ? 0 : size })
+  for (let index = 0; index < records.length - 1; index++) {
+    const record = records[index]
+    if (record.length === 0) {
+      throw new Error("Empty record in git ls-tree output.")
+    }
+    const tabIndex = record.indexOf(0x09)
+    if (tabIndex === -1) {
+      throw new Error("Missing tab separator in git ls-tree record.")
+    }
+    let meta: string
+    try {
+      meta = strictUtf8Decoder.decode(record.subarray(0, tabIndex))
+    } catch {
+      throw new Error("Invalid UTF-8 in git ls-tree record metadata.")
+    }
+    const match = LS_TREE_META_RE.exec(meta)
+    if (!match) {
+      throw new Error(`Malformed git ls-tree metadata '${meta}'.`)
+    }
+    const pathBytes = record.subarray(tabIndex + 1)
+    if (pathBytes.length === 0) {
+      throw new Error("Empty path in git ls-tree record.")
+    }
+    const path = decodeStrictUtf8Path(pathBytes)
+    const [, , type, , sizeText] = match
+    if (type !== "blob") {
+      if (sizeText !== "-") {
+        throw new Error(
+          `Expected '-' size for git ls-tree ${type} entry '${path}', found '${sizeText}'.`,
+        )
+      }
+      continue
+    }
+    const size = parseWholeNumber(sizeText, "blob size")
+    entries.push({ path, size })
   }
   return entries
 }
@@ -340,7 +417,14 @@ export function createAnalysisGitReader(
           `Repository author git log failed: ${result.detail}`,
         )
       }
-      return parseRepositoryAuthorsLogOutput(result.stdout)
+      try {
+        return parseRepositoryAuthorsLogOutput(result.stdout)
+      } catch (error) {
+        throw gitReadError(
+          "log",
+          `Repository author git log returned an unreadable record: ${errorMessage(error)}`,
+        )
+      }
     },
 
     async listSnapshotFiles(
@@ -358,6 +442,7 @@ export function createAnalysisGitReader(
           commitOid,
         ],
         folder: repoRoot,
+        stdoutEncoding: "base64",
         signal,
       })
       if (!result.ok) {
@@ -366,7 +451,14 @@ export function createAnalysisGitReader(
           `Failed to list tree for ${commitOid}: ${result.detail}`,
         )
       }
-      return parseSnapshotTreeOutput(result.stdout)
+      try {
+        return parseSnapshotTreeOutput(decodeBase64Stdout(result.stdout))
+      } catch (error) {
+        throw gitReadError(
+          "ls-tree",
+          `Tree listing for ${commitOid} returned an unreadable record: ${errorMessage(error)}`,
+        )
+      }
     },
 
     async readRepoWideHistory(
@@ -377,12 +469,20 @@ export function createAnalysisGitReader(
       const result = await runGit(gitCommand, "read", {
         args: buildRepoWideLogArgs(commitOid, options),
         folder: repoRoot,
+        stdoutEncoding: "base64",
         signal,
       })
       if (!result.ok) {
         throw gitReadError("log", `Repo-wide git log failed: ${result.detail}`)
       }
-      return parseLogOutput(result.stdout)
+      try {
+        return parseLogOutput(decodeBase64Stdout(result.stdout))
+      } catch (error) {
+        throw gitReadError(
+          "log",
+          `Repo-wide git log returned an unreadable record: ${errorMessage(error)}`,
+        )
+      }
     },
 
     async readFileHistory(
@@ -394,6 +494,7 @@ export function createAnalysisGitReader(
       const result = await runGit(gitCommand, "read", {
         args: buildPerFileLogArgs(commitOid, filePath, options),
         folder: repoRoot,
+        stdoutEncoding: "base64",
         signal,
       })
       if (!result.ok) {
@@ -402,7 +503,14 @@ export function createAnalysisGitReader(
           `git log failed for '${filePath}': ${result.detail}`,
         )
       }
-      return parseLogOutput(result.stdout)
+      try {
+        return parseLogOutput(decodeBase64Stdout(result.stdout))
+      } catch (error) {
+        throw gitReadError(
+          "log",
+          `git log for '${filePath}' returned an unreadable record: ${errorMessage(error)}`,
+        )
+      }
     },
 
     async readFileBlame(
@@ -423,7 +531,14 @@ export function createAnalysisGitReader(
           `git blame failed for '${repoPath}': ${result.detail}`,
         )
       }
-      return parseBlameOutput(displayPath, result.stdout)
+      try {
+        return parseBlameOutput(displayPath, result.stdout)
+      } catch (error) {
+        throw gitReadError(
+          "blame",
+          `git blame for '${repoPath}' returned an unreadable record: ${errorMessage(error)}`,
+        )
+      }
     },
   }
 }

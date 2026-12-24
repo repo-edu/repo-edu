@@ -24,16 +24,22 @@ import {
   createMockCourse,
   createMockGitCommandPort,
   emptyPersonDb,
+  encodeMockStdout,
   stubFileSystem,
   TOP_WORK_TREE_CHECK,
 } from "./analysis-test-helpers.js"
 
 const SNAPSHOT_COMMIT_OID = "a".repeat(40)
+const BLOB_OID = "b".repeat(40)
 const absoluteRepositoryPath = join(
   tmpdir(),
   "repo-edu-analysis-absolute-repository",
 )
 const testRepositoryPath = join(tmpdir(), "repo-edu-analysis-test-repository")
+
+function fullOid(hexChar: string, suffix = ""): string {
+  return `${hexChar.repeat(40 - suffix.length)}${suffix}`
+}
 
 function personDbFor(
   ...identities: readonly GitAuthorIdentity[]
@@ -55,7 +61,7 @@ const alicePersonDb = personDbFor({
 
 function snapshotTree(files: Record<string, number>): string {
   return Object.entries(files)
-    .map(([path, size]) => `100644 blob abc123 ${size}\t${path}\0`)
+    .map(([path, size]) => `100644 blob ${BLOB_OID} ${size}\t${path}\0`)
     .join("")
 }
 
@@ -208,7 +214,7 @@ describe("analysis.run handler", () => {
       exitCode: 0,
       stdout: [
         COMMIT_DELIMITER,
-        "abc1234",
+        fullOid("1"),
         "1700000000",
         "Alice",
         "alice@example.com",
@@ -265,7 +271,7 @@ describe("analysis.run handler", () => {
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: {
         cancellation: "cooperative",
-        async run({ args }) {
+        async run({ args, stdoutEncoding }) {
           const ok = { exitCode: 0, stderr: "", signal: null }
           if (args.includes("rev-parse")) {
             return {
@@ -278,23 +284,21 @@ describe("analysis.run handler", () => {
           if (args.includes("ls-tree")) {
             const stdout = args.includes("-z")
               ? snapshotTree({ [path]: 10 })
-              : '100644 blob abc123 10\t"src/caf\\303\\251.ts"\n'
-            return { ...ok, stdout }
+              : `100644 blob ${BLOB_OID} 10\t"src/caf\\303\\251.ts"\n`
+            return { ...ok, stdout: encodeMockStdout(stdout, stdoutEncoding) }
           }
           if (args.includes("log")) {
-            return {
-              ...ok,
-              stdout: [
-                COMMIT_DELIMITER,
-                SNAPSHOT_COMMIT_OID,
-                "1700000000",
-                "Alice",
-                "alice@example.com",
-                "Add file",
-                `\n1\t0\t${path}`,
-                "",
-              ].join("\0"),
-            }
+            const stdout = [
+              COMMIT_DELIMITER,
+              SNAPSHOT_COMMIT_OID,
+              "1700000000",
+              "Alice",
+              "alice@example.com",
+              "Add file",
+              `\n1\t0\t${path}`,
+              "",
+            ].join("\0")
+            return { ...ok, stdout: encodeMockStdout(stdout, stdoutEncoding) }
           }
           if (args.includes("blame") && args.at(-1) === path) {
             return {
@@ -303,6 +307,7 @@ describe("analysis.run handler", () => {
                 `${SNAPSHOT_COMMIT_OID} 1 1 1`,
                 "author Alice",
                 "author-mail <alice@example.com>",
+                "author-time 1700000000",
                 `filename ${path}`,
                 "\tconst x = 1",
               ].join("\n"),
@@ -437,9 +442,13 @@ describe("analysis.run handler", () => {
   })
 
   it("counts earlier names under the current file only when the recorded paths match", async () => {
+    const renameSha = fullOid("c", "3333")
+    const bobEditSha = fullOid("b", "2222")
+    const bobStartSha = fullOid("b", "1111")
+    const templateSha = fullOid("a", "1111")
     const stdout = [
       COMMIT_DELIMITER,
-      "ccc3333",
+      renameSha,
       "1700000200",
       "Alice",
       "alice@example.com",
@@ -449,7 +458,7 @@ describe("analysis.run handler", () => {
       "src/new.ts",
       "",
       COMMIT_DELIMITER,
-      "bbb2222",
+      bobEditSha,
       "1700000100",
       "Bob",
       "bob@example.com",
@@ -457,7 +466,7 @@ describe("analysis.run handler", () => {
       "\n8\t2\tsrc/old.ts",
       "",
       COMMIT_DELIMITER,
-      "bbb1111",
+      bobStartSha,
       "1700000050",
       "Bob",
       "bob@example.com",
@@ -465,7 +474,7 @@ describe("analysis.run handler", () => {
       "\n7\t1\tsrc/old.ts",
       "",
       COMMIT_DELIMITER,
-      "aaa1111",
+      templateSha,
       "1700000000",
       "Bob",
       "bob@example.com",
@@ -500,7 +509,7 @@ describe("analysis.run handler", () => {
         config: {
           subfolder: "src",
           excludeFiles,
-          excludeRevisions: ["aaa1111"],
+          excludeRevisions: [templateSha.slice(0, 7)],
         },
         personDbBaseline,
         snapshotCommitOid: SNAPSHOT_COMMIT_OID,
@@ -518,7 +527,7 @@ describe("analysis.run handler", () => {
     assert.ok(bob)
     assert.deepEqual(
       file.authorBreakdown.get(bob.personId)?.commitShas,
-      new Set(["bbb1111", "bbb2222"]),
+      new Set([bobStartSha, bobEditSha]),
     )
 
     const excluded = await run(["old.ts"])
@@ -613,7 +622,7 @@ describe("analysis.run handler", () => {
         exitCode: 0,
         stdout: [
           `${COMMIT_DELIMITER}`,
-          "\0sha1234\x001700000000\0Alice\0alice@example.com\0init",
+          `\0${SNAPSHOT_COMMIT_OID}\x001700000000\0Alice\0alice@example.com\0init`,
           "\0\n4\t0\ta/z.ts\0",
         ].join(""),
         stderr: "",
@@ -701,7 +710,7 @@ describe("analysis.run handler", () => {
         exitCode: 0,
         stdout: [
           `${COMMIT_DELIMITER}`,
-          "\0sha1234\x001700000000\0Alice\0alice@example.com\0init",
+          `\0${SNAPSHOT_COMMIT_OID}\x001700000000\0Alice\0alice@example.com\0init`,
           "\0\n10\t0\tsrc/main.ts\0",
         ].join(""),
         stderr: "",
@@ -751,7 +760,7 @@ describe("analysis.run handler", () => {
         exitCode: 0,
         stdout: [
           `${COMMIT_DELIMITER}`,
-          "\0sha1234\x001700000000\0Alice\0alice@example.com\0init",
+          `\0${SNAPSHOT_COMMIT_OID}\x001700000000\0Alice\0alice@example.com\0init`,
           "\0\n10\t0\tsrc/main.ts\0",
         ].join(""),
         stderr: "",
@@ -810,7 +819,7 @@ describe("analysis.run handler", () => {
         exitCode: 0,
         stdout: [
           `${COMMIT_DELIMITER}`,
-          "\0sha1234\x001700000123\0Alice\0alice@example.com\0delete",
+          `\0${SNAPSHOT_COMMIT_OID}\x001700000123\0Alice\0alice@example.com\0delete`,
           "\0\n0\t7\tsrc/main.ts\0",
         ].join(""),
         stderr: "",
@@ -879,7 +888,7 @@ describe("analysis.run handler", () => {
         exitCode: 0,
         stdout: [
           `${COMMIT_DELIMITER}`,
-          "\0sha1234\x001700000000\0Alice\0alice@example.com\0init",
+          `\0${SNAPSHOT_COMMIT_OID}\x001700000000\0Alice\0alice@example.com\0init`,
           "\0\n10\t0\tsrc/main.ts\0",
         ].join(""),
         stderr: "",
@@ -1029,7 +1038,7 @@ describe("analysis.run handler", () => {
     ]
     const authorLogStdout = names
       .flatMap((name, index) => [
-        `sha${index}`,
+        fullOid("0", String(index)),
         "1700000000",
         name,
         "ada@example.test",
@@ -1039,7 +1048,7 @@ describe("analysis.run handler", () => {
       .map((name, index) =>
         [
           COMMIT_DELIMITER,
-          `sha${index}`,
+          fullOid("0", String(index)),
           "1700000000",
           name,
           "ada@example.test",
@@ -1110,13 +1119,13 @@ describe("analysis.run handler", () => {
         exitCode: 0,
         stdout: [
           `${COMMIT_DELIMITER}`,
-          "\0sha1111\x001700000000\0Alice\0alice@school.example.com\0first",
+          `\0${fullOid("1")}\x001700000000\0Alice\0alice@school.example.com\0first`,
           "\0\n5\t0\tsrc/main.ts\0\0",
           `${COMMIT_DELIMITER}`,
-          "\0sha2222\x001700000100\0Alice\0alice@work.example.com\0second",
+          `\0${fullOid("2")}\x001700000100\0Alice\0alice@work.example.com\0second`,
           "\0\n4\t0\tsrc/main.ts\0\0",
           `${COMMIT_DELIMITER}`,
-          "\0sha3333\x001700000200\0Bob\0bob@example.com\0third",
+          `\0${fullOid("3")}\x001700000200\0Bob\0bob@example.com\0third`,
           "\0\n3\t0\tsrc/main.ts\0",
         ].join(""),
         stderr: "",
@@ -1178,7 +1187,10 @@ describe("analysis.run handler", () => {
         if (args.includes("ls-tree")) {
           return {
             exitCode: 0,
-            stdout: snapshotTree({ "lab?.ts": 500, "lab1.ts": 100 }),
+            stdout: encodeMockStdout(
+              snapshotTree({ "lab?.ts": 500, "lab1.ts": 100 }),
+              request.stdoutEncoding,
+            ),
             stderr: "",
             signal: null,
           }
@@ -1190,11 +1202,14 @@ describe("analysis.run handler", () => {
         ) {
           return {
             exitCode: 0,
-            stdout: [
-              `${COMMIT_DELIMITER}`,
-              "\0commitL\x001700000200\0Mira\0mira@example.com\0big",
-              "\0\n20\t0\tlab?.ts\0",
-            ].join(""),
+            stdout: encodeMockStdout(
+              [
+                `${COMMIT_DELIMITER}`,
+                `\0${fullOid("d")}\x001700000200\0Mira\0mira@example.com\0big`,
+                "\0\n20\t0\tlab?.ts\0",
+              ].join(""),
+              request.stdoutEncoding,
+            ),
             stderr: "",
             signal: null,
           }
@@ -1203,14 +1218,17 @@ describe("analysis.run handler", () => {
           // Both the full log and a wildcard search for lab?.ts include lab1.ts.
           return {
             exitCode: 0,
-            stdout: [
-              `${COMMIT_DELIMITER}`,
-              "\0commitL\x001700000200\0Mira\0mira@example.com\0big",
-              "\0\n20\t0\tlab?.ts\0\0",
-              `${COMMIT_DELIMITER}`,
-              "\0commitS\x001700000100\0Theo\0theo@example.com\0small",
-              "\0\n7\t0\tlab1.ts\0",
-            ].join(""),
+            stdout: encodeMockStdout(
+              [
+                `${COMMIT_DELIMITER}`,
+                `\0${fullOid("d")}\x001700000200\0Mira\0mira@example.com\0big`,
+                "\0\n20\t0\tlab?.ts\0\0",
+                `${COMMIT_DELIMITER}`,
+                `\0${fullOid("e")}\x001700000100\0Theo\0theo@example.com\0small`,
+                "\0\n7\t0\tlab1.ts\0",
+              ].join(""),
+              request.stdoutEncoding,
+            ),
             stderr: "",
             signal: null,
           }
@@ -1311,7 +1329,7 @@ describe("analysis.run handler", () => {
 
     const gitCommand: GitCommandPort = {
       cancellation: "cooperative",
-      async run({ args }) {
+      async run({ args, stdoutEncoding }) {
         const ok = { exitCode: 0, stderr: "", signal: null }
         if (args.includes("rev-parse")) {
           return {
@@ -1324,7 +1342,10 @@ describe("analysis.run handler", () => {
         if (args.includes("ls-tree")) {
           return {
             ...ok,
-            stdout: snapshotTree({ "src/main.ts": 100, "notes/draft.md": 50 }),
+            stdout: encodeMockStdout(
+              snapshotTree({ "src/main.ts": 100, "notes/draft.md": 50 }),
+              stdoutEncoding,
+            ),
           }
         }
         if (args.includes("--branches")) {
@@ -1350,7 +1371,13 @@ describe("analysis.run handler", () => {
             const path = args.at(-1)
             matching = matching.filter((row) => row.file === path)
           }
-          return { ...ok, stdout: encodeNumstatLog(matching) }
+          return {
+            ...ok,
+            stdout: encodeMockStdout(
+              encodeNumstatLog(matching),
+              stdoutEncoding,
+            ),
+          }
         }
         throw new Error(`Unexpected Git request: ${args.join(" ")}`)
       },
@@ -1492,5 +1519,316 @@ describe("analysis.run handler", () => {
         },
       )
     }
+  })
+
+  it("accepts submodule entries in ls-tree and refuses records outside the file-list form", async () => {
+    const submoduleTree = [
+      `100644 blob ${BLOB_OID}      10\tsrc/main.ts\0`,
+      `160000 commit ${SNAPSHOT_COMMIT_OID}       -\tvendor/sub\0`,
+    ].join("")
+    const validLog = [
+      COMMIT_DELIMITER,
+      SNAPSHOT_COMMIT_OID,
+      "1700000000",
+      "Alice",
+      "alice@example.com",
+      "Init",
+      "\n1\t0\tsrc/main.ts",
+      "",
+    ].join("\0")
+
+    const validResult = await createAnalysisWorkflowHandlers({
+      gitCommand: createMockGitCommandPort({
+        ...TOP_WORK_TREE_CHECK,
+        "rev-parse --verify": {
+          exitCode: 0,
+          stdout: SNAPSHOT_COMMIT_OID,
+          stderr: "",
+        },
+        "ls-tree": { exitCode: 0, stdout: submoduleTree, stderr: "" },
+        log: { exitCode: 0, stdout: validLog, stderr: "" },
+      }),
+      fileSystem: stubFileSystem,
+    })["analysis.run"]({
+      repositoryAbsolutePath: testRepositoryPath,
+      config: {},
+      personDbBaseline: alicePersonDb,
+      snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+    })
+    assert.deepEqual(
+      validResult.fileStats.map((file) => file.path),
+      ["src/main.ts"],
+    )
+
+    const malformedTrees: [string, string][] = [
+      ["missing trailing NUL", `100644 blob ${BLOB_OID} 10\tsrc/main.ts`],
+      ["missing tab", `100644 blob ${BLOB_OID} 10 src/main.ts\0`],
+      ["abbreviated OID", "100644 blob abc123 10\tsrc/main.ts\0"],
+      ["dash size on blob", `100644 blob ${BLOB_OID} -\tsrc/main.ts\0`],
+      [
+        "numeric size on commit",
+        `160000 commit ${SNAPSHOT_COMMIT_OID} 10\tvendor/sub\0`,
+      ],
+      ["unknown object type", `100644 tag ${BLOB_OID} 10\tsrc/main.ts\0`],
+      ["empty path", `100644 blob ${BLOB_OID} 10\t\0`],
+    ]
+
+    for (const [label, stdout] of malformedTrees) {
+      const handlers = createAnalysisWorkflowHandlers({
+        gitCommand: createMockGitCommandPort({
+          ...TOP_WORK_TREE_CHECK,
+          "rev-parse --verify": {
+            exitCode: 0,
+            stdout: SNAPSHOT_COMMIT_OID,
+            stderr: "",
+          },
+          "ls-tree": { exitCode: 0, stdout, stderr: "" },
+        }),
+        fileSystem: stubFileSystem,
+      })
+
+      await assert.rejects(
+        handlers["analysis.run"]({
+          repositoryAbsolutePath: testRepositoryPath,
+          config: {},
+          personDbBaseline: alicePersonDb,
+          snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+        }),
+        (error: unknown) =>
+          isAppError(error) &&
+          error.type === "provider" &&
+          error.provider === "git" &&
+          error.operation === "ls-tree" &&
+          error.retryable === false,
+        label,
+      )
+    }
+  })
+
+  it("refuses unreadable records in repo-wide and per-file history logs", async () => {
+    const repoWideHandlers = createAnalysisWorkflowHandlers({
+      gitCommand: createMockGitCommandPort({
+        ...TOP_WORK_TREE_CHECK,
+        "rev-parse --verify": {
+          exitCode: 0,
+          stdout: SNAPSHOT_COMMIT_OID,
+          stderr: "",
+        },
+        "ls-tree": {
+          exitCode: 0,
+          stdout: snapshotTree({ "src/main.ts": 10 }),
+          stderr: "",
+        },
+        log: {
+          exitCode: 0,
+          stdout: `gpg: Signature made\n${COMMIT_DELIMITER}\0${SNAPSHOT_COMMIT_OID}\x001700000000\0Alice\0alice@example.com\0msg\0\n1\t0\tsrc/main.ts\0`,
+          stderr: "",
+        },
+      }),
+      fileSystem: stubFileSystem,
+    })
+
+    await assert.rejects(
+      repoWideHandlers["analysis.run"]({
+        repositoryAbsolutePath: testRepositoryPath,
+        config: {},
+        personDbBaseline: alicePersonDb,
+        snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+      }),
+      (error: unknown) =>
+        isAppError(error) &&
+        error.type === "provider" &&
+        error.provider === "git" &&
+        error.operation === "log" &&
+        error.retryable === false &&
+        error.message.includes("Repo-wide git log"),
+    )
+
+    const validRepoWide = [
+      COMMIT_DELIMITER,
+      SNAPSHOT_COMMIT_OID,
+      "1700000000",
+      "Alice",
+      "alice@example.com",
+      "Init",
+      "\n1\t0\tsrc/main.ts",
+      "",
+    ].join("\0")
+
+    const perFileHandlers = createAnalysisWorkflowHandlers({
+      gitCommand: createMockGitCommandPort({
+        ...TOP_WORK_TREE_CHECK,
+        "rev-parse --verify": {
+          exitCode: 0,
+          stdout: SNAPSHOT_COMMIT_OID,
+          stderr: "",
+        },
+        "ls-tree": {
+          exitCode: 0,
+          stdout: snapshotTree({ "src/main.ts": 10 }),
+          stderr: "",
+        },
+        "--follow": {
+          exitCode: 0,
+          stdout: [
+            COMMIT_DELIMITER,
+            SNAPSHOT_COMMIT_OID,
+            "1700000000",
+            "Alice",
+            "alice@example.com",
+            "Init",
+            "\nnot-a-numstat-record",
+            "",
+          ].join("\0"),
+          stderr: "",
+        },
+        log: { exitCode: 0, stdout: validRepoWide, stderr: "" },
+      }),
+      fileSystem: stubFileSystem,
+    })
+
+    await assert.rejects(
+      perFileHandlers["analysis.run"]({
+        repositoryAbsolutePath: testRepositoryPath,
+        config: {},
+        personDbBaseline: alicePersonDb,
+        snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+      }),
+      (error: unknown) =>
+        isAppError(error) &&
+        error.type === "provider" &&
+        error.provider === "git" &&
+        error.operation === "log" &&
+        error.retryable === false &&
+        error.message.includes("src/main.ts"),
+    )
+  })
+
+  it("ends the run when a file name in ls-tree or either history log is not valid UTF-8", async () => {
+    const badTreeBytes = Buffer.concat([
+      Buffer.from(`100644 blob ${BLOB_OID} 10\tbad`),
+      Buffer.from([0xe9]),
+      Buffer.from(".ts\0"),
+    ])
+
+    await assert.rejects(
+      createAnalysisWorkflowHandlers({
+        gitCommand: createMockGitCommandPort({
+          ...TOP_WORK_TREE_CHECK,
+          "rev-parse --verify": {
+            exitCode: 0,
+            stdout: SNAPSHOT_COMMIT_OID,
+            stderr: "",
+          },
+          "ls-tree": { exitCode: 0, stdout: badTreeBytes, stderr: "" },
+        }),
+        fileSystem: stubFileSystem,
+      })["analysis.run"]({
+        repositoryAbsolutePath: testRepositoryPath,
+        config: {},
+        personDbBaseline: alicePersonDb,
+        snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+      }),
+      (error: unknown) =>
+        isAppError(error) &&
+        error.type === "provider" &&
+        error.provider === "git" &&
+        error.operation === "ls-tree" &&
+        error.message.includes("UTF-8"),
+    )
+
+    const badRepoWideLogBytes = Buffer.concat([
+      Buffer.from(
+        `${COMMIT_DELIMITER}\0${SNAPSHOT_COMMIT_OID}\x001700000000\0Alice\0alice@example.com\0msg\0\n1\t0\tbad`,
+      ),
+      Buffer.from([0xe9]),
+      Buffer.from(".ts\0"),
+    ])
+
+    await assert.rejects(
+      createAnalysisWorkflowHandlers({
+        gitCommand: createMockGitCommandPort({
+          ...TOP_WORK_TREE_CHECK,
+          "rev-parse --verify": {
+            exitCode: 0,
+            stdout: SNAPSHOT_COMMIT_OID,
+            stderr: "",
+          },
+          "ls-tree": {
+            exitCode: 0,
+            stdout: snapshotTree({ "src/main.ts": 10 }),
+            stderr: "",
+          },
+          log: { exitCode: 0, stdout: badRepoWideLogBytes, stderr: "" },
+        }),
+        fileSystem: stubFileSystem,
+      })["analysis.run"]({
+        repositoryAbsolutePath: testRepositoryPath,
+        config: {},
+        personDbBaseline: alicePersonDb,
+        snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+      }),
+      (error: unknown) =>
+        isAppError(error) &&
+        error.type === "provider" &&
+        error.provider === "git" &&
+        error.operation === "log" &&
+        error.message.includes("UTF-8"),
+    )
+
+    const validRepoWide = [
+      COMMIT_DELIMITER,
+      SNAPSHOT_COMMIT_OID,
+      "1700000000",
+      "Alice",
+      "alice@example.com",
+      "Rename",
+      "\n1\t0\tsrc/main.ts",
+      "",
+    ].join("\0")
+    const badPerFileRenameBytes = Buffer.concat([
+      Buffer.from(
+        `${COMMIT_DELIMITER}\0${SNAPSHOT_COMMIT_OID}\x001700000000\0Alice\0alice@example.com\0Rename\0\n0\t0\t\0src/old`,
+      ),
+      Buffer.from([0xe9]),
+      Buffer.from(".ts\0src/main.ts\0"),
+    ])
+
+    await assert.rejects(
+      createAnalysisWorkflowHandlers({
+        gitCommand: createMockGitCommandPort({
+          ...TOP_WORK_TREE_CHECK,
+          "rev-parse --verify": {
+            exitCode: 0,
+            stdout: SNAPSHOT_COMMIT_OID,
+            stderr: "",
+          },
+          "ls-tree": {
+            exitCode: 0,
+            stdout: snapshotTree({ "src/main.ts": 10 }),
+            stderr: "",
+          },
+          "--follow": {
+            exitCode: 0,
+            stdout: badPerFileRenameBytes,
+            stderr: "",
+          },
+          log: { exitCode: 0, stdout: validRepoWide, stderr: "" },
+        }),
+        fileSystem: stubFileSystem,
+      })["analysis.run"]({
+        repositoryAbsolutePath: testRepositoryPath,
+        config: {},
+        personDbBaseline: alicePersonDb,
+        snapshotCommitOid: SNAPSHOT_COMMIT_OID,
+      }),
+      (error: unknown) =>
+        isAppError(error) &&
+        error.type === "provider" &&
+        error.provider === "git" &&
+        error.operation === "log" &&
+        error.message.includes("src/main.ts") &&
+        error.message.includes("UTF-8"),
+    )
   })
 })
