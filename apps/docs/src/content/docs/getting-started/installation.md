@@ -4,7 +4,8 @@ description: Download and install the repo-edu desktop app or CLI
 ---
 
 repo-edu ships as a desktop app and a command-line tool (`redu`). Both are pre-built, so installing
-needs nothing else on your machine.
+the app needs no separate runtime. Local Git features use system Git, and Analysis requires Git 2.41
+or newer.
 
 ## Desktop app
 

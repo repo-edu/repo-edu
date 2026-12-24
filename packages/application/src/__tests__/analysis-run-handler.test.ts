@@ -25,6 +25,7 @@ import {
   createMockGitCommandPort,
   emptyPersonDb,
   stubFileSystem,
+  TOP_WORK_TREE_CHECK,
 } from "./analysis-test-helpers.js"
 
 const SNAPSHOT_COMMIT_OID = "a".repeat(40)
@@ -145,13 +146,14 @@ describe("analysis.run handler", () => {
 
   it("returns empty result for repos with no matching files", async () => {
     const gitCommand = createMockGitCommandPort({
-      "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+      ...TOP_WORK_TREE_CHECK,
       "rev-parse --verify": {
         exitCode: 0,
         stdout: SNAPSHOT_COMMIT_OID,
         stderr: "",
       },
       "ls-tree": { exitCode: 0, stdout: "", stderr: "" },
+      log: { exitCode: 0, stdout: "", stderr: "" },
     })
 
     const handlers = createAnalysisWorkflowHandlers({
@@ -176,6 +178,7 @@ describe("analysis.run handler", () => {
   it("accepts a successful empty file history", async () => {
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 0,
           stdout: SNAPSHOT_COMMIT_OID,
@@ -187,6 +190,7 @@ describe("analysis.run handler", () => {
           stderr: "",
         },
         "--follow": { exitCode: 0, stdout: "", stderr: "" },
+        log: { exitCode: 0, stdout: "", stderr: "" },
       }),
       fileSystem: stubFileSystem,
     })
@@ -218,6 +222,7 @@ describe("analysis.run handler", () => {
     })
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 0,
           stdout: SNAPSHOT_COMMIT_OID,
@@ -262,13 +267,15 @@ describe("analysis.run handler", () => {
         cancellation: "cooperative",
         async run({ args }) {
           const ok = { exitCode: 0, stderr: "", signal: null }
-          if (args[0] === "rev-parse") {
+          if (args.includes("rev-parse")) {
             return {
               ...ok,
-              stdout: args.includes("--git-dir") ? ".git" : SNAPSHOT_COMMIT_OID,
+              stdout: args.includes("--is-inside-work-tree")
+                ? "true\n\n"
+                : SNAPSHOT_COMMIT_OID,
             }
           }
-          if (args[0] === "ls-tree") {
+          if (args.includes("ls-tree")) {
             const stdout = args.includes("-z")
               ? snapshotTree({ [path]: 10 })
               : '100644 blob abc123 10\t"src/caf\\303\\251.ts"\n'
@@ -289,7 +296,7 @@ describe("analysis.run handler", () => {
               ].join("\0"),
             }
           }
-          if (args[0] === "blame" && args.at(-1) === path) {
+          if (args.includes("blame") && args.at(-1) === path) {
             return {
               ...ok,
               stdout: [
@@ -350,6 +357,7 @@ describe("analysis.run handler", () => {
     })
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 0,
           stdout: SNAPSHOT_COMMIT_OID,
@@ -394,6 +402,7 @@ describe("analysis.run handler", () => {
     ].join("\0")
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 0,
           stdout: SNAPSHOT_COMMIT_OID,
@@ -466,6 +475,7 @@ describe("analysis.run handler", () => {
     ].join("\0")
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 0,
           stdout: SNAPSHOT_COMMIT_OID,
@@ -525,6 +535,7 @@ describe("analysis.run handler", () => {
 
   it("names the failed file and waits for active reads without starting more", async () => {
     const git = createMockGitCommandPort({
+      ...TOP_WORK_TREE_CHECK,
       "rev-parse --verify": {
         exitCode: 0,
         stdout: SNAPSHOT_COMMIT_OID,
@@ -536,6 +547,8 @@ describe("analysis.run handler", () => {
         stderr: "",
       },
       "a.ts": { exitCode: 1, stdout: "", stderr: "read error" },
+      "b.ts": { exitCode: 0, stdout: "", stderr: "" },
+      log: { exitCode: 0, stdout: "", stderr: "" },
     })
     const started: string[] = []
     const second = Promise.withResolvers<void>()
@@ -585,7 +598,7 @@ describe("analysis.run handler", () => {
 
   it("uses subfolder-scoped blob sizes for displayed file stats", async () => {
     const gitCommand = createMockGitCommandPort({
-      "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+      ...TOP_WORK_TREE_CHECK,
       "rev-parse --verify": {
         exitCode: 0,
         stdout: SNAPSHOT_COMMIT_OID,
@@ -626,16 +639,17 @@ describe("analysis.run handler", () => {
   })
 
   it("accepts absolute repository paths without course source data", async () => {
-    const cwds: string[] = []
+    const folders: string[] = []
     const gitCommand: GitCommandPort = {
       cancellation: "cooperative",
       async run(request) {
-        cwds.push(request.cwd ?? "")
+        assert.equal(request.args[0], "-C")
+        folders.push(request.args[1] ?? "")
         const args = request.args.join(" ")
-        if (args.startsWith("rev-parse --git-dir")) {
-          return { exitCode: 0, stdout: ".git", stderr: "", signal: null }
+        if (args.includes("rev-parse --is-inside-work-tree --show-prefix")) {
+          return { exitCode: 0, stdout: "true\n\n", stderr: "", signal: null }
         }
-        if (args.startsWith("rev-parse --verify")) {
+        if (args.includes("rev-parse --verify")) {
           return {
             exitCode: 0,
             stdout: SNAPSHOT_COMMIT_OID,
@@ -643,10 +657,13 @@ describe("analysis.run handler", () => {
             signal: null,
           }
         }
-        if (args.startsWith("ls-tree")) {
+        if (args.includes("ls-tree")) {
           return { exitCode: 0, stdout: "", stderr: "", signal: null }
         }
-        return { exitCode: 0, stdout: "", stderr: "", signal: null }
+        if (args.includes("log")) {
+          return { exitCode: 0, stdout: "", stderr: "", signal: null }
+        }
+        throw new Error(`Unexpected Git request: ${args}`)
       },
     }
     const handlers = createAnalysisWorkflowHandlers({
@@ -663,12 +680,13 @@ describe("analysis.run handler", () => {
     })
 
     assert.equal(result.authorStats.length, 0)
-    assert.ok(cwds.every((cwd) => cwd === absoluteRepositoryPath))
+    assert.ok(folders.length > 0)
+    assert.ok(folders.every((folder) => folder === absoluteRepositoryPath))
   })
 
   it("emits progress events through all phases", async () => {
     const gitCommand = createMockGitCommandPort({
-      "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+      ...TOP_WORK_TREE_CHECK,
       "rev-parse --verify": {
         exitCode: 0,
         stdout: SNAPSHOT_COMMIT_OID,
@@ -718,7 +736,7 @@ describe("analysis.run handler", () => {
 
   it("returns stable author recency independent of wall-clock time", async () => {
     const gitCommand = createMockGitCommandPort({
-      "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+      ...TOP_WORK_TREE_CHECK,
       "rev-parse --verify": {
         exitCode: 0,
         stdout: SNAPSHOT_COMMIT_OID,
@@ -777,7 +795,7 @@ describe("analysis.run handler", () => {
 
   it("uses commit time as recency for deletion-only authors", async () => {
     const gitCommand = createMockGitCommandPort({
-      "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+      ...TOP_WORK_TREE_CHECK,
       "rev-parse --verify": {
         exitCode: 0,
         stdout: SNAPSHOT_COMMIT_OID,
@@ -846,7 +864,7 @@ describe("analysis.run handler", () => {
 
   it("runs roster bridge when rosterContext is provided", async () => {
     const gitCommand = createMockGitCommandPort({
-      "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+      ...TOP_WORK_TREE_CHECK,
       "rev-parse --verify": {
         exitCode: 0,
         stdout: SNAPSHOT_COMMIT_OID,
@@ -1033,6 +1051,7 @@ describe("analysis.run handler", () => {
       .join("\0")
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 0,
           stdout: SNAPSHOT_COMMIT_OID,
@@ -1076,7 +1095,7 @@ describe("analysis.run handler", () => {
 
   it("assigns person ids and applies author exclusions to file stats", async () => {
     const gitCommand = createMockGitCommandPort({
-      "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+      ...TOP_WORK_TREE_CHECK,
       "rev-parse --verify": {
         exitCode: 0,
         stdout: SNAPSHOT_COMMIT_OID,
@@ -1145,10 +1164,10 @@ describe("analysis.run handler", () => {
       cancellation: "cooperative",
       async run(request) {
         const args = request.args.join(" ")
-        if (args.startsWith("rev-parse --git-dir")) {
-          return { exitCode: 0, stdout: ".git", stderr: "", signal: null }
+        if (args.includes("rev-parse --is-inside-work-tree --show-prefix")) {
+          return { exitCode: 0, stdout: "true\n\n", stderr: "", signal: null }
         }
-        if (args.startsWith("rev-parse --verify")) {
+        if (args.includes("rev-parse --verify")) {
           return {
             exitCode: 0,
             stdout: SNAPSHOT_COMMIT_OID,
@@ -1156,7 +1175,7 @@ describe("analysis.run handler", () => {
             signal: null,
           }
         }
-        if (args.startsWith("ls-tree")) {
+        if (args.includes("ls-tree")) {
           return {
             exitCode: 0,
             stdout: snapshotTree({ "lab?.ts": 500, "lab1.ts": 100 }),
@@ -1165,7 +1184,8 @@ describe("analysis.run handler", () => {
           }
         }
         if (
-          args.startsWith("--literal-pathspecs log") &&
+          args.includes("--literal-pathspecs") &&
+          args.includes("log") &&
           args.endsWith("-- lab?.ts")
         ) {
           return {
@@ -1179,7 +1199,7 @@ describe("analysis.run handler", () => {
             signal: null,
           }
         }
-        if (args.startsWith("log")) {
+        if (args.includes("log")) {
           // Both the full log and a wildcard search for lab?.ts include lab1.ts.
           return {
             exitCode: 0,
@@ -1195,7 +1215,7 @@ describe("analysis.run handler", () => {
             signal: null,
           }
         }
-        return { exitCode: 0, stdout: "", stderr: "", signal: null }
+        throw new Error(`Unexpected Git request: ${args}`)
       },
     }
 
@@ -1293,13 +1313,15 @@ describe("analysis.run handler", () => {
       cancellation: "cooperative",
       async run({ args }) {
         const ok = { exitCode: 0, stderr: "", signal: null }
-        if (args[0] === "rev-parse") {
+        if (args.includes("rev-parse")) {
           return {
             ...ok,
-            stdout: args.includes("--git-dir") ? ".git" : SNAPSHOT_COMMIT_OID,
+            stdout: args.includes("--is-inside-work-tree")
+              ? "true\n\n"
+              : SNAPSHOT_COMMIT_OID,
           }
         }
-        if (args[0] === "ls-tree") {
+        if (args.includes("ls-tree")) {
           return {
             ...ok,
             stdout: snapshotTree({ "src/main.ts": 100, "notes/draft.md": 50 }),
@@ -1436,6 +1458,7 @@ describe("analysis.run handler", () => {
 
       const handlers = createAnalysisWorkflowHandlers({
         gitCommand: createMockGitCommandPort({
+          ...TOP_WORK_TREE_CHECK,
           "rev-parse --verify": {
             exitCode: 0,
             stdout: SNAPSHOT_COMMIT_OID,

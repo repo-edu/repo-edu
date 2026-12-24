@@ -57,20 +57,19 @@ function normalizeAbsolutePath(
   absolutePath: string,
   pathOperations: PathOperations,
 ): string {
-  const trimmed = absolutePath.trim()
-  if (trimmed.length === 0) {
+  if (absolutePath.trim().length === 0) {
     throw validationError(
       "Repository absolute path is required.",
       "repositoryAbsolutePath",
     )
   }
-  if (!pathOperations.isAbsolute(trimmed)) {
+  if (!pathOperations.isAbsolute(absolutePath)) {
     throw validationError(
       "Repository absolute path must be an absolute path.",
       "repositoryAbsolutePath",
     )
   }
-  return pathOperations.normalize(trimmed)
+  return pathOperations.normalize(absolutePath)
 }
 
 export function resolveAnalysisRepoRoot(

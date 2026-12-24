@@ -16,17 +16,17 @@ import {
 } from "../active-surface.js"
 
 describe("active surface paths", () => {
-  it("normalizes analysis paths while preserving filesystem roots", () => {
-    assert.equal(
-      normalizeAnalysisFolderPath("  /tmp/course///  "),
-      "/tmp/course",
-    )
+  it("normalizes analysis paths while preserving filesystem roots and trailing spaces", () => {
+    assert.equal(normalizeAnalysisFolderPath("/tmp/course///"), "/tmp/course")
     assert.equal(normalizeAnalysisFolderPath("/"), "/")
     assert.equal(normalizeAnalysisFolderPath("C:\\"), "C:/")
     assert.equal(
       normalizeAnalysisFolderPath("courses/first/../second//submission/"),
       "courses/second/submission",
     )
+    assert.equal(normalizeAnalysisFolderPath("/tmp/Team"), "/tmp/Team")
+    assert.equal(normalizeAnalysisFolderPath("/tmp/Team "), "/tmp/Team ")
+    assert.equal(normalizeAnalysisFolderPath("/tmp/Team /"), "/tmp/Team ")
     assert.equal(normalizeAnalysisFolderPath("   "), null)
   })
 
@@ -63,9 +63,27 @@ describe("active surface schemas", () => {
     assert.deepEqual(
       persistedActiveSurfaceSchema.parse({
         kind: "folder",
-        path: " /tmp/course/ ",
+        path: "/tmp/course/",
       }),
       { kind: "folder", path: "/tmp/course" },
+    )
+    assert.deepEqual(
+      persistedActiveSurfaceSchema.parse({
+        kind: "folder",
+        path: "/tmp/Team",
+      }),
+      { kind: "folder", path: "/tmp/Team" },
+    )
+    assert.deepEqual(
+      persistedActiveSurfaceSchema.parse({
+        kind: "folder",
+        path: "/tmp/Team ",
+      }),
+      { kind: "folder", path: "/tmp/Team " },
+    )
+    assert.deepEqual(
+      normalizeActiveSurface({ kind: "folder", path: "/tmp/Team " }),
+      { kind: "folder", path: "/tmp/Team " },
     )
     assert.deepEqual(
       persistedActiveSurfaceSchema.parse({

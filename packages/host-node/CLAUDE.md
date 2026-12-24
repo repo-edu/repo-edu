@@ -16,7 +16,8 @@ its port interface.
   full process tree
 - `createNodeGitCommandPort(processPort)` — `GitCommandPort` wrapping the
   controller-backed production port or an injected test port; it calls system
-  `git` with the fixed C locale used by result parsing
+  `git` with the fixed C locale used by result parsing and drops inherited
+  repository-binding Git variables when building the environment itself
 - `createNodeFileSystemPort()` — `FileSystemPort` using `node:fs/promises`
   (inspect/stat, batch operations, temp directories, directory/file listing and
   contained reads). A directory move refuses an existing destination before it
@@ -115,6 +116,14 @@ its port interface.
   adapter, never changes laid over `process.env`. A caller that removed a
   variable must not get it back from the host. Only an absent environment
   falls back to the host's own.
+- When `createNodeGitCommandPort` builds the environment from the host
+  environment because no `env` was supplied, it drops the inherited
+  repository-binding Git variables from `git rev-parse --local-env-vars`
+  (keeping `GIT_CONFIG_PARAMETERS` and `GIT_CONFIG_COUNT`) without regard to
+  letter case on every platform so an inherited `GIT_DIR` or similar variable
+  cannot redirect Git to another repository. Kept variables preserve their
+  spelling, and `LC_ALL=C` is set. A caller-supplied environment stays intact
+  with only `LC_ALL=C` added.
 - A launch request names one executable and its argument array. Platform
   adapters never invoke a shell on the caller's behalf.
 - The shared child-process lifetime controller owns the run outcome. Proof loss

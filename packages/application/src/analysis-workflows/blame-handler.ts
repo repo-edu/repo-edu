@@ -7,7 +7,6 @@ import type {
   WorkflowHandlerMap,
 } from "@repo-edu/application-contract"
 import type {
-  AnalysisBlameConfig,
   BlameAuthorSummary,
   BlameFileSummary,
   BlameLine,
@@ -22,8 +21,8 @@ import { createValidationAppError } from "../core.js"
 import { normalizeProviderError, throwIfAborted } from "../workflow-helpers.js"
 import { createCompiledAnalysisMatchers } from "./analysis-matchers.js"
 import { formatGitAuthor, getExcludedPersonIds } from "./analysis-stats.js"
-import { parseBlameOutput } from "./blame-parser.js"
 import { buildBlameTargets } from "./blame-targets.js"
+import { createAnalysisGitReader } from "./git-reader.js"
 import type { AnalysisWorkflowPorts } from "./ports.js"
 import { resolveAnalysisRepoRoot, validationError } from "./repo-root.js"
 import { verifySnapshotCommitOid } from "./snapshot-engine.js"
@@ -38,34 +37,6 @@ import { verifySnapshotCommitOid } from "./snapshot-engine.js"
 // so the renderer re-renders the Authors table at a bounded rate
 // regardless of cohort size.
 const PARTIAL_AUTHOR_LINES_EMIT_INTERVAL_MS = 250
-
-// ---------------------------------------------------------------------------
-// git blame argv
-// ---------------------------------------------------------------------------
-
-// Copy-move flag mapping (Python parity):
-// 0 = no detection, 1 = -M, 2 = -C, 3 = -C -C, 4 = -C -C -C
-const BLAME_COPY_MOVE_FLAGS: Record<number, string[]> = {
-  0: [],
-  1: ["-M"],
-  2: ["-C"],
-  3: ["-C", "-C"],
-  4: ["-C", "-C", "-C"],
-}
-
-function buildBlameArgs(
-  commitOid: string,
-  filePath: string,
-  config: AnalysisBlameConfig,
-): string[] {
-  const args = ["blame", "--follow", "--porcelain"]
-  const copyMoveLevel = config.copyMove ?? 1
-  const flags = BLAME_COPY_MOVE_FLAGS[copyMoveLevel] ?? BLAME_COPY_MOVE_FLAGS[1]
-  args.push(...flags)
-  if (!config.whitespace) args.push("-w")
-  args.push(commitOid, "--", filePath)
-  return args
-}
 
 function unknownBlameAuthorError(name: string, email: string): AppError {
   return {
@@ -124,27 +95,14 @@ export function createAnalysisBlameHandler(
         const matchers = matcherValidation.value
 
         const repoRoot = resolveAnalysisRepoRoot(input)
+        const gitReader = createAnalysisGitReader(ports.gitCommand, repoRoot)
 
         throwIfAborted(options?.signal)
-        const gitCheckResult = await ports.gitCommand.run({
-          args: ["rev-parse", "--git-dir"],
-          cwd: repoRoot,
-          signal: options?.signal,
-        })
-        if (gitCheckResult.exitCode !== 0) {
-          throw {
-            type: "provider",
-            message: `'${repoRoot}' is not a git repository.`,
-            provider: "git",
-            operation: "rev-parse",
-            retryable: false,
-          } satisfies AppError
-        }
+        await gitReader.ensureRepositoryTop(options?.signal)
 
         throwIfAborted(options?.signal)
         const commitOid = await verifySnapshotCommitOid(
-          ports.gitCommand,
-          repoRoot,
+          gitReader,
           input.snapshotCommitOid,
           options?.signal,
         )
@@ -211,23 +169,13 @@ export function createAnalysisBlameHandler(
           async ({ repoPath, displayPath }) => {
             throwIfAborted(options?.signal)
 
-            const result = await ports.gitCommand.run({
-              args: buildBlameArgs(commitOid, repoPath, config),
-              cwd: repoRoot,
-              signal: options?.signal,
-            })
-
-            if (result.exitCode !== 0) {
-              throw {
-                type: "provider",
-                message: `git blame failed for '${repoPath}': ${result.stderr.trim()}`,
-                provider: "git",
-                operation: "blame",
-                retryable: false,
-              } satisfies AppError
-            }
-
-            const parsed = parseBlameOutput(displayPath, result.stdout)
+            const parsed = await gitReader.readFileBlame(
+              commitOid,
+              repoPath,
+              displayPath,
+              config,
+              options?.signal,
+            )
             for (const line of parsed.lines) {
               const personId = resolvePersonId(
                 line.authorName,

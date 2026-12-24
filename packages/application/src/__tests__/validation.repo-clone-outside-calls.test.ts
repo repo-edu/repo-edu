@@ -154,6 +154,10 @@ describe("repo.clone answers every outside call", () => {
         detail: "Git reads it as folder 'nested/' of an enclosing repository.",
       },
       {
+        answer: () => gitAnswer("true\n\nTeam/\n"),
+        detail: "Git reads it as folder '\nTeam/' of an enclosing repository.",
+      },
+      {
         answer: () => gitAnswer("false\n\n"),
         detail: "Git finds no work tree there.",
       },

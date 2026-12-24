@@ -2,7 +2,6 @@ import { createHash } from "node:crypto"
 import type {
   AnalysisReadRepositoryAuthorsInput,
   AnalysisReadRepositoryAuthorsResult,
-  AppError,
   WorkflowCallOptions,
   WorkflowHandlerMap,
 } from "@repo-edu/application-contract"
@@ -12,49 +11,13 @@ import {
   createPersonDbFromLog,
 } from "@repo-edu/domain/analysis"
 import { normalizeProviderError, throwIfAborted } from "../workflow-helpers.js"
+import {
+  createAnalysisGitReader,
+  type RepositoryAuthorCommit,
+} from "./git-reader.js"
 import type { AnalysisWorkflowPorts } from "./ports.js"
 import { resolveAnalysisRepoRoot } from "./repo-root.js"
 import { verifySnapshotCommitOid } from "./snapshot-engine.js"
-
-const REPOSITORY_AUTHORS_LOG_FORMAT = "%H%x00%ct%x00%aN%x00%aE"
-
-type RepositoryAuthorCommit = {
-  sha: string
-  timestamp: number
-  authorName: string
-  authorEmail: string
-}
-
-function buildRepositoryAuthorsLogArgs(snapshotCommitOid: string): string[] {
-  return [
-    "log",
-    "--branches",
-    "--tags",
-    "--remotes",
-    "-z",
-    `--pretty=format:${REPOSITORY_AUTHORS_LOG_FORMAT}`,
-    "HEAD",
-    snapshotCommitOid,
-    "--",
-  ]
-}
-
-function parseRepositoryAuthorsLogOutput(
-  stdout: string,
-): RepositoryAuthorCommit[] {
-  if (stdout.length === 0) return []
-  const fields = stdout.split("\0")
-  const commits: RepositoryAuthorCommit[] = []
-  for (let index = 0; index + 3 < fields.length; index += 4) {
-    const sha = fields[index]
-    const timestamp = Number.parseInt(fields[index + 1], 10)
-    const authorName = fields[index + 2]
-    const authorEmail = fields[index + 3]
-    if (!sha || Number.isNaN(timestamp)) continue
-    commits.push({ sha, timestamp, authorName, authorEmail })
-  }
-  return commits
-}
 
 function orderRepositoryAuthorCommits(
   commits: readonly RepositoryAuthorCommit[],
@@ -99,50 +62,25 @@ export function createAnalysisRepositoryAuthorsHandler(
       try {
         throwIfAborted(options?.signal)
         const repoRoot = resolveAnalysisRepoRoot(input)
+        const gitReader = createAnalysisGitReader(ports.gitCommand, repoRoot)
 
         throwIfAborted(options?.signal)
-        const gitCheckResult = await ports.gitCommand.run({
-          args: ["rev-parse", "--git-dir"],
-          cwd: repoRoot,
-          signal: options?.signal,
-        })
-        if (gitCheckResult.exitCode !== 0) {
-          throw {
-            type: "provider",
-            message: `'${repoRoot}' is not a git repository.`,
-            provider: "git",
-            operation: "rev-parse",
-            retryable: false,
-          } satisfies AppError
-        }
+        await gitReader.ensureRepositoryTop(options?.signal)
 
         throwIfAborted(options?.signal)
         const snapshotCommitOid = await verifySnapshotCommitOid(
-          ports.gitCommand,
-          repoRoot,
+          gitReader,
           input.snapshotCommitOid,
           options?.signal,
         )
 
         throwIfAborted(options?.signal)
-        const logResult = await ports.gitCommand.run({
-          args: buildRepositoryAuthorsLogArgs(snapshotCommitOid),
-          cwd: repoRoot,
-          signal: options?.signal,
-        })
-        if (logResult.exitCode !== 0) {
-          throw {
-            type: "provider",
-            message: `Repository author git log failed: ${logResult.stderr.trim()}`,
-            provider: "git",
-            operation: "log",
-            retryable: false,
-          } satisfies AppError
-        }
-
-        const orderedCommits = orderRepositoryAuthorCommits(
-          parseRepositoryAuthorsLogOutput(logResult.stdout),
+        const rawAuthorCommits = await gitReader.readRepositoryAuthors(
+          snapshotCommitOid,
+          options?.signal,
         )
+
+        const orderedCommits = orderRepositoryAuthorCommits(rawAuthorCommits)
         const checksum = computeRepositoryAuthorsChecksum(orderedCommits)
 
         const identitiesByKey = new Map<string, GitAuthorIdentity>()

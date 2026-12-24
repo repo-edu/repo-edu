@@ -198,12 +198,13 @@ describe("validatePersistedAppSettings", () => {
   it("normalizes active folder surfaces and recent analysis folders", () => {
     const result = validatePersistedAppSettings({
       ...defaultAppSettings,
-      activeSurface: { kind: "folder", path: " /tmp/repos\\course/ " },
+      activeSurface: { kind: "folder", path: "/tmp/repos\\course/" },
       recentAnalysisFolders: [
-        " /tmp/repos\\course/ ",
+        "/tmp/repos\\course/",
         "/tmp/repos/course",
         "",
-        "/tmp/repos/other",
+        "/tmp/repos/Team",
+        "/tmp/repos/Team ",
       ],
     })
     assert.equal(result.ok, true)
@@ -214,7 +215,8 @@ describe("validatePersistedAppSettings", () => {
       })
       assert.deepStrictEqual(result.value.recentAnalysisFolders, [
         "/tmp/repos/course",
-        "/tmp/repos/other",
+        "/tmp/repos/Team",
+        "/tmp/repos/Team ",
       ])
     }
   })
@@ -345,7 +347,7 @@ describe("validatePersistedAppSettings sections", () => {
   it("validates preferences independently from invalid credentials", () => {
     const preferences = validatePersistedAppPreferences({
       ...defaultAppPreferences,
-      activeSurface: { kind: "folder", path: " /tmp/repos\\course/ " },
+      activeSurface: { kind: "folder", path: "/tmp/repos\\course/" },
     })
     assert.equal(preferences.ok, true)
     if (preferences.ok) {

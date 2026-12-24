@@ -24,6 +24,14 @@ export function createMockCourse(
   } as PersistedCourse
 }
 
+export const TOP_WORK_TREE_CHECK = {
+  "rev-parse --is-inside-work-tree --show-prefix": {
+    exitCode: 0,
+    stdout: "true\n\n",
+    stderr: "",
+  },
+} as const
+
 export function createMockGitCommandPort(
   responses: Record<
     string,
@@ -46,7 +54,7 @@ export function createMockGitCommandPort(
         }
       }
 
-      return { exitCode: 0, stdout: "", stderr: "", signal: null }
+      throw new Error(`Unexpected Git command: ${key}`)
     },
   }
 }

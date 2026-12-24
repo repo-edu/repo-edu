@@ -3,6 +3,7 @@ import { describe, it } from "node:test"
 import type { AppError } from "@repo-edu/application-contract"
 import { isAppError } from "@repo-edu/application-contract"
 import type { GitCommandPort } from "@repo-edu/host-runtime-contract"
+import { createAnalysisGitReader } from "../analysis-workflows/git-reader.js"
 import { verifySnapshotCommitOid } from "../analysis-workflows/snapshot-engine.js"
 
 const SNAPSHOT_COMMIT_OID = "a".repeat(40)
@@ -29,15 +30,21 @@ describe("snapshot-engine verifySnapshotCommitOid", () => {
     }
 
     const result = await verifySnapshotCommitOid(
-      gitCommand,
-      "/repo",
+      createAnalysisGitReader(gitCommand, "/repo"),
       SNAPSHOT_COMMIT_OID,
       undefined,
     )
 
     assert.equal(result, SNAPSHOT_COMMIT_OID)
     assert.deepEqual(calls, [
-      ["rev-parse", "--verify", `${SNAPSHOT_COMMIT_OID}^{commit}`],
+      [
+        "-C",
+        "/repo",
+        "--no-replace-objects",
+        "rev-parse",
+        "--verify",
+        `${SNAPSHOT_COMMIT_OID}^{commit}`,
+      ],
     ])
   })
 
@@ -55,13 +62,14 @@ describe("snapshot-engine verifySnapshotCommitOid", () => {
         }
       },
     }
+    const reader = createAnalysisGitReader(gitCommand, "/repo")
 
     await assert.rejects(
-      verifySnapshotCommitOid(gitCommand, "/repo", "HEAD", undefined),
+      verifySnapshotCommitOid(reader, "HEAD", undefined),
       isValidationError,
     )
     await assert.rejects(
-      verifySnapshotCommitOid(gitCommand, "/repo", "abc123", undefined),
+      verifySnapshotCommitOid(reader, "abc123", undefined),
       isValidationError,
     )
     assert.equal(called, false)
@@ -82,8 +90,7 @@ describe("snapshot-engine verifySnapshotCommitOid", () => {
 
     await assert.rejects(
       verifySnapshotCommitOid(
-        gitCommand,
-        "/repo",
+        createAnalysisGitReader(gitCommand, "/repo"),
         SNAPSHOT_COMMIT_OID,
         undefined,
       ),

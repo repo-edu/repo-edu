@@ -64,10 +64,32 @@ describe("createNodeGitCommandPort", () => {
     })
   })
 
-  it("adds the fixed locale to the host environment when none is supplied", async () => {
+  it("adds the fixed locale and drops inherited repository-binding Git variables when no env is supplied", async () => {
     const hostVariable = "REPO_EDU_GIT_PORT_HOST_VARIABLE"
-    const previousValue = process.env[hostVariable]
-    process.env[hostVariable] = "host-value"
+    const droppedVars = [
+      "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+      "GIT_COMMON_DIR",
+      "GIT_CONFIG",
+      "GIT_DIR",
+      "GIT_GRAFT_FILE",
+      "GIT_IMPLICIT_WORK_TREE",
+      "GIT_INDEX_FILE",
+      "GIT_NO_REPLACE_OBJECTS",
+      "GIT_OBJECT_DIRECTORY",
+      "GIT_PREFIX",
+      "GIT_REPLACE_REF_BASE",
+      "GIT_SHALLOW_FILE",
+      "GIT_WORK_TREE",
+    ]
+    const keptVars: Record<string, string> = {
+      [hostVariable]: "host-value",
+      GIT_CONFIG_PARAMETERS: "'color.ui=false'",
+      GIT_CONFIG_COUNT: "0",
+    }
+    const touchedKeys = [...droppedVars, "Git_Dir", ...Object.keys(keptVars)]
+    const previous = new Map<string, string | undefined>(
+      touchedKeys.map((key) => [key, process.env[key]]),
+    )
     let receivedEnvironment: Readonly<Record<string, string>> | undefined
     const processPort: ProcessPort = {
       cancellation: "best-effort",
@@ -83,15 +105,50 @@ describe("createNodeGitCommandPort", () => {
     }
 
     try {
+      for (const [key, value] of Object.entries(keptVars)) {
+        process.env[key] = value
+      }
+      for (const key of droppedVars) {
+        process.env[key] = `/other/${key}`
+      }
+      process.env.Git_Dir = "/other/mixed-case"
+
       await createNodeGitCommandPort(processPort).run({ args: ["status"] })
 
-      assert.equal(receivedEnvironment?.[hostVariable], "host-value")
-      assert.equal(receivedEnvironment?.LC_ALL, "C")
+      assert.ok(receivedEnvironment)
+      for (const [key, value] of Object.entries(keptVars)) {
+        assert.equal(receivedEnvironment[key], value)
+      }
+      assert.equal(receivedEnvironment.LC_ALL, "C")
+      for (const key of [...droppedVars, "Git_Dir"]) {
+        assert.equal(key in receivedEnvironment, false)
+      }
+      assert.equal(
+        Object.keys(receivedEnvironment).some(
+          (key) => key.toUpperCase() === "GIT_DIR",
+        ),
+        false,
+      )
+
+      // Also check mixed-case Git_Dir on its own without uppercase GIT_DIR.
+      delete process.env.GIT_DIR
+      process.env.Git_Dir = "/other/mixed-case-only"
+      await createNodeGitCommandPort(processPort).run({ args: ["status"] })
+      assert.ok(receivedEnvironment)
+      assert.equal("Git_Dir" in receivedEnvironment, false)
+      assert.equal(
+        Object.keys(receivedEnvironment).some(
+          (key) => key.toUpperCase() === "GIT_DIR",
+        ),
+        false,
+      )
     } finally {
-      if (previousValue === undefined) {
-        delete process.env[hostVariable]
-      } else {
-        process.env[hostVariable] = previousValue
+      for (const [key, value] of previous) {
+        if (value === undefined) {
+          delete process.env[key]
+        } else {
+          process.env[key] = value
+        }
       }
     }
   })

@@ -1,57 +1,6 @@
-import type { AppError } from "@repo-edu/application-contract"
 import type { AnalysisCommit, AnalysisConfig } from "@repo-edu/domain/analysis"
-import type { GitCommandPort } from "@repo-edu/host-runtime-contract"
 import type { CompiledAnalysisMatchers } from "./analysis-matchers.js"
-import { LOG_PRETTY_FORMAT } from "./log-parser.js"
-
-// ---------------------------------------------------------------------------
-// File candidate listing from snapshot tree
-// ---------------------------------------------------------------------------
-
-type TreeEntry = {
-  path: string
-  size: number
-}
-
-/**
- * Lists files present in the snapshot commit tree via `git ls-tree`.
- * Returns file paths and blob sizes for nFiles ranking.
- */
-export async function listSnapshotFiles(
-  gitCommand: GitCommandPort,
-  repoRoot: string,
-  commitOid: string,
-  signal: AbortSignal | undefined,
-): Promise<TreeEntry[]> {
-  const result = await gitCommand.run({
-    args: ["ls-tree", "-r", "-l", "-z", "--full-name", commitOid],
-    cwd: repoRoot,
-    signal,
-  })
-  if (result.exitCode !== 0) {
-    throw {
-      type: "provider",
-      message: `Failed to list tree for ${commitOid}: ${result.stderr.trim()}`,
-      provider: "git",
-      operation: "ls-tree",
-      retryable: false,
-    } satisfies AppError
-  }
-
-  const entries: TreeEntry[] = []
-  // With -z Git leaves the path after the first tab unquoted.
-  for (const record of result.stdout.split("\0")) {
-    const tabIndex = record.indexOf("\t")
-    if (tabIndex === -1) continue
-    const metaParts = record.slice(0, tabIndex).split(/\s+/)
-    const path = record.slice(tabIndex + 1)
-    if (metaParts[1] !== "blob") continue
-    const size = Number.parseInt(metaParts[3], 10)
-    entries.push({ path, size: Number.isNaN(size) ? 0 : size })
-  }
-
-  return entries
-}
+import type { SnapshotTreeEntry } from "./git-reader.js"
 
 // ---------------------------------------------------------------------------
 // File filtering pipeline
@@ -69,7 +18,7 @@ function subfolderPrefix(subfolder: string | undefined): string {
  * Returns filtered file paths in deterministic sorted order.
  */
 export function filterFileCandidates(
-  entries: TreeEntry[],
+  entries: SnapshotTreeEntry[],
   config: AnalysisConfig,
   matchers: CompiledAnalysisMatchers,
 ): string[] {
@@ -110,72 +59,6 @@ export function filterFileCandidates(
 
   // Return in deterministic sorted path order for processing
   return filtered.map((e) => e.path).sort()
-}
-
-// Git fills in the current local time for a bare date. Include both
-// endpoints of the selected days in the snapshot and both histories.
-export function gitDateArgs({
-  since,
-  until,
-}: Pick<AnalysisConfig, "since" | "until">): string[] {
-  const args: string[] = []
-  if (since) args.push(`--since=${since} 00:00:00`)
-  if (until) args.push(`--until=${until} 23:59:59`)
-  return args
-}
-
-/**
- * Builds git log arguments for per-file `--follow` traversal.
- */
-export function buildPerFileLogArgs(
-  commitOid: string,
-  filePath: string,
-  config: AnalysisConfig,
-): string[] {
-  const args = ["--literal-pathspecs", "log", ...gitDateArgs(config)]
-  if (!config.whitespace) args.push("-w")
-
-  args.push(
-    commitOid,
-    "--follow",
-    "--numstat",
-    `-z`,
-    `--pretty=format:${LOG_PRETTY_FORMAT}`,
-    "--",
-    filePath,
-  )
-
-  return args
-}
-
-// ---------------------------------------------------------------------------
-// Repo-wide git log
-// ---------------------------------------------------------------------------
-
-/**
- * Builds git log arguments for a single repo-wide traversal of the snapshot
- * head. Used to drive author-level aggregates that must not depend on the
- * `nFiles` cap (commits, insertions, deletions, recency and daily activity).
- *
- * Path filtering (subfolder/extensions/include/exclude) is applied later in
- * code on the parsed numstat output; this keeps the git invocation simple
- * and lets us reuse the same parser as the per-file pass.
- */
-export function buildRepoWideLogArgs(
-  commitOid: string,
-  config: AnalysisConfig,
-): string[] {
-  const args = ["log", ...gitDateArgs(config)]
-  if (!config.whitespace) args.push("-w")
-
-  args.push(
-    commitOid,
-    "--numstat",
-    `-z`,
-    `--pretty=format:${LOG_PRETTY_FORMAT}`,
-  )
-
-  return args
 }
 
 /**

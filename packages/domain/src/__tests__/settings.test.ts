@@ -167,7 +167,7 @@ describe("settings section composition", () => {
 describe("recent collection policy", () => {
   it("normalizes, de-duplicates, and limits analysis folders", () => {
     const inputs = [
-      " /one/ ",
+      "/one/",
       "/one",
       "/two",
       "/three",
@@ -188,6 +188,10 @@ describe("recent collection policy", () => {
       "/seven",
       "/eight",
     ])
+    assert.deepEqual(
+      normalizeRecentAnalysisFolders(["/tmp/Team", "/tmp/Team "]),
+      ["/tmp/Team", "/tmp/Team "],
+    )
   })
 
   it("de-duplicates submission folders by course and normalized path", () => {

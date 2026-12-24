@@ -4,11 +4,13 @@ import type { AnalysisConfig } from "@repo-edu/domain/analysis"
 import { createCompiledAnalysisMatchers } from "../analysis-workflows/analysis-matchers.js"
 import {
   applyCommitExclusions as applyCommitExclusionsWithMatchers,
-  buildPerFileLogArgs,
-  buildRepoWideLogArgs,
   filterCommitsByPathScope as filterCommitsByPathScopeWithMatchers,
   filterFileCandidates as filterFileCandidatesWithMatchers,
 } from "../analysis-workflows/analysis-scope.js"
+import {
+  buildPerFileLogArgs,
+  buildRepoWideLogArgs,
+} from "../analysis-workflows/git-reader.js"
 import type { AnalysisCommit } from "./analysis-test-helpers.js"
 
 function compileMatchers(config: AnalysisConfig) {

@@ -50,4 +50,23 @@ describe("analysis repository root", () => {
       (error) => (error as AppError).type === "validation",
     )
   })
+
+  it("keeps trailing spaces in absolute repository paths and rejects leading spaces", () => {
+    assert.equal(
+      resolveAnalysisRepoRoot({ repositoryAbsolutePath: "/srv/Team" }, posix),
+      "/srv/Team",
+    )
+    assert.equal(
+      resolveAnalysisRepoRoot({ repositoryAbsolutePath: "/srv/Team " }, posix),
+      "/srv/Team ",
+    )
+    assert.throws(
+      () =>
+        resolveAnalysisRepoRoot(
+          { repositoryAbsolutePath: " /srv/Team" },
+          posix,
+        ),
+      (error) => (error as AppError).type === "validation",
+    )
+  })
 })

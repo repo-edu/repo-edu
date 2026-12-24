@@ -257,4 +257,37 @@ describe("analysis.discoverRepos handler", () => {
       assert.equal(error.type, "cancelled")
     }
   })
+
+  it("keeps repositories whose names differ only by a trailing space", async () => {
+    const teamPath = join(discoveryRoot, "Team")
+    const teamSpacePath = join(discoveryRoot, "Team ")
+    const gitCommand = createMockGitCommandPort([teamPath, teamSpacePath])
+    const handlers = createAnalysisWorkflowHandlers({
+      gitCommand,
+      fileSystem: createStubFileSystemPort(async (request) => {
+        if (request.path === discoveryRoot) {
+          return [directory("Team"), directory("Team ")]
+        }
+        if (request.path === teamPath || request.path === teamSpacePath) {
+          return [gitDirectory]
+        }
+        assert.fail(`Unexpected listing: ${request.path}`)
+      }),
+    })
+
+    const result = await handlers["analysis.discoverRepos"]({
+      searchFolder: discoveryRoot,
+      maxDepth: 1,
+    })
+
+    assert.deepEqual(result.repos, [
+      { name: "Team", path: teamPath },
+      { name: "Team ", path: teamSpacePath },
+    ])
+    assert.deepEqual(gitCommand.queriedPaths, [
+      discoveryRoot,
+      teamPath,
+      teamSpacePath,
+    ])
+  })
 })

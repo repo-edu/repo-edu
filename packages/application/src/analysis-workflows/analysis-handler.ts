@@ -1,7 +1,6 @@
 import type {
   AnalysisProgress,
   AnalysisRunInput,
-  AppError,
   DiagnosticOutput,
   WorkflowCallOptions,
   WorkflowHandlerMap,
@@ -20,11 +19,8 @@ import { normalizeProviderError, throwIfAborted } from "../workflow-helpers.js"
 import { createCompiledAnalysisMatchers } from "./analysis-matchers.js"
 import {
   applyCommitExclusions,
-  buildPerFileLogArgs,
-  buildRepoWideLogArgs,
   filterCommitsByPathScope,
   filterFileCandidates,
-  listSnapshotFiles,
 } from "./analysis-scope.js"
 import {
   aggregateAuthorStatsFromCommits,
@@ -34,7 +30,7 @@ import {
   collapseStatsByPerson,
 } from "./analysis-stats.js"
 import { buildCommitGroups, type CommitGroup } from "./commit-groups.js"
-import { parseLogOutput } from "./log-parser.js"
+import { createAnalysisGitReader } from "./git-reader.js"
 import type { AnalysisWorkflowPorts } from "./ports.js"
 import { resolveAnalysisRepoRoot, validationError } from "./repo-root.js"
 import { verifySnapshotCommitOid } from "./snapshot-engine.js"
@@ -138,28 +134,15 @@ export function createAnalysisRunHandler(
 
         // Phase 2: Resolve repo root and validate snapshot head
         const repoRoot = resolveAnalysisRepoRoot(input)
+        const gitReader = createAnalysisGitReader(ports.gitCommand, repoRoot)
 
-        // Verify git repo
+        // Verify git repo top folder
         throwIfAborted(options?.signal)
-        const gitCheckResult = await ports.gitCommand.run({
-          args: ["rev-parse", "--git-dir"],
-          cwd: repoRoot,
-          signal: options?.signal,
-        })
-        if (gitCheckResult.exitCode !== 0) {
-          throw {
-            type: "provider",
-            message: `'${repoRoot}' is not a git repository.`,
-            provider: "git",
-            operation: "rev-parse",
-            retryable: false,
-          } satisfies AppError
-        }
+        await gitReader.ensureRepositoryTop(options?.signal)
 
         throwIfAborted(options?.signal)
         const snapshotCommitOid = await verifySnapshotCommitOid(
-          ports.gitCommand,
-          repoRoot,
+          gitReader,
           input.snapshotCommitOid,
           options?.signal,
         )
@@ -173,9 +156,7 @@ export function createAnalysisRunHandler(
           totalFiles: 0,
         })
 
-        const treeEntries = await listSnapshotFiles(
-          ports.gitCommand,
-          repoRoot,
+        const treeEntries = await gitReader.listSnapshotFiles(
           snapshotCommitOid,
           options?.signal,
         )
@@ -204,33 +185,20 @@ export function createAnalysisRunHandler(
 
         const readLog = async (filePath?: string) => {
           throwIfAborted(options?.signal)
-          const args =
+          const rawCommits =
             filePath === undefined
-              ? buildRepoWideLogArgs(snapshotCommitOid, config)
-              : buildPerFileLogArgs(snapshotCommitOid, filePath, config)
-          const result = await ports.gitCommand.run({
-            args,
-            cwd: repoRoot,
-            signal: options?.signal,
-          })
-          if (result.exitCode !== 0) {
-            const failure =
-              filePath === undefined
-                ? "Repo-wide git log failed"
-                : `git log failed for '${filePath}'`
-            throw {
-              type: "provider",
-              message: `${failure}: ${result.stderr.trim()}`,
-              provider: "git",
-              operation: "log",
-              retryable: false,
-            } satisfies AppError
-          }
-          const commits = applyCommitExclusions(
-            parseLogOutput(result.stdout),
-            config,
-            matchers,
-          )
+              ? await gitReader.readRepoWideHistory(
+                  snapshotCommitOid,
+                  config,
+                  options?.signal,
+                )
+              : await gitReader.readFileHistory(
+                  snapshotCommitOid,
+                  filePath,
+                  config,
+                  options?.signal,
+                )
+          const commits = applyCommitExclusions(rawCommits, config, matchers)
           // Both logs must use the name recorded at each commit, including
           // earlier names that Git finds when following a rename.
           return filterCommitsByPathScope(commits, config, matchers)

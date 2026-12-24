@@ -9,11 +9,10 @@ export const activeTabSchema = z.enum([
 export type ActiveTab = z.infer<typeof activeTabSchema>
 
 export function normalizeAnalysisFolderPath(path: string): string | null {
-  const trimmed = path.trim()
-  if (trimmed.length === 0) {
+  if (path.trim().length === 0) {
     return null
   }
-  const normalized = normalize(trimmed)
+  const normalized = normalize(path)
   if (normalized === "/") {
     return normalized
   }

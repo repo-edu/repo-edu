@@ -81,9 +81,10 @@ It composes:
   `snapshot-head-handler.ts` (`analysis.resolveSnapshotHead`),
   `repository-authors-handler.ts` (`analysis.readRepositoryAuthors`), `blame-handler.ts`
   (`analysis.blame`), `discover-repos-handler.ts` (`analysis.discoverRepos`),
-  `submission-folder-handler.ts` (`analysis.listFolderFiles`), plus
-  `log-parser.ts`, `blame-parser.ts`, `snapshot-engine.ts`, `analysis-matchers.ts`, `repo-root.ts`,
-  `ports.ts` (`AnalysisWorkflowPorts` over `GitCommandPort` + `FileSystemPort`).
+  `submission-folder-handler.ts` (`analysis.listFolderFiles`), plus `git-reader.ts` (the sole Git
+  caller for snapshot-head, repository-authors, run and blame), `log-parser.ts`, `blame-parser.ts`,
+  `snapshot-engine.ts`, `analysis-matchers.ts`, `repo-root.ts`, `ports.ts`
+  (`AnalysisWorkflowPorts` over `GitCommandPort` + `FileSystemPort`).
   `analysis-matchers.ts` owns one immutable compiled predicate set per analysis invocation.
   `repo-root.ts` validates the repository locator union: course-relative paths require clone-target
   source data, while absolute paths run without course data. There is no application-level analysis

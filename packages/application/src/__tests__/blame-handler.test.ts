@@ -16,6 +16,7 @@ import {
   createMockGitCommandPort,
   emptyPersonDb,
   stubFileSystem,
+  TOP_WORK_TREE_CHECK,
 } from "./analysis-test-helpers.js"
 
 const SNAPSHOT_COMMIT_OID = "a".repeat(40)
@@ -64,7 +65,7 @@ describe("analysis.blame handler", () => {
   it("returns empty result for empty files list", async () => {
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
-        "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 0,
           stdout: SNAPSHOT_COMMIT_OID,
@@ -89,16 +90,17 @@ describe("analysis.blame handler", () => {
   })
 
   it("accepts absolute repository paths without course source data", async () => {
-    const cwds: string[] = []
+    const folders: string[] = []
     const gitCommand: GitCommandPort = {
       cancellation: "cooperative",
       async run(request) {
-        cwds.push(request.cwd ?? "")
+        assert.equal(request.args[0], "-C")
+        folders.push(request.args[1] ?? "")
         const args = request.args.join(" ")
-        if (args.startsWith("rev-parse --git-dir")) {
-          return { exitCode: 0, stdout: ".git", stderr: "", signal: null }
+        if (args.includes("rev-parse --is-inside-work-tree --show-prefix")) {
+          return { exitCode: 0, stdout: "true\n\n", stderr: "", signal: null }
         }
-        if (args.startsWith("rev-parse --verify")) {
+        if (args.includes("rev-parse --verify")) {
           return {
             exitCode: 0,
             stdout: SNAPSHOT_COMMIT_OID,
@@ -106,7 +108,7 @@ describe("analysis.blame handler", () => {
             signal: null,
           }
         }
-        return { exitCode: 0, stdout: "", stderr: "", signal: null }
+        throw new Error(`Unexpected Git request: ${args}`)
       },
     }
     const handlers = createAnalysisWorkflowHandlers({
@@ -123,7 +125,8 @@ describe("analysis.blame handler", () => {
     })
 
     assert.equal(result.fileBlames.length, 0)
-    assert.ok(cwds.every((cwd) => cwd === absoluteRepositoryPath))
+    assert.ok(folders.length > 0)
+    assert.ok(folders.every((folder) => folder === absoluteRepositoryPath))
   })
 
   it("respects AbortSignal", async () => {
@@ -175,13 +178,12 @@ describe("analysis.blame handler", () => {
     ].join("\n")
 
     const gitCommand = createMockGitCommandPort({
-      "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+      ...TOP_WORK_TREE_CHECK,
       "rev-parse --verify": {
         exitCode: 0,
         stdout: SNAPSHOT_COMMIT_OID,
         stderr: "",
       },
-      "cat-file": { exitCode: 1, stdout: "", stderr: "" },
       blame: { exitCode: 0, stdout: blameOutput, stderr: "" },
     })
 
@@ -264,13 +266,12 @@ describe("analysis.blame handler", () => {
 
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
-        "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 0,
           stdout: SNAPSHOT_COMMIT_OID,
           stderr: "",
         },
-        "cat-file": { exitCode: 1, stdout: "", stderr: "" },
         blame: { exitCode: 0, stdout: blameOutput, stderr: "" },
       }),
       fileSystem: stubFileSystem,
@@ -349,13 +350,12 @@ describe("analysis.blame handler", () => {
 
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
-        "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 0,
           stdout: SNAPSHOT_COMMIT_OID,
           stderr: "",
         },
-        "cat-file": { exitCode: 1, stdout: "", stderr: "" },
         blame: { exitCode: 0, stdout: blameOutput, stderr: "" },
       }),
       fileSystem: stubFileSystem,
@@ -420,6 +420,7 @@ describe("analysis.blame handler", () => {
 
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 0,
           stdout: SNAPSHOT_COMMIT_OID,
@@ -497,6 +498,7 @@ describe("analysis.blame handler", () => {
     for (const missing of cases) {
       const handlers = createAnalysisWorkflowHandlers({
         gitCommand: createMockGitCommandPort({
+          ...TOP_WORK_TREE_CHECK,
           "rev-parse --verify": {
             exitCode: 0,
             stdout: SNAPSHOT_COMMIT_OID,
@@ -570,6 +572,7 @@ describe("analysis.blame handler", () => {
     ].join("\n")
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 0,
           stdout: SNAPSHOT_COMMIT_OID,
@@ -622,7 +625,7 @@ describe("analysis.blame handler", () => {
   it("rejects invalid snapshotCommitOid", async () => {
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
-        "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 1,
           stdout: "",
@@ -748,13 +751,12 @@ describe("analysis.blame handler", () => {
 
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
-        "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 0,
           stdout: SNAPSHOT_COMMIT_OID,
           stderr: "",
         },
-        "cat-file": { exitCode: 1, stdout: "", stderr: "" },
         "src/main.md": {
           exitCode: 1,
           stdout: "",
@@ -793,7 +795,14 @@ describe("analysis.blame handler", () => {
         cancellation: "cooperative",
         async run({ args }) {
           const ok = { exitCode: 0, stderr: "", signal: null }
-          if (args[0] !== "blame") return { ...ok, stdout: SNAPSHOT_COMMIT_OID }
+          if (!args.includes("blame")) {
+            return {
+              ...ok,
+              stdout: args.includes("--is-inside-work-tree")
+                ? "true\n\n"
+                : SNAPSHOT_COMMIT_OID,
+            }
+          }
           const path = args.at(-1)
           assert.ok(path)
           requested.push(path)
@@ -837,6 +846,7 @@ describe("analysis.blame handler", () => {
   it("rejects empty, absolute and traversing blame paths", async () => {
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 0,
           stdout: SNAPSHOT_COMMIT_OID,
@@ -880,9 +890,9 @@ describe("analysis.blame handler", () => {
     const gitCommand: GitCommandPort = {
       cancellation: "cooperative",
       async run(request) {
-        if (request.args[0] === "rev-parse") {
-          return request.args.includes("--git-dir")
-            ? { exitCode: 0, stdout: ".git", stderr: "", signal: null }
+        if (request.args.includes("rev-parse")) {
+          return request.args.includes("--is-inside-work-tree")
+            ? { exitCode: 0, stdout: "true\n\n", stderr: "", signal: null }
             : {
                 exitCode: 0,
                 stdout: SNAPSHOT_COMMIT_OID,
@@ -890,7 +900,7 @@ describe("analysis.blame handler", () => {
                 signal: null,
               }
         }
-        if (request.args[0] === "blame") {
+        if (request.args.includes("blame")) {
           blameArgs.push(request.args)
           return request.args.at(-1) === "src/src/main.ts"
             ? { exitCode: 0, stdout: blameOutput, stderr: "", signal: null }
@@ -901,7 +911,7 @@ describe("analysis.blame handler", () => {
                 signal: null,
               }
         }
-        return { exitCode: 0, stdout: "", stderr: "", signal: null }
+        throw new Error(`Unexpected Git request: ${request.args.join(" ")}`)
       },
     }
 
@@ -985,10 +995,10 @@ describe("analysis.blame handler", () => {
       cancellation: "cooperative",
       async run(request) {
         const args = request.args.join(" ")
-        if (args.startsWith("rev-parse --git-dir")) {
-          return { exitCode: 0, stdout: ".git", stderr: "", signal: null }
+        if (args.includes("rev-parse --is-inside-work-tree --show-prefix")) {
+          return { exitCode: 0, stdout: "true\n\n", stderr: "", signal: null }
         }
-        if (args.startsWith("rev-parse --verify")) {
+        if (args.includes("rev-parse --verify")) {
           return {
             exitCode: 0,
             stdout: SNAPSHOT_COMMIT_OID,
@@ -996,16 +1006,13 @@ describe("analysis.blame handler", () => {
             signal: null,
           }
         }
-        if (args.startsWith("cat-file")) {
-          return { exitCode: 1, stdout: "", stderr: "", signal: null }
-        }
         if (args.includes("src/main.ts")) {
           return { exitCode: 0, stdout: blameMain, stderr: "", signal: null }
         }
         if (args.includes("src/util.ts")) {
           return { exitCode: 0, stdout: blameUtil, stderr: "", signal: null }
         }
-        return { exitCode: 0, stdout: "", stderr: "", signal: null }
+        throw new Error(`Unexpected Git request: ${args}`)
       },
     }
 
@@ -1058,8 +1065,14 @@ describe("analysis.blame handler", () => {
       cancellation: "cooperative",
       async run({ args }) {
         const success = { exitCode: 0, stdout: "", stderr: "", signal: null }
-        if (args[0] !== "blame")
-          return { ...success, stdout: SNAPSHOT_COMMIT_OID }
+        if (!args.includes("blame")) {
+          return {
+            ...success,
+            stdout: args.includes("--is-inside-work-tree")
+              ? "true\n\n"
+              : SNAPSHOT_COMMIT_OID,
+          }
+        }
         const path = args.at(-1)
         assert.ok(path)
         started.push(path)
@@ -1101,13 +1114,12 @@ describe("analysis.blame handler", () => {
   it("fails instead of silently swallowing git blame command errors", async () => {
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
-        "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+        ...TOP_WORK_TREE_CHECK,
         "rev-parse --verify": {
           exitCode: 0,
           stdout: SNAPSHOT_COMMIT_OID,
           stderr: "",
         },
-        "cat-file": { exitCode: 1, stdout: "", stderr: "" },
         blame: { exitCode: 1, stdout: "", stderr: "fatal: failed" },
       }),
       fileSystem: stubFileSystem,

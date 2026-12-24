@@ -11,6 +11,7 @@ import {
   createMockCourse,
   createMockGitCommandPort,
   stubFileSystem,
+  TOP_WORK_TREE_CHECK,
 } from "./analysis-test-helpers.js"
 
 const SNAPSHOT_COMMIT_OID = "a".repeat(40)
@@ -39,18 +40,17 @@ function createAuthorLogPort(
       if (request.signal?.aborted) {
         throw Object.assign(new DOMException("Aborted", "AbortError"))
       }
-      const [command] = request.args
-      if (command === "rev-parse") {
+      if (request.args.includes("rev-parse")) {
         return {
           exitCode: 0,
-          stdout: request.args.includes("--git-dir")
-            ? ".git"
+          stdout: request.args.includes("--is-inside-work-tree")
+            ? "true\n\n"
             : SNAPSHOT_COMMIT_OID,
           stderr: "",
           signal: null,
         }
       }
-      if (command === "log") {
+      if (request.args.includes("log")) {
         capturedLogArgs?.push([...request.args])
         return {
           exitCode: 0,
@@ -94,7 +94,10 @@ describe("analysis.readRepositoryAuthors handler", () => {
 
     assert.equal(capturedLogArgs.length, 1)
     const [logArgs] = capturedLogArgs
-    assert.equal(logArgs[0], "log")
+    assert.ok(logArgs.includes("--no-replace-objects"))
+    assert.ok(logArgs.includes("log.showSignature=false"))
+    assert.ok(logArgs.includes("log"))
+    assert.ok(logArgs.includes("--encoding=UTF-8"))
     assert.ok(logArgs.includes("--branches"))
     assert.ok(logArgs.includes("--tags"))
     assert.ok(logArgs.includes("--remotes"))
@@ -268,7 +271,7 @@ describe("analysis.readRepositoryAuthors handler", () => {
   it("rejects non-canonical snapshot OIDs, non-git folders and cancelled signals", async () => {
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
-        "rev-parse --git-dir": { exitCode: 0, stdout: ".git", stderr: "" },
+        ...TOP_WORK_TREE_CHECK,
       }),
       fileSystem: stubFileSystem,
     })
@@ -284,7 +287,7 @@ describe("analysis.readRepositoryAuthors handler", () => {
 
     const nonGitHandlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
-        "rev-parse --git-dir": {
+        "rev-parse --is-inside-work-tree --show-prefix": {
           exitCode: 128,
           stdout: "",
           stderr: "not a git repository",

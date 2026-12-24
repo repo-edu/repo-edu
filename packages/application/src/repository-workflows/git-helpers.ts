@@ -89,10 +89,18 @@ export async function checkRepositoryFolder(
     signal,
   })
   if (!result.ok) return result
-  const [insideWorkTree, prefix] = result.stdout.split(/\r?\n/)
+  const lineBreak = /\r?\n/.exec(result.stdout)
+  const insideWorkTree =
+    lineBreak === null ? result.stdout : result.stdout.slice(0, lineBreak.index)
   if (insideWorkTree !== "true") {
     return { ok: false, detail: "Git finds no work tree there." }
   }
+  if (lineBreak === null) {
+    return { ok: false, detail: "Git did not report a work-tree prefix." }
+  }
+  const prefix = result.stdout
+    .slice(lineBreak.index + lineBreak[0].length)
+    .replace(/\r?\n$/, "")
   if (prefix !== "") {
     return {
       ok: false,
@@ -114,7 +122,7 @@ export async function resolveGitRepositoryRoot(
     signal,
   })
   if (!result.ok) return null
-  const root = result.stdout.trim()
+  const root = result.stdout.replace(/\r?\n$/, "")
   return root.length > 0 ? root : null
 }
 

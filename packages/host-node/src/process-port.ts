@@ -26,6 +26,25 @@ function completeEnvironment(
   return environment ?? process.env
 }
 
+// Repository-binding Git environment variables from
+// `git rev-parse --local-env-vars`, keeping `GIT_CONFIG_PARAMETERS` and
+// `GIT_CONFIG_COUNT` so inherited Git config entries stay intact.
+const INHERITED_GIT_LOCAL_ENV_VARS = new Set([
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_COMMON_DIR",
+  "GIT_CONFIG",
+  "GIT_DIR",
+  "GIT_GRAFT_FILE",
+  "GIT_IMPLICIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_NO_REPLACE_OBJECTS",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_PREFIX",
+  "GIT_REPLACE_REF_BASE",
+  "GIT_SHALLOW_FILE",
+  "GIT_WORK_TREE",
+])
+
 function completeGitEnvironment(
   environment: Readonly<Record<string, string>> | undefined,
 ): Record<string, string> {
@@ -33,7 +52,9 @@ function completeGitEnvironment(
     environment ??
     Object.fromEntries(
       Object.entries(process.env).filter(
-        (entry): entry is [string, string] => entry[1] !== undefined,
+        (entry): entry is [string, string] =>
+          entry[1] !== undefined &&
+          !INHERITED_GIT_LOCAL_ENV_VARS.has(entry[0].toUpperCase()),
       ),
     )
   return { ...base, LC_ALL: "C" }
