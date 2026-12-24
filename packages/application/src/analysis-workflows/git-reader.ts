@@ -133,6 +133,7 @@ export function buildRepoWideLogArgs(
     "--numstat",
     "-z",
     `--pretty=format:${LOG_PRETTY_FORMAT}`,
+    "--",
   )
   return args
 }
@@ -377,7 +378,7 @@ export function createAnalysisGitReader(
       signal?: AbortSignal,
     ): Promise<CommitTimestampRecord[]> {
       const result = await runGit(gitCommand, "read", {
-        args: ["--no-replace-objects", "rev-list", "--timestamp", "HEAD"],
+        args: ["--no-replace-objects", "rev-list", "--timestamp", "HEAD", "--"],
         folder: repoRoot,
         signal,
       })

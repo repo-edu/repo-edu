@@ -60,7 +60,7 @@ describe("analysis.resolveSnapshotHead handler", () => {
       const handlers = createAnalysisWorkflowHandlers({
         gitCommand: createMockGitCommandPort({
           ...TOP_WORK_TREE_CHECK,
-          "rev-list --timestamp HEAD": {
+          "rev-list --timestamp HEAD --": {
             exitCode: 0,
             stdout: `${jan16} ${OID_3}\n${jan15} ${OID_2}\n${jan14} ${OID_1}\n`,
             stderr: "",
@@ -86,7 +86,7 @@ describe("analysis.resolveSnapshotHead handler", () => {
       const handlers = createAnalysisWorkflowHandlers({
         gitCommand: createMockGitCommandPort({
           ...TOP_WORK_TREE_CHECK,
-          "rev-list --timestamp HEAD": {
+          "rev-list --timestamp HEAD --": {
             exitCode: 0,
             stdout: `${year10000} ${OID_2}\n${year2026} ${SHA256_OID}\n`,
             stderr: "",
@@ -111,7 +111,7 @@ describe("analysis.resolveSnapshotHead handler", () => {
       const handlers = createAnalysisWorkflowHandlers({
         gitCommand: createMockGitCommandPort({
           ...TOP_WORK_TREE_CHECK,
-          "rev-list --timestamp HEAD": {
+          "rev-list --timestamp HEAD --": {
             exitCode: 0,
             stdout: `${jan16} ${OID_2}\n`,
             stderr: "",
@@ -135,7 +135,7 @@ describe("analysis.resolveSnapshotHead handler", () => {
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand: createMockGitCommandPort({
         ...TOP_WORK_TREE_CHECK,
-        "rev-list --timestamp HEAD": {
+        "rev-list --timestamp HEAD --": {
           exitCode: 128,
           stdout: "",
           stderr: "fatal: bad object HEAD",
@@ -177,7 +177,7 @@ describe("analysis.resolveSnapshotHead handler", () => {
       const handlers = createAnalysisWorkflowHandlers({
         gitCommand: createMockGitCommandPort({
           ...TOP_WORK_TREE_CHECK,
-          "rev-list --timestamp HEAD": {
+          "rev-list --timestamp HEAD --": {
             exitCode: 0,
             stdout,
             stderr: "",

@@ -122,7 +122,7 @@ export async function resolveGitRepositoryRoot(
     signal,
   })
   if (!result.ok) return null
-  const root = result.stdout.replace(/\r?\n$/, "")
+  const root = result.stdout.replace(/\n$/, "")
   return root.length > 0 ? root : null
 }
 

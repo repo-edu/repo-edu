@@ -293,9 +293,9 @@ describe("snapshot-engine buildRepoWideLogArgs", () => {
       "repo-wide log must not use --follow",
     )
     assert.equal(
-      args.includes("--"),
-      false,
-      "repo-wide log must not pass a pathspec separator",
+      args.indexOf("--"),
+      args.length - 1,
+      "repo-wide log must terminate revisions with -- and pass no pathspec",
     )
   })
 

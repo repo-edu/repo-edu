@@ -258,17 +258,26 @@ describe("analysis.discoverRepos handler", () => {
     }
   })
 
-  it("keeps repositories whose names differ only by a trailing space", async () => {
+  it("keeps repositories whose names differ only by a trailing space or carriage return", async () => {
     const teamPath = join(discoveryRoot, "Team")
     const teamSpacePath = join(discoveryRoot, "Team ")
-    const gitCommand = createMockGitCommandPort([teamPath, teamSpacePath])
+    const teamCrPath = join(discoveryRoot, "Team\r")
+    const gitCommand = createMockGitCommandPort([
+      teamPath,
+      teamSpacePath,
+      teamCrPath,
+    ])
     const handlers = createAnalysisWorkflowHandlers({
       gitCommand,
       fileSystem: createStubFileSystemPort(async (request) => {
         if (request.path === discoveryRoot) {
-          return [directory("Team"), directory("Team ")]
+          return [directory("Team"), directory("Team "), directory("Team\r")]
         }
-        if (request.path === teamPath || request.path === teamSpacePath) {
+        if (
+          request.path === teamPath ||
+          request.path === teamSpacePath ||
+          request.path === teamCrPath
+        ) {
           return [gitDirectory]
         }
         assert.fail(`Unexpected listing: ${request.path}`)
@@ -280,14 +289,19 @@ describe("analysis.discoverRepos handler", () => {
       maxDepth: 1,
     })
 
-    assert.deepEqual(result.repos, [
+    const sorted = [...result.repos].sort((a, b) =>
+      a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+    )
+    assert.deepEqual(sorted, [
       { name: "Team", path: teamPath },
+      { name: "Team\r", path: teamCrPath },
       { name: "Team ", path: teamSpacePath },
     ])
     assert.deepEqual(gitCommand.queriedPaths, [
       discoveryRoot,
       teamPath,
       teamSpacePath,
+      teamCrPath,
     ])
   })
 })

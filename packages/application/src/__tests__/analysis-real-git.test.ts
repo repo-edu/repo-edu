@@ -27,6 +27,21 @@ async function stageTextBlob(
   )
 }
 
+function withTimeZone<T>(
+  timeZone: string,
+  action: () => Promise<T>,
+): Promise<T> {
+  const previous = process.env.TZ
+  process.env.TZ = timeZone
+  return action().finally(() => {
+    if (previous === undefined) {
+      delete process.env.TZ
+    } else {
+      process.env.TZ = previous
+    }
+  })
+}
+
 describe("analysis workflows with real Git", () => {
   it("reads the first commit and renames consistently with log.showRoot=false and diff.renames=false", async (t) => {
     const repo = await createTestGitRepo()
@@ -527,10 +542,12 @@ describe("analysis workflows with real Git", () => {
     await repo.git(["replace", "--graft", secondCommit])
 
     const handlers = createRealAnalysisHandlers(repo.gitPort)
-    const resolvedUntilFirst = await handlers["analysis.resolveSnapshotHead"]({
-      repositoryAbsolutePath: repo.repoPath,
-      until: "2026-01-10",
-    })
+    const resolvedUntilFirst = await withTimeZone("UTC", () =>
+      handlers["analysis.resolveSnapshotHead"]({
+        repositoryAbsolutePath: repo.repoPath,
+        until: "2026-01-10",
+      }),
+    )
     assert.equal(resolvedUntilFirst, firstCommit)
 
     const authors = await handlers["analysis.readRepositoryAuthors"]({
@@ -578,6 +595,7 @@ describe("analysis workflows with real Git", () => {
   it("handles file names with tabs, line breaks, non-ASCII letters and the replacement character", async (t) => {
     const repo = await createTestGitRepo()
     t.after(() => repo.cleanup())
+    await repo.config("core.protectNTFS", "false")
 
     const tabPath = "src/tab\tname.ts"
     const newlinePath = "src/line\nbreak.ts"
@@ -1007,22 +1025,113 @@ describe("analysis workflows with real Git", () => {
       ],
     )
   })
-})
 
-function withTimeZone<T>(
-  timeZone: string,
-  action: () => Promise<T>,
-): Promise<T> {
-  const previous = process.env.TZ
-  process.env.TZ = timeZone
-  return action().finally(() => {
-    if (previous === undefined) {
-      delete process.env.TZ
-    } else {
-      process.env.TZ = previous
+  it("resolves Until and reads repo-wide history when top-level files match HEAD or the commit ID", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    const firstCommit = await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      date: "2026-01-10T12:00:00+00:00",
+      message: "Add top-level HEAD file and source",
+      files: {
+        HEAD: "not a git ref\n",
+        "src/app.ts": "const a = 1\nconst b = 2\n",
+      },
+    })
+    const secondCommit = await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      date: "2026-01-12T12:00:00+00:00",
+      message: "Extend source",
+      files: {
+        "src/app.ts": "const a = 1\nconst b = 2\nconst c = 3\n",
+      },
+    })
+    await repo.writeFile(secondCommit, "matches the analysed commit oid\n")
+
+    const handlers = createRealAnalysisHandlers(repo.gitPort)
+    const resolvedUntilFirst = await withTimeZone("UTC", () =>
+      handlers["analysis.resolveSnapshotHead"]({
+        repositoryAbsolutePath: repo.repoPath,
+        until: "2026-01-10",
+      }),
+    )
+    assert.equal(resolvedUntilFirst, firstCommit)
+
+    const authors = await handlers["analysis.readRepositoryAuthors"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: secondCommit,
+    })
+    const analysis = await handlers["analysis.run"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: secondCommit,
+      personDbBaseline: authors.personDbBaseline,
+      config: {},
+    })
+
+    const alice = analysis.authorStats.find((a) => a.canonicalName === "Alice")
+    const bob = analysis.authorStats.find((a) => a.canonicalName === "Bob")
+    assert.ok(alice && bob)
+    assert.equal(alice.commits, 1)
+    assert.equal(alice.insertions, 3)
+    assert.equal(bob.commits, 1)
+    assert.equal(bob.insertions, 1)
+    assert.deepEqual(analysis.fileStats.map((f) => f.path).sort(), [
+      "HEAD",
+      "src/app.ts",
+    ])
+  })
+
+  it("drops inherited GIT_ configuration variables in the isolated test port", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    const headOid = await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      message: "Add source file",
+      files: { "src/app.ts": "const a = 1\nconst b = 2\nconst c = 3\n" },
+    })
+
+    const injected: Record<string, string> = {
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "core.bigFileThreshold",
+      GIT_CONFIG_VALUE_0: "1",
+      Git_Config_Parameters: "'core.bigFileThreshold=1'",
+    }
+    const previous = new Map<string, string | undefined>()
+    for (const [key, value] of Object.entries(injected)) {
+      previous.set(key, process.env[key])
+      process.env[key] = value
+    }
+
+    try {
+      const handlers = createRealAnalysisHandlers(repo.gitPort)
+      const authors = await handlers["analysis.readRepositoryAuthors"]({
+        repositoryAbsolutePath: repo.repoPath,
+        snapshotCommitOid: headOid,
+      })
+      const analysis = await handlers["analysis.run"]({
+        repositoryAbsolutePath: repo.repoPath,
+        snapshotCommitOid: headOid,
+        personDbBaseline: authors.personDbBaseline,
+        config: {},
+      })
+
+      assert.equal(analysis.authorStats.length, 1)
+      assert.equal(analysis.authorStats[0].insertions, 3)
+      assert.equal(analysis.fileStats.length, 1)
+      assert.equal(analysis.fileStats[0].insertions, 3)
+    } finally {
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
     }
   })
-}
+})
 
 describe("analysis workflows against real Git: local days and commit rules", () => {
   it("counts a commit just after local midnight under its local day in snapshot, stats and daily activity", async (t) => {

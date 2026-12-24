@@ -10,22 +10,6 @@ import type {
 import { createAnalysisWorkflowHandlers } from "../analysis-workflows/analysis-workflows.js"
 import { stubFileSystem } from "./analysis-test-helpers.js"
 
-const DROPPED_GIT_LOCAL_ENV_VARS = new Set([
-  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-  "GIT_COMMON_DIR",
-  "GIT_CONFIG",
-  "GIT_DIR",
-  "GIT_GRAFT_FILE",
-  "GIT_IMPLICIT_WORK_TREE",
-  "GIT_INDEX_FILE",
-  "GIT_NO_REPLACE_OBJECTS",
-  "GIT_OBJECT_DIRECTORY",
-  "GIT_PREFIX",
-  "GIT_REPLACE_REF_BASE",
-  "GIT_SHALLOW_FILE",
-  "GIT_WORK_TREE",
-])
-
 const ISOLATED_HOME = join(tmpdir(), "repo-edu-analysis-test-no-home")
 
 function buildIsolatedGitEnv(
@@ -34,8 +18,7 @@ function buildIsolatedGitEnv(
   const base = Object.fromEntries(
     Object.entries(process.env).filter(
       (entry): entry is [string, string] =>
-        entry[1] !== undefined &&
-        !DROPPED_GIT_LOCAL_ENV_VARS.has(entry[0].toUpperCase()),
+        entry[1] !== undefined && !entry[0].toUpperCase().startsWith("GIT_"),
     ),
   )
   return {
