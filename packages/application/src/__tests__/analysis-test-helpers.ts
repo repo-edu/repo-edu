@@ -45,12 +45,70 @@ export function encodeMockStdout(
     : stdout
 }
 
+const GIT_COMMAND_NAME_RE = /^[a-z][a-z0-9-]*$/
+
+const GIT_GLOBAL_OPTIONS_WITH_VALUE = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+  "--config-env",
+  "--attr-source",
+])
+
+function splitGitCommand(args: readonly string[]): {
+  command: string
+  commandArgs: readonly string[]
+} | null {
+  let index = 0
+  while (index < args.length) {
+    const arg = args[index]
+    if (arg === "--") return null
+    if (GIT_GLOBAL_OPTIONS_WITH_VALUE.has(arg)) {
+      index += 2
+      continue
+    }
+    if (arg.startsWith("-")) {
+      index += 1
+      continue
+    }
+    if (arg.length === 0) return null
+    return {
+      command: arg,
+      commandArgs: args.slice(index + 1),
+    }
+  }
+  return null
+}
+
+function parseMockGitPattern(pattern: string): {
+  command: string
+  selector: string
+} {
+  const spaceIndex = pattern.indexOf(" ")
+  const command = spaceIndex === -1 ? pattern : pattern.slice(0, spaceIndex)
+  const selector = spaceIndex === -1 ? "" : pattern.slice(spaceIndex + 1)
+  if (!GIT_COMMAND_NAME_RE.test(command)) {
+    throw new Error(
+      `Mock Git response key '${pattern}' must start with a Git command name.`,
+    )
+  }
+  return { command, selector }
+}
+
 export function createMockGitCommandPort(
   responses: Record<
     string,
     { exitCode: number; stdout: string | Buffer; stderr: string }
   >,
 ): GitCommandPort {
+  const entries = Object.entries(responses).map(([pattern, response]) => ({
+    ...parseMockGitPattern(pattern),
+    response,
+  }))
+
   return {
     cancellation: "cooperative",
     async run(request) {
@@ -58,21 +116,29 @@ export function createMockGitCommandPort(
         throw Object.assign(new DOMException("Aborted", "AbortError"))
       }
 
-      const key = request.args.join(" ")
-
-      // Match by prefix for flexibility.
-      for (const [pattern, response] of Object.entries(responses)) {
-        if (key.startsWith(pattern) || key.includes(pattern)) {
-          return {
-            exitCode: response.exitCode,
-            stdout: encodeMockStdout(response.stdout, request.stdoutEncoding),
-            stderr: response.stderr,
-            signal: null,
+      const parsed = splitGitCommand(request.args)
+      if (parsed !== null) {
+        const commandArgsKey = parsed.commandArgs.join(" ")
+        for (const entry of entries) {
+          if (
+            entry.command === parsed.command &&
+            (entry.selector.length === 0 ||
+              commandArgsKey.includes(entry.selector))
+          ) {
+            return {
+              exitCode: entry.response.exitCode,
+              stdout: encodeMockStdout(
+                entry.response.stdout,
+                request.stdoutEncoding,
+              ),
+              stderr: entry.response.stderr,
+              signal: null,
+            }
           }
         }
       }
 
-      throw new Error(`Unexpected Git command: ${key}`)
+      throw new Error(`Unexpected Git command: ${request.args.join(" ")}`)
     },
   }
 }

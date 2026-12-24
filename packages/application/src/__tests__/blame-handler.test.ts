@@ -763,12 +763,12 @@ describe("analysis.blame handler", () => {
           stdout: SNAPSHOT_COMMIT_OID,
           stderr: "",
         },
-        "src/main.md": {
+        "blame src/main.md": {
           exitCode: 1,
           stdout: "",
           stderr: "should not be called",
         },
-        "src/main.ts": { exitCode: 0, stdout: blameOutput, stderr: "" },
+        "blame src/main.ts": { exitCode: 0, stdout: blameOutput, stderr: "" },
       }),
       fileSystem: stubFileSystem,
     })

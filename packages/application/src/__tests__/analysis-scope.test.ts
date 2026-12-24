@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, it } from "node:test"
 import type { AnalysisConfig } from "@repo-edu/domain/analysis"
 import { createPersonDbFromLog } from "@repo-edu/domain/analysis"
@@ -15,7 +17,10 @@ import {
   buildPerFileLogArgs,
   buildRepoWideLogArgs,
 } from "../analysis-workflows/git-reader.js"
-import type { AnalysisCommit } from "./analysis-test-helpers.js"
+import {
+  type AnalysisCommit,
+  createMockGitCommandPort,
+} from "./analysis-test-helpers.js"
 
 function compileMatchers(config: AnalysisConfig) {
   const result = createCompiledAnalysisMatchers(config)
@@ -380,5 +385,96 @@ describe("snapshot-engine filterCommitsByPathScope", () => {
     // author totals stay correct regardless of the cap.
     const filtered = filterCommitsByPathScope(commits, { nFiles: 1 })
     assert.equal(filtered[0].files.length, 3)
+  })
+})
+
+describe("createMockGitCommandPort", () => {
+  it("matches the Git command argument first and ignores folder names and global options", async () => {
+    const blameFolder = join(tmpdir(), "repo-edu-blame-test-repository")
+    const logFolder = join(tmpdir(), "repo-edu-log-test-repository")
+    const plainFolder = join(tmpdir(), "repo-edu-plain-test-repository")
+    const port = createMockGitCommandPort({
+      blame: { exitCode: 0, stdout: "blame-output", stderr: "" },
+      "log --follow": { exitCode: 0, stdout: "follow-output", stderr: "" },
+      "log a.ts": { exitCode: 0, stdout: "a-output", stderr: "" },
+      log: { exitCode: 0, stdout: "log-output", stderr: "" },
+    })
+
+    await assert.rejects(
+      port.run({
+        args: [
+          "-C",
+          blameFolder,
+          "--no-replace-objects",
+          "ls-tree",
+          "-r",
+          "HEAD",
+        ],
+      }),
+      /Unexpected Git command/,
+    )
+
+    const blameRes = await port.run({
+      args: [
+        "-C",
+        logFolder,
+        "--no-replace-objects",
+        "-c",
+        "log.showSignature=false",
+        "blame",
+        "--follow",
+        "HEAD",
+        "--",
+        "a.ts",
+      ],
+    })
+    assert.equal(blameRes.stdout, "blame-output")
+
+    const followPort = createMockGitCommandPort({
+      "log --follow": { exitCode: 0, stdout: "follow-output", stderr: "" },
+    })
+    await assert.rejects(
+      followPort.run({
+        args: [
+          "-C",
+          plainFolder,
+          "-c",
+          "log.showSignature=false",
+          "blame",
+          "--follow",
+          "HEAD",
+          "--",
+          "a.ts",
+        ],
+      }),
+      /Unexpected Git command/,
+    )
+
+    const logFileRes = await port.run({
+      args: [
+        "-C",
+        blameFolder,
+        "-c",
+        "log.showSignature=false",
+        "log",
+        "HEAD",
+        "--",
+        "a.ts",
+      ],
+    })
+    assert.equal(logFileRes.stdout, "a-output")
+  })
+
+  it("refuses mock response keys that omit the Git command name", () => {
+    for (const invalidKey of ["", "--follow", "src/main.ts", "%H"]) {
+      assert.throws(
+        () =>
+          createMockGitCommandPort({
+            [invalidKey]: { exitCode: 0, stdout: "", stderr: "" },
+          }),
+        /must start with a Git command name/,
+        invalidKey,
+      )
+    }
   })
 })

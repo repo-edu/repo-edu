@@ -195,7 +195,7 @@ describe("analysis.run handler", () => {
           stdout: snapshotTree({ "main.ts": 10 }),
           stderr: "",
         },
-        "--follow": { exitCode: 0, stdout: "", stderr: "" },
+        "log --follow": { exitCode: 0, stdout: "", stderr: "" },
         log: { exitCode: 0, stdout: "", stderr: "" },
       }),
       fileSystem: stubFileSystem,
@@ -239,8 +239,8 @@ describe("analysis.run handler", () => {
           stdout: snapshotTree({ "a.ts": 10, "b.ts": 10 }),
           stderr: "",
         },
-        "a.ts": log("a.ts"),
-        "b.ts": log("b.ts"),
+        "log a.ts": log("a.ts"),
+        "log b.ts": log("b.ts"),
         log: log("a.ts", "b.ts"),
       }),
       fileSystem: stubFileSystem,
@@ -373,8 +373,8 @@ describe("analysis.run handler", () => {
           stdout: snapshotTree({ "main.ts": 10 }),
           stderr: "",
         },
-        "%H": log(40),
-        "%h": log(7),
+        "log %H": log(40),
+        "log %h": log(7),
       }),
       fileSystem: stubFileSystem,
     })
@@ -555,8 +555,8 @@ describe("analysis.run handler", () => {
         stdout: snapshotTree({ "a.ts": 10, "b.ts": 10, "c.ts": 10 }),
         stderr: "",
       },
-      "a.ts": { exitCode: 1, stdout: "", stderr: "read error" },
-      "b.ts": { exitCode: 0, stdout: "", stderr: "" },
+      "log a.ts": { exitCode: 1, stdout: "", stderr: "read error" },
+      "log b.ts": { exitCode: 0, stdout: "", stderr: "" },
       log: { exitCode: 0, stdout: "", stderr: "" },
     })
     const started: string[] = []
@@ -1071,7 +1071,7 @@ describe("analysis.run handler", () => {
           stdout: snapshotTree({ "main.ts": 100 }),
           stderr: "",
         },
-        "--branches": { exitCode: 0, stdout: authorLogStdout, stderr: "" },
+        "log --branches": { exitCode: 0, stdout: authorLogStdout, stderr: "" },
         log: { exitCode: 0, stdout, stderr: "" },
       }),
       fileSystem: stubFileSystem,
@@ -1670,7 +1670,7 @@ describe("analysis.run handler", () => {
           stdout: snapshotTree({ "src/main.ts": 10 }),
           stderr: "",
         },
-        "--follow": {
+        "log --follow": {
           exitCode: 0,
           stdout: [
             COMMIT_DELIMITER,
@@ -1810,7 +1810,7 @@ describe("analysis.run handler", () => {
             stdout: snapshotTree({ "src/main.ts": 10 }),
             stderr: "",
           },
-          "--follow": {
+          "log --follow": {
             exitCode: 0,
             stdout: badPerFileRenameBytes,
             stderr: "",

@@ -800,6 +800,114 @@ describe("analysis workflows with real Git", () => {
     assert.equal(blameByAuthor.get("Carol"), 2)
   })
 
+  it("handles indentation-only edits between substantive commits with whitespace ignored by default", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    const firstCommit = await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      message: "Initial files",
+      files: {
+        "src/main.ts": "function run() {\nreturn 1\n}\n",
+        "src/other.ts": "function other() {\nreturn 2\n}\n",
+      },
+    })
+    const indentOnlyCommit = await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      message: "Indent main.ts only",
+      files: {
+        "src/main.ts": "function run() {\n  return 1\n}\n",
+      },
+    })
+    const finalCommit = await repo.commit({
+      authorName: "Carol",
+      authorEmail: "carol@example.test",
+      message: "Extend main.ts and indent other.ts",
+      files: {
+        "src/main.ts":
+          "function run() {\n  return 1\n}\nexport const ok = true\n",
+        "src/other.ts": "function other() {\n  return 2\n}\n",
+      },
+    })
+
+    const handlers = createRealAnalysisHandlers(repo.gitPort)
+    const authors = await handlers["analysis.readRepositoryAuthors"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: finalCommit,
+    })
+
+    const defaultAnalysis = await handlers["analysis.run"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: finalCommit,
+      personDbBaseline: authors.personDbBaseline,
+      config: {},
+    })
+
+    const defaultAuthors = new Map(
+      defaultAnalysis.authorStats.map((author) => [
+        author.canonicalName,
+        author,
+      ]),
+    )
+    assert.deepEqual([...defaultAuthors.keys()].sort(), ["Alice", "Carol"])
+    assert.equal(defaultAuthors.get("Alice")?.commits, 1)
+    assert.equal(defaultAuthors.get("Alice")?.insertions, 6)
+    assert.equal(defaultAuthors.get("Carol")?.commits, 1)
+    assert.equal(defaultAuthors.get("Carol")?.insertions, 1)
+    assert.equal(defaultAuthors.get("Carol")?.deletions, 0)
+
+    const defaultFiles = new Map(
+      defaultAnalysis.fileStats.map((file) => [file.path, file]),
+    )
+    assert.deepEqual(
+      defaultFiles.get("src/main.ts")?.commitShas,
+      new Set([firstCommit, finalCommit]),
+    )
+    assert.equal(defaultFiles.get("src/main.ts")?.insertions, 4)
+    assert.equal(defaultFiles.get("src/main.ts")?.deletions, 0)
+    assert.deepEqual(
+      defaultFiles.get("src/other.ts")?.commitShas,
+      new Set([firstCommit]),
+    )
+    assert.equal(defaultFiles.get("src/other.ts")?.insertions, 3)
+
+    const withWhitespace = await handlers["analysis.run"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: finalCommit,
+      personDbBaseline: authors.personDbBaseline,
+      config: { whitespace: true },
+    })
+
+    const whitespaceAuthors = new Map(
+      withWhitespace.authorStats.map((author) => [
+        author.canonicalName,
+        author,
+      ]),
+    )
+    assert.deepEqual([...whitespaceAuthors.keys()].sort(), [
+      "Alice",
+      "Bob",
+      "Carol",
+    ])
+    assert.equal(whitespaceAuthors.get("Bob")?.commits, 1)
+    assert.equal(whitespaceAuthors.get("Bob")?.insertions, 1)
+    assert.equal(whitespaceAuthors.get("Bob")?.deletions, 1)
+
+    const whitespaceFiles = new Map(
+      withWhitespace.fileStats.map((file) => [file.path, file]),
+    )
+    assert.deepEqual(
+      whitespaceFiles.get("src/main.ts")?.commitShas,
+      new Set([firstCommit, indentOnlyCommit, finalCommit]),
+    )
+    assert.deepEqual(
+      whitespaceFiles.get("src/other.ts")?.commitShas,
+      new Set([firstCommit, finalCommit]),
+    )
+  })
+
   it("reads repositories with 64-character SHA-256 commit IDs", async (t) => {
     const repo = await createTestGitRepo({ objectFormat: "sha256" })
     t.after(() => repo.cleanup())

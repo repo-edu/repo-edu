@@ -96,6 +96,50 @@ describe("log-parser parseLogOutput", () => {
     )
   })
 
+  it("accepts a lone newline after the header when a commit has no file counts", () => {
+    const loneNewlineEntry = (message: string, oid: string) =>
+      `${[
+        COMMIT_DELIMITER,
+        oid,
+        "1700000000",
+        "Alice",
+        "alice@example.com",
+        message,
+      ].join("\0")}\0\n`
+
+    const betweenCommits = [
+      logEntry("First", ["5\t0\tfile1.ts"]),
+      loneNewlineEntry("Indent only", "b".repeat(40)),
+      logEntry("Last", ["3\t1\tfile2.ts"]),
+    ].join("\0")
+    assert.deepEqual(
+      parseLogOutput(toBytes(betweenCommits)).map(({ message, files }) => [
+        message,
+        files.map((file) => file.path),
+      ]),
+      [
+        ["First", ["file1.ts"]],
+        ["Indent only", []],
+        ["Last", ["file2.ts"]],
+      ],
+    )
+
+    const trailingLoneNewline = [
+      logEntry("First", ["5\t0\tfile1.ts"]),
+      loneNewlineEntry("Final indent only", "c".repeat(40)),
+    ].join("\0")
+    assert.deepEqual(
+      parseLogOutput(toBytes(trailingLoneNewline)).map(({ message, files }) => [
+        message,
+        files.map((file) => file.path),
+      ]),
+      [
+        ["First", ["file1.ts"]],
+        ["Final indent only", []],
+      ],
+    )
+  })
+
   it("preserves literal names including rename notation, whitespace, line breaks, U+FFFD and leading U+FEFF", () => {
     const paths = [
       "src/x => y.ts",
@@ -240,6 +284,39 @@ describe("log-parser parseLogOutput", () => {
             "",
           ].join("\0"),
         ),
+      ],
+      [
+        "double newline with no numstat entry",
+        toBytes(
+          [
+            COMMIT_DELIMITER,
+            sha,
+            "1700000000",
+            "Alice",
+            "alice@example.com",
+            "msg",
+            "\n\n",
+          ].join("\0"),
+        ),
+      ],
+      [
+        "extra trailing NUL after lone newline",
+        toBytes(
+          [
+            COMMIT_DELIMITER,
+            sha,
+            "1700000000",
+            "Alice",
+            "alice@example.com",
+            "msg",
+            "\n",
+            "",
+          ].join("\0"),
+        ),
+      ],
+      [
+        "lone newline after a numstat entry",
+        toBytes(logEntry("Bad trailing newline", ["1\t0\ta.ts", "\n"])),
       ],
       [
         "missing tab in numstat record",

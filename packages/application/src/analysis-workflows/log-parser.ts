@@ -102,9 +102,14 @@ export function parseLogOutput(stdout: Uint8Array): AnalysisCommit[] {
     const message = lenientUtf8Decoder.decode(fields[index++])
 
     const files: AnalysisCommit["files"] = []
-    if (fields[index].length === 0) {
-      // Commit has no numstat entries; consume the empty field after `%B%x00`
-      // (EOF trailing NUL or `-z` separator before the next commit).
+    const nextField = fields[index]
+    const hasNoNumstatEntries =
+      nextField.length === 0 ||
+      (nextField.length === 1 && nextField[0] === 0x0a)
+    if (hasNoNumstatEntries) {
+      // Commit has no numstat entries: an empty field for an empty commit, or
+      // a lone LF when Git prints the diff separator before filtering every
+      // entry out (for example, whitespace-only edits under `-w`).
       index++
     } else {
       let isFirstFile = true
