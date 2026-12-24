@@ -1008,3 +1008,456 @@ describe("analysis workflows with real Git", () => {
     )
   })
 })
+
+function withTimeZone<T>(
+  timeZone: string,
+  action: () => Promise<T>,
+): Promise<T> {
+  const previous = process.env.TZ
+  process.env.TZ = timeZone
+  return action().finally(() => {
+    if (previous === undefined) {
+      delete process.env.TZ
+    } else {
+      process.env.TZ = previous
+    }
+  })
+}
+
+describe("analysis workflows against real Git: local days and commit rules", () => {
+  it("counts a commit just after local midnight under its local day in snapshot, stats and daily activity", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    const day14Commit = await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      date: "2026-01-14T15:00:00+01:00",
+      message: "Afternoon on 14 Jan",
+      files: { "src/app.ts": "const a = 1\nconst b = 2\n" },
+    })
+    // 2026-01-15 00:30 CET is 2026-01-14 23:30 UTC (previous UTC day).
+    const afterMidnightCommit = await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      date: "2026-01-15T00:30:00+01:00",
+      message: "Just after local midnight",
+      files: { "src/app.ts": "const a = 1\nconst b = 2\nconst c = 3\n" },
+    })
+
+    await withTimeZone("Europe/Amsterdam", async () => {
+      const handlers = createRealAnalysisHandlers(repo.gitPort)
+
+      const resolvedDay14 = await handlers["analysis.resolveSnapshotHead"]({
+        repositoryAbsolutePath: repo.repoPath,
+        until: "2026-01-14",
+      })
+      assert.equal(resolvedDay14, day14Commit)
+
+      const resolvedDay15 = await handlers["analysis.resolveSnapshotHead"]({
+        repositoryAbsolutePath: repo.repoPath,
+        until: "2026-01-15",
+      })
+      assert.equal(resolvedDay15, afterMidnightCommit)
+
+      const authors = await handlers["analysis.readRepositoryAuthors"]({
+        repositoryAbsolutePath: repo.repoPath,
+        snapshotCommitOid: resolvedDay15,
+      })
+      const analysisDay15 = await handlers["analysis.run"]({
+        repositoryAbsolutePath: repo.repoPath,
+        snapshotCommitOid: resolvedDay15,
+        personDbBaseline: authors.personDbBaseline,
+        config: { since: "2026-01-15", until: "2026-01-15" },
+      })
+
+      assert.deepEqual(
+        analysisDay15.authorStats.map((a) => [
+          a.canonicalName,
+          a.commits,
+          a.insertions,
+        ]),
+        [["Bob", 1, 1]],
+      )
+      assert.equal(analysisDay15.fileStats.length, 1)
+      assert.deepEqual(
+        analysisDay15.fileStats[0].commitShas,
+        new Set([afterMidnightCommit]),
+      )
+      assert.deepEqual(
+        analysisDay15.authorDailyActivity.map((row) => [
+          row.date,
+          row.commits,
+          row.insertions,
+        ]),
+        [["2026-01-15", 1, 1]],
+      )
+    })
+  })
+
+  it("includes both commits made on the Until day", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    const morningCommit = await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      date: "2026-01-15T09:00:00+01:00",
+      message: "Morning work",
+      files: { "src/main.ts": "const a = 1\nconst b = 2\n" },
+    })
+    const afternoonCommit = await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      date: "2026-01-15T17:30:00+01:00",
+      message: "Afternoon work",
+      files: {
+        "src/main.ts": "const a = 1\nconst b = 2\nconst c = 3\nconst d = 4\n",
+      },
+    })
+    await repo.commit({
+      authorName: "Carol",
+      authorEmail: "carol@example.test",
+      date: "2026-01-16T08:00:00+01:00",
+      message: "Next day work",
+      files: {
+        "src/main.ts":
+          "const a = 1\nconst b = 2\nconst c = 3\nconst d = 4\nconst e = 5\n",
+      },
+    })
+
+    await withTimeZone("Europe/Amsterdam", async () => {
+      const handlers = createRealAnalysisHandlers(repo.gitPort)
+      const resolved = await handlers["analysis.resolveSnapshotHead"]({
+        repositoryAbsolutePath: repo.repoPath,
+        until: "2026-01-15",
+      })
+      assert.equal(resolved, afternoonCommit)
+
+      const authors = await handlers["analysis.readRepositoryAuthors"]({
+        repositoryAbsolutePath: repo.repoPath,
+        snapshotCommitOid: resolved,
+      })
+      const analysis = await handlers["analysis.run"]({
+        repositoryAbsolutePath: repo.repoPath,
+        snapshotCommitOid: resolved,
+        personDbBaseline: authors.personDbBaseline,
+        config: { until: "2026-01-15" },
+      })
+
+      const byAuthor = new Map(
+        analysis.authorStats.map((a) => [a.canonicalName, a]),
+      )
+      assert.equal(byAuthor.get("Alice")?.commits, 1)
+      assert.equal(byAuthor.get("Alice")?.insertions, 2)
+      assert.equal(byAuthor.get("Bob")?.commits, 1)
+      assert.equal(byAuthor.get("Bob")?.insertions, 2)
+      assert.equal(byAuthor.has("Carol"), false)
+
+      assert.equal(analysis.fileStats.length, 1)
+      assert.deepEqual(
+        analysis.fileStats[0].commitShas,
+        new Set([morningCommit, afternoonCommit]),
+      )
+      assert.equal(analysis.fileStats[0].insertions, 4)
+      assert.deepEqual(
+        analysis.authorDailyActivity.map((row) => row.date),
+        ["2026-01-15", "2026-01-15"],
+      )
+    })
+  })
+
+  it("keeps newer work when an older-dated commit sits on top of it and Since is set", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    const marchCommit = await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      date: "2026-03-10T12:00:00+00:00",
+      message: "March work",
+      files: { "src/work.ts": "const m1 = 1\nconst m2 = 2\nconst m3 = 3\n" },
+    })
+    // Skewed clock commit dated in January on top of the March commit.
+    const skewedHead = await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      date: "2026-01-05T12:00:00+00:00",
+      message: "Skewed older date",
+      files: {
+        "src/work.ts":
+          "const m1 = 1\nconst m2 = 2\nconst m3 = 3\nconst j = 4\n",
+      },
+    })
+
+    await withTimeZone("UTC", async () => {
+      const handlers = createRealAnalysisHandlers(repo.gitPort)
+      const authors = await handlers["analysis.readRepositoryAuthors"]({
+        repositoryAbsolutePath: repo.repoPath,
+        snapshotCommitOid: skewedHead,
+      })
+      const analysis = await handlers["analysis.run"]({
+        repositoryAbsolutePath: repo.repoPath,
+        snapshotCommitOid: skewedHead,
+        personDbBaseline: authors.personDbBaseline,
+        config: { since: "2026-03-01" },
+      })
+
+      assert.deepEqual(
+        analysis.authorStats.map((a) => [
+          a.canonicalName,
+          a.commits,
+          a.insertions,
+        ]),
+        [["Alice", 1, 3]],
+      )
+      assert.equal(analysis.fileStats.length, 1)
+      assert.equal(analysis.fileStats[0].path, "src/work.ts")
+      assert.deepEqual(analysis.fileStats[0].commitShas, new Set([marchCommit]))
+      assert.equal(analysis.fileStats[0].insertions, 3)
+      assert.deepEqual(
+        analysis.authorDailyActivity.map((row) => [
+          row.date,
+          row.commits,
+          row.insertions,
+        ]),
+        [["2026-03-10", 1, 3]],
+      )
+    })
+  })
+
+  it("keeps edits inside the date range for a renamed file whose rename lies outside the range", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      date: "2026-01-10T12:00:00+00:00",
+      message: "Create original file",
+      files: {
+        "src/old.ts": "const a = 1\nconst b = 2\nconst c = 3\nconst d = 4\n",
+      },
+    })
+    const inRangeEdit = await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      date: "2026-01-12T12:00:00+00:00",
+      message: "Edit before rename",
+      files: {
+        "src/old.ts":
+          "const a = 1\nconst b = 2\nconst c = 3\nconst d = 4\nconst e = 5\nconst f = 6\n",
+      },
+    })
+    const renameHead = await repo.commit({
+      authorName: "Carol",
+      authorEmail: "carol@example.test",
+      date: "2026-01-20T12:00:00+00:00",
+      message: "Rename after Until",
+      deletes: ["src/old.ts"],
+      files: {
+        "src/new.ts":
+          "const a = 1\nconst b = 2\nconst c = 3\nconst d = 4\nconst e = 5\nconst f = 6\n",
+      },
+    })
+
+    await withTimeZone("UTC", async () => {
+      const handlers = createRealAnalysisHandlers(repo.gitPort)
+      const authors = await handlers["analysis.readRepositoryAuthors"]({
+        repositoryAbsolutePath: repo.repoPath,
+        snapshotCommitOid: renameHead,
+      })
+      const analysis = await handlers["analysis.run"]({
+        repositoryAbsolutePath: repo.repoPath,
+        snapshotCommitOid: renameHead,
+        personDbBaseline: authors.personDbBaseline,
+        config: { since: "2026-01-11", until: "2026-01-15" },
+      })
+
+      assert.deepEqual(
+        analysis.authorStats.map((a) => [
+          a.canonicalName,
+          a.commits,
+          a.insertions,
+        ]),
+        [["Bob", 1, 2]],
+      )
+      assert.equal(analysis.fileStats.length, 1)
+      assert.equal(analysis.fileStats[0].path, "src/new.ts")
+      assert.deepEqual(analysis.fileStats[0].commitShas, new Set([inRangeEdit]))
+      assert.equal(analysis.fileStats[0].insertions, 2)
+      assert.deepEqual(
+        analysis.authorDailyActivity.map((row) => [
+          row.date,
+          row.commits,
+          row.insertions,
+        ]),
+        [["2026-01-12", 1, 2]],
+      )
+    })
+  })
+
+  it("matches excluded revisions typed in capitals", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    const firstCommit = await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      date: "2026-01-10T12:00:00+00:00",
+      message: "Keep commit",
+      files: { "src/main.ts": "const a = 1\nconst b = 2\n" },
+    })
+    const excludedByPrefix = await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      date: "2026-01-11T12:00:00+00:00",
+      message: "Exclude by uppercase prefix",
+      files: { "src/main.ts": "const a = 1\nconst b = 2\nconst c = 3\n" },
+    })
+    const excludedByFullId = await repo.commit({
+      authorName: "Carol",
+      authorEmail: "carol@example.test",
+      date: "2026-01-12T12:00:00+00:00",
+      message: "Exclude by full uppercase ID",
+      files: {
+        "src/main.ts": "const a = 1\nconst b = 2\nconst c = 3\nconst d = 4\n",
+      },
+    })
+
+    const handlers = createRealAnalysisHandlers(repo.gitPort)
+    const authors = await handlers["analysis.readRepositoryAuthors"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: excludedByFullId,
+    })
+    const analysis = await handlers["analysis.run"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: excludedByFullId,
+      personDbBaseline: authors.personDbBaseline,
+      config: {
+        excludeRevisions: [
+          excludedByPrefix.slice(0, 10).toUpperCase(),
+          excludedByFullId.toUpperCase(),
+        ],
+      },
+    })
+
+    assert.deepEqual(
+      analysis.authorStats.map((a) => [
+        a.canonicalName,
+        a.commits,
+        a.insertions,
+      ]),
+      [["Alice", 1, 2]],
+    )
+    assert.equal(analysis.fileStats.length, 1)
+    assert.deepEqual(analysis.fileStats[0].commitShas, new Set([firstCommit]))
+    assert.equal(analysis.authorDailyActivity.length, 1)
+    assert.equal(analysis.authorDailyActivity[0].commits, 1)
+  })
+
+  it("falls back to the newest commit with empty dated figures when Until 1969-12-30 precedes second 0 and a far-future commit", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      date: "@0 +0000",
+      message: "Epoch zero",
+      files: { "src/main.ts": "const zero = 0\n" },
+    })
+    const futureHead = await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      date: "2099-06-15T12:00:00+00:00",
+      message: "Far future commit",
+      files: { "src/main.ts": "const zero = 0\nconst future = 1\n" },
+    })
+
+    const handlers = createRealAnalysisHandlers(repo.gitPort)
+    const resolved = await handlers["analysis.resolveSnapshotHead"]({
+      repositoryAbsolutePath: repo.repoPath,
+      until: "1969-12-30",
+    })
+    assert.equal(resolved, futureHead)
+
+    const authors = await handlers["analysis.readRepositoryAuthors"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: resolved,
+    })
+    const analysis = await handlers["analysis.run"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: resolved,
+      personDbBaseline: authors.personDbBaseline,
+      config: { until: "1969-12-30" },
+    })
+
+    assert.deepEqual(analysis.authorStats, [])
+    assert.deepEqual(analysis.fileStats, [])
+    assert.deepEqual(analysis.authorDailyActivity, [])
+  })
+
+  it("analyses and counts the repeated-hour commit at 1289100382 in America/St_Johns for Until 2010-11-06", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    const olderCommit = await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      date: "@1289000000 +0000",
+      message: "Earlier day",
+      files: { "src/main.ts": "const a = 1\nconst b = 2\n" },
+    })
+    const repeatedHourCommit = await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      date: "@1289100382 +0000",
+      message: "Repeated hour on 6 November 2010",
+      files: {
+        "src/main.ts":
+          "const a = 1\nconst b = 2\nconst c = 3\nconst d = 4\nconst e = 5\n",
+      },
+    })
+
+    await withTimeZone("America/St_Johns", async () => {
+      const handlers = createRealAnalysisHandlers(repo.gitPort)
+      const resolved = await handlers["analysis.resolveSnapshotHead"]({
+        repositoryAbsolutePath: repo.repoPath,
+        until: "2010-11-06",
+      })
+      assert.equal(resolved, repeatedHourCommit)
+
+      const authors = await handlers["analysis.readRepositoryAuthors"]({
+        repositoryAbsolutePath: repo.repoPath,
+        snapshotCommitOid: resolved,
+      })
+      const analysis = await handlers["analysis.run"]({
+        repositoryAbsolutePath: repo.repoPath,
+        snapshotCommitOid: resolved,
+        personDbBaseline: authors.personDbBaseline,
+        config: { until: "2010-11-06" },
+      })
+
+      const bob = analysis.authorStats.find((a) => a.canonicalName === "Bob")
+      assert.ok(bob)
+      assert.equal(bob.commits, 1)
+      assert.equal(bob.insertions, 3)
+
+      assert.equal(analysis.fileStats.length, 1)
+      assert.deepEqual(
+        analysis.fileStats[0].commitShas,
+        new Set([olderCommit, repeatedHourCommit]),
+      )
+      assert.equal(analysis.fileStats[0].insertions, 5)
+
+      const bobDaily = analysis.authorDailyActivity.filter(
+        (row) => row.personId === bob.personId,
+      )
+      assert.deepEqual(
+        bobDaily.map((row) => [row.date, row.commits, row.insertions]),
+        [["2010-11-06", 1, 3]],
+      )
+    })
+  })
+})

@@ -1,4 +1,13 @@
-import type { AnalysisCommit, AnalysisConfig } from "@repo-edu/domain/analysis"
+import type {
+  AnalysisCommit,
+  AnalysisConfig,
+  CalendarDay,
+} from "@repo-edu/domain/analysis"
+import {
+  compareCalendarDays,
+  getLocalCalendarDay,
+  parseCalendarDay,
+} from "@repo-edu/domain/analysis"
 import type { CompiledAnalysisMatchers } from "./analysis-matchers.js"
 import type { SnapshotTreeEntry } from "./git-reader.js"
 
@@ -106,34 +115,80 @@ export function filterCommitsByPathScope(
 }
 
 // ---------------------------------------------------------------------------
-// Commit-level exclusion (post-filter, Python parity)
+// Commit rule (local days and exclusions)
 // ---------------------------------------------------------------------------
 
+function parseConfiguredDay(
+  value: string | undefined,
+  field: "since" | "until",
+): CalendarDay | undefined {
+  if (value === undefined) return undefined
+  const parsed = parseCalendarDay(value)
+  if (parsed === null) {
+    throw new Error(`Invalid ${field} date '${value}'.`)
+  }
+  return parsed
+}
+
 /**
- * Applies post-parse commit-level exclusions:
- * - `excludeRevisions`: SHA prefix matching
+ * Decides which commits count for both history reads:
+ * - local day of commit timestamp is not before `since` and not after `until`
+ * - `excludeRevisions`: case-insensitive prefix match against the full commit ID
  * - `excludeMessages`: case-insensitive fnmatch on full message
  */
-export function applyCommitExclusions(
+export function filterCountedCommits(
   commits: AnalysisCommit[],
   config: AnalysisConfig,
   matchers: CompiledAnalysisMatchers,
 ): AnalysisCommit[] {
-  const excludeRevisions = config.excludeRevisions ?? []
+  const sinceDay = parseConfiguredDay(config.since, "since")
+  const untilDay = parseConfiguredDay(config.until, "until")
+  const excludeRevisions = (config.excludeRevisions ?? []).map((prefix) =>
+    prefix.toLowerCase(),
+  )
   const excludeMessages = config.excludeMessages ?? []
 
-  if (excludeRevisions.length === 0 && excludeMessages.length === 0) {
+  if (
+    sinceDay === undefined &&
+    untilDay === undefined &&
+    excludeRevisions.length === 0 &&
+    excludeMessages.length === 0
+  ) {
     return commits
   }
 
   return commits.filter((commit) => {
-    // SHA prefix matching for revision exclusion
-    if (excludeRevisions.some((prefix) => commit.sha.startsWith(prefix))) {
-      return false
+    if (sinceDay !== undefined || untilDay !== undefined) {
+      const commitDay = getLocalCalendarDay(commit.timestamp)
+      if (
+        sinceDay !== undefined &&
+        compareCalendarDays(commitDay, sinceDay) < 0
+      ) {
+        return false
+      }
+      if (
+        untilDay !== undefined &&
+        compareCalendarDays(commitDay, untilDay) > 0
+      ) {
+        return false
+      }
+    }
+
+    // Case-insensitive SHA prefix matching for revision exclusion
+    if (excludeRevisions.length > 0) {
+      const commitShaLower = commit.sha.toLowerCase()
+      if (
+        excludeRevisions.some((prefix) => commitShaLower.startsWith(prefix))
+      ) {
+        return false
+      }
     }
 
     // Case-insensitive fnmatch for message exclusion
-    if (matchers.excludeMessages(commit.message)) {
+    if (
+      excludeMessages.length > 0 &&
+      matchers.excludeMessages(commit.message)
+    ) {
       return false
     }
 

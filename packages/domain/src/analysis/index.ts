@@ -13,6 +13,13 @@ export {
   SUPPORTED_LANGUAGES,
 } from "./language-catalog.js"
 export { tokenizeSource } from "./language-tokenizer.js"
+export type { CalendarDay } from "./local-day.js"
+export {
+  compareCalendarDays,
+  formatCalendarDay,
+  getLocalCalendarDay,
+  parseCalendarDay,
+} from "./local-day.js"
 export {
   createPersonDbFromLog,
   lookupPerson,
@@ -29,6 +36,7 @@ export {
   MAX_ANALYSIS_WORKFLOW_CONCURRENCY,
   validateAnalysisBlameConfig,
   validateAnalysisConfig,
+  yyyymmddSchema,
 } from "./schemas.js"
 export type {
   LoadedTokenizerLanguage,

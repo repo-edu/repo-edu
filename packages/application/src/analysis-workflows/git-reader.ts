@@ -20,6 +20,7 @@ import {
 
 const REPOSITORY_AUTHORS_LOG_FORMAT = "%H%x00%ct%x00%aN%x00%aE"
 const FULL_COMMIT_OID_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+const COMMIT_TIMESTAMP_LINE_RE = /^(\d+) ([0-9a-f]{40}|[0-9a-f]{64})$/
 const WHOLE_NUMBER_RE = /^\d+$/
 const LS_TREE_META_RE =
   /^([0-7]{6}) (blob|tree|commit) ([0-9a-f]{40}|[0-9a-f]{64}) +(\d+|-)$/
@@ -52,10 +53,12 @@ export type RepositoryAuthorCommit = {
   authorEmail: string
 }
 
-export type AnalysisHistoryReadOptions = Pick<
-  AnalysisConfig,
-  "since" | "until" | "whitespace"
->
+export type CommitTimestampRecord = {
+  sha: string
+  timestamp: number
+}
+
+export type AnalysisHistoryReadOptions = Pick<AnalysisConfig, "whitespace">
 
 export type AnalysisBlameReadOptions = Pick<
   AnalysisBlameConfig,
@@ -66,7 +69,9 @@ export type AnalysisGitReader = {
   ensureRepositoryTop(signal?: AbortSignal): Promise<void>
   resolveCommitRef(ref: string, signal?: AbortSignal): Promise<string>
   resolveHead(signal?: AbortSignal): Promise<string>
-  findCommitUntil(until: string, signal?: AbortSignal): Promise<string | null>
+  readHeadCommitTimestamps(
+    signal?: AbortSignal,
+  ): Promise<CommitTimestampRecord[]>
   readRepositoryAuthors(
     snapshotCommitOid: string,
     signal?: AbortSignal,
@@ -105,18 +110,6 @@ function gitReadError(operation: string, message: string): AppError {
   }
 }
 
-// Git fills in the current local time for a bare date. Include both
-// endpoints of the selected days in the snapshot and both histories.
-export function gitDateArgs({
-  since,
-  until,
-}: Pick<AnalysisConfig, "since" | "until">): string[] {
-  const args: string[] = []
-  if (since) args.push(`--since=${since} 00:00:00`)
-  if (until) args.push(`--until=${until} 23:59:59`)
-  return args
-}
-
 export function buildRepoWideLogArgs(
   commitOid: string,
   config: AnalysisHistoryReadOptions,
@@ -133,7 +126,6 @@ export function buildRepoWideLogArgs(
     "-M",
     "--encoding=UTF-8",
     "--ignore-submodules=none",
-    ...gitDateArgs(config),
   ]
   if (!config.whitespace) args.push("-w")
   args.push(
@@ -166,7 +158,6 @@ export function buildPerFileLogArgs(
     "--root",
     "-M",
     "--encoding=UTF-8",
-    ...gitDateArgs(config),
   ]
   if (!config.whitespace) args.push("-w")
   args.push(
@@ -226,6 +217,25 @@ function parseWholeNumber(value: string, label: string): number {
     throw new Error(`Out-of-range ${label} '${value}'.`)
   }
   return parsed
+}
+
+function parseCommitTimestampOutput(stdout: string): CommitTimestampRecord[] {
+  if (stdout.length === 0) return []
+  const body = stdout.replace(/\r?\n$/, "")
+  if (body.length === 0) {
+    throw new Error("Unexpected empty line in git rev-list output.")
+  }
+  const lines = body.split(/\r?\n/)
+  const records: CommitTimestampRecord[] = []
+  for (const line of lines) {
+    const match = COMMIT_TIMESTAMP_LINE_RE.exec(line)
+    if (!match) {
+      throw new Error(`Malformed git rev-list record '${line}'.`)
+    }
+    const timestamp = parseWholeNumber(match[1], "commit timestamp")
+    records.push({ timestamp, sha: match[2] })
+  }
+  return records
 }
 
 function parseRepositoryAuthorsLogOutput(
@@ -363,29 +373,28 @@ export function createAnalysisGitReader(
       return headOid
     },
 
-    async findCommitUntil(
-      until: string,
+    async readHeadCommitTimestamps(
       signal?: AbortSignal,
-    ): Promise<string | null> {
+    ): Promise<CommitTimestampRecord[]> {
       const result = await runGit(gitCommand, "read", {
-        args: [
-          "--no-replace-objects",
-          "rev-list",
-          "-1",
-          ...gitDateArgs({ until }),
-          "HEAD",
-        ],
+        args: ["--no-replace-objects", "rev-list", "--timestamp", "HEAD"],
         folder: repoRoot,
         signal,
       })
       if (!result.ok) {
         throw gitReadError(
           "rev-list",
-          `Failed to resolve commit on or before '${until}': ${result.detail}`,
+          `Failed to read commit timestamps from HEAD: ${result.detail}`,
         )
       }
-      const oid = result.stdout.trim()
-      return oid.length > 0 ? oid : null
+      try {
+        return parseCommitTimestampOutput(result.stdout)
+      } catch (error) {
+        throw gitReadError(
+          "rev-list",
+          `Commit timestamp lookup returned an unreadable record: ${errorMessage(error)}`,
+        )
+      }
     },
 
     async readRepositoryAuthors(

@@ -3,10 +3,16 @@ import type {
   AnalysisResult,
   AuthorDailyActivity,
   AuthorStats,
+  CalendarDay,
   FileStats,
   PersonDbSnapshot,
 } from "@repo-edu/domain/analysis"
-import { buildPersonDbIdentityKey } from "@repo-edu/domain/analysis"
+import {
+  buildPersonDbIdentityKey,
+  compareCalendarDays,
+  formatCalendarDay,
+  getLocalCalendarDay,
+} from "@repo-edu/domain/analysis"
 import type { CompiledAnalysisMatchers } from "./analysis-matchers.js"
 import type { CommitGroup } from "./commit-groups.js"
 
@@ -461,10 +467,6 @@ export function applyAuthorExclusions(
   return { authorStats: filteredAuthorStats, fileStats: filteredFileStats }
 }
 
-function toUtcDay(timestamp: number): string {
-  return new Date(timestamp * 1000).toISOString().slice(0, 10)
-}
-
 export function buildAuthorDailyActivity(
   commits: AnalysisCommit[],
   personDb: AnalysisResult["personDbBaseline"],
@@ -472,6 +474,7 @@ export function buildAuthorDailyActivity(
   const rowsByKey = new Map<
     string,
     {
+      day: CalendarDay
       date: string
       personId: string
       commits: Set<string>
@@ -493,7 +496,8 @@ export function buildAuthorDailyActivity(
       deletions += file.deletions
     }
 
-    const date = toUtcDay(commit.timestamp)
+    const day = getLocalCalendarDay(commit.timestamp)
+    const date = formatCalendarDay(day)
     const key = `${date}\0${personId}`
     const existing = rowsByKey.get(key)
     if (existing) {
@@ -503,6 +507,7 @@ export function buildAuthorDailyActivity(
       continue
     }
     rowsByKey.set(key, {
+      day,
       date,
       personId,
       commits: new Set([commit.sha]),
@@ -512,6 +517,11 @@ export function buildAuthorDailyActivity(
   }
 
   return [...rowsByKey.values()]
+    .sort(
+      (a, b) =>
+        compareCalendarDays(a.day, b.day) ||
+        a.personId.localeCompare(b.personId),
+    )
     .map((row) => ({
       date: row.date,
       personId: row.personId,
@@ -519,8 +529,4 @@ export function buildAuthorDailyActivity(
       insertions: row.insertions,
       deletions: row.deletions,
     }))
-    .sort(
-      (a, b) =>
-        a.date.localeCompare(b.date) || a.personId.localeCompare(b.personId),
-    )
 }

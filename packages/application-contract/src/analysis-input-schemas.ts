@@ -2,6 +2,7 @@ import {
   analysisBlameConfigSchema,
   analysisConfigSchema,
   personDbSnapshotSchema,
+  yyyymmddSchema,
 } from "@repo-edu/domain/analysis"
 import { rosterMemberSchema } from "@repo-edu/domain/schemas"
 import { z } from "zod"
@@ -52,7 +53,7 @@ export const analysisBlameInputSchema = repositoryInput({
 
 export const analysisResolveSnapshotHeadInputSchema = repositoryInput({
   asOfCommit: z.string().optional(),
-  until: z.string().optional(),
+  until: yyyymmddSchema.optional(),
 })
 
 export const analysisReadRepositoryAuthorsInputSchema = repositoryInput({

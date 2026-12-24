@@ -1,6 +1,12 @@
 import type { AppError, DiagnosticOutput } from "@repo-edu/application-contract"
+import {
+  compareCalendarDays,
+  getLocalCalendarDay,
+  parseCalendarDay,
+} from "@repo-edu/domain/analysis"
 import { throwIfAborted } from "../workflow-helpers.js"
 import type { AnalysisGitReader } from "./git-reader.js"
+import { validationError } from "./repo-root.js"
 
 const FULL_COMMIT_OID_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 
@@ -23,10 +29,19 @@ export async function resolveSnapshotHead(
     return await gitReader.resolveCommitRef(asOfCommit, signal)
   }
 
-  if (until) {
-    const untilOid = await gitReader.findCommitUntil(until, signal)
-    if (untilOid !== null) {
-      return untilOid
+  if (until !== undefined) {
+    const untilDay = parseCalendarDay(until)
+    if (untilDay === null) {
+      throw validationError("Must be a valid YYYY-MM-DD date", "until")
+    }
+    const commits = await gitReader.readHeadCommitTimestamps(signal)
+    for (const commit of commits) {
+      if (
+        compareCalendarDays(getLocalCalendarDay(commit.timestamp), untilDay) <=
+        0
+      ) {
+        return commit.sha
+      }
     }
     // Fallback to HEAD with diagnostic when no commit qualifies.
     onOutput?.({

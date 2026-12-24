@@ -29,19 +29,26 @@ Repository inputs are a strict union:
 The handlers use cooperative cancellation for analysis and blame work. The desktop runtime wires
 these handlers; the CLI does not expose the analysis workflows.
 
-## Snapshot Selection
+## Snapshot Selection and Dates
 
 The renderer resolves a stable Git snapshot before running log or blame workflows:
 
 1. `asOfCommit` wins when provided.
-2. Otherwise, `until` resolves to the youngest commit on or before that date.
+2. Otherwise, `until` reads the commit timestamps reachable from `HEAD` in Git's order and selects
+   the first commit whose local calendar day is on or before that date. When no commit qualifies,
+   repository `HEAD` is used and dated figures stay empty.
 3. Otherwise, repository `HEAD` is used.
+
+`since` and `until` are whole local days on the computer's clock. The app applies both bounds to
+the repository-wide and per-file history reads after Git returns them, so Git receives no date
+options. `until` stays part of the analysis query key because it still filters commits in the
+history of the resolved snapshot commit. Daily activity groups each counted commit under its local
+calendar day using the same day calculation, so dated views and the daily activity chart depend on
+the computer's time zone.
 
 The resolved OID is an input to `analysis.readRepositoryAuthors`, `analysis.run`, `analysis.blame`
 and repository examination identity. Pinning `asOfCommit` fixes the commit history and files being
-analysed, though it does not create a persistent cache hit. Author grouping still depends on the
-current repository-wide author list and `.mailmap`, so a later fetched commit on another branch or a
-changed `.mailmap` can change how authors are grouped at the same pinned commit.
+analysed, though it does not create a persistent cache hit.
 
 ## Renderer State
 
@@ -51,11 +58,28 @@ The renderer keeps session state so switching between repositories is cheap for 
   results for the renderer session. Each explicit run refreshes the snapshot head and the
   repository author list (kept per source and repository path) and includes the author checksum in
   the analysis and blame query keys, reusing kept results when the key is unchanged.
+- Author grouping depends on the current repository-wide author list and `.mailmap` (including a
+  teacher's configured mailmap file). A new commit on another branch or a changed mailmap changes
+  the author list returned by `analysis.readRepositoryAuthors` and therefore its SHA-256 checksum,
+  which changes the analysis and blame query keys so a re-run computes fresh figures.
 - Per-repository analysis view intent is held in memory while the app session is active.
 - Syntax highlighting and comment-line classification use component-local `WeakMap` memoisation
   keyed by current blame objects.
 - Sidebar preferences, display mode, sort mode, blame options and analysis concurrency are
   persisted in app settings.
+
+Some external inputs stay outside the renderer query key and can change figures or line
+authorship without invalidating kept session results until the app restarts:
+
+- Git's comparison settings (such as `diff.algorithm` and `diff.indentHeuristic`), rename search
+  limit (`diff.renameLimit`) and binary-file settings or drivers (such as `core.bigFileThreshold`
+  and `diff.<driver>.binary`).
+- File attribute rules outside the analysed commit: personal (`core.attributesFile`), private
+  repository (`.git/info/attributes`) and system attribute files.
+- Repository graft files (`.git/info/grafts`) and the remaining checked-out `.gitmodules`
+  submodule case (`ignore = all` on a followed file that replaced a submodule).
+- The computer's time zone, which determines local calendar days for `since`, `until` and daily
+  activity.
 
 These are renderer conveniences, not persistent workflow result caches. Closing the app drops the
 in-memory query data.

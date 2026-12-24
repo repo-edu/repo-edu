@@ -295,6 +295,31 @@ describe("runtime workflow inputs", () => {
       }).success,
       false,
     )
+    assert.deepEqual(
+      workflowInputSchemas["analysis.resolveSnapshotHead"].parse({
+        repositoryAbsolutePath: "/courses/lab-1",
+        until: "2026-09-06",
+      }),
+      {
+        repositoryAbsolutePath: "/courses/lab-1",
+        until: "2026-09-06",
+      },
+    )
+    for (const invalidUntil of [
+      "2026-02-30",
+      "not-a-date",
+      "09/06/2026",
+      "2026-9-6",
+    ]) {
+      assert.equal(
+        workflowInputSchemas["analysis.resolveSnapshotHead"].safeParse({
+          repositoryAbsolutePath: "/courses/lab-1",
+          until: invalidUntil,
+        }).success,
+        false,
+        invalidUntil,
+      )
+    }
   })
 
   it("rejects unsupported file and connection variants", () => {

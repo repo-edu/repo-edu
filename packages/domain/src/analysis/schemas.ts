@@ -1,6 +1,7 @@
 import { z } from "zod"
 import type { ValidationResult } from "../types.js"
 import type { AnalysisBlameConfig, AnalysisConfig } from "./config-types.js"
+import { compareCalendarDays, parseCalendarDay } from "./local-day.js"
 
 export {
   DEFAULT_EXTENSIONS,
@@ -13,23 +14,13 @@ export const MAX_ANALYSIS_WORKFLOW_CONCURRENCY = 16
 // Helpers
 // ---------------------------------------------------------------------------
 
-const strictDateRegex = /^\d{4}-\d{2}-\d{2}$/
-
-function isValidCalendarDate(value: string): boolean {
-  if (!strictDateRegex.test(value)) return false
-  const [year, month, day] = value.split("-").map(Number)
-  const date = new Date(year, month - 1, day)
-  return (
-    date.getFullYear() === year &&
-    date.getMonth() === month - 1 &&
-    date.getDate() === day
-  )
-}
-
 export const yyyymmddSchema = z
   .string()
   .check(
-    z.refine((v) => isValidCalendarDate(v), "Must be a valid YYYY-MM-DD date"),
+    z.refine(
+      (v) => parseCalendarDay(v) !== null,
+      "Must be a valid YYYY-MM-DD date",
+    ),
   )
 
 export function patternArraySchema() {
@@ -115,7 +106,11 @@ export const analysisConfigSchema = z
   .check(
     z.refine((data) => {
       if (data.since !== undefined && data.until !== undefined) {
-        return data.since <= data.until
+        const sinceDay = parseCalendarDay(data.since)
+        const untilDay = parseCalendarDay(data.until)
+        if (sinceDay !== null && untilDay !== null) {
+          return compareCalendarDays(sinceDay, untilDay) <= 0
+        }
       }
       return true
     }, "since must be <= until"),

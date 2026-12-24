@@ -1362,11 +1362,13 @@ describe("analysis.run handler", () => {
           }
         }
         if (args.includes("log")) {
-          const untilArg = args.find((arg) => arg.startsWith("--until="))
+          assert.equal(
+            args.some(
+              (arg) => arg.startsWith("--since") || arg.startsWith("--until"),
+            ),
+            false,
+          )
           let matching = commits
-          if (untilArg === "--until=2026-01-15 23:59:59") {
-            matching = matching.filter((row) => row.timestamp <= 1_768_521_599)
-          }
           if (args.includes("--follow")) {
             const path = args.at(-1)
             matching = matching.filter((row) => row.file === path)

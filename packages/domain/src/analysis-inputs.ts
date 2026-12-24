@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { compareCalendarDays, parseCalendarDay } from "./analysis/local-day.js"
 import { analysisConfigFieldSchemas } from "./analysis/schemas.js"
 import type { AnalysisInputs } from "./analysis-input-types.js"
 import type { ValidationResult } from "./types.js"
@@ -17,7 +18,11 @@ export const analysisInputsSchema = z
   .check(
     z.refine((data) => {
       if (data.since !== undefined && data.until !== undefined) {
-        return data.since <= data.until
+        const sinceDay = parseCalendarDay(data.since)
+        const untilDay = parseCalendarDay(data.until)
+        if (sinceDay !== null && untilDay !== null) {
+          return compareCalendarDays(sinceDay, untilDay) <= 0
+        }
       }
       return true
     }, "since must be <= until"),

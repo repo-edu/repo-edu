@@ -18,8 +18,8 @@ import { createValidationAppError } from "../core.js"
 import { normalizeProviderError, throwIfAborted } from "../workflow-helpers.js"
 import { createCompiledAnalysisMatchers } from "./analysis-matchers.js"
 import {
-  applyCommitExclusions,
   filterCommitsByPathScope,
+  filterCountedCommits,
   filterFileCandidates,
 } from "./analysis-scope.js"
 import {
@@ -183,22 +183,23 @@ export function createAnalysisRunHandler(
           fileBytes.set(fileToSubfolderedPath(entry.path), entry.size)
         }
 
+        const historyReadOptions = { whitespace: config.whitespace }
         const readLog = async (filePath?: string) => {
           throwIfAborted(options?.signal)
           const rawCommits =
             filePath === undefined
               ? await gitReader.readRepoWideHistory(
                   snapshotCommitOid,
-                  config,
+                  historyReadOptions,
                   options?.signal,
                 )
               : await gitReader.readFileHistory(
                   snapshotCommitOid,
                   filePath,
-                  config,
+                  historyReadOptions,
                   options?.signal,
                 )
-          const commits = applyCommitExclusions(rawCommits, config, matchers)
+          const commits = filterCountedCommits(rawCommits, config, matchers)
           // Both logs must use the name recorded at each commit, including
           // earlier names that Git finds when following a rename.
           return filterCommitsByPathScope(commits, config, matchers)

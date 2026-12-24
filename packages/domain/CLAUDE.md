@@ -46,6 +46,9 @@ from the analysis glossary.
     `PersonDbSnapshot`, `AuthorStats`, `FileStats`, `SupportedLanguage`
   - `schemas.ts` — Zod validation for `AnalysisConfig`/`AnalysisBlameConfig` with cross-field
     checks, normalization, and clamping
+  - `local-day.ts` — local calendar day conversion (`Date`), strict `YYYY-MM-DD` parsing,
+    numeric comparison and formatting shared by schemas, commit filtering, Until lookup and daily
+    activity
   - `person-merge.ts` — union-find identity merging (email OR normalized name), canonical selection
     by commit count
   - `person-db.ts` — stable PersonDB model with deterministic ids, `createPersonDbFromLog()` and

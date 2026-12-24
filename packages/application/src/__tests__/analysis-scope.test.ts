@@ -3,8 +3,8 @@ import { describe, it } from "node:test"
 import type { AnalysisConfig } from "@repo-edu/domain/analysis"
 import { createCompiledAnalysisMatchers } from "../analysis-workflows/analysis-matchers.js"
 import {
-  applyCommitExclusions as applyCommitExclusionsWithMatchers,
   filterCommitsByPathScope as filterCommitsByPathScopeWithMatchers,
+  filterCountedCommits as filterCountedCommitsWithMatchers,
   filterFileCandidates as filterFileCandidatesWithMatchers,
 } from "../analysis-workflows/analysis-scope.js"
 import {
@@ -42,11 +42,11 @@ function filterCommitsByPathScope(
   )
 }
 
-function applyCommitExclusions(
-  commits: Parameters<typeof applyCommitExclusionsWithMatchers>[0],
+function filterCountedCommits(
+  commits: Parameters<typeof filterCountedCommitsWithMatchers>[0],
   config: AnalysisConfig,
 ) {
-  return applyCommitExclusionsWithMatchers(
+  return filterCountedCommitsWithMatchers(
     commits,
     config,
     compileMatchers(config),
@@ -109,13 +109,13 @@ describe("snapshot-engine filterFileCandidates", () => {
   })
 })
 
-describe("snapshot-engine applyCommitExclusions", () => {
+describe("snapshot-engine filterCountedCommits", () => {
   const commits: AnalysisCommit[] = [
     {
       sha: "abc123",
       authorName: "Alice",
       authorEmail: "alice@example.com",
-      timestamp: 1700000000,
+      timestamp: Date.UTC(2026, 0, 10, 12, 0, 0) / 1000,
       message: "Fix bug",
       files: [],
     },
@@ -123,7 +123,7 @@ describe("snapshot-engine applyCommitExclusions", () => {
       sha: "def456",
       authorName: "Bob",
       authorEmail: "bob@example.com",
-      timestamp: 1700000100,
+      timestamp: Date.UTC(2026, 0, 15, 12, 0, 0) / 1000,
       message: "WIP: temp changes",
       files: [],
     },
@@ -131,30 +131,65 @@ describe("snapshot-engine applyCommitExclusions", () => {
       sha: "ghi789",
       authorName: "Carol",
       authorEmail: "carol@example.com",
-      timestamp: 1700000200,
+      timestamp: Date.UTC(2026, 0, 20, 12, 0, 0) / 1000,
       message: "Add feature",
       files: [],
     },
   ]
 
-  it("excludes by SHA prefix", () => {
-    const result = applyCommitExclusions(commits, {
-      excludeRevisions: ["abc"],
+  it("excludes by SHA prefix regardless of letter case", () => {
+    const result = filterCountedCommits(commits, {
+      excludeRevisions: ["ABC"],
     })
     assert.equal(result.length, 2)
     assert.ok(!result.some((c) => c.sha === "abc123"))
   })
 
   it("excludes by message pattern", () => {
-    const result = applyCommitExclusions(commits, {
+    const result = filterCountedCommits(commits, {
       excludeMessages: ["WIP*"],
     })
     assert.equal(result.length, 2)
     assert.ok(!result.some((c) => c.sha === "def456"))
   })
 
-  it("returns all commits when no exclusions configured", () => {
-    const result = applyCommitExclusions(commits, {})
+  it("filters by inclusive since and until local days including years after 9999", () => {
+    const previousTz = process.env.TZ
+    process.env.TZ = "UTC"
+    try {
+      const withYear10000: AnalysisCommit[] = [
+        ...commits,
+        {
+          sha: "fff999",
+          authorName: "Dana",
+          authorEmail: "dana@example.com",
+          timestamp: Date.UTC(10000, 0, 15, 12, 0, 0) / 1000,
+          message: "Far future",
+          files: [],
+        },
+      ]
+
+      assert.deepEqual(
+        filterCountedCommits(withYear10000, {
+          since: "2026-01-15",
+          until: "2026-01-20",
+        }).map((c) => c.sha),
+        ["def456", "ghi789"],
+      )
+      assert.deepEqual(
+        filterCountedCommits(withYear10000, {
+          since: "9999-12-31",
+        }).map((c) => c.sha),
+        ["fff999"],
+      )
+    } finally {
+      if (previousTz === undefined) delete process.env.TZ
+      else process.env.TZ = previousTz
+    }
+  })
+
+  it("returns all commits when no filters or exclusions are configured", () => {
+    const result = filterCountedCommits(commits, {})
     assert.equal(result.length, 3)
   })
 })
@@ -185,14 +220,17 @@ describe("snapshot-engine buildRepoWideLogArgs", () => {
     )
   })
 
-  it("includes the entire local day in both histories when the dates match", () => {
-    const config = { since: "2024-06-30", until: "2024-06-30" }
+  it("passes no date bounds to Git in either history read", () => {
     for (const args of [
-      buildRepoWideLogArgs("oid", config),
-      buildPerFileLogArgs("oid", "main.ts", config),
+      buildRepoWideLogArgs("oid", {}),
+      buildPerFileLogArgs("oid", "main.ts", {}),
     ]) {
-      assert.ok(args.includes("--since=2024-06-30 00:00:00"))
-      assert.ok(args.includes("--until=2024-06-30 23:59:59"))
+      assert.equal(
+        args.some(
+          (arg) => arg.startsWith("--since") || arg.startsWith("--until"),
+        ),
+        false,
+      )
     }
   })
 })
