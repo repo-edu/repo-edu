@@ -1,12 +1,12 @@
 import { z } from "zod"
 import type { ValidationResult } from "../types.js"
 import type { AnalysisBlameConfig, AnalysisConfig } from "./config-types.js"
+import { DEFAULT_EXTENSIONS, normalizeExtension } from "./language-catalog.js"
 import { compareCalendarDays, parseCalendarDay } from "./local-day.js"
 
-export {
-  DEFAULT_EXTENSIONS,
-  normalizeExtension,
-} from "./language-catalog.js"
+export { DEFAULT_EXTENSIONS, normalizeExtension }
+
+const WINDOWS_DRIVE_RE = /^[A-Za-z]:(?:\/|$)/
 
 export const MAX_ANALYSIS_WORKFLOW_CONCURRENCY = 16
 
@@ -39,28 +39,55 @@ export function patternArraySchema() {
 export function extensionsSchema() {
   return z.array(z.string()).transform((exts) => {
     const normalized = exts
-      .map((e) => e.trim().toLowerCase().replace(/^\./, ""))
+      .map((e) => normalizeExtension(e))
       .filter((e) => e.length > 0)
     return [...new Set(normalized)]
   })
 }
 
+export function normalizeSubfolder(value: string): string | null {
+  const trimmed = value.trim()
+  if (trimmed.length === 0) return ""
+
+  const unified = trimmed.replace(/\\/g, "/")
+  if (unified.startsWith("/") || WINDOWS_DRIVE_RE.test(unified)) {
+    return null
+  }
+
+  const collapsed = unified.replace(/\/+/g, "/")
+  const withoutTrailing = collapsed.replace(/\/$/, "")
+  const withoutLeading = withoutTrailing.replace(/^(?:\.\/)+/, "")
+
+  if (
+    withoutLeading.length === 0 ||
+    withoutLeading !== withoutLeading.trim() ||
+    withoutLeading.startsWith("/") ||
+    WINDOWS_DRIVE_RE.test(withoutLeading)
+  ) {
+    return null
+  }
+
+  const segments = withoutLeading.split("/")
+  if (segments.some((segment) => segment === "." || segment === "..")) {
+    return null
+  }
+
+  return withoutLeading
+}
+
 export function subfolderSchema() {
-  return z
-    .string()
-    .check(
-      z.refine((v) => {
-        const trimmed = v.trim()
-        if (trimmed.length === 0) return true
-        if (trimmed.startsWith("/")) return false
-        if (trimmed.includes("..")) return false
-        return true
-      }, "Subfolder must be a relative POSIX path without '..' segments"),
-    )
-    .transform((v) => {
-      const trimmed = v.trim().replace(/\\/g, "/")
-      return trimmed.replace(/\/+$/, "")
-    })
+  return z.string().transform((v, context) => {
+    const normalized = normalizeSubfolder(v)
+    if (normalized === null) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          "Subfolder must be a relative POSIX path without '.' or '..' segments",
+      })
+      return z.NEVER
+    }
+    return normalized
+  })
 }
 
 // ---------------------------------------------------------------------------

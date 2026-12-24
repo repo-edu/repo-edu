@@ -1461,3 +1461,323 @@ describe("analysis workflows against real Git: local days and commit rules", () 
     })
   })
 })
+
+describe("analysis workflows against real Git: file rules, Subfolder and excluded author Age", () => {
+  it("keeps the file list, figures and Blame aligned for subfolder, extension, file pattern and dotfiles", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      date: "2026-01-10T12:00:00+00:00",
+      message: "Add source file",
+      files: { "src/app.ts": "const a = 1\nconst b = 2\nconst c = 3\n" },
+    })
+    await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      date: "2026-01-11T12:00:00+00:00",
+      message: "Add dotfile with ts extension",
+      files: { "src/.hidden.ts": "export const h1 = 1\nexport const h2 = 2\n" },
+    })
+    await repo.commit({
+      authorName: "Carol",
+      authorEmail: "carol@example.test",
+      date: "2026-01-12T12:00:00+00:00",
+      message: "Add excluded pattern file",
+      files: {
+        "src/generated.ts": "const g1 = 1\nconst g2 = 2\nconst g3 = 3\n",
+      },
+    })
+    await repo.commit({
+      authorName: "Dana",
+      authorEmail: "dana@example.test",
+      date: "2026-01-13T12:00:00+00:00",
+      message: "Add markdown file inside subfolder",
+      files: { "src/notes.md": "# Notes\nLine 2\n" },
+    })
+    await repo.commit({
+      authorName: "Eve",
+      authorEmail: "eve@example.test",
+      date: "2026-01-14T12:00:00+00:00",
+      message: "Add env dotfile inside subfolder",
+      files: { "src/.env": "KEY=1\nOTHER=2\n" },
+    })
+    const headOid = await repo.commit({
+      authorName: "Frank",
+      authorEmail: "frank@example.test",
+      date: "2026-01-15T12:00:00+00:00",
+      message: "Add file outside subfolder",
+      files: { "other/outside.ts": "const out = 1\nconst out2 = 2\n" },
+    })
+
+    const handlers = createRealAnalysisHandlers(repo.gitPort)
+    const authors = await handlers["analysis.readRepositoryAuthors"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+    })
+
+    const tsConfig = {
+      subfolder: "src",
+      extensions: ["ts"],
+      includeFiles: ["*.ts"],
+      excludeFiles: ["generated.ts"],
+    }
+    const tsAnalysis = await handlers["analysis.run"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: tsConfig,
+    })
+    const tsBlame = await handlers["analysis.blame"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: tsConfig,
+      files: ["app.ts", ".hidden.ts", "generated.ts", "notes.md", ".env"],
+    })
+
+    assert.deepEqual(tsAnalysis.fileStats.map((file) => file.path).sort(), [
+      ".hidden.ts",
+      "app.ts",
+    ])
+    assert.deepEqual(tsBlame.fileBlames.map((file) => file.path).sort(), [
+      ".hidden.ts",
+      "app.ts",
+    ])
+    assert.deepEqual(tsBlame.fileSummaries.map((file) => file.path).sort(), [
+      ".hidden.ts",
+      "app.ts",
+    ])
+    assert.deepEqual(
+      tsAnalysis.authorStats
+        .map((author) => [
+          author.canonicalName,
+          author.commits,
+          author.insertions,
+        ])
+        .sort(),
+      [
+        ["Alice", 1, 3],
+        ["Bob", 1, 2],
+      ],
+    )
+    assert.deepEqual(
+      tsBlame.authorSummaries
+        .map((author) => [author.canonicalName, author.lines])
+        .sort(),
+      [
+        ["Alice", 3],
+        ["Bob", 2],
+      ],
+    )
+
+    // A dotfile whose name starts with a dot and has no second dot (.env)
+    // matches identically across file list, figures and Blame too.
+    const envConfig = {
+      subfolder: "src",
+      extensions: ["env"],
+      includeFiles: ["*"],
+    }
+    const envAnalysis = await handlers["analysis.run"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: envConfig,
+    })
+    const envBlame = await handlers["analysis.blame"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: envConfig,
+      files: ["app.ts", ".hidden.ts", "generated.ts", "notes.md", ".env"],
+    })
+
+    assert.deepEqual(
+      envAnalysis.fileStats.map((file) => file.path),
+      [".env"],
+    )
+    assert.deepEqual(
+      envBlame.fileBlames.map((file) => file.path),
+      [".env"],
+    )
+    assert.deepEqual(
+      envAnalysis.authorStats.map((author) => [
+        author.canonicalName,
+        author.insertions,
+      ]),
+      [["Eve", 2]],
+    )
+    assert.deepEqual(
+      envBlame.authorSummaries.map((author) => [
+        author.canonicalName,
+        author.lines,
+      ]),
+      [["Eve", 2]],
+    )
+  })
+
+  it("handles a subfolder typed as ./src across file list, figures and Blame", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      date: "2026-01-10T12:00:00+00:00",
+      message: "Add source file",
+      files: { "src/main.ts": "const a = 1\nconst b = 2\n" },
+    })
+    await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      date: "2026-01-11T12:00:00+00:00",
+      message: "Extend source file",
+      files: { "src/main.ts": "const a = 1\nconst b = 2\nconst c = 3\n" },
+    })
+    const headOid = await repo.commit({
+      authorName: "Carol",
+      authorEmail: "carol@example.test",
+      date: "2026-01-12T12:00:00+00:00",
+      message: "Add outside file",
+      files: { "docs/guide.ts": "const d = 1\nconst d2 = 2\n" },
+    })
+
+    const handlers = createRealAnalysisHandlers(repo.gitPort)
+    const authors = await handlers["analysis.readRepositoryAuthors"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+    })
+
+    const withDotSlash = await handlers["analysis.run"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: { subfolder: "./src" },
+    })
+    const withPlain = await handlers["analysis.run"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: { subfolder: "src" },
+    })
+
+    assert.deepEqual(withDotSlash, withPlain)
+    assert.deepEqual(
+      withDotSlash.fileStats.map((file) => file.path),
+      ["main.ts"],
+    )
+    assert.deepEqual(
+      withDotSlash.authorStats
+        .map((author) => [author.canonicalName, author.insertions])
+        .sort(),
+      [
+        ["Alice", 2],
+        ["Bob", 1],
+      ],
+    )
+
+    const blameDotSlash = await handlers["analysis.blame"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: { subfolder: "./src" },
+      files: ["main.ts"],
+    })
+    const blamePlain = await handlers["analysis.blame"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: headOid,
+      personDbBaseline: authors.personDbBaseline,
+      config: { subfolder: "src" },
+      files: ["main.ts"],
+    })
+
+    assert.deepEqual(blameDotSlash, blamePlain)
+    assert.deepEqual(
+      blameDotSlash.fileBlames.map((file) => file.path),
+      ["main.ts"],
+    )
+    assert.deepEqual(
+      blameDotSlash.authorSummaries
+        .map((author) => [author.canonicalName, author.lines])
+        .sort(),
+      [
+        ["Alice", 2],
+        ["Bob", 1],
+      ],
+    )
+  })
+
+  it("sets a file's Age to the newest remaining commit when an excluded author made the newest change", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    const aliceTimestamp = 1_768_046_400 // 2026-01-10T12:00:00+00:00
+    const bobTimestamp = 1_768_219_200 // 2026-01-12T12:00:00+00:00
+    const carolTimestamp = 1_768_910_400 // 2026-01-20T12:00:00+00:00
+
+    const aliceCommit = await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      date: `@${aliceTimestamp} +0000`,
+      message: "Alice starts main.ts",
+      files: { "src/main.ts": "const a = 1\nconst b = 2\n" },
+    })
+    const bobCommit = await repo.commit({
+      authorName: "Bob",
+      authorEmail: "bob@example.test",
+      date: `@${bobTimestamp} +0000`,
+      message: "Bob extends main.ts",
+      files: {
+        "src/main.ts": "const a = 1\nconst b = 2\nconst c = 3\nconst d = 4\n",
+      },
+    })
+    const carolCommit = await repo.commit({
+      authorName: "Carol",
+      authorEmail: "carol@example.test",
+      date: `@${carolTimestamp} +0000`,
+      message: "Excluded author makes newest edit",
+      files: {
+        "src/main.ts":
+          "const a = 1\nconst b = 2\nconst c = 3\nconst d = 4\nconst e = 5\nconst f = 6\nconst g = 7\n",
+        "src/carol-only.ts": "export const onlyCarol = true\n",
+      },
+    })
+
+    const handlers = createRealAnalysisHandlers(repo.gitPort)
+    const authors = await handlers["analysis.readRepositoryAuthors"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: carolCommit,
+    })
+    const analysis = await handlers["analysis.run"]({
+      repositoryAbsolutePath: repo.repoPath,
+      snapshotCommitOid: carolCommit,
+      personDbBaseline: authors.personDbBaseline,
+      config: { excludeAuthors: ["Carol"] },
+    })
+
+    assert.deepEqual(
+      analysis.authorStats
+        .map((author) => [
+          author.canonicalName,
+          author.commits,
+          author.insertions,
+        ])
+        .sort(),
+      [
+        ["Alice", 1, 2],
+        ["Bob", 1, 2],
+      ],
+    )
+    assert.equal(analysis.fileStats.length, 1)
+    const [mainFile] = analysis.fileStats
+    assert.equal(mainFile.path, "src/main.ts")
+    assert.equal(mainFile.commits, 2)
+    assert.equal(mainFile.insertions, 4)
+    assert.equal(mainFile.deletions, 0)
+    assert.equal(mainFile.lastModified, bobTimestamp)
+    assert.deepEqual(mainFile.commitShas, new Set([aliceCommit, bobCommit]))
+    assert.equal(mainFile.authorBreakdown.size, 2)
+  })
+})

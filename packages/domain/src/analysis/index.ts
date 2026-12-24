@@ -34,6 +34,7 @@ export {
   analysisBlameConfigSchema,
   analysisConfigSchema,
   MAX_ANALYSIS_WORKFLOW_CONCURRENCY,
+  normalizeSubfolder,
   validateAnalysisBlameConfig,
   validateAnalysisConfig,
   yyyymmddSchema,

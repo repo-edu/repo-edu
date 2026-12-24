@@ -31,6 +31,7 @@ describe("analysis input admission", () => {
     ["an invalid date", {}, { until: "2026-13-45" }],
     ["a since after until", { since: "2026-02-01" }, { until: "2026-01-01" }],
     ["a parent subfolder", {}, { subfolder: "../secrets" }],
+    ["a backslash-absolute subfolder", {}, { subfolder: "\\src" }],
     ["an empty pattern entry", {}, { excludeAuthors: ["bot", " "] }],
   ]
   for (const [name, current, patch] of refusals) {

@@ -20,16 +20,16 @@ import { createCompiledAnalysisMatchers } from "./analysis-matchers.js"
 import {
   filterCommitsByPathScope,
   filterCountedCommits,
+  filterExcludedAuthorCommits,
   filterFileCandidates,
+  getExcludedPersonIds,
 } from "./analysis-scope.js"
 import {
-  aggregateAuthorStatsFromCommits,
-  aggregateFileStatsFromGroups,
-  applyAuthorExclusions,
+  aggregateAuthorStats,
+  aggregateFileStats,
   buildAuthorDailyActivity,
-  collapseStatsByPerson,
+  type FileCommitHistory,
 } from "./analysis-stats.js"
-import { buildCommitGroups, type CommitGroup } from "./commit-groups.js"
 import { createAnalysisGitReader } from "./git-reader.js"
 import type { AnalysisWorkflowPorts } from "./ports.js"
 import { resolveAnalysisRepoRoot, validationError } from "./repo-root.js"
@@ -161,27 +161,18 @@ export function createAnalysisRunHandler(
           options?.signal,
         )
 
-        const filePaths = filterFileCandidates(treeEntries, config, matchers)
-        const totalFiles = filePaths.length
+        const selectedFiles = filterFileCandidates(
+          treeEntries,
+          config,
+          matchers,
+        )
+        const totalFiles = selectedFiles.length
 
-        const subfolder = config.subfolder
-        const subfolderPrefix = subfolder
-          ? subfolder.endsWith("/")
-            ? subfolder
-            : `${subfolder}/`
-          : ""
-
-        const fileToSubfolderedPath = (path: string): string =>
-          subfolderPrefix && path.startsWith(subfolderPrefix)
-            ? path.slice(subfolderPrefix.length)
-            : path
-
-        const selectedFilePathSet = new Set(filePaths)
-        const fileBytes = new Map<string, number>()
-        for (const entry of treeEntries) {
-          if (!selectedFilePathSet.has(entry.path)) continue
-          fileBytes.set(fileToSubfolderedPath(entry.path), entry.size)
-        }
+        const personDbBaseline = input.personDbBaseline
+        const excludedPersonIds = getExcludedPersonIds(
+          personDbBaseline,
+          matchers,
+        )
 
         const historyReadOptions = { whitespace: config.whitespace }
         const readLog = async (filePath?: string) => {
@@ -215,12 +206,16 @@ export function createAnalysisRunHandler(
           processedFiles: 0,
           totalFiles,
         })
-        const repoWideCommits = await readLog()
+        const repoWideCommits = filterExcludedAuthorCommits(
+          await readLog(),
+          personDbBaseline,
+          excludedPersonIds,
+        )
 
         // Phase 4b: Per-file git log --follow with bounded concurrency.
         // Drives only fileStats and per-file author breakdowns (which are
         // by definition top-N scoped). Skipped when nFiles selects nothing.
-        const fileCommitGroupsMap = new Map<string, CommitGroup[]>()
+        const fileHistories: FileCommitHistory[] = []
 
         if (totalFiles > 0) {
           options?.onProgress?.({
@@ -233,32 +228,40 @@ export function createAnalysisRunHandler(
           let processedFiles = 0
 
           const perFileResults = await mapConcurrent(
-            filePaths,
-            async (filePath) => {
-              const commits = await readLog(filePath)
+            selectedFiles,
+            async (candidate) => {
+              const commits = await readLog(candidate.repoPath)
               processedFiles++
               options?.onProgress?.({
                 phase: "log",
                 label: "Collecting per-file commit histories.",
                 processedFiles,
                 totalFiles,
-                currentFile: filePath,
+                currentFile: candidate.repoPath,
               })
 
-              return { filePath, commits }
+              return { candidate, commits }
             },
             config.maxConcurrency ?? 1,
           )
 
-          for (const { filePath, commits } of perFileResults) {
-            const groups = buildCommitGroups(commits)
-            if (groups.length > 0) {
-              fileCommitGroupsMap.set(filePath, groups)
+          for (const { candidate, commits } of perFileResults) {
+            const remainingCommits = filterExcludedAuthorCommits(
+              commits,
+              personDbBaseline,
+              excludedPersonIds,
+            )
+            if (remainingCommits.length > 0) {
+              fileHistories.push({
+                displayPath: candidate.displayPath,
+                bytes: candidate.size,
+                commits: remainingCommits,
+              })
             }
           }
         }
 
-        // Phase 5: Aggregate stats
+        // Phase 5: Aggregate stats in one pass from author-resolved commits
         throwIfAborted(options?.signal)
         options?.onProgress?.({
           phase: "aggregate",
@@ -267,39 +270,14 @@ export function createAnalysisRunHandler(
           totalFiles,
         })
 
-        const rawAuthorStats = aggregateAuthorStatsFromCommits(repoWideCommits)
-        const rawFileStats = aggregateFileStatsFromGroups(
-          fileCommitGroupsMap,
-          fileToSubfolderedPath,
-          fileBytes,
-        )
-
-        // Phase 6: Collapse per-identity author stats and file breakdowns into
-        // one row per person from the repository author baseline, and re-key
-        // breakdowns by personId.
-        const personDbBaseline = input.personDbBaseline
-        const { authorStats, fileStats } = collapseStatsByPerson(
-          rawAuthorStats,
-          rawFileStats,
-          personDbBaseline,
-        )
-
-        // Apply author exclusions after merge using canonical + alias matching.
-        const filteredStats = applyAuthorExclusions(
-          authorStats,
-          fileStats,
-          personDbBaseline,
-          matchers,
-        )
-        const visibleAuthorIds = new Set(
-          filteredStats.authorStats.map((author) => author.personId),
-        )
-        const authorDailyActivity = buildAuthorDailyActivity(
+        const authorStats = aggregateAuthorStats(
           repoWideCommits,
           personDbBaseline,
-        ).filter((row) => visibleAuthorIds.has(row.personId))
+        )
+        const fileStats = aggregateFileStats(fileHistories)
+        const authorDailyActivity = buildAuthorDailyActivity(repoWideCommits)
 
-        // Phase 7: Optional roster bridging
+        // Phase 6: Optional roster bridging
         let rosterMatches: AnalysisResult["rosterMatches"]
         if (rosterContext) {
           rosterMatches = bridgeAuthorsToRoster(
@@ -316,8 +294,8 @@ export function createAnalysisRunHandler(
         })
 
         const result: AnalysisResult = {
-          authorStats: filteredStats.authorStats,
-          fileStats: filteredStats.fileStats,
+          authorStats,
+          fileStats,
           authorDailyActivity,
           personDbBaseline,
           rosterMatches,

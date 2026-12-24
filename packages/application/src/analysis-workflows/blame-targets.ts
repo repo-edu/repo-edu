@@ -2,12 +2,10 @@ import { win32 } from "node:path"
 import type { AppError } from "@repo-edu/application-contract"
 import type { AnalysisBlameConfig } from "@repo-edu/domain/analysis"
 import type { CompiledAnalysisMatchers } from "./analysis-matchers.js"
-
-function getFileExtension(path: string): string {
-  const dotIndex = path.lastIndexOf(".")
-  if (dotIndex === -1) return ""
-  return path.slice(dotIndex + 1).toLowerCase()
-}
+import {
+  createFilePathScopeMapper,
+  resolveSubfolderPrefix,
+} from "./analysis-scope.js"
 
 type BlameFileTarget = {
   repoPath: string
@@ -41,43 +39,24 @@ function validateInputFilePath(path: string, index: number): void {
   }
 }
 
-function normalizeSubfolderPrefix(subfolder: string | undefined): string {
-  if (!subfolder) return ""
-  return subfolder.endsWith("/") ? subfolder : `${subfolder}/`
-}
-
 export function buildBlameTargets(
   files: readonly string[],
   config: AnalysisBlameConfig,
   matchers: CompiledAnalysisMatchers,
 ): BlameFileTarget[] {
-  const subfolderPrefix = normalizeSubfolderPrefix(config.subfolder)
-  const extensions = config.extensions ?? []
-  const extensionSet =
-    extensions.length > 0 && !extensions.includes("*")
-      ? new Set(extensions.map((extension) => extension.toLowerCase()))
-      : null
+  const subfolderPrefix = resolveSubfolderPrefix(config.subfolder)
+  const mapPath = createFilePathScopeMapper(config, matchers)
 
   const dedupedTargets = new Map<string, BlameFileTarget>()
-  for (const [index, displayPath] of files.entries()) {
-    validateInputFilePath(displayPath, index)
-    const repoPath = subfolderPrefix + displayPath
+  for (const [index, requestedPath] of files.entries()) {
+    validateInputFilePath(requestedPath, index)
+    const repoPath = subfolderPrefix + requestedPath
+    const displayPath = mapPath(repoPath)
+    if (displayPath === undefined) continue
     dedupedTargets.set(repoPath, { repoPath, displayPath })
   }
 
-  let targets = [...dedupedTargets.values()]
-
-  if (extensionSet) {
-    targets = targets.filter((target) =>
-      extensionSet.has(getFileExtension(target.repoPath)),
-    )
-  }
-
-  targets = targets.filter(
-    ({ displayPath }) =>
-      !matchers.excludeFiles(displayPath) && matchers.includeFiles(displayPath),
-  )
-
+  const targets = [...dedupedTargets.values()]
   targets.sort((left, right) => left.repoPath.localeCompare(right.repoPath))
   return targets
 }

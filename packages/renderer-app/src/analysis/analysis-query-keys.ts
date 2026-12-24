@@ -1,7 +1,9 @@
-import type {
-  AnalysisBlameConfig,
-  AnalysisConfig,
-  AnalysisRosterContext,
+import {
+  type AnalysisBlameConfig,
+  type AnalysisConfig,
+  type AnalysisRosterContext,
+  normalizeExtension,
+  normalizeSubfolder,
 } from "@repo-edu/domain/analysis"
 import type { AnalysisSourceKey } from "../session/analysis-source-key.js"
 
@@ -83,7 +85,7 @@ function normalizedExtensions(
 ): readonly string[] | undefined {
   const sorted = uniqueSortedStrings(
     values
-      ?.map((value) => value.trim().toLowerCase().replace(/^\./, ""))
+      ?.map((value) => normalizeExtension(value))
       .filter((value) => value.length > 0),
   )
   return sorted.length === 0 ? undefined : sorted
@@ -95,7 +97,8 @@ function optionalString(value: string | undefined): string | undefined {
 
 function optionalSubfolder(value: string | undefined): string | undefined {
   if (value === undefined) return undefined
-  const normalized = value.trim().replace(/\\/g, "/").replace(/\/+$/, "")
+  const normalized = normalizeSubfolder(value)
+  if (normalized === null) return value
   return normalized.length === 0 ? undefined : normalized
 }
 

@@ -4,6 +4,7 @@ import {
   DEFAULT_EXTENSIONS,
   extensionToLanguage,
   LANGUAGE_CATALOG,
+  normalizeExtension,
 } from "../../analysis/index.js"
 
 const DEFAULT_EXTENSIONS_SNAPSHOT = [
@@ -93,6 +94,14 @@ describe("extensionToLanguage", () => {
 
   it("strips leading dot", () => {
     assert.equal(extensionToLanguage(".ts"), "ts")
+  })
+
+  it("strips all leading dots in normalizeExtension", () => {
+    assert.equal(normalizeExtension(".ts"), "ts")
+    assert.equal(normalizeExtension("..TS"), "ts")
+    assert.equal(normalizeExtension(".."), "")
+    assert.equal(normalizeExtension("..."), "")
+    assert.equal(normalizeExtension("  ...py  "), "py")
   })
 
   it("is case-insensitive", () => {

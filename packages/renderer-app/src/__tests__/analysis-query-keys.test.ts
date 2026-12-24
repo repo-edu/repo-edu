@@ -74,6 +74,33 @@ describe("analysis query keys", () => {
     })
   })
 
+  it("normalizes subfolder variants through the shared domain rule without collapsing invalid paths", () => {
+    const fromDotSlash = buildAnalysisOutputConfigKey({
+      subfolder: "./src//lib/",
+      extensions: ["..", ".TS"],
+    })
+    const fromWindows = buildAnalysisOutputConfigKey({
+      subfolder: "src\\lib\\",
+      extensions: ["ts"],
+    })
+    assert.deepEqual(fromDotSlash, fromWindows)
+    assert.equal(fromDotSlash.subfolder, "src/lib")
+    assert.deepEqual(fromDotSlash.extensions, ["ts"])
+
+    const blameFromDotSlash = buildBlameOutputConfigKey({
+      subfolder: "./src",
+    })
+    const blameFromPlain = buildBlameOutputConfigKey({
+      subfolder: "src",
+    })
+    assert.deepEqual(blameFromDotSlash, blameFromPlain)
+    assert.equal(blameFromDotSlash.subfolder, "src")
+
+    const invalid = buildAnalysisOutputConfigKey({ subfolder: "\\src" })
+    const unset = buildAnalysisOutputConfigKey({})
+    assert.notEqual(invalid.subfolder, unset.subfolder)
+  })
+
   it("preserves roster order in the output context identity", () => {
     const key = buildRosterOutputContextKey({
       members: [

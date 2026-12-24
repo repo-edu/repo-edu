@@ -70,7 +70,7 @@ describe("validateAnalysisConfig", () => {
 
   it("normalizes an all-empty extensions list to an empty array (no filter)", () => {
     const result = validateAnalysisConfig({
-      extensions: ["", " . ", "   "],
+      extensions: ["", " . ", "..", "...", "   "],
     })
     assert.equal(result.ok, true)
     if (!result.ok) return
@@ -107,28 +107,93 @@ describe("validateAnalysisConfig", () => {
     assert.equal(result.ok, true)
   })
 
-  it("rejects absolute subfolder path", () => {
-    const result = validateAnalysisConfig({ subfolder: "/absolute/path" })
-    assert.equal(result.ok, false)
+  it("refuses absolute subfolder paths with forward slashes, backslashes or drive letters", () => {
+    for (const subfolder of [
+      "/absolute/path",
+      "\\src",
+      "/",
+      "\\",
+      "//server/share",
+      "\\\\server\\share",
+      "C:/src",
+      "C:\\src",
+      "C:",
+    ]) {
+      const result = validateAnalysisConfig({ subfolder })
+      assert.equal(result.ok, false, `Expected '${subfolder}' to be refused`)
+      const blameResult = validateAnalysisBlameConfig({ subfolder })
+      assert.equal(
+        blameResult.ok,
+        false,
+        `Expected blame config to refuse '${subfolder}'`,
+      )
+    }
   })
 
-  it("rejects subfolder with .. escape", () => {
-    const result = validateAnalysisConfig({ subfolder: "src/../secret" })
-    assert.equal(result.ok, false)
+  it("refuses '.' and '..' as subfolder names and inputs that would change on re-check", () => {
+    for (const subfolder of [
+      ".",
+      "..",
+      "./",
+      "./.",
+      "./..",
+      "src/../secret",
+      "src/./lib",
+      "src/.",
+      "src/..",
+      "../src",
+      "./C:/src",
+      "./ src",
+      "src /",
+    ]) {
+      const result = validateAnalysisConfig({ subfolder })
+      assert.equal(result.ok, false, `Expected '${subfolder}' to be refused`)
+    }
   })
 
-  it("normalizes subfolder to POSIX with trailing slash removed", () => {
-    const result = validateAnalysisConfig({ subfolder: "src\\lib\\" })
-    assert.equal(result.ok, true)
-    if (!result.ok) return
-    assert.equal(result.value.subfolder, "src/lib")
-  })
+  it("cleans valid subfolders and accepts every cleaned value again unchanged", () => {
+    const cases: [string, string][] = [
+      ["  ", ""],
+      ["src\\lib", "src/lib"],
+      ["src\\lib\\", "src/lib"],
+      ["./src", "src"],
+      [".\\src\\lib\\", "src/lib"],
+      [" ./src//lib/// ", "src/lib"],
+      ["././src", "src"],
+      [".github", ".github"],
+      ["./.hidden", ".hidden"],
+      ["src/v1..v2", "src/v1..v2"],
+    ]
 
-  it("accepts empty subfolder", () => {
-    const result = validateAnalysisConfig({ subfolder: "  " })
-    assert.equal(result.ok, true)
-    if (!result.ok) return
-    assert.equal(result.value.subfolder, "")
+    for (const [input, expected] of cases) {
+      const first = validateAnalysisConfig({ subfolder: input })
+      assert.equal(first.ok, true, `Expected '${input}' to be accepted`)
+      if (!first.ok) continue
+      assert.equal(first.value.subfolder, expected)
+
+      const second = validateAnalysisConfig({
+        subfolder: first.value.subfolder,
+      })
+      assert.equal(
+        second.ok,
+        true,
+        `Expected cleaned '${first.value.subfolder}' to pass again`,
+      )
+      if (!second.ok) continue
+      assert.equal(second.value.subfolder, first.value.subfolder)
+
+      const blameFirst = validateAnalysisBlameConfig({ subfolder: input })
+      assert.equal(blameFirst.ok, true)
+      if (!blameFirst.ok) continue
+      assert.equal(blameFirst.value.subfolder, expected)
+
+      const blameSecond = validateAnalysisBlameConfig({
+        subfolder: blameFirst.value.subfolder,
+      })
+      assert.equal(blameSecond.ok, true)
+      if (!blameSecond.ok) continue
+      assert.equal(blameSecond.value.subfolder, blameFirst.value.subfolder)
+    }
   })
 
   it("clamps maxConcurrency to [1, 16]", () => {

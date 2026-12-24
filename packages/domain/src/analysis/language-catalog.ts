@@ -210,7 +210,7 @@ export const DEFAULT_EXTENSIONS: readonly string[] = (() => {
 })()
 
 export function normalizeExtension(ext: string): string {
-  return ext.trim().toLowerCase().replace(/^\./, "")
+  return ext.trim().toLowerCase().replace(/^\.+/, "")
 }
 
 export function extensionToLanguage(

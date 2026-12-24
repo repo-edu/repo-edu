@@ -1,11 +1,15 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import type { AnalysisConfig } from "@repo-edu/domain/analysis"
+import { createPersonDbFromLog } from "@repo-edu/domain/analysis"
 import { createCompiledAnalysisMatchers } from "../analysis-workflows/analysis-matchers.js"
 import {
+  createFilePathScopeMapper,
   filterCommitsByPathScope as filterCommitsByPathScopeWithMatchers,
   filterCountedCommits as filterCountedCommitsWithMatchers,
+  filterExcludedAuthorCommits,
   filterFileCandidates as filterFileCandidatesWithMatchers,
+  getExcludedPersonIds,
 } from "../analysis-workflows/analysis-scope.js"
 import {
   buildPerFileLogArgs,
@@ -67,15 +71,16 @@ describe("snapshot-engine filterFileCandidates", () => {
     const result = filterFileCandidates(entries, {
       subfolder: "src",
     })
-    assert.ok(result.every((p) => p.startsWith("src/")))
-    assert.ok(!result.includes("lib/helper.py"))
+    assert.ok(result.every((entry) => entry.repoPath.startsWith("src/")))
+    assert.ok(result.every((entry) => !entry.displayPath.startsWith("src/")))
+    assert.ok(!result.some((entry) => entry.repoPath === "lib/helper.py"))
   })
 
   it("filters by extensions", () => {
     const result = filterFileCandidates(entries, {
       extensions: ["ts"],
     })
-    assert.ok(result.every((p) => p.endsWith(".ts")))
+    assert.ok(result.every((entry) => entry.repoPath.endsWith(".ts")))
   })
 
   it("applies nFiles truncation by blob size", () => {
@@ -90,22 +95,104 @@ describe("snapshot-engine filterFileCandidates", () => {
 
   it("returns deterministic sorted order", () => {
     const result = filterFileCandidates(entries, {})
-    const sorted = [...result].sort()
-    assert.deepEqual(result, sorted)
+    const paths = result.map((entry) => entry.repoPath)
+    const sorted = [...paths].sort()
+    assert.deepEqual(paths, sorted)
   })
 
   it("excludeFiles removes matching paths", () => {
     const result = filterFileCandidates(entries, {
       excludeFiles: ["*.md"],
     })
-    assert.ok(!result.includes("README.md"))
+    assert.ok(!result.some((entry) => entry.repoPath === "README.md"))
   })
 
   it("includeFiles selects only matching paths", () => {
     const result = filterFileCandidates(entries, {
       includeFiles: ["*.py"],
     })
-    assert.deepEqual(result, ["lib/helper.py"])
+    assert.deepEqual(
+      result.map((entry) => entry.repoPath),
+      ["lib/helper.py"],
+    )
+  })
+})
+
+describe("createFilePathScopeMapper", () => {
+  it("maps repository paths to shown paths under one rule for subfolder, extensions, patterns and dotfiles", () => {
+    const config: AnalysisConfig = {
+      subfolder: "./src",
+      extensions: ["ts"],
+      includeFiles: ["*.ts"],
+      excludeFiles: ["skip.ts"],
+    }
+    const mapPath = createFilePathScopeMapper(config, compileMatchers(config))
+
+    assert.equal(mapPath("src/app.ts"), "app.ts")
+    assert.equal(mapPath("src/.hidden.ts"), ".hidden.ts")
+    assert.equal(mapPath("src/skip.ts"), undefined)
+    assert.equal(mapPath("src/dir.ts/Makefile"), undefined)
+    assert.equal(mapPath("src/.env"), undefined)
+    assert.equal(mapPath("other/app.ts"), undefined)
+  })
+})
+
+describe("filterExcludedAuthorCommits", () => {
+  it("drops excluded authors and throws on commits missing from the repository author list", () => {
+    const personDb = createPersonDbFromLog(
+      [
+        { name: "Alice", email: "alice@example.com" },
+        { name: "Bob", email: "bob@example.com" },
+      ],
+      new Map(),
+    )
+    const excluded = getExcludedPersonIds(
+      personDb,
+      compileMatchers({ excludeAuthors: ["Bob"] }),
+    )
+    const kept = filterExcludedAuthorCommits(
+      [
+        {
+          sha: "a".repeat(40),
+          authorName: "Alice",
+          authorEmail: "alice@example.com",
+          timestamp: 100,
+          message: "Keep",
+          files: [{ path: "main.ts", insertions: 2, deletions: 0 }],
+        },
+        {
+          sha: "b".repeat(40),
+          authorName: "Bob",
+          authorEmail: "bob@example.com",
+          timestamp: 200,
+          message: "Drop",
+          files: [{ path: "main.ts", insertions: 3, deletions: 0 }],
+        },
+      ],
+      personDb,
+      excluded,
+    )
+    assert.equal(kept.length, 1)
+    assert.equal(kept[0].commit.sha, "a".repeat(40))
+
+    assert.throws(
+      () =>
+        filterExcludedAuthorCommits(
+          [
+            {
+              sha: "c".repeat(40),
+              authorName: "Ghost",
+              authorEmail: "ghost@example.com",
+              timestamp: 300,
+              message: "Unknown",
+              files: [{ path: "main.ts", insertions: 1, deletions: 0 }],
+            },
+          ],
+          personDb,
+          excluded,
+        ),
+      /Ghost <ghost@example\.com>/,
+    )
   })
 })
 
