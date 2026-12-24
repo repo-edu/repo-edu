@@ -30,26 +30,85 @@ function withTimeZone<T>(
 }
 
 describe("analysis.resolveSnapshotHead handler", () => {
-  it("resolves an explicit commit reference", async () => {
-    const handlers = createAnalysisWorkflowHandlers({
-      gitCommand: createMockGitCommandPort({
-        ...TOP_WORK_TREE_CHECK,
-        "rev-parse --verify": {
-          exitCode: 0,
-          stdout: "explicit-oid-resolved",
-          stderr: "",
-        },
-      }),
-      fileSystem: stubFileSystem,
-    })
+  it("resolves an explicit commit reference to a 40- or 64-character commit OID", async () => {
+    for (const expectedOid of [OID_1, SHA256_OID]) {
+      const handlers = createAnalysisWorkflowHandlers({
+        gitCommand: createMockGitCommandPort({
+          ...TOP_WORK_TREE_CHECK,
+          "rev-parse --verify": {
+            exitCode: 0,
+            stdout: `${expectedOid}\n`,
+            stderr: "",
+          },
+        }),
+        fileSystem: stubFileSystem,
+      })
 
-    const oid = await handlers["analysis.resolveSnapshotHead"]({
-      course: createMockCourse(),
-      repositoryRelativePath: "test-repo",
-      asOfCommit: "v1.0",
-    })
+      const oid = await handlers["analysis.resolveSnapshotHead"]({
+        course: createMockCourse(),
+        repositoryRelativePath: "test-repo",
+        asOfCommit: "v1.0",
+      })
 
-    assert.equal(oid, "explicit-oid-resolved")
+      assert.equal(oid, expectedOid)
+    }
+  })
+
+  it("refuses non-OID output from rev-parse --verify for explicit refs and HEAD fallback", async () => {
+    const invalidOutputs: [string, string][] = [
+      ["empty output", ""],
+      ["newline only", "\n"],
+      ["negated OID", `^${OID_1}\n`],
+      ["literal filename", "HEAD\n"],
+      ["non-hex text", "explicit-oid-resolved\n"],
+      ["abbreviated OID", "abcdef1\n"],
+      ["uppercase hex OID", `${"A".repeat(40)}\n`],
+      ["extra trailing newline", `${OID_1}\n\n`],
+      ["leading whitespace", ` ${OID_1}\n`],
+    ]
+
+    for (const [label, stdout] of invalidOutputs) {
+      const handlers = createAnalysisWorkflowHandlers({
+        gitCommand: createMockGitCommandPort({
+          ...TOP_WORK_TREE_CHECK,
+          "rev-parse --verify": {
+            exitCode: 0,
+            stdout,
+            stderr: "",
+          },
+        }),
+        fileSystem: stubFileSystem,
+      })
+
+      await assert.rejects(
+        handlers["analysis.resolveSnapshotHead"]({
+          course: createMockCourse(),
+          repositoryRelativePath: "test-repo",
+          asOfCommit: "^HEAD",
+        }),
+        (error: unknown) =>
+          isAppError(error) &&
+          error.type === "provider" &&
+          error.provider === "git" &&
+          error.operation === "rev-parse" &&
+          error.retryable === false,
+        `explicit ref: ${label}`,
+      )
+
+      await assert.rejects(
+        handlers["analysis.resolveSnapshotHead"]({
+          course: createMockCourse(),
+          repositoryRelativePath: "test-repo",
+        }),
+        (error: unknown) =>
+          isAppError(error) &&
+          error.type === "provider" &&
+          error.provider === "git" &&
+          error.operation === "rev-parse" &&
+          error.retryable === false,
+        `HEAD lookup: ${label}`,
+      )
+    }
   })
 
   it("picks the first commit in Git rev-list order whose local day is on or before until", async () => {
@@ -116,7 +175,11 @@ describe("analysis.resolveSnapshotHead handler", () => {
             stdout: `${jan16} ${OID_2}\n`,
             stderr: "",
           },
-          "rev-parse HEAD": { exitCode: 0, stdout: OID_2, stderr: "" },
+          "rev-parse --verify HEAD^{commit}": {
+            exitCode: 0,
+            stdout: OID_2,
+            stderr: "",
+          },
         }),
         fileSystem: stubFileSystem,
       })

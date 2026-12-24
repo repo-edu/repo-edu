@@ -1997,4 +1997,37 @@ describe("analysis workflows against real Git: file rules, Subfolder and exclude
     assert.deepEqual(mainFile.commitShas, new Set([aliceCommit, bobCommit]))
     assert.equal(mainFile.authorBreakdown.size, 2)
   })
+
+  it("refuses a negated commit reference such as ^HEAD during snapshot resolution", async (t) => {
+    const repo = await createTestGitRepo()
+    t.after(() => repo.cleanup())
+
+    const headOid = await repo.commit({
+      authorName: "Alice",
+      authorEmail: "alice@example.test",
+      date: "2026-01-10T12:00:00+00:00",
+      message: "Initial commit",
+      files: { "src/main.ts": "export const value = 1\n" },
+    })
+
+    const handlers = createRealAnalysisHandlers(repo.gitPort)
+    const resolved = await handlers["analysis.resolveSnapshotHead"]({
+      repositoryAbsolutePath: repo.repoPath,
+      asOfCommit: "HEAD",
+    })
+    assert.equal(resolved, headOid)
+
+    await assert.rejects(
+      handlers["analysis.resolveSnapshotHead"]({
+        repositoryAbsolutePath: repo.repoPath,
+        asOfCommit: "^HEAD",
+      }),
+      (error: unknown) =>
+        isAppError(error) &&
+        error.type === "provider" &&
+        error.provider === "git" &&
+        error.operation === "rev-parse" &&
+        error.retryable === false,
+    )
+  })
 })

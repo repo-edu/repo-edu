@@ -135,9 +135,7 @@ export function AuthorCharts({
       byDate.set(row.date, point)
     }
 
-    return [...byDate.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([date, values]) => ({ date, ...values }))
+    return [...byDate.entries()].map(([date, values]) => ({ date, ...values }))
   }, [dailyMetric, dailyActivity, nameById])
 
   const pieData = useMemo(

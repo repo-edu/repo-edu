@@ -68,7 +68,6 @@ export type AnalysisBlameReadOptions = Pick<
 export type AnalysisGitReader = {
   ensureRepositoryTop(signal?: AbortSignal): Promise<void>
   resolveCommitRef(ref: string, signal?: AbortSignal): Promise<string>
-  resolveHead(signal?: AbortSignal): Promise<string>
   readHeadCommitTimestamps(
     signal?: AbortSignal,
   ): Promise<CommitTimestampRecord[]>
@@ -342,36 +341,14 @@ export function createAnalysisGitReader(
           `Failed to resolve commit '${ref}': ${result.detail}`,
         )
       }
-      const resolvedOid = result.stdout.trim()
-      if (resolvedOid.length === 0) {
+      const resolvedOid = result.stdout.replace(/\r?\n$/, "")
+      if (!FULL_COMMIT_OID_RE.test(resolvedOid)) {
         throw gitReadError(
           "rev-parse",
-          `Failed to resolve commit '${ref}': git returned an empty oid.`,
+          `Failed to resolve commit '${ref}': git returned invalid commit OID '${resolvedOid}'.`,
         )
       }
       return resolvedOid
-    },
-
-    async resolveHead(signal?: AbortSignal): Promise<string> {
-      const result = await runGit(gitCommand, "read", {
-        args: ["--no-replace-objects", "rev-parse", "HEAD"],
-        folder: repoRoot,
-        signal,
-      })
-      if (!result.ok) {
-        throw gitReadError(
-          "rev-parse",
-          `Failed to resolve repository HEAD: ${result.detail}`,
-        )
-      }
-      const headOid = result.stdout.trim()
-      if (headOid.length === 0) {
-        throw gitReadError(
-          "rev-parse",
-          "Failed to resolve repository HEAD: git returned an empty oid.",
-        )
-      }
-      return headOid
     },
 
     async readHeadCommitTimestamps(

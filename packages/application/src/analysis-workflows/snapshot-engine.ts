@@ -51,7 +51,7 @@ export async function resolveSnapshotHead(
   }
 
   throwIfAborted(signal)
-  return await gitReader.resolveHead(signal)
+  return await gitReader.resolveCommitRef("HEAD", signal)
 }
 
 export async function verifySnapshotCommitOid(
