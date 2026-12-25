@@ -188,15 +188,22 @@ export type ResolvedLaneIdentity = {
   readonly worktreePath: string | null
 }
 
-export type ActiveRuling = {
+export type RulingStatus = "waiting" | "answered" | "no-answer" | "disconnected"
+
+export type RulingEntry = {
   readonly id: string
+  /** Monotonic creation sequence shared with slots to keep event order in the phase row. */
+  readonly seq: number
   readonly laneId: string | null
   readonly roundId: string
   readonly slotKey: string | null
+  readonly auditor: number | null
   readonly ruling: WaitingRuling
   readonly rulingText: string | null
-  readonly documentHidden: boolean
   readonly requestedAt: number
+  readonly status: RulingStatus
+  readonly answeredAt: number | null
+  readonly answerSummary: string | null
 }
 
 export type SlotLocator = {
@@ -221,9 +228,10 @@ export type ReportLinkTarget =
 export type SelectedItem =
   | { readonly kind: "slot"; readonly slotId: string }
   | { readonly kind: "kept"; readonly slotId: string }
+  | { readonly kind: "ruling"; readonly rulingId: string }
 
 export type RunSelection =
-  | { readonly mode: "follow"; readonly slotId: string | null }
+  | { readonly mode: "follow"; readonly item: SelectedItem | null }
   | { readonly mode: "held"; readonly item: SelectedItem }
 
 export type StopRequestState =
@@ -276,7 +284,7 @@ export type RunViewState = {
     Record<string, ViewerEarlierRunStatus>
   >
   readonly reportPathToSlot: Readonly<Record<string, SlotLocator>>
-  readonly waitingRulings: readonly ActiveRuling[]
+  readonly rulings: readonly RulingEntry[]
   readonly runNotices: readonly RunNoticeItem[]
   readonly standaloneReports: readonly StandaloneReportItem[]
   readonly selection: RunSelection
@@ -346,10 +354,6 @@ export type RunViewAction =
       readonly slotId: string
       readonly enabled: boolean
     }
-  | {
-      readonly type: "toggle-ruling-document"
-      readonly rulingId: string
-    }
 
 export function isChainLane(lane: LaneState): lane is ChainLaneState {
   return lane.kind === "chain"
@@ -372,6 +376,10 @@ function roundIdForEvent(
 
 export function makeSlotId(roundId: string, slotKey: string): string {
   return `${roundId}::${slotKey}`
+}
+
+export function makeRulingId(roundId: string, seq: number): string {
+  return `${roundId}::ruling-${seq}`
 }
 
 export function createInitialRunState(
@@ -408,10 +416,10 @@ export function createInitialRunState(
     keptSlotIdsByRound: {},
     earlierRunStatusById: {},
     reportPathToSlot: {},
-    waitingRulings: [],
+    rulings: [],
     runNotices: [],
     standaloneReports: [],
-    selection: { mode: "follow", slotId: null },
+    selection: { mode: "follow", item: null },
     showToolsBySlot: {},
     autoFollowBySlot: {},
   }
@@ -635,26 +643,119 @@ export function resolveKeptAuditLinkedSlot(
   return state.slotsById[locator.slotId] ?? null
 }
 
-/** Find the live or latest slot for **Follow latest** and initial `replay-complete`. */
-export function findFollowLatestSlotId(state: RunViewState): string | null {
+/** All currently waiting ruling requests in event order (oldest first). */
+export function getWaitingRulings(state: RunViewState): readonly RulingEntry[] {
+  return state.rulings.filter((entry) => entry.status === "waiting")
+}
+
+/** All ruling requests belonging to `roundId`, in event order. */
+export function getRoundRulings(
+  state: RunViewState,
+  roundId: string,
+): readonly RulingEntry[] {
+  return state.rulings.filter((entry) => entry.roundId === roundId)
+}
+
+/** Whether `roundId` holds at least one live slot or ruling entry. */
+export function hasRoundItems(state: RunViewState, roundId: string): boolean {
+  return (
+    (state.slotIdsByRound[roundId]?.length ?? 0) > 0 ||
+    state.rulings.some((entry) => entry.roundId === roundId)
+  )
+}
+
+/**
+ * Compact summary line for a ruling pane (Decision 10 items 2.7 and 4):
+ * - Waiting runner question (`ruling === null` with questions): `<n> open: <w> winner(s), <c> choice(s)`.
+ * - Waiting written ruling (`ruling !== null` or empty questions): `reply needed`.
+ * - Ended rulings: `answered`, `no answer`, or `disconnected, no answer recorded`.
+ */
+export function formatRulingOutcomeSummary(entry: RulingEntry): string {
+  switch (entry.status) {
+    case "answered":
+      return "answered"
+    case "no-answer":
+      return "no answer"
+    case "disconnected":
+      return "disconnected, no answer recorded"
+    case "waiting": {
+      if (entry.ruling.ruling !== null || entry.ruling.questions.length === 0) {
+        return "reply needed"
+      }
+      let winners = 0
+      let choices = 0
+      for (const question of entry.ruling.questions) {
+        switch (question.needs) {
+          case "winner":
+            winners += 1
+            break
+          case "choice":
+            choices += 1
+            break
+          case "winner-and-choice":
+            winners += 1
+            choices += 1
+            break
+        }
+      }
+      const total = winners + choices
+      const parts: string[] = []
+      if (winners > 0) {
+        parts.push(winners === 1 ? "1 winner" : `${winners} winners`)
+      }
+      if (choices > 0) {
+        parts.push(choices === 1 ? "1 choice" : `${choices} choices`)
+      }
+      return `${total} open: ${parts.join(", ")}`
+    }
+  }
+}
+
+function findRulingById(
+  state: RunViewState,
+  rulingId: string,
+): RulingEntry | undefined {
+  return state.rulings.find((entry) => entry.id === rulingId)
+}
+
+function oldestWaitingRuling(
+  rulings: readonly RulingEntry[],
+): RulingEntry | undefined {
+  return rulings.find((entry) => entry.status === "waiting")
+}
+
+/** Find the live or latest item for **Follow latest** and initial `replay-complete`. */
+export function findFollowLatestItem(state: RunViewState): SelectedItem | null {
+  const waiting = oldestWaitingRuling(state.rulings)
+  if (waiting !== undefined) {
+    return { kind: "ruling", rulingId: waiting.id }
+  }
+
   let latestCurrentRunning: SlotState | null = null
   let latestAnyRunning: SlotState | null = null
-  let latestCurrent: SlotState | null = null
-  let latestAny: SlotState | null = null
+  let latestCurrent: {
+    readonly item: SelectedItem
+    readonly seq: number
+  } | null = null
+  let latestAny: { readonly item: SelectedItem; readonly seq: number } | null =
+    null
 
   for (const slotId of state.slotOrder) {
     const slot = state.slotsById[slotId]
     if (slot === undefined) continue
     const isCurrent = slot.sourceRunId === state.runId
-    if (latestAny === null || slot.lastStartedSeq > latestAny.lastStartedSeq) {
-      latestAny = slot
+    const entry = {
+      item: { kind: "slot", slotId } as const,
+      seq: slot.lastStartedSeq,
+    }
+    if (latestAny === null || entry.seq > latestAny.seq) {
+      latestAny = entry
     }
     if (
       isCurrent &&
-      (latestCurrent === null ||
-        slot.lastStartedSeq > latestCurrent.lastStartedSeq)
+      (latestCurrent === null || entry.seq > latestCurrent.seq)
     ) {
-      latestCurrent = slot
+      latestCurrent = entry
     }
     if (slot.status === "running") {
       if (
@@ -673,59 +774,102 @@ export function findFollowLatestSlotId(state: RunViewState): string | null {
     }
   }
 
-  return (
-    latestCurrentRunning?.slotId ??
-    latestAnyRunning?.slotId ??
-    latestCurrent?.slotId ??
-    latestAny?.slotId ??
-    null
-  )
+  for (const ruling of state.rulings) {
+    const entry = {
+      item: { kind: "ruling", rulingId: ruling.id } as const,
+      seq: ruling.seq,
+    }
+    if (latestAny === null || entry.seq > latestAny.seq) {
+      latestAny = entry
+    }
+    if (latestCurrent === null || entry.seq > latestCurrent.seq) {
+      latestCurrent = entry
+    }
+  }
+
+  if (latestCurrentRunning !== null) {
+    return { kind: "slot", slotId: latestCurrentRunning.slotId }
+  }
+  if (latestAnyRunning !== null) {
+    return { kind: "slot", slotId: latestAnyRunning.slotId }
+  }
+  return latestCurrent?.item ?? latestAny?.item ?? null
+}
+
+function isFollowedItemActive(
+  state: RunViewState,
+  item: SelectedItem | null,
+): boolean {
+  if (item === null) return false
+  if (item.kind === "slot") {
+    return state.slotsById[item.slotId]?.status === "running"
+  }
+  if (item.kind === "ruling") {
+    return findRulingById(state, item.rulingId)?.status === "waiting"
+  }
+  return false
 }
 
 /**
  * Update a `follow` selection when `slotId` starts or resumes:
- * stay on the currently followed phase while it is still running; otherwise
- * take the newly started phase.
+ * stay on the currently followed item while it is still active (running slot
+ * or waiting ruling); otherwise take the newly started phase.
  */
 function followOnSlotStarted(
   state: RunViewState,
   slotId: string,
 ): RunSelection {
   if (state.selection.mode === "held") return state.selection
-  if (state.selection.slotId === null) {
-    return { mode: "follow", slotId }
+  if (isFollowedItemActive(state, state.selection.item)) {
+    return state.selection
   }
-  const current = state.slotsById[state.selection.slotId]
-  if (current === undefined || current.status !== "running") {
-    return { mode: "follow", slotId }
-  }
-  return state.selection
+  return { mode: "follow", item: { kind: "slot", slotId } }
 }
 
 /**
- * Update a `follow` selection when `endedSlotId` ends:
+ * Update a `follow` selection when a waiting ruling arrives:
+ * immediately show the ruling that has waited longest (Decision 6 item 2).
+ */
+function followOnRulingRequested(state: RunViewState): RunSelection {
+  if (state.selection.mode === "held") return state.selection
+  const waiting = oldestWaitingRuling(state.rulings)
+  if (waiting === undefined) return state.selection
+  return { mode: "follow", item: { kind: "ruling", rulingId: waiting.id } }
+}
+
+/**
+ * Update a `follow` selection when an item in `(roundId, auditor)` ends:
  * if another slot is still running in the same lane (`roundId` + `auditor`),
- * the one that started last takes the pane; otherwise stay on the ended phase
+ * the one that started last takes the pane; otherwise stay on the ended item
  * until the next phase starts.
  */
-function followOnSlotEnded(
+function followOnLaneItemEnded(
   state: RunViewState,
-  endedSlotId: string,
+  endedItem: SelectedItem,
+  roundId: string,
+  auditor: number | null,
 ): RunSelection {
   if (state.selection.mode === "held") return state.selection
-  if (state.selection.slotId !== endedSlotId) return state.selection
-  const ended = state.slotsById[endedSlotId]
-  if (ended === undefined || ended.status === "running") {
+  const current = state.selection.item
+  if (current === null) return state.selection
+  const sameItem =
+    current.kind === endedItem.kind &&
+    (current.kind === "slot" && endedItem.kind === "slot"
+      ? current.slotId === endedItem.slotId
+      : current.kind === "ruling" && endedItem.kind === "ruling"
+        ? current.rulingId === endedItem.rulingId
+        : false)
+  if (!sameItem || isFollowedItemActive(state, current)) {
     return state.selection
   }
   let sameLaneLatest: SlotState | null = null
-  for (const id of state.slotIdsByRound[ended.roundId] ?? []) {
-    if (id === endedSlotId) continue
+  for (const id of state.slotIdsByRound[roundId] ?? []) {
+    if (endedItem.kind === "slot" && id === endedItem.slotId) continue
     const candidate = state.slotsById[id]
     if (
       candidate === undefined ||
       candidate.status !== "running" ||
-      candidate.auditor !== ended.auditor
+      candidate.auditor !== auditor
     ) {
       continue
     }
@@ -737,32 +881,76 @@ function followOnSlotEnded(
     }
   }
   if (sameLaneLatest !== null) {
-    return { mode: "follow", slotId: sameLaneLatest.slotId }
+    return {
+      mode: "follow",
+      item: { kind: "slot", slotId: sameLaneLatest.slotId },
+    }
   }
   return state.selection
 }
 
-/** Resolve the single currently shown item (`slot` or `kept`), or `null` when empty. */
+function followOnSlotEnded(
+  state: RunViewState,
+  endedSlotId: string,
+): RunSelection {
+  const ended = state.slotsById[endedSlotId]
+  if (ended === undefined || ended.status === "running") {
+    return state.selection
+  }
+  return followOnLaneItemEnded(
+    state,
+    { kind: "slot", slotId: endedSlotId },
+    ended.roundId,
+    ended.auditor,
+  )
+}
+
+function followOnRulingEnded(
+  state: RunViewState,
+  endedRuling: RulingEntry,
+): RunSelection {
+  if (state.selection.mode === "held") return state.selection
+  const remainingWaiting = oldestWaitingRuling(state.rulings)
+  if (remainingWaiting !== undefined) {
+    return {
+      mode: "follow",
+      item: { kind: "ruling", rulingId: remainingWaiting.id },
+    }
+  }
+  return followOnLaneItemEnded(
+    state,
+    { kind: "ruling", rulingId: endedRuling.id },
+    endedRuling.roundId,
+    endedRuling.auditor,
+  )
+}
+
+function isItemValid(state: RunViewState, item: SelectedItem): boolean {
+  if (item.kind === "slot") {
+    return state.slotsById[item.slotId] !== undefined
+  }
+  if (item.kind === "kept") {
+    const kept = state.keptSlotsById[item.slotId]
+    return kept !== undefined && isKeptSlotVisible(state, kept)
+  }
+  return findRulingById(state, item.rulingId) !== undefined
+}
+
+/** Resolve the single currently shown item (`slot`, `kept` or `ruling`), or `null` when empty. */
 export function resolveShownItem(state: RunViewState): SelectedItem | null {
   if (state.selection.mode === "held") {
-    const { item } = state.selection
-    if (item.kind === "slot") {
-      if (state.slotsById[item.slotId] !== undefined) return item
-    } else {
-      const kept = state.keptSlotsById[item.slotId]
-      if (kept !== undefined && isKeptSlotVisible(state, kept)) return item
+    if (isItemValid(state, state.selection.item)) {
+      return state.selection.item
     }
-    const fallback = findFollowLatestSlotId(state)
-    return fallback !== null ? { kind: "slot", slotId: fallback } : null
+    return findFollowLatestItem(state)
   }
   if (
-    state.selection.slotId !== null &&
-    state.slotsById[state.selection.slotId] !== undefined
+    state.selection.item !== null &&
+    isItemValid(state, state.selection.item)
   ) {
-    return { kind: "slot", slotId: state.selection.slotId }
+    return state.selection.item
   }
-  const fallback = findFollowLatestSlotId(state)
-  return fallback !== null ? { kind: "slot", slotId: fallback } : null
+  return findFollowLatestItem(state)
 }
 
 function ensureSlotForEvent(
@@ -925,9 +1113,44 @@ function finalizeOpenSlots(
   return changed ? next : slotsById
 }
 
+function finalizeOpenRulings(
+  rulings: readonly RulingEntry[],
+  runStatus: ViewerRunStatus,
+): readonly RulingEntry[] {
+  const closedStatus: RulingStatus =
+    runStatus === "disconnected" ? "disconnected" : "no-answer"
+  let changed = false
+  const next = rulings.map((entry) => {
+    if (entry.status !== "waiting") return entry
+    changed = true
+    return { ...entry, status: closedStatus }
+  })
+  return changed ? next : rulings
+}
+
+function resolveRulingAuditor(
+  state: RunViewState,
+  roundId: string,
+  laneId: string | null,
+  slotKey: string | null,
+): number | null {
+  if (slotKey !== null) {
+    const slot = state.slotsById[makeSlotId(roundId, slotKey)]
+    if (slot !== undefined) return slot.auditor
+  }
+  if (laneId !== null) {
+    const match = /^auditor-(\d+)$/.exec(laneId)
+    if (match !== null) {
+      const parsed = Number.parseInt(match[1], 10)
+      if (parsed > 0) return parsed
+    }
+  }
+  return null
+}
+
 type ContainerCandidate = {
   readonly item: SelectedItem
-  readonly phase: ViewerPhase
+  readonly phase: ViewerPhase | "ruling"
   readonly auditor: number | null
   readonly tag: string | null
   readonly orderKey: number
@@ -937,7 +1160,7 @@ function describeSelectedItem(
   state: RunViewState,
   item: SelectedItem | null,
 ): {
-  readonly phase: ViewerPhase
+  readonly phase: ViewerPhase | "ruling"
   readonly auditor: number | null
   readonly tag: string | null
 } | null {
@@ -949,6 +1172,15 @@ function describeSelectedItem(
       phase: slot.phase,
       auditor: slot.auditor,
       tag: slot.selection?.tag ?? null,
+    }
+  }
+  if (item.kind === "ruling") {
+    const ruling = findRulingById(state, item.rulingId)
+    if (ruling === undefined) return null
+    return {
+      phase: "ruling",
+      auditor: ruling.auditor,
+      tag: null,
     }
   }
   const kept = state.keptSlotsById[item.slotId]
@@ -991,6 +1223,21 @@ function buildRoundCandidates(
       auditor: slot.auditor,
       tag: slot.selection?.tag ?? null,
       orderKey: slot.lastStartedSeq,
+    })
+  }
+  for (const ruling of getRoundRulings(state, roundId)) {
+    if (
+      auditorFilter !== undefined &&
+      ruling.auditor !== auditorFilter.auditor
+    ) {
+      continue
+    }
+    candidates.push({
+      item: { kind: "ruling", rulingId: ruling.id },
+      phase: "ruling",
+      auditor: ruling.auditor,
+      tag: null,
+      orderKey: ruling.seq,
     })
   }
   return candidates
@@ -1520,64 +1767,113 @@ function applyViewerEvent(
 
     case "ruling-requested": {
       if (isEarlier) return state
-      const entry: ActiveRuling = {
-        id: `${event.ruling.target}::${event.roundId}`,
+      const laneUpdate =
+        event.laneId !== null
+          ? ensureLane(state, event.laneId)
+          : { lanesById: state.lanesById, laneOrder: state.laneOrder }
+      const roundUpdate = ensureRound(
+        state,
+        event.roundId,
+        event.runId,
+        event.laneId,
+        event.timestamp,
+      )
+      const seq = state.nextSlotSeq
+      const entry: RulingEntry = {
+        id: makeRulingId(event.roundId, seq),
+        seq,
         laneId: event.laneId,
         roundId: event.roundId,
         slotKey: event.slotKey,
+        auditor: resolveRulingAuditor(
+          state,
+          event.roundId,
+          event.laneId,
+          event.slotKey,
+        ),
         ruling: event.ruling,
         rulingText: event.rulingText,
-        documentHidden: false,
         requestedAt: event.timestamp,
+        status: "waiting",
+        answeredAt: null,
+        answerSummary: null,
       }
-      const nextWaiting = [
-        ...state.waitingRulings.filter(
-          (item) =>
-            !(
-              item.ruling.target === entry.ruling.target &&
-              item.roundId === entry.roundId
-            ),
-        ),
-        entry,
-      ]
-      return {
+      const nextState: RunViewState = {
         ...state,
+        ...laneUpdate,
+        ...roundUpdate,
+        nextSlotSeq: seq + 1,
         status: "awaiting-ruling",
-        waitingRulings: nextWaiting,
+        rulings: [...state.rulings, entry],
+      }
+      return {
+        ...nextState,
+        selection: followOnRulingRequested(nextState),
       }
     }
 
     case "ruling-answered": {
       if (isEarlier) return state
-      const byRound = state.waitingRulings.filter(
-        (item) =>
-          !(
-            item.ruling.target === event.target &&
-            item.roundId === event.roundId
-          ),
-      )
-      const nextWaiting =
-        byRound.length < state.waitingRulings.length
-          ? byRound
-          : state.waitingRulings.filter(
-              (item) => item.ruling.target !== event.target,
+      let matchIndex = -1
+      for (let i = state.rulings.length - 1; i >= 0; i -= 1) {
+        const item = state.rulings[i]
+        if (
+          item.status === "waiting" &&
+          item.ruling.target === event.target &&
+          item.roundId === event.roundId
+        ) {
+          matchIndex = i
+          break
+        }
+      }
+      if (matchIndex === -1) {
+        for (let i = state.rulings.length - 1; i >= 0; i -= 1) {
+          const item = state.rulings[i]
+          if (
+            item.status === "waiting" &&
+            item.ruling.target === event.target
+          ) {
+            matchIndex = i
+            break
+          }
+        }
+      }
+      const summaryText =
+        event.summary !== null && event.summary.trim().length > 0
+          ? event.summary
+          : null
+      const closedEntry =
+        matchIndex !== -1
+          ? ({
+              ...state.rulings[matchIndex],
+              status: event.answered ? "answered" : "no-answer",
+              answeredAt: event.timestamp,
+              answerSummary: summaryText,
+            } satisfies RulingEntry)
+          : null
+      const nextRulings =
+        closedEntry !== null
+          ? state.rulings.map((item, idx) =>
+              idx === matchIndex ? closedEntry : item,
             )
+          : state.rulings
+      const stillWaiting = nextRulings.some((item) => item.status === "waiting")
       const nextStatus: ViewerRunStatus =
-        nextWaiting.length === 0 && state.status === "awaiting-ruling"
+        !stillWaiting && state.status === "awaiting-ruling"
           ? "running"
           : state.status
       let nextState: RunViewState = {
         ...state,
         status: nextStatus,
-        waitingRulings: nextWaiting,
+        rulings: nextRulings,
       }
-      if (event.summary !== null && event.summary.trim().length > 0) {
+      if (summaryText !== null) {
         const noticeItem: RunNoticeItem = {
           id: `item-${nextState.nextItemSeq}`,
           laneId: event.laneId,
           roundId: event.roundId,
           level: "info",
-          text: `Ruling answered (${event.target}): ${event.summary}`,
+          text: `Ruling answered (${event.target}): ${summaryText}`,
           timestamp: event.timestamp,
         }
         nextState = {
@@ -1586,7 +1882,12 @@ function applyViewerEvent(
           runNotices: [...nextState.runNotices, noticeItem],
         }
       }
-      return nextState
+      return closedEntry !== null
+        ? {
+            ...nextState,
+            selection: followOnRulingEnded(nextState, closedEntry),
+          }
+        : nextState
     }
 
     case "slot-finished": {
@@ -1647,7 +1948,7 @@ function applyViewerEvent(
         endedAt: event.timestamp,
         exitCode: event.exitCode,
         elapsedMs: event.elapsedMs,
-        waitingRulings: [],
+        rulings: finalizeOpenRulings(state.rulings, event.status),
         slotsById: finalizeOpenSlots(
           state.slotsById,
           event.status,
@@ -1655,10 +1956,13 @@ function applyViewerEvent(
         ),
       }
       return nextState.selection.mode === "follow" &&
-        nextState.selection.slotId !== null
+        nextState.selection.item?.kind === "slot"
         ? {
             ...nextState,
-            selection: followOnSlotEnded(nextState, nextState.selection.slotId),
+            selection: followOnSlotEnded(
+              nextState,
+              nextState.selection.item.slotId,
+            ),
           }
         : nextState
     }
@@ -1700,10 +2004,13 @@ export function runViewReducer(
         ),
       }
       return nextState.selection.mode === "follow" &&
-        nextState.selection.slotId !== null
+        nextState.selection.item?.kind === "slot"
         ? {
             ...nextState,
-            selection: followOnSlotEnded(nextState, nextState.selection.slotId),
+            selection: followOnSlotEnded(
+              nextState,
+              nextState.selection.item.slotId,
+            ),
           }
         : nextState
     }
@@ -1723,7 +2030,9 @@ export function runViewReducer(
         status: terminal ? run.status : state.status,
         stopRequest: terminal ? { kind: "idle" } : state.stopRequest,
         endedAt: terminal ? (run.endedAt ?? state.endedAt) : state.endedAt,
-        waitingRulings: terminal ? [] : state.waitingRulings,
+        rulings: terminal
+          ? finalizeOpenRulings(state.rulings, run.status)
+          : state.rulings,
         slotsById: terminal
           ? finalizeOpenSlots(state.slotsById, run.status, state.runId)
           : state.slotsById,
@@ -1733,7 +2042,7 @@ export function runViewReducer(
           ...nextState,
           selection: {
             mode: "follow",
-            slotId: findFollowLatestSlotId(nextState),
+            item: findFollowLatestItem(nextState),
           },
         }
       }
@@ -1748,14 +2057,17 @@ export function runViewReducer(
         status: run.status,
         stopRequest: { kind: "idle" },
         endedAt: run.endedAt ?? state.endedAt,
-        waitingRulings: [],
+        rulings: finalizeOpenRulings(state.rulings, run.status),
         slotsById: finalizeOpenSlots(state.slotsById, run.status, state.runId),
       }
       return nextState.selection.mode === "follow" &&
-        nextState.selection.slotId !== null
+        nextState.selection.item?.kind === "slot"
         ? {
             ...nextState,
-            selection: followOnSlotEnded(nextState, nextState.selection.slotId),
+            selection: followOnSlotEnded(
+              nextState,
+              nextState.selection.item.slotId,
+            ),
           }
         : nextState
     }
@@ -1793,12 +2105,7 @@ export function runViewReducer(
 
     case "select-item": {
       const { item } = action
-      if (item.kind === "slot") {
-        if (state.slotsById[item.slotId] === undefined) return state
-      } else {
-        const kept = state.keptSlotsById[item.slotId]
-        if (kept === undefined || !isKeptSlotVisible(state, kept)) return state
-      }
+      if (!isItemValid(state, item)) return state
       return {
         ...state,
         selection: { mode: "held", item },
@@ -1831,7 +2138,7 @@ export function runViewReducer(
       const targetRounds = state.roundOrder.filter((roundId) => {
         const round = state.roundsById[roundId]
         if (round === undefined) return false
-        if ((state.slotIdsByRound[roundId]?.length ?? 0) === 0) return false
+        if (!hasRoundItems(state, roundId)) return false
         if (action.chainLaneId === null) {
           return round.laneId === null || !isChainLaneId(state, round.laneId)
         }
@@ -1853,7 +2160,7 @@ export function runViewReducer(
         ...state,
         selection: {
           mode: "follow",
-          slotId: findFollowLatestSlotId(state),
+          item: findFollowLatestItem(state),
         },
       }
 
@@ -1876,22 +2183,6 @@ export function runViewReducer(
           [action.slotId]: action.enabled,
         },
       }
-
-    case "toggle-ruling-document": {
-      const target = state.waitingRulings.find(
-        (entry) => entry.id === action.rulingId,
-      )
-      if (target === undefined || target.rulingText === null) return state
-      const nextHidden = !target.documentHidden
-      return {
-        ...state,
-        waitingRulings: state.waitingRulings.map((entry) =>
-          entry.id === action.rulingId
-            ? { ...entry, documentHidden: nextHidden }
-            : entry,
-        ),
-      }
-    }
   }
 }
 
@@ -1962,7 +2253,7 @@ export function resolveRoundRunStatus(
  */
 export function resolveRulingReportLocator(
   state: RunViewState,
-  entry: ActiveRuling,
+  entry: RulingEntry,
   reportPath: string,
 ): ReportLinkTarget | null {
   const direct = state.reportPathToSlot[reportPath]
@@ -2040,59 +2331,38 @@ export function resolveLaneIdentityForRound(
 }
 
 /**
- * Resolve the lane chip label for a waiting ruling: reads the waiting round's
- * lane facts first, falling back to the lane's run-wide facts (including chains).
- * Converging waits (`laneId === null`) carry no chip.
+ * Resolve the coder label for a waiting ruling's run-bar chip in a seed try;
+ * returns `null` for rulings outside a chain lane.
  */
-export function resolveRulingLaneLabel(
+export function resolveRulingCoderLabel(
   state: RunViewState,
-  entry: ActiveRuling,
-): string | undefined {
-  if (entry.laneId === null) return undefined
-  const roundFacts = state.roundLaneFactsByRound[entry.roundId]?.[entry.laneId]
-  if (roundFacts !== undefined) return roundFacts.label
-  const lane = state.lanesById[entry.laneId]
-  if (lane === undefined) return undefined
-  if (lane.kind === "chain") return lane.label
-  return lane.facts?.label
+  entry: RulingEntry,
+): string | null {
+  if (entry.laneId === null || !isChainLaneId(state, entry.laneId)) {
+    return null
+  }
+  return resolveLaneIdentityForRound(state, entry.laneId, entry.roundId).label
 }
 
-/** Whether any waiting ruling currently has an expanded ruling document. */
-export function hasExpandedRulingDocument(state: RunViewState): boolean {
-  return state.waitingRulings.some(
-    (entry) => entry.rulingText !== null && !entry.documentHidden,
-  )
-}
-
-/** Whether any waiting ruling targets `roundId`. */
+/** Whether any currently waiting ruling targets `roundId`. */
 export function hasWaitingRulingInRound(
   state: RunViewState,
   roundId: string,
 ): boolean {
-  return state.waitingRulings.some((item) => item.roundId === roundId)
+  return state.rulings.some(
+    (item) => item.status === "waiting" && item.roundId === roundId,
+  )
 }
 
-/** Whether a waiting ruling currently pauses the clock for `laneId`. */
+/** Whether a currently waiting ruling pauses the clock for `laneId`. */
 export function isRulingPausedForLane(
   state: RunViewState,
   laneId: string | null,
 ): boolean {
-  return state.waitingRulings.some(
-    (item) => item.laneId === null || item.laneId === laneId,
-  )
-}
-
-/** Whether a waiting ruling directly targets `slot`. */
-export function isWaitingRulingOnSlot(
-  state: RunViewState,
-  slot: SlotState,
-): boolean {
-  return state.waitingRulings.some(
+  return state.rulings.some(
     (item) =>
-      item.roundId === slot.roundId &&
-      item.laneId === slot.laneId &&
-      item.slotKey !== null &&
-      item.slotKey === slot.slotKey,
+      item.status === "waiting" &&
+      (item.laneId === null || item.laneId === laneId),
   )
 }
 

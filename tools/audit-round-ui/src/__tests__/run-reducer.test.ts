@@ -27,17 +27,18 @@ import {
   computeRoundClockMs,
   computeSlotElapsedMs,
   createInitialRunState,
+  formatRulingOutcomeSummary,
+  getRoundRulings,
   getVisibleKeptSlotsForRound,
-  hasExpandedRulingDocument,
+  getWaitingRulings,
   isSlotAutoFollow,
-  isWaitingRulingOnSlot,
   makeSlotId,
   qualifyEarlierRoundId,
   resolveKeptAuditLinkedSlot,
   resolveLaneIdentityForRound,
   resolveLiveRunRound,
   resolveRoundWatchGrade,
-  resolveRulingLaneLabel,
+  resolveRulingCoderLabel,
   resolveRulingReportLocator,
   resolveShownItem,
   resolveStopAfterControl,
@@ -1605,7 +1606,7 @@ test("reducer prefixes earlier run rounds, applies earlier-run-end, isolates not
 
   const earlierRoundId = qualifyEarlierRoundId("prev-1", "r1")
   assert.equal(state.runNotices.length, 0)
-  assert.equal(state.waitingRulings.length, 0)
+  assert.equal(state.rulings.length, 0)
   assert.equal(
     state.slotsById[makeSlotId(earlierRoundId, "audit 2")]?.status,
     "disconnected",
@@ -1706,9 +1707,9 @@ test("reducer prefixes earlier run rounds, applies earlier-run-end, isolates not
     rulingText: "# Ruling",
   })
 
-  const ruling = state.waitingRulings[0]
+  const ruling = state.rulings[0]
   assert.ok(ruling)
-  assert.equal(hasExpandedRulingDocument(state), true)
+  assert.equal(ruling.status, "waiting")
   // Live current-run slot wins first.
   assert.deepEqual(
     resolveRulingReportLocator(state, ruling, "/evidence/v2.md"),
@@ -1855,7 +1856,7 @@ test("clocks, ruling pause, deduplication, resumed slots, slot-outcome and chain
   assert.equal(computeCoderClockMs(state, "chain-1", t0 + 1_040), 1_310)
   assert.equal(computeAuditLaneClockMs(state, "c1-r1", null, t0 + 1_040), 1_110)
 
-  // Ruling pauses clock on chain-1 and marks the waiting slot.
+  // Ruling pauses clock on chain-1, creates a waiting ruling item and names Coder 1 for the chip.
   feed(5, {
     runId: "clock-1",
     timestamp: t0 + 50,
@@ -1874,11 +1875,12 @@ test("clocks, ruling pause, deduplication, resumed slots, slot-outcome and chain
     },
     rulingText: "# Question",
   })
-  assert.equal(isWaitingRulingOnSlot(state, fixSlot), true)
-  assert.equal(
-    resolveRulingLaneLabel(state, state.waitingRulings[0]),
-    "Coder 1",
-  )
+  assert.equal(getWaitingRulings(state).length, 1)
+  assert.equal(resolveRulingCoderLabel(state, state.rulings[0]), "Coder 1")
+  assert.deepEqual(resolveShownItem(state), {
+    kind: "ruling",
+    rulingId: state.rulings[0].id,
+  })
   assert.equal(computeSlotElapsedMs(state, fixSlot, t0 + 5_040), 110)
   assert.equal(computeCoderClockMs(state, "chain-1", t0 + 5_040), 310)
 
@@ -2223,4 +2225,638 @@ test("watch report events populate slot and round watch grades and disable defau
     enabled: true,
   })
   assert.equal(isSlotAutoFollow(state, watchSlot), true)
+})
+
+test("ruling requests stay as ordered entries, follow oldest wait, advance by lane rule after answer and keep multiple requests per round", () => {
+  const t0 = 10_000_000
+  let state = createInitialRunState("ruling-flow")
+  let seq = 0
+  const feed = (event: ViewerEvent) => {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: seq++,
+    })
+  }
+
+  feed({
+    runId: "ruling-flow",
+    timestamp: t0,
+    type: "run-started",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Round of demo",
+    continues: [],
+  })
+  feed({
+    runId: "ruling-flow",
+    timestamp: t0 + 10,
+    type: "round-started",
+    laneId: null,
+    roundId: "r1",
+    name: "detail R1",
+    title: "Detail R1",
+    label: "detail R1",
+    target: "demo",
+    spanLabel: "round",
+    openingNote: null,
+    logPath: "/tmp/r1.log",
+    markdownPath: null,
+    phases: [],
+    stopAfter: true,
+  })
+  feed({
+    runId: "ruling-flow",
+    timestamp: t0 + 20,
+    type: "slot-started",
+    laneId: "auditor-1",
+    roundId: "r1",
+    slotKey: "audit 1",
+    phase: "audit",
+    auditor: 1,
+    assistant: "claude",
+    selection: { model: "claude-fable-5-2", effort: "xhigh", tag: "atx" },
+    mode: "fresh",
+    reportPath: "/evidence/a1.md",
+    clock: clock(0),
+  })
+  feed({
+    runId: "ruling-flow",
+    timestamp: t0 + 25,
+    type: "slot-finished",
+    laneId: "auditor-1",
+    roundId: "r1",
+    slotKey: "audit 1",
+    status: "finished",
+    reason: null,
+    outcome: "1 finding: B1",
+    tokens: [],
+    clock: clock(5_000),
+  })
+  feed({
+    runId: "ruling-flow",
+    timestamp: t0 + 30,
+    type: "slot-started",
+    laneId: "auditor-2",
+    roundId: "r1",
+    slotKey: "audit 2",
+    phase: "audit",
+    auditor: 2,
+    assistant: "codex",
+    selection: { model: "gpt-6.3-astra", effort: "xhigh", tag: "otx" },
+    mode: "fresh",
+    reportPath: "/evidence/a2.md",
+    clock: clock(0),
+  })
+  feed({
+    runId: "ruling-flow",
+    timestamp: t0 + 35,
+    type: "slot-finished",
+    laneId: "auditor-2",
+    roundId: "r1",
+    slotKey: "audit 2",
+    status: "finished",
+    reason: null,
+    outcome: "1 finding: B1",
+    tokens: [],
+    clock: clock(5_000),
+  })
+
+  // Pre-fix ruling appears in Σ before merge/fix and immediately takes the pane in follow mode.
+  feed({
+    runId: "ruling-flow",
+    timestamp: t0 + 40,
+    type: "ruling-requested",
+    laneId: null,
+    roundId: "r1",
+    slotKey: null,
+    ruling: {
+      target: "demo",
+      title: "Detail R1",
+      ruling: null,
+      reports: ["/evidence/a1.md", "/evidence/a2.md"],
+      fixerSide: "neither",
+      questions: [
+        { finding: 1, needs: "winner" },
+        { finding: 2, needs: "choice" },
+      ],
+      panel: ["otx", "abx"],
+    },
+    rulingText: null,
+  })
+  const firstRuling = state.rulings[0]
+  assert.ok(firstRuling)
+  assert.equal(firstRuling.status, "waiting")
+  assert.equal(
+    formatRulingOutcomeSummary(firstRuling),
+    "2 open: 1 winner, 1 choice",
+  )
+  assert.deepEqual(resolveShownItem(state), {
+    kind: "ruling",
+    rulingId: firstRuling.id,
+  })
+
+  const navDuringFirst = buildRunNavigation(state, t0 + 45)
+  assert.equal(navDuringFirst.hasAuditLaneBar, true)
+  const sharedLane = navDuringFirst.auditLanes.find((l) => l.kind === "shared")
+  assert.ok(sharedLane)
+  assert.equal(sharedLane.selected, true)
+  assert.equal(sharedLane.state, "awaiting-ruling")
+  assert.equal(sharedLane.isWaitingRuling, true)
+  assert.equal(navDuringFirst.phaseRowUnits.length, 1)
+  assert.equal(navDuringFirst.phaseRowUnits[0]?.kind, "single")
+  if (navDuringFirst.phaseRowUnits[0]?.kind === "single") {
+    assert.equal(navDuringFirst.phaseRowUnits[0].item.kind, "ruling")
+    assert.equal(navDuringFirst.phaseRowUnits[0].item.label, "ruling")
+    assert.equal(navDuringFirst.phaseRowUnits[0].item.state, "awaiting-ruling")
+  }
+
+  // Answer closes first ruling; follow stays on ended ruling until fix starts.
+  feed({
+    runId: "ruling-flow",
+    timestamp: t0 + 50,
+    type: "ruling-answered",
+    laneId: null,
+    roundId: "r1",
+    target: "demo",
+    answered: true,
+    summary: "Finding 1 winner: otx; finding 2: apply",
+  })
+  assert.equal(state.rulings[0]?.status, "answered")
+  assert.equal(
+    state.rulings[0]?.answerSummary,
+    "Finding 1 winner: otx; finding 2: apply",
+  )
+  assert.equal(formatRulingOutcomeSummary(state.rulings[0]), "answered")
+  assert.equal(getWaitingRulings(state).length, 0)
+  assert.deepEqual(resolveShownItem(state), {
+    kind: "ruling",
+    rulingId: firstRuling.id,
+  })
+
+  // Fix starts and takes the pane because first ruling has ended.
+  feed({
+    runId: "ruling-flow",
+    timestamp: t0 + 60,
+    type: "slot-started",
+    laneId: null,
+    roundId: "r1",
+    slotKey: "fix",
+    phase: "fix",
+    auditor: null,
+    assistant: "claude",
+    selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0),
+  })
+  assert.deepEqual(resolveShownItem(state), {
+    kind: "slot",
+    slotId: makeSlotId("r1", "fix"),
+  })
+
+  // Fix stops for a written ruling -> second entry kept beside first in event order.
+  feed({
+    runId: "ruling-flow",
+    timestamp: t0 + 70,
+    type: "slot-finished",
+    laneId: null,
+    roundId: "r1",
+    slotKey: "fix",
+    status: "needs-ruling",
+    reason: null,
+    outcome: "needs ruling",
+    tokens: [],
+    clock: clock(10_000),
+  })
+  feed({
+    runId: "ruling-flow",
+    timestamp: t0 + 75,
+    type: "ruling-requested",
+    laneId: null,
+    roundId: "r1",
+    slotKey: "fix",
+    ruling: {
+      target: "demo",
+      title: "Detail R1",
+      ruling: "/evidence/demo-01-7-ruling.abx.md",
+      reports: [],
+      fixerSide: null,
+      questions: [],
+      panel: [],
+    },
+    rulingText: "## Open item\n\nPick one.",
+  })
+  assert.equal(getRoundRulings(state, "r1").length, 2)
+  const secondRuling = state.rulings[1]
+  assert.ok(secondRuling)
+  assert.equal(formatRulingOutcomeSummary(secondRuling), "reply needed")
+  assert.deepEqual(resolveShownItem(state), {
+    kind: "ruling",
+    rulingId: secondRuling.id,
+  })
+
+  // Phase row in Σ preserves event order: first ruling, fix, second ruling.
+  const navTwoRulings = buildRunNavigation(state, t0 + 80)
+  assert.deepEqual(
+    navTwoRulings.phaseRowUnits.map((unit) =>
+      unit.kind === "single"
+        ? `${unit.item.kind}:${unit.item.label}:${unit.item.state}`
+        : "parallel",
+    ),
+    [
+      "ruling:ruling:finished",
+      "slot:fix (abx):stopped",
+      "ruling:ruling:awaiting-ruling",
+    ],
+  )
+
+  // Answer closes newest waiting request (secondRuling) without touching firstRuling.
+  feed({
+    runId: "ruling-flow",
+    timestamp: t0 + 90,
+    type: "ruling-answered",
+    laneId: null,
+    roundId: "r1",
+    target: "demo",
+    answered: true,
+    summary: "Picked option A.",
+  })
+  assert.equal(
+    state.rulings[0]?.answerSummary,
+    "Finding 1 winner: otx; finding 2: apply",
+  )
+  assert.equal(state.rulings[1]?.status, "answered")
+  assert.equal(state.rulings[1]?.answerSummary, "Picked option A.")
+})
+
+test("multiple concurrent waits show oldest first, Follow latest returns to oldest wait, and terminal endings close open rulings by run status", () => {
+  const t0 = 11_000_000
+  let state = createInitialRunState("seed-waits")
+  let seq = 0
+  const feed = (event: ViewerEvent) => {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: seq++,
+    })
+  }
+
+  feed({
+    runId: "seed-waits",
+    timestamp: t0,
+    type: "run-started",
+    command: "pnpm audit-round file-audit build demo",
+    commandKind: "file-audit-build",
+    target: "demo",
+    title: "Seed try of demo",
+    continues: [],
+  })
+  feed({
+    runId: "seed-waits",
+    timestamp: t0 + 1,
+    type: "lane-updated",
+    laneId: "chain-1",
+    roundId: null,
+    kind: "chain",
+    index: 1,
+    label: "Coder 1",
+    assistant: "gemini",
+    model: "gemini-4-neon",
+    effort: "xhigh",
+    worktreePath: "/tmp/c1",
+    status: "auditing",
+  })
+  feed({
+    runId: "seed-waits",
+    timestamp: t0 + 2,
+    type: "lane-updated",
+    laneId: "chain-2",
+    roundId: null,
+    kind: "chain",
+    index: 2,
+    label: "Coder 2",
+    assistant: "claude",
+    model: "claude-opus-5",
+    effort: "xhigh",
+    worktreePath: "/tmp/c2",
+    status: "auditing",
+  })
+  // Chain 1 opens directly on a ruling (no slots yet) -> gets a round button immediately.
+  feed({
+    runId: "seed-waits",
+    timestamp: t0 + 10,
+    type: "round-started",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    name: "R1",
+    title: "C1 R1",
+    label: "R1",
+    target: "try-demo-1",
+    spanLabel: "chain 1",
+    openingNote: null,
+    logPath: "/tmp/c1-r1.log",
+    markdownPath: null,
+    phases: [],
+    stopAfter: false,
+  })
+  feed({
+    runId: "seed-waits",
+    timestamp: t0 + 15,
+    type: "ruling-requested",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    slotKey: null,
+    ruling: {
+      target: "try-demo-1",
+      title: "C1 R1",
+      ruling: null,
+      reports: [],
+      fixerSide: null,
+      questions: [{ finding: 1, needs: "winner-and-choice" }],
+      panel: ["atx"],
+    },
+    rulingText: null,
+  })
+  const r1 = state.rulings[0]
+  assert.ok(r1)
+  assert.equal(formatRulingOutcomeSummary(r1), "2 open: 1 winner, 1 choice")
+  assert.deepEqual(resolveShownItem(state), { kind: "ruling", rulingId: r1.id })
+
+  const navC1 = buildRunNavigation(state, t0 + 20)
+  assert.equal(navC1.rounds.length, 1)
+  assert.equal(navC1.rounds[0]?.roundId, "c1-r1")
+  assert.equal(navC1.rounds[0]?.isWaitingRuling, true)
+  assert.equal(navC1.coders[0]?.disabled, false)
+  assert.equal(navC1.coders[0]?.isWaitingRuling, true)
+
+  // Chain 2 opens R1 with a running slot and then a second ruling.
+  feed({
+    runId: "seed-waits",
+    timestamp: t0 + 25,
+    type: "round-started",
+    laneId: "chain-2",
+    roundId: "c2-r1",
+    name: "R1",
+    title: "C2 R1",
+    label: "R1",
+    target: "try-demo-2",
+    spanLabel: "chain 2",
+    openingNote: null,
+    logPath: "/tmp/c2-r1.log",
+    markdownPath: null,
+    phases: [
+      {
+        slotKey: "build",
+        phase: "implement",
+        assistant: "claude",
+        model: "claude-opus-5",
+        effort: "xhigh",
+        source: "settings",
+      },
+    ],
+    stopAfter: false,
+  })
+  feed({
+    runId: "seed-waits",
+    timestamp: t0 + 30,
+    type: "slot-started",
+    laneId: "chain-2",
+    roundId: "c2-r1",
+    slotKey: "build",
+    phase: "implement",
+    auditor: null,
+    assistant: "claude",
+    selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+    mode: "fresh",
+    reportPath: null,
+    clock: clock(0, 0, 0, "chain 2"),
+  })
+  // Starting a slot on chain-2 does not steal follow from waiting r1.
+  assert.deepEqual(resolveShownItem(state), { kind: "ruling", rulingId: r1.id })
+
+  feed({
+    runId: "seed-waits",
+    timestamp: t0 + 40,
+    type: "ruling-requested",
+    laneId: "chain-2",
+    roundId: "c2-r1",
+    slotKey: "build",
+    ruling: {
+      target: "try-demo-2",
+      title: "C2 R1",
+      ruling: "/evidence/c2-ruling.md",
+      reports: [],
+      fixerSide: null,
+      questions: [],
+      panel: [],
+    },
+    rulingText: "Choose API.",
+  })
+  const r2 = state.rulings[1]
+  assert.ok(r2)
+  // r1 waited longest so follow stays on r1.
+  assert.deepEqual(resolveShownItem(state), { kind: "ruling", rulingId: r1.id })
+
+  // Clicking chain-2 selects r2 (matching shown phase "ruling") and unfolds the single-phase round.
+  state = runViewReducer(state, {
+    type: "select-coder",
+    chainLaneId: "chain-2",
+  })
+  assert.deepEqual(resolveShownItem(state), { kind: "ruling", rulingId: r2.id })
+  const navC2 = buildRunNavigation(state, t0 + 45)
+  assert.equal(navC2.rounds[0]?.folded, null)
+  assert.equal(navC2.showPhaseRow, true)
+
+  // Follow latest returns to the oldest waiting ruling (r1).
+  state = runViewReducer(state, { type: "follow-latest" })
+  assert.deepEqual(resolveShownItem(state), { kind: "ruling", rulingId: r1.id })
+
+  // Answering r1 moves follow to remaining waiting ruling r2.
+  feed({
+    runId: "seed-waits",
+    timestamp: t0 + 50,
+    type: "ruling-answered",
+    laneId: "chain-1",
+    roundId: "c1-r1",
+    target: "try-demo-1",
+    answered: true,
+    summary: "Answered C1",
+  })
+  assert.deepEqual(resolveShownItem(state), { kind: "ruling", rulingId: r2.id })
+
+  // Disconnecting closes r2 as disconnected while leaving answered r1 untouched.
+  const disconnectedState = runViewReducer(state, {
+    type: "replay-complete",
+    run: makeSummary("seed-waits", "disconnected", t0, t0 + 60),
+  })
+  assert.equal(getWaitingRulings(disconnectedState).length, 0)
+  assert.equal(disconnectedState.rulings[0]?.status, "answered")
+  assert.equal(disconnectedState.rulings[1]?.status, "disconnected")
+  assert.equal(
+    formatRulingOutcomeSummary(disconnectedState.rulings[1]),
+    "disconnected, no answer recorded",
+  )
+  const navDisconnected = buildRunNavigation(disconnectedState, t0 + 65)
+  assert.equal(navDisconnected.rounds[0]?.isWaitingRuling, false)
+  assert.equal(navDisconnected.coders[1]?.isWaitingRuling, false)
+
+  // Interrupted run-finished closes r2 as no-answer (stopped).
+  const interruptedState = runViewReducer(state, {
+    type: "viewer-event",
+    event: {
+      runId: "seed-waits",
+      timestamp: t0 + 60,
+      type: "run-finished",
+      status: "interrupted",
+      exitCode: 130,
+      elapsedMs: 60,
+    },
+    eventIndex: seq++,
+  })
+  assert.equal(getWaitingRulings(interruptedState).length, 0)
+  assert.equal(interruptedState.rulings[1]?.status, "no-answer")
+  assert.equal(
+    formatRulingOutcomeSummary(interruptedState.rulings[1]),
+    "no answer",
+  )
+
+  // Terminal run-end also closes open rulings by run status.
+  const endedDisconnected = runViewReducer(state, {
+    type: "run-end",
+    run: makeSummary("seed-waits", "disconnected", t0, t0 + 60),
+  })
+  assert.equal(endedDisconnected.rulings[1]?.status, "disconnected")
+})
+
+test("formatRulingOutcomeSummary handles pluralisation, omitted zero counts, winner-and-choice and written rulings", () => {
+  const base = {
+    id: "r1::ruling-1",
+    seq: 1,
+    laneId: null,
+    roundId: "r1",
+    slotKey: null,
+    auditor: null,
+    rulingText: null,
+    requestedAt: 1,
+    status: "waiting" as const,
+    answeredAt: null,
+    answerSummary: null,
+  }
+  assert.equal(
+    formatRulingOutcomeSummary({
+      ...base,
+      ruling: {
+        target: "demo",
+        title: "R1",
+        ruling: null,
+        reports: [],
+        fixerSide: null,
+        questions: [{ finding: 1, needs: "choice" }],
+        panel: [],
+      },
+    }),
+    "1 open: 1 choice",
+  )
+  assert.equal(
+    formatRulingOutcomeSummary({
+      ...base,
+      ruling: {
+        target: "demo",
+        title: "R1",
+        ruling: null,
+        reports: [],
+        fixerSide: null,
+        questions: [
+          { finding: 1, needs: "winner" },
+          { finding: 2, needs: "winner" },
+        ],
+        panel: ["atx"],
+      },
+    }),
+    "2 open: 2 winners",
+  )
+  assert.equal(
+    formatRulingOutcomeSummary({
+      ...base,
+      ruling: {
+        target: "demo",
+        title: "R1",
+        ruling: null,
+        reports: [],
+        fixerSide: null,
+        questions: [
+          { finding: 1, needs: "winner-and-choice" },
+          { finding: 2, needs: "choice" },
+        ],
+        panel: ["atx"],
+      },
+    }),
+    "3 open: 1 winner, 2 choices",
+  )
+  assert.equal(
+    formatRulingOutcomeSummary({
+      ...base,
+      ruling: {
+        target: "demo",
+        title: "R1",
+        ruling: "/evidence/ruling.md",
+        reports: [],
+        fixerSide: null,
+        questions: [],
+        panel: [],
+      },
+      rulingText: "# Open",
+    }),
+    "reply needed",
+  )
+  assert.equal(
+    formatRulingOutcomeSummary({
+      ...base,
+      status: "answered",
+      ruling: {
+        target: "demo",
+        title: "R1",
+        ruling: null,
+        reports: [],
+        fixerSide: null,
+        questions: [{ finding: 1, needs: "choice" }],
+        panel: [],
+      },
+    }),
+    "answered",
+  )
+  assert.equal(
+    formatRulingOutcomeSummary({
+      ...base,
+      status: "no-answer",
+      ruling: {
+        target: "demo",
+        title: "R1",
+        ruling: "/evidence/ruling.md",
+        reports: [],
+        fixerSide: null,
+        questions: [],
+        panel: [],
+      },
+    }),
+    "no answer",
+  )
+  assert.equal(
+    formatRulingOutcomeSummary({
+      ...base,
+      status: "disconnected",
+      ruling: {
+        target: "demo",
+        title: "R1",
+        ruling: null,
+        reports: [],
+        fixerSide: null,
+        questions: [{ finding: 1, needs: "choice" }],
+        panel: [],
+      },
+    }),
+    "disconnected, no answer recorded",
+  )
 })

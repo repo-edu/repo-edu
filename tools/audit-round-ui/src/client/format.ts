@@ -41,7 +41,7 @@ export function formatContextDelta(delta: number | null): string | null {
   return delta > 0 ? `+${formatted}` : formatted
 }
 
-/** Build the chat command copied from a waiting ruling alert. */
+/** Build the chat command copied from a waiting ruling pane. */
 export function rulingCommand(prefix: "/" | "$", target: string): string {
   return `${prefix}ruling ${target}`
 }

@@ -12,8 +12,9 @@ export type AnyViewerStatus =
 export function statusLabel(status: AnyViewerStatus): string {
   switch (status) {
     case "awaiting-ruling":
-    case "needs-ruling":
       return "awaiting ruling"
+    case "needs-ruling":
+      return "stopped"
     case "in-progress":
       return "running"
     case "red-watch":
@@ -37,7 +38,6 @@ function statusClasses(status: AnyViewerStatus): {
         dot: "bg-primary animate-pulse",
       }
     case "awaiting-ruling":
-    case "needs-ruling":
       return {
         pill: "border-warning/40 bg-warning-muted text-warning",
         dot: "bg-warning animate-pulse",
@@ -58,6 +58,7 @@ function statusClasses(status: AnyViewerStatus): {
         pill: "border-destructive/35 bg-destructive/10 text-destructive",
         dot: "bg-destructive",
       }
+    case "needs-ruling":
     case "interrupted":
     case "disconnected":
     case "pending":

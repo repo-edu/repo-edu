@@ -161,7 +161,8 @@ type SlotPaneProps = {
   readonly elapsedMs: number
   readonly showTools: boolean
   readonly autoFollow: boolean
-  readonly isWaitingRuling: boolean
+  readonly isKept?: boolean
+  readonly keptOutcome?: string | null
   readonly dispatch: Dispatch<RunViewAction>
 }
 
@@ -170,7 +171,8 @@ export function SlotPane({
   elapsedMs,
   showTools,
   autoFollow,
-  isWaitingRuling,
+  isKept = false,
+  keptOutcome = null,
   dispatch,
 }: SlotPaneProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -179,15 +181,14 @@ export function SlotPane({
     : slot.items.filter((item) => item.kind !== "tool")
 
   const visibleCount = visibleItems.length
-  const closing =
-    slot.reason ?? (slot.outcome === null ? null : `Outcome: ${slot.outcome}`)
+  const summary = slot.outcome ?? keptOutcome
 
   useEffect(() => {
-    if (!autoFollow || (visibleCount === 0 && closing === null)) return
+    if (!autoFollow || (visibleCount === 0 && slot.reason === null)) return
     const element = scrollRef.current
     if (element === null) return
     element.scrollTop = element.scrollHeight
-  }, [autoFollow, visibleCount, closing])
+  }, [autoFollow, visibleCount, slot.reason])
 
   const handleScroll = () => {
     const element = scrollRef.current
@@ -216,9 +217,7 @@ export function SlotPane({
       ? slot.watchGrade
       : null
   const watchGradeStyle =
-    !isWaitingRuling && watchGrade !== null
-      ? watchGradeStyles(watchGrade)
-      : null
+    watchGrade !== null ? watchGradeStyles(watchGrade) : null
 
   return (
     <section
@@ -226,32 +225,35 @@ export function SlotPane({
       data-slot-id={slot.slotId}
       data-slot-key={slot.slotKey}
       data-watch-grade={watchGrade ?? undefined}
-      data-awaiting-ruling={isWaitingRuling ? "true" : undefined}
-      className={cn(
-        "flex h-full min-h-0 min-w-0 flex-col bg-card",
-        isWaitingRuling && "ring-2 ring-inset ring-warning",
-      )}
+      className="flex h-full min-h-0 min-w-0 flex-col bg-card"
     >
       <header
         className={cn(
           "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-2.5 py-1.5",
-          isWaitingRuling
-            ? "bg-warning-muted/50"
-            : watchGradeStyle !== null
-              ? watchGradeStyle.headerTint
-              : "bg-muted/40",
+          watchGradeStyle !== null ? watchGradeStyle.headerTint : "bg-muted/40",
         )}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {(watchGrade === null || isWaitingRuling) && (
-            <StatusBadge
-              status={isWaitingRuling ? "needs-ruling" : slot.status}
-              compact
-            />
+          {watchGrade === null && <StatusBadge status={slot.status} compact />}
+          {isKept && (
+            <span
+              data-pane-kept="true"
+              className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+            >
+              kept
+            </span>
           )}
           {slot.mode === "resumed" && (
             <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
               resumed
+            </span>
+          )}
+          {summary !== null && summary.length > 0 && (
+            <span
+              data-slot-summary="true"
+              className="font-mono text-[11px] font-medium text-foreground"
+            >
+              {summary}
             </span>
           )}
           {modelLabel !== null && (
@@ -333,20 +335,19 @@ export function SlotPane({
         <div className="flex flex-col gap-2.5">
           {visibleItems.map(renderSlotItem)}
 
-          {visibleItems.length === 0 && (
+          {visibleItems.length === 0 && slot.reason === null && (
             <p className="text-xs text-muted-foreground">
               {slot.toolCount > 0 && !showTools
                 ? `${slot.toolCount} tool ${slot.toolCount === 1 ? "call" : "calls"} hidden — toggle Tools to inspect.`
                 : slot.status === "running"
                   ? "Waiting for output…"
-                  : slot.outcome !== null
-                    ? `Outcome: ${slot.outcome}`
-                    : "No prose output recorded."}
+                  : "No prose output recorded."}
             </p>
           )}
 
-          {closing !== null && visibleItems.length > 0 && (
+          {slot.reason !== null && (
             <div
+              data-slot-reason="true"
               className={cn(
                 "rounded border px-2.5 py-1.5 font-mono text-xs",
                 slot.status === "failed"
@@ -354,12 +355,6 @@ export function SlotPane({
                   : "border-border bg-muted/40 text-muted-foreground",
               )}
             >
-              {closing}
-            </div>
-          )}
-
-          {slot.reason !== null && visibleItems.length === 0 && (
-            <div className="rounded border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 font-mono text-xs text-destructive">
               {slot.reason}
             </div>
           )}
@@ -390,24 +385,27 @@ export function KeptSlotPane({ kept }: KeptSlotPaneProps) {
       className="flex h-full min-h-0 min-w-0 flex-col bg-card"
     >
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-muted/40 px-2.5 py-1.5">
-        <span className="font-mono text-xs font-semibold text-foreground">
-          {kept.slotKey}
-        </span>
         <StatusBadge status="finished" compact />
-        <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+        <span
+          data-pane-kept="true"
+          className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+        >
           kept
         </span>
+        {kept.outcome !== null && kept.outcome.length > 0 && (
+          <span
+            data-slot-summary="true"
+            className="font-mono text-[11px] font-medium text-foreground"
+          >
+            {kept.outcome}
+          </span>
+        )}
         {modelLabel.length > 0 && (
           <span
             title={modelLabel}
             className="max-w-56 truncate font-mono text-[11px] text-muted-foreground"
           >
             {modelLabel}
-          </span>
-        )}
-        {kept.selection.tag !== null && (
-          <span className="font-mono text-[11px] text-muted-foreground">
-            ({kept.selection.tag})
           </span>
         )}
       </header>

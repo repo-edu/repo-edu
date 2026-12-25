@@ -47,7 +47,10 @@ function PhaseButton({
   const selectionTarget: SelectedItem =
     item.kind === "kept"
       ? { kind: "kept", slotId: item.slotId }
-      : { kind: "slot", slotId: item.slotId }
+      : item.kind === "ruling"
+        ? { kind: "ruling", rulingId: item.rulingId }
+        : { kind: "slot", slotId: item.slotId }
+  const phasePillId = item.kind === "ruling" ? item.rulingId : item.slotId
   return (
     <Button
       ref={item.selected ? keepSelectedButtonVisible : undefined}
@@ -55,7 +58,8 @@ function PhaseButton({
       size="xs"
       variant={item.selected ? "selection" : "ghost"}
       aria-pressed={item.selected}
-      data-phase-pill={item.slotId}
+      data-phase-pill={phasePillId}
+      data-ruling-pill={item.kind === "ruling" ? item.rulingId : undefined}
       data-kept-slot={item.kind === "kept" ? item.slotId : undefined}
       data-nav-state={item.state}
       data-awaiting-ruling={item.isWaitingRuling ? "true" : undefined}

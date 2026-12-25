@@ -1,13 +1,4 @@
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  Button,
-  cn,
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "@repo-edu/ui"
+import { Alert, AlertDescription, AlertTitle, Button, cn } from "@repo-edu/ui"
 import {
   AlertCircle,
   AlertTriangle,
@@ -35,19 +26,18 @@ import { LaneBar } from "./LaneBar.js"
 import { RoundPhaseStrip } from "./LaneColumn.js"
 import { MarkdownContent } from "./MarkdownContent.js"
 import { buildRunNavigation } from "./navigation.js"
-import { RulingBanner } from "./RulingBanner.js"
+import { RulingPane } from "./RulingPane.js"
 import {
-  type ActiveRuling,
   computeSlotElapsedMs,
   createInitialRunState,
-  hasExpandedRulingDocument,
+  getWaitingRulings,
   isChainLaneId,
   isSlotAutoFollow,
   isTerminalRunStatus,
-  isWaitingRulingOnSlot,
+  type RulingEntry,
   resolveKeptAuditLinkedSlot,
   resolveLaneIdentityForRound,
-  resolveRulingLaneLabel,
+  resolveRulingCoderLabel,
   resolveRulingReportLocator,
   resolveStopAfterControl,
   runViewReducer,
@@ -237,20 +227,10 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     !isSeedBuild &&
     targetChipText.length > 0 &&
     !runHeading.includes(targetChipText)
+  const waitingRulings = getWaitingRulings(state)
   const shownRoundHasWaitingRuling =
     shownRoundId !== null &&
-    state.waitingRulings.some((entry) => entry.roundId === shownRoundId)
-
-  const expandedRuling = hasExpandedRulingDocument(state)
-  const hasWorkspace = shownItem !== null || navigation.showLaneBar
-
-  const rulingLaneLabels: Record<string, string> = {}
-  for (const entry of state.waitingRulings) {
-    const label = resolveRulingLaneLabel(state, entry)
-    if (label !== undefined) {
-      rulingLaneLabels[entry.id] = label
-    }
-  }
+    waitingRulings.some((entry) => entry.roundId === shownRoundId)
 
   // Parallel auditors share a cumulative clock. Take the longest reading
   // across the shown run's rounds, including independent clocks in a seed try.
@@ -277,7 +257,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
   )
   const routineNoticeCount = allRunNotices.length - prominentNotices.length
 
-  const resolveReportLink = (entry: ActiveRuling, reportPath: string) =>
+  const resolveReportLink = (entry: RulingEntry, reportPath: string) =>
     resolveRulingReportLocator(state, entry, reportPath)
 
   const renderReadingPane = () => {
@@ -291,7 +271,6 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             elapsedMs={computeSlotElapsedMs(state, slot, now)}
             showTools={state.showToolsBySlot[slot.slotId] ?? false}
             autoFollow={isSlotAutoFollow(state, slot)}
-            isWaitingRuling={isWaitingRulingOnSlot(state, slot)}
             dispatch={dispatch}
           />
         )
@@ -309,12 +288,26 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
               elapsedMs={computeSlotElapsedMs(state, linked, now)}
               showTools={state.showToolsBySlot[linked.slotId] ?? false}
               autoFollow={isSlotAutoFollow(state, linked)}
-              isWaitingRuling={isWaitingRulingOnSlot(state, linked)}
+              isKept
+              keptOutcome={kept.outcome}
               dispatch={dispatch}
             />
           )
         }
         return <KeptSlotPane key={kept.slotId} kept={kept} />
+      }
+    }
+    if (shownItem?.kind === "ruling") {
+      const ruling = state.rulings.find((r) => r.id === shownItem.rulingId)
+      if (ruling !== undefined) {
+        return (
+          <RulingPane
+            key={ruling.id}
+            entry={ruling}
+            resolveReportLink={resolveReportLink}
+            dispatch={dispatch}
+          />
+        )
       }
     }
     return (
@@ -380,6 +373,39 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
               {targetChipText}
             </span>
           )}
+          {waitingRulings.map((entry) => {
+            const coderLabel = resolveRulingCoderLabel(state, entry)
+            const chipSelected =
+              shownItem?.kind === "ruling" && shownItem.rulingId === entry.id
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                aria-pressed={chipSelected}
+                data-ruling-chip={entry.id}
+                data-ruling-chip-target={entry.ruling.target}
+                title={`Open waiting ruling for ${entry.ruling.title} (${entry.ruling.target})`}
+                onClick={() =>
+                  dispatch({
+                    type: "select-item",
+                    item: { kind: "ruling", rulingId: entry.id },
+                  })
+                }
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1.5 rounded-full border border-warning/50 bg-warning-muted px-2 py-0.5 text-[11px] font-medium text-warning transition-colors hover:bg-warning-muted/80",
+                  chipSelected && "ring-1 ring-warning",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 shrink-0 animate-pulse rounded-full bg-warning"
+                />
+                <span>
+                  {coderLabel !== null ? `ruling · ${coderLabel}` : "ruling"}
+                </span>
+              </button>
+            )
+          })}
           {!state.replayed && state.streamError === null && (
             <span className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground">
               Replaying log…
@@ -580,62 +606,8 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         </section>
       )}
 
-      {/* Waiting rulings alert (above workspace until step 3) and single-pane workspace */}
-      <div className="flex min-h-0 flex-1 flex-col">
-        {state.waitingRulings.length > 0 && expandedRuling && hasWorkspace ? (
-          <ResizablePanelGroup
-            key="rulings-and-workspace"
-            orientation="vertical"
-            className="min-h-0 flex-1"
-          >
-            <ResizablePanel
-              id="waiting-rulings"
-              defaultSize="65%"
-              minSize="18%"
-              className="flex min-h-0 min-w-0 flex-col"
-            >
-              <RulingBanner
-                rulings={state.waitingRulings}
-                resolveReportLink={resolveReportLink}
-                slotsById={state.slotsById}
-                rulingLaneLabels={rulingLaneLabels}
-                fillHeight
-                dispatch={dispatch}
-              />
-            </ResizablePanel>
-            <ResizableHandle withHandle />
-            <ResizablePanel
-              id="run-workspace"
-              defaultSize="35%"
-              minSize="15%"
-              className="flex min-h-0 min-w-0 flex-col"
-            >
-              {renderWorkspace()}
-            </ResizablePanel>
-          </ResizablePanelGroup>
-        ) : state.waitingRulings.length > 0 && expandedRuling ? (
-          <RulingBanner
-            rulings={state.waitingRulings}
-            resolveReportLink={resolveReportLink}
-            slotsById={state.slotsById}
-            rulingLaneLabels={rulingLaneLabels}
-            fillHeight
-            dispatch={dispatch}
-          />
-        ) : (
-          <>
-            <RulingBanner
-              rulings={state.waitingRulings}
-              resolveReportLink={resolveReportLink}
-              slotsById={state.slotsById}
-              rulingLaneLabels={rulingLaneLabels}
-              fillHeight={false}
-              dispatch={dispatch}
-            />
-            {renderWorkspace()}
-          </>
-        )}
-      </div>
+      {/* Single-pane workspace */}
+      <div className="flex min-h-0 flex-1 flex-col">{renderWorkspace()}</div>
     </main>
   )
 }

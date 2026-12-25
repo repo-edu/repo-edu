@@ -555,10 +555,18 @@ test("shows one phase at a time with L1/L2/Σ lane bar, shared vet outline, runn
     container.querySelector('[data-item-kind="tool"]')?.textContent ?? "",
     /read_file plan\.md/,
   )
-  // Pane header omits slotKey title and omits token totals while keeping ctx.
+  // Pane header omits slotKey title and token totals while showing summary line and ctx, with no Outcome: box in body.
   const paneHeader = container.querySelector("section[data-slot-id] header")
   assert.doesNotMatch(paneHeader?.textContent ?? "", /audit 1/)
+  assert.equal(
+    paneHeader?.querySelector('[data-slot-summary="true"]')?.textContent,
+    "2 findings: B1 C1",
+  )
   assert.match(paneHeader?.textContent ?? "", /ctx 42k \(21%\)/)
+  assert.doesNotMatch(
+    container.querySelector("section[data-slot-id]")?.textContent ?? "",
+    /Outcome:/,
+  )
 
   // Clicking Follow latest returns to the newest running phase (`merge`) and hides Follow latest.
   const followBtn = [...container.querySelectorAll("button")].find(
@@ -1281,17 +1289,41 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
     null,
   )
 
-  // Clicking kept audit 2 (no earlier log) opens KeptSlotPane fallback.
+  // Clicking kept audit 2 (no earlier log) opens KeptSlotPane fallback without slotKey and with summary in header.
   await React.act(async () => {
     keptAudit2Btn.dispatchEvent(
       new window.MouseEvent("click", { bubbles: true }),
     )
   })
-  assert.ok(container.querySelector('[data-kept-pane="r1::audit 2"]'))
+  const keptPane = container.querySelector('[data-kept-pane="r1::audit 2"]')
+  assert.ok(keptPane)
+  const keptHeader = keptPane.querySelector("header")
+  assert.doesNotMatch(keptHeader?.textContent ?? "", /audit 2/)
   assert.equal(
-    container.querySelector('[data-kept-report-path="/evidence/a2.md"]')
+    keptHeader?.querySelector('[data-pane-kept="true"]')?.textContent,
+    "kept",
+  )
+  assert.equal(
+    keptHeader?.querySelector('[data-slot-summary="true"]')?.textContent,
+    "2 findings: B1 C1",
+  )
+  assert.equal(
+    keptPane.querySelector('[data-kept-report-path="/evidence/a2.md"]')
       ?.textContent,
     "/evidence/a2.md",
+  )
+
+  // Amber ruling chip in the run bar returns to the ruling pane in one click.
+  const rulingChip = container.querySelector('[data-ruling-chip-target="demo"]')
+  assert.ok(rulingChip)
+  assert.equal(rulingChip.textContent?.trim(), "ruling")
+  await React.act(async () => {
+    rulingChip.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.ok(container.querySelector("[data-ruling-pane]"))
+  assert.equal(
+    container.querySelector('[data-ruling-summary="true"]')?.textContent,
+    "1 open: 1 choice",
   )
 
   // Report link to hidden kept audit 1 opens earlier run's loaded audit 1 slot; missing report stays plain text.
@@ -1305,9 +1337,23 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
     container.querySelector("section[data-slot-id]")?.textContent ?? "",
     /Earlier audit 1 prose\./,
   )
+  assert.equal(
+    container.querySelector(
+      'section[data-slot-id] header [data-slot-summary="true"]',
+    )?.textContent,
+    "1 finding: B1",
+  )
+
+  // Clicking the amber ruling chip again brings you right back to the ruling pane.
+  await React.act(async () => {
+    container
+      .querySelector('[data-ruling-chip-target="demo"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.ok(container.querySelector("[data-ruling-pane]"))
 })
 
-test("renders ruling banner with Hide/Show toggle, copy commands, clipboard error handling and per-finding split panels, clearing on answer", async (t) => {
+test("renders ruling as phase item and reading pane with copy commands, summary line, answer retention and no alert banner or collapse toggle", async (t) => {
   const { window, container, copied, latestSource } = await mountViewer(
     t,
     "/runs/ruling-1",
@@ -1385,6 +1431,19 @@ test("renders ruling banner with Hide/Show toggle, copy commands, clipboard erro
     })
     emit({
       runId: run.runId,
+      timestamp: t0 + 25,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "r1",
+      slotKey: "fix",
+      status: "needs-ruling",
+      reason: null,
+      outcome: "needs ruling",
+      tokens: [],
+      clock: clock(5_000),
+    })
+    emit({
+      runId: run.runId,
       timestamp: t0 + 30,
       type: "ruling-requested",
       laneId: "default",
@@ -1412,20 +1471,45 @@ test("renders ruling banner with Hide/Show toggle, copy commands, clipboard erro
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run })
   })
 
-  const banner = container.querySelector(
-    '[data-ruling-target="file-app.ts-12345"]',
+  // No alert banner above workspace; ruling sits in the phase row and opens in the reading pane.
+  assert.equal(
+    container.querySelector('section[aria-label="Waiting rulings"]'),
+    null,
   )
-  assert.ok(banner)
-  assert.equal(banner.querySelector('button[aria-label^="Maximise"]'), null)
+  const rulingPill = container.querySelector("button[data-ruling-pill]")
+  assert.ok(rulingPill)
+  assert.equal(rulingPill.textContent?.trim(), "ruling")
+  assert.equal(rulingPill.getAttribute("data-awaiting-ruling"), "true")
+
+  const pane = container.querySelector("[data-ruling-pane]")
+  assert.ok(pane)
+  assert.equal(pane.getAttribute("data-ruling-target"), "file-app.ts-12345")
+  const header = pane.querySelector("header")
+  assert.equal(
+    header?.querySelector('[data-status="awaiting-ruling"]')?.textContent,
+    "awaiting ruling",
+  )
+  assert.equal(
+    header?.querySelector('[data-ruling-summary="true"]')?.textContent,
+    "reply needed",
+  )
+  assert.doesNotMatch(header?.textContent ?? "", /Round 1|Waiting for ruling/)
+  assert.equal(pane.querySelector('button[aria-label^="Maximise"]'), null)
+  assert.equal(
+    [...pane.querySelectorAll("button")].find((btn) =>
+      btn.textContent?.includes("Hide"),
+    ),
+    undefined,
+  )
   assert.match(
-    banner.textContent ?? "",
+    pane.textContent ?? "",
     /#1 \[auditor 1 #2\] \(needs winner; panel: obx\)/,
   )
-  assert.match(banner.textContent ?? "", /#1 \(needs choice\)/)
-  assert.match(banner.textContent ?? "", /Choose option 1 or 2\./)
+  assert.match(pane.textContent ?? "", /#1 \(needs choice\)/)
+  assert.match(pane.textContent ?? "", /Choose option 1 or 2\./)
 
   // Copy button copies /ruling command.
-  const slashBtn = [...banner.querySelectorAll("button")].find((btn) =>
+  const slashBtn = [...pane.querySelectorAll("button")].find((btn) =>
     btn.textContent?.includes("/ruling file-app.ts-12345"),
   )
   assert.ok(slashBtn)
@@ -1434,24 +1518,7 @@ test("renders ruling banner with Hide/Show toggle, copy commands, clipboard erro
   })
   assert.deepEqual(copied, ["/ruling file-app.ts-12345"])
 
-  // Hide/Show toggles ruling document body.
-  const toggleBtn = [...banner.querySelectorAll("button")].find((btn) =>
-    btn.textContent?.includes("Ruling document"),
-  )
-  assert.ok(toggleBtn)
-  await React.act(async () => {
-    toggleBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
-  })
-  const collapsedBanner = container.querySelector(
-    '[data-ruling-target="file-app.ts-12345"]',
-  )
-  assert.ok(collapsedBanner)
-  assert.doesNotMatch(
-    collapsedBanner.textContent ?? "",
-    /Choose option 1 or 2\./,
-  )
-
-  // Answering clears banner and records summary in Run log.
+  // Answering keeps the ruling item with answered summary, removes copy buttons and chip, and records Run log notice.
   await React.act(async () => {
     emit({
       runId: run.runId,
@@ -1465,13 +1532,95 @@ test("renders ruling banner with Hide/Show toggle, copy commands, clipboard erro
     })
   })
   assert.equal(
-    container.querySelector('[data-ruling-target="file-app.ts-12345"]'),
+    container.querySelector('[data-ruling-chip-target="file-app.ts-12345"]'),
+    null,
+  )
+  const answeredPane = container.querySelector("[data-ruling-pane]")
+  assert.ok(answeredPane)
+  assert.equal(answeredPane.getAttribute("data-ruling-status"), "answered")
+  assert.equal(
+    answeredPane.querySelector('[data-ruling-summary="true"]')?.textContent,
+    "answered",
+  )
+  assert.match(
+    answeredPane.querySelector('[data-ruling-answer="true"]')?.textContent ??
+      "",
+    /Option 1 chosen\./,
+  )
+  assert.equal(
+    [...answeredPane.querySelectorAll("button")].find((btn) =>
+      btn.textContent?.includes("/ruling file-app.ts-12345"),
+    ),
+    undefined,
+  )
+  assert.equal(
+    container
+      .querySelector("button[data-ruling-pill]")
+      ?.getAttribute("data-awaiting-ruling"),
     null,
   )
   const runLogBtn = [...container.querySelectorAll("button")].find((b) =>
     b.textContent?.includes("Run log (1)"),
   )
   assert.ok(runLogBtn)
+
+  // Resuming and finishing fix updates the header summary line via slot-outcome with no Outcome: box in body.
+  await React.act(async () => {
+    emit({
+      runId: run.runId,
+      timestamp: t0 + 110,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "r1",
+      slotKey: "fix",
+      phase: "fix",
+      auditor: null,
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "resumed",
+      reportPath: null,
+      clock: clock(5_000),
+    })
+    emit({
+      runId: run.runId,
+      timestamp: t0 + 120,
+      type: "text",
+      laneId: "default",
+      roundId: "r1",
+      slotKey: "fix",
+      text: "Applied fix.",
+      clock: clock(8_000),
+    })
+    emit({
+      runId: run.runId,
+      timestamp: t0 + 130,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "r1",
+      slotKey: "fix",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(9_000),
+    })
+    emit({
+      runId: run.runId,
+      timestamp: t0 + 135,
+      type: "slot-outcome",
+      laneId: "default",
+      roundId: "r1",
+      slotKey: "fix",
+      outcome: "3 kept, 1 dropped",
+    })
+  })
+  const fixPane = container.querySelector('section[data-slot-key="fix"]')
+  assert.ok(fixPane)
+  assert.equal(
+    fixPane.querySelector('header [data-slot-summary="true"]')?.textContent,
+    "3 kept, 1 dropped",
+  )
+  assert.doesNotMatch(fixPane.textContent ?? "", /Outcome:/)
 })
 
 test("does not show the copy success check when clipboard write fails", async (t) => {
@@ -2494,14 +2643,271 @@ test("in a two-file single-auditor file audit, run bar names the shown round's f
   assert.equal(r1Btn.getAttribute("data-awaiting-ruling"), null)
   assert.equal(r2Btn.getAttribute("data-awaiting-ruling"), "true")
 
-  // Selecting file 1 updates the run bar target chip to src/a.ts while alert still names src/b.ts.
+  // Selecting file 1 updates the run bar target chip to src/a.ts and keeps the amber ruling chip for file 2.
   await React.act(async () => {
     r1Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
   })
   const runBar = container.querySelector("main > div")
   assert.match(runBar?.textContent ?? "", /src\/a\.ts/)
   assert.equal(
-    container.querySelector('[data-ruling-lane-label="true"]')?.textContent,
-    "src/b.ts",
+    container.querySelector(
+      'section[data-slot-id] header [data-slot-summary="true"]',
+    )?.textContent,
+    "0 findings",
+  )
+  const chip = container.querySelector(
+    '[data-ruling-chip-target="file-b.ts-22222"]',
+  )
+  assert.ok(chip)
+  assert.equal(chip.textContent?.trim(), "ruling")
+
+  // Clicking the amber ruling chip jumps straight back to file 2's ruling pane.
+  await React.act(async () => {
+    chip.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.ok(
+    container.querySelector(
+      '[data-ruling-pane][data-ruling-target="file-b.ts-22222"]',
+    ),
+  )
+  assert.match(
+    container.querySelector("main > div")?.textContent ?? "",
+    /src\/b\.ts/,
+  )
+})
+
+test("seed-try run-bar ruling chip names the coder and disconnected runs close open rulings without waiting marks or copy buttons", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/seed-ruling",
+  )
+  const t0 = 1_700_004_000_000
+  const liveRun: ViewerRunEntry = {
+    runId: "seed-ruling",
+    command: "pnpm audit-round file-audit build demo",
+    commandKind: "file-audit-build",
+    target: "demo",
+    title: "Seed try of demo",
+    status: "awaiting-ruling",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [
+      {
+        target: "try-demo-2",
+        title: "C2 R1",
+        laneId: "chain-2",
+        roundId: "c2-r1",
+        slotKey: null,
+      },
+    ],
+  }
+  const runStream = latestSource("/api/runs/seed-ruling/events")
+  let seq = 0
+  const emit = (event: ViewerEvent) => {
+    runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seq++))
+  }
+
+  await React.act(async () => {
+    latestSource("/api/events").emitOpen()
+    latestSource("/api/events").emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0,
+      type: "run-started",
+      command: liveRun.command,
+      commandKind: liveRun.commandKind,
+      target: liveRun.target,
+      title: liveRun.title,
+      continues: [],
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 5,
+      type: "lane-updated",
+      laneId: "chain-1",
+      roundId: null,
+      kind: "chain",
+      index: 1,
+      label: "Coder 1",
+      assistant: "gemini",
+      model: "gemini-4-neon",
+      effort: "xhigh",
+      worktreePath: "/tmp/c1",
+      status: "auditing",
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 6,
+      type: "lane-updated",
+      laneId: "chain-2",
+      roundId: null,
+      kind: "chain",
+      index: 2,
+      label: "Coder 2",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "xhigh",
+      worktreePath: "/tmp/c2",
+      status: "awaiting-ruling",
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 10,
+      type: "round-started",
+      laneId: "chain-1",
+      roundId: "c1-r1",
+      name: "R1",
+      title: "C1 R1",
+      label: "R1",
+      target: "try-demo-1",
+      spanLabel: "chain 1",
+      openingNote: null,
+      logPath: "/tmp/c1.log",
+      markdownPath: null,
+      phases: [],
+      stopAfter: false,
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 12,
+      type: "slot-started",
+      laneId: "chain-1",
+      roundId: "c1-r1",
+      slotKey: "pnpm check",
+      phase: "step",
+      auditor: null,
+      assistant: null,
+      selection: null,
+      mode: null,
+      reportPath: null,
+      clock: clock(0, "chain 1"),
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 14,
+      type: "slot-finished",
+      laneId: "chain-1",
+      roundId: "c1-r1",
+      slotKey: "pnpm check",
+      status: "finished",
+      reason: null,
+      outcome: "passed",
+      tokens: [],
+      clock: clock(2_000, "chain 1"),
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 20,
+      type: "round-started",
+      laneId: "chain-2",
+      roundId: "c2-r1",
+      name: "R1",
+      title: "C2 R1",
+      label: "R1",
+      target: "try-demo-2",
+      spanLabel: "chain 2",
+      openingNote: null,
+      logPath: "/tmp/c2.log",
+      markdownPath: null,
+      phases: [],
+      stopAfter: false,
+    })
+    emit({
+      runId: liveRun.runId,
+      timestamp: t0 + 25,
+      type: "ruling-requested",
+      laneId: "chain-2",
+      roundId: "c2-r1",
+      slotKey: null,
+      ruling: {
+        target: "try-demo-2",
+        title: "C2 R1",
+        ruling: null,
+        reports: ["/evidence/missing.md"],
+        fixerSide: "neither",
+        questions: [{ finding: 1, needs: "winner-and-choice" }],
+        panel: ["atx"],
+      },
+      rulingText: null,
+    })
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+
+  // Seed try chip names Coder 2 and pane shows 2 open: 1 winner, 1 choice.
+  const coderChip = container.querySelector(
+    '[data-ruling-chip-target="try-demo-2"]',
+  )
+  assert.ok(coderChip)
+  assert.equal(coderChip.textContent?.trim(), "ruling · Coder 2")
+  assert.equal(
+    container.querySelector('[data-ruling-summary="true"]')?.textContent,
+    "2 open: 1 winner, 1 choice",
+  )
+
+  // Clicking Coder 1 opens its runner step with `passed` in the header and no `Outcome:` box.
+  const c1Btn = container.querySelector('[data-coder-entry="chain-1"]')
+  assert.ok(c1Btn)
+  await React.act(async () => {
+    c1Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  const stepPane = container.querySelector(
+    'section[data-slot-key="pnpm check"]',
+  )
+  assert.ok(stepPane)
+  assert.equal(
+    stepPane.querySelector('header [data-slot-summary="true"]')?.textContent,
+    "passed",
+  )
+  assert.doesNotMatch(stepPane.textContent ?? "", /Outcome:/)
+
+  // Clicking the Coder 2 ruling chip jumps back to Coder 2's ruling pane.
+  await React.act(async () => {
+    container
+      .querySelector('[data-ruling-chip-target="try-demo-2"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.ok(
+    container.querySelector(
+      '[data-ruling-pane][data-ruling-target="try-demo-2"]',
+    ),
+  )
+
+  // Run disconnects without an answer event -> waiting marks, chip and copy buttons clear while questions & links remain.
+  await React.act(async () => {
+    runStream.emitMessage(SSE_EVENT_RUN_END, {
+      run: {
+        ...liveRun,
+        status: "disconnected",
+        endedAt: t0 + 100,
+        waitingRulings: [],
+      },
+    })
+  })
+  assert.equal(
+    container.querySelector('[data-ruling-chip-target="try-demo-2"]'),
+    null,
+  )
+  const closedPane = container.querySelector("[data-ruling-pane]")
+  assert.ok(closedPane)
+  assert.equal(closedPane.getAttribute("data-ruling-status"), "disconnected")
+  assert.equal(closedPane.getAttribute("data-awaiting-ruling"), null)
+  assert.equal(
+    closedPane.querySelector('[data-ruling-summary="true"]')?.textContent,
+    "disconnected, no answer recorded",
+  )
+  assert.match(
+    closedPane.querySelector('[data-ruling-ending="disconnected"]')
+      ?.textContent ?? "",
+    /The viewer disconnected without recording an answer\./,
+  )
+  assert.match(closedPane.textContent ?? "", /#1 \(needs winner and choice\)/)
+  assert.ok(
+    closedPane.querySelector('[data-report-plain="/evidence/missing.md"]'),
+  )
+  assert.equal(
+    [...closedPane.querySelectorAll("button")].find((btn) =>
+      btn.textContent?.includes("/ruling try-demo-2"),
+    ),
+    undefined,
   )
 })

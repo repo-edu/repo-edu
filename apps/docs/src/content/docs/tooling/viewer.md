@@ -99,11 +99,14 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    counts time spent waiting for a ruling. Parallel auditors share one run clock. In a seed try,
    builds, chains and the report have separate clocks, so the bar shows the longest reading from
    the current call. The bar also shows the run title (hover for the full CLI command), live status
-   badge and target or shown-round `default` label when the title does not already include it. In a
+   badge, target or shown-round `default` label when the title does not already include it and one
+   amber `ruling` chip per waiting ruling (naming the coder in a seed try; clicking selects that
+   ruling). In a
    `file-audit build next` batch, the heading shows the number and full name of the latest seed
    started. The name stays visible after a stop or disconnection so you can use it with `build` or
    `keep`. **Follow latest** appears whenever the run is held by a click; clicking it returns to
-   live work (the running phase that started last, else the phase that started last). While a run
+   live work (the oldest waiting ruling, else the running phase that started last, else the item
+   that started last). While a run
    is live and its newest round accepts a stop request (rounds opened by `run`, `round` and
    `round-commits`, excluding seed tries, file audits, `implement`, `split`, `init` and `close`),
    the run bar shows a **Stop after round** button naming no round before the click. Once the
@@ -119,7 +122,8 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    their slot pane across round switches. Warnings, red-watch stop notices (styled in red) and
    direct-fix notices from the shown run (including chains) stay prominent above the workspace.
 
-3. **Round strip, phase row and slim lane bar.** As soon as a round has output, one horizontally
+3. **Round strip, phase row and slim lane bar.** As soon as a round has a started phase or a ruling
+   request, one horizontally
    scrollable strip under the run bar lists every round of the run (or of the selected coder in a
    multi-coder seed try, or the try-report rounds under `Σ`) in start order, placing earlier runs'
    rounds first, a `restart` mark at each run boundary and then the current run's rounds. Every
@@ -127,29 +131,30 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    `running`, then `failed` or red watch, then `stopped`, then `finished`, preserving watch-grade
    dots). The right end of the round strip shows the selected round's assistant time (excluding
    ruling waits), labelled with its span (such as `round` or `report`). A single-phase round such
-   as `S1` or `build 1` with one planned phase, one live slot and no kept audits folds its status
-   dot and capability tag onto its round button alone (`S1 (gbx)`).
+   as `S1` or `build 1` with one planned phase, one live slot and no kept audits or rulings folds
+   its status dot and capability tag onto its round button alone (`S1 (gbx)`).
 
-   Below the round strip, one horizontally scrollable phase row lists each started phase of the
-   shown lane in start order with lowercase names and capability tags in brackets (`audit (atx)`,
-   `vet (otx)`, `vet (gtx)`, `rebut (atx)`, `rule (atx)`, `merge (atx)`, `fix (otx)`,
-   `watch (atx)`, numbered designers such as `design 2 (otx)` or `plan-design 1 (atx)` and plain
-   runner steps such as `pnpm check`). Parallel siblings in the same lane (`vet`, `design` and
-   `plan-design`) stand next to each other inside a shared outline, while runner steps stay
-   separate. The row scrolls to keep the selected phase button in view when selection or width
-   changes. In a continued round, a kept audit (`slot-kept`) appears before its lane's new phases
-   with a `kept` mark once that lane has a live phase of its own, opening the linked earlier audit
-   pane when loaded or a kept-audit summary with its report path otherwise.
+   Below the round strip, one horizontally scrollable phase row lists each started phase and each
+   ruling request of the shown lane in event order with lowercase names and capability tags in
+   brackets (`audit (atx)`, `vet (otx)`, `vet (gtx)`, `rebut (atx)`, `rule (atx)`, `merge (atx)`,
+   `ruling`, `fix (otx)`, `watch (atx)`, numbered designers such as `design 2 (otx)` or
+   `plan-design 1 (atx)` and plain runner steps such as `pnpm check`). Parallel siblings in the
+   same lane (`vet`, `design` and `plan-design`) stand next to each other inside a shared outline,
+   while runner steps stay separate. The row scrolls to keep the selected phase button in view when
+   selection or width changes. In a continued round, a kept audit (`slot-kept`) appears before its
+   lane's new phases with a `kept` mark once that lane has a live phase of its own, opening the
+   linked earlier audit pane when loaded or a kept-audit summary with its report path otherwise.
 
    A slim bar on the left lists work running side by side and hides completely when neither level
    has two or more branches so the reading pane takes the full width:
    - **Audit lanes (`L1`, `L2`, … and `Σ`).** Shown when the shown round has two or more parallel
-     auditors with output; `Σ` follows once shared phases (`merge`, `fix` or `watch`) start. Each
+     auditors with output; `Σ` follows once shared phases (`merge`, `fix` or `watch`) or a shared
+     ruling exist. Each
      entry carries the lane's most urgent state dot, names its running phase below its label (such
      as `vet`) and shows the auditor's full name, assistant, model, effort, review status (settled
      to the round's own run status on earlier runs) and time reading in a tooltip. A round with one
-     or no audit lane hides the bar and lists the lane's phases followed by shared phases in the
-     phase row.
+     or no audit lane hides the bar and lists the lane's phases followed by shared phases and
+     rulings in the phase row.
    - **Seed-try coders (`C1`, `C2`, … and `Σ`).** Shown when a seed try has two or more coders;
      `Σ` for try reports follows once a report starts. Each coder entry shows the runner's status
      word below its label (`building`, `auditing`, `red watch`, `awaiting ruling` and others,
@@ -161,31 +166,44 @@ one minute and hours and minutes (`1:58 h`) from one hour.
 
    While a run is live and unheld, the reading pane stays on its phase until that phase ends; a
    phase still running in the same lane then takes the pane (newest first), or else the pane waits
-   on the ended phase until the next phase starts. Any click on a phase item, round button, lane
-   entry, coder entry or report link holds the pane on the chosen item until you click **Follow
-   latest**. Clicking a round, lane or coder opens the matching phase narrowed by auditor position,
-   capability tag and last start, or else the target's newest item (a coder opens on its newest
-   round). Opening a finished run from **History** shows the phase that started last.
+   on the ended phase until the next phase starts. When a ruling starts to wait while following,
+   the pane shows it at once (the one that has waited longest when several wait), and after the
+   answer it moves to any remaining waiting ruling or continues by the same-lane rule. Any click on
+   a phase item, round button, lane entry, coder entry, ruling chip or report link holds the pane
+   on the chosen item until you click **Follow latest**. Clicking a round, lane or coder opens the
+   matching phase narrowed by auditor position, capability tag and last start, or else the target's
+   newest item (a coder opens on its newest round). Opening a finished run from **History** shows
+   the item that started last.
 
-   Each slot pane streams live GitHub Flavoured Markdown (including tables) without holding
-   concurrent prose back, omits the repeated slot key heading and cumulative token totals while
-   keeping context (`ctx`) and compaction badges, tints finished watch headers without repeating a
-   status pill and shows a colour-coded grade badge (`watch: green`, `watch: amber` or
-   `watch: red`) on watch report cards. Per-pane controls stay compact:
+   The reading pane header omits round, lane, phase and slot-key names and starts with the status
+   (tinted without repeating a status pill on a finished watch), any `kept` or `resumed` mark and
+   the compact summary line (such as `4 findings: A1 B2 C1` for an audit or kept audit,
+   `2 accept, 1 revise, 1 drop` for a vet, `3 kept, 1 dropped` for a settled fix or `passed` for a
+   runner step), followed by model and effort, time, context (`ctx`) and any `compacted ×<n>`
+   badge. Failed phases still display their failure reason in the pane body. Each slot pane streams
+   live GitHub Flavoured Markdown (including tables) without holding concurrent prose back and
+   shows a colour-coded grade badge (`watch: green`, `watch: amber` or `watch: red`) on watch
+   report cards. Per-pane controls stay compact:
    - **Tools** toggles structured tool invocations on or off live without choosing `-v` at startup.
    - **Follow** pins scrolling to the bottom as output streams in and pauses when you scroll up
      (off by default on `watch` slots so the finished report stays at the top until toggled on).
 
-4. **Waiting-ruling alerts.** Until step 3 moves rulings into items inside the reading pane, a
-   waiting ruling stays above the workspace, highlights its run in the switcher, its round button,
-   its lane or coder entry and its waiting slot, shows the waiting lane label chip (omitted for
-   converging waits), open questions, fixer side, panel tags and collapsible ruling document (when
-   one exists) and offers one-click copy buttons for `/ruling <target>` (Claude and Antigravity)
-   and `$ruling <target>` (Codex). When a waiting ruling shows a ruling document, it opens in a
-   resizable top pane (`65%` by default) above the workspace and collapses to a compact strip when
-   hidden or absent. Report paths written in the current run link straight to their slot and hold
-   the pane; paths naming a visible kept audit open that kept audit, or else the matching slot of a
-   loaded earlier run, and stay plain text when neither exists.
+4. **Rulings.** Each ruling request appears as a `ruling` item in its round's phase row and opens
+   in the shared reading pane rather than a separate banner above the workspace. Every request of
+   the shown run stays in event order after it ends: an answered request shows `answered` and its
+   answer summary, a request left open when the run stopped shows `no answer` (“The run stopped
+   without an answer.”) and a request left open when the viewer lost the run shows
+   `disconnected, no answer recorded` (“The viewer disconnected without recording an answer.”),
+   clearing its waiting marks, run-bar chip and copy buttons while keeping its questions, fixer
+   side, panel tags, full ruling document (when present) and report links. While a ruling waits,
+   its header shows its open counts (`2 open: 1 winner, 1 choice`) or `reply needed` (for a ruling
+   document written by a fix or implementer) beside one-click copy buttons for `/ruling <target>`
+   (Claude and Antigravity) and `$ruling <target>` (Codex), its item, round button, lane or coder
+   entry and run switcher entry carry waiting marks and the run bar shows an amber `ruling` chip
+   (naming the coder in a seed try). Report paths link straight to their slot in the shown run,
+   else to a visible kept audit, else to a matching slot in a loaded earlier run, and stay plain
+   text otherwise; clicking a report link opens that report in the reading pane and the run bar's
+   amber `ruling` chip returns to the waiting ruling in one click.
 
 ## HTTP routes
 
