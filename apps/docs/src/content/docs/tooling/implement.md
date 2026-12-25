@@ -39,6 +39,11 @@ the step, runs the step's checks and commits one share per hosting repo. After e
 runner checks the landed share subjects before it starts the next step. A step whose shares have all
 landed is skipped.
 
+If a fault blocks a required check, the implementer makes the smallest complete repair when the
+evidence settles the intended behaviour. This includes faults that predate the step. The
+implementer explains the repair in the step commit without asking you for a ruling. Other
+unrelated work stays untouched.
+
 Once every share a repo hosts has landed, the runner writes that repo's current `implemented`
 marker, carrying the coder's model record and capability tag.
 

@@ -45,8 +45,17 @@ orders later.
 
 Implement the assigned step directly. Do not delegate another implementer.
 Preserve unrelated work in both checkouts. The runner's invocation grants this
-step's remaining repo shares and one commit for each after its checks pass. It
-grants no work outside the step.
+step's remaining repo shares and one commit for each after its checks pass.
+
+The step includes the smallest complete repair of any fault that prevents its
+required checks from passing, even when the fault predates the step. Make the
+repair without a ruling when the intended behaviour is already settled by
+evidence. Include it in the step commit and explain it in the commit body.
+Leave other unrelated work alone.
+
+The explanation shows why the repair belongs in the step without asking the
+user to confirm a settled decision. See
+[`step-check-repair`](../../../../../plan/CASES.md#step-check-repair).
 
 Resolve routine choices and overlaps from the full plan and current code. Ask
 only for a missing product decision or required authorisation. When a ruling is
