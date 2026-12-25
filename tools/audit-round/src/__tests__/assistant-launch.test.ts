@@ -291,7 +291,7 @@ test("fresh and resumed Codex fix requests carry the schema by path and large pr
   }
 })
 
-test("runAssistantPhase executes plan-design and plan-pick end to end and groups plan-design slots", async (t) => {
+test("runAssistantPhase executes plan-design and plan-pick end to end", async (t) => {
   const f = await fixture(t)
   const designPayload = {
     structure: "Single owner.",

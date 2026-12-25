@@ -16,11 +16,7 @@ import {
   rulingCommand,
   runRoutePath,
 } from "../client/format.js"
-import {
-  buildRunNavigation,
-  formatKeptPhaseLabel,
-  formatSlotPhaseLabel,
-} from "../client/navigation.js"
+import { buildRunNavigation } from "../client/navigation.js"
 import {
   computeAuditLaneClockMs,
   computeCoderClockMs,
@@ -316,6 +312,154 @@ test("follow mode stays on running phase, moves to same-lane running sibling on 
   assert.deepEqual(resolveShownItem(state), {
     kind: "slot",
     slotId: makeSlotId("r1", "vet 1 abx"),
+  })
+})
+
+test("subsequent replay-complete on reconnect keeps the followed running phase while still applying terminal status updates", () => {
+  const t0 = 1_500_000
+  let state = createInitialRunState("reconnect-1")
+  let seq = 0
+  const feed = (event: ViewerEvent) => {
+    state = runViewReducer(state, {
+      type: "viewer-event",
+      event,
+      eventIndex: seq++,
+    })
+  }
+
+  feed({
+    runId: "reconnect-1",
+    timestamp: t0,
+    type: "run-started",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Planning round of demo",
+    continues: [],
+  })
+  feed({
+    runId: "reconnect-1",
+    timestamp: t0 + 10,
+    type: "round-started",
+    laneId: null,
+    roundId: "r1",
+    name: "detail R1",
+    title: "Round 1",
+    label: "detail R1",
+    target: "demo",
+    spanLabel: "round",
+    openingNote: null,
+    logPath: "/tmp/r1.log",
+    markdownPath: null,
+    phases: [],
+    stopAfter: true,
+  })
+  feed({
+    runId: "reconnect-1",
+    timestamp: t0 + 20,
+    type: "slot-started",
+    laneId: "auditor-1",
+    roundId: "r1",
+    slotKey: "audit 1",
+    phase: "audit",
+    auditor: 1,
+    assistant: "claude",
+    selection: { model: "claude-opus-5", effort: "xhigh", tag: "atx" },
+    mode: "fresh",
+    reportPath: "/evidence/a1.md",
+    clock: clock(0),
+  })
+  // Initial replay-complete selects audit 1 and marks the run replayed.
+  state = runViewReducer(state, {
+    type: "replay-complete",
+    run: makeSummary("reconnect-1", "running", t0),
+  })
+  assert.equal(state.replayed, true)
+  assert.deepEqual(resolveShownItem(state), {
+    kind: "slot",
+    slotId: makeSlotId("r1", "audit 1"),
+  })
+
+  // Audit 2 starts in L2 while audit 1 still runs; reconnect sends replay-complete again.
+  feed({
+    runId: "reconnect-1",
+    timestamp: t0 + 30,
+    type: "slot-started",
+    laneId: "auditor-2",
+    roundId: "r1",
+    slotKey: "audit 2",
+    phase: "audit",
+    auditor: 2,
+    assistant: "codex",
+    selection: { model: "gpt-6.3-astra", effort: "xhigh", tag: "otx" },
+    mode: "fresh",
+    reportPath: "/evidence/a2.md",
+    clock: clock(0),
+  })
+  state = runViewReducer(state, {
+    type: "replay-complete",
+    run: makeSummary("reconnect-1", "running", t0),
+  })
+  assert.deepEqual(resolveShownItem(state), {
+    kind: "slot",
+    slotId: makeSlotId("r1", "audit 1"),
+  })
+
+  // Missed events replayed before a later reconnect still drive follow transitions.
+  feed({
+    runId: "reconnect-1",
+    timestamp: t0 + 40,
+    type: "slot-finished",
+    laneId: "auditor-1",
+    roundId: "r1",
+    slotKey: "audit 1",
+    status: "finished",
+    reason: null,
+    outcome: "1 finding: C1",
+    tokens: [],
+    clock: clock(20),
+  })
+  feed({
+    runId: "reconnect-1",
+    timestamp: t0 + 50,
+    type: "slot-started",
+    laneId: "auditor-1",
+    roundId: "r1",
+    slotKey: "vet 1 otx",
+    phase: "vet",
+    auditor: 1,
+    assistant: "codex",
+    selection: { model: "gpt-6.3-astra", effort: "xhigh", tag: "otx" },
+    mode: "fresh",
+    reportPath: "/evidence/v1-otx.md",
+    clock: clock(0),
+  })
+  state = runViewReducer(state, {
+    type: "replay-complete",
+    run: makeSummary("reconnect-1", "running", t0),
+  })
+  assert.deepEqual(resolveShownItem(state), {
+    kind: "slot",
+    slotId: makeSlotId("r1", "vet 1 otx"),
+  })
+
+  // A terminal reconnect still finalizes run and open slots without moving the pane.
+  state = runViewReducer(state, {
+    type: "replay-complete",
+    run: makeSummary("reconnect-1", "disconnected", t0, t0 + 80),
+  })
+  assert.equal(state.status, "disconnected")
+  assert.equal(
+    state.slotsById[makeSlotId("r1", "vet 1 otx")]?.status,
+    "disconnected",
+  )
+  assert.equal(
+    state.slotsById[makeSlotId("r1", "audit 2")]?.status,
+    "disconnected",
+  )
+  assert.deepEqual(resolveShownItem(state), {
+    kind: "slot",
+    slotId: makeSlotId("r1", "vet 1 otx"),
   })
 })
 
@@ -1261,14 +1405,6 @@ test("phase labels preserve designer numbers, keep runner steps plain and ungrou
       "single:pnpm check",
     ],
   )
-  assert.equal(
-    formatSlotPhaseLabel(state.slotsById[makeSlotId("split-1", "design 2")]),
-    "design 2 (otx)",
-  )
-  assert.equal(
-    formatSlotPhaseLabel(state.slotsById[makeSlotId("split-1", "pnpm check")]),
-    "pnpm check",
-  )
 
   // Continued multi-auditor round where only auditor 2 ran vet + shared fix:
   // no lane bar, audit 2 kept shows before vet 2 and fix, audit 1 kept stays hidden.
@@ -1367,10 +1503,6 @@ test("phase labels preserve designer numbers, keep runner steps plain and ungrou
       ["slot", "vet (abx)"],
       ["slot", "fix (otx)"],
     ],
-  )
-  assert.equal(
-    formatKeptPhaseLabel(cont.keptSlotsById[makeSlotId("r2", "audit 2")]),
-    "audit (otx)",
   )
 })
 

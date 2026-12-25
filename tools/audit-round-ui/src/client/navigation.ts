@@ -246,7 +246,7 @@ export function rulingUrgency(entry: RulingEntry): NavItemUrgency {
  *   with the capability tag in brackets.
  * - Every other phase uses its lowercase phase name with its capability tag.
  */
-export function formatSlotPhaseLabel(slot: SlotState): string {
+function formatSlotPhaseLabel(slot: SlotState): string {
   if (slot.phase === "step") return slot.slotKey
   const base =
     slot.phase === "design" || slot.phase === "plan-design"
@@ -257,7 +257,7 @@ export function formatSlotPhaseLabel(slot: SlotState): string {
 }
 
 /** Lowercase button label for a kept audit (without the `kept` badge). */
-export function formatKeptPhaseLabel(kept: KeptSlotState): string {
+function formatKeptPhaseLabel(kept: KeptSlotState): string {
   const tag = kept.selection.tag
   return tag === null ? kept.phase : `${kept.phase} (${tag})`
 }

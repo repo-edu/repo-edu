@@ -2037,7 +2037,7 @@ export function runViewReducer(
           ? finalizeOpenSlots(state.slotsById, run.status, state.runId)
           : state.slotsById,
       }
-      if (nextState.selection.mode === "follow") {
+      if (!state.replayed && nextState.selection.mode === "follow") {
         return {
           ...nextState,
           selection: {

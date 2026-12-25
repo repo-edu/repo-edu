@@ -2142,7 +2142,102 @@ test("moves excess simultaneous active runs into a +N overflow menu while keepin
   assert.equal(overflowTrigger.getAttribute("data-awaiting-ruling"), "true")
 })
 
-test("renders Stop after round in the run bar, confirms only on runner event with live round label, handles errors and restores on reload", async (t) => {
+function stopAfterRoundEvents(
+  liveRun: ViewerRunEntry,
+  t0: number,
+): readonly ViewerEvent[] {
+  return [
+    {
+      runId: liveRun.runId,
+      timestamp: t0,
+      type: "run-started",
+      command: liveRun.command,
+      commandKind: liveRun.commandKind,
+      target: liveRun.target,
+      title: liveRun.title,
+      continues: [],
+    },
+    {
+      runId: liveRun.runId,
+      timestamp: t0 + 100,
+      type: "round-started",
+      laneId: "default",
+      roundId: "round-1",
+      name: "detail R1",
+      title: "Round 1",
+      label: "R1",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/r1.log",
+      markdownPath: null,
+      phases: [],
+      stopAfter: true,
+    },
+    {
+      runId: liveRun.runId,
+      timestamp: t0 + 110,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      phase: "audit",
+      auditor: null,
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    },
+    {
+      runId: liveRun.runId,
+      timestamp: t0 + 200,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(100),
+    },
+    {
+      runId: liveRun.runId,
+      timestamp: t0 + 300,
+      type: "round-started",
+      laneId: "default",
+      roundId: "round-2",
+      name: "detail R2",
+      title: "Round 2",
+      label: "R2",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/r2.log",
+      markdownPath: null,
+      phases: [],
+      stopAfter: true,
+    },
+    {
+      runId: liveRun.runId,
+      timestamp: t0 + 310,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "round-2",
+      slotKey: "audit",
+      phase: "audit",
+      auditor: null,
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "round", 100, 0),
+    },
+  ]
+}
+
+test("renders Stop after round in the run bar, confirms only on runner event with live round label and clears on run end", async (t) => {
   const fetchCalls: Array<{
     readonly url: string
     readonly method: string | undefined
@@ -2176,95 +2271,7 @@ test("renders Stop after round in the run bar, confirms only on runner event wit
   await React.act(async () => {
     latestSource("/api/events").emitOpen()
     latestSource("/api/events").emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
-    const events: ViewerEvent[] = [
-      {
-        runId: "stop-run-1",
-        timestamp: t0,
-        type: "run-started",
-        command: liveRun.command,
-        commandKind: liveRun.commandKind,
-        target: liveRun.target,
-        title: liveRun.title,
-        continues: [],
-      },
-      {
-        runId: "stop-run-1",
-        timestamp: t0 + 100,
-        type: "round-started",
-        laneId: "default",
-        roundId: "round-1",
-        name: "detail R1",
-        title: "Round 1",
-        label: "R1",
-        target: "demo",
-        spanLabel: "round",
-        openingNote: null,
-        logPath: "/tmp/r1.log",
-        markdownPath: null,
-        phases: [],
-        stopAfter: true,
-      },
-      {
-        runId: "stop-run-1",
-        timestamp: t0 + 110,
-        type: "slot-started",
-        laneId: "default",
-        roundId: "round-1",
-        slotKey: "audit",
-        phase: "audit",
-        auditor: null,
-        assistant: "claude",
-        selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
-        mode: "fresh",
-        reportPath: null,
-        clock: clock(0),
-      },
-      {
-        runId: "stop-run-1",
-        timestamp: t0 + 200,
-        type: "slot-finished",
-        laneId: "default",
-        roundId: "round-1",
-        slotKey: "audit",
-        status: "finished",
-        reason: null,
-        outcome: null,
-        tokens: [],
-        clock: clock(100),
-      },
-      {
-        runId: "stop-run-1",
-        timestamp: t0 + 300,
-        type: "round-started",
-        laneId: "default",
-        roundId: "round-2",
-        name: "detail R2",
-        title: "Round 2",
-        label: "R2",
-        target: "demo",
-        spanLabel: "round",
-        openingNote: null,
-        logPath: "/tmp/r2.log",
-        markdownPath: null,
-        phases: [],
-        stopAfter: true,
-      },
-      {
-        runId: "stop-run-1",
-        timestamp: t0 + 310,
-        type: "slot-started",
-        laneId: "default",
-        roundId: "round-2",
-        slotKey: "audit",
-        phase: "audit",
-        auditor: null,
-        assistant: "gemini",
-        selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
-        mode: "fresh",
-        reportPath: null,
-        clock: clock(0, "round", 100, 0),
-      },
-    ]
+    const events = stopAfterRoundEvents(liveRun, t0)
     for (const [index, event] of events.entries()) {
       runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
     }
@@ -2334,6 +2341,56 @@ test("renders Stop after round in the run bar, confirms only on runner event wit
   assert.equal(
     container.querySelector('[data-stop-after-status="stopping"]'),
     null,
+  )
+})
+
+test("restores Stopping after <label> when reloading a live run whose log has stop-requested", async (t) => {
+  const t0 = 1_700_001_500_000
+  const { container, latestSource } = await mountViewer(
+    t,
+    "/runs/stop-reload-1",
+  )
+  const liveRun: ViewerRunEntry = {
+    runId: "stop-reload-1",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Planning round of demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+  const runStream = latestSource("/api/runs/stop-reload-1/events")
+  const events: readonly ViewerEvent[] = [
+    ...stopAfterRoundEvents(liveRun, t0),
+    {
+      runId: "stop-reload-1",
+      timestamp: t0 + 400,
+      type: "stop-requested",
+    },
+  ]
+
+  await React.act(async () => {
+    latestSource("/api/events").emitOpen()
+    latestSource("/api/events").emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+
+  assert.equal(
+    container
+      .querySelector('[data-stop-after-status="stopping"]')
+      ?.textContent?.trim(),
+    "Stopping after R2",
+  )
+  assert.equal(
+    [...container.querySelectorAll("button")].find(
+      (btn) => btn.textContent?.trim() === "Stop after round",
+    ),
+    undefined,
   )
 })
 
@@ -2909,5 +2966,340 @@ test("seed-try run-bar ruling chip names the coder and disconnected runs close o
       btn.textContent?.includes("/ruling try-demo-2"),
     ),
     undefined,
+  )
+})
+
+test("resets single-pane scroll position across equal-count phase switches and scrolls to closing failure reasons", async (t) => {
+  const { window, container, latestSource } = await mountViewer(
+    t,
+    "/runs/scroll-1",
+  )
+  const t0 = 1_700_005_000_000
+
+  let currentScrollHeight = 500
+  Object.defineProperty(window.HTMLElement.prototype, "scrollHeight", {
+    configurable: true,
+    get() {
+      return this.classList?.contains("overflow-y-auto")
+        ? currentScrollHeight
+        : 0
+    },
+  })
+  Object.defineProperty(window.HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get() {
+      return this.classList?.contains("overflow-y-auto") ? 300 : 0
+    },
+  })
+
+  const liveRun: ViewerRunEntry = {
+    runId: "scroll-1",
+    command: "pnpm audit-round round demo",
+    commandKind: "round",
+    target: "demo",
+    title: "Audit round of demo",
+    status: "running",
+    startedAt: t0,
+    endedAt: null,
+    waitingRulings: [],
+  }
+
+  const globalStream = latestSource("/api/events")
+  const runStream = latestSource("/api/runs/scroll-1/events")
+  const events: readonly ViewerEvent[] = [
+    {
+      runId: "scroll-1",
+      timestamp: t0,
+      type: "run-started",
+      command: liveRun.command,
+      commandKind: liveRun.commandKind,
+      target: liveRun.target,
+      title: liveRun.title,
+      continues: [],
+    },
+    {
+      runId: "scroll-1",
+      timestamp: t0 + 50,
+      type: "round-started",
+      laneId: "default",
+      roundId: "round-1",
+      name: "detail R1",
+      title: "Round 1",
+      label: "R1",
+      target: "demo",
+      spanLabel: "round",
+      openingNote: null,
+      logPath: "/tmp/scroll-r1.log",
+      markdownPath: null,
+      phases: [],
+      stopAfter: true,
+    },
+    {
+      runId: "scroll-1",
+      timestamp: t0 + 100,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      phase: "audit",
+      auditor: null,
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: "/evidence/audit.md",
+      clock: clock(0),
+    },
+    {
+      runId: "scroll-1",
+      timestamp: t0 + 200,
+      type: "text",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      text: "Single prose block in audit.",
+      clock: clock(100),
+    },
+    {
+      runId: "scroll-1",
+      timestamp: t0 + 300,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "audit",
+      status: "finished",
+      reason: null,
+      outcome: "1 finding: C1",
+      tokens: [],
+      clock: clock(200),
+    },
+    {
+      runId: "scroll-1",
+      timestamp: t0 + 400,
+      type: "slot-started",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "rebut",
+      phase: "rebut",
+      auditor: null,
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      mode: "fresh",
+      reportPath: "/evidence/rebut.md",
+      clock: clock(0),
+    },
+    {
+      runId: "scroll-1",
+      timestamp: t0 + 500,
+      type: "text",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "rebut",
+      text: "Single prose block in rebut.",
+      clock: clock(100),
+    },
+    {
+      runId: "scroll-1",
+      timestamp: t0 + 600,
+      type: "slot-finished",
+      laneId: "default",
+      roundId: "round-1",
+      slotKey: "rebut",
+      status: "finished",
+      reason: null,
+      outcome: "1 agree",
+      tokens: [],
+      clock: clock(200),
+    },
+  ]
+
+  await React.act(async () => {
+    globalStream.emitOpen()
+    globalStream.emitMessage(SSE_EVENT_RUNS, { runs: [liveRun] })
+    for (const [index, event] of events.entries()) {
+      runStream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(index))
+    }
+    runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run: liveRun })
+  })
+
+  const scrollBoxOf = (slotKey: string) => {
+    const pane = container.querySelector(`[data-slot-key="${slotKey}"]`)
+    assert.ok(pane, `expected pane for ${slotKey}`)
+    const box = pane.querySelector(".overflow-y-auto")
+    assert.ok(box, `expected scroll container for ${slotKey}`)
+    return box
+  }
+
+  const auditPill = container.querySelector(
+    'button[data-phase-pill="round-1::audit"]',
+  )
+  const rebutPill = container.querySelector(
+    'button[data-phase-pill="round-1::rebut"]',
+  )
+  assert.ok(auditPill && rebutPill)
+
+  // Switching between two equal-count phases with Follow on scrolls the newly opened phase to its bottom.
+  const rebutScroll = scrollBoxOf("rebut")
+  assert.equal(rebutScroll.scrollTop, 500)
+  rebutScroll.scrollTop = 180
+  await React.act(async () => {
+    rebutScroll.dispatchEvent(new window.Event("scroll"))
+  })
+  await React.act(async () => {
+    auditPill.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(scrollBoxOf("audit").scrollTop, 500)
+
+  // With Follow off on both phases, switching starts the new pane at the top instead of inheriting scrollTop.
+  const auditFollowBtn = container.querySelector(
+    'button[aria-label="Auto-follow audit"]',
+  )
+  assert.ok(auditFollowBtn)
+  await React.act(async () => {
+    auditFollowBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  await React.act(async () => {
+    rebutPill.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  const rebutFollowBtn = container.querySelector(
+    'button[aria-label="Auto-follow rebut"]',
+  )
+  assert.ok(rebutFollowBtn)
+  await React.act(async () => {
+    rebutFollowBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  scrollBoxOf("rebut").scrollTop = 120
+  await React.act(async () => {
+    auditPill.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(scrollBoxOf("audit").scrollTop, 0)
+
+  // Clicking phase pills held the pane; click Follow latest so subsequent slots take the pane.
+  const followLatestBtn = [...container.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "Follow latest",
+  )
+  assert.ok(followLatestBtn)
+  await React.act(async () => {
+    followLatestBtn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+
+  // Follow scrolls down when a closing failure reason arrives after visible items.
+  currentScrollHeight = 300
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "scroll-1",
+        timestamp: t0 + 700,
+        type: "slot-started",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: "fix",
+        phase: "fix",
+        auditor: null,
+        assistant: "gemini",
+        selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0),
+      } satisfies ViewerEvent,
+      "8",
+    )
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "scroll-1",
+        timestamp: t0 + 800,
+        type: "text",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: "fix",
+        text: "Applying fixes.",
+        clock: clock(100),
+      } satisfies ViewerEvent,
+      "9",
+    )
+  })
+  assert.equal(scrollBoxOf("fix").scrollTop, 300)
+
+  currentScrollHeight = 420
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "scroll-1",
+        timestamp: t0 + 900,
+        type: "slot-finished",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: "fix",
+        status: "failed",
+        reason: "Fix command failed.",
+        outcome: null,
+        tokens: [],
+        clock: clock(200),
+      } satisfies ViewerEvent,
+      "10",
+    )
+  })
+  assert.equal(scrollBoxOf("fix").scrollTop, 420)
+  assert.match(
+    container.querySelector('[data-slot-key="fix"]')?.textContent ?? "",
+    /Fix command failed\./,
+  )
+
+  // Follow also scrolls when a failure reason arrives with zero visible items.
+  currentScrollHeight = 140
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "scroll-1",
+        timestamp: t0 + 1_000,
+        type: "slot-started",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: "rule",
+        phase: "rule",
+        auditor: null,
+        assistant: "claude",
+        selection: { model: "claude-opus-5-5", effort: "xhigh", tag: "atx" },
+        mode: "fresh",
+        reportPath: null,
+        clock: clock(0),
+      } satisfies ViewerEvent,
+      "11",
+    )
+  })
+  assert.equal(scrollBoxOf("rule").scrollTop, 0)
+
+  await React.act(async () => {
+    runStream.emitMessage(
+      SSE_EVENT_VIEWER_EVENT,
+      {
+        runId: "scroll-1",
+        timestamp: t0 + 1_100,
+        type: "slot-finished",
+        laneId: "default",
+        roundId: "round-1",
+        slotKey: "rule",
+        status: "failed",
+        reason: "Ruler timed out.",
+        outcome: null,
+        tokens: [],
+        clock: clock(100),
+      } satisfies ViewerEvent,
+      "12",
+    )
+  })
+  assert.equal(scrollBoxOf("rule").scrollTop, 140)
+  assert.match(
+    container.querySelector('[data-slot-key="rule"]')?.textContent ?? "",
+    /Ruler timed out\./,
   )
 })

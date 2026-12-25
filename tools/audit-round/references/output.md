@@ -320,32 +320,32 @@ levels:
    `stop-requested` carries no round; the runner emits it once, beside an ordinary `notice`, when
    an attached `run`, `round` or `round-commits` run accepts `{"type":"stop-after-round"}` (later
    requests are ignored, and earlier-run replay skips it because it names no round).
-2. `lane`: level-1 parallel columns (`lane-updated`): coder worktree chains (`chain-1` ..
-   `chain-n`) in a seed try, parallel auditors (`auditor-1` .. `auditor-n`) in a multi-auditor
-   round or `"default"` on single-lane commands. Every `lane-updated` event carries a required
-   `roundId`: the round's ID on auditor lane updates and single-auditor file-audit `default` lane
-   updates (whose opening update emits after `round-started`), or `null` on run-wide `default` and
-   seed-try `chain-<i>` updates. Auditor and chain lanes carry role-only labels (`Auditor <n>` and
-   `Coder <n>`) while assistant, model and effort travel in their own fields (`emitSeedTryLanes`
-   compares every sent field before skipping a duplicate update); the `default` lane keeps the run
-   target or audited file path. Seed-try `chain-<i>` lanes send `building` while the build runs
-   (`completeBuild` sets a resumed unfinished build to `in-progress` before its implementer starts,
-   preserving its session and elapsed time while keeping an already landed build or still-waiting
-   ruling unchanged) and `auditing` while the built chain's rounds run, while auditor lanes and the
-   `default` lane keep `in-progress`. `RoundOutput` owns emitting `auditor-1` .. `auditor-n` lane
-   updates on open, as each auditor lane's review finishes and on `finish` for any unsettled lane
-   whenever a multi-auditor round runs (plan, commit, file and seed-try chain targets). When the
-   round runs with `laneId: null`, it routes `audit <n>`, `vet <n> <tag>`, `rebut <n>` and
-   `rule <n>` to `auditor-<n>` while converging `merge`, `fix`, `watch` and ruling events emit on
-   `laneId: null`. A multi-auditor round opened inside a named lane (such as a seed-try
-   `chain-<i>`) keeps every slot, `report` and chain ruling event on that lane while still emitting
-   per-round `auditor-1` .. `auditor-n` `lane-updated` events carrying the chain round's `roundId`,
-   leaving only `try-report` on `laneId: null`.
-   A seed-try chain paused on `red-watch` emits `red-watch` on its `chain-<i>` column and on
-   the run (when no failure occurred), with the chain notice and stopped-try summary naming the
-   seed, coder number, watch path and named build command. The summary also names the paused
-   chain's `keep` command. Plan rounds and chained deferral rounds stopping on a red watch also
-   emit `red-watch` on `default` and `run-finished` with exit code `0`.
+2. `lane`: event identities for parallel branches displayed in the lane bar (`lane-updated`): coder
+   worktree chains (`chain-1` .. `chain-n`) in a seed try, parallel auditors (`auditor-1` ..
+   `auditor-n`) in a multi-auditor round or `"default"` on single-lane commands. Every
+   `lane-updated` event carries a required `roundId`: the round's ID on auditor lane updates and
+   single-auditor file-audit `default` lane updates (whose opening update emits after
+   `round-started`), or `null` on run-wide `default` and seed-try `chain-<i>` updates. Auditor and
+   chain lanes carry role-only labels (`Auditor <n>` and `Coder <n>`) while assistant, model and
+   effort travel in their own fields (`emitSeedTryLanes` compares every sent field before skipping a
+   duplicate update); the `default` lane keeps the run target or audited file path. Seed-try
+   `chain-<i>` lanes send `building` while the build runs (`completeBuild` sets a resumed unfinished
+   build to `in-progress` before its implementer starts, preserving its session and elapsed time
+   while keeping an already landed build or still-waiting ruling unchanged) and `auditing` while the
+   built chain's rounds run, while auditor lanes and the `default` lane keep `in-progress`.
+   `RoundOutput` owns emitting `auditor-1` .. `auditor-n` lane updates on open, as each auditor
+   lane's review finishes and on `finish` for any unsettled lane whenever a multi-auditor round runs
+   (plan, commit, file and seed-try chain targets). When the round runs with `laneId: null`, it
+   routes `audit <n>`, `vet <n> <tag>`, `rebut <n>` and `rule <n>` to `auditor-<n>` while converging
+   `merge`, `fix`, `watch` and ruling events emit on `laneId: null`. A multi-auditor round opened
+   inside a named lane (such as a seed-try `chain-<i>`) keeps every slot, `report` and chain ruling
+   event on that lane while still emitting per-round `auditor-1` .. `auditor-n` `lane-updated`
+   events carrying the chain round's `roundId`, leaving only `try-report` on `laneId: null`. A
+   seed-try chain paused on `red-watch` emits `red-watch` on its `chain-<i>` lane and on the run
+   (when no failure occurred), with the chain notice and stopped-try summary naming the seed, coder
+   number, watch path and named build command. The summary also names the paused chain's `keep`
+   command. Plan rounds and chained deferral rounds stopping on a red watch also emit `red-watch` on
+   `default` and `run-finished` with exit code `0`.
 3. `round`: one opened `RoundOutput` (`round-started`) carrying its title, short strip `label`
    (`widen R<n>` or `detail R<n>` counting from the latest settle or reopen marker for planning
    rounds, `S<scope> defer` or `defer` for chained deferral planning rounds, `S<n>` for
