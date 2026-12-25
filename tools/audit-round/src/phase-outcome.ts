@@ -39,9 +39,7 @@ export function auditOutcomeSummary(
 }
 
 /** Compact outcome line for a vet (`2 accept, 1 revise, 1 drop`, `all 4 accept`). */
-export function vetOutcomeSummary(
-  reviews: readonly FindingReview[],
-): string | null {
+function vetOutcomeSummary(reviews: readonly FindingReview[]): string | null {
   if (reviews.length === 0) return null
   let accept = 0
   let revise = 0
@@ -74,7 +72,7 @@ export function vetOutcomeSummary(
 }
 
 /** Compact outcome line for a rebuttal (`1 contest, 1 refer`, `2 agree`). */
-export function rebutOutcomeSummary(
+function rebutOutcomeSummary(
   answers: readonly FindingRebuttal[],
 ): string | null {
   if (answers.length === 0) return null
@@ -102,7 +100,7 @@ export function rebutOutcomeSummary(
 }
 
 /** Compact outcome line for a ruler (`1 ruled, 1 open choice`, `2 ruled`). */
-export function ruleOutcomeSummary(reading: RulerReading): string | null {
+function ruleOutcomeSummary(reading: RulerReading): string | null {
   const ruled = reading.winners.length
   if (ruled === 0) return null
   const openChoices = reading.winners.filter(
@@ -115,7 +113,7 @@ export function ruleOutcomeSummary(reading: RulerReading): string | null {
 }
 
 /** Compact outcome line for a merge (`5 merged (from 6): A1 B2 C2`). */
-export function mergeOutcomeSummary(merge: MergeReading): string | null {
+function mergeOutcomeSummary(merge: MergeReading): string | null {
   const mergedCount = merge.findings.length
   if (mergedCount === 0) return null
   const sourceCount = merge.groups.reduce(
@@ -126,7 +124,7 @@ export function mergeOutcomeSummary(merge: MergeReading): string | null {
 }
 
 /** Compact outcome line for a split design (`moves (3 targets)`, `fine`, `blocked (lift)`). */
-export function designOutcomeSummary(design: DesignResult): string {
+function designOutcomeSummary(design: DesignResult): string {
   if (design.kind === "moves")
     return `moves (${plural(design.moves.length, "target", "targets")})`
   if (design.result === "fine") return "fine"
@@ -134,7 +132,7 @@ export function designOutcomeSummary(design: DesignResult): string {
 }
 
 /** Compact outcome line for a split pick (`picked #2`, `picked #2 (repaired)`, `no-split`). */
-export function pickOutcomeSummary(pick: PickResult): string {
+function pickOutcomeSummary(pick: PickResult): string {
   if (pick.number === null) return "no-split"
   return pick.replacement === null
     ? `picked #${pick.number}`
@@ -142,9 +140,7 @@ export function pickOutcomeSummary(pick: PickResult): string {
 }
 
 /** Compact outcome line for a seed-try report (`2 builds, 3 fault parts`). */
-export function tryReportOutcomeSummary(
-  report: SeedTryReportResult,
-): string | null {
+function tryReportOutcomeSummary(report: SeedTryReportResult): string | null {
   const builds = Object.keys(report.builds).length
   const parts = report.parts.length
   const items: string[] = []

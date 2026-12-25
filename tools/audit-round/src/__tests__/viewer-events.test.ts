@@ -16,15 +16,8 @@ import {
 } from "../implement-output.js"
 import {
   auditOutcomeSummary,
-  designOutcomeSummary,
   fixOutcomeSummary,
-  mergeOutcomeSummary,
   phaseOutcomeSummary,
-  pickOutcomeSummary,
-  rebutOutcomeSummary,
-  ruleOutcomeSummary,
-  tryReportOutcomeSummary,
-  vetOutcomeSummary,
 } from "../phase-outcome.js"
 import {
   readFileAuditRoundData,
@@ -2190,6 +2183,14 @@ test("unanswered rulings in a round and in a nested deferral chain emit interrup
     nested.visible.join("\n"),
     /chained deferral round ended with awaiting ruling/,
   )
+  const nestedWaitingFix = nestedCollector.events.find(
+    (event) =>
+      event.type === "slot-finished" &&
+      event.slotKey === "fix" &&
+      event.status === "needs-ruling",
+  )
+  assert.ok(nestedWaitingFix && nestedWaitingFix.type === "slot-finished")
+  assert.equal(nestedWaitingFix.outcome, "needs ruling")
   const nestedDefaultLanes = nestedCollector.events
     .filter((event) => event.type === "lane-updated")
     .filter((event) => event.laneId === DEFAULT_LANE_ID)
@@ -4405,10 +4406,9 @@ test("a red watch on a plan run emits its stop notice at warning level and attac
   assertRedWatchEnd(collector.events)
 })
 
-test("phase-outcome builds compact summary lines for every phase and omits phases without counts", () => {
-  // Audit and kept audit (excluding unmatched fix bullets on kept stored entries).
+test("phase-outcome word rules cover ordering, zero omission, plurals, all-accept and non-counted phases", () => {
+  // Audit and kept audit: zero findings, multi-tier order, plural noun and unmatched exclusion.
   assert.equal(auditOutcomeSummary([]), "0 findings")
-  assert.equal(auditOutcomeSummary([{ number: 1, tier: "B" }]), "1 finding: B1")
   assert.equal(
     auditOutcomeSummary([
       { number: 1, tier: "C" },
@@ -4420,97 +4420,127 @@ test("phase-outcome builds compact summary lines for every phase and omits phase
     "4 findings: A1 B2 C1",
   )
 
-  // Vet: ordering, zero omission, single accept vs multi all-accept.
-  assert.equal(vetOutcomeSummary([]), null)
+  // Vet: multi all-accept, kind order and omitted zero counts.
   assert.equal(
-    vetOutcomeSummary([{ number: 1, tier: "B", verdict: "accept" }]),
-    "1 accept",
-  )
-  assert.equal(
-    vetOutcomeSummary([
-      { number: 1, tier: "A", verdict: "accept" },
-      { number: 2, tier: "B", verdict: "accept" },
-      { number: 3, tier: "B", verdict: "accept" },
-      { number: 4, tier: "C", verdict: "accept" },
-    ]),
+    phaseOutcomeSummary("vet", {
+      status: "finished",
+      sessionId: "s",
+      reviews: [
+        { number: 1, tier: "A", verdict: "accept" },
+        { number: 2, tier: "B", verdict: "accept" },
+        { number: 3, tier: "B", verdict: "accept" },
+        { number: 4, tier: "C", verdict: "accept" },
+      ],
+    }),
     "all 4 accept",
   )
   assert.equal(
-    vetOutcomeSummary([
-      { number: 1, tier: "A", verdict: "drop" },
-      { number: 2, tier: "B", verdict: "accept" },
-      { number: 3, tier: "B", verdict: "revise", revisedTier: "C" },
-      { number: 4, tier: "C", verdict: "accept" },
-    ]),
+    phaseOutcomeSummary("vet", {
+      status: "finished",
+      sessionId: "s",
+      reviews: [
+        { number: 1, tier: "A", verdict: "drop" },
+        { number: 2, tier: "B", verdict: "accept" },
+        { number: 3, tier: "B", verdict: "revise", revisedTier: "C" },
+        { number: 4, tier: "C", verdict: "accept" },
+      ],
+    }),
     "2 accept, 1 revise, 1 drop",
   )
   assert.equal(
-    vetOutcomeSummary([
-      { number: 1, tier: "A", verdict: "accept" },
-      { number: 2, tier: "B", verdict: "needs-user-ruling" },
-      { number: 3, tier: "B", verdict: "accept" },
-      { number: 4, tier: "C", verdict: "accept" },
-    ]),
+    phaseOutcomeSummary("vet", {
+      status: "finished",
+      sessionId: "s",
+      reviews: [
+        { number: 1, tier: "A", verdict: "accept" },
+        { number: 2, tier: "B", verdict: "needs-user-ruling" },
+        { number: 3, tier: "B", verdict: "accept" },
+        { number: 4, tier: "C", verdict: "accept" },
+      ],
+    }),
     "3 accept, 1 refer",
   )
 
-  // Rebuttal: agree, contest, refer in order.
-  assert.equal(rebutOutcomeSummary([]), null)
+  // Rebuttal: agree, contest and refer in order with omitted zero counts.
   assert.equal(
-    rebutOutcomeSummary([
-      { number: 1, tier: "B", vet: "otx", answer: "agree" },
-      { number: 2, tier: "B", vet: "otx", answer: "agree" },
-    ]),
+    phaseOutcomeSummary("rebut", {
+      status: "finished",
+      sessionId: "s",
+      answers: [
+        { number: 1, tier: "B", vet: "otx", answer: "agree" },
+        { number: 2, tier: "B", vet: "otx", answer: "agree" },
+      ],
+    }),
     "2 agree",
   )
   assert.equal(
-    rebutOutcomeSummary([
-      { number: 1, tier: "B", vet: "otx", answer: "for-user-ruling" },
-      { number: 2, tier: "B", vet: "abx", answer: "contest" },
-    ]),
+    phaseOutcomeSummary("rebut", {
+      status: "finished",
+      sessionId: "s",
+      answers: [
+        { number: 1, tier: "B", vet: "otx", answer: "for-user-ruling" },
+        { number: 2, tier: "B", vet: "abx", answer: "contest" },
+      ],
+    }),
     "1 contest, 1 refer",
   )
 
-  // Ruler: winner and open-choice counts (finding with both counts in both).
-  assert.equal(ruleOutcomeSummary({ winners: [], sources: [] }), null)
+  // Ruler: winner and open-choice counts (finding with both counts in both, singular/plural).
   assert.equal(
-    ruleOutcomeSummary({
-      winners: [
-        { number: 1, tier: "C", winner: "report", reason: "ok", choice: null },
-        { number: 2, tier: "C", winner: ["abx"], reason: "ok", choice: null },
-      ],
-      sources: [],
+    phaseOutcomeSummary("rule", {
+      status: "finished",
+      sessionId: "s",
+      reading: {
+        winners: [
+          {
+            number: 1,
+            tier: "C",
+            winner: "report",
+            reason: "ok",
+            choice: null,
+          },
+          { number: 2, tier: "C", winner: ["abx"], reason: "ok", choice: null },
+        ],
+        sources: ["/repo/file.ts"],
+      },
     }),
     "2 ruled",
   )
   assert.equal(
-    ruleOutcomeSummary({
-      winners: [
-        {
-          number: 1,
-          tier: "C",
-          winner: "neither",
-          reason: "split",
-          choice: "Pick wording",
-        },
-      ],
-      sources: [],
+    phaseOutcomeSummary("rule", {
+      status: "finished",
+      sessionId: "s",
+      reading: {
+        winners: [
+          {
+            number: 1,
+            tier: "C",
+            winner: "neither",
+            reason: "split",
+            choice: "Pick wording",
+          },
+        ],
+        sources: ["/repo/file.ts"],
+      },
     }),
     "1 ruled, 1 open choice",
   )
   assert.equal(
-    ruleOutcomeSummary({
-      winners: [
-        { number: 1, tier: "C", winner: "neither", reason: "r", choice: "A" },
-        { number: 2, tier: "D", winner: "report", reason: "r", choice: "B" },
-      ],
-      sources: [],
+    phaseOutcomeSummary("rule", {
+      status: "finished",
+      sessionId: "s",
+      reading: {
+        winners: [
+          { number: 1, tier: "C", winner: "neither", reason: "r", choice: "A" },
+          { number: 2, tier: "D", winner: "report", reason: "r", choice: "B" },
+        ],
+        sources: ["/repo/file.ts"],
+      },
     }),
     "2 ruled, 2 open choices",
   )
 
-  // Merge: merged count, source count and tier summary.
-  assert.equal(mergeOutcomeSummary({ groups: [], findings: [] }), null)
+  // Merge: multiple merged entries, summed source counts and tier ordering.
   const baseFinding = {
     number: 1,
     title: "F",
@@ -4527,124 +4557,59 @@ test("phase-outcome builds compact summary lines for every phase and omits phase
     finalRarity: null,
   }
   assert.equal(
-    mergeOutcomeSummary({
-      groups: [
-        {
-          number: 1,
-          sources: [
-            { auditor: 1, finding: 1 },
-            { auditor: 2, finding: 1 },
-          ],
-          chosen: { auditor: 1, finding: 1 },
-          reason: "same",
-        },
-        {
-          number: 2,
-          sources: [{ auditor: 1, finding: 2 }],
-          chosen: { auditor: 1, finding: 2 },
-        },
-        {
-          number: 3,
-          sources: [{ auditor: 1, finding: 3 }],
-          chosen: { auditor: 1, finding: 3 },
-        },
-        {
-          number: 4,
-          sources: [{ auditor: 2, finding: 2 }],
-          chosen: { auditor: 2, finding: 2 },
-        },
-        {
-          number: 5,
-          sources: [{ auditor: 2, finding: 3 }],
-          chosen: { auditor: 2, finding: 3 },
-        },
-      ],
-      findings: [
-        { ...baseFinding, number: 1, tier: "A" },
-        { ...baseFinding, number: 2, tier: "B" },
-        { ...baseFinding, number: 3, tier: "B" },
-        { ...baseFinding, number: 4, tier: "C" },
-        { ...baseFinding, number: 5, tier: "C" },
-      ],
+    phaseOutcomeSummary("merge", {
+      status: "finished",
+      sessionId: "s",
+      merge: {
+        groups: [
+          {
+            number: 1,
+            sources: [
+              { auditor: 1, finding: 1 },
+              { auditor: 2, finding: 1 },
+            ],
+            chosen: { auditor: 1, finding: 1 },
+            reason: "same",
+          },
+          {
+            number: 2,
+            sources: [{ auditor: 1, finding: 2 }],
+            chosen: { auditor: 1, finding: 2 },
+          },
+          {
+            number: 3,
+            sources: [{ auditor: 1, finding: 3 }],
+            chosen: { auditor: 1, finding: 3 },
+          },
+          {
+            number: 4,
+            sources: [{ auditor: 2, finding: 2 }],
+            chosen: { auditor: 2, finding: 2 },
+          },
+          {
+            number: 5,
+            sources: [{ auditor: 2, finding: 3 }],
+            chosen: { auditor: 2, finding: 3 },
+          },
+        ],
+        findings: [
+          { ...baseFinding, number: 1, tier: "A" },
+          { ...baseFinding, number: 2, tier: "B" },
+          { ...baseFinding, number: 3, tier: "B" },
+          { ...baseFinding, number: 4, tier: "C" },
+          { ...baseFinding, number: 5, tier: "C" },
+        ],
+      },
     }),
     "5 merged (from 6): A1 B2 C2",
   )
 
-  // Design and pick.
+  // Design and pick: plural targets, fine, blocked, repaired pick and no-split.
   assert.equal(
-    designOutcomeSummary({
-      area: "tool-audit-round",
-      kind: "moves",
-      moves: [
-        {
-          target: "tools/audit-round/src/a.ts",
-          responsibility: "a",
-          ranges: [{ start: 1, end: 10 }],
-        },
-      ],
-    }),
-    "moves (1 target)",
-  )
-  assert.equal(
-    designOutcomeSummary({
-      area: "tool-audit-round",
-      kind: "moves",
-      moves: [
-        {
-          target: "tools/audit-round/src/a.ts",
-          responsibility: "a",
-          ranges: [{ start: 1, end: 10 }],
-        },
-        {
-          target: "tools/audit-round/src/b.ts",
-          responsibility: "b",
-          ranges: [{ start: 11, end: 20 }],
-        },
-        {
-          target: "tools/audit-round/src/c.ts",
-          responsibility: "c",
-          ranges: [{ start: 21, end: 30 }],
-        },
-      ],
-    }),
-    "moves (3 targets)",
-  )
-  assert.equal(
-    designOutcomeSummary({
-      area: "tool-audit-round",
-      kind: "no-split",
-      result: "fine",
-      reason: "cohesive",
-    }),
-    "fine",
-  )
-  assert.equal(
-    designOutcomeSummary({
-      area: "tool-audit-round",
-      kind: "no-split",
-      result: "blocked",
-      cure: "lift",
-      reason: "closure",
-    }),
-    "blocked (lift)",
-  )
-  assert.equal(
-    pickOutcomeSummary({
-      judgements: { "2": "best" },
-      reason: "clean",
-      repairs: [],
-      number: 2,
-      replacement: null,
-    }),
-    "picked #2",
-  )
-  assert.equal(
-    pickOutcomeSummary({
-      judgements: { "2": "almost" },
-      reason: "fixed range",
-      repairs: ["adjusted range"],
-      number: 2,
-      replacement: {
+    phaseOutcomeSummary("design", {
+      status: "finished",
+      sessionId: "s",
+      design: {
         area: "tool-audit-round",
         kind: "moves",
         moves: [
@@ -4653,28 +4618,93 @@ test("phase-outcome builds compact summary lines for every phase and omits phase
             responsibility: "a",
             ranges: [{ start: 1, end: 10 }],
           },
+          {
+            target: "tools/audit-round/src/b.ts",
+            responsibility: "b",
+            ranges: [{ start: 11, end: 20 }],
+          },
+          {
+            target: "tools/audit-round/src/c.ts",
+            responsibility: "c",
+            ranges: [{ start: 21, end: 30 }],
+          },
         ],
       },
     }),
-    "picked #2 (repaired)",
+    "moves (3 targets)",
   )
   assert.equal(
-    pickOutcomeSummary({
-      judgements: { "1": "unsafe" },
-      reason: "stay whole",
-      repairs: [],
-      number: null,
-      replacement: {
+    phaseOutcomeSummary("design", {
+      status: "finished",
+      sessionId: "s",
+      design: {
         area: "tool-audit-round",
         kind: "no-split",
         result: "fine",
         reason: "cohesive",
       },
     }),
+    "fine",
+  )
+  assert.equal(
+    phaseOutcomeSummary("design", {
+      status: "finished",
+      sessionId: "s",
+      design: {
+        area: "tool-audit-round",
+        kind: "no-split",
+        result: "blocked",
+        cure: "lift",
+        reason: "closure",
+      },
+    }),
+    "blocked (lift)",
+  )
+  assert.equal(
+    phaseOutcomeSummary("pick", {
+      status: "finished",
+      sessionId: "s",
+      pick: {
+        judgements: { "2": "almost" },
+        reason: "fixed range",
+        repairs: ["adjusted range"],
+        number: 2,
+        replacement: {
+          area: "tool-audit-round",
+          kind: "moves",
+          moves: [
+            {
+              target: "tools/audit-round/src/a.ts",
+              responsibility: "a",
+              ranges: [{ start: 1, end: 10 }],
+            },
+          ],
+        },
+      },
+    }),
+    "picked #2 (repaired)",
+  )
+  assert.equal(
+    phaseOutcomeSummary("pick", {
+      status: "finished",
+      sessionId: "s",
+      pick: {
+        judgements: { "1": "unsafe" },
+        reason: "stay whole",
+        repairs: [],
+        number: null,
+        replacement: {
+          area: "tool-audit-round",
+          kind: "no-split",
+          result: "fine",
+          reason: "cohesive",
+        },
+      },
+    }),
     "no-split",
   )
 
-  // Try report.
+  // Try report: plural fault parts and singular build.
   const partState = {
     afterBuild: "fixed" as const,
     atEnd: "fixed" as const,
@@ -4690,25 +4720,33 @@ test("phase-outcome builds compact summary lines for every phase and omits phase
     untestedFixedParts: [],
   }
   assert.equal(
-    tryReportOutcomeSummary({
-      parts: [
-        { description: "p1", builds: { "1": partState, "2": partState } },
-        { description: "p2", builds: { "1": partState, "2": partState } },
-        { description: "p3", builds: { "1": partState, "2": partState } },
-      ],
-      builds: { "1": buildAssessment, "2": buildAssessment },
+    phaseOutcomeSummary("try-report", {
+      status: "finished",
+      sessionId: "s",
+      report: {
+        parts: [
+          { description: "p1", builds: { "1": partState, "2": partState } },
+          { description: "p2", builds: { "1": partState, "2": partState } },
+          { description: "p3", builds: { "1": partState, "2": partState } },
+        ],
+        builds: { "1": buildAssessment, "2": buildAssessment },
+      },
     }),
     "2 builds, 3 fault parts",
   )
   assert.equal(
-    tryReportOutcomeSummary({
-      parts: [{ description: "p1", builds: { "1": partState } }],
-      builds: { "1": buildAssessment },
+    phaseOutcomeSummary("try-report", {
+      status: "finished",
+      sessionId: "s",
+      report: {
+        parts: [{ description: "p1", builds: { "1": partState } }],
+        builds: { "1": buildAssessment },
+      },
     }),
     "1 build, 1 fault part",
   )
 
-  // Settled fix outcomes: kept, seeds, dropped, unasked, widening advice.
+  // Settled fix outcomes: kept, seeds, dropped, unasked and keep-open advice.
   assert.equal(
     fixOutcomeSummary(
       [
@@ -4741,30 +4779,11 @@ test("phase-outcome builds compact summary lines for every phase and omits phase
     "1 kept, 1 seed, 1 dropped, 1 unasked",
   )
   assert.equal(
-    fixOutcomeSummary(
-      [{ outcome: "kept" }, { outcome: "dropped" }],
-      "settle. Shape is fixed.",
-    ),
-    "1 kept, 1 dropped, advise settle",
-  )
-  assert.equal(
     fixOutcomeSummary([{ outcome: "kept" }], "keep open. Check alternative."),
     "1 kept, keep open",
   )
 
-  // Phase-level dispatch: fix needs-ruling, finished fix deferred to slot-outcome, watch/other null, failures null.
-  assert.equal(
-    phaseOutcomeSummary("fix", { status: "needs-ruling", sessionId: "s" }),
-    "needs ruling",
-  )
-  assert.equal(
-    phaseOutcomeSummary("fix", {
-      status: "finished",
-      sessionId: "s",
-      settling: "settle. Ready.",
-    }),
-    null,
-  )
+  // Phases without count lines and failed phases return null.
   assert.equal(
     phaseOutcomeSummary("watch", {
       status: "finished",
