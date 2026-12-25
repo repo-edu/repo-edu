@@ -508,7 +508,6 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
       slotKey: defaultKept.slotKey,
       phase: defaultKept.phase,
       auditor: defaultKept.auditor,
-      phaseGroupKey: defaultKept.phaseGroupKey,
       assistant: defaultKept.assistant,
       selection: defaultKept.selection,
       reportPath: defaultKept.reportPath,
@@ -519,7 +518,6 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
       slotKey: "audit",
       phase: "audit",
       auditor: null,
-      phaseGroupKey: "audit",
       assistant: "codex",
       selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
       reportPath: "/evidence/example-01-2-audit.otx.md",
@@ -535,7 +533,6 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
   assert.equal(chainSingleKept.laneId, "chain-1")
   assert.equal(chainSingleKept.slotKey, "audit")
   assert.equal(chainSingleKept.auditor, null)
-  assert.equal(chainSingleKept.phaseGroupKey, "audit")
   assert.equal(chainSingleKept.outcome, "2 findings: B1 C1")
 
   // 3. Multi-auditor kept audits on auditor lanes (laneId omitted -> null) vs shared chain lane.
@@ -589,7 +586,6 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
               event.laneId,
               event.slotKey,
               event.auditor,
-              event.phaseGroupKey,
               event.selection.tag,
               event.reportPath,
               event.outcome,
@@ -601,7 +597,6 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
         "auditor-1",
         "audit 1",
         1,
-        "audit 1",
         "abx",
         "/evidence/example-01-2-audit-1.abx.md",
         "1 finding: A1",
@@ -610,7 +605,6 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
         "auditor-2",
         "audit 2",
         2,
-        "audit 2",
         "otx",
         "/evidence/example-01-2-audit-2.otx.md",
         "0 findings",
@@ -646,7 +640,6 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
               event.laneId,
               event.slotKey,
               event.auditor,
-              event.phaseGroupKey,
               event.selection.tag,
               event.reportPath,
               event.outcome,
@@ -658,7 +651,6 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
         "chain-2",
         "audit 1",
         1,
-        "audit",
         "abx",
         "/evidence/example-01-2-audit-1.abx.md",
         "1 finding: A1",
@@ -667,7 +659,6 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
         "chain-2",
         "audit 2",
         2,
-        "audit",
         "otx",
         "/evidence/example-01-2-audit-2.otx.md",
         "0 findings",

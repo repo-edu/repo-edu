@@ -80,7 +80,6 @@ import type { Auditor, RoundSettings } from "./settings.js"
 import type { Terminal, TerminalLineKind } from "./terminal.js"
 import {
   auditorLaneId,
-  slotPhaseGroupKey,
   type ViewerEventPayload,
   type ViewerRunEmitter,
 } from "./viewer-events.js"
@@ -494,11 +493,6 @@ export class RoundOutput<R extends Run = Run> {
           slotKey: key,
           phase: "audit",
           auditor: kept.auditorIndex ?? null,
-          phaseGroupKey: slotPhaseGroupKey(
-            "audit",
-            key,
-            this.laneId !== null && isMultiReport,
-          ),
           assistant: kept.assistant,
           selection: {
             model: kept.model,
@@ -609,7 +603,6 @@ export class RoundOutput<R extends Run = Run> {
         slotKey: name,
         phase: "step",
         auditor: null,
-        phaseGroupKey: slotPhaseGroupKey("step", name),
         assistant: null,
         selection: null,
         mode: null,
@@ -899,11 +892,6 @@ export class RoundOutput<R extends Run = Run> {
       this.laneId === null && isMultiReport
         ? auditorLaneId(input.reportIndex)
         : this.laneId
-    const phaseGroupKey = slotPhaseGroupKey(
-      input.phase,
-      key,
-      this.laneId !== null && isMultiReport,
-    )
     const slot: ActiveSlot = {
       input,
       key,
@@ -950,7 +938,6 @@ export class RoundOutput<R extends Run = Run> {
         slotKey: key,
         phase: input.phase,
         auditor: isMultiReport ? input.reportIndex : null,
-        phaseGroupKey,
         assistant: input.assistant,
         selection: {
           ...initialSelection,

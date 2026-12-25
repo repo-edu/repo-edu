@@ -35,11 +35,7 @@ import { phaseFilename } from "../round-paths.js"
 import { RunClock } from "../run-clock.js"
 import type { RoundSettings } from "../settings.js"
 import { type TerminalWriteMode, terminalLineKind } from "../terminal.js"
-import {
-  auditorLaneId,
-  slotPhaseGroupKey,
-  ViewerRunEmitter,
-} from "../viewer-events.js"
+import { auditorLaneId, ViewerRunEmitter } from "../viewer-events.js"
 import { resolveViewerCacheRoot, viewerSocketPath } from "../viewer-host.js"
 import {
   DEFAULT_LANE_ID,
@@ -282,7 +278,6 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
     slotKey: "audit 2",
     phase: "audit",
     auditor: 2,
-    phaseGroupKey: "audit",
     assistant: "codex",
     selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
     reportPath: "/evidence/audit-2.otx.md",
@@ -295,7 +290,6 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
           laneId: keptSlot.laneId,
           slotKey: keptSlot.slotKey,
           auditor: keptSlot.auditor,
-          phaseGroupKey: keptSlot.phaseGroupKey,
           selection: keptSlot.selection,
           reportPath: keptSlot.reportPath,
           outcome: keptSlot.outcome,
@@ -305,7 +299,6 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
       laneId: "chain-1",
       slotKey: "audit 2",
       auditor: 2,
-      phaseGroupKey: "audit",
       selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
       reportPath: "/evidence/audit-2.otx.md",
       outcome: "2 findings: B1 C1",
@@ -334,7 +327,7 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
   assert.throws(() =>
     viewerEventSchema.parse({
       ...(keptSlot as object),
-      phaseGroupKey: "",
+      phaseGroupKey: "audit",
     }),
   )
   assert.throws(() =>
@@ -438,14 +431,14 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
       : null,
     { model: "gemini-4-neon", effort: "xhigh", tag: null },
   )
-  assert.equal(
-    legacySlotStarted.type === "slot-started"
-      ? legacySlotStarted.phaseGroupKey
-      : "bad",
-    undefined,
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      ...(legacySlotStarted as object),
+      phaseGroupKey: "vet",
+    }),
   )
 
-  const groupedSlotStarted = viewerEventSchema.parse({
+  const multiAuditorSlotStarted = viewerEventSchema.parse({
     type: "slot-started",
     runId: "run-1",
     timestamp: 1050,
@@ -454,7 +447,6 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
     slotKey: "audit 1",
     phase: "audit",
     auditor: 1,
-    phaseGroupKey: "audit",
     assistant: "claude",
     selection: { model: "claude-opus-5", effort: "high", tag: "abh" },
     mode: "fresh",
@@ -462,31 +454,12 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
     clock: { slotMs: 0, spanLabel: "chain 1", spanMs: 0, runMs: 0 },
   })
   assert.equal(
-    groupedSlotStarted.type === "slot-started"
-      ? groupedSlotStarted.auditor
+    multiAuditorSlotStarted.type === "slot-started"
+      ? multiAuditorSlotStarted.auditor
       : null,
     1,
   )
-  assert.equal(
-    groupedSlotStarted.type === "slot-started"
-      ? groupedSlotStarted.phaseGroupKey
-      : null,
-    "audit",
-  )
-  assert.throws(() =>
-    viewerEventSchema.parse({
-      ...(groupedSlotStarted as object),
-      phaseGroupKey: "",
-    }),
-  )
   assert.equal(auditorLaneId(2), "auditor-2")
-  assert.equal(slotPhaseGroupKey("audit", "audit 1", false), "audit 1")
-  assert.equal(slotPhaseGroupKey("audit", "audit 1", true), "audit")
-  assert.equal(slotPhaseGroupKey("vet", "vet 1 gbh", true), "vet")
-  assert.equal(slotPhaseGroupKey("rebut", "rebut 2", true), "rebut")
-  assert.equal(slotPhaseGroupKey("rule", "rule 2", true), "rule")
-  assert.equal(slotPhaseGroupKey("merge", "merge", true), "merge")
-  assert.equal(slotPhaseGroupKey("step", "pnpm check"), "step:pnpm check")
 
   const legacyModel = viewerEventSchema.parse({
     type: "model",
@@ -3046,7 +3019,7 @@ test("standard parallel plan round publishes per-lane review status immediately 
       (event) =>
         event.laneId === "auditor-1" &&
         event.slotKey === "audit 1" &&
-        event.phaseGroupKey === "audit 1",
+        event.auditor === 1,
     ),
   )
   assert.ok(
@@ -3054,7 +3027,7 @@ test("standard parallel plan round publishes per-lane review status immediately 
       (event) =>
         event.laneId === "auditor-1" &&
         event.slotKey === "rule 1" &&
-        event.phaseGroupKey === "rule 1",
+        event.auditor === 1,
     ),
   )
   assert.ok(
@@ -3062,7 +3035,7 @@ test("standard parallel plan round publishes per-lane review status immediately 
       (event) =>
         event.laneId === "auditor-2" &&
         event.slotKey === "audit 2" &&
-        event.phaseGroupKey === "audit 2",
+        event.auditor === 2,
     ),
   )
   const firstFinalByLane = new Map(
@@ -3186,7 +3159,7 @@ test("standard parallel plan round publishes per-lane review status immediately 
   }
 })
 
-test("parallel seed-try emits Level-1 chain-1..chain-2 lanes with phaseGroupKey on parallel audit, vet, rebut and rule slots, chain-local merge/fix and full-width try-report", async (t) => {
+test("parallel seed-try emits Level-1 chain-1..chain-2 lanes with auditor positions on parallel audit, vet, rebut and rule slots, chain-local merge/fix and full-width try-report", async (t) => {
   const f = await roundFixture(
     t,
     "claude",
@@ -3637,57 +3610,51 @@ test("parallel seed-try emits Level-1 chain-1..chain-2 lanes with phaseGroupKey 
     assert.deepEqual(
       chainSlots
         .filter((event) => event.phase === "audit")
-        .map((event) => [event.slotKey, event.auditor, event.phaseGroupKey])
+        .map((event) => [event.slotKey, event.auditor])
         .sort(),
       [
-        ["audit 1", 1, "audit"],
-        ["audit 2", 2, "audit"],
+        ["audit 1", 1],
+        ["audit 2", 2],
       ],
     )
     assert.deepEqual(
       chainSlots
         .filter((event) => event.phase === "vet")
-        .map((event) => [event.slotKey, event.auditor, event.phaseGroupKey])
+        .map((event) => [event.slotKey, event.auditor])
         .sort(),
       [
-        ["vet 1 abh", 1, "vet"],
-        ["vet 2 abh", 2, "vet"],
+        ["vet 1 abh", 1],
+        ["vet 2 abh", 2],
       ],
     )
     assert.deepEqual(
       chainSlots
         .filter((event) => event.phase === "rebut")
-        .map((event) => [event.slotKey, event.auditor, event.phaseGroupKey])
+        .map((event) => [event.slotKey, event.auditor])
         .sort(),
       [
-        ["rebut 1", 1, "rebut"],
-        ["rebut 2", 2, "rebut"],
+        ["rebut 1", 1],
+        ["rebut 2", 2],
       ],
     )
     assert.deepEqual(
       chainSlots
         .filter((event) => event.phase === "rule")
-        .map((event) => [event.slotKey, event.auditor, event.phaseGroupKey])
+        .map((event) => [event.slotKey, event.auditor])
         .sort(),
       [
-        ["rule 1", 1, "rule"],
-        ["rule 2", 2, "rule"],
+        ["rule 1", 1],
+        ["rule 2", 2],
       ],
     )
     assert.ok(
       chainSlots.some(
-        (event) =>
-          event.slotKey === "merge" &&
-          event.auditor === null &&
-          event.phaseGroupKey === "merge",
+        (event) => event.slotKey === "merge" && event.auditor === null,
       ),
     )
     assert.ok(
       chainSlots.some(
-        (event) =>
-          event.slotKey === "fix" &&
-          event.auditor === null &&
-          event.phaseGroupKey === "fix",
+        (event) => event.slotKey === "fix" && event.auditor === null,
       ),
     )
     const chainFinishes = slotFinishes.filter(

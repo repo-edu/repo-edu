@@ -7,7 +7,6 @@ import { runAssistantPhase } from "../assistant.js"
 import type { PhaseInput } from "../phase.js"
 import { phaseRequest, recoveryCommand } from "../requests.js"
 import type { Assistant } from "../selection.js"
-import { defaultPhaseGroupKey } from "../viewer-protocol.js"
 import { auditScope, input } from "./assistant-fixture.js"
 import { pinned } from "./configured-runner.js"
 import { finishedFix, fixture, phaseStream, testContext } from "./helpers.js"
@@ -367,9 +366,4 @@ test("runAssistantPhase executes plan-design and plan-pick end to end and groups
     status: "finished",
     sessionId: "pick-session",
   })
-  assert.equal(
-    defaultPhaseGroupKey("plan-design", "plan-design 1"),
-    "plan-design",
-  )
-  assert.equal(defaultPhaseGroupKey("plan-pick", "plan-pick"), "plan-pick")
 })

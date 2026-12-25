@@ -2186,7 +2186,6 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
               event.laneId,
               event.slotKey,
               event.auditor,
-              event.phaseGroupKey,
               event.assistant,
               event.selection,
               event.reportPath,
@@ -2199,7 +2198,6 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
         "auditor-1",
         "audit 1",
         1,
-        "audit 1",
         "claude",
         {
           model: pool[0].model,
@@ -2213,7 +2211,6 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
         "auditor-2",
         "audit 2",
         2,
-        "audit 2",
         "gemini",
         {
           model: pool[1].model,

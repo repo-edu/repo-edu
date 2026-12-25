@@ -68,48 +68,47 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   replay followed by live SSE events: events whose `runId` differs from the shown run are read as
   earlier work (prefixing earlier round IDs with their run ID, recording earlier ending statuses and
   closing open earlier slots on `earlier-run-end`, leaving earlier-created chain lanes without a
-  status until the shown run's `lane-updated`, keeping run-bar and chain clocks scoped to the shown
+  status until the shown run's `lane-updated`, keeping run-bar and coder clocks scoped to the shown
   run while earlier rounds keep recorded times, keeping earlier non-slot notices and rulings out of
   the shown run's notices and alerts while keeping slot warnings in their slot and keying
-  `slot-kept` audits by round and slot key without adding rounds or columns on their own, and
+  `slot-kept` audits by round and slot key without adding rounds or lanes on their own, and
   recording per-round `stopAfter`, current-run `stopRequested` and stop-request `POST` state so
   `resolveLiveRunRound` and `resolveStopAfterControl` expose **Stop after round** only while the run
   is live and its newest current-run round carries `stopAfter: true`, and switch to confirmed
   `Stopping after <label>` when that live round carries `stopAfter: true` or `Stop requested` when
-  the current stage has no eligible round, only from the runner's `stop-requested` event); the run
-  owns one round choice for its own rounds, each run round owns its per-pane phase groups, lane
-  facts (auditor headers of earlier rounds read their earlier run's ending status), clocks and
-  context readings, each run pane keeps only a phase choice, watch slots record `watchGrade` from
+  the current stage has no eligible round, only from the runner's `stop-requested` event). The
+  reducer holds one selection for the run (`follow` on a live slot or `held` on one slot or kept
+  audit): while following, the pane stays on its phase until that phase ends, moves to a running
+  phase that started last in the same lane if one exists, and otherwise rests on the ended phase
+  until the next phase starts; any click holds, **Follow latest** returns to live work (running
+  phase started last, else phase started last) and a run opened from **History** shows the phase
+  that started last. Clicking a round, audit lane or coder selects the matching phase narrowed by
+  auditor position, capability tag and last start, else the target's newest item (a coder opens on
+  its newest round). Every notice outside a slot (including seed-try chain notices and answered
+  ruling summaries) routes into `runNotices` in event order. Watch slots record `watchGrade` from
   `report` events, `isSlotAutoFollow` keeps watch slots at the top by default unless the user
-  toggles **Follow**, `resolvePhaseGroupWatchGrade` and `resolveRoundWatchGrade` surface finished
-  watch grades on phase chips and round buttons, non-chain non-slot notices go to
-  **Run log** and seed-try `chain-<i>` lanes keep their own container, round list, round choice and
-  notices across the whole try. `format.ts` formats clocks, context and routes; `App.tsx`,
-  `RunSwitcher.tsx` (including the closed **History** button dot, `#N/total` position and hover
-  tooltip showing ending status, title, target and command), `RunView.tsx` (including **Stop after
-  round**, the confirmed
-  `Stopping after <live round label>` badge while the live round carries `stopAfter: true` or
-  `Stop requested` while no eligible round is open, staying on the live round's status even while
-  viewing an earlier round or awaiting a ruling, any failed-`POST` error beside the button
-  without retrying, and red-accent styling for red-watch stop warnings), `LaneColumn.tsx`
-  (including the shared round/phase strip with watch-grade dots and restart marks at run
-  boundaries, kept audit chips with their slot keys shown before live phases once their pane has a
-  phase group, shared chain vet chips naming the report number and checked auditor, and red-accent
-  styling for chain red-watch warning notices),
-  `SlotPane.tsx` (including `WatchGradeBadge` on watch report cards and tinted finished watch slot
-  headers without a status pill, and `KeptSlotPane` when no earlier log is loaded for a kept audit
-  chip),
-  `RulingBanner.tsx` (resolving report links to live current-run slots, then shown kept audit chips,
-  then loaded earlier slots, else plain text), `MarkdownContent.tsx` and `StatusBadge.tsx`
-  (including `red-watch` status styling, `statusLabel`, `WatchGradeBadge` and `watchGradeStyles`)
-  render
-  the run switcher, run bar with **Follow latest**, run-level round strip (shown from the first
-  round with output, folding single-phase rounds without kept chips onto their round button from the
-  first round, while a seed try's run strip keeps the two-round rule so a lone `try-report` adds no
-  row above the coder columns; each `chain-<i>` strip shows round buttons and applies the fold from
-  its first round with output too), per-round resizable panes (`react-resizable-panels` via
-  `@repo-edu/ui`), live GFM Markdown (`react-markdown` + `remark-gfm`), live tool toggles and
-  waiting-ruling alerts.
+  toggles **Follow**, and `resolveRoundWatchGrade` surfaces finished watch grades on round buttons.
+  `navigation.ts` (`buildRunNavigation`) is the pure projection beside the reducer that builds the
+  round strip (from the first round with output, folding single-phase rounds without kept audits),
+  the two-level lane bar (`C1`/`C2`/`Σ` coders and `L1`/`L2`/`Σ` audit lanes, hidden when a level
+  has fewer than two branches and indented under the selected coder in multi-auditor chain rounds),
+  the phase row (lowercase labels with capability tags, shared parallel sibling outlines for `vet`,
+  `design` and `plan-design`, kept marks before live phases once a lane has its own slot) and
+  urgency marks/tooltips from events and the one selection without storing them. `format.ts`
+  formats clocks, context and routes; `App.tsx`, `RunSwitcher.tsx` (including the closed
+  **History** button dot, `#N/total` position and hover tooltip showing ending status, title,
+  target and command), `RunView.tsx` (including **Stop after round**, **Follow latest**,
+  **Run log** with coder badges on chain notices, prominent warnings/red-watch stops above the
+  workspace, waiting-ruling alert above the workspace until step 3 and the single-pane workspace),
+  `LaneBar.tsx` (slim left bar with `Button` and `Tooltip` from `@repo-edu/ui`, coder status words
+  and lane running-phase subtitles), `LaneColumn.tsx` (retaining only the shared `RoundPhaseStrip`
+  with scrolling-row visibility tracking), `SlotPane.tsx` (including `WatchGradeBadge` on watch
+  report cards, tinted finished watch headers and `KeptSlotPane` fallback, with **Maximise**
+  removed), `RulingBanner.tsx` (resolving report links to live current-run slots, then visible kept
+  audits, then loaded earlier slots, else plain text, without **Maximise**), `MarkdownContent.tsx`
+  and `StatusBadge.tsx` (including `red-watch` status styling, `statusLabel`, `WatchGradeBadge`
+  and `watchGradeStyles`) render the single-phase viewer, live GFM Markdown (`react-markdown` +
+  `remark-gfm`) and live tool toggles.
 
 This package consumes only `@repo-edu/audit-round/viewer-protocol` and
 `@repo-edu/audit-round/viewer-host`. `tools/audit-round` must never import `tools/audit-round-ui`.

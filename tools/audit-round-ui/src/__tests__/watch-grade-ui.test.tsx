@@ -699,7 +699,7 @@ test("green watch renders green badge while failed watch keeps FAILED status wit
   )
 })
 
-test("seed-try chain red-watch warning renders prominently in the chain column with grade badge and coloured strip", async (t) => {
+test("seed-try chain red-watch warning renders prominently above the workspace with red-watch status on the coder entry and coloured strip", async (t) => {
   const { container, latestSource } = await mountViewer(t, "/runs/seed-red")
   const t0 = 1_700_300_000_000
 
@@ -747,6 +747,66 @@ test("seed-try chain red-watch warning renders prominently in the chain column w
       effort: "high",
       worktreePath: "/tmp/repo-edu-try-fix-lock-1",
       status: "red-watch",
+    },
+    {
+      runId: "seed-red",
+      timestamp: t0 + 1_050,
+      type: "lane-updated",
+      laneId: "chain-2",
+      roundId: null,
+      kind: "chain",
+      index: 2,
+      label: "Coder 2",
+      assistant: "claude",
+      model: "claude-opus-5",
+      effort: "xhigh",
+      worktreePath: "/tmp/repo-edu-try-fix-lock-2",
+      status: "finished",
+    },
+    {
+      runId: "seed-red",
+      timestamp: t0 + 1_500,
+      type: "round-started",
+      laneId: "chain-2",
+      roundId: "chain-2-round-1",
+      name: "R1",
+      title: "Chain 2 round 1",
+      label: "R1",
+      target: "try-fix-lock-2",
+      spanLabel: "chain 2",
+      openingNote: null,
+      logPath: "/tmp/c2-r1.log",
+      markdownPath: null,
+      phases: [],
+      stopAfter: false,
+    },
+    {
+      runId: "seed-red",
+      timestamp: t0 + 1_600,
+      type: "slot-started",
+      laneId: "chain-2",
+      roundId: "chain-2-round-1",
+      slotKey: "fix",
+      phase: "fix",
+      auditor: null,
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0, "chain 2"),
+    },
+    {
+      runId: "seed-red",
+      timestamp: t0 + 1_800,
+      type: "slot-finished",
+      laneId: "chain-2",
+      roundId: "chain-2-round-1",
+      slotKey: "fix",
+      status: "finished",
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(200, "chain 2"),
     },
     {
       runId: "seed-red",
@@ -853,12 +913,15 @@ test("seed-try chain red-watch warning renders prominently in the chain column w
     runStream.emitMessage(SSE_EVENT_RUN_END, { run: runSummary })
   })
 
-  const lane = container.querySelector('[data-lane-id="chain-1"]')
-  assert.ok(lane)
+  // Coder 1 in the lane bar shows red watch status and red grade metadata.
+  const coder1 = container.querySelector('[data-coder-entry="chain-1"]')
+  assert.ok(coder1)
   assert.equal(
-    lane.querySelector('[data-status="red-watch"]')?.textContent,
+    coder1.querySelector("[data-coder-status]")?.textContent,
     "red watch",
   )
+  assert.equal(coder1.getAttribute("data-nav-state"), "failed")
+  assert.equal(coder1.getAttribute("data-watch-grade"), "red")
   assert.equal(
     container
       .querySelector('[data-history-trigger="true"] [data-status="red-watch"]')
@@ -866,30 +929,34 @@ test("seed-try chain red-watch warning renders prominently in the chain column w
     "true",
   )
   assert.equal(
-    lane
+    container
       .querySelector('[data-round-pill="chain-1-round-1"]')
       ?.getAttribute("data-watch-grade"),
     "red",
   )
   assert.equal(
-    lane
+    container
       .querySelector('[data-phase-pill="chain-1-round-1::watch"]')
       ?.getAttribute("data-watch-grade"),
     "red",
   )
-  const chainSlotHeader = lane.querySelector(
+  const chainSlotHeader = container.querySelector(
     'section[data-slot-key="watch"] header',
   )
   assert.equal(chainSlotHeader?.querySelector("[data-status]"), null)
   assert.equal(chainSlotHeader?.querySelector("[data-watch-grade]"), null)
   assert.equal(
-    lane.querySelector(
+    container.querySelector(
       'section[data-slot-key="watch"] [data-item-kind="report"][data-report-kind="watch"] [data-watch-grade="red"]',
     )?.textContent,
     "watch: red",
   )
-  const redNotice = lane.querySelector('[data-red-watch-notice="true"]')
+  const redNotice = container.querySelector('[data-red-watch-notice="true"]')
   assert.ok(redNotice)
+  assert.equal(
+    redNotice.querySelector('[data-notice-coder="chain-1"]')?.textContent,
+    "Coder 1",
+  )
   assert.match(
     redNotice.textContent ?? "",
     /paused because the watch graded red/,

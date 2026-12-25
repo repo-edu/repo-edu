@@ -405,16 +405,18 @@ The runner writes the four round reports from phase results.
 
 ## Viewer and terminal output
 
-- **Lane**: one parallel column in a watched run. In a seed try each coder's
-  build and chain has a `chain-<i>` lane that spans the whole run with its own
-  round strip and round choice, stacking parallel auditor slots by phase group
-  before chain merge, chain fix and chain watch inside that column. Outside a
-  chain, each round of the run owns its own panes: each auditor with output in
-  a parallel round gets an `auditor-<i>` column for its `Audit -> Vet -> Rebut
-  -> Rule` pipeline, a single-lane round uses the full-width `default` lane and
-  converging phases (`merge`, `fix` and `watch` on parallel rounds, or
-  `try-report` below seed-try chains) belong to their round rather than one
-  lane.
+- **Lane**: one parallel branch in a watched run, shown in the viewer's slim
+  lane bar whenever a level has two or more branches (otherwise the bar hides
+  and the reading pane takes the full width). In a seed try with two or more
+  coders, each coder's build and chain has a `chain-<i>` entry (`C1`, `C2`,
+  …) followed by `Σ` once a try report starts, and the round strip lists the
+  selected coder's rounds (or the report rounds under `Σ`). Inside any shown
+  round with two or more parallel auditors (including a multi-auditor seed-try
+  chain round, where the audit lanes indent under the selected coder), each
+  auditor with output gets an `auditor-<i>` entry (`L1`, `L2`, …) for its
+  `audit`, `vet`, `rebut` and `rule` phases, followed by `Σ` once shared
+  phases (`merge`, `fix` or `watch`) start. A single-lane round uses the
+  `default` lane with no lane bar.
 - **Terminal line kind**: the split of every runner terminal write into a
   **milestone** or a **detail**. A **milestone** is a short progress or action
   line kept while attached to the viewer: opening boxes, phase start blocks,

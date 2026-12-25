@@ -38,24 +38,6 @@ export const viewerPhaseSchema = z.enum([
 ])
 export type ViewerPhase = z.infer<typeof viewerPhaseSchema>
 
-/**
- * Default Level-2 phase-group key shared by the runner and viewer when an
- * event does not override grouping for a shared lane: parallel vetters share
- * `"vet"`, split designers share `"design"`, plan designers share
- * `"plan-design"`, runner steps use `"step:<slotKey>"` and every other phase
- * uses its slot key.
- */
-export function defaultPhaseGroupKey(
-  phase: ViewerPhase,
-  slotKey: string,
-): string {
-  if (phase === "vet") return "vet"
-  if (phase === "design") return "design"
-  if (phase === "plan-design") return "plan-design"
-  if (phase === "step") return `step:${slotKey}`
-  return slotKey
-}
-
 export const viewerModelSelectionSchema = z.strictObject({
   model: z.string().min(1),
   effort: z.string().min(1).nullable(),
@@ -316,7 +298,6 @@ export const slotKeptEventSchema = z.strictObject({
   phase: z.literal("audit"),
   /** One-based auditor position whose report this kept audit belongs to, or null on a single-auditor round. */
   auditor: z.number().int().positive().nullable(),
-  phaseGroupKey: z.string().min(1),
   assistant: viewerAssistantSchema,
   selection: viewerModelSelectionSchema,
   reportPath: z.string().min(1),
@@ -330,13 +311,6 @@ export const slotStartedEventSchema = z.strictObject({
   phase: viewerPhaseSchema,
   /** One-based auditor position whose report this phase belongs to, or null when not tied to an auditor lane. */
   auditor: z.number().int().positive().nullable(),
-  /**
-   * Optional Level-2 phase-group key inside the slot's lane or converging
-   * container. Emitted explicitly when sibling slots of the same phase stack
-   * inside one Level-1 lane (for example parallel auditors' `audit`, `vet`,
-   * `rebut` and `rule` slots inside a seed-try `chain-<i>` column).
-   */
-  phaseGroupKey: z.string().min(1).optional(),
   assistant: viewerAssistantSchema.nullable(),
   selection: viewerModelSelectionSchema.nullable(),
   mode: z.enum(["fresh", "resumed"]).nullable(),

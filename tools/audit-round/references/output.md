@@ -370,10 +370,9 @@ Key emission rules:
   event per kept audit right after `round-started`. Each carries the round, lane (`auditor-<n>` on
   parallel non-chain rounds, else the output's lane), `slotKey` (`audit` or `audit <n>`, matching
   `RoundOutput.start`), `phase: "audit"`, `auditor` (1-based auditor position on multi-auditor
-  rounds, else `null`), `phaseGroupKey` (`slotPhaseGroupKey`), `assistant`, `selection` (`model`,
-  `effort` and capability `tag`), `reportPath` and `outcome` (the kept audit's finding summary line
-  from `auditOutcomeSummary` in `phase-outcome.ts`, excluding any unmatched fix record bullets).
-  Only kept audits emit the event.
+  rounds, else `null`), `assistant`, `selection` (`model`, `effort` and capability `tag`),
+  `reportPath` and `outcome` (the kept audit's finding summary line from `auditOutcomeSummary` in
+  `phase-outcome.ts`, excluding any unmatched fix record bullets). Only kept audits emit the event.
 - **Auditor position (`auditor`).** Every `slot-started` and `slot-kept` event carries a required
   `auditor` field holding the 1-based auditor position for multi-auditor `audit`, `vet`, `rebut`
   and `rule` slots (both outside a chain and inside a seed-try chain) and `null` for single-auditor
@@ -402,17 +401,6 @@ Key emission rules:
   `dialogFailed`, model-change/compaction warnings, closing lines) or straight to the terminal by
   `command.ts` or a stage output. Red-watch stop notices in `command.ts` and `seed-try-chain.ts`
   emit at `warning` level so the viewer keeps them prominent.
-- **Phase grouping (`phaseGroupKey`) on `slot-started`.** `defaultPhaseGroupKey` in
-  `viewer-protocol.ts` owns the default grouping rule shared by the runner and the viewer: parallel
-  vetters share `"vet"`, split designers share `"design"`, plan designers share `"plan-design"`,
-  runner steps use `"step:<slotKey>"` and every other phase uses its slot key. `RoundOutput` sends
-  `phaseGroupKey` on every `slot-started` through `slotPhaseGroupKey` in `viewer-events.ts`, which
-  handles the one shared-lane rule (numbered `audit`, `rebut` and `rule` slots inside a shared
-  Level-1 lane such as a seed-try `chain-<i>` column group by their phase name so sibling auditors
-  stack as Level-2 panes inside narrow columns with no cross-auditor execution barrier) and
-  delegates every other case to `defaultPhaseGroupKey`. When an event omits `phaseGroupKey` (such as
-  an older log or a slot created from a later event), `phaseGroupKey` in `run-reducer.ts` uses
-  `defaultPhaseGroupKey`.
 - **Report paths on `slot-started`.** `audit`, `vet`, `rebut`, `rule` and `merge` slots carry the
   output report path built by **Phase routing**, matching the paths listed in `ruling-requested`.
 - **Capability tags on `slot-started` and `model`.** Each AI slot carries its three-letter

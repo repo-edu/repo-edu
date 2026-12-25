@@ -274,7 +274,7 @@ test("init runs designers independently from requirements, saves designs togethe
     "audit-round init fresh-topic",
   )
 
-  // Viewer events include plan-design phase grouping, design reports and plan-pick.
+  // Viewer events include plan-design slots, design reports and plan-pick.
   assert.equal(events[0]?.type, "run-started")
   if (events[0]?.type === "run-started") {
     assert.equal(events[0].commandKind, "init")
@@ -283,11 +283,13 @@ test("init runs designers independently from requirements, saves designs togethe
   }
   const slotStarts = events.filter((event) => event.type === "slot-started")
   assert.deepEqual(
-    slotStarts.map((event) => [event.slotKey, event.phaseGroupKey]).sort(),
+    slotStarts
+      .map((event) => [event.slotKey, event.phase, event.auditor])
+      .sort(),
     [
-      ["plan-design 1", "plan-design"],
-      ["plan-design 2", "plan-design"],
-      ["plan-pick", "plan-pick"],
+      ["plan-design 1", "plan-design", null],
+      ["plan-design 2", "plan-design", null],
+      ["plan-pick", "plan-pick", null],
     ],
   )
   const reportEvents = events.filter((event) => event.type === "report")

@@ -587,7 +587,6 @@ test("a continued round emits slot-kept right after round-started with the kept 
   assert.ok(kept && kept.type === "slot-kept")
   assert.equal(kept.slotKey, "audit")
   assert.equal(kept.auditor, null)
-  assert.equal(kept.phaseGroupKey, "audit")
   assert.equal(kept.assistant, "codex")
   assert.deepEqual(kept.selection, {
     model: "gpt-5.6-sol",

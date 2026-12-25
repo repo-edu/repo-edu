@@ -996,7 +996,6 @@ test("replays linked earlier runs oldest first with event filtering, earlier-run
       slotKey: "audit",
       phase: "audit",
       auditor: 1,
-      phaseGroupKey: "audit",
       assistant: "codex",
       selection: { model: "gpt-5.4", effort: "xhigh", tag: "otx" },
       reportPath: "/tmp/sample-plan-audit.md",

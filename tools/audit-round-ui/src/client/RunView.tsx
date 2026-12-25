@@ -15,7 +15,7 @@ import {
   ChevronRight,
   Info,
 } from "@repo-edu/ui/components/icons"
-import { Fragment, useEffect, useReducer, useState } from "react"
+import { useEffect, useReducer, useState } from "react"
 import {
   SSE_EVENT_EARLIER_RUN_END,
   SSE_EVENT_REPLAY_COMPLETE,
@@ -31,39 +31,28 @@ import {
   viewerRunStopAfterRoundApiPath,
 } from "../api-protocol.js"
 import { formatDurationMs, formatElapsedMs } from "./format.js"
-import {
-  LaneColumn,
-  RoundPhaseStrip,
-  type RoundStripItem,
-  resolveRunRoundFoldedSinglePhase,
-  roundPillLabel,
-} from "./LaneColumn.js"
+import { LaneBar } from "./LaneBar.js"
+import { RoundPhaseStrip } from "./LaneColumn.js"
 import { MarkdownContent } from "./MarkdownContent.js"
+import { buildRunNavigation } from "./navigation.js"
 import { RulingBanner } from "./RulingBanner.js"
 import {
   type ActiveRuling,
-  CONVERGING_CONTAINER_KEY,
   computeSlotElapsedMs,
   createInitialRunState,
-  getVisibleKeptSlotsForPane,
-  getVisibleRunRoundIds,
   hasExpandedRulingDocument,
-  hasWaitingRulingInRound,
-  isChainLane,
+  isChainLaneId,
   isSlotAutoFollow,
   isTerminalRunStatus,
-  isWaitingRulingOnPane,
   isWaitingRulingOnSlot,
+  resolveKeptAuditLinkedSlot,
   resolveLaneIdentityForRound,
-  resolveRoundWatchGrade,
   resolveRulingLaneLabel,
   resolveRulingReportLocator,
-  resolveRunView,
   resolveStopAfterControl,
-  resolveVisibleRunPane,
   runViewReducer,
 } from "./run-reducer.js"
-import { SlotPane } from "./SlotPane.js"
+import { KeptSlotPane, SlotPane } from "./SlotPane.js"
 import { StatusBadge, WatchGradeBadge } from "./StatusBadge.js"
 
 function isProminentNotice(text: string, level: string): boolean {
@@ -185,24 +174,11 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     }
   }, [runId])
 
-  const isMaximized = state.maximizedPane !== null
-  useEffect(() => {
-    if (!isMaximized) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        dispatch({ type: "clear-maximize" })
-      }
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [isMaximized])
-
-  const runView = resolveRunView(state)
+  const navigation = buildRunNavigation(state, now)
   const stopAfterControl = state.replayed
     ? resolveStopAfterControl(state)
     : null
-  const { shownRoundId } = runView
-  const visibleRunRoundIds = getVisibleRunRoundIds(state)
+  const { shownItem, shownRoundId } = navigation
 
   const handleStopAfterRound = async () => {
     if (stopAfterControl?.kind !== "available" || stopAfterControl.sending) {
@@ -235,41 +211,12 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     }
   }
 
-  const allLanes = state.laneOrder
-    .map((id) => state.lanesById[id])
-    .filter((lane) => lane !== undefined)
   const isSeedBuild = state.commandKind === "file-audit-build"
-  const hasRunRoundStrip =
-    isSeedBuild || allLanes.some(isChainLane)
-      ? visibleRunRoundIds.length > 1
-      : visibleRunRoundIds.length > 0
-  const shownRoundPanes =
-    shownRoundId !== null ? state.runRoundPanes[shownRoundId] : undefined
-  const lanes = allLanes.filter(
-    (lane) =>
-      isChainLane(lane) ||
-      (shownRoundPanes?.[lane.laneId]?.phaseGroups.length ?? 0) > 0,
-  )
-  const hasConverging =
-    (shownRoundPanes?.[CONVERGING_CONTAINER_KEY]?.phaseGroups.length ?? 0) > 0
-  const hasWorkspace = lanes.length > 0 || hasConverging
-  const singleDefaultLane =
-    !hasConverging && lanes.length === 1 && lanes[0].kind === "default"
-      ? lanes[0]
-      : null
-
+  const defaultLane = state.lanesById.default
   const defaultRoundFacts =
-    singleDefaultLane !== null && shownRoundId !== null
-      ? state.roundLaneFactsByRound[shownRoundId]?.[singleDefaultLane.laneId]
+    shownRoundId !== null
+      ? state.roundLaneFactsByRound[shownRoundId]?.default
       : undefined
-  const defaultIdentity =
-    singleDefaultLane !== null
-      ? resolveLaneIdentityForRound(
-          state,
-          singleDefaultLane.laneId,
-          shownRoundId,
-        )
-      : null
   // The switcher identifies a batch by its first seed. Each run-wide section
   // names the seed that actually started, even if it stopped before a round.
   const runHeading = isSeedBuild
@@ -281,45 +228,21 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
       )?.text ?? state.title)
     : state.title
   const targetChipText =
-    singleDefaultLane !== null
-      ? (defaultRoundFacts?.label ??
-        singleDefaultLane.facts?.label ??
-        state.target)
-      : state.target
+    defaultRoundFacts?.label ??
+    (defaultLane !== undefined && defaultLane.kind !== "chain"
+      ? defaultLane.facts?.label
+      : undefined) ??
+    state.target
   const showTargetChip =
     !isSeedBuild &&
     targetChipText.length > 0 &&
     !runHeading.includes(targetChipText)
-  const singleLaneHasWaitingRuling =
-    singleDefaultLane !== null &&
+  const shownRoundHasWaitingRuling =
     shownRoundId !== null &&
-    isWaitingRulingOnPane(state, shownRoundId, singleDefaultLane.laneId)
-  const singleLaneModelMeta =
-    defaultIdentity !== null
-      ? [
-          defaultIdentity.assistant,
-          defaultIdentity.model,
-          defaultIdentity.effort,
-        ]
-          .filter((part): part is string => part !== null)
-          .join(" ")
-      : ""
+    state.waitingRulings.some((entry) => entry.roundId === shownRoundId)
 
   const expandedRuling = hasExpandedRulingDocument(state)
-  const { maximizedPane } = state
-  const maximizedSlot =
-    maximizedPane?.kind === "slot"
-      ? state.slotsById[maximizedPane.slotId]
-      : undefined
-  const maximizedRuling =
-    maximizedPane?.kind === "ruling"
-      ? state.waitingRulings.find(
-          (entry) =>
-            entry.id === maximizedPane.rulingId && entry.rulingText !== null,
-        )
-      : undefined
-  const hasMaximizedView =
-    maximizedSlot !== undefined || maximizedRuling !== undefined
+  const hasWorkspace = shownItem !== null || navigation.showLaneBar
 
   const rulingLaneLabels: Record<string, string> = {}
   for (const entry of state.waitingRulings) {
@@ -341,25 +264,6 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     },
     0,
   )
-  const shownRoundSlots =
-    shownRoundId !== null
-      ? Object.values(state.slotsById).filter(
-          (slot) => slot.roundId === shownRoundId,
-        )
-      : []
-  const shownRoundElapsedMs =
-    shownRoundSlots.length > 0
-      ? shownRoundSlots.reduce((longest, slot) => {
-          const liveMs = state.replayed
-            ? computeSlotElapsedMs(state, slot, now) - slot.clock.slotMs
-            : 0
-          return Math.max(longest, slot.clock.spanMs + liveMs)
-        }, 0)
-      : null
-  const shownRoundSpanLabel =
-    shownRoundId !== null
-      ? (state.roundsById[shownRoundId]?.spanLabel ?? "round")
-      : "round"
   const globalElapsedMs =
     state.startedAt === null
       ? null
@@ -373,145 +277,45 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
   )
   const routineNoticeCount = allRunNotices.length - prominentNotices.length
 
-  const selectedRunRoundFolded =
-    hasRunRoundStrip && shownRoundId !== null
-      ? resolveRunRoundFoldedSinglePhase(state, shownRoundId) !== null
-      : false
-  const showDefaultPhasesInRunStrip =
-    hasRunRoundStrip &&
-    singleDefaultLane !== null &&
-    shownRoundId !== null &&
-    !selectedRunRoundFolded
-  const defaultVisiblePane = showDefaultPhasesInRunStrip
-    ? resolveVisibleRunPane(state, shownRoundId, singleDefaultLane.laneId)
-    : null
-  const defaultPhaseGroups = showDefaultPhasesInRunStrip
-    ? (shownRoundPanes?.[singleDefaultLane.laneId]?.phaseGroups ?? [])
-    : []
-  const defaultKeptSlots =
-    showDefaultPhasesInRunStrip && defaultPhaseGroups.length > 0
-      ? getVisibleKeptSlotsForPane(
-          state,
-          shownRoundId,
-          singleDefaultLane.laneId,
-        )
-      : []
-  const runRoundItems: readonly RoundStripItem[] = hasRunRoundStrip
-    ? visibleRunRoundIds.map((id) => {
-        const round = state.roundsById[id]
-        return {
-          roundId: id,
-          sourceRunId: round?.sourceRunId ?? state.runId,
-          label: roundPillLabel(round, id),
-          title: round?.title ?? id,
-          selected: id === shownRoundId,
-          folded: resolveRunRoundFoldedSinglePhase(state, id),
-          isWaitingRuling: hasWaitingRulingInRound(state, id),
-          watchGrade: resolveRoundWatchGrade(state, id),
-        }
-      })
-    : []
   const resolveReportLink = (entry: ActiveRuling, reportPath: string) =>
     resolveRulingReportLocator(state, entry, reportPath)
 
-  const laneMinSize =
-    lanes.length > 0
-      ? `${Math.min(18, Math.floor(100 / lanes.length))}%`
-      : "18%"
-
-  const renderLanes = () => {
-    if (lanes.length === 1) {
-      return (
-        <LaneColumn
-          state={state}
-          lane={lanes[0]}
-          roundId={shownRoundId}
-          now={now}
-          isMultiColumn={false}
-          hideHeader={singleDefaultLane !== null}
-          hideStrip={singleDefaultLane !== null && hasRunRoundStrip}
-          dispatch={dispatch}
-        />
-      )
+  const renderReadingPane = () => {
+    if (shownItem?.kind === "slot") {
+      const slot = state.slotsById[shownItem.slotId]
+      if (slot !== undefined) {
+        return (
+          <SlotPane
+            key={slot.slotId}
+            slot={slot}
+            elapsedMs={computeSlotElapsedMs(state, slot, now)}
+            showTools={state.showToolsBySlot[slot.slotId] ?? false}
+            autoFollow={isSlotAutoFollow(state, slot)}
+            isWaitingRuling={isWaitingRulingOnSlot(state, slot)}
+            dispatch={dispatch}
+          />
+        )
+      }
     }
-    return (
-      <ResizablePanelGroup
-        key={`lanes:${lanes.map((lane) => lane.laneId).join("|")}`}
-        orientation="horizontal"
-        className="min-h-0 flex-1"
-      >
-        {lanes.map((lane, index) => (
-          <Fragment key={lane.laneId}>
-            {index > 0 && <ResizableHandle />}
-            <ResizablePanel
-              id={lane.laneId}
-              minSize={laneMinSize}
-              className="min-h-0 min-w-0"
-            >
-              <LaneColumn
-                state={state}
-                lane={lane}
-                roundId={shownRoundId}
-                now={now}
-                isMultiColumn
-                dispatch={dispatch}
-              />
-            </ResizablePanel>
-          </Fragment>
-        ))}
-      </ResizablePanelGroup>
-    )
-  }
-
-  const renderWorkspace = () => {
-    if (lanes.length > 0 && hasConverging) {
-      return (
-        <ResizablePanelGroup
-          key="lanes-and-converging"
-          orientation="vertical"
-          className="min-h-0 flex-1"
-        >
-          <ResizablePanel
-            id="level-1-lanes"
-            defaultSize="58%"
-            minSize="22%"
-            className="min-h-0 min-w-0"
-          >
-            {renderLanes()}
-          </ResizablePanel>
-          <ResizableHandle withHandle />
-          <ResizablePanel
-            id="converging-phases"
-            defaultSize="42%"
-            minSize="20%"
-            className="min-h-0 min-w-0"
-          >
-            <LaneColumn
-              state={state}
-              lane={null}
-              roundId={shownRoundId}
-              now={now}
-              isMultiColumn={false}
+    if (shownItem?.kind === "kept") {
+      const kept = state.keptSlotsById[shownItem.slotId]
+      if (kept !== undefined) {
+        const linked = resolveKeptAuditLinkedSlot(state, kept)
+        if (linked !== null) {
+          return (
+            <SlotPane
+              key={linked.slotId}
+              slot={linked}
+              elapsedMs={computeSlotElapsedMs(state, linked, now)}
+              showTools={state.showToolsBySlot[linked.slotId] ?? false}
+              autoFollow={isSlotAutoFollow(state, linked)}
+              isWaitingRuling={isWaitingRulingOnSlot(state, linked)}
               dispatch={dispatch}
             />
-          </ResizablePanel>
-        </ResizablePanelGroup>
-      )
-    }
-    if (lanes.length > 0) {
-      return renderLanes()
-    }
-    if (hasConverging) {
-      return (
-        <LaneColumn
-          state={state}
-          lane={null}
-          roundId={shownRoundId}
-          now={now}
-          isMultiColumn={false}
-          dispatch={dispatch}
-        />
-      )
+          )
+        }
+        return <KeptSlotPane key={kept.slotId} kept={kept} />
+      }
     }
     return (
       <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
@@ -526,6 +330,15 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     )
   }
 
+  const renderWorkspace = () => (
+    <div className="flex min-h-0 flex-1 overflow-hidden">
+      <LaneBar navigation={navigation} dispatch={dispatch} />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {renderReadingPane()}
+      </div>
+    </div>
+  )
+
   return (
     <main
       aria-label={`Run ${runHeading}`}
@@ -536,7 +349,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         className={cn(
           "flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs",
           isSeedBuild && "flex-wrap",
-          singleLaneHasWaitingRuling ? "bg-warning-muted/40" : "bg-muted/30",
+          shownRoundHasWaitingRuling ? "bg-warning-muted/40" : "bg-muted/30",
         )}
       >
         <div
@@ -567,14 +380,6 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
               {targetChipText}
             </span>
           )}
-          {singleLaneModelMeta.length > 0 && (
-            <span
-              title={singleLaneModelMeta}
-              className="min-w-0 truncate font-mono text-[11px] text-muted-foreground"
-            >
-              {singleLaneModelMeta}
-            </span>
-          )}
           {!state.replayed && state.streamError === null && (
             <span className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground">
               Replaying log…
@@ -583,12 +388,12 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-3 whitespace-nowrap text-[11px] text-muted-foreground">
-          {runView.isHeld && (
+          {navigation.isHeld && (
             <Button
               type="button"
               size="xs"
               variant="outline"
-              onClick={() => dispatch({ type: "follow-latest-run" })}
+              onClick={() => dispatch({ type: "follow-latest" })}
             >
               Follow latest
             </Button>
@@ -669,48 +474,36 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         </div>
       )}
 
-      {/* Run-level round history strip (plus default-lane phases on single-lane rounds) */}
-      {!hasMaximizedView && hasRunRoundStrip && (
+      {/* Round strip and phase row */}
+      {(navigation.showRoundStrip || navigation.showPhaseRow) && (
         <RoundPhaseStrip
           ariaLabel={`Round history for ${state.title}`}
-          stripScope="run"
-          state={state}
-          rounds={runRoundItems}
-          phaseRoundId={showDefaultPhasesInRunStrip ? shownRoundId : null}
-          keptSlots={defaultKeptSlots}
-          phaseGroups={defaultPhaseGroups}
-          selectedGroupKey={defaultVisiblePane?.group.groupKey ?? null}
+          runId={state.runId}
+          rounds={navigation.rounds}
+          phaseRowUnits={navigation.phaseRowUnits}
+          showPhaseRow={navigation.showPhaseRow}
           onSelectRound={(id) =>
-            dispatch({ type: "select-run-round", roundId: id })
+            dispatch({ type: "select-round", roundId: id })
           }
-          onSelectPhase={
-            singleDefaultLane !== null
-              ? (id, groupKey) =>
-                  dispatch({
-                    type: "select-phase",
-                    containerKey: singleDefaultLane.laneId,
-                    roundId: id,
-                    groupKey,
-                  })
-              : undefined
-          }
+          onSelectItem={(item) => dispatch({ type: "select-item", item })}
           trailing={
-            shownRoundId !== null && shownRoundElapsedMs !== null ? (
+            shownRoundId !== null && navigation.shownRoundClockMs !== null ? (
               <span
                 data-round-clock={shownRoundId}
                 title="Round assistant time"
                 className="whitespace-nowrap font-mono text-[11px] font-medium text-foreground"
               >
-                {shownRoundSpanLabel} {formatElapsedMs(shownRoundElapsedMs)}
+                {navigation.shownRoundSpanLabel}{" "}
+                {formatElapsedMs(navigation.shownRoundClockMs)}
               </span>
             ) : undefined
           }
         />
       )}
 
-      {/* Run-level notices (warnings, direct-fix notices, closing summaries) */}
+      {/* Run-level notices (warnings, red-watch stops, direct-fix notices, and Run log) */}
       {((showAllRunNotices && allRunNotices.length > 0) ||
-        (!hasMaximizedView && prominentNotices.length > 0)) && (
+        prominentNotices.length > 0) && (
         <section
           aria-label="Run notices"
           className="flex max-h-44 shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-muted/20 px-3 py-2 text-xs"
@@ -720,6 +513,14 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
               const isRedWatch =
                 notice.text.includes("watch graded red") ||
                 notice.text.includes("ended with red watch")
+              const coderLabel =
+                notice.laneId !== null && isChainLaneId(state, notice.laneId)
+                  ? resolveLaneIdentityForRound(
+                      state,
+                      notice.laneId,
+                      notice.roundId,
+                    ).label
+                  : null
               return (
                 <div
                   key={notice.id}
@@ -744,6 +545,14 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
                   ) : (
                     <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
                   )}
+                  {coderLabel !== null && (
+                    <span
+                      data-notice-coder={notice.laneId ?? undefined}
+                      className="shrink-0 rounded bg-secondary px-1.5 py-0.5 font-sans text-[10px] font-medium text-muted-foreground"
+                    >
+                      {coderLabel}
+                    </span>
+                  )}
                   <span className="whitespace-pre-wrap">{notice.text}</span>
                 </div>
               )
@@ -753,7 +562,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
       )}
 
       {/* Standalone reports without a slot (fallback) */}
-      {!hasMaximizedView && state.standaloneReports.length > 0 && (
+      {state.standaloneReports.length > 0 && (
         <section
           aria-label="Run reports"
           className="flex max-h-60 shrink-0 flex-col gap-2 overflow-y-auto border-b bg-card px-3 py-2"
@@ -771,32 +580,9 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         </section>
       )}
 
-      {/* Waiting rulings and two-level resizable pane workspace or maximised pane */}
+      {/* Waiting rulings alert (above workspace until step 3) and single-pane workspace */}
       <div className="flex min-h-0 flex-1 flex-col">
-        {maximizedRuling !== undefined ? (
-          <RulingBanner
-            rulings={[maximizedRuling]}
-            resolveReportLink={resolveReportLink}
-            slotsById={state.slotsById}
-            rulingLaneLabels={rulingLaneLabels}
-            maximizedRulingId={maximizedRuling.id}
-            fillHeight
-            dispatch={dispatch}
-          />
-        ) : maximizedSlot !== undefined ? (
-          <SlotPane
-            slot={maximizedSlot}
-            elapsedMs={computeSlotElapsedMs(state, maximizedSlot, now)}
-            showTools={state.showToolsBySlot[maximizedSlot.slotId] ?? false}
-            autoFollow={isSlotAutoFollow(state, maximizedSlot)}
-            isMaximized
-            isWaitingRuling={isWaitingRulingOnSlot(state, maximizedSlot)}
-            isFocused={state.focusedSlotId === maximizedSlot.slotId}
-            dispatch={dispatch}
-          />
-        ) : state.waitingRulings.length > 0 &&
-          expandedRuling &&
-          hasWorkspace ? (
+        {state.waitingRulings.length > 0 && expandedRuling && hasWorkspace ? (
           <ResizablePanelGroup
             key="rulings-and-workspace"
             orientation="vertical"
@@ -813,7 +599,6 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
                 resolveReportLink={resolveReportLink}
                 slotsById={state.slotsById}
                 rulingLaneLabels={rulingLaneLabels}
-                maximizedRulingId={null}
                 fillHeight
                 dispatch={dispatch}
               />
@@ -834,7 +619,6 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             resolveReportLink={resolveReportLink}
             slotsById={state.slotsById}
             rulingLaneLabels={rulingLaneLabels}
-            maximizedRulingId={null}
             fillHeight
             dispatch={dispatch}
           />
@@ -845,7 +629,6 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
               resolveReportLink={resolveReportLink}
               slotsById={state.slotsById}
               rulingLaneLabels={rulingLaneLabels}
-              maximizedRulingId={null}
               fillHeight={false}
               dispatch={dispatch}
             />

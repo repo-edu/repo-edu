@@ -2,8 +2,6 @@ import { Button, cn } from "@repo-edu/ui"
 import {
   AlertTriangle,
   ArrowDown,
-  ChevronsDownUp,
-  ChevronsUpDown,
   Eye,
   EyeOff,
   FileText,
@@ -163,10 +161,7 @@ type SlotPaneProps = {
   readonly elapsedMs: number
   readonly showTools: boolean
   readonly autoFollow: boolean
-  readonly isMaximized: boolean
   readonly isWaitingRuling: boolean
-  readonly isFocused: boolean
-  readonly hideTitle?: boolean
   readonly dispatch: Dispatch<RunViewAction>
 }
 
@@ -175,10 +170,7 @@ export function SlotPane({
   elapsedMs,
   showTools,
   autoFollow,
-  isMaximized,
   isWaitingRuling,
-  isFocused,
-  hideTitle = false,
   dispatch,
 }: SlotPaneProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -235,11 +227,9 @@ export function SlotPane({
       data-slot-key={slot.slotKey}
       data-watch-grade={watchGrade ?? undefined}
       data-awaiting-ruling={isWaitingRuling ? "true" : undefined}
-      data-focused={isFocused ? "true" : undefined}
       className={cn(
         "flex h-full min-h-0 min-w-0 flex-col bg-card",
         isWaitingRuling && "ring-2 ring-inset ring-warning",
-        !isWaitingRuling && isFocused && "ring-2 ring-inset ring-primary/70",
       )}
     >
       <header
@@ -253,11 +243,6 @@ export function SlotPane({
         )}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {!hideTitle && (
-            <span className="font-mono text-xs font-semibold text-foreground">
-              {slot.slotKey}
-            </span>
-          )}
           {(watchGrade === null || isWaitingRuling) && (
             <StatusBadge
               status={isWaitingRuling ? "needs-ruling" : slot.status}
@@ -337,33 +322,6 @@ export function SlotPane({
             <ArrowDown className="size-3" />
             <span>Follow</span>
           </Button>
-
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            aria-pressed={isMaximized}
-            aria-label={
-              isMaximized
-                ? `Restore ${slot.slotKey} pane`
-                : `Maximise ${slot.slotKey} pane`
-            }
-            onClick={() =>
-              dispatch({ type: "toggle-maximize-slot", slotId: slot.slotId })
-            }
-          >
-            {isMaximized ? (
-              <>
-                <ChevronsDownUp className="size-3" />
-                <span>Restore</span>
-              </>
-            ) : (
-              <>
-                <ChevronsUpDown className="size-3" />
-                <span>Maximise</span>
-              </>
-            )}
-          </Button>
         </div>
       </header>
 
@@ -413,10 +371,9 @@ export function SlotPane({
 
 type KeptSlotPaneProps = {
   readonly kept: KeptSlotState
-  readonly isFocused: boolean
 }
 
-export function KeptSlotPane({ kept, isFocused }: KeptSlotPaneProps) {
+export function KeptSlotPane({ kept }: KeptSlotPaneProps) {
   const modelLabel = [
     kept.assistant,
     kept.selection.model,
@@ -430,11 +387,7 @@ export function KeptSlotPane({ kept, isFocused }: KeptSlotPaneProps) {
       aria-label={`Kept slot ${kept.slotKey}`}
       data-kept-pane={kept.slotId}
       data-slot-key={kept.slotKey}
-      data-focused={isFocused ? "true" : undefined}
-      className={cn(
-        "flex h-full min-h-0 min-w-0 flex-col bg-card",
-        isFocused && "ring-2 ring-inset ring-primary/70",
-      )}
+      className="flex h-full min-h-0 min-w-0 flex-col bg-card"
     >
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-muted/40 px-2.5 py-1.5">
         <span className="font-mono text-xs font-semibold text-foreground">
