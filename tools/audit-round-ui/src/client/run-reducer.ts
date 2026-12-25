@@ -2373,18 +2373,6 @@ export function computeAuditLaneClockMs(
     (slot) => slot.auditor === auditor,
   )
   if (laneSlots.length === 0) return null
-  if (auditor === null) {
-    // Shared phases (merge, fix, watch) sum their own slot times so the tooltip
-    // reflects the shared work rather than repeating the full round span.
-    return laneSlots.reduce(
-      (total, slot) =>
-        total +
-        (state.replayed
-          ? computeSlotElapsedMs(state, slot, now)
-          : slot.clock.slotMs),
-      0,
-    )
-  }
   let latest = laneSlots[0]
   for (let i = 1; i < laneSlots.length; i += 1) {
     const candidate = laneSlots[i]

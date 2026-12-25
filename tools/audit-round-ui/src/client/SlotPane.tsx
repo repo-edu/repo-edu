@@ -212,8 +212,9 @@ export function SlotPane({
           .join(" ")
       : null
 
+  const displayStatus = isKept ? "finished" : slot.status
   const watchGrade =
-    slot.phase === "watch" && slot.status === "finished"
+    slot.phase === "watch" && displayStatus === "finished"
       ? slot.watchGrade
       : null
   const watchGradeStyle =
@@ -234,7 +235,9 @@ export function SlotPane({
         )}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {watchGrade === null && <StatusBadge status={slot.status} compact />}
+          {watchGrade === null && (
+            <StatusBadge status={displayStatus} compact />
+          )}
           {isKept && (
             <span
               data-pane-kept="true"
@@ -339,7 +342,7 @@ export function SlotPane({
             <p className="text-xs text-muted-foreground">
               {slot.toolCount > 0 && !showTools
                 ? `${slot.toolCount} tool ${slot.toolCount === 1 ? "call" : "calls"} hidden — toggle Tools to inspect.`
-                : slot.status === "running"
+                : displayStatus === "running"
                   ? "Waiting for output…"
                   : "No prose output recorded."}
             </p>
@@ -350,7 +353,7 @@ export function SlotPane({
               data-slot-reason="true"
               className={cn(
                 "rounded border px-2.5 py-1.5 font-mono text-xs",
-                slot.status === "failed"
+                displayStatus === "failed"
                   ? "border-destructive/40 bg-destructive/10 text-destructive"
                   : "border-border bg-muted/40 text-muted-foreground",
               )}

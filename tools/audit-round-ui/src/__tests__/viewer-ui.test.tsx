@@ -348,6 +348,16 @@ test("shows one phase at a time with L1/L2/Σ lane bar, shared vet outline, runn
     })
     emit({
       runId: run.runId,
+      timestamp: t0 + 32,
+      type: "compaction",
+      laneId: "auditor-1",
+      roundId: "r1",
+      slotKey: "audit 1",
+      count: 2,
+      clock: clock(12_000),
+    })
+    emit({
+      runId: run.runId,
       timestamp: t0 + 35,
       type: "slot-finished",
       laneId: "auditor-1",
@@ -555,7 +565,7 @@ test("shows one phase at a time with L1/L2/Σ lane bar, shared vet outline, runn
     container.querySelector('[data-item-kind="tool"]')?.textContent ?? "",
     /read_file plan\.md/,
   )
-  // Pane header omits slotKey title and token totals while showing summary line and ctx, with no Outcome: box in body.
+  // Pane header omits slotKey title and token totals while showing summary line, ctx and compaction count, with no Outcome: box in body.
   const paneHeader = container.querySelector("section[data-slot-id] header")
   assert.doesNotMatch(paneHeader?.textContent ?? "", /audit 1/)
   assert.equal(
@@ -563,6 +573,7 @@ test("shows one phase at a time with L1/L2/Σ lane bar, shared vet outline, runn
     "2 findings: B1 C1",
   )
   assert.match(paneHeader?.textContent ?? "", /ctx 42k \(21%\)/)
+  assert.match(paneHeader?.textContent ?? "", /compacted ×2/)
   assert.doesNotMatch(
     container.querySelector("section[data-slot-id]")?.textContent ?? "",
     /Outcome:/,
@@ -1366,6 +1377,11 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
   const linkedHeader = linkedKeptPane.querySelector("header")
   assert.doesNotMatch(linkedHeader?.textContent ?? "", /audit 2/)
   assert.equal(
+    linkedHeader?.querySelector('[data-status="finished"]')?.textContent,
+    "finished",
+  )
+  assert.equal(linkedHeader?.querySelector('[data-status="interrupted"]'), null)
+  assert.equal(
     linkedHeader?.querySelector('[data-pane-kept="true"]')?.textContent,
     "kept",
   )
@@ -1435,6 +1451,15 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
   )
   assert.ok(linkedViaReport)
   assert.equal(
+    linkedViaReport.querySelector('header [data-status="finished"]')
+      ?.textContent,
+    "finished",
+  )
+  assert.equal(
+    linkedViaReport.querySelector('header [data-status="interrupted"]'),
+    null,
+  )
+  assert.equal(
     linkedViaReport.querySelector('header [data-pane-kept="true"]')
       ?.textContent,
     "kept",
@@ -1479,6 +1504,31 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
       ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
   })
   assert.ok(container.querySelector("[data-ruling-pane]"))
+
+  // Opening the original earlier round directly preserves audit 2's interrupted status without the kept mark (Decision 7 item 5).
+  const earlierR1Btn = container.querySelector(
+    'button[data-round-pill="restart-1::r1"]',
+  )
+  assert.ok(earlierR1Btn)
+  await React.act(async () => {
+    earlierR1Btn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  const earlierAudit2Pane = container.querySelector(
+    'section[data-slot-id="restart-1::r1::audit 2"]',
+  )
+  assert.ok(earlierAudit2Pane)
+  assert.equal(earlierAudit2Pane.querySelector("header [data-pane-kept]"), null)
+  assert.equal(
+    earlierAudit2Pane.querySelector('header [data-status="interrupted"]')
+      ?.textContent,
+    "interrupted",
+  )
+  assert.equal(
+    earlierAudit2Pane.querySelector('header [data-status="finished"]'),
+    null,
+  )
 })
 
 test("renders ruling as phase item and reading pane with copy commands, summary line, answer retention and no alert banner or collapse toggle", async (t) => {

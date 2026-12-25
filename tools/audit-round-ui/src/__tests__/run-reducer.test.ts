@@ -1986,7 +1986,7 @@ test("clocks, ruling pause, deduplication, resumed slots, slot-outcome and chain
   assert.equal(computeSlotElapsedMs(state, fixSlot, t0 + 1_040), 1_110)
   assert.equal(computeRoundClockMs(state, "c1-r1", t0 + 1_040), 1_210)
   assert.equal(computeCoderClockMs(state, "chain-1", t0 + 1_040), 1_310)
-  assert.equal(computeAuditLaneClockMs(state, "c1-r1", null, t0 + 1_040), 1_110)
+  assert.equal(computeAuditLaneClockMs(state, "c1-r1", null, t0 + 1_040), 1_210)
 
   // Ruling pauses clock on chain-1, creates a waiting ruling item and names Coder 1 for the chip.
   feed(5, {
@@ -2016,7 +2016,7 @@ test("clocks, ruling pause, deduplication, resumed slots, slot-outcome and chain
   assert.equal(computeSlotElapsedMs(state, fixSlot, t0 + 5_040), 110)
   assert.equal(computeCoderClockMs(state, "chain-1", t0 + 5_040), 310)
 
-  // Resuming fix adds a resumed divider and preserves startedSeq; slot-outcome updates after finish.
+  // Resuming fix restarts slotMs near zero while spanMs continues; adds a resumed divider and preserves startedSeq.
   feed(6, {
     runId: "clock-1",
     timestamp: t0 + 60,
@@ -2040,8 +2040,9 @@ test("clocks, ruling pause, deduplication, resumed slots, slot-outcome and chain
     selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
     mode: "resumed",
     reportPath: null,
-    clock: clock(110, 210, 310, "chain 1"),
+    clock: clock(2, 212, 312, "chain 1"),
   })
+  assert.equal(computeAuditLaneClockMs(state, "c1-r1", null, t0 + 1_070), 1_212)
   feed(8, {
     runId: "clock-1",
     timestamp: t0 + 80,
@@ -2053,8 +2054,9 @@ test("clocks, ruling pause, deduplication, resumed slots, slot-outcome and chain
     reason: null,
     outcome: null,
     tokens: [],
-    clock: clock(120, 220, 320, "chain 1"),
+    clock: clock(10, 220, 320, "chain 1"),
   })
+  assert.equal(computeAuditLaneClockMs(state, "c1-r1", null, t0 + 5_000), 220)
   feed(9, {
     runId: "clock-1",
     timestamp: t0 + 85,
