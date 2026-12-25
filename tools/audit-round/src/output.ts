@@ -175,6 +175,7 @@ export type KeptAuditDescriptor = {
   readonly effort: string | null
   readonly tag: string
   readonly reportPath: string
+  readonly outcome: string | null
 }
 
 /** Metadata for one Level-1 auditor lane (`auditor-<index>`) of a parallel round. */
@@ -492,6 +493,7 @@ export class RoundOutput<R extends Run = Run> {
           roundId: this.roundId,
           slotKey: key,
           phase: "audit",
+          auditor: kept.auditorIndex ?? null,
           phaseGroupKey: slotPhaseGroupKey(
             "audit",
             key,
@@ -504,6 +506,7 @@ export class RoundOutput<R extends Run = Run> {
             tag: kept.tag,
           },
           reportPath: kept.reportPath,
+          outcome: kept.outcome,
         })
       }
       if (run.phases.length > 0) this.models(run.releases)
@@ -605,6 +608,7 @@ export class RoundOutput<R extends Run = Run> {
         roundId: this.roundId,
         slotKey: name,
         phase: "step",
+        auditor: null,
         phaseGroupKey: slotPhaseGroupKey("step", name),
         assistant: null,
         selection: null,
@@ -747,6 +751,18 @@ export class RoundOutput<R extends Run = Run> {
         : status
     this.auditorLaneStatuses.set(auditorIndex, resolved)
     this.emitAuditorLane(lane, resolved)
+  }
+
+  /** Publish a slot's summary line after the slot has finished (for example a settled fix). */
+  setSlotOutcome(key: string, outcome: string): void {
+    if (this.options.viewer === undefined) return
+    this.emit({
+      type: "slot-outcome",
+      laneId: this.laneId,
+      roundId: this.roundId,
+      slotKey: key,
+      outcome,
+    })
   }
 
   /**
@@ -933,6 +949,7 @@ export class RoundOutput<R extends Run = Run> {
         roundId: this.roundId,
         slotKey: key,
         phase: input.phase,
+        auditor: isMultiReport ? input.reportIndex : null,
         phaseGroupKey,
         assistant: input.assistant,
         selection: {
@@ -952,7 +969,8 @@ export class RoundOutput<R extends Run = Run> {
     this.watch()
     return {
       observe: async (feedback) => this.observe(slot, feedback),
-      finish: async (result) => this.finishPhase(slot, result),
+      finish: async (result, outcome = null) =>
+        this.finishPhase(slot, result, outcome),
       release: (reason) => this.releasePhase(slot, reason),
     }
   }
@@ -1178,7 +1196,11 @@ export class RoundOutput<R extends Run = Run> {
     this.status()
   }
 
-  private finishPhase(slot: ActiveSlot, result: PhaseControlResult): void {
+  private finishPhase(
+    slot: ActiveSlot,
+    result: PhaseControlResult,
+    outcome: string | null = null,
+  ): void {
     if (this.active.get(slot.key) !== slot || slot.ended !== null)
       throw new Error("A phase finished without starting")
     this.flush(slot)
@@ -1195,7 +1217,7 @@ export class RoundOutput<R extends Run = Run> {
         slotKey: slot.key,
         status: result.status,
         reason: result.status === "failed" ? result.reason : null,
-        outcome: null,
+        outcome,
         tokens: [...this.phaseRun(slot.key).tokens],
         clock: this.slotClock(slot.started),
       })
@@ -1453,7 +1475,7 @@ export class RoundOutput<R extends Run = Run> {
     lane: AuditorLaneDescriptor,
     status: ViewerLaneStatus,
   ): void {
-    if (this.options.viewer === undefined || this.laneId !== null) {
+    if (this.options.viewer === undefined) {
       return
     }
     const observed = this.ran.get(

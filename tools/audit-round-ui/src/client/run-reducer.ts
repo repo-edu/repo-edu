@@ -77,6 +77,7 @@ export type SlotState = {
   readonly laneId: string | null
   readonly roundId: string
   readonly slotKey: string
+  readonly auditor: number | null
   readonly groupKey: string
   readonly phase: ViewerPhase
   readonly status: SlotRuntimeStatus
@@ -104,9 +105,11 @@ export type KeptSlotState = {
   readonly roundId: string
   readonly slotKey: string
   readonly phase: "audit"
+  readonly auditor: number | null
   readonly assistant: ViewerAssistant
   readonly selection: ViewerModelSelection
   readonly reportPath: string
+  readonly outcome: string | null
 }
 
 export type PhaseGroup = {
@@ -1194,6 +1197,7 @@ function ensureSlotForEvent(
     laneId: params.laneId,
     roundId: params.roundId,
     slotKey: params.slotKey,
+    auditor: null,
     groupKey,
     phase,
     status: "running",
@@ -1541,9 +1545,11 @@ function applyViewerEvent(
         roundId,
         slotKey: event.slotKey,
         phase: event.phase,
+        auditor: event.auditor,
         assistant: event.assistant,
         selection: event.selection,
         reportPath: event.reportPath,
+        outcome: event.outcome,
       }
       const existingIds = state.keptSlotIdsByRound[roundId] ?? []
       return {
@@ -1592,6 +1598,7 @@ function applyViewerEvent(
         laneId: event.laneId,
         roundId,
         slotKey: event.slotKey,
+        auditor: event.auditor,
         groupKey,
         phase: event.phase,
         status: "running",
@@ -1956,6 +1963,27 @@ function applyViewerEvent(
           outcome: event.outcome,
         }),
       })
+
+    case "slot-outcome": {
+      const qualifiedRoundId = roundIdForEvent(
+        state,
+        event.runId,
+        event.roundId,
+      )
+      const slotId = makeSlotId(qualifiedRoundId, event.slotKey)
+      const existing = state.slotsById[slotId]
+      if (existing === undefined) return state
+      return {
+        ...state,
+        slotsById: {
+          ...state.slotsById,
+          [slotId]: {
+            ...existing,
+            outcome: event.outcome,
+          },
+        },
+      }
+    }
 
     case "stop-requested":
       if (isEarlier) return state

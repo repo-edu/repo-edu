@@ -107,7 +107,10 @@ export function observedOutput(
 /** One started invocation's events and ending. */
 export type PhaseRecorder = {
   readonly observe: (feedback: Feedback) => Promise<void>
-  readonly finish: (result: PhaseControlResult) => Promise<void>
+  readonly finish: (
+    result: PhaseControlResult,
+    outcome?: string | null,
+  ) => Promise<void>
   /**
    * Ends the invocation's live output even after a required write fails. An
    * invocation that never finished keeps the time and tokens it spent.

@@ -24,6 +24,7 @@ import type {
   PhaseInput,
   PhaseResult,
 } from "./phase.js"
+import { phaseOutcomeSummary } from "./phase-outcome.js"
 import {
   type AssistantPrompt,
   phasePrompt,
@@ -271,7 +272,7 @@ export async function runAssistantInvocation(
         if (shown) await observe({ type: "text", text: shown })
       }
       const { result } = answer
-      await recorder.finish(result)
+      await recorder.finish(result, phaseOutcomeSummary(input.phase, result))
       return result
     } finally {
       try {

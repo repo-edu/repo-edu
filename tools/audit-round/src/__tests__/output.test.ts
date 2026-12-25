@@ -488,6 +488,7 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
     effort: "xhigh",
     tag: "otx",
     reportPath: "/evidence/example-01-2-audit.otx.md",
+    outcome: "2 findings: B1 C1",
   }
   const singleRun = {
     ...freshRun,
@@ -506,19 +507,23 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
       laneId: defaultKept.laneId,
       slotKey: defaultKept.slotKey,
       phase: defaultKept.phase,
+      auditor: defaultKept.auditor,
       phaseGroupKey: defaultKept.phaseGroupKey,
       assistant: defaultKept.assistant,
       selection: defaultKept.selection,
       reportPath: defaultKept.reportPath,
+      outcome: defaultKept.outcome,
     },
     {
       laneId: DEFAULT_LANE_ID,
       slotKey: "audit",
       phase: "audit",
+      auditor: null,
       phaseGroupKey: "audit",
       assistant: "codex",
       selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
       reportPath: "/evidence/example-01-2-audit.otx.md",
+      outcome: "2 findings: B1 C1",
     },
   )
 
@@ -529,7 +534,9 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
   assert.ok(chainSingleKept && chainSingleKept.type === "slot-kept")
   assert.equal(chainSingleKept.laneId, "chain-1")
   assert.equal(chainSingleKept.slotKey, "audit")
+  assert.equal(chainSingleKept.auditor, null)
   assert.equal(chainSingleKept.phaseGroupKey, "audit")
+  assert.equal(chainSingleKept.outcome, "2 findings: B1 C1")
 
   // 3. Multi-auditor kept audits on auditor lanes (laneId omitted -> null) vs shared chain lane.
   const parallelRun = {
@@ -556,6 +563,7 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
         effort: "xhigh",
         tag: "abx",
         reportPath: "/evidence/example-01-2-audit-1.abx.md",
+        outcome: "1 finding: A1",
       },
       {
         auditorIndex: 2,
@@ -564,6 +572,7 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
         effort: "xhigh",
         tag: "otx",
         reportPath: "/evidence/example-01-2-audit-2.otx.md",
+        outcome: "0 findings",
       },
     ],
   }
@@ -579,9 +588,11 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
           ? [
               event.laneId,
               event.slotKey,
+              event.auditor,
               event.phaseGroupKey,
               event.selection.tag,
               event.reportPath,
+              event.outcome,
             ]
           : null,
       ),
@@ -589,16 +600,20 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
       [
         "auditor-1",
         "audit 1",
+        1,
         "audit 1",
         "abx",
         "/evidence/example-01-2-audit-1.abx.md",
+        "1 finding: A1",
       ],
       [
         "auditor-2",
         "audit 2",
+        2,
         "audit 2",
         "otx",
         "/evidence/example-01-2-audit-2.otx.md",
+        "0 findings",
       ],
     ],
   )
@@ -606,6 +621,21 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
   const chainParallelEvents = openAndCollect(parallelRun, "chain-2")
   const chainRoundIndex = chainParallelEvents.findIndex(
     (event) => event.type === "round-started",
+  )
+  const chainRound = chainParallelEvents[chainRoundIndex]
+  assert.ok(chainRound && chainRound.type === "round-started")
+  assert.deepEqual(
+    chainParallelEvents
+      .slice(0, chainRoundIndex)
+      .map((event) =>
+        event.type === "lane-updated"
+          ? [event.laneId, event.roundId, event.kind, event.index, event.status]
+          : null,
+      ),
+    [
+      ["auditor-1", chainRound.roundId, "auditor", 1, "in-progress"],
+      ["auditor-2", chainRound.roundId, "auditor", 2, "in-progress"],
+    ],
   )
   assert.deepEqual(
     chainParallelEvents
@@ -615,9 +645,11 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
           ? [
               event.laneId,
               event.slotKey,
+              event.auditor,
               event.phaseGroupKey,
               event.selection.tag,
               event.reportPath,
+              event.outcome,
             ]
           : null,
       ),
@@ -625,17 +657,166 @@ test("RoundOutput emits slot-kept right after round-started for single, auditor-
       [
         "chain-2",
         "audit 1",
+        1,
         "audit",
         "abx",
         "/evidence/example-01-2-audit-1.abx.md",
+        "1 finding: A1",
       ],
       [
         "chain-2",
         "audit 2",
+        2,
         "audit",
         "otx",
         "/evidence/example-01-2-audit-2.otx.md",
+        "0 findings",
       ],
     ],
   )
+})
+
+test("RoundOutput emits auditor on slot-started, outcome on slot-finished, slot-outcome and chain auditor lane updates", async (t) => {
+  const f = await fixture(t)
+  const setup = testSetup(f.root)
+  const baseRun = await roundRun(
+    { ...setup, plan: "example.md", scope: "1" },
+    Date.now(),
+    releases,
+  )
+  const events: ViewerEvent[] = []
+  const viewer = new ViewerRunEmitter("run-outcomes", Date.now, {
+    emit: (event) => events.push(viewerEventSchema.parse(event)),
+  })
+  const output = new RoundOutput(
+    {
+      ...baseRun,
+      auditorLanes: [
+        {
+          auditorIndex: 1,
+          assistant: "claude",
+          model: "claude-opus-5",
+          effort: "xhigh",
+        },
+        {
+          auditorIndex: 2,
+          assistant: "codex",
+          model: "gpt-6.2-astra",
+          effort: "xhigh",
+        },
+      ],
+    },
+    {
+      clock: new RunClock(Date.now),
+      terminal: { write() {}, status() {}, clear() {} },
+      viewer,
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+    },
+  )
+
+  const auditSlot = await output.phase.start(
+    {
+      ...setup,
+      phase: "audit",
+      reportIndex: 1,
+      assistant: "claude",
+      model: pinned("claude"),
+      reportScope: {
+        target: "example 1",
+        planPhase: null,
+        heads: [{ repository: "repo-edu", head: "abcdef" }],
+      },
+      arguments: ["/evidence/audit-1.md", "example.md", "1"],
+      sessionId: null,
+    },
+    "audit prompt",
+  )
+  await auditSlot.finish(
+    { status: "finished", sessionId: "s-audit" },
+    "2 findings: A1 B1",
+  )
+  output.setAuditorLaneStatus(1, "finished")
+
+  const fixSlot = await output.phase.start(
+    {
+      ...setup,
+      phase: "fix",
+      assistant: "codex",
+      model: pinned("codex"),
+      arguments: ["/evidence/audit-1.md"],
+      rulingFile: "/evidence/ruling.md",
+      sessionId: null,
+    },
+    "fix prompt",
+  )
+  await fixSlot.finish({
+    status: "finished",
+    sessionId: "s-fix",
+    settling: null,
+  })
+  output.setSlotOutcome("fix", "2 kept")
+  output.finish({
+    status: "finished",
+    report: "/evidence/audit-1.md",
+    decision: null,
+    watch: null,
+    deferralChain: "none",
+    commits: [],
+    account: { settling: "", judgedRepos: ["repo-edu"], findings: [] },
+  })
+  output.close()
+
+  const auditStart = events.find(
+    (event) => event.type === "slot-started" && event.slotKey === "audit 1",
+  )
+  assert.ok(auditStart && auditStart.type === "slot-started")
+  assert.equal(auditStart.laneId, "chain-1")
+  assert.equal(auditStart.auditor, 1)
+
+  const auditEnd = events.find(
+    (event) => event.type === "slot-finished" && event.slotKey === "audit 1",
+  )
+  assert.ok(auditEnd && auditEnd.type === "slot-finished")
+  assert.equal(auditEnd.outcome, "2 findings: A1 B1")
+
+  const fixStart = events.find(
+    (event) => event.type === "slot-started" && event.slotKey === "fix",
+  )
+  assert.ok(fixStart && fixStart.type === "slot-started")
+  assert.equal(fixStart.laneId, "chain-1")
+  assert.equal(fixStart.auditor, null)
+
+  const fixEnd = events.find(
+    (event) => event.type === "slot-finished" && event.slotKey === "fix",
+  )
+  assert.ok(fixEnd && fixEnd.type === "slot-finished")
+  assert.equal(fixEnd.outcome, null)
+
+  const fixOutcome = events.find((event) => event.type === "slot-outcome")
+  assert.ok(fixOutcome && fixOutcome.type === "slot-outcome")
+  assert.deepEqual(
+    {
+      laneId: fixOutcome.laneId,
+      roundId: fixOutcome.roundId,
+      slotKey: fixOutcome.slotKey,
+      outcome: fixOutcome.outcome,
+    },
+    {
+      laneId: "chain-1",
+      roundId: "chain-1-round-1",
+      slotKey: "fix",
+      outcome: "2 kept",
+    },
+  )
+
+  const laneUpdates = events
+    .filter((event) => event.type === "lane-updated")
+    .map((event) => [event.laneId, event.roundId, event.status])
+  assert.deepEqual(laneUpdates, [
+    ["auditor-1", "chain-1-round-1", "in-progress"],
+    ["auditor-2", "chain-1-round-1", "in-progress"],
+    ["auditor-1", "chain-1-round-1", "finished"],
+    ["auditor-2", "chain-1-round-1", "finished"],
+  ])
 })

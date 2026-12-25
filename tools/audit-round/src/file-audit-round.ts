@@ -36,6 +36,7 @@ import {
   roundStripLabel,
 } from "./output-runs.js"
 import type { Phase, SeedScope } from "./phase.js"
+import { auditOutcomeSummary } from "./phase-outcome.js"
 import {
   type AuditLevelKind,
   auditPhase,
@@ -806,6 +807,7 @@ export async function multiFileRoundRun(
         effort: stored.auditor.effort,
         tag: auditTag,
         reportPath,
+        outcome: auditOutcomeSummary(stored.findings),
       })
       const currentVetTags = new Set(vets.map((vet) => vet.tag))
       for (const recordedPhase of stored.phases) {

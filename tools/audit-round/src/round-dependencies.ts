@@ -122,6 +122,8 @@ export type RoundDependencies = {
     auditorIndex: number,
     status: "finished" | "failed",
   ) => void
+  /** Publish a slot's summary line after the slot has finished (for example a settled fix). */
+  readonly setSlotOutcome?: (key: string, outcome: string) => void
   /** Save an admitted watch document before its cadence record. */
   readonly writeWatchDocument: (
     file: string,

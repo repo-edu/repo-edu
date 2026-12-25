@@ -2185,10 +2185,12 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
           ? [
               event.laneId,
               event.slotKey,
+              event.auditor,
               event.phaseGroupKey,
               event.assistant,
               event.selection,
               event.reportPath,
+              event.outcome,
             ]
           : null,
       ),
@@ -2196,6 +2198,7 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
       [
         "auditor-1",
         "audit 1",
+        1,
         "audit 1",
         "claude",
         {
@@ -2204,10 +2207,12 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
           tag: a3.run.slots[0].tag,
         },
         a3.run.slots[0].documents.report,
+        "2 findings: B1 C1",
       ],
       [
         "auditor-2",
         "audit 2",
+        2,
         "audit 2",
         "gemini",
         {
@@ -2216,6 +2221,7 @@ test("interrupted multi-lane resume recovers from lane failure, failed merge, la
           tag: a3.run.slots[1].tag,
         },
         a3.run.slots[1].documents.report,
+        "1 finding: A1",
       ],
     ],
   )

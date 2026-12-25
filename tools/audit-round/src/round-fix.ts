@@ -8,6 +8,7 @@ import type {
   PhaseInput,
   PhaseResult,
 } from "./phase.js"
+import { fixOutcomeSummary } from "./phase-outcome.js"
 import type { PhaseRun, RoundPhases } from "./phase-runs.js"
 import { concludeFixed } from "./round-completion.js"
 import type { LandedCommit } from "./round-data.js"
@@ -446,6 +447,8 @@ export async function runFix(
         landed.flat(),
         fix.seeds,
       )
+      const fixOutcome = fixOutcomeSummary(findings, fix.settling)
+      if (fixOutcome !== null) dependencies.setSlotOutcome?.("fix", fixOutcome)
       return {
         status: "finished",
         commits,

@@ -15,6 +15,18 @@ import {
   implementationRun,
 } from "../implement-output.js"
 import {
+  auditOutcomeSummary,
+  designOutcomeSummary,
+  fixOutcomeSummary,
+  mergeOutcomeSummary,
+  phaseOutcomeSummary,
+  pickOutcomeSummary,
+  rebutOutcomeSummary,
+  ruleOutcomeSummary,
+  tryReportOutcomeSummary,
+  vetOutcomeSummary,
+} from "../phase-outcome.js"
+import {
   readFileAuditRoundData,
   roundDataFilename,
   writeRoundData,
@@ -269,10 +281,12 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
     roundId: "chain-1-round-1",
     slotKey: "audit 2",
     phase: "audit",
+    auditor: 2,
     phaseGroupKey: "audit",
     assistant: "codex",
     selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
     reportPath: "/evidence/audit-2.otx.md",
+    outcome: "2 findings: B1 C1",
   })
   assert.equal(keptSlot.type, "slot-kept")
   assert.deepEqual(
@@ -280,19 +294,37 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
       ? {
           laneId: keptSlot.laneId,
           slotKey: keptSlot.slotKey,
+          auditor: keptSlot.auditor,
           phaseGroupKey: keptSlot.phaseGroupKey,
           selection: keptSlot.selection,
           reportPath: keptSlot.reportPath,
+          outcome: keptSlot.outcome,
         }
       : null,
     {
       laneId: "chain-1",
       slotKey: "audit 2",
+      auditor: 2,
       phaseGroupKey: "audit",
       selection: { model: "gpt-6.2-astra", effort: "xhigh", tag: "otx" },
       reportPath: "/evidence/audit-2.otx.md",
+      outcome: "2 findings: B1 C1",
     },
   )
+  assert.throws(() => {
+    const { auditor: _auditor, ...withoutAuditor } = keptSlot as Record<
+      string,
+      unknown
+    >
+    return viewerEventSchema.parse(withoutAuditor)
+  })
+  assert.throws(() => {
+    const { outcome: _outcome, ...withoutOutcome } = keptSlot as Record<
+      string,
+      unknown
+    >
+    return viewerEventSchema.parse(withoutOutcome)
+  })
   assert.throws(() =>
     viewerEventSchema.parse({
       ...(keptSlot as object),
@@ -315,6 +347,29 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
     viewerEventSchema.parse({
       ...(keptSlot as object),
       extra: true,
+    }),
+  )
+
+  const slotOutcome = viewerEventSchema.parse({
+    type: "slot-outcome",
+    runId: "run-2",
+    timestamp: 1015,
+    laneId: null,
+    roundId: "round-1",
+    slotKey: "fix",
+    outcome: "3 kept, 1 dropped",
+  })
+  assert.equal(slotOutcome.type, "slot-outcome")
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      ...(slotOutcome as object),
+      outcome: "",
+    }),
+  )
+  assert.throws(() =>
+    viewerEventSchema.parse({
+      ...(slotOutcome as object),
+      outcome: null,
     }),
   )
 
@@ -358,6 +413,7 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
     roundId: "round-1",
     slotKey: "vet gbx",
     phase: "vet",
+    auditor: null,
     assistant: "gemini",
     selection: { model: "gemini-4-neon", effort: "xhigh" },
     mode: "fresh",
@@ -365,6 +421,17 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
     clock: { slotMs: 0, spanLabel: "round", spanMs: 0, runMs: 0 },
   })
   assert.equal(legacySlotStarted.type, "slot-started")
+  assert.equal(
+    legacySlotStarted.type === "slot-started"
+      ? legacySlotStarted.auditor
+      : "bad",
+    null,
+  )
+  assert.throws(() => {
+    const { auditor: _auditor, ...withoutAuditor } =
+      legacySlotStarted as Record<string, unknown>
+    return viewerEventSchema.parse(withoutAuditor)
+  })
   assert.deepEqual(
     legacySlotStarted.type === "slot-started"
       ? legacySlotStarted.selection
@@ -386,6 +453,7 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
     roundId: "chain-1-round-2",
     slotKey: "audit 1",
     phase: "audit",
+    auditor: 1,
     phaseGroupKey: "audit",
     assistant: "claude",
     selection: { model: "claude-opus-5", effort: "high", tag: "abh" },
@@ -393,6 +461,12 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
     reportPath: "/evidence/audit-1.md",
     clock: { slotMs: 0, spanLabel: "chain 1", spanMs: 0, runMs: 0 },
   })
+  assert.equal(
+    groupedSlotStarted.type === "slot-started"
+      ? groupedSlotStarted.auditor
+      : null,
+    1,
+  )
   assert.equal(
     groupedSlotStarted.type === "slot-started"
       ? groupedSlotStarted.phaseGroupKey
@@ -1808,6 +1882,21 @@ test("split emits parallel design slots, pick and design report documents, runne
     slotStarts.some(
       (event) => event.phase === "step" && event.slotKey === "pnpm check",
     ),
+  )
+  assert.ok(slotStarts.every((event) => event.auditor === null))
+
+  const slotFinishes = events.filter((event) => event.type === "slot-finished")
+  assert.equal(
+    slotFinishes.find((event) => event.slotKey === "design 1")?.outcome,
+    "moves (1 target)",
+  )
+  assert.equal(
+    slotFinishes.find((event) => event.slotKey === "design 2")?.outcome,
+    "moves (1 target)",
+  )
+  assert.equal(
+    slotFinishes.find((event) => event.slotKey === "pick")?.outcome,
+    "picked #1",
   )
 
   const reports = events.filter((event) => event.type === "report")
@@ -3504,75 +3593,146 @@ test("parallel seed-try emits Level-1 chain-1..chain-2 lanes with phaseGroupKey 
 
   assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
 
-  // Only Level-1 chain-1 and chain-2 lanes exist (no auditor-1 / auditor-2 lanes leak out).
-  const laneIds = new Set(
-    events
-      .filter((event) => event.type === "lane-updated")
+  // Run-wide coder lanes (`chain-1`, `chain-2`) plus per-chain-round auditor lanes (`auditor-1`, `auditor-2`).
+  const laneUpdates = events.filter((event) => event.type === "lane-updated")
+  const runWideLaneIds = new Set(
+    laneUpdates
+      .filter((event) => event.roundId === null)
       .map((event) => event.laneId),
   )
-  assert.deepEqual([...laneIds].sort(), ["chain-1", "chain-2"])
+  assert.deepEqual([...runWideLaneIds].sort(), ["chain-1", "chain-2"])
+
+  const chainParallelRoundIds = new Set(
+    events.flatMap((event) =>
+      event.type === "round-started" &&
+      (event.laneId === "chain-1" || event.laneId === "chain-2") &&
+      event.name === "Audit round"
+        ? [event.roundId]
+        : [],
+    ),
+  )
+  assert.ok(chainParallelRoundIds.size >= 2)
+  for (const roundId of chainParallelRoundIds) {
+    const roundAuditors = laneUpdates.filter(
+      (event) => event.roundId === roundId && event.kind === "auditor",
+    )
+    assert.deepEqual(
+      [...new Set(roundAuditors.map((event) => event.laneId))].sort(),
+      ["auditor-1", "auditor-2"],
+    )
+    for (const laneId of ["auditor-1", "auditor-2"]) {
+      const statuses = roundAuditors
+        .filter((event) => event.laneId === laneId)
+        .map((event) => event.status)
+      assert.equal(statuses[0], "in-progress")
+      assert.equal(statuses.at(-1), "finished")
+    }
+  }
 
   const slotStarts = events.filter((event) => event.type === "slot-started")
+  const slotFinishes = events.filter((event) => event.type === "slot-finished")
+  const slotOutcomes = events.filter((event) => event.type === "slot-outcome")
   for (const chainLane of ["chain-1", "chain-2"]) {
     const chainSlots = slotStarts.filter((event) => event.laneId === chainLane)
     assert.deepEqual(
       chainSlots
         .filter((event) => event.phase === "audit")
-        .map((event) => [event.slotKey, event.phaseGroupKey])
+        .map((event) => [event.slotKey, event.auditor, event.phaseGroupKey])
         .sort(),
       [
-        ["audit 1", "audit"],
-        ["audit 2", "audit"],
+        ["audit 1", 1, "audit"],
+        ["audit 2", 2, "audit"],
       ],
     )
     assert.deepEqual(
       chainSlots
         .filter((event) => event.phase === "vet")
-        .map((event) => [event.slotKey, event.phaseGroupKey])
+        .map((event) => [event.slotKey, event.auditor, event.phaseGroupKey])
         .sort(),
       [
-        ["vet 1 abh", "vet"],
-        ["vet 2 abh", "vet"],
+        ["vet 1 abh", 1, "vet"],
+        ["vet 2 abh", 2, "vet"],
       ],
     )
     assert.deepEqual(
       chainSlots
         .filter((event) => event.phase === "rebut")
-        .map((event) => [event.slotKey, event.phaseGroupKey])
+        .map((event) => [event.slotKey, event.auditor, event.phaseGroupKey])
         .sort(),
       [
-        ["rebut 1", "rebut"],
-        ["rebut 2", "rebut"],
+        ["rebut 1", 1, "rebut"],
+        ["rebut 2", 2, "rebut"],
       ],
     )
     assert.deepEqual(
       chainSlots
         .filter((event) => event.phase === "rule")
-        .map((event) => [event.slotKey, event.phaseGroupKey])
+        .map((event) => [event.slotKey, event.auditor, event.phaseGroupKey])
         .sort(),
       [
-        ["rule 1", "rule"],
-        ["rule 2", "rule"],
+        ["rule 1", 1, "rule"],
+        ["rule 2", 2, "rule"],
       ],
     )
     assert.ok(
       chainSlots.some(
-        (event) => event.slotKey === "merge" && event.phaseGroupKey === "merge",
+        (event) =>
+          event.slotKey === "merge" &&
+          event.auditor === null &&
+          event.phaseGroupKey === "merge",
       ),
     )
     assert.ok(
       chainSlots.some(
-        (event) => event.slotKey === "fix" && event.phaseGroupKey === "fix",
+        (event) =>
+          event.slotKey === "fix" &&
+          event.auditor === null &&
+          event.phaseGroupKey === "fix",
       ),
     )
+    const chainFinishes = slotFinishes.filter(
+      (event) => event.laneId === chainLane,
+    )
+    assert.equal(
+      chainFinishes.find((event) => event.slotKey === "audit 1")?.outcome,
+      "1 finding: C1",
+    )
+    assert.equal(
+      chainFinishes.find((event) => event.slotKey === "vet 1 abh")?.outcome,
+      "1 drop",
+    )
+    assert.equal(
+      chainFinishes.find((event) => event.slotKey === "rebut 1")?.outcome,
+      "1 contest",
+    )
+    assert.equal(
+      chainFinishes.find((event) => event.slotKey === "rule 1")?.outcome,
+      "1 ruled",
+    )
+    assert.equal(
+      chainFinishes.find((event) => event.slotKey === "merge")?.outcome,
+      "1 merged (from 2): C1",
+    )
+    assert.equal(
+      chainFinishes.find((event) => event.slotKey === "fix")?.outcome,
+      null,
+    )
+    const chainFixOutcome = slotOutcomes.find(
+      (event) => event.laneId === chainLane && event.slotKey === "fix",
+    )
+    assert.equal(chainFixOutcome?.outcome, "1 kept")
   }
 
-  // Only try-report converges at laneId: null.
+  // Only try-report converges at laneId: null and emits its builds/parts summary line.
   assert.deepEqual(
     slotStarts
       .filter((event) => event.laneId === null)
-      .map((event) => event.slotKey),
-    ["try-report"],
+      .map((event) => [event.slotKey, event.auditor]),
+    [["try-report", null]],
+  )
+  assert.equal(
+    slotFinishes.find((event) => event.slotKey === "try-report")?.outcome,
+    "2 builds, 1 fault part",
   )
 })
 
@@ -4276,4 +4436,543 @@ test("a red watch on a plan run emits its stop notice at warning level and attac
   )
 
   assertRedWatchEnd(collector.events)
+})
+
+test("phase-outcome builds compact summary lines for every phase and omits phases without counts", () => {
+  // Audit and kept audit (excluding unmatched fix bullets on kept stored entries).
+  assert.equal(auditOutcomeSummary([]), "0 findings")
+  assert.equal(auditOutcomeSummary([{ number: 1, tier: "B" }]), "1 finding: B1")
+  assert.equal(
+    auditOutcomeSummary([
+      { number: 1, tier: "C" },
+      { number: 2, tier: "A" },
+      { number: 3, tier: "B" },
+      { number: 4, tier: "B" },
+      { number: null, tier: "D" },
+    ]),
+    "4 findings: A1 B2 C1",
+  )
+
+  // Vet: ordering, zero omission, single accept vs multi all-accept.
+  assert.equal(vetOutcomeSummary([]), null)
+  assert.equal(
+    vetOutcomeSummary([{ number: 1, tier: "B", verdict: "accept" }]),
+    "1 accept",
+  )
+  assert.equal(
+    vetOutcomeSummary([
+      { number: 1, tier: "A", verdict: "accept" },
+      { number: 2, tier: "B", verdict: "accept" },
+      { number: 3, tier: "B", verdict: "accept" },
+      { number: 4, tier: "C", verdict: "accept" },
+    ]),
+    "all 4 accept",
+  )
+  assert.equal(
+    vetOutcomeSummary([
+      { number: 1, tier: "A", verdict: "drop" },
+      { number: 2, tier: "B", verdict: "accept" },
+      { number: 3, tier: "B", verdict: "revise", revisedTier: "C" },
+      { number: 4, tier: "C", verdict: "accept" },
+    ]),
+    "2 accept, 1 revise, 1 drop",
+  )
+  assert.equal(
+    vetOutcomeSummary([
+      { number: 1, tier: "A", verdict: "accept" },
+      { number: 2, tier: "B", verdict: "needs-user-ruling" },
+      { number: 3, tier: "B", verdict: "accept" },
+      { number: 4, tier: "C", verdict: "accept" },
+    ]),
+    "3 accept, 1 refer",
+  )
+
+  // Rebuttal: agree, contest, refer in order.
+  assert.equal(rebutOutcomeSummary([]), null)
+  assert.equal(
+    rebutOutcomeSummary([
+      { number: 1, tier: "B", vet: "otx", answer: "agree" },
+      { number: 2, tier: "B", vet: "otx", answer: "agree" },
+    ]),
+    "2 agree",
+  )
+  assert.equal(
+    rebutOutcomeSummary([
+      { number: 1, tier: "B", vet: "otx", answer: "for-user-ruling" },
+      { number: 2, tier: "B", vet: "abx", answer: "contest" },
+    ]),
+    "1 contest, 1 refer",
+  )
+
+  // Ruler: winner and open-choice counts (finding with both counts in both).
+  assert.equal(ruleOutcomeSummary({ winners: [], sources: [] }), null)
+  assert.equal(
+    ruleOutcomeSummary({
+      winners: [
+        { number: 1, tier: "C", winner: "report", reason: "ok", choice: null },
+        { number: 2, tier: "C", winner: ["abx"], reason: "ok", choice: null },
+      ],
+      sources: [],
+    }),
+    "2 ruled",
+  )
+  assert.equal(
+    ruleOutcomeSummary({
+      winners: [
+        {
+          number: 1,
+          tier: "C",
+          winner: "neither",
+          reason: "split",
+          choice: "Pick wording",
+        },
+      ],
+      sources: [],
+    }),
+    "1 ruled, 1 open choice",
+  )
+  assert.equal(
+    ruleOutcomeSummary({
+      winners: [
+        { number: 1, tier: "C", winner: "neither", reason: "r", choice: "A" },
+        { number: 2, tier: "D", winner: "report", reason: "r", choice: "B" },
+      ],
+      sources: [],
+    }),
+    "2 ruled, 2 open choices",
+  )
+
+  // Merge: merged count, source count and tier summary.
+  assert.equal(mergeOutcomeSummary({ groups: [], findings: [] }), null)
+  const baseFinding = {
+    number: 1,
+    title: "F",
+    tier: "B" as const,
+    reach: "developer" as const,
+    rarity: "ordinary" as const,
+    complexity: "low" as const,
+    growthPattern: "none",
+    location: { kind: "plan" as const, section: "Problem" },
+    reviews: [],
+    outcome: null,
+    finalTier: null,
+    finalReach: null,
+    finalRarity: null,
+  }
+  assert.equal(
+    mergeOutcomeSummary({
+      groups: [
+        {
+          number: 1,
+          sources: [
+            { auditor: 1, finding: 1 },
+            { auditor: 2, finding: 1 },
+          ],
+          chosen: { auditor: 1, finding: 1 },
+          reason: "same",
+        },
+        {
+          number: 2,
+          sources: [{ auditor: 1, finding: 2 }],
+          chosen: { auditor: 1, finding: 2 },
+        },
+        {
+          number: 3,
+          sources: [{ auditor: 1, finding: 3 }],
+          chosen: { auditor: 1, finding: 3 },
+        },
+        {
+          number: 4,
+          sources: [{ auditor: 2, finding: 2 }],
+          chosen: { auditor: 2, finding: 2 },
+        },
+        {
+          number: 5,
+          sources: [{ auditor: 2, finding: 3 }],
+          chosen: { auditor: 2, finding: 3 },
+        },
+      ],
+      findings: [
+        { ...baseFinding, number: 1, tier: "A" },
+        { ...baseFinding, number: 2, tier: "B" },
+        { ...baseFinding, number: 3, tier: "B" },
+        { ...baseFinding, number: 4, tier: "C" },
+        { ...baseFinding, number: 5, tier: "C" },
+      ],
+    }),
+    "5 merged (from 6): A1 B2 C2",
+  )
+
+  // Design and pick.
+  assert.equal(
+    designOutcomeSummary({
+      area: "tool-audit-round",
+      kind: "moves",
+      moves: [
+        {
+          target: "tools/audit-round/src/a.ts",
+          responsibility: "a",
+          ranges: [{ start: 1, end: 10 }],
+        },
+      ],
+    }),
+    "moves (1 target)",
+  )
+  assert.equal(
+    designOutcomeSummary({
+      area: "tool-audit-round",
+      kind: "moves",
+      moves: [
+        {
+          target: "tools/audit-round/src/a.ts",
+          responsibility: "a",
+          ranges: [{ start: 1, end: 10 }],
+        },
+        {
+          target: "tools/audit-round/src/b.ts",
+          responsibility: "b",
+          ranges: [{ start: 11, end: 20 }],
+        },
+        {
+          target: "tools/audit-round/src/c.ts",
+          responsibility: "c",
+          ranges: [{ start: 21, end: 30 }],
+        },
+      ],
+    }),
+    "moves (3 targets)",
+  )
+  assert.equal(
+    designOutcomeSummary({
+      area: "tool-audit-round",
+      kind: "no-split",
+      result: "fine",
+      reason: "cohesive",
+    }),
+    "fine",
+  )
+  assert.equal(
+    designOutcomeSummary({
+      area: "tool-audit-round",
+      kind: "no-split",
+      result: "blocked",
+      cure: "lift",
+      reason: "closure",
+    }),
+    "blocked (lift)",
+  )
+  assert.equal(
+    pickOutcomeSummary({
+      judgements: { "2": "best" },
+      reason: "clean",
+      repairs: [],
+      number: 2,
+      replacement: null,
+    }),
+    "picked #2",
+  )
+  assert.equal(
+    pickOutcomeSummary({
+      judgements: { "2": "almost" },
+      reason: "fixed range",
+      repairs: ["adjusted range"],
+      number: 2,
+      replacement: {
+        area: "tool-audit-round",
+        kind: "moves",
+        moves: [
+          {
+            target: "tools/audit-round/src/a.ts",
+            responsibility: "a",
+            ranges: [{ start: 1, end: 10 }],
+          },
+        ],
+      },
+    }),
+    "picked #2 (repaired)",
+  )
+  assert.equal(
+    pickOutcomeSummary({
+      judgements: { "1": "unsafe" },
+      reason: "stay whole",
+      repairs: [],
+      number: null,
+      replacement: {
+        area: "tool-audit-round",
+        kind: "no-split",
+        result: "fine",
+        reason: "cohesive",
+      },
+    }),
+    "no-split",
+  )
+
+  // Try report.
+  const partState = {
+    afterBuild: "fixed" as const,
+    atEnd: "fixed" as const,
+    basis: "ran" as const,
+    note: "",
+  }
+  const buildAssessment = {
+    seedSteps: { wrongResultGone: true, basis: "ran" as const, trace: "ok" },
+    seriousFindings: {},
+    productChoices: [],
+    beyondScope: [],
+    testCases: [],
+    untestedFixedParts: [],
+  }
+  assert.equal(
+    tryReportOutcomeSummary({
+      parts: [
+        { description: "p1", builds: { "1": partState, "2": partState } },
+        { description: "p2", builds: { "1": partState, "2": partState } },
+        { description: "p3", builds: { "1": partState, "2": partState } },
+      ],
+      builds: { "1": buildAssessment, "2": buildAssessment },
+    }),
+    "2 builds, 3 fault parts",
+  )
+  assert.equal(
+    tryReportOutcomeSummary({
+      parts: [{ description: "p1", builds: { "1": partState } }],
+      builds: { "1": buildAssessment },
+    }),
+    "1 build, 1 fault part",
+  )
+
+  // Settled fix outcomes: kept, seeds, dropped, unasked, widening advice.
+  assert.equal(
+    fixOutcomeSummary(
+      [
+        { outcome: "kept" },
+        { outcome: "kept" },
+        { outcome: "kept" },
+        { outcome: "dropped" },
+      ],
+      null,
+    ),
+    "3 kept, 1 dropped",
+  )
+  assert.equal(
+    fixOutcomeSummary(
+      [{ outcome: "seed" }, { outcome: "seed" }, { outcome: "dropped" }],
+      null,
+    ),
+    "2 seeds, 1 dropped",
+  )
+  assert.equal(
+    fixOutcomeSummary(
+      [
+        { outcome: "kept" },
+        { outcome: "seed" },
+        { outcome: "dropped" },
+        { outcome: "unmatched" },
+      ],
+      null,
+    ),
+    "1 kept, 1 seed, 1 dropped, 1 unasked",
+  )
+  assert.equal(
+    fixOutcomeSummary(
+      [{ outcome: "kept" }, { outcome: "dropped" }],
+      "settle. Shape is fixed.",
+    ),
+    "1 kept, 1 dropped, advise settle",
+  )
+  assert.equal(
+    fixOutcomeSummary([{ outcome: "kept" }], "keep open. Check alternative."),
+    "1 kept, keep open",
+  )
+
+  // Phase-level dispatch: fix needs-ruling, finished fix deferred to slot-outcome, watch/other null, failures null.
+  assert.equal(
+    phaseOutcomeSummary("fix", { status: "needs-ruling", sessionId: "s" }),
+    "needs ruling",
+  )
+  assert.equal(
+    phaseOutcomeSummary("fix", {
+      status: "finished",
+      sessionId: "s",
+      settling: "settle. Ready.",
+    }),
+    null,
+  )
+  assert.equal(
+    phaseOutcomeSummary("watch", {
+      status: "finished",
+      sessionId: "s",
+      document: "# Watch",
+      grade: "amber",
+    }),
+    null,
+  )
+  assert.equal(
+    phaseOutcomeSummary("implement", {
+      status: "needs-ruling",
+      sessionId: "s",
+    }),
+    null,
+  )
+  assert.equal(
+    phaseOutcomeSummary("implement", { status: "finished", sessionId: "s" }),
+    null,
+  )
+  assert.equal(
+    phaseOutcomeSummary("plan-design", {
+      status: "finished",
+      sessionId: "s",
+      design: {
+        structure: "s",
+        behaviour: "b",
+        choices: "c",
+        feasibility: "f",
+      },
+    }),
+    null,
+  )
+  assert.equal(
+    phaseOutcomeSummary("plan-pick", { status: "finished", sessionId: "s" }),
+    null,
+  )
+  assert.equal(
+    phaseOutcomeSummary("close", { status: "finished", sessionId: "s" }),
+    null,
+  )
+  assert.equal(
+    phaseOutcomeSummary("audit", {
+      status: "failed",
+      sessionId: "s",
+      reason: "boom",
+    }),
+    null,
+  )
+})
+
+test("widening plan round emits assistant outcome lines and settled fix slot-outcome with widening advice", async (t) => {
+  const f = await roundFixture(
+    t,
+    "codex",
+    "plan",
+    false,
+    "b",
+    false,
+    "plan",
+    false,
+    true,
+  )
+  const wideningPlan = join(f.planRoot, "active/example-widen.md")
+  await writeFile(wideningPlan, "# Widening plan\n")
+  await execa("git", ["rm", "-q", "active/example.md"], { cwd: f.planRoot })
+  await execa("git", ["add", "active/example-widen.md"], { cwd: f.planRoot })
+  await execa(
+    "git",
+    [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.test",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "-m",
+      "example/init gbh: open widening plan",
+    ],
+    { cwd: f.planRoot },
+  )
+  const wideningFixFinal = {
+    ...finishedPhase,
+    closingNote: "Widening fix complete.",
+    settling: {
+      recommendation: "settle",
+      reason: "Shape is fixed.",
+    },
+  }
+  const wideningAudit = auditFixture([
+    {
+      ...fixtureFinding,
+      location: { kind: "planning", field: "missing", section: "decisions" },
+    },
+  ])
+  wideningAudit.report.settling = {
+    recommendation: "keep open",
+    reason: "Fix finding first.",
+  }
+  await f.configure({
+    phases: {
+      ...f.phases,
+      audit: {
+        ...(f.phases.audit as Record<string, unknown>),
+        result: wideningAudit,
+      },
+      fix: {
+        ...(f.phases.fix as Record<string, unknown>),
+        stream: await phaseStream("codex", wideningFixFinal, "fix-session"),
+        assistants: {
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              wideningFixFinal,
+              "fix-session",
+            ),
+          },
+          codex: {
+            stream: await phaseStream("codex", wideningFixFinal, "fix-session"),
+          },
+          gemini: {
+            stream: await phaseStream(
+              "gemini",
+              wideningFixFinal,
+              "fix-session",
+            ),
+          },
+        },
+        commits: [
+          {
+            cwd: f.planRoot,
+            subject: "example/plan-audit oth growth-none b1: fixture",
+            commitSubject: "oth growth-none b1: fixture",
+            body: "- B [finding:1] [field:missing] [section:decisions] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fixture finding: fix.",
+          },
+        ],
+      },
+    },
+  })
+
+  const collector = validatedCollector()
+  const exit = await runCommand(["round", "example"], f.runtime, {
+    ...f.options,
+    settings: singleAuditorSettings,
+    viewer: collector.sink,
+    runId: () => "widening-outcomes-run",
+  })
+  assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
+
+  const auditFinish = collector.events.find(
+    (event) => event.type === "slot-finished" && event.slotKey === "audit",
+  )
+  assert.ok(auditFinish && auditFinish.type === "slot-finished")
+  assert.equal(auditFinish.outcome, "1 finding: B1")
+
+  const vetFinish = collector.events.find(
+    (event) =>
+      event.type === "slot-finished" && event.slotKey.startsWith("vet "),
+  )
+  assert.ok(vetFinish && vetFinish.type === "slot-finished")
+  assert.equal(vetFinish.outcome, "1 accept")
+
+  const fixFinish = collector.events.find(
+    (event) => event.type === "slot-finished" && event.slotKey === "fix",
+  )
+  assert.ok(fixFinish && fixFinish.type === "slot-finished")
+  assert.equal(fixFinish.outcome, null)
+
+  const fixOutcome = collector.events.find(
+    (event) => event.type === "slot-outcome" && event.slotKey === "fix",
+  )
+  assert.ok(fixOutcome && fixOutcome.type === "slot-outcome")
+  assert.equal(fixOutcome.outcome, "1 kept, advise settle")
 })

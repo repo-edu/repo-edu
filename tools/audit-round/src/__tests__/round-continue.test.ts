@@ -586,6 +586,7 @@ test("a continued round emits slot-kept right after round-started with the kept 
   const kept = events[roundIndex + 1]
   assert.ok(kept && kept.type === "slot-kept")
   assert.equal(kept.slotKey, "audit")
+  assert.equal(kept.auditor, null)
   assert.equal(kept.phaseGroupKey, "audit")
   assert.equal(kept.assistant, "codex")
   assert.deepEqual(kept.selection, {
@@ -594,4 +595,5 @@ test("a continued round emits slot-kept right after round-started with the kept 
     tag: "obh",
   })
   assert.equal(kept.reportPath, continued.documents.report)
+  assert.equal(kept.outcome, "1 finding: B1")
 })

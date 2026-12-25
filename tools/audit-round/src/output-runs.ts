@@ -16,6 +16,7 @@ import {
   slotKey,
 } from "./output-format.js"
 import type { RoundPhase } from "./phase.js"
+import { auditOutcomeSummary } from "./phase-outcome.js"
 import {
   closePhase,
   implementationPhase,
@@ -430,6 +431,7 @@ export async function roundRun(
               effort: stored.auditor.effort,
               tag: auditTag,
               reportPath: `${named("audit", auditTag)}.md`,
+              outcome: auditOutcomeSummary(stored.findings),
             },
           ],
           continued: stored.phases.filter(

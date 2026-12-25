@@ -314,10 +314,13 @@ export const slotKeptEventSchema = z.strictObject({
   roundId: z.string().min(1),
   slotKey: z.string().min(1),
   phase: z.literal("audit"),
+  /** One-based auditor position whose report this kept audit belongs to, or null on a single-auditor round. */
+  auditor: z.number().int().positive().nullable(),
   phaseGroupKey: z.string().min(1),
   assistant: viewerAssistantSchema,
   selection: viewerModelSelectionSchema,
   reportPath: z.string().min(1),
+  outcome: z.string().nullable(),
 })
 
 export const slotStartedEventSchema = z.strictObject({
@@ -325,6 +328,8 @@ export const slotStartedEventSchema = z.strictObject({
   ...slotScope,
   type: z.literal("slot-started"),
   phase: viewerPhaseSchema,
+  /** One-based auditor position whose report this phase belongs to, or null when not tied to an auditor lane. */
+  auditor: z.number().int().positive().nullable(),
   /**
    * Optional Level-2 phase-group key inside the slot's lane or converging
    * container. Emitted explicitly when sibling slots of the same phase stack
@@ -464,6 +469,15 @@ export const slotFinishedEventSchema = z.strictObject({
   tokens: z.array(viewerTokenUsageSchema).readonly(),
 })
 
+export const slotOutcomeEventSchema = z.strictObject({
+  ...eventEnvelope,
+  type: z.literal("slot-outcome"),
+  laneId: z.string().min(1).nullable(),
+  roundId: z.string().min(1),
+  slotKey: z.string().min(1),
+  outcome: z.string().min(1),
+})
+
 export const stopRequestedEventSchema = z.strictObject({
   ...eventEnvelope,
   type: z.literal("stop-requested"),
@@ -496,6 +510,7 @@ export const viewerEventSchema = z.discriminatedUnion("type", [
   rulingRequestedEventSchema,
   rulingAnsweredEventSchema,
   slotFinishedEventSchema,
+  slotOutcomeEventSchema,
   stopRequestedEventSchema,
   runFinishedEventSchema,
 ])

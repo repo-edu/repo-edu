@@ -1558,9 +1558,9 @@ test("a red watch pauses one chain while its sibling finishes, withholds report 
   assert.deepEqual(await readPendingSeedTries(f.evidenceRoot), [])
   assert.equal(isContinuingSeedTry(first.record), true)
 
-  // Viewer status uses existing interrupted status for the paused coder column.
+  // Viewer status maps a red-watch chain to red-watch for the paused coder column.
   assert.equal(seedTryLaneStatus(first.record.chains[0]), "finished")
-  assert.equal(seedTryLaneStatus(first.record.chains[1]), "interrupted")
+  assert.equal(seedTryLaneStatus(first.record.chains[1]), "red-watch")
 
   // Stopped-try summary shows seed, coder number, watch path, keep command and named build command.
   const rerun = seedTryRerunCommand(seedName)

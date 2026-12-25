@@ -997,6 +997,7 @@ export async function runCommand(
       setCommitCredit: (key) => active.setCommitCredit(key),
       setAuditorLaneStatus: (auditorIndex, status) =>
         active.setAuditorLaneStatus(auditorIndex, status),
+      setSlotOutcome: (key, outcome) => active.setSlotOutcome(key, outcome),
       requestRuling: (request) =>
         awaitRuling(active, {
           ruling: request.document,

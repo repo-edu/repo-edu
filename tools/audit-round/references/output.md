@@ -101,6 +101,9 @@ designer ends; each seed build writes to its own transcript file.
 
 - The live status line joins every running slot's stamp and every running
   [runner step](#runner-steps).
+- `finish` accepts an optional compact outcome summary line built from the phase's checked result
+  in `phase-outcome.ts` and passed from `assistant.ts`. `setSlotOutcome` publishes a slot's summary
+  line after post-phase settlement finishes (used by `runFix` once landed records and seeds settle).
 - Releasing an invocation that never finished fixes its time and closing stamp in memory only, so a
   failed record write cannot hide the phase's outcome. The round's finish writes its held text and
   stamp.
@@ -292,7 +295,7 @@ terminal.
 The shared contract is exported through two narrow subpaths:
 
 - `@repo-edu/audit-round/viewer-protocol` (`viewer-protocol.ts`): browser-safe Zod schemas (zero
-  `node:*` imports) for all 20 event types, the viewer-to-runner request schema
+  `node:*` imports) for all 21 event types, the viewer-to-runner request schema
   (`viewerRequestSchema`, accepting `{"type":"stop-after-round"}`), `WaitingRuling`, run-switcher
   entries (`ViewerRunEntry`) and the fixed viewer URL constant (`http://127.0.0.1:4317`).
 - `@repo-edu/audit-round/viewer-host` (`viewer-host.ts`): Node-only wrapper around
@@ -331,12 +334,13 @@ levels:
    ruling unchanged) and `auditing` while the built chain's rounds run, while auditor lanes and the
    `default` lane keep `in-progress`. `RoundOutput` owns emitting `auditor-1` .. `auditor-n` lane
    updates on open, as each auditor lane's review finishes and on `finish` for any unsettled lane
-   whenever a multi-auditor round runs with `laneId: null` (plan, commit and file targets), routing
-   `audit <n>`, `vet <n> <tag>`, `rebut <n>` and `rule <n>` to `auditor-<n>` while converging
-   `merge`, `fix`, `watch` and ruling events emit on `laneId: null`. A multi-auditor round opened
-   inside a named lane (such as a seed-try `chain-<i>`) keeps every phase of that round, including
-   `merge`, `fix`, `watch` (and its `report` event) and chain rulings, on that lane, leaving only
-   `try-report` on `laneId: null`.
+   whenever a multi-auditor round runs (plan, commit, file and seed-try chain targets). When the
+   round runs with `laneId: null`, it routes `audit <n>`, `vet <n> <tag>`, `rebut <n>` and
+   `rule <n>` to `auditor-<n>` while converging `merge`, `fix`, `watch` and ruling events emit on
+   `laneId: null`. A multi-auditor round opened inside a named lane (such as a seed-try
+   `chain-<i>`) keeps every slot, `report` and chain ruling event on that lane while still emitting
+   per-round `auditor-1` .. `auditor-n` `lane-updated` events carrying the chain round's `roundId`,
+   leaving only `try-report` on `laneId: null`.
    A seed-try chain paused on `red-watch` emits `red-watch` on its `chain-<i>` column and on
    the run (when no failure occurred), with the chain notice and stopped-try summary naming the
    seed, coder number, watch path and named build command. The summary also names the paused
@@ -357,7 +361,7 @@ levels:
    the seed's position in the batch. The section notice pairs that number with the full seed name.
 4. `slot`: individual phase invocations, kept audits and runner steps (`slot-kept`, `slot-started`,
    `session`, `model`, `context`, `tokens`, `compaction`, `text`, `tool`, `diagnostic`,
-   `slot-finished`).
+   `slot-finished`, `slot-outcome`).
 
 Key emission rules:
 
@@ -365,9 +369,24 @@ Key emission rules:
   its run names each finished audit that the round keeps and `RoundOutput` emits one `slot-kept`
   event per kept audit right after `round-started`. Each carries the round, lane (`auditor-<n>` on
   parallel non-chain rounds, else the output's lane), `slotKey` (`audit` or `audit <n>`, matching
-  `RoundOutput.start`), `phase: "audit"`, `phaseGroupKey` (`slotPhaseGroupKey`), `assistant`,
-  `selection` (`model`, `effort` and capability `tag`) and `reportPath`. Only kept audits emit the
-  event.
+  `RoundOutput.start`), `phase: "audit"`, `auditor` (1-based auditor position on multi-auditor
+  rounds, else `null`), `phaseGroupKey` (`slotPhaseGroupKey`), `assistant`, `selection` (`model`,
+  `effort` and capability `tag`), `reportPath` and `outcome` (the kept audit's finding summary line
+  from `auditOutcomeSummary` in `phase-outcome.ts`, excluding any unmatched fix record bullets).
+  Only kept audits emit the event.
+- **Auditor position (`auditor`).** Every `slot-started` and `slot-kept` event carries a required
+  `auditor` field holding the 1-based auditor position for multi-auditor `audit`, `vet`, `rebut`
+  and `rule` slots (both outside a chain and inside a seed-try chain) and `null` for single-auditor
+  phases, converging phases and runner steps.
+- **Summary lines (`slot-finished.outcome` and `slot-outcome`).** `phase-outcome.ts` builds each
+  assistant phase's compact summary line from its checked result. `assistant.ts` passes that line
+  to `PhaseRecorder.finish`, so `slot-finished.outcome` carries it for `audit`, `vet`, `rebut`,
+  `rule`, `merge`, `design`, `pick`, `try-report` and a `fix` that stops with `needs-ruling`
+  (`needs ruling`), while failed phases, `watch` (whose grade badge is its summary), `implement`,
+  `plan-design`, `plan-pick`, `close` and a finished `fix` send `null`. Once `runFix` validates
+  landed commits and calls `settleRoundFindings`, it sends the settled fix summary (and any
+  widening settling advice) through `RoundOutput.setSlotOutcome` as a `slot-outcome` event carrying
+  `laneId`, `roundId`, `slotKey` and a non-empty `outcome`.
 - **Unheld live prose and unconditional tool events.** `RoundOutput` emits `text` events
   immediately even for phases whose plain terminal and `.md` output stays buffered in `held`
   (`vet` and multi-report `audit`/`vet`/`rebut`/`rule`), and emits structured `tool` events
@@ -399,9 +418,10 @@ Key emission rules:
 - **Capability tags on `slot-started` and `model`.** Each AI slot carries its three-letter
   capability `tag` inside `selection` (`null` when a runtime `model` event reports an unsupported
   effort; runner `step` slots emit `selection: null`).
-- **Slot clocks.** Every slot event except `slot-kept` carries
+- **Slot clocks.** Every slot event except `slot-kept` and `slot-outcome` carries
   `{ slotMs, spanLabel, spanMs, runMs }` in milliseconds from the emitting output's `RunClock`
-  (excluding ruling waits). A kept audit did no work in the new run and omits the clock.
+  (excluding ruling waits). A kept audit did no work in the new run and `slot-outcome` arrives after
+  the slot finished, so both omit the clock.
 - **Rulings.** `beginRuling` emits `ruling-requested` with `WaitingRuling` and the ruling file's
   text read once when the wait starts (`null` for pre-fix questions with no ruling file).
   `endRuling` emits `ruling-answered` keyed by the ruling's target.
