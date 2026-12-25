@@ -122,7 +122,7 @@ export function RulingPane({
     >
       <header
         className={cn(
-          "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-2.5 py-1.5",
+          "flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-2.5 py-1.5",
           isWaiting ? "bg-warning-muted/50" : "bg-muted/40",
         )}
       >
@@ -137,11 +137,12 @@ export function RulingPane({
         </div>
 
         {isWaiting && (
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
             <Button
               type="button"
               size="xs"
               variant="outline"
+              className="min-w-0 max-w-full shrink"
               onClick={() => void handleCopy(slashKey, slashCommand)}
               title={`Copy ${slashCommand} for Claude or Antigravity`}
             >
@@ -150,12 +151,13 @@ export function RulingPane({
               ) : (
                 <Copy className="size-3" />
               )}
-              <span className="font-mono">{slashCommand}</span>
+              <span className="min-w-0 truncate font-mono">{slashCommand}</span>
             </Button>
             <Button
               type="button"
               size="xs"
               variant="outline"
+              className="min-w-0 max-w-full shrink"
               onClick={() => void handleCopy(dollarKey, dollarCommand)}
               title={`Copy ${dollarCommand} for Codex`}
             >
@@ -164,7 +166,9 @@ export function RulingPane({
               ) : (
                 <Copy className="size-3" />
               )}
-              <span className="font-mono">{dollarCommand}</span>
+              <span className="min-w-0 truncate font-mono">
+                {dollarCommand}
+              </span>
             </Button>
           </div>
         )}

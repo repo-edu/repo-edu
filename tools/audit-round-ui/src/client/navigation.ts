@@ -83,7 +83,6 @@ export type NavPhaseItem =
       readonly kind: "ruling"
       readonly id: string
       readonly rulingId: string
-      readonly auditor: number | null
       readonly label: "ruling"
       readonly selected: boolean
       readonly state: NavItemUrgency
@@ -312,30 +311,12 @@ function buildPhaseRowUnits(
   return units
 }
 
-function distinctRoundAuditors(
-  slots: readonly SlotState[],
-  rulings: readonly RulingEntry[],
-): readonly number[] {
+function distinctRoundAuditors(slots: readonly SlotState[]): readonly number[] {
   const set = new Set<number>()
   for (const slot of slots) {
     if (slot.auditor !== null) set.add(slot.auditor)
   }
-  for (const ruling of rulings) {
-    if (ruling.auditor !== null) set.add(ruling.auditor)
-  }
   return [...set].sort((a, b) => a - b)
-}
-
-function hasWaitingRulingOnAuditLane(
-  state: RunViewState,
-  roundId: string,
-  auditor: number | null,
-): boolean {
-  for (const entry of getWaitingRulings(state)) {
-    if (entry.roundId !== roundId) continue
-    if (entry.auditor === auditor) return true
-  }
-  return false
 }
 
 function runningPhaseName(slots: readonly SlotState[]): string | null {
@@ -383,8 +364,7 @@ function buildAuditLanesForRound(
   now: number,
 ): readonly NavAuditLaneEntry[] {
   const roundSlots = getRoundSlots(state, roundId)
-  const roundRulings = getRoundRulings(state, roundId)
-  const auditors = distinctRoundAuditors(roundSlots, roundRulings)
+  const auditors = distinctRoundAuditors(roundSlots)
   if (auditors.length < 2) return []
 
   const roundRunStatus = resolveRoundRunStatus(state, roundId)
@@ -392,11 +372,7 @@ function buildAuditLanesForRound(
 
   for (const auditor of auditors) {
     const laneSlots = roundSlots.filter((slot) => slot.auditor === auditor)
-    const laneRulings = roundRulings.filter(
-      (ruling) => ruling.auditor === auditor,
-    )
-    const isWaitingRuling = hasWaitingRulingOnAuditLane(state, roundId, auditor)
-    const urgency = itemsUrgency(laneSlots, laneRulings, isWaitingRuling)
+    const urgency = itemsUrgency(laneSlots, [], false)
     const facts = state.roundLaneFactsByRound[roundId]?.[`auditor-${auditor}`]
     const modelParts =
       facts !== undefined
@@ -415,7 +391,7 @@ function buildAuditLanesForRound(
       selected: shownAuditor === auditor,
       state: urgency,
       watchGrade: latestWatchGrade(laneSlots),
-      isWaitingRuling,
+      isWaitingRuling: false,
       runningPhase: runningPhaseName(laneSlots),
       tooltip: {
         name: facts?.label ?? `Auditor ${auditor}`,
@@ -427,10 +403,10 @@ function buildAuditLanesForRound(
   }
 
   const sharedSlots = roundSlots.filter((slot) => slot.auditor === null)
-  const sharedRulings = roundRulings.filter((ruling) => ruling.auditor === null)
-  if (sharedSlots.length > 0 || sharedRulings.length > 0) {
-    const isWaitingRuling = hasWaitingRulingOnAuditLane(state, roundId, null)
-    const urgency = itemsUrgency(sharedSlots, sharedRulings, isWaitingRuling)
+  const roundRulings = getRoundRulings(state, roundId)
+  if (sharedSlots.length > 0 || roundRulings.length > 0) {
+    const isWaitingRuling = hasWaitingRulingInRound(state, roundId)
+    const urgency = itemsUrgency(sharedSlots, roundRulings, isWaitingRuling)
     entries.push({
       kind: "shared",
       auditor: null,
@@ -530,7 +506,6 @@ function buildPhaseItemsForShownRound(
     kind: "ruling",
     id: ruling.id,
     rulingId: ruling.id,
-    auditor: ruling.auditor,
     label: "ruling",
     selected: shownItem.kind === "ruling" && shownItem.rulingId === ruling.id,
     state: rulingUrgency(ruling),
@@ -562,9 +537,7 @@ function buildPhaseItemsForShownRound(
   if (hasAuditLaneBar) {
     const laneKept = getVisibleKeptSlotsForLane(state, roundId, shownAuditor)
     const laneSlots = roundSlots.filter((slot) => slot.auditor === shownAuditor)
-    const laneRulings = roundRulings.filter(
-      (ruling) => ruling.auditor === shownAuditor,
-    )
+    const laneRulings = shownAuditor === null ? roundRulings : []
     return [
       ...laneKept.map(toKeptNavItem),
       ...interleave(laneSlots, laneRulings),
@@ -573,22 +546,16 @@ function buildPhaseItemsForShownRound(
 
   // One lane or none (Decision 3 item 2): the lone auditor lane's kept and live
   // phases come first, followed by any shared phases and rulings in event order.
-  const auditors = distinctRoundAuditors(roundSlots, roundRulings)
+  const auditors = distinctRoundAuditors(roundSlots)
   if (auditors.length === 1) {
     const onlyAuditor = auditors[0]
     const laneKept = getVisibleKeptSlotsForLane(state, roundId, onlyAuditor)
     const laneSlots = roundSlots.filter((slot) => slot.auditor === onlyAuditor)
-    const laneRulings = roundRulings.filter(
-      (ruling) => ruling.auditor === onlyAuditor,
-    )
     const sharedSlots = roundSlots.filter((slot) => slot.auditor === null)
-    const sharedRulings = roundRulings.filter(
-      (ruling) => ruling.auditor === null,
-    )
     return [
       ...laneKept.map(toKeptNavItem),
-      ...interleave(laneSlots, laneRulings),
-      ...interleave(sharedSlots, sharedRulings),
+      ...laneSlots.map(toSlotNavItem),
+      ...interleave(sharedSlots, roundRulings),
     ]
   }
 
@@ -702,9 +669,7 @@ export function buildRunNavigation(
       ? shownSlot.auditor
       : shownKept !== null
         ? shownKept.auditor
-        : shownRuling !== null
-          ? shownRuling.auditor
-          : null
+        : null
   const shownRound =
     shownRoundId !== null ? (state.roundsById[shownRoundId] ?? null) : null
 

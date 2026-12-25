@@ -1120,7 +1120,7 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
   await React.act(async () => {
     latestSource("/api/events").emitOpen()
     latestSource("/api/events").emitMessage(SSE_EVENT_RUNS, { runs: [run] })
-    // Earlier run had audit 1 and audit 2, ended interrupted.
+    // Earlier run had finished audit 1 and unfinished audit 2, ended interrupted.
     emitEarlier({
       runId: "restart-1",
       timestamp: t0,
@@ -1176,12 +1176,37 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
       tokens: [],
       clock: clock(20_000),
     })
+    emitEarlier({
+      runId: "restart-1",
+      timestamp: t0 + 35,
+      type: "slot-started",
+      laneId: "auditor-2",
+      roundId: "r1",
+      slotKey: "audit 2",
+      phase: "audit",
+      auditor: 2,
+      assistant: "codex",
+      selection: { model: "gpt-6.3-astra", effort: "xhigh", tag: "otx" },
+      mode: "fresh",
+      reportPath: "/evidence/a2.md",
+      clock: clock(0),
+    })
+    emitEarlier({
+      runId: "restart-1",
+      timestamp: t0 + 40,
+      type: "text",
+      laneId: "auditor-2",
+      roundId: "r1",
+      slotKey: "audit 2",
+      text: "Earlier audit 2 prose.",
+      clock: clock(15_000),
+    })
     runStream.emitMessage(SSE_EVENT_EARLIER_RUN_END, {
       runId: "restart-1",
       status: "interrupted",
     })
 
-    // Current run continues R1 with kept audit 1 and kept audit 2 (no earlier log for audit 2), running vet 2 only.
+    // Current run continues R1 with hidden kept audit 1, linked kept audit 2 and missing-log kept audit 3.
     emitCurr({
       runId: run.runId,
       timestamp: t0 + 60_000,
@@ -1239,6 +1264,20 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
     })
     emitCurr({
       runId: run.runId,
+      timestamp: t0 + 60_118,
+      type: "slot-kept",
+      laneId: "auditor-3",
+      roundId: "r1",
+      slotKey: "audit 3",
+      phase: "audit",
+      auditor: 3,
+      assistant: "gemini",
+      selection: { model: "gemini-4-neon", effort: "xhigh", tag: "gbx" },
+      reportPath: "/evidence/a3.md",
+      outcome: "3 findings: A1 B1 C1",
+    })
+    emitCurr({
+      runId: run.runId,
       timestamp: t0 + 60_120,
       type: "slot-started",
       laneId: "auditor-2",
@@ -1250,6 +1289,21 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
       selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
       mode: "fresh",
       reportPath: "/evidence/v2.md",
+      clock: clock(0),
+    })
+    emitCurr({
+      runId: run.runId,
+      timestamp: t0 + 60_125,
+      type: "slot-started",
+      laneId: "auditor-3",
+      roundId: "r1",
+      slotKey: "vet 3 abx",
+      phase: "vet",
+      auditor: 3,
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag: "abx" },
+      mode: "fresh",
+      reportPath: "/evidence/v3.md",
       clock: clock(0),
     })
     emitCurr({
@@ -1273,9 +1327,23 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run })
   })
 
-  // Restart mark separates earlier R1 and current R1.
+  // Restart mark separates earlier R1 and current R1; auditor 1 kept audit stays hidden.
   assert.ok(container.querySelector('[data-restart-mark="true"]'))
-  // Continued R1 shows audit 2 kept (with kept mark) and vet (abx); audit 1 kept is hidden.
+  assert.equal(
+    container.querySelector('[data-audit-lane-entry="auditor-1"]'),
+    null,
+  )
+  assert.equal(
+    container.querySelector('button[data-kept-slot="r1::audit 1"]'),
+    null,
+  )
+
+  // Selecting L2 reveals kept audit 2; clicking it opens the linked unfinished earlier slot with kept mark and slot-kept count.
+  const l2Btn = container.querySelector('[data-audit-lane-entry="auditor-2"]')
+  assert.ok(l2Btn)
+  await React.act(async () => {
+    l2Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
   const keptAudit2Btn = container.querySelector(
     'button[data-kept-slot="r1::audit 2"]',
   )
@@ -1284,33 +1352,63 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
     keptAudit2Btn.querySelector('[data-kept-mark="true"]')?.textContent,
     "kept",
   )
-  assert.equal(
-    container.querySelector('button[data-kept-slot="r1::audit 1"]'),
-    null,
-  )
-
-  // Clicking kept audit 2 (no earlier log) opens KeptSlotPane fallback without slotKey and with summary in header.
   await React.act(async () => {
     keptAudit2Btn.dispatchEvent(
       new window.MouseEvent("click", { bubbles: true }),
     )
   })
-  const keptPane = container.querySelector('[data-kept-pane="r1::audit 2"]')
+  assert.equal(container.querySelector("[data-kept-pane]"), null)
+  const linkedKeptPane = container.querySelector(
+    'section[data-slot-id="restart-1::r1::audit 2"]',
+  )
+  assert.ok(linkedKeptPane)
+  assert.match(linkedKeptPane.textContent ?? "", /Earlier audit 2 prose\./)
+  const linkedHeader = linkedKeptPane.querySelector("header")
+  assert.doesNotMatch(linkedHeader?.textContent ?? "", /audit 2/)
+  assert.equal(
+    linkedHeader?.querySelector('[data-pane-kept="true"]')?.textContent,
+    "kept",
+  )
+  assert.equal(
+    linkedHeader?.querySelector('[data-slot-summary="true"]')?.textContent,
+    "2 findings: B1 C1",
+  )
+
+  // Selecting L3 and clicking kept audit 3 (no earlier log) opens KeptSlotPane fallback without slotKey and with summary in header.
+  const l3Btn = container.querySelector('[data-audit-lane-entry="auditor-3"]')
+  assert.ok(l3Btn)
+  await React.act(async () => {
+    l3Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  const keptAudit3Btn = container.querySelector(
+    'button[data-kept-slot="r1::audit 3"]',
+  )
+  assert.ok(keptAudit3Btn)
+  assert.equal(
+    keptAudit3Btn.querySelector('[data-kept-mark="true"]')?.textContent,
+    "kept",
+  )
+  await React.act(async () => {
+    keptAudit3Btn.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true }),
+    )
+  })
+  const keptPane = container.querySelector('[data-kept-pane="r1::audit 3"]')
   assert.ok(keptPane)
   const keptHeader = keptPane.querySelector("header")
-  assert.doesNotMatch(keptHeader?.textContent ?? "", /audit 2/)
+  assert.doesNotMatch(keptHeader?.textContent ?? "", /audit 3/)
   assert.equal(
     keptHeader?.querySelector('[data-pane-kept="true"]')?.textContent,
     "kept",
   )
   assert.equal(
     keptHeader?.querySelector('[data-slot-summary="true"]')?.textContent,
-    "2 findings: B1 C1",
+    "3 findings: A1 B1 C1",
   )
   assert.equal(
-    keptPane.querySelector('[data-kept-report-path="/evidence/a2.md"]')
+    keptPane.querySelector('[data-kept-report-path="/evidence/a3.md"]')
       ?.textContent,
-    "/evidence/a2.md",
+    "/evidence/a3.md",
   )
 
   // Amber ruling chip in the run bar returns to the ruling pane in one click.
@@ -1326,7 +1424,33 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
     "1 open: 1 choice",
   )
 
-  // Report link to hidden kept audit 1 opens earlier run's loaded audit 1 slot; missing report stays plain text.
+  // Report link to visible kept audit 2 opens its linked earlier slot with kept mark and count.
+  const a2Link = container.querySelector('[data-report-link="/evidence/a2.md"]')
+  assert.ok(a2Link)
+  await React.act(async () => {
+    a2Link.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  const linkedViaReport = container.querySelector(
+    'section[data-slot-id="restart-1::r1::audit 2"]',
+  )
+  assert.ok(linkedViaReport)
+  assert.equal(
+    linkedViaReport.querySelector('header [data-pane-kept="true"]')
+      ?.textContent,
+    "kept",
+  )
+  assert.equal(
+    linkedViaReport.querySelector('header [data-slot-summary="true"]')
+      ?.textContent,
+    "2 findings: B1 C1",
+  )
+
+  // Return to ruling pane via the chip; report link to hidden kept audit 1 opens earlier audit 1 slot; missing report stays plain text.
+  await React.act(async () => {
+    container
+      .querySelector('[data-ruling-chip-target="demo"]')
+      ?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
   const a1Link = container.querySelector('[data-report-link="/evidence/a1.md"]')
   assert.ok(a1Link)
   assert.ok(container.querySelector('[data-report-plain="/evidence/none.md"]'))
@@ -1336,6 +1460,10 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
   assert.match(
     container.querySelector("section[data-slot-id]")?.textContent ?? "",
     /Earlier audit 1 prose\./,
+  )
+  assert.equal(
+    container.querySelector("section[data-slot-id] header [data-pane-kept]"),
+    null,
   )
   assert.equal(
     container.querySelector(

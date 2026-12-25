@@ -2604,6 +2604,27 @@ test("ruling requests stay as ordered entries, follow oldest wait, advance by la
     ],
   )
 
+  // An unmatched ruling-answered for the same target in another round leaves
+  // secondRuling waiting while still recording the run-log notice.
+  feed({
+    runId: "ruling-flow",
+    timestamp: t0 + 85,
+    type: "ruling-answered",
+    laneId: null,
+    roundId: "r2",
+    target: "demo",
+    answered: true,
+    summary: "Other round answer.",
+  })
+  assert.equal(state.status, "awaiting-ruling")
+  assert.equal(state.rulings[1]?.status, "waiting")
+  assert.equal(state.rulings[1]?.answerSummary, null)
+  assert.equal(getWaitingRulings(state).length, 1)
+  assert.equal(
+    state.runNotices.at(-1)?.text,
+    "Ruling answered (demo): Other round answer.",
+  )
+
   // Answer closes newest waiting request (secondRuling) without touching firstRuling.
   feed({
     runId: "ruling-flow",
@@ -2869,7 +2890,6 @@ test("formatRulingOutcomeSummary handles pluralisation, omitted zero counts, win
     laneId: null,
     roundId: "r1",
     slotKey: null,
-    auditor: null,
     rulingText: null,
     requestedAt: 1,
     status: "waiting" as const,

@@ -197,7 +197,6 @@ export type RulingEntry = {
   readonly laneId: string | null
   readonly roundId: string
   readonly slotKey: string | null
-  readonly auditor: number | null
   readonly ruling: WaitingRuling
   readonly rulingText: string | null
   readonly requestedAt: number
@@ -921,7 +920,7 @@ function followOnRulingEnded(
     state,
     { kind: "ruling", rulingId: endedRuling.id },
     endedRuling.roundId,
-    endedRuling.auditor,
+    null,
   )
 }
 
@@ -1128,26 +1127,6 @@ function finalizeOpenRulings(
   return changed ? next : rulings
 }
 
-function resolveRulingAuditor(
-  state: RunViewState,
-  roundId: string,
-  laneId: string | null,
-  slotKey: string | null,
-): number | null {
-  if (slotKey !== null) {
-    const slot = state.slotsById[makeSlotId(roundId, slotKey)]
-    if (slot !== undefined) return slot.auditor
-  }
-  if (laneId !== null) {
-    const match = /^auditor-(\d+)$/.exec(laneId)
-    if (match !== null) {
-      const parsed = Number.parseInt(match[1], 10)
-      if (parsed > 0) return parsed
-    }
-  }
-  return null
-}
-
 type ContainerCandidate = {
   readonly item: SelectedItem
   readonly phase: ViewerPhase | "ruling"
@@ -1179,7 +1158,7 @@ function describeSelectedItem(
     if (ruling === undefined) return null
     return {
       phase: "ruling",
-      auditor: ruling.auditor,
+      auditor: null,
       tag: null,
     }
   }
@@ -1225,20 +1204,16 @@ function buildRoundCandidates(
       orderKey: slot.lastStartedSeq,
     })
   }
-  for (const ruling of getRoundRulings(state, roundId)) {
-    if (
-      auditorFilter !== undefined &&
-      ruling.auditor !== auditorFilter.auditor
-    ) {
-      continue
+  if (auditorFilter === undefined || auditorFilter.auditor === null) {
+    for (const ruling of getRoundRulings(state, roundId)) {
+      candidates.push({
+        item: { kind: "ruling", rulingId: ruling.id },
+        phase: "ruling",
+        auditor: null,
+        tag: null,
+        orderKey: ruling.seq,
+      })
     }
-    candidates.push({
-      item: { kind: "ruling", rulingId: ruling.id },
-      phase: "ruling",
-      auditor: ruling.auditor,
-      tag: null,
-      orderKey: ruling.seq,
-    })
   }
   return candidates
 }
@@ -1785,12 +1760,6 @@ function applyViewerEvent(
         laneId: event.laneId,
         roundId: event.roundId,
         slotKey: event.slotKey,
-        auditor: resolveRulingAuditor(
-          state,
-          event.roundId,
-          event.laneId,
-          event.slotKey,
-        ),
         ruling: event.ruling,
         rulingText: event.rulingText,
         requestedAt: event.timestamp,
@@ -1824,18 +1793,6 @@ function applyViewerEvent(
         ) {
           matchIndex = i
           break
-        }
-      }
-      if (matchIndex === -1) {
-        for (let i = state.rulings.length - 1; i >= 0; i -= 1) {
-          const item = state.rulings[i]
-          if (
-            item.status === "waiting" &&
-            item.ruling.target === event.target
-          ) {
-            matchIndex = i
-            break
-          }
         }
       }
       const summaryText =

@@ -340,7 +340,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
       {/* Compact run metadata bar */}
       <div
         className={cn(
-          "flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs",
+          "flex min-w-0 shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs",
           isSeedBuild && "flex-wrap",
           shownRoundHasWaitingRuling ? "bg-warning-muted/40" : "bg-muted/30",
         )}
@@ -348,7 +348,9 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         <div
           className={cn(
             "flex min-w-0 items-center gap-2",
-            isSeedBuild ? "flex-auto" : "flex-1",
+            isSeedBuild
+              ? "flex-auto flex-wrap"
+              : "flex-1 overflow-x-auto scrollbar-none",
           )}
         >
           <h1
@@ -373,120 +375,130 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
               {targetChipText}
             </span>
           )}
-          {waitingRulings.map((entry) => {
-            const coderLabel = resolveRulingCoderLabel(state, entry)
-            const chipSelected =
-              shownItem?.kind === "ruling" && shownItem.rulingId === entry.id
-            return (
-              <button
-                key={entry.id}
-                type="button"
-                aria-pressed={chipSelected}
-                data-ruling-chip={entry.id}
-                data-ruling-chip-target={entry.ruling.target}
-                title={`Open waiting ruling for ${entry.ruling.title} (${entry.ruling.target})`}
-                onClick={() =>
-                  dispatch({
-                    type: "select-item",
-                    item: { kind: "ruling", rulingId: entry.id },
-                  })
-                }
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-full border border-warning/50 bg-warning-muted px-2 py-0.5 text-[11px] font-medium text-warning transition-colors hover:bg-warning-muted/80",
-                  chipSelected && "ring-1 ring-warning",
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className="size-1.5 shrink-0 animate-pulse rounded-full bg-warning"
-                />
-                <span>
-                  {coderLabel !== null ? `ruling · ${coderLabel}` : "ruling"}
-                </span>
-              </button>
-            )
-          })}
           {!state.replayed && state.streamError === null && (
             <span className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground">
               Replaying log…
             </span>
           )}
-        </div>
 
-        <div className="flex shrink-0 items-center gap-3 whitespace-nowrap text-[11px] text-muted-foreground">
-          {navigation.isHeld && (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              onClick={() => dispatch({ type: "follow-latest" })}
-            >
-              Follow latest
-            </Button>
-          )}
-          {stopAfterControl?.kind === "stopping" && (
-            <span
-              data-stop-after-status="stopping"
-              className="inline-flex items-center rounded border border-warning/40 bg-warning-muted px-2 py-0.5 text-[11px] font-medium text-warning"
-            >
-              {stopAfterControl.roundLabel !== null
-                ? `Stopping after ${stopAfterControl.roundLabel}`
-                : "Stop requested"}
-            </span>
-          )}
-          {stopAfterControl?.kind === "available" && (
-            <span className="inline-flex items-center gap-1.5">
-              {stopAfterControl.error !== null && (
-                <span
-                  role="alert"
-                  data-stop-after-error="true"
-                  className="text-[11px] font-medium text-destructive"
-                >
-                  {stopAfterControl.error}
-                </span>
-              )}
+          <div className="ml-auto flex shrink-0 items-center gap-3 whitespace-nowrap text-[11px] text-muted-foreground">
+            {navigation.isHeld && (
               <Button
                 type="button"
                 size="xs"
                 variant="outline"
-                disabled={stopAfterControl.sending}
-                onClick={() => void handleStopAfterRound()}
+                onClick={() => dispatch({ type: "follow-latest" })}
               >
-                Stop after round
+                Follow latest
               </Button>
-            </span>
-          )}
-          <span
-            title="Assistant time"
-            className="font-mono font-medium text-foreground"
-          >
-            ai {formatElapsedMs(assistantElapsedMs)}
-          </span>
-          {globalElapsedMs !== null && (
+            )}
+            {stopAfterControl?.kind === "stopping" && (
+              <span
+                data-stop-after-status="stopping"
+                className="inline-flex items-center rounded border border-warning/40 bg-warning-muted px-2 py-0.5 text-[11px] font-medium text-warning"
+              >
+                {stopAfterControl.roundLabel !== null
+                  ? `Stopping after ${stopAfterControl.roundLabel}`
+                  : "Stop requested"}
+              </span>
+            )}
+            {stopAfterControl?.kind === "available" && (
+              <span className="inline-flex items-center gap-1.5">
+                {stopAfterControl.error !== null && (
+                  <span
+                    role="alert"
+                    data-stop-after-error="true"
+                    className="text-[11px] font-medium text-destructive"
+                  >
+                    {stopAfterControl.error}
+                  </span>
+                )}
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={stopAfterControl.sending}
+                  onClick={() => void handleStopAfterRound()}
+                >
+                  Stop after round
+                </Button>
+              </span>
+            )}
             <span
-              title="Wall-clock duration"
+              title="Assistant time"
               className="font-mono font-medium text-foreground"
             >
-              {formatDurationMs(globalElapsedMs)}
+              ai {formatElapsedMs(assistantElapsedMs)}
             </span>
-          )}
-          {routineNoticeCount > 0 && (
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              aria-expanded={showAllRunNotices}
-              onClick={() => setShowAllRunNotices((current) => !current)}
-            >
-              {showAllRunNotices ? (
-                <ChevronDown className="size-3" />
-              ) : (
-                <ChevronRight className="size-3" />
-              )}
-              <span>Run log ({allRunNotices.length})</span>
-            </Button>
-          )}
+            {globalElapsedMs !== null && (
+              <span
+                title="Wall-clock duration"
+                className="font-mono font-medium text-foreground"
+              >
+                {formatDurationMs(globalElapsedMs)}
+              </span>
+            )}
+            {routineNoticeCount > 0 && (
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                aria-expanded={showAllRunNotices}
+                onClick={() => setShowAllRunNotices((current) => !current)}
+              >
+                {showAllRunNotices ? (
+                  <ChevronDown className="size-3" />
+                ) : (
+                  <ChevronRight className="size-3" />
+                )}
+                <span>Run log ({allRunNotices.length})</span>
+              </Button>
+            )}
+          </div>
         </div>
+
+        {waitingRulings.length > 0 && (
+          <div
+            className={cn(
+              "flex items-center gap-1.5",
+              isSeedBuild ? "min-w-0 max-w-full flex-wrap" : "shrink-0",
+            )}
+          >
+            {waitingRulings.map((entry) => {
+              const coderLabel = resolveRulingCoderLabel(state, entry)
+              const chipSelected =
+                shownItem?.kind === "ruling" && shownItem.rulingId === entry.id
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  aria-pressed={chipSelected}
+                  data-ruling-chip={entry.id}
+                  data-ruling-chip-target={entry.ruling.target}
+                  title={`Open waiting ruling for ${entry.ruling.title} (${entry.ruling.target})`}
+                  onClick={() =>
+                    dispatch({
+                      type: "select-item",
+                      item: { kind: "ruling", rulingId: entry.id },
+                    })
+                  }
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1.5 rounded-full border border-warning/50 bg-warning-muted px-2 py-0.5 text-[11px] font-medium text-warning transition-colors hover:bg-warning-muted/80",
+                    chipSelected && "ring-1 ring-warning",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 animate-pulse rounded-full bg-warning"
+                  />
+                  <span>
+                    {coderLabel !== null ? `ruling · ${coderLabel}` : "ruling"}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       {/* Stream error notice */}
