@@ -12,7 +12,7 @@
     "@repo-edu/test-fixtures": "workspace:*"
   },
   "devDependencies": {
-    "tsx": "4.23.15"
+    "tsx": "4.23.16"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.typecheck.json --noEmit",

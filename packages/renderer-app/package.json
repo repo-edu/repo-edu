@@ -20,19 +20,19 @@
     "@repo-edu/ui": "workspace:*",
     "@shikijs/langs": "4.6.1",
     "@shikijs/themes": "4.6.1",
-    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-query": "5.108.9",
     "@tanstack/react-table": "9.3.1",
     "d3-scale-chromatic": "3.1.1",
-    "immer": "11.2.14",
+    "immer": "11.2.15",
     "nanoid": "6.0.2",
     "recharts": "3.11.3",
     "shiki": "4.6.1",
-    "web-tree-sitter": "0.27.2",
+    "web-tree-sitter": "0.27.3",
     "zustand": "5.1.0"
   },
   "devDependencies": {
     "@types/d3-scale-chromatic": "3.1.0",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "happy-dom": "21.0.4",
     "tailwindcss": "4.3.5"
