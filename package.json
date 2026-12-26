@@ -1,7 +1,7 @@
 {
     "name": "repo-edu",
     "private": true,
-    "packageManager": "pnpm@12.29.0",
+    "packageManager": "pnpm@12.30.1",
     "scripts": {
         "// ---- dev & build ----": "",
         "dev": "pnpm --filter @repo-edu/desktop run dev",
@@ -72,12 +72,12 @@
         "@biomejs/biome": "2.6.11",
         "@faker-js/faker": "10.6.0",
         "@types/node": "26.6.12",
-        "@typescript/native": "npm:typescript@7.0.2",
-        "bun": "1.4.5",
+        "@typescript/native": "npm:typescript@7.1.2",
+        "bun": "1.5.0",
         "globby": "16.2.4",
         "husky": "9.1.7",
         "rumdl": "0.4.1",
-        "tsx": "4.23.15",
+        "tsx": "4.23.16",
         "typescript": "npm:@typescript/typescript6@6.0.2"
     }
 }

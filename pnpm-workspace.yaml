@@ -4,8 +4,8 @@ packages:
   - tools/*
 
 catalog:
-  "@openai/codex-sdk": 0.177.3
-  koffi: 3.5.0
+  "@openai/codex-sdk": 0.179.0
+  koffi: 3.5.1
   write-file-atomic: 8.0.0
 
 # Pin direct dependencies on install so Renovate rules alone move direct
