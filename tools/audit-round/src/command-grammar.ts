@@ -704,8 +704,8 @@ folders. All build branches stay in repo-edu-tries. The closing lines
 list them for you to push. <coder> names a chain by assistant, tag, model,
 release or 1-based build number. The try must have stopped. The chain
 may have stopped before finishing its rounds, as after a red watch.
-When Git refuses any commit, nothing lands and local changes stay. End
-with the pending decisions.`,
+If Git refuses a commit, undo any earlier picks. Warn if Git cannot
+restore the checkout. End with the pending decisions.`,
   },
   {
     name: "pass",

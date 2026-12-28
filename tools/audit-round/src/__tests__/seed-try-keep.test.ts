@@ -447,6 +447,7 @@ test("keep fetches the last recorded fix even when the clone has only remote bui
   )
   const kept = await keepSeedTry(input)
   assert.equal(kept.status, "kept")
+  assert.equal(kept.removedCopies, 0)
   assert.equal(
     await readFile(join(f.repoEduRoot, fileB), "utf8"),
     "export const b = 1\n",

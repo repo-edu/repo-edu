@@ -687,9 +687,11 @@ the file it took and keeps its numbers and `--model`.
    `awaiting-ruling` or `red-watch`): the commits it has land as they stand, its last fix has had no
    audit and no report session runs. A finished series gives no stronger proof, since a chain that
    ends at the round limit also leaves its last fix unread. A red watch asks the user to stop adding
-   rounds, so `keep` must not require more of them. When Git refuses any commit (conflict or dirty
-   file), nothing lands, local staged and unstaged changes stay intact, Git's message prints and the
-   copies and `try.json` remain unchanged. When the commits land, the runner stores the new main
+   rounds, so `keep` must not require more of them. If Git refuses a commit, the runner prints
+   Git's message and leaves the copies and `try.json` untouched. It undoes any earlier picks
+   while keeping staged and unstaged changes. If `git cherry-pick --abort` fails, it warns that
+   the Repo Edu checkout may have changed and prints the abort error too.
+   When the commits land, the runner stores the new main
    checkout commit SHAs in `try.json`, moves any remaining handoffs of the try's chains from
    `active/` into the try's folder and removes every worktree copy of the try. All branches stay.
    Both `build` and `keep` list the build branches to push in GitKraken. Keeping starts no

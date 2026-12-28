@@ -82,18 +82,34 @@ export async function fetchSeedTryCommit(
   )
 }
 
-/** Git removes the working folder and its registration but keeps the branch. */
+/** Return true only when Git removed a working folder. The branch stays. */
 export async function removeWorktreeCopy(
   triesRoot: string,
   copyPath: string,
-): Promise<void> {
+): Promise<boolean> {
   if (await hasGitCheckout(copyPath)) {
     await execa("git", ["worktree", "remove", "--force", copyPath], {
       cwd: triesRoot,
     })
-  } else {
-    await execa("git", ["worktree", "prune"], { cwd: triesRoot })
+    return true
   }
+  await execa("git", ["worktree", "prune"], { cwd: triesRoot })
+  return false
+}
+
+async function discardFreshBranch(
+  triesRoot: string,
+  branch: string,
+): Promise<void> {
+  // Git can register the worktree before an interrupted checkout reports failure.
+  // The intended folder alone may belong to someone else.
+  const { stdout: worktree } = await execa(
+    "git",
+    ["for-each-ref", "--format=%(worktreepath)", `refs/heads/${branch}`],
+    { cwd: triesRoot },
+  )
+  if (worktree !== "") await removeWorktreeCopy(triesRoot, worktree)
+  await execa("git", ["branch", "-D", branch], { cwd: triesRoot })
 }
 
 async function hasGitCheckout(copyPath: string): Promise<boolean> {
@@ -240,7 +256,7 @@ export type SeedTryDependencies = {
   readonly writeTry: typeof writeSeedTryRecord
   readonly triesRoot: string
   readonly installCopy: typeof installWorktreeCopy
-  readonly onRecord?: (record: SeedTryRecord) => void
+  readonly onRecord?: (record: SeedTryRecord, tryFolder: string) => void
   readonly resolveCopyContext: (copyPath: string) => Promise<ExecutionContext>
   readonly verifyCommit: (
     copyPath: string,
@@ -435,7 +451,7 @@ export async function runSeedTry(
     )
     persistQueue = write.catch(() => {})
     return write.then(() => {
-      onRecord?.(snapshot)
+      onRecord?.(snapshot, tryFolder)
       return snapshot
     })
   }
@@ -463,9 +479,7 @@ export async function runSeedTry(
         await execa("git", ["branch", "--no-track", branch, startCommit], {
           cwd: triesRoot,
         })
-        undoSetup.push(() =>
-          execa("git", ["branch", "-D", branch], { cwd: triesRoot }),
-        )
+        undoSetup.push(() => discardFreshBranch(triesRoot, branch))
       }
       if (chain.build.status === "built") {
         await requireBuiltCopy(copyPath)
@@ -476,7 +490,8 @@ export async function runSeedTry(
           cwd: triesRoot,
           cancelSignal: signal,
         })
-        undoSetup.push(() => removeWorktreeCopy(triesRoot, copyPath))
+        if (continuing)
+          undoSetup.push(() => removeWorktreeCopy(triesRoot, copyPath))
         await installCopy(copyPath, signal)
       }
       copyContexts.set(
@@ -490,7 +505,7 @@ export async function runSeedTry(
     for (const undo of undoSetup.reverse()) await undo()
     throw error
   }
-  onRecord?.(initial)
+  onRecord?.(initial, tryFolder)
 
   const runOne = async (initialChain: SeedTryChain): Promise<void> => {
     let current = initialChain

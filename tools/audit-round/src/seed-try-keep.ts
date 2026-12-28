@@ -155,8 +155,8 @@ async function gitPath(cwd: string, name: string): Promise<string> {
 
 /**
  * Cherry-pick a chain's commits onto Repo Edu's `HEAD` in order, keeping their
- * exact messages. When Git refuses any commit, restore `HEAD` without losing
- * local changes (staged or unstaged) and return Git's message.
+ * exact messages. If Git refuses a commit, report whether it could undo
+ * the earlier commits and include Git's message.
  */
 export async function cherryPickChainCommits(
   repoEduRoot: string,
@@ -184,10 +184,12 @@ export async function cherryPickChainCommits(
   })
 
   if (pick.exitCode !== 0) {
-    const gitMessage = [pick.stderr, pick.stdout]
-      .map((part) => part.trim())
-      .filter(Boolean)
-      .join("\n")
+    const gitMessage =
+      [pick.stderr, pick.stdout]
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .join("\n") || "git cherry-pick failed"
+    const unchanged = `Nothing landed and local changes remain.\n${gitMessage}`
     if (!hadCherryPickState) {
       const headNow = (
         await execa("git", ["rev-parse", "HEAD"], { cwd: repoEduRoot })
@@ -206,12 +208,7 @@ export async function cherryPickChainCommits(
             .join("\n")
           return {
             ok: false,
-            gitMessage: [
-              gitMessage,
-              `git cherry-pick --abort failed: ${abortDetail}`,
-            ]
-              .filter(Boolean)
-              .join("\n"),
+            gitMessage: `The Repo Edu checkout may have changed.\n${gitMessage}\ngit cherry-pick --abort failed: ${abortDetail}`,
           }
         }
       } else if (hasSequencer) {
@@ -228,20 +225,12 @@ export async function cherryPickChainCommits(
             .join("\n")
           return {
             ok: false,
-            gitMessage: [
-              gitMessage,
-              `git cherry-pick --quit failed: ${quitDetail}`,
-            ]
-              .filter(Boolean)
-              .join("\n"),
+            gitMessage: `${unchanged}\ngit cherry-pick --quit failed: ${quitDetail}`,
           }
         }
       }
     }
-    return {
-      ok: false,
-      gitMessage: gitMessage.length > 0 ? gitMessage : "git cherry-pick failed",
-    }
+    return { ok: false, gitMessage: unchanged }
   }
 
   const { stdout } = await execa(
@@ -266,8 +255,8 @@ export async function cherryPickChainCommits(
  * Land the chosen chain's build and fix commits on Repo Edu's `HEAD` in order,
  * persist the landed commit SHAs in `try.json`, move any remaining handoffs of
  * the try's chains from `active/` into the try folder and remove every worktree
- * copy of the try. Leaves `HEAD`, local changes, `try.json`, handoffs and
- * copies untouched when Git refuses to apply the commits.
+ * copy of the try. A failed cherry-pick leaves `try.json`, handoffs and
+ * copies untouched. Git reports the outcome for the main checkout.
  *
  * Any chain with a landed build can be kept once the try's run has stopped,
  * whether its series finished or stopped early. A running try is refused
@@ -349,11 +338,11 @@ export async function keepSeedTry(
   for (const entry of updatedRecord.chains) {
     if (entry.series.label !== null)
       await moveHandoffs(roundRoot, tryFolder, entry.series.label)
-    await removeCopy(
+    const removed = await removeCopy(
       triesRoot,
       seedTryCopyPath(input.context.repoEduRoot, entry.copy),
     )
-    removedCopies += 1
+    if (removed) removedCopies += 1
   }
 
   const updatedChain = updatedChains.find(

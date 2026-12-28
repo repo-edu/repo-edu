@@ -1221,6 +1221,19 @@ test("failed setup frees only the new try's worktrees and branches through the f
   await rm(occupied, { recursive: true })
   await checkCleanup()
 
+  // Fail after Git registers the worktree, before the runner sees success.
+  const hooks = join(f.root, "hooks")
+  await mkdir(hooks)
+  await writeFile(
+    join(hooks, "post-checkout"),
+    "#!/bin/sh\necho 'checkout hook failed' >&2\nexit 1\n",
+    { mode: 0o755 },
+  )
+  await git(f.triesRoot, ["config", "core.hooksPath", hooks])
+  await assert.rejects(runSeedTry(input, makeDeps()), /checkout hook failed/)
+  await checkCleanup()
+  await rm(join(hooks, "post-checkout"))
+
   await assert.rejects(
     runSeedTry(input, {
       ...makeDeps(),

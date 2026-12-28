@@ -264,6 +264,38 @@ test("a missing repo-edu-tries stops build before startup without creating a che
   assert.equal(f.releaseLookup.mock.callCount(), 0)
   await assert.rejects(stat(triesRoot), { code: "ENOENT" })
   await assert.rejects(stat(firstFolder), { code: "ENOENT" })
+  assert.doesNotMatch(f.visible.join("\n"), /Build branches to push/)
+})
+
+test("a build that throws after setup keeps the error and lists every branch once", async (t) => {
+  const { f, firstFolder, runBuild } = await seedTryCliFixture(t)
+  // Opening each build log fails after the first save of try.json.
+  for (const index of [1, 2]) {
+    await mkdir(`${seedTryBuildOutputBase(firstFolder, index)}.log`, {
+      recursive: true,
+    })
+  }
+  const events: ViewerEvent[] = []
+  assert.equal(
+    await runBuild([seedName], {
+      viewer: { emit: (event) => events.push(event) },
+    }),
+    1,
+  )
+  assert.match(f.errors.at(-1) ?? "", /EISDIR.*build-01.log/)
+  assert.equal((await readSeedTryRecord(firstFolder))?.status, "stopped")
+  const lists = f.visible.filter((text) =>
+    text.includes("Build branches to push"),
+  )
+  assert.equal(lists.length, 1)
+  for (const index of [1, 2])
+    assert.ok(lists[0].includes(`${seedName}/try-1/build-${index}`))
+  assert.equal(
+    events.filter((event) => event.type === "notice" && event.text === lists[0])
+      .length,
+    1,
+  )
+  assert.equal(f.visible.at(-1), "No pending keep decisions.")
 })
 
 test("seed batches share one viewer run and remind about older decisions until keep, pass or fixed", async (t) => {
@@ -1384,7 +1416,7 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
     "export const formatError = () => 'local-edit'\n",
   )
   assert.equal(await runKeep([seedName, "gemini"]), 1)
-  assert.match(f.errors.at(-1) ?? "", /nothing landed and local changes remain/)
+  assert.match(f.errors.at(-1) ?? "", /Nothing landed and local changes remain/)
   assert.match(f.errors.at(-1) ?? "", /local changes.*overwritten/i)
   assert.match(f.visible.at(-1) ?? "", /file-audit keep create-result 1/)
   assert.equal(
@@ -1415,7 +1447,7 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
     "gbh growth-none c1 fix(pkg-application): move main HEAD with conflict",
   )
   assert.equal(await runKeep([seedName, "gemini"]), 1)
-  assert.match(f.errors.at(-1) ?? "", /nothing landed and local changes remain/)
+  assert.match(f.errors.at(-1) ?? "", /Nothing landed and local changes remain/)
   assert.match(f.errors.at(-1) ?? "", /could not apply/i)
   assert.equal(
     (await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })).stdout,
@@ -1426,6 +1458,31 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
     "export const create = () => true\n",
   )
   assert.ok((await stat(copyPath)).isDirectory())
+
+  // Block rollback after the first commit lands in the fixture.
+  const hooks = join(f.root, "keep-hooks")
+  await mkdir(hooks)
+  await writeFile(
+    join(hooks, "post-commit"),
+    "#!/bin/sh\ntouch .git/index.lock\n",
+    {
+      mode: 0o755,
+    },
+  )
+  await execa("git", ["config", "core.hooksPath", hooks], { cwd: f.repoRoot })
+  assert.equal(await runKeep([seedName, "gemini"]), 1)
+  const failure = f.errors.at(-1) ?? ""
+  assert.match(failure, /checkout may have changed/)
+  assert.match(failure, /git cherry-pick --abort failed:.*index\.lock/s)
+  assert.doesNotMatch(failure, /nothing landed/i)
+  assert.notEqual(
+    (await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })).stdout,
+    conflictingHead,
+  )
+  assert.deepEqual(await readSeedTryRecord(firstFolder), builtRecord)
+  await rm(join(hooks, "post-commit"))
+  await rm(join(f.repoRoot, ".git/index.lock"))
+  await execa("git", ["cherry-pick", "--abort"], { cwd: f.repoRoot })
 
   // A pass leaves the copy available if the user later chooses this chain.
   assert.equal(

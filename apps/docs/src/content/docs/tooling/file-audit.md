@@ -331,9 +331,10 @@ tag (`gbx`, `abx` or a partial tag), configured model, resolved release, full co
   when the build is only a remote branch in a clone. A failed fetch leaves the try untouched.
   The runner applies the build and its fixes to Repo Edu's `HEAD` in order with
   `git cherry-pick`, keeping their exact messages. No build branch enters Repo Edu.
-- If Git refuses any commit (because Repo Edu moved on and conflicts or because a touched file has
-  uncommitted changes), nothing lands, staged and unstaged local changes stay intact, Git's
-  message prints and the try's copies and record stay as they were.
+- If Git refuses a commit, the runner prints Git's message and leaves the try's copies and
+  record untouched. It undoes earlier picks while keeping your staged and unstaged changes.
+  If Git cannot undo the picks, the runner warns that the Repo Edu checkout may have changed.
+  Earlier commits may still be on your branch.
 - Once the commits land, the runner records the new main-checkout commit IDs in `try.json`, moves
   any remaining chain handoffs from `../plan-evidence/active/` into the try's folder and removes
   every worktree copy of the try. All build branches stay in `repo-edu-tries`.

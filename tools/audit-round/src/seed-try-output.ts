@@ -368,6 +368,7 @@ async function buildOneSeed(
   const rerun = seedTryRerunCommand(seedName, call.verbose, call.plain)
   const lastLaneState = new Map<number, string>()
   let tryReportRoundId: string | null = null
+  let branches: string | undefined
 
   const emitSeedTryLanes = (snapshot: SeedTryRecord) => {
     if (viewer === undefined) return
@@ -401,7 +402,7 @@ async function buildOneSeed(
     }
   }
 
-  const result = await runSeedTry(
+  const pending = runSeedTry(
     {
       context,
       seedName,
@@ -416,7 +417,11 @@ async function buildOneSeed(
       lookupSeed: lookupSeedForTry,
       readTry: readSeedTryForBuild,
       writeTry: writeSeedTryRecord,
-      onRecord: emitSeedTryLanes,
+      onRecord: (snapshot, tryFolder) => {
+        // The first save makes the branches permanent, even if a chain later throws.
+        branches ??= buildBranches(tryFolder, snapshot)
+        emitSeedTryLanes(snapshot)
+      },
       triesRoot,
       installCopy,
       resolveCopyContext: (copyPath) => executionContext(copyPath),
@@ -795,40 +800,45 @@ async function buildOneSeed(
     },
   )
 
-  if (result.reportMarkdown !== null) {
-    const reportPath = seedTryReportPath(result.tryFolder)
-    options.terminal.write(result.reportMarkdown, "markdown")
-    viewer?.emitReport(
-      null,
-      tryReportRoundId,
-      "try-report",
-      "try-report",
-      reportPath,
-      result.reportMarkdown,
-    )
-    const reportLine = `Report: ${reportPath}`
-    options.terminal.write(reportLine)
-    viewer?.emitNotice(null, tryReportRoundId, null, "info", reportLine)
-  } else {
-    const summary = seedTryBuildSummary(
-      result.record,
-      rerun,
-      result.reportReason,
-      result.tryFolder,
-    )
-    options.terminal.write(summary)
-    viewer?.emitNotice(
-      null,
-      null,
-      null,
-      result.outcome === "failed" ? "warning" : "info",
-      summary,
-    )
+  try {
+    const result = await pending
+    if (result.reportMarkdown !== null) {
+      const reportPath = seedTryReportPath(result.tryFolder)
+      options.terminal.write(result.reportMarkdown, "markdown")
+      viewer?.emitReport(
+        null,
+        tryReportRoundId,
+        "try-report",
+        "try-report",
+        reportPath,
+        result.reportMarkdown,
+      )
+      const reportLine = `Report: ${reportPath}`
+      options.terminal.write(reportLine)
+      viewer?.emitNotice(null, tryReportRoundId, null, "info", reportLine)
+    } else {
+      const summary = seedTryBuildSummary(
+        result.record,
+        rerun,
+        result.reportReason,
+        result.tryFolder,
+      )
+      options.terminal.write(summary)
+      viewer?.emitNotice(
+        null,
+        null,
+        null,
+        result.outcome === "failed" ? "warning" : "info",
+        summary,
+      )
+    }
+    return result.outcome
+  } finally {
+    if (branches !== undefined) {
+      options.terminal.write(branches)
+      viewer?.emitNotice(null, null, null, "info", branches)
+    }
   }
-  const branches = buildBranches(result.tryFolder, result.record)
-  options.terminal.write(branches)
-  viewer?.emitNotice(null, null, null, "info", branches)
-  return result.outcome
 }
 
 /**
@@ -854,7 +864,7 @@ export async function seedTryKeepStage(
   if (result.status === "failed") {
     const coder = `${result.chain.coder.assistant} ${result.chain.release} ${result.chain.coder.effort}`
     options.emergency(
-      `audit-round: Could not apply chain ${result.chain.index} (${coder}) of ${call.seed}; nothing landed and local changes remain.\n${result.gitMessage}`,
+      `audit-round: Could not apply chain ${result.chain.index} (${coder}) of ${call.seed}.\n${result.gitMessage}`,
     )
     options.terminal.write(buildBranches(result.tryFolder, result.record))
     return 1
