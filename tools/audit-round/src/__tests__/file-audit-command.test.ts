@@ -107,7 +107,9 @@ test("file-audit help covers all forms, due rules and caveats within 88 columns"
   }
   assert.ok(overview.includes("plan-evidence/file-audits/<source>/"))
   assert.ok(overview.includes("plan-evidence/file-audits/records.json"))
-  assert.ok(overview.includes("plan-evidence/file-audits/tries/<seed>/"))
+  assert.ok(
+    overview.includes("plan-evidence/file-audits/tries/<seed>/try-<n>/"),
+  )
   assert.ok(overview.includes("After a file audit:"))
   assert.ok(overview.includes("audit-round round-commits <commit>"))
   assert.doesNotMatch(overview, /Commands:/)

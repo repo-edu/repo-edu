@@ -6,11 +6,10 @@ import { type MovedSeriesFiles, moveSeriesHandoffs } from "./evidence.js"
 import { removeWorktreeCopy } from "./seed-try.js"
 import {
   keptChainOf,
-  readSeedTryRecord,
+  readCurrentSeedTry,
   type SeedTryChain,
   type SeedTryRecord,
   seedTryCopyPath,
-  seedTryFolder,
   writeSeedTryRecord,
 } from "./seed-try-records.js"
 
@@ -41,15 +40,8 @@ export type KeepSeedTryInput = {
 }
 
 export type KeepSeedTryDependencies = {
-  readonly readTry?: (
-    evidenceRoot: string,
-    seedName: string,
-  ) => Promise<SeedTryRecord | null>
-  readonly writeTry?: (
-    evidenceRoot: string,
-    seedName: string,
-    record: SeedTryRecord,
-  ) => Promise<void>
+  readonly readTry?: typeof readCurrentSeedTry
+  readonly writeTry?: typeof writeSeedTryRecord
   readonly cherryPick?: (
     repoEduRoot: string,
     commits: readonly string[],
@@ -278,15 +270,16 @@ export async function keepSeedTry(
   input: KeepSeedTryInput,
   dependencies: KeepSeedTryDependencies = {},
 ): Promise<KeepSeedTryResult> {
-  const readTry = dependencies.readTry ?? readSeedTryRecord
+  const readTry = dependencies.readTry ?? readCurrentSeedTry
   const writeTry = dependencies.writeTry ?? writeSeedTryRecord
   const cherryPick = dependencies.cherryPick ?? cherryPickChainCommits
   const removeCopy = dependencies.removeCopy ?? removeWorktreeCopy
   const moveHandoffs = dependencies.moveHandoffs ?? moveSeriesHandoffs
 
-  const record = await readTry(input.context.evidenceRoot, input.seedName)
-  if (record === null)
+  const current = await readTry(input.context.evidenceRoot, input.seedName)
+  if (current === null)
     throw new Error(`No seed try recorded for ${input.seedName}.`)
+  const { record, tryFolder } = current
 
   const alreadyKept = keptChainOf(record)
   if (alreadyKept !== null)
@@ -334,11 +327,10 @@ export async function keepSeedTry(
     status: record.status === "passed" ? "finished" : record.status,
     chains: updatedChains,
   }
-  await writeTry(input.context.evidenceRoot, input.seedName, updatedRecord)
+  await writeTry(tryFolder, updatedRecord)
 
   const roundRoot =
     input.context.roundRoot ?? join(input.context.evidenceRoot, "active")
-  const tryFolder = seedTryFolder(input.context.evidenceRoot, input.seedName)
   let removedCopies = 0
   for (const entry of updatedRecord.chains) {
     if (entry.series.label !== null)

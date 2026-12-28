@@ -23,7 +23,11 @@ import {
   writeRoundData,
   writeRoundEntries,
 } from "../round-data-files.js"
-import { type SeedTryRecord, writeSeedTryRecord } from "../seed-try-records.js"
+import {
+  type SeedTryRecord,
+  seedTryFolder,
+  writeSeedTryRecord,
+} from "../seed-try-records.js"
 import { fixtureRepository } from "./git-fixture.js"
 
 const testAreaModel = {
@@ -743,14 +747,17 @@ test("readFileAuditSummary lists seeds once, counts cross-area seeds per primary
     },
   })
 
+  // Numeric order still picks the kept try after the ninth try.
   await writeSeedTryRecord(
-    context.evidenceRoot,
-    "alpha-core-bug",
+    seedTryFolder(context.evidenceRoot, "alpha-core-bug", 9),
+    makeTry("alpha-core-bug", false),
+  )
+  await writeSeedTryRecord(
+    seedTryFolder(context.evidenceRoot, "alpha-core-bug", 10),
     makeTry("alpha-core-bug", true),
   )
   await writeSeedTryRecord(
-    context.evidenceRoot,
-    "cross-area-state",
+    seedTryFolder(context.evidenceRoot, "cross-area-state", 1),
     makeTry("cross-area-state", false),
   )
 
@@ -959,7 +966,10 @@ test("readFileAuditSummary matches stored tries by both seed name and source fil
 
   await writeFileAuditRecord(context.evidenceRoot, alphaOne, records[alphaOne])
   await writeFileAuditRecord(context.evidenceRoot, betaOne, records[betaOne])
-  await writeSeedTryRecord(context.evidenceRoot, "shared-seed-name", alphaTry)
+  await writeSeedTryRecord(
+    seedTryFolder(context.evidenceRoot, "shared-seed-name", 1),
+    alphaTry,
+  )
   const summary = await readFileAuditSummary(context)
   const open = await readFileAuditSummary(context, {
     mode: "seeds",

@@ -681,7 +681,8 @@ print the report and pending decisions. Each chain runs its own glance
 and watch after a settled fix (on implementationAudit.watch), unlike a
 file audit, which runs one round with no glance or watch. A red watch
 pauses only that chain while siblings finish. Land nothing in the main
-checkout.`,
+checkout. Continue an unfinished try in its folder. A new try takes
+the next number and keeps all earlier reports.`,
   },
   {
     name: "build",
@@ -694,8 +695,8 @@ or an unanswered ruling. End with the pending decisions.`,
   {
     name: "keep",
     operands: "<seed> <coder>",
-    text: `Apply the chosen coder's build and fix commits to Repo Edu's HEAD in
-order, keeping their messages, record the kept commits and remove the
+    text: `Apply the chosen coder's commits from the current try to Repo Edu's
+HEAD in order. Keep their messages, record the kept commits and remove the
 try's worktree copies. <coder> names a chain by assistant, tag, model,
 release or 1-based build number. The try must have stopped. The chain
 may have stopped before finishing its rounds, as after a red watch.
@@ -705,7 +706,7 @@ with the pending decisions.`,
   {
     name: "pass",
     operands: "<seed>",
-    text: `Record that you want no chain from this completed try. Leave the seed
+    text: `Pass on the seed's current completed try. Leave the seed
 open and keep the report and copies for a later named keep or rebuild.`,
   },
   {
@@ -750,8 +751,9 @@ writes nothing.`,
 title, scope, files and round files, followed by counts per primary
 area, a closing total of files read, sound files, findings fixed and
 open/fixed seeds, one table per auditor with a two-auditor
-missed-faults estimate, each try's report and one table per coder over
-all tries. Starts no session and writes nothing.`,
+missed-faults estimate, try reports and a table comparing coders.
+Only the current try of each seed counts. Starts no session and
+writes nothing.`,
   },
 ]
 
@@ -851,9 +853,10 @@ Records and saved files:
 
   Each seed try keeps its record (try.json), report (report.md), build
   logs and each chain's commit-series files (including any -9-watch.<tag>.md
-  documents) in plan-evidence/file-audits/tries/<seed>/, never in active/
-  or commits/. Worktree copies sit beside repo-edu until keep or a new try
-  removes them.
+  documents) in plan-evidence/file-audits/tries/<seed>/try-<n>/.
+  Numbering starts at 1 for each seed. The current try is the highest
+  numbered folder with a try.json file. Worktree copies sit beside
+  repo-edu until keep or a new try removes them.
 
 Notes:
   Run one batch of files or seeds at a time. Two calls can take the

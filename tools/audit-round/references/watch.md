@@ -57,11 +57,11 @@ the round.
    write skips the record write. A failed record write leaves the valid document and the earlier
    record in place.
 2. On a seed-try build chain, it saves the document in `-9-watch.<tag>.md` inside
-   `plan-evidence/file-audits/tries/<seed>/` and only after that succeeds publishes
+   `plan-evidence/file-audits/tries/<seed>/try-<n>/` and only after that succeeds publishes
    `StoredWatchResult` (`grade`, `head` and document basename) beside the watch measurement on the
    fix-owning entry (single report, sole non-empty lane or finished merge entry) in
-   `<commit-label>-rounds.json`. It leaves `watch.json` untouched. Replacing a try clears its watch
-   history with its folder; rerunning an unfinished try retains it.
+   `<commit-label>-rounds.json`. It leaves `watch.json` untouched. A new try starts its own watch
+   history. Continuing an unfinished try uses the watches already in that try's folder.
 3. The runner also shows the document in the terminal and transcript (and emits a `report` event on
    the coder's `chain-<i>` lane for a build chain, or on `laneId: null` for a parallel plan round).
 

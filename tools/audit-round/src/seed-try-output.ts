@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from "node:fs/promises"
+import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { execa } from "execa"
 import { join as shellJoin } from "shellwords"
@@ -29,16 +29,14 @@ import {
 import { runSeedTryChain } from "./seed-try-chain.js"
 import { keepSeedTry } from "./seed-try-keep.js"
 import {
-  isContinuingSeedTry,
   lookupSeedForTry,
   readPendingSeedTries,
-  readSeedTryRecord,
+  readSeedTryForBuild,
   type SeedTryChain,
   type SeedTryRecord,
   seedTryBuildOutputBase,
   seedTryBuildRulingFilename,
   seedTryCopyPath,
-  seedTryFolder,
   seedTryReportLogPath,
   seedTryReportPath,
   seedTryRulingTarget,
@@ -197,10 +195,11 @@ export async function pendingSeedDecisions(
   const pending = await readPendingSeedTries(evidenceRoot)
   if (pending.length === 0) return "No pending keep decisions."
   const lines = [`Pending keep decisions (${pending.length}), oldest first`]
-  for (const [index, { seed, chains }] of pending.entries()) {
+  for (const [index, { record, tryFolder }] of pending.entries()) {
+    const { seed, chains } = record
     lines.push(
       `${index + 1}. ${seed.name}`,
-      `   Report: ${seedTryReportPath(seedTryFolder(evidenceRoot, seed.name))}`,
+      `   Report: ${seedTryReportPath(tryFolder)}`,
     )
     for (const chain of chains) {
       lines.push(
@@ -288,16 +287,16 @@ export async function seedTryBuildStage(
     options.terminal.write("No unfinished or untried open seeds.")
     return 0
   }
-  const firstExisting = await readSeedTryRecord(
+  const { existing: firstExisting, continuing } = await readSeedTryForBuild(
     context.evidenceRoot,
     initial[0],
   )
-  if (call.mode === "build" && !isContinuingSeedTry(firstExisting)) {
+  if (call.mode === "build" && !continuing) {
     await lookupSeedForTry(context.evidenceRoot, call.seed)
   }
   runtime.signal?.throwIfAborted()
   const continues =
-    firstExisting !== null && isContinuingSeedTry(firstExisting)
+    firstExisting !== null && continuing
       ? firstExisting.chains.map((chain) =>
           seedTryRulingTarget(firstExisting.seed.name, chain.index),
         )
@@ -403,12 +402,11 @@ async function buildOneSeed(
       readHead: async (cwd) =>
         (await execa("git", ["rev-parse", "HEAD"], { cwd })).stdout,
       lookupSeed: lookupSeedForTry,
-      readTry: readSeedTryRecord,
-      writeTry: async (evidenceRoot, seedName, record) => {
-        await writeSeedTryRecord(evidenceRoot, seedName, record)
+      readTry: readSeedTryForBuild,
+      writeTry: async (tryFolder, record) => {
+        await writeSeedTryRecord(tryFolder, record)
         emitSeedTryLanes(record)
       },
-      clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
       ensureCopy: (copyPath, startCommit, mode) =>
         ensureWorktreeCopy(
           context.repoEduRoot,
@@ -797,9 +795,7 @@ async function buildOneSeed(
   )
 
   if (result.reportMarkdown !== null) {
-    const reportPath = seedTryReportPath(
-      seedTryFolder(context.evidenceRoot, seedName),
-    )
+    const reportPath = seedTryReportPath(result.tryFolder)
     options.terminal.write(result.reportMarkdown, "markdown")
     viewer?.emitReport(
       null,
@@ -817,7 +813,7 @@ async function buildOneSeed(
       result.record,
       rerun,
       result.reportReason,
-      seedTryFolder(context.evidenceRoot, seedName),
+      result.tryFolder,
     )
     options.terminal.write(summary)
     viewer?.emitNotice(

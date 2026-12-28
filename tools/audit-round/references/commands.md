@@ -643,35 +643,35 @@ the file it took and keeps its numbers and `--model`.
    the due list before taking the next file; after a zero-commit sound or seed-only round it
    filters the already-ranked list against the updated records. Run one `file-audit run next` call
    at a time: two calls at once take the same files and repeat each other's work.
-3. `file-audit build <seed>` starts or continues a try of the stored seed named `<seed>`. The
-   runner looks up the seed in `plan-evidence/file-audits/records.json`, captures Repo Edu's `HEAD`
-   as the start commit, creates one detached installed worktree copy beside `repo-edu`
-   (`repo-edu-try-<seed>-<n>`) per entry in `fileAudit.seedTry.coders`, runs all builds side by
-   side under `.agents/skills/implement/references/seed-build.md` (each landing one off-plan `O1`
-   commit in its copy) and runs one automatic commit-series chain per build in its copy side by
-   side using `fileAudit.seedTry.auditors`, `fileAudit.seedTry.vetters`,
-   `implementationAudit.ruler`, `implementationAudit.merger` (when two or more parallel audit
-   reports hold findings), `implementationAudit.watch` (for each chain's independent glance and
-   watch after a settled fix, saving `-9-watch.<tag>.md` in the try folder and storing the admitted
-   watch result on the fix-owning round-data entry without touching plan `watch.json`) and that
-   chain's coder as fixer. When every chain finishes, the
-   runner starts one fresh read-only report session on `fileAudit.seedTry.auditors[0]` under
-   `tools/audit-round/references/seed-try-report.md`, writes `report.md` beside `try.json` in
-   `plan-evidence/file-audits/tries/<seed>/`, prints the Markdown report and lands nothing in the
-   main checkout. If a chain round finishes with an admitted red watch grade and no series answer,
-   only that chain pauses with unfinished `red-watch` status (before the round limit), keeping its
-   handoff in `active/` and its copy and printing the seed, coder number, watch path and named
-   build command in the stop notice and stopped-try summary (which also names that chain's `keep`
-   command) while sibling chains finish; a red-only pause stops the try with exit code `0` (while a
-   failure still exits `1`) and withholds the report and `print pending` entry. Rerunning
-   continues only unfinished builds, chains (opening a red-paused chain normally with its retained
-   fixes without repeating the finished round or stopping again on the old grade) or the report
-   session; running on a finished or kept try removes old copies, clears the try folder and starts
-   a fresh try from current `HEAD`.
+3. `file-audit build <seed>` starts or continues a try of the stored seed named `<seed>`. The runner
+   looks up the seed in `plan-evidence/file-audits/records.json`, captures Repo Edu's `HEAD` as the
+   start commit, creates one detached installed worktree copy beside `repo-edu`
+   (`repo-edu-try-<seed>-<n>`) per entry in `fileAudit.seedTry.coders`, runs all builds side by side
+   under `.agents/skills/implement/references/seed-build.md` (each landing one off-plan `O1` commit
+   in its copy) and runs one automatic commit-series chain per build in its copy side by side using
+   `fileAudit.seedTry.auditors`, `fileAudit.seedTry.vetters`, `implementationAudit.ruler`,
+   `implementationAudit.merger` (when two or more parallel audit reports hold findings),
+   `implementationAudit.watch` (for each chain's independent glance and watch after a settled fix,
+   saving `-9-watch.<tag>.md` in the try folder and storing the admitted watch result on the
+   fix-owning round-data entry without touching plan `watch.json`) and that chain's coder as fixer.
+   When every chain finishes, the runner starts one fresh read-only report session on
+   `fileAudit.seedTry.auditors[0]` under `tools/audit-round/references/seed-try-report.md`, writes
+   `report.md` beside `try.json` in `plan-evidence/file-audits/tries/<seed>/try-<n>/`, prints the
+   Markdown report and lands nothing in the main checkout. If a chain round finishes with an
+   admitted red watch grade and no series answer, only that chain pauses with unfinished `red-watch`
+   status (before the round limit), keeping its handoff in `active/` and its copy and printing the
+   seed, coder number, watch path and named build command in the stop notice and stopped-try summary
+   (which also names that chain's `keep` command) while sibling chains finish; a red-only pause
+   stops the try with exit code `0` (while a failure still exits `1`) and withholds the report and
+   `print pending` entry. Rerunning continues only unfinished builds, chains (opening a red-paused
+   chain normally with its retained fixes without repeating the finished round or stopping again on
+   the old grade) or the report session in the same folder. After a try finishes or a chain is kept,
+   a named build removes the old copies and starts a fresh try from current `HEAD` in the next
+   [numbered folder](targets-and-files.md#names). All earlier reports stay in place.
 4. `file-audit keep <seed> <coder>` lands the chosen chain's build and fix commits on Repo Edu's
    `HEAD` in order via `git cherry-pick`, keeping their exact messages. `<coder>` selects one chain
-   of the try by assistant name, capability tag (full or partial), configured model, resolved
-   release, full coder label or 1-based build number (use the build number when
+   of the current try by assistant name, capability tag (full or partial), configured model,
+   resolved release, full coder label or 1-based build number (use the build number when
    `fileAudit.seedTry.coders` lists a coder twice). The chain needs a landed build and the try must
    not be running (`try.json` status `in-progress`), because keeping removes the copies its sessions
    work in. The chain's series may have stopped before finishing (`interrupted`, `failed`,
@@ -709,48 +709,49 @@ the file it took and keeps its numbers and `--model`.
    filtering. The runner reads round data only for sources in the displayed list and skips the area
    model and source inventory. It starts no assistant and writes nothing.
 9. `file-audit print` lists every stored seed once (sorted by tier, rarity and name, showing its
-   tier, rarity, harm when non-ordinary, state — `not tried`, `tried with no chain kept`
-   (unfinished or awaiting a keep decision), `passed`,
-   `fixed by a kept build` or `fixed by commit <short id>` for a seed that `file-audit fixed`
-   marked, which wins over any try state and reads `fixed by commits` with several — name, finding
-   title when recorded in the source's round data, scope, every file in `files`, its round-files
-   folder path and its contributing report filenames and finding numbers), followed by a
-   per-primary-area table (`Read`, `Sound`, `Fixed` and `Seeds`), a closing total naming open seeds
-   beside fixed seeds (those fixed by a kept build or marked by `file-audit fixed`), a per-auditor
-   table over all recorded files under `## Per auditor` (one row per auditor sorted by label with
-   audits, compared audits in the `Compared` column for multi-auditor rounds, findings reported,
-   kept fixes, kept seeds and dropped findings per tier, kept faults found alone, shared and missed,
-   plan-answer disagreements split by auditor answer and user outcome taken and total/average audit
-   minutes; comparison columns cover only compared audits and show `—` when an auditor ran only in
-   single-auditor rounds; recommends nothing), a two-auditor capture-recapture missed-faults
-   estimate printed beneath the table for every distinct auditor pair that ran two-auditor rounds
-   and found at least one kept fault together (`(keptFirst * keptSecond) / shared` estimated total
-   minus faults found, noting that independent misses are assumed so it is a floor if both models
-   share misses), each stored try's report under `## Tries` and one comparison table per coder over
-   all tries under `## Per coder` (builds started and finished, chains kept, rounds per chain, kept
-   findings per tier, parts fixed of parts found after the build and at the end, product choices,
-   test cases by kind and average minutes per build and per chain, with no rank or recommendation).
-   A named re-read replaces its file's record, so each file counts once. A seed counts once for each
-   distinct primary area named in its `files` field (including areas with zero read files) and once
-   in the closing total. The area table has no rows for cover areas. File audits stay out of
-   `pnpm audit-round models`. Starts no assistant, runs no dependency-cruiser graph pass and writes
-   or commits nothing.
+   tier, rarity, harm when non-ordinary, state — `not tried`, `tried with no chain kept` (unfinished
+   or awaiting a keep decision), `passed`, `fixed by a kept build` or `fixed by commit <short id>`
+   for a seed that `file-audit fixed` marked, which wins over any try state and reads
+   `fixed by commits` with several — name, finding title when recorded in the source's round data,
+   scope, every file in `files`, its round-files folder path and its contributing report filenames
+   and finding numbers), followed by a per-primary-area table (`Read`, `Sound`, `Fixed` and
+   `Seeds`), a closing total naming open seeds beside fixed seeds (those fixed by a kept build or
+   marked by `file-audit fixed`), a per-auditor table over all recorded files under `## Per auditor`
+   (one row per auditor sorted by label with audits, compared audits in the `Compared` column for
+   multi-auditor rounds, findings reported, kept fixes, kept seeds and dropped findings per tier,
+   kept faults found alone, shared and missed, plan-answer disagreements split by auditor answer and
+   user outcome taken and total/average audit minutes; comparison columns cover only compared audits
+   and show `—` when an auditor ran only in single-auditor rounds; recommends nothing), a
+   two-auditor capture-recapture missed-faults estimate printed beneath the table for every distinct
+   auditor pair that ran two-auditor rounds and found at least one kept fault together
+   (`(keptFirst * keptSecond) / shared` estimated total minus faults found, noting that independent
+   misses are assumed so it is a floor if both models share misses), each seed's current try report
+   under `## Tries` and one table comparing coders across current tries under `## Per coder` (builds
+   started and finished, chains kept, rounds per chain, kept findings per tier, parts fixed of parts
+   found after the build and at the end, product choices, test cases by kind and average minutes per
+   build and per chain, with no rank or recommendation). A named re-read replaces its file's record,
+   so each file counts once. A seed counts once for each distinct primary area named in its `files`
+   field (including areas with zero read files) and once in the closing total. The area table has no
+   rows for cover areas. File audits stay out of `pnpm audit-round models`. Starts no assistant,
+   runs no dependency-cruiser graph pass and writes or commits nothing.
 10. `file-audit build next [n]` tries up to `n` open seeds sequentially (default 1).
     The seed input shared by audit and fix reserves the exact name `next` for this command.
     `nextSeedBuilds` in `file-audit-due.ts` takes unfinished tries before untried seeds, each
     group in `print seeds` order. It reads the list again after each try to skip seeds fixed
     or completed during the call. A try belonging to a different source under the same name
-    also stays untouched. Only a named build can replace
-    a try. A failure, an interruption, an unanswered ruling or a red watch stops the batch. Coders
+    also stays untouched. Only a named build can start another try after one finishes.
+    A failure, an interruption, an unanswered ruling or a red watch stops the batch. Coders
     within each try still run side by side. Run one batch at a time to avoid taking the same seeds.
-11. `file-audit print pending` lists completed tries awaiting a decision, oldest start first,
-    with report paths, a numbered `keep` command per coder and the `pass` command. A kept chain,
-    a pass or a matching `fixedBy` mark removes the reminder. The list reads the saved tries
-    even when a later file audit no longer lists their seeds. Every `build` and `keep` ends
-    with the same list, including on an early stop. Reading it starts no session and writes nothing.
-12. `file-audit pass <seed>` records `passed` in the pending try's `status`. The seed stays open.
-    The report and worktrees remain available for a later explicit `keep`, which replaces the pass
-    decision. A named rebuild starts fresh. Passing starts no session and reads no settings.
+11. `file-audit print pending` lists only seeds whose current try is complete and awaits a decision,
+    oldest start first, with report paths, a numbered `keep` command per coder and the `pass`
+    command. A kept chain, a pass or a matching `fixedBy` mark removes the reminder. The list reads
+    the saved tries even when a later file audit no longer lists their seeds. Every `build` and
+    `keep` ends with the same list, including on an early stop. Reading it starts no session and
+    writes nothing.
+12. `file-audit pass <seed>` records `passed` in the current try's `status` if it awaits a decision.
+    The seed stays open. The report and worktrees remain available for a later explicit `keep`,
+    which replaces the pass decision. A named rebuild starts fresh. Passing starts no session and
+    reads no settings.
 
 Each form's first word is a subcommand of `file-audit`. Commander refuses any other first word as an
 unknown command. Only `run` and `build` take `-v` and `--plain`. Only `run next` and `print next`

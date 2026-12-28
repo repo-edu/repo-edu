@@ -384,8 +384,12 @@ The runner writes the four round reports from phase results.
   keeping unkept work out of the main checkout.
 - **Start commit**: the Repo Edu `HEAD` commit captured when a try begins, from
   which every copy of that try starts so every coder works from the same code.
-- **Try record**: the checked per-seed record in the evidence repo under the
-  file audit's tries folder holding the seed as given, the start commit, each
+- **Current try**: the highest numbered try of a seed with a try record. The
+  runner uses it for commands and counts. Earlier reports stay in their own
+  folders.
+- **Try record**: the checked `try.json` in
+  `plan-evidence/file-audits/tries/<seed>/try-<n>/`.
+  It holds the seed as given, the start commit, each
   coder's build and try-chain state (including `red-watch` pause state with its
   watch filename), series label, landed commits, runner phase counts, the
   report session's results and the kept commits once a chain is kept.

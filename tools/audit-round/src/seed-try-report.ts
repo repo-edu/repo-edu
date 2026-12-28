@@ -893,7 +893,7 @@ type CoderAggregate = {
 }
 
 /**
- * Render one comparison table over all stored tries with one row per coder,
+ * Compare each seed's current try in one table with one row per coder,
  * naming no rank or recommendation.
  */
 export function formatSeedTryCoderTable(

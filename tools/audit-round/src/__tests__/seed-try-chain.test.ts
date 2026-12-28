@@ -127,7 +127,7 @@ async function chainFixture(t: TestContext) {
     "gbh growth-none !B1 redesign(pkg-application): report partial create failures",
   ])
   const buildCommit = await git(copyPath, ["rev-parse", "HEAD"])
-  const tryFolder = seedTryFolder(evidenceRoot, seedName)
+  const tryFolder = seedTryFolder(evidenceRoot, seedName, 1)
   await mkdir(tryFolder, { recursive: true })
 
   // Distinct selections for every role so assertions prove routing.

@@ -21,7 +21,7 @@ or in a batch before opening a plan.
 | `pnpm audit-round file-audit print next [n] [--area <area>]` | List the files `run next` would take, with their primary area, role and line count. Starts no session and writes nothing. |
 | `pnpm audit-round file-audit print areas` | List every primary and cover area ID in alphabetical order, one per line. |
 | `pnpm audit-round file-audit print seeds [n] [--all]` | List open seeds without tables or try reports. Give `n` to limit the list or add `--all` to include fixed seeds. Starts no session and writes nothing. |
-| `pnpm audit-round file-audit print` | List every stored seed with its state, counts per primary area, open and fixed seed totals, one table per auditor with a two-auditor missed-faults estimate, each try's report and one comparison table per coder over all tries. Starts no session and writes nothing. |
+| `pnpm audit-round file-audit print` | List every stored seed with its state, counts per primary area, open and fixed seed totals, one table per auditor with a two-auditor missed-faults estimate, each seed's current try report and a table comparing coders. Starts no session and writes nothing. |
 
 Add `-v` after `run` or `build` to see assistant tool calls, or `--plain` to keep full terminal
 output without attaching to the local viewer, as in `file-audit run -v next 5` or
@@ -259,9 +259,9 @@ same commit and inspect the result.
 4. **Continue or start fresh.** Rerunning `pnpm audit-round file-audit build <seed>` after a stop
    or red-watch pause continues only unfinished builds, chains (opening a red-paused chain normally
    from its retained fixes without repeating the finished round or stopping again on the old grade)
-   or the report session. Running it after a try finished or had a chain kept removes the earlier
-   try's copies, clears its try folder and starts a fresh try from Repo Edu's current `HEAD` (so
-   each seed counts once in the figures).
+   or the report session. It uses the same folder. After a try finishes or you keep a chain,
+   running the command again removes the old copies and starts a new try from Repo Edu's
+   current `HEAD`. Each try has its own numbered folder, so you can still open earlier reports.
 
 ### Trying several seeds
 
@@ -269,7 +269,7 @@ Run `pnpm audit-round file-audit build next 3` to try up to three seeds. Omit th
 one. The word `next` is reserved. The runner continues unfinished tries first, then takes
 untried seeds. Within each group it follows `print seeds` order.
 It skips fixed seeds and completed tries, including
-those awaiting a decision and those you passed on. Only a named build replaces a completed try.
+those awaiting a decision and those you passed on. Name the seed to start another try.
 
 After each report the runner checks which seed is due next, so a seed fixed during the batch
 can drop out. A failure, an interruption, an unanswered ruling or a red watch stops the batch.
@@ -278,14 +278,15 @@ The count applies to each call. Run one batch at a time so two calls cannot take
 
 ### Deciding which builds to keep
 
-Every `build` and `keep` ends with the full list of pending decisions, including earlier
-tries. Run `pnpm audit-round file-audit print pending` to see it again. It lists completed
+Every `build` and `keep` ends with the full list of pending decisions across seeds.
+Only the current try of each seed can appear here or be kept or passed.
+Run `pnpm audit-round file-audit print pending` to see the list again. It lists completed
 tries oldest first by start time. Each entry gives the report path and a `keep` command per
 coder using the build number, so repeated coders are easy to tell apart.
 
 Use `pnpm audit-round file-audit pass <seed>` when you want none of the builds. This records
 your decision for this try and removes its reminder. The seed stays open in `print seeds`.
-The report and worktree copies stay available so you can still keep a chain by name.
+You can still keep a chain by name until you start a new try of the seed.
 Marking a seed [fixed by other commits](#marking-a-seed-as-fixed) also ends reminders.
 
 ### Keeping one chain
@@ -347,10 +348,9 @@ comes first. Within each tier, ordinary findings come first, followed by rarer o
 of increasing rarity. Ties go by seed name.
 With `--all`, the same limit applies across open and fixed seeds together.
 
-`pnpm audit-round file-audit print` reads `../plan-evidence/file-audits/records.json`, each
-seed-bearing source's `<file-label>-rounds.json` and all stored
-`../plan-evidence/file-audits/tries/*/try.json` records without starting assistants or running the
-import graph. It prints:
+`pnpm audit-round file-audit print` reads `../plan-evidence/file-audits/records.json`, the round
+data for sources with seeds and each seed's current `try.json`. Earlier tries stay out of the
+figures so each seed counts once. The command starts no assistant and skips the import graph.
 
 1. **Seeds:** every stored seed once, sorted by tier and rarity, with its name, tier, rarity (and
    harm when non-ordinary), state (untried, unfinished, awaiting a keep decision, passed,
@@ -382,9 +382,9 @@ import graph. It prints:
    line below the table prints the capture-recapture estimate of faults missed by both
    (`(kept1 * kept2) / shared` estimated total minus faults found), noting that it assumes
    independent misses and is a floor if both models share misses.
-5. **Tries:** when tries exist, each stored try's report (or runner counts for an unfinished try),
-   sorted by seed name.
-6. **Per coder:** when tries exist, one comparison table over all tries with one row per coder
+5. **Tries** shows each seed's current report or the counts so far for an unfinished try.
+   The reports appear in seed name order.
+6. **Per coder** compares current tries in one table with one row per coder
    (builds started and finished, chains kept, rounds per chain, findings kept per tier, parts fixed
    of parts found after the build and at the end, product choices, test cases by kind and average
    minutes per build and per chain), with no rank or recommendation. Tries stay out of
@@ -394,13 +394,14 @@ import graph. It prints:
 
 Each source file's round files and `<file-label>-rounds.json` live directly in
 `../plan-evidence/file-audits/<source path>/`, never in `../plan-evidence/active/`. The shared
-record file `../plan-evidence/file-audits/records.json` sits beside the source folders. Each seed
-try's record (`try.json`), report (`report.md`), build transcripts and logs and each chain's
-runner-written `commit-` round files (including any due `-9-watch.<tag>.md` documents) and round
-data live in `../plan-evidence/file-audits/tries/<seed>/`, never in `active/` or `commits/`. A
-chain's handoff sits in `../plan-evidence/active/` while the chain runs or is paused on a red watch
-so the next audit can read it, and moves to `../plan-evidence/file-audits/tries/<seed>/` when the
-chain ends or when another chain of the try is kept. Worktree copies (`../repo-edu-try-<seed>-<n>`)
+record file `../plan-evidence/file-audits/records.json` sits beside the source folders.
+
+Open `../plan-evidence/file-audits/tries/<seed>/try-<n>/` for one try. Numbers start at 1 for
+each seed. The current try is the highest numbered folder with a `try.json` file. Each folder
+keeps its record, report (`report.md`), build transcripts and logs, round files, watches and
+round data. A chain's handoff sits in `../plan-evidence/active/` while the chain runs or is
+paused on a red watch so the next audit can read it. It moves to the try folder when the
+chain ends or another chain of the try is kept. Worktree copies (`../repo-edu-try-<seed>-<i>`)
 stay beside Repo Edu until `keep` or a new try of the seed removes them. See
 [Find round outputs](/repo-edu/tooling/find-round-outputs/#file-audit-outputs) and
 [Recover a run](/repo-edu/tooling/recover-run/).

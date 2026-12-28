@@ -373,7 +373,7 @@ test("a glance that cannot read the record stops the round before any watch pass
 const chainBuildSha = "a".repeat(40)
 const chainFixSha = "b".repeat(40)
 const chainWatchDoc =
-  "/evidence/file-audits/tries/create-result/commit-aaaaaa-03-9-watch.obh.md"
+  "/evidence/file-audits/tries/create-result/try-1/commit-aaaaaa-03-9-watch.obh.md"
 const chainInstallRoot = "/install/repo-edu"
 
 function seedTryChainTarget() {
@@ -387,7 +387,7 @@ function seedTryChainTarget() {
   return {
     ...commitTarget(group),
     seedTry: {
-      roundFolder: "/evidence/file-audits/tries/create-result",
+      roundFolder: "/evidence/file-audits/tries/create-result/try-1",
       coder: testSettings.fileAudit.seedTry.coders[0],
       seed: {
         name: "create-result",
@@ -499,7 +499,7 @@ test("a seed-try chain runs chainGlance, passes workflowRoot and chain evidence,
       ...files,
       ...seedTryChainTarget(),
       transcript:
-        "/evidence/file-audits/tries/create-result/commit-aaaaaa-03-1-round.abh.md",
+        "/evidence/file-audits/tries/create-result/try-1/commit-aaaaaa-03-1-round.abh.md",
       watch: { file: chainWatchDoc, workflowRoot: chainInstallRoot },
       pool: testSettings.fileAudit.seedTry.auditors,
     },
@@ -532,7 +532,7 @@ test("a seed-try chain runs chainGlance, passes workflowRoot and chain evidence,
   assert.deepEqual(round.chainGlances, [
     {
       copyRoot: repoRoot,
-      tryFolder: "/evidence/file-audits/tries/create-result",
+      tryFolder: "/evidence/file-audits/tries/create-result/try-1",
       label: "commit-aaaaaa",
       buildCommit: chainBuildSha,
     },
@@ -582,7 +582,7 @@ test("a red chain watch finishes with no series decision and carries storedWatch
       ...files,
       ...seedTryChainTarget(),
       transcript:
-        "/evidence/file-audits/tries/create-result/commit-aaaaaa-03-1-round.abh.md",
+        "/evidence/file-audits/tries/create-result/try-1/commit-aaaaaa-03-1-round.abh.md",
       watch: { file: chainWatchDoc, workflowRoot: chainInstallRoot },
       pool: testSettings.fileAudit.seedTry.auditors,
     },
@@ -620,7 +620,7 @@ test("a chain watch document or publication failure stops without advancing stor
         ...files,
         ...seedTryChainTarget(),
         transcript:
-          "/evidence/file-audits/tries/create-result/commit-aaaaaa-03-1-round.abh.md",
+          "/evidence/file-audits/tries/create-result/try-1/commit-aaaaaa-03-1-round.abh.md",
         watch: { file: chainWatchDoc, workflowRoot: chainInstallRoot },
       },
       {
@@ -715,7 +715,7 @@ test("continuing a settled chain round after a failed series decision carries st
       ...files,
       ...seedTryChainTarget(),
       transcript:
-        "/evidence/file-audits/tries/create-result/commit-aaaaaa-03-1-round.abh.md",
+        "/evidence/file-audits/tries/create-result/try-1/commit-aaaaaa-03-1-round.abh.md",
       watch: { file: chainWatchDoc, workflowRoot: chainInstallRoot },
       pool: testSettings.fileAudit.seedTry.auditors,
       stored,

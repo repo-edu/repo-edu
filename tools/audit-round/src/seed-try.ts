@@ -8,7 +8,7 @@ import { implementationIdentity } from "./implement-output.js"
 import type { PhaseResult, SeedBuildInput } from "./phase.js"
 import type { StoredCommitRound } from "./round-data-files.js"
 import {
-  isContinuingSeedTry,
+  type readSeedTryForBuild,
   type SeedTryChain,
   type SeedTryLineCounts,
   type SeedTryRecord,
@@ -17,8 +17,8 @@ import {
   type SeedTrySeries,
   seedTryCopyName,
   seedTryCopyPath,
-  seedTryFolder,
   seedTryReportPath,
+  type writeSeedTryRecord,
 } from "./seed-try-records.js"
 import {
   applySeedTryReport,
@@ -242,16 +242,8 @@ export type SeedTryDependencies = {
     evidenceRoot: string,
     seedName: string,
   ) => Promise<SeedTrySeed>
-  readonly readTry: (
-    evidenceRoot: string,
-    seedName: string,
-  ) => Promise<SeedTryRecord | null>
-  readonly writeTry: (
-    evidenceRoot: string,
-    seedName: string,
-    record: SeedTryRecord,
-  ) => Promise<void>
-  readonly clearTryFolder: (folder: string) => Promise<void>
+  readonly readTry: typeof readSeedTryForBuild
+  readonly writeTry: typeof writeSeedTryRecord
   readonly ensureCopy: (
     copyPath: string,
     startCommit: string,
@@ -304,6 +296,7 @@ export type SeedTryResult = {
     | "interrupted"
     | "red-watch"
   readonly continuing: boolean
+  readonly tryFolder: string
   readonly record: SeedTryRecord
   /** Rendered Markdown try report when finished, or null when stopped before reporting. */
   readonly reportMarkdown: string | null
@@ -343,9 +336,10 @@ export async function runSeedTry(
   dependencies: SeedTryDependencies,
 ): Promise<SeedTryResult> {
   const { context, seedName, settings, releases, now, signal } = input
-  const tryFolder = seedTryFolder(context.evidenceRoot, seedName)
-  const existing = await dependencies.readTry(context.evidenceRoot, seedName)
-  const continuing = isContinuingSeedTry(existing)
+  const { existing, continuing, tryFolder } = await dependencies.readTry(
+    context.evidenceRoot,
+    seedName,
+  )
 
   let seed: SeedTrySeed
   let startCommit: string
@@ -450,7 +444,6 @@ export async function runSeedTry(
           seedTryCopyPath(context.repoEduRoot, oldChain.copy),
         )
     }
-    await dependencies.clearTryFolder(tryFolder)
   }
 
   const buildSnapshot = (status: SeedTryRecord["status"]): SeedTryRecord => ({
@@ -466,7 +459,7 @@ export async function runSeedTry(
   const persist = (status: SeedTryRecord["status"]): Promise<SeedTryRecord> => {
     const snapshot = buildSnapshot(status)
     const write = persistQueue.then(() =>
-      dependencies.writeTry(context.evidenceRoot, seed.name, snapshot),
+      dependencies.writeTry(tryFolder, snapshot),
     )
     persistQueue = write.catch(() => {})
     return write.then(() => snapshot)
@@ -807,6 +800,7 @@ export async function runSeedTry(
       status: "stopped",
       outcome,
       continuing,
+      tryFolder,
       record,
       reportMarkdown: null,
       reportReason: null,
@@ -819,6 +813,7 @@ export async function runSeedTry(
       status: "stopped",
       outcome: isInterruptedSignal(signal) ? "interrupted" : "failed",
       continuing,
+      tryFolder,
       record,
       reportMarkdown: null,
       reportReason: null,
@@ -873,6 +868,7 @@ export async function runSeedTry(
       status: "stopped",
       outcome: interrupted ? "interrupted" : "failed",
       continuing,
+      tryFolder,
       record,
       reportMarkdown: null,
       reportReason: interrupted ? null : reportRun.reason,
@@ -899,6 +895,7 @@ export async function runSeedTry(
     status: "finished",
     outcome: "finished",
     continuing,
+    tryFolder,
     record,
     reportMarkdown,
     reportReason: null,

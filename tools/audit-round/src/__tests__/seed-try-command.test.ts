@@ -234,7 +234,14 @@ async function seedTryCliFixture(t: TestContext) {
       ...overrides,
     })
 
-  return { f, startCommit, installed, runBuild }
+  const firstFolder = join(
+    f.evidenceRoot,
+    "file-audits",
+    "tries",
+    seedName,
+    "try-1",
+  )
+  return { f, startCommit, installed, runBuild, firstFolder }
 }
 
 test("file-audit build refuses an unknown seed before startup checks or worktree creation", async (t) => {
@@ -249,7 +256,8 @@ test("file-audit build refuses an unknown seed before startup checks or worktree
 })
 
 test("seed batches share one viewer run and remind about older decisions until keep, pass or fixed", async (t) => {
-  const { f, startCommit, installed, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, startCommit, installed, runBuild } =
+    await seedTryCliFixture(t)
   const invoke = (...args: string[]) =>
     runCommand(["file-audit", ...args], f.runtime, f.options)
   const record = (await readFileAuditRecords(f.evidenceRoot))[seedSource]
@@ -309,6 +317,8 @@ test("seed batches share one viewer run and remind about older decisions until k
     },
   })
   const events: ViewerEvent[] = []
+  // A folder without a first record leaves the seed untried for build next.
+  await mkdir(firstFolder, { recursive: true })
   assert.equal(
     await runBuild(["next", "2"], {
       settings,
@@ -362,11 +372,7 @@ test("seed batches share one viewer run and remind about older decisions until k
   assert.match(reminder, /1\. z-priority[\s\S]*2\. create-result/)
   assert.match(reminder, /pnpm audit-round file-audit keep z-priority 1/)
   assert.match(reminder, /pnpm audit-round file-audit pass create-result/)
-  assert.ok(
-    reminder.includes(
-      seedTryReportPath(seedTryFolder(f.evidenceRoot, seedName)),
-    ),
-  )
+  assert.ok(reminder.includes(seedTryReportPath(firstFolder)))
   assert.ok(
     events.some((event) => event.type === "notice" && event.text === reminder),
   )
@@ -375,7 +381,8 @@ test("seed batches share one viewer run and remind about older decisions until k
 
   assert.equal(await invoke("pass", "z-priority"), 0)
   assert.equal(
-    (await readSeedTryRecord(f.evidenceRoot, "z-priority"))?.status,
+    (await readSeedTryRecord(seedTryFolder(f.evidenceRoot, "z-priority", 1)))
+      ?.status,
     "passed",
   )
   assert.equal(await invoke("print", "seeds"), 0)
@@ -398,7 +405,7 @@ test("seed batches share one viewer run and remind about older decisions until k
   assert.match(f.visible.at(-2) ?? "", /No unfinished or untried open seeds/)
   assert.equal(f.visible.at(-1), "No pending keep decisions.")
 
-  // A named rebuild replaces the passed try, even after the seed left the pending list.
+  // A named rebuild brings the seed back to the pending list with its new report.
   assert.equal(
     await runBuild(["z-priority"], { settings }),
     0,
@@ -408,10 +415,20 @@ test("seed batches share one viewer run and remind about older decisions until k
   await writeFileAuditRecord(f.evidenceRoot, seedSource, record)
   assert.equal(await invoke("print", "pending"), 0)
   assert.match(f.visible.at(-1) ?? "", /file-audit keep z-priority 1/)
+  assert.match(f.visible.at(-1) ?? "", /z-priority\/try-2\/report\.md/)
+  const current = seedTryFolder(f.evidenceRoot, "z-priority", 2)
+  await mkdir(seedTryFolder(f.evidenceRoot, "z-priority", 3))
+  assert.equal(await invoke("pass", "z-priority"), 0)
+  assert.equal((await readSeedTryRecord(current))?.status, "passed")
+  assert.equal(await invoke("print", "pending"), 0)
+  // The re-read dropped the fixed mark on "seed", so its reminder remains.
+  assert.match(f.visible.at(-1) ?? "", /file-audit keep seed 1/)
+  assert.doesNotMatch(f.visible.at(-1) ?? "", /z-priority/)
 })
 
 test("file-audit build runs two coders side by side, handles a ruling wait and commits evidence outside active/", async (t) => {
-  const { f, startCommit, installed, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, startCommit, installed, runBuild } =
+    await seedTryCliFixture(t)
   const geminiDone = await phaseStream(
     "gemini",
     finishedPhase,
@@ -494,7 +511,7 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
   assert.deepEqual(rulingsAsked, [`try-${seedName}-2`])
   assert.equal(installed.length, 2)
 
-  const record = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const record = await readSeedTryRecord(firstFolder)
   assert.ok(record)
   assert.equal(record.status, "finished")
   assert.equal(record.startCommit, startCommit)
@@ -547,12 +564,11 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
   assert.ok(reportPrompts[0].args.includes(copy2))
 
   // Report file and log live beside try.json and the report was printed to the terminal.
-  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
-  const reportMarkdown = await readFile(seedTryReportPath(tryDir), "utf8")
+  const reportMarkdown = await readFile(seedTryReportPath(firstFolder), "utf8")
   assert.ok(reportMarkdown.includes("# Seed try report: create-result"))
   assert.ok(reportMarkdown.includes("## Builds"))
   assert.ok(reportMarkdown.includes("## Parts of the fault"))
-  assert.ok((await stat(seedTryReportLogPath(tryDir))).isFile())
+  assert.ok((await stat(seedTryReportLogPath(firstFolder))).isFile())
   assert.ok(
     f.visible.some((text) => text.includes("# Seed try report: create-result")),
   )
@@ -581,7 +597,7 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
     ),
   )
   const transcript2 = await readFile(
-    `${seedTryBuildOutputBase(tryDir, 2)}.md`,
+    `${seedTryBuildOutputBase(firstFolder, 2)}.md`,
     "utf8",
   )
   assert.ok(
@@ -601,7 +617,7 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
 })
 
 test("file-audit build stops on a failed build and continues only the failed session on rerun", async (t) => {
-  const { f, installed, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, installed, runBuild } = await seedTryCliFixture(t)
   const geminiDone = await phaseStream(
     "gemini",
     finishedPhase,
@@ -675,7 +691,10 @@ test("file-audit build stops on a failed build and continues only the failed ses
     seeds: [...audit.seeds, { ...audit.seeds[0], name: "later" }],
   })
   assert.equal(await runBuild(["next", "2"]), 1)
-  assert.equal(await readSeedTryRecord(f.evidenceRoot, "later"), null)
+  assert.equal(
+    await readSeedTryRecord(seedTryFolder(f.evidenceRoot, "later", 1)),
+    null,
+  )
   assert.equal(f.visible.at(-1), "No pending keep decisions.")
   assert.equal(
     await runCommand(["file-audit", "pass", seedName], f.runtime, f.options),
@@ -688,7 +707,7 @@ test("file-audit build stops on a failed build and continues only the failed ses
     ),
     firstPrinted,
   )
-  const stoppedRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const stoppedRecord = await readSeedTryRecord(firstFolder)
   assert.equal(stoppedRecord?.status, "stopped")
   assert.equal(stoppedRecord?.chains[0].build.status, "built")
   assert.equal(stoppedRecord?.chains[0].series.status, "finished")
@@ -714,7 +733,7 @@ test("file-audit build stops on a failed build and continues only the failed ses
   assert.equal(events[0].target, `Build · ${seedName}`)
   assert.equal(events[0].title, `Build · ${seedName}`)
   assert.equal(installed.length, 2)
-  const finalRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const finalRecord = await readSeedTryRecord(firstFolder)
   assert.equal(finalRecord?.status, "finished")
   assert.equal(finalRecord?.chains[0].build.status, "built")
   assert.equal(finalRecord?.chains[0].series.status, "finished")
@@ -736,7 +755,7 @@ test("file-audit build stops on a failed build and continues only the failed ses
 })
 
 test("file-audit build runs a commit series that fixes a B finding with fileAudit.seedTry lists and the chain coder, keeping files in the try folder", async (t) => {
-  const { f, startCommit, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, startCommit, runBuild } = await seedTryCliFixture(t)
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
     coders: [{ assistant: "codex", model: "gpt-5.6-sol", effort: "high" }],
@@ -854,7 +873,7 @@ test("file-audit build runs a commit series that fixes a B finding with fileAudi
 
   assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
 
-  const record = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const record = await readSeedTryRecord(firstFolder)
   assert.ok(record)
   assert.equal(record.status, "finished")
   assert.equal(record.chains.length, 1)
@@ -914,8 +933,7 @@ test("file-audit build runs a commit series that fixes a B finding with fileAudi
   assert.deepEqual(round2Group.originalCommits, [chain.build.commit])
 
   // Round files and round data live in tryFolder, never active/ or commits/.
-  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
-  const rounds = await readSeriesRoundData({ roundRoot: tryDir }, label)
+  const rounds = await readSeriesRoundData({ roundRoot: firstFolder }, label)
   assert.equal(rounds.length, 2)
   assert.deepEqual(await readdir(f.roundRoot), [])
   await assert.rejects(stat(join(f.evidenceRoot, "commits")), {
@@ -943,7 +961,7 @@ test("file-audit build runs a commit series that fixes a B finding with fileAudi
 })
 
 test("file-audit build continues a stopped chain on rerun without rebuilding or re-auditing its kept round", async (t) => {
-  const { f, installed, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, installed, runBuild } = await seedTryCliFixture(t)
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
     fileAudit: {
@@ -1084,7 +1102,7 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
     }),
     1,
   )
-  const stopped = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const stopped = await readSeedTryRecord(firstFolder)
   assert.equal(stopped?.status, "stopped")
   assert.equal(stopped?.chains[0].build.status, "built")
   assert.equal(stopped?.chains[0].series.status, "failed")
@@ -1109,7 +1127,7 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
     [...f.errors, ...f.visible].join("\n"),
   )
   assert.equal(installed.length, 1)
-  const reportStopped = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const reportStopped = await readSeedTryRecord(firstFolder)
   assert.equal(reportStopped?.status, "stopped")
   assert.equal(reportStopped?.chains[0].series.status, "finished")
   assert.equal(reportStopped?.report, null)
@@ -1128,7 +1146,7 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
   )
   assert.equal(installed.length, 1)
 
-  const finished = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const finished = await readSeedTryRecord(firstFolder)
   assert.equal(finished?.status, "finished")
   assert.ok(finished?.report)
   assert.equal(
@@ -1164,7 +1182,7 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
 })
 
 test("file-audit keep covers a kept multi-commit chain, dirty touched files, conflicting HEAD and file-audit print", async (t) => {
-  const { f, startCommit, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, startCommit, runBuild } = await seedTryCliFixture(t)
   const fixFile = "packages/application/src/create-errors.ts"
   await writeFile(
     join(f.repoRoot, fixFile),
@@ -1321,7 +1339,7 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
     [...f.errors, ...f.visible].join("\n"),
   )
 
-  const builtRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const builtRecord = await readSeedTryRecord(firstFolder)
   assert.ok(builtRecord)
   assert.equal(builtRecord.status, "finished")
   const [chain] = builtRecord.chains
@@ -1372,7 +1390,7 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
   )
   assert.ok((await stat(copyPath)).isDirectory())
   assert.equal(
-    (await readSeedTryRecord(f.evidenceRoot, seedName))?.chains[0].keptCommits,
+    (await readSeedTryRecord(firstFolder))?.chains[0].keptCommits,
     null,
   )
 
@@ -1446,7 +1464,7 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
 
   // Copy is removed and try.json records the landed main-checkout SHAs (committed in plan-evidence).
   await assert.rejects(stat(copyPath), { code: "ENOENT" })
-  const keptRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const keptRecord = await readSeedTryRecord(firstFolder)
   assert.deepEqual(keptRecord?.chains[0].keptCommits, landedShas)
   assert.ok(
     (await evidenceSubjects(f.evidenceRoot)).some((subject) =>
@@ -1499,8 +1517,8 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
   )
 })
 
-test("file-audit keep and a new file-audit build remove all sibling worktree copies of the earlier try", async (t) => {
-  const { f, runBuild } = await seedTryCliFixture(t)
+test("a second build keeps both reports, prints and keeps only the newer try and removes old worktrees", async (t) => {
+  const { f, firstFolder, runBuild } = await seedTryCliFixture(t)
   const twoCoderSettings: RoundSettings = {
     ...testSettings,
     fileAudit: {
@@ -1585,9 +1603,10 @@ test("file-audit keep and a new file-audit build remove all sibling worktree cop
     0,
     [...f.errors, ...f.visible].join("\n"),
   )
-  const firstTry = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const firstTry = await readSeedTryRecord(firstFolder)
   assert.ok(firstTry)
   assert.equal(firstTry.chains.length, 2)
+  const firstReport = await readFile(seedTryReportPath(firstFolder), "utf8")
   const copy1 = seedTryCopyPath(f.repoRoot, firstTry.chains[0].copy)
   const copy2 = seedTryCopyPath(f.repoRoot, firstTry.chains[1].copy)
   assert.ok((await stat(copy1)).isDirectory())
@@ -1650,6 +1669,21 @@ test("file-audit keep and a new file-audit build remove all sibling worktree cop
   await assert.rejects(stat(copy2), { code: "ENOENT" })
   assert.ok((await stat(copy1)).isDirectory())
 
+  const secondFolder = seedTryFolder(f.evidenceRoot, seedName, 2)
+  const secondReport = await readFile(seedTryReportPath(secondFolder), "utf8")
+  assert.ok(f.visible.includes(`Report: ${seedTryReportPath(secondFolder)}`))
+  assert.match(firstReport, /Banner wording in build 2/)
+  assert.doesNotMatch(secondReport, /Banner wording in build 2/)
+  await mkdir(seedTryFolder(f.evidenceRoot, seedName, 3))
+  assert.equal(
+    await runCommand(["file-audit", "print"], f.runtime, f.options),
+    0,
+  )
+  const summary = f.visible.at(-1) ?? ""
+  assert.match(summary, /Banner wording in build 1/)
+  assert.doesNotMatch(summary, /Banner wording in build 2/)
+  assert.ok(summary.includes("| gemini gemini-4-neon high | 1 | 1 | 0 |"))
+
   // Keeping chain 1 removes its remaining copy too.
   assert.equal(
     await runCommand(["file-audit", "keep", seedName, "1"], f.runtime, {
@@ -1660,6 +1694,12 @@ test("file-audit keep and a new file-audit build remove all sibling worktree cop
     [...f.errors, ...f.visible].join("\n"),
   )
   await assert.rejects(stat(copy1), { code: "ENOENT" })
+  assert.deepEqual(await readSeedTryRecord(firstFolder), firstTry)
+  assert.equal(
+    await readFile(seedTryReportPath(firstFolder), "utf8"),
+    firstReport,
+  )
+  assert.ok((await readSeedTryRecord(secondFolder))?.chains[0].keptCommits)
   assert.equal(
     await readFile(join(f.repoRoot, seedSource), "utf8"),
     "export const create = () => 'gemini-v2'\n",
@@ -1667,7 +1707,7 @@ test("file-audit keep and a new file-audit build remove all sibling worktree cop
 })
 
 test("file-audit build records an interrupted build with exit code 0 and continues it on rerun", async (t) => {
-  const { f, installed, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, installed, runBuild } = await seedTryCliFixture(t)
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
     fileAudit: {
@@ -1769,8 +1809,11 @@ test("file-audit build records an interrupted build with exit code 0 and continu
   )
 
   assert.equal(interruptedExit, 0, [...f.errors, ...f.visible].join("\n"))
-  assert.equal(await readSeedTryRecord(f.evidenceRoot, "later"), null)
-  const stoppedRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
+  assert.equal(
+    await readSeedTryRecord(seedTryFolder(f.evidenceRoot, "later", 1)),
+    null,
+  )
+  const stoppedRecord = await readSeedTryRecord(firstFolder)
   assert.equal(stoppedRecord?.status, "stopped")
   assert.equal(stoppedRecord?.chains[0].build.status, "interrupted")
   assert.equal(stoppedRecord?.chains[0].build.reason, null)
@@ -1812,7 +1855,7 @@ test("file-audit build records an interrupted build with exit code 0 and continu
     [...f.errors, ...f.visible].join("\n"),
   )
   assert.equal(installed.length, 1)
-  const finalRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const finalRecord = await readSeedTryRecord(firstFolder)
   assert.equal(finalRecord?.status, "finished")
   assert.equal(finalRecord?.chains[0].build.status, "built")
   assert.equal(finalRecord?.chains[0].series.status, "finished")
@@ -1827,7 +1870,7 @@ test("file-audit build records an interrupted build with exit code 0 and continu
 })
 
 test("file-audit build runs parallel auditors per chain, borrows implementationAudit.merger and converges into try-report", async (t) => {
-  const { f, startCommit, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, startCommit, runBuild } = await seedTryCliFixture(t)
   const parallelSettings: RoundSettings = {
     ...testSettings,
     implementationAudit: {
@@ -2020,7 +2063,7 @@ test("file-audit build runs parallel auditors per chain, borrows implementationA
   })
   assert.equal(exit, 0, [...f.errors, ...f.visible].join("\n"))
 
-  const record = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const record = await readSeedTryRecord(firstFolder)
   assert.ok(record)
   assert.equal(record.status, "finished")
   assert.equal(record.chains.length, 2)
@@ -2043,10 +2086,12 @@ test("file-audit build runs parallel auditors per chain, borrows implementationA
   )
 
   // Verify the chain that merged recorded both lane entries and its merge entry in tryFolder.
-  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
   const chainRounds = await Promise.all(
     record.chains.map((chain) =>
-      readSeriesRoundData({ roundRoot: tryDir }, chain.series.label as string),
+      readSeriesRoundData(
+        { roundRoot: firstFolder },
+        chain.series.label as string,
+      ),
     ),
   )
   const mergedChainRounds = chainRounds.find((rounds) =>
@@ -2073,7 +2118,7 @@ test("file-audit build runs parallel auditors per chain, borrows implementationA
 })
 
 test("file-audit build resumes a parallel chain after a failed fix, honours self-vet exclusions and ignores newly added auditors on the saved round", async (t) => {
-  const { f, installed, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, installed, runBuild } = await seedTryCliFixture(t)
   const initialSettings: RoundSettings = {
     ...testSettings,
     implementationSelfVetExclusions: ["claude", "gemini"],
@@ -2274,7 +2319,7 @@ test("file-audit build resumes a parallel chain after a failed fix, honours self
     }),
     1,
   )
-  const stopped = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const stopped = await readSeedTryRecord(firstFolder)
   assert.equal(stopped?.status, "stopped")
   assert.equal(stopped?.chains[0].series.status, "failed")
   assert.match(
@@ -2293,7 +2338,7 @@ test("file-audit build resumes a parallel chain after a failed fix, honours self
     [...f.errors, ...f.visible].join("\n"),
   )
   assert.equal(installed.length, 1)
-  const finished = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const finished = await readSeedTryRecord(firstFolder)
   assert.equal(finished?.status, "finished")
   assert.equal(finished?.chains[0].series.status, "finished")
   assert.equal(finished?.chains[0].series.rounds, 2)
@@ -2330,9 +2375,8 @@ test("file-audit build resumes a parallel chain after a failed fix, honours self
   )
   assert.equal(fixPrompts.length, 2)
 
-  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
   const storedRounds = await readSeriesRoundData(
-    { roundRoot: tryDir },
+    { roundRoot: firstFolder },
     finished?.chains[0].series.label as string,
   )
   assert.equal(storedRounds.length, 2)
@@ -2344,7 +2388,7 @@ test("file-audit build resumes a parallel chain after a failed fix, honours self
 })
 
 test("file-audit build resumes a parallel round after every audit finished using the saved startingHead", async (t) => {
-  const { f, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, runBuild } = await seedTryCliFixture(t)
   const parallelSettings: RoundSettings = {
     ...testSettings,
     fileAudit: {
@@ -2466,7 +2510,7 @@ test("file-audit build resumes a parallel round after every audit finished using
     }),
     1,
   )
-  const stopped = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const stopped = await readSeedTryRecord(firstFolder)
   assert.equal(stopped?.status, "stopped")
   assert.equal(stopped?.chains[0].series.status, "failed")
   const buildCommit = stopped?.chains[0].build.commit
@@ -2490,7 +2534,7 @@ test("file-audit build resumes a parallel round after every audit finished using
     0,
     [...f.errors, ...f.visible].join("\n"),
   )
-  const finished = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const finished = await readSeedTryRecord(firstFolder)
   assert.equal(finished?.status, "finished")
 
   const prompts = await f.prompts()
@@ -2510,9 +2554,8 @@ test("file-audit build resumes a parallel round after every audit finished using
   )
   assert.equal(fixPrompts.length, 2)
 
-  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
   const storedRounds = await readSeriesRoundData(
-    { roundRoot: tryDir },
+    { roundRoot: firstFolder },
     finished?.chains[0].series.label as string,
   )
   assert.equal(storedRounds.length, 1)
@@ -2566,7 +2609,7 @@ async function seedRetainedTwoFixChain(input: {
     `${input.coderTag} growth-none !B1 redesign(pkg-application): build ${input.copyIndex} for ${input.seedName}`,
   )
   const label = `commit-${buildCommit.slice(0, 6)}`
-  const tryFolder = seedTryFolder(input.evidenceRoot, input.seedName)
+  const tryFolder = seedTryFolder(input.evidenceRoot, input.seedName, 1)
   await mkdir(tryFolder, { recursive: true })
 
   const fixCommits: string[] = []
@@ -2971,7 +3014,7 @@ test("clean build chains, ordinary round-commits and file-audit run all skip gla
 })
 
 test("sole-fix parallel build chain runs compacted amber then green watches at thresholds 3 and 2 and resets history on a fresh try", async (t) => {
-  const { f, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, runBuild } = await seedTryCliFixture(t)
   const watchCacheBefore = await readFile(
     join(f.options.cacheRoot, "watch.json"),
     "utf8",
@@ -3136,7 +3179,7 @@ test("sole-fix parallel build chain runs compacted amber then green watches at t
     [...f.errors, ...f.visible].join("\n"),
   )
 
-  const record = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const record = await readSeedTryRecord(firstFolder)
   assert.ok(record)
   assert.equal(record.status, "finished")
   const [chain] = record.chains
@@ -3144,8 +3187,10 @@ test("sole-fix parallel build chain runs compacted amber then green watches at t
   assert.equal(chain.series.rounds, 6)
   assert.equal(chain.series.commits.length, 5)
   const label = chain.series.label as string
-  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
-  const storedRounds = await readSeriesRoundData({ roundRoot: tryDir }, label)
+  const storedRounds = await readSeriesRoundData(
+    { roundRoot: firstFolder },
+    label,
+  )
   assert.equal(storedRounds.length, 6)
   // Round 1 was parallel with only lane 1 having findings (sole fix); round 3 hit green threshold 3 (amber); round 5 hit amber threshold 2 (green).
   assert.equal(storedRounds[0].lanes.length, 2)
@@ -3177,11 +3222,11 @@ test("sole-fix parallel build chain runs compacted amber then green watches at t
   )
 
   const watch3Text = await readFile(
-    join(tryDir, `${label}-03-9-watch.obh.md`),
+    join(firstFolder, `${label}-03-9-watch.obh.md`),
     "utf8",
   )
   const watch5Text = await readFile(
-    join(tryDir, `${label}-05-9-watch.obh.md`),
+    join(firstFolder, `${label}-05-9-watch.obh.md`),
     "utf8",
   )
   assert.match(watch3Text, /Grade is amber\./)
@@ -3210,7 +3255,7 @@ test("sole-fix parallel build chain runs compacted amber then green watches at t
     watchCacheBefore,
   )
 
-  // Fresh try of the same seed clears old watch documents and starts green from the new build.
+  // The new try starts green. The earlier watches stay with the earlier build.
   await rm(join(f.root, "audit-claude-result-count"), { force: true })
   await rm(join(f.root, "audit-gemini-result-count"), { force: true })
   await f.configure({
@@ -3306,7 +3351,11 @@ test("sole-fix parallel build chain runs compacted amber then green watches at t
     0,
     [...f.errors, ...f.visible].join("\n"),
   )
-  const freshFiles = await readdir(tryDir)
+  assert.equal(
+    await readFile(join(firstFolder, `${label}-05-9-watch.obh.md`), "utf8"),
+    watch5Text,
+  )
+  const freshFiles = await readdir(seedTryFolder(f.evidenceRoot, seedName, 2))
   assert.equal(
     freshFiles.some((name) => name.includes("-9-watch.")),
     false,
@@ -3319,7 +3368,7 @@ test("sole-fix parallel build chain runs compacted amber then green watches at t
 })
 
 test("two simultaneous watches run in parallel on merged fixes, use the installation watch workflow for pre-change copies and emit per-lane viewer events", async (t) => {
-  const { f, startCommit, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, startCommit, runBuild } = await seedTryCliFixture(t)
   const watchCacheBefore = await readFile(
     join(f.options.cacheRoot, "watch.json"),
     "utf8",
@@ -3388,7 +3437,7 @@ test("two simultaneous watches run in parallel on merged fixes, use the installa
 
   const initialRecord = (await readFileAuditRecords(f.evidenceRoot))[seedSource]
   const storedSeed = initialRecord.seeds[0]
-  await writeSeedTryRecord(f.evidenceRoot, seedName, {
+  await writeSeedTryRecord(firstFolder, {
     started: "2026-12-20T09:50:00.000Z",
     status: "stopped",
     startCommit,
@@ -3612,17 +3661,16 @@ test("two simultaneous watches run in parallel on merged fixes, use the installa
     [...f.errors, ...f.visible].join("\n"),
   )
 
-  const finished = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const finished = await readSeedTryRecord(firstFolder)
   assert.ok(finished)
   assert.equal(finished.status, "finished")
   assert.ok(finished.report)
 
-  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
   const finishedChains = finished.chains
   for (const [index, chainInfo] of [chain1, chain2].entries()) {
     const chainRecord = finishedChains[index]
     const rounds = await readSeriesRoundData(
-      { roundRoot: tryDir },
+      { roundRoot: firstFolder },
       chainInfo.label,
     )
     assert.equal(rounds.length, 4)
@@ -3651,7 +3699,7 @@ test("two simultaneous watches run in parallel on merged fixes, use the installa
       chainAssistantMilliseconds(rounds),
     )
     const watchDoc = await readFile(
-      join(tryDir, `${chainInfo.label}-03-9-watch.obh.md`),
+      join(firstFolder, `${chainInfo.label}-03-9-watch.obh.md`),
       "utf8",
     )
     assert.match(watchDoc, /Grade is green\./)
@@ -3681,7 +3729,8 @@ test("two simultaneous watches run in parallel on merged fixes, use the installa
           event.type === "report" &&
           event.laneId === laneId &&
           event.kind === "watch" &&
-          event.path === join(tryDir, `${chainInfo.label}-03-9-watch.obh.md`),
+          event.path ===
+            join(firstFolder, `${chainInfo.label}-03-9-watch.obh.md`),
       ),
     )
   }
@@ -3724,11 +3773,12 @@ test("two simultaneous watches run in parallel on merged fixes, use the installa
   await assert.rejects(stat(join(f.roundRoot, chain2Handoff)), {
     code: "ENOENT",
   })
-  assert.ok((await stat(join(tryDir, chain2Handoff))).isFile())
+  assert.ok((await stat(join(firstFolder, chain2Handoff))).isFile())
 })
 
 test("red watch pauses only the affected chain, stops a build next batch with exit 0 and interrupted viewer status, and rerun continues cleanly", async (t) => {
-  const { f, startCommit, installed, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, startCommit, installed, runBuild } =
+    await seedTryCliFixture(t)
   const record = (await readFileAuditRecords(f.evidenceRoot))[seedSource]
   const seed = record.seeds[0]
   await writeFileAuditRecord(f.evidenceRoot, seedSource, {
@@ -3782,7 +3832,7 @@ test("red watch pauses only the affected chain, stops a build next batch with ex
   const chain2Handoff = `${chain2.label}-handoff.${chain2.fixCommits[1].slice(0, 6)}.md`
   await writeFile(join(f.roundRoot, chain2Handoff), "Chain 2 handoff\n")
 
-  await writeSeedTryRecord(f.evidenceRoot, seedName, {
+  await writeSeedTryRecord(firstFolder, {
     started: "2026-12-20T09:50:00.000Z",
     status: "stopped",
     startCommit,
@@ -3990,9 +4040,12 @@ test("red watch pauses only the affected chain, stops a build next batch with ex
     [...f.errors, ...f.visible].join("\n"),
   )
   assert.equal(installed.length, 0)
-  assert.equal(await readSeedTryRecord(f.evidenceRoot, "second-seed"), null)
+  assert.equal(
+    await readSeedTryRecord(seedTryFolder(f.evidenceRoot, "second-seed", 1)),
+    null,
+  )
 
-  const paused = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const paused = await readSeedTryRecord(firstFolder)
   assert.ok(paused)
   assert.equal(paused.status, "stopped")
   assert.equal(paused.report, null)
@@ -4072,7 +4125,7 @@ test("red watch pauses only the affected chain, stops a build next batch with ex
     0,
     [...f.errors, ...f.visible].join("\n"),
   )
-  const completed = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const completed = await readSeedTryRecord(firstFolder)
   assert.ok(completed)
   assert.equal(completed.status, "finished")
   assert.ok(completed.report)
@@ -4093,7 +4146,7 @@ test("red watch pauses only the affected chain, stops a build next batch with ex
 })
 
 test("a failed chain watch stops without advancing the grade, preserves the landed fix and retries fresh on rerun", async (t) => {
-  const { f, startCommit, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, startCommit, runBuild } = await seedTryCliFixture(t)
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
     fileAudit: {
@@ -4121,7 +4174,7 @@ test("a failed chain watch stops without advancing the grade, preserves the land
   })
   const record = (await readFileAuditRecords(f.evidenceRoot))[seedSource]
   const seed = record.seeds[0]
-  await writeSeedTryRecord(f.evidenceRoot, seedName, {
+  await writeSeedTryRecord(firstFolder, {
     started: "2026-12-20T09:50:00.000Z",
     status: "stopped",
     startCommit,
@@ -4288,7 +4341,7 @@ test("a failed chain watch stops without advancing the grade, preserves the land
     }),
     1,
   )
-  const failedRecord = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const failedRecord = await readSeedTryRecord(firstFolder)
   assert.equal(failedRecord?.status, "stopped")
   assert.equal(failedRecord?.chains[0].series.status, "failed")
   assert.equal(failedRecord?.chains[0].series.commits.length, 3)
@@ -4310,7 +4363,7 @@ test("a failed chain watch stops without advancing the grade, preserves the land
     0,
     [...f.errors, ...f.visible].join("\n"),
   )
-  const done = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const done = await readSeedTryRecord(firstFolder)
   assert.equal(done?.status, "finished")
   assert.equal(done?.chains[0].series.commits.length, 3)
   const finalRounds = await readSeriesRoundData(
@@ -4336,8 +4389,8 @@ test("a failed chain watch stops without advancing the grade, preserves the land
   )
 })
 
-test("resuming an interrupted build emits building and auditing chain statuses with continues, and a replacement try sends empty continues", async (t) => {
-  const { f, startCommit, runBuild } = await seedTryCliFixture(t)
+test("resuming an interrupted build emits building and auditing chain statuses with continues, and a new try sends empty continues", async (t) => {
+  const { f, firstFolder, startCommit, runBuild } = await seedTryCliFixture(t)
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
     fileAudit: {
@@ -4353,7 +4406,6 @@ test("resuming an interrupted build emits building and auditing chain statuses w
   }
   const storedRecord = await readFileAuditRecords(f.evidenceRoot)
   const storedSeed = storedRecord[seedSource].seeds[0]
-  const tryFolder = seedTryFolder(f.evidenceRoot, seedName)
   const copyName = seedTryCopyName(seedName, 1)
   await ensureWorktreeCopy(
     f.repoRoot,
@@ -4362,7 +4414,7 @@ test("resuming an interrupted build emits building and auditing chain statuses w
     "create",
     async () => {},
   )
-  await writeSeedTryRecord(f.evidenceRoot, seedName, {
+  await writeSeedTryRecord(firstFolder, {
     started: "2026-12-20T09:00:00.000Z",
     status: "stopped",
     startCommit,
@@ -4486,7 +4538,7 @@ test("resuming an interrupted build emits building and auditing chain statuses w
     "auditing",
     "finished",
   ])
-  const finishedTry = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const finishedTry = await readSeedTryRecord(firstFolder)
   assert.ok(finishedTry)
   assert.equal(finishedTry.status, "finished")
   assert.equal(
@@ -4495,22 +4547,21 @@ test("resuming an interrupted build emits building and auditing chain statuses w
   )
   assert.ok(finishedTry.chains[0].build.milliseconds >= 12_000)
 
-  // Starting a replacement try after a finished try sends empty continues.
-  const replacementEvents: ViewerEvent[] = []
+  // Starting a new try after a finished try sends empty continues.
+  const newTryEvents: ViewerEvent[] = []
   assert.equal(
     await runBuild([seedName], {
       settings: singleCoderSettings,
       viewer: {
-        emit: (event) => replacementEvents.push(viewerEventSchema.parse(event)),
+        emit: (event) => newTryEvents.push(viewerEventSchema.parse(event)),
       },
     }),
     0,
     [...f.errors, ...f.visible].join("\n"),
   )
-  const replacementStart = replacementEvents.find(
-    (event) => event.type === "run-started",
-  )
-  assert.ok(replacementStart && replacementStart.type === "run-started")
-  assert.deepEqual(replacementStart.continues, [])
-  assert.ok((await stat(seedTryReportPath(tryFolder))).isFile())
+  const newTryStart = newTryEvents.find((event) => event.type === "run-started")
+  assert.ok(newTryStart && newTryStart.type === "run-started")
+  assert.deepEqual(newTryStart.continues, [])
+  const secondFolder = seedTryFolder(f.evidenceRoot, seedName, 2)
+  assert.ok((await stat(seedTryReportPath(secondFolder))).isFile())
 })

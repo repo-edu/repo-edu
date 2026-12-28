@@ -281,18 +281,23 @@ record has no fixed findings, commits, seeds or kept auditor faults. A file audi
 its record only when its round finishes; a stopped file audit writes none. `file-audit fixed`
 rewrites one stored seed's `fixedBy` list and leaves the rest of the record as it was.
 
-**Seed tries.** Each seed try keeps its runner-written files directly in
-`plan-evidence/file-audits/tries/<seed>/`, which `seedTryFolder` names, never in `active/` or
-`commits/`. The folder holds the checked try record `try.json` (start commit, seed snapshot,
+**Seed tries.** Each seed try keeps its files in
+`plan-evidence/file-audits/tries/<seed>/try-<n>/`. In `seed-try-records.ts`, `seedTryFolder`
+names that folder and `readCurrentSeedTry` finds the highest number with a `try.json` file.
+Numbering starts at 1 for each seed. A new try takes the next number. A folder left without
+a record by a failed first write takes no number and cannot hide an earlier try.
+Continuing a try uses its existing folder. Earlier tries keep all their files.
+
+The folder holds the checked try record `try.json` (start commit, seed snapshot,
 per-chain build and series state including `red-watch` pause state with `watchFile`, runner phase
 counts, stored report results, report-session metadata and any `passed` status or `keptCommits`),
 the rendered report `report.md`, `report.log`, each build's `build-<n>.md`, `build-<n>.log` and
 `build-<n>-ruling.<tag>.md` and each chain's runner-written `commit-` round files (including any due
 `-9-watch.<tag>.md` documents) and `<commit-label>-rounds.json`. A chain's handoff
 (`<label>-handoff.<sha>.md`) sits in `active/` while the chain runs or is paused on a red watch so
-the next audit can read it, and `moveSeriesHandoffs` moves it into
-`plan-evidence/file-audits/tries/<seed>/` when the chain ends or when another chain of the try is
-kept. Sibling worktree copies (`repo-edu-try-<seed>-<n>`) sit beside `repo-edu` until
+the next audit can read it. `moveSeriesHandoffs` moves it to the try folder when the chain
+ends or another chain of the try is kept. Sibling worktree copies (`repo-edu-try-<seed>-<i>`)
+sit beside `repo-edu` until
 `file-audit keep` or a new try of the same seed removes them. Unkept try round data never enters
 `active/` or `commits/`, so `replay` and `models` ignore them.
 
@@ -778,9 +783,9 @@ A completed commit series moves out of the round folder, so the folder lists liv
   claimed twice.
 - A completed commit series started by `round-commits` moves out of `active/` into
   `commits/<label>/`. A seed-try chain keeps its runner-written files and round data in
-  `plan-evidence/file-audits/tries/<seed>/` from the start and never moves to or from `commits/`.
-  Its handoffs sit in `active/` while the chain runs or is paused on a red watch, and
-  `moveSeriesHandoffs` moves them from `active/` into `plan-evidence/file-audits/tries/<seed>/`
-  when the chain ends (by `stop`, the round maximum or a rerun finding the last round already
-  stopped) or when `file-audit keep` lands another chain of the try.
+  `plan-evidence/file-audits/tries/<seed>/try-<n>/` from the start and never moves to or from
+  `commits/`. Its handoffs sit in `active/` while the chain runs or is paused on a red watch.
+  `moveSeriesHandoffs` moves them from `active/` into the try folder when the chain ends (by `stop`,
+  the round maximum or a rerun finding the last round already stopped) or when `file-audit keep`
+  lands another chain of the try.
 - The loose files directly in `commits/` are recovered evidence that no series owns.

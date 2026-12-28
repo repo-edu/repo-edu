@@ -266,12 +266,14 @@ async function keepFixture(t: TestContext) {
       ],
     },
   }
-  await writeSeedTryRecord(evidenceRoot, seedName, record)
+  const firstFolder = seedTryFolder(evidenceRoot, seedName, 1)
+  await writeSeedTryRecord(firstFolder, record)
 
   return {
     root,
     repoEduRoot,
     evidenceRoot,
+    firstFolder,
     startCommit,
     copy1Path,
     copy2Path,
@@ -384,7 +386,7 @@ test("keepSeedTry cherry-picks build and fix commits in order keeping messages, 
   )
 
   // try.json records the landed main-checkout SHAs on chain 1 only, and all copies are gone.
-  const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const stored = await readSeedTryRecord(f.firstFolder)
   assert.deepEqual(stored?.chains[0].keptCommits, landedShas)
   assert.equal(stored?.chains[1].keptCommits, null)
   await assert.rejects(stat(f.copy1Path), { code: "ENOENT" })
@@ -441,7 +443,7 @@ test("keepSeedTry rolls back completely when commits conflict after HEAD moved o
   })
   assert.ok((await stat(f.copy1Path)).isDirectory())
   assert.ok((await stat(f.copy2Path)).isDirectory())
-  const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const stored = await readSeedTryRecord(f.firstFolder)
   assert.equal(stored?.chains[0].keptCommits, null)
 })
 
@@ -524,7 +526,7 @@ test("keepSeedTry keeps a chain whose series stopped before finishing and refuse
         { ...chain2, report: null },
       ],
     }
-    await writeSeedTryRecord(f.evidenceRoot, seedName, stopped)
+    await writeSeedTryRecord(f.firstFolder, stopped)
 
     const kept = await keepSeedTry({
       context: { repoEduRoot: f.repoEduRoot, evidenceRoot: f.evidenceRoot },
@@ -548,7 +550,7 @@ test("keepSeedTry keeps a chain whose series stopped before finishing and refuse
     await assert.rejects(stat(f.copy2Path), { code: "ENOENT" })
 
     // The record keeps the stopped state, and a later build no longer continues this try.
-    const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+    const stored = await readSeedTryRecord(f.firstFolder)
     assert.equal(stored?.status, "stopped")
     assert.equal(stored?.chains[0].series.status, status)
     assert.equal(stored?.chains[0].keptCommits?.length, 2)
@@ -558,7 +560,7 @@ test("keepSeedTry keeps a chain whose series stopped before finishing and refuse
   // A try whose run is still working is refused before anything lands.
   const f = await keepFixture(t)
   const [chain1, chain2] = f.record.chains
-  await writeSeedTryRecord(f.evidenceRoot, seedName, {
+  await writeSeedTryRecord(f.firstFolder, {
     ...f.record,
     status: "in-progress",
     report: null,
@@ -666,7 +668,7 @@ test("seedTryRecordSchema rejects multiple kept chains or mismatched kept commit
 test("keepSeedTry moves a stopped sibling chain's handoff from active/ into the try folder and leaves unrelated files untouched", async (t) => {
   const f = await keepFixture(t)
   const activeDir = join(f.evidenceRoot, "active")
-  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+  const tryDir = f.firstFolder
   const stoppedChainLabel = f.record.chains[1].series.label as string
 
   // Mark chain 2 as stopped (awaiting-ruling) after round 1 wrote a handoff into active/.
@@ -688,7 +690,7 @@ test("keepSeedTry moves a stopped sibling chain's handoff from active/ into the 
       },
     ],
   }
-  await writeSeedTryRecord(f.evidenceRoot, seedName, stoppedRecord)
+  await writeSeedTryRecord(f.firstFolder, stoppedRecord)
 
   const stoppedHandoff = `${stoppedChainLabel}-handoff.abcdef.md`
   const unrelatedHandoff = "commit-999999-handoff.123456.md"

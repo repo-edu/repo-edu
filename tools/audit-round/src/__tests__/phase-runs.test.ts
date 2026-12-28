@@ -483,7 +483,7 @@ test("a seed-try commit target routes auditors, vetters and report session throu
   const tryCommit: CommitTarget = {
     ...ordinaryCommit,
     seedTry: {
-      roundFolder: "/tmp/plan-evidence/file-audits/tries/create-result",
+      roundFolder: "/tmp/plan-evidence/file-audits/tries/create-result/try-1",
       coder: chainCoder,
       seed: { name: "create-result", scope: "create handler return shape" },
       build: 1,

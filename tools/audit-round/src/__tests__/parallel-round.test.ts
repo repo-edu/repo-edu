@@ -2804,6 +2804,7 @@ test("resuming a settled seed-try chain round after a failed series decision car
       "file-audits",
       "tries",
       `recover-${mode}`,
+      "try-1",
     )
     await mkdir(tryFolder, { recursive: true })
 
