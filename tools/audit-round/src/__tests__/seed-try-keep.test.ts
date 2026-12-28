@@ -5,6 +5,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   stat,
   writeFile,
@@ -13,7 +14,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
-import { ensureWorktreeCopy } from "../seed-try.js"
 import {
   cherryPickChainCommits,
   keepSeedTry,
@@ -28,7 +28,11 @@ import {
   seedTryRecordSchema,
   writeSeedTryRecord,
 } from "../seed-try-records.js"
-import { fixtureRepository } from "./git-fixture.js"
+import {
+  fixtureBuildCopy,
+  fixtureRepository,
+  fixtureTries,
+} from "./git-fixture.js"
 
 const fileA = "packages/application/src/a.ts"
 const fileB = "packages/application/src/b.ts"
@@ -85,19 +89,18 @@ async function keepFixture(t: TestContext) {
   const copy1Path = seedTryCopyPath(repoEduRoot, copy1Name)
   const copy2Path = seedTryCopyPath(repoEduRoot, copy2Name)
 
-  await ensureWorktreeCopy(
+  const triesRoot = await fixtureTries(repoEduRoot)
+  await fixtureBuildCopy(
     repoEduRoot,
     copy1Path,
     startCommit,
-    "create",
-    async () => {},
+    `${seedName}/try-1/build-1`,
   )
-  await ensureWorktreeCopy(
+  await fixtureBuildCopy(
     repoEduRoot,
     copy2Path,
     startCommit,
-    "create",
-    async () => {},
+    `${seedName}/try-1/build-2`,
   )
 
   // Chain 1 (gemini): build commit changes fileA, fix commit changes fileB.
@@ -271,6 +274,7 @@ async function keepFixture(t: TestContext) {
 
   return {
     root,
+    triesRoot,
     repoEduRoot,
     evidenceRoot,
     firstFolder,
@@ -391,6 +395,19 @@ test("keepSeedTry cherry-picks build and fix commits in order keeping messages, 
   assert.equal(stored?.chains[1].keptCommits, null)
   await assert.rejects(stat(f.copy1Path), { code: "ENOENT" })
   await assert.rejects(stat(f.copy2Path), { code: "ENOENT" })
+  assert.equal(
+    await git(f.triesRoot, ["rev-parse", `${seedName}/try-1/build-1`]),
+    f.fix1Sha,
+  )
+  assert.equal(
+    await git(f.triesRoot, ["rev-parse", `${seedName}/try-1/build-2`]),
+    f.build2Sha,
+  )
+  assert.equal(
+    await git(f.repoEduRoot, ["for-each-ref", `refs/heads/${seedName}`]),
+    "",
+  )
+  await assert.rejects(git(f.repoEduRoot, ["cat-file", "-t", f.build2Sha]))
 
   // A second keep on the same try is refused.
   await assert.rejects(
@@ -400,6 +417,39 @@ test("keepSeedTry cherry-picks build and fix commits in order keeping messages, 
       coder: "claude",
     }),
     /already kept chain 1/,
+  )
+})
+
+test("keep fetches the last recorded fix even when the clone has only remote build branches", async (t) => {
+  const f = await keepFixture(t)
+  for (const copy of [f.copy1Path, f.copy2Path]) {
+    await git(f.triesRoot, ["worktree", "remove", copy])
+  }
+  const original = join(f.root, "original")
+  await rename(f.triesRoot, original)
+  const input = {
+    context: { repoEduRoot: f.repoEduRoot, evidenceRoot: f.evidenceRoot },
+    seedName,
+    coder: "1",
+  }
+  await assert.rejects(keepSeedTry(input), /repo-edu-tries/)
+  assert.equal(await git(f.repoEduRoot, ["rev-parse", "HEAD"]), f.startCommit)
+  assert.deepEqual(await readSeedTryRecord(f.firstFolder), f.record)
+
+  await git(f.root, ["clone", "--no-local", original, f.triesRoot])
+  assert.equal(
+    await git(f.triesRoot, ["for-each-ref", `refs/heads/${seedName}`]),
+    "",
+  )
+  assert.equal(
+    await git(f.triesRoot, ["rev-parse", `origin/${seedName}/try-1/build-1`]),
+    f.fix1Sha,
+  )
+  const kept = await keepSeedTry(input)
+  assert.equal(kept.status, "kept")
+  assert.equal(
+    await readFile(join(f.repoEduRoot, fileB), "utf8"),
+    "export const b = 1\n",
   )
 })
 
@@ -646,6 +696,7 @@ test("seedTryRecordSchema rejects multiple kept chains or mismatched kept commit
   )
 
   // Pre-existing cherry-pick state is NOT aborted by cherryPickChainCommits.
+  await git(f.repoEduRoot, ["fetch", f.triesRoot, f.build2Sha, f.build1Sha])
   await writeFile(join(f.repoEduRoot, fileA), "export const a = 777\n")
   await git(f.repoEduRoot, ["add", fileA])
   await git(f.repoEduRoot, [

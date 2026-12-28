@@ -1,5 +1,5 @@
-import { rm, stat } from "node:fs/promises"
-import { basename, join } from "node:path"
+import { realpath, stat } from "node:fs/promises"
+import { basename, dirname, join, resolve } from "node:path"
 import { execa } from "execa"
 import { isInterruptedSignal } from "./assistant-process.js"
 import type { ExecutionContext } from "./context.js"
@@ -55,20 +55,45 @@ export async function installWorktreeCopy(
   })
 }
 
-/** Remove one detached worktree copy and prune stale Git worktree records. */
+/** Only build and keep need the sibling checkout. */
+export function seedTryCheckout(repoEduRoot: string): Promise<string> {
+  return realpath(resolve(repoEduRoot, "../repo-edu-tries"))
+}
+
+/** The evidence folder gives the seed and try number, even after a later try starts. */
+export function seedTryBranch(tryFolder: string, index: number): string {
+  return `${basename(dirname(tryFolder))}/${basename(tryFolder)}/build-${index}`
+}
+
+/** Transfer the commit and its history without adding any refs in the receiving checkout. */
+export async function fetchSeedTryCommit(
+  from: string,
+  to: string,
+  commit: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await execa(
+    "git",
+    ["fetch", "--no-tags", "--no-write-fetch-head", from, commit],
+    {
+      cwd: to,
+      cancelSignal: signal,
+    },
+  )
+}
+
+/** Git removes the working folder and its registration but keeps the branch. */
 export async function removeWorktreeCopy(
-  repoEduRoot: string,
+  triesRoot: string,
   copyPath: string,
 ): Promise<void> {
-  await execa("git", ["worktree", "remove", "--force", copyPath], {
-    cwd: repoEduRoot,
-    reject: false,
-  })
-  await rm(copyPath, { recursive: true, force: true })
-  await execa("git", ["worktree", "prune"], {
-    cwd: repoEduRoot,
-    reject: false,
-  })
+  if (await hasGitCheckout(copyPath)) {
+    await execa("git", ["worktree", "remove", "--force", copyPath], {
+      cwd: triesRoot,
+    })
+  } else {
+    await execa("git", ["worktree", "prune"], { cwd: triesRoot })
+  }
 }
 
 async function hasGitCheckout(copyPath: string): Promise<boolean> {
@@ -81,42 +106,11 @@ async function hasGitCheckout(copyPath: string): Promise<boolean> {
   }
 }
 
-/** How `ensureWorktreeCopy` treats an existing sibling worktree copy. */
-export type CopyMode = "create" | "reuse" | "require"
-
-/**
- * Create a detached Git worktree of Repo Edu at `startCommit` beside the main
- * checkout and run `installCopy`. Reuses an existing worktree when continuing
- * a stopped try, and requires the copy to exist when continuing a built chain.
- */
-export async function ensureWorktreeCopy(
-  repoEduRoot: string,
-  copyPath: string,
-  startCommit: string,
-  mode: CopyMode,
-  installCopy: (copyPath: string, signal?: AbortSignal) => Promise<void>,
-  signal?: AbortSignal,
-): Promise<void> {
-  const exists = await hasGitCheckout(copyPath)
-  if (mode === "require") {
-    if (!exists)
-      throw new Error(
-        `Worktree copy ${copyPath} is missing; cannot continue a built chain without its copy.`,
-      )
-    return
-  }
-  if (mode === "reuse" && exists) return
-  await removeWorktreeCopy(repoEduRoot, copyPath)
-  await execa("git", ["worktree", "add", "--detach", copyPath, startCommit], {
-    cwd: repoEduRoot,
-    cancelSignal: signal,
-  })
-  try {
-    await installCopy(copyPath, signal)
-  } catch (error) {
-    await removeWorktreeCopy(repoEduRoot, copyPath)
-    throw error
-  }
+async function requireBuiltCopy(copyPath: string): Promise<void> {
+  if (!(await hasGitCheckout(copyPath)))
+    throw new Error(
+      `Worktree copy ${copyPath} is missing; cannot continue a built chain without its copy.`,
+    )
 }
 
 /**
@@ -244,12 +238,9 @@ export type SeedTryDependencies = {
   ) => Promise<SeedTrySeed>
   readonly readTry: typeof readSeedTryForBuild
   readonly writeTry: typeof writeSeedTryRecord
-  readonly ensureCopy: (
-    copyPath: string,
-    startCommit: string,
-    mode: CopyMode,
-  ) => Promise<void>
-  readonly removeCopy: (copyPath: string) => Promise<void>
+  readonly triesRoot: string
+  readonly installCopy: typeof installWorktreeCopy
+  readonly onRecord?: (record: SeedTryRecord) => void
   readonly resolveCopyContext: (copyPath: string) => Promise<ExecutionContext>
   readonly verifyCommit: (
     copyPath: string,
@@ -326,8 +317,8 @@ function cloneChain(chain: SeedTryChain): SeedTryChain {
 
 /**
  * Start a fresh try for `seedName`, or continue a stopped try whose builds or
- * chains have not all finished. Creates one detached worktree copy per listed
- * coder beside Repo Edu, resolves each copy through `executionContext`, runs
+ * chains have not all finished. Creates one branch and worktree per listed
+ * coder in repo-edu-tries, resolves each copy through `executionContext`, runs
  * all pending coder slots concurrently (each build immediately followed by its
  * commit-series chain) and persists progress to `try.json`.
  */
@@ -411,38 +402,19 @@ export async function runSeedTry(
       chain.build.status !== "built" || chain.series.status !== "finished",
   )
   const copyContexts = new Map<number, ExecutionContext>()
-  const createdCopies: string[] = []
-  try {
-    // Worktrees share the parent repo's Git metadata, so create them sequentially.
-    for (const chain of pending) {
-      signal?.throwIfAborted()
-      const copyPath = seedTryCopyPath(context.repoEduRoot, chain.copy)
-      const mode: CopyMode = !continuing
-        ? "create"
-        : chain.build.status === "built"
-          ? "require"
-          : "reuse"
-      await dependencies.ensureCopy(copyPath, startCommit, mode)
-      if (!continuing) createdCopies.push(copyPath)
-      copyContexts.set(
-        chain.index,
-        await dependencies.resolveCopyContext(copyPath),
+  const { triesRoot, installCopy, onRecord } = dependencies
+  if (!continuing) {
+    await fetchSeedTryCommit(
+      context.repoEduRoot,
+      triesRoot,
+      startCommit,
+      signal,
+    )
+    for (const chain of existing?.chains ?? []) {
+      await removeWorktreeCopy(
+        triesRoot,
+        seedTryCopyPath(context.repoEduRoot, chain.copy),
       )
-    }
-    signal?.throwIfAborted()
-  } catch (error) {
-    for (const copyPath of createdCopies)
-      await dependencies.removeCopy(copyPath)
-    throw error
-  }
-
-  if (existing !== null && !continuing) {
-    const currentCopies = new Set(chains.map((chain) => chain.copy))
-    for (const oldChain of existing.chains) {
-      if (!currentCopies.has(oldChain.copy))
-        await dependencies.removeCopy(
-          seedTryCopyPath(context.repoEduRoot, oldChain.copy),
-        )
     }
   }
 
@@ -462,7 +434,10 @@ export async function runSeedTry(
       dependencies.writeTry(tryFolder, snapshot),
     )
     persistQueue = write.catch(() => {})
-    return write.then(() => snapshot)
+    return write.then(() => {
+      onRecord?.(snapshot)
+      return snapshot
+    })
   }
 
   const updateChain = (
@@ -474,7 +449,48 @@ export async function runSeedTry(
     chains[slot] = { ...chains[slot], ...patch }
   }
 
-  await persist("in-progress")
+  // No coder can commit until the first record exists. Only branches created
+  // by this attempt can be discarded if setup fails.
+  const undoSetup: (() => Promise<unknown>)[] = []
+  const initial = buildSnapshot("in-progress")
+  try {
+    for (const chain of pending) {
+      signal?.throwIfAborted()
+      const copyPath = seedTryCopyPath(context.repoEduRoot, chain.copy)
+      const branch = seedTryBranch(tryFolder, chain.index)
+      if (!continuing) {
+        // Create the branch separately so even a failed checkout can be undone.
+        await execa("git", ["branch", "--no-track", branch, startCommit], {
+          cwd: triesRoot,
+        })
+        undoSetup.push(() =>
+          execa("git", ["branch", "-D", branch], { cwd: triesRoot }),
+        )
+      }
+      if (chain.build.status === "built") {
+        await requireBuiltCopy(copyPath)
+      } else if (!continuing || !(await hasGitCheckout(copyPath))) {
+        if (continuing)
+          await execa("git", ["worktree", "prune"], { cwd: triesRoot })
+        await execa("git", ["worktree", "add", copyPath, branch], {
+          cwd: triesRoot,
+          cancelSignal: signal,
+        })
+        undoSetup.push(() => removeWorktreeCopy(triesRoot, copyPath))
+        await installCopy(copyPath, signal)
+      }
+      copyContexts.set(
+        chain.index,
+        await dependencies.resolveCopyContext(copyPath),
+      )
+    }
+    signal?.throwIfAborted()
+    await dependencies.writeTry(tryFolder, initial)
+  } catch (error) {
+    for (const undo of undoSetup.reverse()) await undo()
+    throw error
+  }
+  onRecord?.(initial)
 
   const runOne = async (initialChain: SeedTryChain): Promise<void> => {
     let current = initialChain
@@ -825,7 +841,7 @@ export async function runSeedTry(
   for (const chain of chains) {
     if (copyContexts.has(chain.index)) continue
     const copyPath = seedTryCopyPath(context.repoEduRoot, chain.copy)
-    await dependencies.ensureCopy(copyPath, startCommit, "require")
+    await requireBuiltCopy(copyPath)
     copyContexts.set(
       chain.index,
       await dependencies.resolveCopyContext(copyPath),

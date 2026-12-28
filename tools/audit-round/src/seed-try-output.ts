@@ -18,12 +18,12 @@ import type { RoundDependencies } from "./round-dependencies.js"
 import type { RulingInput, WaitingRuling } from "./ruling-wait.js"
 import { RunClock } from "./run-clock.js"
 import {
-  ensureWorktreeCopy,
   installWorktreeCopy,
   isCleanWorktree,
-  removeWorktreeCopy,
   runSeedTry,
   type SeedTryResult,
+  seedTryBranch,
+  seedTryCheckout,
   verifySeedBuildCommit,
 } from "./seed-try.js"
 import { runSeedTryChain } from "./seed-try-chain.js"
@@ -211,6 +211,15 @@ export async function pendingSeedDecisions(
   return lines.join("\n")
 }
 
+function buildBranches(tryFolder: string, record: SeedTryRecord): string {
+  return [
+    "Build branches to push in repo-edu-tries",
+    ...record.chains.map(
+      ({ index }) => `${index}. ${seedTryBranch(tryFolder, index)}`,
+    ),
+  ].join("\n")
+}
+
 /** Format the closing summary for `file-audit build <seed>`. */
 export function seedTryBuildSummary(
   record: SeedTryRecord,
@@ -294,6 +303,7 @@ export async function seedTryBuildStage(
   if (call.mode === "build" && !continuing) {
     await lookupSeedForTry(context.evidenceRoot, call.seed)
   }
+  const triesRoot = await seedTryCheckout(context.repoEduRoot)
   runtime.signal?.throwIfAborted()
   const continues =
     firstExisting !== null && continuing
@@ -325,6 +335,7 @@ export async function seedTryBuildStage(
     }
     const outcome = await buildOneSeed(
       context,
+      triesRoot,
       seed,
       seedNumber,
       call,
@@ -341,6 +352,7 @@ export async function seedTryBuildStage(
 
 async function buildOneSeed(
   context: ExecutionContext,
+  triesRoot: string,
   seedName: string,
   seedNumber: number | null,
   call: SeedTryBuildCall,
@@ -403,21 +415,10 @@ async function buildOneSeed(
         (await execa("git", ["rev-parse", "HEAD"], { cwd })).stdout,
       lookupSeed: lookupSeedForTry,
       readTry: readSeedTryForBuild,
-      writeTry: async (tryFolder, record) => {
-        await writeSeedTryRecord(tryFolder, record)
-        emitSeedTryLanes(record)
-      },
-      ensureCopy: (copyPath, startCommit, mode) =>
-        ensureWorktreeCopy(
-          context.repoEduRoot,
-          copyPath,
-          startCommit,
-          mode,
-          installCopy,
-          runtime.signal,
-        ),
-      removeCopy: (copyPath) =>
-        removeWorktreeCopy(context.repoEduRoot, copyPath),
+      writeTry: writeSeedTryRecord,
+      onRecord: emitSeedTryLanes,
+      triesRoot,
+      installCopy,
       resolveCopyContext: (copyPath) => executionContext(copyPath),
       verifyCommit: verifySeedBuildCommit,
       isCleanWorktree,
@@ -824,6 +825,9 @@ async function buildOneSeed(
       summary,
     )
   }
+  const branches = buildBranches(result.tryFolder, result.record)
+  options.terminal.write(branches)
+  viewer?.emitNotice(null, null, null, "info", branches)
   return result.outcome
 }
 
@@ -852,6 +856,7 @@ export async function seedTryKeepStage(
     options.emergency(
       `audit-round: Could not apply chain ${result.chain.index} (${coder}) of ${call.seed}; nothing landed and local changes remain.\n${result.gitMessage}`,
     )
+    options.terminal.write(buildBranches(result.tryFolder, result.record))
     return 1
   }
   const coder = `${result.chain.coder.assistant} ${result.chain.release} ${result.chain.coder.effort}`
@@ -862,6 +867,7 @@ export async function seedTryKeepStage(
         `${index + 1}. ${commit.sha.slice(0, 6)} ${commit.subject}`,
     ),
     `Removed ${result.removedCopies} worktree ${result.removedCopies === 1 ? "copy" : "copies"}.`,
+    buildBranches(result.tryFolder, result.record),
   ]
   options.terminal.write(lines.join("\n"))
   return 0

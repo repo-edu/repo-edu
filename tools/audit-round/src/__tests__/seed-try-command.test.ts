@@ -19,7 +19,6 @@ import {
 import { replayRows } from "../replay.js"
 import type { CommitRoundData } from "../round-data.js"
 import { readSeriesRoundData, writeRoundEntries } from "../round-data-files.js"
-import { ensureWorktreeCopy } from "../seed-try.js"
 import {
   readSeedTryRecord,
   seedTryBuildOutputBase,
@@ -34,6 +33,7 @@ import { chainAssistantMilliseconds } from "../seed-try-report.js"
 import type { RoundSettings } from "../settings.js"
 import { type ViewerEvent, viewerEventSchema } from "../viewer-protocol.js"
 import { runCommand, testSettings } from "./configured-runner.js"
+import { fixtureBuildCopy, fixtureTries } from "./git-fixture.js"
 import {
   evidenceSubjects,
   finishedPhase,
@@ -155,7 +155,8 @@ async function seedTryCliFixture(t: TestContext) {
     true,
     true,
   )
-  // Track `.agents/` and `pnpm-workspace.yaml` in Git so detached worktrees pass `executionContext`.
+  const triesRoot = await fixtureTries(f.repoRoot)
+  // Track `.agents/` and `pnpm-workspace.yaml` in Git so worktrees pass `executionContext`.
   await mkdir(join(f.repoRoot, "packages/application/src"), { recursive: true })
   await mkdir(join(f.repoRoot, "tools/architecture-check/src"), {
     recursive: true,
@@ -241,7 +242,7 @@ async function seedTryCliFixture(t: TestContext) {
     seedName,
     "try-1",
   )
-  return { f, startCommit, installed, runBuild, firstFolder }
+  return { f, triesRoot, startCommit, installed, runBuild, firstFolder }
 }
 
 test("file-audit build refuses an unknown seed before startup checks or worktree creation", async (t) => {
@@ -253,6 +254,16 @@ test("file-audit build refuses an unknown seed before startup checks or worktree
     code: "ENOENT",
   })
   assert.equal(f.releaseLookup.mock.callCount(), 0)
+})
+
+test("a missing repo-edu-tries stops build before startup without creating a checkout", async (t) => {
+  const { f, triesRoot, firstFolder, runBuild } = await seedTryCliFixture(t)
+  await rm(triesRoot, { recursive: true })
+  assert.equal(await runBuild([seedName]), 1)
+  assert.match(f.errors.at(-1) ?? "", /repo-edu-tries/)
+  assert.equal(f.releaseLookup.mock.callCount(), 0)
+  await assert.rejects(stat(triesRoot), { code: "ENOENT" })
+  await assert.rejects(stat(firstFolder), { code: "ENOENT" })
 })
 
 test("seed batches share one viewer run and remind about older decisions until keep, pass or fixed", async (t) => {
@@ -1517,8 +1528,10 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
   )
 })
 
-test("a second build keeps both reports, prints and keeps only the newer try and removes old worktrees", async (t) => {
-  const { f, firstFolder, runBuild } = await seedTryCliFixture(t)
+test("a second build keeps all branches and reports but prints and keeps only the newer try", async (t) => {
+  const { f, triesRoot, firstFolder, runBuild } = await seedTryCliFixture(t)
+  const head = async (cwd: string, ref = "HEAD") =>
+    (await execa("git", ["rev-parse", ref], { cwd })).stdout
   const twoCoderSettings: RoundSettings = {
     ...testSettings,
     fileAudit: {
@@ -1611,6 +1624,14 @@ test("a second build keeps both reports, prints and keeps only the newer try and
   const copy2 = seedTryCopyPath(f.repoRoot, firstTry.chains[1].copy)
   assert.ok((await stat(copy1)).isDirectory())
   assert.ok((await stat(copy2)).isDirectory())
+  const oldHeads = [await head(copy1), await head(copy2)]
+  for (const index of [1, 2]) {
+    assert.ok(
+      f.visible.some((line) =>
+        line.includes(`${seedName}/try-1/build-${index}`),
+      ),
+    )
+  }
 
   // A seed marked fixed can still be tried: the mark stays out of the try's seed snapshot.
   assert.equal(
@@ -1668,6 +1689,10 @@ test("a second build keeps both reports, prints and keeps only the newer try and
   )
   await assert.rejects(stat(copy2), { code: "ENOENT" })
   assert.ok((await stat(copy1)).isDirectory())
+  const newHead = await head(copy1)
+  assert.ok(
+    f.visible.some((line) => line.includes(`${seedName}/try-2/build-1`)),
+  )
 
   const secondFolder = seedTryFolder(f.evidenceRoot, seedName, 2)
   const secondReport = await readFile(seedTryReportPath(secondFolder), "utf8")
@@ -1685,6 +1710,7 @@ test("a second build keeps both reports, prints and keeps only the newer try and
   assert.ok(summary.includes("| gemini gemini-4-neon high | 1 | 1 | 0 |"))
 
   // Keeping chain 1 removes its remaining copy too.
+  const beforeKeep = f.visible.length
   assert.equal(
     await runCommand(["file-audit", "keep", seedName, "1"], f.runtime, {
       ...f.options,
@@ -1694,6 +1720,18 @@ test("a second build keeps both reports, prints and keeps only the newer try and
     [...f.errors, ...f.visible].join("\n"),
   )
   await assert.rejects(stat(copy1), { code: "ENOENT" })
+  assert.ok(
+    f.visible
+      .slice(beforeKeep)
+      .some((line) => line.includes(`${seedName}/try-2/build-1`)),
+  )
+  assert.equal(await head(triesRoot, `${seedName}/try-2/build-1`), newHead)
+  for (const [index, sha] of oldHeads.entries()) {
+    assert.equal(
+      await head(triesRoot, `${seedName}/try-1/build-${index + 1}`),
+      sha,
+    )
+  }
   assert.deepEqual(await readSeedTryRecord(firstFolder), firstTry)
   assert.equal(
     await readFile(seedTryReportPath(firstFolder), "utf8"),
@@ -1819,6 +1857,7 @@ test("file-audit build records an interrupted build with exit code 0 and continu
   assert.equal(stoppedRecord?.chains[0].build.reason, null)
   assert.equal(stoppedRecord?.chains[0].build.sessionId, "gemini-interrupted-1")
   const interruptedOutput = f.visible.join("\n")
+  assert.ok(interruptedOutput.includes(`${seedName}/try-1/build-1`))
   assert.ok(
     interruptedOutput.includes("1. interrupted: gemini gemini-4-neon high"),
     interruptedOutput,
@@ -2593,12 +2632,11 @@ async function seedRetainedTwoFixChain(input: {
 }) {
   const copyName = seedTryCopyName(input.seedName, input.copyIndex)
   const copyPath = seedTryCopyPath(input.repoRoot, copyName)
-  await ensureWorktreeCopy(
+  await fixtureBuildCopy(
     input.repoRoot,
     copyPath,
     input.startCommit,
-    "create",
-    async () => {},
+    `${input.seedName}/try-1/build-${input.copyIndex}`,
   )
   await writeFile(
     join(copyPath, input.file),
@@ -3802,12 +3840,11 @@ test("red watch pauses only the affected chain, stops a build next batch with ex
   // Chain 1 starts pending (0 prior fixes -> finishes during the same run); chain 2 has 2 retained fixes so round 3 triggers a red watch.
   const chain1CopyName = seedTryCopyName(seedName, 1)
   const chain1CopyPath = seedTryCopyPath(f.repoRoot, chain1CopyName)
-  await ensureWorktreeCopy(
+  await fixtureBuildCopy(
     f.repoRoot,
     chain1CopyPath,
     startCommit,
-    "create",
-    async () => {},
+    `${seedName}/try-1/build-1`,
   )
   await writeFile(
     join(chain1CopyPath, seedSource),
@@ -4407,12 +4444,11 @@ test("resuming an interrupted build emits building and auditing chain statuses w
   const storedRecord = await readFileAuditRecords(f.evidenceRoot)
   const storedSeed = storedRecord[seedSource].seeds[0]
   const copyName = seedTryCopyName(seedName, 1)
-  await ensureWorktreeCopy(
+  await fixtureBuildCopy(
     f.repoRoot,
     seedTryCopyPath(f.repoRoot, copyName),
     startCommit,
-    "create",
-    async () => {},
+    `${seedName}/try-1/build-1`,
   )
   await writeSeedTryRecord(firstFolder, {
     started: "2026-12-20T09:00:00.000Z",

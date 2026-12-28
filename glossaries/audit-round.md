@@ -379,9 +379,9 @@ The runner writes the four round reports from phase results.
   stay in the try's folder outside `active/` and `commits/`; any handoff sits in
   `active/` while the chain runs or is paused and moves to the try's folder when
   the chain ends or when another chain of the try is kept.
-- **Copy**: a detached Git worktree of Repo Edu created beside the main checkout
-  at a try's start commit and installed for one coder's build and try chain,
-  keeping unkept work out of the main checkout.
+- **Copy**: a Git worktree of `repo-edu-tries` beside Repo Edu, installed for
+  one coder's build and try chain. Its branch `<seed>/try-<n>/build-<i>` starts
+  at the try's start commit and keeps the original commits after the copy goes.
 - **Start commit**: the Repo Edu `HEAD` commit captured when a try begins, from
   which every copy of that try starts so every coder works from the same code.
 - **Current try**: the highest numbered try of a seed with a try record. The

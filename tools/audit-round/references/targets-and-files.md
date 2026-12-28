@@ -296,10 +296,13 @@ the rendered report `report.md`, `report.log`, each build's `build-<n>.md`, `bui
 `-9-watch.<tag>.md` documents) and `<commit-label>-rounds.json`. A chain's handoff
 (`<label>-handoff.<sha>.md`) sits in `active/` while the chain runs or is paused on a red watch so
 the next audit can read it. `moveSeriesHandoffs` moves it to the try folder when the chain
-ends or another chain of the try is kept. Sibling worktree copies (`repo-edu-try-<seed>-<i>`)
-sit beside `repo-edu` until
-`file-audit keep` or a new try of the same seed removes them. Unkept try round data never enters
-`active/` or `commits/`, so `replay` and `models` ignore them.
+ends or another chain of the try is kept. Unkept try round data never enters
+`active/` or `commits/`, so `replay` and `models` ignore it.
+
+The matching code stays in `repo-edu-tries` on `<seed>/try-<n>/build-<i>`. The try number
+comes from the folder and the build number from the coder's position. Its worktree
+`repo-edu-try-<seed>-<i>` sits beside Repo Edu until `file-audit keep` or a new try removes
+it. The branch keeps the original commit IDs that the reports cite.
 
 **Split designs.** Each source file's split files live directly in
 `plan-evidence/splits/<source path>/`, which `splitFolder` names, never in the round folder

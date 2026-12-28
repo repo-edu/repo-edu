@@ -3,7 +3,11 @@ import { join, resolve } from "node:path"
 import { execa } from "execa"
 import type { ExecutionContext } from "./context.js"
 import { type MovedSeriesFiles, moveSeriesHandoffs } from "./evidence.js"
-import { removeWorktreeCopy } from "./seed-try.js"
+import {
+  fetchSeedTryCommit,
+  removeWorktreeCopy,
+  seedTryCheckout,
+} from "./seed-try.js"
 import {
   keptChainOf,
   readCurrentSeedTry,
@@ -47,7 +51,7 @@ export type KeepSeedTryDependencies = {
     commits: readonly string[],
     env?: NodeJS.ProcessEnv,
   ) => Promise<CherryPickResult>
-  readonly removeCopy?: (repoEduRoot: string, copyPath: string) => Promise<void>
+  readonly removeCopy?: typeof removeWorktreeCopy
   readonly moveHandoffs?: (
     roundRoot: string,
     destination: string,
@@ -55,10 +59,12 @@ export type KeepSeedTryDependencies = {
   ) => Promise<MovedSeriesFiles>
 }
 
-export type KeepSeedTryResult =
+export type KeepSeedTryResult = {
+  readonly tryFolder: string
+  readonly record: SeedTryRecord
+} & (
   | {
       readonly status: "kept"
-      readonly record: SeedTryRecord
       readonly chain: SeedTryChain
       readonly commits: readonly KeptCommit[]
       readonly removedCopies: number
@@ -68,6 +74,7 @@ export type KeepSeedTryResult =
       readonly chain: SeedTryChain
       readonly gitMessage: string
     }
+)
 
 function chainSummary(chain: SeedTryChain): string {
   return `${chain.index} (${chain.coder.assistant} ${chain.release} ${chain.coder.effort}, ${chain.tag})`
@@ -299,6 +306,11 @@ export async function keepSeedTry(
     )
 
   const sourceCommits = [chain.build.commit, ...chain.series.commits]
+  const triesRoot = await seedTryCheckout(input.context.repoEduRoot)
+  // A clone may have no local branch for this build. The last recorded
+  // commit brings the build and every earlier fix with it.
+  const lastCommit = chain.series.commits.at(-1) ?? chain.build.commit
+  await fetchSeedTryCommit(triesRoot, input.context.repoEduRoot, lastCommit)
   const applied = await cherryPick(
     input.context.repoEduRoot,
     sourceCommits,
@@ -307,6 +319,8 @@ export async function keepSeedTry(
   if (!applied.ok) {
     return {
       status: "failed",
+      tryFolder,
+      record,
       chain,
       gitMessage: applied.gitMessage,
     }
@@ -336,7 +350,7 @@ export async function keepSeedTry(
     if (entry.series.label !== null)
       await moveHandoffs(roundRoot, tryFolder, entry.series.label)
     await removeCopy(
-      input.context.repoEduRoot,
+      triesRoot,
       seedTryCopyPath(input.context.repoEduRoot, entry.copy),
     )
     removedCopies += 1
@@ -347,6 +361,7 @@ export async function keepSeedTry(
   ) as SeedTryChain
   return {
     status: "kept",
+    tryFolder,
     record: updatedRecord,
     chain: updatedChain,
     commits: applied.commits,

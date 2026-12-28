@@ -58,8 +58,9 @@ the moves after a close or completed commit series.
 ## Phase routing
 
 Planning sessions work in the plan checkout. Implementation, commit and file sessions work in Repo
-Edu. A seed try's build and commit-series sessions work in each coder's sibling worktree copy of
-Repo Edu (`repo-edu-try-<seed>-<n>`), resolved through `executionContext`. Claude and Gemini
+Edu. A seed try's build and commit-series sessions work in `repo-edu-try-<seed>-<i>` beside
+Repo Edu. This is a worktree of `repo-edu-tries` on `<seed>/try-<n>/build-<i>`.
+`executionContext` resolves the same sibling plan and evidence checkouts. Claude and Gemini
 receive the peer and evidence checkouts as additional directories (and the report session also
 receives every worktree copy). Gemini receives one `--add-dir` per directory. Recovery commands
 restore the working directory. For workflow headers and the files `requests.ts` supplies whole, see

@@ -181,9 +181,12 @@ runner counts, report results and any pass decision or kept commits), the render
 `-9-watch.<tag>.md` watch documents) and `<commit-label>-rounds.json` (which stores each admitted
 watch grade beside its fix-owning entry without touching plan `watch.json`). A chain's handoff sits
 in `../plan-evidence/active/` while the chain runs or is paused on a red watch. It moves to the try
-folder when the chain ends or another chain of the try is kept. Worktree copies
-(`../repo-edu-try-<seed>-<i>`) sit beside Repo Edu until `file-audit keep` or a new try removes
-them.
+folder when the chain ends or another chain of the try is kept.
+
+Open `<seed>/try-<n>/build-<i>` in `../repo-edu-tries` for the code and original commits of build
+`i`. Its working folder `../repo-edu-try-<seed>-<i>` goes when you keep a chain or start a new try.
+The branch stays. See
+[Keeping builds on GitHub](/repo-edu/tooling/file-audit/#keeping-builds-on-github).
 
 Numbering starts at `try-1` for each seed. The current try is the highest numbered folder with
 `try.json`. A folder without a record takes no number. A new try uses the next number.

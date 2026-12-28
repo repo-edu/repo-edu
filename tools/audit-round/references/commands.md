@@ -643,12 +643,17 @@ the file it took and keeps its numbers and `--model`.
    the due list before taking the next file; after a zero-commit sound or seed-only round it
    filters the already-ranked list against the updated records. Run one `file-audit run next` call
    at a time: two calls at once take the same files and repeat each other's work.
-3. `file-audit build <seed>` starts or continues a try of the stored seed named `<seed>`. The runner
-   looks up the seed in `plan-evidence/file-audits/records.json`, captures Repo Edu's `HEAD` as the
-   start commit, creates one detached installed worktree copy beside `repo-edu`
-   (`repo-edu-try-<seed>-<n>`) per entry in `fileAudit.seedTry.coders`, runs all builds side by side
-   under `.agents/skills/implement/references/seed-build.md` (each landing one off-plan `O1` commit
-   in its copy) and runs one automatic commit-series chain per build in its copy side by side using
+3. `file-audit build <seed>` starts or continues a try of a seed from
+   `plan-evidence/file-audits/records.json`. Only `build` and `keep` need the sibling checkout
+   `repo-edu-tries`. They stop before making changes if it is missing. The runner never creates
+   it or pushes. For a fresh try it fetches Repo Edu's `HEAD` by ID into `repo-edu-tries`.
+   Each entry in `fileAudit.seedTry.coders` gets an installed worktree `repo-edu-try-<seed>-<i>`
+   beside Repo Edu on a new branch `<seed>/try-<n>/build-<i>` at that commit. If setup fails
+   before the first successful write of `try.json`, the runner removes only the worktrees and
+   branches it just made so a retry can use the same names. A continuing try keeps its branches
+   and worktrees. After the write, the coders build side by side under
+   `.agents/skills/implement/references/seed-build.md`. Each lands one off-plan `O1` commit in its
+   copy. Each build then runs its own automatic commit series in that copy using
    `fileAudit.seedTry.auditors`, `fileAudit.seedTry.vetters`, `implementationAudit.ruler`,
    `implementationAudit.merger` (when two or more parallel audit reports hold findings),
    `implementationAudit.watch` (for each chain's independent glance and watch after a settled fix,
@@ -667,9 +672,13 @@ the file it took and keeps its numbers and `--model`.
    chain normally with its retained fixes without repeating the finished round or stopping again on
    the old grade) or the report session in the same folder. After a try finishes or a chain is kept,
    a named build removes the old copies and starts a fresh try from current `HEAD` in the next
-   [numbered folder](targets-and-files.md#names). All earlier reports stay in place.
-4. `file-audit keep <seed> <coder>` lands the chosen chain's build and fix commits on Repo Edu's
-   `HEAD` in order via `git cherry-pick`, keeping their exact messages. `<coder>` selects one chain
+   [numbered folder](targets-and-files.md#names). All earlier branches and reports stay in place.
+4. `file-audit keep <seed> <coder>` fetches the last recorded fix or, if there are no fixes,
+   the build commit from `repo-edu-tries`. The full ID works even if a clone has only a remote
+   branch for that build. The fetch adds no branch or tag to Repo Edu. A failed fetch stops
+   the command before any commit lands. The runner applies the chosen chain's build and fixes
+   to Repo Edu's `HEAD` in order via `git cherry-pick`, keeping their exact messages.
+   `<coder>` selects one chain
    of the current try by assistant name, capability tag (full or partial), configured model,
    resolved release, full coder label or 1-based build number (use the build number when
    `fileAudit.seedTry.coders` lists a coder twice). The chain needs a landed build and the try must
@@ -682,8 +691,9 @@ the file it took and keeps its numbers and `--model`.
    file), nothing lands, local staged and unstaged changes stay intact, Git's message prints and the
    copies and `try.json` remain unchanged. When the commits land, the runner stores the new main
    checkout commit SHAs in `try.json`, moves any remaining handoffs of the try's chains from
-   `active/` into the try's folder and removes every worktree copy of the try. Starts no assistant,
-   runs no checks and reads no settings.
+   `active/` into the try's folder and removes every worktree copy of the try. All branches stay.
+   Both `build` and `keep` list the build branches to push in GitKraken. Keeping starts no
+   assistant, runs no checks and reads no settings.
 5. `file-audit fixed <seed> <commit>...` marks the stored seed named `<seed>` as fixed by one or
    more Repo Edu commits. It serves a seed fixed outside a seed try, by a hand commit, a plan or a
    commit audit, which no try record can show. `findStoredSeed` in `file-audit-records.ts` refuses
