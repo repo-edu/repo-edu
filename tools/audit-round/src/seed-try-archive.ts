@@ -3,6 +3,7 @@ import { join, resolve } from "node:path"
 import { execa } from "execa"
 import { moveSeriesHandoffs } from "./evidence.js"
 import { errorMessage } from "./feedback.js"
+import { readSeriesRoundData } from "./round-data-files.js"
 import { seedBuildNames, seedTryName } from "./round-paths.js"
 import {
   keptChainOf,
@@ -124,6 +125,18 @@ function buildLine(index: number, sha: string): string {
   return `Build ${index}: ${sha} `
 }
 
+/** A stopped round may have no commit. Earlier clean records still belong in the archive. */
+async function lastAuditCommit(tryFolder: string, label: string | null) {
+  if (label === null) return null
+  const rounds = await readSeriesRoundData({ roundRoot: tryFolder }, label)
+  return (
+    rounds
+      .toSorted((a, b) => a.round - b.round)
+      .flatMap((round) => round.landedCommits)
+      .findLast((commit) => commit.repository === "repo-edu")?.sha ?? null
+  )
+}
+
 /** Only an ended try comes here. Its record cannot tell whether the Git write succeeded. */
 export async function archiveSeedTry(
   cwd: string,
@@ -155,10 +168,11 @@ export async function archiveSeedTry(
         ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`],
         { cwd },
       )
-      // The record follows the working folder's HEAD. The archive follows
-      // the branch, which can also carry later clean audit commits.
-      const recorded = chain.series.commits.at(-1) ?? chain.build.commit
-      if (recorded !== null && recorded !== tip) {
+      // The working folder can leave its branch. The list for keep omits clean audits.
+      const lastChange = chain.series.commits.at(-1) ?? chain.build.commit
+      const lastAudit = await lastAuditCommit(tryFolder, chain.series.label)
+      for (const recorded of new Set([lastChange, lastAudit])) {
+        if (recorded === null || recorded === tip) continue
         const check = await execa(
           "git",
           ["merge-base", "--is-ancestor", recorded, tip],

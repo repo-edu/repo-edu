@@ -29,6 +29,7 @@ import { archiveNotice, seedTryCheckout } from "./seed-try-archive.js"
 import { runSeedTryChain } from "./seed-try-chain.js"
 import { keepSeedTry, seedTryKeepCommand } from "./seed-try-keep.js"
 import {
+  isContinuingSeedTry,
   lookupSeedForTry,
   readPendingSeedTries,
   readSeedTryForBuild,
@@ -280,72 +281,99 @@ export async function seedTryBuildStage(
   if (call.mode === "build" && current === null) {
     await lookupSeedForTry(context.evidenceRoot, call.seed)
   }
-  const triesRoot = await seedTryCheckout(context.repoEduRoot)
-  runtime.signal?.throwIfAborted()
-  const continues =
-    current !== null && continuing
-      ? current.record.chains.map((chain) =>
-          seedTryRulingTarget(current.record.seed.name, chain.index),
-        )
-      : []
-  const limit = initial.length > 1 ? ` (up to ${initial.length} seeds)` : ""
-  const target =
-    call.mode === "build" ? call.seed : `Build · ${initial[0]}${limit}`
-  const viewer = await options.startRun?.({
-    commandKind: "file-audit-build",
-    target,
-    title: call.mode === "build" ? `Seed try of ${call.seed}` : target,
-    continues,
-  })
-  const releases = await options.prepare()
-  for (let index = 0; index < initial.length; index++) {
-    runtime.signal?.throwIfAborted()
-    // A decision made while the previous try ran can change which seed is due.
-    const [seed] =
-      index === 0 ? initial : await nextSeedBuilds(context.evidenceRoot, 1)
-    if (seed === undefined) break
-    const seedNumber = call.mode === "build-next" ? index + 1 : null
-    if (seedNumber !== null) {
-      const line = `Seed ${seedNumber} of ${initial.length}: ${seed}`
-      options.terminal.write(line)
-      viewer?.emitNotice(null, null, null, "section", line)
-    }
-    const outcome = await buildOneSeed(
-      context,
-      triesRoot,
-      seed,
-      seedNumber,
-      call,
-      runtime,
-      options,
-      releases,
-      viewer,
-    )
-    options.onOutcome?.(outcome)
-    if (outcome !== "finished") return outcome === "failed" ? 1 : 0
+  // A saved try can be resumed even if checkout or startup fails.
+  let openTry: { record: SeedTryRecord; tryFolder: string } | null = continuing
+    ? current
+    : null
+  let viewer: ViewerRunEmitter | undefined
+  const notice = (text: string) => {
+    options.terminal.write(text)
+    viewer?.emitNotice(null, null, null, "info", text)
   }
-  return 0
+  try {
+    const triesRoot = await seedTryCheckout(context.repoEduRoot)
+    runtime.signal?.throwIfAborted()
+    const continues =
+      openTry?.record.chains.map((chain) =>
+        seedTryRulingTarget(initial[0], chain.index),
+      ) ?? []
+    const limit = initial.length > 1 ? ` (up to ${initial.length} seeds)` : ""
+    const target =
+      call.mode === "build" ? call.seed : `Build · ${initial[0]}${limit}`
+    viewer = await options.startRun?.({
+      commandKind: "file-audit-build",
+      target,
+      title: call.mode === "build" ? `Seed try of ${call.seed}` : target,
+      continues,
+    })
+    const buildOptions = {
+      ...options,
+      triesRoot,
+      viewer,
+      releases: await options.prepare(),
+      onRecord(record: SeedTryRecord, tryFolder: string) {
+        openTry = isContinuingSeedTry(record) ? { record, tryFolder } : null
+      },
+    }
+    for (let index = 0; index < initial.length; index++) {
+      runtime.signal?.throwIfAborted()
+      // A decision made while the previous try ran can change which seed is due.
+      const [seed] =
+        index === 0 ? initial : await nextSeedBuilds(context.evidenceRoot, 1)
+      if (seed === undefined) break
+      const seedNumber = call.mode === "build-next" ? index + 1 : null
+      if (seedNumber !== null) {
+        const line = `Seed ${seedNumber} of ${initial.length}: ${seed}`
+        options.terminal.write(line)
+        viewer?.emitNotice(null, null, null, "section", line)
+      }
+      const result = await buildOneSeed(
+        context,
+        seed,
+        seedNumber,
+        call,
+        runtime,
+        buildOptions,
+      )
+      if (result.status === "finished")
+        notice(archiveNotice(result.tryFolder, result.archive))
+      options.onOutcome?.(result.outcome)
+      if (result.outcome !== "finished")
+        return result.outcome === "failed" ? 1 : 0
+    }
+    return 0
+  } finally {
+    if (openTry !== null) {
+      const rerun = seedTryRerunCommand(
+        openTry.record.seed.name,
+        call.verbose,
+        call.plain,
+      )
+      notice(`${archiveNotice(openTry.tryFolder, null)}\nRerun: ${rerun}`)
+    }
+  }
 }
 
 async function buildOneSeed(
   context: ExecutionContext,
-  triesRoot: string,
   seedName: string,
   seedNumber: number | null,
   call: SeedTryBuildCall,
   runtime: AssistantRuntime,
-  options: SeedTryStageOptions,
-  releases: Record<Assistant, ModelReleases>,
-  viewer: ViewerRunEmitter | undefined,
-): Promise<SeedTryResult["outcome"]> {
-  const { settings, now } = options
+  options: SeedTryStageOptions & {
+    readonly triesRoot: string
+    readonly releases: Record<Assistant, ModelReleases>
+    readonly viewer: ViewerRunEmitter | undefined
+    readonly onRecord: (record: SeedTryRecord, tryFolder: string) => void
+  },
+): Promise<SeedTryResult> {
+  const { settings, now, triesRoot, releases, viewer } = options
   const labelPrefix = seedNumber === null ? "" : `seed ${seedNumber} `
   const installCopy = options.installCopy ?? installWorktreeCopy
   const multiplexer = multiplexedTerminals(options.terminal)
   const rerun = seedTryRerunCommand(seedName, call.verbose, call.plain)
   const lastLaneState = new Map<number, string>()
   let tryReportRoundId: string | null = null
-  let closingNotice: string | undefined
 
   const emitSeedTryLanes = (snapshot: SeedTryRecord) => {
     if (viewer === undefined) return
@@ -379,7 +407,7 @@ async function buildOneSeed(
     }
   }
 
-  const pending = runSeedTry(
+  const result = await runSeedTry(
     {
       context,
       seedName,
@@ -396,11 +424,7 @@ async function buildOneSeed(
       readTry: readSeedTryForBuild,
       writeTry: writeSeedTryRecord,
       onRecord: (snapshot, tryFolder) => {
-        // A thrown error can skip the summary of a saved open try.
-        closingNotice =
-          snapshot.status === "finished"
-            ? undefined
-            : `${archiveNotice(tryFolder, null)}\nRerun: ${rerun}`
+        options.onRecord(snapshot, tryFolder)
         emitSeedTryLanes(snapshot)
       },
       triesRoot,
@@ -781,45 +805,36 @@ async function buildOneSeed(
     },
   )
 
-  try {
-    const result = await pending
-    if (result.reportMarkdown !== null) {
-      closingNotice = archiveNotice(result.tryFolder, result.archive)
-      const reportPath = seedTryReportPath(result.tryFolder)
-      options.terminal.write(result.reportMarkdown, "markdown")
-      viewer?.emitReport(
-        null,
-        tryReportRoundId,
-        "try-report",
-        "try-report",
-        reportPath,
-        result.reportMarkdown,
-      )
-      const reportLine = `Report: ${reportPath}`
-      options.terminal.write(reportLine)
-      viewer?.emitNotice(null, tryReportRoundId, null, "info", reportLine)
-    } else {
-      const summary = seedTryBuildSummary(
-        result.record,
-        result.reportReason,
-        result.tryFolder,
-      )
-      options.terminal.write(summary)
-      viewer?.emitNotice(
-        null,
-        null,
-        null,
-        result.outcome === "failed" ? "warning" : "info",
-        summary,
-      )
-    }
-    return result.outcome
-  } finally {
-    if (closingNotice !== undefined) {
-      options.terminal.write(closingNotice)
-      viewer?.emitNotice(null, null, null, "info", closingNotice)
-    }
+  if (result.reportMarkdown !== null) {
+    const reportPath = seedTryReportPath(result.tryFolder)
+    options.terminal.write(result.reportMarkdown, "markdown")
+    viewer?.emitReport(
+      null,
+      tryReportRoundId,
+      "try-report",
+      "try-report",
+      reportPath,
+      result.reportMarkdown,
+    )
+    const reportLine = `Report: ${reportPath}`
+    options.terminal.write(reportLine)
+    viewer?.emitNotice(null, tryReportRoundId, null, "info", reportLine)
+  } else {
+    const summary = seedTryBuildSummary(
+      result.record,
+      result.reportReason,
+      result.tryFolder,
+    )
+    options.terminal.write(summary)
+    viewer?.emitNotice(
+      null,
+      null,
+      null,
+      result.outcome === "failed" ? "warning" : "info",
+      summary,
+    )
   }
+  return result
 }
 
 /**

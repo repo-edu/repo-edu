@@ -817,9 +817,9 @@ owns the `file-audit fixed` stage, which resolves the commits in Repo Edu and ca
 `markStoredSeedFixed` in `file-audit-records.ts`.
 `seed-try-output.ts` owns the `file-audit build` and `file-audit keep` stages, calling `runSeedTry`
 (`seed-try.ts`), `runSeedTryChain` (`seed-try-chain.ts`) and `keepSeedTry` (`seed-try-keep.ts`).
-The closing notice for a saved open try prints `Rerun: pnpm audit-round file-audit build <seed>`
-(keeping `-v` and `--plain` when typed). It also runs when a build throws or setup fails on a
-continuing try.
+Once the runner selects a saved open try or saves a fresh one, the closing notice gives
+`Rerun: pnpm audit-round file-audit build <seed>` if the try stays open. It keeps `-v` and
+`--plain` when typed. This includes a failed checkout or startup before a build resumes.
 
 ### Archiving a seed try
 
@@ -831,8 +831,9 @@ tries. The runner never pushes. A try that can still continue stays on its local
    refuse a name already there. An older `plan-evidence` checkout could otherwise give new
    builds an archived try's name.
 2. Read every local build branch. Its tip must include the last recorded fix or, when there
-   are no fixes, the recorded build commit. A working folder can switch branches during a
-   stop. Without this check a recorded commit could be left out of a clone.
+   are no fixes, the recorded build commit. It must also include the last Repo Edu commit
+   in the chain's round data, even a clean audit record. The working folder can leave its
+   branch, so a push of `main` could otherwise miss that commit.
    Use `git commit-tree` with the previous tree and tip of
    `main` as tree and first parent. Further parents are the branch tips in build order, even
    for unfinished builds and trailing clean records. The message names the shared start and
