@@ -134,6 +134,7 @@ function fakeReportRun(
 
 const seedSource = "packages/application/src/create-handler.ts"
 const seedName = "create-result"
+const seedInput = { seedName, rerun: seedTryRerunCommand(seedName) }
 
 async function git(cwd: string, args: readonly string[]): Promise<string> {
   return (
@@ -413,7 +414,7 @@ test("two coders build and run their chains concurrently in sibling worktrees fr
   const result = await runSeedTry(
     {
       context: f.context,
-      seedName,
+      ...seedInput,
       settings: testSettings,
       releases,
       now: () => {
@@ -572,7 +573,7 @@ test("a build waiting for a ruling does not block the sibling coder or its chain
   const result = await runSeedTry(
     {
       context: f.context,
-      seedName,
+      ...seedInput,
       settings: testSettings,
       releases,
       now: () => {
@@ -823,7 +824,7 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
   const first = await runSeedTry(
     {
       context: f.context,
-      seedName,
+      ...seedInput,
       settings: testSettings,
       releases,
       now: () => Date.parse("2026-12-09T10:00:00.000Z"),
@@ -845,7 +846,7 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
   const second = await runSeedTry(
     {
       context: f.context,
-      seedName,
+      ...seedInput,
       settings: testSettings,
       releases,
       now: () => Date.parse("2026-12-09T10:05:00.000Z"),
@@ -868,7 +869,7 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
   const third = await runSeedTry(
     {
       context: f.context,
-      seedName,
+      ...seedInput,
       settings: testSettings,
       releases,
       now: () => Date.parse("2026-12-09T10:07:00.000Z"),
@@ -889,7 +890,7 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
   const resumedReport = await runSeedTry(
     {
       context: f.context,
-      seedName,
+      ...seedInput,
       settings: testSettings,
       releases,
       now: () => Date.parse("2026-12-09T10:08:00.000Z"),
@@ -949,7 +950,7 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
   const fourth = await runSeedTry(
     {
       context: f.context,
-      seedName,
+      ...seedInput,
       settings: duplicateSettings,
       releases,
       now: () => Date.parse("2026-12-09T10:10:00.000Z"),
@@ -1049,7 +1050,7 @@ test("interrupting a running seed build records interrupted with null reason and
   const result = await runSeedTry(
     {
       context: f.context,
-      seedName,
+      ...seedInput,
       settings: singleCoderSettings,
       releases,
       now: () => {
@@ -1177,7 +1178,7 @@ test("failed setup frees the new try's worktrees and branches while the earlier 
 
   const input = {
     context: f.context,
-    seedName,
+    ...seedInput,
     settings: testSettings,
     releases,
     now: () => {
@@ -1388,7 +1389,7 @@ test("a stopped seed build refreshes its model release and tag when its alias re
   const first = await runSeedTry(
     {
       context: f.context,
-      seedName,
+      ...seedInput,
       settings: settingsWithDistinctTags,
       releases: initialReleases,
       now: () => Date.parse("2026-12-09T10:00:00.000Z"),
@@ -1406,7 +1407,7 @@ test("a stopped seed build refreshes its model release and tag when its alias re
   const second = await runSeedTry(
     {
       context: f.context,
-      seedName,
+      ...seedInput,
       settings: settingsWithDistinctTags,
       releases: updatedReleases,
       now: () => Date.parse("2026-12-09T10:10:00.000Z"),
@@ -1532,7 +1533,7 @@ test("a red watch pauses one chain while its sibling finishes, withholds report 
   const first = await runSeedTry(
     {
       context: f.context,
-      seedName,
+      ...seedInput,
       settings: testSettings,
       releases,
       now: () => Date.parse("2026-12-20T10:00:00.000Z"),
@@ -1559,14 +1560,8 @@ test("a red watch pauses one chain while its sibling finishes, withholds report 
   assert.equal(seedTryLaneStatus(first.record.chains[0]), "finished")
   assert.equal(seedTryLaneStatus(first.record.chains[1]), "red-watch")
 
-  // Stopped-try summary shows seed, coder number, watch path, keep command and named build command.
-  const rerun = seedTryRerunCommand(seedName)
-  const summary = seedTryBuildSummary(
-    first.record,
-    rerun,
-    first.reportReason,
-    tryDir,
-  )
+  // The closing notice carries the build command separately from the summary.
+  const summary = seedTryBuildSummary(first.record, first.reportReason, tryDir)
   assert.ok(summary.includes(`Seed try of ${seedName}`), summary)
   assert.ok(summary.includes("1. finished:"), summary)
   assert.ok(summary.includes("2. red watch:"), summary)
@@ -1575,16 +1570,12 @@ test("a red watch pauses one chain while its sibling finishes, withholds report 
     summary.includes(`Keep: pnpm audit-round file-audit keep ${seedName} 2`),
     summary,
   )
-  assert.ok(
-    summary.includes(`Rerun: pnpm audit-round file-audit build ${seedName}`),
-    summary,
-  )
 
   // Run 2: Rerun continues only Coder 2 (without rebuilding) and runs the report once.
   const second = await runSeedTry(
     {
       context: f.context,
-      seedName,
+      ...seedInput,
       settings: testSettings,
       releases,
       now: () => Date.parse("2026-12-20T10:15:00.000Z"),
@@ -1636,7 +1627,7 @@ test("keeping a finished sibling works while another chain is paused on a red wa
   const first = await runSeedTry(
     {
       context: f.context,
-      seedName,
+      ...seedInput,
       settings: testSettings,
       releases,
       now: () => Date.parse("2026-12-20T10:00:00.000Z"),
@@ -1753,7 +1744,7 @@ test("a failed sibling wins the stopped try outcome over a red-watch chain", asy
   const result = await runSeedTry(
     {
       context: f.context,
-      seedName,
+      ...seedInput,
       settings: testSettings,
       releases,
       now: () => Date.parse("2026-12-20T10:00:00.000Z"),

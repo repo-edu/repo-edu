@@ -451,6 +451,35 @@ test("keep leaves Repo Edu untouched when the archive checkout or an unarchived 
   assert.deepEqual(await readSeedTryRecord(f.firstFolder), f.record)
 })
 
+test("keep refuses to archive a sibling branch that lacks its recorded fix", async (t) => {
+  const f = await keepFixture(t)
+  const main = await git(f.triesRoot, ["rev-parse", "main"])
+  const branch = `${seedName}/try-1/build-1`
+  // The working folder has the recorded fix, but its original branch does not.
+  await git(f.copy1Path, ["switch", "--detach"])
+  await git(f.triesRoot, ["branch", "-f", branch, f.build1Sha])
+  const keep = () => keepSeedTry({ context: f, seedName, coder: "claude" })
+  await assert.rejects(keep(), (error: Error) => {
+    assert.match(error.message, /Build 1:/)
+    assert.ok(error.message.includes(branch))
+    assert.ok(error.message.includes(f.fix1Sha))
+    assert.match(
+      error.message,
+      /Rerun: pnpm audit-round file-audit keep create-result 2/,
+    )
+    return true
+  })
+  assert.equal(await git(f.triesRoot, ["rev-parse", "main"]), main)
+  assert.equal(await git(f.repoEduRoot, ["rev-parse", "HEAD"]), f.startCommit)
+  assert.equal(await git(f.copy1Path, ["rev-parse", "HEAD"]), f.fix1Sha)
+  assert.deepEqual(await readSeedTryRecord(f.firstFolder), f.record)
+
+  await git(f.triesRoot, ["branch", "-f", branch, f.fix1Sha])
+  await git(f.copy1Path, ["switch", branch])
+  assert.equal((await keep()).status, "kept")
+  assert.equal(await git(f.triesRoot, ["rev-parse", "main^2"]), f.fix1Sha)
+})
+
 test("keepSeedTry rolls back completely when commits conflict after HEAD moved on", async (t) => {
   const f = await keepFixture(t)
   // Advance main HEAD on fileB so commit 1 (fileA) applies cleanly and commit 2 (fileB) conflicts!

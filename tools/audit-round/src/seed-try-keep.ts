@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises"
 import { resolve } from "node:path"
 import { execa } from "execa"
+import { join as shellJoin } from "shellwords"
 import type { ExecutionContext } from "./context.js"
 import { errorMessage } from "./feedback.js"
 import { seedTryName } from "./round-paths.js"
@@ -30,7 +31,7 @@ export type KeptCommit = {
 export type CherryPickResult =
   | {
       readonly ok: true
-      readonly commits: readonly KeptCommit[]
+      readonly headBefore: string
     }
   | {
       readonly ok: false
@@ -230,22 +231,7 @@ export async function cherryPickChainCommits(
     return { ok: false, gitMessage: unchanged }
   }
 
-  const { stdout } = await execa(
-    "git",
-    ["rev-list", "--reverse", `${headBefore}..HEAD`],
-    { cwd: repoEduRoot },
-  )
-  const landedShas = stdout.length === 0 ? [] : stdout.split("\n")
-  const landed: KeptCommit[] = []
-  for (const sha of landedShas) {
-    const subject = (
-      await execa("git", ["show", "-s", "--format=%s", sha], {
-        cwd: repoEduRoot,
-      })
-    ).stdout
-    landed.push({ sha, subject })
-  }
-  return { ok: true, commits: landed }
+  return { ok: true, headBefore }
 }
 
 /**
@@ -276,6 +262,7 @@ export async function keepSeedTry(
     )
 
   const chain = resolveKeepChain(record, input.coder)
+  const retry = seedTryKeepCommand(input.seedName, chain.index)
   const alreadyKept = keptChainOf(record)
   const triesRoot = await seedTryCheckout(input.context.repoEduRoot)
   if (alreadyKept !== null) {
@@ -283,13 +270,14 @@ export async function keepSeedTry(
       `Try of ${input.seedName} already kept chain ${alreadyKept.index}. Start a new try with pnpm audit-round file-audit build ${input.seedName} to try again.`,
     )
     if (chain !== alreadyKept) throw refusal
-    const archive = await archiveSeedTry(triesRoot, tryFolder, record)
+    const archive = await archiveSeedTry(triesRoot, tryFolder, record, retry)
     const { removedCopies, removedBranches } = await removeArchivedCopies(
       triesRoot,
       tryFolder,
       record,
       archive.sha,
       input.context,
+      retry,
     )
     if (!archive.created && removedCopies === 0 && removedBranches === 0)
       throw refusal
@@ -313,7 +301,7 @@ export async function keepSeedTry(
   const previous =
     record.status === "stopped"
       ? null
-      : await archiveSeedTry(triesRoot, tryFolder, record)
+      : await archiveSeedTry(triesRoot, tryFolder, record, retry)
 
   const sourceCommits = [chain.build.commit, ...chain.series.commits]
   const lastCommit = chain.series.commits.at(-1) ?? chain.build.commit
@@ -340,28 +328,50 @@ export async function keepSeedTry(
       gitMessage: applied.gitMessage,
     }
   }
-  if (applied.commits.length !== sourceCommits.length)
-    throw new Error(
-      `Expected ${sourceCommits.length} kept ${sourceCommits.length === 1 ? "commit" : "commits"} in Repo Edu HEAD, found ${applied.commits.length}.`,
-    )
-
-  const keptShas = applied.commits.map((commit) => commit.sha)
-  const updatedChains = record.chains.map((candidate) =>
-    candidate.index === chain.index
-      ? { ...candidate, keptCommits: keptShas }
-      : candidate,
-  )
-  const updatedRecord: SeedTryRecord = {
-    ...record,
-    status: record.status === "passed" ? "finished" : record.status,
-    chains: updatedChains,
-  }
+  // Once Git succeeds, even a failed read leaves an unrecorded pick.
+  const range = `${applied.headBefore}..HEAD`
+  const commits: KeptCommit[] = []
+  let updatedRecord: SeedTryRecord
+  let updatedChain: SeedTryChain
   try {
+    const { stdout } = await execa(
+      "git",
+      [
+        "log",
+        "--reverse",
+        "--no-show-signature",
+        "--format=%H%x00%s",
+        range,
+        "--",
+      ],
+      { cwd: input.context.repoEduRoot },
+    )
+    for (const line of stdout.split("\n").filter(Boolean)) {
+      const [sha, subject] = line.split("\0")
+      commits.push({ sha, subject })
+    }
+    if (commits.length !== sourceCommits.length)
+      throw new Error(
+        `Expected ${sourceCommits.length} kept ${sourceCommits.length === 1 ? "commit" : "commits"} in Repo Edu HEAD, found ${commits.length}.`,
+      )
+
+    updatedChain = { ...chain, keptCommits: commits.map(({ sha }) => sha) }
+    updatedRecord = {
+      ...record,
+      status: record.status === "passed" ? "finished" : record.status,
+      chains: record.chains.map((candidate) =>
+        candidate === chain ? updatedChain : candidate,
+      ),
+    }
     await writeTry(tryFolder, updatedRecord)
   } catch (error) {
+    const landed = `Chain ${chain.index} of ${seedTryName(tryFolder)} landed in Repo Edu`
+    const ids = commits.map(({ sha }) => sha).join(" ")
     throw new Error(
       [
-        `Chain ${chain.index} of ${seedTryName(tryFolder)} landed in Repo Edu: ${keptShas.join(" ")}.`,
+        commits.length === sourceCommits.length
+          ? `${landed}: ${ids}.`
+          : `${landed}.${ids ? ` Git returned these IDs: ${ids}.` : ""} Inspect ${range} to identify the picked commits.`,
         `The try record was not saved: ${errorMessage(error)}`,
         archiveNotice(tryFolder, previous?.sha ?? null),
         "An archive retry cannot repair this. The working folders have not been removed.",
@@ -370,31 +380,42 @@ export async function keepSeedTry(
               "Do not run build before the repair. It would continue the stopped try.",
             ]
           : []),
-        `Remove only those commits from Repo Edu. Leave other work in place. Once the record can be saved, run pnpm audit-round file-audit keep ${input.seedName} ${chain.index} again.`,
+        `Remove only those commits from Repo Edu. Leave other work in place. Once the record can be saved, run ${retry} again.`,
       ].join("\n"),
       { cause: error },
     )
   }
   const archive =
-    previous ?? (await archiveSeedTry(triesRoot, tryFolder, updatedRecord))
+    previous ??
+    (await archiveSeedTry(triesRoot, tryFolder, updatedRecord, retry))
   const { removedCopies } = await removeArchivedCopies(
     triesRoot,
     tryFolder,
     updatedRecord,
     archive.sha,
     input.context,
+    retry,
   )
 
-  const updatedChain = updatedChains.find(
-    (candidate) => candidate.index === chain.index,
-  ) as SeedTryChain
   return {
     status: "kept",
     tryFolder,
     record: updatedRecord,
     chain: updatedChain,
-    commits: applied.commits,
+    commits,
     removedCopies,
     archive: archive.sha,
   }
+}
+
+/** The command that keeps one chain of a try by its build number. */
+export function seedTryKeepCommand(seedName: string, index: number): string {
+  return shellJoin([
+    "pnpm",
+    "audit-round",
+    "file-audit",
+    "keep",
+    seedName,
+    String(index),
+  ])
 }

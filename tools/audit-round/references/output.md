@@ -39,8 +39,9 @@ A run description names the run, lists the phases it may run and locates its fil
   live status lines through `seed-try-output.ts`. Both `build` and `keep` name the try and
   [archive entry](commands.md#archiving-a-seed-try) to push on `repo-edu-tries/main`.
   An open try stays local. A failed archive or removal names the saved work and the retry
-  command. If the kept commits landed but saving their IDs failed, the runner names the chain
-  and every landed ID. It tells the user to remove only those commits from Repo Edu and repeat
+  command. If the kept commits landed but the record was not saved, the runner names the chain
+  and every ID it read. If the read failed or the count differed, it gives the range from the
+  previous `HEAD` to inspect. The user removes only the picked commits from Repo Edu and repeats
   the keep once the record can be saved. A stopped try must wait for that repair before `build`.
 - A close, a split call and a plan init call record only their log.
 
@@ -347,10 +348,10 @@ levels:
    event on that lane while still emitting per-round `auditor-1` .. `auditor-n` `lane-updated`
    events carrying the chain round's `roundId`, leaving only `try-report` on `laneId: null`. A
    seed-try chain paused on `red-watch` emits `red-watch` on its `chain-<i>` lane and on the run
-   (when no failure occurred), with the chain notice and stopped-try summary naming the seed, coder
-   number, watch path and named build command. The summary also names the paused chain's `keep`
-   command. Plan rounds and chained deferral rounds stopping on a red watch also emit `red-watch` on
-   `default` and `run-finished` with exit code `0`.
+   (when no failure occurred). The chain notice names the seed, coder number, watch path and build
+   command. The stopped-try summary gives the watch path and the paused chain's `keep` command.
+   The closing notice gives the build command. Plan rounds and chained deferral rounds stopping
+   on a red watch also emit `red-watch` on `default` and `run-finished` with exit code `0`.
 3. `round`: one opened `RoundOutput` (`round-started`) carrying its title, short strip `label`
    (`widen R<n>` or `detail R<n>` counting from the latest settle or reopen marker for planning
    rounds, `S<scope> defer` or `defer` for chained deferral planning rounds, `S<n>` for

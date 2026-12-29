@@ -120,12 +120,6 @@ function savedWork(record: SeedTryRecord): string {
   ].join(" ")
 }
 
-function retryCommand(record: SeedTryRecord): string {
-  const kept = keptChainOf(record)
-  const seed = record.seed.name
-  return `pnpm audit-round file-audit ${kept === null ? `build ${seed}` : `keep ${seed} ${kept.index}`}`
-}
-
 function buildLine(index: number, sha: string): string {
   return `Build ${index}: ${sha} `
 }
@@ -135,12 +129,23 @@ export async function archiveSeedTry(
   cwd: string,
   tryFolder: string,
   record: SeedTryRecord,
+  retry: string,
 ) {
   const name = seedTryName(tryFolder)
-  try {
-    const { head, sha } = await findArchiveEntry(cwd, name)
-    if (sha !== undefined) return { sha, created: false }
+  const failure = (error: unknown, notice: string) =>
+    new Error(
+      `Could not archive ${name}: ${errorMessage(error)}\n${savedWork(record)} ${notice}\nRerun: ${retry}`,
+      { cause: error },
+    )
+  const { head, sha } = await findArchiveEntry(cwd, name).catch((error) => {
+    throw failure(
+      error,
+      `Could not tell whether main already includes ${name}.`,
+    )
+  })
+  if (sha !== undefined) return { sha, created: false }
 
+  try {
     const parents = ["-p", head]
     const lines = [`Start: ${record.startCommit}`]
     for (const chain of record.chains.toSorted((a, b) => a.index - b.index)) {
@@ -150,6 +155,20 @@ export async function archiveSeedTry(
         ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`],
         { cwd },
       )
+      // The record follows the working folder's HEAD. The archive follows
+      // the branch, which can also carry later clean audit commits.
+      const recorded = chain.series.commits.at(-1) ?? chain.build.commit
+      if (recorded !== null && recorded !== tip) {
+        const check = await execa(
+          "git",
+          ["merge-base", "--is-ancestor", recorded, tip],
+          { cwd, reject: false },
+        )
+        if (check.exitCode !== 0)
+          throw new Error(
+            `Build ${chain.index}: could not confirm that ${branch} at ${tip} includes recorded commit ${recorded}.${check.stderr ? `\n${check.stderr}` : ""}`,
+          )
+      }
       const empty = tip === record.startCommit
       if (!empty) parents.push("-p", tip)
       const coder = `${chain.coder.assistant} ${chain.release} ${chain.coder.effort}`
@@ -174,10 +193,7 @@ export async function archiveSeedTry(
     await execa("git", ["update-ref", main, commit, head], { cwd })
     return { sha: commit, created: true }
   } catch (error) {
-    throw new Error(
-      `Could not archive ${name}: ${errorMessage(error)}\n${savedWork(record)} ${archiveNotice(tryFolder, null)}\nRerun: ${retryCommand(record)}`,
-      { cause: error },
-    )
+    throw failure(error, archiveNotice(tryFolder, null))
   }
 }
 
@@ -188,6 +204,7 @@ export async function removeArchivedCopies(
   record: SeedTryRecord,
   archive: string,
   context: { repoEduRoot: string; evidenceRoot: string; roundRoot?: string },
+  retry: string,
 ) {
   const remaining = record.chains.map(({ index, copy }) => ({
     index,
@@ -252,7 +269,7 @@ export async function removeArchivedCopies(
     return { removedCopies, removedBranches }
   } catch (error) {
     throw new Error(
-      `Could not finish clean-up: ${errorMessage(error)}\n${savedWork(record)} ${archiveNotice(tryFolder, archive)}\nStill to check: ${remaining.map(({ branch }) => branch).join(", ")}.\nRerun: ${retryCommand(record)}`,
+      `Could not finish clean-up: ${errorMessage(error)}\n${savedWork(record)} ${archiveNotice(tryFolder, archive)}\nStill to check: ${remaining.map(({ branch }) => branch).join(", ")}.\nRerun: ${retry}`,
       { cause: error },
     )
   }

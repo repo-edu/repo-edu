@@ -275,8 +275,8 @@ test("a missing repo-edu-tries stops build before startup without creating a che
   assert.doesNotMatch(f.visible.join("\n"), /Push main/)
 })
 
-test("a build that throws after setup keeps the error and says once that the try stays local", async (t) => {
-  const { f, firstFolder, runBuild } = await seedTryCliFixture(t)
+test("a thrown build or failed resume gives one named retry for the saved try", async (t) => {
+  const { f, installed, firstFolder, runBuild } = await seedTryCliFixture(t)
   // Opening each build log fails after the first save of try.json.
   for (const index of [1, 2]) {
     await mkdir(`${seedTryBuildOutputBase(firstFolder, index)}.log`, {
@@ -285,7 +285,7 @@ test("a build that throws after setup keeps the error and says once that the try
   }
   const events: ViewerEvent[] = []
   assert.equal(
-    await runBuild([seedName], {
+    await runBuild([seedName, "-v"], {
       viewer: { emit: (event) => events.push(event) },
     }),
     1,
@@ -297,12 +297,29 @@ test("a build that throws after setup keeps the error and says once that the try
   )
   assert.equal(lists.length, 1)
   assert.match(lists[0], /Pushing main will not include/)
+  assert.match(
+    lists[0],
+    /Rerun: pnpm audit-round file-audit build create-result -v$/,
+  )
   assert.equal(
     events.filter((event) => event.type === "notice" && event.text === lists[0])
       .length,
     1,
   )
   assert.equal(f.visible.at(-1), "No pending keep decisions.")
+
+  // The next setup fails before it can save a new snapshot.
+  await rm(join(installed[0], "pnpm-workspace.yaml"))
+  const before = f.visible.length
+  assert.equal(await runBuild(["next", "-v", "--plain"]), 1)
+  assert.match(f.errors.at(-1) ?? "", /pnpm-workspace.yaml/)
+  assert.equal((await readSeedTryRecord(firstFolder))?.status, "stopped")
+  const output = f.visible.slice(before).join("\n")
+  assert.match(
+    output,
+    /try-1 stays local.*\nRerun: pnpm audit-round file-audit build create-result -v --plain/,
+  )
+  assert.equal(output.match(/Rerun:/g)?.length, 1)
 })
 
 test("a failed installation frees its try number without touching the archive", async (t) => {
@@ -321,6 +338,7 @@ test("a failed installation frees its try number without touching the archive", 
   )
   assert.match(f.errors.at(-1) ?? "", /Installation failed/)
   assert.equal(await readSeedTryRecord(firstFolder), null)
+  assert.doesNotMatch(f.visible.join("\n"), /Rerun:|stays local/)
   assert.equal(await git(triesRoot, "rev-parse", "main"), head)
   assert.equal(
     await git(triesRoot, "branch", "--format=%(refname:short)"),
@@ -499,6 +517,59 @@ mv "${path}" "${path}.saved" && mkdir "${path}"
     await git(triesRoot, "branch", "--format=%(refname:short)"),
     "main",
   )
+})
+
+test("an unreadable pick gives the pre-pick range and repair before resuming the stopped try", async (t) => {
+  const { f, firstFolder, startCommit, installed, keep, record } =
+    await stoppedTry(t)
+  const hooks = join(f.root, "hooks")
+  await mkdir(hooks)
+  // Hide HEAD after the pick so the next Git read cannot list the commits.
+  await writeFile(
+    join(hooks, "post-commit"),
+    "#!/bin/sh\nmv .git/HEAD .git/HEAD.saved\n",
+    { mode: 0o755 },
+  )
+  await git(f.repoRoot, "config", "core.hooksPath", hooks)
+  assert.equal(await keep(), 1)
+  await rename(
+    join(f.repoRoot, ".git/HEAD.saved"),
+    join(f.repoRoot, ".git/HEAD"),
+  )
+  assert.equal(await git(f.repoRoot, "rev-parse", "HEAD^"), startCommit)
+  assert.deepEqual(await readSeedTryRecord(firstFolder), record)
+  for (const copy of installed) assert.ok((await stat(copy)).isDirectory())
+  const failure = f.errors.at(-1) ?? ""
+  assert.match(failure, /Chain 1 of create-result\/try-1 landed in Repo Edu/)
+  assert.ok(failure.includes(`${startCommit}..HEAD`), failure)
+  assert.match(
+    failure,
+    /record was not saved.*archive retry cannot repair.*Do not run build.*Remove only those commits.*keep create-result 1/s,
+  )
+})
+
+test("a count mismatch after keep reports all observed IDs without saving them", async (t) => {
+  const { f, firstFolder, startCommit, keep, record } = await stoppedTry(t)
+  const hooks = join(f.root, "hooks")
+  await mkdir(hooks)
+  await writeFile(
+    join(hooks, "post-commit"),
+    "#!/bin/sh\ngit -c core.hooksPath=/dev/null commit -q --allow-empty -m unrelated\n",
+    { mode: 0o755 },
+  )
+  await git(f.repoRoot, "config", "core.hooksPath", hooks)
+  assert.equal(await keep(), 1)
+  const ids = (await git(f.repoRoot, "rev-list", `${startCommit}..HEAD`)).split(
+    "\n",
+  )
+  assert.equal(ids.length, 2)
+  const failure = f.errors.at(-1) ?? ""
+  for (const id of ids) assert.ok(failure.includes(id), failure)
+  assert.match(
+    failure,
+    /identify the picked commits.*record was not saved.*found 2.*Do not run build/s,
+  )
+  assert.deepEqual(await readSeedTryRecord(firstFolder), record)
 })
 
 test("seed batches share one viewer run and remind about older decisions until keep, pass or fixed", async (t) => {
@@ -942,6 +1013,10 @@ test("file-audit build stops on a failed build and continues only the failed ses
     1,
   )
   const firstPrinted = f.visible.join("\n")
+  assert.equal(
+    firstPrinted.match(/Rerun: pnpm audit-round file-audit build/g)?.length,
+    1,
+  )
   assert.ok(
     firstPrinted.includes(
       `Rerun: pnpm audit-round file-audit build ${seedName}`,
@@ -2108,6 +2183,22 @@ test("one push of main preserves conflicting builds and later tries after branch
   await writeSeedTryRecord(other.firstFolder, firstTry)
   const invoke = (...args: string[]) =>
     runCommand(["file-audit", ...args], other.f.runtime, other.f.options)
+  // Temporarily hide the archive from a keep that has no saved IDs.
+  await git(clone, "branch", "-m", "main", "unavailable")
+  assert.equal(await invoke("keep", seedName, "claude"), 1)
+  const failure = other.f.errors.at(-1) ?? ""
+  assert.match(
+    failure,
+    /Could not tell whether main already includes create-result\/try-1/,
+  )
+  assert.match(
+    failure,
+    /Rerun: pnpm audit-round file-audit keep create-result 2/,
+  )
+  assert.doesNotMatch(failure, /stays local|file-audit build/)
+  assert.equal(await head(other.f.repoRoot), other.startCommit)
+  assert.deepEqual(await readSeedTryRecord(other.firstFolder), firstTry)
+  await git(clone, "branch", "-m", "unavailable", "main")
   assert.equal(await invoke("pass", seedName), 0)
   assert.equal(
     await invoke("keep", seedName, "2"),

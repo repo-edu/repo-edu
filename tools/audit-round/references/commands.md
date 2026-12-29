@@ -667,8 +667,8 @@ the file it took and keeps its numbers and `--model`.
    Markdown report and lands nothing in the main checkout. If a chain round finishes with an
    admitted red watch grade and no series answer, only that chain pauses with unfinished `red-watch`
    status (before the round limit), keeping its handoff in `active/` and its copy and printing the
-   seed, coder number, watch path and named build command in the stop notice and stopped-try summary
-   (which also names that chain's `keep` command) while sibling chains finish; a red-only pause
+   seed, coder number, watch path and named build command in the stop notice while sibling chains
+   finish. The stopped-try summary names that chain's `keep` command. A red-only pause
    stops the try with exit code `0` (while a failure still exits `1`) and withholds the report and
    `print pending` entry. Rerunning continues only unfinished builds, chains (opening a red-paused
    chain normally with its retained fixes without repeating the finished round or stopping again on
@@ -817,8 +817,9 @@ owns the `file-audit fixed` stage, which resolves the commits in Repo Edu and ca
 `markStoredSeedFixed` in `file-audit-records.ts`.
 `seed-try-output.ts` owns the `file-audit build` and `file-audit keep` stages, calling `runSeedTry`
 (`seed-try.ts`), `runSeedTryChain` (`seed-try-chain.ts`) and `keepSeedTry` (`seed-try-keep.ts`).
-Every stopped seed try prints `Rerun: pnpm audit-round file-audit build <seed>` (keeping `-v` and
-`--plain` when typed).
+The closing notice for a saved open try prints `Rerun: pnpm audit-round file-audit build <seed>`
+(keeping `-v` and `--plain` when typed). It also runs when a build throws or setup fails on a
+continuing try.
 
 ### Archiving a seed try
 
@@ -829,14 +830,19 @@ tries. The runner never pushes. A try that can still continue stays on its local
    `<seed>/try-<n>:` of the ended try. Reuse an existing entry. Before setting up a fresh try,
    refuse a name already there. An older `plan-evidence` checkout could otherwise give new
    builds an archived try's name.
-2. Read every local build branch. Use `git commit-tree` with the previous tree and tip of
+2. Read every local build branch. Its tip must include the last recorded fix or, when there
+   are no fixes, the recorded build commit. A working folder can switch branches during a
+   stop. Without this check a recorded commit could be left out of a clone.
+   Use `git commit-tree` with the previous tree and tip of
    `main` as tree and first parent. Further parents are the branch tips in build order, even
    for unfinished builds and trailing clean records. The message names the shared start and
    each build's number, coder and full ID. A branch still at the start has no commit and adds
    no parent. Use `git update-ref` with the previous tip so a concurrent write wins.
-3. If any branch is missing or the write fails, stop even in a batch. Keep the worktrees and
-   branches. A named `build` completes a saved report's missing entry and returns. A `keep`
-   on a finished or passed try completes that entry before applying the chain.
+3. If the lookup, branch check or write fails, stop even in a batch. Keep the worktrees and
+   branches. Repeat the command that called the archive. A failed lookup leaves the archive
+   status unknown. A named `build` completes a saved report's missing entry and returns.
+   A `keep` on a finished or passed try completes that entry before applying the chain.
+   Substituting `build` for `keep` could start a fresh try if the entry already exists.
 4. Leave the copies available after a report or a pass. At a keep or before a fresh try,
    move any handoffs due after a keep from `active/` to the try folder. Remove all the
    worktrees before deleting local branches. Each deletion requires the ID recorded for this
@@ -845,8 +851,8 @@ tries. The runner never pushes. A try that can still continue stays on its local
 5. Once kept IDs are saved, repeating the same `keep` finishes outstanding work only.
    A completed keep refuses a second pick. A named `build` also finishes the previous keep's
    archive and clean-up before starting again.
-6. If the IDs could not be saved after a successful pick, the runner
-   [names the commits to remove](output.md#run-description). The record still allows a new
+6. If the IDs could not be read, counted or saved after a successful pick, the runner
+   [explains how to undo the pick](output.md#run-description). The record still allows a new
    pick or a stopped try to continue. Neither is safe until the user has undone that pick.
 
 ## plan

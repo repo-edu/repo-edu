@@ -230,6 +230,7 @@ export type SeedTryDependencies = {
 export type SeedTryInput = {
   readonly context: ExecutionContext
   readonly seedName: string
+  readonly rerun: string
   readonly settings: RoundSettings
   readonly releases: Record<Assistant, ModelReleases>
   readonly now: () => number
@@ -291,7 +292,7 @@ export async function runSeedTry(
   input: SeedTryInput,
   dependencies: SeedTryDependencies,
 ): Promise<SeedTryResult> {
-  const { context, seedName, settings, releases, now, signal } = input
+  const { context, seedName, rerun, settings, releases, now, signal } = input
   const { current, continuing, tryFolder } = await dependencies.readTry(
     context.evidenceRoot,
     seedName,
@@ -306,6 +307,8 @@ export async function runSeedTry(
 
   if (current !== null && continuing) {
     const existing = current.record
+    // This try can already be resumed, even if setup fails before the next save.
+    onRecord?.(existing, tryFolder)
     seed = existing.seed
     startCommit = existing.startCommit
     started = existing.started
@@ -326,7 +329,12 @@ export async function runSeedTry(
     const previous =
       current === null
         ? null
-        : await archiveSeedTry(triesRoot, current.tryFolder, current.record)
+        : await archiveSeedTry(
+            triesRoot,
+            current.tryFolder,
+            current.record,
+            rerun,
+          )
     if (current !== null && previous?.created) {
       if (keptChainOf(current.record) === null)
         return {
@@ -350,6 +358,7 @@ export async function runSeedTry(
         current.record,
         previous.sha,
         context,
+        rerun,
       )
     startCommit = await dependencies.readHead(context.repoEduRoot)
     await fetchSeedTryCommit(
@@ -474,7 +483,6 @@ export async function runSeedTry(
     await dependencies.writeTry(tryFolder, initial)
   } catch (error) {
     for (const undo of undoSetup.reverse()) await undo()
-    if (continuing) await dependencies.message(archiveNotice(tryFolder, null))
     throw error
   }
   onRecord?.(initial, tryFolder)
@@ -897,7 +905,7 @@ export async function runSeedTry(
     reportMarkdown,
   )
   const record = await persist("finished")
-  const archive = await archiveSeedTry(triesRoot, tryFolder, record)
+  const archive = await archiveSeedTry(triesRoot, tryFolder, record, rerun)
   return {
     status: "finished",
     outcome: "finished",

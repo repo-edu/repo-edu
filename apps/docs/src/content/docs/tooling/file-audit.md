@@ -260,10 +260,10 @@ missing, both commands stop. The runner never creates it or pushes to GitHub.
    changed test cases classified into five kinds (`Behaviour`, `Guard`, `Literal`,
    `Fixture update`, `Weak`) plus untested fixed parts. The runner writes `report.md` beside
    `try.json`, prints the report and recommends nothing.
-4. **Continue or start fresh.** Rerunning `pnpm audit-round file-audit build <seed>` after a stop
-   or red-watch pause continues only unfinished builds, chains (opening a red-paused chain normally
-   from its retained fixes without repeating the finished round or stopping again on the old grade)
-   or the report session. It uses the same folder. After a try finishes or you keep a chain,
+4. **Continue or start fresh.** Use the named `build` command on the `Rerun:` line after a
+   stop, even if an error skipped the summary. It continues only unfinished builds, chains
+   or the report session in the same folder. A chain paused by a red watch keeps its fixes
+   and starts the next round. After a try finishes or you keep a chain,
    running the command again removes the old copies and starts a new try from Repo Edu's
    current `HEAD`. All earlier reports and archived commits stay in place. If setup fails before the
    first save of `try.json`, the runner frees the new names so you can try again.
@@ -293,17 +293,23 @@ includes every archived build, even the ones you leave out of Repo Edu.
 
 ### If archiving or removal stops
 
-1. **Report saved, archive missing.** Run `pnpm audit-round file-audit build <seed>` by
+1. **Build branch missing a recorded commit.** Preserve any newer work. Restore the named
+   branch in `repo-edu-tries` so it includes the reported commit. Repeat the command that stopped.
+2. **Archive status unknown during `keep`.** Repeat the same `keep` once Git can read `main`.
+   A new `build` could replace the try you meant to keep.
+3. **Report saved, archive missing.** Run `pnpm audit-round file-audit build <seed>` by
    name, even if a batch stopped. It finishes the archive and returns. A `keep` can also
    finish that archive before applying your choice.
-2. **Kept IDs saved.** Repeat the same `keep` after fixing the reported problem. It finishes
+4. **Kept IDs saved.** Repeat the same `keep` after fixing the reported problem. It finishes
    archiving or removal without applying the commits again. A new try also finishes this work
    before reusing the folders. A branch that moved after archiving stays local. Preserve its
    newer work before restoring the branch to the archived ID.
-3. **Commits landed but their IDs were not saved.** Remove only the listed commits from
-   Repo Edu. Leave all other work in place. Repeat the same `keep` once the record can be
-   saved. For a stopped try, do this before running `build` or it will continue the try.
-4. **Try name already on `main`.** Bring `plan-evidence` up to date before starting a new try.
+5. **Commits landed but their IDs were not saved.** Use the listed IDs to find the picked
+   commits in Repo Edu. If Git could not read them or the count was wrong, inspect the range
+   the runner gives. Remove only the picked commits. Leave all other work in place. Repeat
+   the same `keep` once the record can be saved. For a stopped try, do this before running
+   `build` or it will continue the try.
+6. **Try name already on `main`.** Bring `plan-evidence` up to date before starting a new try.
    An older checkout can give a new try a number already in the archive.
 
 ### Trying several seeds

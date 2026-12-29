@@ -27,7 +27,7 @@ import {
 } from "./seed-try.js"
 import { archiveNotice, seedTryCheckout } from "./seed-try-archive.js"
 import { runSeedTryChain } from "./seed-try-chain.js"
-import { keepSeedTry } from "./seed-try-keep.js"
+import { keepSeedTry, seedTryKeepCommand } from "./seed-try-keep.js"
 import {
   lookupSeedForTry,
   readPendingSeedTries,
@@ -167,18 +167,6 @@ export function seedTryRerunCommand(
   ])
 }
 
-/** The command that keeps one chain of a try by its build number. */
-function seedTryKeepCommand(seedName: string, index: number): string {
-  return shellJoin([
-    "pnpm",
-    "audit-round",
-    "file-audit",
-    "keep",
-    seedName,
-    String(index),
-  ])
-}
-
 function withSeedTryChainTitle(
   title: string,
   chain: SeedTryChain,
@@ -214,7 +202,6 @@ export async function pendingSeedDecisions(
 /** Format the closing summary for `file-audit build <seed>`. */
 export function seedTryBuildSummary(
   record: SeedTryRecord,
-  rerun: string,
   reportReason: string | null = null,
   tryFolder?: string,
 ): string {
@@ -264,7 +251,6 @@ export function seedTryBuildSummary(
   ]
   if (reportReason !== null) lines.push(`Report failed: ${reportReason}`)
   else if (record.report !== null) lines.push(`Report: ${record.report.file}`)
-  if (record.status !== "finished") lines.push(`Rerun: ${rerun}`)
   return lines.join("\n")
 }
 
@@ -397,6 +383,7 @@ async function buildOneSeed(
     {
       context,
       seedName,
+      rerun,
       settings,
       releases,
       now,
@@ -409,11 +396,11 @@ async function buildOneSeed(
       readTry: readSeedTryForBuild,
       writeTry: writeSeedTryRecord,
       onRecord: (snapshot, tryFolder) => {
-        // A thrown error can skip the summary after a successful record write.
+        // A thrown error can skip the summary of a saved open try.
         closingNotice =
           snapshot.status === "finished"
             ? undefined
-            : archiveNotice(tryFolder, null)
+            : `${archiveNotice(tryFolder, null)}\nRerun: ${rerun}`
         emitSeedTryLanes(snapshot)
       },
       triesRoot,
@@ -814,7 +801,6 @@ async function buildOneSeed(
     } else {
       const summary = seedTryBuildSummary(
         result.record,
-        rerun,
         result.reportReason,
         result.tryFolder,
       )
