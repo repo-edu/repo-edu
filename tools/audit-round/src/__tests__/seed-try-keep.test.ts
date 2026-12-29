@@ -493,6 +493,88 @@ test("keep refuses to archive a sibling branch that lacks its recorded fix", asy
   assert.equal(await git(f.triesRoot, ["rev-parse", "main^2"]), f.fix1Sha)
 })
 
+test("keep requires both recorded fixes when the branch moved between rounds", async (t) => {
+  const f = await keepFixture(t)
+  const main = await git(f.triesRoot, ["rev-parse", "main"])
+  const [first, second] = f.record.chains
+  const keep = () => keepSeedTry({ context: f, seedName, coder: "2" })
+
+  // The second fix starts from the build again and changes a different file.
+  await git(f.copy1Path, ["reset", "--hard", f.build1Sha])
+  await writeFile(join(f.copy1Path, fileUnrelated), "export const u = 2\n")
+  await git(f.copy1Path, ["commit", "-am", "Independent second fix"])
+  const later = await git(f.copy1Path, ["rev-parse", "HEAD"])
+  await writeSeedTryRecord(f.firstFolder, {
+    ...f.record,
+    chains: [
+      { ...first, series: { ...first.series, commits: [f.fix1Sha, later] } },
+      second,
+    ],
+  })
+
+  await assert.rejects(keep(), (error: Error) => {
+    assert.ok(error.message.includes(f.fix1Sha), error.message)
+    assert.doesNotMatch(error.message, /Push main/)
+    return true
+  })
+  assert.equal(await git(f.triesRoot, ["rev-parse", "main"]), main)
+  assert.equal(await git(f.repoEduRoot, ["rev-parse", "HEAD"]), f.startCommit)
+
+  await git(f.copy1Path, ["merge", "--no-edit", f.fix1Sha])
+  assert.equal((await keep()).status, "kept")
+  assert.equal(await git(f.triesRoot, ["rev-parse", "main^2^1"]), later)
+  assert.equal(await git(f.triesRoot, ["rev-parse", "main^2^2"]), f.fix1Sha)
+})
+
+test("early keep waits for a detached audit fix that the stopped chain did not record", async (t) => {
+  const f = await keepFixture(t)
+  const main = await git(f.triesRoot, ["rev-parse", "main"])
+  const [first, second] = f.record.chains
+  const keep = () => keepSeedTry({ context: f, seedName, coder: "2" })
+  await git(f.copy1Path, ["switch", "--detach"])
+  await writeFile(join(f.copy1Path, fileB), "export const b = 2\n")
+  await git(f.copy1Path, ["commit", "-am", "Audit fix before a failed read"])
+  const detached = await git(f.copy1Path, ["rev-parse", "HEAD"])
+  await writeSeedTryRecord(f.firstFolder, {
+    ...f.record,
+    status: "stopped",
+    report: null,
+    chains: [
+      {
+        ...first,
+        report: null,
+        series: {
+          ...first.series,
+          status: "failed",
+          ending: null,
+          reason: "Could not read the fix commits.",
+        },
+      },
+      { ...second, report: null },
+    ],
+  })
+
+  await assert.rejects(keep(), (error: Error) => {
+    assert.ok(error.message.includes(detached), error.message)
+    assert.match(error.message, /Chain 2 is already in Repo Edu.*stays local/)
+    assert.doesNotMatch(error.message, /Push main/)
+    return true
+  })
+  assert.equal(await git(f.triesRoot, ["rev-parse", "main"]), main)
+  assert.equal(await git(f.copy1Path, ["rev-parse", "HEAD"]), detached)
+  const kept = await git(f.repoEduRoot, ["rev-parse", "HEAD"])
+
+  await git(f.copy1Path, [
+    "switch",
+    "-C",
+    `${seedName}/try-1/build-1`,
+    detached,
+  ])
+  assert.equal((await keep()).status, "kept")
+  assert.equal(await git(f.triesRoot, ["rev-parse", "main^2"]), detached)
+  assert.equal(await git(f.repoEduRoot, ["rev-parse", "HEAD"]), kept)
+})
+
 test("keepSeedTry rolls back completely when commits conflict after HEAD moved on", async (t) => {
   const f = await keepFixture(t)
   // Advance main HEAD on fileB so commit 1 (fileA) applies cleanly and commit 2 (fileB) conflicts!

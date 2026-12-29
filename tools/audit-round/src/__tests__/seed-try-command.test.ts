@@ -540,8 +540,13 @@ test("a failed early keep leaves the try open and a failed record save names the
   const unavailable = join(f.root, "unavailable")
   await rename(triesRoot, unavailable)
   assert.equal(await keep(), 1)
-  assert.match(f.errors.at(-1) ?? "", /repo-edu-tries/)
-  assert.doesNotMatch(f.errors.at(-1) ?? "", /Could not archive|Rerun:/)
+  const missingCheckout = f.errors.at(-1) ?? ""
+  assert.match(missingCheckout, /repo-edu-tries/)
+  assert.match(
+    missingCheckout,
+    /create-result\/try-1 stays local\. Pushing main will not include these builds\./,
+  )
+  assert.doesNotMatch(missingCheckout, /Could not archive|Rerun:|Push main/)
   await rename(unavailable, triesRoot)
 
   await writeFile(join(f.repoRoot, seedSource), "local edit\n")

@@ -13,6 +13,7 @@ import {
   seedTryCheckout,
 } from "./seed-try-archive.js"
 import {
+  isContinuingSeedTry,
   keptChainOf,
   readCurrentSeedTry,
   type SeedTryChain,
@@ -268,7 +269,15 @@ export async function keepSeedTry(
     input.context.repoEduRoot,
     current,
     retry,
-  )
+  ).catch((error: unknown) => {
+    if (!isContinuingSeedTry(record)) throw error
+    throw new Error(
+      `${errorMessage(error)}\n${archiveNotice(tryFolder, null)}`,
+      {
+        cause: error,
+      },
+    )
+  })
   if (alreadyKept !== null) {
     const refusal = new Error(
       `Try of ${input.seedName} already kept chain ${alreadyKept.index}. Start a new try with pnpm audit-round file-audit build ${input.seedName} to try again.`,

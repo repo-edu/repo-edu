@@ -280,7 +280,9 @@ includes every archived build, even the ones you leave out of Repo Edu.
    the original commits under the IDs in the [report folder](#files-and-records).
 3. **What stays local.** A try that can still continue stays on local build branches.
    Pushing `main` leaves it out, even if you never resume it. A failed report leaves it
-   open too. The archive includes only commits. Removing a working folder discards loose files.
+   open too. If an early `keep` cannot open `repo-edu-tries`, it tells you the try is still
+   local. Restore access and repeat the same `keep`. The archive includes only commits.
+   Removing a working folder discards loose files.
 
 ### Comparing builds in GitKraken
 
@@ -293,10 +295,11 @@ includes every archived build, even the ones you leave out of Repo Edu.
 
 ### If archiving or removal stops
 
-1. **Build branch missing a commit.** An unfinished build can leave a commit in its working
-   folder before the runner saves the ID. Preserve that commit and any newer work. Restore the
-   named branch in `repo-edu-tries` so it includes the reported commit. If the working folder
-   left that branch, switch it back. Repeat the command that stopped.
+1. **Build branch missing a commit.** A branch that moved between rounds can lack an earlier
+   fix. A stopped build or audit can also leave a commit in its working folder before the
+   runner saves the ID. Preserve any newer work while restoring the reported commit to the
+   named branch in `repo-edu-tries`. If the working folder left that branch, switch it back.
+   Repeat the command that stopped.
 2. **Archive status unknown.** Restore access to `repo-edu-tries` and its `main` branch.
    Repeat the command on the `Rerun:` line. Switching from `keep` to `build` could start
    a new try and replace the one you meant to keep.

@@ -8,6 +8,7 @@ import { seedBuildNames, seedTryName } from "./round-paths.js"
 import {
   isContinuingSeedTry,
   keptChainOf,
+  type SeedTryChain,
   type SeedTryRecord,
   seedTryCopyPath,
 } from "./seed-try-records.js"
@@ -165,16 +166,32 @@ async function commitId(cwd: string, ref: string): Promise<string> {
   return stdout
 }
 
-/** A stopped round may have no commit. Earlier clean records still belong in the archive. */
-async function lastAuditCommit(tryFolder: string, label: string | null) {
-  if (label === null) return null
-  const rounds = await readSeriesRoundData({ roundRoot: tryFolder }, label)
-  return (
-    rounds
-      .toSorted((a, b) => a.round - b.round)
-      .flatMap((round) => round.landedCommits)
-      .findLast((commit) => commit.repository === "repo-edu")?.sha ?? null
-  )
+/** The branch can move between rounds, so a later fix need not include an earlier one. */
+async function requiredBuildCommits(
+  tryFolder: string,
+  chain: SeedTryChain,
+  repoEduRoot: string,
+) {
+  const required = new Set(chain.series.commits)
+  if (chain.build.commit !== null) required.add(chain.build.commit)
+
+  // The list for keep omits clean audits. A stopped round can also be ahead of try.json.
+  const { label } = chain.series
+  if (label !== null) {
+    const rounds = await readSeriesRoundData({ roundRoot: tryFolder }, label)
+    for (const { landedCommits } of rounds) {
+      for (const { repository, sha } of landedCommits) {
+        if (repository === "repo-edu") required.add(sha)
+      }
+    }
+  }
+
+  // A build or audit can stop after committing off the branch but before saving the ID.
+  if (chain.series.status !== "finished") {
+    const copy = seedTryCopyPath(repoEduRoot, chain.copy)
+    if (await hasGitCheckout(copy)) required.add(await commitId(copy, "HEAD"))
+  }
+  return required
 }
 
 /** Only an ended try comes here. Its record cannot tell whether the Git write succeeded. */
@@ -197,18 +214,13 @@ export async function archiveSeedTry(
     for (const chain of record.chains.toSorted((a, b) => a.index - b.index)) {
       const { branch } = seedBuildNames(tryFolder, chain.index)
       const tip = await commitId(cwd, `refs/heads/${branch}`)
-      // The working folder can leave its branch. The list for keep omits clean audits.
-      const lastChange = chain.series.commits.at(-1) ?? chain.build.commit
-      const lastAudit = await lastAuditCommit(tryFolder, chain.series.label)
-      const required = new Set([lastChange, lastAudit])
-      // An unfinished build may have committed before the runner saved its ID.
-      if (chain.build.commit === null) {
-        const copy = seedTryCopyPath(context.repoEduRoot, chain.copy)
-        if (await hasGitCheckout(copy))
-          required.add(await commitId(copy, "HEAD"))
-      }
+      const required = await requiredBuildCommits(
+        tryFolder,
+        chain,
+        context.repoEduRoot,
+      )
       for (const commit of required) {
-        if (commit === null || commit === tip) continue
+        if (commit === tip) continue
         const check = await execa(
           "git",
           ["merge-base", "--is-ancestor", commit, tip],
