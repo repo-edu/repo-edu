@@ -63,7 +63,7 @@ type BunLinkedRuntimeAttestation = {
 
 const bunLinkedRuntimeAttestations = [
   {
-    versions: ["1.3.11", "1.3.14", "1.4.0", "1.4.2", "1.4.4", "1.4.5"],
+    versions: ["1.3.11", "1.3.14", "1.4.0", "1.4.2", "1.4.4", "1.4.5", "1.5.0"],
     linkedRuntimes: [
       {
         id: "javascriptcore",

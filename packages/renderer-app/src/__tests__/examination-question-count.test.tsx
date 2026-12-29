@@ -44,6 +44,7 @@ it("changes question counts freely and looks up only on Load questions", {
     HTMLFormElement: window.HTMLFormElement,
     DocumentFragment: window.DocumentFragment,
     Event: window.Event,
+    EventTarget: window.EventTarget,
     Node: window.Node,
     NodeFilter: window.NodeFilter,
     MutationObserver: window.MutationObserver,

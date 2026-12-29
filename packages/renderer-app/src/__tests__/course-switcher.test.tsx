@@ -27,6 +27,8 @@ it("starts course and recent navigation only when its bound control runs", async
     Element: window.Element,
     HTMLElement: window.HTMLElement,
     DocumentFragment: window.DocumentFragment,
+    Event: window.Event,
+    EventTarget: window.EventTarget,
     Node: window.Node,
     MutationObserver: window.MutationObserver,
     CustomEvent: window.CustomEvent,

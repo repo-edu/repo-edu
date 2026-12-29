@@ -15,6 +15,7 @@ export async function installRemoteRequestDom() {
     HTMLFormElement: window.HTMLFormElement,
     DocumentFragment: window.DocumentFragment,
     Event: window.Event,
+    EventTarget: window.EventTarget,
     Node: window.Node,
     NodeFilter: window.NodeFilter,
     MutationObserver: window.MutationObserver,

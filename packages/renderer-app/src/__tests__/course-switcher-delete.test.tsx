@@ -28,6 +28,8 @@ it("opens the delete dialog from the switcher and names the course the delete op
     Element: window.Element,
     HTMLElement: window.HTMLElement,
     DocumentFragment: window.DocumentFragment,
+    Event: window.Event,
+    EventTarget: window.EventTarget,
     Node: window.Node,
     MutationObserver: window.MutationObserver,
     CustomEvent: window.CustomEvent,
