@@ -1115,7 +1115,7 @@ test("interrupting a running seed build records interrupted with null reason and
   assert.deepEqual(stored, result.record)
 })
 
-test("failed setup frees only the new try's worktrees and branches through the first record write", async (t) => {
+test("failed setup frees the new try's worktrees and branches while the earlier try stays on main", async (t) => {
   const f = await seedTryFixture(t)
   let clockMs = Date.parse("2026-12-09T10:00:00.000Z")
 
@@ -1192,11 +1192,13 @@ test("failed setup frees only the new try's worktrees and branches through the f
   const recordBefore = await readSeedTryRecord(f.firstFolder)
   const reportBefore = await readFile(reportFile, "utf8")
 
-  const branches = () => git(f.triesRoot, ["for-each-ref", "refs/heads"])
-  const before = await branches()
+  const archive = await git(f.triesRoot, ["for-each-ref", "refs/heads/main"])
   const secondFolder = seedTryFolder(f.evidenceRoot, seedName, 2)
   const checkCleanup = async () => {
-    assert.equal(await branches(), before)
+    assert.equal(
+      await git(f.triesRoot, ["for-each-ref", "refs/heads"]),
+      archive,
+    )
     for (const chain of first.record.chains) {
       await assert.rejects(stat(seedTryCopyPath(f.repoRoot, chain.copy)), {
         code: "ENOENT",

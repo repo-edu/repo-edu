@@ -386,7 +386,12 @@ The runner writes the four round reports from phase results.
   the chain ends or when another chain of the try is kept.
 - **Copy**: a Git worktree of `repo-edu-tries` beside Repo Edu, installed for
   one coder's build and try chain. Its branch `<seed>/try-<n>/build-<i>` starts
-  at the try's start commit and keeps the original commits after the copy goes.
+  at the try's start commit. A keep or a new try removes the copy and its
+  local branch once the archive holds the build.
+- **Archive entry**: one commit on `repo-edu-tries/main` for a try that ended
+  with a report or an early keep. Its first parent leads to the previous
+  history of `main`. Its other parents lead to the last commit of each build
+  that made one. The files on `main` stay the same.
 - **Start commit**: the Repo Edu `HEAD` commit captured when a try begins, from
   which every copy of that try starts so every coder works from the same code.
 - **Current try**: the highest numbered try of a seed with a try record. The

@@ -300,10 +300,11 @@ the next audit can read it. `moveSeriesHandoffs` moves it to the try folder when
 ends or another chain of the try is kept. Unkept try round data never enters
 `active/` or `commits/`, so `replay` and `models` ignore it.
 
-The matching code stays in `repo-edu-tries` on `<seed>/try-<n>/build-<i>`. The try number
+The matching code starts on `<seed>/try-<n>/build-<i>` in `repo-edu-tries`. The try number
 comes from the folder and the build number from the coder's position. Its worktree
 `repo-edu-try-<seed>-<i>` sits beside Repo Edu until `file-audit keep` or a new try removes
-it. The branch keeps the original commit IDs that the reports cite.
+it and the branch. The [archive entry](commands.md#archiving-a-seed-try) on `main` keeps
+the original commits that the reports cite.
 
 **Split designs.** Each source file's split files live directly in
 `plan-evidence/splits/<source path>/`, which `splitFolder` names, never in the round folder

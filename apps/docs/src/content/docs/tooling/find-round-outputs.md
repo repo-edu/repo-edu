@@ -187,9 +187,10 @@ watch grade beside its fix-owning entry without touching plan `watch.json`). A c
 in `../plan-evidence/active/` while the chain runs or is paused on a red watch. It moves to the try
 folder when the chain ends or another chain of the try is kept.
 
-Open `<seed>/try-<n>/build-<i>` in `../repo-edu-tries` for the code and original commits of build
-`i`. Its working folder `../repo-edu-try-<seed>-<i>` goes when you keep a chain or start a new try.
-The branch stays. See
+While a try is open, find build `i` on `<seed>/try-<n>/build-<i>` in `../repo-edu-tries`.
+After the report or an early keep, open `<seed>/try-<n>:` on `main` for the original commit IDs.
+Keeping a chain or starting a new try removes the working folder `../repo-edu-try-<seed>-<i>`
+and its branch. See
 [Keeping builds on GitHub](/repo-edu/tooling/file-audit/#keeping-builds-on-github).
 
 Numbering starts at `try-1` for each seed. The current try is the highest numbered folder with

@@ -4,6 +4,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   stat,
   writeFile,
@@ -23,6 +24,7 @@ import type { CommitRoundData } from "../round-data.js"
 import { readSeriesRoundData, writeRoundEntries } from "../round-data-files.js"
 import {
   readSeedTryRecord,
+  type SeedTryChain,
   seedTryBuildOutputBase,
   seedTryCopyName,
   seedTryCopyPath,
@@ -53,6 +55,10 @@ import {
 
 const seedSource = "packages/application/src/create-handler.ts"
 const seedName = "create-result"
+
+async function git(cwd: string, ...args: string[]) {
+  return (await execa("git", args, { cwd })).stdout
+}
 
 function tryReportFixture(
   buildNumbers: readonly number[],
@@ -266,10 +272,10 @@ test("a missing repo-edu-tries stops build before startup without creating a che
   assert.equal(f.releaseLookup.mock.callCount(), 0)
   await assert.rejects(stat(triesRoot), { code: "ENOENT" })
   await assert.rejects(stat(firstFolder), { code: "ENOENT" })
-  assert.doesNotMatch(f.visible.join("\n"), /Build branches to push/)
+  assert.doesNotMatch(f.visible.join("\n"), /Push main/)
 })
 
-test("a build that throws after setup keeps the error and lists every branch once", async (t) => {
+test("a build that throws after setup keeps the error and says once that the try stays local", async (t) => {
   const { f, firstFolder, runBuild } = await seedTryCliFixture(t)
   // Opening each build log fails after the first save of try.json.
   for (const index of [1, 2]) {
@@ -287,17 +293,212 @@ test("a build that throws after setup keeps the error and lists every branch onc
   assert.match(f.errors.at(-1) ?? "", /EISDIR.*build-01.log/)
   assert.equal((await readSeedTryRecord(firstFolder))?.status, "stopped")
   const lists = f.visible.filter((text) =>
-    text.includes("Build branches to push"),
+    text.includes(`${seedName}/try-1 stays local`),
   )
   assert.equal(lists.length, 1)
-  for (const index of [1, 2])
-    assert.ok(lists[0].includes(`${seedName}/try-1/build-${index}`))
+  assert.match(lists[0], /Pushing main will not include/)
   assert.equal(
     events.filter((event) => event.type === "notice" && event.text === lists[0])
       .length,
     1,
   )
   assert.equal(f.visible.at(-1), "No pending keep decisions.")
+})
+
+test("a failed installation frees its try number without touching the archive", async (t) => {
+  const { f, triesRoot, firstFolder, runBuild } = await seedTryCliFixture(t)
+  await writeFile(join(triesRoot, "README.md"), "A different try\n")
+  const head = await commitAll(triesRoot, `${seedName}/try-10: archive builds`)
+  assert.equal(
+    await runBuild([seedName], {
+      seedTry: {
+        installCopy: async () => {
+          throw new Error("Installation failed")
+        },
+      },
+    }),
+    1,
+  )
+  assert.match(f.errors.at(-1) ?? "", /Installation failed/)
+  assert.equal(await readSeedTryRecord(firstFolder), null)
+  assert.equal(await git(triesRoot, "rev-parse", "main"), head)
+  assert.equal(
+    await git(triesRoot, "branch", "--format=%(refname:short)"),
+    "main",
+  )
+  await assert.rejects(
+    stat(seedTryCopyPath(f.repoRoot, seedTryCopyName(seedName, 1))),
+    { code: "ENOENT" },
+  )
+})
+
+async function stoppedTry(t: TestContext) {
+  const fixture = await seedTryCliFixture(t)
+  const { f, runBuild, firstFolder } = fixture
+  await f.configure({
+    releases: { opus: "claude-opus-5-5" },
+    phases: {
+      ...f.phases,
+      implement: {
+        assistants: {
+          gemini: {
+            commits: [
+              {
+                files: { [seedSource]: "export const create = () => 'kept'\n" },
+                subject:
+                  "gbh growth-none !B1 redesign(pkg-application): fix create result",
+              },
+            ],
+            stream: await phaseStream("gemini", finishedPhase, "built"),
+          },
+          claude: {
+            stream: await phaseStream(
+              "claude",
+              {
+                status: "failed",
+                reason: "Build stopped.",
+                closingNote: "Stopped.",
+              },
+              "stopped",
+            ),
+          },
+        },
+      },
+    },
+  })
+  assert.equal(await runBuild([seedName]), 1)
+  const record = await readSeedTryRecord(firstFolder)
+  assert.equal(record?.status, "stopped")
+  assert.equal(record.chains[0].build.status, "built")
+  assert.equal(record.chains[1].build.commit, null)
+  const keep = () =>
+    runCommand(["file-audit", "keep", seedName, "1"], f.runtime, f.options)
+  return { ...fixture, keep, record }
+}
+
+test("an early keep retries the archive and partial removal without picking twice or deleting a moved branch", async (t) => {
+  const { f, triesRoot, firstFolder, startCommit, installed, keep } =
+    await stoppedTry(t)
+  const root = await git(triesRoot, "rev-parse", "main")
+  const [copy1, copy2] = installed
+  const tip = await git(copy1, "rev-parse", "HEAD")
+  // The incomplete build committed before the runner could record its ID.
+  await writeFile(join(copy2, "unfinished"), "original\n")
+  const sibling = await commitAll(copy2, "Incomplete sibling")
+  const lock = join(triesRoot, ".git/refs/heads/main.lock")
+  await writeFile(lock, "")
+  assert.equal(await keep(), 1)
+  const landed = await git(f.repoRoot, "rev-parse", "HEAD")
+  assert.equal(await git(f.repoRoot, "rev-parse", "HEAD^"), startCommit)
+  assert.deepEqual(
+    (await readSeedTryRecord(firstFolder))?.chains[0].keptCommits,
+    [landed],
+  )
+  assert.match(
+    f.errors.at(-1) ?? "",
+    /No report was saved.*Chain 1 is already in Repo Edu.*stays local.*\nRerun: pnpm audit-round file-audit keep create-result 1/,
+  )
+  assert.equal(await git(triesRoot, "rev-parse", "main"), root)
+  assert.ok((await stat(copy1)).isDirectory())
+  assert.ok((await stat(copy2)).isDirectory())
+  await rm(lock)
+
+  await git(triesRoot, "worktree", "lock", copy2)
+  assert.equal(await keep(), 1)
+  assert.match(f.errors.at(-1) ?? "", /Could not finish clean-up.*locked/s)
+  const entry = await git(triesRoot, "rev-parse", "main")
+  assert.equal(
+    await git(triesRoot, "show", "-s", "--format=%P", entry),
+    [root, tip, sibling].join(" "),
+  )
+  assert.equal(
+    await git(triesRoot, "rev-parse", `${seedName}/try-1/build-1`),
+    tip,
+  )
+  await git(triesRoot, "worktree", "unlock", copy2)
+  await writeFile(join(copy2, "unfinished"), "later\n")
+  const moved = await commitAll(copy2, "Local change after the archive")
+  const branch = `${seedName}/try-1/build-2`
+  assert.equal(await keep(), 1)
+  assert.match(f.errors.at(-1) ?? "", /build-2 has moved since archiving/)
+  assert.equal(await git(triesRoot, "rev-parse", branch), moved)
+  assert.equal(
+    await git(
+      triesRoot,
+      "for-each-ref",
+      "--format=%(refname:short)",
+      `refs/heads/${seedName}`,
+    ),
+    branch,
+  )
+  await git(triesRoot, "update-ref", `refs/heads/${branch}`, sibling, moved)
+  assert.equal(await keep(), 0, f.errors.join("\n"))
+  assert.equal(
+    await git(triesRoot, "branch", "--format=%(refname:short)"),
+    "main",
+  )
+  assert.equal(await keep(), 1)
+  assert.match(f.errors.at(-1) ?? "", /already kept chain 1/)
+  assert.equal(await git(f.repoRoot, "rev-parse", "HEAD"), landed)
+  assert.equal(await git(triesRoot, "rev-parse", "main"), entry)
+})
+
+test("a failed early keep leaves the try open and a failed record save names the landed IDs before repair", async (t) => {
+  const { f, triesRoot, firstFolder, startCommit, installed, keep, record } =
+    await stoppedTry(t)
+  const root = await git(triesRoot, "rev-parse", "main")
+  await writeFile(join(f.repoRoot, seedSource), "local edit\n")
+  assert.equal(await keep(), 1)
+  assert.match(f.visible.at(-2) ?? "", /stays local/)
+  assert.equal(await git(f.repoRoot, "rev-parse", "HEAD"), startCommit)
+  assert.deepEqual(await readSeedTryRecord(firstFolder), record)
+  await git(f.repoRoot, "restore", seedSource)
+
+  // Block the record replacement after cherry-pick, leaving the old record available.
+  const hooks = join(f.root, "hooks")
+  await mkdir(hooks)
+  const path = join(firstFolder, "try.json")
+  await writeFile(
+    join(hooks, "post-commit"),
+    `#!/bin/sh
+mv "${path}" "${path}.saved" && mkdir "${path}"
+`,
+    { mode: 0o755 },
+  )
+  await git(f.repoRoot, "config", "core.hooksPath", hooks)
+  assert.equal(await keep(), 1)
+  const landed = await git(f.repoRoot, "rev-parse", "HEAD")
+  assert.notEqual(landed, startCommit)
+  const failure = f.errors.join("\n")
+  assert.ok(
+    failure.includes(
+      `Chain 1 of ${seedName}/try-1 landed in Repo Edu: ${landed}`,
+    ),
+    failure,
+  )
+  assert.match(
+    failure,
+    /record was not saved.*archive retry cannot repair.*Do not run build.*Remove only those commits.*keep create-result 1/s,
+  )
+  assert.equal(await git(triesRoot, "rev-parse", "main"), root)
+  for (const copy of installed) assert.ok((await stat(copy)).isDirectory())
+
+  await rm(join(hooks, "post-commit"))
+  await rm(path, { recursive: true })
+  await rename(`${path}.saved`, path)
+  await git(f.repoRoot, "reset", "--hard", startCommit)
+  assert.equal(await keep(), 0, f.errors.join("\n"))
+  const message = await git(triesRoot, "show", "-s", "--format=%B", "main")
+  assert.match(message, /Build 2: .*no commit/)
+  assert.equal(
+    (await git(triesRoot, "show", "-s", "--format=%P", "main")).split(" ")
+      .length,
+    2,
+  )
+  assert.equal(
+    await git(triesRoot, "branch", "--format=%(refname:short)"),
+    "main",
+  )
 })
 
 test("seed batches share one viewer run and remind about older decisions until keep, pass or fixed", async (t) => {
@@ -1001,7 +1202,9 @@ test("file-audit build runs a commit series that fixes a B finding with fileAudi
 })
 
 test("file-audit build continues a stopped chain on rerun without rebuilding or re-auditing its kept round", async (t) => {
-  const { f, firstFolder, installed, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, installed, runBuild, triesRoot } =
+    await seedTryCliFixture(t)
+  const original = await git(triesRoot, "rev-parse", "main")
   const singleCoderSettings: RoundSettings = {
     ...testSettings,
     fileAudit: {
@@ -1142,6 +1345,7 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
     1,
   )
   const stopped = await readSeedTryRecord(firstFolder)
+  assert.equal(await git(triesRoot, "rev-parse", "main"), original)
   assert.equal(stopped?.status, "stopped")
   assert.equal(stopped?.chains[0].build.status, "built")
   assert.equal(stopped?.chains[0].series.status, "failed")
@@ -1167,6 +1371,8 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
   )
   assert.equal(installed.length, 1)
   const reportStopped = await readSeedTryRecord(firstFolder)
+  assert.equal(await git(triesRoot, "rev-parse", "main"), original)
+  assert.doesNotMatch(f.visible.join("\n"), /Push main/)
   assert.equal(reportStopped?.status, "stopped")
   assert.equal(reportStopped?.chains[0].series.status, "finished")
   assert.equal(reportStopped?.report, null)
@@ -1186,6 +1392,11 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
   assert.equal(installed.length, 1)
 
   const finished = await readSeedTryRecord(firstFolder)
+  assert.equal(await git(triesRoot, "rev-parse", "main^1"), original)
+  assert.equal(
+    await git(triesRoot, "rev-parse", "main^2"),
+    await git(installed[0], "rev-parse", "HEAD"),
+  )
   assert.equal(finished?.status, "finished")
   assert.ok(finished?.report)
   assert.equal(
@@ -1580,7 +1791,7 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
   )
 })
 
-test("a second build keeps all branches and reports but prints and keeps only the newer try", async (t) => {
+test("one push of main preserves conflicting builds and later tries after branch removal, and a clone can keep by ID", async (t) => {
   const { f, triesRoot, firstFolder, runBuild } = await seedTryCliFixture(t)
   const head = async (cwd: string, ref = "HEAD") =>
     (await execa("git", ["rev-parse", ref], { cwd })).stdout
@@ -1660,7 +1871,28 @@ test("a second build keeps all branches and reports but prints and keeps only th
     },
   })
 
-  // First try creates two sibling worktree copies.
+  // An archive failure after the report stops the batch with both copies intact.
+  const root = await head(triesRoot)
+  const mainLock = join(triesRoot, ".git/refs/heads/main.lock")
+  await writeFile(mainLock, "")
+  const stored = (await readFileAuditRecords(f.evidenceRoot))[seedSource]
+  await writeFileAuditRecord(f.evidenceRoot, seedSource, {
+    ...stored,
+    seeds: [...stored.seeds, { ...stored.seeds[0], name: "later" }],
+  })
+  assert.equal(await runBuild(["next", "2"], { settings: twoCoderSettings }), 1)
+  assert.match(
+    f.errors.at(-1) ?? "",
+    /report was saved.*stays local.*\nRerun: pnpm audit-round file-audit build create-result/,
+  )
+  assert.equal(await head(triesRoot), root)
+  assert.equal(
+    await readSeedTryRecord(seedTryFolder(f.evidenceRoot, "later", 1)),
+    null,
+  )
+  assert.doesNotMatch(f.visible.join("\n"), /Push main/)
+  await rm(mainLock)
+  const calls = (await f.prompts()).length
   assert.equal(
     await runBuild([seedName], { settings: twoCoderSettings }),
     0,
@@ -1668,6 +1900,11 @@ test("a second build keeps all branches and reports but prints and keeps only th
   )
   const firstTry = await readSeedTryRecord(firstFolder)
   assert.ok(firstTry)
+  assert.equal((await f.prompts()).length, calls)
+  assert.equal(
+    await readSeedTryRecord(seedTryFolder(f.evidenceRoot, seedName, 2)),
+    null,
+  )
   assert.equal(firstTry.chains.length, 2)
   const firstReport = await readFile(seedTryReportPath(firstFolder), "utf8")
   const copy1 = seedTryCopyPath(f.repoRoot, firstTry.chains[0].copy)
@@ -1675,13 +1912,25 @@ test("a second build keeps all branches and reports but prints and keeps only th
   assert.ok((await stat(copy1)).isDirectory())
   assert.ok((await stat(copy2)).isDirectory())
   const oldHeads = [await head(copy1), await head(copy2)]
-  for (const index of [1, 2]) {
-    assert.ok(
-      f.visible.some((line) =>
-        line.includes(`${seedName}/try-1/build-${index}`),
-      ),
+  const firstEntry = await head(triesRoot)
+  assert.ok(
+    f.visible.some((line) =>
+      line.includes(`${seedName}/try-1 at ${firstEntry}. Push main`),
+    ),
+  )
+  assert.equal(
+    await git(triesRoot, "show", "-s", "--format=%P", firstEntry),
+    [root, ...oldHeads].join(" "),
+  )
+  assert.equal(
+    await head(triesRoot, "main^{tree}"),
+    await head(triesRoot, `${root}^{tree}`),
+  )
+  for (const sha of oldHeads)
+    assert.match(
+      await git(triesRoot, "show", "-s", "--format=%s", sha),
+      /-audit .* clean:/,
     )
-  }
 
   // A seed marked fixed can still be tried: the mark stays out of the try's seed snapshot.
   assert.equal(
@@ -1694,6 +1943,11 @@ test("a second build keeps all branches and reports but prints and keeps only th
   )
 
   // Starting a new try with 1 coder removes BOTH old copies (including copy2 which has no new slot).
+  await writeFile(join(f.repoRoot, "later.txt"), "later start\n")
+  const secondStart = await commitAll(
+    f.repoRoot,
+    "gbh growth-none c1 chore(repo): later start",
+  )
   await f.configure({
     releases: { opus: "claude-opus-5-5" },
     phases: {
@@ -1739,8 +1993,16 @@ test("a second build keeps all branches and reports but prints and keeps only th
   await assert.rejects(stat(copy2), { code: "ENOENT" })
   assert.ok((await stat(copy1)).isDirectory())
   const newHead = await head(copy1)
-  assert.ok(
-    f.visible.some((line) => line.includes(`${seedName}/try-2/build-1`)),
+  const secondEntry = await head(triesRoot)
+  assert.equal(await head(triesRoot, "main^1"), firstEntry)
+  assert.equal(await head(triesRoot, "main^2"), newHead)
+  assert.equal(
+    await head(triesRoot, "main^{tree}"),
+    await head(triesRoot, `${root}^{tree}`),
+  )
+  assert.equal(
+    await git(triesRoot, "for-each-ref", `refs/heads/${seedName}/try-1`),
+    "",
   )
 
   const secondFolder = seedTryFolder(f.evidenceRoot, seedName, 2)
@@ -1772,15 +2034,13 @@ test("a second build keeps all branches and reports but prints and keeps only th
   assert.ok(
     f.visible
       .slice(beforeKeep)
-      .some((line) => line.includes(`${seedName}/try-2/build-1`)),
+      .some((line) => line.includes(`${seedName}/try-2 at ${secondEntry}`)),
   )
-  assert.equal(await head(triesRoot, `${seedName}/try-2/build-1`), newHead)
-  for (const [index, sha] of oldHeads.entries()) {
-    assert.equal(
-      await head(triesRoot, `${seedName}/try-1/build-${index + 1}`),
-      sha,
-    )
-  }
+  assert.equal(
+    await git(triesRoot, "branch", "--format=%(refname:short)"),
+    "main",
+  )
+  assert.equal(await head(triesRoot), secondEntry)
   assert.deepEqual(await readSeedTryRecord(firstFolder), firstTry)
   assert.equal(
     await readFile(seedTryReportPath(firstFolder), "utf8"),
@@ -1790,6 +2050,75 @@ test("a second build keeps all branches and reports but prints and keeps only th
   assert.equal(
     await readFile(join(f.repoRoot, seedSource), "utf8"),
     "export const create = () => 'gemini-v2'\n",
+  )
+
+  const remote = join(f.root, "remote.git")
+  await git(f.root, "init", "--bare", "-b", "main", remote)
+  await git(triesRoot, "push", remote, "main")
+  const other = await seedTryCliFixture(t)
+  const clone = other.triesRoot
+  await rename(clone, join(other.f.root, "unused-tries"))
+  await git(other.f.root, "clone", "--no-local", remote, clone)
+  assert.equal(await git(clone, "branch", "--format=%(refname:short)"), "main")
+  assert.equal(await git(clone, "ls-tree", "--name-only", "HEAD"), "README.md")
+  assert.equal(await readFile(join(clone, "README.md"), "utf8"), "Seed tries\n")
+  assert.equal(
+    await git(clone, "log", "--first-parent", "--format=%H"),
+    [secondEntry, firstEntry, root].join("\n"),
+  )
+  assert.equal(
+    await git(clone, "rev-list", "--max-parents=0", "main").then(
+      (s) => s.split("\n").length,
+    ),
+    2,
+  )
+  const message = await git(clone, "show", "-s", "--format=%B", firstEntry)
+  assert.ok(message.startsWith(`${seedName}/try-1: archive builds`))
+  assert.ok(message.includes(firstTry.startCommit))
+  for (const [i, sha] of oldHeads.entries()) {
+    const chain: SeedTryChain = firstTry.chains[i]
+    assert.ok(
+      message.includes(
+        `Build ${chain.index}: ${sha} ${chain.coder.assistant} ${chain.release} ${chain.coder.effort}`,
+      ),
+    )
+    assert.equal(await head(clone, `${sha}^`), chain.build.commit)
+    assert.equal(await head(clone, `${sha}~2`), firstTry.startCommit)
+    assert.equal(
+      await git(clone, "show", `${sha}:${seedSource}`),
+      `export const create = () => '${chain.coder.assistant}'`,
+    )
+  }
+  assert.ok(
+    (await git(clone, "show", "-s", "--format=%B", secondEntry)).includes(
+      secondStart,
+    ),
+  )
+  assert.equal(await git(clone, "show", `${newHead}:later.txt`), "later start")
+
+  // A stale evidence checkout must not reuse an archived name.
+  assert.equal(await other.runBuild([seedName]), 1)
+  assert.match(
+    other.f.errors.at(-1) ?? "",
+    /main already holds create-result\/try-1 .*plan-evidence looks older.*up to date/,
+  )
+  assert.equal(other.installed.length, 0)
+  assert.equal(await readSeedTryRecord(other.firstFolder), null)
+  assert.equal(await git(clone, "branch", "--format=%(refname:short)"), "main")
+  await writeSeedTryRecord(other.firstFolder, firstTry)
+  const invoke = (...args: string[]) =>
+    runCommand(["file-audit", ...args], other.f.runtime, other.f.options)
+  assert.equal(await invoke("pass", seedName), 0)
+  assert.equal(
+    await invoke("keep", seedName, "2"),
+    0,
+    other.f.errors.join("\n"),
+  )
+  assert.equal(await head(clone), secondEntry)
+  assert.equal(await head(other.f.repoRoot, "HEAD^"), other.startCommit)
+  assert.equal(
+    await readFile(join(other.f.repoRoot, seedSource), "utf8"),
+    "export const create = () => 'claude'\n",
   )
 })
 
@@ -1905,7 +2234,7 @@ test("file-audit build records an interrupted build with exit code 0 and continu
   assert.equal(stoppedRecord?.chains[0].build.reason, null)
   assert.equal(stoppedRecord?.chains[0].build.sessionId, "gemini-interrupted-1")
   const interruptedOutput = f.visible.join("\n")
-  assert.ok(interruptedOutput.includes(`${seedName}/try-1/build-1`))
+  assert.ok(interruptedOutput.includes(`${seedName}/try-1 stays local`))
   assert.ok(
     interruptedOutput.includes("1. interrupted: gemini gemini-4-neon high"),
     interruptedOutput,

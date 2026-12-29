@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises"
+import { mkdir, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { execa } from "execa"
@@ -19,7 +19,14 @@ export async function fixtureRepository(cwd: string): Promise<void> {
 export async function fixtureTries(repoRoot: string): Promise<string> {
   const triesRoot = resolve(repoRoot, "../repo-edu-tries")
   await mkdir(triesRoot)
-  await commitFixture(triesRoot, "docs(tries): initialise archive")
+  await execa("git", ["init", "-q", "-b", "main", `--template=${template}`], {
+    cwd: triesRoot,
+  })
+  await writeFile(resolve(triesRoot, "README.md"), "Seed tries\n")
+  await execa("git", ["add", "README.md"], { cwd: triesRoot })
+  await execa("git", ["commit", "-qm", "docs(tries): initialise archive"], {
+    cwd: triesRoot,
+  })
   return triesRoot
 }
 

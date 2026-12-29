@@ -1,19 +1,21 @@
 import { stat } from "node:fs/promises"
-import { join, resolve } from "node:path"
+import { resolve } from "node:path"
 import { execa } from "execa"
 import type { ExecutionContext } from "./context.js"
-import { type MovedSeriesFiles, moveSeriesHandoffs } from "./evidence.js"
+import { errorMessage } from "./feedback.js"
+import { seedTryName } from "./round-paths.js"
 import {
+  archiveNotice,
+  archiveSeedTry,
   fetchSeedTryCommit,
-  removeWorktreeCopy,
+  removeArchivedCopies,
   seedTryCheckout,
-} from "./seed-try.js"
+} from "./seed-try-archive.js"
 import {
   keptChainOf,
   readCurrentSeedTry,
   type SeedTryChain,
   type SeedTryRecord,
-  seedTryCopyPath,
   writeSeedTryRecord,
 } from "./seed-try-records.js"
 
@@ -51,17 +53,12 @@ export type KeepSeedTryDependencies = {
     commits: readonly string[],
     env?: NodeJS.ProcessEnv,
   ) => Promise<CherryPickResult>
-  readonly removeCopy?: typeof removeWorktreeCopy
-  readonly moveHandoffs?: (
-    roundRoot: string,
-    destination: string,
-    label: string,
-  ) => Promise<MovedSeriesFiles>
 }
 
 export type KeepSeedTryResult = {
   readonly tryFolder: string
   readonly record: SeedTryRecord
+  readonly archive: string | null
 } & (
   | {
       readonly status: "kept"
@@ -253,10 +250,8 @@ export async function cherryPickChainCommits(
 
 /**
  * Land the chosen chain's build and fix commits on Repo Edu's `HEAD` in order,
- * persist the landed commit SHAs in `try.json`, move any remaining handoffs of
- * the try's chains from `active/` into the try folder and remove every worktree
- * copy of the try. A failed cherry-pick leaves `try.json`, handoffs and
- * copies untouched. Git reports the outcome for the main checkout.
+ * persist the landed commit IDs in `try.json` and finish the archive before
+ * removing any copy. A saved keep can only finish outstanding work.
  *
  * Any chain with a landed build can be kept once the try's run has stopped,
  * whether its series finished or stopped early. A running try is refused
@@ -269,19 +264,11 @@ export async function keepSeedTry(
   const readTry = dependencies.readTry ?? readCurrentSeedTry
   const writeTry = dependencies.writeTry ?? writeSeedTryRecord
   const cherryPick = dependencies.cherryPick ?? cherryPickChainCommits
-  const removeCopy = dependencies.removeCopy ?? removeWorktreeCopy
-  const moveHandoffs = dependencies.moveHandoffs ?? moveSeriesHandoffs
 
   const current = await readTry(input.context.evidenceRoot, input.seedName)
   if (current === null)
     throw new Error(`No seed try recorded for ${input.seedName}.`)
   const { record, tryFolder } = current
-
-  const alreadyKept = keptChainOf(record)
-  if (alreadyKept !== null)
-    throw new Error(
-      `Try of ${input.seedName} already kept chain ${alreadyKept.index} (${alreadyKept.coder.assistant} ${alreadyKept.release} ${alreadyKept.coder.effort}). Start a new try with pnpm audit-round file-audit build ${input.seedName} to try again.`,
-    )
 
   if (record.status === "in-progress")
     throw new Error(
@@ -289,17 +276,55 @@ export async function keepSeedTry(
     )
 
   const chain = resolveKeepChain(record, input.coder)
+  const alreadyKept = keptChainOf(record)
+  const triesRoot = await seedTryCheckout(input.context.repoEduRoot)
+  if (alreadyKept !== null) {
+    const refusal = new Error(
+      `Try of ${input.seedName} already kept chain ${alreadyKept.index}. Start a new try with pnpm audit-round file-audit build ${input.seedName} to try again.`,
+    )
+    if (chain !== alreadyKept) throw refusal
+    const archive = await archiveSeedTry(triesRoot, tryFolder, record)
+    const { removedCopies, removedBranches } = await removeArchivedCopies(
+      triesRoot,
+      tryFolder,
+      record,
+      archive.sha,
+      input.context,
+    )
+    if (!archive.created && removedCopies === 0 && removedBranches === 0)
+      throw refusal
+    return {
+      status: "kept",
+      tryFolder,
+      record,
+      chain,
+      commits: [],
+      removedCopies,
+      archive: archive.sha,
+    }
+  }
   if (chain.build.status !== "built" || chain.build.commit === null)
     throw new Error(
       `Chain ${chain.index} (${chain.coder.assistant} ${chain.release} ${chain.coder.effort}) of ${input.seedName} has not finished building (status: ${chain.build.status}).`,
     )
 
+  // A finished or passed try may still need its archive entry. An early
+  // keep ends a stopped try only once the kept IDs have been saved.
+  const previous =
+    record.status === "stopped"
+      ? null
+      : await archiveSeedTry(triesRoot, tryFolder, record)
+
   const sourceCommits = [chain.build.commit, ...chain.series.commits]
-  const triesRoot = await seedTryCheckout(input.context.repoEduRoot)
-  // A clone may have no local branch for this build. The last recorded
-  // commit brings the build and every earlier fix with it.
   const lastCommit = chain.series.commits.at(-1) ?? chain.build.commit
-  await fetchSeedTryCommit(triesRoot, input.context.repoEduRoot, lastCommit)
+  try {
+    await fetchSeedTryCommit(triesRoot, input.context.repoEduRoot, lastCommit)
+  } catch (error) {
+    throw new Error(
+      `The fetch failed before any commits landed: ${errorMessage(error)}\n${archiveNotice(tryFolder, previous?.sha ?? null)}`,
+      { cause: error },
+    )
+  }
   const applied = await cherryPick(
     input.context.repoEduRoot,
     sourceCommits,
@@ -311,6 +336,7 @@ export async function keepSeedTry(
       tryFolder,
       record,
       chain,
+      archive: previous?.sha ?? null,
       gitMessage: applied.gitMessage,
     }
   }
@@ -330,20 +356,34 @@ export async function keepSeedTry(
     status: record.status === "passed" ? "finished" : record.status,
     chains: updatedChains,
   }
-  await writeTry(tryFolder, updatedRecord)
-
-  const roundRoot =
-    input.context.roundRoot ?? join(input.context.evidenceRoot, "active")
-  let removedCopies = 0
-  for (const entry of updatedRecord.chains) {
-    if (entry.series.label !== null)
-      await moveHandoffs(roundRoot, tryFolder, entry.series.label)
-    const removed = await removeCopy(
-      triesRoot,
-      seedTryCopyPath(input.context.repoEduRoot, entry.copy),
+  try {
+    await writeTry(tryFolder, updatedRecord)
+  } catch (error) {
+    throw new Error(
+      [
+        `Chain ${chain.index} of ${seedTryName(tryFolder)} landed in Repo Edu: ${keptShas.join(" ")}.`,
+        `The try record was not saved: ${errorMessage(error)}`,
+        archiveNotice(tryFolder, previous?.sha ?? null),
+        "An archive retry cannot repair this. The working folders have not been removed.",
+        ...(previous === null
+          ? [
+              "Do not run build before the repair. It would continue the stopped try.",
+            ]
+          : []),
+        `Remove only those commits from Repo Edu. Leave other work in place. Once the record can be saved, run pnpm audit-round file-audit keep ${input.seedName} ${chain.index} again.`,
+      ].join("\n"),
+      { cause: error },
     )
-    if (removed) removedCopies += 1
   }
+  const archive =
+    previous ?? (await archiveSeedTry(triesRoot, tryFolder, updatedRecord))
+  const { removedCopies } = await removeArchivedCopies(
+    triesRoot,
+    tryFolder,
+    updatedRecord,
+    archive.sha,
+    input.context,
+  )
 
   const updatedChain = updatedChains.find(
     (candidate) => candidate.index === chain.index,
@@ -355,5 +395,6 @@ export async function keepSeedTry(
     chain: updatedChain,
     commits: applied.commits,
     removedCopies,
+    archive: archive.sha,
   }
 }

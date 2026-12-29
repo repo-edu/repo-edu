@@ -607,13 +607,12 @@ export async function readSeedTryForBuild(
   seedName: string,
 ) {
   const current = await readCurrentSeedTry(evidenceRoot, seedName)
-  const existing = current?.record ?? null
-  const continuing = isContinuingSeedTry(existing)
+  const continuing = isContinuingSeedTry(current?.record ?? null)
   const tryFolder =
     current !== null && continuing
       ? current.tryFolder
       : seedTryFolder(evidenceRoot, seedName, (current?.number ?? 0) + 1)
-  return { existing, continuing, tryFolder }
+  return { current, continuing, tryFolder }
 }
 
 async function readCurrentSeedTries(

@@ -36,9 +36,12 @@ A run description names the run, lists the phases it may run and locates its fil
 - A seed try records each build's transcript and log (`build-<n>.md`/`.log`), each chain's `commit-`
   round files and round data, `report.log`, `report.md` and `try.json` in
   `plan-evidence/file-audits/tries/<seed>/try-<n>/`. Concurrent builds and chains multiplex their
-  live status lines through `seed-try-output.ts`. After each try, including a stopped try,
-  `build` lists its branches in `repo-edu-tries` for the user to push. The closing lines of
-  `keep` list the same branches, including the builds left out of Repo Edu.
+  live status lines through `seed-try-output.ts`. Both `build` and `keep` name the try and
+  [archive entry](commands.md#archiving-a-seed-try) to push on `repo-edu-tries/main`.
+  An open try stays local. A failed archive or removal names the saved work and the retry
+  command. If the kept commits landed but saving their IDs failed, the runner names the chain
+  and every landed ID. It tells the user to remove only those commits from Repo Edu and repeat
+  the keep once the record can be saved. A stopped try must wait for that repair before `build`.
 - A close, a split call and a plan init call record only their log.
 
 Startup messages go only to the terminal. The terminal and log show the run title before the

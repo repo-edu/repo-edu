@@ -23,9 +23,9 @@ import {
   isCleanWorktree,
   runSeedTry,
   type SeedTryResult,
-  seedTryCheckout,
   verifySeedBuildCommit,
 } from "./seed-try.js"
+import { archiveNotice, seedTryCheckout } from "./seed-try-archive.js"
 import { runSeedTryChain } from "./seed-try-chain.js"
 import { keepSeedTry } from "./seed-try-keep.js"
 import {
@@ -211,15 +211,6 @@ export async function pendingSeedDecisions(
   return lines.join("\n")
 }
 
-function buildBranches(tryFolder: string, record: SeedTryRecord): string {
-  return [
-    "Build branches to push in repo-edu-tries",
-    ...record.chains.map(
-      ({ index }) => `${index}. ${seedBuildNames(tryFolder, index).branch}`,
-    ),
-  ].join("\n")
-}
-
 /** Format the closing summary for `file-audit build <seed>`. */
 export function seedTryBuildSummary(
   record: SeedTryRecord,
@@ -296,19 +287,19 @@ export async function seedTryBuildStage(
     options.terminal.write("No unfinished or untried open seeds.")
     return 0
   }
-  const { existing: firstExisting, continuing } = await readSeedTryForBuild(
+  const { current, continuing } = await readSeedTryForBuild(
     context.evidenceRoot,
     initial[0],
   )
-  if (call.mode === "build" && !continuing) {
+  if (call.mode === "build" && current === null) {
     await lookupSeedForTry(context.evidenceRoot, call.seed)
   }
   const triesRoot = await seedTryCheckout(context.repoEduRoot)
   runtime.signal?.throwIfAborted()
   const continues =
-    firstExisting !== null && continuing
-      ? firstExisting.chains.map((chain) =>
-          seedTryRulingTarget(firstExisting.seed.name, chain.index),
+    current !== null && continuing
+      ? current.record.chains.map((chain) =>
+          seedTryRulingTarget(current.record.seed.name, chain.index),
         )
       : []
   const limit = initial.length > 1 ? ` (up to ${initial.length} seeds)` : ""
@@ -368,7 +359,7 @@ async function buildOneSeed(
   const rerun = seedTryRerunCommand(seedName, call.verbose, call.plain)
   const lastLaneState = new Map<number, string>()
   let tryReportRoundId: string | null = null
-  let branches: string | undefined
+  let closingNotice: string | undefined
 
   const emitSeedTryLanes = (snapshot: SeedTryRecord) => {
     if (viewer === undefined) return
@@ -418,8 +409,11 @@ async function buildOneSeed(
       readTry: readSeedTryForBuild,
       writeTry: writeSeedTryRecord,
       onRecord: (snapshot, tryFolder) => {
-        // The first save makes the branches permanent, even if a chain later throws.
-        branches ??= buildBranches(tryFolder, snapshot)
+        // A thrown error can skip the summary after a successful record write.
+        closingNotice =
+          snapshot.status === "finished"
+            ? undefined
+            : archiveNotice(tryFolder, null)
         emitSeedTryLanes(snapshot)
       },
       triesRoot,
@@ -803,6 +797,7 @@ async function buildOneSeed(
   try {
     const result = await pending
     if (result.reportMarkdown !== null) {
+      closingNotice = archiveNotice(result.tryFolder, result.archive)
       const reportPath = seedTryReportPath(result.tryFolder)
       options.terminal.write(result.reportMarkdown, "markdown")
       viewer?.emitReport(
@@ -834,9 +829,9 @@ async function buildOneSeed(
     }
     return result.outcome
   } finally {
-    if (branches !== undefined) {
-      options.terminal.write(branches)
-      viewer?.emitNotice(null, null, null, "info", branches)
+    if (closingNotice !== undefined) {
+      options.terminal.write(closingNotice)
+      viewer?.emitNotice(null, null, null, "info", closingNotice)
     }
   }
 }
@@ -866,18 +861,20 @@ export async function seedTryKeepStage(
     options.emergency(
       `audit-round: Could not apply chain ${result.chain.index} (${coder}) of ${call.seed}.\n${result.gitMessage}`,
     )
-    options.terminal.write(buildBranches(result.tryFolder, result.record))
+    options.terminal.write(archiveNotice(result.tryFolder, result.archive))
     return 1
   }
   const coder = `${result.chain.coder.assistant} ${result.chain.release} ${result.chain.coder.effort}`
   const lines = [
-    `Kept chain ${result.chain.index} (${coder}) of ${call.seed}:`,
+    result.commits.length === 0
+      ? `Chain ${result.chain.index} of ${call.seed} was already in Repo Edu. Finished clean-up.`
+      : `Kept chain ${result.chain.index} (${coder}) of ${call.seed}:`,
     ...result.commits.map(
       (commit, index) =>
         `${index + 1}. ${commit.sha.slice(0, 6)} ${commit.subject}`,
     ),
     `Removed ${result.removedCopies} worktree ${result.removedCopies === 1 ? "copy" : "copies"}.`,
-    buildBranches(result.tryFolder, result.record),
+    archiveNotice(result.tryFolder, result.archive),
   ]
   options.terminal.write(lines.join("\n"))
   return 0

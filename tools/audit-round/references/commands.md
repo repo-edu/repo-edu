@@ -672,12 +672,13 @@ the file it took and keeps its numbers and `--model`.
    stops the try with exit code `0` (while a failure still exits `1`) and withholds the report and
    `print pending` entry. Rerunning continues only unfinished builds, chains (opening a red-paused
    chain normally with its retained fixes without repeating the finished round or stopping again on
-   the old grade) or the report session in the same folder. After a try finishes or a chain is kept,
-   a named build removes the old copies and starts a fresh try from current `HEAD` in the next
-   [numbered folder](targets-and-files.md#names). All earlier branches and reports stay in place.
+   the old grade) or the report session in the same folder. After the report and finished record
+   are saved, the runner [archives the try](#archiving-a-seed-try). A later named build removes
+   the old copies and starts a fresh try from current `HEAD` in the next
+   [numbered folder](targets-and-files.md#names). Earlier reports stay in place.
 4. `file-audit keep <seed> <coder>` fetches the last recorded fix or, if there are no fixes,
-   the build commit from `repo-edu-tries`. The full ID works even if a clone has only a remote
-   branch for that build. The fetch adds no branch or tag to Repo Edu. A failed fetch stops
+   the build commit from `repo-edu-tries`. The full ID works even if the clone has only `main`.
+   The fetch adds no branch or tag to Repo Edu. A failed fetch stops
    the command before any commit lands. The runner applies the chosen chain's build and fixes
    to Repo Edu's `HEAD` in order via `git cherry-pick`, keeping their exact messages.
    `<coder>` selects one chain
@@ -693,10 +694,8 @@ the file it took and keeps its numbers and `--model`.
    Git's message and leaves the copies and `try.json` untouched. It undoes any earlier picks
    while keeping staged and unstaged changes. If `git cherry-pick --abort` fails, it warns that
    the Repo Edu checkout may have changed and prints the abort error too.
-   When the commits land, the runner stores the new main
-   checkout commit SHAs in `try.json`, moves any remaining handoffs of the try's chains from
-   `active/` into the try's folder and removes every worktree copy of the try. All branches stay.
-   Both `build` and `keep` list the build branches to push in GitKraken. Keeping starts no
+   When the commits land, the runner stores their new IDs in `try.json`. This ends a stopped
+   try and triggers [archiving and removal](#archiving-a-seed-try). Keeping starts no
    assistant, runs no checks and reads no settings.
 5. `file-audit fixed <seed> <commit>...` marks the stored seed named `<seed>` as fixed by one or
    more Repo Edu commits. It serves a seed fixed outside a seed try, by a hand commit, a plan or a
@@ -820,6 +819,35 @@ owns the `file-audit fixed` stage, which resolves the commits in Repo Edu and ca
 (`seed-try.ts`), `runSeedTryChain` (`seed-try-chain.ts`) and `keepSeedTry` (`seed-try-keep.ts`).
 Every stopped seed try prints `Rerun: pnpm audit-round file-audit build <seed>` (keeping `-v` and
 `--plain` when typed).
+
+### Archiving a seed try
+
+`seed-try-archive.ts` serves both `build` and `keep`. A push of `main` carries all archived
+tries. The runner never pushes. A try that can still continue stays on its local branches.
+
+1. Look along the first parents of `main` for a subject starting with the exact
+   `<seed>/try-<n>:` of the ended try. Reuse an existing entry. Before setting up a fresh try,
+   refuse a name already there. An older `plan-evidence` checkout could otherwise give new
+   builds an archived try's name.
+2. Read every local build branch. Use `git commit-tree` with the previous tree and tip of
+   `main` as tree and first parent. Further parents are the branch tips in build order, even
+   for unfinished builds and trailing clean records. The message names the shared start and
+   each build's number, coder and full ID. A branch still at the start has no commit and adds
+   no parent. Use `git update-ref` with the previous tip so a concurrent write wins.
+3. If any branch is missing or the write fails, stop even in a batch. Keep the worktrees and
+   branches. A named `build` completes a saved report's missing entry and returns. A `keep`
+   on a finished or passed try completes that entry before applying the chain.
+4. Leave the copies available after a report or a pass. At a keep or before a fresh try,
+   move any handoffs due after a keep from `active/` to the try folder. Remove all the
+   worktrees before deleting local branches. Each deletion requires the ID recorded for this
+   build in the archive entry. An absent branch needs no work. A moved or busy branch or a
+   failed removal stops clean-up before reuse.
+5. Once kept IDs are saved, repeating the same `keep` finishes outstanding work only.
+   A completed keep refuses a second pick. A named `build` also finishes the previous keep's
+   archive and clean-up before starting again.
+6. If the IDs could not be saved after a successful pick, the runner
+   [names the commits to remove](output.md#run-description). The record still allows a new
+   pick or a stopped try to continue. Neither is safe until the user has undone that pick.
 
 ## plan
 

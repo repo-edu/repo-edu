@@ -682,9 +682,10 @@ session and print the report and pending decisions. Each chain runs
 its own glance and watch after a settled fix on implementationAudit.watch.
 A file audit runs one round with no glance or watch. A red watch
 pauses only that chain while siblings finish. Land nothing in the main
-checkout. Continue an unfinished try in its folder. A new try takes
-the next number and keeps all earlier branches and reports. Push
-each listed branch in GitKraken to include it in future clones.`,
+checkout. An unfinished try stays local until you resume it or keep
+a chain. After the report, push main in repo-edu-tries in GitKraken
+to include every archived build in future clones. If archiving failed,
+repeat the named build to finish it. A new try takes the next number.`,
   },
   {
     name: "build",
@@ -699,9 +700,9 @@ or an unanswered ruling. End with the pending decisions.`,
     operands: "<seed> <coder>",
     text: `Fetch the chosen coder's last recorded commit from repo-edu-tries.
 Apply the current try's chosen commits to Repo Edu's HEAD in order.
-Keep their messages, record the kept commits and remove the working
-folders. All build branches stay in repo-edu-tries. The closing lines
-list them for you to push. <coder> names a chain by assistant, tag, model,
+Keep their messages and record the kept commits. Archive all builds
+on main in repo-edu-tries before removing the working folders and
+local branches. Push just main. <coder> names a chain by assistant, tag, model,
 release or 1-based build number. The try must have stopped. The chain
 may have stopped before finishing its rounds, as after a red watch.
 If Git refuses a commit, undo any earlier picks. Warn if Git cannot
@@ -861,8 +862,10 @@ Records and saved files:
   Numbering starts at 1 for each seed. The current try is the highest
   numbered folder with a try.json file. Only build and keep need the
   sibling checkout repo-edu-tries. Each build has a worktree beside
-  repo-edu on <seed>/try-<n>/build-<i>. Its branch stays after keep
-  or a new try removes the worktree. The runner never pushes.
+  repo-edu on <seed>/try-<n>/build-<i>. While a try can continue,
+  its builds stay local. The report or an early keep links them under
+  <seed>/try-<n>: on main. Keep or a new try then removes the old
+  worktrees and branches. Push only main in GitKraken. The runner never pushes.
 
 Notes:
   Run one batch of files or seeds at a time. Two calls can take the

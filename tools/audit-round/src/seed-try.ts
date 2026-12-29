@@ -1,5 +1,4 @@
-import { realpath, stat } from "node:fs/promises"
-import { basename, join, resolve } from "node:path"
+import { basename, join } from "node:path"
 import { execa } from "execa"
 import { isInterruptedSignal } from "./assistant-process.js"
 import type { ExecutionContext } from "./context.js"
@@ -9,6 +8,17 @@ import type { PhaseResult, SeedBuildInput } from "./phase.js"
 import type { StoredCommitRound } from "./round-data-files.js"
 import { seedBuildNames } from "./round-paths.js"
 import {
+  archiveNotice,
+  archiveSeedTry,
+  discardFreshBranch,
+  fetchSeedTryCommit,
+  hasGitCheckout,
+  removeArchivedCopies,
+  removeWorktreeCopy,
+  requireFreshTryName,
+} from "./seed-try-archive.js"
+import {
+  keptChainOf,
   type readSeedTryForBuild,
   type SeedTryChain,
   type SeedTryLineCounts,
@@ -54,68 +64,6 @@ export async function installWorktreeCopy(
     cwd: copyPath,
     cancelSignal: signal,
   })
-}
-
-/** Only build and keep need the sibling checkout. */
-export function seedTryCheckout(repoEduRoot: string): Promise<string> {
-  return realpath(resolve(repoEduRoot, "../repo-edu-tries"))
-}
-
-/** Transfer the commit and its history without adding any refs in the receiving checkout. */
-export async function fetchSeedTryCommit(
-  from: string,
-  to: string,
-  commit: string,
-  signal?: AbortSignal,
-): Promise<void> {
-  await execa(
-    "git",
-    ["fetch", "--no-tags", "--no-write-fetch-head", from, commit],
-    {
-      cwd: to,
-      cancelSignal: signal,
-    },
-  )
-}
-
-/** Return true only when Git removed a working folder. The branch stays. */
-export async function removeWorktreeCopy(
-  triesRoot: string,
-  copyPath: string,
-): Promise<boolean> {
-  if (await hasGitCheckout(copyPath)) {
-    await execa("git", ["worktree", "remove", "--force", copyPath], {
-      cwd: triesRoot,
-    })
-    return true
-  }
-  await execa("git", ["worktree", "prune"], { cwd: triesRoot })
-  return false
-}
-
-async function discardFreshBranch(
-  triesRoot: string,
-  branch: string,
-): Promise<void> {
-  // Git can register the worktree before an interrupted checkout reports failure.
-  // The intended folder alone may belong to someone else.
-  const { stdout: worktree } = await execa(
-    "git",
-    ["for-each-ref", "--format=%(worktreepath)", `refs/heads/${branch}`],
-    { cwd: triesRoot },
-  )
-  if (worktree !== "") await removeWorktreeCopy(triesRoot, worktree)
-  await execa("git", ["branch", "-D", branch], { cwd: triesRoot })
-}
-
-async function hasGitCheckout(copyPath: string): Promise<boolean> {
-  try {
-    await stat(join(copyPath, ".git"))
-    return true
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false
-    throw error
-  }
 }
 
 async function requireBuiltCopy(copyPath: string): Promise<void> {
@@ -289,21 +237,28 @@ export type SeedTryInput = {
 }
 
 export type SeedTryResult = {
-  readonly status: "finished" | "stopped"
-  readonly outcome:
-    | "finished"
-    | "failed"
-    | "awaiting-ruling"
-    | "interrupted"
-    | "red-watch"
   readonly continuing: boolean
   readonly tryFolder: string
   readonly record: SeedTryRecord
-  /** Rendered Markdown try report when finished, or null when stopped before reporting. */
-  readonly reportMarkdown: string | null
-  /** Report session failure reason when all chains finished but the report failed. */
-  readonly reportReason: string | null
-}
+} & (
+  | {
+      readonly status: "finished"
+      readonly outcome: "finished"
+      readonly reportMarkdown: string
+      readonly reportReason: null
+      readonly archive: string
+    }
+  | {
+      readonly status: "stopped"
+      readonly outcome:
+        | "failed"
+        | "awaiting-ruling"
+        | "interrupted"
+        | "red-watch"
+      readonly reportMarkdown: null
+      readonly reportReason: string | null
+    }
+)
 
 function cloneChain(chain: SeedTryChain): SeedTryChain {
   return {
@@ -337,10 +292,11 @@ export async function runSeedTry(
   dependencies: SeedTryDependencies,
 ): Promise<SeedTryResult> {
   const { context, seedName, settings, releases, now, signal } = input
-  const { existing, continuing, tryFolder } = await dependencies.readTry(
+  const { current, continuing, tryFolder } = await dependencies.readTry(
     context.evidenceRoot,
     seedName,
   )
+  const { triesRoot, installCopy, onRecord } = dependencies
 
   let seed: SeedTrySeed
   let startCommit: string
@@ -348,7 +304,8 @@ export async function runSeedTry(
   let chains: SeedTryChain[]
   let reportMeta: SeedTryReportMeta | null = null
 
-  if (existing !== null && continuing) {
+  if (current !== null && continuing) {
+    const existing = current.record
     seed = existing.seed
     startCommit = existing.startCommit
     started = existing.started
@@ -364,8 +321,43 @@ export async function runSeedTry(
         : `Continuing try of ${seed.name} at ${startCommit.slice(0, 6)}: ${finishedCount} of ${chains.length} chains finished, ${pendingCount} remaining.`,
     )
   } else {
+    // The chosen folder is already the next number. Finish the previous
+    // try under its own name before reusing any working folder.
+    const previous =
+      current === null
+        ? null
+        : await archiveSeedTry(triesRoot, current.tryFolder, current.record)
+    if (current !== null && previous?.created) {
+      if (keptChainOf(current.record) === null)
+        return {
+          status: "finished",
+          outcome: "finished",
+          continuing: false,
+          tryFolder: current.tryFolder,
+          record: current.record,
+          reportMarkdown: formatSeedTryReport(current.record),
+          reportReason: null,
+          archive: previous.sha,
+        }
+      await dependencies.message(archiveNotice(current.tryFolder, previous.sha))
+    }
     seed = await dependencies.lookupSeed(context.evidenceRoot, seedName)
+    await requireFreshTryName(triesRoot, tryFolder)
+    if (current !== null && previous !== null)
+      await removeArchivedCopies(
+        triesRoot,
+        current.tryFolder,
+        current.record,
+        previous.sha,
+        context,
+      )
     startCommit = await dependencies.readHead(context.repoEduRoot)
+    await fetchSeedTryCommit(
+      context.repoEduRoot,
+      triesRoot,
+      startCommit,
+      signal,
+    )
     started = new Date(now()).toISOString()
     chains = settings.fileAudit.seedTry.coders.map((coder, zeroIndex) => {
       const index = zeroIndex + 1
@@ -412,21 +404,6 @@ export async function runSeedTry(
       chain.build.status !== "built" || chain.series.status !== "finished",
   )
   const copyContexts = new Map<number, ExecutionContext>()
-  const { triesRoot, installCopy, onRecord } = dependencies
-  if (!continuing) {
-    await fetchSeedTryCommit(
-      context.repoEduRoot,
-      triesRoot,
-      startCommit,
-      signal,
-    )
-    for (const chain of existing?.chains ?? []) {
-      await removeWorktreeCopy(
-        triesRoot,
-        seedTryCopyPath(context.repoEduRoot, chain.copy),
-      )
-    }
-  }
 
   const buildSnapshot = (status: SeedTryRecord["status"]): SeedTryRecord => ({
     started,
@@ -497,6 +474,7 @@ export async function runSeedTry(
     await dependencies.writeTry(tryFolder, initial)
   } catch (error) {
     for (const undo of undoSetup.reverse()) await undo()
+    if (continuing) await dependencies.message(archiveNotice(tryFolder, null))
     throw error
   }
   onRecord?.(initial, tryFolder)
@@ -919,6 +897,7 @@ export async function runSeedTry(
     reportMarkdown,
   )
   const record = await persist("finished")
+  const archive = await archiveSeedTry(triesRoot, tryFolder, record)
   return {
     status: "finished",
     outcome: "finished",
@@ -927,5 +906,6 @@ export async function runSeedTry(
     record,
     reportMarkdown,
     reportReason: null,
+    archive: archive.sha,
   }
 }

@@ -52,6 +52,10 @@ options. Four targets are spelled out instead:
    `file-audit build next [n]` gives unfinished tries priority. Use `file-audit print pending` to
    find earlier completed tries that still need a decision.
 
+If a report was saved or a chain landed but the command failed, follow
+[If archiving or removal stops](/repo-edu/tooling/file-audit/#if-archiving-or-removal-stops).
+When a keep could not save the landed IDs, repair it before running another command on that try.
+
 The rerun continues the round when the runner saved the audit result and its report still exists.
 The round keeps its number and adds to its transcript and log. A report phase runs in a new session
 if its saved result or report is missing. After the fix or clean completion, the round keeps its

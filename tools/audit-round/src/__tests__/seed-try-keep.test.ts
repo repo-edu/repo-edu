@@ -395,13 +395,11 @@ test("keepSeedTry cherry-picks build and fix commits in order keeping messages, 
   assert.equal(stored?.chains[1].keptCommits, null)
   await assert.rejects(stat(f.copy1Path), { code: "ENOENT" })
   await assert.rejects(stat(f.copy2Path), { code: "ENOENT" })
+  assert.equal(await git(f.triesRoot, ["rev-parse", "main^2"]), f.fix1Sha)
+  assert.equal(await git(f.triesRoot, ["rev-parse", "main^3"]), f.build2Sha)
   assert.equal(
-    await git(f.triesRoot, ["rev-parse", `${seedName}/try-1/build-1`]),
-    f.fix1Sha,
-  )
-  assert.equal(
-    await git(f.triesRoot, ["rev-parse", `${seedName}/try-1/build-2`]),
-    f.build2Sha,
+    await git(f.triesRoot, ["for-each-ref", `refs/heads/${seedName}`]),
+    "",
   )
   assert.equal(
     await git(f.repoEduRoot, ["for-each-ref", `refs/heads/${seedName}`]),
@@ -420,7 +418,7 @@ test("keepSeedTry cherry-picks build and fix commits in order keeping messages, 
   )
 })
 
-test("keep fetches the last recorded fix even when the clone has only remote build branches", async (t) => {
+test("keep leaves Repo Edu untouched when the archive checkout or an unarchived branch is missing", async (t) => {
   const f = await keepFixture(t)
   for (const copy of [f.copy1Path, f.copy2Path]) {
     await git(f.triesRoot, ["worktree", "remove", copy])
@@ -445,13 +443,12 @@ test("keep fetches the last recorded fix even when the clone has only remote bui
     await git(f.triesRoot, ["rev-parse", `origin/${seedName}/try-1/build-1`]),
     f.fix1Sha,
   )
-  const kept = await keepSeedTry(input)
-  assert.equal(kept.status, "kept")
-  assert.equal(kept.removedCopies, 0)
-  assert.equal(
-    await readFile(join(f.repoEduRoot, fileB), "utf8"),
-    "export const b = 1\n",
+  await assert.rejects(
+    keepSeedTry(input),
+    /Could not archive.*create-result\/try-1/,
   )
+  assert.equal(await git(f.repoEduRoot, ["rev-parse", "HEAD"]), f.startCommit)
+  assert.deepEqual(await readSeedTryRecord(f.firstFolder), f.record)
 })
 
 test("keepSeedTry rolls back completely when commits conflict after HEAD moved on", async (t) => {
