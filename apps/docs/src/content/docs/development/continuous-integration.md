@@ -3,11 +3,10 @@ title: Continuous Integration
 description: How CI validation is structured, the cross-platform matrix, and the Electron-on-CI failure that took many commits to resolve
 ---
 
-CI validates every supported platform from one reusable workflow. Most of the
-effort behind it went into a single problem: getting Electron to install and
-launch reliably on cold CI runners under pnpm 11. This page documents how the
-workflows are laid out and records what was needed to make them green, so the
-dead ends do not get re-chased.
+CI checks all five supported platforms by default. To avoid waiting for a macOS
+runner, open **Actions → CI → Run workflow** and tick **Skip macOS arm64 (CI-min)**.
+The run appears as **CI-min** and keeps both Linux jobs, both Windows jobs and
+the usual Git integration checks. Releases always run full CI.
 
 ## Workflow layout
 
@@ -21,9 +20,9 @@ once and reused across platforms:
 - `ci-<platform>.yml` — thin dispatchable wrappers (one per platform) that pass
   a runner label and per-platform policy into `ci-platform.yml`. Each is also
   runnable on its own via `workflow_dispatch` for isolating a single platform.
-- `ci.yml` — the aggregate workflow that fans out across all five platform
-  wrappers and the live Git-provider workflow. It triggers only on manual
-  `workflow_dispatch` and via `workflow_call` (releases).
+- `ci.yml` calls the platform workflows and the live Git integration workflow.
+  Only manual runs (`workflow_dispatch`) offer `skip_macos`. Releases use
+  `workflow_call`.
 - `ci-git-integration.yml` runs Gitea and GitLab in pinned Docker containers
   on each run's own Linux runner. These jobs can run concurrently across
   branches. When GitHub is selected, a second job tests the same commit after
@@ -50,10 +49,9 @@ install, so dependency setup never drifts between platforms.
 
 ## Platform matrix
 
-`ci.yml` validates five platform/architecture combinations. Each wrapper sets a
-runner and two policy inputs: `runtime_validation` (how the desktop runtime
-check runs) and `format_check` (whether markdown formatting is verified on that
-runner).
+Full CI validates five platform and architecture combinations. Each wrapper
+sets the runner, how the desktop runtime check runs (`runtime_validation`) and
+whether the runner checks Markdown formatting (`format_check`).
 
 | Platform | Runner | Runtime validation | Format check |
 |----------|--------|--------------------|--------------|
@@ -64,8 +62,8 @@ runner).
 | windows-arm64 | `windows-11-arm` | `plain` | no |
 
 `format_check` is disabled on windows-arm64 because `rumdl` has no prebuilt
-binary for that target; markdown formatting is already verified on the other
-four runners, so skipping it there loses no coverage.
+binary for that target. The other runners check Markdown formatting in both
+CI modes.
 
 `ci-platform.yml` asserts the running architecture before doing any work (for
 example `uname -m` must be `aarch64` on linux-arm64) and rejects any unsupported
@@ -115,7 +113,7 @@ macOS-specific. Mirroring the exact same runtime validation onto a Linux arm64
 runner, with the architecture held constant so the operating system was the only
 changed variable, reproduced it identically. That ruled the OS out and proved a
 platform-general pnpm 11 cold-store install bug, so the fix could target the real
-cause. CI still fans out across all five platforms, including macOS.
+cause.
 
 The reliable Electron on a CI runner is the one `electron-builder` downloads when
 it packages the app, not the half-installed npm package. `pnpm build` runs before
@@ -149,9 +147,9 @@ Renovate opens update pull requests on `renovate/**` branches without automatic
 rebasing, CI runs or merging (`automerge: false`, `rebaseWhen: "never"` and
 `updateNotScheduled: false`). When ready to land an update, tick the branch's
 rebase checkbox if `main` moved, dispatch `ci.yml` manually against that
-`renovate/**` branch and merge or fast-forward once green. `ci.yml` runs the
-full matrix and the live Gitea and GitLab suite, adding GitHub only when the
-branch changes a Git client library.
+`renovate/**` branch and merge or fast-forward once green. Both CI and CI-min
+run the live Gitea and GitLab tests, adding GitHub only when the branch changes
+a Git client library.
 
 Only the live GitHub test step receives the token and test organisation. A
 release runs both provider jobs through `ci.yml` and requires them to pass.

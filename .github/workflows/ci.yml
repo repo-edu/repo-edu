@@ -1,4 +1,5 @@
 name: CI
+run-name: ${{ inputs.skip_macos && 'CI-min' || 'CI' }}
 
 on:
   workflow_dispatch:
@@ -7,6 +8,11 @@ on:
         description: "Branch, tag, or SHA to validate (default: current ref)"
         required: false
         type: string
+      skip_macos:
+        description: "Skip macOS arm64 (CI-min)"
+        required: false
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       ref:
@@ -36,7 +42,7 @@ jobs:
       ref: ${{ inputs.ref || github.ref }}
 
   macos-arm64:
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && !inputs.skip_macos
     uses: ./.github/workflows/ci-macos-arm64.yml
     with:
       ref: ${{ inputs.ref || github.ref }}
