@@ -3,14 +3,17 @@ import { join, resolve } from "node:path"
 import { execa } from "execa"
 import type { ExecutionContext } from "./context.js"
 import { type MovedSeriesFiles, moveSeriesHandoffs } from "./evidence.js"
-import { removeWorktreeCopy } from "./seed-try.js"
+import {
+  fetchSeedTryCommit,
+  removeWorktreeCopy,
+  seedTryCheckout,
+} from "./seed-try.js"
 import {
   keptChainOf,
-  readSeedTryRecord,
+  readCurrentSeedTry,
   type SeedTryChain,
   type SeedTryRecord,
   seedTryCopyPath,
-  seedTryFolder,
   writeSeedTryRecord,
 } from "./seed-try-records.js"
 
@@ -41,21 +44,14 @@ export type KeepSeedTryInput = {
 }
 
 export type KeepSeedTryDependencies = {
-  readonly readTry?: (
-    evidenceRoot: string,
-    seedName: string,
-  ) => Promise<SeedTryRecord | null>
-  readonly writeTry?: (
-    evidenceRoot: string,
-    seedName: string,
-    record: SeedTryRecord,
-  ) => Promise<void>
+  readonly readTry?: typeof readCurrentSeedTry
+  readonly writeTry?: typeof writeSeedTryRecord
   readonly cherryPick?: (
     repoEduRoot: string,
     commits: readonly string[],
     env?: NodeJS.ProcessEnv,
   ) => Promise<CherryPickResult>
-  readonly removeCopy?: (repoEduRoot: string, copyPath: string) => Promise<void>
+  readonly removeCopy?: typeof removeWorktreeCopy
   readonly moveHandoffs?: (
     roundRoot: string,
     destination: string,
@@ -63,10 +59,12 @@ export type KeepSeedTryDependencies = {
   ) => Promise<MovedSeriesFiles>
 }
 
-export type KeepSeedTryResult =
+export type KeepSeedTryResult = {
+  readonly tryFolder: string
+  readonly record: SeedTryRecord
+} & (
   | {
       readonly status: "kept"
-      readonly record: SeedTryRecord
       readonly chain: SeedTryChain
       readonly commits: readonly KeptCommit[]
       readonly removedCopies: number
@@ -76,6 +74,7 @@ export type KeepSeedTryResult =
       readonly chain: SeedTryChain
       readonly gitMessage: string
     }
+)
 
 function chainSummary(chain: SeedTryChain): string {
   return `${chain.index} (${chain.coder.assistant} ${chain.release} ${chain.coder.effort}, ${chain.tag})`
@@ -156,8 +155,8 @@ async function gitPath(cwd: string, name: string): Promise<string> {
 
 /**
  * Cherry-pick a chain's commits onto Repo Edu's `HEAD` in order, keeping their
- * exact messages. When Git refuses any commit, restore `HEAD` without losing
- * local changes (staged or unstaged) and return Git's message.
+ * exact messages. If Git refuses a commit, report whether it could undo
+ * the earlier commits and include Git's message.
  */
 export async function cherryPickChainCommits(
   repoEduRoot: string,
@@ -185,10 +184,12 @@ export async function cherryPickChainCommits(
   })
 
   if (pick.exitCode !== 0) {
-    const gitMessage = [pick.stderr, pick.stdout]
-      .map((part) => part.trim())
-      .filter(Boolean)
-      .join("\n")
+    const gitMessage =
+      [pick.stderr, pick.stdout]
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .join("\n") || "git cherry-pick failed"
+    const unchanged = `Nothing landed and local changes remain.\n${gitMessage}`
     if (!hadCherryPickState) {
       const headNow = (
         await execa("git", ["rev-parse", "HEAD"], { cwd: repoEduRoot })
@@ -207,12 +208,7 @@ export async function cherryPickChainCommits(
             .join("\n")
           return {
             ok: false,
-            gitMessage: [
-              gitMessage,
-              `git cherry-pick --abort failed: ${abortDetail}`,
-            ]
-              .filter(Boolean)
-              .join("\n"),
+            gitMessage: `The Repo Edu checkout may have changed.\n${gitMessage}\ngit cherry-pick --abort failed: ${abortDetail}`,
           }
         }
       } else if (hasSequencer) {
@@ -229,20 +225,12 @@ export async function cherryPickChainCommits(
             .join("\n")
           return {
             ok: false,
-            gitMessage: [
-              gitMessage,
-              `git cherry-pick --quit failed: ${quitDetail}`,
-            ]
-              .filter(Boolean)
-              .join("\n"),
+            gitMessage: `${unchanged}\ngit cherry-pick --quit failed: ${quitDetail}`,
           }
         }
       }
     }
-    return {
-      ok: false,
-      gitMessage: gitMessage.length > 0 ? gitMessage : "git cherry-pick failed",
-    }
+    return { ok: false, gitMessage: unchanged }
   }
 
   const { stdout } = await execa(
@@ -267,8 +255,8 @@ export async function cherryPickChainCommits(
  * Land the chosen chain's build and fix commits on Repo Edu's `HEAD` in order,
  * persist the landed commit SHAs in `try.json`, move any remaining handoffs of
  * the try's chains from `active/` into the try folder and remove every worktree
- * copy of the try. Leaves `HEAD`, local changes, `try.json`, handoffs and
- * copies untouched when Git refuses to apply the commits.
+ * copy of the try. A failed cherry-pick leaves `try.json`, handoffs and
+ * copies untouched. Git reports the outcome for the main checkout.
  *
  * Any chain with a landed build can be kept once the try's run has stopped,
  * whether its series finished or stopped early. A running try is refused
@@ -278,15 +266,16 @@ export async function keepSeedTry(
   input: KeepSeedTryInput,
   dependencies: KeepSeedTryDependencies = {},
 ): Promise<KeepSeedTryResult> {
-  const readTry = dependencies.readTry ?? readSeedTryRecord
+  const readTry = dependencies.readTry ?? readCurrentSeedTry
   const writeTry = dependencies.writeTry ?? writeSeedTryRecord
   const cherryPick = dependencies.cherryPick ?? cherryPickChainCommits
   const removeCopy = dependencies.removeCopy ?? removeWorktreeCopy
   const moveHandoffs = dependencies.moveHandoffs ?? moveSeriesHandoffs
 
-  const record = await readTry(input.context.evidenceRoot, input.seedName)
-  if (record === null)
+  const current = await readTry(input.context.evidenceRoot, input.seedName)
+  if (current === null)
     throw new Error(`No seed try recorded for ${input.seedName}.`)
+  const { record, tryFolder } = current
 
   const alreadyKept = keptChainOf(record)
   if (alreadyKept !== null)
@@ -306,6 +295,11 @@ export async function keepSeedTry(
     )
 
   const sourceCommits = [chain.build.commit, ...chain.series.commits]
+  const triesRoot = await seedTryCheckout(input.context.repoEduRoot)
+  // A clone may have no local branch for this build. The last recorded
+  // commit brings the build and every earlier fix with it.
+  const lastCommit = chain.series.commits.at(-1) ?? chain.build.commit
+  await fetchSeedTryCommit(triesRoot, input.context.repoEduRoot, lastCommit)
   const applied = await cherryPick(
     input.context.repoEduRoot,
     sourceCommits,
@@ -314,6 +308,8 @@ export async function keepSeedTry(
   if (!applied.ok) {
     return {
       status: "failed",
+      tryFolder,
+      record,
       chain,
       gitMessage: applied.gitMessage,
     }
@@ -334,20 +330,19 @@ export async function keepSeedTry(
     status: record.status === "passed" ? "finished" : record.status,
     chains: updatedChains,
   }
-  await writeTry(input.context.evidenceRoot, input.seedName, updatedRecord)
+  await writeTry(tryFolder, updatedRecord)
 
   const roundRoot =
     input.context.roundRoot ?? join(input.context.evidenceRoot, "active")
-  const tryFolder = seedTryFolder(input.context.evidenceRoot, input.seedName)
   let removedCopies = 0
   for (const entry of updatedRecord.chains) {
     if (entry.series.label !== null)
       await moveHandoffs(roundRoot, tryFolder, entry.series.label)
-    await removeCopy(
-      input.context.repoEduRoot,
+    const removed = await removeCopy(
+      triesRoot,
       seedTryCopyPath(input.context.repoEduRoot, entry.copy),
     )
-    removedCopies += 1
+    if (removed) removedCopies += 1
   }
 
   const updatedChain = updatedChains.find(
@@ -355,6 +350,7 @@ export async function keepSeedTry(
   ) as SeedTryChain
   return {
     status: "kept",
+    tryFolder,
     record: updatedRecord,
     chain: updatedChain,
     commits: applied.commits,

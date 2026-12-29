@@ -379,13 +379,17 @@ The runner writes the four round reports from phase results.
   stay in the try's folder outside `active/` and `commits/`; any handoff sits in
   `active/` while the chain runs or is paused and moves to the try's folder when
   the chain ends or when another chain of the try is kept.
-- **Copy**: a detached Git worktree of Repo Edu created beside the main checkout
-  at a try's start commit and installed for one coder's build and try chain,
-  keeping unkept work out of the main checkout.
+- **Copy**: a Git worktree of `repo-edu-tries` beside Repo Edu, installed for
+  one coder's build and try chain. Its branch `<seed>/try-<n>/build-<i>` starts
+  at the try's start commit and keeps the original commits after the copy goes.
 - **Start commit**: the Repo Edu `HEAD` commit captured when a try begins, from
   which every copy of that try starts so every coder works from the same code.
-- **Try record**: the checked per-seed record in the evidence repo under the
-  file audit's tries folder holding the seed as given, the start commit, each
+- **Current try**: the highest numbered try of a seed with a try record. The
+  runner uses it for commands and counts. Earlier reports stay in their own
+  folders.
+- **Try record**: the checked `try.json` in
+  `plan-evidence/file-audits/tries/<seed>/try-<n>/`.
+  It holds the seed as given, the start commit, each
   coder's build and try-chain state (including `red-watch` pause state with its
   watch filename), series label, landed commits, runner phase counts, the
   report session's results and the kept commits once a chain is kept.

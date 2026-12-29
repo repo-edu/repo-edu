@@ -24,12 +24,9 @@ import {
 } from "../round-data-files.js"
 import { phaseFilename } from "../round-paths.js"
 import {
-  type CopyMode,
-  ensureWorktreeCopy,
   isCleanWorktree,
   type RunChainRequest,
   type RunReportRequest,
-  removeWorktreeCopy,
   runSeedTry,
   type SeedTryReportRunResult,
   verifySeedBuildCommit,
@@ -44,6 +41,7 @@ import {
   isContinuingSeedTry,
   lookupSeedForTry,
   readPendingSeedTries,
+  readSeedTryForBuild,
   readSeedTryRecord,
   type SeedTrySeries,
   seedTryCopyPath,
@@ -60,7 +58,11 @@ import {
 } from "../seed-try-report.js"
 import type { RoundSettings } from "../settings.js"
 import { releases, testSettings } from "./configured-runner.js"
-import { fixtureRepository } from "./git-fixture.js"
+import {
+  fixtureBuildCopy,
+  fixtureRepository,
+  fixtureTries,
+} from "./git-fixture.js"
 import { writePhaseInstructions } from "./helpers.js"
 
 function fakeReportResult(
@@ -184,6 +186,7 @@ async function seedTryFixture(t: TestContext) {
   const startCommit = await git(repoRoot, ["rev-parse", "HEAD"])
 
   await fixtureRepository(evidenceRoot)
+  const triesRoot = await fixtureTries(repoRoot)
   const context = await executionContext(repoRoot)
 
   // Seed `records.json` and the matching file-audit round + audit report.
@@ -315,8 +318,10 @@ Steps:
   return {
     root,
     repoRoot,
+    triesRoot,
     planRoot,
     evidenceRoot,
+    firstFolder: seedTryFolder(evidenceRoot, seedName, 1),
     context,
     startCommit,
     commitO1,
@@ -419,20 +424,12 @@ test("two coders build and run their chains concurrently in sibling worktrees fr
     {
       readHead: (cwd) => git(cwd, ["rev-parse", "HEAD"]),
       lookupSeed: lookupSeedForTry,
-      readTry: readSeedTryRecord,
+      readTry: readSeedTryForBuild,
       writeTry: writeSeedTryRecord,
-      clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
-      ensureCopy: (copyPath, startCommit, mode) =>
-        ensureWorktreeCopy(
-          f.repoRoot,
-          copyPath,
-          startCommit,
-          mode,
-          async (path) => {
-            installed.push(path)
-          },
-        ),
-      removeCopy: (copyPath) => removeWorktreeCopy(f.repoRoot, copyPath),
+      triesRoot: f.triesRoot,
+      installCopy: async (path: string) => {
+        installed.push(path)
+      },
       resolveCopyContext: executionContext,
       verifyCommit: verifySeedBuildCommit,
       isCleanWorktree,
@@ -509,10 +506,7 @@ test("two coders build and run their chains concurrently in sibling worktrees fr
   assert.equal(receivedReports.length, 1)
   assert.equal(receivedReports[0].builds.length, 2)
   assert.ok(result.reportMarkdown?.includes("# Seed try report: create-result"))
-  const writtenReport = await readFile(
-    seedTryReportPath(seedTryFolder(f.evidenceRoot, seedName)),
-    "utf8",
-  )
+  const writtenReport = await readFile(seedTryReportPath(f.firstFolder), "utf8")
   assert.ok(writtenReport.includes("# Seed try report: create-result"))
 
   // Both copies sit directly beside repo-edu in the parent folder and resolved via executionContext.
@@ -529,6 +523,15 @@ test("two coders build and run their chains concurrently in sibling worktrees fr
     assert.ok(chain.report)
     assert.notEqual(chain.build.commit, f.startCommit)
     assert.equal(await git(copyPath, ["rev-parse", "HEAD^"]), f.startCommit)
+    const branch = `${seedName}/try-1/build-${chain.index}`
+    assert.equal(await git(copyPath, ["branch", "--show-current"]), branch)
+    assert.equal(
+      await git(f.triesRoot, ["rev-parse", branch]),
+      chain.build.commit,
+    )
+    await assert.rejects(
+      git(f.repoRoot, ["cat-file", "-t", chain.build.commit]),
+    )
     const implementerInput = receivedInputs.find(
       (candidate) => candidate.number === chain.index,
     )
@@ -545,13 +548,13 @@ test("two coders build and run their chains concurrently in sibling worktrees fr
     ])
   }
 
-  // Main checkout HEAD is untouched; try record lives under file-audits/tries/<seed>/, never active/ or commits/.
+  // Main checkout HEAD is untouched; try record lives under file-audits/tries/<seed>/try-1/, never active/ or commits/.
   assert.equal(await git(f.repoRoot, ["rev-parse", "HEAD"]), f.startCommit)
   assert.deepEqual(await readdir(join(f.evidenceRoot, "active")), [])
   await assert.rejects(stat(join(f.evidenceRoot, "commits")), {
     code: "ENOENT",
   })
-  const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const stored = await readSeedTryRecord(f.firstFolder)
   assert.deepEqual(stored, result.record)
   assert.equal(stored?.startCommit, f.startCommit)
 })
@@ -580,18 +583,10 @@ test("a build waiting for a ruling does not block the sibling coder or its chain
     {
       readHead: (cwd) => git(cwd, ["rev-parse", "HEAD"]),
       lookupSeed: lookupSeedForTry,
-      readTry: readSeedTryRecord,
+      readTry: readSeedTryForBuild,
       writeTry: writeSeedTryRecord,
-      clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
-      ensureCopy: (copyPath, startCommit, mode) =>
-        ensureWorktreeCopy(
-          f.repoRoot,
-          copyPath,
-          startCommit,
-          mode,
-          async () => {},
-        ),
-      removeCopy: (copyPath) => removeWorktreeCopy(f.repoRoot, copyPath),
+      triesRoot: f.triesRoot,
+      installCopy: async () => {},
       resolveCopyContext: executionContext,
       verifyCommit: verifySeedBuildCommit,
       isCleanWorktree,
@@ -617,10 +612,7 @@ test("a build waiting for a ruling does not block the sibling coder or its chain
           requestRuling: async ({ document }) => {
             assert.equal(document, rulingFile)
             timeline.push(`wait-start-${chain.index}`)
-            const storedDuringWait = await readSeedTryRecord(
-              f.evidenceRoot,
-              seedName,
-            )
+            const storedDuringWait = await readSeedTryRecord(f.firstFolder)
             assert.equal(
               storedDuringWait?.chains[chain.index - 1]?.build.status,
               "awaiting-ruling",
@@ -706,7 +698,6 @@ test("a build waiting for a ruling does not block the sibling coder or its chain
 test("a failed build or stopped chain stops the try while the sibling finishes, and rerunning continues only the incomplete slot", async (t) => {
   const f = await seedTryFixture(t)
   const installed: string[] = []
-  const copyModes: CopyMode[] = []
   const runCalls: SeedBuildInput[] = []
   const chainCalls: number[] = []
   let reportCalls = 0
@@ -717,23 +708,12 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
   const makeDeps = () => ({
     readHead: (cwd: string) => git(cwd, ["rev-parse", "HEAD"]),
     lookupSeed: lookupSeedForTry,
-    readTry: readSeedTryRecord,
+    readTry: readSeedTryForBuild,
     writeTry: writeSeedTryRecord,
-    clearTryFolder: (folder: string) =>
-      rm(folder, { recursive: true, force: true }),
-    ensureCopy: (copyPath: string, startCommit: string, mode: CopyMode) => {
-      copyModes.push(mode)
-      return ensureWorktreeCopy(
-        f.repoRoot,
-        copyPath,
-        startCommit,
-        mode,
-        async (path) => {
-          installed.push(path)
-        },
-      )
+    triesRoot: f.triesRoot,
+    installCopy: async (path: string) => {
+      installed.push(path)
     },
-    removeCopy: (copyPath: string) => removeWorktreeCopy(f.repoRoot, copyPath),
     resolveCopyContext: executionContext,
     verifyCommit: verifySeedBuildCommit,
     isCleanWorktree,
@@ -902,7 +882,6 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
   assert.equal(third.record.report, null)
   assert.equal(installed.length, 2)
   assert.equal(runCalls.length, 3) // No build ran on Run 3.
-  assert.equal(copyModes.at(-1), "require")
   assert.deepEqual(chainCalls, [1, 2, 2])
   assert.equal(reportCalls, 1)
 
@@ -935,7 +914,7 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
     second.record.chains[1].build.commit,
   )
 
-  // Starting a new try after finish removes old copies, clears the try folder and uses the new HEAD.
+  // A new try after completion uses the new HEAD and keeps the first try's files.
   const duplicateSettings: RoundSettings = {
     ...testSettings,
     fileAudit: {
@@ -958,10 +937,14 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
     "gbh growth-none d1 chore(repo): advance head",
   ])
   const newHead = await git(f.repoRoot, ["rev-parse", "HEAD"])
-  await writeFile(
-    join(seedTryFolder(f.evidenceRoot, seedName), "stale-file.txt"),
-    "stale\n",
-  )
+  const secondFolder = seedTryFolder(f.evidenceRoot, seedName, 2)
+  // A failed first write left this folder without a record.
+  await mkdir(secondFolder)
+  const pendingFolders = async () =>
+    (await readPendingSeedTries(f.evidenceRoot)).map(
+      ({ tryFolder }) => tryFolder,
+    )
+  assert.deepEqual(await pendingFolders(), [f.firstFolder])
 
   const fourth = await runSeedTry(
     {
@@ -977,21 +960,27 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
   assert.equal(fourth.continuing, false)
   assert.equal(fourth.record.startCommit, newHead)
   assert.equal(installed.length, 4)
-  await assert.rejects(
-    stat(join(seedTryFolder(f.evidenceRoot, seedName), "stale-file.txt")),
-    { code: "ENOENT" },
+  assert.deepEqual(await pendingFolders(), [secondFolder])
+  assert.deepEqual(await readSeedTryRecord(f.firstFolder), resumedReport.record)
+  assert.deepEqual(await readSeedTryRecord(secondFolder), fourth.record)
+  assert.equal(
+    await readFile(seedTryReportPath(f.firstFolder), "utf8"),
+    `${resumedReport.reportMarkdown}\n`,
+  )
+  assert.equal(
+    await readFile(seedTryReportPath(secondFolder), "utf8"),
+    `${fourth.reportMarkdown}\n`,
   )
 })
 
 test("build commit verification refuses missing commits, multiple commits and non-O1 subjects", async (t) => {
   const f = await seedTryFixture(t)
   const copyPath = seedTryCopyPath(f.repoRoot, "repo-edu-try-verify-1")
-  await ensureWorktreeCopy(
+  await fixtureBuildCopy(
     f.repoRoot,
     copyPath,
     f.startCommit,
-    "create",
-    async () => {},
+    "verify/try-1/build-1",
   )
 
   // Zero commits.
@@ -1066,19 +1055,10 @@ test("interrupting a running seed build records interrupted with null reason and
     {
       readHead: (cwd) => git(cwd, ["rev-parse", "HEAD"]),
       lookupSeed: lookupSeedForTry,
-      readTry: readSeedTryRecord,
+      readTry: readSeedTryForBuild,
       writeTry: writeSeedTryRecord,
-      clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
-      ensureCopy: (copyPath, startCommit, mode) =>
-        ensureWorktreeCopy(
-          f.repoRoot,
-          copyPath,
-          startCommit,
-          mode,
-          async () => {},
-          controller.signal,
-        ),
-      removeCopy: (copyPath) => removeWorktreeCopy(f.repoRoot, copyPath),
+      triesRoot: f.triesRoot,
+      installCopy: async () => {},
       resolveCopyContext: executionContext,
       verifyCommit: verifySeedBuildCommit,
       isCleanWorktree,
@@ -1125,28 +1105,21 @@ test("interrupting a running seed build records interrupted with null reason and
   )
   assert.ok(result.record.chains[0].build.milliseconds > 0)
   assert.deepEqual(buildMessages, ["Build 1 interrupted."])
-  const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const stored = await readSeedTryRecord(f.firstFolder)
   assert.deepEqual(stored, result.record)
 })
 
-test("a failed fresh-try copy setup over a finished try leaves the earlier try.json and report.md intact", async (t) => {
+test("failed setup frees only the new try's worktrees and branches through the first record write", async (t) => {
   const f = await seedTryFixture(t)
   let clockMs = Date.parse("2026-12-09T10:00:00.000Z")
-  let failSecondCopy = false
 
   const makeDeps = () => ({
     readHead: (cwd: string) => git(cwd, ["rev-parse", "HEAD"]),
     lookupSeed: lookupSeedForTry,
-    readTry: readSeedTryRecord,
+    readTry: readSeedTryForBuild,
     writeTry: writeSeedTryRecord,
-    clearTryFolder: (folder: string) =>
-      rm(folder, { recursive: true, force: true }),
-    ensureCopy: (copyPath: string, startCommit: string, mode: CopyMode) =>
-      ensureWorktreeCopy(f.repoRoot, copyPath, startCommit, mode, async () => {
-        if (failSecondCopy && copyPath.endsWith("-2"))
-          throw new Error("pnpm install failed")
-      }),
-    removeCopy: (copyPath: string) => removeWorktreeCopy(f.repoRoot, copyPath),
+    triesRoot: f.triesRoot,
+    installCopy: async () => {},
     resolveCopyContext: executionContext,
     verifyCommit: verifySeedBuildCommit,
     isCleanWorktree,
@@ -1196,49 +1169,86 @@ test("a failed fresh-try copy setup over a finished try leaves the earlier try.j
     runReport: fakeReportRun,
   })
 
-  const first = await runSeedTry(
-    {
-      context: f.context,
-      seedName,
-      settings: testSettings,
-      releases,
-      now: () => {
-        clockMs += 1_000
-        return clockMs
-      },
+  const input = {
+    context: f.context,
+    seedName,
+    settings: testSettings,
+    releases,
+    now: () => {
+      clockMs += 1_000
+      return clockMs
     },
-    makeDeps(),
-  )
+  }
+  const first = await runSeedTry(input, makeDeps())
   assert.equal(first.status, "finished")
 
-  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
-  const reportFile = seedTryReportPath(tryDir)
-  const recordBefore = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const reportFile = seedTryReportPath(f.firstFolder)
+  const recordBefore = await readSeedTryRecord(f.firstFolder)
   const reportBefore = await readFile(reportFile, "utf8")
 
-  failSecondCopy = true
+  const branches = () => git(f.triesRoot, ["for-each-ref", "refs/heads"])
+  const before = await branches()
+  const secondFolder = seedTryFolder(f.evidenceRoot, seedName, 2)
+  const checkCleanup = async () => {
+    assert.equal(await branches(), before)
+    for (const chain of first.record.chains) {
+      await assert.rejects(stat(seedTryCopyPath(f.repoRoot, chain.copy)), {
+        code: "ENOENT",
+      })
+    }
+    assert.equal(await readSeedTryRecord(secondFolder), null)
+    assert.deepEqual(await readSeedTryRecord(f.firstFolder), recordBefore)
+    assert.equal(await readFile(reportFile, "utf8"), reportBefore)
+  }
+
   await assert.rejects(
-    runSeedTry(
-      {
-        context: f.context,
-        seedName,
-        settings: testSettings,
-        releases,
-        now: () => {
-          clockMs += 1_000
-          return clockMs
-        },
+    runSeedTry(input, {
+      ...makeDeps(),
+      installCopy: async (copyPath) => {
+        if (copyPath.endsWith("-2")) throw new Error("pnpm install failed")
       },
-      makeDeps(),
-    ),
+    }),
     /pnpm install failed/,
   )
+  await checkCleanup()
 
-  assert.deepEqual(
-    await readSeedTryRecord(f.evidenceRoot, seedName),
-    recordBefore,
+  // Git cannot create the second worktree in an occupied folder.
+  const occupied = seedTryCopyPath(f.repoRoot, first.record.chains[1].copy)
+  await mkdir(occupied)
+  await writeFile(join(occupied, "other"), "untouched")
+  await assert.rejects(runSeedTry(input, makeDeps()), /worktree add/)
+  assert.equal(await readFile(join(occupied, "other"), "utf8"), "untouched")
+  await rm(occupied, { recursive: true })
+  await checkCleanup()
+
+  // Fail after Git registers the worktree, before the runner sees success.
+  const hooks = join(f.root, "hooks")
+  await mkdir(hooks)
+  await writeFile(
+    join(hooks, "post-checkout"),
+    "#!/bin/sh\necho 'checkout hook failed' >&2\nexit 1\n",
+    { mode: 0o755 },
   )
-  assert.equal(await readFile(reportFile, "utf8"), reportBefore)
+  await git(f.triesRoot, ["config", "core.hooksPath", hooks])
+  await assert.rejects(runSeedTry(input, makeDeps()), /checkout hook failed/)
+  await checkCleanup()
+  await rm(join(hooks, "post-checkout"))
+
+  await assert.rejects(
+    runSeedTry(input, {
+      ...makeDeps(),
+      writeTry: async (folder) => {
+        await mkdir(folder, { recursive: true })
+        throw new Error("first write failed")
+      },
+    }),
+    /first write failed/,
+  )
+  await checkCleanup()
+
+  const retry = await runSeedTry(input, makeDeps())
+  assert.equal(retry.tryFolder, secondFolder)
+  assert.equal(retry.status, "finished")
 })
 
 test("a stopped seed build refreshes its model release and tag when its alias resolves to a newer release on rerun", async (t) => {
@@ -1280,19 +1290,10 @@ test("a stopped seed build refreshes its model release and tag when its alias re
   const makeDeps = () => ({
     readHead: (cwd: string) => git(cwd, ["rev-parse", "HEAD"]),
     lookupSeed: lookupSeedForTry,
-    readTry: readSeedTryRecord,
+    readTry: readSeedTryForBuild,
     writeTry: writeSeedTryRecord,
-    clearTryFolder: (folder: string) =>
-      rm(folder, { recursive: true, force: true }),
-    ensureCopy: (copyPath: string, startCommit: string, mode: CopyMode) =>
-      ensureWorktreeCopy(
-        f.repoRoot,
-        copyPath,
-        startCommit,
-        mode,
-        async () => {},
-      ),
-    removeCopy: (copyPath: string) => removeWorktreeCopy(f.repoRoot, copyPath),
+    triesRoot: f.triesRoot,
+    installCopy: async () => {},
     resolveCopyContext: executionContext,
     verifyCommit: verifySeedBuildCommit,
     isCleanWorktree,
@@ -1421,39 +1422,27 @@ test("a stopped seed build refreshes its model release and tag when its alias re
     effort: "high",
   })
   assert.ok(second.reportMarkdown?.includes("claude claude-opus-6 high"))
-  const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const stored = await readSeedTryRecord(f.firstFolder)
   assert.equal(stored?.chains[1].release, "claude-opus-6")
   assert.equal(stored?.chains[1].tag, "ath")
 })
 
 test("a red watch pauses one chain while its sibling finishes, withholds report and pending keep list, formats summary and lane status and continues through the report on rerun", async (t) => {
   const f = await seedTryFixture(t)
-  const copyModes: CopyMode[] = []
   const buildCalls: number[] = []
   const chainCalls: number[] = []
   let reportCalls = 0
   let pauseCoder2Red = true
   let watchDoc = ""
-  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+  const tryDir = f.firstFolder
 
   const makeDeps = () => ({
     readHead: (cwd: string) => git(cwd, ["rev-parse", "HEAD"]),
     lookupSeed: lookupSeedForTry,
-    readTry: readSeedTryRecord,
+    readTry: readSeedTryForBuild,
     writeTry: writeSeedTryRecord,
-    clearTryFolder: (folder: string) =>
-      rm(folder, { recursive: true, force: true }),
-    ensureCopy: (copyPath: string, startCommit: string, mode: CopyMode) => {
-      copyModes.push(mode)
-      return ensureWorktreeCopy(
-        f.repoRoot,
-        copyPath,
-        startCommit,
-        mode,
-        async () => {},
-      )
-    },
-    removeCopy: (copyPath: string) => removeWorktreeCopy(f.repoRoot, copyPath),
+    triesRoot: f.triesRoot,
+    installCopy: async () => {},
     resolveCopyContext: executionContext,
     verifyCommit: verifySeedBuildCommit,
     isCleanWorktree,
@@ -1607,11 +1596,10 @@ test("a red watch pauses one chain while its sibling finishes, withholds report 
     [1, 2],
   )
   assert.deepEqual(chainCalls.slice(2), [2])
-  assert.equal(copyModes.at(-1), "require")
   assert.ok(second.reportMarkdown?.includes(`# Seed try report: ${seedName}`))
   const pending = await readPendingSeedTries(f.evidenceRoot)
   assert.equal(pending.length, 1)
-  assert.equal(pending[0].seed.name, seedName)
+  assert.equal(pending[0].record.seed.name, seedName)
 
   // Confirm the finished try record parses, then replace only coder 2's series with its saved red-watch series.
   assert.doesNotThrow(() => seedTryRecordSchema.parse(second.record))
@@ -1634,7 +1622,7 @@ test("a red watch pauses one chain while its sibling finishes, withholds report 
 test("keeping a finished sibling works while another chain is paused on a red watch", async (t) => {
   const f = await seedTryFixture(t)
   const activeDir = join(f.evidenceRoot, "active")
-  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+  const tryDir = f.firstFolder
   let pausedHandoff = ""
 
   const first = await runSeedTry(
@@ -1648,18 +1636,10 @@ test("keeping a finished sibling works while another chain is paused on a red wa
     {
       readHead: (cwd) => git(cwd, ["rev-parse", "HEAD"]),
       lookupSeed: lookupSeedForTry,
-      readTry: readSeedTryRecord,
+      readTry: readSeedTryForBuild,
       writeTry: writeSeedTryRecord,
-      clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
-      ensureCopy: (copyPath, startCommit, mode) =>
-        ensureWorktreeCopy(
-          f.repoRoot,
-          copyPath,
-          startCommit,
-          mode,
-          async () => {},
-        ),
-      removeCopy: (copyPath) => removeWorktreeCopy(f.repoRoot, copyPath),
+      triesRoot: f.triesRoot,
+      installCopy: async () => {},
       resolveCopyContext: executionContext,
       verifyCommit: verifySeedBuildCommit,
       isCleanWorktree,
@@ -1751,7 +1731,7 @@ test("keeping a finished sibling works while another chain is paused on a red wa
     await readFile(join(tryDir, pausedHandoff), "utf8"),
     `${first.record.chains[1].series.label}\nRetained while red-paused.\n`,
   )
-  const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const stored = await readSeedTryRecord(f.firstFolder)
   assert.equal(stored?.status, "stopped")
   assert.equal(stored?.chains[0].keptCommits?.length, 1)
   assert.equal(stored?.chains[1].series.status, "red-watch")
@@ -1773,18 +1753,10 @@ test("a failed sibling wins the stopped try outcome over a red-watch chain", asy
     {
       readHead: (cwd) => git(cwd, ["rev-parse", "HEAD"]),
       lookupSeed: lookupSeedForTry,
-      readTry: readSeedTryRecord,
+      readTry: readSeedTryForBuild,
       writeTry: writeSeedTryRecord,
-      clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
-      ensureCopy: (copyPath, startCommit, mode) =>
-        ensureWorktreeCopy(
-          f.repoRoot,
-          copyPath,
-          startCommit,
-          mode,
-          async () => {},
-        ),
-      removeCopy: (copyPath) => removeWorktreeCopy(f.repoRoot, copyPath),
+      triesRoot: f.triesRoot,
+      installCopy: async () => {},
       resolveCopyContext: executionContext,
       verifyCommit: verifySeedBuildCommit,
       isCleanWorktree,

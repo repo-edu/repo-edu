@@ -1,4 +1,3 @@
-import type { Dirent } from "node:fs"
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { z } from "zod"
@@ -485,16 +484,17 @@ export function seedTriesRoot(evidenceRoot: string): string {
 }
 
 /** One seed try's evidence folder, outside `active/` and `commits/`. */
-export function seedTryFolder(evidenceRoot: string, seedName: string): string {
-  return join(seedTriesRoot(evidenceRoot), seedName)
+export function seedTryFolder(
+  evidenceRoot: string,
+  seedName: string,
+  number: number,
+): string {
+  return join(seedTriesRoot(evidenceRoot), seedName, `try-${number}`)
 }
 
 /** One seed try's checked record file inside its try folder. */
-export function seedTryRecordPath(
-  evidenceRoot: string,
-  seedName: string,
-): string {
-  return join(seedTryFolder(evidenceRoot, seedName), "try.json")
+function seedTryRecordPath(tryFolder: string): string {
+  return join(tryFolder, "try.json")
 }
 
 /** Filename of the rendered Markdown try report written beside `try.json`. */
@@ -551,14 +551,25 @@ export function isContinuingSeedTry(record: SeedTryRecord | null): boolean {
   )
 }
 
-/** Read one seed's try record, or null before any try has been written. */
+async function subfolders(path: string): Promise<string[]> {
+  try {
+    const entries = await readdir(path, { withFileTypes: true })
+    return entries
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
+    throw error
+  }
+}
+
+/** A failed first write can leave a numbered folder without a record. */
 export async function readSeedTryRecord(
-  evidenceRoot: string,
-  seedName: string,
+  tryFolder: string,
 ): Promise<SeedTryRecord | null> {
   let text: string
   try {
-    text = await readFile(seedTryRecordPath(evidenceRoot, seedName), "utf8")
+    text = await readFile(seedTryRecordPath(tryFolder), "utf8")
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null
     throw error
@@ -566,28 +577,63 @@ export async function readSeedTryRecord(
   return seedTryRecordSchema.parse(JSON.parse(text))
 }
 
-/** Read every stored try record under `plan-evidence/file-audits/tries/`, sorted by seed name. */
-export async function readAllSeedTryRecords(
+type StoredSeedTry = {
+  readonly number: number
+  readonly tryFolder: string
+  readonly record: SeedTryRecord
+}
+
+/** Only the highest numbered folder with a record counts for this seed. */
+export async function readCurrentSeedTry(
+  evidenceRoot: string,
+  seedName: string,
+): Promise<StoredSeedTry | null> {
+  const names = await subfolders(join(seedTriesRoot(evidenceRoot), seedName))
+  const numbers = names
+    .filter((name) => /^try-[1-9]\d*$/.test(name))
+    .map((name) => Number(name.slice("try-".length)))
+    .sort((a, b) => b - a)
+  for (const number of numbers) {
+    const tryFolder = seedTryFolder(evidenceRoot, seedName, number)
+    const record = await readSeedTryRecord(tryFolder)
+    if (record !== null) return { number, tryFolder, record }
+  }
+  return null
+}
+
+/** Select the folder once so all writes of a build go to the same try. */
+export async function readSeedTryForBuild(
+  evidenceRoot: string,
+  seedName: string,
+) {
+  const current = await readCurrentSeedTry(evidenceRoot, seedName)
+  const existing = current?.record ?? null
+  const continuing = isContinuingSeedTry(existing)
+  const tryFolder =
+    current !== null && continuing
+      ? current.tryFolder
+      : seedTryFolder(evidenceRoot, seedName, (current?.number ?? 0) + 1)
+  return { existing, continuing, tryFolder }
+}
+
+async function readCurrentSeedTries(
+  evidenceRoot: string,
+): Promise<StoredSeedTry[]> {
+  const names = await subfolders(seedTriesRoot(evidenceRoot))
+  const tries: StoredSeedTry[] = []
+  for (const name of names.sort()) {
+    const current = await readCurrentSeedTry(evidenceRoot, name)
+    if (current !== null) tries.push(current)
+  }
+  return tries
+}
+
+/** Batch selection and reports count each seed once. */
+export async function readCurrentSeedTryRecords(
   evidenceRoot: string,
 ): Promise<ReadonlyMap<string, SeedTryRecord>> {
-  const root = seedTriesRoot(evidenceRoot)
-  let entries: Dirent[]
-  try {
-    entries = await readdir(root, { withFileTypes: true })
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return new Map()
-    throw error
-  }
-  const names = entries
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
-  const records = new Map<string, SeedTryRecord>()
-  for (const name of names) {
-    const record = await readSeedTryRecord(evidenceRoot, name)
-    if (record !== null) records.set(record.seed.name, record)
-  }
-  return records
+  const tries = await readCurrentSeedTries(evidenceRoot)
+  return new Map(tries.map(({ record }) => [record.seed.name, record]))
 }
 
 /** A named file re-read can remove a seed while its completed try still awaits a decision. */
@@ -607,27 +653,28 @@ function awaitsSeedDecision(
 
 export async function readPendingSeedTries(
   evidenceRoot: string,
-): Promise<SeedTryRecord[]> {
+): Promise<StoredSeedTry[]> {
   const [tries, records] = await Promise.all([
-    readAllSeedTryRecords(evidenceRoot),
+    readCurrentSeedTries(evidenceRoot),
     readFileAuditRecords(evidenceRoot),
   ])
-  return [...tries.values()]
-    .filter((record) => awaitsSeedDecision(record, records))
-    .sort((a, b) => a.started.localeCompare(b.started))
+  return tries
+    .filter(({ record }) => awaitsSeedDecision(record, records))
+    .sort((a, b) => a.record.started.localeCompare(b.record.started))
 }
 
 export async function passSeedTry(
   evidenceRoot: string,
   seedName: string,
 ): Promise<void> {
-  const record = await readSeedTryRecord(evidenceRoot, seedName)
-  if (record === null) throw new Error(`No seed try recorded for ${seedName}.`)
+  const current = await readCurrentSeedTry(evidenceRoot, seedName)
+  if (current === null) throw new Error(`No seed try recorded for ${seedName}.`)
+  const { record, tryFolder } = current
   if (!awaitsSeedDecision(record, await readFileAuditRecords(evidenceRoot)))
     throw new Error(
       `No completed try of ${seedName} is awaiting a keep decision.`,
     )
-  await writeSeedTryRecord(evidenceRoot, seedName, {
+  await writeSeedTryRecord(tryFolder, {
     ...record,
     status: "passed",
   })
@@ -635,13 +682,12 @@ export async function passSeedTry(
 
 /** Validate and atomically write one seed's try record inside its try folder. */
 export async function writeSeedTryRecord(
-  evidenceRoot: string,
-  seedName: string,
+  tryFolder: string,
   record: SeedTryRecord,
 ): Promise<void> {
   const validated = seedTryRecordSchema.parse(record)
-  const path = seedTryRecordPath(evidenceRoot, seedName)
-  await mkdir(dirname(path), { recursive: true })
+  const path = seedTryRecordPath(tryFolder)
+  await mkdir(tryFolder, { recursive: true })
   writeSequence += 1
   const temporary = `${path}.${process.pid}.${writeSequence}.tmp`
   await writeFile(temporary, `${JSON.stringify(validated, null, 2)}\n`, "utf8")

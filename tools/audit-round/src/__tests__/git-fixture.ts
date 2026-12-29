@@ -1,3 +1,5 @@
+import { mkdir } from "node:fs/promises"
+import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { execa } from "execa"
 
@@ -11,6 +13,28 @@ const template = fileURLToPath(new URL("git-template", import.meta.url))
  */
 export async function fixtureRepository(cwd: string): Promise<void> {
   await execa("git", ["init", "--quiet", `--template=${template}`], { cwd })
+}
+
+/** Only fixtures running seed builds or keep need a fourth checkout. */
+export async function fixtureTries(repoRoot: string): Promise<string> {
+  const triesRoot = resolve(repoRoot, "../repo-edu-tries")
+  await mkdir(triesRoot)
+  await commitFixture(triesRoot, "docs(tries): initialise archive")
+  return triesRoot
+}
+
+/** Set up an existing build for tests that start after a try has begun. */
+export async function fixtureBuildCopy(
+  repoRoot: string,
+  copyPath: string,
+  startCommit: string,
+  branch: string,
+): Promise<void> {
+  const cwd = resolve(repoRoot, "../repo-edu-tries")
+  await execa("git", ["fetch", repoRoot, startCommit], { cwd })
+  await execa("git", ["worktree", "add", "-b", branch, copyPath, startCommit], {
+    cwd,
+  })
 }
 
 /** One empty commit under a stem, so the glance finds an episode and a head to count from. */

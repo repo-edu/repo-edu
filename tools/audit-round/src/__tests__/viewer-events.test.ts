@@ -51,7 +51,7 @@ import {
   testFixer,
   testSettings,
 } from "./configured-runner.js"
-import { commitFixture } from "./git-fixture.js"
+import { commitFixture, fixtureTries } from "./git-fixture.js"
 import {
   finishedFix,
   finishedPhase,
@@ -899,6 +899,7 @@ test("parallel seed-try emits lane, build, chain, vetter, ruling, notice and try
   )
   const seedSource = "packages/application/src/create-handler.ts"
   const seedName = "create-result"
+  await fixtureTries(f.repoRoot)
   await mkdir(join(f.repoRoot, "packages/application/src"), { recursive: true })
   await mkdir(join(f.repoRoot, "tools/architecture-check/src"), {
     recursive: true,
@@ -3174,6 +3175,7 @@ test("parallel seed-try emits Level-1 chain-1..chain-2 lanes with auditor positi
   )
   const seedSource = "packages/application/src/create-handler.ts"
   const seedName = "create-parallel-lanes"
+  await fixtureTries(f.repoRoot)
   await mkdir(join(f.repoRoot, "packages/application/src"), { recursive: true })
   await mkdir(join(f.repoRoot, "tools/architecture-check/src"), {
     recursive: true,
@@ -3842,6 +3844,7 @@ test("seed-try chain lane whose model alone changes emits a new lane-updated eve
   )
   const seedSource = "packages/application/src/model-only.ts"
   const seedName = "model-only-change"
+  await fixtureTries(f.repoRoot)
   await mkdir(join(f.repoRoot, "packages/application/src"), { recursive: true })
   await mkdir(join(f.repoRoot, "tools/architecture-check/src"), {
     recursive: true,

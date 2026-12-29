@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from "node:fs/promises"
+import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { execa } from "execa"
 import { join as shellJoin } from "shellwords"
@@ -18,27 +18,25 @@ import type { RoundDependencies } from "./round-dependencies.js"
 import type { RulingInput, WaitingRuling } from "./ruling-wait.js"
 import { RunClock } from "./run-clock.js"
 import {
-  ensureWorktreeCopy,
   installWorktreeCopy,
   isCleanWorktree,
-  removeWorktreeCopy,
   runSeedTry,
   type SeedTryResult,
+  seedTryBranch,
+  seedTryCheckout,
   verifySeedBuildCommit,
 } from "./seed-try.js"
 import { runSeedTryChain } from "./seed-try-chain.js"
 import { keepSeedTry } from "./seed-try-keep.js"
 import {
-  isContinuingSeedTry,
   lookupSeedForTry,
   readPendingSeedTries,
-  readSeedTryRecord,
+  readSeedTryForBuild,
   type SeedTryChain,
   type SeedTryRecord,
   seedTryBuildOutputBase,
   seedTryBuildRulingFilename,
   seedTryCopyPath,
-  seedTryFolder,
   seedTryReportLogPath,
   seedTryReportPath,
   seedTryRulingTarget,
@@ -197,10 +195,11 @@ export async function pendingSeedDecisions(
   const pending = await readPendingSeedTries(evidenceRoot)
   if (pending.length === 0) return "No pending keep decisions."
   const lines = [`Pending keep decisions (${pending.length}), oldest first`]
-  for (const [index, { seed, chains }] of pending.entries()) {
+  for (const [index, { record, tryFolder }] of pending.entries()) {
+    const { seed, chains } = record
     lines.push(
       `${index + 1}. ${seed.name}`,
-      `   Report: ${seedTryReportPath(seedTryFolder(evidenceRoot, seed.name))}`,
+      `   Report: ${seedTryReportPath(tryFolder)}`,
     )
     for (const chain of chains) {
       lines.push(
@@ -210,6 +209,15 @@ export async function pendingSeedDecisions(
     lines.push(`   pnpm audit-round file-audit pass ${seed.name}`)
   }
   return lines.join("\n")
+}
+
+function buildBranches(tryFolder: string, record: SeedTryRecord): string {
+  return [
+    "Build branches to push in repo-edu-tries",
+    ...record.chains.map(
+      ({ index }) => `${index}. ${seedTryBranch(tryFolder, index)}`,
+    ),
+  ].join("\n")
 }
 
 /** Format the closing summary for `file-audit build <seed>`. */
@@ -288,16 +296,17 @@ export async function seedTryBuildStage(
     options.terminal.write("No unfinished or untried open seeds.")
     return 0
   }
-  const firstExisting = await readSeedTryRecord(
+  const { existing: firstExisting, continuing } = await readSeedTryForBuild(
     context.evidenceRoot,
     initial[0],
   )
-  if (call.mode === "build" && !isContinuingSeedTry(firstExisting)) {
+  if (call.mode === "build" && !continuing) {
     await lookupSeedForTry(context.evidenceRoot, call.seed)
   }
+  const triesRoot = await seedTryCheckout(context.repoEduRoot)
   runtime.signal?.throwIfAborted()
   const continues =
-    firstExisting !== null && isContinuingSeedTry(firstExisting)
+    firstExisting !== null && continuing
       ? firstExisting.chains.map((chain) =>
           seedTryRulingTarget(firstExisting.seed.name, chain.index),
         )
@@ -326,6 +335,7 @@ export async function seedTryBuildStage(
     }
     const outcome = await buildOneSeed(
       context,
+      triesRoot,
       seed,
       seedNumber,
       call,
@@ -342,6 +352,7 @@ export async function seedTryBuildStage(
 
 async function buildOneSeed(
   context: ExecutionContext,
+  triesRoot: string,
   seedName: string,
   seedNumber: number | null,
   call: SeedTryBuildCall,
@@ -357,6 +368,7 @@ async function buildOneSeed(
   const rerun = seedTryRerunCommand(seedName, call.verbose, call.plain)
   const lastLaneState = new Map<number, string>()
   let tryReportRoundId: string | null = null
+  let branches: string | undefined
 
   const emitSeedTryLanes = (snapshot: SeedTryRecord) => {
     if (viewer === undefined) return
@@ -390,7 +402,7 @@ async function buildOneSeed(
     }
   }
 
-  const result = await runSeedTry(
+  const pending = runSeedTry(
     {
       context,
       seedName,
@@ -403,23 +415,15 @@ async function buildOneSeed(
       readHead: async (cwd) =>
         (await execa("git", ["rev-parse", "HEAD"], { cwd })).stdout,
       lookupSeed: lookupSeedForTry,
-      readTry: readSeedTryRecord,
-      writeTry: async (evidenceRoot, seedName, record) => {
-        await writeSeedTryRecord(evidenceRoot, seedName, record)
-        emitSeedTryLanes(record)
+      readTry: readSeedTryForBuild,
+      writeTry: writeSeedTryRecord,
+      onRecord: (snapshot, tryFolder) => {
+        // The first save makes the branches permanent, even if a chain later throws.
+        branches ??= buildBranches(tryFolder, snapshot)
+        emitSeedTryLanes(snapshot)
       },
-      clearTryFolder: (folder) => rm(folder, { recursive: true, force: true }),
-      ensureCopy: (copyPath, startCommit, mode) =>
-        ensureWorktreeCopy(
-          context.repoEduRoot,
-          copyPath,
-          startCommit,
-          mode,
-          installCopy,
-          runtime.signal,
-        ),
-      removeCopy: (copyPath) =>
-        removeWorktreeCopy(context.repoEduRoot, copyPath),
+      triesRoot,
+      installCopy,
       resolveCopyContext: (copyPath) => executionContext(copyPath),
       verifyCommit: verifySeedBuildCommit,
       isCleanWorktree,
@@ -796,39 +800,45 @@ async function buildOneSeed(
     },
   )
 
-  if (result.reportMarkdown !== null) {
-    const reportPath = seedTryReportPath(
-      seedTryFolder(context.evidenceRoot, seedName),
-    )
-    options.terminal.write(result.reportMarkdown, "markdown")
-    viewer?.emitReport(
-      null,
-      tryReportRoundId,
-      "try-report",
-      "try-report",
-      reportPath,
-      result.reportMarkdown,
-    )
-    const reportLine = `Report: ${reportPath}`
-    options.terminal.write(reportLine)
-    viewer?.emitNotice(null, tryReportRoundId, null, "info", reportLine)
-  } else {
-    const summary = seedTryBuildSummary(
-      result.record,
-      rerun,
-      result.reportReason,
-      seedTryFolder(context.evidenceRoot, seedName),
-    )
-    options.terminal.write(summary)
-    viewer?.emitNotice(
-      null,
-      null,
-      null,
-      result.outcome === "failed" ? "warning" : "info",
-      summary,
-    )
+  try {
+    const result = await pending
+    if (result.reportMarkdown !== null) {
+      const reportPath = seedTryReportPath(result.tryFolder)
+      options.terminal.write(result.reportMarkdown, "markdown")
+      viewer?.emitReport(
+        null,
+        tryReportRoundId,
+        "try-report",
+        "try-report",
+        reportPath,
+        result.reportMarkdown,
+      )
+      const reportLine = `Report: ${reportPath}`
+      options.terminal.write(reportLine)
+      viewer?.emitNotice(null, tryReportRoundId, null, "info", reportLine)
+    } else {
+      const summary = seedTryBuildSummary(
+        result.record,
+        rerun,
+        result.reportReason,
+        result.tryFolder,
+      )
+      options.terminal.write(summary)
+      viewer?.emitNotice(
+        null,
+        null,
+        null,
+        result.outcome === "failed" ? "warning" : "info",
+        summary,
+      )
+    }
+    return result.outcome
+  } finally {
+    if (branches !== undefined) {
+      options.terminal.write(branches)
+      viewer?.emitNotice(null, null, null, "info", branches)
+    }
   }
-  return result.outcome
 }
 
 /**
@@ -854,8 +864,9 @@ export async function seedTryKeepStage(
   if (result.status === "failed") {
     const coder = `${result.chain.coder.assistant} ${result.chain.release} ${result.chain.coder.effort}`
     options.emergency(
-      `audit-round: Could not apply chain ${result.chain.index} (${coder}) of ${call.seed}; nothing landed and local changes remain.\n${result.gitMessage}`,
+      `audit-round: Could not apply chain ${result.chain.index} (${coder}) of ${call.seed}.\n${result.gitMessage}`,
     )
+    options.terminal.write(buildBranches(result.tryFolder, result.record))
     return 1
   }
   const coder = `${result.chain.coder.assistant} ${result.chain.release} ${result.chain.coder.effort}`
@@ -866,6 +877,7 @@ export async function seedTryKeepStage(
         `${index + 1}. ${commit.sha.slice(0, 6)} ${commit.subject}`,
     ),
     `Removed ${result.removedCopies} worktree ${result.removedCopies === 1 ? "copy" : "copies"}.`,
+    buildBranches(result.tryFolder, result.record),
   ]
   options.terminal.write(lines.join("\n"))
   return 0

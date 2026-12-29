@@ -29,7 +29,6 @@ import {
 } from "../round-data-files.js"
 import type { RoundDependencies } from "../round-dependencies.js"
 import { RunClock } from "../run-clock.js"
-import { ensureWorktreeCopy } from "../seed-try.js"
 import { runSeedTryChain, seriesFixCommits } from "../seed-try-chain.js"
 import {
   seedTryCopyPath,
@@ -41,7 +40,11 @@ import { readSeriesEvidence } from "../series-evidence.js"
 import type { RoundSettings } from "../settings.js"
 import { roundContext } from "../target.js"
 import { releases, testSettings } from "./configured-runner.js"
-import { fixtureRepository } from "./git-fixture.js"
+import {
+  fixtureBuildCopy,
+  fixtureRepository,
+  fixtureTries,
+} from "./git-fixture.js"
 import { writePhaseInstructions } from "./helpers.js"
 
 const seedSource = "packages/application/src/create-handler.ts"
@@ -105,12 +108,12 @@ async function chainFixture(t: TestContext) {
   const mainContext = await executionContext(repoRoot)
 
   const copyPath = seedTryCopyPath(repoRoot, `repo-edu-try-${seedName}-1`)
-  await ensureWorktreeCopy(
+  await fixtureTries(repoRoot)
+  await fixtureBuildCopy(
     repoRoot,
     copyPath,
     startCommit,
-    "create",
-    async () => {},
+    `${seedName}/try-1/build-1`,
   )
   const copyContext = await executionContext(copyPath)
 
@@ -127,7 +130,7 @@ async function chainFixture(t: TestContext) {
     "gbh growth-none !B1 redesign(pkg-application): report partial create failures",
   ])
   const buildCommit = await git(copyPath, ["rev-parse", "HEAD"])
-  const tryFolder = seedTryFolder(evidenceRoot, seedName)
+  const tryFolder = seedTryFolder(evidenceRoot, seedName, 1)
   await mkdir(tryFolder, { recursive: true })
 
   // Distinct selections for every role so assertions prove routing.

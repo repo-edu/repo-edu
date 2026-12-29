@@ -119,10 +119,10 @@ Auditing the same commits again moves the series back first, so it keeps its ear
 continues its round numbers.
 
 A seed-try build chain keeps its runner-written round files, including watches and round data, in
-`../plan-evidence/file-audits/tries/<seed>/`. Its handoffs sit in `../plan-evidence/active/` while
-the chain runs or is paused on a red watch and move to that try folder when the chain ends or
-another chain of the try is kept. Continuing an unfinished try keeps those files, and replacing the
-try clears the whole try folder.
+`../plan-evidence/file-audits/tries/<seed>/try-<n>/`. Its handoffs sit in `../plan-evidence/active/`
+while the chain runs or is paused on a red watch and move to that try folder when the chain ends or
+another chain of the try is kept. Continuing a try uses the same folder. Starting a new try leaves
+the earlier folder intact.
 
 ## File split outputs
 
@@ -172,7 +172,7 @@ report (audit, merge, vet or rebuttal) is missing or the vet panel no longer mat
 reviews.
 
 Each seed try keeps its runner-written outputs directly in
-`../plan-evidence/file-audits/tries/<seed>/`, never in `../plan-evidence/active/` or
+`../plan-evidence/file-audits/tries/<seed>/try-<n>/`, never in `../plan-evidence/active/` or
 `../plan-evidence/commits/`. That folder holds the checked try record `try.json` (seed snapshot,
 start commit, per-chain build and series state including `red-watch` pause state and `watchFile`,
 runner counts, report results and any pass decision or kept commits), the rendered report
@@ -180,17 +180,22 @@ runner counts, report results and any pass decision or kept commits), the render
 `build-<n>-ruling.<tag>.md` and each chain's runner-written `commit-` round files (including any due
 `-9-watch.<tag>.md` watch documents) and `<commit-label>-rounds.json` (which stores each admitted
 watch grade beside its fix-owning entry without touching plan `watch.json`). A chain's handoff sits
-in `../plan-evidence/active/` while the chain runs or is paused on a red watch and moves to
-`../plan-evidence/file-audits/tries/<seed>/` when the chain ends or when another chain of the try is
-kept. Worktree copies (`../repo-edu-try-<seed>-<n>`) sit beside Repo Edu until `file-audit keep` or
-a new try removes them. Continuing an unfinished try keeps the files in that try folder, including
-its watches and round data. Replacing an earlier try clears the whole try folder.
+in `../plan-evidence/active/` while the chain runs or is paused on a red watch. It moves to the try
+folder when the chain ends or another chain of the try is kept.
+
+Open `<seed>/try-<n>/build-<i>` in `../repo-edu-tries` for the code and original commits of build
+`i`. Its working folder `../repo-edu-try-<seed>-<i>` goes when you keep a chain or start a new try.
+The branch stays. See
+[Keeping builds on GitHub](/repo-edu/tooling/file-audit/#keeping-builds-on-github).
+
+Numbering starts at `try-1` for each seed. The current try is the highest numbered folder with
+`try.json`. A folder without a record takes no number. A new try uses the next number.
 
 `file-audit print` and `file-audit print seeds` read `../plan-evidence/file-audits/records.json`,
-`../plan-evidence/file-audits/tries/*/try.json` and the round data for the seeds they show.
-`file-audit print next` checks area exclusions, `records.json` and stopped file audits.
-`file-audit print areas` reads the area model alone. `file-audit print pending` reads the try
-records and checks `records.json` for fixes made outside a try. All print commands are read-only.
+each seed's current `try.json` and the round data for the seeds they show. `file-audit print next`
+checks area exclusions, `records.json` and stopped file audits. `file-audit print areas` reads the
+area model alone. `file-audit print pending` reads the current try records and checks `records.json`
+for fixes made outside a try. All print commands are read-only.
 
 ## Commits
 

@@ -241,8 +241,8 @@ shared list of fault parts with states after the build and at the chain's end, o
 tier A or B finding, product choices, out-of-scope changes and added or changed test cases
 classified into the five fixed kinds plus untested fixed parts). The runner merges those results
 with its own phase counts, writes `report.md` beside `try.json` in
-`plan-evidence/file-audits/tries/<seed>/`, stores the results in `try.json` and prints the report
-without ranking or recommending.
+`plan-evidence/file-audits/tries/<seed>/try-<n>/`, stores the results in `try.json` and prints the
+report without ranking or recommending.
 
 ## Winners and rulings
 

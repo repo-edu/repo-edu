@@ -41,7 +41,7 @@ import { phaseFilename } from "./round-paths.js"
 import {
   isContinuingSeedTry,
   keptChainOf,
-  readAllSeedTryRecords,
+  readCurrentSeedTryRecords,
   type SeedTryRecord,
 } from "./seed-try-records.js"
 import { formatSeedTryPrintSections } from "./seed-try-report.js"
@@ -645,14 +645,14 @@ function sortedSeedRows(
   )
 }
 
-/** Only a named build may replace an existing try, even if a different source now uses its name. */
+/** Only a named build may start another try, even if a different source now uses the name. */
 export async function nextSeedBuilds(
   evidenceRoot: string,
   count: number,
 ): Promise<string[]> {
   const [records, tries] = await Promise.all([
     readFileAuditRecords(evidenceRoot),
-    readAllSeedTryRecords(evidenceRoot),
+    readCurrentSeedTryRecords(evidenceRoot),
   ])
   const continuing: string[] = []
   const untried: string[] = []
@@ -983,7 +983,7 @@ export async function readFileAuditSummary(
 ): Promise<string> {
   const [records, tries] = await Promise.all([
     (dependencies.readRecords ?? readFileAuditRecords)(context.evidenceRoot),
-    (dependencies.readTries ?? readAllSeedTryRecords)(context.evidenceRoot),
+    (dependencies.readTries ?? readCurrentSeedTryRecords)(context.evidenceRoot),
   ])
   const seeds = sortedSeedRows(records, tries)
   if (view.mode === "seeds") {

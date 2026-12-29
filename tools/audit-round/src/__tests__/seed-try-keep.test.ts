@@ -5,6 +5,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   stat,
   writeFile,
@@ -13,7 +14,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
-import { ensureWorktreeCopy } from "../seed-try.js"
 import {
   cherryPickChainCommits,
   keepSeedTry,
@@ -28,7 +28,11 @@ import {
   seedTryRecordSchema,
   writeSeedTryRecord,
 } from "../seed-try-records.js"
-import { fixtureRepository } from "./git-fixture.js"
+import {
+  fixtureBuildCopy,
+  fixtureRepository,
+  fixtureTries,
+} from "./git-fixture.js"
 
 const fileA = "packages/application/src/a.ts"
 const fileB = "packages/application/src/b.ts"
@@ -85,19 +89,18 @@ async function keepFixture(t: TestContext) {
   const copy1Path = seedTryCopyPath(repoEduRoot, copy1Name)
   const copy2Path = seedTryCopyPath(repoEduRoot, copy2Name)
 
-  await ensureWorktreeCopy(
+  const triesRoot = await fixtureTries(repoEduRoot)
+  await fixtureBuildCopy(
     repoEduRoot,
     copy1Path,
     startCommit,
-    "create",
-    async () => {},
+    `${seedName}/try-1/build-1`,
   )
-  await ensureWorktreeCopy(
+  await fixtureBuildCopy(
     repoEduRoot,
     copy2Path,
     startCommit,
-    "create",
-    async () => {},
+    `${seedName}/try-1/build-2`,
   )
 
   // Chain 1 (gemini): build commit changes fileA, fix commit changes fileB.
@@ -266,12 +269,15 @@ async function keepFixture(t: TestContext) {
       ],
     },
   }
-  await writeSeedTryRecord(evidenceRoot, seedName, record)
+  const firstFolder = seedTryFolder(evidenceRoot, seedName, 1)
+  await writeSeedTryRecord(firstFolder, record)
 
   return {
     root,
+    triesRoot,
     repoEduRoot,
     evidenceRoot,
+    firstFolder,
     startCommit,
     copy1Path,
     copy2Path,
@@ -384,11 +390,24 @@ test("keepSeedTry cherry-picks build and fix commits in order keeping messages, 
   )
 
   // try.json records the landed main-checkout SHAs on chain 1 only, and all copies are gone.
-  const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const stored = await readSeedTryRecord(f.firstFolder)
   assert.deepEqual(stored?.chains[0].keptCommits, landedShas)
   assert.equal(stored?.chains[1].keptCommits, null)
   await assert.rejects(stat(f.copy1Path), { code: "ENOENT" })
   await assert.rejects(stat(f.copy2Path), { code: "ENOENT" })
+  assert.equal(
+    await git(f.triesRoot, ["rev-parse", `${seedName}/try-1/build-1`]),
+    f.fix1Sha,
+  )
+  assert.equal(
+    await git(f.triesRoot, ["rev-parse", `${seedName}/try-1/build-2`]),
+    f.build2Sha,
+  )
+  assert.equal(
+    await git(f.repoEduRoot, ["for-each-ref", `refs/heads/${seedName}`]),
+    "",
+  )
+  await assert.rejects(git(f.repoEduRoot, ["cat-file", "-t", f.build2Sha]))
 
   // A second keep on the same try is refused.
   await assert.rejects(
@@ -398,6 +417,40 @@ test("keepSeedTry cherry-picks build and fix commits in order keeping messages, 
       coder: "claude",
     }),
     /already kept chain 1/,
+  )
+})
+
+test("keep fetches the last recorded fix even when the clone has only remote build branches", async (t) => {
+  const f = await keepFixture(t)
+  for (const copy of [f.copy1Path, f.copy2Path]) {
+    await git(f.triesRoot, ["worktree", "remove", copy])
+  }
+  const original = join(f.root, "original")
+  await rename(f.triesRoot, original)
+  const input = {
+    context: { repoEduRoot: f.repoEduRoot, evidenceRoot: f.evidenceRoot },
+    seedName,
+    coder: "1",
+  }
+  await assert.rejects(keepSeedTry(input), /repo-edu-tries/)
+  assert.equal(await git(f.repoEduRoot, ["rev-parse", "HEAD"]), f.startCommit)
+  assert.deepEqual(await readSeedTryRecord(f.firstFolder), f.record)
+
+  await git(f.root, ["clone", "--no-local", original, f.triesRoot])
+  assert.equal(
+    await git(f.triesRoot, ["for-each-ref", `refs/heads/${seedName}`]),
+    "",
+  )
+  assert.equal(
+    await git(f.triesRoot, ["rev-parse", `origin/${seedName}/try-1/build-1`]),
+    f.fix1Sha,
+  )
+  const kept = await keepSeedTry(input)
+  assert.equal(kept.status, "kept")
+  assert.equal(kept.removedCopies, 0)
+  assert.equal(
+    await readFile(join(f.repoEduRoot, fileB), "utf8"),
+    "export const b = 1\n",
   )
 })
 
@@ -441,7 +494,7 @@ test("keepSeedTry rolls back completely when commits conflict after HEAD moved o
   })
   assert.ok((await stat(f.copy1Path)).isDirectory())
   assert.ok((await stat(f.copy2Path)).isDirectory())
-  const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+  const stored = await readSeedTryRecord(f.firstFolder)
   assert.equal(stored?.chains[0].keptCommits, null)
 })
 
@@ -524,7 +577,7 @@ test("keepSeedTry keeps a chain whose series stopped before finishing and refuse
         { ...chain2, report: null },
       ],
     }
-    await writeSeedTryRecord(f.evidenceRoot, seedName, stopped)
+    await writeSeedTryRecord(f.firstFolder, stopped)
 
     const kept = await keepSeedTry({
       context: { repoEduRoot: f.repoEduRoot, evidenceRoot: f.evidenceRoot },
@@ -548,7 +601,7 @@ test("keepSeedTry keeps a chain whose series stopped before finishing and refuse
     await assert.rejects(stat(f.copy2Path), { code: "ENOENT" })
 
     // The record keeps the stopped state, and a later build no longer continues this try.
-    const stored = await readSeedTryRecord(f.evidenceRoot, seedName)
+    const stored = await readSeedTryRecord(f.firstFolder)
     assert.equal(stored?.status, "stopped")
     assert.equal(stored?.chains[0].series.status, status)
     assert.equal(stored?.chains[0].keptCommits?.length, 2)
@@ -558,7 +611,7 @@ test("keepSeedTry keeps a chain whose series stopped before finishing and refuse
   // A try whose run is still working is refused before anything lands.
   const f = await keepFixture(t)
   const [chain1, chain2] = f.record.chains
-  await writeSeedTryRecord(f.evidenceRoot, seedName, {
+  await writeSeedTryRecord(f.firstFolder, {
     ...f.record,
     status: "in-progress",
     report: null,
@@ -644,6 +697,7 @@ test("seedTryRecordSchema rejects multiple kept chains or mismatched kept commit
   )
 
   // Pre-existing cherry-pick state is NOT aborted by cherryPickChainCommits.
+  await git(f.repoEduRoot, ["fetch", f.triesRoot, f.build2Sha, f.build1Sha])
   await writeFile(join(f.repoEduRoot, fileA), "export const a = 777\n")
   await git(f.repoEduRoot, ["add", fileA])
   await git(f.repoEduRoot, [
@@ -666,7 +720,7 @@ test("seedTryRecordSchema rejects multiple kept chains or mismatched kept commit
 test("keepSeedTry moves a stopped sibling chain's handoff from active/ into the try folder and leaves unrelated files untouched", async (t) => {
   const f = await keepFixture(t)
   const activeDir = join(f.evidenceRoot, "active")
-  const tryDir = seedTryFolder(f.evidenceRoot, seedName)
+  const tryDir = f.firstFolder
   const stoppedChainLabel = f.record.chains[1].series.label as string
 
   // Mark chain 2 as stopped (awaiting-ruling) after round 1 wrote a handoff into active/.
@@ -688,7 +742,7 @@ test("keepSeedTry moves a stopped sibling chain's handoff from active/ into the 
       },
     ],
   }
-  await writeSeedTryRecord(f.evidenceRoot, seedName, stoppedRecord)
+  await writeSeedTryRecord(f.firstFolder, stoppedRecord)
 
   const stoppedHandoff = `${stoppedChainLabel}-handoff.abcdef.md`
   const unrelatedHandoff = "commit-999999-handoff.123456.md"

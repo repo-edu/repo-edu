@@ -674,14 +674,17 @@ its audit command, each file's seeds and the run time.`,
   {
     name: "build",
     operands: "<seed>",
-    text: `Start or continue a try of one stored seed: make one installed copy of
-Repo Edu per coder in fileAudit.seedTry.coders from HEAD, run all builds
-and commit-series chains side by side, then run one report session and
-print the report and pending decisions. Each chain runs its own glance
-and watch after a settled fix (on implementationAudit.watch), unlike a
-file audit, which runs one round with no glance or watch. A red watch
+    text: `Start or continue a try of one stored seed. Each coder in
+fileAudit.seedTry.coders builds from Repo Edu's HEAD on a branch
+<seed>/try-<n>/build-<i> in the sibling checkout repo-edu-tries.
+Run builds and their commit series side by side, then run one report
+session and print the report and pending decisions. Each chain runs
+its own glance and watch after a settled fix on implementationAudit.watch.
+A file audit runs one round with no glance or watch. A red watch
 pauses only that chain while siblings finish. Land nothing in the main
-checkout.`,
+checkout. Continue an unfinished try in its folder. A new try takes
+the next number and keeps all earlier branches and reports. Push
+each listed branch in GitKraken to include it in future clones.`,
   },
   {
     name: "build",
@@ -694,18 +697,20 @@ or an unanswered ruling. End with the pending decisions.`,
   {
     name: "keep",
     operands: "<seed> <coder>",
-    text: `Apply the chosen coder's build and fix commits to Repo Edu's HEAD in
-order, keeping their messages, record the kept commits and remove the
-try's worktree copies. <coder> names a chain by assistant, tag, model,
+    text: `Fetch the chosen coder's last recorded commit from repo-edu-tries.
+Apply the current try's chosen commits to Repo Edu's HEAD in order.
+Keep their messages, record the kept commits and remove the working
+folders. All build branches stay in repo-edu-tries. The closing lines
+list them for you to push. <coder> names a chain by assistant, tag, model,
 release or 1-based build number. The try must have stopped. The chain
 may have stopped before finishing its rounds, as after a red watch.
-When Git refuses any commit, nothing lands and local changes stay. End
-with the pending decisions.`,
+If Git refuses a commit, undo any earlier picks. Warn if Git cannot
+restore the checkout. End with the pending decisions.`,
   },
   {
     name: "pass",
     operands: "<seed>",
-    text: `Record that you want no chain from this completed try. Leave the seed
+    text: `Pass on the seed's current completed try. Leave the seed
 open and keep the report and copies for a later named keep or rebuild.`,
   },
   {
@@ -750,8 +755,9 @@ writes nothing.`,
 title, scope, files and round files, followed by counts per primary
 area, a closing total of files read, sound files, findings fixed and
 open/fixed seeds, one table per auditor with a two-auditor
-missed-faults estimate, each try's report and one table per coder over
-all tries. Starts no session and writes nothing.`,
+missed-faults estimate, try reports and a table comparing coders.
+Only the current try of each seed counts. Starts no session and
+writes nothing.`,
   },
 ]
 
@@ -851,9 +857,12 @@ Records and saved files:
 
   Each seed try keeps its record (try.json), report (report.md), build
   logs and each chain's commit-series files (including any -9-watch.<tag>.md
-  documents) in plan-evidence/file-audits/tries/<seed>/, never in active/
-  or commits/. Worktree copies sit beside repo-edu until keep or a new try
-  removes them.
+  documents) in plan-evidence/file-audits/tries/<seed>/try-<n>/.
+  Numbering starts at 1 for each seed. The current try is the highest
+  numbered folder with a try.json file. Only build and keep need the
+  sibling checkout repo-edu-tries. Each build has a worktree beside
+  repo-edu on <seed>/try-<n>/build-<i>. Its branch stays after keep
+  or a new try removes the worktree. The runner never pushes.
 
 Notes:
   Run one batch of files or seeds at a time. Two calls can take the

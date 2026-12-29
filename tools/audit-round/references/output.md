@@ -33,10 +33,12 @@ A run description names the run, lists the phases it may run and locates its fil
 - A commit audit updates its label's machine-readable series data file.
 - A file audit updates its source's machine-readable round data file in
   `plan-evidence/file-audits/<source path>/`.
-- A seed try records each build's transcript and log (`build-<n>.md`/`.log`), each chain's
-  `commit-` round files and round data, `report.log`, `report.md` and `try.json` in
-  `plan-evidence/file-audits/tries/<seed>/`. Concurrent builds and chains multiplex their live
-  status lines through `seed-try-output.ts`.
+- A seed try records each build's transcript and log (`build-<n>.md`/`.log`), each chain's `commit-`
+  round files and round data, `report.log`, `report.md` and `try.json` in
+  `plan-evidence/file-audits/tries/<seed>/try-<n>/`. Concurrent builds and chains multiplex their
+  live status lines through `seed-try-output.ts`. After each try, including a stopped try,
+  `build` lists its branches in `repo-edu-tries` for the user to push. The closing lines of
+  `keep` list the same branches, including the builds left out of Repo Edu.
 - A close, a split call and a plan init call record only their log.
 
 Startup messages go only to the terminal. The terminal and log show the run title before the
@@ -313,7 +315,7 @@ levels:
    `round` and `implement`; the commit label for `round-commits`; the file label for
    `file-audit run` and the first file of `file-audit run next`; the chain targets `try-<seed>-<i>`
    for `file-audit build` and the first seed of `file-audit build next` when `isContinuingSeedTry`
-   holds; and `[]` for `init`, `split`, `close` and fresh or replacement seed tries.
+   holds; and `[]` for `init`, `split`, `close` and new seed tries.
    For `file-audit run next` and `file-audit build next`, the run target names the operation and
    the first selected filename or seed. A batch adds its upper limit. The label stays fixed
    because later selections can change. The title gives the full source path for file audits.
