@@ -95,13 +95,16 @@ Audit, vet and rebuttal took 7 min.
 ## Terminals and small non-terminals
 
 ```text
-<form>       ::= <stem>/<role> | <series>/commit-audit | <file-audit>/file-audit | <split>/split
+<form>       ::= <stem>/<role> | <series>/commit-audit | <file-audit>/file-audit | <split>/split | <seed>/<try-role>
 <stem>       ::= <stem-char>+                ; the plan file's name without .md and without a -widen postfix
 <stem-char>  ::= any character except / and space
 <role>       ::= init | plan-audit | settle | ready | disprove | chat | impl-<n> | impl-audit-<scope> | implemented | closed
 <series>     ::= commit-<group>[+<group>]     ; a commit series' label
 <group>      ::= <sha6> | <sha6>..<sha6>
 <sha6>       ::= six lowercase hexadecimal characters ; a commit's first six
+<seed>       ::= <word>(-<word>)*            ; the seed's name
+<word>       ::= one or more lowercase ASCII letters or digits
+<try-role>   ::= try-<n>-build-<n> | try-<n>-build-<n>-audit
 <file-audit> ::= file-<file-name>-<hash5>    ; a source file's file-audit label
 <split>      ::= split-<file-name>-<hash5>   ; a source file's split label
 <file-name>  ::= the source file's name, percent-encoded
@@ -137,13 +140,14 @@ look like addresses. Step scope names one step or an inclusive range without the
 word `step`. Each step is one commit and `implemented` marks completion, so
 there is no whole-plan step role.
 
-Commit audits open with their series label
-([Names](../../tools/audit-round/references/targets-and-files.md#names)). The
-`commit-audit` role, not the label spelling, distinguishes them from plan forms,
-so a plan whose stem looks like a series label keeps its plan forms. The
-parser's plan-form test also treats `chat`, `file-audit` and `split` as non-plan
-forms, so a plan whose stem looks like a file-audit or split label keeps its
-plan forms too.
+Outside a seed try, commit audits open with their series label
+([Names](../../tools/audit-round/references/targets-and-files.md#names)).
+In a seed try, the build and its audit records open with the seed's name.
+The first number names the try and the second names the build.
+
+The role tells a plan form from other forms. The parser skips both try roles
+as well as `commit-audit`, `file-audit`, `split` and `chat` when grouping commits
+by plan. A plan can therefore share its name with a seed or a label.
 
 File-audit fix commits open with `file-` and split commits open with `split-`,
 each followed by the percent-encoded file name (as JavaScript's
@@ -198,12 +202,20 @@ changes:
                        | <stem>/closed <tag>: <S> ; Repo Edu only
 ```
 
-Commit-audit records, either repo. A record lands in the repo whose files it
-changes:
+Commit-audit records outside a seed try, either repo. A record lands in the
+repo whose files it changes:
 
 ```text
 <C1 fix>          ::= <series>/commit-audit <tag> <growth> <sequence> <kind>: <S>
 <C2 clean record> ::= <series>/commit-audit <tag> clean: <S>
+```
+
+Seed try commits, Repo Edu only:
+
+```text
+<T1 build>        ::= <seed>/try-<n>-build-<n> <tag> <growth> <sequence> <kind>: <S>
+<T2 audit fix>    ::= <seed>/try-<n>-build-<n>-audit <tag> <growth> <sequence> <kind>: <S>
+<T3 clean record> ::= <seed>/try-<n>-build-<n>-audit <tag> clean: <S>
 ```
 
 File-audit fix commits, Repo Edu only:
@@ -237,7 +249,9 @@ Rules across classes:
   `<severity>` (**Severity sequence**).
 - Every file-changing Repo Edu commit except I1 and S3 carries `<sequence>`. O2
   and P5 carry one only when closing a graded concern.
-- P1, P3, I3, I4, I5 and C2 change no graded file (I3 changes no file in its
+- T1 carries the coder's tag and `<single-model-record>`. T2 and T3 carry
+  the audit tag and `<round-model-record>` like C1 and C2.
+- P1, P3, I3, I4, I5, C2 and T3 change no graded file (I3 changes no file in its
   own repo). Body placement follows **Shared implementation forms**.
 
 ## Roles
@@ -254,7 +268,9 @@ Rules across classes:
 | `impl-audit-<scope>` | either | an implementation-audit fix commit or record |
 | `implemented` | either | every step this repo hosts has landed |
 | `closed` | either | Repo Edu: its audit rounds have settled; plan: the loop-close move to `archive/` |
-| `commit-audit` | either | a commit audit's fix commit or clean record; its name pairs it with `plan-audit` and `impl-audit-<scope>`, so a record says which audit it was |
+| `commit-audit` | either | a commit audit's fix commit or clean record outside a seed try |
+| `try-<n>-build-<n>` | Repo Edu | one coder's build of a seed |
+| `try-<n>-build-<n>-audit` | Repo Edu | a fix commit or clean record from that build's audit rounds |
 | `file-audit` | Repo Edu | a file round's fix commit, stamped with the source file's label by the commit hook; its name pairs it with `plan-audit`, `impl-audit-<scope>` and `commit-audit`, so a record says which audit it was |
 | `split` | Repo Edu | the split commit that carries out a move list, written by the runner |
 
@@ -304,6 +320,9 @@ I5           planning-rounds/closed oth:
 C1           commit-804833/commit-audit abx pruning-low c3 docs(audit-round):
 C1           commit-733686..d081b7/commit-audit abx growth-none c1 fix(audit-round):
 C2           commit-83bde0+3095d1/commit-audit obx clean:
+T1           roster-match/try-2-build-1 otx growth-low !B1 fix(application):
+T2           roster-match/try-2-build-1-audit abx pruning-low c1 fix(application):
+T3           roster-match/try-2-build-1-audit abx clean:
 F1           file-roster.ts-58b58/file-audit abx growth-none !B1 fix(pkg-domain):
 S3           split-roster.ts-58b58/split abx refactor(pkg-domain):
 O1           ath growth-medium c1 feat(audit-round):

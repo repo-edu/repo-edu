@@ -39,7 +39,7 @@ async function examples(): Promise<Example[]> {
   )) {
     const repository: Repository = heading === "Plan repo" ? "plan" : "repo-edu"
     for (const line of block.split("\n").filter((line) => line.length > 0)) {
-      const match = /^([PICFSO]\d)(?: plan| Repo Edu)?\s+(.+)$/.exec(line)
+      const match = /^([PICTFSO]\d)(?: plan| Repo Edu)?\s+(.+)$/.exec(line)
       assert.ok(match, `unreadable example line: ${line}`)
       found.push({
         repository,
@@ -379,6 +379,17 @@ const refusals: [Repository, string, RegExp][] = [
     "commit-804833/commit-audit atx growth-none clean: s",
     /beside a severity/,
   ],
+  // A seed name and two positive numbers identify a build and its audit.
+  ["repo-edu", "Seed/try-1-build-1 oth growth-low c1 fix(x): s", /seed name/],
+  ["repo-edu", "a--b/try-1-build-1-audit oth clean: s", /seed name/],
+  ["repo-edu", "a/try-0-build-1 oth growth-low c1 fix(x): s", /role/],
+  ["repo-edu", "a/try-1-build-01-audit oth clean: s", /role/],
+  ["repo-edu", "a/try-1/build-1 oth growth-low c1 fix(x): s", /role/],
+  ["repo-edu", "a/try-1-build-1 oth clean fix(x): s", /never clean/],
+  ["repo-edu", "a/try-1-build-1 oth fix(x): s", /severity sequence/],
+  ["repo-edu", "a/try-1-build-1 oth c1 fix(x): s", /growth or pruning/],
+  ["repo-edu", "a/try-1-build-1-audit oth c1: s", /conventional kind/],
+  ["repo-edu", "a/try-1-build-1-audit oth clean fix(x): s", /clean record/],
   // A file audit's fix form and its label.
   [
     "repo-edu",
@@ -556,6 +567,33 @@ test("the role, not the label's spelling, tells a series form from a plan form",
     parseSubject("commit-804833/impl-audit-1 abx clean: x", "repo-edu").class,
     "I4",
   )
+})
+
+test("a seed try and a plan can share a name without sharing commits", () => {
+  const seed = "file-roster-2"
+  const build = "try-12-build-3"
+  for (const [role, rest, expected] of [
+    [build, "growth-low !B1 fix(x)", "T1"],
+    [`${build}-audit`, "pruning-low c1 fix(x)", "T2"],
+    [`${build}-audit`, "clean", "T3"],
+  ] as const) {
+    const line = `${seed}/${role} otx ${rest}: s`
+    const parsed = parseSubject(line, "repo-edu")
+    assert.equal(parsed.class, expected)
+    assert.deepEqual(parsed.form, {
+      seed,
+      role: expected === "T1" ? "try-build" : "try-build-audit",
+      tryNumber: "12",
+      build: "3",
+    })
+    assert.equal(looseRole(line), role)
+    assert.equal(planForm(line), null)
+    assert.throws(() => parseSubject(line, "plan"), /belongs to the Repo Edu/)
+  }
+  assert.deepEqual(planForm(`${seed}/impl-12 otx fix(x): s`), {
+    stem: seed,
+    role: "impl-12",
+  })
 })
 
 test("a chat's form names its plan for the reader while no plan reader counts it", () => {

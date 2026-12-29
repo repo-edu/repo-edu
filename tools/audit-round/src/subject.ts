@@ -4,6 +4,7 @@
  * and the commit hooks of both repositories refuse what it refuses. A change
  * to the shape lands there, here and in the tests in one commit.
  */
+import { findingLabelSchema } from "./finding-tokens.js"
 
 /** Which repository's form a subject is read under. */
 export type Repository = "repo-edu" | "plan"
@@ -23,8 +24,8 @@ const planRoles = [
 export type PlanRoleName = (typeof planRoles)[number]
 
 /**
- * The one role a commit series' form carries. The role, never the spelling of
- * the label before it, tells a series form from a plan form.
+ * The role of a commit audit outside a seed try. The role tells a series
+ * form from a plan form even when a plan and a series share a name.
  */
 const seriesRole = "commit-audit"
 
@@ -36,7 +37,7 @@ export const fileAuditRole = "file-audit"
 
 /** A role that opens with a non-plan label rather than a plan's stem. */
 type SeriesRole = typeof seriesRole | typeof splitRole | typeof fileAuditRole
-export type RoleName = PlanRoleName | SeriesRole
+export type RoleName = Form["role"]
 
 function isSeriesRole(role: string): role is SeriesRole {
   return role === seriesRole || role === splitRole || role === fileAuditRole
@@ -68,8 +69,15 @@ export type SeriesForm = {
   readonly role: SeriesRole
 }
 
-/** `<form>`: a plan form or a commit series' form. */
-export type Form = PlanForm | SeriesForm
+/** A seed's name and the two numbers in the build or audit role. */
+export type TryForm = {
+  readonly seed: string
+  readonly role: "try-build" | "try-build-audit"
+  readonly tryNumber: string
+  readonly build: string
+}
+
+export type Form = PlanForm | SeriesForm | TryForm
 
 export type Tag = {
   readonly vendor: "a" | "o" | "g"
@@ -140,6 +148,9 @@ export type SubjectClass =
   | "I5"
   | "C1"
   | "C2"
+  | "T1"
+  | "T2"
+  | "T3"
   | "F1"
   | "S3"
   | "O1"
@@ -168,6 +179,7 @@ const runPattern = /([A-Da-d])([1-9]\d*)/g
 const kindPattern = /^([a-z]+)\(([a-z0-9-]+)\)$/
 const stepPattern = /^[1-9]\d*$/
 const auditScopePattern = /^(?:[1-9]\d*|[1-9]\d*-[1-9]\d*)$/
+const tryRolePattern = /^try-([1-9]\d*)-build-([1-9]\d*)(-audit)?$/
 const seriesPattern =
   /^commit-[0-9a-f]{6}(?:\.\.[0-9a-f]{6})?(?:\+[0-9a-f]{6}(?:\.\.[0-9a-f]{6})?)?$/
 const sourceFileLabelSuffix =
@@ -181,11 +193,29 @@ function fail(message: string): never {
   throw new SubjectError(message)
 }
 
+function readTryRole(role: string): Omit<TryForm, "seed"> | null {
+  const match = tryRolePattern.exec(role)
+  if (match === null) return null
+  return {
+    role: match[3] === undefined ? "try-build" : "try-build-audit",
+    tryNumber: match[1],
+    build: match[2],
+  }
+}
+
 function parseForm(token: string): Form {
   const slash = token.indexOf("/")
   const stem = token.slice(0, slash)
   const role = token.slice(slash + 1)
   if (stem.length === 0) fail(`the form ${token} has an empty stem`)
+  const tryRole = readTryRole(role)
+  if (tryRole !== null) {
+    if (!findingLabelSchema.safeParse(stem).success)
+      fail(
+        `the seed name ${stem} needs lowercase letters or digits in words joined by hyphens`,
+      )
+    return { seed: stem, ...tryRole }
+  }
   if (role === seriesRole) {
     if (!seriesPattern.test(stem))
       fail(
@@ -310,6 +340,8 @@ const planOnlyRoles: ReadonlySet<RoleName> = new Set([
 const repoEduOnlyRoles: ReadonlySet<RoleName> = new Set([
   fileAuditRole,
   splitRole,
+  "try-build",
+  "try-build-audit",
 ])
 
 function classOf(slots: Slots, repository: Repository): SubjectClass {
@@ -328,15 +360,15 @@ function classOf(slots: Slots, repository: Repository): SubjectClass {
   }
   if (burden !== null && sequence === null)
     fail("a growth or pruning mark appears only beside a severity sequence")
-  if (form === null) {
+  if (form === null || form.role === "try-build") {
     if (tag === null) fail(`${where} needs a capability tag`)
     if (kind === null) fail(`${where} needs a conventional kind`)
     if (severity === "clean")
-      fail(`${where} carries a severity sequence or nothing, never clean`)
+      fail(`${where} takes a conventional kind and never clean`)
     if (repository === "plan") return "O2"
     if (sequence === null)
       fail(`${where} in Repo Edu carries a severity sequence`)
-    return "O1"
+    return form === null ? "O1" : "T1"
   }
   switch (form.role) {
     case "init":
@@ -395,15 +427,16 @@ function classOf(slots: Slots, repository: Repository): SubjectClass {
         fail("a record without a kind carries no growth or pruning mark")
       return severity === "clean" ? "I4" : "I3"
     case "commit-audit":
+    case "try-build-audit":
       if (tag === null) fail(`${where} needs a capability tag`)
       if (severity === null) fail(`${where} needs a severity sequence or clean`)
       if (kind !== null) {
         if (severity === "clean") fail("a clean record carries no kind")
-        return "C1"
+        return form.role === seriesRole ? "C1" : "T2"
       }
       if (severity !== "clean")
         fail(`${where} needs a conventional kind after its severity sequence`)
-      return "C2"
+      return form.role === seriesRole ? "C2" : "T3"
     case "file-audit":
       if (tag === null) fail(`${where} needs a capability tag`)
       if (severity === null) fail(`${where} needs a severity sequence`)
@@ -510,11 +543,8 @@ function looseSplit(line: string): LooseForm | null {
  * older than the settled grammar, because the form has kept its place through
  * every revision and episode scoping needs nothing else from it.
  *
- * It is also the one test that tells a series form from a plan form: a commit
- * audit's record opens with its series' label, which names no plan, so it
- * reads as none. The role decides, not the label's spelling, so a plan whose
- * stem looks like a label keeps its plan forms. Every reader that groups
- * commits by plan reads through it.
+ * Every reader that groups commits by plan uses this test. It skips series
+ * and seed try forms by role so a plan can share a name with either.
  *
  * A chat's form reads as none too. It names its plan only for the person
  * reading the log, and a chat may still land the same edit without it, so a
@@ -522,15 +552,17 @@ function looseSplit(line: string): LooseForm | null {
  */
 export function planForm(line: string): LooseForm | null {
   const form = looseSplit(line)
-  return form === null || isSeriesRole(form.role) || form.role === chatRole
+  return form === null ||
+    isSeriesRole(form.role) ||
+    tryRolePattern.test(form.role) ||
+    form.role === chatRole
     ? null
     : form
 }
 
 /**
- * The role token of any form, a plan's or a commit series', read loosely as
- * `planForm` reads it. The hook and the record-bullet readers need the role
- * whatever the form names.
+ * The role token of any form, as written. The hook and the record-bullet
+ * readers need the role whatever the form names.
  */
 export function looseRole(line: string): string | null {
   return looseSplit(line)?.role ?? null
@@ -567,15 +599,18 @@ export function withSeriesForm(line: string, series: string): string {
   return [`${series}/${seriesRecordRole(series)}`, ...rest].join(" ")
 }
 
-/**
- * Whether a loosely read role is an audit record's: a plan round, an
- * implementation-audit round, a commit audit or a file audit.
- */
+/** Whether the role as written names the initial build of a seed. */
+export function isTryBuildRole(role: string): boolean {
+  return readTryRole(role)?.role === "try-build"
+}
+
+/** Whether the role as written names an audit record. */
 export function isAuditRole(role: string): boolean {
   return (
     role === "plan-audit" ||
     role.startsWith("impl-audit-") ||
     role === seriesRole ||
-    role === fileAuditRole
+    role === fileAuditRole ||
+    readTryRole(role)?.role === "try-build-audit"
   )
 }

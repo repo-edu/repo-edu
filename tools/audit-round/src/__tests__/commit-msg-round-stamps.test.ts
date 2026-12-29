@@ -97,6 +97,56 @@ test("round stamps compose with the derived sequence and retain every finding", 
     )
 })
 
+test("a seed build credits its coder and its audit records credit the round", () => {
+  const build = "roster-match/try-2-build-1"
+  const audit = `${build}-audit`
+  const stamps = {
+    auditor: "abx",
+    phases:
+      "audit: claude-opus-5 xhigh\nfix: gpt-6-astra high\nAudit took 3 min.",
+    series: null,
+  }
+  const subject = `${build} oth growth-low fix(x): s`
+  assert.equal(
+    stampCommitMessage(
+      message(subject, codeFinding),
+      "repo-edu",
+      stamps,
+      areaKinds,
+    ),
+    message(`${build} oth growth-low c1 fix(x): s`, codeFinding),
+  )
+  assert.throws(() => stamp(message(subject)), /graded finding bullet/)
+  assert.throws(
+    () => stamp(message(subject, codeFinding, "gpt-6-astra medium")),
+    /disagree on the effort/,
+  )
+  assert.throws(
+    () => stamp(message(subject, codeFinding, stamps.phases)),
+    /single model record/,
+  )
+  for (const [authored, finding, expected] of [
+    ["oth growth-none B9 fix(x)", codeFinding, "abx growth-none c1 fix(x)"],
+    ["oth", "", "abx clean"],
+  ]) {
+    const result = stampCommitMessage(
+      message(`${audit} ${authored}: s`, finding),
+      "repo-edu",
+      stamps,
+      areaKinds,
+    )
+    assert.equal(
+      result,
+      message(`${audit} ${expected}: s`, finding, stamps.phases),
+    )
+    assert.equal(stamp(result), result)
+  }
+  assert.throws(
+    () => stamp(message(`${audit} oth growth-none fix(x): s`)),
+    /graded finding bullet/,
+  )
+})
+
 test("a commit round's label opens every record its fix lands, in place of any form the fix wrote", () => {
   const stamps = {
     auditor: "otx",

@@ -170,8 +170,9 @@ The runner writes the four round reports from phase results.
   whenever `--auditor` is not passed.
 - **Commit series**: a series targeting commits rather than a plan, adding
   landed fixes each round. It has no close (files move to `commits/` and return
-  on re-audit), and its `commit-` label of initial short IDs names its files and
-  commits.
+  on re-audit). Its `commit-` label of initial short IDs names the series files.
+  It also opens the commits outside a seed try. A try chain uses the try form
+  for its commits.
 - **Current read**: a listed auditor's audit started after the latest
   scope-changing event (init, settle, reopen, plan step or off-round plan edit)
   and after that auditor's own latest real-bug fix on the target.
@@ -362,8 +363,11 @@ The runner writes the four round reports from phase results.
   fix from the same start commit in its own copy of Repo Edu without a plan and
   gets its own try chain of commit-series rounds.
 - **Build**: one coder's implementation session fixing a seed in its own copy of
-  Repo Edu, following the implement workflow with the seed as its brief and
-  landing one off-plan Repo Edu commit.
+  Repo Edu. It follows the implement workflow with the seed as its brief and
+  lands one commit without a plan.
+- **Try form**: the opening of a seed try's commit subject. A build uses
+  `<seed>/try-<n>-build-<i>`. Its audit records add `-audit`. The two numbers
+  identify the try and the build even after `keep` copies the commits.
 - **Try chain**: one build's automatic commit series inside a seed try, running
   in that build's copy under the three series stop rules with the seed try's
   auditor and vetter lists, the implementation audit level's ruler, the

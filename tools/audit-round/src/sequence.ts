@@ -3,6 +3,7 @@ import {
   chatRole,
   fileAuditRole,
   isAuditRole,
+  isTryBuildRole,
   locateSubjectSlots,
   looseRole,
   type Repository,
@@ -51,14 +52,10 @@ export function printSequence(sequence: Severity): string {
 }
 
 /**
- * Fill only the severity slot before full subject validation. The role, repo
- * and presence of a kind decide whether this class takes findings or clean. A
- * commit audit's record takes them as a plan's audit record does, a file
- * audit's fix commit takes only a sequence in Repo Edu (never clean) and a
- * chat's plan-file commit takes them as an off-plan plan-repo commit does: a
- * sequence when it closes a graded concern and none otherwise. Everything
- * outside the derived slot remains subject to parseSubject, which also keeps
- * the chat form out of Repo Edu and the file-audit form out of the plan repo.
+ * Fill only the severity slot before full subject validation. A seed build
+ * takes the same sequence as an independent Repo Edu commit. Its audit
+ * records follow the usual commit audit rules. A file audit always needs
+ * findings. A chat takes a sequence only when it closes a graded concern.
  */
 export function stampSequence(
   line: string,
@@ -76,8 +73,9 @@ export function stampSequence(
   if (hasSeverity) tags.splice(slot, 1)
   const sequence = findingSequence(findings)
   const audit = isAuditRole(role ?? "")
+  const independent = role === null || isTryBuildRole(role)
   const hasKind = kind !== null
-  if (audit || role === null || role === chatRole) {
+  if (audit || independent || role === chatRole) {
     if (sequence !== "clean") tags.splice(slot, 0, printSequence(sequence))
     else if (
       role === "plan-audit" ||
@@ -86,10 +84,10 @@ export function stampSequence(
       tags.splice(slot, 0, "clean")
     else if (
       (audit && (role !== fileAuditRole || repository === "repo-edu")) ||
-      (role === null && repository === "repo-edu")
+      (independent && repository === "repo-edu")
     )
       throw new SubjectError(
-        "a fix or off-plan Repo Edu commit needs at least one graded finding bullet",
+        "a fix, seed build or off-plan Repo Edu commit needs at least one graded finding bullet",
       )
   } else if (sequence !== "clean") {
     throw new SubjectError(

@@ -22,9 +22,9 @@ Its two loose reads split the first token at its slash. They are the only reads 
 subjects older than the settled grammar, because episode scoping and auditor stamping need nothing
 else from them.
 
-- The plan-form read is the one test that tells non-plan forms (`commit-audit`, `file-audit` and
-  `split`) from a plan form. It reads them as no plan form, so every reader that groups commits by
-  plan reads through it and never takes a series, file-audit or split label for a plan stem.
+- Every reader that groups commits by plan uses the plan-form read. It skips both roles of the
+  [try form](../../../glossaries/audit-round.md#seed-tries) as well as `commit-audit`,
+  `file-audit` and `split`. The role tells them apart even if a seed or label shares a plan's name.
 - The plan-form read also reads a chat's form as no plan form, though the form opens with a
   plan's stem. A chat may land the same plan edit without the form, so no reader that groups
   commits by plan counts the commit as the plan's own. A reader that needs that edit finds it by
@@ -52,6 +52,13 @@ sequence outside a deferral record.
 
 `commit-msg.ts` is the hook's rule. It derives severity from the graded bullets before parsing the
 subject. It then stamps and refuses as follows.
+
+The try form belongs to Repo Edu. Each role sets whose work the commit records.
+
+1. A build (T1) keeps the coder's tag and single model record. Its effort must match the tag.
+   The build needs at least one graded bullet, just like an off-plan Repo Edu commit.
+2. An audit fix (T2) or clean record (T3) takes the round's tag and model record.
+   The same rules apply as for other commit audits.
 
 Stamps the runner supplies:
 
@@ -87,11 +94,10 @@ Refusals:
 - a ready marker without its coder;
 - a commit that changes a listed file unless the subject has an `impl-<n>` or
   `impl-audit-<scope>` role, or is off-plan, class O1 or O2, with at least one graded bullet and
-  every graded bullet at tier D. A commit audit's record, a file audit's record, a planning
-  round's record and a chat's plan-file commit are refused too, because their forms are no
-  off-plan class. The D grades are the
-  writer's claim that the change is wording, and the hook cannot see whether it alters what a
-  session does. That refusal names `FAILURES.md` and the plan repo's **Route** under
+  every graded bullet at tier D. This wording exception excludes both try roles and every other
+  subject with a form. The D grades are the writer's claim that the change is wording.
+  The hook cannot see whether it alters what a session does.
+  That refusal names `FAILURES.md` and the plan repo's **Route** under
   **Doctrine changes**, which owns the route.
 
 ### Listed files

@@ -151,8 +151,7 @@ export function stampCommitMessage(
     stamps.series === null ? lines[0] : withSeriesForm(lines[0], stamps.series)
   const tokens = opening.split(" ")
   const role = looseRole(opening)
-  // A plan or series form opens the subject and takes the first field, so the
-  // tag follows it; an ordinary subject opens with the tag itself.
+  // The tag follows the form when there is one.
   const slot = role === null ? 0 : 1
   if (tokens.length <= slot)
     throw new SubjectError("the subject needs a capability tag, as atx")
@@ -219,9 +218,10 @@ export function stampCommitMessage(
     throw new SubjectError(
       "a disprove ruling body must contain its full reason",
     )
-  // A round states what every phase ran on, so its record replaces whatever the
-  // session opened the body with.
-  if (subject.tag !== null && stamps.phases === null) {
+  // A build credits its coder alone. Only its later audit records take the
+  // round's phase lines in place of the model line the session wrote.
+  const phases = subject.class === "T1" ? null : stamps.phases
+  if (subject.tag !== null && phases === null) {
     try {
       const modelRecord = readModelRecord(body)
       if (subject.form?.role === "impl") readStepModelRecord(body)
@@ -229,6 +229,8 @@ export function stampCommitMessage(
         throw new SubjectError(
           "implementation time belongs only to an implementation step",
         )
+      else if (subject.class === "T1" && modelRecord.length !== 1)
+        throw new SubjectError("a seed build needs a single model record")
     } catch (error) {
       if (first === -1)
         throw new SubjectError(
@@ -238,8 +240,7 @@ export function stampCommitMessage(
     }
   }
   if (subject.tag !== null) {
-    const modelRecord =
-      stamps.phases ?? readModelRecord(body)[0] ?? lines[first]
+    const modelRecord = phases ?? readModelRecord(body)[0] ?? lines[first]
     // One unprefixed record line describes this commit alone, so the two must
     // agree on the effort. A round lists several and states each phase itself,
     // and an audit record names its audit while the record names the fix.
@@ -256,9 +257,9 @@ export function stampCommitMessage(
   }
 
   const output = [subjectLine]
-  if (stamps.phases === null) output.push(...lines.slice(1))
+  if (phases === null) output.push(...lines.slice(1))
   else {
-    output.push("", stamps.phases)
+    output.push("", phases)
     let at = first === -1 ? lines.length : first
     while (
       at < lines.length &&
