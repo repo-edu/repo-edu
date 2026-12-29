@@ -32,6 +32,7 @@ export function codexActivityLabel(
     case "error":
       return "Codex reported an error."
   }
+  return null
 }
 
 function codexCommandActivityLabel(
