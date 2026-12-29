@@ -27,10 +27,10 @@ the loop is described on the [Sweep](/repo-edu/tooling/sweep/#the-loop) page.
 
 The command runs `pnpm sweep queue` and takes the first entry as the head. It rereads that file and
 tells you why it was flagged, the recorded reason and its read of the split. Then it answers
-whether the refactor needs a plan, with one sentence of reason. A refactor needs a plan when it
-changes which part owns state or what other files call, pass or read, or when it changes a listed
-file. Any other refactor is made inline. The answer decides the route, so you are not asked to
-choose it.
+whether the refactor needs a plan, with one sentence of reason. A refactor that changes a listed
+file always needs a plan. Any other refactor is made inline, unless designing it and having the
+design reviewed first is likely to improve the result enough to justify the planning rounds. The
+reason says what a plan would add. The answer decides the route, so you are not asked to choose it.
 
 1. **An earlier plan on the file's primary area never reached its `ready` marker.** The refactor
    needs a plan too, under a wide name that states the problem.

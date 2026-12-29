@@ -13,16 +13,18 @@ explains their commands, loops and user decisions. Keep both in sync under
 When the user shows a fault or a wanted change in a chat, answer once whether it needs a plan and
 give one sentence of reason. The answer decides the route, so report it in one line and never hand
 the choice back. The route is a question of how the work is done, and the user rules on what the
-product should do. A change needs a plan in two cases:
+product should do.
 
-1. It changes which part owns state or what other files call, pass or read. This is the redesign
-   line of [Name the cure](.agents/skills/design/references/workflow.md#name-the-cure).
-2. It alters what a session does in a listed file, under
-   **Doctrine changes** in `../plan/.agents/references/planning-rules.md`.
+A change that alters what a session does in a listed file always needs a plan, under
+**Doctrine changes** in `../plan/.agents/references/planning-rules.md`.
 
-Make any other change in the chat. If the work later shows that the change crosses this line, stop
-and say so. A plan opens under **Artifact lifecycle** in `../plan/CLAUDE.md`. Case:
-`chat-plan-answer` in `../plan/CASES.md`.
+Make any other change in the chat unless developing the design and having it reviewed independently
+before implementation is likely to improve the result enough to justify the planning rounds. Pay
+particular attention to changes in which part owns state or what other files call, pass or read.
+The reason says what a plan would add to doing the work in the chat.
+
+If the work later shows that the change needs a plan after all, stop and say so. A plan opens under
+**Artifact lifecycle** in `../plan/CLAUDE.md`. Case: `chat-plan-answer` in `../plan/CASES.md`.
 
 Attribute each touched tracked source file to its primary area ID in
 `tools/architecture-check/src/area-model.json`. Cover IDs give cross-cutting context.
