@@ -14,6 +14,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
 import { execa } from "execa"
+import { roundDataFilename, writeRoundData } from "../round-data-files.js"
 import {
   cherryPickChainCommits,
   keepSeedTry,
@@ -33,6 +34,7 @@ import {
   fixtureRepository,
   fixtureTries,
 } from "./git-fixture.js"
+import { commitEntry } from "./round-data-fixture.js"
 
 const fileA = "packages/application/src/a.ts"
 const fileB = "packages/application/src/b.ts"
@@ -497,7 +499,7 @@ test("keep requires both recorded fixes when the branch moved between rounds", a
   const f = await keepFixture(t)
   const main = await git(f.triesRoot, ["rev-parse", "main"])
   const [first, second] = f.record.chains
-  const keep = () => keepSeedTry({ context: f, seedName, coder: "2" })
+  const keep = () => keepSeedTry({ context: f, seedName, coder: "1" })
 
   // The second fix starts from the build again and changes a different file.
   await git(f.copy1Path, ["reset", "--hard", f.build1Sha])
@@ -522,8 +524,89 @@ test("keep requires both recorded fixes when the branch moved between rounds", a
 
   await git(f.copy1Path, ["merge", "--no-edit", f.fix1Sha])
   assert.equal((await keep()).status, "kept")
+  assert.equal(
+    await git(f.repoEduRoot, [
+      "log",
+      "--reverse",
+      "--format=%s",
+      `${f.startCommit}..HEAD`,
+    ]),
+    [
+      f.build1Message.split("\n")[0],
+      f.fix1Message.split("\n")[0],
+      "Independent second fix",
+    ].join("\n"),
+  )
   assert.equal(await git(f.triesRoot, ["rev-parse", "main^2^1"]), later)
   assert.equal(await git(f.triesRoot, ["rev-parse", "main^2^2"]), f.fix1Sha)
+})
+
+test("early keep includes a fix saved by the round before a failed Git read left try.json behind", async (t) => {
+  const f = await keepFixture(t)
+  const [first, second] = f.record.chains
+  const { label } = first.series
+  assert.ok(label)
+  const data = join(f.firstFolder, roundDataFilename(label, "series"))
+  const audit = `${seedName}/try-1-build-1-audit abx`
+  await git(f.copy1Path, [
+    "commit",
+    "--allow-empty",
+    "-m",
+    `${audit} clean: no findings`,
+  ])
+  const clean = await git(f.copy1Path, ["rev-parse", "HEAD"])
+  await writeFile(join(f.copy1Path, fileB), "export const b = 2\n")
+  await git(f.copy1Path, [
+    "commit",
+    "-am",
+    `${audit} growth-none b1 fix(pkg-application): second fix`,
+  ])
+  const latest = await git(f.copy1Path, ["rev-parse", "HEAD"])
+  for (const [index, sha] of [f.fix1Sha, clean, latest].entries()) {
+    writeRoundData(data, {
+      ...commitEntry(label, index + 1),
+      commits: [{ repository: "repo-edu", sha }],
+    })
+  }
+
+  // The line count failed after round 3. Only the first two rounds reached try.json.
+  await writeSeedTryRecord(f.firstFolder, {
+    ...f.record,
+    status: "stopped",
+    report: null,
+    chains: [
+      {
+        ...first,
+        report: null,
+        series: {
+          ...first.series,
+          status: "in-progress",
+          ending: null,
+          reason: null,
+        },
+      },
+      { ...second, report: null },
+    ],
+  })
+
+  const kept = await keepSeedTry({ context: f, seedName, coder: "1" })
+  assert.equal(kept.status, "kept")
+  assert.equal(
+    await readFile(join(f.repoEduRoot, fileB), "utf8"),
+    "export const b = 2\n",
+  )
+  const landed = (
+    await git(f.repoEduRoot, [
+      "rev-list",
+      "--reverse",
+      `${f.startCommit}..HEAD`,
+    ])
+  ).split("\n")
+  assert.equal(landed.length, 3)
+  const stored = await readSeedTryRecord(f.firstFolder)
+  assert.deepEqual(stored?.chains[0].series.commits, [f.fix1Sha, latest])
+  assert.deepEqual(stored?.chains[0].keptCommits, landed)
+  assert.equal(await git(f.triesRoot, ["rev-parse", "main^2^"]), clean)
 })
 
 test("early keep waits for a detached audit fix that the stopped chain did not record", async (t) => {

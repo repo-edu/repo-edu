@@ -4,14 +4,16 @@ import { execa } from "execa"
 import { join as shellJoin } from "shellwords"
 import type { ExecutionContext } from "./context.js"
 import { errorMessage } from "./feedback.js"
+import { readSeriesRoundData } from "./round-data-files.js"
 import { seedTryName } from "./round-paths.js"
 import {
   archiveNotice,
   archiveSeedTry,
-  fetchSeedTryCommit,
+  fetchSeedTryCommits,
   removeArchivedCopies,
   seedTryCheckout,
 } from "./seed-try-archive.js"
+import { seriesFixCommits } from "./seed-try-chain.js"
 import {
   isContinuingSeedTry,
   keptChainOf,
@@ -321,13 +323,25 @@ export async function keepSeedTry(
       ? null
       : await archiveSeedTry(triesRoot, current, input.context, retry)
 
-  const sourceCommits = [chain.build.commit, ...chain.series.commits]
-  const lastCommit = chain.series.commits.at(-1) ?? chain.build.commit
+  let sourceCommits: readonly [string, ...string[]]
   try {
-    await fetchSeedTryCommit(triesRoot, input.context.repoEduRoot, lastCommit)
+    const fixes = new Set(chain.series.commits)
+    const { label } = chain.series
+    if (record.status === "stopped" && label !== null) {
+      // A round can save a fix before the next Git read stops the update to try.json.
+      const rounds = await readSeriesRoundData({ roundRoot: tryFolder }, label)
+      for (const sha of await seriesFixCommits(triesRoot, rounds))
+        fixes.add(sha)
+    }
+    sourceCommits = [chain.build.commit, ...fixes]
+    await fetchSeedTryCommits(
+      triesRoot,
+      input.context.repoEduRoot,
+      sourceCommits,
+    )
   } catch (error) {
     throw new Error(
-      `The fetch failed before any commits landed: ${errorMessage(error)}\n${archiveNotice(tryFolder, previous?.sha ?? null)}`,
+      `Could not collect the chosen commits. Nothing landed in Repo Edu.\n${errorMessage(error)}\n${archiveNotice(tryFolder, previous?.sha ?? null)}`,
       { cause: error },
     )
   }
@@ -373,7 +387,11 @@ export async function keepSeedTry(
         `Expected ${sourceCommits.length} kept ${sourceCommits.length === 1 ? "commit" : "commits"} in Repo Edu HEAD, found ${commits.length}.`,
       )
 
-    updatedChain = { ...chain, keptCommits: commits.map(({ sha }) => sha) }
+    updatedChain = {
+      ...chain,
+      series: { ...chain.series, commits: sourceCommits.slice(1) },
+      keptCommits: commits.map(({ sha }) => sha),
+    }
     updatedRecord = {
       ...record,
       status: record.status === "passed" ? "finished" : record.status,

@@ -362,10 +362,12 @@ tag (`gbx`, `abx` or a partial tag), configured model, resolved release, full co
   that failed, that waits for a ruling or that paused on a red watch. It lands the build and the
   fixes it has. No audit has read its last fix, and no try report compares the builds. A red
   watch asks you to stop adding rounds, so keeping never requires more of them.
-- The runner fetches the last recorded commit by ID from `repo-edu-tries`. This also works
-  from a clone with just `main`. A failed fetch leaves Repo Edu unchanged.
-  The runner applies the build and its fixes to Repo Edu's `HEAD` in order with
-  `git cherry-pick`, keeping their exact messages. No build branch enters Repo Edu.
+- The runner fetches the chosen build and every recorded fix together from `repo-edu-tries`.
+  It uses each commit's full ID, so a clone with just `main` works. An early keep includes
+  fixes already saved by an audit round even if the try stopped before updating `try.json`.
+  If the runner cannot read or fetch the commits, nothing lands in Repo Edu.
+  The runner applies the build and its fixes in order with `git cherry-pick`, keeping their
+  exact messages. No build branch enters Repo Edu.
 - If Git refuses a commit, the runner prints Git's message and leaves the try's copies and
   record untouched. It undoes earlier picks while keeping your staged and unstaged changes.
   If Git cannot undo the picks, the runner warns that the Repo Edu checkout may have changed.

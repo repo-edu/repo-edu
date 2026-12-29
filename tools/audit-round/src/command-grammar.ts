@@ -698,8 +698,8 @@ or an unanswered ruling. End with the pending decisions.`,
   {
     name: "keep",
     operands: "<seed> <coder>",
-    text: `Fetch the chosen coder's last recorded commit from repo-edu-tries.
-Apply the current try's chosen commits to Repo Edu's HEAD in order.
+    text: `Fetch the chosen build and every recorded fix by full ID from
+repo-edu-tries. Apply them to Repo Edu's HEAD in order.
 Keep their messages and record the kept commits. Archive all builds
 on main in repo-edu-tries before removing the working folders and
 local branches. Push just main. <coder> names a chain by assistant, tag, model,

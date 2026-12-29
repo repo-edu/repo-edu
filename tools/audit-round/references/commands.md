@@ -676,11 +676,14 @@ the file it took and keeps its numbers and `--model`.
    are saved, the runner [archives the try](#archiving-a-seed-try). A later named build removes
    the old copies and starts a fresh try from current `HEAD` in the next
    [numbered folder](targets-and-files.md#names). Earlier reports stay in place.
-4. `file-audit keep <seed> <coder>` fetches the last recorded fix or, if there are no fixes,
-   the build commit from `repo-edu-tries`. The full ID works even if the clone has only `main`.
-   The fetch adds no branch or tag to Repo Edu. A failed fetch stops
-   the command before any commit lands. The runner applies the chosen chain's build and fixes
-   to Repo Edu's `HEAD` in order via `git cherry-pick`, keeping their exact messages.
+4. `file-audit keep <seed> <coder>` fetches the chosen build and every recorded fix from
+   `repo-edu-tries` in one Git call. It names each commit by full ID. A later fix can start
+   from the build again and leave an earlier fix out of its history. The IDs work even in a
+   clone with only `main`. The fetch adds no branch or tag to Repo Edu.
+   For a stopped try, the runner adds any fixes that the chain's rounds saved before
+   `try.json` could record them. It keeps each fix once in round order and skips clean audits.
+   If reading or fetching the commits fails, nothing lands. The runner applies the same list
+   to Repo Edu's `HEAD` in order via `git cherry-pick`, keeping the exact messages.
    `<coder>` selects one chain
    of the current try by assistant name, capability tag (full or partial), configured model,
    resolved release, full coder label or 1-based build number (use the build number when
@@ -694,7 +697,8 @@ the file it took and keeps its numbers and `--model`.
    Git's message and leaves the copies and `try.json` untouched. It undoes any earlier picks
    while keeping staged and unstaged changes. If `git cherry-pick --abort` fails, it warns that
    the Repo Edu checkout may have changed and prints the abort error too.
-   When the commits land, the runner stores their new IDs in `try.json`. This ends a stopped
+   When the commits land, the runner saves the full list of original fix IDs and the new
+   IDs of the kept commits together in `try.json`. This ends a stopped
    try and triggers [archiving and removal](#archiving-a-seed-try). Keeping starts no
    assistant, runs no checks and reads no settings.
 5. `file-audit fixed <seed> <commit>...` marks the stored seed named `<seed>` as fixed by one or

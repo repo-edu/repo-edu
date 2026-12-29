@@ -11,7 +11,7 @@ import {
   archiveNotice,
   archiveSeedTry,
   discardFreshBranch,
-  fetchSeedTryCommit,
+  fetchSeedTryCommits,
   hasGitCheckout,
   removeArchivedCopies,
   removeWorktreeCopy,
@@ -356,10 +356,10 @@ export async function runSeedTry(
         rerun,
       )
     startCommit = await dependencies.readHead(context.repoEduRoot)
-    await fetchSeedTryCommit(
+    await fetchSeedTryCommits(
       context.repoEduRoot,
       triesRoot,
-      startCommit,
+      [startCommit],
       signal,
     )
     started = new Date(now()).toISOString()

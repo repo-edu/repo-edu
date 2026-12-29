@@ -32,16 +32,16 @@ export async function seedTryCheckout(
   }
 }
 
-/** Transfer the commit and its history without adding any refs in the receiving checkout. */
-export async function fetchSeedTryCommit(
+/** Fetch the named commits together without adding refs in the receiving checkout. */
+export async function fetchSeedTryCommits(
   from: string,
   to: string,
-  commit: string,
+  commits: readonly [string, ...string[]],
   signal?: AbortSignal,
 ): Promise<void> {
   await execa(
     "git",
-    ["fetch", "--no-tags", "--no-write-fetch-head", from, commit],
+    ["fetch", "--no-tags", "--no-write-fetch-head", from, ...commits],
     {
       cwd: to,
       cancelSignal: signal,
